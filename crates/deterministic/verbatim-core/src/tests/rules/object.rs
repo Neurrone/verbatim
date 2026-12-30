@@ -4,11 +4,11 @@ use super::super::inputs::NodeRead;
 use super::super::{APP, drain, inputs, msaa, rig, startup};
 use super::*;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::HeldIds;
+use verbatim_model::objects::{HeldIds, MsaaIds};
 
 /// The object of the client's child 3, on which [`tried`] and [`read_again`] have a
 /// focus.
-const OBJECT: verbatim_model::objects::MsaaIds = msaa::client(3);
+const OBJECT: MsaaIds = msaa::client(3);
 /// What Core does once it takes that focus, and the lines of one that a rule refused.
 const TAKEN: [&str; 1] = [msaa::MSAA_READ];
 const REFUSED: [&str; 2] = ["by test refused Word(Refuse)", "refused RuleByObject"];
@@ -36,17 +36,28 @@ fn tried(rules: &[(&str, &str)], role: Role, focused: bool) -> (Rig, Vec<String>
     drain::msaa_focus_committed(&mut rig);
     let rules = begin_module(&mut rig, of_focus(rules));
     rig.decided();
-    let tell = Box::new(win(EventKind::MsaaFocus, OBJECT));
+    let did = tried_on(&mut rig, rules, (21, OBJECT), (role, focused));
+    (rig, did)
+}
+
+/// The same of the next event, on the object `ids`, read as the node `number`, as
+/// judged by the generation `rules`.
+fn tried_on(
+    rig: &mut Rig,
+    rules: RulesGeneration,
+    (number, ids): (u64, MsaaIds),
+    (role, focused): (Role, bool),
+) -> Vec<String> {
+    let tell = Box::new(win(EventKind::MsaaFocus, ids));
     let did = rig.tells(FromListener::Event { rules, tell });
     assert_eq!(rig.pumped(did).all(), [drain::reads(&[9])]);
     let window = fixtures::window_of_class(9, "Edit");
     assert_eq!(rig.accepts([window]).all(), ["ask 40 Read"]);
-    let mut read = msaa::candidate(21, OBJECT, focused);
+    let mut read = msaa::candidate(number, ids, focused);
     read.values.0.retain(|each| each.id != PropertyId::Role);
     let role = inputs::has(PropertyId::Role, PropertyValue::Role(role));
     read.values.0.insert(0, role);
-    let did = msaa::answers(&mut rig, vec![Done::Read(read)]).all();
-    (rig, did)
+    msaa::answers(rig, vec![Done::Read(read)]).all()
 }
 
 /// The answer of the node `number` to a rules' request for the one property `id`.
@@ -304,5 +315,120 @@ fn the_focus_read_after_a_menu_is_refused_by_what_its_object_says() {
         let did = msaa::answers(&mut rig, vec![Done::Read(read)]).all();
         assert_eq!(rig.decided() == REFUSED, is_refused, "{on}");
         assert_eq!(did.contains(&TAKEN[0].to_owned()), !is_refused, "{on}");
+    }
+}
+
+/// The item's read as the focus, the node `number`, at the ids `ids`.
+fn item_at(number: u64, ids: MsaaIds) -> NodeRead {
+    let mut read = msaa::items::item(number);
+    read.values
+        .0
+        .retain(|each| each.id != PropertyId::MsaaAddress);
+    inputs::addressed(read, ids)
+}
+
+/// What Core did as a focus was read, and what it then said.
+type DidAndSaid = (Vec<String>, Vec<String>);
+
+/// The button of `ids`, focused three times in a row by the rules `rules`: what Core
+/// did as each was read, which the first always joins by, and what each then said.
+fn thrice(ids: MsaaIds, rules: &[(&str, &str)]) -> (Rig, [DidAndSaid; 3]) {
+    let mut rig = Rig::listening_with(&[APP]);
+    let rules = begin_module(&mut rig, of_focus(rules));
+    let all = [21, 22, 23].map(|number| {
+        let did = tried_on(&mut rig, rules, (number, ids), (Role::Button, true));
+        if did != TAKEN {
+            return (did, Vec::new());
+        }
+        let said = msaa::items::answers_focus(&mut rig, item_at(number, ids)).said();
+        (did, said)
+    });
+    (rig, all)
+}
+
+/// A focus at the ids of the last one is said again if a rule lets it repeat, and
+/// so is the next, whether its ids alone make it a repeat or, as for an item, what
+/// it reads as at its turn. Without such a rule neither is, and nothing more is
+/// asked of it than with no rule at all.
+#[test]
+fn a_focus_that_a_rule_lets_repeat_is_said_again() {
+    let said = || msaa::items::SAID.map(str::to_owned).to_vec();
+    let taken = || (TAKEN.map(str::to_owned).to_vec(), said());
+    let other = ("allow-repeat", "role = \"document\"\nfocus-inside = true");
+    for ids in [msaa::client(0), OBJECT] {
+        let (_, all) = thrice(ids, &[("allow-repeat", "role = \"button\"")]);
+        assert_eq!(all, [taken(), taken(), taken()], "{ids:?}");
+        let (mut rig, without) = thrice(ids, &[]);
+        assert_eq!(rig.decided(), ["repeat", "repeat"], "{ids:?}");
+        assert_eq!(without[0], taken(), "{ids:?}");
+        assert!(without[1..].iter().all(|(_, said)| said.is_empty()));
+        let (mut rig, not_its) = thrice(ids, &[other]);
+        assert_eq!(rig.decided(), ["repeat", "repeat"], "{ids:?}");
+        assert_eq!(not_its, without, "{ids:?}");
+    }
+}
+
+/// What such a rule needs beyond the object's one read is asked of a repeat alone,
+/// and one it does not match, or that another refuses, is dropped.
+#[test]
+fn a_rule_that_lets_a_focus_repeat_is_asked_of_a_repeat_alone() {
+    let let_in = ("allow-repeat", "role = \"button\"\nfocus-inside = true");
+    for ids in [msaa::client(0), OBJECT] {
+        for (inside, lines) in [(true, &[][..]), (false, &["repeat"])] {
+            let mut rig = Rig::listening_with(&[APP]);
+            let rules = begin_module(&mut rig, of_focus(&[let_in]));
+            let button = (Role::Button, true);
+            assert_eq!(tried_on(&mut rig, rules, (21, ids), button), TAKEN);
+            let said = msaa::items::answers_focus(&mut rig, item_at(21, ids)).said();
+            assert_eq!(said, msaa::items::SAID);
+            let did = tried_on(&mut rig, rules, (22, ids), button);
+            assert_eq!(did, ["ask 40 Read"], "{ids:?}");
+            let told = one_told(22, PropertyId::FocusInside, Flag(inside));
+            if msaa::answers(&mut rig, vec![told]).all() == TAKEN {
+                let said = msaa::items::answers_focus(&mut rig, item_at(22, ids)).said();
+                assert_eq!(!said.is_empty(), inside, "{ids:?}");
+            }
+            assert_eq!(rig.decided(), lines, "{ids:?}");
+        }
+    }
+    let refuse = ("refuse", "is-current-focus = true");
+    let (mut rig, all) = thrice(OBJECT, &[("allow-repeat", "role = \"button\""), refuse]);
+    assert_eq!(all[1], (Vec::new(), Vec::new()));
+    assert_eq!(rig.decided(), [REFUSED, REFUSED].concat());
+}
+
+/// The same after a menu, for the focus that was there before it.
+#[test]
+fn the_focus_read_after_a_menu_may_repeat_by_a_rule() {
+    let mut rig = startup::menu_ended();
+    let rules = [("allow-repeat", "states = \"focused\"")];
+    begin_module(&mut rig, of_focus(&rules));
+    assert_eq!(rig.pass(startup::FAKE), [startup::READS]);
+    let program = startup::program("Edit");
+    assert_eq!(startup::answered(&mut rig, program), ["ask 40 Read"]);
+    let read = of_app(msaa::candidate(21, msaa::client(0), true));
+    assert_eq!(msaa::answers(&mut rig, vec![Done::Read(read)]), TAKEN);
+}
+
+/// A UI Automation focus on the element that has it is a repeat, unless a rule lets
+/// it in by what the event brings.
+#[test]
+fn a_ui_automation_focus_may_repeat_by_a_rule() {
+    for (class, lines) in [("RAIL_WINDOW", &[][..]), ("Grid", &["refused Repeat"])] {
+        let mut rig = Rig::listening_with(&[APP]);
+        inputs::first(&mut rig);
+        let on = format!(
+            "backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\nwindow-class = \"{class}\""
+        );
+        let rules = [("allow-repeat", on.as_str())];
+        let mut module = ruled("\"any\"", &rules, Origin::Installed);
+        module.window_rules = of_focus(&[]).window_rules;
+        let rules = begin_module(&mut rig, module);
+        let mut checked = inputs::checked(None);
+        checked.kept = [(fixtures::sent(1, 1), Ok(true))].into_iter().collect();
+        let tell = Box::new(inputs::focus_tell(1, 1, Some(checked)));
+        let did = rig.tells(FromListener::Event { rules, tell }).all();
+        assert_eq!(did.is_empty(), !lines.is_empty(), "{class} {did:?}");
+        assert_eq!(rig.decided(), lines, "{class}");
     }
 }

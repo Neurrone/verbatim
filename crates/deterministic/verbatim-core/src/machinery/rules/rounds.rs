@@ -209,6 +209,12 @@ impl<'a> Rounds<'a> {
         rule.await.is_some()
     }
 
+    /// Whether a rule lets the focus repeat the last one.
+    pub(in crate::machinery) async fn lets_repeat(&mut self, cx: &mut Cx) -> bool {
+        let rule = self.matching(cx, EventWord::AllowRepeat, Which::Waiting);
+        rule.await.is_some()
+    }
+
     /// The line that names the first of those rules that does `does` and matches.
     /// Each turn answers all that the rules still possible asked, so it ends.
     async fn matching(&mut self, cx: &mut Cx, does: EventWord, which: Which) -> Option<Decision> {

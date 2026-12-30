@@ -274,6 +274,9 @@ pub(in crate::machinery) enum JoinRule {
     ///   focus object is the same before it reads the object (`_fakeFocus`,
     ///   `IAccessibleHandler/__init__.py` 991 to 1002);
     /// - the return to the user's desktop (`_handleUserDesktop`, 809 to 813).
+    ///
+    /// An MSAA focus that a rule lets repeat joins by it too
+    /// (`isDuplicateIAccessibleEvent`'s overrides), so that its turn does not drop it.
     Unjudged,
 }
 
@@ -302,6 +305,14 @@ impl Shared {
             cause,
         });
         Ok(())
+    }
+
+    /// Whether an MSAA focus on `now` that joined now would be judged at its turn
+    /// as a repeat ([`JoinRule::MsaaFocus`]).
+    pub(in crate::machinery) fn may_repeat_item(&self, now: Option<&Identity>) -> bool {
+        let queue = &self.core.queue;
+        let last = queue.last_focus.may_be_repeated_by(now, queue.newest_key());
+        last.is_some()
     }
 }
 
@@ -344,7 +355,9 @@ impl LastQueuedFocus {
                         Some(why) => return Err(Decision::Refused(why).into()),
                         None => None,
                     },
-                    JoinRule::MsaaFocus => last.may_be_repeated_by(&object, newest),
+                    JoinRule::MsaaFocus => {
+                        last.may_be_repeated_by(object.identity.as_ref(), newest)
+                    }
                     JoinRule::Unjudged => None,
                 };
                 let instance = core.focus.new_instance();
@@ -438,19 +451,16 @@ impl LastQueuedFocus {
         }
     }
 
-    /// Which focus the MSAA focus `object` may repeat as it joins, with `newest`
+    /// Which focus the MSAA focus on `now` may repeat as it joins, with `newest`
     /// the newest key press: this one, when it is the same item by its ids, with
     /// no key and no other focus or window tried since it joined. NVDA never
     /// finds a repeat of an item, so it says one twice whose list and itself
     /// both raise a focus
     /// (`docs/parity/focus-events.md`, "Duplicate focus suppression").
-    // TODO(port): never one marked by an extension's `allow-repeat`, which
-    // `repeated_by` and `uia_repeat` then judge as no repeat either
-    // (`isDuplicateIAccessibleEvent`'s overrides).
-    fn may_be_repeated_by(&self, object: &QueuedObject, newest: KeySeq) -> Option<Instance> {
+    fn may_be_repeated_by(&self, now: Option<&Identity>, newest: KeySeq) -> Option<Instance> {
         match self.0.as_ref()? {
             (instance, QueuedFocus::Object(last, Repeatable::Until(key))) if *key == newest => {
-                let (last, now) = (last.identity.as_ref()?, object.identity.as_ref()?);
+                let (last, now) = (last.identity.as_ref()?, now?);
                 now.may_repeat_item(last).then_some(*instance)
             }
             (_, QueuedFocus::Object(..) | QueuedFocus::Element { .. } | QueuedFocus::GaveUp(_)) => {
@@ -466,8 +476,6 @@ impl LastQueuedFocus {
     /// tell's own keyboard focus answers, once that object is committed and
     /// while it reads the same (`docs/parity/focus-events.md`, "A focus told
     /// again on the object Core read itself").
-    // TODO(port): an Excel cell's focus is never a repeat
-    // (`shouldAllowDuplicateUIAFocusEvent`, `NVDAObjects/UIA/excel.py` 114).
     fn uia_repeat(&self, tell: &UiaFocusTell, committed: &Focus) -> bool {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => {

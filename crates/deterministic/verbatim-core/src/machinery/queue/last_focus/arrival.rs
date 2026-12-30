@@ -18,7 +18,8 @@ use crate::machinery::what::{Unclassed, class_cached};
 /// What `tell`, a listener's UI Automation focus on the element of `token`,
 /// queues, judged against the last queued focus `last` and the committed focus
 /// `focus` in NVDA's order (`UIAHandler/__init__.py` 874 to 958), after the
-/// rules of `by`, those its listener judged it by, which judge its window too;
+/// rules of `by`, those its listener judged it by, which judge its window too and
+/// may let it repeat (`shouldAllowDuplicateUIAFocusEvent`);
 /// `Err` is why nothing is queued.
 pub(super) fn judge(
     (last, focus): (&LastQueuedFocus, &Focus),
@@ -33,7 +34,7 @@ pub(super) fn judge(
     if !native(tell, rules) {
         return Err(Decision::Refused(Refusal::NotNative).into());
     }
-    if last.uia_repeat(tell, focus) {
+    if !passed.lets_repeat() && last.uia_repeat(tell, focus) {
         return Err(Decision::Refused(Refusal::Repeat).into());
     }
     passed.accept(background)?;

@@ -131,14 +131,17 @@ const fn source(used: Used, at: Moment) -> Source {
 /// Whether Core does this for a rule judged then, a reader's moments aside.
 const fn acts(does: Action, at: Moment) -> bool {
     match at {
-        Moment::Arrived(_) => match does {
+        Moment::Arrived(event) => match does {
             Action::Event(OnEvent::Word(EventWord::Refuse | EventWord::AllowAnySource)) => true,
+            // No other has a test of a repeat to lift.
+            Action::Event(OnEvent::Word(EventWord::AllowRepeat)) => {
+                matches!(event, Event::Uia(UiaKind::Focus))
+            }
             Action::Event(
                 OnEvent::Word(
                     EventWord::Silent
                     | EventWord::SilentInSpeech
                     | EventWord::TrustFocus
-                    | EventWord::AllowRepeat
                     | EventWord::UseInnerWindow,
                 )
                 | OnEvent::RedirectFocus,
@@ -148,8 +151,8 @@ const fn acts(does: Action, at: Moment) -> bool {
         },
         Moment::FocusRead(kind) => match does {
             Action::Event(OnEvent::Word(EventWord::Refuse)) => true,
-            // The other two have no test of the focused state to lift.
-            Action::Event(OnEvent::Word(EventWord::TrustFocus)) => {
+            // The other two have no test of the focused state or of a repeat to lift.
+            Action::Event(OnEvent::Word(EventWord::TrustFocus | EventWord::AllowRepeat)) => {
                 matches!(kind, FocusKind::Focus)
             }
             Action::Event(
@@ -157,7 +160,6 @@ const fn acts(does: Action, at: Moment) -> bool {
                     EventWord::AllowAnySource
                     | EventWord::Silent
                     | EventWord::SilentInSpeech
-                    | EventWord::AllowRepeat
                     | EventWord::UseInnerWindow,
                 )
                 | OnEvent::RedirectFocus,
@@ -293,9 +295,15 @@ const fn on_arrival(action: &EventAction) -> Option<OnEvent> {
     match action {
         EventAction::Refuse(_) => Some(OnEvent::Word(EventWord::Refuse)),
         EventAction::AllowAnySource(_) => Some(OnEvent::Word(EventWord::AllowAnySource)),
-        EventAction::Focus(..) | EventAction::UseInnerWindow | EventAction::RedirectFocus(..) => {
-            None
+        EventAction::Focus(FocusAction::AllowRepeat, _) => {
+            Some(OnEvent::Word(EventWord::AllowRepeat))
         }
+        EventAction::Focus(
+            FocusAction::Silent | FocusAction::SilentInSpeech | FocusAction::TrustFocus,
+            _,
+        )
+        | EventAction::UseInnerWindow
+        | EventAction::RedirectFocus(..) => None,
     }
 }
 
@@ -305,10 +313,8 @@ pub(super) const fn on_focus_read(action: &EventAction) -> Option<EventWord> {
     match action {
         EventAction::Refuse(_) => Some(EventWord::Refuse),
         EventAction::Focus(FocusAction::TrustFocus, _) => Some(EventWord::TrustFocus),
-        EventAction::Focus(
-            FocusAction::Silent | FocusAction::SilentInSpeech | FocusAction::AllowRepeat,
-            _,
-        )
+        EventAction::Focus(FocusAction::AllowRepeat, _) => Some(EventWord::AllowRepeat),
+        EventAction::Focus(FocusAction::Silent | FocusAction::SilentInSpeech, _)
         | EventAction::AllowAnySource(_)
         | EventAction::UseInnerWindow
         | EventAction::RedirectFocus(..) => None,

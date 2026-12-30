@@ -26,7 +26,7 @@ use super::focus::{self, Candidate, Tests, WhichControl};
 use super::gate::{self, Arrived, InWindow, Unread};
 use super::kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
-use super::queue::last_focus::{CaretEvents, CaretTarget, JoinRule, Joining};
+use super::queue::last_focus::{CaretEvents, CaretTarget, Joining};
 use super::queue::{Arrival, Awaiting, Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
@@ -533,11 +533,7 @@ async fn try_run(
             Candidacy::Focus => focus_event(cx, &heard, &seen).await,
         };
         let valid = match tried {
-            Candidate::Valid(node, object) => {
-                let rule = match candidacy {
-                    Candidacy::Foreground => JoinRule::Foreground(heard.tell().ids),
-                    Candidacy::Focus => JoinRule::MsaaFocus,
-                };
+            Candidate::Valid(rule, node, object) => {
                 let joining = Joining::Drawn {
                     rule,
                     object,
@@ -591,7 +587,8 @@ async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
 /// NVDA's `processForegroundWinEvent` (`IAccessibleHandler/__init__.py`
 /// 816 to 895): the window in front, the last queued focus's rules, then
 /// the object read with no tests. The rules are asked here only to save that
-/// read: they decide as the foreground joins ([`JoinRule::Foreground`]).
+/// read: they decide as the foreground joins
+/// ([`JoinRule::Foreground`](super::queue::last_focus::JoinRule::Foreground)).
 // TODO(port): the Java rule (867 to 878), with the Java access bridge.
 async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     let ids = heard.tell().ids;
@@ -758,8 +755,7 @@ async fn menu_start(
     let told = (ids, &*seen.facts, seen.thing());
     let ended =
         match focus::candidate(cx, told, &fake.rules(), Tests::MenuStart, Redirect::No).await {
-            Candidate::Valid(node, object) => {
-                let rule = JoinRule::Unjudged;
+            Candidate::Valid(rule, node, object) => {
                 let joining = Joining::Drawn {
                     rule,
                     object,

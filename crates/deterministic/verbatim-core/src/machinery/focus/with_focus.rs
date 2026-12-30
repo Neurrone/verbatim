@@ -89,27 +89,29 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
         }
     };
     let rule = match &served {
-        Served::Api(Backend::Msaa, _) => JoinRule::MsaaFocus,
+        Served::Api(Backend::Msaa, _) => {
+            let rules = in_force(&cx);
+            let mut rounds = Rounds::of(&cx, &rules, served.tried(&object), &object);
+            if let Some(rule) = rounds.refused(&mut cx).await {
+                cx.note(rule);
+                not_queued(&mut cx, Decision::Refused(Refusal::RuleByObject));
+                return Ok(());
+            }
+            let why = match unforced(&mut cx, &object, &mut rounds).await {
+                Ok(rule) => Ok(rule),
+                Err(Unforced::Repeat) => Err(Decision::Repeat),
+                Err(Unforced::NotFocused) => Err(Decision::Refused(Refusal::NotFocused)),
+            };
+            match why {
+                Ok(rule) => rule,
+                Err(why) => {
+                    not_queued(&mut cx, why);
+                    return Ok(());
+                }
+            }
+        }
         Served::Api(Backend::Uia, _) | Served::Plain => JoinRule::Unjudged,
     };
-    if matches!(rule, JoinRule::MsaaFocus) {
-        let rules = in_force(&cx);
-        let mut rounds = Rounds::of(&cx, &rules, served.tried(&object), &object);
-        if let Some(rule) = rounds.refused(&mut cx).await {
-            cx.note(rule);
-            not_queued(&mut cx, Decision::Refused(Refusal::RuleByObject));
-            return Ok(());
-        }
-        let why = match unforced(&mut cx, &object, &mut rounds).await {
-            Ok(()) => None,
-            Err(Unforced::Repeat) => Some(Decision::Repeat),
-            Err(Unforced::NotFocused) => Some(Decision::Refused(Refusal::NotFocused)),
-        };
-        if let Some(why) = why {
-            not_queued(&mut cx, why);
-            return Ok(());
-        }
-    }
     cx.queue_focus_by(rule, queued, object.node);
     Ok(())
 }

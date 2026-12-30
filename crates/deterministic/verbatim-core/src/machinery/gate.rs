@@ -220,6 +220,12 @@ impl Passed<'_> {
         }
     }
 
+    /// Whether a rule lets this UI Automation focus repeat the last one.
+    pub(in crate::machinery) fn lets_repeat(&self) -> bool {
+        let does = OnEvent::Word(EventWord::AllowRepeat);
+        self.matched.does(does).is_some()
+    }
+
     /// Whether its window was read or found gone, and not left unread.
     pub(in crate::machinery) const fn was_read(&self) -> bool {
         !matches!(self.event.window, InWindow::NotRead(_))

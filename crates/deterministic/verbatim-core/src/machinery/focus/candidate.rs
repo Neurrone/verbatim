@@ -20,7 +20,7 @@ use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::gate::InWindow;
-use crate::machinery::queue::last_focus::{CaretTarget, QueuedObject};
+use crate::machinery::queue::last_focus::{CaretTarget, JoinRule, QueuedObject};
 use crate::machinery::reducer::{Decision, Refusal};
 use crate::machinery::rules::Generation;
 use crate::machinery::rules::rounds::{Rounds, Tried, msaa};
@@ -41,9 +41,9 @@ pub(in crate::machinery) enum Tests {
 /// What became of a candidate the drain tried.
 #[derive(Debug)]
 pub(in crate::machinery) enum Candidate {
-    /// Valid, and to be queued as the focus: its node alone, its ancestors
-    /// read at its job's turn.
-    Valid(NodeRef, QueuedObject),
+    /// Valid, and to be queued as the focus by this rule: its node alone, its
+    /// ancestors read at its job's turn.
+    Valid(JoinRule, NodeRef, QueuedObject),
     /// Valid, the last queued focus again: nothing is queued.
     Repeat,
     /// Not valid, so.
@@ -71,7 +71,7 @@ impl Tests {
 /// a focus's, the repeat of the last queued focus and
 /// `shouldAllowIAccessibleFocusEvent`, as `tests` says, with the rules that wait
 /// for the object: a refusal before the repeat, as the event it refuses never
-/// happened, and what trusts the focus in place of the walk. Only what those
+/// happened, what lets it repeat, and what trusts it in place of the walk. Only what those
 /// judgements read is read, the object with no walk, so the last queued focus
 /// is written as soon as the object is identified.
 /// Each read is a machinery read, kept out of the running job's reads.
@@ -105,19 +105,21 @@ pub(in crate::machinery) async fn candidate(
     if let Some(rule) = rounds.refused(cx).await {
         return Candidate::RefusedBy(Box::new(rule));
     }
-    if tests == Tests::Focus {
-        match unforced(cx, &object, &mut rounds).await {
-            Ok(()) => {}
+    let rule = match tests {
+        Tests::Focus => match unforced(cx, &object, &mut rounds).await {
+            Ok(rule) => rule,
             Err(Unforced::Repeat) => return Candidate::Repeat,
             Err(Unforced::NotFocused) => return Candidate::Refused(Refusal::NotFocused),
-        }
-    }
+        },
+        Tests::Forced => JoinRule::Foreground(ids),
+        Tests::MenuStart => JoinRule::Unjudged,
+    };
     let queued = QueuedObject::of(
         &object,
         window.root.handle,
         CaretTarget::of_object(&object.node),
     );
-    Candidate::Valid(object.node, queued)
+    Candidate::Valid(rule, object.node, queued)
 }
 
 /// Why an MSAA focus queued with no force is not queued.
@@ -137,16 +139,21 @@ pub(in crate::machinery) enum Unforced {
 /// none, as NVDA's loop ends with no focused object. A rule that trusts the focus
 /// is asked for one that does not say it is focused, and saves the walk, as NVDA's
 /// override of the test does.
+///
+/// A rule that lets the focus repeat is asked for one alone that would be dropped as
+/// a repeat, here or at its turn. The answer is the rule it joins by: one let in is
+/// judged no more, so that its turn does not drop it either.
 pub(in crate::machinery) async fn unforced(
     cx: &mut Cx,
     object: &Found<CandidateRead>,
     rounds: &mut Rounds<'_>,
-) -> Result<(), Unforced> {
+) -> Result<JoinRule, Unforced> {
     let identity = object.identity.as_ref();
-    if cx.with(false, |shared| {
+    let is_repeat = cx.with(false, |shared| {
         let core = &shared.core;
         core.queue.last_focus.repeated_by(identity, &core.focus)
-    }) {
+    });
+    if is_repeat && !rounds.lets_repeat(cx).await {
         return Err(Unforced::Repeat);
     }
     let focused = object
@@ -160,11 +167,20 @@ pub(in crate::machinery) async fn unforced(
         || focused_above(cx, &object.node)
             .await
             .is_ok_and(|above| above);
-    if allowed {
-        Ok(())
-    } else {
-        Err(Unforced::NotFocused)
+    if !allowed {
+        return Err(Unforced::NotFocused);
     }
+    if is_repeat {
+        return Ok(JoinRule::Unjudged);
+    }
+    // Asked last, so that no other focus joins between a "no" here and this one's
+    // join, which asks the same.
+    let may_repeat = cx.with(false, |shared| shared.may_repeat_item(identity));
+    Ok(if may_repeat && rounds.lets_repeat(cx).await {
+        JoinRule::Unjudged
+    } else {
+        JoinRule::MsaaFocus
+    })
 }
 
 /// The API that reads the window whose facts are `window`, as NVDA's
