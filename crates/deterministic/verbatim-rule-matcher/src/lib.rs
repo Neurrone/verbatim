@@ -64,6 +64,7 @@
 )]
 
 mod early;
+mod happened;
 mod holds;
 mod judging;
 mod question;
@@ -78,8 +79,8 @@ use std::collections::BTreeMap;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    ControlRule, Event, EventAction, EventRule, LevelChange, MsaaKind, Origin, Property,
-    SpokenText, TextChange, TextSource, UiaKind, UiaPlainKind, WindowRule,
+    ControlRule, EventAction, EventRule, LevelChange, Origin, SpokenText, TextChange, TextSource,
+    WindowRule,
 };
 
 use holds::Holds as _;
@@ -88,6 +89,7 @@ use table::Known;
 use truth::{OpenSoFar, Paths, Truth};
 
 pub use early::{EarlyEvent, EarlyWindow, is_of};
+pub use happened::Happened;
 pub use question::{ControlNumber, Many, NamedBy, Question, Questions, Way};
 pub use table::{Answer, Ask, Class, End, NamedChild, Table, Told};
 pub use windows::{KnownWindow, Near, OpenWindow, SeenClass, WindowJudge, WindowOutcome};
@@ -125,40 +127,6 @@ pub struct Copied {
     pub texts: BTreeMap<SpokenText, Option<String>>,
     /// The one its level is read from, or `None` if there is none to read.
     pub level: Option<String>,
-}
-
-/// An event, with the facts that only it has.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Happened {
-    /// One of MSAA's.
-    Msaa {
-        /// Which.
-        kind: MsaaKind,
-        /// The object it names, -4 for a window's contents and 0 for the window itself.
-        object_id: i32,
-        /// The child it names, 0 for the object itself.
-        child_id: i32,
-    },
-    /// One of UI Automation's that carries nothing more.
-    Uia(UiaPlainKind),
-    /// UI Automation's change of this property, which says its kind.
-    UiaChange(Property),
-    /// UI Automation's notification.
-    UiaNotification {
-        /// What it is about, in its program's words.
-        activity: String,
-    },
-}
-
-impl Happened {
-    const fn event(&self) -> Event {
-        match self {
-            Self::Msaa { kind, .. } => Event::Msaa(*kind),
-            Self::Uia(kind) => Event::Uia(kind.kind()),
-            Self::UiaChange(property) => Event::Uia(property.change()),
-            Self::UiaNotification { .. } => Event::Uia(UiaKind::Notification),
-        }
-    }
 }
 
 /// Judges the rules of one kind of module by one table.

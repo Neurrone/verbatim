@@ -1,9 +1,9 @@
 //! Whether a match holds, fact by fact.
 
 use verbatim_rule_types::{
-    AttributeFact, AttributeTest, ClassFact, ClassStep, EventFact, EventRuleFact, FocusTest,
-    FurtherFact, Matcher, ModelName, NearFact, ObjectFact, OneOrMore, Origin, RenameFact, RuleFact,
-    SetTest, Step, TextTest, WindowClass, WindowFact, window_facts,
+    AttributeFact, AttributeTest, ClassFact, ClassStep, EventRuleFact, FocusTest, FurtherFact,
+    Matcher, ModelName, NearFact, ObjectFact, OneOrMore, Origin, RenameFact, RuleFact, SetTest,
+    Step, TextTest, WindowClass, WindowFact, window_facts,
 };
 
 use super::Happened;
@@ -379,7 +379,7 @@ impl Holds<&Happened> for EventRuleFact {
         let own = judging.own();
         match self {
             Self::Control(fact) => fact.holds(judging, own),
-            Self::Event(fact) => Truth::of(is_told(fact, happened)),
+            Self::Event(fact) => Truth::of(happened.tells(fact)),
             Self::Focus(flag) => {
                 judging.yes(own, Ask::Focus(*flag), |facts| facts.focus_flags.get(flag))
             }
@@ -392,37 +392,5 @@ impl Holds<&Happened> for EventRuleFact {
             Self::Event(_) => Price::Own,
             Self::Focus(flag) => Ask::Focus(*flag).price(),
         }
-    }
-}
-
-/// Whether the event says this of itself. A rule names no fact that one of its
-/// events does not have.
-fn is_told(fact: &EventFact, happened: &Happened) -> bool {
-    match (fact, happened) {
-        (EventFact::Property(names), Happened::UiaChange(property)) => {
-            names.iter().any(|name| name == property)
-        }
-        (EventFact::Activity(tests), Happened::UiaNotification { activity }) => {
-            tests.passes(activity)
-        }
-        (EventFact::BlankActivity, Happened::UiaNotification { activity }) => is_blank(activity),
-        (EventFact::ObjectId(tests), Happened::Msaa { object_id, .. }) => {
-            tests.passes(&i64::from(*object_id))
-        }
-        (EventFact::ChildId(tests), Happened::Msaa { child_id, .. }) => {
-            tests.passes(&i64::from(*child_id))
-        }
-        (
-            EventFact::Property(_),
-            Happened::Msaa { .. } | Happened::Uia(_) | Happened::UiaNotification { .. },
-        )
-        | (
-            EventFact::Activity(_) | EventFact::BlankActivity,
-            Happened::Msaa { .. } | Happened::Uia(_) | Happened::UiaChange(_),
-        )
-        | (
-            EventFact::ObjectId(_) | EventFact::ChildId(_),
-            Happened::Uia(_) | Happened::UiaChange(_) | Happened::UiaNotification { .. },
-        ) => false,
     }
 }

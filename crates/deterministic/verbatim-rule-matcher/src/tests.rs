@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 
 use verbatim_model::objects::objid;
 use verbatim_model::{Backend, ProgramVersion, Role, State};
-use verbatim_rule_types::{ChildCount, OneStep, SpokenText, Text};
+use verbatim_rule_types::{
+    ChildCount, MsaaKind, OneStep, Property, SpokenText, Text, UiaPlainKind,
+};
 
 use super::*;
 use verbatim_extension_rules::{Module, Supported, load};

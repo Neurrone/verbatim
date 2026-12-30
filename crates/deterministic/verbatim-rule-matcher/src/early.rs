@@ -56,15 +56,8 @@ pub enum EarlyWindow<'a> {
 
 impl Holds<&Happened> for MsaaEarlyFact {
     fn holds(&self, judging: &mut Judging<'_>, happened: &Happened) -> Truth {
-        let (object, child) = match happened {
-            Happened::Msaa {
-                object_id,
-                child_id,
-                ..
-            } => (*object_id, *child_id),
-            Happened::Uia(_) | Happened::UiaChange(_) | Happened::UiaNotification { .. } => {
-                return Truth::of(false);
-            }
+        let Some((object, child)) = happened.ids() else {
+            return Truth::of(false);
         };
         match self {
             Self::Class(fact) => fact.holds(judging, judging.own()),

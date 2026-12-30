@@ -1,0 +1,83 @@
+//! An event as rules are judged of it: what each kind says of itself.
+
+use verbatim_rule_types::{Event, EventFact, MsaaKind, Property, UiaKind, UiaPlainKind};
+
+use super::values::{Passes as _, is_blank};
+
+/// An event, with the facts that only it has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Happened {
+    /// One of MSAA's.
+    Msaa {
+        /// Which.
+        kind: MsaaKind,
+        /// The object it names, -4 for a window's contents and 0 for the window itself.
+        object_id: i32,
+        /// The child it names, 0 for the object itself.
+        child_id: i32,
+    },
+    /// One of UI Automation's that carries nothing more.
+    Uia(UiaPlainKind),
+    /// UI Automation's change of this property, which says its kind.
+    UiaChange(Property),
+    /// UI Automation's notification.
+    UiaNotification {
+        /// What it is about, in its program's words.
+        activity: String,
+    },
+}
+
+impl Happened {
+    pub(super) const fn event(&self) -> Event {
+        match self {
+            Self::Msaa { kind, .. } => Event::Msaa(*kind),
+            Self::Uia(kind) => Event::Uia(kind.kind()),
+            Self::UiaChange(property) => Event::Uia(property.change()),
+            Self::UiaNotification { .. } => Event::Uia(UiaKind::Notification),
+        }
+    }
+
+    /// The object and the child it names, if it is one of MSAA's.
+    pub(super) const fn ids(&self) -> Option<(i32, i32)> {
+        match self {
+            Self::Msaa {
+                object_id,
+                child_id,
+                ..
+            } => Some((*object_id, *child_id)),
+            Self::Uia(_) | Self::UiaChange(_) | Self::UiaNotification { .. } => None,
+        }
+    }
+
+    /// Whether it says this of itself. A rule names no fact that one of its events
+    /// does not have.
+    pub(super) fn tells(&self, fact: &EventFact) -> bool {
+        match (fact, self) {
+            (EventFact::Property(names), Self::UiaChange(property)) => {
+                names.iter().any(|name| name == property)
+            }
+            (EventFact::Activity(tests), Self::UiaNotification { activity }) => {
+                tests.passes(activity)
+            }
+            (EventFact::BlankActivity, Self::UiaNotification { activity }) => is_blank(activity),
+            (EventFact::ObjectId(tests), Self::Msaa { object_id, .. }) => {
+                tests.passes(&i64::from(*object_id))
+            }
+            (EventFact::ChildId(tests), Self::Msaa { child_id, .. }) => {
+                tests.passes(&i64::from(*child_id))
+            }
+            (
+                EventFact::Property(_),
+                Self::Msaa { .. } | Self::Uia(_) | Self::UiaNotification { .. },
+            )
+            | (
+                EventFact::Activity(_) | EventFact::BlankActivity,
+                Self::Msaa { .. } | Self::Uia(_) | Self::UiaChange(_),
+            )
+            | (
+                EventFact::ObjectId(_) | EventFact::ChildId(_),
+                Self::Uia(_) | Self::UiaChange(_) | Self::UiaNotification { .. },
+            ) => false,
+        }
+    }
+}
