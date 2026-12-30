@@ -33,7 +33,7 @@ use crate::machinery::rules::Generation;
 use crate::objects::behaviours::ClassRead;
 
 /// The last queued focus, with which focus it is: `None` at start and after a
-/// retake that found none. A foreground never empties it, as NVDA's never
+/// new listener's retake that found none or one that a rule refused. A foreground never empties it, as NVDA's never
 /// does.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LastQueuedFocus(Option<(Instance, QueuedFocus)>);

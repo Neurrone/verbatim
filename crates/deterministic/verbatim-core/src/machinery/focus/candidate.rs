@@ -140,8 +140,8 @@ pub(in crate::machinery) enum Unforced {
 /// is asked for one that does not say it is focused, and saves the walk, as NVDA's
 /// override of the test does.
 ///
-/// A rule that lets the focus repeat is asked for one alone that would be dropped as
-/// a repeat, here or at its turn. The answer is the rule it joins by: one let in is
+/// A rule that lets the focus repeat is asked for one alone that is a repeat by its
+/// ids, or that its turn may find one by what it reads as. The answer is the rule it joins by: one let in is
 /// judged no more, so that its turn does not drop it either.
 pub(in crate::machinery) async fn unforced(
     cx: &mut Cx,
