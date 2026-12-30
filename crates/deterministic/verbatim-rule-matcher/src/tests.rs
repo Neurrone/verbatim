@@ -59,7 +59,7 @@ fn matched(table: &Table, matched: &str) -> Outcome<()> {
     match control(table, matched, "clear = \"name\"") {
         Outcome::Matched(_) => Outcome::Matched(()),
         Outcome::Not => Outcome::Not,
-        Outcome::OverLimit => Outcome::OverLimit,
+        Outcome::Unjudged(why) => Outcome::Unjudged(why),
         Outcome::Open(questions) => Outcome::Open(questions),
     }
 }
@@ -508,8 +508,11 @@ fn a_rule_looks_at_1000_other_controls_and_no_more() {
     for over in [list_of(1000, End::More), list_of(1001, End::Whole)] {
         // The first that matches ends the search.
         assert_eq!(matched(&over, any), Outcome::Matched(()));
-        assert_eq!(matched(&over, none), Outcome::OverLimit);
-        assert_eq!(matched(&over, no_link), Outcome::OverLimit);
+        assert_eq!(matched(&over, none), Outcome::Unjudged(Unjudged::OverLimit));
+        assert_eq!(
+            matched(&over, no_link),
+            Outcome::Unjudged(Unjudged::OverLimit)
+        );
     }
     // All a rule's paths together, each control once and its own never.
     let mut table = at_limit;
@@ -526,7 +529,7 @@ fn a_rule_looks_at_1000_other_controls_and_no_more() {
     let after = table.reach(OWN, OneStep::Next, Some(Some(5000))).unwrap();
     table.tell(after, role(Role::Window));
     let outcome = matched(&table, &format!("{no_link}{next}"));
-    assert_eq!(outcome, Outcome::OverLimit);
+    assert_eq!(outcome, Outcome::Unjudged(Unjudged::OverLimit));
 }
 
 #[test]
@@ -540,7 +543,7 @@ fn the_action_counts_in_the_limit() {
         control(&table, rule, action)
     };
     assert!(matches!(judged(999), Outcome::Matched(_)));
-    assert_eq!(judged(1000), Outcome::OverLimit);
+    assert_eq!(judged(1000), Outcome::Unjudged(Unjudged::OverLimit));
 }
 
 #[test]
@@ -568,7 +571,10 @@ fn children_are_counted_no_further_than_needed() {
     }
     // As many as a rule may look at, of which the reader left some out.
     let short = list_of(2, End::More);
-    assert_eq!(matched(&short, &rule(2)), Outcome::OverLimit);
+    assert_eq!(
+        matched(&short, &rule(2)),
+        Outcome::Unjudged(Unjudged::OverLimit)
+    );
     // Only the first of a thousand is looked at.
     let table = list_of(1000, End::More);
     let first = format!("{}\nchild.role = \"button\"", rule(0));
@@ -605,6 +611,33 @@ fn a_control_reached_twice_is_one() {
     let one = table.reach(above[0], OneStep::Next, Some(None));
     let other = table.reach(above[0], OneStep::Previous, Some(None));
     assert_ne!(one, other);
+}
+
+/// A window past the edge of the control's program that could not be read may be the
+/// ancestor, whether some of them were read or none.
+#[test]
+fn an_unread_window_past_the_edge_leaves_a_rule_unjudged() {
+    let no_window = "role = \"list\"\nnot.ancestor.role = \"window\"";
+    let past = Way::Many(Many::AncestorsPastEdge);
+    for some_read in [true, false] {
+        let mut table = table();
+        table.tell(OWN, role(Role::List));
+        let above = table.list(OWN, Many::Ancestors, [Some(1)], End::Whole)[0];
+        table.tell(above, role(Role::Pane));
+        assert_eq!(
+            asks(matched(&table, no_window)),
+            way(above, past, &[Ask::Role])
+        );
+        if some_read {
+            let read = table.list(above, Many::AncestorsPastEdge, [Some(2)], End::Unread)[0];
+            table.tell(read, role(Role::Pane));
+        } else {
+            let asked = open(matched(&table, no_window));
+            table.round(asked, |_, _| {});
+        }
+        let unread = Outcome::Unjudged(Unjudged::WindowUnread);
+        assert_eq!(matched(&table, no_window), unread, "{some_read}");
+    }
 }
 
 #[test]

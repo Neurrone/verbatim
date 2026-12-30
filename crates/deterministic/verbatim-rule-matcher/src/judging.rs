@@ -6,6 +6,7 @@ use verbatim_rule_types::{
     ChildCount, ControlPath, MOST_CONTROLS_SEEN, OneOrMore, Origin, Relative, Text, TextTest,
 };
 
+use super::Unjudged;
 use super::holds::Holds;
 use super::question::{ControlNumber, Many, NamedBy, Price, Question, Questions, Way};
 use super::table::{Answer, Ask, End, Facts, Known, Led, Listed};
@@ -155,7 +156,7 @@ impl<'a> Judging<'a> {
             self.others = self.others.saturating_add(1);
         }
         if self.others > MOST_CONTROLS_SEEN {
-            Truth::OverLimit
+            Truth::Unjudged(Unjudged::OverLimit)
         } else {
             Truth::Yes(at)
         }
@@ -169,7 +170,7 @@ impl<'a> Judging<'a> {
             Truth::Open(first) if first.price < Price::Version => {
                 questions = questions.and(first.questions);
             }
-            Truth::Yes(_) | Truth::No | Truth::Open(_) | Truth::OverLimit => {}
+            Truth::Yes(_) | Truth::No | Truth::Open(_) | Truth::Unjudged(_) => {}
         }
         Truth::Open(Open {
             price: Price::Nearby,
@@ -265,7 +266,7 @@ impl<'a> Judging<'a> {
             None => return self.ask(from, Way::Many(many), wanted),
             Some(Listed::Unreadable) => {
                 return if many == Many::AncestorsPastEdge {
-                    Truth::OverLimit
+                    Truth::Unjudged(Unjudged::WindowUnread)
                 } else {
                     Truth::No
                 };
@@ -280,14 +281,16 @@ impl<'a> Judging<'a> {
                 // An earlier one that is open may be it instead.
                 Truth::Yes(paths) => return open.or(Truth::Yes(Some((*at, paths)))),
                 Truth::Open(more) => open.add(more),
-                Truth::OverLimit => return open.or(Truth::OverLimit),
+                Truth::Unjudged(why) => return open.or(Truth::Unjudged(why)),
             }
         }
         open.or(match list.end {
             // A window above that could not be read may be it.
-            End::Unread if many == Many::AncestorsPastEdge => Truth::OverLimit,
+            End::Unread if many == Many::AncestorsPastEdge => {
+                Truth::Unjudged(Unjudged::WindowUnread)
+            }
             End::Whole | End::Unread => Truth::Yes(None),
-            End::More => Truth::OverLimit,
+            End::More => Truth::Unjudged(Unjudged::OverLimit),
         })
     }
 
@@ -329,7 +332,7 @@ impl<'a> Judging<'a> {
                 Truth::No => {}
                 Truth::Yes(at) => return open.or(Truth::Yes(Some(at))),
                 Truth::Open(more) => open.add(more),
-                Truth::OverLimit => return open.or(Truth::OverLimit),
+                Truth::Unjudged(why) => return open.or(Truth::Unjudged(why)),
             }
         }
         match open.or(Truth::No) {
@@ -337,7 +340,7 @@ impl<'a> Judging<'a> {
                 let first = self.first(from, Many::ChildrenToActive, &Active, &wanted);
                 first.map(control_of)
             }
-            other @ (Truth::Yes(_) | Truth::Open(_) | Truth::OverLimit) => other,
+            other @ (Truth::Yes(_) | Truth::Open(_) | Truth::Unjudged(_)) => other,
         }
     }
 
@@ -355,13 +358,13 @@ impl<'a> Judging<'a> {
         };
         let count = usize::from(count.get());
         for at in list.controls.iter().take(count.saturating_add(1)) {
-            if matches!(self.look(*at), Truth::OverLimit) {
-                return Truth::OverLimit;
+            if let Truth::Unjudged(why) = self.look(*at) {
+                return Truth::Unjudged(why);
             }
         }
         match list.end {
             // Those left out of it were as many as a rule may look at.
-            End::More if list.controls.len() <= count => Truth::OverLimit,
+            End::More if list.controls.len() <= count => Truth::Unjudged(Unjudged::OverLimit),
             End::Whole => Truth::of(list.controls.len() == count),
             End::More | End::Unread => Truth::No,
         }
@@ -391,7 +394,7 @@ impl<'a> Judging<'a> {
                 };
                 match self.to(at, step, wanted).then(there) {
                     Truth::Yes(at) => at,
-                    other @ (Truth::No | Truth::Open(_) | Truth::OverLimit) => return other,
+                    other @ (Truth::No | Truth::Open(_) | Truth::Unjudged(_)) => return other,
                 }
             };
         }

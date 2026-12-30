@@ -685,7 +685,7 @@ impl<'a> Rounds<'a> {
             for rule in rules {
                 match judged(&judge, self.own, &self.happened, rule) {
                     Outcome::Matched(with) => return Ok(Some((rule, with))),
-                    Outcome::Not | Outcome::OverLimit => {}
+                    Outcome::Not | Outcome::Unjudged(_) => {}
                     Outcome::Open(asked) => add(asked),
                 }
             }

@@ -67,7 +67,7 @@ fn judged(
         match outcome {
             Outcome::Matched(_) => Outcome::Matched(()),
             Outcome::Not => Outcome::Not,
-            Outcome::OverLimit => Outcome::OverLimit,
+            Outcome::Unjudged(why) => Outcome::Unjudged(why),
             Outcome::Open(questions) => Outcome::Open(questions),
         }
     }
@@ -130,7 +130,7 @@ fn drive(
     loop {
         let questions = match judged(rule, happened, table, own) {
             Outcome::Open(questions) => questions,
-            end @ (Outcome::Matched(()) | Outcome::Not | Outcome::OverLimit) => {
+            end @ (Outcome::Matched(()) | Outcome::Not | Outcome::Unjudged(_)) => {
                 return end;
             }
         };

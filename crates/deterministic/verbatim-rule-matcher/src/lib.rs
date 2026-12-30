@@ -95,6 +95,17 @@ pub use question::{ControlNumber, Many, NamedBy, Question, Questions, Way};
 pub use table::{Answer, Ask, Class, End, HeldFacts, NamedChild, Table, Told};
 pub use windows::{KnownWindow, Near, OpenWindow, SeenClass, WindowJudge, WindowOutcome};
 
+/// Why a rule cannot be judged, however much more is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unjudged {
+    /// It would look at more than
+    /// [`MOST_CONTROLS_SEEN`](verbatim_rule_types::MOST_CONTROLS_SEEN) other controls.
+    OverLimit,
+    /// It looks at the windows past the edge of the control's program, and one could not
+    /// be read.
+    WindowUnread,
+}
+
 /// What a table says of one rule.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome<T> {
@@ -102,11 +113,9 @@ pub enum Outcome<T> {
     Matched(T),
     /// It does not.
     Not,
-    /// It does not, since it would look at more than
-    /// [`MOST_CONTROLS_SEEN`](verbatim_rule_types::MOST_CONTROLS_SEEN) other
-    /// controls, or at windows past the edge of the control's program that could
-    /// not be read, so that no `not` makes it match. No log line tells its author yet.
-    OverLimit,
+    /// It does not, since it cannot be judged, for this reason, so that no `not` makes it
+    /// match. No log line tells its author yet.
+    Unjudged(Unjudged),
     /// These are to be answered first.
     Open(Questions),
 }
@@ -116,7 +125,7 @@ impl<T> From<Truth<T>> for Outcome<T> {
         match truth {
             Truth::Yes(found) => Self::Matched(found),
             Truth::No => Self::Not,
-            Truth::OverLimit => Self::OverLimit,
+            Truth::Unjudged(why) => Self::Unjudged(why),
             Truth::Open(open) => Self::Open(open.questions),
         }
     }
@@ -280,7 +289,7 @@ fn copies(rule: &ControlRule, judging: &mut Judging<'_>, found: &Paths) -> Truth
             },
             Truth::No => return Truth::No,
             Truth::Open(more) => open.add(more),
-            Truth::OverLimit => return open.or(Truth::OverLimit),
+            Truth::Unjudged(why) => return open.or(Truth::Unjudged(why)),
         }
     }
     open.or(Truth::Yes(copied))

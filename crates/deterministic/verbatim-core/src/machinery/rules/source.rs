@@ -524,7 +524,7 @@ impl Generation {
                 let judge = Judge::new(&table, Origin::BuiltIn);
                 match judge.event(own, rule, happened) {
                     Outcome::Matched(()) => break true,
-                    Outcome::Not | Outcome::OverLimit => break false,
+                    Outcome::Not | Outcome::Unjudged(_) => break false,
                     Outcome::Open(asked) => table.round(asked, |table, asked| {
                         for question in asked.iter() {
                             // Another control has no source then.

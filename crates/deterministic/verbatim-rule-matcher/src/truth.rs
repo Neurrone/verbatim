@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use verbatim_rule_types::Relative;
 
+use super::Unjudged;
 use super::question::{ControlNumber, Price, Question, Questions};
 
 /// The control each path of a match found. A path inside a `not` or an
@@ -17,9 +18,8 @@ pub(super) enum Truth<T = Paths> {
     No,
     /// It depends on these questions.
     Open(Open),
-    /// It depends on more controls than a rule may look at, or on windows past the
-    /// edge of the control's program that could not be read.
-    OverLimit,
+    /// It cannot be known, for this reason, so that its opposite cannot either.
+    Unjudged(Unjudged),
 }
 
 /// The cheapest questions that something depends on.
@@ -77,7 +77,7 @@ impl<T> Truth<T> {
                 price: open.price.max(price),
                 ..open
             }),
-            Self::Yes(_) | Self::No | Self::OverLimit => self,
+            Self::Yes(_) | Self::No | Self::Unjudged(_) => self,
         }
     }
 
@@ -90,7 +90,7 @@ impl<T> Truth<T> {
             Self::Yes(found) => next(found),
             Self::No => Truth::No,
             Self::Open(open) => Truth::Open(open),
-            Self::OverLimit => Truth::OverLimit,
+            Self::Unjudged(why) => Truth::Unjudged(why),
         }
     }
 }
@@ -109,7 +109,7 @@ impl Truth {
         match self {
             Self::Yes(_) => Self::No,
             Self::No => Self::of(true),
-            Self::Open(_) | Self::OverLimit => self,
+            Self::Open(_) | Self::Unjudged(_) => self,
         }
     }
 }
@@ -123,7 +123,7 @@ pub(super) fn every(parts: impl Iterator<Item = Truth>) -> Truth {
             Truth::Yes(paths) => found.extend(paths),
             Truth::No => return Truth::No,
             Truth::Open(more) => open.add(more),
-            Truth::OverLimit => return open.or(Truth::OverLimit),
+            Truth::Unjudged(why) => return open.or(Truth::Unjudged(why)),
         }
     }
     open.or(Truth::Yes(found))
@@ -137,7 +137,7 @@ pub(super) fn some(parts: impl Iterator<Item = Truth>) -> Truth {
             Truth::Yes(_) => return Truth::of(true),
             Truth::No => {}
             Truth::Open(more) => open.add(more),
-            Truth::OverLimit => return open.or(Truth::OverLimit),
+            Truth::Unjudged(why) => return open.or(Truth::Unjudged(why)),
         }
     }
     open.or(Truth::No)

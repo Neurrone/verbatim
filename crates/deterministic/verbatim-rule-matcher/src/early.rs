@@ -152,7 +152,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
             match judge.early(own, &refusal.rule, event.happened) {
                 Outcome::Matched(()) => return WindowOutcome::Judged(Some(refusal)),
                 // It looks at no other control.
-                Outcome::Not | Outcome::OverLimit => {}
+                Outcome::Not | Outcome::Unjudged(_) => {}
                 Outcome::Open(questions) => {
                     let open = open(questions.iter());
                     asked = Some(asked.unwrap_or_default().and(open));

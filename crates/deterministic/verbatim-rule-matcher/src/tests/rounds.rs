@@ -191,14 +191,17 @@ fn counted_children_are_in_the_limit() {
     let previous = "previous.role = \"button\"";
     assert_eq!(counted(next), Outcome::Matched(()));
     let both = format!("all-of = [{{ {next} }}, {{ {previous} }}]");
-    assert_eq!(counted(&both), Outcome::OverLimit);
+    assert_eq!(counted(&both), Outcome::Unjudged(Unjudged::OverLimit));
 }
 
 #[test]
 fn the_limit_leaves_out_the_control_judged_and_no_other() {
     let rule = "role = \"list-item\"\nparent.child.role = \"button\"";
     // Its parent, the 999 beside it, and itself; then one more.
-    for (count, end) in [(1000, Outcome::Not), (1001, Outcome::OverLimit)] {
+    for (count, end) in [
+        (1000, Outcome::Not),
+        (1001, Outcome::Unjudged(Unjudged::OverLimit)),
+    ] {
         let mut table = table();
         let row = table.control(Some(1));
         let parent = table.reach(row, OneStep::Parent, Some(Some(5000)));
@@ -264,7 +267,7 @@ fn together(
             match judge.control(*row, rule, Backend::Msaa) {
                 Outcome::Matched(_) => verdicts.push(Outcome::Matched(())),
                 Outcome::Not => verdicts.push(Outcome::Not),
-                Outcome::OverLimit => verdicts.push(Outcome::OverLimit),
+                Outcome::Unjudged(why) => verdicts.push(Outcome::Unjudged(why)),
                 Outcome::Open(more) => {
                     asked = Some(match asked {
                         Some(before) => before.and(more),

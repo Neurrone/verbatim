@@ -209,7 +209,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
             match judge.window(own, rule) {
                 Outcome::Matched(()) => return WindowOutcome::Judged(Some(made)),
                 // A rule on a window looks at no other control.
-                Outcome::Not | Outcome::OverLimit => {}
+                Outcome::Not | Outcome::Unjudged(_) => {}
                 Outcome::Open(questions) => return WindowOutcome::Open(open(questions.iter())),
             }
         }
@@ -333,7 +333,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
             }
             match judge.window(own, rule) {
                 Outcome::Matched(()) => return WindowOutcome::Judged(true),
-                Outcome::Not | Outcome::OverLimit => {}
+                Outcome::Not | Outcome::Unjudged(_) => {}
                 Outcome::Open(questions) => asked = asked.and(open(questions.iter())),
             }
         }
