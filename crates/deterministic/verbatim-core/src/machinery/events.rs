@@ -32,7 +32,7 @@ use raised::RaisedOn;
 /// The deepest that run events nest: a deeper one can only be a loop.
 const MOST_NESTED: u8 = 4;
 
-/// One entry of a list: rules, hooks, or a handler.
+/// One entry of a list: hooks or a handler.
 pub struct Entry<E: 'static> {
     who: Who,
     run: Run<E>,
@@ -53,8 +53,6 @@ pub(crate) enum Who {
 
 /// What an entry does.
 enum Run<E: 'static> {
-    /// Applies the rules that judge this event.
-    Rules(Judge<E>),
     /// Calls each hook that matches it.
     Hooks(Hooks<E>),
     /// Runs a handler.
@@ -67,21 +65,10 @@ pub type Handler<E> = for<'a> fn(&'a mut Cx, &'a On, &'a E) -> Ruling<'a>;
 /// A handler's future.
 pub type Ruling<'a> = Pin<Box<dyn Future<Output = Result<Verdict, Ended>> + 'a>>;
 
-/// The rule of the loaded modules that drops an event, if one does.
-type Judge<E> = fn(&Core, &On, &E) -> Option<RuleId>;
-
 /// The answers of the hooks that match an event, in the order they run.
 type Hooks<E> = fn(&Core, &On, &E) -> Vec<(HookId, Hooked)>;
 
 impl<E: Carried> Entry<E> {
-    /// The rules that judge the event: `refuse`, in the focus job also
-    /// `redirect-focus`.
-    pub const RULES: Self = Self {
-        who: Who::Program,
-        run: Run::Rules(no_rules::<E>),
-        name: "rules",
-    };
-
     /// The hooks that match the event, global modules first, then the
     /// program's, the highest layer first in each.
     pub const HOOKS: Self = Self {
@@ -99,16 +86,6 @@ impl<E: Carried> Entry<E> {
         }
     }
 
-    /// Rules judged by `judge`, for a test of the runner.
-    #[cfg(test)]
-    pub(crate) const fn rules_from(judge: Judge<E>) -> Self {
-        Self {
-            who: Who::Program,
-            run: Run::Rules(judge),
-            name: "rules",
-        }
-    }
-
     /// Hooks that answer as `hooks` says, for a test of the runner.
     #[cfg(test)]
     pub(crate) const fn hooks_from(hooks: Hooks<E>) -> Self {
@@ -118,12 +95,6 @@ impl<E: Carried> Entry<E> {
             name: "hooks",
         }
     }
-}
-
-/// No module's rules are loaded yet.
-// TODO(port): the modules' `drop` rules, applied lowest layer first.
-const fn no_rules<E>(_core: &Core, _on: &On, _event: &E) -> Option<RuleId> {
-    None
 }
 
 /// No extension host runs yet.
@@ -191,8 +162,6 @@ impl Verdict {
 /// Why an entry stopped an event.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Because {
-    /// A module's rule dropped it.
-    Rule(RuleId),
     /// A hook dropped it, in the extension's own words.
     Hook {
         /// The hook.
@@ -241,18 +210,6 @@ impl Refocused {
 impl<E: Into<GaveUp>> From<E> for Ended {
     fn from(why: E) -> Self {
         Self::GaveUp(why.into())
-    }
-}
-
-/// A rule of a loaded module, by its number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RuleId(u32);
-
-impl RuleId {
-    /// The rule numbered `number`.
-    #[must_use]
-    pub const fn new(number: u32) -> Self {
-        Self(number)
     }
 }
 
@@ -578,10 +535,6 @@ pub(crate) async fn run_list<E: Carried>(
             }
             cx.nesting.running = Some(event);
             let outcome = match entry.run {
-                Run::Rules(judge) => {
-                    let rule = cx.with(false, |shared| judge(&shared.core, on, &data));
-                    Ok(rule.map_or(Verdict::Pass, |rule| Verdict::Stop(Because::Rule(rule))))
-                }
                 Run::Hooks(hooks) => {
                     let answers = cx.with(false, |shared| hooks(&shared.core, on, &data));
                     call_hooks(cx, on, &mut data, answers).await

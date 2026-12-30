@@ -1,4 +1,4 @@
-//! An event's list: its order, its rules, its hooks and what each hands on, and
+//! An event's list: its order, its hooks and what each hands on, and
 //! what a failure ends.
 
 use std::any::Any;
@@ -13,8 +13,8 @@ use crate::tests::effects::plan;
 use crate::tests::inputs::hears_element;
 use crate::{
     Because, Cause, Change, ChangedProperty, Cx, Decision, Defect, Ended, GaveUp, HandedOn,
-    HandedTo, Hide, HookId, On, OnCancel, Outcome, PlanFault, Rewrite, RuleId, Runnable, Show,
-    Start, StateChange, Verdict,
+    HandedTo, Hide, HookId, On, OnCancel, Outcome, PlanFault, Rewrite, Runnable, Show, Start,
+    StateChange, Verdict,
 };
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -46,9 +46,9 @@ fn a_handler_naming_another_plans_step_gives_up_as_a_defect() {
     let mut rig = rig(&[|cx, on, data| Box::pin(misnames(cx, on, data))]);
     rig.defects = vec![Defect::Plan(PlanFault::no_place(NoPlace::OtherPlan))];
     rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-    let [rules, hooks, _] = top(1);
+    let [hooks, _] = top(1);
     let gave_up = Outcome::GaveUp(NoPlace::OtherPlan.into());
-    let expected = [rules, hooks, entry(1, "probe::scripted", gave_up)];
+    let expected = [hooks, entry(1, "probe::scripted", gave_up)];
     assert_eq!(ran(&mut rig), expected);
     assert_eq!(rig.defects, []);
 }
@@ -62,15 +62,13 @@ fn a_direct_call_skips_the_programs_entries_and_an_executed_event_runs_them() {
     }
     let mut rig = rig(&[|cx, on, data| Box::pin(both(cx, on, data))]);
     rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-    let [rules, hooks, _] = top(1);
-    let [nested_rules, nested_hooks, nested_probe] = top(3);
+    let [hooks, _] = top(1);
+    let [nested_hooks, nested_probe] = top(3);
     let expected = [
-        rules,
         hooks,
         runs(2, 1, "hide", Start::Control),
         probe_passed(2),
         runs(3, 1, "hide", Start::Top),
-        nested_rules,
         nested_hooks,
         nested_probe,
         probe_passed(1),
@@ -97,14 +95,12 @@ fn a_stop_or_a_failure_inside_an_executed_event_ends_only_that_event_logged_once
     for (ends, ended) in nested {
         let mut rig = rig(&[|cx, on, data| Box::pin(runs_hide(cx, on, data)), ends]);
         rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-        let [rules, hooks, _] = top(1);
-        let [nested_rules, nested_hooks, _] = top(2);
+        let [hooks, _] = top(1);
+        let [nested_hooks, _] = top(2);
         let label = format!("{ended:?}");
         let expected = [
-            rules,
             hooks,
             runs(2, 1, "hide", Start::Top),
-            nested_rules,
             nested_hooks,
             entry(2, "probe::scripted", ended),
             probe_passed(1),
@@ -124,9 +120,8 @@ fn a_failure_inside_a_direct_call_reaches_its_caller_and_ends_the_job() {
         |cx, on, data| Box::pin(fails(cx, on, data)),
     ]);
     rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-    let [rules, hooks, _] = top(1);
+    let [hooks, _] = top(1);
     let expected = [
-        rules,
         hooks,
         runs(2, 1, "hide", Start::Control),
         entry(2, "probe::scripted", Outcome::GaveUp(gone())),
@@ -153,7 +148,7 @@ fn an_event_nested_past_the_deepest_is_refused_to_its_caller_and_ends_only_the_i
         if event > 1 {
             expected.push(runs(event, event - 1, "show", Start::Top));
         }
-        expected.extend([passed(event, "rules"), passed(event, "hooks")]);
+        expected.push(passed(event, "hooks"));
     }
     expected.push(entry(
         5,
@@ -182,28 +177,6 @@ pub(super) async fn runs_list<E: Runnable>(
     )
     .await?;
     Ok(Verdict::Pass)
-}
-
-/// The rule numbered 7 drops every show.
-const DROPPED_BY_A_RULE: &[Entry<Show>] = &[
-    Entry::rules_from(|_, _, _| Some(RuleId::new(7))),
-    Entry::HOOKS,
-    crate::machinery::events::entry!(probe::scripted),
-];
-
-#[test]
-fn a_rule_that_matches_ends_the_list() {
-    let mut rig = rig(&[|cx, on, _| Box::pin(runs_list(cx, on, DROPPED_BY_A_RULE))]);
-    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-    let [rules, hooks, _] = top(1);
-    let stopped = Verdict::Stop(Because::Rule(RuleId::new(7)));
-    let expected = [
-        rules,
-        hooks,
-        entry(10, "rules", Outcome::Verdict(stopped)),
-        probe_passed(1),
-    ];
-    assert_eq!(ran(&mut rig), expected);
 }
 
 /// A hook that passes, one cancelled that passes, then one that drops.
@@ -254,14 +227,12 @@ fn a_hook_that_drops_ends_the_list_with_its_words_and_a_cancelled_one_answers_it
         hook: HookId::new(5),
         cause: Cause::PendingFocus,
     };
-    let [rules, hooks, _] = top(1);
-    let [hide_rules, hide_hooks, _] = top(1);
+    let [hooks, _] = top(1);
+    let [hide_hooks, _] = top(1);
     let expected = [
-        rules,
         hooks,
         entry(10, "hooks", Outcome::Verdict(Verdict::Stop(dropped))),
         probe_passed(1),
-        hide_rules,
         hide_hooks,
         entry(10, "hooks", Outcome::Verdict(Verdict::Stop(cancelled))),
         probe_passed(1),
@@ -308,9 +279,8 @@ fn a_rewrite_makes_the_diff_again() {
     let checked = StateSet::from_iter([State::Checked]);
     let said = format!("say gained {checked:?} lost {:?}", StateSet::new());
     assert_eq!(hears_element(&mut rig, 1, 1), [said]);
-    let [rules, hooks, _] = top(1);
+    let [hooks, _] = top(1);
     let expected = [
-        rules,
         hooks,
         passed(10, "hooks"),
         probe_passed(10),
@@ -357,11 +327,10 @@ fn a_hook_that_hands_on_runs_each_event_as_its_call_then_answers_its_then() {
         hook: HookId::new(9),
         words: "handed".to_owned(),
     };
-    let [rules, hooks, _] = top(1);
-    // The handed-on state change runs only the control's entries, skipping
-    // rules and hooks, inside the hook's event.
+    let [hooks, _] = top(1);
+    // The handed-on state change runs only the control's entries, skipping hooks,
+    // inside the hook's event.
     let expected = [
-        rules,
         hooks,
         Decision::Runs {
             event: 2,
@@ -411,8 +380,8 @@ fn a_hook_hands_on_a_name_a_value_and_a_description_change() {
         assert_eq!(hears_element(&mut rig, 1, 1), [read], "turn {turn}");
     }
     hears_element(&mut rig, 1, 1).nothing();
-    let [rules, hooks, _] = top(1);
-    let mut expected = vec![rules, hooks];
+    let [hooks, _] = top(1);
+    let mut expected = vec![hooks];
     for (event, kind, default) in [
         (2, "nameChange", "default::name_change"),
         (3, "valueChange", "default::value_change"),

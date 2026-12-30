@@ -171,8 +171,8 @@ fn each_kind_that_carries_nothing_runs_its_own_list_by_its_name() {
     }
     let mut rig = rig(&[|cx, on, data| Box::pin(runs_each(cx, on, data))]);
     rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-    let [rules, hooks, _] = top(1);
-    let mut expected = vec![rules, hooks];
+    let [hooks, _] = top(1);
+    let mut expected = vec![hooks];
     let kinds = [
         "alert",
         "selection",
@@ -187,7 +187,6 @@ fn each_kind_that_carries_nothing_runs_its_own_list_by_its_name() {
     for (event, kind) in (2..).zip(kinds) {
         expected.push(runs(event, 1, kind, Start::Top));
         // The caret's list has no hooks (`features/events.rs`).
-        expected.push(passed(event, "rules"));
         if kind != "caret" {
             expected.push(passed(event, "hooks"));
         }

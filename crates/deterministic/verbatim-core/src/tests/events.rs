@@ -43,13 +43,9 @@ fn probe_passed(event: u32) -> Decision {
     passed(event, "probe::scripted")
 }
 
-/// A told event's list from the top, with no rule or hook loaded.
-fn top(event: u32) -> [Decision; 3] {
-    [
-        passed(event, "rules"),
-        passed(event, "hooks"),
-        probe_passed(event),
-    ]
+/// A told event's list from the top, with no hook loaded.
+fn top(event: u32) -> [Decision; 2] {
+    [passed(event, "hooks"), probe_passed(event)]
 }
 
 /// The log's kind of control of an event about an event's object.

@@ -119,7 +119,6 @@ fn a_raised_event_runs_behind_what_waits_and_reads_at_its_turn() {
     }];
     run.extend([
         passed(1, "own_program::state_change"),
-        passed(1, "rules"),
         passed(1, "hooks"),
         passed(1, "default::state_change"),
         probe_passed(1),
@@ -147,7 +146,7 @@ fn an_event_raised_on_an_events_object_reads_it_at_its_turn() {
     hears_element(&mut rig, 1, 1).nothing();
     let ran = ran(&mut rig);
     assert!(
-        matches!(ran[3], Decision::Runs { kind: "nameChange", inside: None, on, .. } if on == super::element()),
+        matches!(ran[2], Decision::Runs { kind: "nameChange", inside: None, on, .. } if on == super::element()),
         "{ran:?}"
     );
 }

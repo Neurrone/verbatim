@@ -115,9 +115,8 @@ fn counts(rig: &mut Rig, count: u32) -> Did {
     rig.answer(APP, super::inputs::answered(steps))
 }
 
-const WITH_COUNT: [&str; 6] = [
+const WITH_COUNT: [&str; 5] = [
     "own_program::state_change",
-    "rules",
     "hooks",
     "default::state_change",
     "sys_tree_view32::say_item_count",
@@ -162,7 +161,6 @@ fn a_control_that_is_not_a_tree_view_item_skips_its_entry() {
     );
     let without = [
         "own_program::state_change",
-        "rules",
         "hooks",
         "default::state_change",
         "probe::scripted",
@@ -376,7 +374,7 @@ fn a_progress_bar_outside_the_ancestry_runs_its_entries() {
     let tell = super::drain::win(verbatim_protocol::peer::EventKind::ValueChange, ids);
     assert_eq!(rig.heard_pumped(tell), [super::drain::reads(&[9])]);
     rig.accepts([window("msctls_progress32")]).nothing();
-    let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
+    let ran = ["hooks", "default::value_change", "probe::scripted"];
     assert_eq!(entries(&mut rig), ran);
 }
 
@@ -403,7 +401,6 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
         .collect();
     let pass = || Ran::Verdict(Verdict::Pass);
     let stopped = [
-        ("rules", pass()),
         ("hooks", pass()),
         ("editable_text::value_change", overridden),
     ];
@@ -416,7 +413,7 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
         PropertyValue::Text("on".to_owned()),
     );
     assert_eq!(said, ["say on"]);
-    let ran = ["rules", "hooks", "default::value_change", "probe::scripted"];
+    let ran = ["hooks", "default::value_change", "probe::scripted"];
     assert_eq!(entries(&mut rig), ran);
 }
 

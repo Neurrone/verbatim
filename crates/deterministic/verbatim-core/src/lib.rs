@@ -484,7 +484,7 @@ pub use machinery::dump::DumpAnswer;
 pub use machinery::event::{Event, EventElement, EventMsaa, EventObject};
 pub use machinery::events::{
     Because, Cause, Ended, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome, Refocused,
-    RuleId, Ruling, Start, Verdict,
+    Ruling, Start, Verdict,
 };
 pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed, WorkLeft};
 pub use machinery::focus::{AncestorNode, Focus, FocusHandle, FocusNode, Review};

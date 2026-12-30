@@ -1,6 +1,6 @@
-//! What runs for each kind of event, top to bottom: every layer's rules,
-//! the extensions' hooks, browse mode's document, the control's behaviours,
-//! the default, then the built-in handlers written after it
+//! What runs for each kind of event, top to bottom: the extensions' hooks,
+//! browse mode's document, the control's behaviours, the default, then the
+//! built-in handlers written after it
 //! (ADR 0007, "The rewrite", "How the source is organized"). An entry's place is the
 //! only link between entries of different features, and a behaviour's entry,
 //! `entry!(B => f)`, runs only on a control with behaviour `B`. An event that comes
@@ -47,7 +47,6 @@ pub const FOCUS_ENTERED: &[Entry<Entered>] = &[
 /// A change of states.
 pub const STATE_CHANGE: &[Entry<StateChange>] = &[
     entry!(program: own_program::state_change), // appModules/nvda.py 209 to 210
-    Entry::RULES,
     Entry::HOOKS,
     entry!(ListViewItem => sys_list_view32::state_change), // sysListView32.py 468 to 470
     entry!(default::state_change),                         // NVDAObjects/__init__.py 1341 to 1356
@@ -58,7 +57,6 @@ pub const STATE_CHANGE: &[Entry<StateChange>] = &[
 
 /// A change of name.
 pub const NAME_CHANGE: &[Entry<NameChange>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     entry!(default::name_change), // NVDAObjects/__init__.py 1409 to 1413
     #[cfg(test)]
@@ -67,7 +65,6 @@ pub const NAME_CHANGE: &[Entry<NameChange>] = &[
 
 /// A change of value.
 pub const VALUE_CHANGE: &[Entry<ValueChange>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     entry!(EditableText => editable_text::value_change), // UIA/__init__.py 2511 to 2514
     entry!(ProgressBar => progress_bar::value_change),   // behaviors.py 43 to 86
@@ -78,7 +75,6 @@ pub const VALUE_CHANGE: &[Entry<ValueChange>] = &[
 
 /// A change of description.
 pub const DESCRIPTION_CHANGE: &[Entry<DescriptionChange>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     entry!(default::description_change), // NVDAObjects/__init__.py 1415 to 1419
     #[cfg(test)]
@@ -87,7 +83,6 @@ pub const DESCRIPTION_CHANGE: &[Entry<DescriptionChange>] = &[
 
 /// An alert.
 pub const ALERT: &[Entry<Alert>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     #[cfg(test)]
     entry!(probe::scripted),
@@ -95,7 +90,6 @@ pub const ALERT: &[Entry<Alert>] = &[
 
 /// A selection.
 pub const SELECTION: &[Entry<Selection>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     entry!(default::selection), // NVDAObjects/__init__.py 1308 to 1339
     #[cfg(test)]
@@ -104,7 +98,6 @@ pub const SELECTION: &[Entry<Selection>] = &[
 
 /// An addition to a selection.
 pub const SELECTION_ADD: &[Entry<SelectionAdd>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     entry!(default::selection_add), // IAccessible/__init__.py 2086
     #[cfg(test)]
@@ -113,7 +106,6 @@ pub const SELECTION_ADD: &[Entry<SelectionAdd>] = &[
 
 /// A removal from a selection.
 pub const SELECTION_REMOVE: &[Entry<SelectionRemove>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     entry!(default::selection_remove), // IAccessible/__init__.py 2089
     #[cfg(test)]
@@ -122,7 +114,6 @@ pub const SELECTION_REMOVE: &[Entry<SelectionRemove>] = &[
 
 /// A change of the selection within a control.
 pub const SELECTION_WITHIN: &[Entry<SelectionWithin>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     entry!(default::selection_within), // IAccessible/__init__.py 2092
     #[cfg(test)]
@@ -131,7 +122,6 @@ pub const SELECTION_WITHIN: &[Entry<SelectionWithin>] = &[
 
 /// A control shown.
 pub const SHOW: &[Entry<Show>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     #[cfg(test)]
     entry!(probe::scripted),
@@ -139,7 +129,6 @@ pub const SHOW: &[Entry<Show>] = &[
 
 /// A control hidden.
 pub const HIDE: &[Entry<Hide>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     #[cfg(test)]
     entry!(probe::scripted),
@@ -147,7 +136,6 @@ pub const HIDE: &[Entry<Hide>] = &[
 
 /// A caret moved: the hot path, so no hooks.
 pub const CARET: &[Entry<Caret>] = &[
-    Entry::RULES,
     entry!(SelectionDetected => selection::caret), // NVDAObjects/behaviors.py 346 to 349
     #[cfg(test)]
     entry!(probe::scripted),
@@ -155,7 +143,6 @@ pub const CARET: &[Entry<Caret>] = &[
 
 /// A change of text.
 pub const TEXT_CHANGE: &[Entry<TextChange>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     #[cfg(test)]
     entry!(probe::scripted),
@@ -163,7 +150,6 @@ pub const TEXT_CHANGE: &[Entry<TextChange>] = &[
 
 /// A UI Automation element selected.
 pub const ELEMENT_SELECTED: &[Entry<ElementSelected>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     #[cfg(test)]
     entry!(probe::scripted),
@@ -171,7 +157,6 @@ pub const ELEMENT_SELECTED: &[Entry<ElementSelected>] = &[
 
 /// A UI Automation window opened.
 pub const WINDOW_OPENED: &[Entry<WindowOpened>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     #[cfg(test)]
     entry!(probe::scripted),
@@ -179,7 +164,6 @@ pub const WINDOW_OPENED: &[Entry<WindowOpened>] = &[
 
 /// A UI Automation notification.
 pub const NOTIFICATION: &[Entry<Notification>] = &[
-    Entry::RULES,
     Entry::HOOKS,
     #[cfg(test)]
     entry!(probe::scripted),

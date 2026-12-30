@@ -667,7 +667,6 @@ fn a_kind_with_values_run_on_an_unkept_object_is_unmade() {
     let element = std::mem::discriminant(&On::Element(crate::EventObject::Followed(None)));
     let not_there = GaveUp::from(Unanswered::NotThere);
     let expected = [
-        passed(1, "rules"),
         passed(1, "hooks"),
         passed(1, "default::name_change"),
         Decision::Runs {

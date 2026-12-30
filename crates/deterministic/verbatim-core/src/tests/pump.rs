@@ -55,9 +55,9 @@ fn entry(entry: &'static str, outcome: Ran) -> Decision {
 
 /// The entries of a change's list that ran and passed, the default `default`
 /// among them.
-fn passed(default: &'static str) -> [Decision; 4] {
+fn passed(default: &'static str) -> [Decision; 3] {
     let pass = || Ran::Verdict(Verdict::Pass);
-    ["rules", "hooks", default, "probe::scripted"].map(|name| entry(name, pass()))
+    ["hooks", default, "probe::scripted"].map(|name| entry(name, pass()))
 }
 
 /// Asks the committed focus to activate, which the application answers when
@@ -219,7 +219,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
         rig.pass(std::time::Duration::ZERO),
         ["open 40", "launch Outpost"]
     );
-    // Then the focus's gain list, which has no `rules` entry.
+    // Then the focus's gain list.
     let ended = verbatim_protocol::peer::Unanswered::ReaderEnded;
     let pass = || Ran::Verdict(Verdict::Pass);
     let gain = [
@@ -231,7 +231,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     let gain = gain.into_iter().chain(["probe::scripted"]);
     let ran = [entry("probe::scripted", Ran::GaveUp(ended.into()))]
         .into_iter()
-        .chain(["rules", "probe::scripted"].map(|name| entry(name, pass())))
+        .chain([entry("probe::scripted", pass())])
         .chain(gain.map(|name| entry(name, pass())));
     assert_eq!(std::mem::take(&mut rig.ran), ran.collect::<Vec<_>>());
     assert_eq!(
@@ -407,7 +407,6 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
         outcome: Ran::Refocused,
     };
     let expected = [
-        pass(1, "rules"),
         pass(1, "hooks"),
         Decision::Runs {
             event: 2,
@@ -416,7 +415,6 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
             on: super::events::element(),
             start: crate::Start::Top,
         },
-        pass(2, "rules"),
         pass(2, "hooks"),
         pass(3, "hooks"),
         pass(3, "default::focus_entered"),
