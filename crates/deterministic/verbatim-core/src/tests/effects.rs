@@ -12,7 +12,7 @@ use verbatim_model::{SegmentContent, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Activate, Batch, Done, Op, Results, StepOutcome, Vitals};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
-use verbatim_protocol::peer::walk::Ancestors;
+use verbatim_protocol::peer::walk::{Ancestors, PathFrom};
 use verbatim_protocol::peer::{
     Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds, NodeRef,
     NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey, ProcessRun,
@@ -403,6 +403,11 @@ impl Rig {
             }
             if let Op::Read(read) = step {
                 self.read = Some(format!("{read:?}"));
+            }
+            if let Op::PathFrom(path) = step
+                && let PathFrom::Raw { path, .. } = &path.step
+            {
+                self.read = Some(format!("{path:?}"));
             }
             if let Op::CompareSelection(compare) = step {
                 self.read = Some(format!("whole: {}", compare.whole));

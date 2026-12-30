@@ -5,6 +5,7 @@ use super::super::inputs::{self, answers, first, identified};
 use super::*;
 use crate::features::{NameRead, StatesRead};
 use verbatim_protocol::peer::batch::StepOutcome;
+use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppFailure, Cached, Failure, ReaderOutpostTell, RequestNumber};
 
@@ -125,6 +126,8 @@ fn a_change_is_refused_by_the_control_beside_it() {
                 "kind = \"name-change\"\nuia-class-name = \"Key\"\n{test}"
             ));
             assert_eq!(did, [STEP], "{test}");
+            let parent = RawPath::of([Relation::Move(StepMove::Parent)]);
+            assert_eq!(rig.read, Some(format!("{parent:?}")));
             let of = format!("{test} {step:?}");
             let did = rig.answer(APP, inputs::answered([step])).all();
             assert_eq!(did.is_empty(), refused, "{of}");
