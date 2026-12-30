@@ -22,7 +22,7 @@ So that a new fact read from an application changes few files. [Changes in few f
 
 The format, its matcher and the corrections in code that have a rule are built before this phase, in [rules-only extensions](rules-only-extensions.md).
 
-- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/`, each as it is tried in its program. Those for Windows itself are tried first, then those for Notepad++ and Visual Studio. A rule for a program that is not installed waits for the phase that has the program.
+- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/`, each as it is tried in its program. Those for Windows itself are tried first, then those for Notepad++ and Visual Studio. A rule for a program that is not installed waits for the phase that has the program, but for Office's, which are switched on, marked "Unverified" in a comment, and tried in the Office phases.
 
 Corrections in code that no rule covers yet. Each goes in the change that ships its rule, or stays with its reason:
 
@@ -97,7 +97,7 @@ Decided, and not wired into the rewrite:
 - [ ] Class `SysLink`: a SysLink control, read as a link. `nvda/source/NVDAObjects/IAccessible/__init__.py:2467`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2873 to 2874). Its name ends at the first null character, since Explorer answers a wrong length; without this, garbage follows the name (`nvda/source/NVDAObjects/IAccessible/__init__.py:2468`, issue 451).
 - [ ] Class `TaskList`: the legacy Alt+Tab task list, not presented as a focus ancestor. `nvda/source/NVDAObjects/IAccessible/__init__.py:2479`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2875 to 2876). Legacy: "Alt+Tab switcher".
 - [ ] Class `TaskListIcon`: an item of the legacy task list, read as an icon with its position. `nvda/source/NVDAObjects/IAccessible/__init__.py:2490`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2877 to 2878). Legacy: "Alt+Tab switcher".
-- [ ] Class `MenuItem`: a menu item. `nvda/source/NVDAObjects/IAccessible/__init__.py:2700`. Legacy: "Menus". An item with no name is named by the text drawn at its place, so the place converted for a scaled screen ([the screen curtain and highlight](curtain.md)) serves the name too; without this, such items in 32-bit programs, such as Dev-C++ and Balabolka, get a wrong name or none (`nvda/source/NVDAObjects/IAccessible/__init__.py:2700` and 2720, issues 19225 and 20158).
+- [ ] Class `MenuItem`: a menu item. `nvda/source/NVDAObjects/IAccessible/__init__.py:2700`. Legacy: "Menus". The name of an item that has none, from the text drawn at its place, comes with [the display model](display-model.md).
 - [ ] Class `Taskbar`: the taskbar, its focus spoken. `nvda/source/NVDAObjects/IAccessible/__init__.py:2729`. Legacy: "Menus".
 - [ ] Class `Button`: a push button. `nvda/source/NVDAObjects/IAccessible/__init__.py:2740`.
 - [ ] Class `InaccessibleListBoxItem`: a list box item whose MSAA is incomplete. `nvda/source/NVDAObjects/IAccessible/__init__.py:2748`.

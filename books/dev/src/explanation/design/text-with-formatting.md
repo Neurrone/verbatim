@@ -102,7 +102,7 @@ The outpost reads the clock before each later run and before each call of its ow
 - **The list seen as a tree.** It is to be a view that borrows the list, in which a node is a place, so that no fact is held twice. It finds a node's children and parent by counting starts and ends along the list, so that depth costs steps and never stack. What must follow reading order walks the list: speech, braille, browse mode's backward search and the comparison with what was last spoken. The tree answers a question about one control, such as what a cell contains. It comes with its first user, with unit tests of the children and the parent of each node of a nested list, and of a list 1,024 levels deep, and the extension SDK gives the same view.
 - **Speech, and the memory of what was last spoken:** [the text phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/text.md).
 - **`ReadRangeWithFormatting` and web pages through the helper:** [browse mode](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md).
-- **IAccessible2's text:** [events and objects](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/events-objects.md).
+- **IAccessible2's text:** [IAccessible2 and the injection helper](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/ia2-helper.md).
 - **Word's own formatting and controls, and Excel's:** [Word](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/office-word-outlook.md) and [Excel](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/office-excel.md). The read has not run in a real Word, which the development machine does not have.
 - **The font family,** which has no field in `Format`: it comes with the sources that give it, Java and the old Internet Explorer engine.
 

@@ -71,11 +71,11 @@ captures and troubleshooting.
   reducer](roadmap/speech-reducer.md), [the GUI](roadmap/gui.md), [changes in few
   files](roadmap/few-files.md), [rules-only
   extensions](roadmap/rules-only-extensions.md),
-  [events and objects](roadmap/events-objects.md), [text, editing and native
-  lists](roadmap/text.md), [focus and announcements](roadmap/focus.md),
-  [keys and commands](roadmap/keys.md), [extension host and
-  API](roadmap/extension-host.md), [review, navigation and
-  say-all](roadmap/review.md), [synthesizers](roadmap/synthesizers.md),
+  [events and objects](roadmap/events-objects.md), [focus and
+  announcements](roadmap/focus.md), [text, editing and native
+  lists](roadmap/text.md), [keys and commands](roadmap/keys.md), [review,
+  navigation and say-all](roadmap/review.md), [extension host and
+  API](roadmap/extension-host.md), [synthesizers](roadmap/synthesizers.md),
   [Windows built-ins and global commands](roadmap/windows-builtins.md),
   [terminals](roadmap/terminals.md), [resilience and
   security](roadmap/resilience.md), [Verbatim's own windows and everyday

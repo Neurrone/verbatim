@@ -6,7 +6,8 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ## The work
 
-- [x] Dickson has ruled on the differences from NVDA that were pending in [focus-announcement](../parity/focus-announcement.md) and [focus-events](../parity/focus-events.md). Those of a rule for one program are ruled when the rule is tried in it.
+- [x] Dickson has ruled on the differences from NVDA that were pending in [focus-announcement](../parity/focus-announcement.md) and [focus-events](../parity/focus-events.md). Those of a rule for one program are ruled when the rule is tried in it, and one waits by itself in the next item.
+- [ ] Waiting for Dickson, and holding up nothing else: "A focus read by NVDA itself that gives its focus away" ([focus events](../parity/focus-events.md)). *Recommend* keeping Verbatim's behaviour, which hands a focus on once however it was found.
 
 ### One walk for an MSAA focus
 
@@ -87,7 +88,7 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 - [x] An MSAA focus's `accFocus` asked again until it answers the same object, as NVDA's focus handling does (`nvda/source/IAccessibleHandler/__init__.py:746`).
 - [x] A run of MSAA focus events that another kind of event ends handled as NVDA's event pump does, the newest first until one is valid (`nvda/source/IAccessibleHandler/__init__.py:1064`).
 - [x] Foreground events for Program Manager and the taskbar's window dropped by class, so returning to the desktop does not say "Program Manager" (`nvda/source/IAccessibleHandler/internalWinEventHandler.py:166`).
-- [x] "selected" left unsaid on a selected UI Automation focus that is its container's only selected item (`machinery/focus/cells.rs`). An IAccessible2 object's container is its table, whose count comes with "Table cells" above.
+- [x] "selected" left unsaid on a selected UI Automation focus that is its container's only selected item (`machinery/focus/cells.rs`). An IAccessible2 object's container is its table, whose count comes with [the helper's phase](ia2-helper.md).
 - [x] A UI Automation element's read-only state taken from its text pattern's document range when it does not support `ValueIsReadOnly` (`nvda/source/NVDAObjects/UIA/__init__.py:2106`).
 - [ ] Notepad's window said again when its title changes to the file it opened, and the tab that takes a closed tab's place said.
 - [ ] A window that comes to the front with no event is announced. A program that starts behind while the user types raises its foreground and focus events then, and none when a click later brings it forward, so Verbatim says nothing and keeps the old focus, and Down says nothing until the application raises a focus event. NVDA is silent on the click too, and its Down reads a line of the window the user left. Heard live on 2026-12-25 in a Win32 edit field and Notepad; File Explorer recovers at the first arrow key. First, whether Windows gives another signal as the window arrives, such as the shell hook; if none, the keyboard hook, which already compares the front window with Core's view, can tell Core at the next key. Either is a new message to Core and speech NVDA does not have, approved if it is not difficult. Its scenario needs a real mouse click, which the end-to-end agent cannot make yet.

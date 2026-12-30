@@ -32,6 +32,6 @@ NVDA names a process from a snapshot of all processes, which opens none (`appMod
 
 Verbatim: a name is read from the opened process, so a program Windows lets it not open, such as one of the system's or of another account's, has only the rules for every program (`program` in `verbatim_reader_rules::answers::windows`).
 
-What users hear: nothing yet, since no rule ships; later, such a program without its own rules.
+What users hear: in such a program, what the rules for that program alone correct is said uncorrected, where NVDA's application module for it still applies. By source: no such program has been heard.
 
 **Pending** (Claude, 2026-12-29).

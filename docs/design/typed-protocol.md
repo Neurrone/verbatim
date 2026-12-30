@@ -4,6 +4,8 @@ The walk kinds by which Core asks a reader to walk an object tree, each one roun
 
 Built: the typed references, subjects, read sets and tells, and the first walk kinds: `PathFrom::Raw` with the five `StepMove`s and `NamedChild`, `Ancestors::Raw` with every `UpBy`, `Subtree::Raw` and `Subtree::Uia` with their resumes, and `UiaControllerFor`, with the dialog text (site 4). Their types and rules are in [`verbatim-protocol`'s walk module](../../crates/deterministic/verbatim-protocol/src/peer/walk.rs), whose docs win where this design differs; the protocol's rules are in [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md). The rest of this document is the design of the kinds still to build, each built by the roadmap item that names its site (section 2's last table).
 
+Dickson approved these walks on 2026-12-11, so an item that builds one asks nothing more of him.
+
 ## 1. The walk kinds
 
 ### 1.1 Which kind a walk uses
@@ -246,9 +248,9 @@ The first build carried: the typed references (`crates/deterministic/verbatim-pr
 | `DocumentOrder`, `ChildAt` | 34 | `UIAWebTreeInterceptor` (`docs/roadmap/browse.md`) | 1.5 |
 | `UiaNormalize`, `UiaFind`, `UiaWalker::Where`, `UiaCondition` on the wire, `Ancestors::Uia` | 28, 29, 34, 36 | `UIAWebTreeInterceptor`, `UIAWebTextInfo`; the selection in a list the focus controls (`docs/roadmap/focus.md`) | 1.2, 1.5 |
 | `Relation::Container`, and the membership walk by `UpBy::Container` | 31 | `event_gainFocus` on browse mode | 1.5 |
-| `MsaaRelated` | 9 | `Groupbox` (`docs/roadmap/focus.md`) | 1.5 |
+| `MsaaRelated` | 9 | `Groupbox` (`docs/roadmap/events-objects.md`) | 1.5 |
 | `WalkOrder::Breadth` | 36 | VS Code's module (`docs/roadmap/browse.md`) | 1.2 |
-| `Child(i)`, `LabelledBy`, `ActiveChild`, `Flow`, the three IAccessible2 kinds, the Mozilla parent fallback | 18, 32, A2, A5 | LibreOffice's document (`docs/roadmap/office-second-set.md`), `RowWithFakeNavigation`, Mozilla, the IAccessible2 items | 1.5 |
+| `Child(i)`, `LabelledBy`, `ActiveChild`, `Flow`, the three IAccessible2 kinds, the Mozilla parent fallback | 18, 32, A2, A5 | LibreOffice's document (`docs/roadmap/office-second-set.md`), `RowWithFakeNavigation` (`docs/roadmap/text.md`), Mozilla, the IAccessible2 items | 1.5 |
 | `UiaControllerFor`'s first selected item | Excel (`NVDAObjects/UIA/excel.py` 430) | the Excel item (`docs/roadmap/office-second-set.md`) | today's `Related(FirstSelectedItem)` has no caller; it returns as a UI Automation element-valued property |
 
 ## 3. Example

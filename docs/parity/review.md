@@ -40,14 +40,6 @@ What users hear: from the second column of a table in Notepad, NVDA's next line 
 
 **Approved**.
 
-### Select then copy from the review cursor
-
-NVDA has no message of its own for a second press of its select then copy command with the navigator in another object than the start marker.
-
-Verbatim: with the navigator in another object than the marker, Verbatim+F10 says "No start marker set" and keeps the marker, so back in the marker's object it selects from it.
-
-**Approved**.
-
 ### Object activation
 
 NVDA's `getActionName` fetches a UI Automation element's Invoke pattern inside a bare `except` (`globalCommands.py` 1889 to 1892, `NVDAObjects/UIA/__init__.py` 2381 to 2386), and a failed fetch is not cached (1653 to 1663), so `doAction` fetches it again (2389 to 2392). An Invoke fetch that times out once and then answers is said "invoke" and invoked.

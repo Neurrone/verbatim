@@ -192,9 +192,9 @@ Verbatim takes the carriage return and its line feed as one character ("Text is 
 
 NVDA says the character now at the caret after Delete (`editableText.py` 329 to 345), and a character typed in an edit field (`NVDAObjects/__init__.py` 1256 and 1257), and then that the selection went: Delete over "abcde" of "abcdefghij" says "f", "selection removed", and "x" typed over a selection says "x", "selection removed".
 
-Verbatim says "selection removed" alone for both (`selecting_text`), since neither the Delete key's speech nor the typed character's is built. Both are on the roadmap ([text](../roadmap/text.md), `EditableText.caret_deleteCharacter` and `EditableTextBase.event_typedCharacter`).
+Verbatim says "selection removed" alone for both (`selecting_text`), since neither the Delete key's speech nor the typed character's is built. Both are on the roadmap (`EditableText.caret_deleteCharacter` in [text](../roadmap/text.md), and `EditableTextBase.event_typedCharacter` in [keys](../roadmap/keys.md)).
 
-**Approved** (Dickson, 2026-12-25), temporary: until `EditableText.caret_deleteCharacter` and `EditableTextBase.event_typedCharacter` are built ([text and editing](../roadmap/text.md)).
+**Approved** (Dickson, 2026-12-25), temporary: until `EditableText.caret_deleteCharacter` and `EditableTextBase.event_typedCharacter` are built.
 
 ### A line break inside a selection's text
 

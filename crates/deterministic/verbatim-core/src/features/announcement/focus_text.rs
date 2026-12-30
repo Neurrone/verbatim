@@ -29,8 +29,8 @@ pub(crate) fn is_blank(text: &str) -> bool {
 /// selection, and for a line its text, or "blank" when `isBlank` holds, as
 /// `getTextInfoSpeech` says a line for the reason of the caret (1936 to
 /// 1940).
-// TODO(port): the placeholder before an empty text's line (834 to 848),
-// pending in `docs/parity/focus-announcement.md`, "Focus announcement content and property order".
+// TODO(port): the placeholder before an empty text's line (834 to 848), which only
+// web fields have (`docs/parity/focus-announcement.md`, "Focus announcement content and property order").
 pub(super) fn speech(text: &FocusText) -> Span {
     match text {
         FocusText::Selected { text, characters } => {

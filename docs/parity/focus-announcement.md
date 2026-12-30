@@ -4,7 +4,7 @@ Deliberate differences in what a focus announcement contains and in what order.
 
 ### Focus announcement content and property order
 
-NVDA says an empty web field's placeholder and then "blank" (`speech/speech.py` 834 to 848). Only web fields have a placeholder (`NVDAObjects/__init__.py` 1212; `NVDAObjects/IAccessible/ia2Web.py` 183; `NVDAObjects/IAccessible/MSHTML.py` 603).
+NVDA says an empty web field's placeholder and then "blank" (`speech/speech.py` 834 to 848). Only web fields have a placeholder (`NVDAObjects/__init__.py` 1212; `NVDAObjects/IAccessible/ia2Web.py` 183; `NVDAObjects/IAccessible/MSHTML.py` 603; `NVDAObjects/UIA/web.py` 416).
 
 Verbatim: a placeholder is not read, so such a field says "blank" where its text is read.
 
@@ -119,7 +119,7 @@ Verbatim refuses the focus whatever the numbers are.
 
 What users hear: where the two numbers happen to be the same, NVDA says the list and then its item, and Verbatim the item alone. No such case has been seen, since Office is not installed where this was written.
 
-**Pending** (Claude, 2026-12-30).
+**Pending** (Claude, 2026-12-30): Dickson rules when the rule is tried in an Office program ([Word and Outlook](../roadmap/office-word-outlook.md)).
 
 ### The focused cell of Microsoft Management Console's disk view
 

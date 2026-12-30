@@ -39,7 +39,7 @@ Option B, the reader judges: Core sends a walk with two matchers, one for an una
 
 **Option A: Core judges every object in object navigation and simple review (Dickson, 2026-12-27).** Extension rules correct the control that is judged, and only Core sees the correction ([the rules](extension-rules.md), "Raw or corrected"). A reader judging raw facts would skip or stop at the wrong objects wherever a rule corrects a control: a pane that a rule calls an edit field is content, and the reader would pass it without telling Core. So option B is rejected, and the walks a reader runs return facts for Core to judge.
 
-If a measurement at the build misses the budget, 10 ms from event to speech queued, what to try is fetching several candidates in one request, each still judged by Core in order, so that a wrong guess about what to fetch costs calls and never changes what is said. A batch holds up to 16 steps, and one can start from an earlier one's result. A walk of raw siblings (`Siblings::Raw`), for long runs of hidden ones, would be a new kind of request, so Dickson's to approve then. The build measures a plain dialog, a list below five unnamed panes and a long run of hidden siblings.
+If a measurement at the build misses the budget, 10 ms from event to speech queued, what to try is fetching several candidates in one request, each still judged by Core in order, so that a wrong guess about what to fetch costs calls and never changes what is said. A batch holds up to 16 steps, and one can start from an earlier one's result. A walk of raw siblings (`Siblings::Raw`), for long runs of hidden ones, is a kind already approved ([the typed protocol](typed-protocol.md)) and not built. The build measures a plain dialog, a list below five unnamed panes and a long run of hidden siblings.
 
 ## Decisions
 
@@ -190,7 +190,7 @@ The backends' presentation classes, which NVDA chooses before `presentationType`
 | `ListviewPane` | `IAccessible/__init__.py` 2800 to 2805, map 2913 | window class `listview`, MSAA role client | content; its role becomes `List` |
 | `Titlebar` | `IAccessible/__init__.py` 756 to 757, 2778 to 2785 | MSAA object at `OBJID_TITLEBAR`, child 0 | layout; its description becomes empty |
 
-`LiveText` (`behaviors.py` 372 to 383) is content; Verbatim has no such behaviour until the terminal and live text port (`docs/roadmap/focus.md`, class `LiveText`), which adds its rule to the classification's overrides.
+`LiveText` (`behaviors.py` 372 to 383) is content; Verbatim has no such behaviour until the terminal and live text port (`docs/roadmap/terminals.md`, class `LiveText`), which adds its rule to the classification's overrides.
 
 The classification, NVDA's `presentationType` (`NVDAObjects/__init__.py` 910 to 980), in order:
 

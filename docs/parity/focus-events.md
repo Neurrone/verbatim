@@ -102,7 +102,7 @@ Verbatim: `redirect-focus` hands a focus on once however it was found. The tests
 
 What users hear: if the focus is on a pane of Qt 4 that holds a list alone as the reader starts, NVDA says the list's item and Verbatim the list. By source: not heard yet.
 
-**Pending** (Claude, 2026-12-30).
+**Pending** (Claude, 2026-12-30): Dickson rules on it by its own item of [the focus phase](../roadmap/focus.md).
 
 ### A document's focus as Acrobat's window comes to the front
 

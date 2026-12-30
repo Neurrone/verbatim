@@ -165,7 +165,7 @@ Each object's text is answered by one source in its reader, a `TextSource` (toda
 | UI Automation's text pattern, by plain calls | the outpost's UI Automation source | `UIATextInfo` (`NVDAObjects/UIA/__init__.py` 92 to 1141) | skeleton |
 | UI Automation's text pattern, by remote programs | the same steps, a run of fusable steps run as one program by `crates/verbatim-uia-rops` (books/dev/src/reference/adr/0007-the-rewrite.md, "The processes") | none: NVDA makes each call | skeleton |
 | The console host and Windows Terminal | the UI Automation source with NVDA's console range rules (`NVDAObjects/UIA/winConsoleUIA.py` 39, 130 and 450) | `ConsoleUIATextInfo`, `_WinTerminalUIATextInfo` | skeleton |
-| Edit and rich edit controls' window messages | the edit control's source | `EditTextInfo` (`NVDAObjects/window/edit.py` 166 to 668) | built for an `Edit` control's caret, selection, line, word, character, document and range (`crates/deterministic/verbatim-reader-rules/src/edit.rs`); the review phase for moves and selecting, the text phase for formatting and rich edit controls |
+| Edit and rich edit controls' window messages | the edit control's source | `EditTextInfo` (`NVDAObjects/window/edit.py` 166 to 668) | built for an `Edit` control's caret, selection, line, word, character, document and range (`crates/deterministic/verbatim-reader-rules/src/edit.rs`); the review phase for moves and selecting, the text phase for formatting; a rich edit control's messages only once a program needs them, since its object model reads it |
 | Scintilla's window messages; a rich edit control's object model | sources of their own; the object model's handle a `Backing::ObjectModel` element | `ScintillaTextInfo`, `ITextDocumentTextInfo` | text |
 | IAccessible2's text interface | a source over `IAccessibleText`, by offsets | `IA2TextTextInfo` (`NVDAObjects/IAccessible/__init__.py` 233 to 512) | events and objects |
 | An object with no text interface, MSAA or UI Automation | a source over the object's basic text, its name, value and description, by offsets | `NVDAObjectTextInfo` (`NVDAObjects/__init__.py` 54 to 79) | focus |
@@ -193,11 +193,10 @@ Built since: the edit control's source, as [Backends](#backends) says, `CompareS
 
 The phases that port the NVDA code each is for:
 
-- [Events and objects](../../roadmap/events-objects.md): IAccessible2's source.
-- [Text](../../roadmap/text.md): Scintilla's and the object model's sources; `MoveBySentence`; and formatting read in review and say-all through `ReadTextWithFormatting` ([how it works](../../../books/dev/src/explanation/design/text-with-formatting.md)), with NVDA's formatting memory, which is kept in the record of the object whose text it is ([the text phase](../../roadmap/text.md#text-with-controls-and-formatting)).
-- [Focus](../../roadmap/focus.md): the basic text's source.
+- [Text](../../roadmap/text.md): the basic text's source; Scintilla's and the object model's sources; `MoveBySentence`; and formatting read in review and say-all through `ReadTextWithFormatting` ([how it works](../../../books/dev/src/explanation/design/text-with-formatting.md)), with NVDA's formatting memory, which is kept in the record of the object whose text it is ([the text phase](../../roadmap/text.md#text-with-controls-and-formatting)).
 - [Review](../../roadmap/review.md): `Move` and `Select` by the edit control's source, `update_selection` for the copy commands, and `point_at_start` with `Locate` for the location commands.
 - [Terminals](../../roadmap/terminals.md): `Visible`, `FindText` and `ReadColours`.
+- [IAccessible2 and the injection helper](../../roadmap/ia2-helper.md): IAccessible2's source.
 
 Later phases, each deciding its step when it ports the NVDA code that needs it, Dickson's then: control fields and table units (the browse and office phases); the object at a range's start, NVDA's `NVDAObjectAtStart`, for document and screen review; a range from a screen point, for the mouse; the case-insensitive `FindText`, for browse mode's find. For the object at a range's start, the children of the first character's range are asked for before its enclosing element, and a single child is the answer; without this, review and the mouse name the paragraph and not the picture or check box in Word and Edge (`nvda/source/NVDAObjects/UIA/__init__.py:553`).
 
