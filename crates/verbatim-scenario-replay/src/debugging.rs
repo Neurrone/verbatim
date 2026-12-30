@@ -432,19 +432,4 @@ fn counted(count: u64, what: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::dated;
-
-    #[test]
-    fn a_time_is_told_as_a_date_and_a_time_to_the_second() {
-        assert_eq!(dated(0), "1 January 1970 at 00:00:00 UTC");
-        assert_eq!(
-            dated(951_786_123_999_999),
-            "29 February 2000 at 01:02:03 UTC"
-        );
-        assert_eq!(
-            dated(1_798_317_381_000_000),
-            "26 December 2026 at 20:36:21 UTC"
-        );
-    }
-}
+pub(crate) mod tests;

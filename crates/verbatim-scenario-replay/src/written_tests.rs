@@ -405,6 +405,25 @@ fn each_line_broken_fails_the_check_for_its_own_reason() {
     }
 }
 
+/// The lines that are only told for debugging ([`crate::debugging`]) fail nothing.
+#[test]
+fn what_is_told_for_debugging_fails_nothing() {
+    let mut logs = run();
+    broken(&mut logs[0], |line| {
+        matches!(line.kind, Kind::Stopped(_)).then(|| {
+            let kinds = crate::debugging::tests::kinds();
+            let kinds = kinds.into_iter().chain([line.kind.clone()]);
+            kinds
+                .map(|kind| Line {
+                    kind,
+                    ..line.clone()
+                })
+                .collect()
+        })
+    });
+    assert_eq!(failures(logs), Vec::<String>::new());
+}
+
 /// A reader whose log lacks its start is not run, and fails the check of a run the
 /// rest of which replays the same.
 #[test]

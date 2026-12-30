@@ -20,7 +20,7 @@ use verbatim_recording::recorder::Registered;
 use verbatim_recording::threads;
 
 use super::read_back::Waking;
-use super::stop_tests::{first_table, with_no_file};
+use super::stop_tests::{core_over, first_table, with_no_file};
 use super::{Core, Started, State, Stopped};
 use crate::judge::Judge;
 use crate::recording::Process;
@@ -146,16 +146,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         ))
     };
     for written in [None, Some(message())] {
-        let (world, judge) = world_over(Rc::clone(&process));
-        let started = with_no_file();
-        let from = (super::From::Start, false);
-        let mut core = Core::holding(
-            (id, thread),
-            world,
-            started,
-            from,
-            Ok(super::Held::nothing()),
-        );
+        let (mut core, judge) = core_over((id, thread), Rc::clone(&process), with_no_file());
         let taken = core.shell.read_back(&take, written);
         assert!(
             matches!(&taken, Some(Waking::Undecoded(frame)) if frame.generation == generation),
@@ -211,16 +202,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
         .find_map(|line| crate::recording::taken(&line.kind));
     let take = take.unwrap().clone();
     for (written, expected) in [(None, 1), (Some(message(2)), 2)] {
-        let (world, judge) = world_over(Rc::clone(&process));
-        let started = with_no_file();
-        let from = (super::From::Start, false);
-        let mut core = Core::holding(
-            (id, thread),
-            world,
-            started,
-            from,
-            Ok(super::Held::nothing()),
-        );
+        let (mut core, judge) = core_over((id, thread), Rc::clone(&process), with_no_file());
         core.shell.launched(generation, child);
         let taken = core.shell.read_back(&take, written);
         let Some(Waking::Message(of, taken)) = taken else {
@@ -261,16 +243,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
     first_table(memory.recorder);
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
-    let (world, judge) = world_over(process);
-    let started = with_no_file();
-    let from = (super::From::Start, false);
-    let mut core = Core::holding(
-        (id, thread),
-        world,
-        started,
-        from,
-        Ok(super::Held::nothing()),
-    );
+    let (mut core, judge) = core_over((id, thread), process, with_no_file());
     let (stepped, unfinished) = (listener_pipe(&core), listener_pipe(&core));
 
     // As `serve::steps` makes a step: its view is published, then its

@@ -380,15 +380,33 @@ pub fn no_longer_awaiting(list: &str, scenario: &str) -> String {
 mod tests {
     use super::*;
 
-    /// A test finds the folder of a scenario that exists.
-    #[test]
-    fn a_scenarios_folder_is_found() {
-        assert!(scenario_folder("focus/scenarios/notepad_keys").is_dir());
-    }
-
     #[test]
     #[should_panic(expected = "no scenario")]
     fn a_scenario_that_does_not_exist_is_refused() {
         scenario_folder("focus/scenarios/no_such_scenario");
+    }
+
+    /// Keeping a scenario's recording takes its own line from the awaiting
+    /// list, and no other.
+    #[test]
+    fn a_kept_scenario_no_longer_awaits_its_recording() {
+        let list = "# menu\nmenu: not recorded\nmenu_exit: after menu\n";
+        assert_eq!(
+            no_longer_awaiting(list, "menu"),
+            "# menu\nmenu_exit: after menu\n"
+        );
+    }
+
+    /// Each line of the committed list that is no comment names a scenario and
+    /// why it waits.
+    #[test]
+    fn the_awaiting_list_reads_names_and_reasons_without_its_comments() {
+        assert_eq!(awaited("# a: b"), None);
+        assert_eq!(awaited(" "), None);
+        assert_eq!(awaited("a: b: c"), Some(("a", "b: c")));
+        assert_eq!(awaited("a"), Some(("a", "")));
+        for (name, why) in AWAITING.lines().filter_map(awaited) {
+            assert!(!name.contains(' ') && !why.is_empty(), "{name}: {why}");
+        }
     }
 }

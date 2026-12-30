@@ -165,11 +165,11 @@ fn differences(
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU64;
+    use std::num::{NonZeroU32, NonZeroU64};
 
     use verbatim_recording::ids::LogId;
     use verbatim_recording::line::{Gap, Kind};
-    use verbatim_recording::load::Log;
+    use verbatim_recording::memory::Memory;
     use verbatim_test_temp::TempFolder;
 
     use super::*;
@@ -209,13 +209,14 @@ mod tests {
 
     #[test]
     fn a_recording_that_lost_lines_is_not_alike_and_says_so() {
-        let Some(path) = committed("focus/scenarios/theme_sounds") else {
-            return;
+        let id = LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
         };
-        let whole = load(&path).unwrap();
+        let logs = vec![Memory::start(id).unwrap().log().unwrap()];
+        let whole = Folder { logs };
         let mut gapped = whole.clone();
-        let is_core = |log: &&mut Log| matches!(log.id, LogId::Core { .. });
-        let core = gapped.logs.iter_mut().find(is_core).unwrap();
+        let core = &mut gapped.logs[0];
         let mut gap = core.lines.last().unwrap().clone();
         gap.line.kind = Kind::Gap(Gap {
             lost: NonZeroU64::new(3).unwrap(),

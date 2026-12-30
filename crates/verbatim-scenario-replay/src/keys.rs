@@ -313,7 +313,7 @@ fn same<T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use verbatim_config::{KeysChoice, Settings};
+    use verbatim_config::Settings;
     use verbatim_core_shell_logic::start::KeysStart;
     use verbatim_input::{FromHook, GestureMap, HookRules};
     use verbatim_model::ModifierKeys;
@@ -410,31 +410,6 @@ pub(crate) mod tests {
         assert_eq!(given(0x100, tag, &undecided, true), Ok(()));
         assert!(given(0x100, tag, &undecided, false).is_err());
         assert_eq!(given(0x104, tag, &swallowed, false), Ok(()));
-    }
-
-    /// Whether a key was pressed is its message's to say, as it is live, and not
-    /// its flags'.
-    #[test]
-    fn a_press_is_told_by_its_message() {
-        let mut record: KeyRecord = serde_json::from_str(HELD_KEYS[0]).unwrap();
-        record.message = 0x101;
-        assert!(keys_as(&Settings::default()).decide(&record).is_err());
-    }
-
-    /// The hook decides by the settings Core read: with Caps Lock the
-    /// only Verbatim key, the recorded swallowing of Insert is not what it decides.
-    #[test]
-    fn a_key_is_decided_by_the_recorded_settings() {
-        let mut settings = Settings::default();
-        let caps_lock = ModifierKeys::new(true, false, false).unwrap();
-        settings.verbatim_keys.keys = KeysChoice::Chosen(caps_lock);
-        let mut keys = keys_as(&settings);
-        let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
-        let decided = keys.decide(&insert(1, CoreReading::Waiting, &swallowed));
-        assert!(
-            decided.as_ref().is_err_and(|why| why.contains("decided")),
-            "{decided:?}"
-        );
     }
 
     /// A key whose record holds a read of the window in front, which its view

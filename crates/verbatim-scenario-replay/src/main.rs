@@ -456,13 +456,22 @@ fn failures(dump: &DumpChecked, asks: Asks) -> Vec<String> {
 fn printed(name: &str, outcome: Result<Listed, String>) -> bool {
     match outcome {
         Ok(Listed {
-            departures, notes, ..
+            departures,
+            notes,
+            restores,
+            ..
         }) => {
             println!(
                 "{name}: same speech, no miss, {} departures, {} notes",
                 departures.len(),
                 notes.len()
             );
+            // None of Core is no failure here: one that ends in its first turns, as a crash
+            // at its start leaves it, has no quiet turn to be restored at. A scenario
+            // that ends `check dump` asks for one ([`DumpChecked::unshown`]).
+            if let Some(Restores { core, .. }) = restores {
+                println!("{name}: the checkpoint check restored Core {core} times");
+            }
             for departure in &departures {
                 println!("  {departure}");
             }
@@ -690,6 +699,10 @@ fn every<'a>(
 }
 
 #[cfg(test)]
+#[path = "../tests/integration/idle.rs"]
+mod idle;
+
+#[cfg(test)]
 mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
     use std::path::PathBuf;
@@ -697,7 +710,6 @@ mod tests {
     use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_scenario::files::Found;
     use verbatim_scenario::scenario::Scenario;
-    use verbatim_scenario_replay::checks::Restores;
     use verbatim_scenario_replay::dump::{NotRun, PassedOver, WhyNotRun, WhyPassedOver};
     use verbatim_scenario_replay::whole::{Checked, Checks, DumpChecked, Listed};
     use verbatim_test_temp::TempFolder;
@@ -712,6 +724,23 @@ mod tests {
             .unwrap(),
             beside: PathBuf::new(),
         })
+    }
+
+    /// A recording that replays the same passes opened by its path, and fails as a
+    /// scenario's that says otherwise than its snapshot: here it has none.
+    #[test]
+    fn a_scenarios_recording_is_held_to_its_snapshot() {
+        let folder = TempFolder::new("snapshot");
+        let [found, _] = found().map(|found| Found {
+            beside: folder.path().to_path_buf(),
+            ..found
+        });
+        let path = super::idle::idle(folder.path(), false);
+        let opened = super::Recorded::Opened(path.clone());
+        assert!(super::replayed(&opened, Checks::Plain));
+        let found = &found;
+        let of_scenario = super::Recorded::Scenario { found, path };
+        assert!(!super::replayed(&of_scenario, Checks::Plain));
     }
 
     /// The line of [`found`]'s second scenario on the awaiting list.
@@ -769,17 +798,6 @@ mod tests {
         assert!(parse(&["a", "f", "--to", "g"]).is_err());
     }
 
-    /// Keeping a scenario's recording takes its own line from the awaiting
-    /// list, and no other.
-    #[test]
-    fn a_kept_scenario_no_longer_awaits_its_recording() {
-        let list = "# menu\nmenu: not recorded\nmenu_exit: after menu\n";
-        assert_eq!(
-            super::no_longer_awaiting(list, "menu"),
-            "# menu\nmenu_exit: after menu\n"
-        );
-    }
-
     /// A scenario with a recording is replayed and one on the awaiting
     /// list is reported; one with none off the list, one listed with a
     /// recording, and a listed name that is no scenario or has no reason each
@@ -828,6 +846,8 @@ mod tests {
         );
         assert_eq!(chosen.awaiting[0].1, "not recorded");
         assert!(chosen.passed(0, true) && !chosen.passed(0, false));
+        // One replay that differs fails the run, of every scenario or of those named.
+        assert!(!chosen.passed(1, true) && !chosen.passed(1, false));
         let refused = super::by_name(&found, &names, &[]).unwrap_err();
         assert!(refused.contains("waiting has no recording"), "{refused}");
     }
@@ -853,7 +873,7 @@ mod tests {
                     departures: Vec::new(),
                     notes: Vec::new(),
                     utterances: 4,
-                    restores: Some(Restores {
+                    restores: Some(super::Restores {
                         core: 3,
                         speech: 2,
                         readers: 1,
@@ -928,18 +948,5 @@ mod tests {
             chosen.replay[0].again().unwrap(),
             "record it again with: cargo xtask e2e recorded --keep-recording"
         );
-    }
-
-    /// Each line of the committed list that is no comment names a scenario and
-    /// why it waits.
-    #[test]
-    fn the_awaiting_list_reads_names_and_reasons_without_its_comments() {
-        assert_eq!(super::awaited("# a: b"), None);
-        assert_eq!(super::awaited(" "), None);
-        assert_eq!(super::awaited("a: b: c"), Some(("a", "b: c")));
-        assert_eq!(super::awaited("a"), Some(("a", "")));
-        for (name, why) in super::AWAITING.lines().filter_map(super::awaited) {
-            assert!(!name.contains(' ') && !why.is_empty(), "{name}: {why}");
-        }
     }
 }

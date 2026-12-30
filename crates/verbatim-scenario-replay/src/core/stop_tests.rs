@@ -15,7 +15,7 @@ use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
-use verbatim_recording::ids::{LogId, ReaderRole};
+use verbatim_recording::ids::{LogId, ReaderRole, ThreadNo};
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Recorder;
@@ -92,12 +92,31 @@ pub(super) fn running_from(
     went_on: bool,
     write: impl FnOnce(&'static Recorder) + Send,
 ) -> (Core, Rc<RefCell<Judge>>) {
-    running_in(&Memory::start(CORE).unwrap(), went_on, write)
+    running_in(
+        &Memory::start(CORE).unwrap(),
+        with_no_file(),
+        went_on,
+        write,
+    )
 }
 
-/// [`running_from`], the log in `memory`.
+/// Core, whose log and thread `ids` name, over `process` and with no processes to
+/// ignore, `started` and its reducer not yet running; and its judge.
+pub(super) fn core_over(
+    ids: (LogId, ThreadNo),
+    process: impl Into<Rc<Process>>,
+    started: Started,
+) -> (Core, Rc<RefCell<Judge>>) {
+    let (world, judge) = world_over(process);
+    let from = (From::Start, false);
+    let core = Core::holding(ids, world, started, from, Ok(super::Held::nothing()));
+    (core, judge)
+}
+
+/// [`running_from`], the log in `memory`, of a Core that `started` so.
 pub(super) fn running_in(
     memory: &Memory,
+    started: Started,
     went_on: bool,
     write: impl FnOnce(&'static Recorder) + Send,
 ) -> (Core, Rc<RefCell<Judge>>) {
@@ -114,16 +133,7 @@ pub(super) fn running_in(
     });
     let process = Process::of(memory.log().unwrap());
     let thread = process.named(threads::CORE).unwrap();
-    let (world, judge) = world_over(process);
-    let started = with_no_file();
-    let from = (From::Start, false);
-    let mut core = Core::holding(
-        (CORE, thread),
-        world,
-        started,
-        from,
-        Ok(super::Held::nothing()),
-    );
+    let (mut core, judge) = core_over((CORE, thread), process, started);
     core.shell.launched(GENERATION, CHILD);
     core.state = State::Running(Box::new(Reducer::new(Time(0), ReducerStart::of_test())));
     (core, judge)
@@ -144,7 +154,7 @@ fn wake(core: &mut Core) {
 
 /// A read Core's turn lacks is a note only where that turn is its thread's
 /// last, whether a dump's cut, a kill or a crash ended it, and nothing recorded
-/// is still ahead of it.
+/// is still ahead of it. It stops Core there, whichever it is.
 #[test]
 fn a_read_past_cores_last_line_is_a_note() {
     for (went_on, ahead) in [(false, false), (true, false), (false, true)] {
@@ -159,6 +169,8 @@ fn a_read_past_cores_last_line_is_a_note() {
         });
         closed(&mut core);
         wake(&mut core);
+        // Nothing is stepped on the read it lacks.
+        assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
         let judge = judge.borrow();
         let listed = usize::from(went_on || ahead);
         assert_eq!(
@@ -371,24 +383,6 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
 fn taken(recorder: &Recorder, item: serde_json::Value) {
     let sent = recorder.send(Route::CoreInbox, item);
     recorder.take(sent);
-}
-
-/// A closing child's exit whose code the recording does not hold stops Core there:
-/// the read's miss is listed once, and nothing is stepped on it.
-#[test]
-fn an_exit_whose_code_the_recording_lacks_stops_core() {
-    let (mut core, judge) = running(|recorder| {
-        taken(recorder, serde_json::json!({ "Exited": 1 }));
-    });
-    closed(&mut core);
-    wake(&mut core);
-    assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
-    assert_eq!(
-        judge.borrow().misses.len(),
-        1,
-        "{:?}",
-        judge.borrow().misses
-    );
 }
 
 /// The end of a child whose pipe the recorded Core closed and the replayed

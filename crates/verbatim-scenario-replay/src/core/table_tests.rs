@@ -25,9 +25,12 @@ use verbatim_recording::recorder::{
 use verbatim_windows_calls::api::route::Route;
 
 use super::Core;
-use super::stop_tests::{CORE, first_table, running_from, running_in};
+use super::Started;
+use super::stop_tests::{CORE, first_table, running_from, running_in, with_no_file};
 use crate::judge::{Judge, Note};
 use crate::keys::tests::insert;
+use verbatim_config::Loaded;
+use verbatim_core_shell_logic::start::KeysStart;
 
 const MENU: &str = "kb:v+verbatim";
 
@@ -83,6 +86,11 @@ fn replayed(
         let applied = core.shell.apply(effect, Time(0), &core.turns, &mut inline);
         assert!(applied.is_ok() && inline.is_empty());
     }
+    (decide_keys(core), judge)
+}
+
+/// `core`, every recorded key decided.
+fn decide_keys(mut core: Core) -> Core {
     let keys: Vec<usize> = {
         let world = core.world().borrow();
         let lines = world.process().lines.iter().enumerate();
@@ -94,7 +102,7 @@ fn replayed(
     for place in keys {
         core.woken(place, &mut BTreeMap::new(), &mut BTreeMap::new());
     }
-    (core, judge)
+    core
 }
 
 /// A recording made before Core had a command replays with no miss, noting the
@@ -131,6 +139,10 @@ fn a_recorded_configuration_that_differs_is_a_note_naming_it() {
     let settings = verbatim_config::Settings::default();
     let table = HookTable::first(hook_rules(&settings));
     let whole = serde_json::json!({ "HookTable": table });
+    // Each field of it, with the value this build has.
+    let fields = whole["HookTable"]["config"].as_object().unwrap().iter();
+    let fields = fields.map(|(name, now)| format!("config {name} not recorded, now {now}"));
+    let unrecorded = fields.collect::<Vec<_>>().join("; ");
     let edited = |edit: fn(&mut serde_json::Map<String, serde_json::Value>)| {
         let mut line = whole.clone();
         edit(line["HookTable"].as_object_mut().unwrap());
@@ -149,15 +161,7 @@ fn a_recorded_configuration_that_differs_is_a_note_naming_it() {
             edited(|table| table["config"]["gone"] = 1.into()),
             "config gone removed, 1",
         ),
-        (
-            edited(|table| drop(table.remove("config"))),
-            "config interrupt_for_characters not recorded, now true; \
-             config interrupt_for_enter not recorded, now true; \
-             config keys not recorded, now \
-             {\"caps_lock\":false,\"insert\":true,\"numpad_insert\":true}; \
-             config multi_press_timeout_us not recorded, now 500000; \
-             config share_modifier not recorded, now false",
-        ),
+        (edited(|table| drop(table.remove("config"))), &unrecorded),
     ] {
         let write = |recorder: &'static Recorder| {
             recorder.send(Route::CoreToHook, line);
@@ -288,7 +292,7 @@ fn a_core_restored_after_a_second_table_numbers_its_next_one_third() {
     };
     let window = Window::Bytes(NonZeroU64::new(1 << 10).unwrap());
     let memory = Memory::windowed(CORE, window).unwrap();
-    let (mut core, judge) = running_in(&memory, true, write);
+    let (mut core, judge) = running_in(&memory, with_no_file(), true, write);
     let root = {
         let world = core.world().borrow();
         let mut lines = world.process().lines.iter();
@@ -321,5 +325,37 @@ fn an_empty_table_is_noted_as_every_gesture_removed() {
     assert!(
         said.ends_with(": kb:a removed, held; kb:b removed, swallowed"),
         "{said}"
+    );
+}
+
+/// The hook decides by the settings Core read at its start: with Caps Lock the only
+/// Verbatim key, Insert reaches the application, and a recording by which it was
+/// swallowed departs.
+#[test]
+fn a_key_is_decided_by_the_recorded_settings() {
+    let file = b"[verbatim_keys]\ncaps_lock = true\ninsert = false\nnumpad_insert = false\n";
+    let begins = || Loaded::of(std::path::Path::new(""), Ok(file.to_vec())).begins();
+    let decided = |decided: serde_json::Value| {
+        let write = |recorder: &'static Recorder| {
+            let start = Carrier::<carrier::Start>::of(recorder);
+            let _ = KeysStart::new(begins().settings()).tell(&start);
+            let press = insert(1, CoreReading::Waiting, &decided);
+            Carrier::<carrier::Keys>::of(recorder).key(|| Ok(press));
+        };
+        let started = Started {
+            begins: begins(),
+            ..with_no_file()
+        };
+        let memory = Memory::start(CORE).unwrap();
+        let (core, judge) = running_in(&memory, started, true, write);
+        decide_keys(core);
+        judge.borrow().clone()
+    };
+    let passed = decided(serde_json::json!({"decision": "pass", "act": "reaches"}));
+    assert_eq!(passed, Judge::default());
+    let swallowed = decided(serde_json::json!({"decision": "swallow", "act": "swallowed"}));
+    assert!(
+        matches!(swallowed.misses.as_slice(), [miss] if miss.contains("decided otherwise")),
+        "{swallowed:?}"
     );
 }
