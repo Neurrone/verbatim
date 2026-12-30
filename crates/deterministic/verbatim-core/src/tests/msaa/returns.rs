@@ -9,8 +9,8 @@ use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, ListenerTell, Outcome, ProcessKey, ReaderTold, ReaderUiaFocusTell,
-    fixtures,
+    AppFailure, EventKind, FromListener, ListenerTell, Outcome, ProcessKey, ReaderTold,
+    ReaderUiaFocusTell, fixtures,
 };
 
 use super::items::{SAID, focused_as, item};
@@ -24,6 +24,11 @@ use crate::tests::rig::{Did, Rig};
 use crate::tests::startup::{FAKE, READS, RETURN, answered, back, menu_ends, program};
 use crate::tests::{APP, OTHER};
 use crate::{Defect, Input, Peer, WindowRead, WorkDone};
+
+/// The refusal of a focus that a child window of an SDM window reports.
+const SDM: &str = "backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\nchild-id = 0\n\
+                   parent-window-class.prefix = \"bosa_sdm\"\n\
+                   not.raw-window-class.prefix = \"bosa_sdm\"";
 
 /// What is tried between the item's two focuses.
 type Tried = fn(&mut Rig);
@@ -56,6 +61,12 @@ fn told(rig: &mut Rig, kind: EventKind, read: Option<WindowRead>) -> Did {
 #[track_caller]
 fn told_on(rig: &mut Rig, tell: ListenerTell, read: Option<WindowRead>) -> Did {
     let heard = rig.heard(tell);
+    read_as(rig, heard, read)
+}
+
+/// The same, once the telling did `heard`.
+#[track_caller]
+fn read_as(rig: &mut Rig, heard: Did, read: Option<WindowRead>) -> Did {
     let asked = rig.pumped(heard);
     assert_eq!(asked, [reads(&[WINDOW])]);
     let work = rig.work.expect("the window's acceptance was asked");
@@ -280,10 +291,12 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
             facts.parent = Some(fixtures::raw_window("bosa_sdm_msword"));
             let program = crate::tests::rig::named(ProcessKey::Run(APP.run()));
             let inside = crate::tests::rig::found(facts, program);
-            let itself = win(EventKind::MsaaFocus, client(0));
-            told_on(rig, itself, Some(inside)).nothing();
+            let rules = crate::tests::rules::begin_with(rig, SDM);
+            let tell = Box::new(win(EventKind::MsaaFocus, client(0)));
+            let heard = rig.tells(FromListener::Event { rules, tell });
+            read_as(rig, heard, Some(inside)).nothing();
         },
-        "refused Sdm",
+        "refused RuleByEvent",
         Return::Unsaid,
     ),
     (

@@ -167,8 +167,9 @@ impl LoadedModules {
         }
     }
 
-    /// Logs how many modules and rules loaded, and each reason that refused
-    /// another.
+    /// Logs how many modules and rules loaded, each refusal that the listener
+    /// judges, every other rule on an event being Core's, and each reason that
+    /// refused a module.
     pub fn log(&self) {
         let modules = match self.listed() {
             Ok(modules) => modules,
@@ -188,6 +189,14 @@ impl LoadedModules {
                 Ok(good) => {
                     loaded = loaded.saturating_add(1);
                     rules = rules.saturating_add(good.module().rule_count());
+                    for refusal in &good.module().refusals {
+                        verbatim_log::debug!(
+                            Category::General,
+                            module = read.folder(),
+                            rule = refusal.id.as_str(),
+                            "the listener judges this refusal, before Core hears of the event"
+                        );
+                    }
                 }
                 Err(refusals) => {
                     for refusal in refusals {

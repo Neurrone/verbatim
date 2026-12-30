@@ -3,18 +3,18 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::Role;
 use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::RawWindow;
+use verbatim_model::{NotificationKind, NotificationProcessing, Role};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::{
-    AppName, EventKind, FromListener, ListenerTell, NodeApi, NodeWindow, ProcessKey, Program,
-    ProgramOf, PropertyRead, PropertySet as _, ReaderUiaFocusTell, fixtures,
+    AppName, EventKind, FromListener, ListenerTell, NoAnswer, NodeApi, NodeWindow, ProcessKey,
+    Program, ProgramOf, PropertyRead, PropertySet as _, ReaderUiaFocusTell, UiaEvent, fixtures,
 };
 use verbatim_rule_types::{
-    Applications, FurtherFact, Matcher, Module, ModuleName, OneOrMore, OrMissing, ProgramName,
-    Rule, RuleId, RulesGeneration, RulesInUse, WindowFact, WindowRule,
+    Applications, FurtherFact, Matcher, Module, ModuleName, OneOrMore, OrMissing, Origin,
+    ProgramName, Rule, RuleId, RulesGeneration, RulesInUse, WindowFact, WindowRule,
 };
 
 use super::rig::{Rig, module_of, named};
@@ -417,5 +417,269 @@ fn the_focus_is_judged_by_the_control_id_of_its_own_window() {
         let target = rig.reducer.core().queue.last_focus().caret_target();
         let caret = target.and_then(|(caret, _)| caret.judged());
         assert_eq!(caret, judged, "window {window} of id {own}");
+    }
+}
+
+/// The rules of `origin` whose one, `refused`, refuses what `matched` says, written
+/// after its id, of the programs `applications`.
+fn refusal(applications: &str, matched: &str, origin: Origin) -> Module {
+    let text = format!(
+        "applications = {applications}\n[[event-rules]]\nid = \"refused\"\n{matched}\n\
+         [event-rules.action]\nevent = \"refuse\""
+    );
+    let loaded = verbatim_extension_rules::load(&text, origin, &crate::Core::supported());
+    let loaded = loaded.unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
+    loaded.held(origin).0
+}
+
+/// Begins the generation of that rule for every program, an installed module's, so
+/// that Core judges it whatever it names.
+pub(super) fn begin_with(rig: &mut Rig, matched: &str) -> RulesGeneration {
+    begin_module(rig, refusal("\"any\"", matched, Origin::Installed))
+}
+
+fn begin_module(rig: &mut Rig, module: Module) -> RulesGeneration {
+    let name = ModuleName::new("test").expect("a module's name");
+    let modules = BTreeMap::from([(name, std::sync::Arc::new(module))]);
+    rig.read(|core| core.rules.begin(modules).expect("a generation").number())
+}
+
+/// What the rig's last event came to, told by `tell` as judged by `module`'s rule:
+/// whether that refused it, when both lines are on its trace and the last queued
+/// focus is what it was.
+fn is_refused(module: Module, tell: ListenerTell) -> bool {
+    let mut rig = Rig::listening_with(&[APP]);
+    super::drain::msaa_focus_committed(&mut rig);
+    let rules = begin_module(&mut rig, module);
+    rig.decided();
+    rig.logged.clear();
+    let queued = |rig: &mut Rig| rig.read(|core| format!("{:?}", core.queue.last_focus()));
+    let before = queued(&mut rig);
+    let tell = Box::new(tell);
+    let did = rig.tells(FromListener::Event { rules, tell });
+    let mut did = rig.pumped(did).all();
+    if did == [super::drain::reads(&[9])] {
+        let mut facts = super::drain::under_top(9);
+        facts.window.raw = RawWindow {
+            control_id: 7,
+            ..fixtures::raw_window("Grid")
+        };
+        facts.parent = Some(fixtures::raw_window("Bar"));
+        facts.root.raw = fixtures::raw_window("Top");
+        did = rig.accepts([facts]).all();
+    }
+    let decided = rig.decided();
+    if !decided.contains(&"refused RuleByEvent".to_owned()) {
+        assert!(!decided.iter().any(|line| line.starts_with("by ")));
+        return false;
+    }
+    assert_eq!(
+        decided,
+        ["by test refused Word(Refuse)", "refused RuleByEvent"]
+    );
+    assert_eq!(did, [""; 0]);
+    let told = rig.told.last().copied();
+    assert!(rig.logged.iter().all(|(trace, _)| *trace == told));
+    assert_eq!(queued(&mut rig), before);
+    true
+}
+
+/// Core judges a refusal by each fact that an MSAA event brings: of a focus, which
+/// joins at once, and of a change, which waits. One that names another kind or
+/// another program refuses nothing.
+#[test]
+fn an_msaa_event_is_refused_by_what_it_brought() {
+    let judged = |of: (EventKind, &str), ids, applications: &str, matched: &str| {
+        let matched = format!(
+            "backend = \"msaa\"\n[event-rules.match]\nkind = \"{}\"\n{matched}",
+            of.1
+        );
+        let module = refusal(applications, &matched, Origin::Installed);
+        is_refused(module, win(of.0, ids))
+    };
+    let app = "[\"app40\"]";
+    let numbered = verbatim_model::objects::MsaaIds {
+        object: 3,
+        child: 2,
+        ..super::msaa::client(0)
+    };
+    let kinds = [
+        (EventKind::MsaaFocus, "focus"),
+        (EventKind::ValueChange, "value-change"),
+    ];
+    for of in kinds {
+        for (matched, wanted) in [
+            ("raw-window-class = \"Grid\"", true),
+            ("raw-window-class = \"List\"", false),
+            ("window-class = \"Grid\"", true),
+            ("parent-window-class = \"Bar\"", true),
+            ("parent-window-class.missing = true", false),
+            ("top-level-window-class = \"Top\"", true),
+            ("window-control-id = 7", true),
+            ("window-control-id = 8", false),
+            ("object-id = 3\nchild-id = 2", true),
+            ("object-id = 3\nchild-id = 0", false),
+        ] {
+            assert_eq!(
+                judged(of, numbered, app, matched),
+                wanted,
+                "{of:?} {matched}"
+            );
+        }
+        let content = "is-window-content = true";
+        assert!(judged(of, super::msaa::client(0), app, content), "{of:?}");
+        for (applications, wanted) in [("\"any\"", true), ("[\"app50\"]", false)] {
+            let matched = "raw-window-class = \"Grid\"";
+            assert_eq!(
+                judged(of, numbered, applications, matched),
+                wanted,
+                "{of:?}"
+            );
+        }
+    }
+    assert!(!judged((EventKind::MsaaFocus, "alert"), numbered, app, ""));
+}
+
+/// The same of a UI Automation event, which brings its element's facts too.
+#[test]
+fn a_ui_automation_event_is_refused_by_what_it_brought() {
+    let text = |text: &str| PropertyValue::Text(text.to_owned());
+    let brought = [
+        (PropertyId::Name, text("Pear")),
+        (PropertyId::AutomationId, text("Id")),
+        (PropertyId::ClassName, text("Class")),
+        (PropertyId::FrameworkId, text("XAML")),
+        (PropertyId::ProviderDescription, text("Provider")),
+        (PropertyId::Role, PropertyValue::Role(Role::EditableText)),
+        (PropertyId::ControlType, PropertyValue::Integer(50_004)),
+        (PropertyId::HasTextPattern, PropertyValue::Flag(true)),
+        (
+            PropertyId::NativeWindow,
+            PropertyValue::Window(verbatim_model::WindowHandle::of::<9>()),
+        ),
+    ];
+    let bringing = |cached: &verbatim_protocol::peer::Cached| {
+        brought.iter().fold(cached.clone(), |cached, (id, value)| {
+            fixtures::recached(&cached, *id, Ok(Some(value.clone())))
+        })
+    };
+    let element = || {
+        let window = NodeWindow {
+            program: ProgramOf::Owner(named(ProcessKey::Run(APP.run()))),
+            ..fixtures::window(1)
+        };
+        fixtures::told_in(7, window)
+    };
+    let focus = || {
+        let tell = fixtures::focus(7);
+        let cached = bringing(&tell.cached);
+        ListenerTell::UiaFocus(ReaderUiaFocusTell {
+            cached,
+            element: element(),
+            ..tell
+        })
+    };
+    let notified = |window| {
+        let event = UiaEvent::Notification {
+            text: "Saved".to_owned(),
+            kind: NotificationKind::ActionCompleted,
+            processing: NotificationProcessing::ImportantAll,
+            activity: "save".to_owned(),
+        };
+        let mut tell = fixtures::uia(event, 7);
+        tell.cached = bringing(&tell.cached);
+        tell.window = window;
+        tell.element = element();
+        let checked = fixtures::checked();
+        ListenerTell::Uia { tell, checked }
+    };
+    let judged = |kind: &str, matched: &str, tell: ListenerTell| {
+        let matched =
+            format!("backend = \"uia\"\n[event-rules.match]\nkind = \"{kind}\"\n{matched}");
+        is_refused(refusal("[\"app40\"]", &matched, Origin::Installed), tell)
+    };
+    let in_window = || notified(Ok(Some(fixtures::window_of_class(1, "RAIL_WINDOW"))));
+    for (matched, wanted) in [
+        ("name = \"Pear\"", true),
+        ("name = \"Apple\"", false),
+        ("automation-id = \"Id\"", true),
+        ("uia-class-name = \"Class\"", true),
+        ("framework = \"XAML\"", true),
+        ("provider-description = \"Provider\"", true),
+        ("role = \"editable-text\"", true),
+        ("role = \"list\"", false),
+        ("control-type = \"Edit\"", true),
+        ("control-type = \"ComboBox\"", false),
+        ("supports = \"text\"", true),
+        ("is-window-content = true", true),
+        ("window-class = \"RAIL_WINDOW\"", true),
+        ("window-class = \"Grid\"", false),
+    ] {
+        assert_eq!(judged("focus", matched, focus()), wanted, "{matched}");
+        let told = judged("notification", matched, in_window());
+        assert_eq!(told, wanted, "{matched}");
+    }
+    let activity = |is| format!("activity = \"{is}\"");
+    assert!(judged("notification", &activity("save"), in_window()));
+    assert!(!judged("notification", &activity("open"), in_window()));
+    // Of an event in no window that is known; of one whose window closed as the
+    // listener looked for it, not even that it has no parent.
+    let missing = "parent-window-class.missing = true";
+    assert!(judged("notification", missing, notified(Ok(None))));
+    let closed = || notified(Err(NoAnswer::Gone));
+    assert!(!judged("notification", missing, closed()));
+    // A rule on its window leaves it, so it is queued as any other.
+    let mut rig = Rig::listening_with(&[]);
+    let rules = begin_with(
+        &mut rig,
+        "backend = \"uia\"\n[event-rules.match]\nkind = \"notification\"\nwindow-class = \"Grid\"",
+    );
+    let tell = Box::new(closed());
+    drop(rig.tells(FromListener::Event { rules, tell }));
+    drop(rig.pass(PUMP_MAX_DELAY));
+    assert_eq!(events(&mut rig), 1);
+}
+
+/// A refusal of Verbatim's own is the listener's where that has all it names, so
+/// that a flood costs Core nothing, and Core's where it has not: an MSAA event's
+/// program, or more of its window than the real class.
+#[test]
+fn a_built_in_refusal_is_cores_only_where_the_listener_lacks_what_it_names() {
+    let is_cores = |applications: &str, backend: &str, matched: &str| {
+        let matched = format!("{backend}\n[event-rules.match]\n{matched}");
+        let module = refusal(applications, &matched, Origin::BuiltIn);
+        assert_eq!(module.refusals.len() + module.event_rules.len(), 1);
+        module.refusals.is_empty()
+    };
+    let (any, one) = ("\"any\"", "[\"app40\"]");
+    let (msaa, uia) = ("backend = \"msaa\"", "backend = \"uia\"");
+    let raw = "raw-window-class = \"Grid\"";
+    let numbered = &format!("kind = \"any\"\n{raw}\nobject-id.at-least = 1");
+    let in_front = &format!("kind = \"foreground\"\n{raw}");
+    let notified = "kind = \"notification\"\nwindow-class = \"Grid\"\nautomation-id = \"Id\"";
+    for (applications, backend, matched, wanted) in [
+        (any, msaa, numbered.as_str(), false),
+        (any, "", in_front, false),
+        (any, uia, notified, false),
+        (one, uia, notified, false),
+        (one, msaa, numbered, true),
+        (one, "", in_front, true),
+        (any, uia, in_front, true),
+        (any, msaa, "kind = \"focus\"\nwindow-class = \"Grid\"", true),
+        (
+            any,
+            msaa,
+            "kind = \"focus\"\nparent-window-class = \"Bar\"",
+            true,
+        ),
+        (
+            any,
+            uia,
+            "kind = \"notification\"\nautomation-id = \"Id\"\nname = \"Pear\"",
+            true,
+        ),
+    ] {
+        let is = is_cores(applications, backend, matched);
+        assert_eq!(is, wanted, "{applications} {backend} {matched}");
     }
 }

@@ -571,23 +571,12 @@ async fn try_run(
 }
 
 /// NVDA's `processFocusWinEvent` (`IAccessibleHandler/__init__.py` 692 to
-/// 760): the SDM rule, then the candidate's calls.
+/// 760): the candidate's calls, the SDM rule being a module's, which the gate
+/// judged.
 // TODO(port): the Java rule (720 to 734), with the Java access bridge.
 async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     let ids = heard.tell().ids;
-    let facts = &seen.facts;
-    let sdm = |class: Option<&verbatim_model::class::Class>| {
-        class
-            .and_then(verbatim_model::class::Class::name)
-            .is_some_and(|name| name.starts_with("bosa_sdm"))
-    };
-    if ids.child == CHILDID_SELF
-        && !sdm(Some(&facts.window.raw.class))
-        && sdm(facts.parent.as_ref().map(|parent| &parent.class))
-    {
-        return Candidate::Refused(Refusal::Sdm);
-    }
-    let told = (ids, &**facts, seen.thing());
+    let told = (ids, &*seen.facts, seen.thing());
     focus::candidate(cx, told, &heard.rules(), Tests::Focus, Redirect::ListChild).await
 }
 

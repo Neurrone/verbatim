@@ -149,3 +149,18 @@ kind = "notification"
 uia-class-name = ["TermControl", "WPFTermControl"]
 [event-rules.action]
 event = "refuse"
+
+# IAccessibleHandler/__init__.py 707 to 720. In Office's old dialogs you hear the control once: the focus a
+# field's own window reports is dropped, and the dialog's own report is kept. NVDA tests the window the event
+# came from, and so does this rule: it names only what the event carries, so it is judged before any read.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "sdm-child-windows-are-not-focused"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+child-id = 0
+parent-window-class.prefix = "bosa_sdm"
+not.raw-window-class.prefix = "bosa_sdm"
+[event-rules.action]
+event = "refuse"

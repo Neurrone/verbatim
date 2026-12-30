@@ -41,18 +41,3 @@ object-id = [-4, 21]
 states = "focused"
 [file.event-rules.action]
 event = "use-inner-window"
-
-# IAccessibleHandler/__init__.py 707 to 720. In Office's old dialogs you hear the control once: the focus a
-# field's own window reports is dropped, and the dialog's own report is kept. NVDA tests the window the event
-# came from, before the rule above puts the field in the item's place. So does this rule: it names only what
-# the event carries, so it is judged first and never on the field.
-[[file.event-rules]]
-id = "sdm-child-windows-are-not-focused"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-child-id = 0
-parent-window-class.prefix = "bosa_sdm"
-not.raw-window-class.prefix = "bosa_sdm"
-[file.event-rules.action]
-event = "refuse"

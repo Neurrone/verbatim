@@ -30,18 +30,25 @@ pub struct Module {
     pub control_rules: Vec<Rule<ControlRule>>,
     /// What its author should change though it works.
     pub warnings: Vec<Warning>,
+    /// Its refusals that the format lets the listener judge, but that name what
+    /// this Verbatim's listener does not have, so that Core judges them.
+    left_to_core: Vec<RuleName>,
 }
 
 impl Module {
-    /// Its rules as Core holds them, those of `origin` that the listener judges
-    /// apart from Core's own ([`early_refusal`]), and what its author should
-    /// change.
+    /// Its rules as Core holds them, and what its author should change. The
+    /// listener judges a refusal of a built-in module, `origin`, that names only
+    /// what it has before it tells Core of the event ([`early_refusal`]), as far
+    /// as the [`Supported`] the file was loaded for says so. Every other is
+    /// Core's, by what the event brings.
     #[must_use]
     pub fn held(self, origin: Origin) -> (verbatim_rule_types::Module, Vec<Warning>) {
         let mut refusals = Vec::new();
         let mut event_rules = Vec::new();
         for written in self.event_rules {
-            match early_refusal(&written.rule, origin) {
+            let name = RuleName::Id(written.id.as_str().to_owned());
+            let is_left = self.left_to_core.contains(&name);
+            match early_refusal(&written.rule, origin).filter(|_| !is_left) {
                 Some(rule) => refusals.push(Rule {
                     id: written.id,
                     rule,
@@ -101,6 +108,7 @@ pub fn load(text: &str, origin: Origin, supported: &Supported) -> Result<Module,
     match module {
         Ok(module) if report.refusals.is_empty() => Ok(Module {
             warnings: report.warnings,
+            left_to_core: report.left_to_core,
             ..module
         }),
         Ok(_) | Err(Refused { .. }) => Err(report.refusals),
@@ -136,6 +144,7 @@ fn module(report: &mut Report, table: &Table, headings: &[Heading]) -> Parsed<Mo
         event_rules: event_rules?,
         control_rules: control_rules?,
         warnings: Vec::new(),
+        left_to_core: Vec::new(),
     })
 }
 

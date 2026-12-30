@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_extension_rules::OnEvent;
+use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     Cached, NoAnswer, NodeWindow, Told, UiaEvent, UiaFocusTell, UiaForRules, UiaTell, WinEventTell,
@@ -30,8 +30,10 @@ use super::rules::Generation;
 pub(in crate::machinery) enum InWindow<'a> {
     /// Read, with these facts.
     Of(&'a WindowFacts),
-    /// None: a UI Automation event's walk found none, or had no answer.
+    /// None: a UI Automation event's walk found none.
     None,
+    /// A UI Automation event's, whose walk had no answer.
+    NotFound,
     /// A `WinEvent`'s, gone.
     Gone,
     /// Never read, for this reason: no rule is tried on its event.
@@ -61,18 +63,18 @@ impl From<Unread> for Decision {
 #[derive(Clone, Debug)]
 pub(in crate::machinery) struct Arrived<'a> {
     /// What the rules know of it, `None` for a kind that no rule can name.
-    #[expect(dead_code, reason = "no rule on an event reaches Core yet")]
-    happened: Option<Happened>,
+    pub(in crate::machinery) happened: Option<Happened>,
     /// Its name, `None` for a kind that acceptance never tests.
     named: Option<Named>,
     /// Its window.
-    window: InWindow<'a>,
-    /// The program its window is of, `None` where that is not known.
-    #[expect(dead_code, reason = "no rule on an event reaches Core yet")]
-    program: Option<&'a ProgramName>,
+    pub(in crate::machinery) window: InWindow<'a>,
+    /// The program its window is of, `None` where that is not known, when only
+    /// the rules for every program are tried on it. The read of a hung window does
+    /// not say it: every such event is refused as hung but a caret's show or hide,
+    /// on which a rule for named programs is therefore not tried.
+    pub(in crate::machinery) program: Option<&'a ProgramName>,
     /// What it brought of its element, `None` for a `WinEvent`.
-    #[expect(dead_code, reason = "no rule on an event reaches Core yet")]
-    cached: Option<&'a Cached>,
+    pub(in crate::machinery) cached: Option<&'a Cached>,
 }
 
 impl<'a> Arrived<'a> {
@@ -127,7 +129,6 @@ impl<'a> Matched<'a> {
 
 /// A rule on events, with its module's name.
 #[derive(Clone, Copy, Debug)]
-#[expect(dead_code, reason = "no rule on an event reaches Core yet")]
 pub(in crate::machinery) struct RuleOn<'a> {
     /// The module.
     pub(in crate::machinery) module: &'a ModuleName,
@@ -169,23 +170,29 @@ impl From<Decision> for Stopped {
     }
 }
 
-/// Tries on `event` the rules of `by`, those its reader judged it by.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "no rule on an event reaches Core yet"
-)]
+/// Tries on `event` the rules of `by`, those its reader judged it by. A rule
+/// sees the event's own window and ids, before any other control takes its place.
 pub(in crate::machinery) fn rules<'a>(
     event: Arrived<'a>,
-    _by: &'a Generation,
+    by: &'a Generation,
 ) -> Result<Passed<'a>, Stopped> {
-    // No rule on an event that Core would judge loads yet (`Core::supported`).
-    Ok(Passed {
-        event,
-        matched: Matched::default(),
-    })
+    let matched = Matched(by.on_arrival(&event));
+    let refuse = OnEvent::Word(EventWord::Refuse);
+    if let Some(RuleOn { module, rule }) = matched.does(refuse) {
+        let by = Decision::ByRule {
+            module: module.clone(),
+            rule: rule.id.clone(),
+            does: refuse,
+        };
+        return Err(Stopped {
+            by: Some(Box::new(by)),
+            why: Decision::Refused(Refusal::RuleByEvent),
+        });
+    }
+    Ok(Passed { event, matched })
 }
 
-impl<'a> Passed<'a> {
+impl Passed<'_> {
     /// Whether its window counts, with background progress bars reported as
     /// `background` says; `Err` is why it does not.
     pub(in crate::machinery) fn accept(&self, background: Background) -> Result<(), Decision> {
@@ -201,7 +208,7 @@ impl<'a> Passed<'a> {
         };
         let judged = match self.event.window {
             InWindow::Of(facts) => accept(Some(facts)),
-            InWindow::None => accept(None),
+            InWindow::None | InWindow::NotFound => accept(None),
             InWindow::Gone => accept_from_gone(self.event.named),
             InWindow::NotRead(why) => return Err(why.into()),
         };
@@ -210,12 +217,6 @@ impl<'a> Passed<'a> {
             Acceptance::Refused(WhyNot::WindowGone) => Err(Decision::Dropped(Dropped::WindowGone)),
             Acceptance::Refused(why) => Err(Decision::Refused(Refusal::Acceptance(why))),
         }
-    }
-
-    /// The rules that matched.
-    #[expect(dead_code, reason = "no rule on an event reaches Core yet")]
-    pub(in crate::machinery) const fn matched(&self) -> &Matched<'a> {
-        &self.matched
     }
 
     /// Whether its window was read or found gone, and not left unread.
@@ -240,7 +241,8 @@ pub(in crate::machinery) fn uia_event(
         // The reader broke its own rule reading the window: nothing of it
         // is judged.
         Err(NoAnswer::Defect) => return Err(Decision::Dropped(Dropped::ReaderBroke).into()),
-        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_)) => InWindow::None,
+        Ok(None) => InWindow::None,
+        Err(NoAnswer::Gone | NoAnswer::Failed(_)) => InWindow::NotFound,
     };
     let placed = match &tell.element {
         Told::Element { token, .. } => token.object().window(),

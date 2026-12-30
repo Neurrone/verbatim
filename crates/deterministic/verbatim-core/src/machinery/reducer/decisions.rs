@@ -2,6 +2,7 @@
 
 use std::mem::Discriminant;
 
+use verbatim_extension_rules::OnEvent;
 use verbatim_model::synth::{SettingId, SettingValue, SynthId};
 use verbatim_model::{Role, TraceId};
 use verbatim_protocol::peer::batch::Malformed;
@@ -10,6 +11,7 @@ use verbatim_protocol::peer::walk_answers::StopWhy;
 use verbatim_protocol::peer::{
     Backwards, NoPlace, NotRead, PeerGeneration, ProgramOf, RequestNumber, StepFailed, Unanswered,
 };
+use verbatim_rule_types::{ModuleName, RuleId};
 
 use super::inputs::Unopened;
 use crate::features::FocusSlot;
@@ -27,6 +29,16 @@ use crate::machinery::what::On;
 /// A decision of the reducer's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
+    /// A rule did this to an event as it arrived: the line before the refusal
+    /// that it made.
+    ByRule {
+        /// The rule's module.
+        module: ModuleName,
+        /// The rule, by its own name.
+        rule: RuleId,
+        /// What it did.
+        does: OnEvent,
+    },
     /// A peer's message, or speech's answer, was for a request Core does not
     /// await.
     Late(RequestNumber),
@@ -207,7 +219,8 @@ impl Decision {
             | Self::Refused(Refusal::Unread(_) | Refusal::Due | Refusal::Hung)
             | Self::Dropped(Dropped::Unread | Dropped::ReaderBroke | Dropped::ReaderEnded)
             | Self::NeverEndingAncestry { .. } => Severity::DebugWarning,
-            Self::Entry { .. }
+            Self::ByRule { .. }
+            | Self::Entry { .. }
             | Self::Runs { .. }
             | Self::Joined(_)
             | Self::Late(_)
@@ -226,7 +239,7 @@ impl Decision {
                 | Refusal::Acceptance(_)
                 | Refusal::NoKeyboardFocus
                 | Refusal::Unclassed
-                | Refusal::Sdm
+                | Refusal::RuleByEvent
                 | Refusal::UiaWindow
                 | Refusal::NotFocused
                 | Refusal::NotInFront
@@ -336,8 +349,8 @@ pub enum Refusal {
     /// A UI Automation focus told with a failed read of what tells its element
     /// apart.
     Unclassed,
-    /// A focus on a child window of an SDM window.
-    Sdm,
+    /// By a rule, by what the event brought.
+    RuleByEvent,
     /// An MSAA event of a UI Automation window.
     UiaWindow,
     /// A candidate whose read had no answer, so.
@@ -393,7 +406,7 @@ impl Refusal {
             | Self::Followed
             | Self::NotNative
             | Self::Acceptance(_)
-            | Self::Sdm
+            | Self::RuleByEvent
             | Self::UiaWindow
             | Self::Due
             | Self::Hung

@@ -564,6 +564,9 @@ fn applied(asked: SynthRequest) -> (String, Wanted) {
 pub(super) fn decision(names: &Names, last: RequestNumber, decision: &Decision) -> String {
     let request = |of: &RequestNumber| names.request(*of, last);
     match decision {
+        Decision::ByRule { module, rule, does } => {
+            format!("by {} {} {does:?}", module.as_str(), rule.as_str())
+        }
         Decision::Late(of) => format!("late {}", request(of)),
         Decision::Malformed(by, why) => format!("malformed {} {why:?}", names.child(*by)),
         Decision::Untaken(of) => format!("untaken {}", request(of)),

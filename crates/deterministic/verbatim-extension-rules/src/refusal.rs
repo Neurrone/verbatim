@@ -97,6 +97,9 @@ pub(crate) struct Report<'a> {
     /// What that rule needs, each at its key, until the rule is read and its
     /// moments are known.
     pub(crate) needed: Vec<(String, Needed)>,
+    /// The refusals of Verbatim's own that are Core's to judge, since they need
+    /// something the listener lacks.
+    pub(crate) left_to_core: Vec<RuleName>,
     pub(crate) refusals: Vec<Refusal>,
     pub(crate) warnings: Vec<Warning>,
 }
@@ -108,6 +111,7 @@ impl<'a> Report<'a> {
             supported,
             rule: None,
             needed: Vec::new(),
+            left_to_core: Vec::new(),
             refusals: Vec::new(),
             warnings: Vec::new(),
         }
