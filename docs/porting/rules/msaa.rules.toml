@@ -629,12 +629,12 @@ attributes.goog-editable = "false"
 [file.control-rules.action]
 remove-states = "editable"
 
-# ia2Web.py 487 to 502 and chromium.py 197 choose the first class that fits, so the rules from here to gecko-text-leaf stand in the
-# reverse of NVDA's order: the later rule wins. The roles that come from a page's own markup (switch, figure, region, article and tree
-# grid) are Core's, not rules (docs/design/extension-rules.md, "Rules in documents").
+# The roles that come from a page's own markup (switch, figure, region, article and tree grid) are Core's, not rules
+# (docs/design/extension-rules.md, "Rules in documents").
 
 # mozilla.py 237 and mozilla.py 241 to 291. Hear: "text" or nothing, not "edit".
-# NVDA chooses this class before all of the web's (mozilla.py 250 to 263), so it stands after them.
+# NVDA chooses this class before all of the web's (mozilla.py 250 to 263), so it stands after them, web-block-quote of every-program
+# among them: the later rule wins.
 [[file.control-rules]]
 id = "gecko-text-leaf"
 backend = "msaa"

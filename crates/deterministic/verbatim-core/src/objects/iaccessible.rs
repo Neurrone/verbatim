@@ -33,8 +33,7 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
         chosen.add(Is::TreeViewItem);
     }
     // An `MsiDialogCloseClass` window's client object, a dialog (2884).
-    // TODO(port): `NUIDialog`'s client (2914), Office's, which is a dialog
-    // with the dialog role.
+    // `NUIDialog`'s client (2914), Office's, is a dialog by a built-in rule.
     if is_client(read.msaa()) && window_class == Some("MsiDialogCloseClass") {
         chosen.add(Is::Dialog);
     }

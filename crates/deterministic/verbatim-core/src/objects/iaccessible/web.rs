@@ -8,8 +8,9 @@
 //! `chromium.py` build on. A page's own markup tells them apart, by the ARIA
 //! role that is the first of the attribute `xml-roles`.
 // TODO(port): the rest of `ia2Web.findExtraOverlayClasses` (474 to 534) and
-// Chromium's own (182 to 205): block quotes, tree grids, articles, figures,
-// math, documents, editors, presentational lists and combo box items.
+// Chromium's own (182 to 205): tree grids, articles, figures by their ARIA role,
+// math, documents, editors, presentational lists and combo box items. Block quotes
+// and Chromium's figures by their tag are built-in rules.
 
 use verbatim_model::{Role, State};
 

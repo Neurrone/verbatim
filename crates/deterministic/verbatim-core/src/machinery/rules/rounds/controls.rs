@@ -5,8 +5,8 @@
 //! A control of a program with no rule on controls costs a look at its modules, and one
 //! that its own read rules out of every rule costs their ruling: neither costs a request.
 //! A request that fails leaves the rules it was for undone, and those that matched before
-//! it stand. Rules begun later apply from the control's next read, and a control keeps its
-//! behaviours until it is read whole again ([`Kind`]).
+//! it stand. Rules begun later apply from the control's next read, but for its behaviours:
+//! one of the focus ancestry keeps those of its commit ([`Kind`]).
 
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -63,8 +63,8 @@ pub(crate) struct RuledControl {
 }
 
 /// The behaviours that a control has, and which rules changed them. Of the focus and what
-/// it entered they stand until each is read whole again, as an NVDA object keeps its
-/// classes, whatever a change that it tells makes the rules match.
+/// it entered they stand while its commit's entry is held, though it is read again, as an
+/// NVDA object keeps its classes, whatever a change that it tells makes the rules match.
 pub(in crate::machinery) struct Kind {
     composed: Composed,
     given: Vec<Correction<Given>>,
