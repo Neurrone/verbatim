@@ -20,17 +20,24 @@ pub struct Release {
     pub name: &'static str,
     /// Its version.
     pub version: &'static str,
-    /// The folder, under the stage, that holds it unpacked.
-    pub folder: &'static str,
+    /// What its folder's name has before the version.
+    pub prefix: &'static str,
     /// The executable a scenario starts, inside that folder.
     pub executable: &'static str,
     /// The empty file, inside that folder, whose presence has the program keep
     /// its settings there.
     pub marker: &'static str,
-    /// Where its zip archive, which holds one folder, is served.
-    pub url: &'static str,
+    /// Where the zip archive of a version, which holds one folder, is served.
+    pub url: fn(version: &str) -> String,
     /// The archive's SHA-256, in lowercase hex.
     pub sha256: &'static str,
+}
+
+impl Release {
+    /// The folder, under the stage, that holds it unpacked.
+    pub(crate) fn folder(&self) -> String {
+        format!("{}-{}", self.prefix, self.version)
+    }
 }
 
 /// The file written last when the release has been unpacked, holding the
@@ -50,7 +57,9 @@ const STAMP: &str = "verbatim-release.sha256";
 /// pinned one, unpacking fails, or the archive does not hold exactly one
 /// folder with its executable.
 pub fn prepare(release: &Release, stage_dir: &Path) -> io::Result<PathBuf> {
-    let folder = stage_dir.join(release.folder);
+    let name = release.folder();
+    let url = (release.url)(release.version);
+    let folder = stage_dir.join(&name);
     let stamp = folder.join(STAMP);
     if fs::read_to_string(&stamp).is_ok_and(|hash| hash.trim() == release.sha256)
         && folder.join(release.executable).is_file()
@@ -59,14 +68,14 @@ pub fn prepare(release: &Release, stage_dir: &Path) -> io::Result<PathBuf> {
         return Ok(folder);
     }
     fs::create_dir_all(stage_dir)?;
-    let archive = stage_dir.join(format!("{}.zip", release.folder));
-    let unpacked = stage_dir.join(format!("{}.unpacking", release.folder));
+    let archive = stage_dir.join(format!("{name}.zip"));
+    let unpacked = stage_dir.join(format!("{name}.unpacking"));
     remove_dir_if_present(&unpacked)?;
     remove_dir_if_present(&folder)?;
 
     println!(
-        "downloading {} {} from {}",
-        release.name, release.version, release.url
+        "downloading {} {} from {url}",
+        release.name, release.version
     );
     run(Command::new(system_tool("curl.exe"))
         .args([
@@ -77,13 +86,13 @@ pub fn prepare(release: &Release, stage_dir: &Path) -> io::Result<PathBuf> {
             "--output",
         ])
         .arg(&archive)
-        .arg(release.url))?;
+        .arg(&url))?;
     let actual = sha256(&archive)?;
     if actual != release.sha256 {
         fs::remove_file(&archive)?;
         return Err(io::Error::other(format!(
-            "{} has SHA-256 {actual}, not the pinned {}",
-            release.url, release.sha256
+            "{url} has SHA-256 {actual}, not the pinned {}",
+            release.sha256
         )));
     }
 
@@ -103,8 +112,7 @@ pub fn prepare(release: &Release, stage_dir: &Path) -> io::Result<PathBuf> {
     }
     let [root] = roots.as_slice() else {
         return Err(io::Error::other(format!(
-            "{} holds {} folders with {}, not one",
-            release.url,
+            "{url} holds {} folders with {}, not one",
             roots.len(),
             release.executable
         )));

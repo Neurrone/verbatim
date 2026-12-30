@@ -22,16 +22,21 @@ use crate::portable::Release;
 pub const RELEASE: Release = Release {
     name: "Windows Terminal",
     version: "1.24.12741.0",
-    folder: "windows-terminal-1.24.12741.0",
+    prefix: "windows-terminal",
     executable: "WindowsTerminal.exe",
     // An empty file of this name puts it in portable mode.
     marker: ".portable",
     // As GitHub's release lists them, for the architecture this was built for,
     // which is the machine's own: builds never name a target.
-    url: if cfg!(target_arch = "aarch64") {
-        "https://github.com/microsoft/terminal/releases/download/v1.24.12741.0/Microsoft.WindowsTerminal_1.24.12741.0_arm64.zip"
-    } else {
-        "https://github.com/microsoft/terminal/releases/download/v1.24.12741.0/Microsoft.WindowsTerminal_1.24.12741.0_x64.zip"
+    url: |version| {
+        let architecture = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x64"
+        };
+        format!(
+            "https://github.com/microsoft/terminal/releases/download/v{version}/Microsoft.WindowsTerminal_{version}_{architecture}.zip"
+        )
     },
     sha256: if cfg!(target_arch = "aarch64") {
         "50af3d2c5ca3c278a601b4f7f12c533c1443a66e84359c3200cef2642d689100"
