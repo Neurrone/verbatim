@@ -492,7 +492,7 @@ clear = "name"
 id = "task-list-is-not-a-container"
 backend = "msaa"
 [control-rules.match]
-window-class = ["#32771", "TaskSwitcherWnd"]
+window-class = "#32771"
 role = "list"
 [control-rules.action]
 set.announced-as-container = false
@@ -503,7 +503,7 @@ set.announced-as-container = false
 id = "task-list-icon"
 backend = "msaa"
 [control-rules.match]
-window-class = ["#32771", "TaskSwitcherWnd"]
+window-class = "#32771"
 role = "list-item"
 [control-rules.action]
 set.role = "icon"
