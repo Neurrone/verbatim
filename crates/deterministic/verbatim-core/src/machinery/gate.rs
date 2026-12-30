@@ -11,9 +11,10 @@
 use std::collections::BTreeMap;
 
 use verbatim_extension_rules::{EventWord, OnEvent};
-use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_model::objects::MsaaIds;
+use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    Cached, NoAnswer, NodeWindow, Told, UiaEvent, UiaFocusTell, UiaForRules, UiaTell, WinEventTell,
+    Cached, NoAnswer, Told, UiaEvent, UiaFocusTell, UiaForRules, UiaTell, WinEvent, WinEventTell,
 };
 use verbatim_rule_matcher::Happened;
 use verbatim_rule_types::{EventRule, ModuleName, ProgramName, Rule, UiaPlainKind};
@@ -22,25 +23,61 @@ use super::acceptance::{
     Acceptance, Background, Requested, WhyNot, accept_from_gone, should_accept,
 };
 use super::named::Named;
-use super::reducer::{Decision, Dropped, Refusal};
+use super::reducer::{ByRule, Decision, Dropped, Refusal, RuleSaw};
 use super::rules::Generation;
 
-/// The window of an event, as far as it was read.
+/// The window of a `WinEvent`, as the drain read it.
 #[derive(Clone, Copy, Debug)]
-pub(in crate::machinery) enum InWindow<'a> {
-    /// Read, with these facts.
-    Of(&'a WindowFacts),
-    /// None: a UI Automation event's walk found none.
-    None,
-    /// A UI Automation event's, whose walk had no answer.
-    NotFound,
-    /// A `WinEvent`'s, gone.
+pub(in crate::machinery) enum HookWindow<'a> {
+    /// Read.
+    Read {
+        /// Its facts.
+        facts: &'a WindowFacts,
+        /// The program it is of, `None` where that is not known, when only the rules
+        /// for every program are tried on its events. The read of a hung window does
+        /// not say it, so a rule for named programs is not tried there. Of the events a
+        /// rule can name, each is refused as hung later but a menu's end and a caret's
+        /// show.
+        program: Option<&'a ProgramName>,
+    },
+    /// Gone.
     Gone,
-    /// Never read, for this reason: no rule is tried on its event.
-    NotRead(Unread),
 }
 
-/// Why a window is never read.
+/// The nearest window of the control of an event, as far as its reader found it.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::machinery) enum NearWindow<'a> {
+    /// Read, with these facts.
+    Of(&'a WindowFacts),
+    /// It has none.
+    None,
+    /// Not known: its read had no answer.
+    NotFound,
+}
+
+impl<'a> NearWindow<'a> {
+    /// The window a reader told as `window`, `None` where the reader broke its own rule
+    /// reading it, so that nothing of the event is judged.
+    pub(in crate::machinery) const fn told(window: &'a TellWindow) -> Option<Self> {
+        Some(match window {
+            Ok(Some(facts)) => Self::Of(facts),
+            Ok(None) => Self::None,
+            Err(NoAnswer::Gone | NoAnswer::Failed(_)) => Self::NotFound,
+            Err(NoAnswer::Defect) => return None,
+        })
+    }
+
+    /// Its facts, if they were read.
+    pub(in crate::machinery) const fn facts(self) -> Option<&'a WindowFacts> {
+        match self {
+            Self::Of(facts) => Some(facts),
+            Self::None | Self::NotFound => None,
+        }
+    }
+}
+
+/// Why the window of a `WinEvent` is never read. Its event passes no gate: no rule is
+/// tried on it, and it is refused for this.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::machinery) enum Unread {
     /// A process Core ignores serves it.
@@ -58,55 +95,100 @@ impl From<Unread> for Decision {
     }
 }
 
+/// The window of a foreground that no rule refused, by its event's ids. Made only by
+/// [`Passed::in_front`] and [`CameToFront::unread`].
+#[derive(Clone, Copy, Debug)]
+pub(in crate::machinery) struct CameToFront(MsaaIds);
+
+impl CameToFront {
+    fn told(tell: &WinEventTell) -> Option<Self> {
+        (tell.event == WinEvent::Foreground).then_some(Self(tell.ids))
+    }
+
+    /// What the event of `tell`, whose window was left unread and which no rule is
+    /// therefore tried on, says came to the front.
+    pub(in crate::machinery) fn unread(tell: &WinEventTell, _: Unread) -> Option<Self> {
+        Self::told(tell)
+    }
+
+    /// The ids of its event.
+    pub(in crate::machinery) const fn ids(self) -> MsaaIds {
+        self.0
+    }
+}
+
 /// An event as it arrives, with all that a rule on it may name before anything
-/// is asked.
+/// is asked. The program of a control of UI Automation is `None` where it is not known,
+/// when only the rules for every program are tried on it.
 #[derive(Clone, Debug)]
-pub(in crate::machinery) struct Arrived<'a> {
-    /// What the rules know of it, `None` for a kind that no rule can name.
-    pub(in crate::machinery) happened: Option<Happened>,
-    /// Its name, `None` for a kind that acceptance never tests.
-    named: Option<Named>,
-    /// Its window.
-    pub(in crate::machinery) window: InWindow<'a>,
-    /// The program its window is of, `None` where that is not known, when only
-    /// the rules for every program are tried on it. The read of a hung window does
-    /// not say it, so a rule for named programs is not tried on its events. Of those
-    /// a rule can name, each is refused as hung later but a menu's end and a caret's
-    /// show.
-    pub(in crate::machinery) program: Option<&'a ProgramName>,
-    /// What it brought of its element, `None` for a `WinEvent`.
-    pub(in crate::machinery) cached: Option<&'a Cached>,
+pub(in crate::machinery) enum Arrived<'a> {
+    /// A `WinEvent`, whose window the drain read.
+    WinEvent {
+        tell: &'a WinEventTell,
+        window: HookWindow<'a>,
+    },
+    /// A UI Automation focus.
+    Focus {
+        tell: &'a UiaFocusTell,
+        program: Option<&'a ProgramName>,
+    },
+    /// Another UI Automation event, with what it brought of its element.
+    Uia {
+        event: &'a UiaEvent,
+        cached: &'a Cached,
+        window: NearWindow<'a>,
+        program: Option<&'a ProgramName>,
+    },
 }
 
 impl<'a> Arrived<'a> {
-    /// The `WinEvent` of `tell`, whose window the drain read as `window`, of
-    /// `program`.
-    pub(in crate::machinery) fn win_event(
-        tell: &WinEventTell,
-        window: InWindow<'a>,
-        program: Option<&'a ProgramName>,
-    ) -> Self {
-        Self {
-            happened: msaa(tell),
-            named: Named::tested(tell.event.kind(), None),
-            window,
-            program,
-            cached: None,
+    /// What the rules know of it, `None` for a kind that no rule can name.
+    pub(in crate::machinery) fn happened(&self) -> Option<Happened> {
+        match self {
+            Self::WinEvent { tell, .. } => msaa(tell),
+            Self::Focus { .. } => Some(Happened::Uia(UiaPlainKind::Focus)),
+            Self::Uia { event, .. } => uia(event),
         }
     }
 
-    /// The UI Automation focus of `tell`, whose element the listener placed in
-    /// `placed`.
-    pub(in crate::machinery) fn focus(
-        tell: &'a UiaFocusTell,
-        placed: Option<&'a NodeWindow>,
-    ) -> Self {
-        Self {
-            happened: Some(Happened::Uia(UiaPlainKind::Focus)),
-            named: Some(Named::GainFocus),
-            window: InWindow::Of(&tell.window),
-            program: placed.and_then(|window| window.program.name()),
-            cached: Some(&tell.cached),
+    /// Its name, `None` for a kind that acceptance never tests.
+    fn named(&self) -> Option<Named> {
+        match self {
+            Self::WinEvent { tell, .. } => Named::tested(tell.event.kind(), None),
+            Self::Focus { .. } => Some(Named::GainFocus),
+            Self::Uia { event, .. } => Named::tested(event.kind(), event.changed()),
+        }
+    }
+
+    /// Its window.
+    pub(in crate::machinery) const fn window(&self) -> NearWindow<'a> {
+        match self {
+            Self::WinEvent { window, .. } => match window {
+                HookWindow::Read { facts, .. } => NearWindow::Of(facts),
+                HookWindow::Gone => NearWindow::NotFound,
+            },
+            Self::Focus { tell, .. } => NearWindow::Of(&tell.window),
+            Self::Uia { window, .. } => *window,
+        }
+    }
+
+    /// The program its window is of.
+    pub(in crate::machinery) const fn program(&self) -> Option<&'a ProgramName> {
+        match self {
+            Self::WinEvent { window, .. } => match window {
+                HookWindow::Read { program, .. } => *program,
+                HookWindow::Gone => None,
+            },
+            Self::Focus { program, .. } | Self::Uia { program, .. } => *program,
+        }
+    }
+
+    /// What it brought of its element, `None` for a `WinEvent`.
+    pub(in crate::machinery) const fn cached(&self) -> Option<&'a Cached> {
+        match self {
+            Self::WinEvent { .. } => None,
+            Self::Focus { tell, .. } => Some(&tell.cached),
+            Self::Uia { cached, .. } => Some(cached),
         }
     }
 }
@@ -137,6 +219,12 @@ pub(in crate::machinery) struct RuleOn<'a> {
     pub(in crate::machinery) rule: &'a Rule<EventRule>,
 }
 
+impl From<RuleOn<'_>> for ByRule {
+    fn from(on: RuleOn<'_>) -> Self {
+        Self::new(on.module, &on.rule.id)
+    }
+}
+
 /// An event that no rule refused. Made only by [`rules`].
 #[derive(Debug)]
 pub(in crate::machinery) struct Passed<'a> {
@@ -144,50 +232,17 @@ pub(in crate::machinery) struct Passed<'a> {
     matched: Matched<'a>,
 }
 
-/// Why an event is not queued. Its one use, [`Self::why`], logs the rule that
-/// refused it too, so that neither is written without the other.
-#[derive(Debug)]
-pub(in crate::machinery) struct Stopped {
-    /// The line that names the rule, `None` where none refused it.
-    by: Option<Box<Decision>>,
-    why: Decision,
-}
-
-impl Stopped {
-    /// Why, for the caller to log, once `log` wrote the line that names the
-    /// rule.
-    pub(in crate::machinery) fn why(self, log: impl FnOnce(Decision)) -> Decision {
-        if let Some(by) = self.by {
-            log(*by);
-        }
-        self.why
-    }
-}
-
-/// Stopped by no rule.
-impl From<Decision> for Stopped {
-    fn from(why: Decision) -> Self {
-        Self { by: None, why }
-    }
-}
-
 /// Tries on `event` the rules of `by`, those its reader judged it by. A rule
 /// sees the event's own window and ids, before any other control takes its place.
 pub(in crate::machinery) fn rules<'a>(
     event: Arrived<'a>,
     by: &'a Generation,
-) -> Result<Passed<'a>, Stopped> {
+) -> Result<Passed<'a>, Decision> {
     let matched = Matched(by.on_arrival(&event));
-    let refuse = OnEvent::Word(EventWord::Refuse);
-    if let Some(RuleOn { module, rule }) = matched.does(refuse) {
-        let by = Decision::ByRule {
-            module: module.clone(),
-            rule: rule.id.clone(),
-            does: refuse,
-        };
-        return Err(Stopped {
-            by: Some(Box::new(by)),
-            why: Decision::Refused(Refusal::RuleByEvent),
+    if let Some(rule) = matched.does(OnEvent::Word(EventWord::Refuse)) {
+        return Err(Decision::RefusedByRule {
+            by: rule.into(),
+            saw: RuleSaw::Event,
         });
     }
     Ok(Passed { event, matched })
@@ -197,21 +252,22 @@ impl Passed<'_> {
     /// Whether its window counts, with background progress bars reported as
     /// `background` says; `Err` is why it does not.
     pub(in crate::machinery) fn accept(&self, background: Background) -> Result<(), Decision> {
-        let accept = |facts| {
-            let requested = Requested::default();
-            should_accept(
-                self.event.named,
-                facts,
-                &self.matched,
-                background,
-                &requested,
-            )
-        };
-        let judged = match self.event.window {
-            InWindow::Of(facts) => accept(Some(facts)),
-            InWindow::None | InWindow::NotFound => accept(None),
-            InWindow::Gone => accept_from_gone(self.event.named),
-            InWindow::NotRead(why) => return Err(why.into()),
+        let event = self.event.named();
+        let judged = match self.event {
+            Arrived::WinEvent {
+                window: HookWindow::Gone,
+                ..
+            } => accept_from_gone(event),
+            Arrived::WinEvent {
+                window: HookWindow::Read { .. },
+                ..
+            }
+            | Arrived::Focus { .. }
+            | Arrived::Uia { .. } => {
+                let facts = self.event.window().facts();
+                let requested = Requested::default();
+                should_accept(event, facts, &self.matched, background, &requested)
+            }
         };
         match judged {
             Acceptance::Accepted(_) => Ok(()),
@@ -225,9 +281,12 @@ impl Passed<'_> {
         self.matched.does(does).is_some()
     }
 
-    /// Whether its window was read or found gone, and not left unread.
-    pub(in crate::machinery) const fn was_read(&self) -> bool {
-        !matches!(self.event.window, InWindow::NotRead(_))
+    /// What it says came to the front, `None` for an event that is no foreground.
+    pub(in crate::machinery) fn in_front(&self) -> Option<CameToFront> {
+        match self.event {
+            Arrived::WinEvent { tell, .. } => CameToFront::told(tell),
+            Arrived::Focus { .. } | Arrived::Uia { .. } => None,
+        }
     }
 }
 
@@ -239,30 +298,21 @@ pub(in crate::machinery) fn uia_event(
     tell: &UiaTell,
     by: &Generation,
     background: Background,
-) -> Result<(), Stopped> {
-    // A UI Automation window's facts, as the listener read them: a walk
-    // with no answer gives no window.
-    let window = match &tell.window {
-        Ok(Some(facts)) => InWindow::Of(facts),
-        // The reader broke its own rule reading the window: nothing of it
-        // is judged.
-        Err(NoAnswer::Defect) => return Err(Decision::Dropped(Dropped::ReaderBroke).into()),
-        Ok(None) => InWindow::None,
-        Err(NoAnswer::Gone | NoAnswer::Failed(_)) => InWindow::NotFound,
+) -> Result<(), Decision> {
+    let Some(window) = NearWindow::told(&tell.window) else {
+        return Err(Decision::Dropped(Dropped::ReaderBroke));
     };
     let placed = match &tell.element {
         Told::Element { token, .. } => token.object().window(),
         Told::Followed { .. } => None,
     };
-    let arrived = Arrived {
-        happened: uia(&tell.event),
-        named: Named::tested(tell.event.kind(), tell.event.changed()),
+    let arrived = Arrived::Uia {
+        event: &tell.event,
+        cached: &tell.cached,
         window,
         program: placed.and_then(|window| window.program.name()),
-        cached: Some(&tell.cached),
     };
-    rules(arrived, by)?.accept(background)?;
-    Ok(())
+    rules(arrived, by)?.accept(background)
 }
 
 /// What the rules know of the `WinEvent` of `tell`, `None` for a kind that no

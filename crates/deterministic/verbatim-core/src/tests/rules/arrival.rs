@@ -28,14 +28,10 @@ fn is_refused(module: Module, tell: ListenerTell) -> bool {
         did = rig.accepts([facts]).all();
     }
     let decided = rig.decided();
-    if !decided.contains(&"refused RuleByEvent".to_owned()) {
-        assert!(!decided.iter().any(|line| line.starts_with("by ")));
+    if !decided.iter().any(|line| line.starts_with("by ")) {
         return false;
     }
-    assert_eq!(
-        decided,
-        ["by test refused Word(Refuse)", "refused RuleByEvent"]
-    );
+    assert_eq!(decided, ["by test refused: refused by its event"]);
     assert_eq!(did, [""; 0]);
     let told = rig.told.last().copied();
     assert!(rig.logged.iter().all(|(trace, _)| *trace == told));
@@ -322,7 +318,7 @@ fn a_rule_takes_an_event_from_any_source() {
             "{kind}"
         );
         let both = [(ALLOW, allowed.as_str()), ("refuse", allowed.as_str())];
-        let refused = ["by test refused Word(Refuse)", "refused RuleByEvent"];
+        let refused = ["by test refused: refused by its event"];
         assert_eq!(ruled(&both, "\"any\""), refused, "{kind}");
     }
 }

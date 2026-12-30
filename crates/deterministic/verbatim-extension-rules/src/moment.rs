@@ -5,8 +5,8 @@ use std::fmt;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    Backends, ControlRule, EarlyRefusal, Event, EventAction, EventRule, FocusAction, FocusEvent,
-    FocusKind, MsaaKnown, Origin, Property, Relative, UiaKind, UiaKnown, WindowRule,
+    Backends, ControlRule, EarlyRefusal, Event, EventRule, FocusEvent, FocusKind, MsaaKnown,
+    Origin, Property, Relative, UiaKind, UiaKnown, WindowRule,
 };
 
 use crate::action::{EventWord, OnEvent};
@@ -215,24 +215,10 @@ fn is_carried(event: Event, used: Used) -> bool {
     }
 }
 
-/// What a rule file writes for this action.
-const fn does(action: &EventAction) -> OnEvent {
-    OnEvent::Word(match action {
-        EventAction::Refuse(_) => EventWord::Refuse,
-        EventAction::AllowAnySource(_) => EventWord::AllowAnySource,
-        EventAction::Focus(FocusAction::Silent, _) => EventWord::Silent,
-        EventAction::Focus(FocusAction::SilentInSpeech, _) => EventWord::SilentInSpeech,
-        EventAction::Focus(FocusAction::TrustFocus, _) => EventWord::TrustFocus,
-        EventAction::Focus(FocusAction::AllowRepeat, _) => EventWord::AllowRepeat,
-        EventAction::UseInnerWindow => EventWord::UseInnerWindow,
-        EventAction::RedirectFocus(..) => return OnEvent::RedirectFocus,
-    })
-}
-
 /// When Core judges the rule for `event`: a refusal as early as what it names is
 /// there, and any other action at its one moment.
 fn moment(rule: &EventRule, event: Event) -> Moment {
-    let does = does(&rule.action);
+    let does = OnEvent::of(&rule.action);
     let latest = Moment::latest(does, event);
     if does != OnEvent::Word(EventWord::Refuse) {
         return latest;
@@ -305,6 +291,9 @@ pub trait Judged {
     /// denied. What cannot be read passes no test, so the match can hold for that
     /// alone where what it asks is denied: inside a `not`, or an odd number of them.
     fn asks(&self) -> Vec<(Used, bool)>;
+
+    /// Whether it refuses an event.
+    fn refuses(&self) -> bool;
 }
 
 /// All that `when` asks for.
@@ -325,6 +314,10 @@ impl Judged for WindowRule {
             Self::TakePart { when, .. } => asks_of(when),
             Self::Rename { when, .. } => asks_of(when),
         }
+    }
+
+    fn refuses(&self) -> bool {
+        false
     }
 }
 
@@ -349,6 +342,10 @@ impl Judged for EarlyRefusal {
             Self::ByUia { when, .. } => asks_of(when),
         }
     }
+
+    fn refuses(&self) -> bool {
+        true
+    }
 }
 
 /// As Core judges it.
@@ -360,6 +357,10 @@ impl Judged for EventRule {
 
     fn asks(&self) -> Vec<(Used, bool)> {
         self.when.as_ref().map_or_default(asks_of)
+    }
+
+    fn refuses(&self) -> bool {
+        OnEvent::of(&self.action) == OnEvent::Word(EventWord::Refuse)
     }
 }
 
@@ -374,6 +375,10 @@ impl Judged for PlacedRule {
     fn asks(&self) -> Vec<(Used, bool)> {
         self.rule.asks()
     }
+
+    fn refuses(&self) -> bool {
+        self.rule.refuses()
+    }
 }
 
 impl Judged for ControlRule {
@@ -384,5 +389,9 @@ impl Judged for ControlRule {
 
     fn asks(&self) -> Vec<(Used, bool)> {
         asks_of(&self.when)
+    }
+
+    fn refuses(&self) -> bool {
+        false
     }
 }

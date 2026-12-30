@@ -11,7 +11,7 @@ use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
 use crate::machinery::acceptance::Background;
 use crate::machinery::event;
 use crate::machinery::focus::Focus;
-use crate::machinery::gate::{self, Arrived, Stopped};
+use crate::machinery::gate::{self, Arrived};
 use crate::machinery::reducer::{Decision, Defect, Refusal};
 use crate::machinery::rules::{Generation, ProgramRules};
 use crate::machinery::what::{Unclassed, class_cached};
@@ -27,20 +27,21 @@ pub(super) fn judge(
     (tell, token): (&UiaFocusTell, &CoreRef<Token>),
     by: &Generation,
     background: Background,
-) -> Result<QueuedFocus, Stopped> {
+) -> Result<QueuedFocus, Decision> {
     // The listener placed the element, and so read the program its window is of.
     let window = token.object().window();
-    let passed = gate::rules(Arrived::focus(tell, window), by)?;
-    let rules = by.on(window.and_then(|window| window.program.name()));
+    let program = window.and_then(|window| window.program.name());
+    let passed = gate::rules(Arrived::Focus { tell, program }, by)?;
+    let rules = by.on(program);
     if !native(tell, rules) {
-        return Err(Decision::Refused(Refusal::NotNative).into());
+        return Err(Decision::Refused(Refusal::NotNative));
     }
     if !passed.does(OnEvent::Word(EventWord::AllowRepeat)) && last.uia_repeat(tell, focus) {
-        return Err(Decision::Refused(Refusal::Repeat).into());
+        return Err(Decision::Refused(Refusal::Repeat));
     }
     passed.accept(background)?;
     if event::unfocused(tell.checked.keyboard_focus.as_ref()) {
-        return Err(Decision::Refused(Refusal::NoKeyboardFocus).into());
+        return Err(Decision::Refused(Refusal::NoKeyboardFocus));
     }
     let facts = &*tell.window;
     let class = rules.seen(KnownWindow::Read(&facts.window.raw));
@@ -52,9 +53,9 @@ pub(super) fn judge(
             caret: CaretTarget::of_element(&class, window),
         }),
         // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
-        Err(Unclassed::Failed) => Err(Decision::Refused(Refusal::Unclassed).into()),
+        Err(Unclassed::Failed) => Err(Decision::Refused(Refusal::Unclassed)),
         // Its tell broke the listener's caching rule.
-        Err(Unclassed::Uncached) => Err(Decision::Defect(Defect::Uncached).into()),
+        Err(Unclassed::Uncached) => Err(Decision::Defect(Defect::Uncached)),
     }
 }
 

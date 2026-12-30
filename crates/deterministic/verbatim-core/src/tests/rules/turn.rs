@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{AppFailure, Cached, Failure, ReaderOutpostTell, Re
 /// What a change's own read asks, and what one step to another control does.
 const READ: &str = "ask 40 Read";
 const STEP: &str = "ask 40 PathFrom";
-const REFUSED: [&str; 2] = ["by test refused Word(Refuse)", "refused RuleByObject"];
+const REFUSED: [&str; 1] = ["by test refused: refused by its object"];
 
 /// A focus on control 1 with its watch, once the refusal `on` is in force.
 fn focused(on: &str) -> (Rig, RequestNumber) {

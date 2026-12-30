@@ -55,8 +55,8 @@ pub(crate) use verbatim_protocol::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 pub use acts::{ActTicket, Posted, Save, ShellAct, Tell, Ticketed, ToAudio};
 pub use decisions::{
-    Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Refusal, Severity,
-    WatchEnd,
+    ByRule, Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Refusal,
+    RuleSaw, Severity, WatchEnd,
 };
 pub use inputs::{Effect, Input, Saying, Sounded, Unopened};
 use launches::EndedBy;

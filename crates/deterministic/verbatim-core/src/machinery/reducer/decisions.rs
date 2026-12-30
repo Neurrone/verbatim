@@ -2,7 +2,6 @@
 
 use std::mem::Discriminant;
 
-use verbatim_extension_rules::OnEvent;
 use verbatim_model::synth::{SettingId, SettingValue, SynthId};
 use verbatim_model::{Role, TraceId};
 use verbatim_protocol::peer::batch::Malformed;
@@ -26,19 +25,53 @@ use crate::machinery::links::Peer;
 use crate::machinery::queue::WaitPoint;
 use crate::machinery::what::On;
 
+/// A rule that decided.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ByRule {
+    /// Its module.
+    module: ModuleName,
+    /// It, by its own name.
+    rule: RuleId,
+}
+
+impl ByRule {
+    /// The rule `rule` of `module`.
+    pub(in crate::machinery) fn new(module: &ModuleName, rule: &RuleId) -> Self {
+        Self {
+            module: module.clone(),
+            rule: rule.clone(),
+        }
+    }
+}
+
+/// Its module, then its own name.
+impl std::fmt::Display for ByRule {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{} {}", self.module.as_str(), self.rule.as_str())
+    }
+}
+
+/// What a rule refused by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleSaw {
+    /// What the event brought.
+    Event,
+    /// What was read of the object.
+    Object,
+}
+
 /// A decision of the reducer's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// A rule did this to an event, or to the focus Core read for itself: the line
-    /// before the refusal that it made.
-    ByRule {
-        /// The rule's module.
-        module: ModuleName,
-        /// The rule, by its own name.
-        rule: RuleId,
-        /// What it did.
-        does: OnEvent,
+    /// A rule refused an event, or the focus Core read for itself.
+    RefusedByRule {
+        /// The rule.
+        by: ByRule,
+        /// What it refused by.
+        saw: RuleSaw,
     },
+    /// This rule put the content of a window inside in a focus's place.
+    InnerWindowByRule(ByRule),
     /// The rules' request on a focus had no answer, so: those still open did
     /// nothing.
     RulesUnjudged(Unanswered),
@@ -198,6 +231,32 @@ pub enum Severity {
 }
 
 impl Decision {
+    /// That the rule `by` refused a focus or a change by what was read of its object.
+    pub(in crate::machinery) const fn by_object(by: ByRule) -> Self {
+        Self::RefusedByRule {
+            by,
+            saw: RuleSaw::Object,
+        }
+    }
+
+    /// Whether a focus, a foreground or a menu that did not join for this leaves a later
+    /// focus on the last queued item a repeat of it: a repeat, and a refusal that says
+    /// nothing of where the user went ([`Refusal::leaves_repeats`]), as one by a rule on
+    /// its event alone, with its object not asked for.
+    pub(in crate::machinery) const fn leaves_repeats(&self) -> bool {
+        if let Self::Refused(why) = self {
+            return why.leaves_repeats();
+        }
+        matches!(
+            self,
+            Self::Repeat
+                | Self::RefusedByRule {
+                    saw: RuleSaw::Event,
+                    ..
+                }
+        )
+    }
+
     /// What this decision is in the log.
     #[must_use]
     pub const fn severity(&self) -> Severity {
@@ -223,7 +282,8 @@ impl Decision {
             | Self::Refused(Refusal::Unread(_) | Refusal::Due | Refusal::Hung)
             | Self::Dropped(Dropped::Unread | Dropped::ReaderBroke | Dropped::ReaderEnded)
             | Self::NeverEndingAncestry { .. } => Severity::DebugWarning,
-            Self::ByRule { .. }
+            Self::RefusedByRule { .. }
+            | Self::InnerWindowByRule(_)
             | Self::Entry { .. }
             | Self::Runs { .. }
             | Self::Joined(_)
@@ -243,8 +303,6 @@ impl Decision {
                 | Refusal::Acceptance(_)
                 | Refusal::NoKeyboardFocus
                 | Refusal::Unclassed
-                | Refusal::RuleByEvent
-                | Refusal::RuleByObject
                 | Refusal::UiaWindow
                 | Refusal::NotFocused
                 | Refusal::NotInFront
@@ -354,10 +412,6 @@ pub enum Refusal {
     /// A UI Automation focus told with a failed read of what tells its element
     /// apart.
     Unclassed,
-    /// By a rule, by what the event brought.
-    RuleByEvent,
-    /// By a rule, by what was read of the object.
-    RuleByObject,
     /// An MSAA event of a UI Automation window.
     UiaWindow,
     /// A candidate whose read had no answer, so.
@@ -405,7 +459,7 @@ impl Refusal {
     /// on the last queued item a repeat of it, since the refusal says nothing of
     /// where the user went (ADR 0004, "MSAA candidates"). Any other ends that,
     /// so that the return to the item is said.
-    pub(in crate::machinery) const fn leaves_repeats(self) -> bool {
+    const fn leaves_repeats(self) -> bool {
         match self {
             // Refused by its window or its event alone, with its object not
             // asked for.
@@ -413,7 +467,6 @@ impl Refusal {
             | Self::Followed
             | Self::NotNative
             | Self::Acceptance(_)
-            | Self::RuleByEvent
             | Self::UiaWindow
             | Self::Due
             | Self::Hung
@@ -433,7 +486,6 @@ impl Refusal {
             Self::NoKeyboardFocus
             | Self::Unclassed
             | Self::Unread(_)
-            | Self::RuleByObject
             | Self::NotFocused
             | Self::NotInFront
             | Self::NotMenu => false,

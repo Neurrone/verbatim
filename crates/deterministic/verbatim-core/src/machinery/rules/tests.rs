@@ -11,7 +11,7 @@ use verbatim_rule_types::{
 };
 
 use super::{Generation, Generations};
-use crate::machinery::gate::{Arrived, InWindow};
+use crate::machinery::gate::{Arrived, HookWindow};
 use crate::machinery::saved::round_trip;
 
 /// The rules of one module, `name`: a refusal the listener judges, `early`,
@@ -167,7 +167,13 @@ event = "allow-any-source"
     let facts = fixtures::window_of_class(7, "Fruit");
     let plum = fixtures::window_of_class(7, "Plum");
     let tell = fixtures::win(WinEvent::Focus, fixtures::client(7));
-    let arrived = Arrived::win_event(&tell, InWindow::Of(&facts), None);
+    let arrived = Arrived::WinEvent {
+        tell: &tell,
+        window: HookWindow::Read {
+            facts: &facts,
+            program: None,
+        },
+    };
     for (build, holds) in [
         (Some(21_999), false),
         (Some(22_000), true),

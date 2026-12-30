@@ -13,21 +13,19 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_rule_matcher::Happened;
-use verbatim_rule_types::{MsaaKind, UiaPlainKind};
+use verbatim_rule_types::FocusKind;
 
 use super::{Job, RetakenAfter, Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::gate::InWindow;
 use crate::machinery::queue::Jobs;
 use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, JoinRule, LastQueuedFocus, QueuedObject,
 };
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::{Rounds, Tried, msaa_found};
+use crate::machinery::rules::rounds::{FocusRounds, Tried};
 use crate::machinery::work::{FocusWindow, FocusWindowRead, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
@@ -91,18 +89,18 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
     let rule = match &served {
         Served::Api(Backend::Msaa, facts) => {
             let rules = in_force(&cx);
-            let mut rounds = Rounds::of(&cx, &rules, tried(Backend::Msaa, facts, &object), &object);
-            if let Some(rule) = rounds.refused(&mut cx).await {
-                cx.note(rule);
-                not_queued(&mut cx, Decision::Refused(Refusal::RuleByObject));
-                return Ok(());
-            }
-            let why = match unforced(&mut cx, &object, &mut rounds).await {
-                Ok(rule) => Ok(rule),
-                Err(Unforced::Repeat) => Err(Decision::Repeat),
-                Err(Unforced::NotFocused) => Err(Decision::Refused(Refusal::NotFocused)),
+            let tried = tried(Backend::Msaa, facts, &object);
+            let rounds = FocusRounds::of(&cx, &rules, tried, &object);
+            let rule = match rounds.refused(&mut cx).await {
+                Ok(mut let_in) => unforced(&mut cx, &mut let_in)
+                    .await
+                    .map_err(|why| match why {
+                        Unforced::Repeat => Decision::Repeat,
+                        Unforced::NotFocused => Decision::Refused(Refusal::NotFocused),
+                    }),
+                Err(by) => Err(Decision::by_object(by)),
             };
-            match why {
+            match rule {
                 Ok(rule) => rule,
                 Err(why) => {
                     not_queued(&mut cx, why);
@@ -183,7 +181,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
             let refused = match &served {
                 Served::Api(api, facts) => {
                     let tried = tried(*api, facts, &object);
-                    let mut rounds = Rounds::of(cx, &rules, tried, &object);
+                    let rounds = FocusRounds::of(cx, &rules, tried, &object);
                     rounds.refused_at_all(cx).await
                 }
                 // No event could name it, so no rule is tried on it.
@@ -192,9 +190,8 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
             // A focus told during the rules' request is newer too.
             if cx.queued(Jobs::focus_waits) {
                 cx.note(Decision::Skipped);
-            } else if let Some(rule) = refused {
-                cx.note(rule);
-                none_queued(cx, Decision::Refused(Refusal::RuleByObject));
+            } else if let Some(by) = refused {
+                none_queued(cx, Decision::by_object(by));
             } else {
                 cx.queue_focus(queued, object.node);
             }
@@ -266,22 +263,14 @@ enum Served {
 /// as the rules on a focus try it: by its own ids, and by those facts only if it is in
 /// that window.
 fn tried<'a>(api: Backend, facts: &'a WindowFacts, object: &'a Found<CandidateRead>) -> Tried<'a> {
-    let window = if facts.window.handle == object.window.handle {
-        InWindow::Of(facts)
-    } else {
-        InWindow::NotFound
-    };
-    let happened = match api {
-        Backend::Uia => Happened::Uia(UiaPlainKind::Focus),
+    let window = (facts.window.handle == object.window.handle).then_some(facts);
+    let program = object.window.program.name();
+    match api {
+        Backend::Uia => Tried::uia(window, program),
         Backend::Msaa => {
             let ids = object.identity.as_ref().and_then(Identity::event_ids);
-            msaa_found(MsaaKind::Focus, ids)
+            Tried::msaa(FocusKind::Focus, ids, window, program)
         }
-    };
-    Tried {
-        happened,
-        window,
-        program: object.window.program.name(),
     }
 }
 

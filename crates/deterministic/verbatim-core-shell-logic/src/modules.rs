@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use verbatim_core::{BuiltInModules, Core, GoodModule, ReadModule};
 use verbatim_extension_rules::{Judged, Moment, Refusal, Supported, Used, load};
 use verbatim_log::Category;
-use verbatim_rule_types::{EventAction, Module, ModuleName, Origin, Rule, RuleId};
+use verbatim_rule_types::{Module, ModuleName, Origin, Rule, RuleId};
 use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead};
 use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
@@ -236,21 +236,16 @@ impl LoadedModules {
 /// Logs each rule of `module`, whose folder is `folder`.
 fn log_module(folder: &str, module: &Module) {
     for Rule { id, rule } in &module.window_rules {
-        log_rule(folder, id, rule, false);
+        log_rule(folder, id, rule);
     }
     for Rule { id, rule } in &module.refusals {
-        log_rule(folder, id, rule, true);
+        log_rule(folder, id, rule);
     }
     for Rule { id, rule } in &module.event_rules {
-        log_rule(
-            folder,
-            id,
-            rule,
-            matches!(rule.action, EventAction::Refuse(_)),
-        );
+        log_rule(folder, id, rule);
     }
     for Rule { id, rule } in &module.control_rules {
-        log_rule(folder, id, rule, false);
+        log_rule(folder, id, rule);
     }
 }
 
@@ -260,7 +255,7 @@ fn log_module(folder: &str, module: &Module) {
 /// that a read may fail for: what cannot be read passes no test, so a `not` around
 /// that test holds, and the rule refuses. It is no mistake, but the rule's text does
 /// not show it.
-fn log_rule(folder: &str, id: &RuleId, rule: &impl Judged, is_refusal: bool) {
+fn log_rule(folder: &str, id: &RuleId, rule: &impl Judged) {
     let rule_id = id.as_str();
     let mut times: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
     let moments = rule.moments();
@@ -282,7 +277,7 @@ fn log_rule(folder: &str, id: &RuleId, rule: &impl Judged, is_refusal: bool) {
             "a rule is loaded"
         );
     }
-    if !is_refusal {
+    if !rule.refuses() {
         return;
     }
     let may_be_unread = |used: Used| moments.iter().any(|at| !at.always_tells(used));

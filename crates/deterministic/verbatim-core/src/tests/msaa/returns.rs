@@ -319,7 +319,7 @@ const TRIES: [(&str, Tried, &str, Return); 33] = [
             let heard = rig.tells(FromListener::Event { rules, tell });
             read_as(rig, heard, Some(inside)).nothing();
         },
-        "refused RuleByEvent",
+        "by test refused: refused by its event",
         Return::Unsaid,
     ),
     (

@@ -17,7 +17,7 @@ use verbatim_protocol::peer::walk_answers::{
 const OBJECT: MsaaIds = msaa::client(3);
 /// What Core does once it takes that focus, and the lines of one that a rule refused.
 const TAKEN: [&str; 1] = [msaa::MSAA_READ];
-const REFUSED: [&str; 2] = ["by test refused Word(Refuse)", "refused RuleByObject"];
+const REFUSED: [&str; 1] = ["by test refused: refused by its object"];
 
 /// The rules of the application on an MSAA focus, each what it does to one that its
 /// match says, with the rig's own on windows.

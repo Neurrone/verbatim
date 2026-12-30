@@ -10,23 +10,24 @@ use verbatim_protocol::peer::step::{Ancestors, Found, Read as ReadStep};
 use verbatim_protocol::peer::walk::{UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{Identity, Matcher, MsaaNodeRef, NodeRef, NotRead, Unanswered};
-use verbatim_rule_types::MsaaKind;
+use verbatim_protocol::peer::{
+    EventKind, Identity, Matcher, MsaaNodeRef, NodeRef, NotRead, Unanswered,
+};
+use verbatim_rule_types::FocusKind;
 
 use super::instance::Instance;
-use super::reading::{NarrowRule, ProviderRead, read_and_commit};
+use super::reading::{ProviderRead, ToCommit, read_and_commit};
 use super::record::MOST_ANCESTORS;
 use super::with_focus::client;
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::gate::InWindow;
 use crate::machinery::queue::last_focus::{
-    CaretTarget, JoinRule, QueuedObject, Swapped, SwappedRead,
+    CaretTarget, InPlace, JoinRule, Joining, QueuedObject, Swapped, SwappedRead,
 };
-use crate::machinery::reducer::{Decision, NoObject, Refusal};
+use crate::machinery::reducer::{ByRule, Decision, NoObject, Refusal};
 use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::{Rounds, Tried, msaa};
+use crate::machinery::rules::rounds::{FocusRounds, Tried, Unrefused};
 use crate::machinery::thing::Thing;
 use crate::machinery::work::FocusInside;
 
@@ -45,25 +46,58 @@ pub(in crate::machinery) enum Tests {
 /// What became of a candidate the drain tried.
 #[derive(Debug)]
 pub(in crate::machinery) enum Candidate {
-    /// Valid, and to be queued as the focus by this rule: its node alone, its
-    /// ancestors read at its job's turn.
-    Valid(JoinRule, NodeRef, QueuedObject),
+    /// Valid, and to be queued as the focus: its node alone, its ancestors read at
+    /// its job's turn.
+    Valid(Drawn),
     /// Valid, the last queued focus again: nothing is queued.
     Repeat,
     /// Not valid, so.
     Refused(Refusal),
-    /// Not valid by a rule on its object, which this line names
-    /// ([`Refusal::RuleByObject`]).
-    RefusedBy(Box<Decision>),
+    /// Not valid by this rule on its object.
+    RefusedByRule(ByRule),
+}
+
+/// A valid candidate.
+#[derive(Debug)]
+pub(in crate::machinery) enum Drawn {
+    /// The object of the event, or its list's focused child, joining by this rule.
+    Object(JoinRule, NodeRef, QueuedObject),
+    /// The content of a window inside, in its place.
+    InPlace(InPlace),
+}
+
+impl Drawn {
+    /// It as it joins, chosen from an event of the kind `event`. One in a control's
+    /// place is an MSAA focus event's alone ([`inner_content`]).
+    pub(in crate::machinery) fn joining(self, event: EventKind) -> Joining {
+        match self {
+            Self::Object(rule, node, object) => Joining::Drawn {
+                rule,
+                object,
+                node,
+                event: Some(event),
+            },
+            Self::InPlace(in_place) => Joining::InPlace(in_place),
+        }
+    }
 }
 
 impl Tests {
     /// The event whose candidate takes them.
-    const fn kind(self) -> MsaaKind {
+    const fn kind(self) -> FocusKind {
         match self {
-            Self::Focus => MsaaKind::Focus,
-            Self::Forced => MsaaKind::Foreground,
-            Self::MenuStart => MsaaKind::MenuStart,
+            Self::Focus => FocusKind::Focus,
+            Self::Forced => FocusKind::Foreground,
+            Self::MenuStart => FocusKind::MenuStart,
+        }
+    }
+
+    /// Whether a list's focused child is read in its place: a focus's alone, as
+    /// NVDA's focus handler redirects it.
+    const fn redirect(self) -> Redirect {
+        match self {
+            Self::Focus => Redirect::ListChild,
+            Self::Forced | Self::MenuStart => Redirect::No,
         }
     }
 }
@@ -86,14 +120,13 @@ pub(in crate::machinery) async fn candidate(
     (ids, window, about): (MsaaIds, &WindowFacts, Thing),
     rules: &Generation,
     tests: Tests,
-    redirect: Redirect,
 ) -> Candidate {
     match window_api(cx, &about, window, rules).await {
         Ok(Backend::Uia) => return Candidate::Refused(Refusal::UiaWindow),
         Ok(Backend::Msaa) => {}
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     }
-    let asked = of_msaa_event::<CandidateRead>(ids, redirect);
+    let asked = of_msaa_event::<CandidateRead>(ids, tests.redirect());
     let object = match cx.ask_prepared(about.clone(), asked).await {
         Ok(object) => object,
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
@@ -102,84 +135,118 @@ pub(in crate::machinery) async fn candidate(
     if tests == Tests::MenuStart && role != Some(Role::Menu) {
         return Candidate::Refused(Refusal::NotMenu);
     }
-    let tried = Tried {
-        happened: msaa(tests.kind(), ids.object, ids.child),
-        window: InWindow::Of(window),
-        program: about.program_name(),
-    };
-    let mut rounds = Rounds::of(cx, rules, tried.clone(), &object);
+    let tried = Tried::msaa(
+        tests.kind(),
+        Some(ids.event_ids()),
+        Some(window),
+        about.program_name(),
+    );
+    let mut rounds = FocusRounds::of(cx, rules, tried, &object);
     let inner = match tests {
-        Tests::Focus => inner_content(cx, (&object, ids), (rules, tried), &mut rounds).await,
+        Tests::Focus => inner_content(cx, ids, &mut rounds).await,
         Tests::Forced | Tests::MenuStart => None,
     };
-    if let Some(inner) = inner {
-        return inner_judged(cx, inner, rules).await;
+    if let Some((facts, inner)) = inner {
+        return inner_judged(cx, (&facts, inner), rules).await;
     }
-    if let Some(rule) = rounds.refused(cx).await {
-        return Candidate::RefusedBy(Box::new(rule));
-    }
+    let mut let_in = match rounds.refused(cx).await {
+        Ok(let_in) => let_in,
+        Err(by) => return Candidate::RefusedByRule(by),
+    };
     let rule = match tests {
-        Tests::Focus => match unforced(cx, &object, &mut rounds).await {
+        Tests::Focus => match unforced(cx, &mut let_in).await {
             Ok(rule) => rule,
             Err(why) => return why.into(),
         },
         Tests::Forced => JoinRule::Foreground(ids),
         Tests::MenuStart => JoinRule::Unjudged,
     };
-    valid(rule, object, window)
+    valid(rule, &let_in, window)
 }
 
-/// `object`, of the window `window`, to be queued by `rule`.
-fn valid(rule: JoinRule, object: Found<CandidateRead>, window: &WindowFacts) -> Candidate {
-    let caret = CaretTarget::of_object(&object.node);
-    let queued = QueuedObject::of(&object, window.root.handle, caret);
-    Candidate::Valid(rule, object.node, queued)
+/// The object of `let_in`, of the window `window`, to be queued by `rule`.
+fn valid(rule: JoinRule, let_in: &Unrefused<'_>, window: &WindowFacts) -> Candidate {
+    let node = let_in.object().node.clone();
+    Candidate::Valid(Drawn::Object(rule, node, queued(let_in, window)))
 }
 
-/// What becomes of the content of a window inside, by the rules `rules` and the tests of
-/// a focus on it: with no test of its focused state where it is in the place of a
-/// control, which said that it is focused and is its parent in NVDA.
-async fn inner_judged(cx: &mut Cx, inner: Inner, rules: &Generation) -> Candidate {
-    let (facts, object, swapped) = inner;
-    let ids = client(facts.window.handle);
-    let tried = Tried {
-        happened: msaa(MsaaKind::Focus, ids.object, ids.child),
-        window: InWindow::Of(&facts),
-        program: object.window.program.name(),
-    };
-    let mut rounds = Rounds::of(cx, rules, tried, &object);
-    if let Some(rule) = rounds.refused(cx).await {
-        return Candidate::RefusedBy(Box::new(rule));
-    }
-    let rule = match swapped {
-        None => unforced(cx, &object, &mut rounds).await,
-        Some(swapped) => match unrepeated(cx, &object, &mut rounds).await {
-            Ok(()) => Ok(JoinRule::InPlaceOf {
+/// What the object of `let_in`, of the window `window`, is queued as.
+fn queued<N: Clone + Into<NodeRef>>(
+    let_in: &Unrefused<'_, N>,
+    window: &WindowFacts,
+) -> QueuedObject {
+    let object = let_in.object();
+    let caret = CaretTarget::of_object(&object.node.clone().into());
+    QueuedObject::of(object, window.root.handle, caret)
+}
+
+/// What becomes of the content of a window inside, the one of `facts`, by the rules
+/// `rules` and the tests of a focus on it: with no test of its focused state where it is
+/// in the place of a control, which said that it is focused and is its parent in NVDA.
+async fn inner_judged(
+    cx: &mut Cx,
+    (facts, inner): (&WindowFacts, Inner),
+    rules: &Generation,
+) -> Candidate {
+    match inner {
+        Inner::Item(object) => {
+            let judged = match inner_refused(cx, (facts, &object), rules).await {
+                Ok(mut let_in) => {
+                    let rule = unforced(cx, &mut let_in).await;
+                    rule.map(|rule| valid(rule, &let_in, facts))
+                }
+                Err(by) => return Candidate::RefusedByRule(by),
+            };
+            judged.unwrap_or_else(Candidate::from)
+        }
+        Inner::InPlace(object, swapped) => {
+            let mut let_in = match inner_refused(cx, (facts, &object), rules).await {
+                Ok(let_in) => let_in,
+                Err(by) => return Candidate::RefusedByRule(by),
+            };
+            if let Err(why) = unrepeated(cx, &mut let_in).await {
+                return why.into();
+            }
+            let may_repeat = may_repeat(cx, &mut let_in).await;
+            Candidate::Valid(Drawn::InPlace(InPlace {
+                object: queued(&let_in, facts),
+                node: object.node.clone(),
                 swapped,
-                may_repeat: may_repeat(cx, &object, &mut rounds).await,
-            }),
-            Err(why) => Err(why),
-        },
-    };
-    match rule {
-        Ok(rule) => valid(rule, object, &facts),
-        Err(why) => why.into(),
+                may_repeat,
+            }))
+        }
     }
 }
 
-/// The window with the keyboard focus, its content and what that takes from the
-/// control in whose place it comes, which an item of a list there does not.
-type Inner = (Box<WindowFacts>, Found<CandidateRead>, Option<Swapped>);
+/// `object`, the content of the window inside of `facts`, once no rule refused it.
+async fn inner_refused<'a, N: Clone + Into<NodeRef>>(
+    cx: &mut Cx,
+    (facts, object): (&'a WindowFacts, &'a Found<CandidateRead, N>),
+    rules: &'a Generation,
+) -> Result<Unrefused<'a, N>, ByRule> {
+    let ids = client(facts.window.handle).event_ids();
+    let program = object.window.program.name();
+    let tried = Tried::msaa(FocusKind::Focus, Some(ids), Some(facts), program);
+    FocusRounds::of(cx, rules, tried, object).refused(cx).await
+}
 
-/// The content of the window with the keyboard focus, if a rule puts it in the place
-/// of `object`, NVDA's `SDMChild` (`IAccessibleHandler/__init__.py` 603 to 609,
-/// `NVDAObjects/IAccessible/msOffice.py` 67 to 85): `object` says that it is focused,
-/// and that window lies inside its own and is not one the rule would match in turn.
+/// What the window with the keyboard focus gives in a control's place.
+enum Inner {
+    /// The item with the focus of a list there, which takes nothing of the control.
+    Item(Found<CandidateRead>),
+    /// The window's content, with what it takes of the control.
+    InPlace(Found<CandidateRead, MsaaNodeRef>, Swapped),
+}
+
+/// The window with the keyboard focus and its content, if a rule puts that in the place
+/// of the object of `rounds`, NVDA's `SDMChild` (`IAccessibleHandler/__init__.py` 603 to 609,
+/// `NVDAObjects/IAccessible/msOffice.py` 67 to 85): the object says that it is
+/// focused, and that window lies inside its own and is not one the rule would match in turn.
 ///
-/// `object` keeps its place where the window goes, hangs or gives no answer before
+/// The object keeps its place where the window goes, hangs or gives no answer before
 /// its content is read, as where NVDA makes no object of it. After that the content is
 /// the focus, and a window that goes ends it as it does any: its job gives up, with
-/// what was taken from `object`.
+/// what was taken from it.
 ///
 /// `ids` are the event's, by which NVDA says whether a list there has its item with the
 /// focus taken instead (747 to 758): a list view of an event on a window's content, or
@@ -187,10 +254,10 @@ type Inner = (Box<WindowFacts>, Found<CandidateRead>, Option<Swapped>);
 /// shortcut and containers, and its focused state is tested.
 async fn inner_content(
     cx: &mut Cx,
-    (object, ids): (&Found<CandidateRead>, MsaaIds),
-    (rules, tried): (&Generation, Tried<'_>),
-    rounds: &mut Rounds<'_>,
-) -> Option<Inner> {
+    ids: MsaaIds,
+    rounds: &mut FocusRounds<'_>,
+) -> Option<(Box<WindowFacts>, Inner)> {
+    let object = rounds.object();
     if !says_focused(object) {
         return None;
     }
@@ -203,11 +270,7 @@ async fn inner_content(
             return None;
         }
     };
-    let there = Tried {
-        window: InWindow::Of(&facts),
-        ..tried
-    };
-    let mut there = Rounds::of(cx, rules, there, object);
+    let mut there = rounds.in_window(cx, &facts);
     if there.uses_inner_window(cx).await.is_some() {
         return None;
     }
@@ -231,14 +294,27 @@ async fn inner_content(
         }
     };
     let (content, taken) = (got.get(content).ok()?, got.get(taken).ok()?);
-    cx.note(rule);
     let found = content.identity.as_ref().and_then(Identity::event_ids);
     let is_item = found.is_some_and(|ids| ids.child != CHILDID_SELF);
-    let swapped = (!is_item).then_some(Swapped {
-        read: taken,
-        window,
-    });
-    Some((facts, content, swapped))
+    let inner = if is_item {
+        Inner::Item(content)
+    } else {
+        let NodeRef::Msaa(node) = content.node else {
+            // The read of an MSAA event's object answers no other.
+            cx.note(Decision::RulesUnjudged(Unanswered::Malformed));
+            return None;
+        };
+        let content = Found {
+            node,
+            window: content.window,
+            identity: content.identity,
+            read: content.read,
+        };
+        let read = taken;
+        Inner::InPlace(content, Swapped { read, window })
+    };
+    cx.note(Decision::InnerWindowByRule(rule));
+    Some((facts, inner))
 }
 
 /// The facts of the window with the keyboard focus, if it is inside `within`.
@@ -250,7 +326,7 @@ async fn focus_inside(
 }
 
 /// Whether `object` says that it is focused.
-fn says_focused(object: &Found<CandidateRead>) -> bool {
+fn says_focused<N>(object: &Found<CandidateRead, N>) -> bool {
     let states = object.read.states().or_empty();
     states.is_some_and(|states| states.contains(State::Focused))
 }
@@ -288,14 +364,14 @@ impl From<Unforced> for Candidate {
 /// drop it either.
 pub(in crate::machinery) async fn unforced(
     cx: &mut Cx,
-    object: &Found<CandidateRead>,
-    rounds: &mut Rounds<'_>,
+    let_in: &mut Unrefused<'_>,
 ) -> Result<JoinRule, Unforced> {
-    unrepeated(cx, object, rounds).await?;
+    unrepeated(cx, let_in).await?;
+    let object = let_in.object();
     // A walk that gave up shows no focused ancestor.
     let allowed = says_focused(object)
-        || rounds.trusted(cx).await
-        || match rounds.is_below_focused() {
+        || let_in.trusted(cx).await
+        || match let_in.is_below_focused() {
             Some(is_below) => is_below,
             None => focused_above(cx, &object.node)
                 .await
@@ -304,7 +380,7 @@ pub(in crate::machinery) async fn unforced(
     if !allowed {
         return Err(Unforced::NotFocused);
     }
-    Ok(if may_repeat(cx, object, rounds).await {
+    Ok(if may_repeat(cx, let_in).await {
         JoinRule::MsaaFocus
     } else {
         JoinRule::Unjudged
@@ -312,17 +388,13 @@ pub(in crate::machinery) async fn unforced(
 }
 
 /// Tells of a focus that repeats the last queued one by its ids, if no rule lets it.
-async fn unrepeated(
-    cx: &mut Cx,
-    object: &Found<CandidateRead>,
-    rounds: &mut Rounds<'_>,
-) -> Result<(), Unforced> {
-    let identity = object.identity.as_ref();
+async fn unrepeated<N>(cx: &mut Cx, let_in: &mut Unrefused<'_, N>) -> Result<(), Unforced> {
+    let identity = let_in.object().identity.as_ref();
     let is_repeat = cx.with(false, |shared| {
         let core = &shared.core;
         core.queue.last_focus.repeated_by(identity, &core.focus)
     });
-    if is_repeat && !rounds.lets_repeat(cx).await {
+    if is_repeat && !let_in.lets_repeat(cx).await {
         return Err(Unforced::Repeat);
     }
     Ok(())
@@ -330,12 +402,12 @@ async fn unrepeated(
 
 /// Whether its turn may find the focus a repeat: always, but where it could and a rule
 /// lets it.
-async fn may_repeat(cx: &mut Cx, object: &Found<CandidateRead>, rounds: &mut Rounds<'_>) -> bool {
+async fn may_repeat<N>(cx: &mut Cx, let_in: &mut Unrefused<'_, N>) -> bool {
     // Asked last, so that no other focus joins between a "no" here and this one's
     // join, which asks the same.
-    let identity = object.identity.as_ref();
+    let identity = let_in.object().identity.as_ref();
     let may_repeat = cx.with(false, |shared| shared.may_repeat_item(identity));
-    !(may_repeat && rounds.lets_repeat(cx).await)
+    !(may_repeat && let_in.lets_repeat(cx).await)
 }
 
 /// The API that reads the window whose facts are `window`, as NVDA's
@@ -384,7 +456,7 @@ pub(super) async fn gain_drawn(
     (instance, node): (Instance, NodeRef),
     may_repeat: Option<Instance>,
 ) -> Result<(), GaveUp> {
-    read_and_commit(cx, (instance, node), may_repeat, NarrowRule::Kept).await
+    read_and_commit(cx, (instance, ToCommit::Queued(node)), may_repeat).await
 }
 
 /// Whether an ancestor of `node` is focused, its states read live up to the

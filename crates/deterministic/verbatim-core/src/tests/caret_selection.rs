@@ -241,7 +241,7 @@ fn a_refused_value_change_leaves_the_words_as_they_are() {
         let role = PropertyReads(vec![has(PropertyId::Role, PropertyValue::Role(role))]);
         let read = addressed(fixtures::node_read(20, 9, role), client(0));
         answers(&mut rig, vec![StepOutcome::Done(Done::Read(read))]).nothing();
-        let by: &[&str] = &["by test refused Word(Refuse)", "refused RuleByObject"];
+        let by: &[&str] = &["by test refused: refused by its object"];
         assert_eq!(rig.decided(), if refused { by } else { &[] });
         in_edit(&mut rig);
         let did = answers(&mut rig, extended(NewSelection::NotAsked)).all();

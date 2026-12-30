@@ -570,9 +570,14 @@ fn applied(asked: SynthRequest) -> (String, Wanted) {
 pub(super) fn decision(names: &Names, last: RequestNumber, decision: &Decision) -> String {
     let request = |of: &RequestNumber| names.request(*of, last);
     match decision {
-        Decision::ByRule { module, rule, does } => {
-            format!("by {} {} {does:?}", module.as_str(), rule.as_str())
+        Decision::RefusedByRule { by, saw } => {
+            let saw = match saw {
+                crate::machinery::reducer::RuleSaw::Event => "event",
+                crate::machinery::reducer::RuleSaw::Object => "object",
+            };
+            format!("by {by}: refused by its {saw}")
         }
+        Decision::InnerWindowByRule(by) => format!("by {by}: inner window"),
         Decision::Late(of) => format!("late {}", request(of)),
         Decision::Malformed(by, why) => format!("malformed {} {why:?}", names.child(*by)),
         Decision::Untaken(of) => format!("untaken {}", request(of)),

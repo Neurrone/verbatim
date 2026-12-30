@@ -16,8 +16,8 @@ use verbatim_model::{KeySeq, Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, Identity, NodeApi, NodeRef, NodeWindow, PeerGeneration, Token, Told,
-    UiaFocusTell,
+    CoreRef, EventKind, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, PeerGeneration, Token,
+    Told, UiaFocusTell,
 };
 use verbatim_protocol::peer::{property_set, props};
 
@@ -26,7 +26,7 @@ use crate::features::CandidateRead;
 use crate::machinery::acceptance::Background;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::{Focus, Instance, Job, WhichControl};
-use crate::machinery::gate::{Passed, Stopped};
+use crate::machinery::gate::CameToFront;
 use crate::machinery::kinds::Kind;
 use crate::machinery::queue::{Arrival, Awaiting};
 use crate::machinery::reducer::{Decision, Refusal, Shared};
@@ -135,8 +135,8 @@ pub(in crate::machinery) struct Swapped {
 
 impl QueuedObject {
     /// `object` as its read gave it, in the top-level window `root`.
-    pub(crate) fn of(
-        object: &Found<CandidateRead>,
+    pub(crate) fn of<N>(
+        object: &Found<CandidateRead, N>,
         root: WindowHandle,
         caret: CaretTarget,
     ) -> Self {
@@ -266,6 +266,20 @@ pub(in crate::machinery) enum Joining {
         /// object with the focus, which no event named.
         event: Option<EventKind>,
     },
+    /// The content of a window inside, of an MSAA focus event.
+    InPlace(InPlace),
+}
+
+/// The content of a window inside, in the place of the control of an MSAA focus event,
+/// to join as [`JoinRule::MsaaFocus`] if it may repeat, else as [`JoinRule::Unjudged`].
+/// It is an MSAA object, as NVDA makes it whatever reads its window
+/// (`NVDAObjects/IAccessible/msOffice.py` 67 to 85).
+#[derive(Debug)]
+pub(in crate::machinery) struct InPlace {
+    pub(in crate::machinery) object: QueuedObject,
+    pub(in crate::machinery) node: MsaaNodeRef,
+    pub(in crate::machinery) swapped: Swapped,
+    pub(in crate::machinery) may_repeat: bool,
 }
 
 /// The rule an object Core read joins by, judged on what Core holds as it
@@ -285,9 +299,6 @@ pub(in crate::machinery) enum JoinRule {
     /// (`IAccessibleHandler/__init__.py` 762 to 783). A repeat by ids alone was
     /// judged once its object was read.
     MsaaFocus,
-    /// The object is the content of a window inside, in the place of the control of this
-    /// and of an MSAA focus event: as `MsaaFocus` if it may repeat, else as `Unjudged`.
-    InPlaceOf { swapped: Swapped, may_repeat: bool },
     /// None, as NVDA queues `gainFocus` with no test against a focus its
     /// other thread queued while the object was read:
     /// - a menu start (`processMenuStartWinEvent`, 940 to 974);
@@ -312,14 +323,12 @@ impl Shared {
         joining: Joining,
         cause: Cause,
     ) -> Result<(), Decision> {
-        let job = LastQueuedFocus::join(&mut self.core, joining).map_err(|stopped| {
-            let why = stopped.why(|by| self.log_of(cause.trace(), by));
-            self.core.queue.last_focus.not_joined(&why);
+        let job = LastQueuedFocus::join(&mut self.core, joining).inspect_err(|why| {
+            self.core.queue.last_focus.not_joined(why);
             // The committed focus may be told again as its program answers.
             if matches!(why, Decision::Refused(Refusal::Repeat)) {
                 self.look_again(cause.trace());
             }
-            why
         })?;
         self.arrive(Arrival {
             kind: Kind::Focus,
@@ -344,7 +353,7 @@ impl LastQueuedFocus {
     /// `core` holds now allows it, and gives its job; or says why not.
     /// Private to this file, so that only [`Shared::join_focus`], which
     /// queues the job, writes a focus.
-    fn join(core: &mut Core, joining: Joining) -> Result<Job, Stopped> {
+    fn join(core: &mut Core, joining: Joining) -> Result<Job, Decision> {
         let last = &core.queue.last_focus;
         let (instance, queued, job) = match joining {
             Joining::Arrived {
@@ -354,7 +363,7 @@ impl LastQueuedFocus {
             } => {
                 let Told::Element { token, .. } = &tell.element else {
                     // A follow's focus, which only its watch takes.
-                    return Err(Decision::Refused(Refusal::Followed).into());
+                    return Err(Decision::Refused(Refusal::Followed));
                 };
                 let token = token.clone();
                 let queued =
@@ -373,24 +382,32 @@ impl LastQueuedFocus {
                 event,
             } => {
                 let newest = core.queue.newest_key();
-                let repeated = || last.may_be_repeated_by(object.identity.as_ref(), newest);
-                let (may_repeat, swapped) = match rule {
+                let may_repeat = match rule {
                     JoinRule::Foreground(ids) => match last.drops_foreground(ids) {
-                        Some(why) => return Err(Decision::Refused(why).into()),
-                        None => (None, None),
+                        Some(why) => return Err(Decision::Refused(why)),
+                        None => None,
                     },
-                    JoinRule::MsaaFocus => (repeated(), None),
-                    JoinRule::InPlaceOf {
-                        swapped,
-                        may_repeat,
-                    } => (may_repeat.then(repeated).flatten(), Some(swapped)),
-                    JoinRule::Unjudged => (None, None),
+                    JoinRule::MsaaFocus => {
+                        last.may_be_repeated_by(object.identity.as_ref(), newest)
+                    }
+                    JoinRule::Unjudged => None,
                 };
                 let instance = core.focus.new_instance();
-                let job = match swapped {
-                    Some(swapped) => Job::in_place(instance, node, swapped, may_repeat),
-                    None => Job::drawn(instance, node, event, may_repeat),
-                };
+                let job = Job::drawn(instance, node, event, may_repeat);
+                let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
+                (instance, queued, job)
+            }
+            Joining::InPlace(InPlace {
+                object,
+                node,
+                swapped,
+                may_repeat,
+            }) => {
+                let newest = core.queue.newest_key();
+                let repeated = || last.may_be_repeated_by(object.identity.as_ref(), newest);
+                let may_repeat = may_repeat.then(repeated).flatten();
+                let instance = core.focus.new_instance();
+                let job = Job::in_place(instance, node, swapped, may_repeat);
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
                 (instance, queued, job)
             }
@@ -454,11 +471,9 @@ impl LastQueuedFocus {
     /// A focus, a foreground, a menu or a read of the focus was tried and did not
     /// join, for `why`: the user may have been elsewhere, so a later focus on the
     /// same item is a return to it, which is said (Dickson's ruling of
-    /// 2026-11-18, ADR 0004). Only a repeat, and the refusals
-    /// [`Refusal::leaves_repeats`] names, say nothing of where the user was.
+    /// 2026-11-18, ADR 0004), but for what [`Decision::leaves_repeats`] names.
     pub(in crate::machinery) fn not_joined(&mut self, why: &Decision) {
-        let repeat = matches!(why, Decision::Repeat);
-        if !repeat && !matches!(why, Decision::Refused(why) if why.leaves_repeats()) {
+        if !why.leaves_repeats() {
             self.end_repeats();
         }
     }
@@ -470,12 +485,12 @@ impl LastQueuedFocus {
         }
     }
 
-    /// The window of `ids` came to the front, whatever becomes of its
+    /// The window of `front` came to the front, whatever becomes of its
     /// foreground: when that is not the focus's own, a later focus on the same
     /// item is a return to it, as after [`Self::not_joined`]. Only a foreground
-    /// that no rule refused can say so, which its passing the gate shows.
-    pub(in crate::machinery) fn window_in_front(&mut self, ids: MsaaIds, _: &Passed<'_>) {
-        if self.drops_foreground(ids).is_none() {
+    /// that no rule refused can say so.
+    pub(in crate::machinery) fn window_in_front(&mut self, front: CameToFront) {
+        if self.drops_foreground(front.ids()).is_none() {
             self.end_repeats();
         }
     }

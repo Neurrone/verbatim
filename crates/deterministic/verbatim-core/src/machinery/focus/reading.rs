@@ -48,21 +48,22 @@ pub(super) fn read_no_ancestry<S, N>(
     }
 }
 
-/// Whether a commit of a node runs ADR 0003's narrow ordering rule, the
-/// committed focus's watch pumped when the walk met it: a drawn focus keeps
-/// it; [`Cx::focus_now`], NVDA's `executeEvent`, skips it.
+/// A node to commit as the focus, and so whether its commit runs ADR 0003's narrow
+/// ordering rule, the committed focus's watch pumped when the walk met it.
 #[derive(Debug)]
-pub(super) enum NarrowRule {
-    Kept,
-    /// Kept, for a focus in the place of this control: it has that one's name and
+pub(super) enum ToCommit {
+    /// A focus queued, which keeps the rule.
+    Queued(NodeRef),
+    /// The same, in the place of this control: it has that one's name and
     /// shortcut to everything that reads it, and its ancestors begin with the content of
     /// that one's window. That one's own parent is not asked, since the answer is wrong
     /// (`NVDAObjects/IAccessible/msOffice.py` 38 to 48).
-    KeptInPlaceOf(Swapped),
-    Skipped,
+    InPlace(MsaaNodeRef, Swapped),
+    /// That of [`Cx::focus_now`], NVDA's `executeEvent`, which skips the rule.
+    Now(NodeRef),
 }
 
-/// Reads `node` and its ancestors up to the ancestry held, and
+/// Reads the node of `focus` and its ancestors up to the ancestry held, and
 /// commits it, as
 /// NVDA's `doPreGainFocus` reads the focus's ancestors as the event runs
 /// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
@@ -71,23 +72,23 @@ pub(super) enum NarrowRule {
 /// neither committed nor said ([`Focus::repeated`](super::Focus::repeated)).
 pub(super) async fn read_and_commit(
     cx: &mut Cx,
-    (instance, node): (Instance, NodeRef),
+    (instance, focus): (Instance, ToCommit),
     may_repeat: Option<Instance>,
-    narrow: NarrowRule,
 ) -> Result<(), GaveUp> {
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
     let mut pumped = false;
-    let in_place = match &narrow {
-        NarrowRule::KeptInPlaceOf(swapped) => Some(swapped),
-        NarrowRule::Kept | NarrowRule::Skipped => None,
+    let (node, in_place, is_narrow) = match focus {
+        ToCommit::Queued(node) => (node, None, true),
+        ToCommit::InPlace(node, swapped) => (node.into(), Some(swapped), true),
+        ToCommit::Now(node) => (node, None, false),
     };
     loop {
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
         let read = plan.add(ReadStep::<FocusedRead>::of(Subject::from(&node)).with_node());
         let ancestry = plan.add(Ancestors::<EnteredRead> {
-            start: in_place.map_or_else(
+            start: in_place.as_ref().map_or_else(
                 || Subject::from(&node),
                 |of| Subject::<MsaaNodeRef>::window(of.window).into(),
             ),
@@ -101,7 +102,7 @@ pub(super) async fn read_and_commit(
         if let Some(why) = found.read.unmade() {
             return Err(why.into());
         }
-        if let Some(of) = in_place {
+        if let Some(of) = &in_place {
             let name = of.read.name().map(Option::<&_>::cloned);
             let shortcut = of.read.shortcut().map(Option::<&_>::cloned);
             found.read = found.read.called(name, shortcut);
@@ -138,7 +139,7 @@ pub(super) async fn read_and_commit(
             };
         }
         let met = held.held.met(end)?;
-        if !matches!(narrow, NarrowRule::Skipped)
+        if is_narrow
             && !pumped
             && met == Some(0)
             && let Some(mark) = cx.read(pumped_watch)

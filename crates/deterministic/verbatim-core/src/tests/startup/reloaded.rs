@@ -326,7 +326,7 @@ fn a_return_to_an_item_after_a_reload_found_none_is_said() {
         };
         assert_eq!(then_said(&mut rig, did), [EXCEL]);
         let why: &[&str] = if is_refused {
-            &["by Excel a Word(Refuse)", "refused RuleByObject"]
+            &["by Excel a: refused by its object"]
         } else {
             &["no object Gone"]
         };

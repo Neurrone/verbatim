@@ -7,9 +7,9 @@ use toml::{Table, Value};
 use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
 use verbatim_rule_types::{
-    Backends, Behaviour, Change, Changed, Changes, ClassPart, ControlPath, LevelChange,
-    NoSuchChange, Presentation, Relative, RoleName, SpokenText, StateName, Text, TextChange,
-    TextSource, Transform, Vocabulary, names,
+    Backends, Behaviour, Change, Changed, Changes, ClassPart, ControlPath, EventAction,
+    FocusAction, LevelChange, NoSuchChange, Presentation, Relative, RoleName, SpokenText,
+    StateName, Text, TextChange, TextSource, Transform, Vocabulary, names,
 };
 
 use crate::names::{Fact, FactOf, RuleKind, near};
@@ -145,6 +145,21 @@ pub enum OnEvent {
 }
 
 impl OnEvent {
+    /// What `action` does, as a rule file writes it.
+    #[must_use]
+    pub const fn of(action: &EventAction) -> Self {
+        Self::Word(match action {
+            EventAction::Refuse(_) => EventWord::Refuse,
+            EventAction::AllowAnySource(_) => EventWord::AllowAnySource,
+            EventAction::Focus(FocusAction::Silent, _) => EventWord::Silent,
+            EventAction::Focus(FocusAction::SilentInSpeech, _) => EventWord::SilentInSpeech,
+            EventAction::Focus(FocusAction::TrustFocus, _) => EventWord::TrustFocus,
+            EventAction::Focus(FocusAction::AllowRepeat, _) => EventWord::AllowRepeat,
+            EventAction::UseInnerWindow => EventWord::UseInnerWindow,
+            EventAction::RedirectFocus(..) => return Self::RedirectFocus,
+        })
+    }
+
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Word(word) => word.name(),

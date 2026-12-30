@@ -23,10 +23,10 @@ use super::event::{Event, EventMsaa, EventObject};
 use super::events as lists;
 use super::failure::{GaveUp, WorkFailed, WorkLeft};
 use super::focus::{self, Candidate, Tests, WhichControl};
-use super::gate::{self, Arrived, InWindow, Unread};
+use super::gate::{self, Arrived, CameToFront, HookWindow, Unread};
 use super::kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
-use super::queue::last_focus::{CaretEvents, CaretTarget, Joining};
+use super::queue::last_focus::{CaretEvents, CaretTarget};
 use super::queue::{Arrival, Awaiting, Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
@@ -434,38 +434,50 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
         cx.with(false, |shared| refused(shared, heard, decision));
         false
     };
-    let (window, program) = match reads.get(&ids.window) {
-        None => return fate(Decision::Defect(Defect::AcceptanceMissed)),
-        Some(WindowRead::Found { facts, owner, .. }) => (InWindow::Of(facts), owner.name()),
-        // The read of a hung window does not say which program it is of.
-        Some(WindowRead::Hung { facts, .. }) => (InWindow::Of(facts), None),
-        // Judged by acceptance, which takes the ends of rule 7 from a
-        // window gone.
-        Some(WindowRead::Gone) => (InWindow::Gone, None),
-        Some(WindowRead::Ignored) => (InWindow::NotRead(Unread::Ignored), None),
-        Some(WindowRead::Unserved) => (InWindow::NotRead(Unread::Unserved), None),
-    };
-    let by = heard.rules();
-    let passed = match gate::rules(Arrived::win_event(heard.tell(), window, program), &by) {
-        Ok(passed) => passed,
-        Err(stopped) => {
-            let log = |by| cx.with(false, |shared| shared.fate(heard.cause(), by));
-            return fate(stopped.why(log));
+    let in_front = |front: Option<CameToFront>| {
+        if let Some(front) = front {
+            cx.with(false, |shared| {
+                shared.core.queue.last_focus.window_in_front(front);
+            });
         }
     };
-    if kind == EventKind::Foreground {
-        cx.with(false, |shared| {
-            shared.core.queue.last_focus.window_in_front(ids, &passed);
-        });
-    }
+    let unread = |why: Unread| {
+        in_front(CameToFront::unread(heard.tell(), why));
+        fate(why.into())
+    };
+    let window = match reads.get(&ids.window) {
+        None => return fate(Decision::Defect(Defect::AcceptanceMissed)),
+        Some(WindowRead::Found { facts, owner, .. }) => HookWindow::Read {
+            facts,
+            program: owner.name(),
+        },
+        // The read of a hung window does not say which program it is of.
+        Some(WindowRead::Hung { facts, .. }) => HookWindow::Read {
+            facts,
+            program: None,
+        },
+        // Judged by acceptance, which takes the ends of rule 7 from a
+        // window gone.
+        Some(WindowRead::Gone) => HookWindow::Gone,
+        Some(WindowRead::Ignored) => return unread(Unread::Ignored),
+        Some(WindowRead::Unserved) => return unread(Unread::Unserved),
+    };
+    let by = heard.rules();
+    let arrived = Arrived::WinEvent {
+        tell: heard.tell(),
+        window,
+    };
+    let passed = match gate::rules(arrived, &by) {
+        Ok(passed) => passed,
+        Err(why) => return fate(why),
+    };
+    in_front(passed.in_front());
     // #7332: a caret's show or hide is judged by the last queued focus,
-    // whose `shouldAcceptShowHideCaretEvent` is true by default, but for one in a
-    // window left unread, whose every event is refused.
+    // whose `shouldAcceptShowHideCaretEvent` is true by default.
     // TODO(port): the classes that answer false (`NVDAObjects/IAccessible/
     // __init__.py`'s overrides).
     let caret = ids.object == objid::CARET && matches!(kind, EventKind::Show | EventKind::Hide);
-    if caret && passed.was_read() && cx.with(false, |shared| shared.core.queue.last_focus.is_set())
-    {
+    if caret && cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
         return true;
     }
     let background = cx.with(false, |shared| background(&shared.core));
@@ -533,13 +545,8 @@ async fn try_run(
             Candidacy::Focus => focus_event(cx, &heard, &seen).await,
         };
         let valid = match tried {
-            Candidate::Valid(rule, node, object) => {
-                let joining = Joining::Drawn {
-                    rule,
-                    object,
-                    node,
-                    event: Some(heard.tell().event.kind()),
-                };
+            Candidate::Valid(drawn) => {
+                let joining = drawn.joining(heard.tell().event.kind());
                 cx.with(true, |shared| shared.join_focus(joining, heard.cause()))
             }
             Candidate::Repeat => {
@@ -547,7 +554,7 @@ async fn try_run(
                 Ok(())
             }
             Candidate::Refused(why) => Err(Decision::Refused(why)),
-            Candidate::RefusedBy(rule) => Err(by_rule(cx, &heard, *rule)),
+            Candidate::RefusedByRule(by) => Err(Decision::by_object(by)),
         };
         if let Err(why) = valid {
             let past = cx.now() >= after(start, HANDLING_DEADLINE);
@@ -567,13 +574,6 @@ async fn try_run(
     }
 }
 
-/// Why a candidate that `rule` refused by its object is not queued, once the line
-/// that names the rule is on the event's own trace.
-fn by_rule(cx: &Cx, heard: &Heard, rule: Decision) -> Decision {
-    cx.with(false, |shared| shared.fate(heard.cause(), rule));
-    Decision::Refused(Refusal::RuleByObject)
-}
-
 /// NVDA's `processFocusWinEvent` (`IAccessibleHandler/__init__.py` 692 to
 /// 760): the candidate's calls, the SDM rule being a module's, which the gate
 /// judged.
@@ -581,7 +581,7 @@ fn by_rule(cx: &Cx, heard: &Heard, rule: Decision) -> Decision {
 async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     let ids = heard.tell().ids;
     let told = (ids, &*seen.facts, seen.thing());
-    focus::candidate(cx, told, &heard.rules(), Tests::Focus, Redirect::ListChild).await
+    focus::candidate(cx, told, &heard.rules(), Tests::Focus).await
 }
 
 /// NVDA's `processForegroundWinEvent` (`IAccessibleHandler/__init__.py`
@@ -603,7 +603,7 @@ async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
         return Candidate::Refused(why);
     }
     let told = (ids, &*seen.facts, seen.thing());
-    focus::candidate(cx, told, &heard.rules(), Tests::Forced, Redirect::No).await
+    focus::candidate(cx, told, &heard.rules(), Tests::Forced).await
 }
 
 /// NVDA's handling of an accepted event that closes a run
@@ -753,22 +753,16 @@ async fn menu_start(
     }
     let ids = fake.tell().ids;
     let told = (ids, &*seen.facts, seen.thing());
-    let ended =
-        match focus::candidate(cx, told, &fake.rules(), Tests::MenuStart, Redirect::No).await {
-            Candidate::Valid(rule, node, object) => {
-                let joining = Joining::Drawn {
-                    rule,
-                    object,
-                    node,
-                    event: Some(fake.tell().event.kind()),
-                };
-                let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
-                joined.err()
-            }
-            Candidate::Repeat => Some(Decision::Repeat),
-            Candidate::Refused(why) => Some(Decision::Refused(why)),
-            Candidate::RefusedBy(rule) => Some(by_rule(cx, fake, *rule)),
-        };
+    let ended = match focus::candidate(cx, told, &fake.rules(), Tests::MenuStart).await {
+        Candidate::Valid(drawn) => {
+            let joining = drawn.joining(fake.tell().event.kind());
+            let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
+            joined.err()
+        }
+        Candidate::Repeat => Some(Decision::Repeat),
+        Candidate::Refused(why) => Some(Decision::Refused(why)),
+        Candidate::RefusedByRule(by) => Some(Decision::by_object(by)),
+    };
     if let Some(ended) = ended {
         cx.with(false, |shared| refused(shared, fake, ended));
     }

@@ -17,12 +17,12 @@ use verbatim_rule_matcher::{
     Answer, Ask, Class, Happened, Judge, KnownWindow, Outcome, Question, Table, Told,
 };
 use verbatim_rule_types::{
-    Behaviour, ControlFlag, ControlType, Event, EventAction, EventFactName, EventRule, FocusAction,
-    FocusKind, MsaaKind, Origin, Pattern, ProgramName, Relative, ToldBy, UiaKind, window_facts,
+    Behaviour, ControlFlag, ControlType, Event, EventAction, EventFactName, EventRule, FocusKind,
+    MsaaKind, Origin, Pattern, ProgramName, Relative, ToldBy, UiaKind, window_facts,
 };
 
 use super::Generation;
-use crate::machinery::gate::{Arrived, InWindow, RuleOn};
+use crate::machinery::gate::{Arrived, NearWindow, RuleOn};
 
 /// Where the answer comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,36 +355,11 @@ fn judges(at: Moment) -> Judges {
     judges
 }
 
-/// What the action of a rule does to an event as it arrives, `None` for one that
-/// [`acts`] has no place for then.
-const fn on_arrival(action: &EventAction) -> Option<OnEvent> {
-    match action {
-        EventAction::Refuse(_) => Some(OnEvent::Word(EventWord::Refuse)),
-        EventAction::AllowAnySource(_) => Some(OnEvent::Word(EventWord::AllowAnySource)),
-        EventAction::Focus(FocusAction::AllowRepeat, _) => {
-            Some(OnEvent::Word(EventWord::AllowRepeat))
-        }
-        EventAction::Focus(
-            FocusAction::Silent | FocusAction::SilentInSpeech | FocusAction::TrustFocus,
-            _,
-        )
-        | EventAction::UseInnerWindow
-        | EventAction::RedirectFocus(..) => None,
-    }
-}
-
-/// What the action of a rule does to a focus, a foreground or a menu start once its
-/// object is read, `None` for one that [`acts`] has no place for then.
-pub(super) const fn on_focus_read(action: &EventAction) -> Option<EventWord> {
-    match action {
-        EventAction::Refuse(_) => Some(EventWord::Refuse),
-        EventAction::Focus(FocusAction::TrustFocus, _) => Some(EventWord::TrustFocus),
-        EventAction::Focus(FocusAction::AllowRepeat, _) => Some(EventWord::AllowRepeat),
-        EventAction::UseInnerWindow => Some(EventWord::UseInnerWindow),
-        EventAction::Focus(FocusAction::Silent | FocusAction::SilentInSpeech, _)
-        | EventAction::AllowAnySource(_)
-        | EventAction::RedirectFocus(..) => None,
-    }
+/// What `action` does at `at`, `None` where Core does it not: a rule loads for a moment
+/// and runs at it by the one table ([`acts`]).
+fn does_at(action: &EventAction, at: Moment) -> Option<OnEvent> {
+    let does = OnEvent::of(action);
+    acts(Action::Event(does), at).then_some(does)
 }
 
 /// When Core judges a rule on an event. Judged at another moment, what it asks could be
@@ -400,23 +375,24 @@ pub(super) enum JudgedAt {
     Turn,
 }
 
-/// When `rule` is judged on `happened`, `None` for a rule on other events.
-pub(super) fn judged_at(rule: &EventRule, happened: &Happened) -> Option<JudgedAt> {
+/// When `rule` is judged on `happened`, and what it then does; `None` for a rule on
+/// other events, or that does nothing then.
+pub(super) fn judged_at(rule: &EventRule, happened: &Happened) -> Option<(JudgedAt, OnEvent)> {
     let event = happened.event();
     if !rule.action.events().contains(&event) {
         return None;
     }
-    if is_of_outpost(event) {
-        return Some(JudgedAt::Turn);
-    }
     let mut moments = rule.moments().into_iter();
-    match moments.find(|moment| moment.event() == Some(event))? {
-        Moment::Arrived(_) => Some(JudgedAt::Arrival),
-        Moment::FocusRead(_) => Some(JudgedAt::ObjectRead),
-        Moment::Turn(_) => Some(JudgedAt::Turn),
+    let moment = moments.find(|moment| moment.event() == Some(event))?;
+    let at = match moment {
+        Moment::Arrived(_) if is_of_outpost(event) => JudgedAt::Turn,
+        Moment::Arrived(_) => JudgedAt::Arrival,
+        Moment::FocusRead(_) => JudgedAt::ObjectRead,
+        Moment::Turn(_) => JudgedAt::Turn,
         // The listener's, and those of the rules on windows and controls.
-        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => None,
-    }
+        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => return None,
+    };
+    Some((at, does_at(&rule.action, moment)?))
 }
 
 /// The questions that a row of [`window_facts`] of the window itself asks.
@@ -465,23 +441,17 @@ impl Generation {
         event: &Arrived<'_>,
     ) -> BTreeMap<OnEvent, RuleOn<'_>> {
         let mut matched = BTreeMap::new();
-        let Some(happened) = &event.happened else {
+        let Some(happened) = &event.happened() else {
             return matched;
         };
-        if matches!(event.window, InWindow::NotRead(_)) {
-            return matched;
-        }
         let mut table: Table<(), ()> =
             Table::new(self.build(), |()| Vec::new(), |(), ()| false, None);
         let own = table.control(());
-        for on in self.event_rules(event.program) {
-            let Some(does) = on_arrival(&on.rule.rule.action) else {
+        for on in self.event_rules(event.program()) {
+            let rule = &on.rule.rule;
+            let Some((JudgedAt::Arrival, does)) = judged_at(rule, happened) else {
                 continue;
             };
-            let rule = &on.rule.rule;
-            if judged_at(rule, happened) != Some(JudgedAt::Arrival) {
-                continue;
-            }
             // Each round answers all that was asked, so the rule ends.
             let is_matched = loop {
                 // Every module that loads yet is built in.
@@ -494,8 +464,8 @@ impl Generation {
                             // Another control has no source then.
                             if let Question::Fact(of, ask) = question
                                 && let Some(told) = self.brought(
-                                    (event.window, event.program),
-                                    event.cached,
+                                    (event.window(), event.program()),
+                                    event.cached(),
                                     happened,
                                     ask,
                                 )
@@ -547,15 +517,12 @@ impl Generation {
     /// lacks, which is then unreadable.
     pub(super) fn brought(
         &self,
-        (window, program): (InWindow<'_>, Option<&ProgramName>),
+        (window, program): (NearWindow<'_>, Option<&ProgramName>),
         cached: Option<&Cached>,
         happened: &Happened,
         ask: Ask,
     ) -> Option<Told> {
-        let facts = match window {
-            InWindow::Of(facts) => Some(facts),
-            InWindow::None | InWindow::NotFound | InWindow::Gone | InWindow::NotRead(_) => None,
-        };
+        let facts = window.facts();
         let class = |window: &RawWindow| self.class(program, KnownWindow::Read(window));
         // `Some(None)` is that the element has none.
         let value = |id: PropertyId| {
@@ -572,10 +539,10 @@ impl Generation {
                 Some(Told::WindowClass(Answer::Is(own.seen)))
             }
             Ask::ParentWindowClass => {
-                let parent = if matches!(window, InWindow::None) {
-                    None
-                } else {
-                    facts?.parent.as_ref()
+                let parent = match window {
+                    NearWindow::Of(facts) => facts.parent.as_ref(),
+                    NearWindow::None => None,
+                    NearWindow::NotFound => return None,
                 };
                 let parent = match parent {
                     Some(parent) => Some(class(parent)?),

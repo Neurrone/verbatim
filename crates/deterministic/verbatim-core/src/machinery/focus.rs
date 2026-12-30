@@ -33,7 +33,7 @@ use verbatim_protocol::peer::plan::{completion, focus_of, of_msaa_event};
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, Token};
-use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
+use verbatim_protocol::peer::{Identity, MsaaNodeRef, NodeRef, NotRead, Unanswered};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{NodeApi, NodeWindow, step::Found};
 #[cfg(any(test, feature = "sim"))]
@@ -82,7 +82,7 @@ use finding::NodeFound;
 use foreground::foreground_steps;
 pub(in crate::machinery) use instance::Instance;
 pub(crate) use instance::WhichControl;
-use reading::{NarrowRule, read_and_commit, read_no_ancestry};
+use reading::{ToCommit, read_and_commit, read_no_ancestry};
 pub(in crate::machinery) use subject::MenuItem;
 pub(crate) use subject::Subject;
 pub(crate) use text::FocusText;
@@ -451,7 +451,7 @@ enum Kind {
     /// place a rule put it, with what it keeps of that one: read and queued as `Drawn`.
     InPlace(
         Instance,
-        #[serde(with = "crate::machinery::saved::held")] NodeRef,
+        #[serde(with = "crate::machinery::saved::held")] MsaaNodeRef,
         Swapped,
         Option<Instance>,
     ),
@@ -522,7 +522,7 @@ impl Job {
     /// The same of the content `node` in the place of the control of `swapped`.
     pub(in crate::machinery) const fn in_place(
         instance: Instance,
-        node: NodeRef,
+        node: MsaaNodeRef,
         swapped: Swapped,
         may_repeat: Option<Instance>,
     ) -> Self {
@@ -577,7 +577,7 @@ impl Entry for Job {
             },
             Kind::InPlace(_, node, _, _) => About {
                 event: Some(EventKind::MsaaFocus),
-                place: place_of_node(node),
+                place: place_of_node(&node.clone().into()),
             },
             Kind::Reattach(run) => About::place(JobPlace::Program(ProcessKey::Run(*run))),
             Kind::Searched(searched) => About::place(searched.place()),
@@ -597,8 +597,8 @@ impl Entry for Job {
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::InPlace(instance, node, swapped, may_repeat) => Box::pin(async move {
-                let how = NarrowRule::KeptInPlaceOf(swapped);
-                let gained = read_and_commit(&mut cx, (instance, node), may_repeat, how).await;
+                let focus = ToCommit::InPlace(node, swapped);
+                let gained = read_and_commit(&mut cx, (instance, focus), may_repeat).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::Searched(searched) => Box::pin(searched.run(cx)),
@@ -976,7 +976,7 @@ impl Cx {
     pub async fn focus_now(&mut self, node: NodeRef) -> Result<Infallible, Ended> {
         self.descend()?;
         let instance = self.with(false, |shared| shared.core.focus.new_instance());
-        let executed = read_and_commit(self, (instance, node), None, NarrowRule::Skipped).await;
+        let executed = read_and_commit(self, (instance, ToCommit::Now(node)), None).await;
         self.leave();
         executed?;
         self.log(Decision::Refocused(self.running()));

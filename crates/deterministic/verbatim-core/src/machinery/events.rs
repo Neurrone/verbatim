@@ -19,8 +19,8 @@ use super::failure::GaveUp;
 use super::focus::WhichControl;
 use super::named::{ChangedProperty, Named};
 use super::queue::{Entry as Queued, Running};
-use super::reducer::{Decision, Defect, Dropped, PlanFault, Refusal};
-use super::rules::rounds::{OfChange, Rounds};
+use super::reducer::{Decision, Defect, Dropped, PlanFault};
+use super::rules::rounds::{OfChange, refused_change};
 use super::started::About;
 use super::what::{
     self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
@@ -464,17 +464,11 @@ impl Cx {
         let ran = match E::make(self, on).await {
             Ok((behaviours, data)) => {
                 let change = match (nested, E::KIND) {
-                    (Nested::Told(event), _) => Some(OfChange::Told(event)),
-                    (Nested::Made(on, _), Named::Change(changed)) => {
-                        Some(OfChange::Made(on, changed))
-                    }
+                    (Nested::Told(event), _) => OfChange::told(event),
+                    (Nested::Made(on, _), Named::Change(changed)) => OfChange::made(on, changed),
                     (Nested::Made(..), _) => None,
                 };
-                let is_refused = match change {
-                    Some(change) => self.refuses(change).await,
-                    None => false,
-                };
-                if is_refused {
+                if self.refuses(change).await {
                     Ok(())
                 } else {
                     run(self, on, data, behaviours, start, event).await
@@ -489,13 +483,16 @@ impl Cx {
         ran
     }
 
-    /// Whether a rule refuses `change`, with the lines that say so.
-    async fn refuses(&mut self, change: OfChange<'_>) -> bool {
-        let Some(by) = Rounds::refused_change(self, change).await else {
+    /// Whether a rule refuses `change`, with the line that says so, `None` being an
+    /// event that no rule is judged on at its turn.
+    async fn refuses(&mut self, change: Option<OfChange<'_>>) -> bool {
+        let Some(change) = change else {
             return false;
         };
-        self.note(by);
-        self.note(Decision::Refused(Refusal::RuleByObject));
+        let Some(by) = refused_change(self, change).await else {
+            return false;
+        };
+        self.note(Decision::by_object(by));
         true
     }
 
@@ -849,7 +846,7 @@ async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
                 }
             };
         }
-        Some(Taken::AsText) if cx.refuses(OfChange::Told(&event)).await => return Ok(()),
+        Some(Taken::AsText) if cx.refuses(OfChange::told(&event)).await => return Ok(()),
         Some(Taken::AsText) | None => {}
     }
     match what::told(&mut cx, &event).await {

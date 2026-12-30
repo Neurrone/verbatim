@@ -514,7 +514,7 @@ const FIELD: MsaaIds = MsaaIds {
 const ASKS_INSIDE: [&str; 1] = ["work FocusInside(WindowHandle(9))"];
 const ASKS_CONTENT: [&str; 1] = ["ask 40 Read Read"];
 /// The line of a rule that puts a window's content in the item's place.
-const SWAPS: &str = "by test use-inner-windowd Word(UseInnerWindow)";
+const SWAPS: &str = "by test use-inner-windowd: inner window";
 
 /// Core with the rule that puts what is in a window inside one of the class `Edit` in
 /// the place of its focus, and `rules` after it.
@@ -646,8 +646,8 @@ fn what_comes_after_is_judged_on_the_field() {
     assert_eq!(rig.decided(), [SWAPS]);
     let (mut rig, rules) = swapping(&refuse("role = \"editable-text\""));
     assert_eq!(field_told(&mut rig, rules), [""; 0]);
-    let refused = "by test refused Word(Refuse)";
-    assert_eq!(rig.decided(), [SWAPS, refused, "refused RuleByObject"]);
+    let refused = "by test refused: refused by its object";
+    assert_eq!(rig.decided(), [SWAPS, refused]);
 
     for (role, again) in [("button", false), ("editable-text", true)] {
         let on = format!("role = \"{role}\"");
