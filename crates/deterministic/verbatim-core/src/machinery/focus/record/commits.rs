@@ -13,7 +13,8 @@ use super::kept_facts::{FocusCommit, FocusHandle, Held, Next, Place, Reattach, S
 use super::{Focus, SEAL};
 use crate::features::FocusSlot;
 use crate::machinery::control::Reached;
-use crate::machinery::focus::{Commit, Instance, Lent, Level, WhichControl};
+use crate::machinery::focus::commit::{Commit, Lent, Level};
+use crate::machinery::focus::{Instance, WhichControl};
 use crate::machinery::object::Control;
 use crate::machinery::tickets::Ticket;
 use crate::machinery::what::{Entered, Gained};

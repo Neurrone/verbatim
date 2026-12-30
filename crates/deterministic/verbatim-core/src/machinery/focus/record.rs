@@ -502,7 +502,8 @@ mod tests {
 
     use super::{AncestryEntry, Focus, Place, Reach};
     use crate::machinery::commands::AncestryNode;
-    use crate::machinery::focus::{WhichControl, fixture_commit};
+    use crate::machinery::focus::WhichControl;
+    use crate::machinery::focus::commit::fixture_commit;
     use crate::machinery::rules::Generation;
 
     /// A walk's ancestry is the commit's it was held from: a commit made since

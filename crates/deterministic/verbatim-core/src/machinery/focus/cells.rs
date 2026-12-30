@@ -13,7 +13,8 @@ use verbatim_protocol::peer::step::{Ancestors, Read as ReadStep};
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::{Failure, NodeRef, NotRead, StepFailed};
 
-use super::{Commit, DialogTexts};
+use super::commit::Commit;
+use super::gaining::DialogTexts;
 use crate::features::{CellRead, SelectionRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;

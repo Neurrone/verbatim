@@ -1,0 +1,149 @@
+//! The events a commit of the focus runs, each ancestor's and then its own, as
+//! NVDA's `doPreGainFocus` and `executeEvent` do (`eventHandler.py` 312 to 429),
+//! with the texts of dialogs and the headers of cells they say.
+
+use super::cells::Cells;
+use super::commit::{Commit, Lent, Level};
+use super::finding::NodeFound;
+use super::foreground::foreground_steps;
+use crate::features::announcement::Presented;
+use crate::machinery::cx::Cx;
+use crate::machinery::events::{self, Ended, Start};
+use crate::machinery::object::{self, Described};
+use crate::machinery::what::{Carried, Gained, On};
+use crate::objects::behaviours::{Behaviours, Judged};
+
+/// Whether a commit ran, or was refused since the ancestry its walk was given
+/// was replaced, so that its walk starts again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Ran {
+    Ran,
+    Stale,
+}
+
+/// Commits the focus, stops all speech when the walk met nothing (NVDA's default
+/// `event_foreground`, at a difference level of 1 or less) or else drops the
+/// stale focus speech, no longer current (`eventHandler.py` 388 to 400), then runs
+/// the `FocusEntered` list for each ancestor entered, outermost first, and
+/// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
+/// focus executed inside them ends the rest.
+///
+/// A dialog's text is read just before its own list runs, as NVDA reads it
+/// inside the event, once its focus is set (`eventHandler.py` 386 to 419): so
+/// while it is read a key is judged by the new focus.
+pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit) -> Ran {
+    let cells = Cells::of(&commit);
+    let committed = cx.with_turn(true, |shared, turn| {
+        let trace = turn.borrow().trace();
+        shared.commit_focus(trace, found, commit)
+    });
+    let Some((lent, expired)) = committed else {
+        return Ran::Stale;
+    };
+    let Lent {
+        gained,
+        entered,
+        level,
+        outermost,
+    } = lent;
+    if !expired.is_empty() {
+        cx.with(true, |shared| shared.drop_stale_speech(expired));
+    }
+    if level == Level::One {
+        foreground_steps(cx, outermost).await;
+    }
+    // What Core says of its start, owed to the first focus, after its cancel
+    // and before its speech.
+    for said in cx.with(false, |shared| {
+        std::mem::take(&mut shared.core.reducer.owed)
+    }) {
+        cx.say([crate::machinery::speech::Span::of(said)]);
+    }
+    let counted = gained.1.presented().says_selected_unless_alone();
+    let (mut texts, alone) = cells.read(cx, counted).await;
+    for (ancestor, data, behaviours) in entered {
+        let on = On::Ancestor(ancestor);
+        let data = match texts.presented(cx, &on).await {
+            Some(presented) => data.presented_as(presented),
+            None => data,
+        };
+        if run_gaining(cx, &on, data, behaviours).await == Gaining::Ended {
+            return Ran::Ran;
+        }
+    }
+    let (focus, data, behaviours) = gained;
+    let on = On::Focus(focus);
+    let data = match texts.presented(cx, &on).await {
+        Some(presented) => Gained::new(presented),
+        None => data,
+    };
+    let data = data.told_alone(alone);
+    texts.focus_has_its_own_time(cx);
+    let _last = run_gaining(cx, &on, data, behaviours).await;
+    Ran::Ran
+}
+
+/// Whether a commit's events go on after one of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gaining {
+    GoesOn,
+    /// A focus executed inside it replaced the commit.
+    Ended,
+}
+
+/// Runs one of a commit's events, `data` about `on`, whose failure ends only
+/// it.
+async fn run_gaining<E: Carried>(cx: &mut Cx, on: &On, data: E, behaviours: Behaviours) -> Gaining {
+    let number = cx.nesting.number();
+    let behaviours = Judged::chosen(behaviours);
+    match events::run(cx, on, data, behaviours, Start::Top, number).await {
+        Ok(()) | Err(Ended::GaveUp(_)) => Gaining::GoesOn,
+        Err(Ended::Refocused(_)) => Gaining::Ended,
+    }
+}
+
+/// How far the texts of a commit's dialogs are read, and its cells' headers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DialogTexts {
+    /// No dialog has had a text to read, and no cell a header.
+    NoneRead,
+    /// Those met so far were read, all in the job's time.
+    Read,
+    /// One could not be read in time, so no later one is read, however many
+    /// dialogs were entered.
+    Skipped,
+}
+
+impl DialogTexts {
+    /// What the ancestry entry `on` is presented as with its text as its
+    /// description, when it is a dialog with none of its own; `None` when it
+    /// stays as the commit presented it.
+    async fn presented(&mut self, cx: &mut Cx, on: &On) -> Option<Presented> {
+        if *self == Self::Skipped {
+            return None;
+        }
+        match object::described(cx, on).await {
+            Described::NothingToRead => None,
+            Described::Read(presented) => {
+                *self = Self::Read;
+                presented
+            }
+            Described::TimeUsedUp => {
+                *self = Self::Skipped;
+                None
+            }
+        }
+    }
+
+    /// Begins the job's chain of requests again, once a dialog's text or a
+    /// cell's headers were asked for, however it was answered: the focus's own event has 11
+    /// seconds, however little of the job's time the texts left. So the texts
+    /// share the job's first chain and the focus has the second, and there is
+    /// no third.
+    fn focus_has_its_own_time(self, cx: &mut Cx) {
+        match self {
+            Self::NoneRead => {}
+            Self::Read | Self::Skipped => cx.chain_from(cx.now()),
+        }
+    }
+}
