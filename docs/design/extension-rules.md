@@ -277,7 +277,13 @@ A rule whose match finds no such control does nothing. Changes that must apply w
 - *How far it looks:* at every ancestor in the same program that Verbatim reads with the focus, at most 99 (`MOST_ANCESTORS`). A group box around an MSAA control's window is one of them. NVDA's one climb of this kind stops at the fourth parent (`NVDAObjects/UIA/__init__.py` 2910 to 2919), so a menu farther up takes the focus here and not in NVDA. A window of another program, the desktop included, never takes it.
 - *What it costs:* nothing while the control's own facts rule each such rule out. Else one request for its ancestors, the last focus's among them, two if a rule asks more of one, and one more for the windows above the program where none of its own matches. The ancestor that matches is then read as a focus is, in one request.
 
-**When the focus stays, whichever path:** nothing stands at it, or that could not be read; the control there does not answer or is in another program; or a UI Automation focus's own node was not found, since every path begins there. If the program stops answering and the user has left it, the job ends, as it does for any focus. Where several of these rules match, the last in the order of layers has its way (Claude, 2026-12-30).
+**When the focus stays, whichever path:** nothing stands at it, or that could not be read; the control there does not answer, or is in another program or in one that cannot be told; or a UI Automation focus's own node was not found, since every path begins there. If the program stops answering and the user has left it, the job ends, as it does for any focus. Where several of these rules match, the last in the order of layers has its way (Claude, 2026-12-30).
+
+**What is said twice** (Claude, 2026-12-30), each a limit:
+
+- A Qt list and its item that both raise a focus with no key between, as NVDA says them.
+- An element that a rule redirected and that is told again after Core read it itself, or after its listener was replaced (`LastQueuedFocus::uia_repeat`): what was committed is the control it went to, and the commit does not keep who reported it.
+- For the same reason, a control that a rule redirected and that is told again after its job gave up (`LastQueuedFocus::repeated_by`).
 
 ## Raw or corrected
 
