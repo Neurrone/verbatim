@@ -189,6 +189,14 @@ The browse document, quick navigation, the elements list, find, the cursor, tabl
 
 ## After the deadline
 
+### UI Automation performance
+
+The outpost's reads by UI Automation made quicker, step by step of the batch protocol, so that every feature and extension that asks by those steps gains.
+
+- Depends on: browse mode, by which the steps are settled. It comes before Office, whose reads by UI Automation then start with it.
+- Exit: every step of the batch has its way of reading chosen by a measurement, and each way answers as calls do.
+- [UI Automation performance](roadmap/uia-performance.md).
+
 ### Third-party built-ins
 
 The application modules for third-party applications, each triaged, then ported or ruled.

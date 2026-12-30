@@ -81,6 +81,7 @@ captures and troubleshooting.
   security](roadmap/resilience.md), [Verbatim's own windows and everyday
   settings](roadmap/own-windows.md), [IAccessible2 and the injection
   helper](roadmap/ia2-helper.md), [browse mode](roadmap/browse.md),
+  [UI Automation performance](roadmap/uia-performance.md),
   [third-party built-ins](roadmap/third-party-builtins.md), [extension
   network and data](roadmap/extension-scope.md), [other browse
   documents](roadmap/browse-documents.md), [logging and support
