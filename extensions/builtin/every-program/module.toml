@@ -395,7 +395,7 @@ redirect-focus = "active-child"
 
 # NVDAObjects/IAccessible/qt.py 35 to 57. Hear: the control and not the pane around it. Two children count as one when the second holds a scroll bar.
 # The map gives NVDA's class only to MSAA's client; its pane is `pane` here too, so a Qt pane with one child also hands on.
-# No other rule here is about a `pane`. As in NVDA, the focus is moved once: a list it goes to does not hand it on.
+# No other rule here is about a pane of this class. As in NVDA, the focus is moved once: a list it goes to does not hand it on.
 # Unverified: not heard yet.
 [[event-rules]]
 id = "qt-client-with-one-widget"

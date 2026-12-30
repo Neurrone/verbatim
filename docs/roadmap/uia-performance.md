@@ -17,4 +17,4 @@ The usual text steps, such as reading a line, run as [remote programs](../../cra
 
 ## Elsewhere
 
-Two features need a remote operation to work at all, and stay with their phases: finding the focused element inside a larger window ([focus and announcements](focus.md)), and Word's sentences ([Word and Outlook](office-word-outlook.md)).
+Two features stay with their phases. Word's sentences need a remote operation to work at all ([Word and Outlook](office-word-outlook.md)). Finding the focused element inside a larger window may be built as one, or by UI Automation's own find, as a measurement there decides ([focus and announcements](focus.md)).

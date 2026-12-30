@@ -125,7 +125,7 @@ pub enum NamedChild {
     Focused,
     /// The first one selected, by `accSelection`
     /// (`nvda/source/NVDAObjects/IAccessible/hh.py` 31 to 43), or for an element by
-    /// its selection pattern's selected elements, which Core asks for nowhere yet.
+    /// its selection pattern's selected elements.
     Selected,
 }
 
