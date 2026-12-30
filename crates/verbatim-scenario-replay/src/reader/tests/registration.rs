@@ -22,6 +22,7 @@ use verbatim_windows_calls::api::{
 };
 
 use crate::reader::hooks::hook_sink;
+use crate::testing::world_over;
 use crate::world::tests::Fake;
 
 /// The listener started over a log its main thread wrote by `record`, what
@@ -216,9 +217,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     let mut threads = process.threads.iter();
     let main = threads.find(|(thread, _)| Some(**thread) != event);
     let main = opens(&process, *main.unwrap().0);
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let world = World::new(Rc::new(process), Rc::clone(&judge));
-    let world = Rc::new(RefCell::new(world));
+    let (world, judge) = world_over(process);
     let reader = given_rules(&world, main);
     assert!(reader.ended());
     let judge = judge.borrow();
@@ -416,9 +415,7 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
         let first = |name: &str| opens(&process, process.named(name).unwrap());
         let hooks = hook_too.then(|| first("hooks"));
         let registrations = first(threads::REGISTRATIONS);
-        let judge = Rc::new(RefCell::new(Judge::default()));
-        let world = World::new(Rc::new(process), Rc::clone(&judge));
-        let world = Rc::new(RefCell::new(world));
+        let (world, judge) = world_over(process);
         let start = Start::Listener {
             windows_crash_dumps: false,
             ignored: Vec::new(),
@@ -576,11 +573,7 @@ fn hooked_event(drops: bool) -> verbatim_recording::load::Log {
 fn replay_hook(log: verbatim_recording::load::Log) -> Judge {
     let process = Process::of(log);
     let events = process.named(threads::EVENTS).unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let world = Rc::new(RefCell::new(World::new(
-        Rc::new(process),
-        Rc::clone(&judge),
-    )));
+    let (world, judge) = world_over(process);
     world.borrow_mut().from_start(events);
     let traces = Rc::new(EventTraces::new(TRACE.origin()));
     let handed = Handed::default();

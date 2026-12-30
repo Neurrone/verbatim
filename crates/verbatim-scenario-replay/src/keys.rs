@@ -326,13 +326,18 @@ pub(crate) mod tests {
 
     /// The hook as `settings` start it, recorded with the same table.
     pub(crate) fn keys_as(settings: &Settings) -> Keys {
+        keys_counted(settings, FREQUENCY)
+    }
+
+    /// The same, of a process whose counter counts `frequency` a second.
+    pub(crate) fn keys_counted(settings: &Settings, frequency: NonZeroU64) -> Keys {
         let off = Carrier::<carrier::Start>::of(&Recorder::Off);
         let first = KeysStart::new(settings).tell(&off);
         let named = |(gesture, key_use): (&GestureId, KeyUse)| {
             (gesture.as_str().to_owned(), key_use.to_string())
         };
         let recorded = first.rules.gestures.iter().map(named).collect();
-        Keys::over(KeyDecider::fresh(), (first, recorded), (FREQUENCY, true))
+        Keys::over(KeyDecider::fresh(), (first, recorded), (frequency, true))
     }
 
     /// Insert's press, numbered `seq`, as the hook recorded it: its

@@ -37,6 +37,7 @@ use verbatim_windows_calls::api::{ProcessApi, Recorded, WinEventSink};
 use super::Reader;
 use crate::judge::{Judge, Lack, Note, StoppedAt};
 use crate::recording::Process;
+use crate::testing::world_over;
 use crate::world::{Turns, World};
 
 /// The listener's log.
@@ -74,7 +75,16 @@ struct Logged {
 /// its hooks set by its event thread, which hands them to the root and holds
 /// them past the log's end, and then its registration asked for.
 fn takes_rules(recorder: &'static Recorder) {
-    let _received = recorder.receive(to_child(1), "its rules");
+    takes_its_rules(recorder, to_child(1), "its rules");
+}
+
+/// The same, `rules` read at `at`.
+pub(crate) fn takes_its_rules(
+    recorder: &'static Recorder,
+    at: PipePlace,
+    rules: impl serde::Serialize,
+) {
+    let _received = recorder.receive(at, rules);
     let sets = move || {
         let mut api = Recorded::new(crate::world::tests::Fake::default(), recorder);
         let sink = || WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()));
@@ -152,10 +162,9 @@ fn world_started(record: impl FnOnce(&Memory)) -> Logged {
     let (thread, lines) = process.threads.iter().next().unwrap();
     let (thread, mut lines) = (*thread, lines.lines.clone());
     lines.retain(|place| *place >= opens(&process, thread).1);
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let world = World::new(Rc::new(process), Rc::clone(&judge));
+    let (world, judge) = world_over(process);
     Logged {
-        world: Rc::new(RefCell::new(world)),
+        world,
         judge,
         thread,
         lines,

@@ -32,6 +32,7 @@ use verbatim_windows_calls::object::ObjectId;
 use super::{Turns, World};
 use crate::judge::Judge;
 use crate::recording::Process;
+use crate::testing::world_over;
 
 /// The process [`Fake`] refuses to open.
 const REFUSED: Pid = Pid::of::<9>();
@@ -284,10 +285,9 @@ fn taken(recorder: &'static Recorder) {
 fn over(memory: &Memory) -> (Turns, Rc<RefCell<Judge>>) {
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.from_start(thread);
-    (Turns(Rc::new(RefCell::new(world))), judge)
+    let (world, judge) = world_over(process);
+    world.borrow_mut().from_start(thread);
+    (Turns(world), judge)
 }
 
 /// Has the thread of [`replaying`]'s turn go on to the next, and the replay
@@ -337,10 +337,8 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
     let thread = *process.threads.keys().next().unwrap();
     let taken = |line: &verbatim_recording::line::Line| matches!(line.kind, Kind::Take(_));
     let taken = process.lines.iter().position(taken).unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.enter(thread, taken);
-    let world = Rc::new(RefCell::new(world));
+    let (world, judge) = world_over(process);
+    world.borrow_mut().enter(thread, taken);
     let mut replayed = Replayed::new(Turns(Rc::clone(&world)));
     assert_eq!(replayed.created(&object).unwrap(), created);
     let handed = serde_json::json!([object]);
@@ -571,8 +569,8 @@ fn a_deed_between_a_start_point_and_the_next_take_is_checked() {
     let process = Process::of(memory.log().unwrap());
     let is_part = |line: &Line| matches!(line.kind, Kind::Checkpoint(_));
     let part = process.lines.iter().position(is_part).unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+    let (world, judge) = world_over(process);
+    let mut world = world.borrow_mut();
     world.start_at(part);
     world.every_line_used();
     let misses = judge.borrow().misses.clone();
@@ -661,10 +659,9 @@ fn past_a_panic() -> (Turns, Rc<RefCell<Judge>>) {
     );
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.from_start(thread);
-    (Turns(Rc::new(RefCell::new(world))), judge)
+    let (world, judge) = world_over(process);
+    world.borrow_mut().from_start(thread);
+    (Turns(world), judge)
 }
 
 /// What the replay's code does past a live panic is a note only once it has

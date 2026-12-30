@@ -74,6 +74,8 @@ mod restoring;
 pub mod speech;
 mod starts;
 pub mod tables;
+#[cfg(test)]
+mod testing;
 mod untaken;
 pub mod whole;
 pub mod world;
@@ -824,3 +826,6 @@ fn passed_over(process: &Process) -> Vec<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod written_tests;

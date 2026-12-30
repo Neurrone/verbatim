@@ -30,7 +30,7 @@ use verbatim_recording::recorder::{Carrier, carrier};
 
 use crate::judge::{Judge, Lack, Note, StoppedAt};
 use crate::recording::Process;
-use crate::world::World;
+use crate::testing::world_over;
 
 pub(super) const CORE: LogId = LogId::Core {
     pid: NonZeroU32::MIN,
@@ -39,7 +39,7 @@ pub(super) const CORE: LogId = LogId::Core {
 
 pub(super) const GENERATION: PeerGeneration = PeerGeneration(RequestNumber(NonZeroU64::MIN));
 
-pub(super) const CHILD: LogId = LogId::Reader {
+pub(crate) const CHILD: LogId = LogId::Reader {
     role: ReaderRole::Outpost,
     pid: NonZeroU32::MIN,
     generation: NonZeroU32::MIN,
@@ -114,11 +114,7 @@ pub(super) fn running_in(
     });
     let process = Process::of(memory.log().unwrap());
     let thread = process.named(threads::CORE).unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let world = Rc::new(RefCell::new(World::new(
-        Rc::new(process),
-        Rc::clone(&judge),
-    )));
+    let (world, judge) = world_over(process);
     let started = with_no_file();
     let from = (From::Start, false);
     let mut core = Core::holding(
@@ -437,14 +433,14 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
 }
 
 /// Writes that Core has the exit of `run` watched for.
-fn watches(recorder: &'static Recorder, run: ProcessRun) {
+pub(crate) fn watches(recorder: &'static Recorder, run: ProcessRun) {
     let act = verbatim_core::ShellAct::Watch(run);
     let _ = recorder.send(Route::CoreWatches, act);
 }
 
 /// Writes what Core's first step does: it asks speech for a synthesizer, reports
 /// its start and launches the listener.
-fn starts(recorder: &'static Recorder) {
+pub(crate) fn starts(recorder: &'static Recorder) {
     use verbatim_core::ChildKind;
     use verbatim_recording::recorder::{Carrier, carrier};
     let [first, fallback] = ["espeak", "onecore"].map(|id| Wanted {
@@ -476,7 +472,7 @@ fn starts(recorder: &'static Recorder) {
 }
 
 /// Writes the launch of the child `number`, of this kind.
-fn launches(recorder: &'static Recorder, number: u64, kind: verbatim_core::ChildKind) {
+pub(crate) fn launches(recorder: &'static Recorder, number: u64, kind: verbatim_core::ChildKind) {
     use verbatim_core::{LaunchTicket, ShellAct};
     let generation = PeerGeneration(RequestNumber(NonZeroU64::new(number).unwrap()));
     let launch = ShellAct::Launch {

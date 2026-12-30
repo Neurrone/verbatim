@@ -48,10 +48,9 @@ pub(super) fn over_log(log: Log) -> (Turns, Rc<RefCell<Judge>>) {
     let process = Process::of(log);
     // Numbered after the one that started the log.
     let thread = *process.threads.keys().nth(1).unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.from_start(thread);
-    (Turns(Rc::new(RefCell::new(world))), judge)
+    let (world, judge) = world_over(process);
+    world.borrow_mut().from_start(thread);
+    (Turns(world), judge)
 }
 
 /// How many misses, departures and notes `judge` lists.

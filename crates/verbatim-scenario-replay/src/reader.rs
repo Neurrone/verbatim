@@ -983,4 +983,4 @@ pub use restored::Restores;
 pub(crate) use restored::reads_back;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

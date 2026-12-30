@@ -1,6 +1,5 @@
 //! A replayed Core's stop at a miss.
 
-use std::cell::RefCell;
 use std::num::NonZeroU32;
 use std::rc::Rc;
 use verbatim_recording::recorder::testing::TestLines as _;
@@ -25,7 +24,7 @@ use super::stop_tests::{first_table, with_no_file};
 use super::{Core, Started, State, Stopped};
 use crate::judge::Judge;
 use crate::recording::Process;
-use crate::world::World;
+use crate::testing::world_over;
 
 /// A Core whose ignored processes the recording does not hold stops at
 /// that miss, which its replay listed: it never starts, and the take that
@@ -60,11 +59,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         .iter()
         .position(|line| matches!(line.kind, Kind::Take(_)))
         .unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let world = Rc::new(RefCell::new(World::new(
-        Rc::new(process),
-        Rc::clone(&judge),
-    )));
+    let (world, judge) = world_over(process);
     let started = Started {
         ignored: vec![Pid::of::<7>()],
         ..with_no_file()
@@ -151,11 +146,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         ))
     };
     for written in [None, Some(message())] {
-        let judge = Rc::new(RefCell::new(Judge::default()));
-        let world = Rc::new(RefCell::new(World::new(
-            Rc::clone(&process),
-            Rc::clone(&judge),
-        )));
+        let (world, judge) = world_over(Rc::clone(&process));
         let started = with_no_file();
         let from = (super::From::Start, false);
         let mut core = Core::holding(
@@ -220,11 +211,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
         .find_map(|line| crate::recording::taken(&line.kind));
     let take = take.unwrap().clone();
     for (written, expected) in [(None, 1), (Some(message(2)), 2)] {
-        let judge = Rc::new(RefCell::new(Judge::default()));
-        let world = Rc::new(RefCell::new(World::new(
-            Rc::clone(&process),
-            Rc::clone(&judge),
-        )));
+        let (world, judge) = world_over(Rc::clone(&process));
         let started = with_no_file();
         let from = (super::From::Start, false);
         let mut core = Core::holding(
@@ -274,11 +261,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
     first_table(memory.recorder);
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let world = Rc::new(RefCell::new(World::new(
-        Rc::new(process),
-        Rc::clone(&judge),
-    )));
+    let (world, judge) = world_over(process);
     let started = with_no_file();
     let from = (super::From::Start, false);
     let mut core = Core::holding(

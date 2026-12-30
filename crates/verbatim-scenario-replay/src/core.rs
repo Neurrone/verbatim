@@ -582,7 +582,7 @@ mod restored;
 mod sound_tests;
 mod started;
 #[cfg(test)]
-mod stop_tests;
+pub(crate) mod stop_tests;
 
 #[cfg(test)]
 mod table_tests;
