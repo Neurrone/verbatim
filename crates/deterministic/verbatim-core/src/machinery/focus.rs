@@ -64,7 +64,7 @@ use verbatim_control_protocol::JobPlace;
 
 pub(super) use candidate::Candidate;
 pub(in crate::machinery) use candidate::{
-    Tests, Unforced, candidate, parents_of, unforced, window_api,
+    MsaaFocus, Tests, Unforced, candidate, parents_of, window_api,
 };
 use commit::Commit;
 pub(in crate::machinery) use commit::NewFocus;

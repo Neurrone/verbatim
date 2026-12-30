@@ -22,7 +22,7 @@ use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{
-    FoundBy, Joining, MenuStart, MsaaFocus, ReadObject, Swapped, SwappedRead,
+    FoundBy, Joining, MenuStart, ReadObject, Swapped, SwappedRead,
 };
 use crate::machinery::reducer::{ByRule, Decision, NoObject, Refusal, Ruled};
 use crate::machinery::rules::Generation;
@@ -54,6 +54,36 @@ pub(in crate::machinery) enum Candidate {
     Refused(Refusal),
     /// Not valid by this rule on its object.
     RefusedByRule(ByRule),
+}
+
+/// An MSAA object that NVDA queues by `processFocusNVDAEvent`
+/// (`IAccessibleHandler/__init__.py` 762 to 783). A repeat by ids alone was judged
+/// once the object was read. Only its own tests make one, of the one object that no rule
+/// refused, so that what they answered of an object is never beside another.
+#[derive(Debug)]
+pub(in crate::machinery) struct MsaaFocus {
+    object: ReadObject<MsaaNodeRef>,
+    /// Whether it may repeat the last queued focus, which its turn judges: not where a
+    /// rule lets it repeat (`isDuplicateIAccessibleEvent`'s overrides), so that its
+    /// turn does not drop it.
+    may_repeat: bool,
+    from: FoundBy,
+}
+
+impl MsaaFocus {
+    /// The object with the focus, read after a menu, if it passes the tests of
+    /// [`unforced`].
+    pub(in crate::machinery) async fn after_menu(
+        cx: &mut Cx,
+        let_in: Unrefused<'_, MsaaNodeRef>,
+    ) -> Result<Self, Unforced> {
+        unforced(cx, let_in, FoundBy::AfterMenu).await
+    }
+
+    /// The object, whether its turn judges it a repeat, and how it was found.
+    pub(in crate::machinery) fn into_parts(self) -> (ReadObject<MsaaNodeRef>, bool, FoundBy) {
+        (self.object, self.may_repeat, self.from)
+    }
 }
 
 /// A valid candidate.
@@ -148,23 +178,18 @@ pub(in crate::machinery) async fn candidate(
         Ok(Some(Inner::Item)) => return Candidate::Refused(Refusal::InnerItem),
         Ok(None) => {}
     }
-    let mut let_in = match rounds.refused(cx).await {
+    let let_in = match rounds.refused(cx).await {
         Ok(Ok(let_in)) => let_in,
         Ok(Err(by)) => return Candidate::RefusedByRule(by),
         Err(left) => return left.into(),
     };
-    let object = ReadObject::of(let_in.object(), rules);
     Candidate::Valid(match tests {
-        Tests::Focus => match unforced(cx, &mut let_in).await {
-            Ok(may_repeat) => Drawn::MsaaFocus(MsaaFocus {
-                object,
-                may_repeat,
-                from: FoundBy::Event,
-            }),
+        Tests::Focus => match unforced(cx, let_in, FoundBy::Event).await {
+            Ok(focus) => Drawn::MsaaFocus(focus),
             Err(why) => return why.into(),
         },
-        Tests::Forced => Drawn::Foreground(ids, object),
-        Tests::MenuStart(start) => Drawn::MenuStart(start, object),
+        Tests::Forced => Drawn::Foreground(ids, let_in.queued()),
+        Tests::MenuStart(start) => Drawn::MenuStart(start, let_in.queued()),
     })
 }
 
@@ -185,15 +210,10 @@ async fn inner_judged(cx: &mut Cx, content: Content, rules: &Generation) -> Cand
     if let Err(why) = unrepeated(cx, &mut let_in).await {
         return why.into();
     }
-    let may_repeat = match may_repeat(cx, &mut let_in).await {
-        Ok(may_repeat) => may_repeat,
-        Err(left) => return left.into(),
-    };
-    Candidate::Valid(Drawn::MsaaFocus(MsaaFocus {
-        object: ReadObject::of(let_in.object(), rules),
-        may_repeat,
-        from: FoundBy::InPlace(swapped),
-    }))
+    match queued(cx, let_in, FoundBy::InPlace(swapped)).await {
+        Ok(focus) => Candidate::Valid(Drawn::MsaaFocus(focus)),
+        Err(left) => left.into(),
+    }
 }
 
 /// `object`, the content of the window inside of `facts`, once no rule refused it.
@@ -371,13 +391,13 @@ impl From<Unforced> for Candidate {
 /// override of the test does.
 ///
 /// A rule that lets the focus repeat is asked for one alone that is a repeat by its
-/// ids, or that its turn may find one by what it reads as. The answer is
-/// [`MsaaFocus::may_repeat`].
-pub(in crate::machinery) async fn unforced(
+/// ids, or that its turn may find one by what it reads as.
+async fn unforced(
     cx: &mut Cx,
-    let_in: &mut Unrefused<'_, MsaaNodeRef>,
-) -> Result<bool, Unforced> {
-    unrepeated(cx, let_in).await?;
+    mut let_in: Unrefused<'_, MsaaNodeRef>,
+    from: FoundBy,
+) -> Result<MsaaFocus, Unforced> {
+    unrepeated(cx, &mut let_in).await?;
     let object = let_in.object();
     // A walk that gave up shows no focused ancestor.
     let allowed = says_focused(object)
@@ -391,7 +411,7 @@ pub(in crate::machinery) async fn unforced(
     if !allowed {
         return Err(Unforced::Refused(Refusal::NotFocused));
     }
-    Ok(may_repeat(cx, let_in).await?)
+    Ok(queued(cx, let_in, from).await?)
 }
 
 /// Tells of a focus that repeats the last queued one by its ids, if no rule lets it.
@@ -407,14 +427,23 @@ async fn unrepeated<N>(cx: &mut Cx, let_in: &mut Unrefused<'_, N>) -> Result<(),
     Ok(())
 }
 
-/// Whether its turn may find the focus a repeat: always, but where it could and a rule
-/// lets it.
-async fn may_repeat<N>(cx: &mut Cx, let_in: &mut Unrefused<'_, N>) -> Result<bool, Left> {
+/// The focus on the object that passed its tests. Its turn may find it a repeat, but where
+/// it could and a rule lets it.
+async fn queued(
+    cx: &mut Cx,
+    mut let_in: Unrefused<'_, MsaaNodeRef>,
+    from: FoundBy,
+) -> Result<MsaaFocus, Left> {
     // Asked last, so that no other focus joins between a "no" here and this one's
     // join, which asks the same.
     let identity = let_in.object().identity.as_ref();
-    let may_repeat = cx.with(false, |shared| shared.may_repeat_item(identity));
-    Ok(!(may_repeat && let_in.lets_repeat(cx).await?))
+    let could = cx.with(false, |shared| shared.may_repeat_item(identity));
+    let may_repeat = !(could && let_in.lets_repeat(cx).await?);
+    Ok(MsaaFocus {
+        object: let_in.queued(),
+        may_repeat,
+        from,
+    })
 }
 
 /// The API that reads the window whose facts are `window`, as NVDA's

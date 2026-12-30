@@ -15,14 +15,12 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead};
 use verbatim_rule_types::FocusKind;
 
-use super::{Job, RetakenAfter, Thing, Unforced, unforced, window_api};
+use super::{Job, MsaaFocus, RetakenAfter, Thing, Unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::Jobs;
-use crate::machinery::queue::last_focus::{
-    FoundBy, Joining, LastQueuedFocus, MsaaFocus, ReadObject,
-};
+use crate::machinery::queue::last_focus::{Joining, LastQueuedFocus, ReadObject};
 use crate::machinery::reducer::{ByRule, Decision, NoObject};
 use crate::machinery::rules::Generation;
 use crate::machinery::rules::rounds::{FocusRounds, Left, Tried};
@@ -105,8 +103,8 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             let tried = msaa_tried(facts.as_deref(), &object);
             let rounds = FocusRounds::of(&cx, &rules, tried, &object);
             let judged = match rounds.refused(&mut cx).await {
-                Ok(Ok(mut let_in)) => {
-                    unforced(&mut cx, &mut let_in)
+                Ok(Ok(let_in)) => {
+                    MsaaFocus::after_menu(&mut cx, let_in)
                         .await
                         .map_err(|why| match why {
                             Unforced::Repeat => Decision::Repeat,
@@ -117,11 +115,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
                 Err(left) => Err(Decision::Refused(left.into())),
             };
             match judged {
-                Ok(may_repeat) => Joining::MsaaFocus(MsaaFocus {
-                    object: ReadObject::of(&object, &rules),
-                    may_repeat,
-                    from: FoundBy::AfterMenu,
-                }),
+                Ok(focus) => Joining::MsaaFocus(focus),
                 Err(why) => {
                     not_queued(&mut cx, why);
                     return Ok(());

@@ -26,7 +26,7 @@ use crate::core::Core;
 use crate::features::CandidateRead;
 use crate::machinery::acceptance::Background;
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::focus::{Focus, Instance, Job, WhichControl};
+use crate::machinery::focus::{Focus, Instance, Job, MsaaFocus, WhichControl};
 use crate::machinery::gate::CameToFront;
 use crate::machinery::kinds::Kind;
 use crate::machinery::queue::{Arrival, Awaiting};
@@ -350,20 +350,6 @@ impl Started {
     }
 }
 
-/// An MSAA object that NVDA queues by `processFocusNVDAEvent`
-/// (`IAccessibleHandler/__init__.py` 762 to 783). A repeat by ids alone was judged
-/// once the object was read.
-#[derive(Debug)]
-pub(in crate::machinery) struct MsaaFocus {
-    pub(in crate::machinery) object: ReadObject<MsaaNodeRef>,
-    /// Whether it may repeat the last queued focus
-    /// ([`LastQueuedFocus::may_be_repeated_by`]), which its turn judges: not where a
-    /// rule lets it repeat (`isDuplicateIAccessibleEvent`'s overrides), so that its
-    /// turn does not drop it.
-    pub(in crate::machinery) may_repeat: bool,
-    pub(in crate::machinery) from: FoundBy,
-}
-
 /// How an MSAA focus was found.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) enum FoundBy {
@@ -403,7 +389,7 @@ impl Shared {
     }
 
     /// Whether an MSAA focus on `now` that joined now would be judged at its turn
-    /// as a repeat ([`MsaaFocus::may_repeat`]).
+    /// as a repeat ([`MsaaFocus`]).
     pub(in crate::machinery) fn may_repeat_item(&self, now: Option<&Identity>) -> bool {
         let queue = &self.core.queue;
         let last = queue.last_focus.may_be_repeated_by(now, queue.newest_key());
@@ -463,11 +449,8 @@ impl LastQueuedFocus {
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
                 (instance, queued, job)
             }
-            Joining::MsaaFocus(MsaaFocus {
-                object: ReadObject { object, node },
-                may_repeat,
-                from,
-            }) => {
+            Joining::MsaaFocus(focus) => {
+                let (ReadObject { object, node }, may_repeat, from) = focus.into_parts();
                 let newest = core.queue.newest_key();
                 let repeated = || last.may_be_repeated_by(object.identity.as_ref(), newest);
                 let may_repeat = may_repeat.then(repeated).flatten();

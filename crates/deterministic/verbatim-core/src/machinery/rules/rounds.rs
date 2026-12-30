@@ -45,6 +45,7 @@ use crate::machinery::focus::{Focus, Place};
 use crate::machinery::gate::{NearWindow, RuleOn};
 use crate::machinery::named::{ChangedProperty, Named};
 use crate::machinery::object::Control;
+use crate::machinery::queue::last_focus::ReadObject;
 use crate::machinery::reducer::{ByRule, Decision};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::{On, Silence};
@@ -151,34 +152,20 @@ impl<'a> OfChange<'a> {
     }
 }
 
-/// What Core keeps of the control of a change.
-struct Kept {
-    by: KeptBy,
+/// A change of a control as its rules judge it, all of it made of the one control.
+struct Changing<'a> {
+    by: &'a Generation,
+    named: Named,
+    happened: Happened,
+    brought: Brought<'a>,
+    /// What the control's own read gave of it that no event of it changes, of a change that
+    /// Core made of an element: a reader's event brings its own.
+    lasting: Vec<Told>,
     identity: Option<Identity>,
     window: NodeWindow,
-    raw: Option<RawWindow>,
     role: Option<Role>,
     states: Option<StateSet>,
-}
-
-/// What a control of the ancestry was read through.
-enum KeptBy {
-    /// UI Automation, with what the element's own read gave of it that no event of it
-    /// changes, but for its role.
-    Element(Vec<Told>),
-    /// MSAA or `IAccessible2`.
-    Object,
-    Window,
-}
-
-impl KeptBy {
-    fn of(control: &Control) -> Self {
-        match control.class.through() {
-            Through::Uia(facts) => Self::Element(element_told(facts, control)),
-            Through::Msaa { .. } | Through::Ia2 => Self::Object,
-            Through::Window => Self::Window,
-        }
-    }
+    node: Option<NodeRef>,
 }
 
 /// Whom the rules' requests ask.
@@ -407,6 +394,14 @@ impl<'a, N> Unrefused<'a, N> {
         self.0.object
     }
 
+    /// The object as it is queued, by the rules that let it in.
+    pub(in crate::machinery) fn queued(&self) -> ReadObject<N>
+    where
+        N: Clone + Into<NodeRef>,
+    {
+        ReadObject::of(self.0.object, self.0.rounds.by)
+    }
+
     /// Whether an ancestor of the object is focused, where a rule's walk up told, so
     /// that the focused-state test walks no second time.
     pub(in crate::machinery) const fn is_below_focused(&self) -> Option<bool> {
@@ -433,62 +428,60 @@ pub(in crate::machinery) async fn refused_change(
     change: OfChange<'_>,
 ) -> Result<Option<ByRule>, Left> {
     let OfChange { at, came } = change;
-    let kept = cx.with(false, |shared| {
+    let in_force = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
+    let changing = cx.with(false, |shared| {
         let focus = &shared.core.focus;
         let control = focus.entry(&at)?.control();
-        let kept = Kept {
-            identity: control.identity.clone(),
-            window: control.window().clone(),
-            raw: control.read.raw_window().or_empty().cloned(),
-            role: control.read.role().or_empty().copied(),
-            states: control.read.states().or_empty().copied(),
-            by: KeptBy::of(control),
+        let (by, named, happened, brought, lasting) = match came {
+            Came::Told(event) => {
+                let brought = Brought::Change {
+                    window: NearWindow::told(event.window())?,
+                    cached: event.cached(),
+                };
+                let happened = told(event, control.identity.as_ref())?;
+                let (by, named) = (event.generation(), event.named());
+                (by, named, happened, brought, Vec::new())
+            }
+            Came::Made(changed) => {
+                let (happened, lasting) = made(changed, control)?;
+                let brought = Brought::Read {
+                    facts: None,
+                    raw: control.read.raw_window().or_empty().cloned(),
+                };
+                let named = Named::Change(changed);
+                (&*in_force, named, happened, brought, lasting)
+            }
         };
         let node = focus.node_at(&at)?.if_found();
-        Some((kept, node.map(|node| node.node().clone())))
+        Some(Changing {
+            by,
+            named,
+            happened,
+            brought,
+            lasting,
+            identity: control.identity.clone(),
+            window: control.window().clone(),
+            role: control.read.role().or_empty().copied(),
+            states: control.read.states().or_empty().copied(),
+            node: node.map(|node| node.node().clone()),
+        })
     });
-    let Some((kept, node)) = kept else {
-        return Ok(None);
-    };
-    let in_force = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
-    let judged = match came {
-        Came::Told(event) => NearWindow::told(event.window())
-            .zip(told(event, kept.identity.as_ref()))
-            .map(|(window, happened)| {
-                let cached = event.cached();
-                let brought = Brought::Change { window, cached };
-                (event.generation(), event.named(), happened, brought)
-            }),
-        Came::Made(changed) => made(changed, &kept.by, kept.identity.as_ref()).map(|happened| {
-            let brought = Brought::Read {
-                facts: None,
-                raw: kept.raw,
-            };
-            (&*in_force, Named::Change(changed), happened, brought)
-        }),
-    };
-    let Some((by, named, happened, brought)) = judged else {
+    let Some(changing) = changing else {
         return Ok(None);
     };
     // The gate and the listener judged none of these as it arrived.
     let is_ungated = match came {
-        Came::Told(_) => is_of_outpost(happened.event()),
+        Came::Told(_) => is_of_outpost(changing.happened.event()),
         Came::Made(_) => true,
     };
-    let judged = (happened, kept.window.program.name(), brought);
-    let about = (kept.identity, &kept.window, node);
-    let mut rounds = Rounds::on(cx, by, judged, about);
-    // Core holds what each event of an element brings, but not whether its name has changed
-    // since.
-    if let (Came::Made(_), KeptBy::Element(lasting)) = (came, kept.by) {
-        rounds.tell(lasting);
-        if let Some(role) = kept.role {
-            rounds.tell([Told::Role(Answer::Is(role))]);
-        }
-    }
+    let program = changing.window.program.name();
+    let judged = (changing.happened, program, changing.brought);
+    let about = (changing.identity, &changing.window, changing.node);
+    let mut rounds = Rounds::on(cx, changing.by, judged, about);
+    rounds.tell(changing.lasting);
     // Core has just read both for a change of the states, and neither for another.
-    if named == Named::Change(ChangedProperty::States) {
-        rounds.tell_kind(kept.role, kept.states);
+    if changing.named == Named::Change(ChangedProperty::States) {
+        rounds.tell_kind(changing.role, changing.states);
     }
     let wanted = if is_ungated {
         Wanted::AnyRefusal
@@ -939,28 +932,36 @@ impl<'a> Rounds<'a> {
     }
 }
 
-/// What the rules know of a change of `changed` that Core made of the control
-/// `identity`, kept as `by`, as the reader of that API tells one: which property
-/// of an element's states changed is not known. `None` for a plain window, which tells
-/// none.
-fn made(changed: ChangedProperty, by: &KeptBy, identity: Option<&Identity>) -> Option<Happened> {
-    match by {
-        KeptBy::Object => {
+/// What the rules know of a change of `changed` that Core made of `control`, as the reader
+/// of that one's API tells one: which property of an element's states changed is not known.
+/// `None` for a plain window, which tells none. With it is what an element's own read gave
+/// that no event of it changes, and its role: Core holds what each event brings, but not
+/// whether its name has changed since.
+fn made(changed: ChangedProperty, control: &Control) -> Option<(Happened, Vec<Told>)> {
+    match control.class.through() {
+        Through::Msaa { .. } | Through::Ia2 => {
             let kind = match changed {
                 ChangedProperty::Name => MsaaKind::NameChange,
                 ChangedProperty::Value => MsaaKind::ValueChange,
                 ChangedProperty::States => MsaaKind::StateChange,
                 ChangedProperty::Description => MsaaKind::DescriptionChange,
             };
-            Some(msaa_found(kind, identity.and_then(Identity::event_ids)))
+            let ids = control.identity.as_ref().and_then(Identity::event_ids);
+            Some((msaa_found(kind, ids), Vec::new()))
         }
-        KeptBy::Element(_) => Some(match changed {
-            ChangedProperty::Name => Happened::UiaChange(Property::Name),
-            ChangedProperty::Value => Happened::UiaChange(Property::Value),
-            ChangedProperty::States => Happened::UiaStatesChange,
-            ChangedProperty::Description => Happened::UiaChange(Property::HelpText),
-        }),
-        KeptBy::Window => None,
+        Through::Uia(facts) => {
+            let happened = match changed {
+                ChangedProperty::Name => Happened::UiaChange(Property::Name),
+                ChangedProperty::Value => Happened::UiaChange(Property::Value),
+                ChangedProperty::States => Happened::UiaStatesChange,
+                ChangedProperty::Description => Happened::UiaChange(Property::HelpText),
+            };
+            let mut lasting = element_told(facts, control);
+            let role = control.read.role().or_empty();
+            lasting.extend(role.map(|role| Told::Role(Answer::Is(*role))));
+            Some((happened, lasting))
+        }
+        Through::Window => None,
     }
 }
 
