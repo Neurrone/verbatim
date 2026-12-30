@@ -33,7 +33,7 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{completion, focus_of, of_msaa_event};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk::Steps;
-use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
+use verbatim_protocol::peer::walk_answers::{CrossingWalkEnd, HeardWalkEnd};
 use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, Token};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, NotRead, Unanswered};
 
@@ -341,37 +341,41 @@ async fn gain_element(
     let mut pumped = false;
     loop {
         let held = cx.read(|core| core.focus.held());
-        // The read, its walk stopping at the ancestry held or at an MSAA
-        // window.
+        // The read, its walk stopping at the ancestry held or at a window that
+        // the listener does not read.
         let heard =
             cx.read_focus_event::<FocusedRead, EnteredRead>(element, held.stop(MOST_ANCESTORS));
         let heard = heard.await?;
         if let Some(why) = heard.element.read.unmade() {
             return Err(why.into());
         }
-        let ancestry = match heard.ancestors {
-            Ok(ancestry) => ancestry,
+        let (nodes, ended) = match heard.ancestors {
+            Ok(ancestry) => (ancestry.nodes, ancestry.end),
             Err(failed) => match read_no_ancestry(failed)? {
-                Some(ancestry) => ancestry,
+                Some(none) => (none.nodes, HeardWalkEnd::Ended(none.end)),
                 None => return Ok(()),
             },
         };
-        let mut walked: Vec<_> = ancestry
-            .nodes
+        let mut walked: Vec<_> = nodes
             .into_iter()
             .map(|found| (Control::of(found, cx), Kept::Unkept))
             .collect();
-        let mut end = ancestry.end;
-        // The program's focus, with the walk on through MSAA when the
-        // listener's ended at an MSAA window (ADR 0003, "A UI Automation
-        // focus read"); a completion that fails, or that the program stops
-        // answering, leaves the listener's part, which meets nothing.
+        // The program's focus, with the walk on from a window that the
+        // listener's stopped at (ADR 0003, "A UI Automation focus read"); a
+        // completion that fails, or that the program stops answering, leaves the
+        // listener's part, which meets nothing.
         let mut found = None;
-        if let CrossingWalkEnd::Msaa(window) = end
-            && let Some(left) = left_of(MOST_ANCESTORS, walked.len())
-        {
-            end = CrossingWalkEnd::Exhausted;
-            let asked = completion::<(), EnteredRead>(window, held.stop(left));
+        let (mut end, stopped) = match ended {
+            HeardWalkEnd::Ended(end) => (end, None),
+            HeardWalkEnd::StoppedAt { window, api } => {
+                match left_of(MOST_ANCESTORS, walked.len()) {
+                    Some(left) => (CrossingWalkEnd::Exhausted, Some((window, api, left))),
+                    None => (CrossingWalkEnd::Most, None),
+                }
+            }
+        };
+        if let Some((window, api, left)) = stopped {
+            let asked = completion::<(), EnteredRead>(window, api, held.stop(left));
             match cx.ask_prepared(Thing::from(&event), asked).await {
                 Ok(completed) => {
                     if let Ok(ancestry) = completed.ancestors {

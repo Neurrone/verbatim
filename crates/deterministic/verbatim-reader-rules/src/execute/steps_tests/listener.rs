@@ -2,7 +2,7 @@
 //! read through UI Automation, and its element comes only from a new connection to its
 //! application, which the listener never makes (`crate::platform::Connecting`).
 
-use super::super::calls_tests::{DESKTOP, NOTEPAD, facts, notepad};
+use super::super::calls_tests::{DESKTOP, NOTEPAD, REUSER, facts, notepad};
 use super::windows::path_from;
 use super::{FORM, focus_subject, up_from};
 use crate::arena::{Lent, Names};
@@ -17,8 +17,8 @@ use verbatim_protocol::peer::fixtures::{self, head};
 use verbatim_protocol::peer::walk::{Relation, StepMove, WalkStop};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    AppFailure, CoreRef, Failure, FromListener, Id, Keeper, NoAnswer, NodeRef, NodeWindow,
-    ProgramOf, ReaderRef, ServedBy, UiaNode,
+    AppFailure, AppName, CoreRef, Failure, FromListener, Id, Keeper, NodeRef, NodeWindow,
+    ProcessKey, ProcessRun, Program, ProgramOf, ReaderRef, ServedBy, UiaNode,
 };
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
@@ -85,25 +85,38 @@ fn gone(script: &mut Script) {
     script.ancestor(FORM.0, Ancestor::Root, Some(FORM.0));
 }
 
-/// The walk up from an element that has gone ends at the window above, and says that
-/// the step there has no answer.
+/// The walk up from an element that has gone ends at the window above and names it,
+/// for the program's outpost to go on from; where another program serves that window,
+/// at the program's edge.
 #[test]
-fn a_walk_up_from_an_element_gone_ends_at_the_window_above() {
-    let outcomes = answered(
-        |start| up_from(start, WalkStop::default(), &[]),
-        |script| {
-            gone(script);
-            script.window(FORM.0, facts("Fruit", NOTEPAD));
-        },
-    );
-    let [StepOutcome::Done(Done::Ancestors(walked))] = outcomes.as_slice() else {
-        panic!("{outcomes:?}");
+fn a_walk_up_from_an_element_gone_names_the_window_above() {
+    let other = Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: REUSER,
+            created: 1,
+        }),
+        name: AppName::of("other"),
     };
-    assert_eq!(walked.nodes.len(), 0);
-    let why = NoAnswer::Failed(AppFailure::Unreadable);
-    let from = Some(FORM.0);
-    let end = ReaderCrossingWalkEnd::ParentFailed { why, from };
-    assert_eq!(walked.end, end);
+    let ends = [
+        (NOTEPAD, ReaderCrossingWalkEnd::Uia(FORM.0)),
+        (REUSER, ReaderCrossingWalkEnd::ProcessBoundary),
+    ];
+    for (server, end) in ends {
+        let outcomes = answered(
+            |start| up_from(start, WalkStop::default(), &[]),
+            |script| {
+                gone(script);
+                script.window(FORM.0, facts("Fruit", server));
+                if server == REUSER {
+                    script.program(REUSER, Some(other.clone()));
+                }
+            },
+        );
+        let [StepOutcome::Done(Done::Ancestors(walked))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        assert_eq!((walked.nodes.len(), walked.end), (0, end));
+    }
 }
 
 /// A path through that window fails: an object stands there, so the relation is not

@@ -93,7 +93,7 @@ Whether an event's window counts is judged in Core, as a pure rule over facts ab
 
 ### A UI Automation focus read
 
-A UI Automation focus is read in two ordinary requests under one due time: the listener reads the element it kept and answers a snapshot and the element's route; with that answer Core asks the application's outpost to complete the read (node ids, an MSAA window above it, the chain above the process boundary). Reason: only the listener holds the element and only the outpost connects to its application, and two ordinary requests need no message or lifetime rule of their own.
+A UI Automation focus is read in two ordinary requests under one due time: the listener reads the element it kept and answers a snapshot and the element's route; with that answer Core asks the application's outpost to complete the read (node ids, the ancestors from a window at which the listener's walk stopped, one read through MSAA or one whose element it does not hold, and the chain above the process boundary). Reason: only the listener holds the element and only the outpost connects to its application, and two ordinary requests need no message or lifetime rule of their own.
 
 ### The narrow ordering rule
 

@@ -18,8 +18,9 @@ use super::walk::{
     self, Budget, DepthAndPause, NodeReads, RawPath, Resume, UiaWalker, UpBy, WalkOrder, WalkStop,
 };
 use super::walk_answers::{
-    CrossingWalkEnd, PauseWhy, PausedTree, PausedUiaTree, ReaderCrossingWalkAnswer,
-    ReaderPathAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode, within,
+    CrossingWalkEnd, HeardWalkEnd, PauseWhy, PausedTree, PausedUiaTree, ReaderCrossingWalkAnswer,
+    ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode,
+    within,
 };
 
 /// Declares the steps that start at a subject and read the set `S` of each
@@ -142,7 +143,32 @@ walks! {
         let Done::Ancestors(walked) = done else {
             return Err(Malformed::Kind);
         };
-        CrossingWalkAnswer::parse(walked, (&set, stops), by)
+        let end = ReaderCrossingWalkEnd::parsed;
+        CrossingWalkAnswer::parse(walked, (&set, stops), end, by)
+    };
+
+    /// The [`Ancestors`] by [`UpBy::Container`] of a focus event's element, asked of
+    /// the listener, whose walk alone may stop at a window for the outpost to go on
+    /// from.
+    HeardAncestors from NodeRef {
+        /// Where it ends.
+        stop: WalkStop,
+    }
+    sent as Ancestors(step) walk::Ancestors::Raw {
+        start: step.start,
+        up: UpBy::Container,
+        include_start: false,
+        stop: step.stop,
+        reads: NodeReads::always(asked::<S>(&step.set)),
+    },
+    keeps (S::Asked, usize): |step| (step.set.clone(), step.stop.before.len()),
+    answers CrossingWalkAnswer<S, NodeRef, HeardWalkEnd>: |done, kept, by| {
+        let (set, stops) = kept;
+        let Done::Ancestors(walked) = done else {
+            return Err(Malformed::Kind);
+        };
+        let end = ReaderCrossingWalkEnd::heard;
+        CrossingWalkAnswer::parse(walked, (&set, stops), end, by)
     };
 
     /// The nodes below its start, by NVDA's children.
@@ -302,24 +328,26 @@ impl PathPlace {
 
 /// An [`Ancestors`]' answer.
 #[derive(Debug)]
-pub struct CrossingWalkAnswer<S, N = NodeRef> {
+pub struct CrossingWalkAnswer<S, N = NodeRef, E = CrossingWalkEnd> {
     /// The nodes, nearest first.
     pub nodes: Vec<Found<S, N>>,
     /// Where the walk ended.
-    pub end: CrossingWalkEnd,
+    pub end: E,
     /// The provider probes it made, for Core to write as its verdicts.
     pub probes: Vec<Probe>,
 }
 
-impl<S: ReadAs> CrossingWalkAnswer<S> {
-    /// The answer to a request that read `set` and named `stops` nodes to stop before.
+impl<S: ReadAs, E> CrossingWalkAnswer<S, NodeRef, E> {
+    /// The answer to a request that read `set` and named `stops` nodes to stop before,
+    /// its end parsed by `ended`.
     fn parse(
         walked: ReaderCrossingWalkAnswer,
         (set, stops): (&S::Asked, usize),
+        ended: fn(ReaderCrossingWalkEnd, usize) -> Result<E, Malformed>,
         by: &mut Holding<'_>,
     ) -> Result<Self, Malformed> {
         let ReaderCrossingWalkAnswer { nodes, end, probes } = walked;
-        let end = end.parsed(stops)?;
+        let end = ended(end, stops)?;
         let nodes = nodes.into_iter().map(|node| Found::parse(node, set, by));
         Ok(Self {
             nodes: nodes.collect::<Result<_, _>>()?,
@@ -337,16 +365,16 @@ pub struct Heard<S, A> {
     /// The element.
     pub element: Found<S, NodeApi>,
     /// Its ancestors, or why they could not be read.
-    pub ancestors: Result<CrossingWalkAnswer<A, NodeApi>, StepFailed>,
+    pub ancestors: Result<CrossingWalkAnswer<A, NodeApi, HeardWalkEnd>, StepFailed>,
 }
 
 impl<S, A> Heard<S, A> {
     /// What was read, without the nodes.
     pub(super) fn of(
         element: Found<S>,
-        ancestors: Result<CrossingWalkAnswer<A>, StepFailed>,
+        ancestors: Result<CrossingWalkAnswer<A, NodeRef, HeardWalkEnd>, StepFailed>,
     ) -> Self {
-        let without_nodes = |walked: CrossingWalkAnswer<A>| {
+        let without_nodes = |walked: CrossingWalkAnswer<A, NodeRef, HeardWalkEnd>| {
             let nodes = walked.nodes.into_iter();
             CrossingWalkAnswer {
                 nodes: nodes.map(Found::without_node).collect(),

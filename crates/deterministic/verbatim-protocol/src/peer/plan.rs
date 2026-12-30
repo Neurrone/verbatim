@@ -21,8 +21,9 @@ use super::step::{
 };
 use super::subject::{Earlier, Subject, SubjectSeal};
 use super::walk::{RawPath, Relation, StepMove, UpBy, WalkStop};
-use verbatim_model::WindowHandle;
+use super::walk_steps::HeardAncestors;
 use verbatim_model::objects::MsaaIds;
+use verbatim_model::{Backend, WindowHandle};
 
 /// A step's answer, of its own type, or why it has none.
 type Parsed = Result<Box<dyn Any + Send>, StepFailed>;
@@ -418,10 +419,8 @@ pub fn of_event<S: PropertySet, A: PropertySet>(
     let subject = || Subject::<CoreRef<UiaNode>>::token(token, SubjectSeal::new()).into();
     let mut plan = Plan::new();
     let element = plan.add(Read::<S>::of(subject()).with_node());
-    let walked = plan.add(Ancestors::<A> {
+    let walked = plan.add(HeardAncestors::<A> {
         start: subject(),
-        up: UpBy::Container,
-        include_start: false,
         stop,
         set: PhantomData,
     });
@@ -442,32 +441,37 @@ pub fn of_event<S: PropertySet, A: PropertySet>(
     }
 }
 
-/// What the outpost read to complete a walk that the listener ended at an
-/// MSAA window ([`completion`]): the program's focused object, and the chain
-/// on from that window's client object. Each has its own failure.
+/// What the outpost read to complete a walk that the listener stopped at a
+/// window ([`completion`]): the program's focused object, and the chain on from
+/// that window's own object. Each has its own failure.
 #[derive(Debug)]
 pub struct Completed<S, A> {
     /// The program's focused object, with its node.
     pub focus: Result<Found<S>, StepFailed>,
-    /// The window's client object, then its ancestors, nearest first.
+    /// The window's own object, then its ancestors, nearest first.
     pub ancestors: Result<CrossingWalkAnswer<A>, StepFailed>,
 }
 
-/// The completion of a UI Automation focus's walk that the listener ended at
-/// the MSAA window `window` (ADR 0003, "A UI Automation focus read"): the
+/// The completion of a UI Automation focus's walk that the listener stopped at
+/// `window`, read through `api` (ADR 0003, "A UI Automation focus read"): the
 /// read of the program's focused object, of set `S`, with its node, then the
-/// walk from the window's client object, of set `A`, which may itself be
-/// met, ended as `stop` says.
+/// walk from the window's element or client object, of set `A`, which may itself
+/// be met, ended as `stop` says.
 #[must_use]
 pub fn completion<S: PropertySet, A: PropertySet>(
     window: WindowHandle,
+    api: Backend,
     stop: WalkStop,
 ) -> Prepared<Completed<S, A>> {
+    let start = match api {
+        Backend::Uia => Subject::<CoreRef<UiaNode>>::window(window).into(),
+        Backend::Msaa => Subject::<MsaaNodeRef>::window(window).into(),
+    };
     let mut plan = Plan::new();
     let focus =
         plan.add(Read::<S>::of(Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::new())).with_node());
     let walked = plan.add(Ancestors::<A> {
-        start: Subject::<MsaaNodeRef>::window(window).into(),
+        start,
         up: UpBy::Container,
         include_start: true,
         stop,

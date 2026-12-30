@@ -140,7 +140,6 @@ impl Focus {
             CrossingWalkEnd::Matched
             | CrossingWalkEnd::ProcessBoundary
             | CrossingWalkEnd::PlainFrom(_)
-            | CrossingWalkEnd::Msaa(_)
             | CrossingWalkEnd::Before(_) => false,
         };
         let Some(old) = &self.now else {

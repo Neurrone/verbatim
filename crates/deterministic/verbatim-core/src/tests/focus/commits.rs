@@ -3,19 +3,21 @@
 //! event's element read by the listener, and a drawn object read by its outpost.
 //! The watch items that move the focus are in `pump.rs`.
 
-use verbatim_model::WindowHandle;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Failure, fixtures};
 
 use super::{Held, held, live, stops_at};
-use crate::Input;
 use crate::tests::APP;
 use crate::tests::inputs::{
-    answered, as_found, committed_read, control, finds, first, focuses, hears, walk,
+    answered, as_found, committed_read, control, control_of, finds, first, focuses, has, hears,
+    identified, joined, walk,
 };
 use crate::tests::msaa::{MSAA_READ, client, drawn, msaa_focus, object};
 use crate::tests::rig::{Did, Rig};
+use crate::{Input, Peer};
 
 /// Control 4 committed over the focus committed ahead of it, whose watch went as
 /// it was committed.
@@ -230,22 +232,89 @@ fn a_drawn_focus_whose_walk_read_no_ancestry_commits_by_its_failure() {
     }
 }
 
-/// The listener's part of a walk stands however the rest of it, through an MSAA
-/// window, failed: the focus was read whole, so it is said, and with it the
+/// The rest of a walk that the listener stopped at the window above a gone element
+/// is asked of the element's program in the one request that finds its focus, so the
+/// window held is met: its title is said once, not with that focus or the next beside
+/// it. A walk that ended at the program's edge has no rest to ask for.
+#[test]
+fn a_gone_elements_walk_goes_on_through_the_window_above() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), [EVENT_READ]);
+    let window = [
+        has(PropertyId::Role, PropertyValue::Role(Role::Window)),
+        has(PropertyId::IsContent, PropertyValue::Flag(true)),
+    ];
+    let titled = identified(2, 1, control_of(2, window));
+    let steps = [
+        Done::Read(control(1, 1)),
+        walk(vec![titled], ReaderCrossingWalkEnd::Exhausted),
+    ];
+    let did = rig.answer(Peer::Listener, answered(steps.map(StepOutcome::Done)));
+    assert_eq!(did, ["ask 40 Read"]);
+    let said = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c2 Window",
+        "say c1",
+    ];
+    assert_eq!(finds(&mut rig, 1, 1), said);
+
+    assert_eq!(focuses(&mut rig, 4, 3), [EVENT_READ]);
+    let stopped = ReaderCrossingWalkEnd::Uia(WindowHandle::of::<1>());
+    let rest = ["ask 40 Read Ancestors"];
+    assert_eq!(hears(&mut rig, 4, 3, &[], stopped), rest);
+    let mut focus = as_found(control(4, 3));
+    focus.node = fixtures::node(104, 3);
+    let steps = [
+        Done::Read(focus),
+        walk(Vec::new(), ReaderCrossingWalkEnd::Before(1)),
+    ];
+    let did = rig.answer(APP, answered(steps.map(StepOutcome::Done)));
+    let said = [
+        "ask 40 Follow",
+        "drop stale 2",
+        "say c4",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(did, said);
+
+    let mut did = focuses(&mut rig, 5, 3);
+    let met = ReaderCrossingWalkEnd::Before(1);
+    did.push(hears(&mut rig, 5, 3, &[], met));
+    did.push(finds(&mut rig, 5, 3));
+    assert_eq!(did, joined(&[2, 3], "c5"));
+
+    assert_eq!(focuses(&mut rig, 6, 3), [EVENT_READ]);
+    let edge = ReaderCrossingWalkEnd::ProcessBoundary;
+    assert_eq!(hears(&mut rig, 6, 3, &[], edge), ["ask 40 Read"]);
+}
+
+/// The listener's part of a walk stands however the rest of it, on from a window it
+/// does not read, failed: the focus was read whole, so it is said, and with it the
 /// ancestor the listener took. No failure of the rest is logged by Core.
 #[test]
 fn a_walk_whose_rest_fails_commits_the_listeners_part() {
-    let fails = [
-        StepOutcome::NotThere(Missing::Object),
-        StepOutcome::Failed(Failure::PastDue),
-        StepOutcome::Failed(Failure::Defect),
+    let fails = || {
+        [
+            StepOutcome::NotThere(Missing::Object),
+            StepOutcome::Failed(Failure::PastDue),
+            StepOutcome::Failed(Failure::Defect),
+        ]
+    };
+    let window = WindowHandle::of::<5>();
+    let ends = [
+        ReaderCrossingWalkEnd::Msaa(window),
+        ReaderCrossingWalkEnd::Uia(window),
     ];
-    for failed in fails {
+    let each = ends
+        .into_iter()
+        .flat_map(|end| fails().map(|failed| (end, failed)));
+    for (end, failed) in each {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
         assert_eq!(focuses(&mut rig, 4, 1), [EVENT_READ]);
-        let msaa = ReaderCrossingWalkEnd::Msaa(WindowHandle::of::<5>());
-        assert_eq!(hears(&mut rig, 4, 1, &[6], msaa), [MSAA_READ]);
+        assert_eq!(hears(&mut rig, 4, 1, &[6], end), [MSAA_READ]);
         let mut focus = control(4, 1);
         focus.node = fixtures::node(104, 1);
         let read = StepOutcome::Done(Done::Read(as_found(focus)));

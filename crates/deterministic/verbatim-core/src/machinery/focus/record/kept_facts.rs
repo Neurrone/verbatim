@@ -132,14 +132,12 @@ impl AsOf<Focus, Held> {
             CrossingWalkEnd::Before(stop) => {
                 Ok(Some(*stop.of(places).ok_or(Unanswered::Malformed)?))
             }
-            // A walk the listener ended at an MSAA window is completed before
-            // it is judged; one ending below the top otherwise enters only the
-            // ancestors read, and meets nothing.
+            // One ending below the top enters only the ancestors read, and meets
+            // nothing.
             CrossingWalkEnd::Exhausted
             | CrossingWalkEnd::Matched
             | CrossingWalkEnd::Most
             | CrossingWalkEnd::ProcessBoundary
-            | CrossingWalkEnd::Msaa(_)
             | CrossingWalkEnd::ParentFailed { .. }
             | CrossingWalkEnd::PlainFrom(_) => Ok(None),
         }

@@ -4,8 +4,8 @@
 //! once as Core's step takes it ([`super::walk_steps`]).
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::Probe;
+use verbatim_model::{Backend, WindowHandle};
 use verbatim_names_ids::NamesIds;
 
 use super::batch::Malformed;
@@ -135,6 +135,13 @@ macro_rules! crossing_end {
             /// At the node at this place in the request's `before`, which is
             /// not among the nodes.
             Before(u32),
+            /// At this window, read through MSAA, which only the listener's walk
+            /// stops at: the program's outpost goes on from the window's client
+            /// object (ADR 0003, "A UI Automation focus read").
+            Msaa(WindowHandle),
+            /// The same of this window, read through UI Automation, whose element
+            /// the listener does not hold: the outpost goes on from that element.
+            Uia(WindowHandle),
             $( $(#[$doc])* $variant $( ( $held ) )? $( { $( $(#[$field_doc])* $field: $type, )+ } )?, )+
         }
 
@@ -153,7 +160,8 @@ crossing_end! {
     /// Where an [`Ancestors::Raw`](super::walk::Ancestors::Raw) ended.
     ReaderCrossingWalkEnd,
     /// A [`ReaderCrossingWalkEnd`] Core holds, its place one of the list the
-    /// request gave.
+    /// request gave. Only a [`HeardWalkEnd`] says that the listener's walk stopped
+    /// at a window.
     CrossingWalkEnd {
         /// At a node that holds the request's `at`, the last node.
         Matched,
@@ -177,19 +185,52 @@ crossing_end! {
         /// At a plain window, whose parents Core reads by window: the chain
         /// goes on from this one.
         PlainFrom(WindowHandle),
-        /// At a window read through MSAA, at which the listener's walk of a UI
-        /// Automation focus stops: the program's outpost goes on from this
-        /// window's client object (ADR 0003, "A UI Automation focus read").
-        Msaa(WindowHandle),
     }
 }
 
+/// Where the listener's walk up from a focus event's element ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeardWalkEnd {
+    /// As any walk does.
+    Ended(CrossingWalkEnd),
+    /// At a window of the event's program that the listener reads nothing of: the
+    /// program's outpost goes on from it (ADR 0003, "A UI Automation focus read").
+    StoppedAt {
+        /// The window.
+        window: WindowHandle,
+        /// The API the listener found it to be read through.
+        api: Backend,
+    },
+}
+
 impl ReaderCrossingWalkEnd {
-    /// Core's form of it, for a request whose `before` held `stops` nodes.
+    /// Core's form of it, for a request made of the listener about a focus event,
+    /// whose `before` held `stops` nodes.
     ///
     /// # Errors
     ///
     /// [`Malformed::Walk`] for a place past them.
+    pub(super) fn heard(self, stops: usize) -> Result<HeardWalkEnd, Malformed> {
+        let (window, api) = match self {
+            Self::Msaa(window) => (window, Backend::Msaa),
+            Self::Uia(window) => (window, Backend::Uia),
+            Self::Before(_)
+            | Self::Matched
+            | Self::Most
+            | Self::Exhausted
+            | Self::ProcessBoundary
+            | Self::ParentFailed { .. }
+            | Self::PlainFrom(_) => return self.parsed(stops).map(HeardWalkEnd::Ended),
+        };
+        Ok(HeardWalkEnd::StoppedAt { window, api })
+    }
+
+    /// Core's form of it, for any other request, whose `before` held `stops` nodes.
+    ///
+    /// # Errors
+    ///
+    /// [`Malformed::Walk`] for a place past them, and for an end that only the
+    /// listener's walk has.
     pub(super) fn parsed(self, stops: usize) -> Result<CrossingWalkEnd, Malformed> {
         Ok(match self {
             Self::Before(place) => CrossingWalkEnd::Before(StopPlace(within(place, stops)?)),
@@ -199,7 +240,7 @@ impl ReaderCrossingWalkEnd {
             Self::ProcessBoundary => CrossingWalkEnd::ProcessBoundary,
             Self::ParentFailed { why, from } => CrossingWalkEnd::ParentFailed { why, from },
             Self::PlainFrom(window) => CrossingWalkEnd::PlainFrom(window),
-            Self::Msaa(window) => CrossingWalkEnd::Msaa(window),
+            Self::Msaa(_) | Self::Uia(_) => return Err(Malformed::Walk),
         })
     }
 }

@@ -6,7 +6,7 @@ use verbatim_model::window::Same;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{AppFailure, NoAnswer, ServedBy};
+use verbatim_protocol::peer::{NoAnswer, ServedBy};
 
 use crate::platform::Value;
 use verbatim_windows_calls::api::msaa::numbers::role;
@@ -176,9 +176,9 @@ pub(crate) fn crosses(from: ServedBy, process: ServedBy) -> bool {
 /// at the edge of the process that `from` names, past which the window is the top or
 /// the chain goes on by plain windows (a walk that goes on there itself does not come
 /// here), at a hung window, and for the
-/// listener's walk at a window read through MSAA, which the outpost goes on
-/// from (ADR 0003, "A UI Automation focus read"), and at one whose element it does
-/// not hold.
+/// listener's walk at a window read through MSAA, and at one whose element it does
+/// not hold, which the outpost goes on from (ADR 0003, "A UI Automation focus
+/// read").
 pub(crate) fn walk_step<N>(
     from: ServedBy,
     (window, top): (WindowHandle, WindowHandle),
@@ -194,14 +194,7 @@ pub(crate) fn walk_step<N>(
         | Above::Top => return WalkStep::End(ReaderCrossingWalkEnd::Exhausted),
         Above::Node { node, process } => (process, WalkStep::Take(node)),
         Above::Msaa { at, process } => (process, WalkStep::End(ReaderCrossingWalkEnd::Msaa(at))),
-        // The application gave no parent, and the listener asks for no other.
-        Above::Unheld { at, process } => {
-            let end = ReaderCrossingWalkEnd::ParentFailed {
-                why: NoAnswer::Failed(AppFailure::Unreadable),
-                from: Some(at),
-            };
-            (process, WalkStep::End(end))
-        }
+        Above::Unheld { at, process } => (process, WalkStep::End(ReaderCrossingWalkEnd::Uia(at))),
         Above::Plain { at, process } => {
             let end = ReaderCrossingWalkEnd::PlainFrom(at);
             (process, WalkStep::End(end))

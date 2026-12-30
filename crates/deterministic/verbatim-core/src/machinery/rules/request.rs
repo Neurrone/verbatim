@@ -512,9 +512,9 @@ impl Awaited {
                         CrossingWalkEnd::Most
                         | CrossingWalkEnd::Matched
                         | CrossingWalkEnd::Before(_) => End::More,
-                        CrossingWalkEnd::ParentFailed { .. }
-                        | CrossingWalkEnd::PlainFrom(_)
-                        | CrossingWalkEnd::Msaa(_) => End::Unread,
+                        CrossingWalkEnd::ParentFailed { .. } | CrossingWalkEnd::PlainFrom(_) => {
+                            End::Unread
+                        }
                     };
                     let met = walked.nodes.into_iter().map(Met::of).collect();
                     Some(Told::Listed(above.into(), met, end))

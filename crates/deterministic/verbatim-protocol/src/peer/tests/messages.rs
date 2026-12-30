@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
+use verbatim_model::{Backend, WindowHandle};
 use verbatim_rule_types::{RulesGeneration, RulesInUse};
 
 use super::identity::msaa;
@@ -142,9 +142,10 @@ fn a_message_an_outposts_state_cannot_take_does_not_decode() {
     assert!(again.is_err(), "{assign}: {again:?}");
 }
 
-/// The completion of a walk the listener ended at an MSAA window, and the
-/// read of an MSAA focus with its list redirect and no walk, travel with
-/// the verdicts they are given as they are sent and return the same.
+/// The completion of a walk the listener stopped at a window, begun by the API
+/// it is read through, and the read of an MSAA focus with its list redirect and
+/// no walk, travel with the verdicts they are given as they are sent and return
+/// the same.
 #[test]
 fn the_focus_jobs_plans_travel_and_return_the_same() {
     let verdicts = || {
@@ -158,21 +159,32 @@ fn the_focus_jobs_plans_travel_and_return_the_same() {
         at: None,
         most: Some(walk::Steps::of::<6>()),
     };
-    let completion =
-        plan::completion::<Named, Named>(WindowHandle::of::<5>(), stop()).with_verdicts(verdicts);
+    let completion = |api| {
+        let window = WindowHandle::of::<5>();
+        plan::completion::<Named, Named>(window, api, stop()).with_verdicts(verdicts)
+    };
     let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
     // The set each reads and the node the walk ends at.
     let set =
         r#"{"common":["Name"],"uia":["RuntimeId"],"msaa":["MsaaAddress"],"ia2":["Ia2UniqueId"]}"#;
     let before = r#"[{"Node":{"Uia":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}}]"#;
-    let completion_text = format!(
-        r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus","set":{set}}}}}}},{{"Ancestors":{{"step":{{"Raw":{{"start":{{"MsaaWindow":5}},"up":"Container","include_start":true,"stop":{{"before":{before},"at":null,"most":6}},"reads":{{"always":{set},"when":[]}}}}}}}}}}],"verdicts":[{{"window":9,"backend":"Msaa"}}]}}"#
-    );
+    let completion_text = |start| {
+        format!(
+            r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus","set":{set}}}}}}},{{"Ancestors":{{"step":{{"Raw":{{"start":{{"{start}":5}},"up":"Container","include_start":true,"stop":{{"before":{before},"at":null,"most":6}},"reads":{{"always":{set},"when":[]}}}}}}}}}}],"verdicts":[{{"window":9,"backend":"Msaa"}}]}}"#
+        )
+    };
     let object_text = format!(
         r#"{{"steps":[{{"Read":{{"step":{{"subject":{{"MsaaEvent":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},"set":{set}}}}}}}],"verdicts":[]}}"#
     );
     let parts = [
-        (completion.into_batch().0, completion_text),
+        (
+            completion(Backend::Msaa).into_batch().0,
+            completion_text("MsaaWindow"),
+        ),
+        (
+            completion(Backend::Uia).into_batch().0,
+            completion_text("UiaWindow"),
+        ),
         (object.into_batch().0, object_text),
     ];
     for (batch, whole) in parts {

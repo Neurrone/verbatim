@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 
 use verbatim_model::objects::{Probe, ProviderAnswer};
 use verbatim_model::property::props;
-use verbatim_model::{Role, WindowHandle};
+use verbatim_model::{Backend, Role, WindowHandle};
 
 use super::{FAILED, Named, answer_to, encoded, name};
 use crate::peer::batch::{Batch, Done, Known, Malformed, Op, Results, StepOutcome, Verdict};
@@ -20,10 +20,11 @@ use crate::peer::walk::{
     UiaWalker, UpBy, WalkStop,
 };
 use crate::peer::walk_answers::{
-    CrossingWalkEnd, PauseWhy, ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd, ReaderNodeAnswer,
-    ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy, SubtreeAnswer,
-    TreeNode,
+    CrossingWalkEnd, HeardWalkEnd, PauseWhy, ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd,
+    ReaderNodeAnswer, ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer,
+    StopWhy, SubtreeAnswer, TreeNode,
 };
+use crate::peer::walk_steps::HeardAncestors;
 use crate::peer::*;
 
 const PARENT: Relation = Relation::Move(StepMove::Parent);
@@ -237,7 +238,6 @@ fn each_end_of_a_walk_up_is_parsed_as_itself() {
             ReaderCrossingWalkEnd::PlainFrom(at),
             CrossingWalkEnd::PlainFrom(at),
         ),
-        (ReaderCrossingWalkEnd::Msaa(at), CrossingWalkEnd::Msaa(at)),
     ] {
         let walked = ReaderCrossingWalkAnswer {
             nodes: vec![node_read(7, 1, name("Desktop"))],
@@ -258,6 +258,45 @@ fn each_end_of_a_walk_up_is_parsed_as_itself() {
         let read = found.read.name().map(|name| name.map(String::as_str));
         assert_eq!(read, Ok(Some("Desktop")));
     }
+}
+
+/// Only the answer to the read of a focus event says that a walk stopped at a window
+/// for the outpost to go on from, and through which API; its other ends are any
+/// walk's.
+#[test]
+fn only_a_heard_walk_stops_at_a_window_for_the_outpost() {
+    let window = WindowHandle::of::<5>();
+    let walked = |end| {
+        Done::Ancestors(ReaderCrossingWalkAnswer {
+            nodes: vec![item(7)],
+            end,
+            probes: Vec::new(),
+        })
+    };
+    let stop = || WalkStop {
+        before: vec![Known::Node(node(8, 1))],
+        ..WalkStop::default()
+    };
+    let heard = |end| {
+        let step = HeardAncestors::<Named> {
+            start: focus_subject(),
+            stop: stop(),
+            set: PhantomData,
+        };
+        answer_to(step, done(walked(end))).map(|walked| walked.unwrap().end)
+    };
+    for (end, api) in [
+        (ReaderCrossingWalkEnd::Msaa(window), Backend::Msaa),
+        (ReaderCrossingWalkEnd::Uia(window), Backend::Uia),
+    ] {
+        assert_eq!(heard(end), Ok(HeardWalkEnd::StoppedAt { window, api }));
+        let other = answer_to(ancestors(Vec::new()), done(walked(end)));
+        assert_eq!(other.unwrap_err(), Malformed::Walk);
+    }
+    let ended = Ok(HeardWalkEnd::Ended(CrossingWalkEnd::Exhausted));
+    assert_eq!(heard(ReaderCrossingWalkEnd::Exhausted), ended);
+    let past = heard(ReaderCrossingWalkEnd::Before(1));
+    assert_eq!(past, Err(Malformed::Walk));
 }
 
 /// A part of a [`Subtree`], its nodes under these parents.
