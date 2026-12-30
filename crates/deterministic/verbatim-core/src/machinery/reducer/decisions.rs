@@ -39,6 +39,9 @@ pub enum Decision {
         /// What it did.
         does: OnEvent,
     },
+    /// The rules' request on a focus had no answer, so: those still open did
+    /// nothing.
+    RulesUnjudged(Unanswered),
     /// A peer's message, or speech's answer, was for a request Core does not
     /// await.
     Late(RequestNumber),
@@ -211,6 +214,7 @@ impl Decision {
             | Self::NoDialogText(_)
             | Self::NoCellTable(_)
             | Self::NoSelectedCount(_)
+            | Self::RulesUnjudged(_)
             | Self::SettingNotTaken { .. }
             | Self::ChangeRefused(..)
             | Self::DialogTextCut(_)

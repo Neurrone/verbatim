@@ -27,7 +27,7 @@ use crate::machinery::queue::last_focus::{
 };
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::{Rounds, Tried, msaa};
+use crate::machinery::rules::rounds::{Rounds, Tried, msaa_found};
 use crate::machinery::work::{FocusWindow, FocusWindowRead, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
@@ -146,6 +146,15 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
         cx.note(Decision::Repeat);
         return;
     }
+    // The user may have been elsewhere; a new listener may have missed it too.
+    let none_queued = |cx: &mut Cx, why| {
+        if writes {
+            cx.with(false, |shared| {
+                LastQueuedFocus::retaken(&mut shared.core, None);
+            });
+        }
+        not_queued(cx, why);
+    };
     let read = match focus_window(cx).await {
         Ok(FocusWindowRead::Hung(_)) => Err(NoObject::Hung),
         Ok(window) => object_in(cx, window).await,
@@ -170,32 +179,19 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
             }
             let rules = in_force(cx);
             let mut rounds = Rounds::of(cx, &rules, served.tried(&object), &object);
-            let refused = rounds.refused_at_all(cx, &object).await;
+            let refused = rounds.refused_at_all(cx).await;
             // A focus told during the rules' request is newer too.
             if cx.queued(Jobs::focus_waits) {
                 cx.note(Decision::Skipped);
             } else if let Some(rule) = refused {
-                // A new listener may have missed where the focus went between.
-                if writes {
-                    cx.with(false, |shared| {
-                        LastQueuedFocus::retaken(&mut shared.core, None);
-                    });
-                }
                 cx.note(rule);
-                cx.note(Decision::Refused(Refusal::RuleByObject));
+                none_queued(cx, Decision::Refused(Refusal::RuleByObject));
             } else {
                 cx.queue_focus(queued, object.node);
             }
         }
         // Where the focus is now is not known, so no later one repeats it.
-        Err(none) => {
-            if writes {
-                cx.with(false, |shared| {
-                    LastQueuedFocus::retaken(&mut shared.core, None);
-                });
-            }
-            cx.note(Decision::NoObject(none));
-        }
+        Err(none) => none_queued(cx, Decision::NoObject(none)),
     }
 }
 
@@ -271,7 +267,7 @@ impl Served {
             Self::Api(Backend::Uia, _) => Some(Happened::Uia(UiaPlainKind::Focus)),
             Self::Api(Backend::Msaa, _) => {
                 let ids = object.identity.as_ref().and_then(Identity::event_ids);
-                ids.map(|ids| msaa(MsaaKind::Focus, ids.object, ids.child))
+                Some(msaa_found(MsaaKind::Focus, ids))
             }
             Self::Plain => None,
         };

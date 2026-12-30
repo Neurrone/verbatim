@@ -575,19 +575,34 @@ window-class = "Fruit"
 windows-build.at-least = 22000
 [window-rules.action]
 read-with = "uia"
+[[window-rules]]
+id = "b"
+[window-rules.match]
+window-class = "Plum"
+not.windows-build.at-least = 22000
+[window-rules.action]
+read-with = "msaa"
 "#;
-        for (build, backend) in [
-            (Some(21_999), None),
-            (Some(22_000), Some(Backend::Uia)),
-            (Some(22_001), Some(Backend::Uia)),
-            (None, None),
+        let denied = Some(Backend::Msaa);
+        for (class, build, backend) in [
+            ("Fruit", Some(21_999), None),
+            ("Fruit", Some(22_000), Some(Backend::Uia)),
+            ("Fruit", Some(22_001), Some(Backend::Uia)),
+            ("Fruit", None, None),
+            ("Plum", Some(21_999), denied),
+            ("Plum", Some(22_000), None),
+            ("Plum", None, denied),
         ] {
             for mut platform in [scripted(), scripted_listener()] {
                 let mut rules = rules_of(&[RULES]);
                 std::sync::Arc::make_mut(&mut rules).windows_build = build;
                 platform.judge_by(rules, AnswerPrograms::seeded(Pid::of::<8120>(), None));
-                platform.world().window(WINDOW, Some(of("Fruit")));
-                assert_eq!(chosen(&mut platform), backend, "{build:?} in {platform:?}");
+                platform.world().window(WINDOW, Some(of(class)));
+                assert_eq!(
+                    chosen(&mut platform),
+                    backend,
+                    "{class} {build:?} in {platform:?}"
+                );
             }
         }
     }

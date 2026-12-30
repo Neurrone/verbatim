@@ -18,7 +18,7 @@ use verbatim_rule_matcher::{
 };
 use verbatim_rule_types::{
     Behaviour, ControlFlag, ControlType, Event, EventAction, EventFactName, EventRule, FocusAction,
-    FocusKind, MsaaKind, Origin, Pattern, ProgramName, ToldBy, UiaKind, window_facts,
+    FocusEvent, FocusKind, MsaaKind, Origin, Pattern, ProgramName, ToldBy, UiaKind, window_facts,
 };
 
 use super::Generation;
@@ -107,8 +107,8 @@ const fn source(used: Used, at: Moment) -> Source {
                 | Fact::Focus(_),
             )
             | Used::CurrentFocus => Source::Object,
-            // The first five are never of an MSAA focus then, and nothing in Core
-            // asks for another control yet, its children to count among them.
+            // A rule that names one of these is refused by its own row, but for a
+            // relative and the children to count, which nothing in Core asks for yet.
             Used::Fact(
                 Fact::Event(EventFactName::Activity | EventFactName::Property)
                 | Fact::Text(_)
@@ -315,16 +315,17 @@ pub(super) const fn on_focus_read(action: &EventAction) -> Option<EventWord> {
     }
 }
 
-/// Whether a rule on `happened` waits for the event's object to be read. Judged
+/// Whether a rule on an event such as `happened` waits for the event's object to be read. Judged
 /// before, what it asks of the object would be unreadable, so that a `not` around
 /// it would match.
 pub(super) fn waits_for_object(rule: &EventRule, happened: &Happened) -> bool {
-    let Happened::Msaa { kind, .. } = happened else {
-        return false;
-    };
-    let focus = Event::Msaa(*kind).focus();
-    let read = focus.map(|focus| Moment::FocusRead(focus.kind));
-    read.is_some_and(|read| rule.moments().contains(&read))
+    match happened.event().focus() {
+        Some(FocusEvent {
+            backend: Backend::Msaa,
+            kind,
+        }) => rule.moments().contains(&Moment::FocusRead(kind)),
+        Some(_) | None => false,
+    }
 }
 
 /// The questions that a row of [`window_facts`] of the window itself asks.
@@ -386,14 +387,16 @@ impl Generation {
             let Some(does) = on_arrival(&on.rule.rule.action) else {
                 continue;
             };
-            if waits_for_object(&on.rule.rule, happened) {
+            let rule = &on.rule.rule;
+            let is_of = rule.action.events().contains(&happened.event());
+            if !is_of || waits_for_object(rule, happened) {
                 continue;
             }
             // Each round answers all that was asked, so the rule ends.
             let is_matched = loop {
                 // Every module that loads yet is built in.
                 let judge = Judge::new(&table, Origin::BuiltIn);
-                match judge.event(own, &on.rule.rule, happened) {
+                match judge.event(own, rule, happened) {
                     Outcome::Matched(_) => break true,
                     Outcome::Not | Outcome::OverLimit => break false,
                     Outcome::Open(asked) => table.round(asked, |table, asked| {
@@ -530,6 +533,7 @@ impl Generation {
                         child_id,
                         ..
                     } => *object_id == objid::CLIENT && *child_id == CHILDID_SELF,
+                    Happened::MsaaUnnamed(_) => false,
                     // It has a window of its own.
                     Happened::Uia(_)
                     | Happened::UiaChange(_)

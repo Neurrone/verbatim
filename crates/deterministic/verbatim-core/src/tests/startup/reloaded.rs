@@ -7,18 +7,21 @@ use std::time::Duration;
 
 use verbatim_control_protocol::{ModuleReload, ReloadOutcome, ReplyPayload};
 use verbatim_extension_rules::Refusal;
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::objid;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::FromListener;
+use verbatim_protocol::peer::batch::Done;
 use verbatim_rule_types::{
     Applications, FurtherFact, Matcher, Module, ModuleName, OrMissing, Rule, RuleId,
     RulesGeneration, RulesInUse, WindowFact, WindowRule,
 };
 
 use super::super::control::{answered as given, await_idle};
+use super::super::msaa::items;
 use super::super::rig::{Did, Rig, rigs_module};
 use super::super::saved::{restoring, saved};
-use super::super::{APP, drain, inputs};
+use super::super::{APP, drain, inputs, msaa};
 use super::replaced::{after_a_focus_moved_unheard, found, ready, relaunched};
 use super::{READS, answered, program, told};
 use crate::machinery::pump::PUMP_MAX_DELAY;
@@ -284,6 +287,53 @@ fn an_event_a_hung_application_held_back_is_still_a_repeat_after_a_reload() {
     drop(rig.decided());
     rig.heard(told::focused(7, 1, "c7")).nothing();
     assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// The read after a reload finds that the user was elsewhere, or no focus, and says
+/// nothing of it: the return to the last item is then said, though no key was
+/// pressed since that was.
+#[test]
+fn a_return_to_an_item_after_a_reload_found_none_is_said() {
+    let refuse = "applications = \"any\"\n[[event-rules]]\nid = \"a\"\nbackend = \"msaa\"\n\
+                  [event-rules.match]\nkind = \"focus\"\nwindow-class = \"Edit\"\nrole = \"button\"\n\
+                  [event-rules.action]\nevent = \"refuse\"";
+    for is_refused in [true, false] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let _answers = asks(&mut rig);
+        let modules = super::super::rig::module_of("Excel", refuse);
+        let (name, module) = modules.into_iter().next().expect("the module");
+        let module = std::sync::Arc::unwrap_or_clone(module);
+        let good = GoodModule::new(name, module, Vec::new());
+        let excel = ReadModule::new("Excel".to_owned(), Ok(good));
+        let did = reads(&mut rig, listed([excel]));
+        assert_eq!(did, ["rules 2 40", "rules 2 Listener"]);
+        assert_eq!(
+            items::focused_as(&mut rig, 20, items::item(20)),
+            items::SAID
+        );
+        // The older rules are held, by which the return to the item is told.
+        let (gave, did) = past_answer(uses(&mut rig, 2, 1));
+        assert_eq!((gave, did), (true, vec![READS.to_owned()]));
+        let did = if is_refused {
+            assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+            let mut other = msaa::candidate(21, drain::ids(9, objid::CLIENT, 6), true);
+            other.values.0.retain(|each| each.id != PropertyId::Role);
+            let role = inputs::has(PropertyId::Role, PropertyValue::Role(Role::Button));
+            other.values.0.insert(0, role);
+            msaa::answers(&mut rig, vec![Done::Read(other)])
+        } else {
+            answered(&mut rig, FocusWindowRead::Gone)
+        };
+        assert_eq!(then_said(&mut rig, did), [EXCEL]);
+        let why: &[&str] = if is_refused {
+            &["by Excel a Word(Refuse)", "refused RuleByObject"]
+        } else {
+            &["no object Gone"]
+        };
+        assert_eq!(rig.decided(), why);
+        let said = items::focused_as(&mut rig, 22, items::item(22));
+        assert_eq!(said, items::SAID, "{is_refused}");
+    }
 }
 
 /// A listener that ends before the rules' turn, is launched and not yet up, or

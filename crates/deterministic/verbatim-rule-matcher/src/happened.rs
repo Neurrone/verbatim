@@ -16,6 +16,9 @@ pub enum Happened {
         /// The child it names, 0 for the object itself.
         child_id: i32,
     },
+    /// The same of an object that Core found itself and that no ids name: it passes
+    /// no test of them, and fills no window.
+    MsaaUnnamed(MsaaKind),
     /// One of UI Automation's that carries nothing more.
     Uia(UiaPlainKind),
     /// UI Automation's change of this property, which says its kind.
@@ -28,9 +31,11 @@ pub enum Happened {
 }
 
 impl Happened {
-    pub(super) const fn event(&self) -> Event {
+    /// The event.
+    #[must_use]
+    pub const fn event(&self) -> Event {
         match self {
-            Self::Msaa { kind, .. } => Event::Msaa(*kind),
+            Self::Msaa { kind, .. } | Self::MsaaUnnamed(kind) => Event::Msaa(*kind),
             Self::Uia(kind) => Event::Uia(kind.kind()),
             Self::UiaChange(property) => Event::Uia(property.change()),
             Self::UiaNotification { .. } => Event::Uia(UiaKind::Notification),
@@ -45,7 +50,10 @@ impl Happened {
                 child_id,
                 ..
             } => Some((*object_id, *child_id)),
-            Self::Uia(_) | Self::UiaChange(_) | Self::UiaNotification { .. } => None,
+            Self::MsaaUnnamed(_)
+            | Self::Uia(_)
+            | Self::UiaChange(_)
+            | Self::UiaNotification { .. } => None,
         }
     }
 
@@ -68,15 +76,21 @@ impl Happened {
             }
             (
                 EventFact::Property(_),
-                Self::Msaa { .. } | Self::Uia(_) | Self::UiaNotification { .. },
+                Self::Msaa { .. }
+                | Self::MsaaUnnamed(_)
+                | Self::Uia(_)
+                | Self::UiaNotification { .. },
             )
             | (
                 EventFact::Activity(_) | EventFact::BlankActivity,
-                Self::Msaa { .. } | Self::Uia(_) | Self::UiaChange(_),
+                Self::Msaa { .. } | Self::MsaaUnnamed(_) | Self::Uia(_) | Self::UiaChange(_),
             )
             | (
                 EventFact::ObjectId(_) | EventFact::ChildId(_),
-                Self::Uia(_) | Self::UiaChange(_) | Self::UiaNotification { .. },
+                Self::MsaaUnnamed(_)
+                | Self::Uia(_)
+                | Self::UiaChange(_)
+                | Self::UiaNotification { .. },
             ) => false,
         }
     }

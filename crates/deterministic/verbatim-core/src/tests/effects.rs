@@ -593,6 +593,7 @@ pub(super) fn decision(names: &Names, last: RequestNumber, decision: &Decision) 
         Decision::Exited(by, end) => format!("exited {} {end:?}", names.child(*by)),
         Decision::ManyHeld(by, count) => format!("many held {} {count}", names.child(*by)),
         Decision::Refused(why) => format!("refused {why:?}"),
+        Decision::RulesUnjudged(why) => format!("rules unjudged {why:?}"),
         Decision::NoObject(why) => format!("no object {why:?}"),
         Decision::NoForeground(why) => format!("no foreground {why:?}"),
         Decision::Dropped(why) => format!("dropped {why:?}"),

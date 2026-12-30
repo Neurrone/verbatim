@@ -1,7 +1,10 @@
 //! The rules on a focus that wait for its object.
 
+use super::super::inputs::NodeRead;
 use super::super::{APP, drain, inputs, msaa, rig, startup};
 use super::*;
+use verbatim_model::WindowHandle;
+use verbatim_model::objects::HeldIds;
 
 /// The object of the client's child 3, on which [`tried`] and [`read_again`] have a
 /// focus.
@@ -122,39 +125,68 @@ fn a_rule_reads_the_committed_focus_with_the_object() {
 /// asked undone, one that denies it among them, and Core's own tests go on.
 #[test]
 fn a_rule_whose_request_has_no_answer_does_nothing() {
-    let ends: [fn(&mut Rig) -> rig::Did; 3] = [
-        |rig| rig.answer(APP, Outcome::NotThere),
-        |rig| rig.pass(verbatim_model::HANDLING_DEADLINE),
-        |rig| rig.step(Input::PipeEnded(rig.generation(APP))),
+    type End = fn(&mut Rig) -> rig::Did;
+    let ends: [(End, &[&str], &[&str]); 3] = [
+        (
+            |rig| rig.answer(APP, Outcome::NotThere),
+            &TAKEN,
+            &["rules unjudged NotThere"],
+        ),
+        (
+            |rig| rig.pass(verbatim_model::HANDLING_DEADLINE),
+            &[TAKEN[0], "cancel 40 Withdrawn"],
+            &["rules unjudged NotResponding"],
+        ),
+        // The focus that joined has no one to be read by.
+        (
+            |rig| rig.step(Input::PipeEnded(rig.generation(APP))),
+            &["close gone"],
+            &[
+                "ended 40.1",
+                "rules unjudged ReaderEnded",
+                "gave up focus after waiting: GaveUp(Unanswered(NotThere))",
+                "exited 40.1 Deliberate(PipeClosed)",
+            ],
+        ),
     ];
-    for end in ends {
+    for (end, does, decides) in ends {
         let rules = [("refuse", "role = \"document\"\nfocus-inside = false")];
         let (mut rig, did) = tried(&rules, Role::Document, true);
         assert_eq!(did, ["ask 40 Read"]);
-        let did = end(&mut rig).all();
-        // An outpost that ended reads nothing more of the focus, which was taken.
-        assert!(did.contains(&TAKEN[0].to_owned()) || !rig.ended().is_empty());
-        assert!(!rig.decided().contains(&REFUSED[1].to_owned()));
+        assert_eq!(end(&mut rig).all(), does);
+        assert_eq!(rig.decided(), decides);
+        let _ = rig.ended();
+        let queued = rig.reducer.core().queue.last_focus().always_allowed();
+        assert_eq!(queued, Some(OBJECT.event_ids()), "it joined");
     }
 }
 
 /// What Core does by one refusal with [`OBJECT`], found focused for a new listener.
 fn read_again(on: &str) -> (Rig, Vec<String>) {
+    read_again_by(of_focus(&[("refuse", on)]), |found| found)
+}
+
+/// The same by `module`, with the object found as `change` leaves it.
+fn read_again_by(module: Module, change: impl FnOnce(NodeRead) -> NodeRead) -> (Rig, Vec<String>) {
     use startup::{READS, answered, program};
     let mut rig = Rig::listening_with(&[APP]);
     drain::msaa_focus_committed(&mut rig);
-    begin_module(&mut rig, of_focus(&[("refuse", on)]));
+    begin_module(&mut rig, module);
     rig.step(Input::PipeEnded(rig.generation(Peer::Listener)))
         .all();
     rig.pass(std::time::Duration::ZERO).all();
     rig.listening_asking([READS]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     let _ = (rig.decided(), rig.ended());
-    let of_app = ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
-    let found = msaa::candidate(21, OBJECT, true);
-    let read = inputs::windowed(found, |window| window.program = of_app);
+    let read = change(of_app(msaa::candidate(21, OBJECT, true)));
     let did = msaa::answers(&mut rig, vec![Done::Read(read)]).all();
     (rig, did)
+}
+
+/// `read` in a window of the application's.
+fn of_app(read: NodeRead) -> NodeRead {
+    let program = ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
+    inputs::windowed(read, |window| window.program = program)
 }
 
 /// The focus read for a new listener is refused as its event would have been, by a
@@ -183,4 +215,94 @@ fn the_focus_read_for_a_new_listener_is_refused_by_the_rules() {
     let did = msaa::answers(&mut rig, vec![told]).all();
     assert_eq!(did, ["ask Listener Read Ancestors"]);
     assert_eq!(rig.decided(), ["skipped"]);
+}
+
+/// An object that no ids name is judged by all else that a rule asks: it passes no
+/// test of its ids, and fills no window.
+#[test]
+fn a_focus_that_no_ids_name_is_judged_by_the_rest() {
+    let nameless = |mut read: NodeRead| {
+        read.values
+            .0
+            .retain(|each| each.id != PropertyId::MsaaAddress);
+        let held = PropertyValue::MsaaAddress(HeldIds {
+            event: None,
+            held_child: 0,
+        });
+        read.values
+            .0
+            .push(inputs::has(PropertyId::MsaaAddress, held));
+        read
+    };
+    for (on, is_refused) in [
+        ("states = \"focused\"", true),
+        ("child-id.at-least = -1000", false),
+        ("is-window-content = true", false),
+        ("not.is-window-content = true", true),
+    ] {
+        let (mut rig, did) = read_again_by(of_focus(&[("refuse", on)]), nameless);
+        assert_eq!(rig.decided() == REFUSED, is_refused, "{on} {did:?}");
+        assert_eq!(did.contains(&TAKEN[0].to_owned()), !is_refused, "{on}");
+    }
+}
+
+/// The rules of the listener's that refuse a focus in a window of the class `class`.
+fn of_listener(class: &str) -> Module {
+    let on = format!(
+        "backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\nraw-window-class = \"{class}\""
+    );
+    let mut module = refusal("\"any\"", &on, Origin::BuiltIn);
+    assert_eq!((module.refusals.len(), module.event_rules.len()), (1, 0));
+    module.window_rules = of_focus(&[]).window_rules;
+    module
+}
+
+/// The focus read for a new listener is refused by the rules that the listener
+/// judges too, by the object's own window, which may be another than the one with
+/// the focus.
+#[test]
+fn the_focus_read_for_a_new_listener_is_refused_by_the_listeners_rules() {
+    let elsewhere = |mut read: NodeRead| {
+        read.values
+            .0
+            .retain(|each| each.id != PropertyId::RawWindow);
+        let raw = PropertyValue::RawWindow(fixtures::raw_window("Grid"));
+        read.values.0.push(inputs::has(PropertyId::RawWindow, raw));
+        inputs::windowed(read, |window| window.handle = WindowHandle::of::<10>())
+    };
+    let same = |read| read;
+    let cases: [(&dyn Fn(NodeRead) -> NodeRead, _, _); 4] = [
+        (&same, "Edit", true),
+        (&same, "Grid", false),
+        (&elsewhere, "Grid", true),
+        (&elsewhere, "Edit", false),
+    ];
+    for (place, (found, class, is_refused)) in cases.into_iter().enumerate() {
+        let (mut rig, did) = read_again_by(of_listener(class), found);
+        let (wanted, lines) = if is_refused {
+            (&[][..], &REFUSED[..])
+        } else {
+            (&TAKEN[..], &[][..])
+        };
+        assert_eq!(did, wanted, "{place}");
+        assert_eq!(rig.decided(), lines, "{place}");
+    }
+}
+
+/// The focus read after a menu is judged by the rules that wait for an object alone,
+/// as no event told it.
+#[test]
+fn the_focus_read_after_a_menu_is_refused_by_what_its_object_says() {
+    for (on, is_refused) in [("states = \"focused\"", true), ("child-id = 5", false)] {
+        let mut rig = startup::menu_ended();
+        begin_module(&mut rig, of_focus(&[("refuse", on)]));
+        assert_eq!(rig.pass(startup::FAKE), [startup::READS]);
+        let program = startup::program("Edit");
+        assert_eq!(startup::answered(&mut rig, program), ["ask 40 Read"]);
+        let ids = drain::ids(9, objid::CLIENT, 5);
+        let read = of_app(msaa::candidate(21, ids, true));
+        let did = msaa::answers(&mut rig, vec![Done::Read(read)]).all();
+        assert_eq!(rig.decided() == REFUSED, is_refused, "{on}");
+        assert_eq!(did.contains(&TAKEN[0].to_owned()), !is_refused, "{on}");
+    }
 }

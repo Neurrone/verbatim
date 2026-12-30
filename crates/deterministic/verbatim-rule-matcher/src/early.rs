@@ -105,7 +105,13 @@ pub fn is_of(refusal: &EarlyRefusal, happened: &Happened) -> bool {
 impl Judge<'_> {
     /// Whether an early refusal applies to the event, whose window's facts are
     /// those of the control `of`.
-    fn early(&self, of: ControlNumber, rule: &EarlyRefusal, happened: &Happened) -> Outcome<()> {
+    #[must_use]
+    pub fn early(
+        &self,
+        of: ControlNumber,
+        rule: &EarlyRefusal,
+        happened: &Happened,
+    ) -> Outcome<()> {
         if !is_of(rule, happened) {
             return Outcome::Not;
         }

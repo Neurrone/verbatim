@@ -12,20 +12,21 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::class;
-use verbatim_model::objects::{CHILDID_SELF, objid};
+use verbatim_model::objects::{CHILDID_SELF, EventIds, objid};
 use verbatim_model::property::{Attribute, PropertyId, PropertyValue};
+use verbatim_model::window::RawWindow;
 use verbatim_model::{Role, StateSet};
 use verbatim_protocol::peer::plan::{Asks as _, Handle, Plan};
 use verbatim_protocol::peer::set::PropertyReads;
 use verbatim_protocol::peer::step::{Choosing, Chosen, Found, Read, ReadNode};
 use verbatim_protocol::peer::{Identity, NodeApi, NodeRef};
 use verbatim_rule_matcher::{
-    Answer, Ask, Class, ControlNumber, EarlyEvent, EarlyWindow, Happened, Judge, KnownWindow, Near,
-    Outcome, Question, Questions, Table, Told, WindowOutcome,
+    Answer, Ask, Class, ControlNumber, Happened, Judge, KnownWindow, Outcome, Question, Questions,
+    Table, Told,
 };
 use verbatim_rule_types::{
-    ControlFlag, EarlyText, FocusFlag, ModuleName, MsaaKind, Named, Origin, Pattern, ProgramName,
-    RuleId, Text, window_facts,
+    ControlFlag, FocusFlag, ModuleName, MsaaKind, Origin, Pattern, ProgramName, RuleId, Text,
+    window_facts,
 };
 
 use super::Generation;
@@ -48,6 +49,13 @@ pub(in crate::machinery) struct Tried<'a> {
     pub(in crate::machinery) window: InWindow<'a>,
     /// The program its window is of.
     pub(in crate::machinery) program: Option<&'a ProgramName>,
+}
+
+/// MSAA's event `kind` on an object that Core found itself, by its ids if it has any.
+pub(in crate::machinery) fn msaa_found(kind: MsaaKind, ids: Option<EventIds>) -> Happened {
+    ids.map_or(Happened::MsaaUnnamed(kind), |ids| {
+        msaa(kind, ids.object, ids.child)
+    })
 }
 
 /// MSAA's event `kind` of these ids.
@@ -87,6 +95,8 @@ enum Which {
 pub(in crate::machinery) struct Rounds<'a> {
     by: &'a Generation,
     tried: Tried<'a>,
+    /// The window of the object, as its one read gave it.
+    raw: Option<RawWindow>,
     table: Table<Option<Identity>, ()>,
     own: ControlNumber,
     asking: Asking,
@@ -160,9 +170,19 @@ impl<'a> Rounds<'a> {
                 table.tell(of, Told::Flag(ControlFlag::IsWindowContent, Answer::Is(is)));
             }
         }
+        if NodeApi::of_held(&object.node) == NodeApi::Uia {
+            for (text, read) in [
+                (Text::UiaClassName, read.class_name()),
+                (Text::AutomationId, read.automation_id()),
+            ] {
+                let is = read.map_or_else(|_| Some(String::new()), Option::<&_>::cloned);
+                table.tell(own, Told::Text(text, Answer::Is(is)));
+            }
+        }
         Self {
             by,
             tried,
+            raw: read.raw_window().or_empty().cloned(),
             table,
             own,
             asking: Asking::Of {
@@ -179,14 +199,7 @@ impl<'a> Rounds<'a> {
 
     /// The same of any rule that refuses such a focus, the listener's and those
     /// judged as an event arrives among them.
-    pub(in crate::machinery) async fn refused_at_all(
-        &mut self,
-        cx: &mut Cx,
-        object: &Found<CandidateRead>,
-    ) -> Option<Decision> {
-        if let Some(rule) = self.refused_early(object) {
-            return Some(rule);
-        }
+    pub(in crate::machinery) async fn refused_at_all(&mut self, cx: &mut Cx) -> Option<Decision> {
         self.matching(cx, EventWord::Refuse, Which::All).await
     }
 
@@ -194,47 +207,6 @@ impl<'a> Rounds<'a> {
     pub(in crate::machinery) async fn trusted(&mut self, cx: &mut Cx) -> bool {
         let rule = self.matching(cx, EventWord::TrustFocus, Which::Waiting);
         rule.await.is_some()
-    }
-
-    /// The first of the listener's own refusals that is of this focus.
-    fn refused_early(&self, object: &Found<CandidateRead>) -> Option<Decision> {
-        let happened = self.tried.happened.as_ref()?;
-        let InWindow::Of(facts) = self.tried.window else {
-            return None;
-        };
-        let rules = self.by.on(self.tried.program);
-        let window = KnownWindow::Read(&facts.window.raw);
-        let class = rules.seen(window)?;
-        let parent = facts.parent.as_ref().map(KnownWindow::Read);
-        let texts = [
-            (EarlyText::UiaClassName, object.read.class_name()),
-            (EarlyText::AutomationId, object.read.automation_id()),
-        ];
-        let texts = texts.map(|(text, read)| (text, Answer::Is(read.or_empty().cloned())));
-        let event = EarlyEvent {
-            happened,
-            window: EarlyWindow::Seen {
-                window,
-                class: &class,
-                parent: parent.map_or(Near::None, Near::Is),
-                top_level: Near::Is(KnownWindow::Read(&facts.root.raw)),
-            },
-            texts: &texts,
-        };
-        let refusals = self.by.each(|module| &module.refusals);
-        let refusals = refusals
-            .iter()
-            .filter(|each| each.programs.include(self.tried.program));
-        match rules
-            .judge()
-            .refusal(event, refusals.map(|each| &each.rule))
-        {
-            WindowOutcome::Judged(Some(Named { module, id, .. })) => {
-                Some(by_rule(module, id, EventWord::Refuse))
-            }
-            // Every window that one may name is told.
-            WindowOutcome::Judged(None) | WindowOutcome::Open(_) => None,
-        }
     }
 
     /// The line that names the first of those rules that does `does` and matches.
@@ -249,20 +221,37 @@ impl<'a> Rounds<'a> {
                 Which::All => true,
             })
             .collect();
+        let early = match which {
+            Which::Waiting => Vec::new(),
+            Which::All => self.by.each(|module| &module.refusals),
+        };
+        let early: Vec<_> = early
+            .iter()
+            .filter(|each| each.programs.include(self.tried.program))
+            .map(|each| &each.rule)
+            .collect();
         loop {
             // Every module that loads yet is built in.
             let judge = Judge::new(&self.table, Origin::BuiltIn);
             let mut open: Option<Questions> = None;
+            let mut add = |asked: Questions| {
+                open = Some(match open.take() {
+                    Some(open) => open.and(asked),
+                    None => asked,
+                });
+            };
+            for rule in &early {
+                match judge.early(self.own, &rule.rule, &happened) {
+                    Outcome::Matched(()) => return Some(by_rule(&rule.module, &rule.id, does)),
+                    Outcome::Not | Outcome::OverLimit => {}
+                    Outcome::Open(asked) => add(asked),
+                }
+            }
             for on in &rules {
                 match judge.event(self.own, &on.rule.rule, &happened) {
                     Outcome::Matched(_) => return Some(by_rule(on.module, &on.rule.id, does)),
                     Outcome::Not | Outcome::OverLimit => {}
-                    Outcome::Open(asked) => {
-                        open = Some(match open {
-                            Some(open) => open.and(asked),
-                            None => asked,
-                        });
-                    }
+                    Outcome::Open(asked) => add(asked),
                 }
             }
             let asked = open?;
@@ -278,8 +267,8 @@ impl<'a> Rounds<'a> {
         }
     }
 
-    /// Answers what is asked of the object's window from its facts, and says
-    /// whether that was anything.
+    /// Answers what is asked of the object's window from its facts, or from what
+    /// its one read gave of it, and says whether that was anything.
     fn tell_window(&mut self, asked: &Questions, happened: &Happened) -> bool {
         let mut is_told = false;
         for question in asked.iter() {
@@ -288,7 +277,10 @@ impl<'a> Rounds<'a> {
             };
             let window = (self.tried.window, self.tried.program);
             if of == self.own
-                && let Some(told) = self.by.brought(window, None, happened, ask)
+                && let Some(told) = self
+                    .by
+                    .brought(window, None, happened, ask)
+                    .or_else(|| self.of_raw(self.raw.as_ref()?, ask))
             {
                 self.table.tell(of, told);
                 is_told = true;
@@ -351,9 +343,13 @@ impl<'a> Rounds<'a> {
             }
             Ok(read)
         });
-        let Ok(read) = cx.ask_prepared(Thing::from(own), request).await else {
-            self.asking = Asking::Failed;
-            return None;
+        let read = match cx.ask_prepared(Thing::from(own), request).await {
+            Ok(read) => read,
+            Err(why) => {
+                cx.note(Decision::RulesUnjudged(why));
+                self.asking = Asking::Failed;
+                return None;
+            }
         };
         let told = read.iter().flat_map(|(of, asks, api, reads)| {
             let told = asks.iter().filter_map(|ask| self.told(*ask, *api, reads));
@@ -373,19 +369,18 @@ impl<'a> Rounds<'a> {
             let window = KnownWindow::OfClass(&class);
             self.by.class(self.tried.program, window)
         };
-        let raw = match value {
-            Some(PropertyValue::RawWindow(window)) => Some(window),
-            _ => None,
-        };
         let name = match value {
             Some(PropertyValue::Text(name)) => Some(name),
             _ => None,
         };
         let is_true = value == Some(&PropertyValue::Flag(true));
         Some(match ask {
-            Ask::RawWindowClass => Told::RawWindowClass(Answer::Is(self.read_class(raw?)?.raw)),
-            Ask::WindowClass => Told::WindowClass(Answer::Is(self.read_class(raw?)?.seen)),
-            window_facts! { of_window! {} } => further(raw?, ask)?,
+            Ask::RawWindowClass | Ask::WindowClass | window_facts! { of_window! {} } => {
+                let PropertyValue::RawWindow(window) = value? else {
+                    return None;
+                };
+                self.of_raw(window, ask)?
+            }
             Ask::ParentWindowClass => {
                 let parent = match reading.as_ref().ok()? {
                     Some(_) => Some(class(name?)?),
@@ -424,9 +419,20 @@ impl<'a> Rounds<'a> {
         })
     }
 
-    /// The class of the window of this read.
-    fn read_class(&self, window: &verbatim_model::window::RawWindow) -> Option<Class> {
-        self.by.class(self.tried.program, KnownWindow::Read(window))
+    /// What the read of a window tells of `ask`, `None` for what is not of the window
+    /// itself.
+    fn of_raw(&self, window: &RawWindow, ask: Ask) -> Option<Told> {
+        let class = || -> Option<Class> {
+            let window = KnownWindow::Read(window);
+            self.by.class(self.tried.program, window)
+        };
+        if ask == Ask::RawWindowClass {
+            return Some(Told::RawWindowClass(Answer::Is(class()?.raw)));
+        }
+        if ask == Ask::WindowClass {
+            return Some(Told::WindowClass(Answer::Is(class()?.seen)));
+        }
+        further(window, ask)
     }
 }
 

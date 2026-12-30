@@ -143,6 +143,13 @@ window-class = "Fruit"
 windows-build.at-least = 22000
 [window-rules.action]
 read-with = "uia"
+[[window-rules]]
+id = "c"
+[window-rules.match]
+window-class = "Plum"
+not.windows-build.at-least = 22000
+[window-rules.action]
+read-with = "msaa"
 [[event-rules]]
 id = "b"
 backend = "msaa"
@@ -158,17 +165,22 @@ event = "allow-any-source"
     let name = ModuleName::new("fruit").expect("a module's name");
     let modules = BTreeMap::from([(name, Arc::new(module))]);
     let facts = fixtures::window_of_class(7, "Fruit");
+    let plum = fixtures::window_of_class(7, "Plum");
     let tell = fixtures::win(WinEvent::Focus, fixtures::client(7));
     let arrived = Arrived::win_event(&tell, InWindow::Of(&facts), None);
     for (build, holds) in [
         (Some(21_999), false),
         (Some(22_000), true),
         (Some(22_001), true),
+        // One not read passes no test, so that what denies one holds.
         (None, false),
     ] {
+        let is_denied = build.is_none_or(|build| build < 22_000);
+        let denied = is_denied.then_some(Backend::Msaa);
         let mut rules = Generations::of(modules.clone(), build);
         let first = Arc::clone(rules.newest());
         for of in [&first, rules.begin(modules.clone()).expect("a second")] {
+            assert_eq!(of.on(None).backend(&plum), denied, "{build:?}");
             let backend = of.on(None).backend(&facts);
             assert_eq!(backend, holds.then_some(Backend::Uia), "{build:?}");
             assert_eq!(!of.on_arrival(&arrived).is_empty(), holds, "{build:?}");

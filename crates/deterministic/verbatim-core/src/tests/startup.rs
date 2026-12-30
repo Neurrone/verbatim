@@ -888,7 +888,7 @@ pub(super) const FAKE: Duration = Duration::from_millis(50);
 
 /// Core with the application's client object committed as the focus, then
 /// a menu end alone drained: what Core did at the drain.
-fn menu_ended() -> Rig {
+pub(super) fn menu_ended() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     let focus = super::drain::ids(9, objid::CLIENT, 0);
     let tell = super::drain::win(EventKind::MsaaFocus, focus);
