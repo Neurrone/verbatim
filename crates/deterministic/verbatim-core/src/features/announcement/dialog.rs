@@ -221,21 +221,14 @@ impl<N> Child<N> {
 
     /// Its name, that read of it being `name`.
     pub(crate) fn name(&self, name: Option<String>) -> Option<String> {
-        let texts = ReadTexts {
-            name,
-            ..ReadTexts::default()
-        };
-        name_of(&self.presented(texts))
+        let presented = self.presented(ReadTexts::of_name(name));
+        presented.name()?.text().map(str::to_owned)
     }
 
     fn presented(&self, texts: ReadTexts) -> Presented {
         let made = &self.is.made;
         made.presents(self.read.role, self.read.states, texts)
     }
-}
-
-fn name_of(presented: &Presented) -> Option<String> {
-    presented.name()?.text().map(str::to_owned)
 }
 
 /// A descendant that gives its text, unless it is the next one's label.
@@ -293,12 +286,9 @@ impl<'a, N> Text<'a, N> {
         description: Option<String>,
         own: Option<String>,
     ) -> Vec<String> {
-        let texts = ReadTexts {
-            name: None,
-            value,
-            description,
-        };
-        let presented = self.child.presented(texts);
+        let presented = self
+            .child
+            .presented(ReadTexts::but_name(value, description));
         let words = Words {
             name,
             value: presented.value().map(str::to_owned),

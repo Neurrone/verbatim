@@ -152,9 +152,28 @@ fn landmark(role: Option<Role>, attributes: &Attributes) -> Option<Landmark> {
 /// not have or whose read failed, which are the same there.
 #[derive(Debug, Default)]
 pub(crate) struct ReadTexts {
-    pub(crate) name: Option<String>,
-    pub(crate) value: Option<String>,
-    pub(crate) description: Option<String>,
+    name: Option<String>,
+    value: Option<String>,
+    description: Option<String>,
+}
+
+impl ReadTexts {
+    /// Its name alone, the others not asked for.
+    pub(crate) fn of_name(name: Option<String>) -> Self {
+        Self {
+            name,
+            ..Self::default()
+        }
+    }
+
+    /// All but its name, which is not asked for.
+    pub(crate) const fn but_name(value: Option<String>, description: Option<String>) -> Self {
+        Self {
+            name: None,
+            value,
+            description,
+        }
+    }
 }
 
 impl Presented {
