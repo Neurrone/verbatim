@@ -23,7 +23,7 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 
 ### Logging, the log viewer and support tools
 
-- [ ] **`navigatorObject_devInfo`**: Logs information about the current navigator object which is useful to developers and activates the log viewer so the information can be examined. `nvda/source/globalCommands.py:3278`.
+- [ ] **`navigatorObject_devInfo`**: Logs information about the current navigator object which is useful to developers and activates the log viewer so the information can be examined. `nvda/source/globalCommands.py:3278`. NVDA shows a program's name and version as the program writes them (`nvda/source/appModuleHandler.py` 900 to 913), where a rule's `application-version` keeps the numbers alone, so the report needs the text: it asks for it as the command is pressed, by the request that a rule's version has, and no version is read at a focus for it.
 - [ ] **`log_markStartThenCopy`**: Mark the current end of the log as the start of the fragment to be copied to clipboard by pressing again. `nvda/source/globalCommands.py:3304`.
 - [ ] **`openUserConfigurationDirectory`**: Opens NVDA configuration directory for the current user. `nvda/source/globalCommands.py:3334`.
 - [x] **Setting `general.loggingLevel`**: default string(default="INFO"). `nvda/source/config/configSpec.py:29`. not applicable: Verbatim's log levels are its own (`log_level`), and are not matched with NVDA's.

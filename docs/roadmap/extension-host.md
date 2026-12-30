@@ -85,6 +85,7 @@ Report title, then File Explorer's tab switch, through everything a call needs. 
   - [ ] Dialog `_ContinueCancelDialog` (bases: MessageDialog). `nvda/source/gui/nvdaControls.py:331`. port: generic message box.
 - [ ] Allowlisting an extension for secure screens is the user's consent, and the allowlist dialog shows the extension's warnings as the install dialog does.
 - [ ] Authoring tools are on demand, not in every report: `verbatim-inspect matcher`, `dump-tree --properties` and `match '<matcher>'`; Verbatim+F1's record holds no matcher.
+- [ ] `read-class-as` by a program's version, `application-version`, when a rule needs it (Dickson, 2026-12-31). No rule of Verbatim's own does, and a rule that tries is refused by name as it is loaded. The smallest design found: the version travels with a window's facts, as not asked, unreadable or read, filled by everything that makes those facts; about 20 files.
 - [ ] The SDK, permissively licensed, and the guide published.
 
 ### Security
