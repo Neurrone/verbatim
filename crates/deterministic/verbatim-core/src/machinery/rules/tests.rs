@@ -3,12 +3,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use verbatim_model::Backend;
+use verbatim_protocol::peer::{WinEvent, fixtures};
 use verbatim_rule_types::{
     Applications, EarlyRefusal, Event, EventAction, EventRule, Module, ModuleName, MsaaKind,
     OneOrMore, Origin, Rule, RuleId, RulesGeneration, RulesInUse,
 };
 
 use super::{Generation, Generations};
+use crate::machinery::gate::{Arrived, InWindow};
 use crate::machinery::saved::round_trip;
 
 /// The rules of one module, `name`: a refusal the listener judges, `early`,
@@ -123,6 +126,55 @@ fn the_listener_is_sent_the_rules_it_judges() {
     assert_eq!(early.rule.id, id("early"));
     assert_eq!(Some(&early.rule.module), ModuleName::new("word").as_ref());
     assert_eq!(early.programs, Applications::Any);
+}
+
+/// A test of Windows' build holds by the one that Core started with, for a rule on
+/// a window and one on an event, in each generation, and by none where it was not
+/// read. The readers are sent it with the rules, and judge the same cases alike
+/// (`platform/seen.rs` of `verbatim-reader-rules`).
+#[test]
+fn a_test_of_windows_build_holds_by_the_one_core_started_with() {
+    const RULES: &str = r#"
+applications = "any"
+[[window-rules]]
+id = "a"
+[window-rules.match]
+window-class = "Fruit"
+windows-build.at-least = 22000
+[window-rules.action]
+read-with = "uia"
+[[event-rules]]
+id = "b"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "Fruit"
+windows-build.at-least = 22000
+[event-rules.action]
+event = "allow-any-source"
+"#;
+    let loaded = verbatim_extension_rules::load(RULES, Origin::BuiltIn, &crate::Core::supported());
+    let (module, _) = loaded.expect("a good file").held();
+    let name = ModuleName::new("fruit").expect("a module's name");
+    let modules = BTreeMap::from([(name, Arc::new(module))]);
+    let facts = fixtures::window_of_class(7, "Fruit");
+    let tell = fixtures::win(WinEvent::Focus, fixtures::client(7));
+    let arrived = Arrived::win_event(&tell, InWindow::Of(&facts), None);
+    for (build, holds) in [
+        (Some(21_999), false),
+        (Some(22_000), true),
+        (Some(22_001), true),
+        (None, false),
+    ] {
+        let mut rules = Generations::of(modules.clone(), build);
+        let first = Arc::clone(rules.newest());
+        for of in [&first, rules.begin(modules.clone()).expect("a second")] {
+            let backend = of.on(None).backend(&facts);
+            assert_eq!(backend, holds.then_some(Backend::Uia), "{build:?}");
+            assert_eq!(!of.on_arrival(&arrived).is_empty(), holds, "{build:?}");
+            assert_eq!(of.window_rules().windows_build, build);
+        }
+    }
 }
 
 /// Core's record beside an event that waits, as both are saved.

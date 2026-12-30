@@ -27,8 +27,8 @@ impl Core {
     /// What Core and its readers can act on of a module's file: a rule that needs
     /// more is refused as its file is loaded. What Core judges is said in `source`,
     /// and what the readers do here. The rules on windows are judged by all that
-    /// Windows says of one but its own build, which nothing here reads yet, and
-    /// by its program's version where a rule says how the window is read. Of the
+    /// Windows says of one and of itself, and by the version of the window's
+    /// program where a rule says how the window is read. Of the
     /// rules on events, the listener judges the refusals it can before it tells
     /// Core: one of an MSAA event by the window's real class and the event's
     /// ids, for every program, since it knows neither the program nor more of
@@ -39,8 +39,8 @@ impl Core {
             .iter()
             .copied()
             .filter(|fact| match fact.told_by() {
-                ToldBy::Window => true,
-                ToldBy::Program | ToldBy::Windows => false,
+                ToldBy::Window | ToldBy::Windows => true,
+                ToldBy::Program => false,
             });
         let windows = Judges {
             actions: [WindowKey::ReadClassAs, WindowKey::ReadWith]
@@ -214,6 +214,9 @@ impl BuiltInModules {
 #[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Generation {
     number: RulesGeneration,
+    /// The build of the Windows Core runs on, the same in each, so that all that
+    /// judge by a generation judge by one number: `None` for one not read.
+    windows_build: Option<u32>,
     modules: BTreeMap<ModuleName, Arc<Module>>,
 }
 
@@ -223,11 +226,17 @@ impl Generation {
         self.number
     }
 
+    /// The build of the Windows Core runs on.
+    pub(crate) const fn windows_build(&self) -> Option<u32> {
+        self.windows_build
+    }
+
     /// The first, which holds no module, for a test.
     #[cfg(test)]
     pub(crate) fn none() -> Self {
         Self {
             number: RulesGeneration::FIRST,
+            windows_build: None,
             modules: BTreeMap::new(),
         }
     }
@@ -260,8 +269,14 @@ impl Generation {
     pub(crate) fn window_rules(&self) -> WindowRules {
         WindowRules {
             generation: self.number,
+            windows_build: self.windows_build,
             rules: self.each(|module| &module.window_rules),
         }
+    }
+
+    /// The same as a judge takes it: no test of one not read holds.
+    fn build(&self) -> Answer<u32> {
+        self.windows_build.map_or(Answer::Unreadable, Answer::Is)
     }
 
     /// The rules for the program `name`, those for every program alone where it
@@ -302,9 +317,7 @@ impl<'a> ProgramRules<'a> {
         let modules = modules.filter(move |module| module.applications.include(self.name));
         WindowJudge {
             rules: modules.flat_map(|module| module.window_rules.iter().map(|rule| &rule.rule)),
-            // Not read yet, and a rule that names it is refused as its file is
-            // loaded (`Core::supported`).
-            windows_build: Answer::Unreadable,
+            windows_build: self.of.build(),
             // Core is told no window's: the window's probe judges by it.
             version: None,
         }
@@ -353,12 +366,23 @@ pub(crate) struct Generations {
 }
 
 impl Generations {
-    /// The first, of `modules`.
+    /// The first, of `modules`, where Windows' build was not read, for a test.
+    #[cfg(test)]
     pub(crate) fn first(modules: BTreeMap<ModuleName, Arc<Module>>) -> Self {
+        Self::of(modules, None)
+    }
+
+    /// The first, of `modules`, on the Windows of `windows_build`, which each
+    /// generation after it takes over.
+    pub(crate) fn of(
+        modules: BTreeMap<ModuleName, Arc<Module>>,
+        windows_build: Option<u32>,
+    ) -> Self {
         Self {
             _not_send: NotSend::default(),
             newest: Arc::new(Generation {
                 number: RulesGeneration::FIRST,
+                windows_build,
                 modules,
             }),
             older: BTreeMap::new(),
@@ -374,7 +398,11 @@ impl Generations {
         modules: BTreeMap<ModuleName, Arc<Module>>,
     ) -> Option<&Arc<Generation>> {
         let number = self.newest.number.next()?;
-        let begun = Arc::new(Generation { number, modules });
+        let begun = Arc::new(Generation {
+            number,
+            windows_build: self.newest.windows_build,
+            modules,
+        });
         let before = std::mem::replace(&mut self.newest, begun);
         self.older.insert(before.number, before);
         Some(&self.newest)

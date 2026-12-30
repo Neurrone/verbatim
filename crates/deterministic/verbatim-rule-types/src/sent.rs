@@ -124,6 +124,10 @@ pub struct ForPrograms<R> {
 pub struct WindowRules {
     /// Which loading they are of.
     pub generation: RulesGeneration,
+    /// The build of the Windows that Core runs on, by which every process
+    /// judges a rule that tests it: `None` when Core could not read it, for
+    /// which no test of it holds.
+    pub windows_build: Option<u32>,
     /// The rules, in the order they are tried.
     pub rules: Vec<ForPrograms<WindowRule>>,
 }

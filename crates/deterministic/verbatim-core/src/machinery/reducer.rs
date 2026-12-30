@@ -226,9 +226,6 @@ pub(crate) struct ReducerFacts {
     /// Core's own integrity level, read by its shell once at its start: no
     /// key is held for a window whose program's level is higher.
     pub(super) own_integrity: Integrity,
-    /// The build of the Windows it runs on, which rules of extensions test:
-    /// none when its shell could not read it.
-    windows: Option<u32>,
     /// The next check of what waits.
     pub(super) check: check::Next,
     /// Whether Core has said it is ready, and the facts of its readiness
@@ -256,13 +253,11 @@ impl ReducerFacts {
     /// the field of [`ReducerStart`] of its name.
     pub(crate) fn new(
         own_integrity: Integrity,
-        windows: Option<u32>,
         owed: Vec<SegmentContent>,
         notice: Option<verbatim_settings::dialog::Notice>,
     ) -> Self {
         Self {
             own_integrity,
-            windows,
             check: check::Next::None,
             readiness: Readiness::Waiting {
                 hooked: false,
@@ -451,10 +446,11 @@ impl Reducer {
         }
     }
 
-    /// The build of the Windows it runs on, none when it could not be read.
+    /// The build of the Windows it runs on, by which its rules are judged, none
+    /// when it could not be read.
     #[must_use]
     pub fn windows(&self) -> Option<u32> {
-        self.core().reducer.windows
+        self.core().rules.newest().windows_build()
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.

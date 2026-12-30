@@ -48,9 +48,7 @@ fn judge<'r>(
 ) -> WindowJudge<'r, impl Iterator<Item = &'r WindowRule> + Clone> {
     WindowJudge {
         rules: rules.of(name),
-        // Not read yet, and a rule that names it is refused as its file is
-        // loaded (`Core::supported`).
-        windows_build: Answer::Unreadable,
+        windows_build: rules.windows_build.map_or(Answer::Unreadable, Answer::Is),
         version: None,
     }
 }
@@ -560,6 +558,37 @@ read-with = "uia"
             let probe = crate::node::probe(&mut platform, &seen).expect("a probe");
             assert_eq!(probe.answer, answer, "{case}");
             assert!(platform.world().done(), "{case}: {platform:?}");
+        }
+    }
+
+    /// A test of Windows' build holds by the one sent with the rules, and by none
+    /// where Core could not read it. Core judges the same cases alike
+    /// (`machinery/rules/tests.rs` of `verbatim-core`).
+    #[test]
+    fn a_test_of_windows_build_holds_by_the_one_sent_with_the_rules() {
+        const RULES: &str = r#"
+applications = "any"
+[[window-rules]]
+id = "a"
+[window-rules.match]
+window-class = "Fruit"
+windows-build.at-least = 22000
+[window-rules.action]
+read-with = "uia"
+"#;
+        for (build, backend) in [
+            (Some(21_999), None),
+            (Some(22_000), Some(Backend::Uia)),
+            (Some(22_001), Some(Backend::Uia)),
+            (None, None),
+        ] {
+            for mut platform in [scripted(), scripted_listener()] {
+                let mut rules = rules_of(&[RULES]);
+                std::sync::Arc::make_mut(&mut rules).windows_build = build;
+                platform.judge_by(rules, AnswerPrograms::seeded(Pid::of::<8120>(), None));
+                platform.world().window(WINDOW, Some(of("Fruit")));
+                assert_eq!(chosen(&mut platform), backend, "{build:?} in {platform:?}");
+            }
         }
     }
 

@@ -156,8 +156,8 @@ fn a_waiting_event_is_saved_with_the_rules_it_was_judged_by() {
     };
     let (kept, mut twin) = (make(), make());
     let holds = [
-        r#""rules":[{"number":1,"modules":{"rig":"#,
-        r#"{"number":2,"modules":{}}]"#,
+        r#""rules":[{"number":1,"windows_build":null,"modules":{"rig":"#,
+        r#"{"number":2,"windows_build":null,"modules":{}}]"#,
         r#""rules":{"_not_send":null,"newest":2,"older":[1],"used":[1,1]}"#,
         r#""rules":1,"cause""#,
     ];

@@ -747,6 +747,7 @@ impl Of {
 pub const fn window_rules() -> verbatim_rule_types::WindowRules {
     verbatim_rule_types::WindowRules {
         generation: verbatim_rule_types::RulesGeneration::FIRST,
+        windows_build: None,
         rules: Vec::new(),
     }
 }

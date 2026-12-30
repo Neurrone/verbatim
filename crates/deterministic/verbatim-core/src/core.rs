@@ -110,7 +110,7 @@ impl Core {
             applications: Applications::default(),
             presses: Presses::default(),
             settings: Settings::new(settings),
-            rules: Generations::first(modules),
+            rules: Generations::of(modules, windows),
             queue: Queue::new(Origin::Core(generation)),
             keys: UnsentKeys::default(),
             links: Links::default(),
@@ -119,7 +119,7 @@ impl Core {
             verdicts: Verdicts::default(),
             now,
             own,
-            reducer: ReducerFacts::new(own_integrity, windows, owed, notice),
+            reducer: ReducerFacts::new(own_integrity, owed, notice),
             harness: Harness::default(),
             last_request: SPEECH_REQUEST.0,
         }

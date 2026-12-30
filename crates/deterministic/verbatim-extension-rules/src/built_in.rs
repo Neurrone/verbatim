@@ -72,6 +72,7 @@ fn shipped() -> WindowRules {
             });
             WindowRules {
                 generation: RulesGeneration::FIRST,
+                windows_build: None,
                 rules: rules.collect(),
             }
         }

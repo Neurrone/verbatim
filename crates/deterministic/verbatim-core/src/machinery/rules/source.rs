@@ -28,6 +28,8 @@ enum Source {
     Event,
     /// What was read of the event's window as it arrived.
     Window,
+    /// The generation of rules holds it.
+    Rules,
     /// Core has it from nowhere yet.
     Never,
 }
@@ -46,8 +48,9 @@ const fn source(used: Used, at: Moment) -> Source {
             ) => Source::Window,
             Used::Fact(Fact::Further(fact)) => match fact.told_by() {
                 ToldBy::Window => Source::Window,
-                // Nothing in Core reads either.
-                ToldBy::Program | ToldBy::Windows => Source::Never,
+                ToldBy::Windows => Source::Rules,
+                // Nothing in Core reads it.
+                ToldBy::Program => Source::Never,
             },
             Used::Fact(
                 Fact::Kind
@@ -289,7 +292,7 @@ impl Generation {
             return matched;
         }
         let mut table: Table<(), ()> =
-            Table::new(Answer::Unreadable, |()| Vec::new(), |(), ()| false, None);
+            Table::new(self.build(), |()| Vec::new(), |(), ()| false, None);
         let own = table.control(());
         let modules = self.modules.iter();
         let modules = modules.filter(|(_, module)| module.applications.include(event.program));
