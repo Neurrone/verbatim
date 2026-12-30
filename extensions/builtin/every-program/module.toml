@@ -274,7 +274,8 @@ event = "refuse"
 # NVDAObjects/IAccessible/qt.py 64 to 70 and 131 to 136. Hear: no controls that are not really focused.
 # QPopup is here because its items have the application as an ancestor. Another Qt window class would need its own line.
 # A focus passes only if it, or an ancestor other than the application, is focused, or it is a container with an active child.
-# Unverified: not tried in a Qt program yet.
+# Unverified: in VLC 3 (Qt 5) it was seen to refuse the focus of a button that the next key had left already, and NVDA was
+# not heard with keys as close. Qt 4 (`QWidget`) was not tried.
 [[event-rules]]
 id = "qt-application-focus-proves-nothing"
 backend = "msaa"
@@ -407,6 +408,8 @@ redirect-focus = "active-child"
 
 # NVDAObjects/IAccessible/qt.py 64 to 70. Hear: the item, by `qt-container-focus` below; without it, silence as the focus comes
 # back to a list whose item was active before, because Qt 5's list or tree never says that it is focused.
+# Heard in VLC 3 (Qt 5), as NVDA says it.
+# Unverified for Qt 4 (`QWidget`), which was not heard.
 [[event-rules]]
 id = "qt-container-is-trusted"
 backend = "msaa"
@@ -439,7 +442,8 @@ redirect-focus = "first-child"
 
 # NVDAObjects/IAccessible/qt.py 72 to 73; the map gives Qt 5 only lists and trees. Hear: the item and not only the list.
 # A list or a tree can be all that a window holds, and so what comes to the front.
-# Heard in VLC 3 (Qt 5): the row of its playlist, not only the list.
+# Heard in VLC 3 (Qt 5), as NVDA says it: the row of its playlist, not only the list.
+# Unverified for Qt 4 (`QWidget`), which was not heard.
 [[event-rules]]
 id = "qt-container-focus"
 backend = "msaa"
