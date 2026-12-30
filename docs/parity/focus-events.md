@@ -71,7 +71,7 @@ Verbatim: asks the `allow-repeat` rules of the new focus, once it is known to ha
 
 What users hear: in Outlook's date picker, if the focus goes from a day to a control with the same ids that is no table cell, NVDA says it and Verbatim says nothing. The other way round, Verbatim says the day and NVDA says nothing. By source: Outlook is not installed where this was written, and whether such a control is there was not seen.
 
-**Pending** (Claude, 2026-12-30).
+**Approved** (Dickson, 2026-12-30).
 
 ### While a focus is pending
 

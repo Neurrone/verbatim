@@ -241,23 +241,25 @@ fn the_focus_read_for_a_new_listener_is_refused_by_the_rules() {
     assert_eq!(rig.decided(), ["skipped"]);
 }
 
+/// `read` of an object that no ids name.
+fn nameless(mut read: NodeRead) -> NodeRead {
+    read.values
+        .0
+        .retain(|each| each.id != PropertyId::MsaaAddress);
+    let held = PropertyValue::MsaaAddress(HeldIds {
+        event: None,
+        held_child: 0,
+    });
+    read.values
+        .0
+        .push(inputs::has(PropertyId::MsaaAddress, held));
+    read
+}
+
 /// An object that no ids name is judged by all else that a rule asks: it passes no
 /// test of its ids, and fills no window.
 #[test]
 fn a_focus_that_no_ids_name_is_judged_by_the_rest() {
-    let nameless = |mut read: NodeRead| {
-        read.values
-            .0
-            .retain(|each| each.id != PropertyId::MsaaAddress);
-        let held = PropertyValue::MsaaAddress(HeldIds {
-            event: None,
-            held_child: 0,
-        });
-        read.values
-            .0
-            .push(inputs::has(PropertyId::MsaaAddress, held));
-        read
-    };
     for (on, is_refused) in [
         ("states = \"focused\"", true),
         ("child-id.at-least = -1000", false),
@@ -742,4 +744,24 @@ fn many_controls_are_asked_in_several_requests() {
         "child.states = \"focusable\"\nchild.child.states = \"busy\"",
         asked
     ));
+}
+
+/// The listener's rules judge such an object by the class of its window, and it passes
+/// no test of its ids.
+#[test]
+fn the_listeners_rules_judge_the_class_of_a_focus_that_no_ids_name() {
+    for (on, is_refused) in [
+        ("raw-window-class = \"Edit\"\nnot.child-id = 3", true),
+        (
+            "raw-window-class = \"Edit\"\nchild-id.at-least = -1000",
+            false,
+        ),
+    ] {
+        let on = format!("backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
+        let mut module = refusal("\"any\"", &on, Origin::BuiltIn);
+        assert_eq!((module.refusals.len(), module.event_rules.len()), (1, 0));
+        module.window_rules = of_focus(&[]).window_rules;
+        let (mut rig, did) = read_again_by(module, nameless);
+        assert_eq!(rig.decided() == REFUSED, is_refused, "{on} {did:?}");
+    }
 }

@@ -220,9 +220,8 @@ impl Passed<'_> {
         }
     }
 
-    /// Whether a rule lets this UI Automation focus repeat the last one.
-    pub(in crate::machinery) fn lets_repeat(&self) -> bool {
-        let does = OnEvent::Word(EventWord::AllowRepeat);
+    /// Whether a rule does this to it.
+    pub(in crate::machinery) fn does(&self, does: OnEvent) -> bool {
         self.matched.does(does).is_some()
     }
 

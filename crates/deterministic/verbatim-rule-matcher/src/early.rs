@@ -56,14 +56,20 @@ pub enum EarlyWindow<'a> {
 
 impl Holds<&Happened> for MsaaEarlyFact {
     fn holds(&self, judging: &mut Judging<'_>, happened: &Happened) -> Truth {
-        let Some((object, child)) = happened.ids() else {
-            return Truth::of(false);
+        // An object that no ids name passes no test of them.
+        let ids = |passes: &dyn Fn(i32, i32) -> bool| {
+            let is = happened
+                .ids()
+                .is_some_and(|(object, child)| passes(object, child));
+            Truth::of(is)
         };
         match self {
             Self::Class(fact) => fact.holds(judging, judging.own()),
-            Self::ObjectId(tests) => Truth::of(tests.passes(&i64::from(object))),
-            Self::ChildId(tests) => Truth::of(tests.passes(&i64::from(child))),
-            Self::IsWindowContent => Truth::of(object == objid::CLIENT && child == CHILDID_SELF),
+            Self::ObjectId(tests) => ids(&|object, _| tests.passes(&i64::from(object))),
+            Self::ChildId(tests) => ids(&|_, child| tests.passes(&i64::from(child))),
+            Self::IsWindowContent => {
+                ids(&|object, child| object == objid::CLIENT && child == CHILDID_SELF)
+            }
         }
     }
 

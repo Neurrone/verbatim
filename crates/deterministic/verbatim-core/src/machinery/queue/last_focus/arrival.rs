@@ -2,6 +2,7 @@
 //! Only the join calls it, so no answer of it outlives the step that
 //! writes the focus.
 
+use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::Backend;
 use verbatim_protocol::peer::{CoreRef, Token, UiaFocusTell};
 use verbatim_rule_matcher::KnownWindow;
@@ -34,7 +35,7 @@ pub(super) fn judge(
     if !native(tell, rules) {
         return Err(Decision::Refused(Refusal::NotNative).into());
     }
-    if !passed.lets_repeat() && last.uia_repeat(tell, focus) {
+    if !passed.does(OnEvent::Word(EventWord::AllowRepeat)) && last.uia_repeat(tell, focus) {
         return Err(Decision::Refused(Refusal::Repeat).into());
     }
     passed.accept(background)?;

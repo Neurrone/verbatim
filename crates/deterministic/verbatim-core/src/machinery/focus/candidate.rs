@@ -174,9 +174,6 @@ pub(in crate::machinery) async fn unforced(
     if !allowed {
         return Err(Unforced::NotFocused);
     }
-    if is_repeat {
-        return Ok(JoinRule::Unjudged);
-    }
     // Asked last, so that no other focus joins between a "no" here and this one's
     // join, which asks the same.
     let may_repeat = cx.with(false, |shared| shared.may_repeat_item(identity));
