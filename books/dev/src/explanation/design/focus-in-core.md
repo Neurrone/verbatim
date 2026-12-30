@@ -80,7 +80,7 @@ A fact one record owns, kept by other code across a wait or in another record, i
 
 ## Verbatim's own program
 
-Verbatim's own program gets NVDA's own app module's two focus rules (`appModules/nvda.py` 198 to 210), judged against Core's own process: a focus on an invisible object of unknown role there says nothing, and its tray menu is named "Verbatim", as NVDA names its own "NVDA". The menu has a behaviour of its own, `Is::OwnMenu`, whose override names it. Verbatim's hidden frame is silenced by that rule because its client object, of role client with no children, is NVDA's `ContentGenericClient`, of unknown role, so pressing the Verbatim menu's key says "Verbatim menu" alone, as NVDA says "NVDA menu".
+Verbatim's own program gets what NVDA's own app module does for NVDA (`appModules/nvda.py` 198 to 210). Its tray menu is named "Verbatim", as NVDA names its own "NVDA": the menu of Core's own process has a behaviour of its own, `Is::OwnMenu`, whose override names it. A focus on an invisible object of unknown role says nothing, and neither does a change of its states, by two rules of the built-in module `verbatim`, for the application of that name. They silence Verbatim's hidden frame too, whose client object, of role client with no children, is NVDA's `ContentGenericClient`, of unknown role, so pressing the Verbatim menu's key says "Verbatim menu" alone, as NVDA says "NVDA menu".
 
 ## The reader rules
 

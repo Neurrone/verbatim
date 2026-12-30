@@ -222,12 +222,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     // Then the focus's gain list.
     let ended = verbatim_protocol::peer::Unanswered::ReaderEnded;
     let pass = || Ran::Verdict(Verdict::Pass);
-    let gain = [
-        "own_program::gain_focus",
-        "hooks",
-        "default::gain_focus",
-        "super::probe::gained",
-    ];
+    let gain = ["hooks", "default::gain_focus", "super::probe::gained"];
     let gain = gain.into_iter().chain(["probe::scripted"]);
     let ran = [entry("probe::scripted", Ran::GaveUp(ended.into()))]
         .into_iter()
@@ -420,7 +415,6 @@ fn an_executed_focus_ends_every_event_that_ran_it_even_when_a_list_after_its_com
         pass(3, "default::focus_entered"),
         pass(3, "super::probe::entered"),
         pass(3, "probe::scripted"),
-        pass(4, "own_program::gain_focus"),
         pass(4, "hooks"),
         pass(4, "default::gain_focus"),
         pass(4, "super::probe::gained"),

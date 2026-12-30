@@ -1,23 +1,19 @@
-//! Verbatim's own program's two rules, NVDA's own app module
-//! (`appModules/nvda.py`): an invisible control of unknown role in its
-//! windows says nothing at its focus, and its popup menu is named "Verbatim".
+//! The popup menu of Verbatim's own program is named "Verbatim", as NVDA's own app
+//! module (`appModules/nvda.py`) names NVDA's.
 
 use crate::tests::inputs::NodeRead;
-use verbatim_model::WindowHandle;
-use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Role, State, StateSet};
+use verbatim_model::{Role, StateSet};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy};
 
 use super::inputs::windowed;
-use super::inputs::{addressed, control_of, finds, focuses, has, identified};
+use super::inputs::{control_of, finds, focuses, has, identified};
 use super::rig::{Did, Rig};
 use super::{APP, OWN};
 use crate::Peer;
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::sim::in_window_of;
 
 /// Control 1, focused in window 1 of process `run`, read as `role` with
 /// `states`.
@@ -79,20 +75,6 @@ fn committed(said: &[&str]) -> Vec<String> {
     did.iter().chain(said).map(|it| (*it).to_owned()).collect()
 }
 
-/// `event_gainFocus` (`appModules/nvda.py` 204 to 207): the focus on an
-/// invisible control of unknown role says nothing in Verbatim's own
-/// process, and is said in another's or when it is visible.
-#[test]
-fn an_invisible_control_of_unknown_role_is_silent_only_in_verbatims_own_program() {
-    let invisible = StateSet::new().with(State::Invisible);
-    let silent = commits(in_process(OWN, Role::Unknown, invisible));
-    assert_eq!(silent, committed(&[]));
-    let other = commits(in_process(super::rig::run(50), Role::Unknown, invisible));
-    assert_eq!(other, committed(&["say c1"]));
-    let visible = commits(in_process(OWN, Role::Unknown, StateSet::new()));
-    assert_eq!(visible, committed(&["say c1"]));
-}
-
 /// `event_NVDAObject_init` (198 to 202): a popup menu of Verbatim's own
 /// program is named "Verbatim"; another program's keeps its own name. The
 /// record keeps the name the application gave.
@@ -149,55 +131,4 @@ fn a_popup_menu_whose_name_changes_keeps_the_name_verbatim() {
     };
     renamed(OWN).nothing();
     assert_eq!(renamed(super::rig::run(50)), ["say new"]);
-}
-
-/// Verbatim's hidden frame as the menu opens:
-/// the client object of a `wxWindowNR` window, of MSAA role client,
-/// invisible, with `children` children as the reader counts them.
-fn frame(run: ProcessRun, children: u32) -> NodeRead {
-    let given = [
-        has(PropertyId::Role, PropertyValue::Role(Role::Pane)),
-        has(
-            PropertyId::States,
-            PropertyValue::States(StateSet::new().with(State::Invisible)),
-        ),
-        in_window_of("wxWindowNR"),
-        has(PropertyId::ClientChildCount, PropertyValue::Count(children)),
-    ];
-    let client = MsaaIds {
-        window: WindowHandle::of::<1>(),
-        object: objid::CLIENT,
-        child: 0,
-    };
-    served(
-        run,
-        addressed(identified(1, 1, control_of(1, given)), client),
-    )
-}
-
-/// NVDA's frame is a `ContentGenericClient` of unknown role, which its app
-/// module silences (`NVDAObjects/IAccessible/__init__.py` 760 to 777;
-/// `appModules/nvda.py` 204 to 207): Verbatim's childless frame says
-/// nothing as the menu opens, and a client with children, or another
-/// program's, is said.
-#[test]
-fn verbatims_childless_frame_is_a_generic_client_and_silent() {
-    // An MSAA focus has no watch to follow.
-    let committed = |said: &[&str]| {
-        let did = [
-            "ask 40 Read",
-            "work FocusWindow(Foreground)",
-            "stop all speech",
-        ];
-        did.iter()
-            .chain(said)
-            .map(|it| (*it).to_owned())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(commits(frame(OWN, 0)), committed(&[]));
-    assert_eq!(commits(frame(OWN, 2)), committed(&["say c1"]));
-    assert_eq!(
-        commits(frame(super::rig::run(50), 0)),
-        committed(&["say c1"])
-    );
 }

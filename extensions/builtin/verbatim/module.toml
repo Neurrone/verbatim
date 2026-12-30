@@ -1,0 +1,37 @@
+# Verbatim's own windows. Line numbers are of nvda/source/appModules/nvda.py.
+# Their process, verbatim-core.exe, is the application named verbatim, whichever Verbatim runs it: that of another
+# build or copy too, as NVDA's module is every NVDA's. Under another file name these rules do not reach it.
+
+applications = ["verbatim"]
+
+# Lines 204 to 207. Heard: opening Verbatim's menu says the menu alone, not the hidden window it belongs to. NVDA
+# tests the role it works out, unknown for a client area without children (NVDAObjects/IAccessible/__init__.py 760
+# to 777, 1060 to 1071 and 2291); a rule sees that as "pane". By MSAA alone, as NVDA reads its own windows
+# (UIAHandler/__init__.py 1211). NVDA makes a focus of a window that comes to the front and of a menu that opens too.
+[[event-rules]]
+id = "own-invisible-unknowns"
+backend = "msaa"
+[event-rules.match]
+kind = ["focus", "foreground", "menu-start"]
+states = "invisible"
+any-of = [
+  { role = "unknown" },
+  { role = "pane", child-count = 0 },
+]
+[event-rules.action]
+event = "silent"
+
+# Lines 209, 210, the same test. Heard: nothing as the states of such a control change while it has the focus.
+# Unverified: no such change came as Verbatim's menu and settings were used.
+[[event-rules]]
+id = "own-invisible-unknowns-state"
+backend = "msaa"
+[event-rules.match]
+kind = "state-change"
+states = "invisible"
+any-of = [
+  { role = "unknown" },
+  { role = "pane", child-count = 0 },
+]
+[event-rules.action]
+event = "refuse"

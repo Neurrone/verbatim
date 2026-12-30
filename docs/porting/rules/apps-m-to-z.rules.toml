@@ -76,30 +76,6 @@ window-control-id = 0
 [file.control-rules.action]
 clear = "name"
 
-# nvda.py 204 to 210. NVDA's own windows, so written here for Verbatim's own program. Heard:
-# nothing for a control that is not there.
-
-[[file]]
-applications = ["verbatim"]
-
-[[file.event-rules]]
-id = "own-invisible-unknowns"
-[file.event-rules.match]
-kind = "focus"
-role = "unknown"
-states = "invisible"
-[file.event-rules.action]
-event = "silent"
-
-[[file.event-rules]]
-id = "own-invisible-unknowns-state"
-[file.event-rules.match]
-kind = "state-change"
-role = "unknown"
-states = "invisible"
-[file.event-rules.action]
-event = "refuse"
-
 # obu.py 12, 13. OpenBook reads for itself. Heard: only OpenBook. A declaration without rules.
 
 [[file]]
@@ -166,6 +142,9 @@ role = ["tree", "tree-item", "list", "list-item"]
 event = "trust-focus"
 
 # outlook.py 210 to 214. Heard: "list item" is known, not "unknown".
+# To complete: NVDA tests the role it works out, unknown for a client area without children too (NVDAObjects/IAccessible/
+# __init__.py 760 to 777, 1060 to 1071 and 2291). A rule sees that one as "pane", so "unknown" alone misses it: it also
+# needs role = "pane" with child-count = 0, read by MSAA.
 [[file.control-rules]]
 id = "unknown-grid-is-a-list-item"
 [file.control-rules.match]

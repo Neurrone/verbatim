@@ -115,8 +115,7 @@ fn counts(rig: &mut Rig, count: u32) -> Did {
     rig.answer(APP, super::inputs::answered(steps))
 }
 
-const WITH_COUNT: [&str; 5] = [
-    "own_program::state_change",
+const WITH_COUNT: [&str; 4] = [
     "hooks",
     "default::state_change",
     "sys_tree_view32::say_item_count",
@@ -159,12 +158,7 @@ fn a_control_that_is_not_a_tree_view_item_skips_its_entry() {
         states_now(&mut rig, watch, &[State::Expanded]),
         ["say Expanded"]
     );
-    let without = [
-        "own_program::state_change",
-        "hooks",
-        "default::state_change",
-        "probe::scripted",
-    ];
+    let without = ["hooks", "default::state_change", "probe::scripted"];
     assert_eq!(entries(&mut rig), without);
 }
 

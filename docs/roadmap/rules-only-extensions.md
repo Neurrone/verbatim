@@ -97,7 +97,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [x] `focus_event`'s test of `bosa_sdm` in `crates/deterministic/verbatim-core/src/machinery/drain.rs`: `sdm-child-windows-are-not-focused`.
 - [ ] `crates/deterministic/verbatim-core/src/objects/iaccessible.rs`: `tree-menu-item-is-a-tree-item`, in part, and `msi-dialog`. `is_generic_client` there names about 40 window classes whose clients are no generic ones; once rules or Core claim those clients, that they are claimed is the test, not their names.
 - [ ] `ChromiumToggleButton` in `crates/deterministic/verbatim-core/src/objects/behaviours.rs`: `chromium-toggle-button-not-checkable`.
-- [ ] `crates/deterministic/verbatim-core/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. Core tests its own process, the rule a program's name.
+- [x] `crates/deterministic/verbatim-core/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. The name of Verbatim's menu stays there.
 - [x] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
 
 ### Applications on GitHub

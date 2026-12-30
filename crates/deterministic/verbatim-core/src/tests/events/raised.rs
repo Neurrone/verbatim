@@ -118,7 +118,6 @@ fn a_raised_event_runs_behind_what_waits_and_reads_at_its_turn() {
         start: Start::Top,
     }];
     run.extend([
-        passed(1, "own_program::state_change"),
         passed(1, "hooks"),
         passed(1, "default::state_change"),
         probe_passed(1),
