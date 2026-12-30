@@ -119,7 +119,7 @@ pub(crate) enum Announce {
     SelectedAlone,
     /// Nothing, by a rule.
     // TODO(port): with the rule's `Silence`, by which braille shows a control that is
-    // left out of speech alone (`docs/roadmap/readme.md`, braille).
+    // left out of speech alone.
     LeftOut,
 }
 

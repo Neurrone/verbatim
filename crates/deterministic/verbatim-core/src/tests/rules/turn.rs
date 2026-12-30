@@ -4,9 +4,15 @@ use super::super::inputs::{self, answers, first, identified};
 use super::super::{APP, classic, drain, msaa, rig};
 use super::*;
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
+use crate::sim::Key;
+use crate::{Goes, Input};
+use verbatim_model::GestureId;
+use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
-use verbatim_protocol::peer::{AppFailure, Cached, Failure, ReaderOutpostTell, RequestNumber};
+use verbatim_protocol::peer::{
+    AppFailure, Cached, Failure, Outcome, ReaderOutpostTell, RequestNumber,
+};
 
 /// What a change's own read asks, and what one step to another control does.
 const READ: &str = "ask 40 Read";
@@ -426,11 +432,15 @@ fn of_app(read: NodeRead) -> NodeRead {
     inputs::windowed(read, |window| window.program = program)
 }
 
-/// The rules on what an MSAA event of any kind that moves the focus says, each what it
-/// does to one that its match says, with the rig's own on windows.
-fn on_focus(rules: &[(&str, &str)]) -> Module {
-    let of = "backend = \"msaa\"\n[event-rules.match]\n\
-              kind = [\"focus\", \"foreground\", \"menu-start\"]";
+/// The rules on an MSAA event of the kind `kind` alone, each what it does to one that
+/// its match says, with the rig's own on windows.
+fn on_focus(kind: EventKind, rules: &[(&str, &str)]) -> Module {
+    let kind = match kind {
+        EventKind::Foreground => "foreground",
+        EventKind::MenuStart => "menu-start",
+        _ => "focus",
+    };
+    let of = format!("backend = \"msaa\"\n[event-rules.match]\nkind = \"{kind}\"");
     let rules = rules
         .iter()
         .map(|(does, on)| (*does, format!("{of}\n{on}")));
@@ -447,7 +457,7 @@ fn on_focus(rules: &[(&str, &str)]) -> Module {
 /// `role`, has its object committed below a group named "Format", by the rules `rules`.
 fn moves(kind: EventKind, role: Role, rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
     let mut rig = Rig::listening_with(&[APP]);
-    let rules = begin_module(&mut rig, on_focus(rules));
+    let rules = begin_module(&mut rig, on_focus(kind, rules));
     rig.decided();
     let ids = msaa::client(0);
     let tell = Box::new(win(kind, ids));
@@ -531,33 +541,60 @@ fn a_silent_dialogs_text_is_not_read() {
     assert_eq!(loud, silent + 1);
 }
 
+/// The application's control 1, silent where it matches `on`, read as the focus by the
+/// listener: its node is asked for next.
+fn heard(on: &str) -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    let on = format!("backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
+    begin_module(
+        &mut rig,
+        ruled("[\"app40\"]", &[("silent", &on)], Origin::BuiltIn),
+    );
+    inputs::focuses(&mut rig, 1, 1).all();
+    let focus = inputs::committed_read(of_app(inputs::control(1, 1)));
+    let steps = [
+        focus,
+        inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
+    ];
+    let heard = inputs::answered(steps.map(StepOutcome::Done));
+    assert_eq!(rig.answer(Peer::Listener, heard), [READ]);
+    rig
+}
+
 /// Nothing was said of a silent focus, so the first change of its name says the name,
 /// though it is the one it had: a focus that was said says nothing of that.
 #[test]
 fn a_change_after_a_silent_focus_is_new() {
-    for (does, on, said) in [
-        ("silent", "role = \"unknown\"", &["say c1"][..]),
-        ("silent", "role = \"button\"", &[]),
+    for (on, said) in [
+        ("role = \"unknown\"", &["say c1"][..]),
+        ("role = \"button\"", &[]),
     ] {
-        let mut rig = Rig::listening_with(&[APP]);
-        let on = format!("backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
-        begin_module(
-            &mut rig,
-            ruled("[\"app40\"]", &[(does, &on)], Origin::BuiltIn),
-        );
-        inputs::focuses(&mut rig, 1, 1).all();
-        let focus = inputs::committed_read(of_app(inputs::control(1, 1)));
-        let steps = [
-            focus,
-            inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-        ];
-        let heard = inputs::answered(steps.map(StepOutcome::Done));
-        rig.answer(Peer::Listener, heard).all();
+        let mut rig = heard(on);
         inputs::finds(&mut rig, 1, 1).all();
         let watch = rig.last(APP);
         let name = PropertyValue::Text("c1".to_owned());
         let read = answers::<NameRead>([inputs::has(PropertyId::Name, name)]);
         assert_eq!(changed(&mut rig, watch, PropertyId::Name, read), said);
         assert_eq!(rig.decided().len(), said.len());
+    }
+}
+
+/// A silent focus whose program stopped answering is not said once a key finds it: with
+/// nothing said of it, nothing is read to compare.
+#[test]
+fn a_silent_focus_found_late_stays_silent() {
+    for (on, reads) in [
+        ("role = \"unknown\"", &[][..]),
+        ("role = \"button\"", &[READ]),
+    ] {
+        let mut rig = heard(on);
+        rig.answer(APP, Outcome::NotResponding).all();
+        rig.decided();
+        let gesture = GestureId::parse("kb:space").expect("a gesture");
+        let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
+        let press = Key::at(rig.now).number(1).goes(Goes::NOW).press();
+        assert_eq!(rig.step(Input::Pressed(press, resolved)), [READ]);
+        assert_eq!(inputs::finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), reads, "{on}");
     }
 }
