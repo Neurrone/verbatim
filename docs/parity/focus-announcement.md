@@ -4,35 +4,29 @@ Deliberate differences in what a focus announcement contains and in what order.
 
 ### Focus announcement content and property order
 
-NVDA's `speakObject` speaks an empty field's placeholder ([Speech](../nvda/speech.md)).
+NVDA says an empty web field's placeholder and then "blank" (`speech/speech.py` 834 to 848). Only web fields have a placeholder (`NVDAObjects/__init__.py` 1212; `NVDAObjects/IAccessible/ia2Web.py` 183; `NVDAObjects/IAccessible/MSHTML.py` 603).
 
-Verbatim: an empty field has no placeholder to speak.
+Verbatim: a placeholder is not read, so such a field says "blank" where its text is read.
 
-**Pending**: built with no recorded decision.
+**Approved** (Dickson, 2026-12-30) until [the IAccessible2 phase](../roadmap/ia2-helper.md) matches NVDA.
 
 ### Text on focus
 
-NVDA reads an edit field's selection or the line at the caret in place of its value, and when its read of the selection fails reads the line at the text's first position (`speech/speech.py` 905 to 923).
+NVDA reads an edit field's selection or the line at the caret in place of its value (`speech/speech.py` 905 to 923). When the program fails to say where the caret is, NVDA says the text's first line, which may not be the user's (`NVDAObjects/UIA/__init__.py` 488 to 496).
 
-Verbatim:
+Verbatim says such a field's name and role alone (`focus_text`, `crates/deterministic/verbatim-core/src/machinery/focus/text.rs`). The error sound is to go with them ([the focus phase](../roadmap/focus.md)).
 
-- An edit field, document or terminal with no text interface speaks its value after the rest of the announcement, where NVDA speaks it between the role and the states.
-- When the outpost cannot read the caret, Verbatim speaks neither the line nor the value, where NVDA speaks the first line. Windows Terminal's second focus identity, whose text NVDA cannot read either, says "terminal" alone in both.
-- A UI Automation focus inside a larger window, such as one of Start's search results, has no node when the element its program reports focused is not the one the listener read, so its text is not read and its caret keys say nothing (`gain_element` in `crates/deterministic/verbatim-core/src/machinery/focus.rs`); NVDA reads the text of the object it announces. Such a focus says its properties alone. A focus with its own window, such as Notepad's document, is found by that window and says its line.
+**Approved** (Dickson, 2026-12-30).
 
-**Pending**: built with no recorded decision.
+A UI Automation focus inside a larger window, such as one of Start's search results, whose element Verbatim cannot find is said without its text, and its caret keys say nothing: [backends](backends.md), "Focus elements an outpost cannot find".
 
 ### Table cell coordinates
 
-NVDA reads the table of every cell, a selected one included, and leaves out a row or column the same as the last it spoke in that table; with the cell coordinates option off it still reads the row for its headers ([Speech](../nvda/speech.md), "Table cell coordinates").
+NVDA says a cell's row and column, and leaves out one the same as the last it spoke in that table: "Smith row 2 column 3" (`speech/speech.py` 2085 to 2135; [Speech](../nvda/speech.md), "Table cell coordinates").
 
-Verbatim:
+Verbatim says neither: "Smith". A UI Automation cell's table and headers are read before it is said, and nothing is said of them yet.
 
-- Which table a cell is in, and its headers' texts, are read before a focused or an entered UI Automation cell is said, and are not said until the table port ([focus roadmap](../roadmap/focus.md), "Table cells"), so a cell says both its row and its column every time.
-- A container the focus enters speaks no coordinates, since ancestors are read among many.
-- With the cell coordinates indication off, a nameless cell speaks its role, where NVDA does not.
-
-**Pending**: built with no recorded decision.
+**Approved** (Dickson, 2026-12-30) until [the focus phase](../roadmap/focus.md) matches NVDA ("Table cells").
 
 ### Dialog text, which NVDA reads on entering a dialog
 
@@ -79,15 +73,13 @@ NVDA catches no failure of a UI Automation control's value, of the range a progr
 
 ### Entered containers
 
-NVDA speaks a dialog or group box entered on the way to the focus with its name, its role and, as its description, the dialog's text or the group's label text (`NVDAObjects/behaviors.py`, `Dialog`); it says nothing of an MSAA pane at a window's client place, a layout role; and it speaks a static text entered as an ancestor whose name is blank by its text.
+An entered dialog says its name, its role and its text in both ("Dialog text, which NVDA reads on entering a dialog" above). Three other containers differ:
 
-Verbatim, in the rewrite's Core:
+- **An MSAA group box whose first control is a label.** NVDA takes the label's text as the box's description (`Groupbox`, `NVDAObjects/IAccessible/__init__.py` 2376 to 2398). Verbatim says the box without that text, and nothing for a box with no name.
+- **A pane that fills a titled window.** NVDA says nothing for it, since its test needs the role "client" (`NVDAObjects/IAccessible/__init__.py` 2095 to 2106). Verbatim says its name, because its role map merges client and pane.
+- **A static text around the focus, with no name.** NVDA can name it from the text drawn on the screen (`NVDAObjects/IAccessible/__init__.py` 2768 to 2776). Verbatim says nothing for it.
 
-- An entered dialog says its name, its role and its text, as NVDA ("Dialog text, which NVDA reads on entering a dialog" above); an entered group box says its name, its role and its own description. NVDA takes an MSAA group box's description from the static text that follows it (`Groupbox`, `NVDAObjects/IAccessible/__init__.py` 2389 to 2398), which is not built (`docs/design/typed-protocol.md`, site 9): a group box whose first control is a label is said without that text, and one with no name and such a label is not said.
-- An MSAA object of the pane role at a window's client place, in a window with a system menu, says its name, taken for the top-level client, as the role map merges client and pane.
-- A static text entered as an ancestor whose name is blank says nothing; no capture shows a static text holding the focus.
-
-**Pending** (Claude, 2026-12-10).
+**Approved** (Dickson, 2026-12-30) until each matches NVDA: the group box in [events and objects](../roadmap/events-objects.md), the pane in [the focus phase](../roadmap/focus.md) and the static text in [the display model](../roadmap/display-model.md).
 
 ### The place and level of an MSAA item
 
@@ -137,14 +129,14 @@ Verbatim: not built. The rule `graphical-table-to-its-selected-cell` will take a
 
 What users hear: where the two differ, NVDA says the selected cell and Verbatim the focused one. No such case has been seen.
 
-**Pending** (Claude, 2026-12-24).
+**Pending** (Claude, 2026-12-24): Dickson rules when the rule is tried ([third-party built-ins](../roadmap/third-party-builtins.md)).
 
 ### A web page's figure whose tag is written in mixed case
 
 In Chromium, NVDA calls a grouping a figure by its tag, whatever the letters' case (`NVDAObjects/IAccessible/chromium.py:197`).
 
-Verbatim: not built. A rule compares the tag as the page's attributes give it.
+Verbatim: the rule `web-figure` compares the tag as the page's attributes give it, and takes "figure" and "FIGURE".
 
-What users hear: for a tag not in the expected case, NVDA says "figure" as the focus enters it and Verbatim "grouping".
+What users hear: for a tag such as "Figure", NVDA says "figure" as the focus enters it and Verbatim "grouping".
 
-**Pending** (Claude, 2026-12-24).
+**Pending** (Claude, 2026-12-24): Dickson rules when the rule is tried in Chrome ([browse mode](../roadmap/browse.md)).

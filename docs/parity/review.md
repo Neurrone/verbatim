@@ -8,13 +8,7 @@ NVDA's default is simple review on, a filtered tree ([Focus and the navigator](.
 
 Verbatim: simple review is off by default, where NVDA's is on; both the full tree and simple review are ported, chosen by `simpleReviewMode` with NVDA's name, and next and previous in flow use the simple tree in either setting, as NVDA's do. Core classifies each object, with no new batch step, and `followFocus` comes with NVDA's name and default when the review row builds them.
 
-### Review after a silent re-take
-
-NVDA has no re-take: its navigator stays the same focus object, and its review position stays where it was.
-
-Verbatim: a silent re-take in a live outpost that reads the same focus under a new node keeps the navigator on the focus, but a review position in the old node's text starts again at the caret; flat review and review at the caret keep their place. After the focused program's outpost ends, the review position is lost too, and review starts from the caret once the focus is attached again.
-
-For the silent re-take in a live outpost: **Pending** (Claude, 2026-11-27). After the focused program's outpost ends: ruled to match NVDA when review is built, keeping the review position (2026-12-19; [Review](../roadmap/review.md), "Verbatim's work").
+**Approved** (Dickson, 2026-12-09).
 
 ### Capitals when spelling
 
@@ -27,32 +21,6 @@ Verbatim has the pitch change and "cap" as settings for each synthesizer, with N
 - A theme's own words for a capital are said in place of "cap", at the changed pitch, whether or not "cap" is turned on.
 
 **Approved** (Dickson, 2026-12-27).
-
-### Tree views with their own check boxes
-
-NVDA gives a tree view with comctl32's own check boxes (`TVS_CHECKBOXES`), whose items MSAA reports as check boxes, no tree view handling, and reads them as plain check boxes with MSAA's flat navigation.
-
-Verbatim: navigates and walks them through the control's messages, as any tree view, so object navigation moves through the tree's levels where NVDA's moves flat. Nothing spoken on focus changes.
-
-**Pending**: built with no recorded decision.
-
-### Review cursor answers NVDA gives otherwise
-
-NVDA, in the review commands over text:
-
-- a page move reads the whole page;
-- where the text cannot move by page says "Movement by page not supported";
-- the selection's start or end with no selection says "No selection" and leaves the review cursor;
-- the review cursor's location, when the text gives no place for it, says the navigator object's location, and "No location information" only when that is missing too.
-
-Verbatim:
-
-- a page move reads the line it lands on;
-- says "Not supported in this document";
-- moves to the caret;
-- in text not measured by offsets (UI Automation's and a rich edit's) says "Not supported in this document", and in offset-measured text its percentage alone.
-
-**Pending**: waiting for a live capture and Dickson's decision.
 
 ### Review bottom on a final empty line
 
@@ -74,21 +42,11 @@ What users hear: from the second column of a table in Notepad, NVDA's next line 
 
 ### Select then copy from the review cursor
 
-NVDA, for Verbatim+F9 and Verbatim+F10's equivalents, says nothing and keeps the start marker when the copy's read fails, the failure escaping its script; and says "No text to copy" and clears the marker for a first press whose range holds nothing.
+NVDA has no message of its own for a second press of its select then copy command with the navigator in another object than the start marker.
 
-Verbatim:
+Verbatim: with the navigator in another object than the marker, Verbatim+F10 says "No start marker set" and keeps the marker, so back in the marker's object it selects from it.
 
-- With the navigator in another object than the marker, Verbatim+F10 says "No start marker set" and keeps the marker, so back in the marker's object it selects from it; NVDA has no message of its own for that case. **Approved**.
-- A copy the text cannot answer says "Not supported in this document" and clears the marker. **Pending**: built with no recorded decision.
-- A range holding nothing, where the marker and the review cursor are at the same place with no character there, such as the end of the text, cannot be told apart, since Core cannot tell that two positions from different reads are the same place; the first press asks the control to select nothing, and the second copies nothing, where NVDA says "No text to copy". **Pending**: built with no recorded decision.
-
-### Say-all from the caret where there is no text
-
-NVDA's say-all from the caret says nothing when it cannot make a caret position in the focus object (`speech/sayAll.py` 419 to 423, 137 to 139).
-
-Verbatim decides "no text" by role (editable text, a document or a terminal) or a caret Core holds, so where NVDA has a caret on an object the role rule leaves out, NVDA reads and Verbatim says nothing: a window with a blinking system caret, which NVDA reads through `UnidentifiedEdit` or as display-model text (`NVDAObjects/window/__init__.py` 145 to 157), and a UI Automation element with a text pattern whose role is none of those.
-
-**Pending**: built with no recorded decision.
+**Approved**.
 
 ### Object activation
 
@@ -98,14 +56,6 @@ Verbatim makes the one fetch, since NVDA's second fetch is incidental, two reads
 
 **Approved**.
 
-### Report current object pressed again
-
-NVDA, on the second and third press, spells and then copies the object's name followed by its selection, or by its caret's line where nothing is selected, for any object with a text interface, and the name and value only for one without (`globalCommands.py` 1530 to 1557). An object has a text interface by its backend, not its role: a UI Automation element with the Text pattern of any role (`NVDAObjects/UIA/__init__.py` 1802 to 1814), such as a text element that supports it.
-
-Verbatim: chooses by role, so only an edit field, a document or a terminal is read for its selection or line; every other object spells and copies its name and value. On an element of another role with the Text pattern, NVDA spells its name and the line it holds, where Verbatim spells its name and its value.
-
-**Pending**: built with no recorded decision.
-
 ### Parts of a row in Task Manager under the mouse
 
 NVDA climbs from a part of a layout row and stops at a content container inside the row, so a layout part in that container is left out (`appModules/taskmgr.py` 13 to 36).
@@ -114,4 +64,4 @@ Verbatim: not built. The rule `row-contents-are-content` will make every such pa
 
 What users hear: NVDA says the container; Verbatim also says the part inside it.
 
-**Pending** (Claude, 2026-12-24).
+**Approved** (Dickson, 2026-12-30). The rule ships with [the Windows built-ins](../roadmap/windows-builtins.md).

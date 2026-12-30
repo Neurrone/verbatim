@@ -6,21 +6,9 @@ Deliberate differences in the text layer: caret and selection reporting, segment
 
 NVDA reads a rich edit control through its object model whenever it can get that model (`ITextDocumentTextInfo` for any `editAPIVersion` other than 0, `NVDAObjects/window/edit.py` 1041 to 1045), whose paragraph is the text between line breaks.
 
-Verbatim does not read a rich edit control's text yet. What users hear: on focus, its name, role and states with neither its text nor its value, and nothing for a caret key, where NVDA speaks the text. The [text phase](../roadmap/text.md#nvdas-text-and-editing) first reads it through window messages, whose paragraph is the line as shown, as in a plain edit control: after Control+Up or Control+Down Arrow Verbatim will then speak the wrapped line where NVDA speaks the paragraph, and its sentences will stop at a wrapped line's end.
-
-**Pending**: until the text phase reads rich edit controls through their object model.
+Verbatim does not read a rich edit control's text yet. What users hear: on focus, its name, role and states with neither its text nor its value, and nothing for a caret key, where NVDA speaks the text. **Pending** until the [text phase](../roadmap/text.md#nvdas-text-and-editing) reads rich edit controls through their object model.
 
 The end-to-end steps that declare a difference against this entry show the differences recorded in the entries below.
-
-### A caret key that moves nothing
-
-NVDA's caret script waits for the caret to move up to its timeout and speaks the unit when it moves, whenever that is within the wait, and at once on the caret event a control raises for a key that moved nothing ([Editable text and terminals](../nvda/editable-text-and-terminals.md)).
-
-Verbatim:
-
-- a move later than the caret wait's bound is not spoken for the key.
-
-**Pending**: built with no recorded decision.
 
 ### What counts as a caret key's evidence
 
@@ -106,7 +94,7 @@ NVDA cuts a key's speech on the queue its events run on (`inputCore.py` 584 to 6
 
 Verbatim's words of a changed selection belong to the newest key, no modifier, that had gone to the application before the read's answer, in both kinds of text, so a change that only this read saw is heard. A modifier alone changes nothing and still cuts them, and so does a key the application has not had: a caret key still held, a key behind it, or a Verbatim command's. Limit: a key that had gone but whose effect the read did not see yet, such as the Tab of Alt+Tab, does not cut them either; only the window's own change does.
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-30).
 
 ### Which changes of a selection are told
 
@@ -114,7 +102,7 @@ NVDA compares a classic edit's offsets with those at the last caret event of any
 
 Verbatim compares within one focus, so it says the selection in the second field. It reads the first selection just before the focus is spoken, so a selection made between the two is spoken. A change of the text told after the caret read's answer comes too late for general words: the words name the parts, and the next change has the general ones. The selection last read is held by its program's reader, so when that is lost and another finds the focus again, the first change after it is silent and the ones after it are told, where NVDA, which has no such process, tells the first too. So is a focus found once its program answers. Both hold also when a rule had silenced the focus. In Word, consoles and terminals nothing is said until their phases.
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-30).
 
 ### A caret key pressed over a typed selection
 
@@ -122,27 +110,23 @@ In a classic edit control, with "x" typed over a selection and Right Arrow press
 
 Verbatim says "selection removed" and then the character, since an event's job runs no other job.
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-30).
 
 ### The system caret beside other caret events
 
-NVDA reads Windows 11's console host as its UIA console, maps the system caret's location change onto that focus as its caret event (`IAccessibleHandler/__init__.py` 636 to 668), and also takes UIA's text selection changed on the text area as a caret event once it has registered there (`UIAHandler/__init__.py` 278 to 287 and 697 to 739); it checks only that a caret event's window exists, and makes the ghost window and hung application checks only for other events (`IAccessibleHandler/internalWinEventHandler.py` 113 to 133; `IAccessibleHandler/__init__.py` 549 to 576); and it skips the acceptance test for a caret show, asking only its focus's `shouldAcceptShowHideCaretEvent`.
+NVDA reads Windows 11's console host as its UIA console, maps the system caret's location change onto that focus as its caret event (`IAccessibleHandler/__init__.py` 636 to 668), and also takes UIA's text selection changed on the text area as a caret event once it has registered there (`UIAHandler/__init__.py` 278 to 287 and 697 to 739).
 
-Verbatim:
+Verbatim, in a focused console host terminal, never uses the system caret's events: the console's caret event (`EVENT_CONSOLE_CARET`) is its caret event, read once per move, because it also comes for a move of a selection's end and Verbatim's terminal reading is built on it (`conhost_editing`).
 
-- In a focused console host terminal, the system caret's events are never used: the console's caret event (`EVENT_CONSOLE_CARET`) is its caret event, read once per move, because it also comes for a move of a selection's end and Verbatim's terminal reading is built on it (`conhost_editing`).
-- A caret event's window must be a window, have no ghost window standing in for it, and belong to an application that is responding, so that a hung application's caret event never leads to a read that would wait on it.
-- A caret show is tested for acceptance as a location change is; the two differ only for a show from a window unrelated to the foreground window.
-
-**Pending**: built with no recorded decision.
+**Pending** until [the terminals phase](../roadmap/terminals.md), which matches NVDA.
 
 ### A text pattern missing at the focus
 
 NVDA's read of a focus whose text has a pattern but cannot be read at all raises, and nothing more of the focus is spoken.
 
-Verbatim speaks the rest of the focus, and nothing in place of its line until its caret is next reported.
+Verbatim speaks its name and role, and nothing in place of its line until its caret is next reported. The error sound is to go with them ([the focus phase](../roadmap/focus.md)).
 
-**Pending**: built with no recorded decision.
+**Approved** (Dickson, 2026-12-30).
 
 ### A line whose controls cannot all be read
 
@@ -152,13 +136,13 @@ A spoken line of a UI Automation text is read together with its controls and for
 - **An empty control comes first or last** in a line. NVDA reads the text before it without moving on (line 984): "abc", an empty control, "def" is said as "abc", then "abcdef".
 - **The program answers one stretch of text twice** as a line is split by its formatting. NVDA stops there and loses the rest (`nvda/source/UIAHandler/utils.py:147`).
 
-**Pending** (Claude, 2026-12-25). Recommended: approve, since the text is on the screen.
+**Approved** (Dickson, 2026-12-30): the text is on the screen.
 
 ### A line of a program that answers slowly
 
 NVDA reads a line's controls and formatting for as long as the program takes. Verbatim stops reading them once half of the time that its request may take has gone, about 5.5 seconds, and says the line without the rest of them.
 
-**Pending** (Claude, 2026-12-25). Recommended: approve, since the line is then heard and not lost.
+**Approved** (Dickson, 2026-12-30): the line is then heard and not lost.
 
 ### Direction marks in names and values
 
@@ -176,7 +160,7 @@ Verbatim: not built. The rule `acrobat-field-is-editable` will make these fields
 
 What users hear: selecting text with Shift and the arrows is silent in NVDA. Verbatim says the text and "selected".
 
-**Pending** (Claude, 2026-12-24).
+**Approved** (Dickson, 2026-12-30).
 
 ### A character that Unicode normalization changes
 

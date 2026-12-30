@@ -263,7 +263,7 @@ Activate, as NVDA's script (1862 to 1903) runs it:
 
 The click is a new kind of local `Blocking` work, which Core's shell does on Core's thread, since no program can hold it (books/dev/src/reference/adr/0007-the-rewrite.md, "How a feature's control flow is written"; `machinery/work.rs`), `Click(ClickAt)`, whose `ClickAt` holds the window and a point or none, and which reads the foreground and `IsChild` when it runs, so the foreground is judged when the click is made. It answers `NotInForeground`, `NoPoint` (in the foreground with no point: nothing done) or `Clicked`, after moving the pointer, clicking and moving it back as NVDA does (731 to 737) (Claude, 2026-12-09). The replay's `Io` answers it from the world, as every `Blocking` kind does.
 
-An object has a text interface when it has a text pattern or the edit field's behaviour (`Is::EditableText`): NVDA's test is `TextInfo != NVDAObjectTextInfo` (1529), which a UI Automation element meets by its pattern (`UIA/__init__.py` 1802 to 1814). This narrows [the pending entry](../parity/review.md) "Report current object pressed again" to MSAA windows NVDA reads through its display model, which Verbatim does not build; the build rewrites that entry.
+An object has a text interface when it has a text pattern or the edit field's behaviour (`Is::EditableText`): NVDA's test is `TextInfo != NVDAObjectTextInfo` (1529), which a UI Automation element meets by its pattern (`UIA/__init__.py` 1802 to 1814). The one difference left is MSAA windows NVDA reads through its display model, which waits for [the display model](../roadmap/display-model.md).
 
 ### Executor changes
 
@@ -456,7 +456,7 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 | The committed focus's snapshot and asked window | `navigator.rs` `found` | the focus's plan; a question's reader and window come from its thing (`machinery/thing.rs`) |
 | `details::node_set(ANNOUNCED_SET)` | `navigator.rs` | `Announced`, the announcement's set |
 | Every commit sets `Navigator::on_focus()` | `reduce.rs` 419 | `followed`, under `FollowFocus` |
-| A silent re-take keeps the navigator and drops a review range in the old node | `reduce.rs` 274 to 300 | no re-take: a repeated focus is dropped before any commit (`repeats` in `focus.rs`), and a re-attached focus's review starts unset (`ended`); the build rewrites [the pending entry](../parity/review.md) "Review after a silent re-take" |
+| A silent re-take keeps the navigator and drops a review range in the old node | `reduce.rs` 274 to 300 | no re-take: a repeated focus is dropped before any commit (`repeats` in `focus.rs`), and a re-attached focus's review starts unset (`ended`), where the review phase keeps its position ([review](../roadmap/review.md), "Verbatim's work") |
 | A controlled selection moves the navigator | `reduce.rs` 1285, `changes.rs` 509 | `moved`, called by the work of `docs/roadmap/focus.md`, "Selection in a list the focus controls" |
 | An outpost's end drops the navigator | `entries.rs` 888 to 895 | `ended`, giving `Unheld`; re-seeding from the focus is the work of `docs/roadmap/review.md`, "The review cursor on objects that no longer exist" |
 | Review's commands read the navigator and its text | `review_text.rs` 319 to 381 | the review row reads `core.navigator` |
