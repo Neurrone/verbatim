@@ -125,7 +125,7 @@ impl<'a> Rounds<'a> {
             // A path can lead back to where it began: the focus then stays.
             let node = match &self.asking {
                 Asking::Of { others, .. } => others.get(&to).cloned(),
-                Asking::Failed => None,
+                Asking::NoNode | Asking::Failed => None,
             };
             let Some(node) = node else {
                 return Ok(None);

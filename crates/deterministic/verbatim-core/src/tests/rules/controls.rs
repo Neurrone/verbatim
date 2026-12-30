@@ -2,9 +2,11 @@
 //! what they ask.
 
 use super::super::inputs::{self, answers};
+use super::super::{drain, msaa, saved};
 use super::turn::of_app;
 use super::*;
 use crate::features::{NameRead, ParentRead};
+use crate::machinery::reducer::CHECK;
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppFailure, Failure, ReaderOutpostTell, RequestNumber};
 
@@ -27,13 +29,21 @@ fn of_class(number: u64, class: &str) -> NodeRead {
 
 /// A module of rules on the program's elements, each its match and its action.
 fn module(rules: &[(&str, &str)]) -> Result<Module, String> {
+    module_with("uia", rules, "")
+}
+
+/// The same of rules on what is read through `backend`, with the text `more` after them.
+fn module_with(backend: &str, rules: &[(&str, &str)], more: &str) -> Result<Module, String> {
     let rules = rules.iter().enumerate().map(|(at, (matched, does))| {
         format!(
-            "[[control-rules]]\nid = \"rule-{at}\"\nbackend = \"uia\"\n\
+            "[[control-rules]]\nid = \"rule-{at}\"\nbackend = \"{backend}\"\n\
              [control-rules.match]\n{matched}\n[control-rules.action]\n{does}\n"
         )
     });
-    let text = format!("applications = [\"app40\"]\n{}", rules.collect::<String>());
+    let text = format!(
+        "applications = [\"app40\"]\n{}{more}",
+        rules.collect::<String>()
+    );
     let loaded = verbatim_extension_rules::load(&text, Origin::BuiltIn, &crate::Core::supported());
     loaded
         .map(|rules| rules.held().0)
@@ -47,12 +57,22 @@ fn begins(rig: &mut Rig, rules: &[(&str, &str)]) {
 /// The element 1, of the class "Key", is told as the focus and read below `above`, and
 /// found: what Core does then.
 fn focused(rig: &mut Rig, above: Vec<NodeRead>) -> Vec<String> {
-    inputs::focuses(rig, 1, 1).all();
-    let focus = inputs::committed_read(of_class(1, "Key"));
-    let steps = [focus, inputs::walk(above, ReaderCrossingWalkEnd::Exhausted)];
+    focused_on(rig, 1, above, ReaderCrossingWalkEnd::Exhausted)
+}
+
+/// The same of the element `number`, whose walk ended with `end`.
+fn focused_on(
+    rig: &mut Rig,
+    number: u64,
+    above: Vec<NodeRead>,
+    end: ReaderCrossingWalkEnd,
+) -> Vec<String> {
+    inputs::focuses(rig, number, 1).all();
+    let focus = inputs::committed_read(of_class(number, "Key"));
+    let steps = [focus, inputs::walk(above, end)];
     let heard = inputs::answered(steps.map(StepOutcome::Done));
     assert_eq!(rig.answer(Peer::Listener, heard).all(), ["ask 40 Read"]);
-    inputs::finds(rig, 1, 1).all()
+    inputs::finds(rig, number, 1).all()
 }
 
 /// What such a focus by itself does with `rules` in force.
@@ -70,7 +90,8 @@ fn said(did: &[String]) -> Vec<&str> {
         .collect()
 }
 
-/// The same, one that UI Automation has among its content, as what is announced must be.
+/// The element `number` of this class, one that UI Automation has among its content, as
+/// what is announced must be.
 fn content(number: u64, class: &str) -> NodeRead {
     telling(of_class(number, class), PropertyId::IsContent, Flag(true))
 }
@@ -241,6 +262,201 @@ fn the_rules_on_all_that_is_entered_ask_together() {
         "c1",
     ];
     assert_eq!(said(&did), named);
+}
+
+/// An ancestor that the next focus shares is neither asked nor said again, and keeps what
+/// the rules made of it.
+#[test]
+fn an_ancestor_that_the_next_focus_shares_stays_corrected() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let rule = (
+        "uia-class-name = \"Row\"\nprevious.name = \"Label\"",
+        "set.name = \"Ruled\"",
+    );
+    begins(&mut rig, &[rule]);
+    let row = rows().remove(0);
+    assert_eq!(focused(&mut rig, vec![row]), ["ask 40 Ancestors"]);
+    let did = answers_with(&mut rig, vec![found_above(2..3)]);
+    assert_eq!(did, ["ask 40 PathFrom"]);
+    let did = answers_with(&mut rig, vec![there(Some("Label"))]);
+    assert_eq!(said(&did), ["Ruled List", "c1"]);
+    let did = focused_on(&mut rig, 3, Vec::new(), ReaderCrossingWalkEnd::Before(1));
+    let asked = did.iter().filter(|line| line.starts_with("ask 40 "));
+    assert_eq!(asked.collect::<Vec<_>>(), ["ask 40 Follow"], "{did:?}");
+    assert_eq!(said(&did), ["c3"]);
+    let kept = saved::saved(&rig);
+    let corrected = r#"{"Is":"Ruled"}"#;
+    assert!(kept.as_str().contains(corrected), "{kept:?}");
+}
+
+/// Of two modules that change one property, the one of the higher layer has its way; of a
+/// text, it changes what the lower one left.
+#[test]
+fn the_module_of_the_higher_layer_has_its_way() {
+    let (named, tidied) = (
+        "set.name = \"&One\"",
+        "transform.name = \"strip-ampersand\"",
+    );
+    for (lower, higher, is) in [
+        ("set.role = \"button\"", "set.role = \"list\"", "c1 List"),
+        ("set.role = \"list\"", "set.role = \"button\"", "c1 Button"),
+        (named, tidied, "One"),
+        (tidied, named, "&One"),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let modules = [("lower", lower), ("upper", higher)].map(|(name, does)| {
+            let module = module(&[("uia-class-name = \"Key\"", does)]).expect("it loads");
+            let name = ModuleName::new(name).expect("a module's name");
+            (name, std::sync::Arc::new(module))
+        });
+        rig.read(|core| {
+            let begun = core.rules.begin(BTreeMap::from(modules));
+            begun.expect("a generation");
+        });
+        assert_eq!(said(&focused(&mut rig, Vec::new())), [is], "{lower}");
+    }
+}
+
+/// An MSAA object that gets the focus and one above it are corrected by what their reads
+/// told, with no request, each judged by its own ids.
+#[test]
+fn an_msaa_focus_and_what_it_enters_are_corrected() {
+    let (focus, above) = (msaa::client(3), msaa::client(0));
+    let rules = [
+        (
+            "window-class = \"Edit\"\nrole = \"list-item\"\nvalue.missing = true",
+            "set.role = \"icon\"",
+        ),
+        ("is-window-content = true", "set.name = \"Content\""),
+    ];
+    let mut rig = Rig::listening_with(&[APP]);
+    let mut module = module_with("msaa", &rules, "").expect("rules that load");
+    let rigs = super::super::rig::rigs_module();
+    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
+    module.window_rules.clone_from(rigs);
+    let generation = begin_module(&mut rig, module);
+    let tell = Box::new(win(EventKind::MsaaFocus, focus));
+    let did = rig.tells(FromListener::Event {
+        rules: generation,
+        tell,
+    });
+    assert_eq!(rig.pumped(did).all(), [drain::reads(&[9])]);
+    let window = fixtures::window_of_class(9, "Edit");
+    assert_eq!(rig.accepts([window]).all(), ["ask 40 Read"]);
+    let of_role = |read, role| {
+        let window = PropertyValue::RawWindow(fixtures::raw_window("Edit"));
+        let read = telling(of_app(read), PropertyId::RawWindow, window);
+        telling(read, PropertyId::Role, PropertyValue::Role(role))
+    };
+    let read = of_role(msaa::candidate(21, focus, true), Role::ListItem);
+    let did = msaa::answers(&mut rig, vec![Done::Read(read)]);
+    assert_eq!(did, [msaa::MSAA_READ]);
+    let above = of_role(msaa::object(30, above, false), Role::Group);
+    let above = inputs::walk(vec![above], ReaderCrossingWalkEnd::Exhausted);
+    let read = of_role(msaa::object(21, focus, true), Role::ListItem);
+    let did = msaa::answers(&mut rig, vec![inputs::committed_read(read), above]).all();
+    assert_eq!(said(&did), ["Content Group", "c21 Icon"], "{did:?}");
+    assert!(!did.iter().any(|line| line.starts_with("ask ")), "{did:?}");
+}
+
+/// Where a request of the rules has no answer at all, the controls are said once, as they
+/// were read, and nothing more is asked, of the focus or above it.
+#[test]
+fn a_request_with_no_answer_leaves_the_controls_as_they_were_read() {
+    let of = |class: &str| format!("uia-class-name = \"{class}\"\nprevious.missing = false");
+    let (key, row) = (of("Key"), of("Row"));
+    let does = "set.name = \"Ruled\"";
+    let ends: [fn(&mut Rig) -> Vec<String>; 3] = [
+        |rig| rig.answer(APP, Outcome::NotThere).all(),
+        |rig| rig.pass(verbatim_model::HANDLING_DEADLINE).all(),
+        |rig| rig.step(Input::PipeEnded(rig.generation(APP))).all(),
+    ];
+    for (rules, asks) in [
+        (vec![(&*key, does)], "ask 40 PathFrom"),
+        (vec![(&*row, does)], "ask 40 Ancestors"),
+        (vec![(&*key, does), (&*row, does)], "ask 40 Ancestors"),
+    ] {
+        for (at, end) in ends.iter().enumerate() {
+            let mut rig = Rig::listening_with(&[APP]);
+            begins(&mut rig, &rules);
+            assert_eq!(focused(&mut rig, vec![rows().remove(0)]), [asks]);
+            let did = end(&mut rig);
+            assert_eq!(said(&did), ["c2 List", "c1"], "{asks} {at}: {did:?}");
+            let more = ["Read", "Ancestors", "PathFrom"];
+            let asked = |line: &String| {
+                line.starts_with("ask 40") && more.iter().any(|it| line.contains(it))
+            };
+            assert!(!did.iter().any(asked), "{asks} {at}: {did:?}");
+            let logged = rig.decided();
+            let unjudged = logged
+                .iter()
+                .filter(|line| line.starts_with("rules unjudged"));
+            assert_eq!(unjudged.count(), 1, "{asks} {at}: {logged:?}");
+            let _ = rig.ended();
+        }
+    }
+}
+
+/// A rule that silences the focus and one that corrects it ask together, in one request.
+#[test]
+fn a_silence_and_a_correction_ask_together() {
+    let silent = "[[event-rules]]\nid = \"silent\"\nbackend = \"uia\"\n\
+                  [event-rules.match]\nkind = \"focus\"\nparent.automation-id = \"list\"\n\
+                  [event-rules.action]\nevent = \"silent\"\n";
+    let rule = (
+        "uia-class-name = \"Key\"\nprevious.missing = false",
+        "set.name = \"Ruled\"",
+    );
+    for (id, says) in [("list", None), ("other", Some("Ruled"))] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let module = module_with("uia", &[rule], silent).expect("rules that load");
+        begin_module(&mut rig, module);
+        assert_eq!(focused(&mut rig, Vec::new()), ["ask 40 PathFrom PathFrom"]);
+        let asked = rig.steps_asked.concat();
+        let parent = asked.find("AutomationId").expect("it is asked");
+        let previous = asked.find("Previous").expect("it is asked");
+        let id = PropertyValue::Text(id.to_owned());
+        let read = PropertyReads(vec![inputs::has(PropertyId::AutomationId, id)]);
+        let list = Done::PathFrom(ReaderPathAnswer::Node(inputs::identified(9, 9, read)));
+        let mut steps = vec![there(None), StepOutcome::Done(list)];
+        if parent < previous {
+            steps.reverse();
+        }
+        let did = answers_with(&mut rig, steps);
+        assert_eq!(said(&did), says.as_slice(), "{did:?}");
+        let silenced = says
+            .is_none()
+            .then_some("by test silent: left out of announcement");
+        assert_eq!(rig.decided(), silenced.as_slice());
+        assert_eq!(did.first().map(String::as_str), Some("ask 40 Follow"));
+    }
+}
+
+/// If the user leaves the program while the rules ask, of the focus, of what is above it
+/// or of a change, nothing of it is said.
+#[test]
+fn a_control_left_while_its_rules_ask_is_not_said() {
+    let does = "set.name = \"Ruled\"";
+    let leaves = |rig: &mut Rig, asks: &str| {
+        rig.decided();
+        rig.goes_to(&[3]);
+        let did = rig.pass(CHECK * 2).all();
+        assert_eq!(said(&did), [""; 0], "{asks}: {did:?}");
+        let logged = rig.decided().concat();
+        assert!(logged.contains("rules unjudged Left"), "{asks}: {logged}");
+    };
+    for (class, asks) in [("Key", "ask 40 PathFrom"), ("Row", "ask 40 Ancestors")] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let on = format!("uia-class-name = \"{class}\"\nprevious.missing = false");
+        begins(&mut rig, &[(&*on, does)]);
+        assert_eq!(focused(&mut rig, vec![rows().remove(0)]), [asks]);
+        leaves(&mut rig, asks);
+    }
+    let (mut rig, did) = focused_by(&[("name.prefix = \"n\"\nprevious.missing = false", does)]);
+    assert_eq!(said(&did), ["c1"]);
+    let watch = rig.last(APP);
+    assert_eq!(renamed_by(&mut rig, watch, "new"), ["ask 40 PathFrom"]);
+    leaves(&mut rig, "a change");
 }
 
 /// A control that the walk does not find, and one whose walk or question has no answer,

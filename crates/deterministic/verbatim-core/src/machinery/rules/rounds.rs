@@ -125,7 +125,9 @@ enum Asking {
         own: NodeRef,
         others: BTreeMap<ControlNumber, NodeRef>,
     },
-    /// No one: a request had no answer, or the control's node was not found.
+    /// No one: the control's node was not found.
+    NoNode,
+    /// No one any more: a request had no answer.
     Failed,
 }
 
@@ -481,7 +483,7 @@ impl<'a> Rounds<'a> {
             brought,
             table,
             own,
-            asking: own_node.clone().map_or(Asking::Failed, |own| Asking::Of {
+            asking: own_node.clone().map_or(Asking::NoNode, |own| Asking::Of {
                 own,
                 others: BTreeMap::new(),
             }),
@@ -588,7 +590,7 @@ impl<'a> Rounds<'a> {
         Self::ask_all(cx, vec![(&mut *self, asked)]).await?;
         Ok(match self.asking {
             Asking::Of { .. } => Put::Answered,
-            Asking::Failed => Put::NoAnswer,
+            Asking::NoNode | Asking::Failed => Put::NoAnswer,
         })
     }
 
@@ -678,17 +680,8 @@ impl<'a> Rounds<'a> {
                         }
                     }
                     Err(why) => {
-                        cx.note(Decision::RulesUnjudged(why));
-                        if why == Unanswered::Left {
-                            return Err(Left);
-                        }
-                        for (rounds, _) in &mut open {
-                            if let Asking::Of { own, .. } = &rounds.asking
-                                && own.object().of() == about.object().of()
-                            {
-                                rounds.asking = Asking::Failed;
-                            }
-                        }
+                        let rounds = open.iter_mut().map(|(rounds, _)| &mut **rounds);
+                        Self::unanswered(cx, why, &about, rounds)?;
                         break;
                     }
                 }
@@ -698,6 +691,31 @@ impl<'a> Rounds<'a> {
             if matches!(rounds.asking, Asking::Of { .. }) {
                 // What no control told is unreadable.
                 rounds.table.round(asked, |_, _| {});
+            }
+        }
+        Ok(())
+    }
+
+    /// A request to the outpost of `about` had no answer, for `why`: the rules of `all`
+    /// ask nothing more of that one, or the job ends as the user left.
+    fn unanswered<'r>(
+        cx: &Cx,
+        why: Unanswered,
+        about: &NodeRef,
+        all: impl Iterator<Item = &'r mut Self>,
+    ) -> Result<(), Left>
+    where
+        'a: 'r,
+    {
+        cx.note(Decision::RulesUnjudged(why));
+        if why == Unanswered::Left {
+            return Err(Left);
+        }
+        for rounds in all {
+            if let Asking::Of { own, .. } = &rounds.asking
+                && own.object().of() == about.object().of()
+            {
+                rounds.asking = Asking::Failed;
             }
         }
         Ok(())
