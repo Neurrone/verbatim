@@ -73,6 +73,11 @@ Dickson chose on 2026-12-30 that these repetitions stay, since each is rare or c
 - Core's faults for tests, which each place that carries one names.
 - The mixer's store, where a sound is added, started, dropped and released in separate places.
 - The number, trace and deadline of a request, in `RequestHead`, `Ask` and `Ping`.
+- The names of the recording's levels, in `verbatim-protocol` and `verbatim-scenario`.
+- A sample window, in the tests of the matcher and of the protocol.
+- What a UI Automation event brings, in a fact's row and in `UIA_CACHED`; a test compares them for the texts.
+
+These kinds of change stay above about 5 product files, and within 15 in all where the whole was counted, since each file holds a part that is its crate's own (Dickson, 2026-12-30): a request to Core, 7 and the files of the facts it brings; a step that reads text, 7; a behaviour that holds something of the focus, 8; an action of a scenario with its request to the test agent, 8; an event new to the protocol, about 9, by reading alone. The first fact of a control that is a number takes about 8, and makes the list that later ones join.
 
 ## Verification
 
