@@ -207,8 +207,8 @@ logs `host request` and `host audio` with each trace id.
   `not read`, with the failure; or `not asked`, for the level of an ancestor, which
   Core does not ask. A property that the control does not have is left out; a fact of its
   window or API that it does not have is `none`. The
-  facts are these, as Core last read them: the role, name, value (left out for an item of
-  File Explorer, whose value Core does not keep), states, description, level and position,
+  facts are these, as Core last read them: the role, name, value, states, description,
+  level and position,
   the window's class as the rules have it and as Windows gives
   it, its control id, and by API the automation id, class name, framework and
   control type, or the attributes. The class as the rules have it is by the rules

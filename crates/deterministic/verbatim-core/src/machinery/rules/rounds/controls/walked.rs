@@ -58,8 +58,9 @@ impl<'a> OnWalk<'a> {
         }
     }
 
-    /// What each of `controls` is, in their order. None asks for anything unless a rule needs what the walk did not read to be judged of
-    /// it. Rules left open as a request has no answer do nothing.
+    /// What each of `controls` is, in their order. None asks for anything unless a rule
+    /// needs what the walk did not read to be judged of it. Rules left open as a request
+    /// has no answer do nothing.
     pub(in crate::machinery) async fn judged(
         &mut self,
         cx: &mut Cx,
