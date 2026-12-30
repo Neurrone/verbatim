@@ -973,12 +973,7 @@ async fn version_of(cx: &mut Cx, about: &NodeRef) -> Result<Option<ProgramVersio
     let subject = Subject::<MsaaNodeRef>::window(window.handle);
     let read = cx.ask(about, Read::<VersionRead>::of(subject)).await?;
     match read.version() {
-        Ok(None) => Ok(None),
-        // The reader writes what it read as a version, so any other text is malformed.
-        Ok(Some(text)) => match ProgramVersion::written(text) {
-            Some(version) => Ok(Some(version)),
-            None => Err(NotRead::Unanswered(Unanswered::Malformed)),
-        },
+        Ok(version) => Ok(version.cloned()),
         Err(why) => Err(NotRead::Step(StepFailed::Failed(Failure::Call(why)))),
     }
 }

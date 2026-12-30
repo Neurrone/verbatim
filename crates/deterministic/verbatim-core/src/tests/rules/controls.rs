@@ -789,11 +789,18 @@ fn a_rule_puts_one_kind_of_editable_text_in_place_of_the_other() {
     }
 }
 
+/// The version `text` as a reader's answer carries it, which its message refuses for a
+/// text that is none.
+pub(super) fn version(text: &str) -> Result<PropertyValue, serde_json::Error> {
+    serde_json::from_value(serde_json::json!({ "Version": text }))
+}
+
 /// The version of a program is asked of a window of it, once for all that a focus enters,
 /// and kept. A read that failed is neither a version nor its absence, and the next focus
 /// asks again.
 #[test]
 fn the_version_of_a_program_is_asked_once_and_kept() {
+    assert!(version("not one").is_err());
     let rules = [
         (
             "uia-class-name = [\"Key\", \"Row\"]\napplication-version.at-least = \"16\"",
@@ -804,22 +811,26 @@ fn the_version_of_a_program_is_asked_once_and_kept() {
             "set.name = \"None\"",
         ),
     ];
-    let version = |value| {
+    let told = |value| {
         let id = PropertyId::ApplicationVersion;
         let read = fixtures::msaa_read(50, 1, PropertyReads(vec![PropertyRead { id, value }]));
         vec![StepOutcome::Done(Done::Read(read))]
     };
-    let text = |text: &str| Ok(Some(PropertyValue::Text(text.to_owned())));
+    let version = |text| Ok(Some(version(text).unwrap()));
+    let text = PropertyValue::Text("16.2".to_owned());
     for (value, first, next, logged) in [
-        (text("16.2"), ["New List", "New"], Some("New"), None),
-        (text("15.9"), ["c2 List", "c1"], Some("c3"), None),
-        (Ok(None), ["c2 List", "None"], Some("None"), None),
-        (Err(AppFailure::Unreadable), ["c2 List", "c1"], None, None),
+        (version("16.2"), ["New List", "New"], Some("New"), &[][..]),
+        (version("15.9"), ["c2 List", "c1"], Some("c3"), &[]),
+        (Ok(None), ["c2 List", "None"], Some("None"), &[]),
+        (Err(AppFailure::Unreadable), ["c2 List", "c1"], None, &[]),
         (
-            text("not one"),
+            Ok(Some(text)),
             ["c2 List", "c1"],
             None,
-            Some("rules unjudged Malformed"),
+            &[
+                "malformed 40.1 Some(Properties)",
+                "rules unjudged Malformed",
+            ],
         ),
     ] {
         let mut rig = Rig::listening_with(&[APP]);
@@ -830,9 +841,9 @@ fn the_version_of_a_program_is_asked_once_and_kept() {
         assert_eq!(did, ["ask 40 Read"], "{value:?}");
         let asked = rig.steps_asked.concat();
         assert!(asked.contains("ApplicationVersion"), "{asked}");
-        let did = answers_with(&mut rig, version(value.clone()));
+        let did = answers_with(&mut rig, told(value.clone()));
         assert_eq!(said(&did), first, "{value:?}");
-        assert_eq!(rig.decided(), logged.as_slice());
+        assert_eq!(rig.decided(), logged);
         let did = focused_on(&mut rig, 3, Vec::new(), ReaderCrossingWalkEnd::Before(1));
         match next {
             Some(next) => assert_eq!(said(&did), [next], "{value:?}"),

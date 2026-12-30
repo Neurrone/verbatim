@@ -124,6 +124,8 @@ pub enum ValueKind {
     RawWindow,
     /// The [`HeaderText`]s of a cell.
     HeaderTexts,
+    /// A [`ProgramVersion`](crate::ProgramVersion).
+    Version,
 }
 
 impl ValueKind {

@@ -678,9 +678,7 @@ fn read_window<P: Apis>(
                 return Err(unreadable);
             };
             match platform.version(run)? {
-                Answer::Is(version) => {
-                    version.map(|version| PropertyValue::Text(version.to_string()))
-                }
+                Answer::Is(version) => version.map(PropertyValue::Version),
                 Answer::Unreadable => return Err(unreadable),
             }
         }

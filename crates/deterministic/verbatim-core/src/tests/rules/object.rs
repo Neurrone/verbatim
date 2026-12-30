@@ -123,7 +123,7 @@ fn a_rule_on_a_focus_waits_for_the_version_of_its_program() {
         "role = \"document\"\napplication-version.at-least = \"16\"",
     )];
     assert_eq!(tried(&rules, Role::Button, true).1, TAKEN);
-    let version = |text: &str| Ok(Some(PropertyValue::Text(text.to_owned())));
+    let version = |text| Ok(Some(super::controls::version(text).unwrap()));
     for (value, taken, lines) in [
         (version("16.1"), &[][..], &REFUSED[..]),
         (version("15"), &TAKEN, &[]),

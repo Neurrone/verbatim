@@ -15,17 +15,16 @@ fn of_window(window: Subject<NodeRef>) -> Option<PropertyValue> {
     values(&outcome).pop().flatten()
 }
 
-/// File Explorer has a version, which Core can read again.
+/// File Explorer has a version.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
     let version = of_window(Taskbar::find().subject(Api::Msaa));
-    let Some(PropertyValue::Text(version)) = version else {
+    let Some(PropertyValue::Version(version)) = version else {
         panic!("{version:?}");
     };
     let least = ProgramVersion::written("6").expect("a version");
-    let read = ProgramVersion::written(&version);
-    assert!(read.is_some_and(|read| read > least), "{version}");
+    assert!(version > least, "{version}");
 }
 
 /// mockapp has none, whichever interface its window answers.

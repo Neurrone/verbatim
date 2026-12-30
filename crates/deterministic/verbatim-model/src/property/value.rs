@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use super::ValueKind;
 use crate::objects::{HeldIds, Probe, RuntimeId};
 use crate::window::RawWindow;
-use crate::{CellPosition, LiveSetting, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
+use crate::{
+    CellPosition, LiveSetting, Pid, ProgramVersion, Rect, Role, StateSet, TableCounts, WindowHandle,
+};
 
 /// A number a property reads as a double, such as a range value: always
 /// finite, since a message holds no other (JSON writes one as `null`). Two
@@ -166,6 +168,8 @@ pub enum PropertyValue {
     RawWindow(RawWindow),
     /// What each of a cell's headers has for a text.
     HeaderTexts(Vec<HeaderText>),
+    /// A program's version.
+    Version(ProgramVersion),
 }
 
 impl PropertyValue {
@@ -193,6 +197,7 @@ impl PropertyValue {
             Self::Attributes(_) => ValueKind::Attributes,
             Self::RawWindow(_) => ValueKind::RawWindow,
             Self::HeaderTexts(_) => ValueKind::HeaderTexts,
+            Self::Version(_) => ValueKind::Version,
         }
     }
 }

@@ -218,11 +218,9 @@ impl MsaaRow {
         match self {
             Self::Text(_)
             | Self::OfWindow(
-                WindowRead::Class
-                | WindowRead::ParentClass
-                | WindowRead::TopLevelClass
-                | WindowRead::ProgramVersion,
+                WindowRead::Class | WindowRead::ParentClass | WindowRead::TopLevelClass,
             ) => ValueKind::Text,
+            Self::OfWindow(WindowRead::ProgramVersion) => ValueKind::Version,
             Self::OfWindow(WindowRead::Raw) => ValueKind::RawWindow,
             Self::Location => ValueKind::Rect,
             Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
