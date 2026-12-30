@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use verbatim_extension_rules::{
-    Action, EventWord, Fact, Judged as _, Judges, Moment, OnEvent, Used,
+    Action, ControlKey, EventWord, Fact, Judged as _, Judges, Moment, OnEvent, Used,
 };
 use verbatim_model::Backend;
 use verbatim_model::objects::{CHILDID_SELF, objid};
@@ -161,8 +161,43 @@ const fn source(used: Used, at: Moment) -> Source {
             )
             | Used::Pattern(Pattern::Value | Pattern::Selection | Pattern::Table) => Source::Never,
         },
-        // The first two are a reader's, which `supported` has beside this.
-        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => Source::Never,
+        Moment::ControlRead(_) => match used {
+            Used::Fact(
+                Fact::WindowClass
+                | Fact::RawWindowClass
+                | Fact::ParentWindowClass
+                | Fact::TopLevelWindowClass,
+            ) => Source::Window,
+            Used::Fact(Fact::Further(fact)) => match fact.told_by() {
+                ToldBy::Window => Source::Window,
+                ToldBy::Windows => Source::Rules,
+                ToldBy::Program => Source::Never,
+            },
+            Used::Fact(
+                Fact::Text(_)
+                | Fact::Role
+                | Fact::States
+                | Fact::ControlType
+                | Fact::Supports
+                | Fact::ChildCount
+                | Fact::Attributes
+                | Fact::Flag(ControlFlag::IsWindowContent),
+            )
+            | Used::Pattern(Pattern::Text)
+            | Used::Relative(_)
+            | Used::CurrentFocus => Source::Object,
+            // An event's, a rename's, and the raw presentation, which nothing asks for yet.
+            Used::Fact(
+                Fact::Kind
+                | Fact::Event(_)
+                | Fact::Presentation
+                | Fact::UnwrappedWindowClass
+                | Fact::Focus(_),
+            )
+            | Used::Pattern(Pattern::Value | Pattern::Selection | Pattern::Table) => Source::Never,
+        },
+        // These are a reader's, which `supported` has beside this.
+        Moment::Early(_) | Moment::BackendChosen => Source::Never,
     }
 }
 
@@ -337,7 +372,15 @@ const fn done(does: OnEvent, at: Moment) -> Option<Does> {
 const fn acts(does: Action, at: Moment) -> bool {
     match does {
         Action::Event(does) => done(does, at).is_some(),
-        Action::Window(_) | Action::Control(_) => false,
+        // A behaviour is none that `has` answers for yet.
+        Action::Control(does) => {
+            matches!(at, Moment::ControlRead(_))
+                && !matches!(
+                    does,
+                    ControlKey::AddBehaviours | ControlKey::RemoveBehaviours
+                )
+        }
+        Action::Window(_) => false,
     }
 }
 

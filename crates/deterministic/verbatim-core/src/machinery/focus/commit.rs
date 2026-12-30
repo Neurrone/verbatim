@@ -30,13 +30,14 @@ use crate::machinery::links::Watcher;
 use crate::machinery::object::Control;
 use crate::machinery::queue::SharedTurn;
 use crate::machinery::queue::last_focus::Started;
-use crate::machinery::reducer::{Decision, NotKept, Shared};
+use crate::machinery::reducer::{ByRule, Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::rules::Generation;
+use crate::machinery::rules::rounds::{AskedAt, Left, corrections, gained};
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::settings::AppName;
 use crate::machinery::tickets::Ticket;
-use crate::machinery::what::{Entered, Gained};
+use crate::machinery::what::{Entered, Gained, Silence};
 use crate::objects::behaviours::Behaviours;
 
 /// What a commit writes.
@@ -153,6 +154,27 @@ impl Commit {
                 .collect(),
             ..self
         }
+    }
+
+    /// What the rules make of the focus and of each ancestor walked is kept with each;
+    /// answers the rule that leaves out the focus's own announcement, if one does.
+    ///
+    /// # Errors
+    ///
+    /// That the user left the program, which stopped answering.
+    pub(super) async fn correct(&mut self, cx: &mut Cx) -> Result<Option<(ByRule, Silence)>, Left> {
+        let (made, silenced) = gained(cx, &self.focus).await?;
+        self.focus.control.corrections = made;
+        let below = self.focus.node().cloned();
+        for (control, kept) in &mut self.walked {
+            let at = match (&*kept, &below) {
+                (Kept::Node(node), _) => AskedAt::Node(node.clone()),
+                (Kept::Unkept, Some(below)) => AskedAt::Above(below.clone()),
+                (Kept::Unkept, None) => AskedAt::Nowhere,
+            };
+            control.corrections = corrections(cx, control, at).await?;
+        }
+        Ok(silenced)
     }
 
     /// The commit, each control that is an MSAA menu item knowing what is above

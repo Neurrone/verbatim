@@ -22,9 +22,10 @@ use crate::features::{FocusRead, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::named::ChangedProperty;
+use crate::machinery::rules::rounds::Corrections;
 use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::{Announce, Gained, On, kept_behaviours, reported};
-use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
+use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT};
 
 /// Why an object is spoken, which picks the properties said and cached
 /// (NVDA's `OutputReason`, `controlTypes/outputReason.py` 9 to 31). A reason
@@ -131,6 +132,11 @@ pub struct Presented {
     /// `NVDAObjects/IAccessible/ia2Web.py` 226 to 234, and `_get_roleText`,
     /// `NVDAObjects/__init__.py` 503 to 511).
     landmark: Option<Landmark>,
+    /// What a rule says it is there for, in place of what
+    /// [`presentation`] works out.
+    presentation: Option<presentation::Presentation>,
+    /// Whether a rule has it announced as the focus enters it, whatever it is there for.
+    announced_as_container: Option<bool>,
 }
 
 /// The landmark of a control with `role`, of the ARIA roles its attributes
@@ -146,15 +152,14 @@ impl Presented {
     /// What `read`, with what its place `placed` read, presents of a
     /// control with `behaviours`: what was read, described by `text` when it is
     /// a dialog whose text is its description, with each behaviour's
-    /// overrides ([`PRESENT`]), then the node rules. A control whose
+    /// overrides ([`PRESENT`]), then what the rules make of it. A control whose
     /// behaviours are unread is presented with no override.
-    #[must_use]
-    pub fn of(
+    pub(crate) fn of(
         read: &FocusRead,
         text: Option<&str>,
         placed: &Placed,
         behaviours: Judged,
-        rules: &Rules<'_>,
+        corrections: &Corrections,
     ) -> Self {
         let mut presented = Self::read(read, placed);
         if let Some(text) = text {
@@ -163,7 +168,7 @@ impl Presented {
         if let Some(behaviours) = behaviours.known() {
             behaviours::present_by(&mut presented, behaviours, PRESENT);
         }
-        rules.present(&mut presented);
+        corrections.correct(&mut presented);
         presented
     }
 
@@ -191,6 +196,8 @@ impl Presented {
                 .ia2_attributes()
                 .or_empty()
                 .and_then(|attributes| landmark(read.role().or_empty().copied(), attributes)),
+            presentation: None,
+            announced_as_container: None,
         }
     }
 
@@ -245,11 +252,35 @@ impl Presented {
     }
 
     /// Overrides its description.
-    fn set_description(&mut self, description: Option<String>) {
+    pub(crate) fn set_description(&mut self, description: Option<String>) {
         match description {
             Some(description) => self.plain.insert(Plain::Description, description),
             None => self.plain.remove(&Plain::Description),
         };
+    }
+
+    /// Overrides its level.
+    pub(crate) const fn set_level(&mut self, level: u32) {
+        self.level = Some(level);
+    }
+
+    /// Leaves out its position.
+    pub(crate) const fn clear_position(&mut self) {
+        self.position = None;
+    }
+
+    /// Overrides what it is there for.
+    pub(crate) const fn set_presentation(&mut self, is: verbatim_rule_types::Presentation) {
+        use presentation::Presentation::{Content, Layout};
+        self.presentation = Some(match is {
+            verbatim_rule_types::Presentation::Layout => Layout,
+            verbatim_rule_types::Presentation::Content => Content,
+        });
+    }
+
+    /// Overrides whether it is announced as the focus enters it.
+    pub(crate) const fn set_announced_as_container(&mut self, is: bool) {
+        self.announced_as_container = Some(is);
     }
 
     /// Applies a hook's `rewrite`, for this announcement only.
@@ -272,8 +303,7 @@ impl Presented {
     }
 }
 
-/// A hook's changes to an event's properties, or a node rule's to a
-/// control's.
+/// A hook's changes to an event's properties.
 #[derive(Clone, Debug)]
 pub struct Rewrite {
     name: Change<Option<String>>,

@@ -31,6 +31,7 @@ use super::failure::{GaveUp, OrEmpty as _};
 use super::focus::{Focus, Place};
 use super::named::ChangedProperty;
 use super::rules::Generation;
+use super::rules::rounds::{AskedAt, Corrections, corrections};
 use super::settings::AppName;
 use super::what::On;
 use crate::core::Core;
@@ -60,6 +61,10 @@ pub(crate) struct Control {
     /// commit, and each property since by the last change that told it whose read
     /// did not fail ([`Focus::read_again`]).
     pub(in crate::machinery) read: FocusRead,
+    /// What the rules make of `read`, written with it in one step, and kept until its
+    /// next read, though the rules in force change before. An ancestor that a new focus
+    /// shares keeps its own.
+    pub(in crate::machinery) corrections: Corrections,
     /// Its text, for a dialog whose description was last read as blank or could
     /// not be read ([`Undescribed`]). While held it is what the dialog is
     /// described by, whatever description `read` holds: that one may be from
@@ -129,6 +134,7 @@ impl Control {
             lasting: Lasting::read_in(found.window),
             unported_text: is_unported_text(api, &read, behaviours),
             read,
+            corrections: Corrections::NONE,
             text: None,
             placed,
             composed: Composed::new(behaviours),
@@ -146,6 +152,22 @@ impl Control {
         Self {
             composed: Composed::new(behaviours::of(&chosen_from, &Rules::loaded())),
             ..self
+        }
+    }
+
+    /// The same control, reading as `read` now, all else of it as it is held.
+    pub(in crate::machinery) fn reading(&self, read: FocusRead) -> Self {
+        Self {
+            identity: self.identity.clone(),
+            lasting: self.lasting.clone(),
+            read,
+            corrections: self.corrections.clone(),
+            text: self.text.clone(),
+            placed: self.placed.clone(),
+            cell: self.cell,
+            class: self.class.clone(),
+            composed: self.composed.clone(),
+            unported_text: self.unported_text,
         }
     }
 
@@ -247,7 +269,7 @@ impl Control {
     /// dialog described by one, is `text`.
     fn presented_as(&self, read: &FocusRead, text: Option<&str>) -> Presented {
         let behaviours = Judged::chosen(self.behaviours());
-        Presented::of(read, text, &self.placed, behaviours, &Rules::loaded())
+        Presented::of(read, text, &self.placed, behaviours, &self.corrections)
     }
 }
 
@@ -288,7 +310,7 @@ async fn correct(cx: &mut Cx, control: &mut Control, node: Option<NodeRef>) -> R
 ///
 /// A dialog with no description of its own has its whole text walked for one.
 pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented, Judged)>, GaveUp> {
-    let Some((mut control, node)) = uncorrected(cx, on).await? else {
+    let Some((mut control, node)) = ruled(cx, on).await? else {
         return Ok(None);
     };
     let kept = on
@@ -323,7 +345,7 @@ pub(in crate::machinery) async fn presented_after(
     changed: ChangedProperty,
 ) -> Result<Option<(Presented, Judged)>, GaveUp> {
     let Some(at) = on.ancestry_entry() else {
-        let Some((mut control, node)) = uncorrected(cx, on).await? else {
+        let Some((mut control, node)) = ruled(cx, on).await? else {
             return Ok(None);
         };
         if changed == ChangedProperty::Description {
@@ -351,7 +373,7 @@ pub(in crate::machinery) async fn presented_after(
                 .await?
                 .into_fields();
             let states = caught(api, now.states)?;
-            write(cx, &at, |read| {
+            write(cx, (&at, &node), |read| {
                 read.states = states;
                 // By which they are said. A UI Automation element whose role
                 // could not be read keeps the one it had, as NVDA keeps the
@@ -360,17 +382,18 @@ pub(in crate::machinery) async fn presented_after(
                 if now.role.is_ok() || api != NodeApi::Uia {
                     read.role = now.role;
                 }
-            })?
+            })
+            .await?
         }
         ChangedProperty::Name => {
             let now = cx.one_of(&node, Read::<NameRead>::of).await?.into_fields();
-            write(cx, &at, |read| read.name = now.name)?
+            write(cx, (&at, &node), |read| read.name = now.name).await?
         }
         ChangedProperty::Value => {
             let now = cx.one_of(&node, Read::<ValueRead>::of).await?.into_fields();
             let class = now.class_name.or_empty();
             let value = caught(api, uia::value_of(api, class.as_deref(), now.value))?;
-            write(cx, &at, |read| read.value = value)?
+            write(cx, (&at, &node), |read| read.value = value).await?
         }
         ChangedProperty::Description => {
             let now = cx
@@ -378,7 +401,7 @@ pub(in crate::machinery) async fn presented_after(
                 .await?
                 .into_fields();
             let answered = now.description.is_ok();
-            let told = write(cx, &at, |read| read.description = now.description)?;
+            let told = write(cx, (&at, &node), |read| read.description = now.description).await?;
             if answered {
                 write_text(cx, &at, None)?;
             }
@@ -414,18 +437,23 @@ pub(in crate::machinery) async fn presented_after(
 }
 
 /// Writes what the ancestry entry `at` names reads as now, `now` changing what
-/// it last read as, into the focus's record, its one owner, and answers it
-/// ([`Focus::read_again`]).
+/// it last read as, into the focus's record, its one owner, in one step with what the
+/// rules in force make of it, and answers it ([`Focus::write`]).
 ///
 /// # Errors
 ///
-/// [`Unanswered::NotThere`] once its commit is no longer held.
-fn write(
+/// [`Unanswered::NotThere`] once its commit is no longer held, and
+/// [`Unanswered::Left`] where the user left the program while a rule asked it.
+async fn write(
     cx: &mut Cx,
-    at: &AsOf<Focus, Place>,
+    (at, node): (&AsOf<Focus, Place>, &ControlRef),
     now: impl FnOnce(&mut FocusReadFields),
 ) -> Result<FocusRead, Unanswered> {
-    cx.with(true, |shared| shared.core.focus.read_again(at, now))
+    let read = cx.with(false, |shared| shared.core.focus.read_again(at, now));
+    let mut read = read.ok_or(Unanswered::NotThere)?;
+    let asked = AskedAt::Node(node.node().clone());
+    read.control.corrections = corrections(cx, &read.control, asked).await?;
+    cx.with(true, |shared| shared.core.focus.write(at, read))
         .ok_or(Unanswered::NotThere)
 }
 
@@ -478,6 +506,16 @@ pub(in crate::machinery) fn behaviours_at(
     at: &AsOf<Focus, Place>,
 ) -> Option<Behaviours> {
     Some(core.focus.entry(at)?.control().behaviours())
+}
+
+/// [`uncorrected`], with what the rules make of it.
+async fn ruled(cx: &mut Cx, on: &On) -> Result<Option<(Control, Option<NodeRef>)>, GaveUp> {
+    let Some((mut control, node)) = uncorrected(cx, on).await? else {
+        return Ok(None);
+    };
+    let at = node.clone().map_or(AskedAt::Nowhere, AskedAt::Node);
+    control.corrections = corrections(cx, &control, at).await?;
+    Ok(Some((control, node)))
 }
 
 /// One read of the control `on` names, with its node when a job holds it, and

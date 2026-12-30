@@ -46,11 +46,14 @@ use crate::machinery::what::Silence;
 use crate::objects::behaviours::UiaFacts;
 
 mod changes;
+mod controls;
 mod gaining;
 
 use crate::machinery::failure::GaveUp;
 pub(in crate::machinery) use changes::{OfChange, refused_change};
-pub(in crate::machinery) use gaining::{redirected, silenced};
+pub(crate) use controls::Corrections;
+pub(in crate::machinery) use controls::{AskedAt, corrections};
+pub(in crate::machinery) use gaining::{gained, redirected};
 
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
 /// menu start, or a UI Automation focus.
@@ -157,6 +160,15 @@ enum Trying<'a> {
     Core(RuleOn<'a>),
     /// A refusal in the listener's form.
     Listener(ForPrograms<EarlyRefusal>),
+}
+
+impl Trying<'_> {
+    fn judged(&self, judge: &Judge<'_>, own: ControlNumber, on: &Happened) -> Outcome<()> {
+        match self {
+            Self::Core(rule) => judge.event(own, &rule.rule.rule, on),
+            Self::Listener(each) => judge.early(own, &each.rule.rule, on),
+        }
+    }
 }
 
 /// Which rules are tried together, which all do the same.
@@ -520,9 +532,8 @@ impl<'a> Rounds<'a> {
     /// The first of the rules that `wanted` names that matches.
     async fn matching(&mut self, cx: &mut Cx, wanted: Wanted) -> Result<Option<ByRule>, Left> {
         let rules = self.tried(wanted);
-        let judged = |judge: &Judge<'_>, own, happened: &Happened, rule: &Trying<'a>| match rule {
-            Trying::Core(on) => judge.event(own, &on.rule.rule, happened),
-            Trying::Listener(each) => judge.early(own, &each.rule.rule, happened),
+        let judged = |judge: &Judge<'_>, own, happened: &Happened, rule: &Trying<'a>| {
+            rule.judged(judge, own, happened)
         };
         let Some((rule, ())) = self.first(cx, &rules, judged).await? else {
             return Ok(None);
@@ -562,15 +573,24 @@ impl<'a> Rounds<'a> {
             let Some(asked) = open else {
                 return Ok(None);
             };
-            if self.tell_window(&asked) {
-                continue;
-            }
-            if self.ask(cx, &asked).await? == Put::NoAnswer {
+            if self.answer(cx, asked).await? == Put::NoAnswer {
                 return Ok(None);
             }
+        }
+    }
+
+    /// Answers `asked` by what is known of the window, and only where that is nothing by
+    /// a request.
+    async fn answer(&mut self, cx: &mut Cx, asked: Questions) -> Result<Put, Left> {
+        if self.tell_window(&asked) {
+            return Ok(Put::Answered);
+        }
+        let put = self.ask(cx, &asked).await?;
+        if put == Put::Answered {
             // What no control told is unreadable.
             self.table.round(asked, |_, _| {});
         }
+        Ok(put)
     }
 
     /// Answers what is asked of the object's window from its facts, or from what

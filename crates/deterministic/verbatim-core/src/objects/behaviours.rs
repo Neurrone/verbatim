@@ -18,7 +18,7 @@ use verbatim_rule_matcher::SeenClass;
 
 use super::iaccessible::web;
 use super::{iaccessible, uia, window};
-use crate::features::announcement::{Presented, Rewrite};
+use crate::features::announcement::Presented;
 use crate::features::{FocusRead, own_program};
 use crate::machinery::failure::OrEmpty as _;
 
@@ -168,7 +168,7 @@ impl FromIterator<Is> for Behaviours {
 /// A focus-ancestry control's behaviours, with the facts of each behaviour that
 /// keeps any, made once at the commit that brings the control into the
 /// ancestry. A behaviour with facts is present exactly when its facts are.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Composed {
     /// The behaviours that keep no facts; written only by [`Composed::new`].
     plain: Behaviours,
@@ -178,7 +178,7 @@ pub struct Composed {
 /// What an edit field keeps: its feature's facts, which [`Composed::edit`]
 /// lends. It keeps none of its own yet: its presence is what the hook's view
 /// reads (`features::focus_text`).
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct EditFacts {}
 
 impl Composed {
@@ -698,24 +698,20 @@ impl BehaviourRule {
 }
 
 /// The rules of the modules loaded for a control's program that change what
-/// it is: each layer's `behaviours` rule and node rules, lowest layer first.
+/// it is: each layer's `behaviours` rule, lowest layer first.
 #[derive(Debug)]
 pub struct Rules<'a> {
     behaviours: &'a [BehaviourRule],
-    nodes: &'a [Rewrite],
 }
 
 impl<'a> Rules<'a> {
     /// No rule.
-    pub const NONE: Rules<'static> = Rules {
-        behaviours: &[],
-        nodes: &[],
-    };
+    pub const NONE: Rules<'static> = Rules { behaviours: &[] };
 
-    /// The `behaviours` rules and node rules given, lowest layer first.
+    /// The `behaviours` rules given, lowest layer first.
     #[must_use]
-    pub const fn new(behaviours: &'a [BehaviourRule], nodes: &'a [Rewrite]) -> Self {
-        Self { behaviours, nodes }
+    pub const fn new(behaviours: &'a [BehaviourRule]) -> Self {
+        Self { behaviours }
     }
 
     /// The rules in force.
@@ -734,13 +730,6 @@ impl<'a> Rules<'a> {
             rule.add.iter().for_each(|is| set.add(is));
             set
         })
-    }
-
-    /// Applies the node rules to `presented`, the lowest layer first.
-    pub(crate) fn present(&self, presented: &mut Presented) {
-        for rule in self.nodes {
-            presented.rewrite(rule.clone());
-        }
     }
 }
 

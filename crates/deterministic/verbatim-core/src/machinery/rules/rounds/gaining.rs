@@ -11,11 +11,13 @@ use verbatim_rule_types::{FocusKind, Text, UiaPlainKind};
 
 use super::super::source::{Does, done_on};
 use super::{
-    Asking, Brought, FocusRounds, Left, Rounds, Wanted, element_told, msaa_found, msaa_kind,
+    Asking, Brought, Corrections, FocusRounds, Left, Rounds, Wanted, element_told, msaa_found,
+    msaa_kind,
 };
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::NewFocus;
+use crate::machinery::object::Control;
 use crate::machinery::reducer::ByRule;
 use crate::machinery::rules::Generation;
 use crate::machinery::what::Silence;
@@ -43,27 +45,34 @@ pub(in crate::machinery) async fn redirected(
     }
 }
 
-/// The rule that leaves out the announcement of `focus`, the control that the focus goes
-/// to, with how much it leaves out.
+/// What the rules make of `focus`, the control that the focus goes to, and the rule that
+/// leaves out its announcement, with how much it leaves out. A request that the first
+/// makes asks for the second too.
 ///
 /// The rules that leave out the more are asked first, since theirs stands where both match.
-pub(in crate::machinery) async fn silenced(
+pub(in crate::machinery) async fn gained(
     cx: &mut Cx,
     focus: &NewFocus,
-) -> Result<Option<(ByRule, Silence)>, Left> {
+) -> Result<(Corrections, Option<(ByRule, Silence)>), Left> {
     let by = in_force(cx);
     let Some(mut rounds) = Rounds::of_focus(cx, &by, focus) else {
-        return Ok(None);
+        return Ok((Corrections::NONE, None));
     };
-    for silence in [Silence::Everywhere, Silence::InSpeech] {
+    let silences = [Silence::Everywhere, Silence::InSpeech];
+    let beside = silences.map(Wanted::Silence).into_iter();
+    let beside: Vec<_> = beside.flat_map(|wanted| rounds.tried(wanted)).collect();
+    let corrections = rounds
+        .corrections(cx, focus.control().api(), &beside, None)
+        .await?;
+    for silence in silences {
         if let Some(by) = rounds.matching(cx, Wanted::Silence(silence)).await? {
-            return Ok(Some((by, silence)));
+            return Ok((corrections, Some((by, silence))));
         }
     }
-    Ok(None)
+    Ok((corrections, None))
 }
 
-fn in_force(cx: &Cx) -> Arc<Generation> {
+pub(super) fn in_force(cx: &Cx) -> Arc<Generation> {
     cx.with(false, |shared| Arc::clone(shared.core.rules.newest()))
 }
 
@@ -71,8 +80,19 @@ impl<'a> Rounds<'a> {
     /// The rules of `by` on `focus`, told what its read gave; `None` for NVDA's plain
     /// window, which no event names.
     fn of_focus(cx: &Cx, by: &'a Generation, focus: &'a NewFocus) -> Option<Self> {
-        let (node, kind) = (focus.node().cloned(), focus.kind());
-        let focus = focus.control();
+        let node = focus.node().cloned();
+        Self::of_control(cx, by, focus.control(), focus.kind(), node)
+    }
+
+    /// The same of any control as it was read, at `node`. No event is about one: a rule on
+    /// a control names nothing that an event carries, so it is judged as a focus on it.
+    pub(super) fn of_control(
+        cx: &Cx,
+        by: &'a Generation,
+        focus: &'a Control,
+        kind: FocusKind,
+        node: Option<NodeRef>,
+    ) -> Option<Self> {
         let api = focus.api();
         let happened = match (api, kind) {
             (NodeApi::Window, _) => return None,

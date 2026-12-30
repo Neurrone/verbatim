@@ -11,7 +11,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::object::{self, Described};
 use crate::machinery::reducer::{Decision, Ruled};
-use crate::machinery::rules::rounds::{Left, silenced};
+use crate::machinery::rules::rounds::Left;
 use crate::machinery::what::{Announce, Carried, Gained, On};
 use crate::objects::behaviours::{Behaviours, Judged};
 
@@ -39,8 +39,8 @@ pub(super) enum Ran {
 /// that rule, and one that gives the focus away, once, as the focus is committed. Where the user leaves the program while that is
 /// asked, nothing is committed or said.
 pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<Ran, Left> {
-    let (commit, redirected) = focused.corrected(cx);
-    let silenced = silenced(cx, &commit.focus).await?;
+    let (mut commit, redirected) = focused.corrected(cx);
+    let silenced = commit.correct(cx).await?;
     let is_silent = silenced.is_some();
     let cells = Cells::of(&commit);
     let cells = if is_silent {

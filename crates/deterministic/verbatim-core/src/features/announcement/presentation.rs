@@ -64,6 +64,9 @@ pub(crate) enum Presentation {
 // TODO(port): the settings once the settings file carries them; and a
 // `roleText` of a page's own (`roledescription`).
 pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation {
+    if let Some(ruled) = presented.presentation {
+        return ruled;
+    }
     if presented.states.contains(State::Invisible) {
         return Presentation::Unavailable;
     }
@@ -129,8 +132,11 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
 }
 
 /// NVDA's `isPresentableFocusAncestor`, with MSAA's overrides
-/// ([`iaccessible::presentable`]).
+/// ([`iaccessible::presentable`]), and a rule's before them all.
 pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
+    if let Some(ruled) = presented.announced_as_container {
+        return ruled;
+    }
     if let Shape::Object {
         at,
         system_menu,

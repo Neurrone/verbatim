@@ -8,9 +8,10 @@ use super::{
     BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, Through, UiaFacts,
     needs_by, present_by,
 };
-use crate::features::announcement::{Change, Presented, Rewrite};
+use crate::features::announcement::Presented;
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::rules::Generation;
+use crate::machinery::rules::rounds::Corrections;
 
 fn set(behaviours: &[Is]) -> Behaviours {
     behaviours.iter().copied().collect()
@@ -77,13 +78,13 @@ fn each_layers_rule_removes_then_adds_and_the_highest_layer_wins() {
     let built_in = BehaviourRule::new(set(&[Is::EditableText]), set(&[Is::TreeViewItem]));
     let installed = BehaviourRule::new(set(&[Is::TreeViewItem]), set(&[Is::EditableText]));
     let one = [built_in];
-    let removes_and_adds = Rules::new(&one, &[]);
+    let removes_and_adds = Rules::new(&one);
     assert_eq!(
         removes_and_adds.apply(set(&[Is::EditableText])),
         set(&[Is::TreeViewItem])
     );
     let two = [built_in, installed];
-    let both = Rules::new(&two, &[]);
+    let both = Rules::new(&two);
     assert_eq!(
         both.apply(set(&[Is::EditableText])),
         set(&[Is::EditableText])
@@ -112,7 +113,7 @@ fn a_base_a_rule_removed_comes_back_with_a_behaviour_that_needs_it() {
         set(&[Is::TreeViewItem]),
         Behaviours::NONE,
     )];
-    let removed = Rules::new(&rule, &[]);
+    let removed = Rules::new(&rule);
     let left = removed.apply(set(&[Is::EditableText, Is::TreeViewItem]));
     assert_eq!(left, set(&[Is::EditableText]));
     assert_eq!(
@@ -261,26 +262,20 @@ fn a_later_override_wins_and_the_node_rules_apply_last() {
     // The desktop's own override names it; a node rule, applied after
     // it, sets the value.
     let desktop = Judged::chosen(set(&[Is::Desktop]));
-    let presented = Presented::of(&read, None, &Placed::TOLD, desktop, &Rules::NONE);
+    let presented = Presented::of(&read, None, &Placed::TOLD, desktop, &Corrections::NONE);
     let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
     assert_eq!(
         (presented.name(), presented.value()),
         (Some(&name), Some("2"))
     );
-    let named = Change::To(Some("level 2".to_owned()));
-    let rule = Rewrite::new(Change::Keep, named, Change::Keep, Change::Keep);
-    let rules = [rule];
+    // A control whose behaviours are unread is presented as read.
     let presented = Presented::of(
         &read,
         None,
         &Placed::TOLD,
-        desktop,
-        &Rules::new(&[], &rules),
+        Judged::UNREAD,
+        &Corrections::NONE,
     );
-    assert_eq!(presented.name(), Some(&name));
-    assert_eq!(presented.value(), Some("level 2"));
-    // A control whose behaviours are unread is presented as read.
-    let presented = Presented::of(&read, None, &Placed::TOLD, Judged::UNREAD, &Rules::NONE);
     assert_eq!(
         (presented.role(), presented.value()),
         (Some(Role::MenuItem), Some("2"))
