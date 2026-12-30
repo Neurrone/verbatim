@@ -24,12 +24,13 @@ use verbatim_rule_matcher::{
     Question, Questions, Table, Told,
 };
 use verbatim_rule_types::{
-    ControlFlag, FocusFlag, ModuleName, MsaaKind, Origin, ProgramName, RuleId, Text, window_facts,
+    ControlFlag, ControlType, FocusFlag, ModuleName, MsaaKind, Origin, ProgramName, RuleId, Text,
+    window_facts,
 };
 
 use super::Generation;
 use super::request::{Asked, Learned, Told as Learnt, is_focused, property};
-use super::source::{control_type, further, of_window, on_focus_read, waits_for_object};
+use super::source::{further, of_window, on_focus_read, waits_for_object};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
@@ -430,7 +431,7 @@ impl<'a> Rounds<'a> {
                 let PropertyValue::Integer(number) = value? else {
                     return None;
                 };
-                Told::ControlType(Answer::Is(control_type(*number)?))
+                Told::ControlType(Answer::Is(ControlType::numbered(*number)?))
             }
             Ask::Supports(pattern) => Told::Supports(pattern, Answer::Is(is_true)),
             // An element with a window of its own.

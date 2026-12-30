@@ -528,7 +528,9 @@ impl Generation {
                 let PropertyValue::Integer(number) = value(PropertyId::ControlType)?? else {
                     return None;
                 };
-                Some(Told::ControlType(Answer::Is(control_type(*number)?)))
+                Some(Told::ControlType(Answer::Is(ControlType::numbered(
+                    *number,
+                )?)))
             }
             Ask::Supports(Pattern::Text) => {
                 let has = value(PropertyId::HasTextPattern)? == Some(&PropertyValue::Flag(true));
@@ -559,32 +561,5 @@ impl Generation {
             | Ask::Focus(_)
             | Ask::Supports(Pattern::Value | Pattern::Selection | Pattern::Table) => None,
         }
-    }
-}
-
-/// The control type of this number: UI Automation numbers them one after another in
-/// the order of the list
-/// (<https://learn.microsoft.com/windows/win32/winauto/uiauto-controltype-ids>).
-pub(super) fn control_type(number: i32) -> Option<ControlType> {
-    const FIRST: i32 = 50_000;
-    let place = usize::try_from(number.checked_sub(FIRST)?).ok()?;
-    ControlType::ALL.get(place).copied()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_control_type_is_the_one_of_its_number() {
-        let of = [49_999, 50_000, 50_004, 50_032, 50_040, 50_041].map(control_type);
-        let named = [
-            ControlType::Button,
-            ControlType::Edit,
-            ControlType::Window,
-            ControlType::AppBar,
-        ];
-        let [button, edit, window, last] = named.map(Some);
-        assert_eq!(of, [None, button, edit, window, last, None]);
     }
 }
