@@ -136,6 +136,12 @@ impl RuledControl {
         self.kind.changed_by().chain(corrected).collect()
     }
 
+    /// Whether it is a dialog whose text may be said for its description: not where a rule
+    /// says or clears that.
+    pub(in crate::machinery) fn may_be_described_by_its_text(&self) -> bool {
+        self.behaviours().has(Is::Dialog) && !self.corrections.say_the_description()
+    }
+
     /// Writes the text of the dialog it is, which no rule is judged by.
     pub(in crate::machinery) fn set_text(&mut self, text: Option<String>) {
         self.control.text = text;
@@ -212,6 +218,23 @@ fn tidied(text: &str, how: Transform) -> String {
 impl Corrections {
     const fn none() -> Self {
         Self(Vec::new())
+    }
+
+    /// Whether they say the description themselves, whatever it was before them.
+    fn say_the_description(&self) -> bool {
+        self.0.iter().any(|each| match &each.makes {
+            Makes::Text(SpokenText::Description, made) => match made {
+                TextMade::Is(_) | TextMade::Nothing => true,
+                TextMade::Tidied(_) => false,
+            },
+            Makes::Text(SpokenText::Name | SpokenText::Value, _)
+            | Makes::Role(_)
+            | Makes::State(..)
+            | Makes::Presentation(_)
+            | Makes::Level(_)
+            | Makes::AnnouncedAsContainer(_)
+            | Makes::NoPosition => false,
+        })
     }
 
     /// Changes `presented`, what the application said with its behaviours' overrides.

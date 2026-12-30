@@ -24,7 +24,6 @@ use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
 use crate::machinery::rules::rounds::RuledControl;
 use crate::machinery::thing::Thing;
 use crate::machinery::what::On;
-use crate::objects::behaviours::Is;
 
 /// A dialog with no description of its own, whose text is its description,
 /// NVDA's `Dialog` (`NVDAObjects/behaviors.py` 184 to 189): what its text is
@@ -38,7 +37,7 @@ pub(in crate::machinery) struct Undescribed {
 
 impl Undescribed {
     /// `control`, held as `held`, when it reads as `read`; `None` for one that is
-    /// no dialog, or has a description.
+    /// no dialog, or has a description, of its own or a rule's.
     pub(in crate::machinery) fn of(
         control: &RuledControl,
         read: &FocusRead,
@@ -46,7 +45,7 @@ impl Undescribed {
     ) -> Option<Self> {
         let own = read.description().or_empty();
         let blank = own.is_none_or(|own| own.trim().is_empty());
-        (blank && control.behaviours().has(Is::Dialog)).then(|| Self {
+        (blank && control.may_be_described_by_its_text()).then(|| Self {
             control: held,
             automation_id: control.automation_id().map(str::to_owned),
         })

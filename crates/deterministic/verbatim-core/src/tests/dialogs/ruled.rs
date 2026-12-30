@@ -58,6 +58,30 @@ fn a_frame_that_a_rule_makes_a_dialog_is_not_announced() {
     assert_eq!(client.last().map(String::as_str), Some("ask 40 Subtree"));
 }
 
+/// A dialog whose description a rule clears or gives, as `netui-page-has-no-description`
+/// clears a page's, is one still, whose text is not walked for: it would not be said. One
+/// that a rule only tidies is described by it.
+#[test]
+fn a_dialog_whose_description_a_rule_says_is_not_walked_for_its_text() {
+    let walked = "ask 40 Read Subtree";
+    for (does, last) in [
+        ("clear = \"description\"", "say c1"),
+        ("set.description = \"Ruled\"", "say c1"),
+        ("transform.description = \"strip-ampersand\"", walked),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        begins(&mut rig, &[("uia-class-name = \"Row\"", does)]);
+        let role = PropertyValue::Role(Role::PropertyPage);
+        let page = telling(content(2, "Row"), PropertyId::Role, role);
+        let did = focused(&mut rig, vec![page]);
+        assert_eq!(
+            did.last().map(String::as_str),
+            Some(last),
+            "{does}: {did:?}"
+        );
+    }
+}
+
 /// A container of the focus is in the text of the dialog around it what the rules make of
 /// it: one made a dialog, as `delphi-tab-sheet` makes a sheet, ends that text and is said
 /// with its own; one that is no dialog by a rule, as `aria-dialog-has-no-text` makes a

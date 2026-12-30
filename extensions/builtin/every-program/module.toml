@@ -554,7 +554,8 @@ role = "pane"
 set.role = "property-page"
 add-behaviours = "dialog"
 
-# IAccessible/msOffice.py 217 to 218; its map entry also makes it a dialog, whose value NVDA drops. Hear: not every text on the page.
+# IAccessible/msOffice.py 217 to 218. Hear: not every text on the page. It is a dialog still, by its role
+# (IAccessible/__init__.py 2849), so with the focus in it the text of a dialog around it ends.
 # Unverified: Office is not installed where this was written.
 [[control-rules]]
 id = "netui-page-has-no-description"
@@ -563,8 +564,7 @@ backend = "msaa"
 window-class = "NetUIHWND"
 role = "property-page"
 [control-rules.action]
-clear = ["description", "value"]
-remove-behaviours = "dialog"
+clear = "description"
 
 # IAccessible/__init__.py 2373. Hear: "dialog" and its text.
 # Unverified: Office is not installed where this was written.
