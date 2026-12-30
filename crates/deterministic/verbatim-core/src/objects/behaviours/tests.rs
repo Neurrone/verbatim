@@ -140,16 +140,43 @@ fn a_composed_control_has_exactly_the_behaviours_chosen() {
     for is in Is::ALL {
         let composed = Composed::new(set(&[is]));
         for other in Is::ALL {
-            assert_eq!(composed.has(other), other == is, "{is:?} has {other:?}");
+            let is_base = (is, other) == (Is::SelectionDetected, Is::EditableText);
+            let has = other == is || is_base;
+            assert_eq!(composed.has(other), has, "{is:?} has {other:?}");
         }
         assert_eq!(composed.behaviours(), set(&[is]));
-        assert_eq!(composed.edit().is_some(), is == Is::EditableText);
+        let is_edit = matches!(is, Is::EditableText | Is::SelectionDetected);
+        assert_eq!(composed.edit().is_some(), is_edit);
     }
     assert_eq!(Composed::new(set(&Is::ALL)).behaviours(), set(&Is::ALL));
     assert_eq!(
         Composed::new(Behaviours::NONE).behaviours(),
         Behaviours::NONE
     );
+}
+
+/// A control is of one kind of text: the last chosen, but that an edit field that tells
+/// its selection stays one. Two kinds saved together are refused.
+#[test]
+fn a_control_is_of_one_kind_of_text() {
+    use Is::{EditableText, SelectionDetected, UnportedText};
+    for (chosen, has) in [
+        ([EditableText, UnportedText], &[UnportedText][..]),
+        ([UnportedText, EditableText], &[EditableText]),
+        (
+            [SelectionDetected, EditableText],
+            &[EditableText, SelectionDetected],
+        ),
+    ] {
+        let set = set(&chosen);
+        assert_eq!(set.iter().collect::<Vec<_>>(), has, "{chosen:?}");
+        assert_eq!(Behaviours::try_from(u64::from(set)), Ok(set), "{chosen:?}");
+    }
+    let bits = |of: &[Is]| of.iter().fold(0, |bits, is| bits | is.bit());
+    for refused in [&[EditableText, UnportedText][..], &[SelectionDetected]] {
+        assert!(Behaviours::try_from(bits(refused)).is_err(), "{refused:?}");
+    }
+    assert!(Behaviours::try_from(1 << 63).is_err());
 }
 
 #[test]

@@ -79,7 +79,7 @@ pub(super) fn entry(number: u64, said: bool, focus: bool) -> EntryFields {
         ),
         text: None,
         placed: if focus { FOCUS_PLACED } else { ENTERED_PLACED }.to_owned(),
-        composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
+        composed: "Composed { text: None, others: Others(0) }".to_owned(),
         reported,
     }
 }
@@ -100,7 +100,7 @@ pub(super) fn fixture_entry() -> EntryFields {
         read: format!("{:?}", FocusRead::new(FocusReadFields::unread())),
         text: None,
         placed: FOCUS_PLACED.to_owned(),
-        composed: "Composed { plain: Behaviours(0), edit: None }".to_owned(),
+        composed: "Composed { text: None, others: Others(0) }".to_owned(),
         reported: NEVER_SAID.to_owned(),
     }
 }

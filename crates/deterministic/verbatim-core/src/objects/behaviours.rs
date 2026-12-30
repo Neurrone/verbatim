@@ -27,7 +27,7 @@ use crate::machinery::failure::OrEmpty as _;
 macro_rules! behaviours {
     ($($(#[$doc:meta])* $is:ident = $number:literal,)+) => {
         /// A behaviour, by its number in Core's saved form. A new one is placed
-        /// in [`Is::needs`] and in [`Composed::has`], for which the compiler
+        /// in [`Is::needs`] and in `Is::half`, for which the compiler
         /// asks, and in [`choose`]; one that a rule may name has its word in
         /// [`Is::named`].
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,11 +109,13 @@ behaviours! {
 }
 
 impl Is {
-    /// The behaviours this one brings, as an NVDA class brings its bases.
+    /// The behaviours this one brings, as an NVDA class brings its bases. That a kind of
+    /// text has another for its base is said by `Text::is`.
     #[must_use]
     pub const fn needs(self) -> &'static [Self] {
         match self {
             Self::EditableText
+            | Self::SelectionDetected
             | Self::UnportedText
             | Self::TreeViewItem
             | Self::ProgressBar
@@ -123,7 +125,6 @@ impl Is {
             | Self::PageObject
             | Self::SuggestionItem
             | Self::OwnMenu => &[],
-            Self::SelectionDetected => &[Self::EditableText],
             Self::ChromiumToggleButton | Self::Region | Self::Switch => &[Self::PageObject],
         }
     }
@@ -148,7 +149,27 @@ impl Is {
         Some(NamedBehaviour { word, is })
     }
 
-    /// Its bit in a [`Behaviours`]: its number where it is declared.
+    /// Which half of a [`Behaviours`] holds it.
+    const fn half(self) -> Half {
+        match self {
+            Self::UnportedText => Half::Text(Text::Unported),
+            Self::EditableText => Half::Text(Text::Edit(())),
+            Self::SelectionDetected => Half::Text(Text::DetectedEdit(())),
+            Self::TreeViewItem
+            | Self::ProgressBar
+            | Self::Desktop
+            | Self::Dialog
+            | Self::GenericClient
+            | Self::ChromiumToggleButton
+            | Self::PageObject
+            | Self::Region
+            | Self::Switch
+            | Self::SuggestionItem
+            | Self::OwnMenu => Half::Other(self.bit()),
+        }
+    }
+
+    /// Its bit, in [`Others`] and in what is saved: its number where it is declared.
     #[expect(
         clippy::as_conversions,
         reason = "a variant's number has no other conversion"
@@ -192,34 +213,104 @@ impl From<NamedBehaviour> for Behaviour {
     }
 }
 
+/// The kind of text that a control is, of which it is one at most, with the facts `F`
+/// that an edit field keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Text<F = ()> {
+    /// [`Is::UnportedText`].
+    Unported,
+    /// [`Is::EditableText`] alone.
+    Edit(F),
+    /// The same and [`Is::SelectionDetected`], whose class has the other for a base.
+    DetectedEdit(F),
+}
+
+impl<F> Text<F> {
+    /// Whether it is `kind`. An edit field that tells its selection is an edit field.
+    const fn is(&self, kind: Text) -> bool {
+        match kind {
+            Text::Unported => matches!(self, Self::Unported),
+            Text::Edit(()) => matches!(self, Self::Edit(_) | Self::DetectedEdit(_)),
+            Text::DetectedEdit(()) => matches!(self, Self::DetectedEdit(_)),
+        }
+    }
+}
+
+/// Which half of a [`Behaviours`] holds a behaviour.
+enum Half {
+    /// It is a kind of text.
+    Text(Text),
+    /// It is none, and this is its bit in [`Others`].
+    Other(u64),
+}
+
+/// The behaviours that are no kind of text, each by its [`Is::bit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Others(u64);
+
 /// A set of behaviours: what [`choose`] answers and the rules on a control
-/// change.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Behaviours(u64);
+/// change. Saved as the bits of all it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "u64", into = "u64")]
+pub struct Behaviours {
+    text: Option<Text>,
+    others: Others,
+}
 
 impl Behaviours {
     /// No behaviour.
-    pub const NONE: Self = Self(0);
+    pub const NONE: Self = Self {
+        text: None,
+        others: Others(0),
+    };
 
     /// Whether `is` is in the set.
     #[must_use]
     pub const fn has(self, is: Is) -> bool {
-        self.0 & is.bit() != 0
+        match (is.half(), self.text) {
+            (Half::Text(kind), Some(text)) => text.is(kind),
+            (Half::Text(_), None) => false,
+            (Half::Other(bit), _) => self.others.0 & bit != 0,
+        }
     }
 
-    /// Adds `is`.
+    /// Adds `is`. A kind of text takes the place of another, but that an edit field that
+    /// tells its selection stays one.
     pub const fn add(&mut self, is: Is) {
-        self.0 |= is.bit();
+        match is.half() {
+            Half::Text(_) if self.has(is) => {}
+            Half::Text(kind) => self.text = Some(kind),
+            Half::Other(bit) => self.others.0 |= bit,
+        }
     }
 
-    /// Removes `is`.
+    /// Removes `is`. The kinds of text are one to this, so any takes away the one there.
     pub const fn remove(&mut self, is: Is) {
-        self.0 &= !is.bit();
+        match is.half() {
+            Half::Text(_) => self.text = None,
+            Half::Other(bit) => self.others.0 &= !bit,
+        }
     }
 
     /// The behaviours in the set, in [`Is::ALL`]'s order.
     pub fn iter(self) -> impl Iterator<Item = Is> {
         Is::ALL.into_iter().filter(move |is| self.has(*is))
+    }
+}
+
+impl From<Behaviours> for u64 {
+    fn from(set: Behaviours) -> Self {
+        set.iter().fold(0, |bits, is| bits | is.bit())
+    }
+}
+
+impl TryFrom<u64> for Behaviours {
+    type Error = &'static str;
+    fn try_from(bits: u64) -> Result<Self, Self::Error> {
+        let named = Is::ALL.into_iter().filter(|is| bits & is.bit() != 0);
+        let set: Self = named.collect();
+        let is_whole = u64::from(set) == bits;
+        is_whole.then_some(set).ok_or("no set of behaviours")
     }
 }
 
@@ -234,62 +325,60 @@ impl FromIterator<Is> for Behaviours {
 /// A focus-ancestry control's behaviours, with the facts of each behaviour that
 /// keeps any, made once at the commit that brings the control into the
 /// ancestry. A behaviour with facts is present exactly when its facts are.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Composed {
-    /// The behaviours that keep no facts; written only by [`Composed::new`].
-    plain: Behaviours,
-    edit: Option<EditFacts>,
+    text: Option<Text<EditFacts>>,
+    /// Those that are no kind of text, which keep no facts.
+    others: Others,
 }
 
 /// What an edit field keeps: its feature's facts, which [`Composed::edit`]
 /// lends. It keeps none of its own yet: its presence is what the hook's view
 /// reads (`features::focus_text`).
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug)]
 pub struct EditFacts {}
 
 impl Composed {
     /// The behaviours `chosen`, with the facts of each that keeps any.
     #[must_use]
     pub fn new(chosen: Behaviours) -> Self {
-        let mut plain = chosen;
-        plain.remove(Is::EditableText);
-        Self {
-            plain,
-            edit: chosen.has(Is::EditableText).then_some(EditFacts {}),
-        }
+        let Behaviours { text, others } = chosen;
+        let text = text.map(|text| match text {
+            Text::Unported => Text::Unported,
+            Text::Edit(()) => Text::Edit(EditFacts {}),
+            Text::DetectedEdit(()) => Text::DetectedEdit(EditFacts {}),
+        });
+        Self { text, others }
     }
 
     /// Whether the control has `is`.
     #[must_use]
     pub const fn has(&self, is: Is) -> bool {
-        match is {
-            Is::EditableText => self.edit.is_some(),
-            Is::SelectionDetected
-            | Is::UnportedText
-            | Is::TreeViewItem
-            | Is::ProgressBar
-            | Is::Desktop
-            | Is::Dialog
-            | Is::GenericClient
-            | Is::ChromiumToggleButton
-            | Is::PageObject
-            | Is::Region
-            | Is::Switch
-            | Is::SuggestionItem
-            | Is::OwnMenu => self.plain.has(is),
-        }
+        self.behaviours().has(is)
     }
 
     /// Its behaviours, as a set.
     #[must_use]
-    pub fn behaviours(&self) -> Behaviours {
-        Is::ALL.into_iter().filter(|is| self.has(*is)).collect()
+    pub const fn behaviours(&self) -> Behaviours {
+        let text = match &self.text {
+            None => None,
+            Some(Text::Unported) => Some(Text::Unported),
+            Some(Text::Edit(_)) => Some(Text::Edit(())),
+            Some(Text::DetectedEdit(_)) => Some(Text::DetectedEdit(())),
+        };
+        Behaviours {
+            text,
+            others: self.others,
+        }
     }
 
     /// An edit field's facts, when it is one.
     #[must_use]
     pub const fn edit(&self) -> Option<&EditFacts> {
-        self.edit.as_ref()
+        match &self.text {
+            Some(Text::Edit(facts) | Text::DetectedEdit(facts)) => Some(facts),
+            Some(Text::Unported) | None => None,
+        }
     }
 }
 
@@ -742,24 +831,18 @@ const fn is_dialog(role: Option<Role>) -> bool {
 
 /// `chosen`, as the rules' `changes` have it, in their order, and then with what each
 /// behaviour needs: one that a rule took away comes back with another that needs it, as
-/// a class that an NVDA module leaves out is still there as another's base. The kinds of
-/// editable text count as one, one that is no edit field here yet among them, so a change
-/// of either replaces or takes away all.
+/// a class that an NVDA module leaves out is still there as another's base. An added kind
+/// of text takes the place of the one there, whichever that is.
 pub(crate) fn changed(
     chosen: Behaviours,
     changes: impl Iterator<Item = (Is, Change)>,
 ) -> Behaviours {
-    const TEXTS: [Is; 3] = [Is::EditableText, Is::SelectionDetected, Is::UnportedText];
     let mut set = chosen;
     for (is, change) in changes {
-        if TEXTS.contains(&is) {
-            for text in TEXTS {
-                set.remove(text);
-            }
-        }
+        set.remove(is);
         match change {
             Change::Add => set.add(is),
-            Change::Remove => set.remove(is),
+            Change::Remove => {}
         }
     }
     needs(set)

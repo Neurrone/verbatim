@@ -36,7 +36,6 @@ pub(super) fn choose_client(window_class: Option<&str>, chosen: &mut Behaviours)
         // `Edit`, `RichEdit`, `RichEdit20` and `RichEdit50`, each an
         // `EditableTextWithAutoSelectDetection` (`window/edit.py` 1037 to
         // 1113).
-        chosen.add(Is::EditableText);
         chosen.add(Is::SelectionDetected);
     }
 }
