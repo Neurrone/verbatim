@@ -34,7 +34,7 @@ use verbatim_protocol::peer::plan::{Completed, completion, focus_of, of_msaa_eve
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::{CrossingWalkEnd, HeardWalkEnd};
-use verbatim_protocol::peer::{AppFailure, NoAnswer, NotRead, Unanswered};
+use verbatim_protocol::peer::{AppFailure, NoAnswer, NotRead, StepFailed, Unanswered};
 use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, Token};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef};
 
@@ -460,7 +460,9 @@ fn completed_walk(
                     }));
                     ancestry.end
                 }
-                Err(_) => lacks_parent,
+                Err(StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_)) => {
+                    lacks_parent
+                }
             };
             let focus = completed
                 .focus
