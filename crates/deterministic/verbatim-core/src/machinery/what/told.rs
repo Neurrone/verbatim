@@ -17,7 +17,7 @@ use crate::machinery::failure::OrEmpty;
 use crate::machinery::kinds::{Facts, Runs};
 use crate::machinery::named::{ChangedProperty, Named, nvda_events};
 use crate::machinery::rules::ProgramRules;
-use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
+use crate::objects::behaviours::{self, ClassRead, Judged, UiaFacts};
 
 /// What a tell's kind becomes.
 #[derive(Debug)]
@@ -111,8 +111,7 @@ fn told_presented(cx: &Cx, event: &Event<On>) -> Option<(Presented, Judged)> {
     if let Some(kept) = kept(cx, event.object().ancestry_entry()) {
         return Some(kept);
     }
-    let rules = Rules::loaded();
-    let behaviours = chosen_told(event.window(), event.cached(), seen_by(event), &rules)?;
+    let behaviours = chosen_told(event.window(), event.cached(), seen_by(event))?;
     let read = role_told(event.cached());
     let presented = Presented::told(&read, behaviours);
     Some((presented, behaviours))
@@ -122,14 +121,8 @@ fn told_presented(cx: &Cx, event: &Event<On>) -> Option<(Presented, Judged)> {
 /// about: a focus-ancestry entry's, kept since its commit, or any other's,
 /// chosen from the values its tell carries; `None` as [`chosen_told`].
 pub(super) fn told_behaviours(cx: &Cx, event: &Event<On>) -> Option<Judged> {
-    kept_behaviours(cx, event.object().ancestry_entry()).or_else(|| {
-        chosen_told(
-            event.window(),
-            event.cached(),
-            seen_by(event),
-            &Rules::loaded(),
-        )
-    })
+    kept_behaviours(cx, event.object().ancestry_entry())
+        .or_else(|| chosen_told(event.window(), event.cached(), seen_by(event)))
 }
 
 /// The behaviours of a control outside the focus ancestry, chosen from the
@@ -144,7 +137,6 @@ pub(crate) fn chosen_told(
     window: &TellWindow,
     told: &Cached,
     seen_by: ProgramRules<'_>,
-    rules: &Rules<'_>,
 ) -> Option<Judged> {
     let window_class = match window {
         Ok(Some(facts)) => seen_by.seen(KnownWindow::Read(&facts.window.raw)),
@@ -154,7 +146,7 @@ pub(crate) fn chosen_told(
         }
     };
     match class_cached(window_class, told) {
-        Ok(class) => Some(Judged::chosen(behaviours::of(&class, rules))),
+        Ok(class) => Some(Judged::chosen(behaviours::of(&class))),
         Err(Unclassed::Uncached) => Some(Judged::UNREAD),
         Err(Unclassed::Failed) => None,
     }

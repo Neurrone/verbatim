@@ -5,8 +5,7 @@ use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::NodeApi;
 
 use super::{
-    BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, Through, UiaFacts,
-    needs_by, present_by,
+    Behaviours, ClassRead, Composed, Is, Judged, Override, Through, UiaFacts, needs_by, present_by,
 };
 use crate::features::announcement::Presented;
 use crate::features::{FocusRead, FocusReadFields, Placed};
@@ -60,7 +59,7 @@ fn text_that_can_be_selected_takes_the_caret_keys_whatever_its_role() {
     let of = |role, pattern, can_be| {
         let mut class = class(role, "Chrome_RenderWidgetHostHWND", pattern);
         class.facts = class.facts.with_text_selection(can_be);
-        super::of(&class, &Rules::NONE)
+        super::of(&class)
     };
     assert_eq!(of(Role::StaticText, Some(true), Some(true)), edit);
     assert_eq!(
@@ -73,29 +72,7 @@ fn text_that_can_be_selected_takes_the_caret_keys_whatever_its_role() {
 }
 
 #[test]
-fn each_layers_rule_removes_then_adds_and_the_highest_layer_wins() {
-    let built_in = BehaviourRule::new(set(&[Is::EditableText]), set(&[Is::TreeViewItem]));
-    let installed = BehaviourRule::new(set(&[Is::TreeViewItem]), set(&[Is::EditableText]));
-    let one = [built_in];
-    let removes_and_adds = Rules::new(&one);
-    assert_eq!(
-        removes_and_adds.apply(set(&[Is::EditableText])),
-        set(&[Is::TreeViewItem])
-    );
-    let two = [built_in, installed];
-    let both = Rules::new(&two);
-    assert_eq!(
-        both.apply(set(&[Is::EditableText])),
-        set(&[Is::EditableText])
-    );
-    assert_eq!(
-        Rules::NONE.apply(set(&[Is::TreeViewItem])),
-        set(&[Is::TreeViewItem])
-    );
-}
-
-#[test]
-fn a_base_a_rule_removed_comes_back_with_a_behaviour_that_needs_it() {
+fn a_behaviour_brings_all_that_it_needs() {
     // A table in which a tree view item is a kind of edit field, and
     // that brings a tree view item in turn: the needs are followed
     // until nothing more is added.
@@ -108,15 +85,8 @@ fn a_base_a_rule_removed_comes_back_with_a_behaviour_that_needs_it() {
             &[]
         }
     }
-    let rule = [BehaviourRule::new(
-        set(&[Is::TreeViewItem]),
-        Behaviours::NONE,
-    )];
-    let removed = Rules::new(&rule);
-    let left = removed.apply(set(&[Is::EditableText, Is::TreeViewItem]));
-    assert_eq!(left, set(&[Is::EditableText]));
     assert_eq!(
-        needs_by(left, needs),
+        needs_by(set(&[Is::EditableText]), needs),
         set(&[Is::EditableText, Is::TreeViewItem])
     );
     assert_eq!(needs_by(Behaviours::NONE, needs), Behaviours::NONE);

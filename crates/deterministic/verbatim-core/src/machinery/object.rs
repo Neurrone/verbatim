@@ -40,9 +40,7 @@ use crate::features::{
     AncestryRead, ControlRead, DescriptionRead, FailedReads, FocusRead, FocusReadFields, NameRead,
     ParentRead, Placed, StatesRead, ValueRead,
 };
-use crate::objects::behaviours::{
-    self, Behaviours, ClassFacts, ClassRead, Composed, Is, Judged, Rules,
-};
+use crate::objects::behaviours::{self, Behaviours, ClassFacts, ClassRead, Composed, Is, Judged};
 use crate::objects::uia;
 
 /// A control as it was read: which it is, what was read of it, raw, and its
@@ -123,7 +121,7 @@ impl Control {
         let (read, placed, class) = found.read.split(api, rules);
         let chosen_from = ClassRead::of_control(&class, &read, found.identity.as_ref())
             .in_own_program(found.window.process.is(ProcessKey::Run(own)));
-        let behaviours = behaviours::of(&chosen_from, &Rules::loaded());
+        let behaviours = behaviours::of(&chosen_from);
         Self {
             cell: found.read.is_cell(),
             identity: found.identity,
@@ -145,7 +143,7 @@ impl Control {
             .in_own_program(self.is_served_by(own))
             .under(parent);
         Self {
-            composed: Composed::new(behaviours::of(&chosen_from, &Rules::loaded())),
+            composed: Composed::new(behaviours::of(&chosen_from)),
             ..self
         }
     }

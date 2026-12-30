@@ -23,7 +23,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::events::Ended;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::what::{NameChange, On};
-use crate::objects::behaviours::{self, ClassRead, Is, Rules};
+use crate::objects::behaviours::{self, ClassRead, Is};
 use crate::probe::EntryScript;
 use crate::{Peer, Verdict};
 
@@ -153,7 +153,7 @@ fn a_suggestion_is_a_list_item_by_its_parents_automation_id() {
 fn a_dialog_and_an_msaa_object_are_no_suggestions() {
     let kind = |api, role| {
         let read = ClassRead::of_role(api, Some(role)).under(Some("SuggestionsList"));
-        behaviours::of(&read, &Rules::NONE).has(Is::SuggestionItem)
+        behaviours::of(&read).has(Is::SuggestionItem)
     };
     assert!(kind(NodeApi::Uia, Role::Button));
     assert!(!kind(NodeApi::Uia, Role::Dialog));

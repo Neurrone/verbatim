@@ -28,7 +28,7 @@ use crate::machinery::events::Because;
 use crate::machinery::events::Outcome as Ran;
 use crate::machinery::rules::{Generation, Generations, ProgramRules};
 use crate::machinery::what::{chosen_told, class_cached};
-use crate::objects::behaviours::{self, ClassRead, Is, Judged, Rules};
+use crate::objects::behaviours::{self, ClassRead, Is, Judged};
 use crate::sim::in_window_of;
 use crate::{Decision, Peer, Verdict};
 
@@ -220,7 +220,7 @@ fn cached(role: Role, text_pattern: bool) -> Cached {
 
 #[test]
 fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_choose() {
-    let (rules, none) = (Rules::NONE, Generation::none());
+    let none = Generation::none();
     let field = cached(Role::Document, true);
     let edit = Judged::chosen(
         [Is::EditableText, Is::SelectionDetected]
@@ -228,26 +228,17 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
             .collect(),
     );
     assert_eq!(
-        chosen_told(
-            &Ok(Some(window("RichEditD2DPT"))),
-            &field,
-            none.on(None),
-            &rules
-        ),
+        chosen_told(&Ok(Some(window("RichEditD2DPT"))), &field, none.on(None)),
         Some(edit)
     );
-    assert_eq!(
-        chosen_told(&Ok(None), &field, none.on(None), &rules),
-        Some(edit)
-    );
+    assert_eq!(chosen_told(&Ok(None), &field, none.on(None)), Some(edit));
     let progress = cached(Role::ProgressBar, false);
     let bar = Judged::chosen([Is::ProgressBar].into_iter().collect());
     assert_eq!(
         chosen_told(
             &Ok(Some(window("msctls_progress32"))),
             &progress,
-            none.on(None),
-            &rules
+            none.on(None)
         ),
         Some(bar)
     );
@@ -255,15 +246,14 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
     let nothing = Cached::default();
     let msaa = Ok(Some(window("SysTreeView32")));
     assert_eq!(
-        chosen_told(&msaa, &nothing, none.on(None), &rules),
+        chosen_told(&msaa, &nothing, none.on(None)),
         Some(Judged::UNREAD)
     );
     assert_eq!(
         chosen_told(
             &Err(NoAnswer::Failed(AppFailure::TimedOut)),
             &field,
-            none.on(None),
-            &rules
+            none.on(None)
         ),
         Some(Judged::UNREAD)
     );
@@ -298,7 +288,7 @@ fn a_failed_read_gives_up_the_event_where_nvda_makes_no_object() {
     for id in kind.entry().cached {
         let id = id.id();
         let told = reading(&heard, id, Err(AppFailure::TimedOut));
-        let judged = chosen_told(&Ok(None), &told, none.on(None), &Rules::NONE);
+        let judged = chosen_told(&Ok(None), &told, none.on(None));
         assert_eq!(judged.is_none(), given_up(id), "{id:?}");
     }
 }
@@ -323,7 +313,6 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
         let (read, _, class) = read.expect("each answered").split(NodeApi::Uia, seen_by);
         ClassRead::of_control(&class, &read, None)
     }
-    let rules = Rules::NONE;
     let generations = Generations::first(module_of("rig", RULES));
     let seen_by = generations.newest().on(None);
     for (role, class, text, is) in [
@@ -337,18 +326,13 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
         let focus = read::<ControlRead>((role, class, text), seen_by);
         let ancestor = read::<EnteredRead>((role, class, text), seen_by);
         assert_eq!(focus, ancestor, "{class}");
-        assert_eq!(behaviours::of(&focus, &rules), kind, "{class}");
+        assert_eq!(behaviours::of(&focus), kind, "{class}");
         let told = class_cached(
             seen_by.seen(KnownWindow::Read(&fixtures::raw_window(class))),
             &cached(role, text),
         );
         assert_eq!(told.expect("each cached"), focus, "{class}");
-        let told = chosen_told(
-            &Ok(Some(window(class))),
-            &cached(role, text),
-            seen_by,
-            &rules,
-        );
+        let told = chosen_told(&Ok(Some(window(class))), &cached(role, text), seen_by);
         assert_eq!(told, Some(Judged::chosen(kind)), "{class}");
     }
 }

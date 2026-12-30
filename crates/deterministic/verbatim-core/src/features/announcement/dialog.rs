@@ -13,7 +13,7 @@ use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, Pause};
 use verbatim_protocol::peer::{Matcher, NodeApi, NodeRef, NonEmpty, property_set, props};
 
 use crate::machinery::failure::OrEmpty as _;
-use crate::objects::behaviours::{self, ClassRead, Is, Rules};
+use crate::objects::behaviours::{self, ClassRead, Is};
 use crate::objects::uia;
 
 property_set! {
@@ -345,7 +345,7 @@ fn role_under(role: Option<Role>, api: NodeApi, parent: Option<&str>) -> Option<
     let below = parent.filter(|parent| !parent.is_empty());
     let suggestion = below.is_some_and(|parent| {
         let read = ClassRead::of_role(api, role).under(Some(parent));
-        behaviours::of(&read, &Rules::loaded()).has(Is::SuggestionItem)
+        behaviours::of(&read).has(Is::SuggestionItem)
     });
     if suggestion {
         Some(Role::ListItem)
@@ -375,7 +375,7 @@ fn gives_text(role: Option<Role>, states: StateSet) -> bool {
 // class the walk reads and nothing uses yet, as it would change what is said.
 fn is_dialog(role: Option<Role>, api: NodeApi) -> bool {
     let read = ClassRead::of_role(api, role);
-    behaviours::of(&read, &Rules::loaded()).has(Is::Dialog)
+    behaviours::of(&read).has(Is::Dialog)
 }
 
 /// What is read of a text.

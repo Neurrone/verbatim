@@ -612,11 +612,10 @@ impl Judged {
     }
 }
 
-/// The behaviours of a control read as `read`, under the program's `rules`:
-/// [`choose`], then the rules, then each behaviour's needs.
+/// The behaviours of a control read as `read`: [`choose`], then each one's needs.
 #[must_use]
-pub fn of(read: &ClassRead, rules: &Rules<'_>) -> Behaviours {
-    needs(rules.apply(choose(read)))
+pub fn of(read: &ClassRead) -> Behaviours {
+    needs(choose(read))
 }
 
 /// The behaviours NVDA's overlay classes give a control read as `read`: each
@@ -678,58 +677,6 @@ fn needs_by(chosen: Behaviours, needs: fn(Is) -> &'static [Is]) -> Behaviours {
             return set;
         }
         set = wider;
-    }
-}
-
-/// One layer's `behaviours` rule for a program: the behaviours it removes,
-/// then those it adds.
-#[derive(Clone, Copy, Debug)]
-pub struct BehaviourRule {
-    remove: Behaviours,
-    add: Behaviours,
-}
-
-impl BehaviourRule {
-    /// The rule that removes `remove`, then adds `add`.
-    #[must_use]
-    pub const fn new(remove: Behaviours, add: Behaviours) -> Self {
-        Self { remove, add }
-    }
-}
-
-/// The rules of the modules loaded for a control's program that change what
-/// it is: each layer's `behaviours` rule, lowest layer first.
-#[derive(Debug)]
-pub struct Rules<'a> {
-    behaviours: &'a [BehaviourRule],
-}
-
-impl<'a> Rules<'a> {
-    /// No rule.
-    pub const NONE: Rules<'static> = Rules { behaviours: &[] };
-
-    /// The `behaviours` rules given, lowest layer first.
-    #[must_use]
-    pub const fn new(behaviours: &'a [BehaviourRule]) -> Self {
-        Self { behaviours }
-    }
-
-    /// The rules in force.
-    // TODO(port): the modules loaded for the control's program.
-    #[must_use]
-    pub const fn loaded() -> Rules<'static> {
-        Rules::NONE
-    }
-
-    /// `chosen`, changed by each layer's `behaviours` rule, the lowest first,
-    /// so the highest layer's wins.
-    #[must_use]
-    pub fn apply(&self, chosen: Behaviours) -> Behaviours {
-        self.behaviours.iter().fold(chosen, |mut set, rule| {
-            rule.remove.iter().for_each(|is| set.remove(is));
-            rule.add.iter().for_each(|is| set.add(is));
-            set
-        })
     }
 }
 
