@@ -41,19 +41,20 @@ fn value() {
 }
 
 /// A walk paused at a node that has gone since has nothing below it, and
-/// goes on.
+/// goes on to the node after it.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     for &way in WAYS {
-        let mut app = MockApp::start_tree(Api::Uia);
+        let mut app = MockApp::start_tree_after(Api::Uia);
         let mut reader = Reader::new();
         let (start, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
         let mut first = reader.keep(vec![below(&start, way, Budget::of::<2>())]);
         app.apply("disconnect box");
         let resume = paused(&first[0], Budget::MAX).expect("a pause");
         let mut rest = reader.keep(vec![resume]);
-        assert_eq!(walked(&rest[0]), (Vec::new(), "Done".to_owned()), "{way:?}");
+        let after = vec![("Plums".to_owned(), None)];
+        assert_eq!(walked(&rest[0]), (after, "Done".to_owned()), "{way:?}");
         reader.release_all(&mut [&mut kept, &mut first, &mut rest]);
     }
 }

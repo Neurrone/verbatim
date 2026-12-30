@@ -202,18 +202,17 @@ impl<A: Apis> Platform<A> {
         Self::uia(read)
     }
 
-    /// The element's children in `view`'s tree, each with `cache` cached, by one call:
-    /// NVDA's `UIAChildren` (`nvda/source/NVDAObjects/UIA/__init__.py` 2211 to 2218).
+    /// The element's children in `view`'s tree, with no cache, by one call:
+    /// [`Self::refresh`] fills one. NVDA's `UIAChildren` caches them in the same call
+    /// (`nvda/source/NVDAObjects/UIA/__init__.py` 2211 to 2218); apart, the call that
+    /// nothing can cut is short, where a cached one of some thousands of children passes
+    /// UI Automation's time limit. It still grows with their number: that of a thousand
+    /// children may take some hundreds of milliseconds, as in a WPF window.
     /// One that goes later takes none of the others with it, as it does in a walk by
     /// [`TreeStep::Next`].
-    pub fn children(
-        &mut self,
-        element: &A::Element,
-        view: &Condition,
-        cache: &[UiaPropertyId],
-    ) -> Call<Vec<A::Element>> {
+    pub fn children(&mut self, element: &A::Element, view: &Condition) -> Call<Vec<A::Element>> {
         let view = self.condition(view)?;
-        let request = self.request(cache)?;
+        let request = self.request(&[])?;
         let read = self.api.element_children(element, &view, &request);
         Self::uia(read)
     }

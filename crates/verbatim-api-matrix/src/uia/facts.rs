@@ -566,11 +566,12 @@ fn children_after(change: &str) -> Result<Vec<Value>, Ended> {
         |platform, window| named(platform, window, "inner", &[]),
         change,
         move |platform, inner| {
-            let children = platform.children(&inner, &Condition::Raw, &[uia::AUTOMATION_ID]);
+            let children = platform.children(&inner, &Condition::Raw);
             let ids = children.as_ref().ok().map(|children| {
                 let id = |child| {
+                    let child = platform.refresh(child, &[uia::AUTOMATION_ID])?;
                     let api = platform.api();
-                    cached(api, child, uia::AUTOMATION_ID, Access::DefaultIfLacking).or_fail()
+                    cached(api, &child, uia::AUTOMATION_ID, Access::DefaultIfLacking).or_fail()
                 };
                 children.iter().map(id).collect::<Call<Vec<_>>>()
             });
@@ -584,7 +585,7 @@ fn children_after(change: &str) -> Result<Vec<Value>, Ended> {
     }
 }
 
-/// An element's children in one call: each in order with its cache filled, none of
+/// An element's children in one call: each in order, none of
 /// an element that has gone, and none at all where it still lists one that has.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]

@@ -286,6 +286,27 @@ impl Script {
         self
     }
 
+    /// `element`'s children in `view`'s tree, with no cache.
+    #[track_caller]
+    pub(crate) fn children(
+        &mut self,
+        element: ObjectId,
+        view: &Condition,
+        answer: Answer<Vec<ObjectId>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("children({element:?}, {view:?}): {answer:?}"));
+        let view = self.condition(view);
+        let request = self.request(&[]);
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::ElementChildren {
+            element,
+            view,
+            request,
+        });
+        self.put(fact, &call, &answer);
+        self
+    }
+
     /// `element`'s text pattern, none for `None`, answering `read` of it.
     #[track_caller]
     fn pattern_read<T: Serialize + Debug>(

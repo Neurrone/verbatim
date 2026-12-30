@@ -11,7 +11,6 @@ use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkEnd, ReaderTreeAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer,
 };
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, Time, UiaNode};
-use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad};
@@ -320,27 +319,11 @@ fn a_walk_down_reads_a_child_element_in_its_own_windows_api() {
     );
     script.program(Pid::of::<8120>(), notepad());
     script.desktop(Some(DESKTOP));
-    script.walk(
-        el("pane"),
-        TreeStep::FirstChild,
-        &Condition::Control,
-        &[NATIVE_WINDOW],
-        Ok::<_, CallError>(Some(el("inner"))),
-    );
-    script.walk(
-        el("inner"),
-        TreeStep::Next,
-        &Condition::Control,
-        &[NATIVE_WINDOW],
-        Ok::<_, CallError>(Some(el("popup"))),
-    );
-    script.walk(
-        el("popup"),
-        TreeStep::Next,
-        &Condition::Control,
-        &[NATIVE_WINDOW],
-        Ok::<Option<ObjectId>, CallError>(None),
-    );
+    let children = ["inner", "popup"].map(el);
+    script.children(el("pane"), &Condition::Control, Ok(children.to_vec()));
+    for child in children {
+        script.refresh(child, &[NATIVE_WINDOW], Ok(child));
+    }
     // Each child is read in its own window's API, as the verdicts say.
     let crosses = |script: &mut Script, element: &'static str, window: u64| {
         script.caches(

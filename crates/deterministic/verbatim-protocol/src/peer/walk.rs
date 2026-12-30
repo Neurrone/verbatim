@@ -504,7 +504,7 @@ pub enum Subtree {
         /// The most nodes before it pauses.
         budget: Budget,
     },
-    /// A walker's first child, then its next siblings.
+    /// The children of each element in a walker's view.
     Uia {
         /// Where the walk starts.
         start: Subject<CoreRef<UiaNode>>,

@@ -620,7 +620,12 @@ impl<P: Apis> Level<P> {
 enum Children<P: Apis> {
     /// None asked for.
     Unasked,
-    /// An element's, to this one, whose next sibling is asked for next.
+    /// An element's still to walk, each with no cache until the walk reaches it, so
+    /// that one that goes is left out alone.
+    Elements(#[serde(with = "listed")] vec::IntoIter<P::Element>),
+    /// An element's that one call did not list, to this one, whose next sibling is
+    /// asked for next. Windows answers none, not an error, for the next of one that
+    /// has gone, so those after it are then lost, as in NVDA.
     After(P::Element),
     /// An MSAA object's.
     Listed(Listed<P, Object<P>>),
@@ -633,6 +638,9 @@ enum Children<P: Apis> {
 /// How many children a walk to the active one asks for at a time: that one is mostly
 /// among the first, and each costs a call into some applications.
 const UNTESTED_AT_ONCE: usize = 16;
+
+/// What a walk does with an element's children that one call did not list.
+const STEPPED: &str = "a walk's children not listed in one call: stepped through one by one, which may miss those after one that goes";
 
 /// The children of an MSAA object still to walk. It is asked for no more of them at a
 /// time than the walk may still reach, so that a long list costs no more than is looked
@@ -686,11 +694,11 @@ enum Next<P: Apis> {
     /// The same of one that may be the active one the walk is for, by this `accState` or
     /// since it is a window's own object, which tells nothing of itself.
     Tested(MsaaObject<P>, i32, Option<u32>),
-    /// One that is not the active one the walk is for.
+    /// One that is not the active one the walk is for, or that could not be read.
     LeftOut,
 }
 
-/// An MSAA object's children still to walk, saved as a list.
+/// A node's children still to walk, saved as a list.
 mod listed {
     use std::vec;
 
@@ -737,6 +745,7 @@ impl<P: Apis> SubtreeWalk<P> {
                 Children::Walked => true,
                 Children::Listed(list) => list.is_walked(),
                 Children::Untested(list) => list.is_walked(),
+                Children::Elements(list) => list.len() == 0,
                 Children::Unasked | Children::After(_) => false,
             };
             if !walked {
@@ -761,6 +770,9 @@ impl<P: Apis> SubtreeWalk<P> {
     /// that node's place; `None` when it has no more. The start's own
     /// children not read fail the walk: none was read, or, of an MSAA object's asked for
     /// in parts, the list is not known to its end, and NVDA's one read of it fails whole.
+    /// An element's that one call does not list are stepped through by the raw walker,
+    /// as NVDA's `_get_children` does (`NVDAObjects/UIA/__init__.py` 2232 to 2233, by
+    /// `NVDAObjects/__init__.py` 734 to 747).
     /// `most` is how many the walk may still reach in this part.
     fn next_child(&mut self, finder: &mut Finder<'_, P>, most: usize) -> Answered<Option<Next<P>>> {
         let only_active = self.levels.only().is_some();
@@ -816,11 +828,34 @@ impl<P: Apis> SubtreeWalk<P> {
                 return Ok(Some(Next::Child(child, level.place)));
             }
             (Children::Unasked, Object::Uia(element)) => {
-                finder
-                    .platform
-                    .walk(element, TreeStep::FirstChild, &view, cache)
+                let children = finder.platform.children(element, &view);
+                // A child that has gone and is still listed fails the call whole.
+                let gone = matches!(children, Err(CallError::Gone(_)));
+                if let Some(children) = given(children, STEPPED)? {
+                    level.children = Children::Elements(children.into_iter());
+                    return self.next_child(finder, most);
+                }
+                if gone {
+                    log::handled!(Category::Uia, taken = STEPPED, "a walk's child gone");
+                }
+                let step = TreeStep::FirstChild;
+                finder.platform.walk(element, step, &Condition::Raw, cache)
             }
-            (Children::After(last), _) => finder.platform.walk(&last, TreeStep::Next, &view, cache),
+            (Children::Elements(mut list), _) => {
+                let Some(child) = list.next() else {
+                    return Ok(None);
+                };
+                level.children = Children::Elements(list);
+                let child = finder.platform.refresh(&child, cache);
+                let child = given(child, "a walk's child not read: left out")?;
+                return Ok(Some(child.map_or(Next::LeftOut, |child| {
+                    Next::Child(Object::Uia(child), level.place)
+                })));
+            }
+            (Children::After(last), _) => {
+                let step = TreeStep::Next;
+                finder.platform.walk(&last, step, &Condition::Raw, cache)
+            }
         };
         let Some(child) = of_level(read, first && alone)?.flatten() else {
             return Ok(None);
@@ -903,70 +938,4 @@ fn visited<P: Apis>(finder: &mut Finder<'_, P>, node: &Node<P>) -> Option<Visite
 }
 
 #[cfg(test)]
-mod saved_tests {
-    use std::collections::BTreeSet;
-
-    use verbatim_model::objects::{HeldIds, MsaaIds, objid};
-    use verbatim_protocol::peer::batch::ReadSet;
-    use verbatim_protocol::peer::fixtures::{text, window};
-    use verbatim_protocol::peer::walk::{DepthAndPause, NodeReads, UiaWalker};
-
-    use super::{ChildPlaces, Children, Level, Listed, SubtreeWalk, Tree, Visited, WalkReads};
-    use crate::arena::Node;
-    use crate::platform::MsaaObject;
-    use crate::saved::{restore_part, saving};
-    use crate::scripted::{Apis, el};
-    use crate::values::Object;
-
-    /// A paused walk, kept in its worker's arena between two requests,
-    /// with a level of each kind of children, restores to a walk that saves
-    /// to the same bytes, its MSAA children still to walk in order.
-    #[test]
-    fn a_paused_walk_restores_to_the_same_bytes() {
-        let level = |name, place, children| Level {
-            node: Node::lent(el(name), window(3)),
-            place,
-            children,
-        };
-        let held = HeldIds {
-            event: None,
-            held_child: 0,
-        };
-        let listed = Listed {
-            of: MsaaObject::held(el("list"), held, Vec::new()),
-            answered: vec![Object::Uia(el("first")), Object::Uia(el("second"))].into_iter(),
-            unasked: ChildPlaces::of(3),
-        };
-        let walk = SubtreeWalk::<Apis> {
-            tree: Tree::Walker(UiaWalker::Raw),
-            enter: None,
-            levels: DepthAndPause::default(),
-            reads: WalkReads::new(NodeReads::always(ReadSet::new()), []),
-            open: vec![
-                level("start", None, Children::After(el("after"))),
-                level("listed", Some(1), Children::Listed(listed)),
-                level("unasked", Some(2), Children::Unasked),
-                level("walked", Some(3), Children::Walked),
-            ],
-            seen: BTreeSet::from([
-                Visited::Uia(vec![42, 1]),
-                Visited::Msaa(MsaaIds {
-                    window: window(3).handle,
-                    object: objid::CLIENT,
-                    child: 0,
-                }),
-            ]),
-            answered: 4,
-        };
-        let saved =
-            saving(|serializer| serde::Serialize::serialize(&walk, serializer)).expect("saved");
-        let restored: SubtreeWalk<Apis> = restore_part(&saved, |deserializer| {
-            serde::Deserialize::deserialize(deserializer)
-        })
-        .expect("restored");
-        let again = saving(|serializer| serde::Serialize::serialize(&restored, serializer))
-            .expect("saved again");
-        assert_eq!(again, saved);
-        assert_eq!(text(&restored), text(&walk));
-    }
-}
+mod saved_tests;
