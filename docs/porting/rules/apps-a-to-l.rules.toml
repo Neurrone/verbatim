@@ -111,7 +111,7 @@ add-behaviours = "position-in-description"
 [[file]]
 applications = ["lockapp"]
 
-# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
+# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, "Waiting for Dickson").
 # lockapp.py 43 to 46, 60 to 65. A touch user finds the lock screen and can dismiss it.
 [[file.control-rules]]
 id = "lock-screen-is-content"
@@ -125,7 +125,7 @@ set.presentation = "content"
 [[file]]
 applications = ["lockapphost"]
 
-# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
+# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, "Waiting for Dickson").
 # lockapphost.py. A window's internal name is not said before the lock screen.
 [[file.event-rules]]
 id = "frame-before-the-lock-screen"
@@ -138,7 +138,7 @@ event = "silent"
 [[file]]
 applications = ["logonui"]
 
-# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
+# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, "Waiting for Dickson").
 # logonui.py 23 to 25, 101. A message at sign-in is read as a dialog, with its text. Windows 8's window (97 to 100) is left
 # out: that system is not supported.
 [[file.control-rules]]
@@ -152,7 +152,7 @@ set.role = "dialog"
 set.announced-as-container = true
 add-behaviours = "dialog"
 
-# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
+# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, "Waiting for Dickson").
 # logonui.py 27 to 40. The dialog is not spoken again when the focus is really on the pane inside it. NVDA does this only
 # if no other focus waits; here the inner pane may be spoken first, or cut off by the focus that follows.
 # To be tried in its program before it ships: the focus goes to the first child, which the match names.

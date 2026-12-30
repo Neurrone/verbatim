@@ -112,7 +112,8 @@ role = ["data-item", "header-item"]
 set.role = "cell"
 clear = "name"
 
-# Waits for a decision: it asks for the children of every selected control of Excel's that is no cell, such as an item of a list.
+# Waits for a trial in Office: it asks for the children of every selected control of Excel's that is no cell, such as an item of
+# a list. `window-class = "EXCEL7"` in its match should keep that to the sheet, if the sheet's own window has that class.
 # excel.py 555 to 565. Without it: the sheet's name may not be said on entering it, and "selected" is said with it.
 # NVDA reaches the sheet from its grid. The sheet has no class of its own, so the rule knows it by its grid, and asks only
 # of selected controls that are not cells, so that no cell costs a read. Two differences: a sheet that does not say

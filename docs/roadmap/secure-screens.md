@@ -20,6 +20,8 @@ Waiting for Dickson: the lock and logon screens' placement and the secure-deskto
 
 ### Lock and logon screens
 
+Four rules are drafted for them in `docs/porting/rules/apps-a-to-l.rules.toml`, and ship if an extension's rules may serve these screens: `lock-screen-is-content`, `frame-before-the-lock-screen`, `sign-in-window-is-a-dialog` and `sign-in-window-passes-its-focus`.
+
 - [ ] **`event_foreground` on `AppModule`**: the window came to the front. `nvda/source/appModules/lockapp.py:75`. Legacy: the old product handles the secure desktop and the lock state.
 - [ ] **`event_appModule_gainFocus` on `AppModule`**: the application comes to the front. `nvda/source/appModules/lockapp.py:94`. Legacy: the old product handles the secure desktop and the lock state.
 - [ ] **`event_appModule_loseFocus` on `AppModule`**: the application leaves the front. `nvda/source/appModules/lockapp.py:102`. Legacy: the old product handles the secure desktop and the lock state.
