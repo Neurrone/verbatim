@@ -1,8 +1,9 @@
 //! A node's reads: its failures, its identity, `IAccessible2` and its children.
 
+use crate::answers::windows::AskedProvider;
 use crate::values::uia;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, ProviderAnswer, objid};
+use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
@@ -79,7 +80,7 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
     script.now(Time(0));
     script.provider(
         WindowHandle::of::<33>(),
-        Ok::<_, CallError>(ProviderAnswer::NoProvider),
+        Ok::<_, CallError>(AskedProvider::NoProvider),
     );
     script.window(WindowHandle::of::<33>(), facts("SysTreeView32", NOTEPAD));
     let set = vec![

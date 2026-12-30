@@ -269,7 +269,7 @@ fn a_walk_down_answers_the_probe_it_made_crossing() {
     script.ancestor(WindowHandle::of::<51>(), Ancestor::Root, Some(FORM.0));
     script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     script.now(Time(0));
-    let none = verbatim_model::objects::ProviderAnswer::NoProvider;
+    let none = crate::answers::windows::AskedProvider::NoProvider;
     script.provider(WindowHandle::of::<51>(), Ok::<_, CallError>(none));
     script.window(WindowHandle::of::<51>(), facts(PANEL.1, NOTEPAD));
     script.object(

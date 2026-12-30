@@ -26,7 +26,7 @@ use verbatim_rule_matcher::Answer;
 use verbatim_rule_types::WindowRules;
 
 use verbatim_model::ThreadId;
-use verbatim_model::objects::{MsaaIds, ProviderAnswer};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, ProgramVersion, WindowHandle};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -43,7 +43,7 @@ use super::{
     Ancestor, Call, CallError, Opens, PlainRead, Read, ThreadWindows, WindowNow, WindowReads,
     Windows,
 };
-use crate::answers::windows as facts;
+use crate::answers::windows::{self as facts, AskedProvider};
 use crate::answers::{self, Api};
 use crate::execute::Segment;
 use crate::node::AnswerPrograms;
@@ -587,7 +587,7 @@ impl<A: Apis> Platform<A> {
     }
 
     /// What a window's provider is, by the raw probe.
-    pub fn provider(&mut self, window: WindowHandle) -> Call<ProviderAnswer> {
+    pub fn provider(&mut self, window: WindowHandle) -> Call<AskedProvider> {
         match self.api.provider_probe(&window) {
             Ok(probe) => facts::provider(window, probe),
             Err(unmade) => Err(unmade_error(unmade)),

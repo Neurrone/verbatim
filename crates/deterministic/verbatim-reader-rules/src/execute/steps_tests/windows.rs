@@ -9,6 +9,7 @@ use std::sync::Arc;
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad};
 use super::ancestors::walked;
 use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, msaa_verdict, place_in};
+use crate::answers::windows::AskedProvider;
 use crate::arena::{Lent, Names};
 use crate::crew::WorkerId;
 use crate::node::AnswerPrograms;
@@ -23,7 +24,7 @@ use crate::values::cache_for;
 use crate::values::tests::of_uia;
 use crate::values::uia::{self, NATIVE_WINDOW};
 use crate::worker::{Job, Outcome, Worker};
-use verbatim_model::objects::{MsaaIds, ProviderAnswer, objid};
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
@@ -613,7 +614,7 @@ fn a_window_object_that_acc_parent_skips_is_put_back() {
         both_are_msaa(script);
         if probed {
             script.now(Time(0));
-            script.provider(FORM.0, Ok::<_, CallError>(ProviderAnswer::NoProvider));
+            script.provider(FORM.0, Ok::<_, CallError>(AskedProvider::NoProvider));
             script.window(FORM.0, facts(FORM.1, NOTEPAD));
         }
         script.object(own(FORM.0, objid::CLIENT), Ok::<_, CallError>(el("form")));

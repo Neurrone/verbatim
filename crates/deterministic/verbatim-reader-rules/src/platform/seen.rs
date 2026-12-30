@@ -372,6 +372,7 @@ impl<A: Apis> Platform<A> {
 
 #[cfg(test)]
 mod tests {
+    use crate::answers::windows::AskedProvider;
     use verbatim_model::objects::ProviderAnswer;
     use verbatim_model::window::ServingProcess;
     use verbatim_model::{Backend, Pid, ProgramVersion, WindowHandle};
@@ -550,7 +551,7 @@ read-with = "uia"
                 world.version(run, version);
             }
             if answer == ProviderAnswer::NoProvider {
-                world.provider(WINDOW, Ok(answer));
+                world.provider(WINDOW, Ok(AskedProvider::NoProvider));
             }
             let case = format!("{class} in {parent:?}, {version:?}");
             assert_eq!(chosen(&mut platform), None, "{case}");

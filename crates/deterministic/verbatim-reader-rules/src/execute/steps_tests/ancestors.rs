@@ -137,7 +137,7 @@ pub(super) fn walks_on_from_form(script: &mut Script, probes: bool) {
     script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     if probes {
         script.now(Time(0));
-        let none = verbatim_model::objects::ProviderAnswer::NoProvider;
+        let none = crate::answers::windows::AskedProvider::NoProvider;
         script.provider(WindowHandle::of::<50>(), Ok::<_, CallError>(none));
         script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     }

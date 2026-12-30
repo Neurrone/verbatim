@@ -1,7 +1,7 @@
 //! The answers a test scripts for calls on windows and processes.
 
+use crate::answers::windows::AskedProvider;
 use serde::Serialize;
-use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ProgramVersion, ThreadId, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
@@ -146,15 +146,14 @@ impl Script {
     pub(crate) fn provider(
         &mut self,
         window: WindowHandle,
-        answer: Answer<ProviderAnswer>,
+        answer: Answer<AskedProvider>,
     ) -> &mut Self {
         let fact = self.fact(format!("provider({}): {answer:?}", window.get()));
         let probe = match answer {
-            Ok(ProviderAnswer::Provider) => Probe::Answered(PROVIDER_ANSWER),
-            Ok(ProviderAnswer::NoProvider) => Probe::Answered(0),
-            Ok(ProviderAnswer::TimedOut) => Probe::Failed(ERROR_TIMEOUT),
-            Ok(ProviderAnswer::Failed) => Probe::Failed(ERROR_ACCESS_DENIED),
-            Ok(ProviderAnswer::ByRule(_)) => panic!("a window is not asked what a rule says"),
+            Ok(AskedProvider::Provider) => Probe::Answered(PROVIDER_ANSWER),
+            Ok(AskedProvider::NoProvider) => Probe::Answered(0),
+            Ok(AskedProvider::TimedOut) => Probe::Failed(ERROR_TIMEOUT),
+            Ok(AskedProvider::Failed) => Probe::Failed(ERROR_ACCESS_DENIED),
             Err(CallError::Gone(_)) => Probe::Failed(ERROR_INVALID_WINDOW_HANDLE),
             Err(
                 error @ (CallError::Refused

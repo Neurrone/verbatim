@@ -146,22 +146,47 @@ pub fn program<A: ProcessApi + Witnessed>(
 pub use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
 use verbatim_windows_calls::api::uia::{Probed, probed};
 
+/// What a window answered when it was asked for its provider: a [`ProviderAnswer`]
+/// that no rule gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AskedProvider {
+    /// [`ProviderAnswer::Provider`].
+    Provider,
+    /// [`ProviderAnswer::NoProvider`].
+    NoProvider,
+    /// [`ProviderAnswer::TimedOut`].
+    TimedOut,
+    /// [`ProviderAnswer::Failed`].
+    Failed,
+}
+
+impl From<AskedProvider> for ProviderAnswer {
+    fn from(asked: AskedProvider) -> Self {
+        match asked {
+            AskedProvider::Provider => Self::Provider,
+            AskedProvider::NoProvider => Self::NoProvider,
+            AskedProvider::TimedOut => Self::TimedOut,
+            AskedProvider::Failed => Self::Failed,
+        }
+    }
+}
+
 /// What a probe of `window` says of its provider.
 ///
 /// # Errors
 ///
 /// [`CallError::Gone`] for a window gone.
-pub fn provider(window: WindowHandle, raw: ProbeRaw) -> Result<ProviderAnswer, CallError> {
+pub fn provider(window: WindowHandle, raw: ProbeRaw) -> Result<AskedProvider, CallError> {
     Ok(match probed(raw) {
-        Probed::Provider => ProviderAnswer::Provider,
-        Probed::Answered(_) => ProviderAnswer::NoProvider,
+        Probed::Provider => AskedProvider::Provider,
+        Probed::Answered(_) => AskedProvider::NoProvider,
         Probed::TimedOut => {
             log::handled!(
                 Category::Uia,
                 window = window.get(),
                 "the provider probe timed out; it answers timed out"
             );
-            ProviderAnswer::TimedOut
+            AskedProvider::TimedOut
         }
         Probed::Failed(code) => {
             log::handled!(
@@ -170,7 +195,7 @@ pub fn provider(window: WindowHandle, raw: ProbeRaw) -> Result<ProviderAnswer, C
                 code,
                 "the provider probe failed; it answers failed"
             );
-            ProviderAnswer::Failed
+            AskedProvider::Failed
         }
         Probed::Gone => return Err(CallError::Gone(GoneBy::Check)),
     })
@@ -499,23 +524,23 @@ mod tests {
         let provider = |raw| provider(WindowHandle::of::<30>(), raw);
         assert_eq!(
             provider(ProbeRaw::Answered(PROVIDER_ANSWER)),
-            Ok(ProviderAnswer::Provider)
+            Ok(AskedProvider::Provider)
         );
         assert_eq!(
             provider(ProbeRaw::Answered(0)),
-            Ok(ProviderAnswer::NoProvider)
+            Ok(AskedProvider::NoProvider)
         );
         // A File Explorer child window's answer, 0xffffffff80040201.
         assert_eq!(
             provider(ProbeRaw::Answered(-0x7ffb_fdff)),
-            Ok(ProviderAnswer::NoProvider)
+            Ok(AskedProvider::NoProvider)
         );
         assert_eq!(
             provider(ProbeRaw::Failed(ERROR_TIMEOUT)),
-            Ok(ProviderAnswer::TimedOut)
+            Ok(AskedProvider::TimedOut)
         );
-        assert_eq!(provider(ProbeRaw::Failed(5)), Ok(ProviderAnswer::Failed));
-        assert_eq!(provider(ProbeRaw::Failed(0)), Ok(ProviderAnswer::Failed));
+        assert_eq!(provider(ProbeRaw::Failed(5)), Ok(AskedProvider::Failed));
+        assert_eq!(provider(ProbeRaw::Failed(0)), Ok(AskedProvider::Failed));
         assert_eq!(
             provider(ProbeRaw::Failed(ERROR_INVALID_WINDOW_HANDLE)),
             Err(CallError::Gone(GoneBy::Check))

@@ -163,7 +163,7 @@ fn focus_checked_with(
     if !probes.contains_key(&WindowHandle::of::<31>()) {
         world.provider(
             WindowHandle::of::<31>(),
-            Ok::<_, CallError>(verbatim_model::objects::ProviderAnswer::Provider),
+            Ok::<_, CallError>(crate::answers::windows::AskedProvider::Provider),
         );
     }
     if reads_focus {
@@ -495,11 +495,11 @@ fn an_acceptance_reads_each_window_once() {
 /// the focus, and a program is read by the four calls of one read.
 #[test]
 fn a_focus_is_checked_with_no_call_for_the_rules() {
+    use crate::answers::windows::AskedProvider;
     use crate::platform::{Ancestor, WindowNow};
     use crate::scripted::rules::{FOR_EVERY_PROGRAM, listener_rules_of};
     use crate::scripted::window_now;
     use verbatim_model::WindowHandle;
-    use verbatim_model::objects::ProviderAnswer;
     use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 
     const OF_ANOTHER: &str = r#"
@@ -534,7 +534,7 @@ event = "refuse"
     let own = Pid::of::<8120>();
     // The event's own program, whose name came with it, or another's window.
     let calls =
-        |modules: &[&str], class: &str, provider: Option<ProviderAnswer>, named: Option<&str>| {
+        |modules: &[&str], class: &str, provider: Option<AskedProvider>, named: Option<&str>| {
             let program = if named.is_some() {
                 Pid::of::<9000>()
             } else {
@@ -598,8 +598,8 @@ event = "refuse"
             assert_eq!(found.probe.is_some(), provider.is_some(), "{class}");
             script.world().made().to_vec()
         };
-    let uia = Some(ProviderAnswer::Provider);
-    let none = Some(ProviderAnswer::NoProvider);
+    let uia = Some(AskedProvider::Provider);
+    let none = Some(AskedProvider::NoProvider);
     let count = |made: &[String]| {
         let calls = [
             "windows class_name\",31",

@@ -38,7 +38,7 @@ use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeWindow, ProcessKey, Program, ProgramOf, ServedBy};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use crate::answers::windows::CONSOLE_WINDOW_CLASS;
+use crate::answers::windows::{AskedProvider, CONSOLE_WINDOW_CLASS};
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Field, GoneBy, PlainFacts, PlainRead, Platform, Read,
@@ -429,14 +429,14 @@ pub(crate) fn probe<P: Apis>(platform: &mut Platform<P>, seen: &SeenWindow) -> C
     let answer = if let Some(backend) = platform.backend_by_version(seen)? {
         ProviderAnswer::ByRule(backend)
     } else {
-        match platform.provider(window)? {
-            ProviderAnswer::Provider if !usable(platform, seen)? => ProviderAnswer::NoProvider,
-            answer @ (ProviderAnswer::Provider
-            | ProviderAnswer::NoProvider
-            | ProviderAnswer::TimedOut
-            | ProviderAnswer::Failed
-            | ProviderAnswer::ByRule(_)) => answer,
-        }
+        let asked = match platform.provider(window)? {
+            AskedProvider::Provider if !usable(platform, seen)? => AskedProvider::NoProvider,
+            asked @ (AskedProvider::Provider
+            | AskedProvider::NoProvider
+            | AskedProvider::TimedOut
+            | AskedProvider::Failed) => asked,
+        };
+        asked.into()
     };
     Ok(Probe {
         window,

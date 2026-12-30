@@ -13,6 +13,7 @@ use super::choice::{
     Above, Api, ApiChoice, Focused, Into, WalkStep, after_failed_parent, api_of, into_window,
     names_a_list, probed, redirected, walk_step,
 };
+use crate::answers::windows::AskedProvider;
 use crate::platform::Value;
 
 /// A console's provider is used only when its text area shows one
@@ -43,7 +44,7 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
     let world = |platform: &mut Scripted| {
         let script = platform.world();
         script.now(Time(0));
-        script.provider(console, Ok::<_, CallError>(ProviderAnswer::Provider));
+        script.provider(console, Ok::<_, CallError>(AskedProvider::Provider));
         script.window(console, facts.clone());
         script.program(Pid::of::<71>(), None);
     };
