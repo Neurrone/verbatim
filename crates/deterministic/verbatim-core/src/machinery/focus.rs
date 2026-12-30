@@ -51,7 +51,7 @@ use super::event::{Event, EventElement};
 use super::events::{Ended, Refocused};
 use super::failure::GaveUp;
 use super::object::Control;
-use super::queue::last_focus::Swapped;
+use super::queue::last_focus::FoundBy;
 use super::queue::{Entry, Running};
 use super::reducer::Decision;
 use super::started::{About, place_of_node};
@@ -62,7 +62,6 @@ use crate::features::{self, EnteredRead, FocusedRead};
 use verbatim_control_protocol::JobPlace;
 
 pub(super) use candidate::Candidate;
-use candidate::gain_drawn;
 pub(in crate::machinery) use candidate::{
     Tests, Unforced, candidate, parents_of, unforced, window_api,
 };
@@ -86,23 +85,21 @@ pub struct Job(Kind);
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Kind {
     Gain(Instance, Box<Event<EventElement>>),
-    /// An MSAA object, or the object with the focus, that a path queued as NVDA
-    /// queues `gainFocus` on an object it built: its node, read with its
-    /// ancestors at the job's turn.
-    /// With the kind of the event it was chosen from, `None` for the object
-    /// with the focus, and the focus it may repeat, `None` when it repeats none.
-    Drawn(
+    /// The object of a foreground or a menu start, or the object with the focus, that
+    /// a path queued as NVDA queues `gainFocus` on an object it built: its node, read
+    /// with its ancestors at the job's turn, with the kind of the event it was chosen
+    /// from, `None` for the object with the focus.
+    Object(
         Instance,
         #[serde(with = "crate::machinery::saved::held")] NodeRef,
         Option<EventKind>,
-        Option<Instance>,
     ),
-    /// The content of a window inside, of an MSAA focus event on the control in whose
-    /// place a rule put it, with what it keeps of that one: read and queued as `Drawn`.
-    InPlace(
+    /// The same of an MSAA focus, with how it was found and the focus it may repeat,
+    /// `None` when it repeats none.
+    MsaaFocus(
         Instance,
         #[serde(with = "crate::machinery::saved::held")] MsaaNodeRef,
-        Swapped,
+        FoundBy,
         Option<Instance>,
     ),
     /// What the search made again for the node of a focus whose program stopped
@@ -158,25 +155,23 @@ impl Job {
     /// `gainFocus` (`IAccessibleHandler/__init__.py` 782): read with its
     /// ancestors at its turn, as `doPreGainFocus` reads them
     /// (`eventHandler.py` 386). `event` is the kind of the event it was
-    /// chosen from, if one named it, `instance` what it is queued as, and
-    /// `may_repeat` the focus it says nothing after if it reads the same.
-    pub(in crate::machinery) const fn drawn(
+    /// chosen from, if one named it, and `instance` what it is queued as.
+    pub(in crate::machinery) const fn object(
         instance: Instance,
         node: NodeRef,
         event: Option<EventKind>,
-        may_repeat: Option<Instance>,
     ) -> Self {
-        Self(Kind::Drawn(instance, node, event, may_repeat))
+        Self(Kind::Object(instance, node, event))
     }
 
-    /// The same of the content `node` in the place of the control of `swapped`.
-    pub(in crate::machinery) const fn in_place(
+    /// The same of the MSAA focus `node`, found as `from`, with `may_repeat` the focus
+    /// it says nothing after if it reads the same.
+    pub(in crate::machinery) fn msaa_focus(
         instance: Instance,
-        node: MsaaNodeRef,
-        swapped: Swapped,
+        (node, from): (MsaaNodeRef, FoundBy),
         may_repeat: Option<Instance>,
     ) -> Self {
-        Self(Kind::InPlace(instance, node, swapped, may_repeat))
+        Self(Kind::MsaaFocus(instance, node, from, may_repeat))
     }
 
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
@@ -209,7 +204,7 @@ impl From<Job> for features::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         match self.0 {
-            Kind::Gain(..) | Kind::Drawn(..) | Kind::InPlace(..) => "focus",
+            Kind::Gain(..) | Kind::Object(..) | Kind::MsaaFocus(..) => "focus",
             Kind::Searched(_) => "focus search",
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
@@ -221,12 +216,15 @@ impl Entry for Job {
     fn about(&self) -> About {
         match &self.0 {
             Kind::Gain(_, event) => About::event(event),
-            Kind::Drawn(_, node, event, _) => About {
+            Kind::Object(_, node, event) => About {
                 event: *event,
                 place: place_of_node(node),
             },
-            Kind::InPlace(_, node, _, _) => About {
-                event: Some(EventKind::MsaaFocus),
+            Kind::MsaaFocus(_, node, from, _) => About {
+                event: match from {
+                    FoundBy::Event | FoundBy::InPlace(_) => Some(EventKind::MsaaFocus),
+                    FoundBy::AfterMenu => None,
+                },
                 place: place_of_node(&node.clone().into()),
             },
             Kind::Reattach(run) => About::place(JobPlace::Program(ProcessKey::Run(*run))),
@@ -242,12 +240,16 @@ impl Entry for Job {
                 let gained = gain_element(&mut cx, instance, *event).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
-            Kind::Drawn(instance, node, _, may_repeat) => Box::pin(async move {
-                let gained = gain_drawn(&mut cx, (instance, node), may_repeat).await;
+            Kind::Object(instance, node, _) => Box::pin(async move {
+                let focus = ToCommit::Queued(node);
+                let gained = read_and_commit(&mut cx, (instance, focus), None).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
-            Kind::InPlace(instance, node, swapped, may_repeat) => Box::pin(async move {
-                let focus = ToCommit::InPlace(node, swapped);
+            Kind::MsaaFocus(instance, node, from, may_repeat) => Box::pin(async move {
+                let focus = match from {
+                    FoundBy::Event | FoundBy::AfterMenu => ToCommit::Queued(node.into()),
+                    FoundBy::InPlace(swapped) => ToCommit::InPlace(node, swapped),
+                };
                 let gained = read_and_commit(&mut cx, (instance, focus), may_repeat).await;
                 or_gave_up(&mut cx, instance, gained)
             }),

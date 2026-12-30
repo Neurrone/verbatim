@@ -318,8 +318,8 @@ fn the_foreground_start_is_the_front_window() {
 }
 
 /// The keyboard's window is found inside another at any depth, and not where it is that
-/// window itself, a dialog it owns, or none. One that hangs or is
-/// gone is not given.
+/// window itself, a dialog it owns, or none. One that hangs, is gone or is another
+/// program's is not given.
 #[test]
 fn the_focus_inside_a_window_is_below_it_at_any_depth() {
     const PANE: WindowHandle = WindowHandle::of::<0x500>();
@@ -352,6 +352,12 @@ fn the_focus_inside_a_window_is_below_it_at_any_depth() {
     assert!(hung.is_none(), "{hung:?}");
     let gone = read(desk().gone(EDIT), DIALOG);
     assert!(gone.is_none(), "{gone:?}");
+    let other = Window {
+        parent: PANE,
+        ..top("Edit", 5, 8, EDIT)
+    };
+    let other = read(desk().with(EDIT, other), DIALOG);
+    assert!(other.is_none(), "{other:?}");
 }
 
 /// NVDA's plain arms: with no window in front the desktop, a ghost, and a

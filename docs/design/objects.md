@@ -55,7 +55,7 @@ The decisions this design makes are Claude's, listed in "Claude's decisions" for
 
 NVDA keeps the navigator object as one global (`globalVars.navigatorObject`), written by `setNavigatorObject` (`api.py` 317 to 356), which also drops the review position (332 to 334); `setFocusObject` calls it for every focus while `followFocus` is on (189 to 190). The review position belongs to the navigator: `getReviewPosition` makes one from the navigator when none is stored (235 to 244).
 
-The rewrite keeps the review position in the committed focus's record today (`Reach` and `Review` in `machinery/focus/record.rs` and `NodeFound` in `machinery/focus.rs`, `Reach::Watched { node, watch, review }`), since without object navigation the navigator is the committed focus (`docs/porting/state.md`, "Core: the focus"). This design moves it: the navigator gets its own record, `core.navigator`, in a new `machinery/navigator.rs`, and the review position lives in it, in each variant where one is valid.
+The rewrite keeps the review position in the committed focus's record today (`Reach` and `Review` in `machinery/focus/record.rs` and `NodeFound` in `machinery/focus/finding.rs`, `Reach::Watched { node, watch, review }`), since without object navigation the navigator is the committed focus (`docs/porting/state.md`, "Core: the focus"). This design moves it: the navigator gets its own record, `core.navigator`, in a new `machinery/navigator.rs`, and the review position lives in it, in each variant where one is valid.
 
 ```rust
 /// NVDA's navigator object (`api.py` 294 to 356), with the review position

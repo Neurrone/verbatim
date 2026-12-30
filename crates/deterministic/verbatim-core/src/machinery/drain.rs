@@ -573,7 +573,7 @@ async fn focus_event(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
 /// 816 to 895): the window in front, the last queued focus's rules, then
 /// the object read with no tests. The rules are asked here only to save that
 /// read: they decide as the foreground joins
-/// ([`JoinRule::Foreground`](super::queue::last_focus::JoinRule::Foreground)).
+/// ([`Joining::Foreground`](super::queue::last_focus::Joining::Foreground)).
 // TODO(port): the Java rule (867 to 878), with the Java access bridge.
 async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     let ids = heard.tell().ids;

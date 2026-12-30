@@ -10,7 +10,7 @@ use verbatim_model::window::RawWindow;
 use verbatim_model::{
     NotificationKind, NotificationProcessing, Role, State, StateSet, WindowHandle,
 };
-use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     AppName, EventKind, FromListener, ListenerTell, NoAnswer, NodeApi, NodeWindow, Outcome,
@@ -687,37 +687,44 @@ fn an_item_with_no_field_to_read_keeps_its_place() {
         assert_eq!(said_as(&mut rig, item), said, "{case}");
         assert_eq!(rig.decided(), [""; 0], "{case}");
     }
-    let (mut rig, rules) = swapping(&[]);
-    assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
-    assert_eq!(found_inside(&mut rig, Some("Field")), ASKS_CONTENT);
-    assert_eq!(rig.answer(APP, Outcome::NotThere), [msaa::MSAA_READ]);
-    assert!(rig.steps_asked[1].contains("include_start: false"));
-    assert_eq!(rig.decided(), ["rules unjudged NotThere"]);
+    let failed = [(); 2].map(|()| StepOutcome::NotThere(Missing::Object));
+    for (answer, why) in [
+        (Outcome::NotThere, "rules unjudged NotThere"),
+        (inputs::answered(failed), "no object Unread(Step(NotThere))"),
+    ] {
+        let (mut rig, rules) = swapping(&[]);
+        assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
+        assert_eq!(found_inside(&mut rig, Some("Field")), ASKS_CONTENT);
+        assert_eq!(rig.answer(APP, answer), [msaa::MSAA_READ], "{why}");
+        assert!(rig.steps_asked[1].contains("include_start: false"), "{why}");
+        assert_eq!(rig.decided(), [why]);
+    }
 
     let (mut rig, rules) = swapping(&[]);
     assert_eq!(item_told(&mut rig, rules, false), ["ask 40 Ancestors"]);
 }
 
-/// A list view inside gives its item with the focus, which NVDA makes anew: under its
-/// own name, below its own list, and only if it is focused. Another list is asked for no
-/// item, since the event was of a child.
+/// A list view inside, one of whose items has the focus, refuses the focus: NVDA makes
+/// the item an object of the dialog's own window, which is not the one with the
+/// keyboard. The list takes the place where it names no such item. Another list is asked
+/// for none, since the event was of a child.
 #[test]
-fn an_item_of_a_list_view_inside_keeps_its_own_name() {
+fn a_list_view_inside_with_an_item_focused_is_refused() {
     let item = MsaaIds { child: 4, ..FIELD };
-    for (focused, does) in [(true, msaa::MSAA_READ), (false, "ask 40 Ancestors")] {
-        let (mut rig, rules) = swapping(&[]);
-        assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
-        let content = found_as(22, item, Role::ListItem, focused);
-        let did = content_told(&mut rig, "SysListView32", content);
-        assert_eq!(did, [does]);
-        assert_eq!(rig.decided(), [SWAPS]);
-        if focused {
-            assert!(rig.steps_asked[1].contains("include_start: false"));
-            let read = called(msaa::object(22, item, true), "Arial");
-            let said = ["say Format Group", "say Arial"];
-            assert_eq!(said_as(&mut rig, read), said);
-        }
-    }
+    let (mut rig, rules) = swapping(&[]);
+    assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
+    let content = found_as(22, item, Role::ListItem, true);
+    let did = content_told(&mut rig, "SysListView32", content);
+    assert_eq!(did, [""; 0]);
+    assert_eq!(rig.decided(), [SWAPS, "refused InnerItem"]);
+
+    let (mut rig, rules) = swapping(&[]);
+    assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
+    let list = found_as(22, FIELD, Role::List, false);
+    let did = content_told(&mut rig, "SysListView32", list);
+    assert_eq!(did, [msaa::MSAA_READ]);
+    assert_eq!(rig.decided(), [SWAPS]);
+
     for (class, asks) in [("SysListView32", "ListChild"), ("ListBox", "No")] {
         let (mut rig, rules) = swapping(&[]);
         assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);

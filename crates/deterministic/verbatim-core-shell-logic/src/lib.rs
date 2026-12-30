@@ -124,8 +124,8 @@ pub trait Windows {
     /// Its miss.
     fn focus_window(&mut self, relation: StartWindow) -> Result<FocusWindowRead, Self::Miss>;
 
-    /// The facts of the window with the keyboard focus, if it is inside `within` and a
-    /// program answers for it.
+    /// The facts of the window with the keyboard focus, if it is inside `within` and the
+    /// program that owns `within` answers for it, whose outpost then reads both.
     ///
     /// # Errors
     ///
@@ -339,6 +339,12 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
             return Ok(None);
         };
         if !self.is_inside(focus, within)? {
+            return Ok(None);
+        }
+        let owner =
+            |api: &mut A, window| Ok::<_, A::Miss>(api.owner(window)?.map(|owner| owner.process));
+        let outer = owner(&mut self.0, &within)?;
+        if outer.is_none() || owner(&mut self.0, &focus)? != outer {
             return Ok(None);
         }
         Ok(match self.start_of(focus)? {

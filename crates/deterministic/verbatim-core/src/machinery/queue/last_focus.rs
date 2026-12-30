@@ -257,13 +257,31 @@ pub(in crate::machinery) enum Joining {
         rules: Arc<Generation>,
         background: Background,
     },
-    /// An object Core read, of `node`, joining by `rule`.
-    Drawn {
-        rule: JoinRule,
+    /// The object of a foreground with these event ids: refused by the rules of
+    /// [`LastQueuedFocus::drops_foreground`]. NVDA judges them before it
+    /// builds the foreground's object (`processForegroundWinEvent`,
+    /// `IAccessibleHandler/__init__.py` 843 to 867; `docs/parity/focus-events.md`,
+    /// "A focus told while its window's foreground is read").
+    Foreground {
+        ids: MsaaIds,
         object: QueuedObject,
         node: NodeRef,
-        /// The kind of the event the drain chose it from, `None` for the
-        /// object with the focus, which no event named.
+    },
+    /// An object Core read, of `node`, which joins with no test, as NVDA queues
+    /// `gainFocus` with none against a focus its other thread queued while the
+    /// object was read:
+    /// - a menu start (`processMenuStartWinEvent`, 940 to 974);
+    /// - the startup focus, which tests that no focus is set before it reads
+    ///   the object (`_setInitialFocus`, `core.py` 422 to 435);
+    /// - the fake focus on an object that is not MSAA, which tests that the
+    ///   focus object is the same before it reads the object (`_fakeFocus`,
+    ///   `IAccessibleHandler/__init__.py` 991 to 1002);
+    /// - the return to the user's desktop (`_handleUserDesktop`, 809 to 813).
+    Object {
+        object: QueuedObject,
+        node: NodeRef,
+        /// The kind of the menu start, `None` for the object with the focus, which
+        /// no event named.
         event: Option<EventKind>,
     },
     /// An MSAA focus.
@@ -271,11 +289,9 @@ pub(in crate::machinery) enum Joining {
 }
 
 impl Joining {
-    /// The object with the focus, which joins with no test
-    /// ([`JoinRule::Unjudged`]).
+    /// The object with the focus, which joins with no test ([`Self::Object`]).
     pub(in crate::machinery) const fn unjudged(object: QueuedObject, node: NodeRef) -> Self {
-        Self::Drawn {
-            rule: JoinRule::Unjudged,
+        Self::Object {
             object,
             node,
             event: None,
@@ -299,10 +315,9 @@ pub(in crate::machinery) struct MsaaFocus {
 }
 
 /// How an MSAA focus was found.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) enum FoundBy {
-    /// It is the object of an MSAA focus event, or an item with the focus in its
-    /// place.
+    /// It is the object of an MSAA focus event, or its list's focused child.
     Event,
     /// It is the content of a window inside, in the place of the control of an MSAA
     /// focus event: an MSAA object, as NVDA makes it whatever reads its window
@@ -310,28 +325,6 @@ pub(in crate::machinery) enum FoundBy {
     InPlace(Swapped),
     /// It is the object with the focus, read after a menu.
     AfterMenu,
-}
-
-/// The rule an object Core read joins by, judged on what Core holds as it
-/// joins.
-#[derive(Debug)]
-pub(in crate::machinery) enum JoinRule {
-    /// A foreground with these event ids: refused by the rules of
-    /// [`LastQueuedFocus::drops_foreground`]. NVDA judges them before it
-    /// builds the foreground's object (`processForegroundWinEvent`,
-    /// `IAccessibleHandler/__init__.py` 843 to 867; `docs/parity/focus-events.md`,
-    /// "A focus told while its window's foreground is read").
-    Foreground(MsaaIds),
-    /// None, as NVDA queues `gainFocus` with no test against a focus its
-    /// other thread queued while the object was read:
-    /// - a menu start (`processMenuStartWinEvent`, 940 to 974);
-    /// - the startup focus, which tests that no focus is set before it reads
-    ///   the object (`_setInitialFocus`, `core.py` 422 to 435);
-    /// - the fake focus on an object that is not MSAA, which tests that the
-    ///   focus object is the same before it reads the object (`_fakeFocus`,
-    ///   `IAccessibleHandler/__init__.py` 991 to 1002);
-    /// - the return to the user's desktop (`_handleUserDesktop`, 809 to 813).
-    Unjudged,
 }
 
 impl Shared {
@@ -390,23 +383,24 @@ impl LastQueuedFocus {
                     Job::of_focus(instance, (tell, rules), token),
                 )
             }
-            Joining::Drawn {
-                rule,
+            Joining::Foreground { ids, object, node } => {
+                if let Some(why) = last.drops_foreground(ids) {
+                    return Err(Decision::Refused(why));
+                }
+                let newest = core.queue.newest_key();
+                let instance = core.focus.new_instance();
+                let job = Job::object(instance, node, Some(EventKind::Foreground));
+                let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
+                (instance, queued, job)
+            }
+            Joining::Object {
                 object,
                 node,
                 event,
             } => {
-                match rule {
-                    JoinRule::Foreground(ids) => {
-                        if let Some(why) = last.drops_foreground(ids) {
-                            return Err(Decision::Refused(why));
-                        }
-                    }
-                    JoinRule::Unjudged => {}
-                }
                 let newest = core.queue.newest_key();
                 let instance = core.focus.new_instance();
-                let job = Job::drawn(instance, node, event, None);
+                let job = Job::object(instance, node, event);
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
                 (instance, queued, job)
             }
@@ -420,16 +414,7 @@ impl LastQueuedFocus {
                 let repeated = || last.may_be_repeated_by(object.identity.as_ref(), newest);
                 let may_repeat = may_repeat.then(repeated).flatten();
                 let instance = core.focus.new_instance();
-                let job = match from {
-                    FoundBy::Event => Job::drawn(
-                        instance,
-                        node.into(),
-                        Some(EventKind::MsaaFocus),
-                        may_repeat,
-                    ),
-                    FoundBy::InPlace(swapped) => Job::in_place(instance, node, swapped, may_repeat),
-                    FoundBy::AfterMenu => Job::drawn(instance, node.into(), None, may_repeat),
-                };
+                let job = Job::msaa_focus(instance, (node, from), may_repeat);
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
                 (instance, queued, job)
             }

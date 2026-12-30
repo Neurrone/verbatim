@@ -305,6 +305,7 @@ impl Decision {
                 | Refusal::Unclassed
                 | Refusal::UiaWindow
                 | Refusal::NotFocused
+                | Refusal::InnerItem
                 | Refusal::NotInFront
                 | Refusal::FocusWithin
                 | Refusal::SameIds
@@ -418,6 +419,9 @@ pub enum Refusal {
     Unread(NotRead),
     /// A candidate without the focused state on itself or an ancestor.
     NotFocused,
+    /// A control whose place a list inside would take, one of whose items has the
+    /// focus: the list's own focus says it.
+    InnerItem,
     /// A foreground whose window is not in front.
     NotInFront,
     /// A foreground of the window the last queued focus is in.
@@ -487,6 +491,7 @@ impl Refusal {
             | Self::Unclassed
             | Self::Unread(_)
             | Self::NotFocused
+            | Self::InnerItem
             | Self::NotInFront
             | Self::NotMenu => false,
         }

@@ -438,7 +438,7 @@ works! {
         FocusWindow(StartWindow) => FocusWindowRead, act None;
         /// Finds the foreground thread's focus window, if it is a child of this one at any
         /// depth, as `isDescendantWindow` finds it for `SDMChild`
-        /// (`NVDAObjects/IAccessible/msOffice.py` 67 to 75), and a program answers for it.
+        /// (`NVDAObjects/IAccessible/msOffice.py` 67 to 75), and this one's program answers for it.
         FocusInside(WindowHandle) => Option<Box<WindowFacts>>, act None;
     }
     held {
