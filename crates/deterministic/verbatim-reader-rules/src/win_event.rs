@@ -124,7 +124,8 @@ impl HookRefusals {
 /// Logs that `refusal` refuses the event that `happened` in `window`, by whose class
 /// and the element's texts it was judged, each as far as it was read: Core is never
 /// told of such an event, so this alone names the rule. It makes no call, and formats
-/// and copies nothing unless `debug` is on, since the hook's thread writes it too, once
+/// and copies nothing unless the routine detail of [`Category::Events`] is switched on,
+/// which the level `debug` alone does not do, since the hook's thread writes it too, once
 /// for each event of a flood; as every line, it is then queued and never waited for.
 pub(crate) fn log_refusal(
     refusal: &Named<EarlyRefusal>,

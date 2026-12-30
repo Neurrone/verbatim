@@ -1,7 +1,8 @@
 //! Whether an event's window counts: NVDA's `shouldAcceptEvent`
 //! (`eventHandler.py` 481 to 599), ported rule for rule as a pure function over
-//! the facts of the event's window (ADR 0003, "Acceptance judged in Core"). The
-//! first rule that decides ends it.
+//! the facts of the event's window (ADR 0003, "Acceptance judged in Core"), but for
+//! its lists of the windows whose shows and alerts are heard, which are a module's
+//! rules. The first rule that decides ends it.
 
 use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::Pid;

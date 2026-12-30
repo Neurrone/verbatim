@@ -6,7 +6,7 @@ NVDA's citations here are to the pinned source under `nvda/source/`.
 
 ## Acceptance
 
-`should_accept` (`machinery/acceptance.rs`) ports `shouldAcceptEvent` (`eventHandler.py` 481 to 599) rule for rule, as a pure function over the event's name and its window's facts. It is judged where NVDA judges it: a UI Automation event's as it arrives, from the facts the listener read at delivery; an MSAA event's at the drain, from window facts Core's shell reads then. A window the reader could not read is mapped to NVDA's behaviour before the rule runs, and a reader's broken rule is logged and the event dropped, never taken as an answer.
+`should_accept` (`machinery/acceptance.rs`) ports `shouldAcceptEvent` (`eventHandler.py` 481 to 599) rule for rule, as a pure function over the event's name, its window's facts and the modules' rules that matched it. NVDA's lists of the windows whose shows and toasts are heard from anywhere are such rules, with the action `allow-any-source`, in `extensions/builtin/every-program/module.toml`. It is judged where NVDA judges it: a UI Automation event's as it arrives, from the facts the listener read at delivery; an MSAA event's at the drain, from window facts Core's shell reads then. A window the reader could not read is mapped to NVDA's behaviour before the rule runs, and a reader's broken rule is logged and the event dropped, never taken as an answer.
 
 ## The last queued focus
 
