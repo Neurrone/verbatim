@@ -470,29 +470,8 @@ fn right_arrow(pressed: bool) -> Vec<SentTransition> {
     vec![SentTransition::Deferred { stroke, pressed }]
 }
 
-/// A recorded call the replay never makes fails the scenario where the next is
-/// asked for, named by its own line: Core sent the right arrow's press, opened a
-/// process and sent the release, the replay only the press.
-#[test]
-fn a_deed_the_replay_never_made_is_a_miss() {
-    let (turns, judge) = replaying(|mut api| {
-        api.send_keys(&right_arrow(true)).unwrap();
-        api.open(&Pid::of::<7>()).unwrap().unwrap();
-        api.send_keys(&right_arrow(false)).unwrap();
-    });
-    let mut replayed = Replayed::new(turns.clone());
-    assert_eq!(replayed.send_keys(&right_arrow(true)), Ok(Injected::All(1)));
-    ended(&turns);
-    let misses = judge.borrow().misses.clone();
-    assert_eq!(misses.len(), 1, "{misses:?}");
-    assert!(
-        misses[0].contains("a recorded line the replay never used") && misses[0].contains("Open"),
-        "{misses:?}"
-    );
-}
-
 /// Each recorded line of a turn that was run again and that the replay never
-/// used is a miss at the thread's next turn, whatever it is.
+/// used is a miss at the thread's next turn, whatever it is, which names the line.
 #[test]
 fn each_line_the_replay_never_used_is_a_miss() {
     let judged = |write: fn(&'static Recorder)| {
@@ -500,21 +479,40 @@ fn each_line_the_replay_never_used_is_a_miss() {
         ended(&turns);
         let judge = judge.borrow();
         assert!(judge.departures.is_empty() && judge.notes.is_empty());
-        judge.misses.len()
+        judge.misses.clone()
     };
-    assert_eq!(judged(|_| {}), 0);
-    let lines: [fn(&'static Recorder); 4] = [
-        |recorder| recorder.clock(1),
-        |recorder| {
-            let _ = recorder.send(Route::ToSpeech, "item");
-        },
-        |recorder| drop(Recorded::new(Fake::default(), recorder).open(&Pid::of::<7>())),
-        |recorder| {
-            let _ = Recorded::new(Fake::default(), recorder).send_keys(&right_arrow(true));
-        },
+    assert_eq!(judged(|_| {}), Vec::<String>::new());
+    type Writes = fn(&'static Recorder);
+    let lines: [(Writes, &str); 5] = [
+        (|recorder| recorder.clock(1), "Clock("),
+        (
+            |recorder| {
+                let _ = recorder.send(Route::ToSpeech, "item");
+            },
+            "ToSpeech",
+        ),
+        (
+            |recorder| drop(Recorded::new(Fake::default(), recorder).open(&Pid::of::<7>())),
+            "Open",
+        ),
+        (
+            |recorder| {
+                let _ = Recorded::new(Fake::default(), recorder).send_keys(&right_arrow(true));
+            },
+            "SendKeys",
+        ),
+        (
+            |recorder| recorder.pipe_send(crate::reader::tests::FIRST),
+            "Pipe(",
+        ),
     ];
-    for write in lines {
-        assert_eq!(judged(write), 1);
+    for (write, line) in lines {
+        let misses = judged(write);
+        assert!(
+            matches!(misses.as_slice(), [miss]
+                if miss.contains("a recorded line the replay never used") && miss.contains(line)),
+            "{line}: {misses:?}"
+        );
     }
 }
 
@@ -666,31 +664,22 @@ fn past_a_panic() -> (Turns, Rc<RefCell<Judge>>) {
 
 /// What the replay's code does past a live panic is a note only once it has
 /// used every call before the panic: a call the turn lacks, made after both
-/// recorded opens.
+/// recorded opens. Made with the open of process 8 still unused, it is a departure
+/// the live thread never made, so it is listed.
 #[test]
 fn a_call_past_the_live_panic_is_a_note() {
-    let (turns, judge) = past_a_panic();
-    let mut replayed = Replayed::new(turns);
-    assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
-    assert!(replayed.open(&Pid::of::<8>()).unwrap().is_ok());
-    assert!(replayed.open(&Pid::of::<9>()).is_err());
-    let judge = judge.borrow();
-    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-    assert_eq!(judge.notes.len(), 1, "{:?}", judge.notes);
-}
-
-/// A call the turn lacks, made before the replay reached the live panic,
-/// with the open of process 8 before it still unused, is a departure the
-/// live thread never made, so it is listed.
-#[test]
-fn a_call_before_the_live_panic_is_listed() {
-    let (turns, judge) = past_a_panic();
-    let mut replayed = Replayed::new(turns);
-    assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
-    assert!(replayed.open(&Pid::of::<9>()).is_err());
-    let judge = judge.borrow();
-    assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
-    assert_eq!(judge.notes.len(), 0, "{:?}", judge.notes);
+    for past in [true, false] {
+        let (turns, judge) = past_a_panic();
+        let mut replayed = Replayed::new(turns);
+        assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
+        if past {
+            assert!(replayed.open(&Pid::of::<8>()).unwrap().is_ok());
+        }
+        assert!(replayed.open(&Pid::of::<9>()).is_err());
+        let judge = judge.borrow();
+        let found = (judge.misses.len(), judge.notes.len());
+        assert_eq!(found, if past { (0, 1) } else { (1, 0) }, "{judge:?}");
+    }
 }
 
 mod ends;

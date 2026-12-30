@@ -587,7 +587,7 @@ fn replay_hook(log: verbatim_recording::load::Log) -> Judge {
 
 /// A defect the replayed root finds is a miss, though the recorded one found it
 /// too, since the recording holds none: here the registration thread answered
-/// twice.
+/// twice. A worker's panic, which the recording says, is none.
 #[test]
 fn a_defect_of_the_roots_is_a_miss() {
     let answered = || -> Item<Element, FromListener> {
@@ -624,28 +624,15 @@ fn a_defect_of_the_roots_is_a_miss() {
     let misses = &logged.judge.borrow().misses;
     let named = "a defect of the reader's: a second desktop registration";
     assert!(misses.iter().any(|miss| miss.contains(named)), "{misses:?}");
-}
 
-/// A worker's panic, which the recording says, is no defect the root found.
-#[test]
-fn a_workers_panic_is_no_defect_of_the_roots() {
     let (mut reader, logged) = started(|memory| memory.recorder.input());
     *logged.judge.borrow_mut() = Judge::default();
     let Reader::Listener(reading, _) = &mut reader else {
         unreachable!("a listener");
     };
-    let made = |effect| {
-        move |_: &mut _, bench: &mut Bench<_, _>, left: &mut _| {
-            let start = bench.before();
-            shell::make(bench, vec![effect], &start, left)
-        }
-    };
-    let _ = reading.stepped(made(Effect::JobPanicked));
+    let _ = reading.stepped(|_, bench, left| {
+        let start = bench.before();
+        shell::make(bench, vec![Effect::JobPanicked], &start, left)
+    });
     assert_eq!(logged.judge.borrow().misses, Vec::<String>::new());
-    let _ = reading.stepped(made(Effect::Defect(None, "another")));
-    let misses = &logged.judge.borrow().misses;
-    assert!(
-        matches!(misses.as_slice(), [miss] if miss.contains("a defect of the reader's: another")),
-        "{misses:?}"
-    );
 }

@@ -364,12 +364,18 @@ fn replayed(recording: &Recorded, checks: Checks) -> bool {
         if headed {
             println!("{}", heading(&part));
         }
-        for reader in &part.not_run {
-            println!("FAILED {name}: {reader}");
-        }
-        passed &= printed(&name, part.outcome) && part.not_run.is_empty();
+        passed &= part_passed(&name, part);
     }
     passed
+}
+
+/// Prints what the replay of `part` listed and each reader of its not run; whether it
+/// passed, which one with such a reader does not.
+fn part_passed(name: &str, part: Checked) -> bool {
+    for reader in &part.not_run {
+        println!("FAILED {name}: {reader}");
+    }
+    printed(name, part.outcome) && part.not_run.is_empty()
 }
 
 /// Whether `path` is a dump's folder: one holding a dump's record.
@@ -902,6 +908,23 @@ mod tests {
         assert_eq!(failures(&dump, plain), Vec::<String>::new());
         let shown = failures(&dump, super::Asks::Shown);
         assert!(shown[0].contains("did not wrap"), "{shown:?}");
+        // So it is of one Core's part of a recording.
+        let part = |not_run| Checked {
+            not_run,
+            outcome: Ok(Listed {
+                departures: Vec::new(),
+                notes: Vec::new(),
+                utterances: 4,
+                restores: None,
+            }),
+            ..dump.checked
+        };
+        assert!(super::part_passed("whole", part(Vec::new())));
+        let why = WhyNotRun::NoWholeCheckpoint;
+        assert!(!super::part_passed(
+            "lacks",
+            part(vec![NotRun { reader, why }])
+        ));
     }
 
     /// A scenario that ends `check dump` is never recorded, so a run of every

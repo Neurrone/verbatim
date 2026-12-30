@@ -6,6 +6,7 @@ use std::num::NonZeroU32;
 use serde_json::json;
 use verbatim_model::{Pid, UtteranceId, synth::SynthId};
 use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_recording::line::{Json, Pass};
 use verbatim_recording::memory::Memory;
@@ -178,7 +179,9 @@ Windows took only 1 of the 3 key presses and releases Core sent: Windows' error 
 #[test]
 fn each_cores_exit_is_told_once() {
     let lines = told_of(LogId::Guardian, |recorder| {
-        for (n, code) in (1..).zip([0xC000_0005, 4, 0, 99]) {
+        let ends = CoreEnd::ALL.map(CoreEnd::code);
+        let codes = [0xC000_0005, ENDED_BY_GUARDIAN, 99];
+        for (n, code) in (1..).zip(ends.into_iter().chain(codes)) {
             let n = NonZeroU32::new(n).unwrap();
             let (pid, created) = (n, 1);
             let start = GenerationLine::Start { n, pid, created };
@@ -193,11 +196,25 @@ fn each_cores_exit_is_told_once() {
             }
         }
     });
-    let expected = "Core 1 ended with exit code 0xC0000005: it crashed.
-Core 2 ended with exit code 4: one of its threads panicked.
-Core 3 ended with exit code 0: it stopped as it was asked to.
-Core 4 ended with exit code 99: not a code of Verbatim's.";
-    assert_eq!(lines.join("\n"), expected);
+    let reasons = [
+        "it stopped as it was asked to",
+        "it met a defect it could not go on after",
+        "one of its threads panicked",
+        "it could not start",
+        "no synthesizer could speak",
+        "it crashed",
+        "the guardian ended it as hung",
+        "not a code of Verbatim's",
+    ];
+    let told: Vec<&str> = lines
+        .iter()
+        .map(|line| line.split_once(": ").unwrap().1)
+        .collect();
+    assert_eq!(told, reasons.map(|why| format!("{why}.")));
+    assert!(
+        lines[5].starts_with("Core 6 ended with exit code 0xC0000005"),
+        "{lines:?}"
+    );
 }
 
 /// Where there is nothing to tell, one sentence says so.

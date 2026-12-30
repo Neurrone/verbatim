@@ -229,7 +229,7 @@ fn run() -> Vec<Log> {
         let _ = recorder.line(&Kind::Over(Over::Ended));
     });
     let ended = [core, listener].map(|mut process| {
-        process.threads.on(MAIN, |recorder| recorder.quits());
+        process.threads.on(MAIN, Recorder::quits);
         let (log, short) = (process.log(), None);
         let now = clock.fetch_add(1, Ordering::Relaxed);
         finalize(Recorded { log, short }, Exit::Code(0), now).log

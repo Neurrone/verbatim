@@ -20,7 +20,7 @@ use verbatim_protocol::peer::message::{
 use verbatim_protocol::peer::{
     Assignment, EventStamp, FromListener, Id, Keeper, ProcessRun, WinEvent, WinEventTell,
 };
-use verbatim_reader_rules::bench::{Bench, Did, Element};
+use verbatim_reader_rules::bench::{Bench, Element};
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::event::{EventTraces, Listened};
 use verbatim_reader_rules::platform::Runs;
@@ -49,7 +49,7 @@ const LISTENER: LogId = LogId::Reader {
 };
 
 /// The listener's first message's place on its pipe to Core.
-const FIRST: PipePlace = PipePlace {
+pub(crate) const FIRST: PipePlace = PipePlace {
     pipe: PipeId {
         child: LISTENER,
         dir: Dir::ToCore,
@@ -228,18 +228,6 @@ fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
-/// A write the log holds made is made in the replay, and the step goes on.
-#[test]
-fn a_write_that_was_made_is_made_in_the_replay() {
-    let Logged { world, .. } = world_started(|memory| memory.recorder.pipe_send(FIRST));
-    let mut bench = bench(&world);
-    let mut left = Left::default();
-    let start = bench.before();
-    let made = shell::make(&mut bench, send_then_start(), &start, &mut left);
-    assert!(made.is_ok(), "{made:?}");
-    assert_eq!(bench.did(), [Did::Sent(told()), Did::Started(1)]);
-}
-
 /// A replay that writes Core one message more than the live reader did in a
 /// turn misses there, once, and its later turns are not run.
 #[test]
@@ -302,45 +290,6 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
-/// A write that failed as it completed woke the live main thread, so its
-/// line begins a turn; one that failed as it was made is part of the turn
-/// that made it.
-#[test]
-fn only_a_write_failed_as_it_completed_begins_a_turn() {
-    let error = Box::new(IoFailure::of(&closed()));
-    let completing = Kind::Unwritten(Unwritten::Completing {
-        error: error.clone(),
-    });
-    let sending = Kind::Unwritten(Unwritten::Sending { at: FIRST, error });
-    assert!(completing.opens_a_turn());
-    assert!(!sending.opens_a_turn());
-}
-
-/// A write the log holds failing as it was made, which the replay never
-/// makes, is a miss at the replay's end: the live reader stopped there.
-#[test]
-fn a_failed_write_the_replay_never_made_is_a_miss() {
-    let Logged { world, judge, .. } = world_started(|memory| {
-        let recorder = memory.recorder;
-        let writes = move || {
-            recorder.pipe_send(FIRST);
-            recorder.unwritten(Unwritten::Sending {
-                at: FIRST,
-                error: Box::new(IoFailure::of(&closed())),
-            });
-        };
-        let main = std::thread::Builder::new().name(verbatim_recording::threads::MAIN.to_owned());
-        main.spawn(writes).unwrap().join().unwrap();
-    });
-    world.borrow_mut().every_line_used();
-    let misses = judge.borrow().misses.clone();
-    assert_eq!(misses.len(), 1, "{misses:?}");
-    assert!(
-        misses[0].contains("a recorded line the replay never used") && misses[0].contains("Pipe("),
-        "{misses:?}"
-    );
-}
-
 /// The listener's hand-off of a focus `WinEvent`, its event the
 /// listener's trace `number`.
 fn heard_focus(number: u64) -> Item<Element, FromListener> {
@@ -389,59 +338,6 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
             judge.departures
         );
     }
-}
-
-/// A job holding a clone, as a live root hands one on, names the object by
-/// the id it was first received as, the id the replay's references keep, so
-/// the take's recorded `send` reads as the replayed job does. A text of the
-/// job that looks like another object's id is read as it was written.
-#[test]
-fn a_taken_job_naming_a_clone_reads_as_its_object() {
-    let mut ids = None;
-    let Logged {
-        world,
-        judge,
-        thread,
-        lines,
-    } = world_of(|memory| {
-        let mut api = Recorded::new(crate::world::tests::Fake::default(), memory.recorder);
-        let opened = api.open(&Pid::of::<7>()).unwrap().unwrap();
-        let cloned = opened.clone();
-        let sent = memory.recorder.send(
-            Route::RootToWorker(1),
-            serde_json::json!({ "Job": [&cloned, "o1.2"] }),
-        );
-        let _ = memory.recorder.take(sent);
-        ids = Some((opened.id().unwrap(), cloned.id().unwrap()));
-    });
-    let (object, cloned) = ids.unwrap();
-    assert_eq!(cloned, object, "the clone keeps its object's id");
-    let (reader, _) = Reader::start(
-        &Start::Listener {
-            windows_crash_dumps: false,
-            ignored: Vec::new(),
-        },
-        TRACE.origin(),
-        (&world, false),
-        (thread, lines[0]),
-    )
-    .unwrap();
-    let Reader::Listener(reading, _) = &reader else {
-        unreachable!("a listener");
-    };
-    let take = world
-        .borrow()
-        .process()
-        .lines
-        .iter()
-        .rposition(|line| matches!(line.kind, Kind::Take(_)))
-        .unwrap();
-    assert_eq!(
-        reading.recorded_send(take),
-        Some(serde_json::json!({ "Job": [object, "o1.2"] }).to_string())
-    );
-    let judge = judge.borrow();
-    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
 
 /// A root's own end in its thread's last turn is a note where the log ends

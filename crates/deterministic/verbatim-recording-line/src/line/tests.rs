@@ -395,3 +395,31 @@ fn a_line_made_before_its_time_reads_as_one_written_with_it() {
 fn a_line_stays_small_in_memory() {
     assert_eq!(size_of::<Line>(), 128);
 }
+
+/// A write that failed as it completed woke the live main thread, so its
+/// line begins a turn; one that failed as it was made is part of the turn
+/// that made it.
+#[test]
+fn only_a_write_failed_as_it_completed_begins_a_turn() {
+    let error = Box::new(IoFailure::of(&std::io::Error::from(
+        std::io::ErrorKind::BrokenPipe,
+    )));
+    let completing = Kind::Unwritten(Unwritten::Completing {
+        error: error.clone(),
+    });
+    let at = PipePlace {
+        pipe: PipeId {
+            child: LogId::Reader {
+                role: ReaderRole::Listener,
+                pid: NonZeroU32::MIN,
+                generation: NonZeroU32::MIN,
+                peer: NonZeroU64::MIN,
+            },
+            dir: Dir::ToCore,
+        },
+        place: NonZeroU32::MIN,
+    };
+    let sending = Kind::Unwritten(Unwritten::Sending { at, error });
+    assert!(completing.opens_a_turn());
+    assert!(!sending.opens_a_turn());
+}

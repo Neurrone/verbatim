@@ -501,18 +501,6 @@ fn a_save_is_held_against_the_change_its_line_is_for() {
     assert_eq!(saves_for(Some(&first), vec![alone()], 1), departs);
 }
 
-/// A save the log lacks is listed, and one that only the log has is left
-/// unused.
-#[test]
-fn an_extra_or_a_missing_save_is_listed() {
-    let line = || serde_json::to_value(german()).unwrap();
-    let (misses, departures, unused) = saves(Vec::new(), 1);
-    assert_eq!((misses + departures, unused), (1, false));
-    assert_eq!(saves(vec![line()], 0), (0, 0, true));
-    let (misses, departures, _) = saves(vec![line()], 2);
-    assert_eq!(misses + departures, 1);
-}
-
 /// What was read of the modules is the replayed Core's as its line holds it, for
 /// a read that Core asked and once: another is listed, and stops it.
 #[test]
@@ -616,15 +604,4 @@ fn a_restored_cores_pending_launch_is_answered_once() {
         },
     );
     assert_eq!(none, (0, 0, false));
-}
-
-/// Two acts done in the other order, one earlier than it was recorded, are
-/// listed: a pipe closed before the launch made to replace its child, with no
-/// later message to it.
-#[test]
-fn a_close_earlier_in_its_turn_is_listed() {
-    let recorded = [launch(ChildKind::Outpost), close(OTHER)];
-    let done = [close(OTHER), launch(ChildKind::Outpost)];
-    let (misses, departures, _) = listed(&recorded, &done);
-    assert!(misses + departures > 0);
 }

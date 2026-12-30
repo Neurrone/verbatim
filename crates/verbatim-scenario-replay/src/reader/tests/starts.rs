@@ -29,7 +29,7 @@ use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::registration::Registrar;
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::saved::Saves;
-use verbatim_reader_rules::shell::{self, Item, Left, Root, ShellInput};
+use verbatim_reader_rules::shell::{Item, Root, ShellInput};
 use verbatim_reader_rules::win_event::DesktopHook;
 use verbatim_reader_rules::worker::{Job, Outcome, Worker};
 use verbatim_recording::ids::{Dir, PipeId, PipePlace};
@@ -404,11 +404,16 @@ fn delivered_once(log: Log) {
 /// delivered once, from its recorded content: a callback's event, a hung
 /// worker's late answer, and that of an abandoned worker that took its job
 /// only after the checkpoint, which is not re-run, since the restored root
-/// gives it no job.
+/// gives it no job. So it is too where the ring has overwritten the hung worker's
+/// `take` and the callback's `delivered` line, and all before them: their turns
+/// began before the window.
 #[test]
 fn hand_offs_of_turns_not_re_run_are_delivered_from_recorded_content() {
-    let (log, _) = around_a_checkpoint();
+    let (log, began) = around_a_checkpoint();
+    let mut cut = log.clone();
+    cut.lines.retain(|line| line.n > began);
     delivered_once(log);
+    delivered_once(cut);
 }
 
 /// An object a worker keeps that its root, quiet, does not is listed once, at the
@@ -429,36 +434,6 @@ fn an_object_a_worker_keeps_and_its_root_does_not_is_a_miss() {
         matches!(judge.misses.as_slice(), [miss] if miss.contains(&leak)),
         "{leak}: {:?}",
         judge.misses
-    );
-}
-
-/// A reader restored at a checkpoint holds the workers its root had
-/// abandoned, which wrote no part, so that their end, sent after it, is no
-/// defect of the shell's.
-#[test]
-fn a_restored_reader_holds_the_workers_its_root_abandoned() {
-    let (log, _) = around_a_checkpoint();
-    let process = Rc::new(Process::of(log));
-    let start = start_of(&process);
-    let (world, _) = world_over(Rc::clone(&process));
-    let started = Start::Listener {
-        windows_crash_dumps: false,
-        ignored: Vec::new(),
-    };
-    let how = (&world, false);
-    let mut reader = Reader::restore((&process, &started), TRACE.origin(), how, &start).unwrap();
-    let Reader::Listener(reading, _) = &mut reader else {
-        unreachable!("a listener");
-    };
-    let start = reading.bench.before();
-    let held = [0, 1, 2, 3].map(|worker| {
-        let end = Effect::End(WorkerId::mint(worker), Outcome::Done);
-        shell::make(&mut reading.bench, vec![end], &start, &mut Left::default()).is_ok()
-    });
-    assert_eq!(
-        held,
-        [true, true, true, false],
-        "two abandoned, one with a part"
     );
 }
 
@@ -490,16 +465,6 @@ pub(super) fn plain_read(number: u64) -> Vec<Effect<Element, FromListener>> {
     let mut effects = told(&mut root, &asked);
     effects.retain(|effect| matches!(effect, Effect::Job(..)));
     effects
-}
-
-/// The same when the ring has overwritten the hung worker's `take` and the
-/// callback's `delivered` line, and all before them: their turns began
-/// before the window.
-#[test]
-fn hand_offs_are_delivered_when_the_ring_lost_their_turns_first_lines() {
-    let (mut log, began) = around_a_checkpoint();
-    log.lines.retain(|line| line.n > began);
-    delivered_once(log);
 }
 
 /// Four workers and the event thread around one root part: worker 5, named

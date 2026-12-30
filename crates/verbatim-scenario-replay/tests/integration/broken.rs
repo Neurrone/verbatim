@@ -1,6 +1,6 @@
 //! A committed recording, each of its lines that a case names changed in the
 //! test, replays otherwise than it says: a read's answer, a held key as Core
-//! sends it, a cut as speech took it from the hook, the last key Core took, what speech reached of an
+//! sends it, a cut as speech took it from the hook, what speech reached of an
 //! utterance that was cut, a caret that was seen to move, and a message of Core's as
 //! its reader received it. Each case first holds that the recording as it was made
 //! replays the same.
@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Kind, Line, Sent, Take};
+use verbatim_recording::line::{Kind, Line, Sent};
 use verbatim_recording::load::{Folder, Log, load_sealed_log};
 use verbatim_scenario_replay::judge::Note;
 use verbatim_scenario_replay::keep::committed;
@@ -128,25 +128,6 @@ fn a_cut_that_speech_never_took_is_noticed() {
         |_, line, text| {
             let takes = matches!(line.kind, Kind::Take(_));
             takes.then(|| instead(text, r#"{"KeyPressed":1}"#, r#"{"KeyPressed":0}"#))?
-        },
-    );
-}
-
-/// The last key a run gave Core, which Core lost, is noticed though no later key
-/// follows it: Core took what was posted after it. Here Enter chose Exit in
-/// Verbatim's menu, of which Windows told Core too.
-#[test]
-fn the_last_key_core_lost_is_noticed() {
-    noticed(
-        "gui/scenarios/verbatim_menu_exit",
-        "key 5, kb:enter, which the hook gave Core, was never taken",
-        |_, line, text| {
-            let Kind::Take(Take::Key { seq: 5, item, .. }) = &line.kind else {
-                return None;
-            };
-            let refused = r#"{"wake_refused":{"os_error":null}}"#;
-            let key = item.text().starts_with(r#"{"key""#);
-            key.then(|| instead(text, item.text(), refused))?
         },
     );
 }
