@@ -82,3 +82,48 @@ impl Step for Choosing<ReadNode<Chosen>> {
         <ReadNode<Chosen> as Step>::parse(done, places, by)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::property::PropertyValue;
+
+    use super::*;
+    use crate::peer::read::PropertyRead;
+
+    fn answered(id: PropertyId, value: PropertyValue) -> PropertyRead {
+        PropertyRead {
+            id,
+            value: Ok(Some(value)),
+        }
+    }
+
+    fn answers(reads: &[PropertyRead], api: NodeApi) -> Result<Vec<PropertyRead>, Malformed> {
+        let set = [PropertyId::FocusInside, PropertyId::Ia2Attributes];
+        let chosen = Chosen(PropertyReads(reads.to_vec()));
+        chosen.answers(&set, api).map(|reads| reads.0)
+    }
+
+    /// Each that the node was asked is answered once, with a value of its type, and
+    /// one that its API has no read for is none.
+    #[test]
+    fn a_chosen_set_is_answered_whole_or_malformed() {
+        let inside = answered(PropertyId::FocusInside, PropertyValue::Flag(true));
+        let none = PropertyRead {
+            id: PropertyId::Ia2Attributes,
+            value: Ok(None),
+        };
+        let both = [inside.clone(), none.clone()];
+        assert_eq!(answers(&both[..1], NodeApi::Msaa), Ok(both.to_vec()));
+        let turned = [none, inside.clone()];
+        assert_eq!(answers(&turned, NodeApi::Ia2), Ok(both.to_vec()));
+        let wrong = answered(PropertyId::FocusInside, PropertyValue::Integer(1));
+        for reads in [
+            &both[..1],
+            &[inside.clone(), inside.clone(), both[1].clone()],
+            &[wrong, both[1].clone()],
+        ] {
+            assert_eq!(answers(reads, NodeApi::Ia2), Err(Malformed::Properties));
+        }
+        assert_eq!(answers(&both, NodeApi::Msaa), Err(Malformed::Properties));
+    }
+}
