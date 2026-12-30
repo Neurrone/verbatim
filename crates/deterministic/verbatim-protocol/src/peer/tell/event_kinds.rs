@@ -151,15 +151,19 @@ macro_rules! uia_rule_pattern {
 }
 
 /// What a UI Automation event's row says by its last word that rules know of it:
-/// `unnamed` for nothing, and `itself` for more than its kind, which only a
-/// notification tells. On any other row that word is taken for the name of a kind,
-/// and there is none of that name, so it does not compile.
+/// `unnamed` for nothing, and `itself` for more than its kind, which a
+/// notification tells and no other. On any other row that word is taken for the name
+/// of a kind, and there is none of that name, so it does not compile, and nor does
+/// any other word on a notification's.
 macro_rules! uia_rule_kind {
-    ($told:ident, $event:ident, unnamed) => {
-        None
-    };
     ($told:ident, Notification, itself) => {
         Some(UiaForRules::Notification { activity: $told })
+    };
+    ($told:ident, Notification, $word:ident) => {
+        compile_error!("rules know a notification by more than its kind: its row ends `itself`")
+    };
+    ($told:ident, $event:ident, unnamed) => {
+        None
     };
     ($told:ident, $event:ident, $kind:ident) => {
         Some(UiaForRules::Plain(UiaPlainKind::$kind))
