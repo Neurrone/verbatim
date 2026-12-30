@@ -5,17 +5,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use verbatim_extension_rules::{Action, EventWord, Fact, Judges, Moment, OnEvent, Used};
+use verbatim_extension_rules::{
+    Action, EventWord, Fact, Judged as _, Judges, Moment, OnEvent, Used,
+};
 use verbatim_model::Backend;
 use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::RawWindow;
+use verbatim_protocol::peer::Cached;
 use verbatim_rule_matcher::{
     Answer, Ask, Class, Happened, Judge, KnownWindow, Outcome, Question, Table, Told,
 };
 use verbatim_rule_types::{
-    Behaviour, ControlFlag, ControlType, Event, EventAction, EventFactName, FocusKind, MsaaKind,
-    Origin, Pattern, ToldBy, UiaKind, window_facts,
+    Behaviour, ControlFlag, ControlType, Event, EventAction, EventFactName, EventRule, FocusAction,
+    FocusKind, MsaaKind, Origin, Pattern, ProgramName, ToldBy, UiaKind, window_facts,
 };
 
 use super::Generation;
@@ -30,6 +33,9 @@ enum Source {
     Window,
     /// The generation of rules holds it.
     Rules,
+    /// The read of the event's object, or a request of the rules' own
+    /// ([`rounds`](super::rounds)).
+    Object,
     /// Core has it from nowhere yet.
     Never,
 }
@@ -78,12 +84,47 @@ const fn source(used: Used, at: Moment) -> Source {
             | Used::Relative(_)
             | Used::CurrentFocus => Source::Never,
         },
+        Moment::FocusRead(_) => match used {
+            Used::Fact(
+                Fact::WindowClass
+                | Fact::RawWindowClass
+                | Fact::ParentWindowClass
+                | Fact::TopLevelWindowClass,
+            ) => Source::Window,
+            Used::Fact(Fact::Further(fact)) => match fact.told_by() {
+                ToldBy::Window => Source::Window,
+                ToldBy::Windows => Source::Rules,
+                ToldBy::Program => Source::Never,
+            },
+            Used::Fact(
+                Fact::Kind | Fact::Event(EventFactName::ObjectId | EventFactName::ChildId),
+            ) => Source::Event,
+            Used::Fact(
+                Fact::Role
+                | Fact::States
+                | Fact::Attributes
+                | Fact::Flag(ControlFlag::IsWindowContent)
+                | Fact::Focus(_),
+            )
+            | Used::CurrentFocus => Source::Object,
+            // The first five are never of an MSAA focus then, and nothing in Core
+            // asks for another control yet, its children to count among them.
+            Used::Fact(
+                Fact::Event(EventFactName::Activity | EventFactName::Property)
+                | Fact::Text(_)
+                | Fact::ControlType
+                | Fact::Supports
+                | Fact::Presentation
+                | Fact::UnwrappedWindowClass
+                | Fact::ChildCount,
+            )
+            | Used::Pattern(_)
+            | Used::Relative(_) => Source::Never,
+        },
         // The first two are a reader's, which `supported` has beside this.
-        Moment::Early(_)
-        | Moment::BackendChosen
-        | Moment::FocusRead(_)
-        | Moment::Turn(_)
-        | Moment::ControlRead(_) => Source::Never,
+        Moment::Early(_) | Moment::BackendChosen | Moment::Turn(_) | Moment::ControlRead(_) => {
+            Source::Never
+        }
     }
 }
 
@@ -105,11 +146,28 @@ const fn acts(does: Action, at: Moment) -> bool {
             | Action::Window(_)
             | Action::Control(_) => false,
         },
-        Moment::Early(_)
-        | Moment::BackendChosen
-        | Moment::FocusRead(_)
-        | Moment::Turn(_)
-        | Moment::ControlRead(_) => false,
+        Moment::FocusRead(kind) => match does {
+            Action::Event(OnEvent::Word(EventWord::Refuse)) => true,
+            // The other two have no test of the focused state to lift.
+            Action::Event(OnEvent::Word(EventWord::TrustFocus)) => {
+                matches!(kind, FocusKind::Focus)
+            }
+            Action::Event(
+                OnEvent::Word(
+                    EventWord::AllowAnySource
+                    | EventWord::Silent
+                    | EventWord::SilentInSpeech
+                    | EventWord::AllowRepeat
+                    | EventWord::UseInnerWindow,
+                )
+                | OnEvent::RedirectFocus,
+            )
+            | Action::Window(_)
+            | Action::Control(_) => false,
+        },
+        Moment::Early(_) | Moment::BackendChosen | Moment::Turn(_) | Moment::ControlRead(_) => {
+            false
+        }
     }
 }
 
@@ -241,6 +299,34 @@ const fn on_arrival(action: &EventAction) -> Option<OnEvent> {
     }
 }
 
+/// What the action of a rule does to a focus, a foreground or a menu start once its
+/// object is read, `None` for one that [`acts`] has no place for then.
+pub(super) const fn on_focus_read(action: &EventAction) -> Option<EventWord> {
+    match action {
+        EventAction::Refuse(_) => Some(EventWord::Refuse),
+        EventAction::Focus(FocusAction::TrustFocus, _) => Some(EventWord::TrustFocus),
+        EventAction::Focus(
+            FocusAction::Silent | FocusAction::SilentInSpeech | FocusAction::AllowRepeat,
+            _,
+        )
+        | EventAction::AllowAnySource(_)
+        | EventAction::UseInnerWindow
+        | EventAction::RedirectFocus(..) => None,
+    }
+}
+
+/// Whether a rule on `happened` waits for the event's object to be read. Judged
+/// before, what it asks of the object would be unreadable, so that a `not` around
+/// it would match.
+pub(super) fn waits_for_object(rule: &EventRule, happened: &Happened) -> bool {
+    let Happened::Msaa { kind, .. } = happened else {
+        return false;
+    };
+    let focus = Event::Msaa(*kind).focus();
+    let read = focus.map(|focus| Moment::FocusRead(focus.kind));
+    read.is_some_and(|read| rule.moments().contains(&read))
+}
+
 /// The questions that a row of [`window_facts`] of the window itself asks.
 macro_rules! of_window {
     (
@@ -254,6 +340,8 @@ macro_rules! of_window {
     };
 }
 
+pub(super) use of_window;
+
 /// [`further`], from the same rows.
 macro_rules! further {
     (
@@ -265,7 +353,7 @@ macro_rules! further {
     ) => {
         /// The answer to one of those, the field of the window that holds it;
         /// `None` to any other.
-        fn further(window: &RawWindow, ask: Ask) -> Option<Told> {
+        pub(super) fn further(window: &RawWindow, ask: Ask) -> Option<Told> {
             $(if ask == Ask::$fact {
                 return Some(Told::$fact(Answer::Is(window.$field.to_owned())));
             })+
@@ -294,16 +382,13 @@ impl Generation {
         let mut table: Table<(), ()> =
             Table::new(self.build(), |()| Vec::new(), |(), ()| false, None);
         let own = table.control(());
-        let modules = self.modules.iter();
-        let modules = modules.filter(|(_, module)| module.applications.include(event.program));
-        let rules = modules.flat_map(|(module, rules)| {
-            let rules = rules.event_rules.iter();
-            rules.map(move |rule| RuleOn { module, rule })
-        });
-        for on in rules {
+        for on in self.event_rules(event.program) {
             let Some(does) = on_arrival(&on.rule.rule.action) else {
                 continue;
             };
+            if waits_for_object(&on.rule.rule, happened) {
+                continue;
+            }
             // Each round answers all that was asked, so the rule ends.
             let is_matched = loop {
                 // Every module that loads yet is built in.
@@ -315,7 +400,12 @@ impl Generation {
                         for question in asked.iter() {
                             // Another control has no source then.
                             if let Question::Fact(of, ask) = question
-                                && let Some(told) = self.brought(event, happened, ask)
+                                && let Some(told) = self.brought(
+                                    (event.window, event.program),
+                                    event.cached,
+                                    happened,
+                                    ask,
+                                )
                             {
                                 table.tell(of, told);
                             }
@@ -330,23 +420,53 @@ impl Generation {
         matched
     }
 
-    /// What `event` brought that answers `ask`, as [`source`] says it does; `None`
-    /// for what it lacks, which is then unreadable.
-    fn brought(&self, event: &Arrived<'_>, happened: &Happened, ask: Ask) -> Option<Told> {
-        let facts = match event.window {
+    /// The rules on events for the program `name`, that Core judges.
+    pub(super) fn event_rules<'a>(
+        &'a self,
+        name: Option<&ProgramName>,
+    ) -> impl Iterator<Item = RuleOn<'a>> {
+        let modules = self.modules.iter();
+        let modules = modules.filter(move |(_, module)| module.applications.include(name));
+        modules.flat_map(|(module, rules)| {
+            let rules = rules.event_rules.iter();
+            rules.map(move |rule| RuleOn { module, rule })
+        })
+    }
+
+    /// The class of a window of the program `name`, `None` for one not read.
+    pub(super) fn class(
+        &self,
+        name: Option<&ProgramName>,
+        window: KnownWindow<'_>,
+    ) -> Option<Class> {
+        let raw = match window {
+            KnownWindow::Read(window) => &window.class,
+            KnownWindow::OfClass(class) => class,
+        };
+        Some(Class {
+            raw: raw.name()?.to_owned(),
+            seen: self.on(name).seen(window)?.name()?.to_owned(),
+        })
+    }
+
+    /// What answers `ask` of an event `happened` in `window`, of the program beside
+    /// it, that brought `cached`, as [`source`] says it does; `None` for what it
+    /// lacks, which is then unreadable.
+    pub(super) fn brought(
+        &self,
+        (window, program): (InWindow<'_>, Option<&ProgramName>),
+        cached: Option<&Cached>,
+        happened: &Happened,
+        ask: Ask,
+    ) -> Option<Told> {
+        let facts = match window {
             InWindow::Of(facts) => Some(facts),
             InWindow::None | InWindow::NotFound | InWindow::Gone | InWindow::NotRead(_) => None,
         };
-        let class = |window: &RawWindow| {
-            let seen = self.on(event.program).seen(KnownWindow::Read(window))?;
-            Some(Class {
-                raw: window.class.name()?.to_owned(),
-                seen: seen.name()?.to_owned(),
-            })
-        };
+        let class = |window: &RawWindow| self.class(program, KnownWindow::Read(window));
         // `Some(None)` is that the element has none.
-        let cached = |id: PropertyId| {
-            let read = event.cached?.answer(id)?;
+        let value = |id: PropertyId| {
+            let read = cached?.answer(id)?;
             read.value.as_ref().ok().map(Option::as_ref)
         };
         match ask {
@@ -359,7 +479,7 @@ impl Generation {
                 Some(Told::WindowClass(Answer::Is(own.seen)))
             }
             Ask::ParentWindowClass => {
-                let parent = if matches!(event.window, InWindow::None) {
+                let parent = if matches!(window, InWindow::None) {
                     None
                 } else {
                     facts?.parent.as_ref()
@@ -376,9 +496,9 @@ impl Generation {
             }
             window_facts! { of_window! {} } => further(&facts?.window.raw, ask),
             Ask::Text(text) => {
-                let is = match cached(text.property())? {
-                    Some(value) => {
-                        let PropertyValue::Text(is) = value else {
+                let is = match value(text.property())? {
+                    Some(text) => {
+                        let PropertyValue::Text(is) = text else {
                             return None;
                         };
                         Some(is.clone())
@@ -388,19 +508,19 @@ impl Generation {
                 Some(Told::Text(text, Answer::Is(is)))
             }
             Ask::Role => {
-                let PropertyValue::Role(role) = cached(PropertyId::Role)?? else {
+                let PropertyValue::Role(role) = value(PropertyId::Role)?? else {
                     return None;
                 };
                 Some(Told::Role(Answer::Is(*role)))
             }
             Ask::ControlType => {
-                let PropertyValue::Integer(number) = cached(PropertyId::ControlType)?? else {
+                let PropertyValue::Integer(number) = value(PropertyId::ControlType)?? else {
                     return None;
                 };
                 Some(Told::ControlType(Answer::Is(control_type(*number)?)))
             }
             Ask::Supports(Pattern::Text) => {
-                let has = cached(PropertyId::HasTextPattern)? == Some(&PropertyValue::Flag(true));
+                let has = value(PropertyId::HasTextPattern)? == Some(&PropertyValue::Flag(true));
                 Some(Told::Supports(Pattern::Text, Answer::Is(has)))
             }
             Ask::Flag(flag @ ControlFlag::IsWindowContent) => {
@@ -414,7 +534,7 @@ impl Generation {
                     Happened::Uia(_)
                     | Happened::UiaChange(_)
                     | Happened::UiaNotification { .. } => {
-                        cached(PropertyId::NativeWindow)?.is_some()
+                        value(PropertyId::NativeWindow)?.is_some()
                     }
                 };
                 Some(Told::Flag(flag, Answer::Is(is)))
@@ -433,7 +553,7 @@ impl Generation {
 /// The control type of this number: UI Automation numbers them one after another in
 /// the order of the list
 /// (<https://learn.microsoft.com/windows/win32/winauto/uiauto-controltype-ids>).
-fn control_type(number: i32) -> Option<ControlType> {
+pub(super) fn control_type(number: i32) -> Option<ControlType> {
     const FIRST: i32 = 50_000;
     let place = usize::try_from(number.checked_sub(FIRST)?).ok()?;
     ControlType::ALL.get(place).copied()

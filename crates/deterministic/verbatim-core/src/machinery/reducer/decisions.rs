@@ -29,8 +29,8 @@ use crate::machinery::what::On;
 /// A decision of the reducer's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// A rule did this to an event as it arrived: the line before the refusal
-    /// that it made.
+    /// A rule did this to an event, or to the focus Core read for itself: the line
+    /// before the refusal that it made.
     ByRule {
         /// The rule's module.
         module: ModuleName,
@@ -240,6 +240,7 @@ impl Decision {
                 | Refusal::NoKeyboardFocus
                 | Refusal::Unclassed
                 | Refusal::RuleByEvent
+                | Refusal::RuleByObject
                 | Refusal::UiaWindow
                 | Refusal::NotFocused
                 | Refusal::NotInFront
@@ -351,6 +352,8 @@ pub enum Refusal {
     Unclassed,
     /// By a rule, by what the event brought.
     RuleByEvent,
+    /// By a rule, by what was read of the object.
+    RuleByObject,
     /// An MSAA event of a UI Automation window.
     UiaWindow,
     /// A candidate whose read had no answer, so.
@@ -426,6 +429,7 @@ impl Refusal {
             Self::NoKeyboardFocus
             | Self::Unclassed
             | Self::Unread(_)
+            | Self::RuleByObject
             | Self::NotFocused
             | Self::NotInFront
             | Self::NotMenu => false,

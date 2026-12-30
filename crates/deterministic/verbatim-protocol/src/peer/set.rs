@@ -1,6 +1,9 @@
 //! Sets of properties fixed at compile time: what a read asks, and the one
 //! type its answer parses into (ADR 0007, "The rewrite", "How the source is organized").
 
+use super::properties::{NodeApi, ReadSet};
+use super::reference::NodeRef;
+
 pub use super::read::{PropertyRead, PropertyReads, SetMismatch, answers_in_order};
 pub use crate::peer_property_set as property_set;
 pub use verbatim_model::property::{PropertyId, props};
@@ -17,6 +20,47 @@ pub trait PropertySet: Sized + Send + 'static {
     /// [`SetMismatch`] unless `values` answer every property of the set
     /// once, with a value of its type, and nothing else.
     fn parse(values: PropertyReads) -> Result<Self, SetMismatch>;
+
+    /// The answer of a node of `api`, whose `values` are those that such a node
+    /// is asked: one its API has no read for is none to the set.
+    ///
+    /// # Errors
+    ///
+    /// As [`parse`](Self::parse).
+    fn of_node(api: NodeApi, values: PropertyReads) -> Result<Self, SetMismatch> {
+        Self::parse(of_node(Self::PROPERTIES, api, values)?)
+    }
+}
+
+/// What a node of `api` answered of `properties`, in their order, with none for
+/// each that its API has no read for.
+///
+/// # Errors
+///
+/// [`SetMismatch`] unless `values` answer each of the others once, with a value
+/// of its type, and nothing else.
+pub(super) fn of_node(
+    properties: &[PropertyId],
+    api: NodeApi,
+    values: PropertyReads,
+) -> Result<PropertyReads, SetMismatch> {
+    let asked = ReadSet::<NodeRef>::of(properties).asked_of(api);
+    let mut answers: Vec<_> = answers_in_order(&asked, values)?
+        .into_iter()
+        .map(Some)
+        .collect();
+    let mut all = Vec::with_capacity(properties.len());
+    for &id in properties {
+        let value = match asked.iter().position(|each| *each == id) {
+            Some(place) => answers
+                .get_mut(place)
+                .and_then(Option::take)
+                .ok_or(SetMismatch::Missing(id))?,
+            None => Ok(None),
+        };
+        all.push(PropertyRead { id, value });
+    }
+    Ok(PropertyReads(all))
 }
 
 /// The set that reads nothing.

@@ -9,13 +9,14 @@ use super::batch::{self, BatchStep, Conditioned, Done, Guard, Malformed, Op};
 use super::identity::Identity;
 use super::program::NodeWindow;
 use super::properties::{NodeApi, ReadSet};
-use super::read::{PropertyRead, PropertyReads, answers_in_order};
 use super::reference::{FormattedTextNodeRef, Holding, IntoCore as _, NodeRef, ReaderNodeRef};
 use super::set::PropertySet;
 use super::subject::{Can, Slot};
 use super::walk_answers::ReaderNodeAnswer;
 use verbatim_model::property::PropertyId;
 use verbatim_model::{FormatSet, TextUnit};
+
+mod chosen;
 
 pub use super::batch::written::*;
 pub use super::fields::{
@@ -26,6 +27,7 @@ pub use super::walk_steps::{
     PausedRef, PausedTreeRef, PausedUiaTreeRef, ResumeTree, ResumeUiaTree, Subtree, TreeAnswer,
     TreeEnd, UiaControllerFor, UiaSubtree, UiaTreeAnswer,
 };
+pub use chosen::{Choosing, Chosen};
 
 /// Keeps [`Step`] and [`Asks`](super::plan::Asks) to the types declared here.
 pub(super) mod sealed {
@@ -296,25 +298,7 @@ impl<S: PropertySet, N: Slot> Found<S, N> {
         let identity = Identity::take(&of, &mut values)?;
         let window = of.window().ok_or(Malformed::Windowless)?;
         let api = NodeApi::of(&of);
-        let asked = ReadSet::<NodeRef>::of(S::PROPERTIES).asked_of(api);
-        let values = answers_in_order(&asked, values);
-        let mut values: Vec<_> = values
-            .map_err(|_mismatch| Malformed::Properties)?
-            .into_iter()
-            .map(Some)
-            .collect();
-        let mut answers = Vec::with_capacity(S::PROPERTIES.len());
-        for &id in S::PROPERTIES {
-            let value = match asked.iter().position(|each| *each == id) {
-                Some(place) => values
-                    .get_mut(place)
-                    .and_then(Option::take)
-                    .ok_or(Malformed::Properties)?,
-                None => Ok(None),
-            };
-            answers.push(PropertyRead { id, value });
-        }
-        let set = S::parse(PropertyReads(answers)).map_err(|_mismatch| Malformed::Properties)?;
+        let set = S::of_node(api, values).map_err(|_mismatch| Malformed::Properties)?;
         Ok(Self {
             node: node.into_core(by),
             window,

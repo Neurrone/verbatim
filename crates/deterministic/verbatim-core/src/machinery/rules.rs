@@ -4,6 +4,7 @@
 //! "When the rules change while Verbatim runs").
 
 pub(crate) mod reload;
+pub(crate) mod rounds;
 mod source;
 
 use std::collections::BTreeMap;

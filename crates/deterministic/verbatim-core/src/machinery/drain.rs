@@ -551,6 +551,7 @@ async fn try_run(
                 Ok(())
             }
             Candidate::Refused(why) => Err(Decision::Refused(why)),
+            Candidate::RefusedBy(rule) => Err(by_rule(cx, &heard, *rule)),
         };
         if let Err(why) = valid {
             let past = cx.now() >= after(start, HANDLING_DEADLINE);
@@ -568,6 +569,13 @@ async fn try_run(
             }
         });
     }
+}
+
+/// Why a candidate that `rule` refused by its object is not queued, once the line
+/// that names the rule is on the event's own trace.
+fn by_rule(cx: &Cx, heard: &Heard, rule: Decision) -> Decision {
+    cx.with(false, |shared| shared.fate(heard.cause(), rule));
+    Decision::Refused(Refusal::RuleByObject)
 }
 
 /// NVDA's `processFocusWinEvent` (`IAccessibleHandler/__init__.py` 692 to
@@ -763,6 +771,7 @@ async fn menu_start(
             }
             Candidate::Repeat => Some(Decision::Repeat),
             Candidate::Refused(why) => Some(Decision::Refused(why)),
+            Candidate::RefusedBy(rule) => Some(by_rule(cx, fake, *rule)),
         };
     if let Some(ended) = ended {
         cx.with(false, |shared| refused(shared, fake, ended));

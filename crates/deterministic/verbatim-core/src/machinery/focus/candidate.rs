@@ -11,6 +11,7 @@ use verbatim_protocol::peer::walk::{UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Matcher, MsaaNodeRef, NodeRef, NotRead, Unanswered};
+use verbatim_rule_types::MsaaKind;
 
 use super::instance::Instance;
 use super::reading::{NarrowRule, ProviderRead, read_and_commit};
@@ -18,9 +19,11 @@ use super::record::MOST_ANCESTORS;
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::gate::InWindow;
 use crate::machinery::queue::last_focus::{CaretTarget, QueuedObject};
-use crate::machinery::reducer::Refusal;
+use crate::machinery::reducer::{Decision, Refusal};
 use crate::machinery::rules::Generation;
+use crate::machinery::rules::rounds::{Rounds, Tried, msaa};
 use crate::machinery::thing::Thing;
 
 /// Which of `processFocusNVDAEvent`'s tests a candidate takes: an MSAA
@@ -45,6 +48,20 @@ pub(in crate::machinery) enum Candidate {
     Repeat,
     /// Not valid, so.
     Refused(Refusal),
+    /// Not valid by a rule on its object, which this line names
+    /// ([`Refusal::RuleByObject`]).
+    RefusedBy(Box<Decision>),
+}
+
+impl Tests {
+    /// The event whose candidate takes them.
+    const fn kind(self) -> MsaaKind {
+        match self {
+            Self::Focus => MsaaKind::Focus,
+            Self::Forced => MsaaKind::Foreground,
+            Self::MenuStart => MsaaKind::MenuStart,
+        }
+    }
 }
 
 /// Tries the MSAA object `ids` names as the focus, in its window `window` that
@@ -52,7 +69,9 @@ pub(in crate::machinery) enum Candidate {
 /// `processFocusNVDAEvent` 762 to 783): the object made only outside a UI
 /// Automation window (`winEventToNVDAEvent` 576 to 582), the list redirect for
 /// a focus's, the repeat of the last queued focus and
-/// `shouldAllowIAccessibleFocusEvent`, as `tests` says. Only what those
+/// `shouldAllowIAccessibleFocusEvent`, as `tests` says, with the rules that wait
+/// for the object: a refusal before the repeat, as the event it refuses never
+/// happened, and what trusts the focus in place of the walk. Only what those
 /// judgements read is read, the object with no walk, so the last queued focus
 /// is written as soon as the object is identified.
 /// Each read is a machinery read, kept out of the running job's reads.
@@ -69,20 +88,29 @@ pub(in crate::machinery) async fn candidate(
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     }
     let asked = of_msaa_event::<CandidateRead>(ids, redirect);
-    let object = match cx.ask_prepared(about, asked).await {
+    let object = match cx.ask_prepared(about.clone(), asked).await {
         Ok(object) => object,
         Err(why) => return Candidate::Refused(Refusal::Unread(why)),
     };
+    let role = object.read.role().or_empty().copied();
+    if tests == Tests::MenuStart && role != Some(Role::Menu) {
+        return Candidate::Refused(Refusal::NotMenu);
+    }
+    let tried = Tried {
+        happened: Some(msaa(tests.kind(), ids.object, ids.child)),
+        window: InWindow::Of(window),
+        program: about.program_name(),
+    };
+    let mut rounds = Rounds::of(cx, rules, tried, &object);
+    if let Some(rule) = rounds.refused(cx).await {
+        return Candidate::RefusedBy(Box::new(rule));
+    }
     if tests == Tests::Focus {
-        match unforced(cx, &object).await {
+        match unforced(cx, &object, &mut rounds).await {
             Ok(()) => {}
             Err(Unforced::Repeat) => return Candidate::Repeat,
             Err(Unforced::NotFocused) => return Candidate::Refused(Refusal::NotFocused),
         }
-    }
-    let role = object.read.role().or_empty().copied();
-    if tests == Tests::MenuStart && role != Some(Role::Menu) {
-        return Candidate::Refused(Refusal::NotMenu);
     }
     let queued = QueuedObject::of(
         &object,
@@ -106,10 +134,13 @@ pub(in crate::machinery) enum Unforced {
 /// `shouldAllowIAccessibleFocusEvent` (`NVDAObjects/IAccessible/__init__.py`
 /// 874 to 892): the object's own states, then, when it is not focused, its
 /// ancestors' read live to the first focused one; a walk that failed finds
-/// none, as NVDA's loop ends with no focused object.
+/// none, as NVDA's loop ends with no focused object. A rule that trusts the focus
+/// is asked for one that does not say it is focused, and saves the walk, as NVDA's
+/// override of the test does.
 pub(in crate::machinery) async fn unforced(
     cx: &mut Cx,
     object: &Found<CandidateRead>,
+    rounds: &mut Rounds<'_>,
 ) -> Result<(), Unforced> {
     let identity = object.identity.as_ref();
     if cx.with(false, |shared| {
@@ -125,6 +156,7 @@ pub(in crate::machinery) async fn unforced(
         .is_some_and(|states| states.contains(State::Focused));
     // A walk that gave up shows no focused ancestor.
     let allowed = focused
+        || rounds.trusted(cx).await
         || focused_above(cx, &object.node)
             .await
             .is_ok_and(|above| above);

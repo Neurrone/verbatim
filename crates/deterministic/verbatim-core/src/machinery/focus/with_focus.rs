@@ -8,21 +8,26 @@ use std::sync::Arc;
 
 use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::{Backend, Role, State, WindowHandle};
+use verbatim_protocol::peer::Identity;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_rule_matcher::Happened;
+use verbatim_rule_types::{MsaaKind, UiaPlainKind};
 
 use super::{Job, RetakenAfter, Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::gate::InWindow;
 use crate::machinery::queue::Jobs;
 use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, JoinRule, LastQueuedFocus, QueuedObject,
 };
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::rules::Generation;
+use crate::machinery::rules::rounds::{Rounds, Tried, msaa};
 use crate::machinery::work::{FocusWindow, FocusWindowRead, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
@@ -72,21 +77,30 @@ fn focus_is_first(cx: &mut Cx) -> bool {
 /// with the focus queued as a focus, tested as an MSAA focus with no force
 /// is (`processFocusNVDAEvent`), and a UI Automation one with none. A focus
 /// told but not committed is no reason not to queue it, as NVDA compares the
-/// focus object alone.
+/// focus object alone. The rules that wait for an MSAA object are judged on it, and
+/// no others, since NVDA makes this focus past what judges the event alone
+/// (`IAccessibleHandler/__init__.py` 991 to 1002).
 pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
-    let (object, queued, api) = match object_with_focus(&mut cx).await {
+    let (object, queued, served) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
         Err(none) => {
             not_queued(&mut cx, Decision::NoObject(none));
             return Ok(());
         }
     };
-    let rule = match api {
-        Served::Api(Backend::Msaa) => JoinRule::MsaaFocus,
-        Served::Api(Backend::Uia) | Served::Plain => JoinRule::Unjudged,
+    let rule = match &served {
+        Served::Api(Backend::Msaa, _) => JoinRule::MsaaFocus,
+        Served::Api(Backend::Uia, _) | Served::Plain => JoinRule::Unjudged,
     };
     if matches!(rule, JoinRule::MsaaFocus) {
-        let why = match unforced(&mut cx, &object).await {
+        let rules = in_force(&cx);
+        let mut rounds = Rounds::of(&cx, &rules, served.tried(&object), &object);
+        if let Some(rule) = rounds.refused(&mut cx).await {
+            cx.note(rule);
+            not_queued(&mut cx, Decision::Refused(Refusal::RuleByObject));
+            return Ok(());
+        }
+        let why = match unforced(&mut cx, &object, &mut rounds).await {
             Ok(()) => None,
             Err(Unforced::Repeat) => Some(Decision::Repeat),
             Err(Unforced::NotFocused) => Some(Decision::Refused(Refusal::NotFocused)),
@@ -109,7 +123,8 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 /// by a read begun before the listener ended, so this runs behind it. While a
 /// menu is open the focus is in it, not on the object with the focus. NVDA
 /// has no such read, so a hung window is left unread (ADR 0003, "A frozen
-/// window").
+/// window"). A refusal of a focus by any rule holds of it too, or it would speak
+/// what was refused as the event came: the committed focus then stays.
 pub(super) async fn retake(mut cx: Cx, after: RetakenAfter) -> Result<(), GaveUp> {
     if cx.queued(Jobs::focus_waits) {
         cx.queue(Job::retake(after));
@@ -141,7 +156,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
         return;
     }
     match read {
-        Ok((object, queued, _)) => {
+        Ok((object, queued, served)) => {
             if cx.with(false, |shared| {
                 shared.core.focus.is_focus(object.identity.as_ref())
             }) {
@@ -151,6 +166,23 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
                     });
                 }
                 cx.note(Decision::Repeat);
+                return;
+            }
+            let rules = in_force(cx);
+            let mut rounds = Rounds::of(cx, &rules, served.tried(&object), &object);
+            let refused = rounds.refused_at_all(cx, &object).await;
+            // A focus told during the rules' request is newer too.
+            if cx.queued(Jobs::focus_waits) {
+                cx.note(Decision::Skipped);
+            } else if let Some(rule) = refused {
+                // A new listener may have missed where the focus went between.
+                if writes {
+                    cx.with(false, |shared| {
+                        LastQueuedFocus::retaken(&mut shared.core, None);
+                    });
+                }
+                cx.note(rule);
+                cx.note(Decision::Refused(Refusal::RuleByObject));
             } else {
                 cx.queue_focus(queued, object.node);
             }
@@ -217,12 +249,38 @@ fn not_queued(cx: &mut Cx, why: Decision) {
     cx.note(why);
 }
 
-/// How the object with the focus was read: through an API, or as NVDA's
-/// plain `Window`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How the object with the focus was read: through an API, in the window of these
+/// facts, or as NVDA's plain `Window`.
+#[derive(Debug)]
 enum Served {
-    Api(Backend),
+    Api(Backend, Box<WindowFacts>),
     Plain,
+}
+
+impl Served {
+    /// `object`, read so, as the rules on a focus try it: by its own ids, and by
+    /// the facts of the window with the focus only if it is in that one.
+    fn tried<'a>(&'a self, object: &'a Found<CandidateRead>) -> Tried<'a> {
+        let window = match self {
+            Self::Api(_, facts) if facts.window.handle == object.window.handle => {
+                InWindow::Of(facts)
+            }
+            Self::Api(..) | Self::Plain => InWindow::NotFound,
+        };
+        let happened = match self {
+            Self::Api(Backend::Uia, _) => Some(Happened::Uia(UiaPlainKind::Focus)),
+            Self::Api(Backend::Msaa, _) => {
+                let ids = object.identity.as_ref().and_then(Identity::event_ids);
+                ids.map(|ids| msaa(MsaaKind::Focus, ids.object, ids.child))
+            }
+            Self::Plain => None,
+        };
+        Tried {
+            happened,
+            window,
+            program: object.window.program.name(),
+        }
+    }
 }
 
 /// The object with the focus, what it is queued as and how it was read, or why
@@ -311,7 +369,7 @@ async fn object_in(cx: &mut Cx, window: FocusWindowRead) -> WithFocus {
         Backend::Msaa => CaretTarget::of_object(&object.node),
     };
     let queued = QueuedObject::of(&object, root, caret);
-    Ok((object, queued, Served::Api(api)))
+    Ok((object, queued, Served::Api(api, facts)))
 }
 
 /// The rules in force, by which what no event brought is judged.
