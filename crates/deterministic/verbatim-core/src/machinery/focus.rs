@@ -119,8 +119,8 @@ enum Kind {
 /// What the focus is read again after ([`Job::retake`]).
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) enum RetakenAfter {
-    /// A listener that replaced another is registered, and an event may have
-    /// been missed meanwhile.
+    /// A listener is registered, and an event may have been missed before: one that
+    /// replaced another, or the first, where a focus was known by then.
     NewListener,
     /// The listener changed the rules it uses, so a pair of events may have
     /// been refused, half by each side's rules. No event was missed. This is
@@ -196,8 +196,8 @@ impl Job {
         Self(Kind::Fake)
     }
 
-    /// The focus read again, which the reducer queues once a listener that
-    /// replaced another is registered (ADR 0003, "Limits accepted"), and once
+    /// The focus read again, which the reducer queues once a listener is registered
+    /// ([`RetakenAfter::NewListener`]; ADR 0003, "Limits accepted"), and once
     /// the listener's use of rules changed.
     pub(in crate::machinery) const fn retake(after: RetakenAfter) -> Self {
         Self(Kind::Retake(after))

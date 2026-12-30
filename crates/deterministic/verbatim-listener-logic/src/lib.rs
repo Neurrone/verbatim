@@ -607,8 +607,7 @@ impl<E: Clone + Debug> Listener<E> {
             // focus). As one is added UI Automation tells what a program last
             // gave the focus, though another window is in front since: the
             // taskbar's Start button after its menu closed. The focus of now is
-            // read by Core once the registration is made, at its start and after
-            // it replaced a listener.
+            // read by Core once the registration is made.
             Desktop::Hooking | Desktop::Registering(_) => {
                 return self.release(about.process, element);
             }

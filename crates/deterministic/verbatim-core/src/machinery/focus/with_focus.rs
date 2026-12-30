@@ -136,7 +136,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
-/// The focus read again once a listener that replaced another is registered,
+/// The focus read again once a listener is registered ([`RetakenAfter::NewListener`]),
 /// since a focus that moved while none heard was told by no one (ADR 0003,
 /// "Limits accepted"), or once the listener changed its rules, since a focus
 /// told by both APIs can have been refused once by each side's. The committed object is kept in silence (ADR 0001, "One

@@ -87,10 +87,11 @@ Verbatim's readers do the same (`Finder::above` and `Finder::step_up`, `crates/d
 - An application that does not answer in time is asked nothing more, so the walk ends there. NVDA takes UI Automation's time-out as any failure, and goes on by window. What users hear: the containers read before it, and not those above.
 - An MSAA parent that names no window is left out, and the walk goes on by window. NVDA first takes the window at the parent's location on the screen (`nvda/source/NVDAObjects/IAccessible/__init__.py` 813 to 819), so it can say that parent; but where another window covers that place, it takes the wrong one. To be built when a real program shows NVDA saying something useful by it.
 - A window above read through UI Automation whose own element cannot be fetched ends the walk. NVDA's call for it is unguarded (`nvda/source/NVDAObjects/UIA/__init__.py` 1554 to 1557), so the focus event fails before anything is said. What users hear: the focus and the containers below that window, where NVDA says nothing.
+- The focus listener connects to no window, so where an element has gone and its application gives it no parent, the listener's walk ends below a window above that is read through UI Automation. NVDA goes on through that window. What users hear: nothing of that window with the focus that has gone, and with the next focus inside it the window's title and every container again, where NVDA says only the containers below it. This one is **Pending** (Claude, 2026-12-30).
 
 No capture shows these.
 
-**Approved** (Dickson, 2026-12-27).
+The others are **Approved** (Dickson, 2026-12-27).
 
 ### Which correction wins, and which hooks a refusal stops
 

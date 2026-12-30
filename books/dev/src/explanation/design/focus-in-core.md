@@ -56,6 +56,8 @@ Nothing reads the focus again after the startup's read until the next focus even
 
 A focus that moved while no listener heard was told by no one. So once a listener that replaced another has answered that its registration is made, Core reads the object with the focus again, by the startup's read (`retake`, `machinery/focus/with_focus.rs`). NVDA has one process and no such moment.
 
+The first listener lets go of the UI Automation events that come before its registration is made, while its hooks already tell of windows. So its registration has the same read made where a focus is committed, waits or may be being read by then. NVDA adds its UI Automation handlers before its hooks (`core.py` 896 and 904).
+
 The same read is made each time the listener says that its use of the rules of extensions changed, since the two events of one focus can have been refused, one by each side's rules ([the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "After a change"). No event was missed then, so it never writes the last queued focus unless it queues the object found: an event that a hung application held back is still compared with it.
 
 Both are made during Core's start too. Where one finds a focus, the startup reads none, so it is said once; where it finds none and none is committed, the startup still reads.
