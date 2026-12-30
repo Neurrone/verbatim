@@ -34,7 +34,7 @@ use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusNode};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
-use super::queue::last_focus::{JoinRule, Joining, QueuedObject};
+use super::queue::last_focus::{Joining, QueuedObject};
 use super::queue::{Arrival, Awaiting, Jobs, Pause, SharedTurn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
@@ -775,25 +775,19 @@ impl Cx {
 
     /// Queues `object`, of `node`, as a focus and makes it the last queued
     /// focus, as NVDA's `queueEvent("gainFocus", ...)` outside a drain, with
-    /// no test against a focus queued meanwhile ([`JoinRule::Unjudged`]). The
+    /// no test against a focus queued meanwhile ([`Joining::unjudged`]). The
     /// caller read `object`, and decided from that read that it is a focus.
     ///
     /// The native lists use it first among features, for a group, whose
     /// focus Windows tells of its list (`sysListView32.py` 270).
     pub(crate) fn queue_focus(&mut self, object: QueuedObject, node: NodeRef) {
-        self.queue_focus_by(JoinRule::Unjudged, object, node);
+        self.join_focus(Joining::unjudged(object, node));
     }
 
-    /// The same, joining by `rule`.
-    pub(super) fn queue_focus_by(&mut self, rule: JoinRule, object: QueuedObject, node: NodeRef) {
+    /// The same of `joining`, judged as it joins.
+    pub(super) fn join_focus(&mut self, joining: Joining) {
         let joined = self.with_turn(true, |shared, turn| {
             let cause = turn.borrow().cause;
-            let joining = Joining::Drawn {
-                rule,
-                object,
-                node,
-                event: None,
-            };
             shared.join_focus(joining, cause)
         });
         if let Err(why) = joined {

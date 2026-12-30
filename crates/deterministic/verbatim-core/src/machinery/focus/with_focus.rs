@@ -21,9 +21,9 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::Jobs;
 use crate::machinery::queue::last_focus::{
-    CaretEvents, CaretTarget, JoinRule, LastQueuedFocus, QueuedObject,
+    CaretEvents, CaretTarget, FoundBy, Joining, LastQueuedFocus, MsaaFocus, QueuedObject,
 };
-use crate::machinery::reducer::{Decision, NoObject, Refusal};
+use crate::machinery::reducer::{Decision, NoObject};
 use crate::machinery::rules::Generation;
 use crate::machinery::rules::rounds::{FocusRounds, Tried};
 use crate::machinery::work::{FocusWindow, FocusWindowRead, StartWindow};
@@ -86,31 +86,36 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             return Ok(());
         }
     };
-    let rule = match &served {
+    let joining = match &served {
         Served::Api(Backend::Msaa, facts) => {
             let rules = in_force(&cx);
             let tried = tried(Backend::Msaa, facts, &object);
             let rounds = FocusRounds::of(&cx, &rules, tried, &object);
-            let rule = match rounds.refused(&mut cx).await {
+            let judged = match rounds.refused(&mut cx).await {
                 Ok(mut let_in) => unforced(&mut cx, &mut let_in)
                     .await
                     .map_err(|why| match why {
                         Unforced::Repeat => Decision::Repeat,
-                        Unforced::NotFocused => Decision::Refused(Refusal::NotFocused),
+                        Unforced::Refused(why) => Decision::Refused(why),
                     }),
                 Err(by) => Err(Decision::by_object(by)),
             };
-            match rule {
-                Ok(rule) => rule,
+            match judged {
+                Ok((node, may_repeat)) => Joining::MsaaFocus(MsaaFocus {
+                    object: queued,
+                    node,
+                    may_repeat,
+                    from: FoundBy::AfterMenu,
+                }),
                 Err(why) => {
                     not_queued(&mut cx, why);
                     return Ok(());
                 }
             }
         }
-        Served::Api(Backend::Uia, _) | Served::Plain => JoinRule::Unjudged,
+        Served::Api(Backend::Uia, _) | Served::Plain => Joining::unjudged(queued, object.node),
     };
-    cx.queue_focus_by(rule, queued, object.node);
+    cx.join_focus(joining);
     Ok(())
 }
 
