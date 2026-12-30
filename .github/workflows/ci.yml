@@ -500,6 +500,10 @@ jobs:
         with:
           path: target/e2e-stage/windows-terminal-*
           key: ${{ steps.windows-terminal-cache.outputs.cache-primary-key }}
+      # As in `ci`: a scenario that changes to OneCore would otherwise pay for
+      # the first activation within the time a synthesizer's start has.
+      - name: Warm the Windows speech platform
+        run: cargo xtask warm-speech
       - uses: ./.github/actions/clear-desktop
       - uses: ./.github/actions/quiet-runner
       # Every live test is #[ignore]d, so a plain `cargo test` lists it as
