@@ -14,7 +14,7 @@ use verbatim_protocol::peer::step::{
     Subtree, TreeAnswer, TreeEnd,
 };
 use verbatim_protocol::peer::walk::{
-    Budget, DepthAndPause, NamedChild, RawPath, Relation, StepMove,
+    Budget, DepthAndPause, NamedChild, RawPath, Relation, StepMove, UpBy,
 };
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Failure, Identity, Matcher, NodeRef, NonEmpty, StepFailed};
@@ -111,6 +111,22 @@ enum Children {
     ToActive,
     /// None past one more than this many.
     Past(ChildCount),
+}
+
+/// Which controls above one a walk up is for.
+#[derive(Clone, Copy, Debug)]
+enum Above {
+    InProgram,
+    PastEdge,
+}
+
+impl From<Above> for Many {
+    fn from(above: Above) -> Self {
+        match above {
+            Above::InProgram => Self::Ancestors,
+            Above::PastEdge => Self::AncestorsPastEdge,
+        }
+    }
 }
 
 impl From<Children> for Many {
@@ -229,7 +245,7 @@ enum Awaited {
         child: Handle<PathFrom<Chosen>>,
         parent: Handle<PathFrom<()>>,
     },
-    Ancestors(Handle<Ancestors<Chosen>>),
+    Ancestors(Above, Handle<Ancestors<Chosen>>),
     Children(Before, Handle<Subtree<Chosen>>),
     Rest(Before, Handle<ResumeTree<Chosen>>),
 }
@@ -240,8 +256,8 @@ impl Request {
             of,
             node,
             way,
-            asks,
-            set,
+            mut asks,
+            mut set,
         } = asked;
         let plan = &mut self.plan;
         let start = || Subject::from(&node);
@@ -277,8 +293,16 @@ impl Request {
                 }
             }
             Some(Way::Many(Many::Ancestors)) => {
-                let walk = parents_of(&node, None, set);
-                Awaited::Ancestors(plan.add(walk))
+                let walk = parents_of(&node, UpBy::Parent, None, set);
+                Awaited::Ancestors(Above::InProgram, plan.add(walk))
+            }
+            Some(Way::Many(Many::AncestorsPastEdge)) => {
+                // Only this walk says which of these windows has the keyboard focus, so
+                // a rule that asks for their states later has them from here.
+                set.insert(BesideIdentity::of::<props::States>());
+                asks.push(Ask::States);
+                let walk = parents_of(&node, UpBy::ParentPastEdge, None, set);
+                Awaited::Ancestors(Above::PastEdge, plan.add(walk))
             }
             Some(Way::Many(Many::Children)) => children(plan, (start(), Children::All), set),
             Some(Way::Many(Many::ChildrenToActive)) => {
@@ -402,20 +426,19 @@ impl Awaited {
                 }
                 None => None,
             },
-            Self::Ancestors(step) => match answers.get(step).ok() {
+            Self::Ancestors(above, step) => match answers.get(step).ok() {
                 Some(walked) => {
                     let end = match walked.end {
-                        CrossingWalkEnd::Exhausted => End::Whole,
+                        CrossingWalkEnd::Exhausted | CrossingWalkEnd::ProcessBoundary => End::Whole,
                         CrossingWalkEnd::Most
                         | CrossingWalkEnd::Matched
                         | CrossingWalkEnd::Before(_) => End::More,
-                        CrossingWalkEnd::ProcessBoundary
-                        | CrossingWalkEnd::ParentFailed { .. }
+                        CrossingWalkEnd::ParentFailed { .. }
                         | CrossingWalkEnd::PlainFrom(_)
                         | CrossingWalkEnd::Msaa(_) => End::Unread,
                     };
                     let met = walked.nodes.into_iter().map(Met::of).collect();
-                    Some(Told::Listed(Many::Ancestors, met, end))
+                    Some(Told::Listed(above.into(), met, end))
                 }
                 None => None,
             },

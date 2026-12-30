@@ -568,8 +568,12 @@ fn a_control_reached_twice_is_one() {
     let above = table.list(OWN, Many::Ancestors, [Some(1), Some(2)], End::Whole);
     table.tell(OWN, role(Role::List));
     table.tell(above[0], role(Role::Window));
-    // The nearest ancestor is the parent, and above the last is none.
+    // The nearest ancestor is the parent, and above the last, whose program's edge
+    // that may be, is none once no window is past it.
     let rule = "role = \"list\"\nparent.role = \"window\"\nparent.parent.parent.missing = true";
+    let parent = way(above[1], Way::One(OneStep::Parent), &[]);
+    assert_eq!(asks(matched(&table, rule)), parent);
+    table.list(above[1], Many::AncestorsPastEdge, [], End::Whole);
     assert_eq!(matched(&table, rule), Outcome::Matched(()));
     assert_eq!(table.reach(above[1], OneStep::Parent, Some(Some(7))), None);
     // Another control where one was found has no number, or what is told of it

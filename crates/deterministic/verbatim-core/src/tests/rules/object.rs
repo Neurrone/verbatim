@@ -542,9 +542,11 @@ fn refuses(on: &str, asked: Vec<(&str, Vec<StepOutcome>)>) -> bool {
     is_refused
 }
 
-/// An ancestor that is there and is not so, one that is missing, and those that could
-/// not be read all leave a `not` around an ancestor to hold. A walk cut at its bound
-/// leaves it undecided, so that the rule does nothing.
+/// An ancestor that is there and is not so, one that is missing, and those of the
+/// object's own program that could not be read all leave a `not` around an ancestor to
+/// hold. The windows past the edge of that program are asked for only once its own are
+/// known to the top and none is so. A walk cut at its bound, or past the edge one that
+/// could not be read to its end, leaves it undecided, so that the rule does nothing.
 #[test]
 fn a_denied_ancestor_holds_unless_one_is_so_or_the_walk_was_cut() {
     use verbatim_protocol::peer::batch::Missing;
@@ -554,18 +556,33 @@ fn a_denied_ancestor_holds_unless_one_is_so_or_the_walk_was_cut() {
         why: NoAnswer::Gone,
         from: None,
     };
-    for (answer, is_refused) in [
-        (walked(&[], ReaderCrossingWalkEnd::Exhausted), true),
-        (walked(&[], ReaderCrossingWalkEnd::ProcessBoundary), true),
-        (walked(&[], failed), true),
-        (walked(&[], ReaderCrossingWalkEnd::Most), false),
-        (walked(&[State::Busy], ReaderCrossingWalkEnd::Most), false),
-        (walked(&[State::Busy], failed), false),
-        (StepOutcome::NotThere(Missing::Object), true),
+    let past =
+        |states: &[State], end| StepOutcome::Done(inputs::walk(vec![near(31, 31, states)], end));
+    let top = ReaderCrossingWalkEnd::Exhausted;
+    let edge = ReaderCrossingWalkEnd::ProcessBoundary;
+    let most = ReaderCrossingWalkEnd::Most;
+    let hung = ReaderCrossingWalkEnd::PlainFrom(WindowHandle::of::<10>());
+    let gone = || StepOutcome::NotThere(Missing::Object);
+    for (own, past, is_refused) in [
+        (walked(&[], top), Some(past(&[], top)), true),
+        (walked(&[], top), Some(past(&[State::Busy], top)), false),
+        (walked(&[], edge), Some(past(&[], top)), true),
+        (walked(&[], edge), Some(past(&[State::Busy], failed)), false),
+        (walked(&[], edge), Some(past(&[], failed)), false),
+        (walked(&[], edge), Some(past(&[], hung)), false),
+        (walked(&[], edge), Some(gone()), false),
+        (walked(&[State::Busy], edge), None, false),
+        (walked(&[], failed), None, true),
+        (walked(&[], most), None, false),
+        (walked(&[State::Busy], most), None, false),
+        (walked(&[State::Busy], failed), None, false),
+        (gone(), None, true),
     ] {
-        let case = format!("{answer:?}");
+        let case = format!("{own:?} {past:?}");
         let on = "not.ancestor.states = \"busy\"";
-        let refused = refuses(on, vec![("Ancestors", vec![answer])]);
+        let mut asked = vec![("Ancestors", vec![own])];
+        asked.extend(past.map(|past| ("Ancestors", vec![past])));
+        let refused = refuses(on, asked);
         assert_eq!(refused, is_refused, "{case}");
     }
 }
@@ -583,12 +600,80 @@ fn the_focused_state_test_uses_the_walk_of_a_rule() {
         let (mut rig, did) = tried(&rules, Role::Button, false);
         assert_eq!(did, ["ask 40 Ancestors"]);
         let walk = inputs::walk(vec![near(30, 30, &[]), near(31, 31, &[states])], end);
-        assert_eq!(msaa::answers(&mut rig, vec![walk]).all(), does);
+        assert_eq!(msaa::answers(&mut rig, vec![walk]), ["ask 40 Ancestors"]);
+        // One past the edge is not what that test looks for, as in its own walk.
+        let past = vec![near(32, 32, &[State::Focused])];
+        let past = inputs::walk(past, ReaderCrossingWalkEnd::Exhausted);
+        assert_eq!(msaa::answers(&mut rig, vec![past]).all(), does);
         assert_eq!(rig.decided(), decides);
     }
     let (mut rig, _) = tried(&rules, Role::Button, false);
     assert_eq!(rig.answer(APP, Outcome::NotThere), ["ask 40 Ancestors"]);
     assert_eq!(rig.decided(), ["rules unjudged NotThere"]);
+}
+
+/// Start's results page is judged by the window of another program that it is shown in:
+/// refused while that is not focused, though the page says it is and a window further up
+/// is, and taken once it is, whatever the page says. Neither is judged where what is
+/// above could not be read, nor of a page shown in no other window.
+#[test]
+fn a_page_is_judged_by_another_programs_window_above_it() {
+    const INPUT: &str = "window-class = \"Windows.UI.Core.CoreComponentInputSource\"";
+    let both = format!("ancestor.all-of = [{{ {INPUT} }}, {{ states = \"focused\" }}]");
+    let trust = format!("role = \"document\"\n{both}");
+    let refuse = format!("role = \"document\"\nancestor.{INPUT}\nnot.{both}");
+    let rules = [("trust-focus", &*trust), ("refuse", &refuse)];
+    let window = |number: i32, class, states: &[State]| {
+        let mut read = near(number.unsigned_abs().into(), number, states);
+        let raw = PropertyValue::RawWindow(fixtures::raw_window(class));
+        read.values.0.push(inputs::has(PropertyId::RawWindow, raw));
+        read
+    };
+    let input = |states| window(31, "Windows.UI.Core.CoreComponentInputSource", states);
+    let front = |states| window(32, "Windows.UI.Core.CoreWindow", states);
+    let in_box = || vec![input(&[]), front(&[State::Focused])];
+    let in_results = || vec![input(&[State::Focused]), front(&[])];
+    let why = NoAnswer::Gone;
+    let failed = ReaderCrossingWalkEnd::ParentFailed { why, from: None };
+    let top = ReaderCrossingWalkEnd::Exhausted;
+    let unfocused: &[&str] = &["refused NotFocused"];
+    for (says_focused, above, end, lines) in [
+        (true, in_box(), top, &REFUSED[..]),
+        (false, in_results(), top, &[]),
+        (true, vec![input(&[])], failed, &[]),
+        (false, vec![input(&[])], failed, unfocused),
+        (true, Vec::new(), top, &[]),
+        (false, Vec::new(), top, unfocused),
+    ] {
+        let case = format!("{says_focused} {above:?} {end:?}");
+        let (mut rig, did) = tried(&rules, Role::Document, says_focused);
+        assert_eq!(did, ["ask 40 Ancestors"], "{case}");
+        asks_of(&rig.steps_asked[0], &["number: 21 ", "up: Parent,"]);
+        let own = inputs::walk(vec![window(30, "Chrome_WidgetWin_1", &[])], top);
+        assert_eq!(msaa::answers(&mut rig, vec![own]), ["ask 40 Ancestors"]);
+        let past = ["number: 30 ", "up: ParentPastEdge,", "Some(Steps(99))"];
+        asks_of(&rig.steps_asked[0], &past);
+        let did = msaa::answers(&mut rig, vec![inputs::walk(above, end)]).all();
+        let taken = if lines.is_empty() { &TAKEN[..] } else { &[] };
+        assert_eq!(did, taken, "{case}");
+        assert_eq!(rig.decided(), lines, "{case}");
+    }
+    // A control that no such rule is about costs no call.
+    let without = tried(&[], Role::Button, true).1;
+    assert_eq!(tried(&rules, Role::Button, true).1, without);
+    // The walk reads the states for a later rule, though this one asks for the class.
+    let by_class = format!("ancestor.{INPUT}");
+    let mut rig = tried(&[("refuse", &by_class)], Role::Button, true).0;
+    drop(msaa::answers(&mut rig, vec![inputs::walk(Vec::new(), top)]).all());
+    asks_of(&rig.steps_asked[0], &["up: ParentPastEdge,", "States"]);
+}
+
+/// That the step `step` asks each of `parts`.
+#[track_caller]
+fn asks_of(step: &str, parts: &[&str]) {
+    for part in parts {
+        assert!(step.contains(part), "{part} in {step}");
+    }
 }
 
 /// A child is looked for in the whole list, and a count needs one child more than it
@@ -727,15 +812,10 @@ fn what_is_asked_of_children_is_what_a_rule_needs() {
         let on = &format!("role = \"button\"\n{on}");
         tried(&[("refuse", on)], Role::Button, true).0
     };
-    let has = |step: &str, parts: &[&str]| {
-        for part in parts {
-            assert!(step.contains(part), "{part} in {step}");
-        }
-    };
     let rig = asked("child-count = 2");
-    has(&rig.steps_asked[0], &["pause: None", "budget: Budget(3)"]);
+    asks_of(&rig.steps_asked[0], &["pause: None", "budget: Budget(3)"]);
     let rig = asked("child.states = \"busy\"");
-    has(
+    asks_of(
         &rig.steps_asked[0],
         &["pause: None", "budget: Budget(1000)"],
     );
@@ -747,13 +827,13 @@ fn what_is_asked_of_children_is_what_a_rule_needs() {
         "Names(Selected)",
         "Names(Selected), Move(Parent)",
     ]) {
-        has(step, &[&path_of(steps)]);
+        asks_of(step, &[&path_of(steps)]);
     }
     let names: Vec<_> = (0..4).map(|_| path(None)).collect();
     let did = rig.answer(APP, inputs::answered(names));
     assert_eq!(did, ["ask 40 Subtree"]);
     let pause = "at: Any(NonEmpty { first: HasState(Focused), rest: [HasState(Selected)] })";
-    has(&rig.steps_asked[0], &[pause, "budget: Budget(1000)"]);
+    asks_of(&rig.steps_asked[0], &[pause, "budget: Budget(1000)"]);
 }
 
 /// The active child is the one the control names as focused, else as selected, if that
@@ -835,13 +915,18 @@ fn the_active_child_is_checked_and_the_focused_one_comes_first() {
 #[test]
 fn a_control_met_again_is_the_same_one() {
     let up = || inputs::walk(vec![near(30, 30, &[])], ReaderCrossingWalkEnd::Exhausted);
+    let none_past = || {
+        let none = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        ("Ancestors", vec![StepOutcome::Done(none)])
+    };
     let on = "ancestor.states = \"focusable\"\nancestor.child.states = \"busy\"";
     for (child, is_refused) in [(3, false), (4, true)] {
         let down = children(vec![near(40, child, &[State::Busy])], ReaderTreeEnd::Done);
-        let asked = vec![
+        let mut asked = vec![
             ("Ancestors", vec![StepOutcome::Done(up())]),
             ("Subtree", vec![down]),
         ];
+        asked.extend((!is_refused).then(none_past));
         assert_eq!(refuses(on, asked), is_refused, "{child}");
     }
     let numbered = |number, event, id, states| {
@@ -857,11 +942,12 @@ fn a_control_met_again_is_the_same_one() {
         let child = numbered(40, Some(msaa::client(40)), 7, &[]);
         let again = numbered(41, None, id, &[State::Busy]);
         let walk = |node| vec![children(vec![node], ReaderTreeEnd::Done)];
-        let asked = vec![
+        let mut asked = vec![
             ("Ancestors", vec![StepOutcome::Done(up())]),
             ("Subtree", walk(child)),
             ("Subtree", walk(again)),
         ];
+        asked.extend((!is_refused).then(none_past));
         assert_eq!(refuses(on, asked), is_refused, "{id}");
     }
 }

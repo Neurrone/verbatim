@@ -195,7 +195,7 @@ impl<'a> Judging<'a> {
         matcher: &dyn Holds<Subject>,
     ) -> Truth {
         let found = Self::here(of).then(|from| match relative {
-            Relative::Ancestor => self.first(from, Many::Ancestors, matcher, matcher),
+            Relative::Ancestor => self.first_above(from, matcher, matcher),
             Relative::Child => self.first(from, Many::Children, matcher, matcher),
             Relative::One(_) | Relative::ActiveChild => {
                 self.to(from, relative, matcher).then(|at| match at {
@@ -240,7 +240,7 @@ impl<'a> Judging<'a> {
                 Some(Led::To(at)) => self.look(at).map(Some),
             },
             Relative::Ancestor => {
-                let first = self.first(from, Many::Ancestors, &Anything, wanted);
+                let first = self.first_above(from, &Anything, wanted);
                 first.map(control_of)
             }
             Relative::Child => {
@@ -263,7 +263,13 @@ impl<'a> Judging<'a> {
     ) -> Truth<Option<(ControlNumber, Paths)>> {
         let list = match self.known.many(from, many) {
             None => return self.ask(from, Way::Many(many), wanted),
-            Some(Listed::Unreadable) => return Truth::No,
+            Some(Listed::Unreadable) => {
+                return if many == Many::AncestorsPastEdge {
+                    Truth::OverLimit
+                } else {
+                    Truth::No
+                };
+            }
             Some(Listed::To(list)) => list,
         };
         let mut open = OpenSoFar::default();
@@ -278,8 +284,25 @@ impl<'a> Judging<'a> {
             }
         }
         open.or(match list.end {
+            // A window above that could not be read may be it.
+            End::Unread if many == Many::AncestorsPastEdge => Truth::OverLimit,
             End::Whole | End::Unread => Truth::Yes(None),
             End::More => Truth::OverLimit,
+        })
+    }
+
+    /// The first above `from` of which `matcher` holds: one of its own program's, or
+    /// else, only once none of those is it, a window past the edge of that program.
+    fn first_above(
+        &mut self,
+        from: ControlNumber,
+        matcher: &dyn Holds<Subject>,
+        wanted: &dyn Holds<Subject>,
+    ) -> Truth<Option<(ControlNumber, Paths)>> {
+        let own = self.first(from, Many::Ancestors, matcher, wanted);
+        own.then(|found| match (found, self.known.top(from)) {
+            (None, Some(top)) => self.first(top, Many::AncestorsPastEdge, matcher, wanted),
+            (found, _) => Truth::Yes(found),
         })
     }
 

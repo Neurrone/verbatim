@@ -46,8 +46,12 @@ pub enum NamedBy {
 /// Several controls near one, in the order a rule looks at them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Many {
-    /// Those above it, the nearest first.
+    /// Those above it that its own program shows, the nearest first.
     Ancestors,
+    /// The windows above the top one of those, past the edge of that program, the
+    /// nearest first. It is asked from that top one, or from the control itself
+    /// where it has none above it.
+    AncestorsPastEdge,
     /// Its children.
     Children,
     /// Its children, of which none after the first that is focused or selected

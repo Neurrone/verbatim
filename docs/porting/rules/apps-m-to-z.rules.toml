@@ -309,7 +309,10 @@ applications = ["searchui", "searchapp", "searchhost"]
 
 # searchui.py 30 to 43, 76, 77. Heard: nothing for the results page while the search box has the
 # focus. The ancestor is named twice, so that a page without it keeps the ordinary test. It is another
-# program's window, described by Windows, so the walk must go past the page's own process.
+# program's window, described by Windows, so the walk goes past the page's own process.
+# This rule and the next two wait for that process, msedgewebview2, to be named by the program it works for,
+# as NVDA names it (msedgewebview2.py 14 to 21): until then no rule for these applications is judged on the page.
+# Unverified.
 [[file.event-rules]]
 id = "results-not-really-focused"
 backend = "msaa"
@@ -326,6 +329,8 @@ not.ancestor.all-of = [
 event = "refuse"
 
 # searchui.py 39. Heard: the results page when it really has the focus, whatever state it shows.
+# Both are asked of one ancestor, since the CoreWindow above it can be focused while it is not.
+# Unverified, as the rule above.
 [[file.event-rules]]
 id = "results-really-focused"
 backend = "msaa"
@@ -333,12 +338,15 @@ backend = "msaa"
 kind = "focus"
 window-class.prefix = "Chrome_"
 role = "document"
-ancestor.window-class = "Windows.UI.Core.CoreComponentInputSource"
-ancestor.states = "focused"
+ancestor.all-of = [
+  { window-class = "Windows.UI.Core.CoreComponentInputSource" },
+  { states = "focused" },
+]
 [file.event-rules.action]
 event = "trust-focus"
 
 # searchui.py 89 to 98. Heard: the results at all; asking them by UI Automation can freeze.
+# Unverified, as the rules above.
 [[file.window-rules]]
 id = "results-through-msaa"
 [file.window-rules.match]

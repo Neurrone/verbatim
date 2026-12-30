@@ -254,7 +254,7 @@ impl Known {
     pub(super) fn many(&self, of: ControlNumber, many: Many) -> Option<&Listed> {
         let lists = &self.control(of).many;
         lists.get(&many).or_else(|| match many {
-            Many::Ancestors | Many::Children => None,
+            Many::Ancestors | Many::AncestorsPastEdge | Many::Children => None,
             Many::ChildrenToActive | Many::ChildrenPast(_) => {
                 lists.get(&Many::Children).filter(|listed| match listed {
                     Listed::To(list) => list.end != End::Unread,
@@ -262,6 +262,18 @@ impl Known {
                 })
             }
         })
+    }
+
+    /// The top one of the control's ancestors that its own program shows, or the
+    /// control itself where it has none; `None` where that is not known.
+    pub(super) fn top(&self, of: ControlNumber) -> Option<ControlNumber> {
+        match self.many(of, Many::Ancestors)? {
+            Listed::To(List {
+                controls,
+                end: End::Whole,
+            }) => Some(controls.last().copied().unwrap_or(of)),
+            Listed::To(_) | Listed::Unreadable => None,
+        }
     }
 }
 
@@ -434,8 +446,14 @@ impl<I, K: Ord> Table<I, K> {
         let found = found.into_iter();
         let controls: Vec<ControlNumber> =
             found.map(|one| self.number_among(before, one)).collect();
-        if many == Many::Ancestors {
-            self.parents(from, &controls, end);
+        match many {
+            // What is above the last may be another program's.
+            Many::Ancestors => self.parents(from, &controls, None),
+            Many::AncestorsPastEdge => {
+                let top = (end == End::Whole).then_some(Led::Nowhere);
+                self.parents(from, &controls, top);
+            }
+            Many::Children | Many::ChildrenToActive | Many::ChildrenPast(_) => {}
         }
         let Some(control) = self.known.controls.get_mut(from.0) else {
             return Vec::new();
@@ -464,10 +482,9 @@ impl<I, K: Ord> Table<I, K> {
     }
 
     /// The parent of a control and of each of its ancestors, as their list
-    /// gives them.
-    fn parents(&mut self, from: ControlNumber, ancestors: &[ControlNumber], end: End) {
+    /// gives them, and what is above the last where that is known.
+    fn parents(&mut self, from: ControlNumber, ancestors: &[ControlNumber], last: Option<Led>) {
         let below = std::iter::once(&from).chain(ancestors);
-        let last = (end == End::Whole).then_some(Led::Nowhere);
         let above = ancestors.iter().copied().map(Led::To).chain(last);
         for (below, above) in below.zip(above) {
             if let Some(control) = self.known.controls.get_mut(below.0) {

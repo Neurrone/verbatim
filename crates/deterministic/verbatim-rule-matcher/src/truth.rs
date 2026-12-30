@@ -17,7 +17,8 @@ pub(super) enum Truth<T = Paths> {
     No,
     /// It depends on these questions.
     Open(Open),
-    /// It depends on more controls than a rule may look at.
+    /// It depends on more controls than a rule may look at, or on windows past the
+    /// edge of the control's program that could not be read.
     OverLimit,
 }
 

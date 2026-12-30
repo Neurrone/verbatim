@@ -294,7 +294,8 @@ pub enum UpBy {
     /// up that has no answer ends it
     /// [`ParentFailed`](super::walk_answers::CrossingWalkEnd::ParentFailed). Both
     /// mean that what is above cannot be read, not that there is no such ancestor.
-    /// Core asks for this walk nowhere yet.
+    /// Core asks for this walk only for a rule about an ancestor that none in the
+    /// start's own program answers, from the top one there.
     ParentPastEdge,
 }
 

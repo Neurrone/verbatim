@@ -456,22 +456,24 @@ pub(in crate::machinery) async fn window_api(
 /// limit; this one ends where a focus's ancestry does, at the most nodes its
 /// request names, the focus ancestry's 99, NVDA's limit.
 async fn focused_above(cx: &mut Cx, node: &NodeRef) -> Result<bool, GaveUp> {
-    let walk = parents_of::<()>(node, Some(Matcher::HasState(State::Focused)), PhantomData);
+    let at = Some(Matcher::HasState(State::Focused));
+    let walk = parents_of::<()>(node, UpBy::Parent, at, PhantomData);
     let ancestry = cx.ask(node, walk).await?;
     Ok(ancestry.end == CrossingWalkEnd::Matched)
 }
 
-/// The walk up from `node` by `parent`, to the first that holds `at` or to the most
+/// The walk from `node` up by `up`, to the first that holds `at` or to the most
 /// that a focus's ancestry has, for the focused-state test and for the rules that
 /// stand beside it.
 pub(in crate::machinery) fn parents_of<S: ReadAs>(
     node: &NodeRef,
+    up: UpBy,
     at: Option<Matcher>,
     set: S::Asked,
 ) -> Ancestors<S> {
     Ancestors {
         start: Subject::from(node),
-        up: UpBy::Parent,
+        up,
         include_start: false,
         stop: WalkStop {
             before: Vec::new(),

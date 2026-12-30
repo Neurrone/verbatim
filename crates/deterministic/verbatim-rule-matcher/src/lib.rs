@@ -104,7 +104,8 @@ pub enum Outcome<T> {
     Not,
     /// It does not, since it would look at more than
     /// [`MOST_CONTROLS_SEEN`](verbatim_rule_types::MOST_CONTROLS_SEEN) other
-    /// controls. Its author is told, by the log.
+    /// controls, or at windows past the edge of the control's program that could
+    /// not be read, so that no `not` makes it match. Its author is told, by the log.
     OverLimit,
     /// These are to be answered first.
     Open(Questions),
