@@ -280,43 +280,56 @@ fn an_msaa_change_of_value_is_refused_by_a_read_of_its_control() {
 }
 
 /// An MSAA change of states waits for its turn, where its own read tells them: judged
-/// as it arrives, with none read, a rule that denies one would refuse every change.
+/// as it arrives, with none read, a rule that denies one would refuse every change. So
+/// is one that Core makes, of a change of the selection or of a focus found late.
 #[test]
 fn an_msaa_change_of_states_is_judged_by_its_own_read() {
-    for (states, refused) in [
-        (&[State::Focused, State::Pressed][..], false),
-        (&[State::Pressed], true),
-    ] {
+    let ways = [
+        Some(EventKind::StateChange),
+        Some(EventKind::SelectionRemove),
+        None,
+    ];
+    for (way, focus) in ways.into_iter().flat_map(|way| [(way, true), (way, false)]) {
         let mut rig = classic::item("Button", Role::Button);
         let matched = "backend = \"msaa\"\n[event-rules.match]\nkind = \"state-change\"\n\
-             window-class = \"Edit\"\nnot.states = \"focused\"";
+                       window-class = [\"Edit\", \"Button\"]\nnot.states = \"focused\"";
         let rules = begin_with(&mut rig, matched);
         rig.decided();
-        assert_eq!(
-            msaa_changed(&mut rig, rules, EventKind::StateChange),
-            [READ]
-        );
-        let did = classic::now_with(&mut rig, states).all();
-        assert_eq!(did.is_empty(), refused, "{did:?}");
+        let did = if let Some(told) = way {
+            msaa_changed(&mut rig, rules, told)
+        } else {
+            rig.does(|cx| cx.raise::<crate::StateChange>(cx.focus().expect("a focus")))
+                .nothing();
+            rig.pass(PUMP_MAX_DELAY).all()
+        };
+        assert_eq!(did, [READ], "{way:?}");
+        let states = [State::Pressed, State::Focused];
+        let did = classic::now_with(&mut rig, if focus { &states } else { &states[..1] }).all();
+        let refused = !focus;
+        assert_eq!(did.is_empty(), refused, "{way:?} {did:?}");
         assert_eq!(rig.decided(), if refused { &REFUSED[..] } else { &[] });
     }
 }
 
-/// Core says and sounds nothing for a progress bar outside the focus, so a rule on its
-/// value asks nothing. Once it is sounded, the rule is to be judged first.
+/// Core says and sounds nothing for a change outside the focus and its ancestors, so a
+/// rule on one asks nothing: not for a progress bar, whose rules are to be judged before
+/// it is sounded, nor for the items that Select All selects in a long list.
 #[test]
-fn a_progress_bar_elsewhere_costs_a_rule_nothing() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let rules = begin_with(
-        &mut rig,
-        "backend = \"msaa\"\n[event-rules.match]\nkind = \"value-change\"\n\
-         window-class = \"Edit\"\nrole = \"progress-bar\"",
-    );
-    assert_eq!(
-        msaa_changed(&mut rig, rules, EventKind::ValueChange),
-        [""; 0]
-    );
-    assert!(rig.idle());
+fn a_change_elsewhere_costs_a_rule_nothing() {
+    for kind in [
+        EventKind::ValueChange,
+        EventKind::StateChange,
+        EventKind::SelectionAdd,
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let matched = "backend = \"msaa\"\n[event-rules.match]\n\
+                       kind = [\"value-change\", \"state-change\"]\n\
+                       window-class = \"Edit\"\nnot.states = \"focused\"";
+        let rules = begin_with(&mut rig, matched);
+        assert_eq!(msaa_changed(&mut rig, rules, kind), [""; 0], "{kind:?}");
+        assert_eq!(rig.decided(), [""; 0], "{kind:?}");
+        assert!(rig.idle());
+    }
 }
 
 /// A focus told while the question is out waits for its answer: the change of the one

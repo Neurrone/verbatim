@@ -21,7 +21,7 @@ use crate::machinery::what::{
     Notification, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange,
     TextChange, ValueChange, WindowOpened,
 };
-use crate::objects::iaccessible::{sys_list_view32, sys_tree_view32};
+use crate::objects::iaccessible::sys_tree_view32;
 
 /// A focus committed. The acceptance's rules judged it before the commit.
 pub const GAIN_FOCUS: &[Entry<Gained>] = &[
@@ -48,8 +48,7 @@ pub const FOCUS_ENTERED: &[Entry<Entered>] = &[
 pub const STATE_CHANGE: &[Entry<StateChange>] = &[
     entry!(program: own_program::state_change), // appModules/nvda.py 209 to 210
     Entry::HOOKS,
-    entry!(ListViewItem => sys_list_view32::state_change), // sysListView32.py 468 to 470
-    entry!(default::state_change),                         // NVDAObjects/__init__.py 1341 to 1356
+    entry!(default::state_change), // NVDAObjects/__init__.py 1341 to 1356
     entry!(TreeViewItem => sys_tree_view32::say_item_count), // after it, sysTreeView32.py 216 to 226
     #[cfg(test)]
     entry!(probe::scripted),

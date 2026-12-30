@@ -10,6 +10,7 @@
 //! meanwhile ends nothing here: who asked looks again once this has answered.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
 use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::class;
@@ -73,6 +74,27 @@ pub(in crate::machinery) const fn msaa(kind: MsaaKind, object_id: i32, child_id:
     }
 }
 
+/// A change of a control of the focus ancestry.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::machinery) enum OfChange<'a> {
+    /// That a reader told, by whose rules it is judged.
+    Told(&'a Event<On>),
+    /// Of this property, that Core made: a selection's event, which NVDA handles as a
+    /// change of states, or one of a focus found late. It is judged by the rules in
+    /// force.
+    Made(&'a On, ChangedProperty),
+}
+
+/// What Core keeps of the control of a change.
+struct Kept {
+    api: NodeApi,
+    identity: Option<Identity>,
+    window: NodeWindow,
+    raw: Option<RawWindow>,
+    role: Option<Role>,
+    states: Option<StateSet>,
+}
+
 /// Whom the rules' requests ask.
 #[derive(Debug)]
 enum Asking {
@@ -90,10 +112,10 @@ enum Asking {
 /// What the control was known by before any rule asked.
 #[derive(Debug)]
 enum Brought<'a> {
-    /// The object of a focus, a foreground or a menu start: its window, `None` where its
-    /// one read gave none.
-    Object(Option<RawWindow>),
-    /// The control of a change: what its event carried.
+    /// What was read of it, a focus's object or a control of the ancestry: its window,
+    /// `None` where the read gave none.
+    Read(Option<RawWindow>),
+    /// What the event of its change carried.
     Change(&'a Cached),
 }
 
@@ -136,7 +158,7 @@ impl<'a> Rounds<'a> {
     ) -> Self {
         let node = Some(object.node.clone());
         let read = &object.read;
-        let brought = Brought::Object(read.raw_window().or_empty().cloned());
+        let brought = Brought::Read(read.raw_window().or_empty().cloned());
         let about = (object.identity.clone(), &object.window, node);
         let mut rounds = Self::on(cx, by, (tried, brought), about);
         let own = rounds.own;
@@ -156,55 +178,77 @@ impl<'a> Rounds<'a> {
         rounds
     }
 
-    /// The line that names the rule which refuses `event`, a change of a control of
-    /// the focus ancestry, once Core has made the read that it makes for one. What the
-    /// event brought answers first, so a rule that this rules out asks nothing; while
-    /// one is possible, its facts of the control are one request more, and each of its
-    /// steps to another control is one.
+    /// The line that names the rule which refuses this change of a control of the focus
+    /// ancestry, once Core has made the read that it makes for one. What the event
+    /// brought answers first, so a rule that this rules out asks nothing; while one is
+    /// possible, its facts of the control are one request more, and each of its steps to
+    /// another control is one.
     pub(in crate::machinery) async fn refused_change(
         cx: &mut Cx,
-        event: &'a Event<On>,
+        change: OfChange<'_>,
     ) -> Option<Decision> {
-        let at = event.object().ancestry_entry()?;
-        let (identity, own_window, kind, node) = cx.with(false, |shared| {
+        let at = match change {
+            OfChange::Told(event) => event.object(),
+            OfChange::Made(on, _) => on,
+        }
+        .ancestry_entry()?;
+        let (kept, node) = cx.with(false, |shared| {
             let focus = &shared.core.focus;
             let control = focus.entry(&at)?.control();
+            let kept = Kept {
+                api: control.api(),
+                identity: control.identity.clone(),
+                window: control.window().clone(),
+                raw: control.read.raw_window().or_empty().cloned(),
+                role: control.read.role().or_empty().copied(),
+                states: control.read.states().or_empty().copied(),
+            };
             let node = focus.node_at(&at)?.if_found();
-            Some((
-                control.identity.clone(),
-                control.window().clone(),
-                (
-                    control.read.role().or_empty().copied(),
-                    control.read.states().or_empty().copied(),
-                ),
-                node.map(|node| node.node().clone()),
-            ))
+            Some((kept, node.map(|node| node.node().clone())))
         })?;
-        let window = match event.window() {
-            Ok(Some(facts)) => InWindow::Of(facts),
-            Ok(None) => InWindow::None,
-            Err(NoAnswer::Gone | NoAnswer::Failed(_)) => InWindow::NotFound,
-            Err(NoAnswer::Defect) => return None,
+        let in_force = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
+        let (by, named, happened, window, brought) = match change {
+            OfChange::Told(event) => {
+                let window = match event.window() {
+                    Ok(Some(facts)) => InWindow::Of(facts),
+                    Ok(None) => InWindow::None,
+                    Err(NoAnswer::Gone | NoAnswer::Failed(_)) => InWindow::NotFound,
+                    Err(NoAnswer::Defect) => return None,
+                };
+                let happened = told(event, kept.identity.as_ref())?;
+                let brought = Brought::Change(event.cached());
+                (event.generation(), event.named(), happened, window, brought)
+            }
+            OfChange::Made(_, changed) => {
+                let happened = made(changed, kept.api, kept.identity.as_ref())?;
+                let brought = Brought::Read(kept.raw);
+                let named = Named::Change(changed);
+                (&*in_force, named, happened, InWindow::NotFound, brought)
+            }
+        };
+        // The gate and the listener judged none of these as it arrived.
+        let is_ungated = match change {
+            OfChange::Told(_) => is_of_outpost(happened.event()),
+            OfChange::Made(..) => true,
         };
         let tried = Tried {
-            happened: changed(event, identity.as_ref())?,
+            happened,
             window,
-            program: own_window.program.name(),
+            program: kept.window.program.name(),
         };
-        let brought = Brought::Change(event.cached());
-        let about = (identity, &own_window, node);
-        let mut rounds = Rounds::on(cx, event.generation(), (tried, brought), about);
+        let about = (kept.identity, &kept.window, node);
+        let mut rounds = Rounds::on(cx, by, (tried, brought), about);
         // Core has just read both for a change of the states, and neither for another.
-        if event.named() == Named::Change(ChangedProperty::States) {
-            let (role, states) = kind;
-            rounds.tell_kind(role, states);
+        if named == Named::Change(ChangedProperty::States) {
+            rounds.tell_kind(kept.role, kept.states);
         }
-        let mut rules = if is_of_outpost(rounds.tried.happened.event()) {
-            rounds.of_listener()
+        let rules = if is_ungated {
+            let mut rules = rounds.of_listener();
+            rules.extend(rounds.of_core(EventWord::Refuse, |at| at.is_some()));
+            rules
         } else {
-            Vec::new()
+            rounds.of_core(EventWord::Refuse, |at| at == Some(JudgedAt::Turn))
         };
-        rules.extend(rounds.of_core(EventWord::Refuse, |at| at == Some(JudgedAt::Turn)));
         rounds.matching(cx, rules).await
     }
 
@@ -402,7 +446,7 @@ impl<'a> Rounds<'a> {
             };
             let window = (self.tried.window, self.tried.program);
             let (cached, raw) = match &self.brought {
-                Brought::Object(raw) => (None, raw.as_ref()),
+                Brought::Read(raw) => (None, raw.as_ref()),
                 Brought::Change(cached) => (Some(*cached), None),
             };
             if of == self.own
@@ -607,9 +651,27 @@ impl<'a> Rounds<'a> {
     }
 }
 
+/// What the rules know of a change of `changed` that Core made of the control
+/// `identity`, read through `api`, as MSAA tells one. `None` for an element, whose
+/// events name a property of UI Automation, which Core does not know here.
+fn made(changed: ChangedProperty, api: NodeApi, identity: Option<&Identity>) -> Option<Happened> {
+    let kind = match changed {
+        ChangedProperty::Name => MsaaKind::NameChange,
+        ChangedProperty::Value => MsaaKind::ValueChange,
+        ChangedProperty::States => MsaaKind::StateChange,
+        ChangedProperty::Description => MsaaKind::DescriptionChange,
+    };
+    match api {
+        NodeApi::Msaa | NodeApi::Ia2 => {
+            Some(msaa_found(kind, identity.and_then(Identity::event_ids)))
+        }
+        NodeApi::Uia | NodeApi::Window => None,
+    }
+}
+
 /// What the rules know of `event`, a change of the control `identity`, `None` for a
 /// kind that none is judged on.
-fn changed(event: &Event<On>, identity: Option<&Identity>) -> Option<Happened> {
+fn told(event: &Event<On>, identity: Option<&Identity>) -> Option<Happened> {
     let changed = match event.said() {
         Said::Win(win) => {
             let ids = identity.and_then(Identity::event_ids);

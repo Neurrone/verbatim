@@ -310,3 +310,17 @@ not.any-of = [
 ]
 [event-rules.action]
 event = "refuse"
+
+# NVDAObjects/IAccessible/sysListView32.py 468 to 470. Heard: no "not selected" of the item that an arrow key leaves in a
+# Win32 list view. The items that Select All selects are neither read nor said, by this rule or without it.
+# Unverified: not tried in a list view yet.
+[[event-rules]]
+id = "list-view-unfocused-state-change"
+backend = "msaa"
+[event-rules.match]
+kind = "state-change"
+window-class = "SysListView32"
+role = ["list-item", "menu-item", "check-box"]
+not.states = "focused"
+[event-rules.action]
+event = "refuse"

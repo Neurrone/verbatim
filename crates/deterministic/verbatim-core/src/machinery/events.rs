@@ -20,7 +20,7 @@ use super::focus::WhichControl;
 use super::named::{ChangedProperty, Named};
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault, Refusal};
-use super::rules::rounds::Rounds;
+use super::rules::rounds::{OfChange, Rounds};
 use super::started::About;
 use super::what::{
     self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
@@ -358,7 +358,7 @@ pub enum Start {
 enum Nested<'a> {
     /// Core made it, about this control, and it starts there.
     Made(&'a On, Start),
-    /// A reader told it, so it starts at its top, and a rule may refuse it.
+    /// A reader told it, so it starts at its top.
     Told(&'a Event<On>),
 }
 
@@ -441,8 +441,9 @@ impl Cx {
     }
 
     /// Runs an event nested in the one running, one level deeper already,
-    /// inside the event `inside`. One that a reader told ends once it is read if a
-    /// rule refuses it, and nothing of its list runs.
+    /// inside the event `inside`. A change ends once it is read if a rule refuses it,
+    /// and nothing of its list runs, as an NVDA overlay's handler takes the place of the
+    /// default's however it is called.
     async fn nested<E: Runnable>(
         &mut self,
         nested: Nested<'_>,
@@ -462,9 +463,16 @@ impl Cx {
         });
         let ran = match E::make(self, on).await {
             Ok((behaviours, data)) => {
-                let is_refused = match nested {
-                    Nested::Made(..) => false,
-                    Nested::Told(event) => self.refuses(event).await,
+                let change = match (nested, E::KIND) {
+                    (Nested::Told(event), _) => Some(OfChange::Told(event)),
+                    (Nested::Made(on, _), Named::Change(changed)) => {
+                        Some(OfChange::Made(on, changed))
+                    }
+                    (Nested::Made(..), _) => None,
+                };
+                let is_refused = match change {
+                    Some(change) => self.refuses(change).await,
+                    None => false,
                 };
                 if is_refused {
                     Ok(())
@@ -481,10 +489,9 @@ impl Cx {
         ran
     }
 
-    /// Whether a rule refuses the change `event` that a reader told, with the lines that
-    /// say so.
-    async fn refuses(&mut self, event: &Event<On>) -> bool {
-        let Some(by) = Rounds::refused_change(self, event).await else {
+    /// Whether a rule refuses `change`, with the lines that say so.
+    async fn refuses(&mut self, change: OfChange<'_>) -> bool {
+        let Some(by) = Rounds::refused_change(self, change).await else {
             return false;
         };
         self.note(by);
@@ -842,7 +849,7 @@ async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
                 }
             };
         }
-        Some(Taken::AsText) if cx.refuses(&event).await => return Ok(()),
+        Some(Taken::AsText) if cx.refuses(OfChange::Told(&event)).await => return Ok(()),
         Some(Taken::AsText) | None => {}
     }
     match what::told(&mut cx, &event).await {

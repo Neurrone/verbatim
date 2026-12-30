@@ -154,18 +154,6 @@ role = "menu-item"
 set.value = { from = "description" }
 clear = "description"
 
-# sysListView32.py 468 to 470. Hear: no difference; braille stays on the focused item when another changes.
-[[file.event-rules]]
-id = "list-view-unfocused-state-change"
-backend = "msaa"
-[file.event-rules.match]
-kind = "state-change"
-window-class = "SysListView32"
-role = ["list-item", "menu-item", "check-box"]
-not.states = "focused"
-[file.event-rules.action]
-event = "refuse"
-
 # sysTreeView32.py 47 to 85; map entry SysTreeView32 with a menu item role. Hear: "tree item" and its level.
 [[file.control-rules]]
 id = "tree-menu-item-is-a-tree-item"
@@ -365,7 +353,7 @@ role = "list-item"
 [file.control-rules.action]
 clear = ["value", "description"]
 
-# sysListView32.py 468 to 470; map entry TPTShellList. Hear: as list-view-unfocused-state-change.
+# sysListView32.py 468 to 470; map entry TPTShellList. Hear: as `list-view-unfocused-state-change` in the module `every-program`.
 [[file.event-rules]]
 id = "pt-shell-list-unfocused-state-change"
 backend = "msaa"

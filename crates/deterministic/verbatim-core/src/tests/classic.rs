@@ -357,26 +357,6 @@ fn a_focused_progress_bar_says_no_percentage() {
     }
 }
 
-/// A list view's item says a change of its states only while it is focused, so
-/// one an arrow leaves says no "selected"
-/// (`NVDAObjects/IAccessible/sysListView32.py` 468 to 470).
-#[test]
-fn a_list_view_item_says_its_states_only_while_focused() {
-    let all = [State::Focused, State::Selectable, State::Selected];
-    let item = |class| control(NODE, (Role::ListItem, class), &all[..2], Vec::new());
-    for (class, focus, said) in [
-        ("SysListView32", false, vec![]),
-        ("SysListView32", true, vec!["say Selected"]),
-        ("ListBox", false, vec!["say Selected"]),
-    ] {
-        let mut rig = focused(item(class));
-        assert_eq!(told(&mut rig, EventKind::StateChange, FOCUS), [READ]);
-        let now_on = if focus { &all[..] } else { &all[1..] };
-        let value = now(&mut rig, NODE, PropertyId::States, states(now_on));
-        assert_eq!(value, said, "{class} {focus}");
-    }
-}
-
 /// A selected MSAA focus asks nothing of a container, which NVDA has for an
 /// `IAccessible2` table's cell alone (`NVDAObjects/IAccessible/__init__.py` 1656 to
 /// 1659): it is said at once, so that its next event is read.

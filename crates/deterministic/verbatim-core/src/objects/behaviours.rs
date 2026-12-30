@@ -51,9 +51,6 @@ behaviours! {
     /// An item of a Win32 tree view (`NVDAObjects/IAccessible/sysTreeView32.py`
     /// 46 to 226).
     TreeViewItem = 1,
-    /// An item of a Win32 list view
-    /// (`NVDAObjects/IAccessible/sysListView32.py` 389 to 612).
-    ListViewItem = 11,
     /// A progress bar, NVDA's `ProgressBar` (`NVDAObjects/behaviors.py` 40 to
     /// 86).
     ProgressBar = 12,
@@ -106,7 +103,6 @@ impl Is {
         match self {
             Self::EditableText
             | Self::TreeViewItem
-            | Self::ListViewItem
             | Self::ProgressBar
             | Self::Desktop
             | Self::Dialog
@@ -203,7 +199,6 @@ impl Composed {
             Is::EditableText => self.edit.is_some(),
             Is::SelectionDetected
             | Is::TreeViewItem
-            | Is::ListViewItem
             | Is::ProgressBar
             | Is::Desktop
             | Is::Dialog
