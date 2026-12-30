@@ -23,6 +23,7 @@ use verbatim_rule_types::{
 
 use super::Generation;
 use crate::machinery::gate::{Arrived, Matched, NearWindow, RuleOn};
+use crate::machinery::what::Silence;
 
 /// Where the answer comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +121,7 @@ const fn source(used: Used, at: Moment) -> Source {
             | Used::Relative(Relative::One(_)) => Source::Never,
         },
         Moment::Turn(event) => match used {
-            _ if !has_turn(event) => Source::Never,
+            _ if !has_turn(event) && !gains_focus(event) => Source::Never,
             Used::Fact(
                 Fact::WindowClass
                 | Fact::RawWindowClass
@@ -196,6 +197,16 @@ const fn has_turn(event: Event) -> bool {
         )
 }
 
+/// Whether the turn of this event commits a focus.
+// TODO(port): a UI Automation menu start, once Core makes a focus of one.
+const fn gains_focus(event: Event) -> bool {
+    matches!(
+        event,
+        Event::Msaa(MsaaKind::Focus | MsaaKind::Foreground | MsaaKind::MenuStart)
+            | Event::Uia(UiaKind::Focus)
+    )
+}
+
 /// What Core does by a rule on an event, by when it judges the rule: judged at another
 /// moment, what a rule asks could be unread, so that a `not` around it would match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +218,9 @@ pub(super) enum Does {
     /// It refuses a change at its turn: by more than the event carries, or by anything
     /// where an outpost told it, which passes no gate as it arrives.
     RefusesAtTurn,
+    /// It leaves out this much of the announcement of the control that the focus goes to,
+    /// at the turn that commits it.
+    Silences(Silence),
 }
 
 /// What a rule does to an event as it arrives ([`Matched`]).
@@ -286,6 +300,15 @@ const fn done(does: OnEvent, at: Moment) -> Option<Does> {
             | EventWord::AllowRepeat
             | EventWord::Silent
             | EventWord::SilentInSpeech
+            | EventWord::TrustFocus
+            | EventWord::UseInnerWindow => None,
+        },
+        Moment::Turn(event) if gains_focus(event) => match word {
+            EventWord::Silent => Some(Does::Silences(Silence::Everywhere)),
+            EventWord::SilentInSpeech => Some(Does::Silences(Silence::InSpeech)),
+            EventWord::Refuse
+            | EventWord::AllowAnySource
+            | EventWord::AllowRepeat
             | EventWord::TrustFocus
             | EventWord::UseInnerWindow => None,
         },

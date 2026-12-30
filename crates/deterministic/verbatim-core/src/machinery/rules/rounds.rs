@@ -1,5 +1,5 @@
 //! The rules on a focus, a foreground or a menu start that wait for its object, and
-//! those on a change that wait for its turn: judged by what the event brought and
+//! those on a change, or on a focus about to be committed, that wait for its turn: judged by what the event brought and
 //! what the control's one read told, and by a request of their own for the rest, made
 //! only while a rule is still possible.
 //!
@@ -44,9 +44,10 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::{Focus, Place};
 use crate::machinery::gate::{NearWindow, RuleOn};
 use crate::machinery::named::{ChangedProperty, Named};
+use crate::machinery::object::Control;
 use crate::machinery::reducer::{ByRule, Decision};
 use crate::machinery::thing::Thing;
-use crate::machinery::what::On;
+use crate::machinery::what::{On, Silence};
 use crate::objects::behaviours::UiaFacts;
 
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
@@ -71,13 +72,8 @@ impl<'a> Tried<'a> {
         window: Option<&'a WindowFacts>,
         program: Option<&'a ProgramName>,
     ) -> Self {
-        let kind = match kind {
-            FocusKind::Focus => MsaaKind::Focus,
-            FocusKind::Foreground => MsaaKind::Foreground,
-            FocusKind::MenuStart => MsaaKind::MenuStart,
-        };
         Self {
-            happened: msaa_found(kind, ids),
+            happened: msaa_found(msaa_kind(kind), ids),
             window,
             program,
         }
@@ -93,6 +89,15 @@ impl<'a> Tried<'a> {
             window,
             program,
         }
+    }
+}
+
+/// The same among every kind of MSAA's events.
+const fn msaa_kind(kind: FocusKind) -> MsaaKind {
+    match kind {
+        FocusKind::Focus => MsaaKind::Focus,
+        FocusKind::Foreground => MsaaKind::Foreground,
+        FocusKind::MenuStart => MsaaKind::MenuStart,
     }
 }
 
@@ -215,6 +220,8 @@ enum Wanted {
     /// Those that waited for the object and put the content of a window inside in its
     /// place.
     InnerWindow,
+    /// Those that leave out this much of a focus's own announcement.
+    Silence(Silence),
 }
 
 impl Wanted {
@@ -230,6 +237,12 @@ impl Wanted {
             Does::OnObject(OnObject::AllowsRepeat) => matches!(self, Self::Repeat),
             Does::OnObject(OnObject::UsesInnerWindow) => matches!(self, Self::InnerWindow),
             Does::RefusesAtTurn => matches!(self, Self::TurnRefusal | Self::AnyRefusal),
+            Does::Silences(Silence::Everywhere) => {
+                matches!(self, Self::Silence(Silence::Everywhere))
+            }
+            Does::Silences(Silence::InSpeech) => {
+                matches!(self, Self::Silence(Silence::InSpeech))
+            }
         }
     }
 }
@@ -450,6 +463,61 @@ pub(in crate::machinery) async fn refused_change(
     rounds.matching(cx, wanted).await
 }
 
+/// The rule that leaves out the announcement of `focus`, which an event of `kind` is about
+/// to make the focus, with how much it leaves out. `node` is its node, where it was found.
+/// The rules in force judge it, by the control that the focus goes to: its ids are the
+/// control's own, not those of an event on the list around it. The committed focus is
+/// still the one before.
+///
+/// The rules that leave out the more are asked first, since theirs stands where both match.
+pub(in crate::machinery) async fn silenced(
+    cx: &mut Cx,
+    kind: FocusKind,
+    (focus, node): (&Control, Option<NodeRef>),
+) -> Option<(ByRule, Silence)> {
+    let api = focus.api();
+    let happened = match api {
+        NodeApi::Uia => Happened::Uia(UiaPlainKind::Focus),
+        NodeApi::Msaa | NodeApi::Ia2 => {
+            let ids = focus.identity.as_ref().and_then(Identity::event_ids);
+            msaa_found(msaa_kind(kind), ids)
+        }
+        // No event names NVDA's plain window.
+        NodeApi::Window => return None,
+    };
+    let by = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
+    let (read, window) = (&focus.read, focus.window());
+    let brought = Brought::Read {
+        facts: None,
+        raw: read.raw_window().or_empty().cloned(),
+    };
+    let judged = (happened, window.program.name(), brought);
+    let about = (focus.identity.clone(), window, node);
+    let mut rounds = Rounds::on(cx, &by, judged, about);
+    rounds.tell_kind(
+        read.role().or_empty().copied(),
+        read.states().or_empty().copied(),
+    );
+    for (text, read) in [
+        (Text::Name, read.name()),
+        (Text::Value, read.value()),
+        (Text::Description, read.description()),
+    ] {
+        let is = match read {
+            Err(_) if api == NodeApi::Uia => Some(String::new()),
+            read => read.or_empty().cloned(),
+        };
+        let own = rounds.own;
+        rounds.table.tell(own, Told::Text(text, Answer::Is(is)));
+    }
+    for silence in [Silence::Everywhere, Silence::InSpeech] {
+        if let Some(by) = rounds.matching(cx, Wanted::Silence(silence)).await {
+            return Some((by, silence));
+        }
+    }
+    None
+}
+
 impl<'a> Rounds<'a> {
     /// The rules on a control of this identity, window and node, of which nothing is
     /// told yet but whether it is the committed focus.
@@ -559,7 +627,8 @@ impl<'a> Rounds<'a> {
             | Wanted::TurnRefusal
             | Wanted::Trust
             | Wanted::Repeat
-            | Wanted::InnerWindow => Vec::new(),
+            | Wanted::InnerWindow
+            | Wanted::Silence(_) => Vec::new(),
         };
         let of_listener = of_listener.into_iter();
         let of_listener = of_listener.filter(|each| each.programs.include(program));

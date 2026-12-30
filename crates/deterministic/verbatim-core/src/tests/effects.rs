@@ -577,6 +577,13 @@ pub(super) fn decision(names: &Names, last: RequestNumber, decision: &Decision) 
             };
             format!("by {by}: refused by its {saw}")
         }
+        Decision::LeftOutByRule(by, silence) => {
+            let of = match silence {
+                crate::machinery::what::Silence::Everywhere => "announcement",
+                crate::machinery::what::Silence::InSpeech => "speech",
+            };
+            format!("by {by}: left out of {of}")
+        }
         Decision::InnerWindowByRule(by) => format!("by {by}: inner window"),
         Decision::Late(of) => format!("late {}", request(of)),
         Decision::Malformed(by, why) => format!("malformed {} {why:?}", names.child(*by)),

@@ -11,3 +11,27 @@ top-level-window-class = ["Shell_TrayWnd", "Shell_InputSwitchTopLevelWindow", "X
 not.raw-window-class = "Start"
 [window-rules.action]
 read-with = "uia"
+
+# explorer.py 207 to 211, 286 to 288. Going to the desktop does not say "pane". Only MSAA has a missing name:
+# through UI Automation NVDA says "pane", and so does this.
+# Unverified: not heard yet.
+[[event-rules]]
+id = "desktop-background-is-silent"
+backend = "msaa"
+[event-rules.match]
+kind = ["focus", "foreground"]
+window-class = "WorkerW"
+role = "pane"
+name.missing = true
+[event-rules.action]
+event = "silent"
+
+# explorer.py 443 to 449. Task View and Windows+X do not say "unknown".
+# Unverified: not heard yet.
+[[event-rules]]
+id = "staging-windows-are-silent"
+[event-rules.match]
+kind = ["focus", "foreground"]
+window-class = ["ForegroundStaging", "LauncherTipWnd", "ApplicationManager_DesktopShellWindow"]
+[event-rules.action]
+event = "silent"

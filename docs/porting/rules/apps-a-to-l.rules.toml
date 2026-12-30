@@ -193,28 +193,6 @@ role = ["list", "button"]
 set.role = "button"
 remove-states = "selected"
 
-# explorer.py 207 to 211, 286 to 288. Going to the desktop does not say "pane". Only MSAA has a missing name:
-# through UI Automation NVDA says "pane", and so does this.
-[[file.event-rules]]
-id = "desktop-background-is-silent"
-backend = "msaa"
-[file.event-rules.match]
-kind = ["focus", "foreground"]
-window-class = "WorkerW"
-role = "pane"
-name.missing = true
-[file.event-rules.action]
-event = "silent"
-
-# explorer.py 443 to 449. Task View and Windows+X do not say "unknown".
-[[file.event-rules]]
-id = "staging-windows-are-silent"
-[file.event-rules.match]
-kind = ["focus", "foreground"]
-window-class = ["ForegroundStaging", "LauncherTipWnd", "ApplicationManager_DesktopShellWindow"]
-[file.event-rules.action]
-event = "silent"
-
 # explorer.py 407 to 414. A context menu's wrong name is not said. NVDA asks for no role, only that the parent has no
 # parent, as the desktop has none. An item's parent is the menu, which has one. That leaves two objects of this class: the menu, which
 # MSAA calls a popup menu and UI Automation a menu (IAccessibleHandler/__init__.py 88, UIAHandler/__init__.py 189), both `menu` here, and

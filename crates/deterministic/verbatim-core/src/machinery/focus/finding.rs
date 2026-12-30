@@ -18,8 +18,8 @@ use crate::machinery::failure::GaveUp;
 use crate::machinery::reducer::Shared;
 use crate::machinery::started::place_of_window;
 use crate::machinery::thing::Thing;
-use crate::machinery::what::kept_behaviours;
 use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
+use crate::machinery::what::{kept_behaviours, reported};
 use crate::objects::behaviours::{Is, Judged};
 use verbatim_control_protocol::JobPlace;
 
@@ -276,6 +276,10 @@ fn says_changes(cx: &mut Cx) -> Says {
     let edit = behaviours.and_then(Judged::known);
     if edit.is_some_and(|behaviours| behaviours.has(Is::EditableText)) {
         return Says::Text;
+    }
+    // Nothing was said that these could have changed.
+    if reported(cx, &on()).is_none_or(|said| said.is_empty()) {
+        return Says::Changes;
     }
     cx.raise::<StateChange>(on());
     cx.raise::<NameChange>(on());

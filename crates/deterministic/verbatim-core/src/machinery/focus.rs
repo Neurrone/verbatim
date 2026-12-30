@@ -35,6 +35,7 @@ use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, Token};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, NotRead, Unanswered};
+use verbatim_rule_types::FocusKind;
 
 #[cfg(test)]
 pub(crate) use record::EntryFields;
@@ -240,14 +241,16 @@ impl Entry for Job {
                 let gained = gain_element(&mut cx, instance, *event).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
-            Kind::Object(instance, node, _) => Box::pin(async move {
-                let focus = ToCommit::Queued(node);
+            Kind::Object(instance, node, event) => Box::pin(async move {
+                let focus = ToCommit::Queued(node, drawn_from(event));
                 let gained = read_and_commit(&mut cx, (instance, focus), None).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::MsaaFocus(instance, node, from, may_repeat) => Box::pin(async move {
                 let focus = match from {
-                    FoundBy::Event | FoundBy::AfterMenu => ToCommit::Queued(node.into()),
+                    FoundBy::Event | FoundBy::AfterMenu => {
+                        ToCommit::Queued(node.into(), FocusKind::Focus)
+                    }
                     FoundBy::InPlace(swapped) => ToCommit::InPlace(node, swapped),
                 };
                 let gained = read_and_commit(&mut cx, (instance, focus), may_repeat).await;
@@ -259,6 +262,16 @@ impl Entry for Job {
             Kind::Fake => Box::pin(with_focus::fake(cx)),
             Kind::Retake(after) => Box::pin(with_focus::retake(cx, after)),
         }
+    }
+}
+
+/// The kind of focus event that the rules judge an object drawn from `event` by: a
+/// focus, too, for the object with the focus, which no event named.
+fn drawn_from(event: Option<EventKind>) -> FocusKind {
+    match event {
+        Some(EventKind::Foreground) => FocusKind::Foreground,
+        Some(EventKind::MenuStart | EventKind::PopupStart) => FocusKind::MenuStart,
+        _ => FocusKind::Focus,
     }
 }
 
@@ -420,7 +433,7 @@ async fn gain_element(
             held: held.held,
         };
         let commit = corrected(cx, commit);
-        if commit_and_run(cx, node, commit).await == Ran::Stale {
+        if commit_and_run(cx, FocusKind::Focus, node, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;

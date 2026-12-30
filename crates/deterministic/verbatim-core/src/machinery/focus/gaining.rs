@@ -10,8 +10,11 @@ use crate::features::announcement::Presented;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::object::{self, Described};
-use crate::machinery::what::{Carried, Gained, On};
+use crate::machinery::reducer::Decision;
+use crate::machinery::rules::rounds::silenced;
+use crate::machinery::what::{Announce, Carried, Gained, On};
 use crate::objects::behaviours::{Behaviours, Judged};
+use verbatim_rule_types::FocusKind;
 
 /// Whether a commit ran, or was refused since the ancestry its walk was given
 /// was replaced, so that its walk starts again.
@@ -31,7 +34,22 @@ pub(super) enum Ran {
 /// A dialog's text is read just before its own list runs, as NVDA reads it
 /// inside the event, once its focus is set (`eventHandler.py` 386 to 419): so
 /// while it is read a key is judged by the new focus.
-pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit) -> Ran {
+///
+/// A rule may leave out the announcement of the focus itself, judged before the commit
+/// as an event of `kind`, on each try: then nothing is read for it. The logs name the
+/// rule once, as the focus is committed.
+pub(super) async fn commit_and_run(
+    cx: &mut Cx,
+    kind: FocusKind,
+    found: NodeFound,
+    commit: Commit,
+) -> Ran {
+    let node = match &found {
+        NodeFound::Node(node) => Some(node.clone()),
+        NodeFound::Unfound | NodeFound::Unanswered | NodeFound::ReaderEnded => None,
+    };
+    let silenced = silenced(cx, kind, (&commit.focus, node)).await;
+    let is_silent = silenced.is_some();
     let cells = Cells::of(&commit);
     let committed = cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();
@@ -40,6 +58,9 @@ pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit
     let Some((lent, expired)) = committed else {
         return Ran::Stale;
     };
+    if let Some((by, silence)) = silenced {
+        cx.note(Decision::LeftOutByRule(by, silence));
+    }
     let Lent {
         gained,
         entered,
@@ -59,7 +80,7 @@ pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit
     }) {
         cx.say([crate::machinery::speech::Span::of(said)]);
     }
-    let counted = gained.1.presented().says_selected_unless_alone();
+    let counted = !is_silent && gained.1.presented().says_selected_unless_alone();
     let (mut texts, alone) = cells.read(cx, counted).await;
     for (ancestor, data, behaviours) in entered {
         let on = On::Ancestor(ancestor);
@@ -73,11 +94,19 @@ pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit
     }
     let (focus, data, behaviours) = gained;
     let on = On::Focus(focus);
-    let data = match texts.presented(cx, &on).await {
-        Some(presented) => Gained::new(presented),
-        None => data,
+    let data = if is_silent {
+        data.saying(Announce::LeftOut)
+    } else {
+        let data = match texts.presented(cx, &on).await {
+            Some(presented) => Gained::new(presented),
+            None => data,
+        };
+        data.saying(if alone {
+            Announce::SelectedAlone
+        } else {
+            Announce::Whole
+        })
     };
-    let data = data.told_alone(alone);
     texts.focus_has_its_own_time(cx);
     let _last = run_gaining(cx, &on, data, behaviours).await;
     Ran::Ran

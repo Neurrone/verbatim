@@ -1,7 +1,7 @@
 //! The refusals of a change that wait for its turn.
 
 use super::super::inputs::{self, answers, first, identified};
-use super::super::{APP, classic, drain, msaa};
+use super::super::{APP, classic, drain, msaa, rig};
 use super::*;
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
@@ -417,5 +417,147 @@ fn a_focus_told_as_a_change_is_judged_waits_for_it() {
         let did_then: &[&str] = if refused { &[read] } else { &["say new", read] };
         assert_eq!(did, did_then);
         assert_eq!(rig.decided(), if refused { &REFUSED[..] } else { &[] });
+    }
+}
+
+/// `read` in a window of the application's.
+fn of_app(read: NodeRead) -> NodeRead {
+    let program = ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
+    inputs::windowed(read, |window| window.program = program)
+}
+
+/// The rules on what an MSAA event of any kind that moves the focus says, each what it
+/// does to one that its match says, with the rig's own on windows.
+fn on_focus(rules: &[(&str, &str)]) -> Module {
+    let of = "backend = \"msaa\"\n[event-rules.match]\n\
+              kind = [\"focus\", \"foreground\", \"menu-start\"]";
+    let rules = rules
+        .iter()
+        .map(|(does, on)| (*does, format!("{of}\n{on}")));
+    let rules: Vec<_> = rules.collect();
+    let rules: Vec<_> = rules.iter().map(|(does, on)| (*does, &**on)).collect();
+    let mut module = ruled("[\"app40\"]", &rules, Origin::BuiltIn);
+    let rigs = rig::rigs_module();
+    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
+    module.window_rules.clone_from(rigs);
+    module
+}
+
+/// All that Core does once an event of `kind` on the client object of window 9, of
+/// `role`, has its object committed below a group named "Format", by the rules `rules`.
+fn moves(kind: EventKind, role: Role, rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
+    let mut rig = Rig::listening_with(&[APP]);
+    let rules = begin_module(&mut rig, on_focus(rules));
+    rig.decided();
+    let ids = msaa::client(0);
+    let tell = Box::new(win(kind, ids));
+    let did = rig.tells(FromListener::Event { rules, tell });
+    if kind == EventKind::Foreground {
+        did.nothing();
+        rig.pass(PUMP_MAX_DELAY).all();
+        assert_eq!(drain::front_is(&mut rig, 9), [drain::reads(&[9])]);
+    } else {
+        assert_eq!(rig.pumped(did).all(), [drain::reads(&[9])]);
+    }
+    let window = fixtures::window_of_class(9, "Edit");
+    assert_eq!(rig.accepts([window]), [READ]);
+    let of_role = |read| telling(of_app(read), PropertyId::Role, PropertyValue::Role(role));
+    let read = of_role(msaa::candidate(21, ids, true));
+    assert_eq!(
+        msaa::answers(&mut rig, vec![Done::Read(read)]),
+        [msaa::MSAA_READ]
+    );
+    let group = PropertyValue::Role(Role::Group);
+    let group = telling(msaa::ancestor(30, 9, false), PropertyId::Role, group);
+    let above = inputs::walk(
+        vec![called(group, "Format")],
+        ReaderCrossingWalkEnd::Exhausted,
+    );
+    let read = called(of_role(msaa::object(21, ids, true)), "Bold");
+    let did = msaa::answers(&mut rig, vec![inputs::committed_read(read), above]);
+    (rig, did.all())
+}
+
+/// The kinds that move the focus, each with a role that its object may have.
+const MOVES: [(EventKind, Role); 3] = [
+    (EventKind::MsaaFocus, Role::Button),
+    (EventKind::Foreground, Role::Button),
+    (EventKind::MenuStart, Role::Menu),
+];
+
+/// A silent focus, foreground or menu start is committed and its hooks run, and what is
+/// entered above it is said, but nothing of itself. The log names the rule, and the one
+/// that leaves out the more where both match, whichever comes first.
+#[test]
+fn a_silent_focus_says_only_what_is_above_it() {
+    let (all, speech) = (("silent", ""), ("silent-in-speech", ""));
+    let everywhere = "by test silentd: left out of announcement";
+    let in_speech = "by test silent-in-speechd: left out of speech";
+    for (kind, role) in MOVES {
+        let (mut rig, loud) = moves(kind, role, &[]);
+        let before = rig.decided();
+        let (last, above) = loud.split_last().expect("it is said");
+        assert!(last.starts_with("say Bold"), "{kind:?}: {loud:?}");
+        let group = above.iter().any(|line| line.starts_with("say Format"));
+        assert!(group, "{kind:?}: {loud:?}");
+        let gained = inputs::reacted(&mut rig);
+        for (rules, log) in [
+            (&[all][..], everywhere),
+            (&[speech][..], in_speech),
+            (&[speech, all][..], everywhere),
+        ] {
+            let (mut rig, did) = moves(kind, role, rules);
+            assert_eq!(did, above, "{kind:?} {log}");
+            let logged = rig.decided();
+            assert_eq!(
+                logged.split_last(),
+                Some((&log.to_owned(), &before[..])),
+                "{kind:?}"
+            );
+            assert_eq!(inputs::reacted(&mut rig), gained, "{kind:?} {log}");
+        }
+    }
+}
+
+/// A dialog's own text is not asked for where the dialog, as the focus, is silent.
+#[test]
+fn a_silent_dialogs_text_is_not_read() {
+    let asks = |rules| {
+        let (mut rig, did) = moves(EventKind::MsaaFocus, Role::Dialog, rules);
+        assert_eq!(rig.decided().len(), rules.len());
+        did.iter().filter(|line| line.starts_with("ask ")).count()
+    };
+    let (loud, silent) = (asks(&[]), asks(&[("silent", "")]));
+    assert_eq!(loud, silent + 1);
+}
+
+/// Nothing was said of a silent focus, so the first change of its name says the name,
+/// though it is the one it had: a focus that was said says nothing of that.
+#[test]
+fn a_change_after_a_silent_focus_is_new() {
+    for (does, on, said) in [
+        ("silent", "role = \"unknown\"", &["say c1"][..]),
+        ("silent", "role = \"button\"", &[]),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let on = format!("backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
+        begin_module(
+            &mut rig,
+            ruled("[\"app40\"]", &[(does, &on)], Origin::BuiltIn),
+        );
+        inputs::focuses(&mut rig, 1, 1).all();
+        let focus = inputs::committed_read(of_app(inputs::control(1, 1)));
+        let steps = [
+            focus,
+            inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
+        ];
+        let heard = inputs::answered(steps.map(StepOutcome::Done));
+        rig.answer(Peer::Listener, heard).all();
+        inputs::finds(&mut rig, 1, 1).all();
+        let watch = rig.last(APP);
+        let name = PropertyValue::Text("c1".to_owned());
+        let read = answers::<NameRead>([inputs::has(PropertyId::Name, name)]);
+        assert_eq!(changed(&mut rig, watch, PropertyId::Name, read), said);
+        assert_eq!(rig.decided().len(), said.len());
     }
 }

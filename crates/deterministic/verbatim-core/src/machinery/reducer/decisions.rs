@@ -23,7 +23,7 @@ use verbatim_settings::dialog::{ChangeNumber, How, Problem, SettingAt};
 use crate::machinery::failure::{WorkFailed, WorkLeft};
 use crate::machinery::links::Peer;
 use crate::machinery::queue::WaitPoint;
-use crate::machinery::what::On;
+use crate::machinery::what::{On, Silence};
 
 /// A rule that decided.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +72,8 @@ pub enum Decision {
     },
     /// This rule put the content of a window inside in a focus's place.
     InnerWindowByRule(ByRule),
+    /// This rule left out this much of the announcement of a focus.
+    LeftOutByRule(ByRule, Silence),
     /// The rules' request on a focus had no answer, so: those still open did
     /// nothing.
     RulesUnjudged(Unanswered),
@@ -284,6 +286,7 @@ impl Decision {
             | Self::NeverEndingAncestry { .. } => Severity::DebugWarning,
             Self::RefusedByRule { .. }
             | Self::InnerWindowByRule(_)
+            | Self::LeftOutByRule(..)
             | Self::Entry { .. }
             | Self::Runs { .. }
             | Self::Joined(_)

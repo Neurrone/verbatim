@@ -107,7 +107,29 @@ pub type Made<'a, E> = Pin<Box<dyn Future<Output = Result<(Judged, E), GaveUp>> 
 #[derive(Debug)]
 pub struct Gained {
     presented: Presented,
-    selected_alone: bool,
+    announce: Announce,
+}
+
+/// What a focus says of its own control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Announce {
+    /// All that it is presented as.
+    Whole,
+    /// The same but "selected": it is the only item selected in its container.
+    SelectedAlone,
+    /// Nothing, by a rule.
+    // TODO(port): with the rule's `Silence`, by which braille shows a control that is
+    // left out of speech alone (`docs/roadmap/readme.md`, braille).
+    LeftOut,
+}
+
+/// How much of the announcement of a focus a rule leaves out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silence {
+    /// It is neither spoken nor shown in braille: the rules' `silent`.
+    Everywhere,
+    /// It is not spoken: the rules' `silent-in-speech`.
+    InSpeech,
 }
 
 /// An ancestor the focus entered, as its handlers are lent it.
@@ -169,23 +191,18 @@ impl Gained {
     pub(crate) const fn new(presented: Presented) -> Self {
         Self {
             presented,
-            selected_alone: false,
+            announce: Announce::Whole,
         }
     }
 
-    /// The same, told whether it is the only item selected in its container.
-    pub(crate) fn told_alone(self, selected_alone: bool) -> Self {
-        Self {
-            selected_alone,
-            ..self
-        }
+    /// The same, which says `announce`.
+    pub(crate) fn saying(self, announce: Announce) -> Self {
+        Self { announce, ..self }
     }
 
-    /// Whether it is the only item selected in its container; false too where that
-    /// decides nothing of what is said, or could not be read.
-    #[must_use]
-    pub const fn selected_alone(&self) -> bool {
-        self.selected_alone
+    /// What it says of its own control.
+    pub(crate) const fn announce(&self) -> Announce {
+        self.announce
     }
 
     /// What the focus is presented as.

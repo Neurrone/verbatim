@@ -9,6 +9,7 @@ use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
     CoreRef, Failure, MsaaNodeRef, NodeRef, PlainWindow, Plan, StepFailed, property_set, props,
 };
+use verbatim_rule_types::FocusKind;
 
 use super::record::{Kept, MOST_ANCESTORS, Walk};
 use super::{Commit, Instance, NodeFound, Ran, commit_and_run, corrected, left_of, pumped_watch};
@@ -52,8 +53,8 @@ pub(super) fn read_no_ancestry<S, N>(
 /// ordering rule, the committed focus's watch pumped when the walk met it.
 #[derive(Debug)]
 pub(super) enum ToCommit {
-    /// A focus queued, which keeps the rule.
-    Queued(NodeRef),
+    /// A focus queued by an event of this kind, which keeps the rule.
+    Queued(NodeRef, FocusKind),
     /// The same, in the place of this control: it has that one's name and
     /// shortcut to everything that reads it, and its ancestors begin with the content of
     /// that one's window. That one's own parent is not asked, since the answer is wrong
@@ -78,10 +79,10 @@ pub(super) async fn read_and_commit(
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
     let mut pumped = false;
-    let (node, in_place, is_narrow) = match focus {
-        ToCommit::Queued(node) => (node, None, true),
-        ToCommit::InPlace(node, swapped) => (node.into(), Some(swapped), true),
-        ToCommit::Now(node) => (node, None, false),
+    let (node, kind, in_place, is_narrow) = match focus {
+        ToCommit::Queued(node, kind) => (node, kind, None, true),
+        ToCommit::InPlace(node, swapped) => (node.into(), FocusKind::Focus, Some(swapped), true),
+        ToCommit::Now(node) => (node, FocusKind::Focus, None, false),
     };
     loop {
         let held = cx.read(|core| core.focus.held());
@@ -159,7 +160,7 @@ pub(super) async fn read_and_commit(
             held: held.held,
         };
         let commit = corrected(cx, commit);
-        if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
+        if commit_and_run(cx, kind, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;

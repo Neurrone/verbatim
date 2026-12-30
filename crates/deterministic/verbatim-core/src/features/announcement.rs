@@ -23,7 +23,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::{Span, Speech};
-use crate::machinery::what::{Gained, On, kept_behaviours, reported};
+use crate::machinery::what::{Announce, Gained, On, kept_behaviours, reported};
 use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 
 /// Why an object is spoken, which picks the properties said and cached
@@ -351,6 +351,22 @@ enum LastReported<T> {
     Was(T),
 }
 
+impl Reported {
+    /// Whether nothing was said of the control: a rule left its announcement out, or a
+    /// handler did.
+    pub(crate) const fn is_empty(&self) -> bool {
+        matches!(
+            self,
+            Self {
+                name: LastReported::Never,
+                value: LastReported::Never,
+                states: LastReported::Never,
+                description: LastReported::Never,
+            }
+        )
+    }
+}
+
 impl<T: PartialEq> LastReported<T> {
     fn heard(&self, now: &T) -> Heard {
         match self {
@@ -419,12 +435,18 @@ pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: 
 /// Speaks the focus `focus` of `on` as [`speak`] does for the reason of a
 /// focus, then, when its text is read in place of its value, what its text
 /// says, read by `Cx::focus_text` before anything is said or cached:
-/// NVDA's `speakObject` (`speech/speech.py` 896 to 923).
+/// NVDA's `speakObject` (`speech/speech.py` 896 to 923). One whose announcement a rule
+/// leaves out reads no text and is remembered as saying nothing.
 ///
 /// # Errors
 ///
 /// The text's read, which has no answer: nothing is said.
 pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), GaveUp> {
+    let said = match focus.announce() {
+        Announce::Whole => Said::Object,
+        Announce::SelectedAlone => Said::ObjectSelectedAlone,
+        Announce::LeftOut => return Ok(()),
+    };
     let content = text_content(cx, on);
     let text = match (content, on) {
         (TextContent::Read, On::Focus(handle)) => match handle.node() {
@@ -435,11 +457,6 @@ pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), Gav
     };
     let presented = focus.presented();
     let on_text = (on, content);
-    let said = if focus.selected_alone() {
-        Said::ObjectSelectedAlone
-    } else {
-        Said::Object
-    };
     let mut spans = object_speech(cx, on_text, presented, Reason::Focus, said);
     spans.extend(text.as_ref().map(focus_text::speech));
     utter(cx, on, Reason::Focus, Speech::from(spans));
