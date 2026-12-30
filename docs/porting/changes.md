@@ -53,6 +53,15 @@ A property that is read as an event is handled, such as the effect of a drop, is
 - **What it holds between events** belongs to the focus's record, so that the next focus drops it: a file of its own under `machinery/focus/record/`, as `selection.rs` is, with its field in `Watched` (`ancestry.rs` there), and its start in `machinery/focus/commit.rs`.
 - **Example:** what the caret's move selected, `features/editable_text/selection.rs` with `machinery/focus/record/selection.rs`.
 
+## A property that a behaviour overrides
+
+NVDA's `_get_` functions of an overlay class, where no rule can say what the class says ([the rule for each](extensions.md#from-nvdas-pattern-to-a-rule)).
+
+- **Its override:** a function of `&mut Presented` in the module of its class (`verbatim-core/src/objects/`), and its line in `PRESENT` (`objects/behaviours.rs`), below those of the more general classes, since a later line wins. What is in `Presented` as it runs is what NVDA's `super()` gives. Example: a web page's switch, `switch` in `objects/iaccessible/web.rs`.
+- **One that needs a read of its own class:** the read is a property with a rule of its own ([A property of a control](#a-property-of-a-control)). The reader answers it only where the object passes the class's own test, so that no other pays for the call, and answers what the application says: role, value and words that follow from the class are Core's to make, because rules add and remove behaviours there (Claude, 2026-12-31). Core chooses the class by the answer, or gives it to the override in `Presented`. Example: a generic client with no children, `verbatim-reader-rules/src/facts/client_child_count.rs`, then `is_generic_client` and `generic_client` in `objects/iaccessible.rs`.
+- **One whose class depends on the parent:** what is asked of the parent is in `ParentRead` (`features/reads.rs`) for a control outside the focus's ancestry, and is kept of each control in it. `ClassRead::under` (`objects/behaviours.rs`) gives it to the choice, which is made again once the parent is known, and a parent that was not read chooses nothing. Example: an item of a list of suggestions, `is_suggestion` in `objects/uia.rs`.
+- **One that a setting changes:** the job reads the setting with `Core::setting`, never the reader. One that decides what is read goes in the request, as `ReportFormats` does in `focus_text` (`machinery/focus/text.rs`). An override sees no setting yet: the first to need one has the job pass it to `Presented::of`.
+
 ## A setting
 
 - **Declared:** its row in the section of the settings file it belongs to (`verbatim-settings/src/lib.rs`; `reader_settings!` for one of the reader's), with its type, default and how it stands to NVDA's. Core's own reader settings are made from the same rows. The default again in `verbatim-config/src/defaults.toml`, and a test compares the two.

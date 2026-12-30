@@ -52,7 +52,7 @@ cx.ask(node, step::Select { .. }).await?;
 ### Synchronous action, then speech by its result
 
 - NVDA: copies to the clipboard and speaks the outcome in one call. `api.py:399` (`copyToClip`).
-- Verbatim: the approved wait for blocking work on Core's own side, then the phrase chosen by its outcome.
+- Verbatim: the approved wait for blocking work on Core's own side, then the phrase chosen by its outcome. Core reads the clipboard and does not write it yet: the first port that copies adds the write, `WriteClipboard` in the sketch, under `held` in `works!` ([A command](changes.md#a-command)).
 - Trap: a blocking call on Core's thread stalls the queue behind the clipboard's owner.
 
 ```rust

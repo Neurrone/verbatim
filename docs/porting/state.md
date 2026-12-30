@@ -20,7 +20,7 @@ The design principles of `CLAUDE.md` (one owner per fact, a lifecycle as one enu
 
 ## Shared shapes
 
-Built, given here for the sketches below: `Ticket` and `Due` (`machinery/tickets.rs`), `Generation` and `AsOf` (`machinery/as_of.rs`) and `LastReported` (`features/announcement.rs`). Planned: `Window` and `Debounce`.
+Built, given here for the sketches below: `Ticket` and `Due` (`machinery/tickets.rs`), `Generation` and `AsOf` (`machinery/as_of.rs`) and `LastReported` (`features/announcement.rs`, private to it until a second feature needs it). Planned: `Window` and `Debounce`.
 
 ```rust
 struct Ticket { of: Awaited, .. }                           // a request, a watch, a time or an utterance's marks, inside the variant that waits for it; dropping it cancels it

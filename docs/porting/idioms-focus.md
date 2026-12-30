@@ -67,12 +67,8 @@ let is_focus = identity.is(focus)
 ### Re-reading the system focus
 
 - NVDA: an app module asks the system for the focused object and executes a focus on it. `appModules/excel.py:90` and 100.
-- Verbatim: Core's focus job reads the system focus by asking the reader of the window in front for the program's focus (`Subject::<CoreRef<UiaNode>>::focus`), and judges it. For an extension, the effect that has Core ask again, with [the extension host](../roadmap/extension-host.md).
+- Verbatim: Core's focus job reads the system focus by asking the reader of the window in front for the program's focus (`Subject::<CoreRef<UiaNode>>::focus`), and judges it, once a listener was replaced or its rules changed (`machinery/focus/with_focus.rs`, `retake`). No feature can ask for it yet, so a port that needs it is `TODO(port)`. For an extension, the effect that has Core ask again, with [the extension host](../roadmap/extension-host.md).
 - Trap: an extension that reads the system focus and acts on it is a second focus judge.
-
-```rust
-cx.queue(FocusJob::retake());
-```
 
 ### Focus acceptance override and duplicate test
 
@@ -192,7 +188,7 @@ set.role = "editable-text"
 ### Overlay chosen by predicates
 
 - NVDA: composes an object's class at run time from predicates over its properties, with a static map and per-API `findOverlayClasses`. `NVDAObjects/__init__.py:110`; `NVDAObjects/IAccessible/__init__.py:581` and 2840; `NVDAObjects/UIA/__init__.py:1221`.
-- Verbatim: a control rule where the predicates are facts a rule can name, a window's class above all: `msi-dialog` is one entry of the static map. What is left, a choice by a role in every program or by what no rule can ask, is `behaviours::choose`, a pure function over the read's typed answer, with any extra property declared in the read type; the rules' `add-behaviours` and `remove-behaviours` apply to what it chose. The outpost keeps only a navigation table saying how to walk a class, which is executor data (Claude, 2026-12-03: anything that changes speech is classified in Core).
+- Verbatim: a control rule where the predicates are facts a rule can name, a window's class above all: `msi-dialog` is one entry of the static map. What is left, a choice by a role in every program or by what no rule can ask, is `behaviours::choose`, a pure function over the read's typed answer, with any extra property declared in the read type; the rules' `add-behaviours` and `remove-behaviours` apply to what it chose. The outpost keeps only a navigation table saying how to walk a class, which is executor data, and the test of which objects a class's own property is read of ([its recipe](changes.md#a-property-that-a-behaviour-overrides)) (Claude, 2026-12-03: anything that changes speech is classified in Core).
 - Trap: classifying in both the outpost and Core gives two answers for one node.
 
 ```rust
@@ -203,7 +199,7 @@ fn choose(read: &ClassRead) -> Behaviours { /* NVDA's predicates, in NVDA's orde
 ### Property computed by reading when asked
 
 - NVDA: an overlay's getter makes calls when read, sometimes to a relative. `appModules/winamp.py:107`; `appModules/poedit.py:241`; `appModules/openwith.py:16`.
-- Verbatim: declared in the read type, a relative's property as a `PathFrom` or `Ancestors` step in Core's own batch, so one request fetches it. For an application, a rule that matches the relative or copies its text, `drop-down-is-named-by-its-label`; an `on-node` hook only for logic no rule can state (Claude, 2026-12-03: data first).
+- Verbatim: declared in the read type, a relative's property as a `PathFrom` or `Ancestors` step in Core's own batch, so one request fetches it. A fact that only one class has, and what a getter makes of it: [A property that a behaviour overrides](changes.md#a-property-that-a-behaviour-overrides). For an application, a rule that matches the relative or copies its text, `drop-down-is-named-by-its-label`; an `on-node` hook only for logic no rule can state (Claude, 2026-12-03: data first).
 - Trap: a lazy read per property access is a round trip each.
 
 ```rust

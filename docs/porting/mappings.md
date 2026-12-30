@@ -173,10 +173,21 @@ NVDA's `controlTypes.State` against `State` in `crates/deterministic/verbatim-mo
 | `MULTILINE` | `Multiline` |
 | `VISITED` | `Visited` |
 | `LINKED` | `Linked` |
+| `HALF_PRESSED` | `HalfPressed` |
+| `MULTISELECTABLE` | `MultiSelectable` |
+| `HASCOMMENT` | `HasComment` |
+| `DRAGGING` | `Dragging` |
+| `EDITABLE` | `Editable` |
+| `MODAL` | `Modal` |
+| `AUTOCOMPLETE` | `Autocomplete` |
+| `ICONIFIED` | `Iconified` |
+| `PINNED` | `Pinned` |
+| `DEFUNCT` | `Defunct` |
+| `ON` | `On` |
 
 ## Events
 
-NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winEventIDsToNVDAEventNames` and `UIAHandler/__init__.py`'s two tables, against the kinds a tell carries, `EventKind` in `crates/deterministic/verbatim-protocol/src/peer/tell.rs`. A kind is judged in Core by the job built from its tell.
+NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winEventIDsToNVDAEventNames` and `UIAHandler/__init__.py`'s two tables, against the kinds a tell carries, `EventKind`, declared by `event_kinds!` in `crates/deterministic/verbatim-protocol/src/peer/tell/event_kinds.rs`. A kind is judged in Core by the job built from its tell.
 
 | NVDA event | Verbatim's kinds |
 |---|---|
@@ -188,7 +199,7 @@ NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winE
 | `switchEnd` | `SwitchEnd` |
 | `nameChange` | `NameChange`; `UiaPropertyChanged` with the name property |
 | `descriptionChange` | `DescriptionChange`; `UiaPropertyChanged` with the help text property |
-| `stateChange` | `StateChange`; `UiaPropertyChanged` with the expand-collapse, toggle or enabled property |
+| `stateChange` | `StateChange`; `UiaPropertyChanged` with the expand-collapse, toggle or enabled property; `UiaSelectionAdded`, `UiaSelectionRemoved`; `UiaDragStarted`, `UiaDragCancelled`, `UiaDragCompleted` |
 | `valueChange` | `ValueChange`; `UiaPropertyChanged` with the value or range value property; `UiaProgress` for a progress bar's range value anywhere on the desktop |
 | `selection` | `Selection` |
 | `selectionAdd` | `SelectionAdd` |
@@ -197,9 +208,9 @@ NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winE
 | `show` | `Show` |
 | `hide` | `Hide` |
 | `destroy` | `Destroy` |
-| `caret` | `SystemCaret`, `Ia2CaretMoved`, `UiaTextSelectionChanged`, `ConsoleCaret` |
+| `caret` | `SystemCaret` (NVDA's `locationChange` of the caret, queued as `caret`), `Ia2CaretMoved`, `UiaTextSelectionChanged`, `ConsoleCaret` |
 | `scrollingStart` | `ScrollingStart` |
-| `liveRegionChange` | `LiveRegionChange` |
+| `liveRegionChange` | `LiveRegionChange`, `UiaLiveRegionChanged` |
 | `documentLoadComplete` | `Ia2DocumentLoadComplete` |
 | `IA2AttributeChange` | `Ia2AttributeChanged` |
 | `pageChange` | `Ia2PageChanged` |
@@ -207,8 +218,16 @@ NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winE
 | `UIA_elementSelected` | `UiaElementSelected` |
 | `UIA_window_windowOpen` | `UiaWindowOpened` |
 | `UIA_notification` | `UiaNotification` |
+| `UIA_toolTipOpened` | `UiaToolTipOpened` |
+| `UIA_systemAlert` | `UiaSystemAlert` |
+| `UIA_layoutInvalidated` | `UiaLayoutInvalidated` |
+| `UIA_dragDropEffect` | `UiaDragEffect` |
+| `UIA_dropTargetEffect` | `UiaDropTargetEffect` |
+| `UIA_activeTextPositionChanged` | `UiaActiveTextPosition` |
+| `UIA_itemStatus` | `UiaPropertyChanged` with the item status property |
+| `UIA_controllerFor` | `UiaPropertyChanged` with whether there are suggestions, which runs no handlers by this name yet |
 
-Verbatim's own kinds with no NVDA event: `ConsoleLayout` and `HungWindow`. NVDA's events with no kind yet include `locationChange` and `UIA_controllerFor`; each joins the table when the phase that ports it adds its kind.
+Verbatim's own kinds with no NVDA event: `ConsoleLayout` and `HungWindow`. A kind in the table may run no handlers yet ([An event](changes.md#an-event)).
 
 ## API calls
 
@@ -227,8 +246,8 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `api.processPendingEvents()` | `cx.drain(Drain::Flush(press.may_flush()))`; `processPendingEvents(False)` is `cx.drain(Drain::Only)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
 | `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech reducer is already a job in the queue |
 | `core.callLater(..)`, `wx.CallLater(..)` | `cx.queue_after(delay, job)`, its ticket inside the variant that waits; `cx.run_ahead_after(delay, job)` for `wx.CallLater` ([idioms](idioms-flow.md#one-shot-delayed-call)) |
-| `ui.message(..)`, `speech.speakMessage(..)` | `cx.say(Span::message(..))`, or `Span::phrase` with a value, with "blank" for text that may be blank, as NVDA says (`speech/speech.py` 243 to 256), since `cx.say` of empty text says nothing; and an object's own parts `cx.say([Span::label(name), Span::lacks(State::Selected), Span::position(1, Some(4))])` |
-| `speech.cancelSpeech()` on a key | the key's speech cut, not built yet |
+| `ui.message(..)`, `speech.speakMessage(..)` | `cx.say(Span::message(..))`, or `Span::phrase` with a value, with "blank" for text that may be blank, as NVDA says (`speech/speech.py` 243 to 256), since `cx.say` of empty text says nothing. NVDA shows only the first in braille too (`ui.py`), which `cx.say` does not tell apart yet, so the port's comment names the call that NVDA makes (Claude, 2026-12-31). An object's own parts are `cx.say([Span::label(name), Span::lacks(State::Selected), Span::position(1, Some(4))])` |
+| `speech.cancelSpeech()` on a key | the key's speech cut, which the hook decides as the key arrives: `KeySpeech::Cancels` on Core's press (`machinery/keys.rs`) |
 | `speech.speakObject(..)`, `speakObjectProperties(..)` | the announcement feature's functions, in `features/announcement/` |
 | `obj.name`, `obj.role`, `obj.states`, `obj.value` and other property reads | a `Read` step for the properties of the feature's per-read type, every read a decision needs gathered into one batch |
 | `obj.parent`, `obj.firstChild`, `obj.lastChild`, `obj.next`, `obj.previous` | a `PathFrom` step of one relation (a `StepMove`), or of several for a fixed chain, in the same batch |
@@ -237,8 +256,8 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `obj.setFocus()` | a `TakeFocus` step |
 | `obj.makeTextInfo(..)` and `TextInfo`'s operations | the text interface's `TextInfo` methods of the same names, over a `Plan` ([Text operations](#text-operations)) |
 | a key passed with `gesture.send()`, then a poll for the caret | `cx.send_caret_key()`, then the caret wait's passes, `has_caret_moved` ([idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)) |
-| `api.copyToClip(..)` | `cx.blocking(WriteClipboard(text))` ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
-| `config.conf[..]` | the `Settings` record read at the job's turn; the settings a read needs travel in its request |
+| `api.copyToClip(..)` | `cx.blocking(..)` of a write of the clipboard, which is not built yet ([idioms](idioms-flow.md#synchronous-action-then-speech-by-its-result)) |
+| `config.conf[..]` | `Core::setting`, read at the job's turn; the settings a read needs travel in its request ([idioms](idioms-state.md#setting-gated-behaviour)) |
 
 ## Text operations
 

@@ -4,13 +4,7 @@ Part of [the porting guide](readme.md). What a ported behaviour carries to prove
 
 ## Each layer covers one kind of fact
 
-- Compile-time checks cover structure: sealed records, `NamesIds`, typed answers, exhaustive matches.
-- Record tests, the unit tests of a feature, cover logic that needs no recording.
-- Verbatim's recordings of its live runs, replayed against live NVDA's speech, cover speech.
-- The real-API matrix covers what Windows and applications answer.
-- Live end-to-end scenarios cover what only a desktop shows.
-
-Assert each fact once, at the cheapest layer that runs the real code and can catch its failure.
+Structure is the compiler's, and gets no test: sealed records, `NamesIds`, typed answers, exhaustive matches. Every other fault has its layer, each with a test to follow, in [the testing standard](../../books/dev/src/reference/testing.md#each-kind-of-fault-has-one-home).
 
 ## What a ported item carries
 
