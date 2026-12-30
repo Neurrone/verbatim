@@ -80,7 +80,8 @@ pub enum Ruled {
 /// What came of the control that a rule gives a focus to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Redirection {
-    /// It was committed in place of the one that reported the focus.
+    /// It was committed in place of the one that reported the focus, or had the focus
+    /// already ([`Decision::Repeat`]).
     Went,
     /// It could not be read, so the focus was committed where it was reported.
     Unread(GaveUp),

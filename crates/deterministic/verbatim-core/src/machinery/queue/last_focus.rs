@@ -78,6 +78,19 @@ enum Repeatable {
     Ended,
 }
 
+/// The last queued focus that an MSAA focus may say again, judged as this one joins: no
+/// key and no other focus came between. Its turn judges the rest by what both read as
+/// ([`Focus::repeated`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) enum MayRepeat {
+    /// None: something came between, or a rule lets this one be said again.
+    Nothing,
+    /// That one, on the same item by its ids.
+    Item(Instance),
+    /// That one, on another control: only where a rule hands this focus on to it.
+    Other(Instance),
+}
+
 impl QueuedFocus {
     /// It as an object with its identity, which names no listener's token.
     fn into_object(self) -> QueuedObject {
@@ -393,7 +406,7 @@ impl Shared {
     pub(in crate::machinery) fn may_repeat_item(&self, now: Option<&Identity>) -> bool {
         let queue = &self.core.queue;
         let last = queue.last_focus.may_be_repeated_by(now, queue.newest_key());
-        last.is_some()
+        matches!(last, MayRepeat::Item(_))
     }
 }
 
@@ -452,8 +465,11 @@ impl LastQueuedFocus {
             Joining::MsaaFocus(focus) => {
                 let (ReadObject { object, node }, may_repeat, from) = focus.into_parts();
                 let newest = core.queue.newest_key();
-                let repeated = || last.may_be_repeated_by(object.identity.as_ref(), newest);
-                let may_repeat = may_repeat.then(repeated).flatten();
+                let may_repeat = if may_repeat {
+                    last.may_be_repeated_by(object.identity.as_ref(), newest)
+                } else {
+                    MayRepeat::Nothing
+                };
                 let instance = core.focus.new_instance();
                 let job = Job::msaa_focus(instance, (node, from), may_repeat);
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
@@ -548,20 +564,28 @@ impl LastQueuedFocus {
     }
 
     /// Which focus the MSAA focus on `now` may repeat as it joins, with `newest`
-    /// the newest key press: this one, when it is the same item by its ids, with
-    /// no key and no other focus or window tried since it joined. NVDA never
+    /// the newest key press: this one, when no key came and no other focus or
+    /// window was tried since it joined. NVDA never
     /// finds a repeat of an item, so it says one twice whose list and itself
     /// both raise a focus
     /// (`docs/parity/focus-events.md`, "Duplicate focus suppression").
-    fn may_be_repeated_by(&self, now: Option<&Identity>, newest: KeySeq) -> Option<Instance> {
-        match self.0.as_ref()? {
-            (instance, QueuedFocus::Object(last, Repeatable::Until(key))) if *key == newest => {
-                let (last, now) = (last.identity.as_ref()?, now?);
-                now.may_repeat_item(last).then_some(*instance)
+    fn may_be_repeated_by(&self, now: Option<&Identity>, newest: KeySeq) -> MayRepeat {
+        match &self.0 {
+            Some((instance, QueuedFocus::Object(last, Repeatable::Until(key))))
+                if *key == newest =>
+            {
+                let ids = last.identity.as_ref().zip(now);
+                if ids.is_some_and(|(last, now)| now.may_repeat_item(last)) {
+                    MayRepeat::Item(*instance)
+                } else {
+                    MayRepeat::Other(*instance)
+                }
             }
-            (_, QueuedFocus::Object(..) | QueuedFocus::Element { .. } | QueuedFocus::GaveUp(_)) => {
-                None
-            }
+            None
+            | Some((
+                _,
+                QueuedFocus::Object(..) | QueuedFocus::Element { .. } | QueuedFocus::GaveUp(_),
+            )) => MayRepeat::Nothing,
         }
     }
 

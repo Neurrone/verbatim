@@ -25,6 +25,11 @@ pub fn decision(decision: &Decision) {
         Severity::DebugWarning => {
             log::handled!(Category::Events, ?decision, "Core decided");
         }
+        // What a rule did is in the log at `debug` with no category switched on, as the
+        // rules loaded are, so that its author finds it.
+        Severity::Debug if matches!(decision, Decision::ByRule(..)) => {
+            log::debug!(Category::General, ?decision, "Core decided");
+        }
         Severity::Debug => log::debug!(Category::Events, ?decision, "Core decided"),
     }
 }

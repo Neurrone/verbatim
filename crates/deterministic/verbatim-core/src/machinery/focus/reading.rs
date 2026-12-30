@@ -8,7 +8,7 @@ use verbatim_protocol::peer::plan::Handle;
 use verbatim_protocol::peer::step::{
     Ancestors, CrossingWalkAnswer, Found, Read as ReadStep, ReadMsaaNode, ReadNode,
 };
-use verbatim_protocol::peer::walk::UpBy;
+use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
     CoreRef, Failure, MsaaNodeRef, NodeRef, PlainWindow, Plan, StepFailed, Unanswered,
@@ -22,8 +22,8 @@ use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::object::UnruledControl;
-use crate::machinery::queue::last_focus::{Started, Swapped};
-use crate::machinery::reducer::{ByRule, Decision, Redirection};
+use crate::machinery::queue::last_focus::{MayRepeat, Started, Swapped};
+use crate::machinery::reducer::{ByRule, Decision, Redirection, Ruled};
 use crate::machinery::rules::rounds::redirected;
 use crate::machinery::thing::Thing;
 
@@ -108,13 +108,13 @@ enum Asked {
 /// commits it, as
 /// NVDA's `doPreGainFocus` reads the focus's ancestors as the event runs
 /// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
-/// commit replaced that ancestry during the read or the watch's pump. One that
-/// reads the same as the committed focus queued as `may_repeat` ends here,
+/// commit replaced that ancestry during the read or the watch's pump. One on the
+/// control of the committed focus, queued as `may_repeat`, that reads the same ends here,
 /// neither committed nor said ([`Focus::repeated`](super::Focus::repeated)).
 pub(super) async fn read_and_commit(
     cx: &mut Cx,
     (instance, focus): (Instance, ToCommit),
-    may_repeat: Option<Instance>,
+    may_repeat: MayRepeat,
 ) -> Result<(), GaveUp> {
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
@@ -124,12 +124,15 @@ pub(super) async fn read_and_commit(
             return Ok(());
         };
         let focused = Redirected::of(cx, commit).await?;
-        if let Some(last) = may_repeat
+        if let Some(last) = focused.on_control_of(cx, may_repeat).await?
             && cx.with(true, |shared| {
                 let new = focused.commit.focus.control();
                 shared.core.focus.repeated(last, (instance, new))
             })
         {
+            if let Some((by, came)) = focused.by {
+                cx.note(Decision::ByRule(by, Ruled::Redirected(came)));
+            }
             cx.note(Decision::Repeat);
             return Ok(());
         }
@@ -187,6 +190,47 @@ impl Redirected {
             commit,
             by: Some((target.by, came)),
         })
+    }
+
+    /// The focus of `may_repeat`, if this one is on the control of that one. The ids
+    /// that its event named say so of the control that reported it. One that a rule
+    /// handed it on to has no event's ids, so its reader is asked, by NVDA's `==`,
+    /// whether it is the committed focus.
+    ///
+    /// # Errors
+    ///
+    /// That the user left the program, which stopped answering.
+    async fn on_control_of(
+        &self,
+        cx: &mut Cx,
+        may_repeat: MayRepeat,
+    ) -> Result<Option<Instance>, GaveUp> {
+        let went = matches!(self.by, Some((_, Redirection::Went)));
+        let last = match may_repeat {
+            MayRepeat::Item(last) if !went => return Ok(Some(last)),
+            MayRepeat::Item(last) | MayRepeat::Other(last) if went => last,
+            MayRepeat::Nothing | MayRepeat::Item(_) | MayRepeat::Other(_) => return Ok(None),
+        };
+        let known = cx.read_for(|core, last| core.focus.known_as(*last), last);
+        let Some((node, known)) = self.commit.focus.node().zip(known) else {
+            return Ok(None);
+        };
+        let is_it = Ancestors::<()> {
+            start: Subject::from(node),
+            up: UpBy::Container,
+            include_start: true,
+            stop: WalkStop {
+                before: vec![known],
+                at: None,
+                most: Some(Steps::of::<1>()),
+            },
+            set: PhantomData,
+        };
+        match cx.ask(node, is_it).await.map_err(GaveUp::from) {
+            Ok(walk) => Ok(matches!(walk.end, CrossingWalkEnd::Before(_)).then_some(last)),
+            Err(why) if why == Unanswered::Left.into() => Err(why),
+            Err(_) => Ok(None),
+        }
     }
 
     /// Runs the committed focus's waiting changes if this one is inside it, once for

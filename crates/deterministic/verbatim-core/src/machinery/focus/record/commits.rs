@@ -32,9 +32,7 @@ impl Focus {
     pub(in crate::machinery::focus) fn held(&self) -> Walk {
         let (mut before, mut places) = (Vec::new(), Vec::new());
         for (place, entry) in self.entries().enumerate() {
-            let by_id = entry.control.identity.as_ref().and_then(Identity::known);
-            let node = || Some(Known::Node(self.now.as_ref()?.node(place)?.into()));
-            if let Some(stop) = by_id.or_else(node) {
+            if let Some(stop) = self.known(place, entry) {
                 before.push(stop);
                 places.push(place);
             }
@@ -43,6 +41,18 @@ impl Focus {
             before,
             held: self.stamp(Held { places }),
         }
+    }
+
+    /// What a walk meets `entry` by, the one at `place`.
+    fn known(&self, place: usize, entry: &AncestryEntry) -> Option<Known> {
+        let by_id = entry.control.identity.as_ref().and_then(Identity::known);
+        by_id.or_else(|| Some(Known::Node(self.now.as_ref()?.node(place)?.into())))
+    }
+
+    /// What a walk meets the committed focus by, while that is the one queued as `last`.
+    pub(in crate::machinery::focus) fn known_as(&self, last: Instance) -> Option<Known> {
+        let focus = &self.now.as_ref()?.focus;
+        (focus.instance() == last).then(|| self.known(0, focus))?
     }
 
     /// The commit of `commit`, allowed only while the ancestry its walk was
@@ -355,7 +365,7 @@ impl Focus {
     }
 
     /// Whether the focus `instance`, read as `control`, repeats the committed
-    /// one, queued as `last` and on the same item by its ids: whether both read
+    /// one, queued as `last` and on the same control: whether both read
     /// the same ([`Control::reads_the_same`]). If so, in this step, that one
     /// stands for it, as NVDA makes the later object its focus, so a third
     /// focus is compared with what it kept. One detached or whose node was not

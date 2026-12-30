@@ -53,7 +53,7 @@ use super::event::{Event, EventElement};
 use super::events::{Ended, Refocused};
 use super::failure::GaveUp;
 use super::object::UnruledControl;
-use super::queue::last_focus::{FoundBy, Started};
+use super::queue::last_focus::{FoundBy, MayRepeat, Started};
 use super::queue::{Entry, Running};
 use super::reducer::Decision;
 use super::started::{About, place_of_node};
@@ -100,13 +100,12 @@ enum Kind {
         Instance,
         #[serde(with = "crate::machinery::saved::held")] NodeRef,
     ),
-    /// The same of an MSAA focus, with how it was found and the focus it may repeat,
-    /// `None` when it repeats none.
+    /// The same of an MSAA focus, with how it was found and the focus it may repeat.
     MsaaFocus(
         Instance,
         #[serde(with = "crate::machinery::saved::held")] MsaaNodeRef,
         FoundBy,
-        Option<Instance>,
+        MayRepeat,
     ),
     /// What the search made again for the node of a focus whose program stopped
     /// answering found.
@@ -209,11 +208,11 @@ impl Job {
     }
 
     /// The same of the MSAA focus `node`, found as `from`, with `may_repeat` the focus
-    /// it says nothing after if it reads the same.
+    /// that it may repeat.
     pub(in crate::machinery) fn msaa_focus(
         instance: Instance,
         (node, from): (MsaaNodeRef, FoundBy),
-        may_repeat: Option<Instance>,
+        may_repeat: MayRepeat,
     ) -> Self {
         Self(Kind::MsaaFocus(instance, node, from, may_repeat))
     }
@@ -290,12 +289,12 @@ impl Entry for Job {
             }),
             Kind::Started(instance, node, by) => Box::pin(async move {
                 let focus = ToCommit::Started(node, by);
-                let gained = read_and_commit(&mut cx, (instance, focus), None).await;
+                let gained = read_and_commit(&mut cx, (instance, focus), MayRepeat::Nothing).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::WithFocus(instance, node) => Box::pin(async move {
                 let focus = ToCommit::Focus(node);
-                let gained = read_and_commit(&mut cx, (instance, focus), None).await;
+                let gained = read_and_commit(&mut cx, (instance, focus), MayRepeat::Nothing).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::MsaaFocus(instance, node, from, may_repeat) => Box::pin(async move {
@@ -564,7 +563,8 @@ impl Cx {
     pub async fn focus_now(&mut self, node: NodeRef) -> Result<Infallible, Ended> {
         self.descend()?;
         let instance = self.with(false, |shared| shared.core.focus.new_instance());
-        let executed = read_and_commit(self, (instance, ToCommit::Now(node)), None).await;
+        let executed =
+            read_and_commit(self, (instance, ToCommit::Now(node)), MayRepeat::Nothing).await;
         self.leave();
         executed?;
         self.log(Decision::Refocused(self.running()));

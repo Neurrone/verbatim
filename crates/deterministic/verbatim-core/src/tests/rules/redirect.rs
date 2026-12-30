@@ -1,6 +1,7 @@
 //! A focus that a rule gives to another control: what is read, said and compared then.
 
 use super::super::dialogs::one_text;
+use super::super::keys::press;
 use super::super::{AppOutpost, OTHER, startup};
 use super::around::{bare, children, failed, near, path, paused};
 use super::controls::module_with;
@@ -829,5 +830,58 @@ fn a_focus_left_as_it_is_read_again_is_not_queued() {
         assert_eq!(asked.len(), 1, "{rule:?} {asked:?}");
         let none = "no object Unread(Unanswered(Left))";
         assert_eq!(left(&mut rig), ["rules unjudged Left", none], "{rule:?}");
+    }
+}
+
+/// A list that tells of its focus after its item did, with nothing between, as Qt's does,
+/// hands it on to the item that has it: said once. Another control, one that reads
+/// otherwise, and the item after a key are said.
+#[test]
+fn a_list_that_gives_the_focus_to_the_item_that_has_it_says_nothing() {
+    for (is_it, named, key, says) in [
+        (true, "Bold", false, false),
+        (false, "Bold", false, true),
+        (true, "Thin", false, true),
+        (true, "Bold", true, true),
+    ] {
+        let case = format!("{is_it} {named} {key}");
+        let (mut rig, _) = moves(EventKind::MsaaFocus, Role::ListItem, &[TO_ACTIVE]);
+        rig.decided();
+        if key {
+            press(&mut rig, 1, inputs::says("key")).all();
+        }
+        let ids = msaa::client(4);
+        let role = |read, role| telling(read, PropertyId::Role, PropertyValue::Role(role));
+        assert_eq!(msaa::msaa_focus(&mut rig, ids, "Edit"), ["ask 40 Read"]);
+        let list = role(of_app(msaa::candidate(22, ids, true)), Role::List);
+        let did = msaa::answers(&mut rig, vec![Done::Read(list)]).all();
+        assert_eq!(did, [msaa::MSAA_READ], "{case}");
+        let none = || inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        let list = role(of_app(msaa::object(22, ids, true)), Role::List);
+        let did = msaa::answers(&mut rig, vec![inputs::committed_read(list), none()]).all();
+        assert_eq!(did, ASKED, "{case}");
+        let mut there = item_is_active();
+        there[1] = path(Some(bare(near(22, 4, &[]))));
+        let did = rig.answer(APP, inputs::answered(there)).all();
+        assert_eq!(did, READ_TARGET, "{case}");
+        let item = msaa::object(30, msaa::client(30), true);
+        let item = called(role(of_app(item), Role::ListItem), named);
+        let mut did = msaa::answers(&mut rig, vec![inputs::committed_read(item), none()]).all();
+        if !key {
+            assert_eq!(did, ["ask 40 Ancestors"], "{case}");
+            let met = if is_it {
+                ReaderCrossingWalkEnd::Before(0)
+            } else {
+                ReaderCrossingWalkEnd::Exhausted
+            };
+            did = msaa::answers(&mut rig, vec![inputs::walk(Vec::new(), met)]).all();
+        }
+        assert_eq!(did.concat().contains("say "), says, "{case}: {did:?}");
+        let logged: &[&str] = if says {
+            &[REDIRECTED]
+        } else {
+            &[REDIRECTED, "repeat"]
+        };
+        assert_eq!(rig.decided(), logged, "{case}");
     }
 }

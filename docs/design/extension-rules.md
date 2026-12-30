@@ -280,7 +280,6 @@ A rule whose match finds no such control does nothing. Changes that must apply w
 
 **What is said twice** (Claude, 2026-12-30), each a limit:
 
-- A Qt list and its item that both raise a focus with no key between, as NVDA says them.
 - An element that a rule redirected and that is told again after Core read it itself, or after its listener was replaced (`LastQueuedFocus::uia_repeat`): what was committed is the control it went to, and the commit does not keep who reported it.
 - For the same reason, a control that a rule redirected and that is told again after its job gave up (`LastQueuedFocus::repeated_by`, and `uia_repeat` for an element).
 
