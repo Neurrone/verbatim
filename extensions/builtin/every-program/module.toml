@@ -225,3 +225,17 @@ any-of = [
 ]
 [event-rules.action]
 event = "refuse"
+
+# NVDAObjects/IAccessible/winword.py 561 to 564. In Word's spelling window each new error is said, though the focus
+# never leaves the field. By window class in every program, as NVDA does.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "spelling-error-repeats"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["_WwN", "_WwO"]
+window-control-id = 18
+is-window-content = true
+[event-rules.action]
+event = "allow-repeat"

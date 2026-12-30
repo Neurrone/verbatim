@@ -679,18 +679,6 @@ is-window-content = true
 [file.control-rules.action]
 clear = "description"
 
-# winword.py 561 to 564. Hear: each new error, though the focus never leaves the field.
-[[file.event-rules]]
-id = "spelling-error-repeats"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-window-class = ["_WwN", "_WwO"]
-window-control-id = 18
-is-window-content = true
-[file.event-rules.action]
-event = "allow-repeat"
-
 [[file]]
 # office-spelling: with code in the same module. Alone, this rule would leave the misspelt word unspoken.
 applications = ["winword", "outlook"]

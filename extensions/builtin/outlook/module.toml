@@ -11,3 +11,29 @@ raw-window-class = "RICHEDIT60W"
 application-version.at-least = "16"
 [window-rules.action]
 read-with = "uia"
+
+# outlook.py 788 to 791. Every day of the date picker reached is said, though all have the same ids.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "date-picker-focus-is-never-a-repeat"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "rctrl_renwnd32"
+role = "cell"
+[event-rules.action]
+event = "allow-repeat"
+
+# outlook.py 270 to 273, 450, 451. Every time slot of the calendar reached is said, though all have the same ids.
+# Unverified, as the rule above.
+[[event-rules]]
+id = "calendar-focus-is-never-a-repeat"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+any-of = [
+  { window-class = "AfxWndW", window-control-id = 109 },
+  { window-class = ["WeekViewWnd", "DayViewWnd"] },
+]
+[event-rules.action]
+event = "allow-repeat"

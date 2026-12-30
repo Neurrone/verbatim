@@ -206,17 +206,6 @@ role = "cell"
 [file.control-rules.action]
 clear = "value"
 
-# outlook.py 788 to 791. Heard: every day reached; all have the same ids.
-[[file.event-rules]]
-id = "date-picker-focus-is-never-a-repeat"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-window-class = "rctrl_renwnd32"
-role = "cell"
-[file.event-rules.action]
-event = "allow-repeat"
-
 # outlook.py 259 to 269, 286 to 288. Heard: every message reached; all have the same ids.
 [[file.event-rules]]
 id = "supergrid-focus-is-never-a-repeat"
@@ -251,19 +240,6 @@ any-of = [
 ]
 [file.event-rules.action]
 event = "refuse"
-
-# outlook.py 270 to 273, 450, 451. Heard: every time slot reached.
-[[file.event-rules]]
-id = "calendar-focus-is-never-a-repeat"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-any-of = [
-  { window-class = "AfxWndW", window-control-id = 109 },
-  { window-class = ["WeekViewWnd", "DayViewWnd"] },
-]
-[file.event-rules.action]
-event = "allow-repeat"
 
 # outlook.py 453 to 457. Heard: nothing for the calendar's own changes while you move in it.
 [[file.event-rules]]

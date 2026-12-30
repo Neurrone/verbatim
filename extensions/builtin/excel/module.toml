@@ -11,3 +11,16 @@ raw-window-class = "RICHEDIT60W"
 application-version.at-least = "16"
 [window-rules.action]
 read-with = "uia"
+
+# NVDAObjects/UIA/__init__.py 1248 to 1252, NVDAObjects/UIA/excel.py 113 to 114. Selecting further cells from the
+# same cell is said each time.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "excel-cell-focus-repeats"
+backend = "uia"
+[event-rules.match]
+kind = "focus"
+window-class = "EXCEL7"
+role = ["data-item", "header-item"]
+[event-rules.action]
+event = "allow-repeat"
