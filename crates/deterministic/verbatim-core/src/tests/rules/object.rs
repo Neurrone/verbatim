@@ -6,6 +6,7 @@ use super::*;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{Attribute, Attributes};
+use verbatim_protocol::peer::AppFailure;
 
 /// The object of the client's child 3, on which [`tried`] and [`read_again`] have a
 /// focus.
@@ -109,6 +110,31 @@ fn a_rule_asks_of_the_object_only_while_it_is_possible() {
         assert_eq!(did, ["ask 40 Read"]);
         let told = one_told(21, PropertyId::FocusInside, Flag(inside));
         assert_eq!(msaa::answers(&mut rig, vec![told]).all(), taken);
+        assert_eq!(rig.decided(), lines);
+    }
+}
+
+/// A rule that names the version of the program waits for it before the focus is taken,
+/// where nothing else rules it out, and by a version that could not be read does nothing.
+#[test]
+fn a_rule_on_a_focus_waits_for_the_version_of_its_program() {
+    let rules = [(
+        "refuse",
+        "role = \"document\"\napplication-version.at-least = \"16\"",
+    )];
+    assert_eq!(tried(&rules, Role::Button, true).1, TAKEN);
+    let version = |text: &str| Ok(Some(PropertyValue::Text(text.to_owned())));
+    for (value, taken, lines) in [
+        (version("16.1"), &[][..], &REFUSED[..]),
+        (version("15"), &TAKEN, &[]),
+        (Err(AppFailure::Unreadable), &TAKEN, &[]),
+    ] {
+        let (mut rig, did) = tried(&rules, Role::Document, true);
+        assert_eq!(did, ["ask 40 Read"]);
+        let id = PropertyId::ApplicationVersion;
+        let read = PropertyReads(vec![PropertyRead { id, value }]);
+        let read = Done::Read(fixtures::msaa_read(50, 9, read));
+        assert_eq!(msaa::answers(&mut rig, vec![read]).all(), taken);
         assert_eq!(rig.decided(), lines);
     }
 }

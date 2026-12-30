@@ -594,6 +594,14 @@ match.ancestor: cannot be used by `refuse` when a UI Automation "focus" event ar
 both | kind = "focus" ; ancestor = { role = "list" } | event = "refuse"
 match.ancestor: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
+# the program's version on a UI Automation focus
+uia | kind = "focus" ; application-version.at-least = "16" | event = "refuse"
+match.application-version: cannot be used by `refuse` when a UI Automation "focus" event arrives: it is read from the program's file, and no event waits for that as it arrives
+
+# the program's version for the source of an MSAA focus
+msaa | kind = "focus" ; application-version.at-least = "16" | event = "allow-any-source"
+match.application-version: cannot be used by `allow-any-source` when an MSAA "focus" event arrives: it is read from the program's file, and no event waits for that as it arrives
+
 # the committed focus on a UI Automation focus
 both | kind = "focus" ; current-focus = { role = "list" } | event = "refuse"
 match.current-focus: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known

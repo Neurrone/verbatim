@@ -2,8 +2,8 @@
 //! and the name an author meant by a wrong one.
 
 use verbatim_rule_types::{
-    ControlFlag, Event, EventFactName, FocusFlag, FurtherName, MsaaKnown, Says, Text, UiaKnown,
-    Vocabulary, names,
+    ControlFlag, Event, EventFactName, FocusFlag, FurtherName, MsaaKnown, Says, Text, ToldBy,
+    UiaKnown, Vocabulary, names,
 };
 
 use crate::event_facts::Only;
@@ -143,8 +143,17 @@ macro_rules! row {
 }
 
 impl From<FurtherName> for Row {
-    fn from(_: FurtherName) -> Self {
-        row!(Window(Nothing))
+    fn from(fact: FurtherName) -> Self {
+        match fact.told_by() {
+            ToldBy::Window | ToldBy::Windows => row!(Window(Nothing)),
+            // Its file is read on demand, for which no event waits as it arrives.
+            ToldBy::Program => row!(
+                Window,
+                Some(UiaKnown::Turn),
+                Some(MsaaKnown::Focus),
+                Nothing
+            ),
+        }
     }
 }
 

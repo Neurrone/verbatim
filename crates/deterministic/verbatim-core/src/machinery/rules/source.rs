@@ -61,7 +61,7 @@ const fn source(used: Used, at: Moment) -> Source {
             Used::Fact(Fact::Further(fact)) => match fact.told_by() {
                 ToldBy::Window => Source::Window,
                 ToldBy::Windows => Source::Rules,
-                // Nothing in Core reads it.
+                // An event waits for no request as it arrives.
                 ToldBy::Program => Source::Never,
             },
             Used::Fact(
@@ -97,7 +97,7 @@ const fn source(used: Used, at: Moment) -> Source {
             Used::Fact(Fact::Further(fact)) => match fact.told_by() {
                 ToldBy::Window => Source::Window,
                 ToldBy::Windows => Source::Rules,
-                ToldBy::Program => Source::Never,
+                ToldBy::Program => Source::Program,
             },
             Used::Fact(
                 Fact::Kind | Fact::Event(EventFactName::ObjectId | EventFactName::ChildId),
@@ -136,7 +136,7 @@ const fn source(used: Used, at: Moment) -> Source {
             Used::Fact(Fact::Further(fact)) => match fact.told_by() {
                 ToldBy::Window => Source::Window,
                 ToldBy::Windows => Source::Rules,
-                ToldBy::Program => Source::Never,
+                ToldBy::Program => Source::Program,
             },
             Used::Fact(
                 Fact::Kind

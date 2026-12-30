@@ -141,6 +141,9 @@ impl Moment {
             // The whole rule says that, as an `EarlyRefusal` or as none.
             Self::Early(_) => why("the listener judges only what it has before it tells Core"),
             Self::Arrived(event) if is_carried(event, used) => None,
+            Self::Arrived(_) if row.is_some_and(|row| row.of == FactOf::Window) => {
+                why("it is read from the program's file, and no event waits for that as it arrives")
+            }
             Self::Arrived(Event::Uia(_)) => {
                 why("Core makes no read there, so only what the event carries is known")
             }

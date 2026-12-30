@@ -4,13 +4,13 @@ A matcher says which windows, events or controls a [rule](rules.md) or hook is a
 
 ## Facts of a window
 
-Any rule may use these; none costs a call to the application.
+Any rule may use these but where a line says otherwise; none costs a call to the application.
 
 - `window-class`, `parent-window-class`, `top-level-window-class`: after any `read-class-as` rule. `raw-window-class` is always the real name.
 - `unwrapped-window-class`: only for a rule that gives a class a fixed name.
 - `window-control-id`: a whole number, 0 for a window without one. Every control in the window has it.
 - `windows-build`: a whole number, as in `windows-build.at-least = 22000`.
-- `application-version`: as in `application-version.at-least = "16.0.15000"`, compared part by part.
+- `application-version`: as in `application-version.at-least = "16.0.15000"`, compared part by part. It is read from the program's file, so a rule that is judged as an event arrives cannot use it: one that refuses a UI Automation focus, or has `allow-any-source`. Nor can one with `read-class-as`.
 
 ## Facts of a control
 
