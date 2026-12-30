@@ -9,34 +9,89 @@
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use verbatim_model::class::NonEmptyString;
 use verbatim_model::{Backend, Role, State, StateSet};
 use verbatim_protocol::peer::batch::Subject;
-use verbatim_protocol::peer::step::Ancestors;
+use verbatim_protocol::peer::step::{Ancestors, Found};
 use verbatim_protocol::peer::walk::{UpBy, WalkStop};
-use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, Plan, Unanswered};
+use verbatim_protocol::peer::{Identity, NodeRef, Plan, Unanswered};
 use verbatim_rule_matcher::{Copied, Judge, Outcome, Questions};
 use verbatim_rule_types::{
-    Change, ControlRule, FocusKind, LevelChange, ModuleName, Origin, Presentation, ProgramName,
-    RoleName, Rule, RuleId, SpokenText, StateName, TextChange, TextSource, Transform,
+    Change, ControlRule, Event, FocusKind, LevelChange, ModuleName, Origin, Presentation,
+    ProgramName, RoleName, Rule, RuleId, SpokenText, StateName, TextChange, TextSource, Transform,
 };
 
 use super::gaining::in_force;
-use super::{Asking, Left, Put, Rounds, Trying};
-use crate::features::ParentRead;
+use super::{Asking, Left, Rounds, Trying, Wanted};
 use crate::features::announcement::{Name, Presented};
+use crate::features::{FocusRead, ParentRead};
 use crate::machinery::cx::Cx;
+use crate::machinery::focus::NewFocus;
 use crate::machinery::object::Control;
-use crate::machinery::reducer::Decision;
+use crate::machinery::reducer::{ByRule, Decision};
 use crate::machinery::rules::Generation;
+use crate::machinery::what::Silence;
+use crate::objects::behaviours::Judged;
 
 /// What the rules make of a control, in their order, the lowest layer first: of one
 /// property the last has its way, but for a text, of which each changes what the one before
-/// left. What the application had said is the control's own read. Empty, none changes it.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// left. Empty, none changes it. Made only here, by judging them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Corrections(Vec<Correction>);
+
+/// A control as it was read, with what the rules made of just that read: what is kept and
+/// said. A [`Control`] by itself has been judged by no rule, so nothing presents it. One
+/// that reads otherwise is judged again, whole ([`ruled`]); one kept, as an ancestor that a
+/// new focus shares, stays as it is though the rules in force change.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct RuledControl {
+    #[serde(flatten)]
+    control: Control,
+    corrections: Corrections,
+}
+
+impl Deref for RuledControl {
+    type Target = Control;
+    fn deref(&self) -> &Control {
+        &self.control
+    }
+}
+
+impl RuledControl {
+    /// One that no rule was asked of, for a fixture's commit.
+    #[cfg(any(test, feature = "sim"))]
+    pub(in crate::machinery) const fn fixture(control: Control) -> Self {
+        Self {
+            control,
+            corrections: Corrections(Vec::new()),
+        }
+    }
+
+    /// What it is presented as.
+    pub(in crate::machinery) fn presented(&self) -> Presented {
+        self.presented_as(&self.read, self.text.as_deref())
+    }
+
+    /// What it is presented as when it reads as `read`, its own read or that with a
+    /// failure it does not hold, and its text, if it is a dialog described by one, is
+    /// `text`.
+    pub(in crate::machinery) fn presented_as(
+        &self,
+        read: &FocusRead,
+        text: Option<&str>,
+    ) -> Presented {
+        let behaviours = Judged::chosen(self.behaviours());
+        Presented::of(read, text, &self.placed, behaviours, &self.corrections)
+    }
+
+    /// Writes the text of the dialog it is, which no rule is judged by.
+    pub(in crate::machinery) fn set_text(&mut self, text: Option<String>) {
+        self.control.text = text;
+    }
+}
 
 /// One change, with the rule that makes it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -97,9 +152,6 @@ fn tidied(text: &str, how: Transform) -> String {
 }
 
 impl Corrections {
-    /// Of a control that no rule changes, or that none is judged of.
-    pub(crate) const NONE: Self = Self(Vec::new());
-
     /// Changes `presented`, what the application said with its behaviours' overrides.
     pub(crate) fn correct(&self, presented: &mut Presented) {
         for each in &self.0 {
@@ -142,9 +194,10 @@ impl Makes {
     }
 }
 
-/// What `rule` makes of a control, `copied` for it: `None` where it names a role or a state
-/// that Verbatim cannot say yet, or a level past any, since a rule makes all of its changes
-/// or none. A copied level that is no whole number changes nothing alone.
+/// What `rule` makes of a control, `copied` for it: `None` where a text to copy was not
+/// asked for, since a rule makes all of its changes or none. A copied level that is no
+/// whole number changes nothing alone. A role or a state that Verbatim cannot say yet is
+/// refused as the file loads (`Supported::planned_names`).
 fn made(rule: &ControlRule, copied: &Copied) -> Option<Vec<Makes>> {
     let changed = rule.changes.get();
     let mut makes = Vec::new();
@@ -177,7 +230,9 @@ fn made(rule: &ControlRule, copied: &Copied) -> Option<Vec<Makes>> {
     }
     makes.extend(changed.presentation.map(Makes::Presentation));
     let level = match &changed.level {
-        Some(LevelChange::To(level)) => Some(NonZeroU32::try_from(*level).ok()?),
+        Some(LevelChange::To(level)) => {
+            Some(NonZeroU32::try_from(*level).unwrap_or(NonZeroU32::MAX))
+        }
         Some(LevelChange::From(_)) => {
             let level = copied.level.as_deref();
             level.and_then(|level| level.trim().parse().ok())
@@ -191,41 +246,120 @@ fn made(rule: &ControlRule, copied: &Copied) -> Option<Vec<Makes>> {
     Some(makes)
 }
 
-/// Where the rules on a control ask what its read did not tell.
-#[derive(Clone, Debug)]
-pub(in crate::machinery) enum AskedAt {
-    /// The control's node.
-    Node(NodeRef),
-    /// The outpost that keeps this node below it: the listener read the control, and
-    /// keeps nothing for Core. It is found by its identity among those above.
-    Above(NodeRef),
-    /// Nowhere, so a rule with more to ask does nothing.
-    Nowhere,
+/// `control`, read now, with what the rules in force make of it, which ask what its read
+/// did not tell of `node`. With no node, a rule that has more to ask does nothing.
+pub(in crate::machinery) async fn ruled(
+    cx: &mut Cx,
+    control: Control,
+    node: Option<NodeRef>,
+) -> Result<RuledControl, Left> {
+    let by: Arc<Generation> = in_force(cx);
+    let mut one = [Rounds::on_control(cx, &by, &control, node)];
+    let corrections = corrections(cx, &mut one, &[], None).await?;
+    let corrections = corrections.into_iter().next().unwrap_or_default();
+    Ok(RuledControl {
+        control,
+        corrections,
+    })
 }
 
-/// What the rules in force make of `control`, read now.
-pub(in crate::machinery) async fn corrections(
+/// What the rules make of `focus`, the control that the focus goes to, and of those
+/// entered above it, `above`, each with its node by `node`, and the rule that leaves out
+/// the focus's announcement, with how much it leaves out. What all of them ask goes
+/// together. A control above that the listener read has no node, and is found by its
+/// identity among those above the focus's.
+///
+/// The rules that leave out the more are asked first, since theirs stands where both match.
+pub(in crate::machinery) async fn gained<K>(
     cx: &mut Cx,
-    control: &Control,
-    at: AskedAt,
-) -> Result<Corrections, Left> {
-    let by: Arc<Generation> = in_force(cx);
-    let (node, above) = match at {
-        AskedAt::Node(node) => (Some(node), None),
-        AskedAt::Above(below) => (None, Some(below)),
-        AskedAt::Nowhere => (None, None),
-    };
-    // A look at the modules, before the table is made.
-    if by
-        .control_rules(control.window().program.name())
-        .next()
-        .is_none()
-    {
-        return Ok(Corrections::NONE);
+    focus: NewFocus,
+    above: Vec<(Control, K)>,
+    node: impl Fn(&K) -> Option<NodeRef>,
+) -> Result<Gained<K>, Left> {
+    let by = in_force(cx);
+    let below = focus.node().cloned();
+    let mut all = vec![Rounds::of_focus(cx, &by, &focus)];
+    all.extend(above.iter().map(|(control, kept)| {
+        // The window of each is what its rules are for, so that one whose program has none
+        // costs a look at its modules.
+        Rounds::on_control(cx, &by, control, node(kept))
+    }));
+    let silences = [Silence::Everywhere, Silence::InSpeech];
+    let of_focus = all.first().and_then(Option::as_ref);
+    let beside = silences.into_iter().flat_map(|silence| {
+        of_focus.map_or_else(Vec::new, |rounds| rounds.tried(Wanted::Silence(silence)))
+    });
+    let beside: Vec<_> = beside.collect();
+    let corrections = corrections(cx, &mut all, &beside, below).await?;
+    let mut silenced = None;
+    if let Some(Some(rounds)) = all.first_mut() {
+        for silence in silences {
+            if silenced.is_none() {
+                let by = rounds.matching(cx, Wanted::Silence(silence)).await?;
+                silenced = by.map(|by| (by, silence));
+            }
+        }
     }
-    match Rounds::of_control(cx, &by, control, FocusKind::Focus, node) {
-        Some(mut rounds) => rounds.corrections(cx, control.api(), &[], above).await,
-        None => Ok(Corrections::NONE),
+    let mut corrections = corrections.into_iter();
+    let mut with = |control| RuledControl {
+        control,
+        corrections: corrections.next().unwrap_or_default(),
+    };
+    Ok(Gained {
+        focus: focus.with(&mut with),
+        above: above
+            .into_iter()
+            .map(|(control, kept)| (with(control), kept))
+            .collect(),
+        silenced,
+    })
+}
+
+/// What [`gained`] answers.
+pub(in crate::machinery) struct Gained<K> {
+    pub(in crate::machinery) focus: NewFocus<RuledControl>,
+    pub(in crate::machinery) above: Vec<(RuledControl, K)>,
+    pub(in crate::machinery) silenced: Option<(ByRule, Silence)>,
+}
+
+/// What the rules on each of these controls make of it, in their order, `None` being one
+/// that no rule is for. What they have to ask goes together, with what `beside` has,
+/// other rules on the first; the nodes that the listener did not keep are looked for above
+/// `below`.
+async fn corrections<'a>(
+    cx: &mut Cx,
+    all: &mut [Option<Rounds<'a>>],
+    beside: &[Trying<'a>],
+    mut below: Option<NodeRef>,
+) -> Result<Vec<Corrections>, Left> {
+    loop {
+        let (mut made, mut open) = (Vec::new(), Vec::new());
+        for rounds in &mut *all {
+            let (corrections, asked) = rounds
+                .as_mut()
+                .map_or_else(Default::default, Rounds::corrected);
+            made.push(corrections);
+            open.push(asked);
+        }
+        if open.iter().all(Option::is_none) {
+            return Ok(made);
+        }
+        if let (Some(Some(rounds)), Some(asked)) = (all.first_mut(), open.first_mut()) {
+            *asked = rounds.also_open(beside, asked.take());
+        }
+        let open = all.iter_mut().zip(open);
+        let open = open.filter_map(|(rounds, asked)| Some((rounds.as_mut()?, asked?)));
+        let mut open: Vec<_> = open.collect();
+        if open.iter().any(|(rounds, _)| rounds.is_unasked())
+            && let Some(below) = below.take()
+        {
+            Rounds::find_above(cx, &below, &mut open).await?;
+        }
+        open.retain(|(rounds, _)| !rounds.is_unasked());
+        if open.is_empty() {
+            return Ok(made);
+        }
+        Rounds::ask_all(cx, open).await?;
     }
 }
 
@@ -243,68 +377,81 @@ impl Generation {
 }
 
 impl<'a> Rounds<'a> {
-    /// What the rules on a control make of this one, of the API `api`: every rule is
-    /// asked for at once, and `beside`, other rules on it, with them.
-    pub(super) async fn corrections(
-        &mut self,
-        cx: &mut Cx,
-        api: NodeApi,
-        beside: &[Trying<'a>],
-        mut above: Option<NodeRef>,
-    ) -> Result<Corrections, Left> {
-        let backend = match api {
-            NodeApi::Uia => Backend::Uia,
-            NodeApi::Msaa | NodeApi::Ia2 => Backend::Msaa,
-            NodeApi::Window => return Ok(Corrections::NONE),
+    /// The rules on `control`, `None` where there is none for its program, for which its
+    /// modules alone are looked at.
+    fn on_control(
+        cx: &Cx,
+        by: &'a Generation,
+        control: &'a Control,
+        node: Option<NodeRef>,
+    ) -> Option<Self> {
+        let _any = by.control_rules(control.window().program.name()).next()?;
+        Self::of_control(cx, by, control, FocusKind::Focus, node)
+    }
+
+    /// Whether nothing can be asked of the control: it has no node, or a request had no
+    /// answer.
+    const fn is_unasked(&self) -> bool {
+        matches!(self.asking, Asking::Failed)
+    }
+
+    /// What the rules that match so far make of the control, and what the others ask that
+    /// its read and its window did not tell.
+    fn corrected(&mut self) -> (Corrections, Option<Questions>) {
+        let backend = match self.happened.event() {
+            Event::Uia(_) => Backend::Uia,
+            Event::Msaa(_) => Backend::Msaa,
         };
-        let rules: Vec<_> = self.by.control_rules(self.program).collect();
         loop {
             // Every module that loads yet is built in.
             let judge = Judge::new(&self.table, Origin::BuiltIn);
-            let mut open: Option<Questions> = None;
-            let mut all = Vec::new();
-            for (module, rule) in &rules {
+            let (mut all, mut open) = (Vec::new(), None);
+            for (module, rule) in self.by.control_rules(self.program) {
                 match judge.control(self.own, &rule.rule, backend) {
                     Outcome::Matched(copied) => {
                         let makes = made(&rule.rule, &copied).into_iter().flatten();
                         all.extend(makes.map(|makes| Correction {
-                            module: (*module).clone(),
+                            module: module.clone(),
                             rule: rule.id.clone(),
                             makes,
                         }));
                     }
                     Outcome::Not | Outcome::Unjudged(_) => {}
-                    Outcome::Open(asked) => {
-                        open = Some(match open {
-                            Some(open) => open.and(asked),
-                            None => asked,
-                        });
-                    }
+                    Outcome::Open(asked) => open = Some(both(open, asked)),
                 }
             }
-            let Some(mut asked) = open else {
-                return Ok(Corrections(all));
-            };
-            for rule in beside {
-                if let Outcome::Open(more) = rule.judged(&judge, self.own, &self.happened) {
-                    asked = asked.and(more);
-                }
-            }
-            if self.tell_window(&asked) {
-                continue;
-            }
-            if let Some(below) = above.take() {
-                self.find_above(cx, &below).await?;
-            }
-            if self.answer(cx, asked).await? == Put::NoAnswer {
-                return Ok(Corrections(all));
+            match open {
+                Some(asked) if self.tell_window(&asked) => {}
+                open => return (Corrections(all), open),
             }
         }
     }
 
-    /// Finds the control among those above `below`, to ask it: one request, whose failure
-    /// leaves it with no node.
-    async fn find_above(&mut self, cx: &mut Cx, below: &NodeRef) -> Result<(), Left> {
+    /// `open` with what the rules `beside` have to ask of the control.
+    fn also_open(&mut self, beside: &[Trying<'a>], open: Option<Questions>) -> Option<Questions> {
+        loop {
+            let judge = Judge::new(&self.table, Origin::BuiltIn);
+            let mut more = None;
+            for rule in beside {
+                if let Outcome::Open(asked) = rule.judged(&judge, self.own, &self.happened) {
+                    more = Some(both(more, asked));
+                }
+            }
+            match more {
+                Some(more) if self.tell_window(&more) => {}
+                Some(more) => return Some(both(open, more)),
+                None => return open,
+            }
+        }
+    }
+
+    /// Finds those of these controls that have no node among those above `below`, to ask
+    /// them: one request, whose failure leaves each with none.
+    async fn find_above(
+        cx: &mut Cx,
+        below: &NodeRef,
+        open: &mut [(&mut Self, Questions)],
+    ) -> Result<(), Left> {
         let mut plan = Plan::new();
         let walk = plan.add(Ancestors::<ParentRead> {
             start: Subject::from(below),
@@ -328,16 +475,27 @@ impl<'a> Rounds<'a> {
                 };
             }
         };
-        let own = self.table.identity(self.own).cloned().flatten();
-        let mut nodes = walked.into_iter().flat_map(|walked| walked.nodes);
-        let found = nodes.find(|found| Identity::same(found.identity.as_ref(), own.as_ref()));
-        if let Some(found) = found {
-            self.asking = Asking::Of {
-                own: found.node.clone(),
-                others: BTreeMap::new(),
-            };
-            self.meet(self.own, found.node);
+        let nodes = walked.map_or_else(|_| Vec::new(), |walked| walked.nodes);
+        for (rounds, _) in open.iter_mut().filter(|(rounds, _)| rounds.is_unasked()) {
+            let own = rounds.table.identity(rounds.own).cloned().flatten();
+            let is_own =
+                |found: &&Found<_, _>| Identity::same(found.identity.as_ref(), own.as_ref());
+            if let Some(found) = nodes.iter().find(is_own) {
+                rounds.asking = Asking::Of {
+                    own: found.node.clone(),
+                    others: BTreeMap::new(),
+                };
+                rounds.meet(rounds.own, found.node.clone());
+            }
         }
         Ok(())
+    }
+}
+
+/// What both ask.
+fn both(open: Option<Questions>, asked: Questions) -> Questions {
+    match open {
+        Some(open) => open.and(asked),
+        None => asked,
     }
 }

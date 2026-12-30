@@ -16,6 +16,7 @@ use crate::machinery::control::Reached;
 use crate::machinery::focus::commit::{Commit, Lent, Level};
 use crate::machinery::focus::{Instance, WhichControl};
 use crate::machinery::object::Control;
+use crate::machinery::rules::rounds::RuledControl;
 use crate::machinery::tickets::Ticket;
 use crate::machinery::what::{Entered, Gained};
 use crate::objects::behaviours::Is;
@@ -50,7 +51,10 @@ impl Focus {
     /// across; a walk here asks, and the ancestry can be committed again
     /// meanwhile. Allowed, it bumps the generation at once: the commit
     /// follows in the same step, with nothing between that can refuse it.
-    pub(in crate::machinery::focus) fn next(&mut self, commit: &Commit) -> Option<Next> {
+    pub(in crate::machinery::focus) fn next(
+        &mut self,
+        commit: &Commit<RuledControl>,
+    ) -> Option<Next> {
         if !self.generation.still(&commit.held, &SEAL) {
             return None;
         }
@@ -65,7 +69,7 @@ impl Focus {
     pub(in crate::machinery::focus) fn commit(
         &mut self,
         next: Next,
-        commit: Commit,
+        commit: Commit<RuledControl>,
         reach: Reach,
     ) -> Lent {
         let Commit {
@@ -118,8 +122,8 @@ impl Focus {
     /// or the top-level window changed.
     fn level(
         &self,
-        focus: &Control,
-        walked: &[(Control, Kept)],
+        focus: &RuledControl,
+        walked: &[(RuledControl, Kept)],
         met: Option<usize>,
         end: CrossingWalkEnd,
     ) -> Level {

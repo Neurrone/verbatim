@@ -39,10 +39,10 @@ pub(super) enum Ran {
 /// that rule, and one that gives the focus away, once, as the focus is committed. Where the user leaves the program while that is
 /// asked, nothing is committed or said.
 pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<Ran, Left> {
-    let (mut commit, redirected) = focused.corrected(cx);
-    let silenced = commit.correct(cx).await?;
-    let is_silent = silenced.is_some();
+    let (commit, redirected) = focused.corrected(cx);
     let cells = Cells::of(&commit);
+    let (commit, silenced) = commit.ruled(cx).await?;
+    let is_silent = silenced.is_some();
     let cells = if is_silent {
         cells.above_focus()
     } else {

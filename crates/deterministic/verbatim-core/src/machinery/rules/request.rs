@@ -172,11 +172,12 @@ pub(super) struct Rest {
 }
 
 impl Rest {
-    /// The request that walks on.
-    pub(super) fn request(self) -> Prepared<Vec<Answered>> {
-        let mut request = Request::default();
+    /// The request that walks on, for `whose`.
+    pub(super) fn request<T: Send + 'static>(self, whose: T) -> Prepared<Vec<(T, Answered)>> {
+        let mut request = Request::new();
         let walk = request.plan.add(ResumeTree::new(self.walk, self.budget));
         request.steps.push(Step {
+            whose,
             of: self.of,
             asks: self.asks,
             answers: Awaited::Rest(self.before, walk),
@@ -302,17 +303,21 @@ impl Asked {
         }
     }
 
-    /// The requests that ask `all` of them, each of as many steps as one may have.
-    pub(super) fn requests(all: Vec<Self>) -> Vec<Prepared<Vec<Answered>>> {
+    /// The requests that ask `all` of them, each of as many steps as one may have, and
+    /// answer each beside whose question it is.
+    pub(super) fn requests<T: Send + 'static>(
+        all: Vec<(T, Self)>,
+    ) -> Vec<Prepared<Vec<(T, Answered)>>> {
         let mut requests = Vec::new();
-        let mut request = Request::default();
-        for asked in all {
+        let mut request = Request::new();
+        for (whose, asked) in all {
             let steps = asked.steps();
             if request.count.saturating_add(steps) > MAX_STEPS {
-                requests.push(std::mem::take(&mut request).prepared());
+                let full = std::mem::replace(&mut request, Request::new());
+                requests.push(full.prepared());
             }
             request.count = request.count.saturating_add(steps);
-            request.add(asked);
+            request.add(whose, asked);
         }
         if !request.steps.is_empty() {
             requests.push(request.prepared());
@@ -321,17 +326,17 @@ impl Asked {
     }
 }
 
-/// A request as it is made.
-#[derive(Default)]
-struct Request {
+/// A request as it is made, of the questions of several `T`.
+struct Request<T> {
     plan: Plan,
     /// How many steps the plan has.
     count: usize,
-    steps: Vec<Step>,
+    steps: Vec<Step<T>>,
 }
 
 /// One question's steps.
-struct Step {
+struct Step<T> {
+    whose: T,
     of: ControlNumber,
     asks: Vec<Ask>,
     answers: Awaited,
@@ -351,8 +356,16 @@ enum Awaited {
     Rest(Before, Handle<ResumeTree<Chosen>>),
 }
 
-impl Request {
-    fn add(&mut self, asked: Asked) {
+impl<T: Send + 'static> Request<T> {
+    fn new() -> Self {
+        Self {
+            plan: Plan::new(),
+            count: 0,
+            steps: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, whose: T, asked: Asked) {
         let Asked {
             of,
             what,
@@ -391,20 +404,26 @@ impl Request {
             }
             What::Children(node, which) => children(plan, (Subject::from(&node), which), set),
         };
-        self.steps.push(Step { of, asks, answers });
+        self.steps.push(Step {
+            whose,
+            of,
+            asks,
+            answers,
+        });
     }
 
-    fn prepared(self) -> Prepared<Vec<Answered>> {
+    fn prepared(self) -> Prepared<Vec<(T, Answered)>> {
         let Self { plan, steps, .. } = self;
         plan.prepare().parsed(move |mut answers| {
             let mut answered = Vec::new();
             for step in steps {
                 let Step {
+                    whose,
                     of,
                     asks,
                     answers: awaited,
                 } = step;
-                answered.extend(match awaited.told(&mut answers) {
+                let one = match awaited.told(&mut answers) {
                     None => None,
                     Some(Part::Told(told)) => Some(Answered::Whole(Learned { of, asks, told })),
                     Some(Part::Paused(before, walk, budget)) => Some(Answered::Paused(Rest {
@@ -414,7 +433,8 @@ impl Request {
                         walk,
                         budget,
                     })),
-                });
+                };
+                answered.extend(one.map(|one| (whose, one)));
             }
             Ok(answered)
         })

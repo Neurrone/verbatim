@@ -9,7 +9,7 @@ use super::carrying::Carrying;
 use super::run::{kept, kept_behaviours, reported};
 use super::{Bare, DescriptionChange, NameChange, On, StateChange, ValueChange};
 use crate::features::announcement::Presented;
-use crate::features::{FocusRead, FocusReadFields, Placed};
+use crate::features::{FocusRead, FocusReadFields};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, EventObject};
 use crate::machinery::events::{self, Ended, Start};
@@ -17,7 +17,6 @@ use crate::machinery::failure::OrEmpty;
 use crate::machinery::kinds::{Facts, Runs};
 use crate::machinery::named::{ChangedProperty, Named, nvda_events};
 use crate::machinery::rules::ProgramRules;
-use crate::machinery::rules::rounds::Corrections;
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
 
 /// What a tell's kind becomes.
@@ -115,7 +114,7 @@ fn told_presented(cx: &Cx, event: &Event<On>) -> Option<(Presented, Judged)> {
     let rules = Rules::loaded();
     let behaviours = chosen_told(event.window(), event.cached(), seen_by(event), &rules)?;
     let read = role_told(event.cached());
-    let presented = Presented::of(&read, None, &Placed::TOLD, behaviours, &Corrections::NONE);
+    let presented = Presented::told(&read, behaviours);
     Some((presented, behaviours))
 }
 

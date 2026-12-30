@@ -11,7 +11,6 @@ use super::{
 use crate::features::announcement::Presented;
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::Corrections;
 
 fn set(behaviours: &[Is]) -> Behaviours {
     behaviours.iter().copied().collect()
@@ -262,20 +261,14 @@ fn a_later_override_wins_and_the_node_rules_apply_last() {
     // The desktop's own override names it; a node rule, applied after
     // it, sets the value.
     let desktop = Judged::chosen(set(&[Is::Desktop]));
-    let presented = Presented::of(&read, None, &Placed::TOLD, desktop, &Corrections::NONE);
+    let presented = Presented::told(&read, desktop);
     let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
     assert_eq!(
         (presented.name(), presented.value()),
         (Some(&name), Some("2"))
     );
     // A control whose behaviours are unread is presented as read.
-    let presented = Presented::of(
-        &read,
-        None,
-        &Placed::TOLD,
-        Judged::UNREAD,
-        &Corrections::NONE,
-    );
+    let presented = Presented::told(&read, Judged::UNREAD);
     assert_eq!(
         (presented.role(), presented.value()),
         (Some(Role::MenuItem), Some("2"))

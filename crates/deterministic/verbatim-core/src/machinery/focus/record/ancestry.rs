@@ -13,6 +13,7 @@ use crate::features::announcement::Reported;
 use crate::machinery::control::Reached;
 use crate::machinery::focus::{Subject, WhichControl};
 use crate::machinery::object::Control;
+use crate::machinery::rules::rounds::RuledControl;
 use crate::machinery::tickets::Ticket;
 use crate::objects::behaviours::Through;
 
@@ -83,8 +84,8 @@ pub(crate) struct AncestryEntry {
     /// Which object it is. Another commit that keeps it keeps this, as a
     /// reattach does, being no focus of its own.
     instance: Instance,
-    /// It as it was read.
-    pub(super) control: Control,
+    /// It as it was read, with what the rules made of it.
+    pub(super) control: RuledControl,
     pub(super) reported: Reported,
     /// Whether the walk of a later focus met it, so that an MSAA event of it is
     /// no longer the ancestor's: NVDA's walk made a second object of it, which
@@ -267,7 +268,7 @@ impl Reach {
 
 impl AncestryEntry {
     /// The object `instance`, read as `control`, of which nothing was said yet.
-    pub(super) fn new(instance: Instance, control: Control) -> Self {
+    pub(super) fn new(instance: Instance, control: RuledControl) -> Self {
         Self {
             instance,
             control,
@@ -292,7 +293,7 @@ impl AncestryEntry {
     }
 
     /// It as it was read.
-    pub(crate) const fn control(&self) -> &Control {
+    pub(crate) const fn control(&self) -> &RuledControl {
         &self.control
     }
 

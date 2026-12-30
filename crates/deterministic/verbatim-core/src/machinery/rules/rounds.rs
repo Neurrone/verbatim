@@ -51,9 +51,9 @@ mod gaining;
 
 use crate::machinery::failure::GaveUp;
 pub(in crate::machinery) use changes::{OfChange, refused_change};
-pub(crate) use controls::Corrections;
-pub(in crate::machinery) use controls::{AskedAt, corrections};
-pub(in crate::machinery) use gaining::{gained, redirected};
+pub(crate) use controls::{Corrections, RuledControl};
+pub(in crate::machinery) use controls::{gained, ruled};
+pub(in crate::machinery) use gaining::redirected;
 
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
 /// menu start, or a UI Automation focus.
@@ -585,12 +585,11 @@ impl<'a> Rounds<'a> {
         if self.tell_window(&asked) {
             return Ok(Put::Answered);
         }
-        let put = self.ask(cx, &asked).await?;
-        if put == Put::Answered {
-            // What no control told is unreadable.
-            self.table.round(asked, |_, _| {});
-        }
-        Ok(put)
+        Self::ask_all(cx, vec![(&mut *self, asked)]).await?;
+        Ok(match self.asking {
+            Asking::Of { .. } => Put::Answered,
+            Asking::Failed => Put::NoAnswer,
+        })
     }
 
     /// Answers what is asked of the object's window from its facts, or from what
@@ -635,45 +634,73 @@ impl<'a> Rounds<'a> {
         ByRule::new(module, rule, self.table.held(self.own))
     }
 
-    /// Asks the controls met what is asked of each, and keeps what they told:
-    /// nothing of one that did not answer.
-    async fn ask(&mut self, cx: &mut Cx, asked: &Questions) -> Result<Put, Left> {
-        let Asking::Of { own, others } = &self.asking else {
-            return Ok(Put::NoAnswer);
-        };
-        let about = Thing::from(own);
-        let (asked, known) = Asked::all(self.own, asked, |of| {
-            if of == self.own {
-                Some(own)
-            } else {
-                others.get(&of)
+    /// Asks what is open of the rules on each of these controls, and keeps what the
+    /// controls met told: nothing of one that did not answer. All that one outpost is to
+    /// answer goes to it together, in one request while that has the room.
+    async fn ask_all(cx: &mut Cx, mut open: Vec<(&mut Self, Questions)>) -> Result<(), Left> {
+        let mut by_outpost: Vec<(NodeRef, Vec<(usize, Asked)>)> = Vec::new();
+        for (place, (rounds, asked)) in open.iter_mut().enumerate() {
+            let Asking::Of { own, others } = &rounds.asking else {
+                continue;
+            };
+            let about = own.clone();
+            let (asked, known) = Asked::all(rounds.own, asked, |of| {
+                if of == rounds.own {
+                    Some(own)
+                } else {
+                    others.get(&of)
+                }
+            });
+            for known in known {
+                rounds.learn(known);
             }
-        });
-        for known in known {
-            self.learn(known);
+            let asked = asked.into_iter().map(|asked| (place, asked));
+            let mut outposts = by_outpost.iter_mut();
+            match outposts.find(|(one, _)| one.object().of() == about.object().of()) {
+                Some((_, all)) => all.extend(asked),
+                None => by_outpost.push((about, asked.collect())),
+            }
         }
-        let mut requests = VecDeque::from(Asked::requests(asked));
-        while let Some(request) = requests.pop_front() {
-            match cx.ask_prepared(about.clone(), request).await {
-                Ok(all) => {
-                    for answered in all {
-                        match answered {
-                            Answered::Whole(learned) => self.learn(learned),
-                            Answered::Paused(rest) => requests.push_back(rest.request()),
+        for (about, asked) in by_outpost {
+            let mut requests = VecDeque::from(Asked::requests(asked));
+            while let Some(request) = requests.pop_front() {
+                match cx.ask_prepared(Thing::from(&about), request).await {
+                    Ok(all) => {
+                        for (place, answered) in all {
+                            match answered {
+                                Answered::Whole(learned) => {
+                                    if let Some((rounds, _)) = open.get_mut(place) {
+                                        rounds.learn(learned);
+                                    }
+                                }
+                                Answered::Paused(rest) => requests.push_back(rest.request(place)),
+                            }
                         }
                     }
-                }
-                Err(why) => {
-                    cx.note(Decision::RulesUnjudged(why));
-                    if why == Unanswered::Left {
-                        return Err(Left);
+                    Err(why) => {
+                        cx.note(Decision::RulesUnjudged(why));
+                        if why == Unanswered::Left {
+                            return Err(Left);
+                        }
+                        for (rounds, _) in &mut open {
+                            if let Asking::Of { own, .. } = &rounds.asking
+                                && own.object().of() == about.object().of()
+                            {
+                                rounds.asking = Asking::Failed;
+                            }
+                        }
+                        break;
                     }
-                    self.asking = Asking::Failed;
-                    return Ok(Put::NoAnswer);
                 }
             }
         }
-        Ok(Put::Answered)
+        for (rounds, asked) in open {
+            if matches!(rounds.asking, Asking::Of { .. }) {
+                // What no control told is unreadable.
+                rounds.table.round(asked, |_, _| {});
+            }
+        }
+        Ok(())
     }
 
     /// Keeps what one question had for an answer, and the controls it led to.

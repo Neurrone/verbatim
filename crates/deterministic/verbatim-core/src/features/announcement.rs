@@ -172,6 +172,17 @@ impl Presented {
         presented
     }
 
+    /// What a control with `behaviours` is presented as of which a tell alone is known,
+    /// `read` being what that carried. No rule on a control is judged of it, since nothing of
+    /// it is said.
+    pub(crate) fn told(read: &FocusRead, behaviours: Judged) -> Self {
+        let mut presented = Self::read(read, &Placed::TOLD);
+        if let Some(behaviours) = behaviours.known() {
+            behaviours::present_by(&mut presented, behaviours, PRESENT);
+        }
+        presented
+    }
+
     /// What `read`, with what its place `placed` read, says, with nothing
     /// overridden.
     pub(crate) fn read(read: &FocusRead, placed: &Placed) -> Self {

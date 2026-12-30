@@ -31,6 +31,7 @@ use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::dump::TopLevelApi;
 use crate::machinery::foreground::Foreground;
 use crate::machinery::object::Control;
+use crate::machinery::rules::rounds::RuledControl;
 use crate::machinery::settings::AppName;
 use crate::machinery::speech::Utterances;
 use crate::machinery::text::HeldRange;
@@ -104,15 +105,6 @@ impl Default for Focus {
     }
 }
 
-/// A control of the focus ancestry read again after a change, before that is written
-/// with what the rules make of it.
-pub(in crate::machinery) struct ReadAgain {
-    /// What it reads as now, a failure among it.
-    now: FocusRead,
-    /// The control as it is to be held.
-    pub(in crate::machinery) control: Control,
-}
-
 impl Focus {
     /// The committed focus's node, while it is found and its reader runs.
     #[must_use]
@@ -122,7 +114,7 @@ impl Focus {
 
     /// The committed focus as it was read, also after its reader ended.
     pub(crate) fn focused(&self) -> Option<&Control> {
-        self.now.as_ref().map(|ancestry| &ancestry.focus.control)
+        self.now.as_ref().map(|ancestry| &*ancestry.focus.control)
     }
 
     /// The committed focus as an event's control.
@@ -307,33 +299,33 @@ impl Focus {
     }
 
     /// What the ancestry entry `at` names reads as now, `now` changing what
-    /// it last read as. `None` once its commit is no longer held. A property whose read
-    /// failed keeps what it was last read as; the answer has the failure, which
+    /// it last read as, and that control as it is to be judged and held. `None` once its
+    /// commit is no longer held. A property whose read
+    /// failed keeps what it was last read as; the first has the failure, which
     /// the change is said by.
     pub(in crate::machinery) fn read_again(
         &self,
         at: &AsOf<Self, Place>,
         now: impl FnOnce(&mut FocusReadFields),
-    ) -> Option<ReadAgain> {
+    ) -> Option<(FocusRead, Control)> {
         let control = &self.entry(at)?.control;
         let mut fields = control.read.copied();
         now(&mut fields);
         let now = FocusRead::new(fields);
         let control = control.reading(now.or_held(&control.read));
-        Some(ReadAgain { now, control })
+        Some((now, control))
     }
 
-    /// Writes `read` of the ancestry entry `at` names, and answers what it reads as now.
-    /// `None` once its commit is no longer held. This is the one write of it after the
+    /// Writes the ancestry entry `at` names as it was read again and judged. `None` once
+    /// its commit is no longer held. This is the one write of it after the
     /// commit.
     pub(in crate::machinery) fn write(
         &mut self,
         at: &AsOf<Self, Place>,
-        read: ReadAgain,
-    ) -> Option<FocusRead> {
-        let ReadAgain { now, control } = read;
+        control: RuledControl,
+    ) -> Option<()> {
         self.entry_mut(at)?.control = control;
-        Some(now)
+        Some(())
     }
 
     /// Writes `text` as the text that describes the dialog the ancestry entry `at`
@@ -344,7 +336,7 @@ impl Focus {
         at: &AsOf<Self, Place>,
         text: Option<String>,
     ) -> Option<()> {
-        self.entry_mut(at)?.control.text = text;
+        self.entry_mut(at)?.control.set_text(text);
         Some(())
     }
 

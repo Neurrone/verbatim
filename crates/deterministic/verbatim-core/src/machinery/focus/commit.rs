@@ -17,8 +17,8 @@ use verbatim_rule_types::FocusKind;
 use super::finding::{NodeFound, SoughtFocus};
 use super::record::{Held, Kept, Next, Reach, Watched};
 use super::{
-    AncestorNode, AncestryEntry, Focus, FocusCommit, FocusHandle, FocusNode, Instance,
-    LastSelection, MenuItem, Review,
+    AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, Instance, LastSelection, MenuItem,
+    Review,
 };
 use crate::features::{FocusSlot, FocusedRead};
 use crate::machinery::as_of::AsOf;
@@ -33,20 +33,21 @@ use crate::machinery::queue::last_focus::Started;
 use crate::machinery::reducer::{ByRule, Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::{AskedAt, Left, corrections, gained};
+use crate::machinery::rules::rounds::{Left, RuledControl, gained};
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::settings::AppName;
 use crate::machinery::tickets::Ticket;
 use crate::machinery::what::{Entered, Gained, Silence};
 use crate::objects::behaviours::Behaviours;
 
-/// What a commit writes.
-pub(super) struct Commit {
+/// What a commit writes, its controls as they were read until the rules have judged them
+/// ([`Commit::ruled`]).
+pub(super) struct Commit<C = Control> {
     /// Which focus it commits.
     pub(super) instance: Instance,
-    pub(super) focus: NewFocus,
+    pub(super) focus: NewFocus<C>,
     /// The ancestors walked, nearest first, each with its node.
-    pub(super) walked: Vec<(Control, Kept)>,
+    pub(super) walked: Vec<(C, Kept)>,
     /// The place in the held ancestry of the entry the walk met.
     pub(super) met: Option<usize>,
     /// Where the walk ended.
@@ -60,8 +61,8 @@ pub(super) struct Commit {
 /// by which the rules judge it. A reader tells a foreground and a menu start of an MSAA
 /// object alone, and [`Self::for_reporter`] hands the kind on to a control of either
 /// interface.
-pub(in crate::machinery) struct NewFocus {
-    control: Control,
+pub(in crate::machinery) struct NewFocus<C = Control> {
+    control: C,
     node: NodeFound,
     kind: FocusKind,
 }
@@ -105,8 +106,24 @@ impl NewFocus {
         }
     }
 
+    /// The kind of the event.
+    pub(in crate::machinery) const fn kind(&self) -> FocusKind {
+        self.kind
+    }
+}
+
+impl<C> NewFocus<C> {
+    /// The same of what `with` makes of the control.
+    pub(in crate::machinery) fn with<D>(self, with: impl FnOnce(C) -> D) -> NewFocus<D> {
+        NewFocus {
+            control: with(self.control),
+            node: self.node,
+            kind: self.kind,
+        }
+    }
+
     /// The control.
-    pub(in crate::machinery) const fn control(&self) -> &Control {
+    pub(in crate::machinery) const fn control(&self) -> &C {
         &self.control
     }
 
@@ -119,13 +136,8 @@ impl NewFocus {
     }
 
     /// The control alone.
-    pub(super) fn into_control(self) -> Control {
+    pub(super) fn into_control(self) -> C {
         self.control
-    }
-
-    /// The kind of the event.
-    pub(in crate::machinery) const fn kind(&self) -> FocusKind {
-        self.kind
     }
 }
 
@@ -143,10 +155,7 @@ impl Commit {
         let mut above = above.iter().map(Option::as_deref);
         let mut under = |control: Control| control.under(above.next().flatten(), own);
         Self {
-            focus: NewFocus {
-                control: under(self.focus.control),
-                ..self.focus
-            },
+            focus: self.focus.with(&mut under),
             walked: self
                 .walked
                 .into_iter()
@@ -156,25 +165,30 @@ impl Commit {
         }
     }
 
-    /// What the rules make of the focus and of each ancestor walked is kept with each;
-    /// answers the rule that leaves out the focus's own announcement, if one does.
+    /// The commit with what the rules make of the focus and of each ancestor walked, and
+    /// the rule that leaves out the focus's own announcement, if one does.
     ///
     /// # Errors
     ///
     /// That the user left the program, which stopped answering.
-    pub(super) async fn correct(&mut self, cx: &mut Cx) -> Result<Option<(ByRule, Silence)>, Left> {
-        let (made, silenced) = gained(cx, &self.focus).await?;
-        self.focus.control.corrections = made;
-        let below = self.focus.node().cloned();
-        for (control, kept) in &mut self.walked {
-            let at = match (&*kept, &below) {
-                (Kept::Node(node), _) => AskedAt::Node(node.clone()),
-                (Kept::Unkept, Some(below)) => AskedAt::Above(below.clone()),
-                (Kept::Unkept, None) => AskedAt::Nowhere,
-            };
-            control.corrections = corrections(cx, control, at).await?;
-        }
-        Ok(silenced)
+    pub(super) async fn ruled(
+        self,
+        cx: &mut Cx,
+    ) -> Result<(Commit<RuledControl>, Option<(ByRule, Silence)>), Left> {
+        let node = |kept: &Kept| match kept {
+            Kept::Node(node) => Some(node.clone()),
+            Kept::Unkept => None,
+        };
+        let made = gained(cx, self.focus, self.walked, node).await?;
+        let commit = Commit {
+            instance: self.instance,
+            focus: made.focus,
+            walked: made.above,
+            met: self.met,
+            end: self.end,
+            held: self.held,
+        };
+        Ok((commit, made.silenced))
     }
 
     /// The commit, each control that is an MSAA menu item knowing what is above
@@ -194,7 +208,9 @@ impl Commit {
         }
         self
     }
+}
 
+impl Commit<RuledControl> {
     /// The outermost entry read, the 99th ancestor, when the walk took the
     /// most ancestors it may. NVDA logs the object one above it, the 100th
     /// ancestor, which it reads and then drops for the desktop (`api.py` 111
@@ -250,7 +266,7 @@ impl Shared {
     pub(super) fn commit_focus(
         &mut self,
         turn: &SharedTurn,
-        commit: Commit,
+        commit: Commit<RuledControl>,
     ) -> Option<(Lent, Vec<UtteranceId>)> {
         let trace = turn.borrow().trace();
         let never_ending = commit.never_ending();
@@ -363,7 +379,12 @@ impl crate::Core {
     /// record, then the settings' hold, which judges the ancestry before and
     /// after, then the judge of the focus speech not yet ended. The
     /// utterances it finds expired.
-    fn commit(&mut self, next: Next, commit: Commit, reach: Reach) -> (Lent, Vec<UtteranceId>) {
+    fn commit(
+        &mut self,
+        next: Next,
+        commit: Commit<RuledControl>,
+        reach: Reach,
+    ) -> (Lent, Vec<UtteranceId>) {
         let before = (self.focus.focused()).map(|_| self.focus.app_names().cloned().collect());
         let lent = self.focus.commit(next, commit, reach);
         let say_all = matches!(commands::say_all_reads(self), SayAllAtPress::Running(_));
@@ -447,7 +468,7 @@ pub(super) fn fixture_commit(
     (focus, own, rules): (&mut Focus, ProcessRun, &Generation),
     focused: (NodeApi, NodeWindow),
     ancestors: Vec<(NodeApi, NodeWindow)>,
-) -> Commit {
+) -> Commit<RuledControl> {
     let entry = |(api, mut window): (NodeApi, NodeWindow)| {
         // No listener told this window's program: it names none.
         if let ProgramOf::Owner(program) = &mut window.program {
@@ -465,7 +486,7 @@ pub(super) fn fixture_commit(
             window,
             read,
         };
-        Control::made(found, own, rules)
+        RuledControl::fixture(Control::made(found, own, rules))
     };
     let walked = ancestors
         .into_iter()
@@ -473,7 +494,11 @@ pub(super) fn fixture_commit(
     Commit {
         instance: focus.new_instance(),
         walked: walked.collect(),
-        focus: NewFocus::sought_apart(entry(focused), NodeFound::Unfound),
+        focus: NewFocus {
+            control: entry(focused),
+            node: NodeFound::Unfound,
+            kind: FocusKind::Focus,
+        },
         met: None,
         end: CrossingWalkEnd::Exhausted,
         held: focus.held().held,
@@ -485,7 +510,7 @@ pub(super) fn fixture_commit(
 pub(super) fn corrected(cx: &Cx, commit: Commit) -> Commit {
     cx.with(false, |shared| {
         let met = shared.core.focus.entries_met(&commit.held, commit.met);
-        let met: Vec<_> = met.map(AncestryEntry::control).collect();
+        let met: Vec<_> = met.map(|entry| &**entry.control()).collect();
         let parent = met.first().and_then(|entry| entry.automation_id());
         let own = shared.core.own;
         commit.under_parents(parent, own).with_menu_items(&met)
