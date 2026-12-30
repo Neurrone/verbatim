@@ -145,7 +145,10 @@ fn without(supported: &Supported, moment: Moment, thing: Thing) -> Supported {
     let judges = supported.judged.get_mut(&moment).unwrap();
     let was_there = match thing {
         Thing::Action(action) => judges.actions.remove(&action),
-        Thing::Fact(fact) => judges.facts.remove(&fact),
+        Thing::Fact(fact) => {
+            judges.facts.remove(&fact)
+                && (moment != Moment::BackendChosen || supported.facts_to_read_with.remove(&fact))
+        }
         Thing::Pattern(pattern) => judges.patterns.remove(&pattern),
         Thing::Relative(relative) => judges.relatives.remove(&relative),
         Thing::CurrentFocus => std::mem::take(&mut judges.current_focus),

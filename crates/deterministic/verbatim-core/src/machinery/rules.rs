@@ -44,21 +44,21 @@ impl Core {
                 ToldBy::Window | ToldBy::Windows => true,
                 ToldBy::Program => false,
             });
+        let of_a_window = [
+            Fact::WindowClass,
+            Fact::RawWindowClass,
+            Fact::UnwrappedWindowClass,
+            Fact::ParentWindowClass,
+            Fact::TopLevelWindowClass,
+        ];
+        let of_a_window = of_a_window
+            .into_iter()
+            .chain(read_with_it.map(Fact::Further));
         let windows = Judges {
             actions: [WindowKey::ReadClassAs, WindowKey::ReadWith]
                 .map(Action::Window)
                 .into(),
-            facts: [
-                Fact::WindowClass,
-                Fact::RawWindowClass,
-                Fact::UnwrappedWindowClass,
-                Fact::ParentWindowClass,
-                Fact::TopLevelWindowClass,
-            ]
-            .into_iter()
-            .chain(read_with_it.map(Fact::Further))
-            .collect(),
-            facts_to_read_with: [Fact::Further(FurtherName::ApplicationVersion)].into(),
+            facts: of_a_window.clone().collect(),
             programs: true,
             ..Judges::default()
         };
@@ -96,6 +96,9 @@ impl Core {
             judged: early
                 .chain([(Moment::BackendChosen, windows)])
                 .chain(source::judged())
+                .collect(),
+            facts_to_read_with: of_a_window
+                .chain([Fact::Further(FurtherName::ApplicationVersion)])
                 .collect(),
             behaviours: source::behaviours(),
             events,

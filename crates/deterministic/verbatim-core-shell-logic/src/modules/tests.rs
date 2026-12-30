@@ -215,6 +215,7 @@ fn a_rule_is_refused_until_core_supports_it() {
             ..Judges::default()
         };
         let supported = Supported {
+            facts_to_read_with: judges.facts.clone(),
             judged: [(Moment::BackendChosen, judges)].into(),
             ..Supported::default()
         };

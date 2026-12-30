@@ -3,7 +3,7 @@
 
 use crate::cases::{file, rule};
 use crate::supported::all;
-use verbatim_extension_rules::{Fact, Module, Moment, Supported, load};
+use verbatim_extension_rules::{Fact, Module, Supported, load};
 use verbatim_rule_types::{
     Backends, Behaviour, ControlPath, Event, EventAction, FurtherName, MsaaKind, Origin, Relative,
     SpokenText, StateName, Text, TextChange, TextSource, UiaKind, Vocabulary as _,
@@ -47,8 +47,6 @@ fn version_to_read_with() -> Supported {
     for judges in supported.judged.values_mut() {
         assert!(judges.facts.remove(&version));
     }
-    let windows = supported.judged.get_mut(&Moment::BackendChosen).unwrap();
-    windows.facts_to_read_with.insert(version);
     supported
 }
 
