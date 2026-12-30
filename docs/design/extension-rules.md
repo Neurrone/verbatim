@@ -290,7 +290,7 @@ A rule whose match finds no such control does nothing. Changes that must apply w
 Each of Core's decisions reads one or the other, never both:
 
 - **Raw:** whether a focus is accepted, whether it is a repeat, whether two controls are the same, whether an object is a window's outer frame or its content, so that a frame a rule calls a dialog is not announced as a container, which behaviours Core gives a control, and every matcher. So removing `focused` changes what is said and not which focuses pass; to stop a focus, write `refuse`.
-- **Corrected:** everything said and shown; which containers are announced; object navigation; Report status bar's search for a status bar; and browse mode's decisions, such as whether a list turns it off.
+- **Corrected:** everything said and shown, each control in a dialog's text included; which controls that text is taken from or gone into for; which containers are announced; object navigation; Report status bar's search for a status bar; and browse mode's decisions, such as whether a list turns it off.
 - **A new role brings no behaviour,** and takes none away. NVDA too chooses a control's classes from what the application said, and a module changes the role afterwards. So a rule that calls a pane a dialog also adds `dialog`, if its text should be read, and Tween's page, a pane called `property-page` (`tween.py` 60 to 69), is not read as a dialog.
 - **Presentation** is worked out from the corrected role, name and description, unless a rule sets it. So a pane that a rule calls an edit field is content, and simple object navigation stops at it.
 

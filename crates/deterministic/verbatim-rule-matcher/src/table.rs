@@ -383,6 +383,12 @@ impl<I, K: Ord> Table<I, K> {
         }
     }
 
+    /// What was told of a text of the control, `None` for one that nothing told.
+    #[must_use]
+    pub fn text(&self, of: ControlNumber, text: Text) -> Option<&Answer<Option<String>>> {
+        self.known.facts(of).texts.get(&text)
+    }
+
     /// The number of a control, or window, to judge rules for. All that are
     /// read together are judged in one table, so that what is near several of
     /// them is asked once.

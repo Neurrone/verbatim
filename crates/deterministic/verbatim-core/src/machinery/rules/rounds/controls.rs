@@ -21,7 +21,7 @@ use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{Ancestors, Found};
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, Plan};
-use verbatim_rule_matcher::{Copied, Judge, Outcome, Questions};
+use verbatim_rule_matcher::{ControlNumber, Copied, Judge, Outcome, Questions};
 use verbatim_rule_types::{
     Change, Changed, ControlRule, FocusKind, LevelChange, ModuleName, Origin, Presentation,
     ProgramName, Rule, SpokenText, TextChange, TextSource, Transform,
@@ -30,7 +30,7 @@ use verbatim_rule_types::{
 use super::gaining::in_force;
 use super::kind::{Correction, Given, Kind};
 use super::{Asking, Left, Rounds, Trying, Wanted};
-use crate::features::announcement::{Name, Presented};
+use crate::features::announcement::{Name, Presented, ReadTexts};
 use crate::features::{FailedReads, FocusRead, ParentRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::NewFocus;
@@ -39,6 +39,10 @@ use crate::machinery::reducer::ByRule;
 use crate::machinery::rules::Generation;
 use crate::machinery::what::Silence;
 use crate::objects::behaviours::{Behaviours, Composed, Is, Judged};
+
+mod walked;
+
+pub(in crate::machinery) use walked::{OnWalk, Walked};
 
 /// What the rules make of a control, in their order, the lowest layer first: of one
 /// property the last has its way, but for a text, of which each changes what the one before
@@ -56,6 +60,40 @@ pub(crate) struct RuledControl {
     control: Control,
     kind: Kind,
     corrections: Corrections,
+}
+
+/// What a control is by its behaviours and the rules, whatever is read of it: what one
+/// that is not kept is presented by.
+#[derive(Clone, Debug)]
+pub(crate) struct MadeOf {
+    kind: Kind,
+    corrections: Corrections,
+}
+
+impl MadeOf {
+    /// One that no rule changes, of which these behaviours were `chosen`.
+    pub(crate) fn chosen(chosen: Behaviours) -> Self {
+        Self {
+            kind: Kind::chosen(chosen),
+            corrections: Corrections::none(),
+        }
+    }
+
+    /// Its behaviours.
+    pub(crate) const fn behaviours(&self) -> Behaviours {
+        self.kind.composed().behaviours()
+    }
+
+    /// What it is presented as where it reads so.
+    pub(crate) fn presents(
+        &self,
+        role: Option<Role>,
+        states: StateSet,
+        texts: ReadTexts,
+    ) -> Presented {
+        let corrections = &self.corrections;
+        Presented::of_descendant((role, states), texts, self.behaviours(), corrections)
+    }
 }
 
 /// A control to be judged, and where its behaviours are from.
@@ -90,6 +128,14 @@ impl RuledControl {
     /// The same control, which reads as `control` now, with the behaviours it has.
     pub(in crate::machinery) fn read_as(&self, control: Control) -> ToRule {
         ToRule::Kept(control, self.kind.clone())
+    }
+
+    /// What it is by its behaviours and the rules.
+    pub(crate) fn made_of(&self) -> MadeOf {
+        MadeOf {
+            kind: self.kind.clone(),
+            corrections: self.corrections.clone(),
+        }
     }
 
     /// Its behaviours, with the facts of each that keeps any.
@@ -502,11 +548,7 @@ impl<'a, W> OnControl<'a, W> {
     /// The interface is the control's own, which is not its event's where a rule gave the
     /// focus of an MSAA window to an element.
     fn judge(&mut self) -> Option<(&mut Rounds<'a>, Option<Questions>)> {
-        let backend = match self.control.api() {
-            NodeApi::Uia => Backend::Uia,
-            NodeApi::Msaa | NodeApi::Ia2 => Backend::Msaa,
-            NodeApi::Window => return None,
-        };
+        let backend = backend_of(self.control.api())?;
         let Ruling {
             rounds,
             corrections,
@@ -595,40 +637,53 @@ impl<'a> Rounds<'a> {
         backend: Backend,
         choice: &mut Choice,
     ) -> (Corrections, Option<Questions>) {
+        let is_kept = matches!(choice, Choice::Kept(_));
         loop {
-            // Every module that loads yet is built in.
-            let judge = Judge::new(&self.table, Origin::BuiltIn);
-            let (mut all, mut open) = (Vec::new(), None);
-            let mut given = Vec::new();
-            for (module, rule) in self.by.control_rules(self.program.as_ref()) {
-                if matches!(choice, Choice::Kept(_)) && !corrects(&rule.rule) {
-                    continue;
-                }
-                match judge.control(self.own, &rule.rule, backend) {
-                    Outcome::Matched(copied) => {
-                        let Some(made) = made(&rule.rule, &copied) else {
-                            continue;
-                        };
-                        let id = &rule.id;
-                        let makes = made.makes.into_iter();
-                        all.extend(makes.map(|it| Correction::by_rule(module, id, it)));
-                        let gives = made.given.into_iter();
-                        given.extend(gives.map(|it| Correction::by_rule(module, id, it)));
-                    }
-                    Outcome::Not | Outcome::Unjudged(_) => {}
-                    Outcome::Open(asked) => open = Some(both(open, asked)),
-                }
-            }
+            let (corrections, given, open) =
+                self.made(self.own, backend, |rule| !is_kept || corrects(rule));
             match open {
                 Some(asked) if self.tell_window(&asked) => {}
                 open => {
                     if let Choice::New(kind) = choice {
                         kind.give(given);
                     }
-                    return (Corrections(all), open);
+                    return (corrections, open);
                 }
             }
         }
+    }
+
+    /// What the rules that `are_judged` and match so far make of the control `of`, read
+    /// through `backend`, and of its behaviours, and what the others ask.
+    fn made(
+        &self,
+        of: ControlNumber,
+        backend: Backend,
+        are_judged: impl Fn(&ControlRule) -> bool,
+    ) -> (Corrections, Vec<Correction<Given>>, Option<Questions>) {
+        // Every module that loads yet is built in.
+        let judge = Judge::new(&self.table, Origin::BuiltIn);
+        let (mut all, mut given, mut open) = (Vec::new(), Vec::new(), None);
+        for (module, rule) in self.by.control_rules(self.program.as_ref()) {
+            if !are_judged(&rule.rule) {
+                continue;
+            }
+            match judge.control(of, &rule.rule, backend) {
+                Outcome::Matched(copied) => {
+                    let Some(made) = made(&rule.rule, &copied) else {
+                        continue;
+                    };
+                    let id = &rule.id;
+                    let makes = made.makes.into_iter();
+                    all.extend(makes.map(|it| Correction::by_rule(module, id, it)));
+                    let gives = made.given.into_iter();
+                    given.extend(gives.map(|it| Correction::by_rule(module, id, it)));
+                }
+                Outcome::Not | Outcome::Unjudged(_) => {}
+                Outcome::Open(asked) => open = Some(both(open, asked)),
+            }
+        }
+        (Corrections(all), given, open)
     }
 
     /// `open` with what the rules `beside` have to ask of the control.
@@ -692,6 +747,16 @@ impl<'a> Rounds<'a> {
             }
         }
         Ok(())
+    }
+}
+
+/// The interface that a rule names a control of `api` by, `None` for a plain window, which
+/// no rule is on.
+const fn backend_of(api: NodeApi) -> Option<Backend> {
+    match api {
+        NodeApi::Uia => Some(Backend::Uia),
+        NodeApi::Msaa | NodeApi::Ia2 => Some(Backend::Msaa),
+        NodeApi::Window => None,
     }
 }
 

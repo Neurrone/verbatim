@@ -8,11 +8,13 @@ use std::marker::PhantomData;
 
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::Subject;
-use verbatim_protocol::peer::step::{Branch, NodePlace, Subtree};
+use verbatim_protocol::peer::step::{Branch, Found, NodePlace, Subtree};
 use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, Pause};
 use verbatim_protocol::peer::{Matcher, NodeApi, NodeRef, NonEmpty, property_set, props};
 
+use super::{Presented, ReadTexts};
 use crate::machinery::failure::OrEmpty as _;
+use crate::machinery::rules::rounds::MadeOf;
 use crate::objects::behaviours::{self, Behaviours, ClassRead, Is};
 use crate::objects::uia;
 
@@ -21,9 +23,9 @@ property_set! {
     /// judged by, then what the rules of extensions tell a control apart by,
     /// asked from the first, since a property added later changes every recorded
     /// request (Claude, 2026-12-25). `IAccessible2`'s attributes are not among
-    /// them: they are a call for each control, a tenth of the walk's time. Two
-    /// rules read them there, `web-block-quote` and `chromium-figure`, which can
-    /// ask them later, of sections and groups alone, in a request of their own.
+    /// them: they are a call for each control, a tenth of the walk's time. A rule that
+    /// names them, or any other fact that is not here, asks for them in a request of the
+    /// rules' own, of the controls that it may still be about.
     pub struct ChildRead, ChildReadFields {
         role: props::Role,
         states: props::States,
@@ -55,32 +57,26 @@ property_set! {
     }
 }
 
-/// What Core holds of the focus or an ancestor of it, by which it is judged in the text of a
-/// dialog around it in place of what the walk read of it. NVDA makes the same classes
-/// of an object however it is reached; no rule of an extension is judged of what a walk
-/// reads.
-// TODO(port): the rules of extensions judged of every control that the walk reads, by the
-// facts it asks for ([`ChildRead`]). Until then one that Core does not hold gives
-// its text, or is gone into, by the role that the application said, whatever a rule calls it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ruled {
-    /// Its role, as it is said.
-    role: Role,
-    /// Whether its behaviours make it a `Dialog`.
-    is_dialog: bool,
+/// What a descendant is by its behaviours and by the rules of extensions, and what those
+/// have asked of it. NVDA makes the same classes of an object however it is reached, so
+/// one that Core holds, the focus or an ancestor of it, is what it was made as it was
+/// committed, and any other is judged as the walk reads it.
+#[derive(Debug)]
+pub(crate) struct Judged {
+    made: MadeOf,
+    name: AskedName,
 }
 
-impl Ruled {
-    /// One said with `role`, whose behaviours these are; `None` where its role was not
-    /// read as it was committed and no rule gave it one, so that the walk's own read of it,
-    /// which is newer, counts. A dialog by its window's class, or by a rule that asks for no
-    /// role, is then not known for one.
-    #[must_use]
-    pub fn of(role: Option<Role>, behaviours: Behaviours) -> Option<Self> {
-        role.map(|role| Self {
-            role,
-            is_dialog: behaviours.has(Is::Dialog),
-        })
+/// Whether a rule has asked a descendant for its name, which is then asked no more.
+#[derive(Debug)]
+pub(crate) enum AskedName {
+    NotAsked,
+    Is(Option<String>),
+}
+
+impl Judged {
+    pub(crate) const fn new(made: MadeOf, name: AskedName) -> Self {
+        Self { made, name }
     }
 }
 
@@ -130,50 +126,72 @@ pub fn walk(start: Subject<NodeRef>) -> Subtree<ChildRead> {
     }
 }
 
-/// A dialog's descendants as its walk answers them, part after part, with
-/// the node `N` of each that may be read again.
+/// A dialog's descendants as its walks answer them, part after part, with the node `N`
+/// of each.
 #[derive(Debug)]
 pub struct Descendants<N = NodeRef> {
     /// The dialog's automation id, which its own children's roles turn on.
     dialog: Option<String>,
     nodes: Vec<Child<N>>,
-    /// The last of the dialog's own children.
-    last: Option<usize>,
+    /// The dialog's own children.
+    children: Vec<usize>,
+    /// Whether the focus right in a nested dialog ends the whole text.
+    ends: bool,
+    /// How many of the nodes were looked at for a walk of their own.
+    looked_at: usize,
+}
+
+/// One walk of a dialog's descendants, and what of them it is of: the places of its nodes
+/// count from its own first.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Walk {
+    /// The container it goes through, `None` for the dialog itself.
+    of: Option<usize>,
+    /// The place of its first node among the nodes of all of them.
+    first: usize,
+}
+
+impl Walk {
+    /// The first, of all of them.
+    pub(crate) const WHOLE: Self = Self { of: None, first: 0 };
+
+    /// The place among all of them of the container that a node of it lies in.
+    fn container(self, parent: Option<NodePlace>) -> Option<usize> {
+        match parent {
+            Some(parent) => self.first.checked_add(parent.get()),
+            None => self.of,
+        }
+    }
 }
 
 /// One descendant.
 #[derive(Debug)]
-struct Child<N> {
-    /// Its role, by the behaviours its own and its parent's facts choose.
+pub(crate) struct Child<N = NodeRef> {
+    /// What the walk read of it.
+    read: Facts,
+    /// What it is by its behaviours and the rules.
+    is: Judged,
+    /// The role and the states that these leave it.
     role: Option<Role>,
-    /// Its automation id, by which its children may be suggestions.
-    automation_id: Option<String>,
-    /// Its class name, by which its value may be left out.
-    class_name: Option<String>,
+    states: StateSet,
     /// Whether NVDA descends into it.
     descent: Descent,
-    /// The API its node was read through.
-    api: NodeApi,
-    states: StateSet,
-    /// Whether it says that it has no text pattern.
-    textless: bool,
-    /// Its node, kept for a text and a text's next sibling alone.
-    node: Option<N>,
+    node: N,
     /// The container it lies in, `None` in the dialog itself.
     parent: Option<usize>,
     /// The sibling before it.
     before: Option<usize>,
     /// The sibling after it.
     after: Option<usize>,
-    /// The last of its children.
-    last: Option<usize>,
+    children: Vec<usize>,
 }
 
 /// Whether NVDA descends into a descendant for its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Descent {
-    /// It does not: one of another role, though the reader may have entered it by the role
-    /// it said, as it does a suggestion or a container that a rule calls something else.
+    /// It does not: a hidden one, or one of another role, though the reader may have entered
+    /// it by the role it said, as it does a suggestion or a container that a rule calls
+    /// something else.
     None,
     /// It does.
     Into,
@@ -191,41 +209,58 @@ impl Descent {
     }
 }
 
+impl<N> Child<N> {
+    pub(crate) const fn node(&self) -> &N {
+        &self.node
+    }
+
+    /// Its name as a rule has read it, before any changes it.
+    pub(crate) const fn asked_name(&self) -> &AskedName {
+        &self.is.name
+    }
+
+    /// Its name, that read of it being `name`.
+    pub(crate) fn name(&self, name: Option<String>) -> Option<String> {
+        let texts = ReadTexts {
+            name,
+            ..ReadTexts::default()
+        };
+        name_of(&self.presented(texts))
+    }
+
+    fn presented(&self, texts: ReadTexts) -> Presented {
+        let made = &self.is.made;
+        made.presents(self.read.role, self.read.states, texts)
+    }
+}
+
+fn name_of(presented: &Presented) -> Option<String> {
+    presented.name()?.text().map(str::to_owned)
+}
+
 /// A descendant that gives its text, unless it is the next one's label.
 #[derive(Debug)]
 pub struct Text<'a, N = NodeRef> {
-    /// It.
-    node: &'a N,
-    /// Its role.
-    role: Option<Role>,
-    /// The API it was read through.
-    api: NodeApi,
-    /// Its class name.
-    class_name: Option<&'a str>,
-    /// Whether it says that it has no text pattern.
-    textless: bool,
+    child: &'a Child<N>,
     /// The next sibling, when its role is one that a label is said with.
-    next: Option<&'a N>,
+    next: Option<&'a Child<N>>,
 }
 
 impl<'a, N> Text<'a, N> {
     /// The descendant.
-    #[must_use]
-    pub const fn node(&self) -> &'a N {
-        self.node
+    pub(crate) const fn child(&self) -> &'a Child<N> {
+        self.child
     }
 
-    /// Its role.
-    #[must_use]
-    pub const fn role(&self) -> Option<Role> {
-        self.role
+    /// The role that the application gives it.
+    pub(crate) const fn read_role(&self) -> Option<Role> {
+        self.child.read.role
     }
 
     /// Whether its element says that it has no text pattern: its text would be
     /// asked for nothing.
-    #[must_use]
-    pub const fn textless(&self) -> bool {
-        self.textless
+    pub(crate) const fn textless(&self) -> bool {
+        self.child.read.textless
     }
 
     /// Its value, of `read` ([`uia::value_of`]).
@@ -234,16 +269,43 @@ impl<'a, N> Text<'a, N> {
     ///
     /// The failure `read` is, for a text whose value is not left out.
     pub fn value<E>(&self, read: Result<Option<String>, E>) -> Result<Option<String>, E> {
-        uia::value_of(self.api, self.class_name, read)
+        let Facts {
+            api, class_name, ..
+        } = &self.child.read;
+        uia::value_of(*api, class_name.as_deref(), read)
     }
 
     /// The next sibling, whose label it is when that has its name, `name`,
     /// so that it says nothing itself; `None` when it can be no label (156
     /// to 171).
-    #[must_use]
-    pub fn compared(&self, name: Option<&str>) -> Option<&'a N> {
+    pub(crate) fn compared(&self, name: Option<&str>) -> Option<&'a Child<N>> {
         self.next
             .filter(|_| name.is_some_and(|name| !name.is_empty()))
+    }
+
+    /// What is said of it, in order: of its name `name`, as [`Child::name`] has it, of the
+    /// value and the description read of it, which the rules may change, and of its own
+    /// text `own`, if it has one.
+    pub(crate) fn said(
+        &self,
+        name: Option<String>,
+        value: Option<String>,
+        description: Option<String>,
+        own: Option<String>,
+    ) -> Vec<String> {
+        let texts = ReadTexts {
+            name: None,
+            value,
+            description,
+        };
+        let presented = self.child.presented(texts);
+        let words = Words {
+            name,
+            value: presented.value().map(str::to_owned),
+            description: presented.description().map(str::to_owned),
+            own,
+        };
+        words.said(self.child.role)
     }
 }
 
@@ -254,118 +316,185 @@ impl<N> Descendants<N> {
         Self {
             dialog,
             nodes: Vec::new(),
-            last: None,
+            children: Vec::new(),
+            ends: false,
+            looked_at: 0,
         }
+    }
+
+    /// The next container that only the rules make one, which the reader did not enter by
+    /// what the application said of it, with its node to walk from: each once. None is
+    /// farther down than a walk goes, so that a tree that loops ends.
+    pub(crate) fn unwalked(&mut self) -> Option<(Walk, &N)> {
+        while let Some(child) = self.nodes.get(self.looked_at) {
+            let place = self.looked_at;
+            self.looked_at = place.saturating_add(1);
+            let is_unwalked = child.descent.enters() && !is_container(&child.read);
+            if is_unwalked && self.levels_above(place) < Depth::MAX.get() {
+                let walk = Walk {
+                    of: Some(place),
+                    first: self.nodes.len(),
+                };
+                return self.nodes.get(place).map(|child| (walk, &child.node));
+            }
+        }
+        None
+    }
+
+    fn levels_above(&self, place: usize) -> usize {
+        let above = |place: &usize| self.nodes.get(*place)?.parent;
+        std::iter::successors(Some(place), above).count()
     }
 }
 
 impl Descendants {
-    /// Takes the walk's next node, a failed read empty, as NVDA's getters
-    /// empty one, with what it is by its rules where Core holds it.
-    pub fn take(&mut self, branch: Branch<ChildRead>, ruled: Option<Ruled>) {
+    /// The behaviours of each node of `part`, the next of `walk`, by what it and the
+    /// container above it say, before any rule.
+    pub(crate) fn chosen(&self, walk: Walk, part: &[Branch<ChildRead>]) -> Vec<Behaviours> {
+        let of_each = part.iter().map(|Branch { node, parent }| {
+            let id = match walk.container(*parent) {
+                None => self.dialog.as_deref(),
+                Some(above) => match above.checked_sub(self.nodes.len()) {
+                    None => (self.nodes.get(above))
+                        .and_then(|above| above.read.automation_id.as_deref()),
+                    Some(above) => (part.get(above))
+                        .and_then(|above| above.node.read.automation_id().or_empty())
+                        .map(String::as_str),
+                },
+            };
+            Facts::of(node).chosen(id)
+        });
+        of_each.collect()
+    }
+
+    /// Takes the next node of `walk`, with what it `is`.
+    pub(crate) fn take(&mut self, walk: Walk, branch: Branch<ChildRead>, is: Judged) {
         let Branch { node, parent } = branch;
-        let facts = Facts {
-            role: node.read.role().or_empty().copied(),
-            states: node.read.states().or_empty().copied().unwrap_or_default(),
-            api: NodeApi::of_held(&node.node),
-            automation_id: node.read.automation_id().or_empty().cloned(),
-            class_name: node.read.class_name().or_empty().cloned(),
-            textless: node.read.text_pattern().or_empty() == Some(&false),
-            ruled,
-        };
-        self.push(facts, parent.map(NodePlace::get), node.node);
+        self.push(Facts::of(&node), is, walk.container(parent), node.node);
     }
 }
 
-/// What the walk's read says of a descendant itself, and Core of one it holds.
+/// What the walk's read says of a descendant, a failed read empty, as NVDA's getters
+/// empty one.
+#[derive(Debug)]
 struct Facts {
     role: Option<Role>,
     states: StateSet,
+    /// The API its node was read through.
     api: NodeApi,
+    /// Its automation id, by which its children may be suggestions.
     automation_id: Option<String>,
+    /// Its class name, by which its value may be left out.
     class_name: Option<String>,
+    /// Whether it says that it has no text pattern.
     textless: bool,
-    ruled: Option<Ruled>,
+}
+
+impl Facts {
+    fn of(node: &Found<ChildRead>) -> Self {
+        let read = &node.read;
+        Self {
+            role: read.role().or_empty().copied(),
+            states: read.states().or_empty().copied().unwrap_or_default(),
+            api: NodeApi::of_held(&node.node),
+            automation_id: read.automation_id().or_empty().cloned(),
+            class_name: read.class_name().or_empty().cloned(),
+            textless: read.text_pattern().or_empty() == Some(&false),
+        }
+    }
+
+    /// Its behaviours by its role and the automation id of the control above it, as a
+    /// suggestion is a list item ([`Is::SuggestionItem`]), whose text NVDA so leaves out,
+    /// and does not descend for. One that is a `Dialog` by its window's class matters only
+    /// with the focus in it, and is then an ancestor of the focus, which Core holds.
+    fn chosen(&self, parent: Option<&str>) -> Behaviours {
+        behaviours::of(&ClassRead::of_role(self.api, self.role).under(parent))
+    }
+}
+
+/// Whether the reader enters one that reads as `read` ([`walk`]).
+fn is_container(read: &Facts) -> bool {
+    descends(read.role, read.states)
+}
+
+/// Whether `getDialogText` descends into a child of `role` with `states`.
+fn descends(role: Option<Role>, states: StateSet) -> bool {
+    is_shown(states) && role.is_some_and(|role| CONTAINERS.contains(&role))
 }
 
 impl<N> Descendants<N> {
-    fn push(&mut self, facts: Facts, parent: Option<usize>, node: N) {
-        let Facts {
-            role,
-            states,
-            api,
-            automation_id,
-            class_name,
-            textless,
-            ruled,
-        } = facts;
+    fn push(&mut self, read: Facts, is: Judged, parent: Option<usize>, node: N) {
         let place = self.nodes.len();
         let above = parent.and_then(|parent| self.nodes.get(parent));
-        let up = above.map_or(&self.dialog, |up| &up.automation_id);
-        let role = match ruled {
-            Some(ruled) => Some(ruled.role),
-            None => role_under(role, api, up.as_deref()),
-        };
-        let reached = above.is_none_or(|above| above.descent.enters());
-        let is_container = role.is_some_and(|role| CONTAINERS.contains(&role));
-        let descent = if !(reached && is_container) {
+        let above = above.map(|above| above.descent);
+        let presented = is
+            .made
+            .presents(read.role, read.states, ReadTexts::default());
+        let (role, states) = (presented.role(), presented.states());
+        let is_reached = above.is_none_or(Descent::enters);
+        let descent = if !(is_reached && descends(role, states)) {
             Descent::None
-        } else if ruled.map_or_else(|| is_dialog(role, api), |ruled| ruled.is_dialog) {
+        } else if is.made.behaviours().has(Is::Dialog) {
             Descent::IntoDialog
         } else {
             Descent::Into
         };
-        let last = match parent {
-            Some(parent) => self.nodes.get_mut(parent).map(|under| &mut under.last),
-            None => Some(&mut self.last),
+        // The focus in a container that is itself a `Dialog`, as a property page is, ends
+        // the whole text, so that the page is not read twice (124 to 129).
+        self.ends |= above == Some(Descent::IntoDialog)
+            && is_shown(states)
+            && !descent.enters()
+            && states.contains(State::Focused);
+        let siblings = match parent {
+            Some(parent) => (self.nodes.get_mut(parent)).map(|above| &mut above.children),
+            None => Some(&mut self.children),
         };
-        let before = last.and_then(|last| last.replace(place));
-        let beside = before.and_then(|before| self.nodes.get_mut(before));
-        let after_text = beside.is_some_and(|beside| {
-            beside.after = Some(place);
-            reached && gives_text(beside.role, beside.states)
+        let before = siblings.and_then(|siblings| {
+            let before = siblings.last().copied();
+            siblings.push(place);
+            before
         });
-        let node = (after_text || (reached && gives_text(role, states))).then_some(node);
+        if let Some(before) = before.and_then(|before| self.nodes.get_mut(before)) {
+            before.after = Some(place);
+        }
         self.nodes.push(Child {
+            read,
+            is,
             role,
-            automation_id,
-            class_name,
-            descent,
-            api,
             states,
-            textless,
+            descent,
             node,
             parent,
             before,
             after: None,
-            last: None,
+            children: Vec::new(),
         });
     }
 
-    /// Whether the last node taken, a focused one the walk paused at, ends
-    /// the whole text with none: it does in a container that is itself a
-    /// `Dialog`, as a property page is, so that the page is not read twice
-    /// when the focus is in it (124 to 129).
+    /// Whether the focus ends the whole text with none: in a container that is itself a
+    /// `Dialog`.
     #[must_use]
-    pub fn end_the_text(&self) -> bool {
-        let last = self.nodes.last();
-        let container = last.and_then(|last| self.nodes.get(last.parent?));
-        container.is_some_and(|container| container.descent == Descent::IntoDialog)
+    pub const fn end_the_text(&self) -> bool {
+        self.ends
     }
 
     /// The descendants that give text, in the order it is said, by every
     /// rule but the names'.
     #[must_use]
     pub fn texts(&self) -> Vec<Text<'_, N>> {
-        let nodes = self.nodes.iter();
-        nodes.filter_map(|child| self.text(child)).collect()
+        let mut texts = Vec::new();
+        let mut left: Vec<usize> = self.children.iter().rev().copied().collect();
+        while let Some(child) = left.pop().and_then(|place| self.nodes.get(place)) {
+            if child.descent.enters() {
+                left.extend(child.children.iter().rev());
+            }
+            texts.extend(self.text(child));
+        }
+        texts
     }
 
     fn text<'a>(&'a self, child: &'a Child<N>) -> Option<Text<'a, N>> {
-        let above = child.parent.and_then(|parent| self.nodes.get(parent));
-        if !gives_text(child.role, child.states)
-            || above.is_some_and(|above| !above.descent.enters())
-        {
+        if !gives_text(child.role, child.states) {
             return None;
         }
         let before = |child: &Child<N>| self.nodes.get(child.before?);
@@ -390,42 +519,23 @@ impl<N> Descendants<N> {
                 )
             )
         });
-        Some(Text {
-            node: child.node.as_ref()?,
-            role: child.role,
-            api: child.api,
-            class_name: child.class_name.as_deref(),
-            textless: child.textless,
-            next: next.and_then(|next| next.node.as_ref()),
-        })
+        Some(Text { child, next })
     }
 }
 
-/// The role of a descendant whose own is `role`, read through `api`, under a
-/// parent with the automation id `parent`: a list item's for a suggestion
-/// ([`Is::SuggestionItem`]), whose text NVDA so leaves out, and does not
-/// descend for.
-fn role_under(role: Option<Role>, api: NodeApi, parent: Option<&str>) -> Option<Role> {
-    let below = parent.filter(|parent| !parent.is_empty());
-    let suggestion = below.is_some_and(|parent| {
-        let read = ClassRead::of_role(api, role).under(Some(parent));
-        behaviours::of(&read).has(Is::SuggestionItem)
-    });
-    if suggestion {
-        Some(Role::ListItem)
-    } else {
-        role
-    }
+/// Whether a child with `states` is neither invisible nor unavailable (106 to 107).
+fn is_shown(states: StateSet) -> bool {
+    !states.contains(State::Invisible) && !states.contains(State::Disabled)
 }
 
 /// Whether `getDialogText` takes text from a child of `role` with `states`:
 /// a visible, available static text, label or link, or read-only single-line
 /// edit field (106 to 107 and 130 to 146).
 fn gives_text(role: Option<Role>, states: StateSet) -> bool {
-    let has = |state| states.contains(state);
-    if has(State::Invisible) || has(State::Disabled) {
+    if !is_shown(states) {
         return false;
     }
+    let has = |state| states.contains(state);
     match role {
         Some(Role::StaticText | Role::Label | Role::Link) => true,
         Some(Role::EditableText) => has(State::ReadOnly) && !has(State::Multiline),
@@ -433,18 +543,9 @@ fn gives_text(role: Option<Role>, states: StateSet) -> bool {
     }
 }
 
-/// Whether NVDA makes a container of `role`, read through `api`, a
-/// `Dialog`, by the behaviours its role chooses. One that is a `Dialog` by its window's
-/// class matters only with the focus in it, and is then an ancestor of the focus, which Core
-/// judges by what it holds of it ([`Ruled::of`]).
-fn is_dialog(role: Option<Role>, api: NodeApi) -> bool {
-    let read = ClassRead::of_role(api, role);
-    behaviours::of(&read).has(Is::Dialog)
-}
-
-/// What is read of a text.
+/// What a text is said by.
 #[derive(Debug, Default)]
-pub struct Words {
+struct Words {
     /// Its name.
     name: Option<String>,
     /// Its value.
@@ -457,28 +558,10 @@ pub struct Words {
 }
 
 impl Words {
-    /// An object's name, value and description, and its own text, if it has
-    /// one.
-    #[must_use]
-    pub const fn new(
-        name: Option<String>,
-        value: Option<String>,
-        description: Option<String>,
-        own: Option<String>,
-    ) -> Self {
-        Self {
-            name,
-            value,
-            description,
-            own,
-        }
-    }
-
     /// What is said of a text of `role`, in order (172 to 187): its own
     /// text, after its name when the name is not in it, as in a static
     /// text's or a label's it is; and its basic text when it has none, or a blank one.
-    #[must_use]
-    pub fn said(self, role: Option<Role>) -> Vec<String> {
+    fn said(self, role: Option<Role>) -> Vec<String> {
         let basic = self.basic();
         let Self { name, own, .. } = self;
         let mut said = match own.filter(|own| !is_blank(own)) {

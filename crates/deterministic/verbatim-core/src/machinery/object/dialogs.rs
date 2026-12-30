@@ -3,16 +3,15 @@
 use verbatim_model::Role;
 use verbatim_protocol::peer::batch::{MAX_STEPS, Point, ReadRange, StepRefusal, Subject};
 use verbatim_protocol::peer::plan::NoPlace;
-use verbatim_protocol::peer::step::{Read as ReadStep, ResumeTree, TreeEnd};
+use verbatim_protocol::peer::step::{Branch, Read as ReadStep, ResumeTree, TreeEnd};
 use verbatim_protocol::peer::walk::Budget;
-use verbatim_protocol::peer::walk_answers::PauseWhy;
 use verbatim_protocol::peer::{
     CoreRef, Failure, Identity, NodeApi, NodeRef, NotRead, Plan, StepFailed, UiaNode, Unanswered,
 };
 
 use crate::features::announcement::Presented;
 use crate::features::announcement::dialog::{
-    self, BasicRead, Descendants, NameRead, Ruled, Text, Words,
+    self, AskedName, BasicRead, Child, ChildRead, Descendants, NameRead, Text, Walk,
 };
 use crate::features::{FailedReads, FocusRead};
 use crate::machinery::as_of::AsOf;
@@ -21,7 +20,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::focus::{Focus, Place};
 use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
-use crate::machinery::rules::rounds::RuledControl;
+use crate::machinery::rules::rounds::{Left, OnWalk, RuledControl, Walked, in_force};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::On;
 
@@ -89,6 +88,12 @@ impl From<Unanswered> for NoText {
                 Self::Dialog(NoDialogText::Unread(NotRead::Unanswered(why)))
             }
         }
+    }
+}
+
+impl From<Left> for NoText {
+    fn from(left: Left) -> Self {
+        Unanswered::from(left).into()
     }
 }
 
@@ -203,7 +208,7 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
         let found = plan.add(ReadStep::<()>::of(window).with_node());
         (plan.earlier(&found)?.into(), Some(found))
     };
-    let walk = plan.add(dialog::walk(start));
+    let walked = plan.add(dialog::walk(start));
     let mut got = cx.ask(about.clone(), plan).await?;
     if let Some(found) = found {
         let found = got.get(found)?.identity;
@@ -211,33 +216,30 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
             return Err(NoText::Dialog(NoDialogText::NotTheWindows));
         }
     }
-    let mut part = got.get(walk)?;
+    let mut part = got.get(walked)?;
     let mut below = Descendants::of(dialog.automation_id.clone());
+    let by = in_force(cx);
+    let mut rules = OnWalk::new(&by);
+    let mut walk = Walk::WHOLE;
     loop {
-        cx.with(false, |shared| {
-            for branch in part.nodes {
-                let held = shared
-                    .core
-                    .focus
-                    .held_that_is(branch.node.identity.as_ref());
-                let ruled =
-                    held.and_then(|held| Ruled::of(held.presented().role(), held.behaviours()));
-                below.take(branch, ruled);
-            }
-        });
+        if take(cx, &mut rules, &mut below, walk, part.nodes).await? {
+            return Ok(String::new());
+        }
         part = match part.end {
-            TreeEnd::Done => break,
-            TreeEnd::Stopped(why) => {
-                cx.log(Decision::DialogTextCut(why));
-                break;
-            }
-            TreeEnd::Paused {
-                why: PauseWhy::Matched,
-                walk: _,
-            } if below.end_the_text() => return Ok(String::new()),
             TreeEnd::Paused { why: _, walk } => {
                 let resumed = ResumeTree::new(walk, Budget::MAX);
                 cx.ask(about.clone(), resumed).await?
+            }
+            end @ (TreeEnd::Done | TreeEnd::Stopped(_)) => {
+                if let TreeEnd::Stopped(why) = end {
+                    cx.log(Decision::DialogTextCut(why));
+                }
+                let Some((next, node)) = below.unwalked() else {
+                    break;
+                };
+                walk = next;
+                let into = dialog::walk(Subject::from(node));
+                cx.ask(about.clone(), into).await?
             }
         };
     }
@@ -245,9 +247,35 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
     Ok(said.join("\n"))
 }
 
+/// Takes the next nodes of `walk` as what the rules make of them, and says whether the
+/// focus among them ends the text.
+async fn take(
+    cx: &mut Cx,
+    rules: &mut OnWalk<'_>,
+    below: &mut Descendants,
+    walk: Walk,
+    nodes: Vec<Branch<ChildRead>>,
+) -> Result<bool, NoText> {
+    let chosen = below.chosen(walk, &nodes);
+    let walked = cx.with(false, |shared| {
+        let focus = &shared.core.focus;
+        let walked = nodes.iter().zip(chosen).map(|(branch, chosen)| {
+            let held = focus.held_that_is(branch.node.identity.as_ref());
+            let is = held.map(|held| Walked::Held(held.made_of()));
+            (&branch.node, is.unwrap_or(Walked::New(chosen)))
+        });
+        walked.collect()
+    });
+    let judged = rules.judged(cx, walked).await?;
+    for (branch, is) in nodes.into_iter().zip(judged) {
+        below.take(walk, branch, is);
+    }
+    Ok(below.end_the_text())
+}
+
 /// What is said of `texts`, the labels of their next siblings left out.
 async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<String>, NoText> {
-    let own = names(cx, about, texts.iter().map(Text::node).collect()).await?;
+    let own = names(cx, about, texts.iter().map(Text::child).collect()).await?;
     let mut texts: Vec<_> = texts.into_iter().zip(own).collect();
     let next = texts
         .iter()
@@ -265,8 +293,10 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
             .by_ref()
             .take(MAX_STEPS / 2)
             .map(|(text, name)| {
-                let basic = plan.add(ReadStep::<BasicRead>::of(Subject::from(text.node())));
-                let asks = (!text.textless()).then(|| text.node());
+                let basic = plan.add(ReadStep::<BasicRead>::of(Subject::from(
+                    text.child().node(),
+                )));
+                let asks = (!text.textless()).then(|| text.child().node());
                 let own = asks
                     .and_then(|node| text_subject(node).ok())
                     .map(|subject| {
@@ -283,7 +313,8 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
             .collect();
         let mut got = cx.ask(about.clone(), plan).await?;
         for (text, name, basic, own) in asked {
-            let (role, api) = (text.role(), NodeApi::of_held(text.node()));
+            // The rules change none of it here: it stands for the text of the control.
+            let (role, api) = (text.read_role(), NodeApi::of_held(text.child().node()));
             let basic = or_gone(got.get(basic))?;
             let read = basic.as_ref();
             let value = read.and_then(|basic| {
@@ -305,8 +336,7 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
                 },
                 None => unread_text(api, role, value.as_ref()),
             };
-            let words = Words::new(name, value, description, own);
-            said.extend(words.said(role));
+            said.extend(text.said(name, value, description, own));
         }
     }
     Ok(said)
@@ -324,14 +354,20 @@ fn unread_text(api: NodeApi, role: Option<Role>, value: Option<&String>) -> Opti
     }
 }
 
-/// The name of each of `nodes`, in order.
+/// The name of each of `controls`, in order, as the rules leave it. One that a rule has
+/// asked for its name is not asked again.
 async fn names(
     cx: &mut Cx,
     about: &Thing,
-    nodes: Vec<&NodeRef>,
+    controls: Vec<&Child>,
 ) -> Result<Vec<Option<String>>, NoText> {
-    let mut names = Vec::with_capacity(nodes.len());
-    for nodes in nodes.chunks(MAX_STEPS) {
+    let unasked = controls.iter().filter(|child| match child.asked_name() {
+        AskedName::NotAsked => true,
+        AskedName::Is(_) => false,
+    });
+    let unasked: Vec<&NodeRef> = unasked.map(|child| child.node()).collect();
+    let mut read = Vec::with_capacity(unasked.len());
+    for nodes in unasked.chunks(MAX_STEPS) {
         let mut plan = Plan::new();
         let reads = nodes
             .iter()
@@ -339,11 +375,19 @@ async fn names(
         let asked: Vec<_> = reads.map(|read| plan.add(read)).collect();
         let mut got = cx.ask(about.clone(), plan).await?;
         for name in asked {
-            let read = or_gone(got.get(name))?;
-            names.push(read.and_then(|read| read.name().or_empty().cloned()));
+            let name = or_gone(got.get(name))?;
+            read.push(name.and_then(|read| read.name().or_empty().cloned()));
         }
     }
-    Ok(names)
+    let mut read = read.into_iter();
+    let names = controls.into_iter().map(|child| {
+        let name = match child.asked_name() {
+            AskedName::Is(name) => name.clone(),
+            AskedName::NotAsked => read.next().flatten(),
+        };
+        child.name(name)
+    });
+    Ok(names.collect())
 }
 
 /// What a step read of a descendant, `None` for one gone since its walk or

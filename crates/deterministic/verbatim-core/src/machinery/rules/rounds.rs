@@ -52,9 +52,9 @@ mod kind;
 
 use crate::machinery::failure::GaveUp;
 pub(in crate::machinery) use changes::{OfChange, refused_change};
-pub(crate) use controls::{Corrections, RuledControl};
-pub(in crate::machinery) use controls::{ToRule, gained, ruled};
-pub(in crate::machinery) use gaining::{lets_repeat, redirected};
+pub(crate) use controls::{Corrections, MadeOf, RuledControl};
+pub(in crate::machinery) use controls::{OnWalk, ToRule, Walked, gained, ruled};
+pub(in crate::machinery) use gaining::{in_force, lets_repeat, redirected};
 
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
 /// menu start, or a UI Automation focus.
@@ -397,14 +397,16 @@ fn element_told(facts: &UiaFacts, control: &Control) -> Vec<Told> {
         (Text::Framework, facts.framework()),
     ];
     let texts = texts.map(|(text, read)| (text, read.as_ref().map(Option::as_ref)));
-    let control_type = control.read.control_type().or_empty();
-    let control_type = control_type.and_then(|number| ControlType::numbered(*number));
     let mut told: Vec<_> = element_texts(texts).into();
     told.push(supports_text(facts.text_pattern()));
-    told.push(Told::ControlType(
-        control_type.map_or(Answer::Unreadable, Answer::Is),
-    ));
+    told.push(control_type(control.read.control_type().or_empty()));
     told
+}
+
+/// The control type of this number, unreadable for one of none.
+fn control_type(number: Option<&i32>) -> Told {
+    let is = number.and_then(|number| ControlType::numbered(*number));
+    Told::ControlType(is.map_or(Answer::Unreadable, Answer::Is))
 }
 
 /// This role and these states as a rule's own request would tell them, a failed read of

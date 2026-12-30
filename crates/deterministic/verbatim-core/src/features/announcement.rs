@@ -148,6 +148,15 @@ fn landmark(role: Option<Role>, attributes: &Attributes) -> Option<Landmark> {
     (at == 0 || role == Some(Role::Landmark)).then_some(found)
 }
 
+/// What was read of the texts of a control in a dialog's text, `None` for one that it does
+/// not have or whose read failed, which are the same there.
+#[derive(Debug, Default)]
+pub(crate) struct ReadTexts {
+    pub(crate) name: Option<String>,
+    pub(crate) value: Option<String>,
+    pub(crate) description: Option<String>,
+}
+
 impl Presented {
     /// What `read`, with what its place `placed` read, presents of a
     /// control with `behaviours`: what was read, described by `text` when it is
@@ -168,6 +177,34 @@ impl Presented {
         if let Some(behaviours) = behaviours.known() {
             behaviours::present_by(&mut presented, behaviours, PRESENT);
         }
+        corrections.correct(&mut presented);
+        presented
+    }
+
+    /// What a control of `role`, with `states` and `texts`, is presented as by its
+    /// `behaviours` and what the rules make of it, all else of it not read.
+    pub(crate) fn of_descendant(
+        (role, states): (Option<Role>, StateSet),
+        texts: ReadTexts,
+        behaviours: Behaviours,
+        corrections: &Corrections,
+    ) -> Self {
+        let said = |text: Option<String>| text.filter(|text| !text.is_empty());
+        let mut presented = Self {
+            name: said(texts.name).map(Name::read),
+            role,
+            value: said(texts.value),
+            states,
+            plain: BTreeMap::new(),
+            shortcut: None,
+            position: None,
+            level: None,
+            landmark: None,
+            presentation: None,
+            announced_as_container: None,
+        };
+        presented.set_description(said(texts.description));
+        behaviours::present_by(&mut presented, behaviours, PRESENT);
         corrections.correct(&mut presented);
         presented
     }

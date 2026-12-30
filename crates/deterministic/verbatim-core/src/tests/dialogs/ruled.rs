@@ -2,15 +2,22 @@
 
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, State};
-use verbatim_protocol::peer::AppFailure;
-use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd, ReaderTreeEnd};
+use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::walk_answers::{
+    PauseWhy, ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeEnd, SubtreeAnswer, TreeNode,
+};
+use verbatim_protocol::peer::{AppFailure, NodeRef, PropertyReads};
 
 use super::super::msaa;
 use super::super::rig::rigs_module;
 use super::super::rules::controls::{begins, content, focused, module_with, said};
 use super::super::rules::turn::of_app;
 use super::super::rules::{begin_module, telling};
-use super::{APP, PropertyId, PropertyValue, Rig, child, done, from_window, inputs, part, paused};
+use super::{
+    APP, PropertyId, PropertyValue, Rig, child, done, from_window, has, identified, inputs, names,
+    only_named, part, paused,
+};
+use verbatim_rule_types::Module;
 
 /// A window's frame that a rule calls a dialog, as `delphi-options-window` does, is judged
 /// by the role that the application gave it: it is not announced, so its text is not read
@@ -167,4 +174,221 @@ fn a_container_of_the_focus_is_what_the_rules_make_of_it_in_a_dialogs_text() {
     assert_eq!(walked(Role::PropertyPage, no_text), goes_on);
     let form = "set.role = \"dialog\"\nadd-behaviours = \"dialog\"";
     assert_eq!(walked(Role::Pane, form), goes_on);
+}
+
+/// The dialog's own child `number` of `role`, of this class.
+fn row(number: u64, role: Role, class: &str) -> TreeNode<NodeRef> {
+    let mut child = child(number, role, &[], None);
+    let class = PropertyValue::Text(class.to_owned());
+    child.node = of_app(telling(child.node, PropertyId::ClassName, class));
+    child
+}
+
+/// The focus on the element 1 enters the dialog 3 with `rules` in force, whose walk answers
+/// `nodes`: what Core does then.
+fn walked(rules: &[(&str, &str)], nodes: Vec<TreeNode<NodeRef>>) -> (Rig, Vec<String>) {
+    let module = module_with("uia", rules, "").expect("rules that load");
+    walked_with(module, nodes)
+}
+
+fn walked_with(module: Module, nodes: Vec<TreeNode<NodeRef>>) -> (Rig, Vec<String>) {
+    let mut rig = Rig::listening_with(&[APP]);
+    begin_module(&mut rig, module);
+    let dialog = PropertyValue::Role(Role::Dialog);
+    let dialog = telling(content(3, "Form"), PropertyId::Role, dialog);
+    let did = focused(&mut rig, vec![dialog]);
+    assert_eq!(did.last().map(String::as_str), Some("ask 40 Read Subtree"));
+    let did = rig.answer(APP, from_window(3, part(nodes, ReaderTreeEnd::Done)));
+    (rig, did.all())
+}
+
+/// What the dialog is described by, once its texts named `names` are read, which have
+/// nothing else.
+fn described(rig: &mut Rig, asked: &[&str], texts: usize) -> Option<String> {
+    if !asked.is_empty() {
+        let did = rig.answer(APP, names(asked)).all();
+        let read = format!("ask 40 {}", vec!["Read ReadRange"; texts].join(" "));
+        assert_eq!(did, [read]);
+    }
+    let did = rig.answer(APP, only_named(texts)).all();
+    assert!(
+        did.last().is_some_and(|last| last.starts_with("say ")),
+        "{did:?}"
+    );
+    super::super::focus::held(rig).ancestry.swap_remove(1).text
+}
+
+/// Every control in a dialog's text is what the rules make of it, and a rule that needs no
+/// more than the walk read costs no request.
+#[test]
+fn every_control_in_a_dialogs_text_is_what_the_rules_make_of_it() {
+    let rules = [
+        (
+            "uia-class-name = \"Mark\"",
+            "set.role = \"static-text\"\nset.name = \"Named\"\nset.value = \"5\"\n\
+             set.description = \"told\"",
+        ),
+        ("uia-class-name = \"Box\"", "set.role = \"check-box\""),
+        ("uia-class-name = \"Hidden\"", "add-states = \"invisible\""),
+    ];
+    let nodes = vec![
+        row(6, Role::StaticText, "Box"),
+        row(7, Role::CheckBox, "Mark"),
+        row(8, Role::StaticText, "Hidden"),
+        row(9, Role::StaticText, "Other"),
+    ];
+    let (mut rig, did) = walked(&rules, nodes);
+    assert_eq!(did, ["ask 40 Read Read"]);
+    let text = described(&mut rig, &["raw", "Other"], 2);
+    assert_eq!(text.as_deref(), Some("Named 5 told\nOther"));
+}
+
+/// The controls that a rule must ask are asked in one request, those that it cannot be
+/// about left out, and a name so read is not read again.
+#[test]
+fn the_rules_on_a_dialogs_controls_ask_together_and_each_name_once() {
+    let rule = (
+        "uia-class-name = \"Row\"\nname = \"Label\"",
+        "set.role = \"check-box\"",
+    );
+    let nodes = vec![
+        row(6, Role::StaticText, "Row"),
+        row(7, Role::StaticText, "Row"),
+        row(8, Role::StaticText, "Other"),
+    ];
+    let (mut rig, did) = walked(&[rule], nodes);
+    assert_eq!(did, ["ask 40 Read Read"]);
+    let named = |name: &str| {
+        let name = has(PropertyId::Name, PropertyValue::Text(name.to_owned()));
+        Done::Read(identified(99, 1, PropertyReads(vec![name])))
+    };
+    let did = rig
+        .answer(APP, done([named("First"), named("Label")]))
+        .all();
+    assert_eq!(did, ["ask 40 Read"]);
+    let text = described(&mut rig, &["Other"], 2);
+    assert_eq!(text.as_deref(), Some("First\nOther"));
+}
+
+/// What is near several controls of a dialog is asked once: the parent that all of them
+/// have for its children.
+#[test]
+fn a_parent_that_a_dialogs_controls_share_is_asked_once() {
+    let rule = (
+        "uia-class-name = \"Row\"\nparent.child.name = \"Label\"",
+        "set.name = \"Ruled\"",
+    );
+    let rows = (6..9).map(|number| row(number, Role::StaticText, "Row"));
+    let (mut rig, did) = walked(&[rule], rows.collect());
+    assert_eq!(did, ["ask 40 PathFrom PathFrom PathFrom"]);
+    let parent = || {
+        Done::PathFrom(ReaderPathAnswer::Node(identified(
+            3,
+            1,
+            PropertyReads::default(),
+        )))
+    };
+    let did = rig.answer(APP, done([parent(), parent(), parent()])).all();
+    assert_eq!(did, ["ask 40 Subtree"]);
+    let name = has(PropertyId::Name, PropertyValue::Text("Label".to_owned()));
+    let label = TreeNode {
+        node: identified(20, 1, PropertyReads(vec![name])),
+        parent: None,
+    };
+    let listed = SubtreeAnswer::Tree(part(vec![label], ReaderTreeEnd::Done));
+    let did = rig.answer(APP, done([Done::Subtree(listed)])).all();
+    assert_eq!(did, ["ask 40 Read Read Read"]);
+    let text = described(&mut rig, &["one", "two", "three"], 3);
+    assert_eq!(text.as_deref(), Some("Ruled\nRuled\nRuled"));
+}
+
+/// A control that only a rule makes a container is walked for the texts in it, which are
+/// said in its place, and the focus in it ends the text where the rule makes it a dialog.
+#[test]
+fn a_control_that_a_rule_makes_a_container_is_gone_into() {
+    let walked = |does: &str| {
+        let nodes = vec![row(6, Role::List, "Row"), row(7, Role::StaticText, "Other")];
+        let (rig, did) = walked(&[("uia-class-name = \"Row\"", does)], nodes);
+        assert_eq!(did, ["ask 40 Subtree"]);
+        rig
+    };
+    let inside = |nodes| {
+        let part = SubtreeAnswer::Tree(part(nodes, ReaderTreeEnd::Done));
+        done([Done::Subtree(part)])
+    };
+    let mut rig = walked("set.role = \"pane\"");
+    let nodes = vec![
+        child(20, Role::Pane, &[], None),
+        child(21, Role::StaticText, &[], Some(0)),
+    ];
+    assert_eq!(rig.answer(APP, inside(nodes)).all(), ["ask 40 Read Read"]);
+    let text = described(&mut rig, &["Inside", "After"], 2);
+    assert_eq!(text.as_deref(), Some("Inside\nAfter"));
+
+    let mut rig = walked("set.role = \"property-page\"\nadd-behaviours = \"dialog\"");
+    let focus = vec![child(1, Role::CheckBox, &[State::Focused], None)];
+    let did = rig.answer(APP, inside(focus)).all();
+    assert_eq!(did.last().map(String::as_str), Some("say c1"), "{did:?}");
+}
+
+/// A fact that the walk does not read, as `web-block-quote` needs the attributes of a
+/// section, is asked in one request, of the controls that the rule may be about.
+#[test]
+fn a_fact_that_the_walk_does_not_read_is_asked_of_the_controls_it_may_decide() {
+    let rule = (
+        "role = \"section\"\nattributes.tag = \"blockquote\"",
+        "set.role = \"block-quote\"",
+    );
+    let module = module_with("msaa", &[rule], "").expect("rules that load");
+    let object = |number: u32, role| {
+        let ids = MsaaIds {
+            object: 100_i32.saturating_add_unsigned(number),
+            ..msaa::client(0)
+        };
+        let mut child = row(number.into(), role, "");
+        child.node = inputs::addressed(child.node, ids);
+        child
+    };
+    let nodes = vec![
+        object(6, Role::Section),
+        object(7, Role::Button),
+        object(8, Role::Section),
+    ];
+    let (_, did) = walked_with(module, nodes);
+    assert_eq!(did, ["ask 40 Read Read"]);
+}
+
+/// The focus gives a dialog's text the name that a rule gave it, in place of the one that
+/// the application says; and one of the focus's containers is a dialog by a rule also where
+/// the commit did not read its role.
+#[test]
+fn what_core_holds_keeps_in_a_dialogs_text_what_the_rules_made_of_it() {
+    let mut focus = child(1, Role::Link, &[State::Focused], None);
+    focus.node = of_app(focus.node);
+    let rule = ("uia-class-name = \"Key\"", "set.name = \"Ruled\"");
+    let (mut rig, did) = walked(&[rule], vec![focus]);
+    assert_eq!(did, ["ask 40 Read"]);
+    let did = rig.answer(APP, names(&["raw"])).all();
+    assert_eq!(did, ["ask 40 Read ReadRange"]);
+    assert_eq!(described(&mut rig, &[], 1).as_deref(), Some("Ruled"));
+
+    let mut rig = Rig::listening_with(&[APP]);
+    begins(
+        &mut rig,
+        &[("uia-class-name = \"Row\"", "add-behaviours = \"dialog\"")],
+    );
+    let mut sheet = content(2, "Row");
+    let mut reads = sheet.values.0.iter_mut();
+    let role = reads.find(|read| read.id == PropertyId::Role);
+    role.expect("it is asked").value = Err(AppFailure::TimedOut);
+    let dialog = PropertyValue::Role(Role::Dialog);
+    let dialog = telling(content(3, "Form"), PropertyId::Role, dialog);
+    let did = focused(&mut rig, vec![sheet, dialog]);
+    assert_eq!(did.last().map(String::as_str), Some("ask 40 Read Subtree"));
+    let nodes = vec![
+        child(2, Role::Pane, &[], None),
+        child(1, Role::CheckBox, &[State::Focused], Some(0)),
+    ];
+    let did = rig.answer(APP, from_window(3, part(nodes, paused(PauseWhy::Matched))));
+    assert!(!did.all().iter().any(|line| line.contains("Resume")));
 }

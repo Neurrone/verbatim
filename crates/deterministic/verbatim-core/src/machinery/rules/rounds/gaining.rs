@@ -56,7 +56,7 @@ pub(in crate::machinery) async fn lets_repeat(
     }
 }
 
-pub(super) fn in_force(cx: &Cx) -> Arc<Generation> {
+pub(in crate::machinery) fn in_force(cx: &Cx) -> Arc<Generation> {
     cx.with(false, |shared| Arc::clone(shared.core.rules.newest()))
 }
 
