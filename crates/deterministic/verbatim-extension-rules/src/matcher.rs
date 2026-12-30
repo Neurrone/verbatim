@@ -521,9 +521,9 @@ impl MatchParser<'_, '_> {
             Fact::States => ObjectFact::States(self.tests(fact, value, path)?).into(),
             Fact::Text(text) => ObjectFact::Text(text, self.tests(fact, value, path)?).into(),
             Fact::Presentation => ObjectFact::Presentation(self.one_of(fact, value, path)?).into(),
-            Fact::IsWindowContent => self
+            Fact::Flag(flag) => self
                 .yes_no(value, path)
-                .map(|_| ObjectFact::IsWindowContent.into())?,
+                .map(|_| ObjectFact::Flag(flag).into())?,
             Fact::ChildCount => ObjectFact::ChildCount(self.child_count(value, path)?).into(),
             Fact::ControlType => ObjectFact::ControlType(self.one_of(fact, value, path)?).into(),
             Fact::Supports => ObjectFact::Supports(self.tests(fact, value, path)?).into(),

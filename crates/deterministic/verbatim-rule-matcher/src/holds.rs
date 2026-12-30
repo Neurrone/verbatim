@@ -262,9 +262,7 @@ impl Holds<Subject> for ObjectFact {
                 |facts| facts.presentation.as_ref(),
                 |is| names.iter().any(|name| name == is),
             ),
-            Self::IsWindowContent => judging.yes(of, Ask::IsWindowContent, |facts| {
-                facts.is_window_content.as_ref()
-            }),
+            Self::Flag(flag) => judging.yes(of, Ask::Flag(*flag), |facts| facts.flags.get(flag)),
             Self::ChildCount(count) => judging.has_children(of, *count),
             Self::ControlType(names) => judging.told(
                 of,
@@ -298,6 +296,7 @@ impl Holds<Subject> for ObjectFact {
     fn price(&self) -> Price {
         match self {
             Self::Window(fact) => fact.price(),
+            Self::Flag(flag) => Ask::Flag(*flag).price(),
             Self::ChildCount(_) => Price::Nearby,
             Self::Supports(tests) => {
                 let patterns = tests.iter().flat_map(|test| match test {
@@ -312,7 +311,6 @@ impl Holds<Subject> for ObjectFact {
             | Self::Missing(_)
             | Self::Blank(_)
             | Self::Presentation(_)
-            | Self::IsWindowContent
             | Self::ControlType(_)
             | Self::Attribute(_) => Price::Own,
         }

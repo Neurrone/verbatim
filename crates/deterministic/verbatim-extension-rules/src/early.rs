@@ -2,9 +2,9 @@
 //! each rule is judged" in the design).
 
 use verbatim_rule_types::{
-    ClassFact, EarlyRefusal, Event, EventAction, EventFact, EventRule, EventRuleFact, Matcher,
-    MsaaEarlyFact, MsaaKind, ObjectFact, OneOrMore, Origin, RuleFact, UiaEarlyFact, UiaElementKind,
-    UiaKind, WindowFact,
+    ClassFact, ControlFlag, EarlyRefusal, Event, EventAction, EventFact, EventRule, EventRuleFact,
+    Matcher, MsaaEarlyFact, MsaaKind, ObjectFact, OneOrMore, Origin, RuleFact, UiaEarlyFact,
+    UiaElementKind, UiaKind, WindowFact,
 };
 
 /// The rule as the listener judges it, or `None` for one that Core judges: any
@@ -100,9 +100,9 @@ fn by_msaa(fact: &EventRuleFact) -> Option<MsaaEarlyFact> {
         EventRuleFact::Event(EventFact::ChildId(tests)) => {
             Some(MsaaEarlyFact::ChildId(tests.clone()))
         }
-        EventRuleFact::Control(RuleFact::Object(ObjectFact::IsWindowContent)) => {
-            Some(MsaaEarlyFact::IsWindowContent)
-        }
+        EventRuleFact::Control(RuleFact::Object(ObjectFact::Flag(
+            ControlFlag::IsWindowContent,
+        ))) => Some(MsaaEarlyFact::IsWindowContent),
         EventRuleFact::Control(_) => class(fact).map(MsaaEarlyFact::Class),
         EventRuleFact::Event(
             EventFact::Property(_) | EventFact::Activity(_) | EventFact::BlankActivity,
@@ -123,7 +123,7 @@ fn by_uia(fact: &EventRuleFact) -> Option<UiaEarlyFact> {
             | ObjectFact::States(_)
             | ObjectFact::Missing(_)
             | ObjectFact::Presentation(_)
-            | ObjectFact::IsWindowContent
+            | ObjectFact::Flag(_)
             | ObjectFact::ChildCount(_)
             | ObjectFact::ControlType(_)
             | ObjectFact::Supports(_)

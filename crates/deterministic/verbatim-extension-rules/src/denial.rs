@@ -31,7 +31,7 @@ pub(crate) fn denies_one(report: &mut Report, denied: &Value, here: &str) -> Par
 
 /// Where the facts of a child, whose table is at `path`, can hold by saying
 /// only what it is not, or `None` if they always say something that it is.
-/// `is-window-content = false` is one more way to write a `not`.
+/// A flag that is `false`, as `is-window-content` can be, is one more way to write a `not`.
 pub(crate) fn only_denied(child: &Value, path: &str) -> Option<String> {
     let mut first = None;
     for (key, value) in child.as_table()? {
@@ -50,8 +50,8 @@ pub(crate) fn only_denied(child: &Value, path: &str) -> Option<String> {
                 .zip(items(Some(value)))
                 .find_map(|(number, each)| only_denied(each, &format!("{here}[{number}]"))),
             _ => {
-                let is_content = Fact::named(key) == Some(Fact::IsWindowContent);
-                (is_content && value.as_bool() == Some(false)).then_some(here)
+                let is_flag = matches!(Fact::named(key), Some(Fact::Flag(_)));
+                (is_flag && value.as_bool() == Some(false)).then_some(here)
             }
         };
         first = first.or(Some(place?));

@@ -23,6 +23,8 @@
 //!   in `planned.rs`, whose tests fail once the model gains one.
 //! - A text of a control that a rule can name is one row of [`Text`]'s list, which
 //!   also says who has it and when.
+//! - A fact of a control, or of a focus, that is true or false is one row of
+//!   [`ControlFlag`]'s list, or [`FocusFlag`]'s, which says the same of it.
 //! - What a rule can name of a window beside its classes is one row of
 //!   [`window_facts!`], which the parser and the matcher are made from.
 //! - What the listener judges is an [`EarlyRefusal`], which can hold only facts
@@ -64,7 +66,7 @@ mod vocabulary;
 pub use applications::{Applications, EmptyName, ProgramName};
 pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
 pub use event::{Event, FocusEvent};
-pub use flags::FocusFlag;
+pub use flags::{ControlFlag, FocusFlag};
 pub use further::{FurtherFact, FurtherName, OrMissing, ToldBy};
 pub use ids::{ModuleName, RuleId};
 pub use known::{MsaaKnown, Says, UiaGives, UiaKnown};

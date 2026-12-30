@@ -120,7 +120,7 @@ fn sample(thing: Thing) -> Line {
                 Fact::ObjectId | Fact::ChildId | Fact::ChildCount => "3",
                 Fact::Supports => "\"text\"",
                 Fact::Attributes => "{ tag = \"a\" }",
-                Fact::IsWindowContent | Fact::Focus(_) => "true",
+                Fact::Flag(_) | Fact::Focus(_) => "true",
                 Fact::WindowClass
                 | Fact::RawWindowClass
                 | Fact::UnwrappedWindowClass

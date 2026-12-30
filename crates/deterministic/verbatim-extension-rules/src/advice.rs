@@ -160,7 +160,7 @@ pub(crate) fn by_one_of_identifying(is_known: impl Fn(Fact) -> bool) -> String {
     let known = Fact::all().filter(|fact| fact.row().says.is_which() && is_known(*fact));
     let names: Vec<String> = known
         .map(|fact| {
-            let is_true = if fact == Fact::IsWindowContent {
+            let is_true = if matches!(fact, Fact::Flag(_)) {
                 " = true"
             } else {
                 ""

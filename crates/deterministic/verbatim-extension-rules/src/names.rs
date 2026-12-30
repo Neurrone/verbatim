@@ -2,7 +2,8 @@
 //! and the name an author meant by a wrong one.
 
 use verbatim_rule_types::{
-    Event, FocusFlag, FurtherName, MsaaKnown, Says, Text, UiaKind, UiaKnown, Vocabulary, names,
+    ControlFlag, Event, FocusFlag, FurtherName, MsaaKnown, Says, Text, UiaKind, UiaKnown,
+    Vocabulary, names,
 };
 
 /// What one fact belongs to.
@@ -54,6 +55,18 @@ impl From<Text> for Row {
             uia: Some(text.uia_known()),
             msaa,
             says: text.says(),
+            only: None,
+        }
+    }
+}
+
+impl From<ControlFlag> for Row {
+    fn from(flag: ControlFlag) -> Self {
+        Self {
+            of: FactOf::Control,
+            uia: Some(flag.uia_known()),
+            msaa: Some(flag.msaa_known()),
+            says: flag.says(),
             only: None,
         }
     }
@@ -245,7 +258,9 @@ facts! {
         Role = "role": (Event, Focus, Which),
         States = "states": (Turn, Focus, Which),
         Presentation = "presentation": (Turn, Turn, Which),
-        IsWindowContent = "is-window-content": (Event, Event, Which),
+    }
+    [Flag: ControlFlag]
+    Control {
         ChildCount = "child-count": (Turn, Focus, Asks),
     }
     UiaControl {

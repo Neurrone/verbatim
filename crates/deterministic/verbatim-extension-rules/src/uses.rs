@@ -71,7 +71,7 @@ impl Uses for ObjectFact {
             Self::Text(text, _) | Self::Blank(text) => Fact::Text(*text),
             Self::Missing(text) => Fact::Text((*text).into()),
             Self::Presentation(_) => Fact::Presentation,
-            Self::IsWindowContent => Fact::IsWindowContent,
+            Self::Flag(flag) => Fact::Flag(*flag),
             Self::ChildCount(_) => Fact::ChildCount,
             Self::ControlType(_) => Fact::ControlType,
             Self::Attribute(_) => Fact::Attributes,

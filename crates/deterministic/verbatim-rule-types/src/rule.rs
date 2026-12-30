@@ -11,7 +11,7 @@ use verbatim_model::class::NonEmptyString;
 use verbatim_model::required::present;
 
 use crate::event::{Event, FocusEvent};
-use crate::flags::FocusFlag;
+use crate::flags::{ControlFlag, FocusFlag};
 use crate::further::FurtherFact;
 use crate::ids::RuleId;
 use crate::list::OneOrMore;
@@ -267,8 +267,8 @@ pub enum ObjectFact {
     Blank(Text),
     /// What it is there for.
     Presentation(OneOrMore<Presentation>),
-    /// It fills its window.
-    IsWindowContent,
+    /// This is true of it.
+    Flag(ControlFlag),
     /// It has exactly this many of the children [`Relative::Child`] looks
     /// at. None matches when they cannot be read.
     ChildCount(ChildCount),

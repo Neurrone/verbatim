@@ -509,7 +509,7 @@ impl Words {
                     .map(|each| Told::Attributes(Answer::Is(each)))
                     .collect()
             }
-            Ask::IsWindowContent => yes_or_no().map(Told::IsWindowContent).collect(),
+            Ask::Flag(flag) => yes_or_no().map(|is| Told::Flag(flag, is)).collect(),
             Ask::Focus(flag) => yes_or_no().map(|is| Told::Focus(flag, is)).collect(),
             Ask::Supports(pattern) => yes_or_no().map(|is| Told::Supports(pattern, is)).collect(),
             Ask::Text(text) => texts()

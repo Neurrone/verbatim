@@ -69,9 +69,9 @@ macro_rules! tells {
                     Ask::Role
                     | Ask::States
                     | Ask::Presentation
-                    | Ask::IsWindowContent
                     | Ask::ControlType
                     | Ask::Attributes
+                    | Ask::Flag(_)
                     | Ask::Focus(_)
                     | Ask::Supports(_) => {}
                 }

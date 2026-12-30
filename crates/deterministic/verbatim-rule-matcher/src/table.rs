@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use verbatim_model::{Role, StateSet};
 use verbatim_rule_types::{
-    ControlType, FocusFlag, OneStep, Pattern, Presentation, Text, window_facts,
+    ControlFlag, ControlType, FocusFlag, OneStep, Pattern, Presentation, Text, window_facts,
 };
 
 use super::question::{ControlNumber, Many, NamedBy, Price, Question, Questions, Way};
@@ -60,7 +60,10 @@ macro_rules! facts {
     (
         $($(#[doc = $doc:literal])+ $ask:ident, $field:ident: $answer:ty, $price:ident;)+
         keyed
-        $($(#[doc = $keyed_doc:literal])+ $keyed:ident($of:tt: $key:ty), $keyed_field:ident: $value:ty, $is_own:expr;)+
+        $(
+            $(#[doc = $keyed_doc:literal])+
+            $keyed:ident($of:tt: $key:ty), $keyed_field:ident: $value:ty, $is_own:expr;
+        )+
     ) => {
         /// A fact of one control.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -136,8 +139,6 @@ window_facts! { facts! { facts {
     States, states: StateSet, Own;
     /// What it is there for.
     Presentation, presentation: Presentation, Own;
-    /// Whether it fills its window.
-    IsWindowContent, is_window_content: bool, Own;
     /// UI Automation's type of it.
     ControlType, control_type: ControlType, Own;
     /// Its `IAccessible2` attributes, by their names.
@@ -145,6 +146,8 @@ window_facts! { facts! { facts {
 } keyed {
     /// One of its texts.
     Text(_: Text), texts: Option<String>, false;
+    /// Whether this is true of it.
+    Flag(flag: ControlFlag), flags: bool, flag.is_own_request();
     /// Whether this is true of it as a focus.
     Focus(flag: FocusFlag), focus_flags: bool, flag.is_own_request();
     /// Whether it offers this UI Automation pattern.
