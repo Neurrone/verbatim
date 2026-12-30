@@ -14,7 +14,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::Cached;
 use verbatim_rule_matcher::{
-    Answer, Ask, Class, Happened, Judge, KnownWindow, Outcome, Question, Table, Told,
+    Answer, Ask, Class, Happened, HeldFacts, Judge, KnownWindow, Outcome, Question, Table, Told,
 };
 use verbatim_rule_types::{
     Behaviour, ControlFlag, ControlType, Event, EventFactName, EventRule, FocusKind, MsaaKind,
@@ -23,6 +23,7 @@ use verbatim_rule_types::{
 
 use super::Generation;
 use crate::machinery::gate::{Arrived, Matched, NearWindow, RuleOn};
+use crate::machinery::reducer::ByRule;
 use crate::machinery::what::Silence;
 
 /// Where the answer comes from.
@@ -532,6 +533,23 @@ impl Generation {
             }
         }
         matched
+    }
+
+    /// The rule `on` that decided about `event` as it arrived, with what the event
+    /// brought of its control.
+    pub(in crate::machinery) fn rule_on(&self, on: RuleOn<'_>, event: &Arrived<'_>) -> ByRule {
+        let mut table: Table<(), ()> =
+            Table::new(self.build(), |()| Vec::new(), |(), ()| false, None);
+        let own = table.control(());
+        let happened = event.happened();
+        let window = (event.window(), event.program());
+        for ask in HeldFacts::ASKS {
+            let brought = |of| self.brought(window, event.cached(), of, ask);
+            if let Some(told) = happened.as_ref().and_then(brought) {
+                table.tell(own, told);
+            }
+        }
+        ByRule::new(on.module, &on.rule.id, table.held(own))
     }
 
     /// The rules on events for the program `name`, that Core judges.

@@ -10,6 +10,7 @@ use verbatim_protocol::peer::walk_answers::StopWhy;
 use verbatim_protocol::peer::{
     Backwards, NoPlace, NotRead, PeerGeneration, ProgramOf, RequestNumber, StepFailed, Unanswered,
 };
+use verbatim_rule_matcher::HeldFacts;
 use verbatim_rule_types::{ModuleName, RuleId};
 
 use super::inputs::Unopened;
@@ -25,21 +26,24 @@ use crate::machinery::links::Peer;
 use crate::machinery::queue::WaitPoint;
 use crate::machinery::what::{On, Silence};
 
-/// A rule that decided.
+/// A rule that decided, and the control that it decided about.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ByRule {
     /// Its module.
     module: ModuleName,
     /// It, by its own name.
     rule: RuleId,
+    /// The control, as far as the rule's judge held it.
+    of: HeldFacts,
 }
 
 impl ByRule {
-    /// The rule `rule` of `module`.
-    pub(in crate::machinery) fn new(module: &ModuleName, rule: &RuleId) -> Self {
+    /// The rule `rule` of `module`, about `of`.
+    pub(in crate::machinery) fn new(module: &ModuleName, rule: &RuleId, of: HeldFacts) -> Self {
         Self {
             module: module.clone(),
             rule: rule.clone(),
+            of,
         }
     }
 }
@@ -60,20 +64,34 @@ pub enum RuleSaw {
     Object,
 }
 
+/// What a rule did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ruled {
+    /// It refused an event, or the focus Core read for itself, by this.
+    Refused(RuleSaw),
+    /// It put the content of a window inside in a focus's place.
+    InnerWindow,
+    /// It left out this much of the announcement of a focus.
+    LeftOut(Silence),
+}
+
+impl std::fmt::Display for Ruled {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Refused(RuleSaw::Event) => "refused by its event",
+            Self::Refused(RuleSaw::Object) => "refused by its object",
+            Self::InnerWindow => "inner window",
+            Self::LeftOut(Silence::Everywhere) => "left out of announcement",
+            Self::LeftOut(Silence::InSpeech) => "left out of speech",
+        })
+    }
+}
+
 /// A decision of the reducer's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// A rule refused an event, or the focus Core read for itself.
-    RefusedByRule {
-        /// The rule.
-        by: ByRule,
-        /// What it refused by.
-        saw: RuleSaw,
-    },
-    /// This rule put the content of a window inside in a focus's place.
-    InnerWindowByRule(ByRule),
-    /// This rule left out this much of the announcement of a focus.
-    LeftOutByRule(ByRule, Silence),
+    /// This rule did this.
+    ByRule(ByRule, Ruled),
     /// The rules' request on a focus had no answer, so: those still open did
     /// nothing.
     RulesUnjudged(Unanswered),
@@ -235,10 +253,7 @@ pub enum Severity {
 impl Decision {
     /// That the rule `by` refused a focus or a change by what was read of its object.
     pub(in crate::machinery) const fn by_object(by: ByRule) -> Self {
-        Self::RefusedByRule {
-            by,
-            saw: RuleSaw::Object,
-        }
+        Self::ByRule(by, Ruled::Refused(RuleSaw::Object))
     }
 
     /// Whether a focus, a foreground or a menu that did not join for this leaves a later
@@ -251,11 +266,7 @@ impl Decision {
         }
         matches!(
             self,
-            Self::Repeat
-                | Self::RefusedByRule {
-                    saw: RuleSaw::Event,
-                    ..
-                }
+            Self::Repeat | Self::ByRule(_, Ruled::Refused(RuleSaw::Event))
         )
     }
 
@@ -284,9 +295,7 @@ impl Decision {
             | Self::Refused(Refusal::Unread(_) | Refusal::Due | Refusal::Hung)
             | Self::Dropped(Dropped::Unread | Dropped::ReaderBroke | Dropped::ReaderEnded)
             | Self::NeverEndingAncestry { .. } => Severity::DebugWarning,
-            Self::RefusedByRule { .. }
-            | Self::InnerWindowByRule(_)
-            | Self::LeftOutByRule(..)
+            Self::ByRule(..)
             | Self::Entry { .. }
             | Self::Runs { .. }
             | Self::Joined(_)

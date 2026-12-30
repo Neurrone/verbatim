@@ -10,7 +10,7 @@ use crate::features::announcement::Presented;
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::object::{self, Described};
-use crate::machinery::reducer::Decision;
+use crate::machinery::reducer::{Decision, Ruled};
 use crate::machinery::rules::rounds::silenced;
 use crate::machinery::what::{Announce, Carried, Gained, On};
 use crate::objects::behaviours::{Behaviours, Judged};
@@ -58,7 +58,7 @@ pub(super) async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit
         return Ran::Stale;
     };
     if let Some((by, silence)) = silenced {
-        cx.note(Decision::LeftOutByRule(by, silence));
+        cx.note(Decision::ByRule(by, Ruled::LeftOut(silence)));
     }
     let Lent {
         gained,

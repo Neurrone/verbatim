@@ -25,8 +25,8 @@ use verbatim_protocol::peer::{
     Cached, Identity, IdentityKey, NodeApi, NodeRef, NodeWindow, UiaEvent,
 };
 use verbatim_rule_matcher::{
-    Answer, Ask, Class, ControlNumber, Happened, Judge, KnownWindow, Many, NamedChild, Outcome,
-    Question, Questions, Table, Told,
+    Answer, Ask, Class, ControlNumber, Happened, HeldFacts, Judge, KnownWindow, Many, NamedChild,
+    Outcome, Question, Questions, Table, Told,
 };
 use verbatim_rule_types::{
     ControlFlag, ControlType, EarlyRefusal, FocusFlag, FocusKind, ForPrograms, MsaaKind, Origin,
@@ -678,7 +678,7 @@ impl<'a> Rounds<'a> {
                     }
                 };
                 match judged {
-                    Outcome::Matched(()) => return Some(rule.name()),
+                    Outcome::Matched(()) => return Some(self.by_rule(rule)),
                     Outcome::Not | Outcome::OverLimit => {}
                     Outcome::Open(asked) => add(asked),
                 }
@@ -701,25 +701,42 @@ impl<'a> Rounds<'a> {
             let Question::Fact(of, ask) = question else {
                 continue;
             };
-            let (window, cached, raw) = match &self.brought {
-                Brought::Read { facts, raw } => {
-                    let window = facts.map_or(NearWindow::NotFound, NearWindow::Of);
-                    (window, None, raw.as_ref())
-                }
-                Brought::Change { window, cached } => (*window, Some(*cached), None),
-            };
-            let window = (window, self.program);
             if of == self.own
-                && let Some(told) = self
-                    .by
-                    .brought(window, cached, &self.happened, ask)
-                    .or_else(|| self.of_raw(raw?, ask))
+                && let Some(told) = self.brought(ask)
             {
                 self.table.tell(of, told);
                 is_told = true;
             }
         }
         is_told
+    }
+
+    /// What the event or the one read brought of the object answers `ask`, if it does.
+    fn brought(&self, ask: Ask) -> Option<Told> {
+        let (window, cached, raw) = match &self.brought {
+            Brought::Read { facts, raw } => {
+                let window = facts.map_or(NearWindow::NotFound, NearWindow::Of);
+                (window, None, raw.as_ref())
+            }
+            Brought::Change { window, cached } => (*window, Some(*cached), None),
+        };
+        let window = (window, self.program);
+        let told = self.by.brought(window, cached, &self.happened, ask);
+        told.or_else(|| self.of_raw(raw?, ask))
+    }
+
+    /// `rule`, which decided about the object.
+    fn by_rule(&mut self, rule: &Trying<'_>) -> ByRule {
+        for ask in HeldFacts::ASKS {
+            if let Some(told) = self.brought(ask) {
+                self.table.tell(self.own, told);
+            }
+        }
+        let of = self.table.held(self.own);
+        match rule {
+            Trying::Core(on) => ByRule::new(on.module, &on.rule.id, of),
+            Trying::Listener(each) => ByRule::new(&each.rule.module, &each.rule.id, of),
+        }
     }
 
     /// Asks the controls met what is asked of each, and keeps what they told:
@@ -961,14 +978,4 @@ fn told(event: &Event<On>, identity: Option<&Identity>) -> Option<Happened> {
         Changed::States(StateBy::ExpandState) => Property::ExpandState,
         Changed::Suggestions => return None,
     }))
-}
-
-impl Trying<'_> {
-    /// Which it is.
-    fn name(&self) -> ByRule {
-        match self {
-            Self::Core(on) => (*on).into(),
-            Self::Listener(each) => ByRule::new(&each.rule.module, &each.rule.id),
-        }
-    }
 }

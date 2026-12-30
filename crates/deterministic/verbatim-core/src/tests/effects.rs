@@ -570,21 +570,7 @@ fn applied(asked: SynthRequest) -> (String, Wanted) {
 pub(super) fn decision(names: &Names, last: RequestNumber, decision: &Decision) -> String {
     let request = |of: &RequestNumber| names.request(*of, last);
     match decision {
-        Decision::RefusedByRule { by, saw } => {
-            let saw = match saw {
-                crate::machinery::reducer::RuleSaw::Event => "event",
-                crate::machinery::reducer::RuleSaw::Object => "object",
-            };
-            format!("by {by}: refused by its {saw}")
-        }
-        Decision::LeftOutByRule(by, silence) => {
-            let of = match silence {
-                crate::machinery::what::Silence::Everywhere => "announcement",
-                crate::machinery::what::Silence::InSpeech => "speech",
-            };
-            format!("by {by}: left out of {of}")
-        }
-        Decision::InnerWindowByRule(by) => format!("by {by}: inner window"),
+        Decision::ByRule(by, did) => format!("by {by}: {did}"),
         Decision::Late(of) => format!("late {}", request(of)),
         Decision::Malformed(by, why) => format!("malformed {} {why:?}", names.child(*by)),
         Decision::Untaken(of) => format!("untaken {}", request(of)),

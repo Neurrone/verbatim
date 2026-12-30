@@ -24,7 +24,7 @@ use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::last_focus::{
     CaretTarget, FoundBy, Joining, MenuStart, MsaaFocus, QueuedObject, Swapped, SwappedRead,
 };
-use crate::machinery::reducer::{ByRule, Decision, NoObject, Refusal};
+use crate::machinery::reducer::{ByRule, Decision, NoObject, Refusal, Ruled};
 use crate::machinery::rules::Generation;
 use crate::machinery::rules::rounds::{FocusRounds, Tried, Unrefused};
 use crate::machinery::thing::Thing;
@@ -308,12 +308,11 @@ async fn inner_content(
             return None;
         }
     };
+    cx.note(Decision::ByRule(rule, Ruled::InnerWindow));
     let found = content.identity.as_ref().and_then(Identity::event_ids);
     if found.is_some_and(|ids| ids.child != CHILDID_SELF) {
-        cx.note(Decision::InnerWindowByRule(rule));
         return Some(Inner::Item);
     }
-    cx.note(Decision::InnerWindowByRule(rule));
     Some(Inner::InPlace(Box::new(Content {
         facts,
         object: content,

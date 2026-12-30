@@ -69,9 +69,10 @@ fn changed(
     read: PropertyReads,
 ) -> Vec<String> {
     let mut tell = fixtures::uia(fixtures::changed(property), 7);
-    let class = PropertyValue::Text("Key".to_owned());
-    let brought = PropertyReads(vec![inputs::has(PropertyId::ClassName, class)]);
-    tell.cached = Cached::new(brought).expect("a class name");
+    let text = |id, text: &str| inputs::has(id, PropertyValue::Text(text.to_owned()));
+    let brought = [(PropertyId::ClassName, "Key"), (PropertyId::Name, "Pear")];
+    let brought = brought.map(|(id, is)| text(id, is));
+    tell.cached = Cached::new(PropertyReads(brought.into())).expect("two texts");
     let tell = ReaderOutpostTell::Uia(tell);
     rig.followed(APP, watch, tell).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [READ]);
@@ -542,6 +543,62 @@ fn a_silent_focus_says_only_what_is_above_it() {
             assert_eq!(inputs::reacted(&mut rig), gained, "{kind:?} {log}");
         }
     }
+}
+
+/// The control of the last decision of a rule, as the log names it.
+fn named_in_log(rig: &mut Rig) -> String {
+    let by = rig.decisions.iter().rev().find_map(|decision| {
+        let line = format!("{decision:?}");
+        let (_, of) = line.split_once("HeldFacts { ")?;
+        of.split_once(" }").map(|(of, _)| of.to_owned())
+    });
+    rig.decided();
+    by.expect("a rule decided")
+}
+
+/// The log names the control as far as the judge of the rule held it, whatever the rule
+/// asked of it, and what no one read is left out: what the event brought of one refused
+/// as it arrived, what the event and the change's own read gave of one refused at its
+/// turn, and all of one kept silent.
+#[test]
+fn the_log_names_the_control_of_a_rule() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let on =
+        "backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\nwindow-class = \"RAIL_WINDOW\"";
+    let rules = begin_module(&mut rig, refusal("\"any\"", on, Origin::Installed));
+    rig.decided();
+    let mut tell = fixtures::focus(7);
+    for (id, value) in [
+        (PropertyId::Role, PropertyValue::Role(Role::Button)),
+        (PropertyId::Name, PropertyValue::Text("Pear".to_owned())),
+    ] {
+        tell.cached = fixtures::recached(&tell.cached, id, Ok(Some(value)));
+    }
+    let tell = Box::new(ListenerTell::UiaFocus(tell));
+    rig.tells(FromListener::Event { rules, tell }).nothing();
+    let brought = named_in_log(&mut rig);
+    assert_eq!(brought, "role: Is(Button), name: Is(Some(\"Pear\"))");
+
+    let (mut rig, watch) = focused("kind = \"state-change\"\nuia-class-name = \"Key\"");
+    let states = PropertyValue::States(StateSet::new().with(State::Expanded));
+    let read = answers::<StatesRead>([
+        inputs::has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+        inputs::has(PropertyId::States, states),
+    ]);
+    changed(&mut rig, watch, PropertyId::States, read);
+    let read = named_in_log(&mut rig);
+    assert_eq!(
+        read,
+        "role: Is(Button), states: Is([Expanded]), name: Is(Some(\"Pear\"))"
+    );
+
+    let (mut rig, _) = moves(EventKind::MsaaFocus, Role::Button, &[("silent", "")]);
+    let whole = named_in_log(&mut rig);
+    assert!(
+        whole.starts_with("role: Is(Button), states: Is(["),
+        "{whole}"
+    );
+    assert!(whole.ends_with("name: Is(Some(\"Bold\"))"), "{whole}");
 }
 
 /// A dialog's own text is not asked for where the dialog, as the focus, is silent.

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::property::Attribute;
-use verbatim_model::{Role, StateSet};
+use verbatim_model::{Role, State, StateSet};
 use verbatim_rule_types::{
     ControlFlag, ControlType, FocusFlag, OneStep, Pattern, Presentation, Text, window_facts,
 };
@@ -154,6 +154,41 @@ window_facts! { facts! { facts {
     /// Whether it offers this UI Automation pattern.
     Supports(pattern: Pattern), supports: bool, pattern.is_on_demand();
 } } }
+
+/// What a control says it is, as far as a table holds it, for the log. `None` is what no
+/// one told the table; any of the three may be told without the others.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct HeldFacts {
+    role: Option<Answer<Role>>,
+    states: Option<Answer<StateSet>>,
+    name: Option<Answer<Option<String>>>,
+}
+
+impl HeldFacts {
+    /// What it is asked, where that costs no read.
+    pub const ASKS: [Ask; 3] = [Ask::Role, Ask::States, Ask::Text(Text::Name)];
+}
+
+/// What is held alone, the states by their names.
+impl std::fmt::Debug for HeldFacts {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut held = formatter.debug_struct("HeldFacts");
+        if let Some(role) = &self.role {
+            held.field("role", role);
+        }
+        if let Some(states) = &self.states {
+            let states = match states {
+                Answer::Is(states) => Answer::Is(states.iter().collect::<Vec<State>>()),
+                Answer::Unreadable => Answer::Unreadable,
+            };
+            held.field("states", &states);
+        }
+        if let Some(name) = &self.name {
+            held.field("name", name);
+        }
+        held.finish()
+    }
+}
 
 /// How a list of controls ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -335,6 +370,17 @@ impl<I, K: Ord> Table<I, K> {
     #[must_use]
     pub fn identity(&self, of: ControlNumber) -> Option<&I> {
         self.identities.get(of.0)
+    }
+
+    /// What the control says it is, as far as it was told.
+    #[must_use]
+    pub fn held(&self, of: ControlNumber) -> HeldFacts {
+        let facts = self.known.facts(of);
+        HeldFacts {
+            role: facts.role,
+            states: facts.states,
+            name: facts.texts.get(&Text::Name).cloned(),
+        }
     }
 
     /// The number of a control, or window, to judge rules for. All that are

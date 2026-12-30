@@ -23,7 +23,7 @@ use super::acceptance::{
     Acceptance, Background, Requested, WhyNot, accept_from_gone, should_accept,
 };
 use super::named::Named;
-use super::reducer::{ByRule, Decision, Defect, Dropped, Refusal, RuleSaw};
+use super::reducer::{Decision, Defect, Dropped, Refusal, RuleSaw, Ruled};
 use super::rules::{AtArrival, Generation};
 use super::work::WindowRead;
 
@@ -287,12 +287,6 @@ pub(in crate::machinery) struct RuleOn<'a> {
     pub(in crate::machinery) rule: &'a Rule<EventRule>,
 }
 
-impl From<RuleOn<'_>> for ByRule {
-    fn from(on: RuleOn<'_>) -> Self {
-        Self::new(on.module, &on.rule.id)
-    }
-}
-
 /// An event that no rule refused. Made only by [`rules`].
 #[derive(Debug)]
 pub(in crate::machinery) struct Passed<'a> {
@@ -308,10 +302,8 @@ pub(in crate::machinery) fn rules<'a>(
 ) -> Result<Passed<'a>, Decision> {
     let matched = by.on_arrival(&event);
     if let Some(rule) = matched.refuses {
-        return Err(Decision::RefusedByRule {
-            by: rule.into(),
-            saw: RuleSaw::Event,
-        });
+        let rule = by.rule_on(rule, &event);
+        return Err(Decision::ByRule(rule, Ruled::Refused(RuleSaw::Event)));
     }
     Ok(Passed { event, matched })
 }
