@@ -89,7 +89,17 @@ NVDA goes through the children in order and takes the first that is focused or s
 
 Verbatim: `active-child` asks the list which child has the focus, then which is selected, and takes an answer that is a child of the list and itself says that it is focused or selected. Only then does it go through the children, as NVDA does.
 
-What users hear: in a list where several rows can be selected, with a selected row above the focused one, Verbatim says the focused row and NVDA the selected one above it. Elsewhere both say the same row. By source: not heard yet.
+What users hear: in a list where several rows can be selected, with a selected row above the focused one, Verbatim says the focused row and NVDA the selected one above it. Where the list names no focused child that is right, and the focused row is above a selected one, Verbatim says the selected row and NVDA the focused one. Elsewhere both say the same row. By source: not heard yet.
+
+**Pending** (Claude, 2026-12-30).
+
+### A window, a menu or a focus read by NVDA itself that gives its focus away
+
+NVDA hands on every `gainFocus` (`focusRedirect`, `eventHandler.py` 329 to 332), and makes one of a window that comes to the front (`IAccessibleHandler/internalWinEventHandler.py` 36, queued by `processForegroundWinEvent`) and of a menu that opens (`processMenuStartWinEvent`). A focus it reads itself, at its start, after a menu and on the return from the secure desktop, it hands on twice: as it reads it (`objectWithFocus`, `NVDAObjects/__init__.py` 351 to 368), before its tests of it and as its last queued focus, and again as the event runs.
+
+Verbatim: `redirect-focus` is for `kind = "focus"` alone, and hands a focus on once however it was found. The tests of a focus, and the last queued focus, are of the control that reported it.
+
+What users hear: when a window of Qt 4 whose content holds one control comes to the front, NVDA says that control, and Verbatim the pane around it until the control's own focus comes. If the focus is on such a pane around a list as the reader starts, NVDA says the list's item and Verbatim the list. By source: not heard yet.
 
 **Pending** (Claude, 2026-12-30).
 
