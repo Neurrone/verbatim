@@ -3,7 +3,7 @@
 //! whatever other rules make of its source.
 //!
 //! A control of a program with no rule on controls costs a look at its modules, and one
-//! that its own read rules out of every rule costs their judging: neither costs a request.
+//! that its own read rules out of every rule costs their ruling: neither costs a request.
 //! A request that fails leaves the rules it was for undone, and those that matched before
 //! it stand. Rules begun later apply from the control's next read.
 
@@ -328,7 +328,7 @@ pub(in crate::machinery) async fn gained<K>(
     let below = focus.node().cloned();
     let mut of_focus = OnControl {
         control: focus.control(),
-        judging: Rounds::of_focus(cx, &by, &focus).map(Judging::begun),
+        ruling: Rounds::of_focus(cx, &by, &focus).map(Ruling::begun),
     };
     let entered = above.into_iter().map(|(control, kept)| {
         let node = node(&kept);
@@ -336,25 +336,22 @@ pub(in crate::machinery) async fn gained<K>(
     });
     let mut entered: Vec<_> = entered.collect();
     let silences = [Silence::Everywhere, Silence::InSpeech];
-    let beside = of_focus.judging.iter().flat_map(|judging| {
-        let tried = silences.map(|silence| judging.rounds.tried(Wanted::Silence(silence)));
+    let beside = of_focus.ruling.iter().flat_map(|ruling| {
+        let tried = silences.map(|silence| ruling.rounds.tried(Wanted::Silence(silence)));
         tried.into_iter().flatten()
     });
     let beside: Vec<_> = beside.collect();
     judge_all(cx, (&mut of_focus, &*beside), &mut entered, below).await?;
     let mut silenced = None;
     let mut corrections = Corrections::none();
-    if let Some(mut judging) = of_focus.judging {
+    if let Some(mut ruling) = of_focus.ruling {
         for silence in silences {
             if silenced.is_none() {
-                let by = judging
-                    .rounds
-                    .matching(cx, Wanted::Silence(silence))
-                    .await?;
+                let by = ruling.rounds.matching(cx, Wanted::Silence(silence)).await?;
                 silenced = by.map(|by| (by, silence));
             }
         }
-        corrections = judging.corrections;
+        corrections = ruling.corrections;
     }
     let entered = entered.into_iter().map(|(on, kept)| (on.ruled(), kept));
     Ok(Gained {
@@ -374,19 +371,19 @@ pub(in crate::machinery) struct Gained<K> {
     pub(in crate::machinery) silenced: Option<(ByRule, Silence)>,
 }
 
-/// A control with the judging of it, `None` where no rule is for it.
+/// A control with the ruling on it, `None` where no rule is for it.
 struct OnControl<'a, C> {
     control: C,
-    judging: Option<Judging<'a>>,
+    ruling: Option<Ruling<'a>>,
 }
 
 /// The rules on one control, with what those that match so far make of it.
-struct Judging<'a> {
+struct Ruling<'a> {
     rounds: Rounds<'a>,
     corrections: Corrections,
 }
 
-impl<'a> Judging<'a> {
+impl<'a> Ruling<'a> {
     const fn begun(rounds: Rounds<'a>) -> Self {
         Self {
             rounds,
@@ -402,13 +399,13 @@ impl<'a> OnControl<'a, Control> {
         let program = control.window().program.name();
         let is_ruled = by.control_rules(program).next().is_some();
         let rounds = is_ruled.then(|| Rounds::of_control(cx, by, &control, FocusKind::Focus, node));
-        let judging = rounds.flatten().map(Judging::begun);
-        Self { control, judging }
+        let ruling = rounds.flatten().map(Ruling::begun);
+        Self { control, ruling }
     }
 
     /// The control with what was made of it.
     fn ruled(self) -> RuledControl {
-        let made = self.judging.map(|judging| judging.corrections);
+        let made = self.ruling.map(|ruling| ruling.corrections);
         RuledControl {
             control: self.control,
             corrections: made.unwrap_or_else(Corrections::none),
@@ -426,10 +423,10 @@ impl<'a, C: Borrow<Control>> OnControl<'a, C> {
             NodeApi::Msaa | NodeApi::Ia2 => Backend::Msaa,
             NodeApi::Window => return None,
         };
-        let Judging {
+        let Ruling {
             rounds,
             corrections,
-        } = self.judging.as_mut()?;
+        } = self.ruling.as_mut()?;
         let (made, open) = rounds.corrected(backend);
         *corrections = made;
         Some((rounds, open))

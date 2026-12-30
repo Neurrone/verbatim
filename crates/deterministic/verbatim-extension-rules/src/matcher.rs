@@ -436,7 +436,7 @@ impl MatchParser<'_, '_> {
         let by = match &self.subject {
             Subject::Event(Ok(does)) => format!("`{}`", does.name()),
             Subject::Control => RuleKind::Control.a_rule().to_owned(),
-            Subject::Event(Err(_)) | Subject::Window(_) => return Ok(()),
+            Subject::Event(Err(Refused { .. })) | Subject::Window(_) => return Ok(()),
         };
         for moment in &self.moments {
             if let Some(why) = moment.lacks(used) {
