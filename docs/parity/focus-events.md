@@ -61,7 +61,7 @@ Verbatim: a rule's `refuse` is judged first, as the event it refuses never happe
 
 What users hear: nothing of the refused control in either. If another control's focus was gathered just before it, Verbatim says that control and NVDA says nothing. No program has been seen to send the two in that order.
 
-**Pending** (Claude, 2026-12-30).
+**Approved** (Dickson, 2026-12-30).
 
 ### While a focus is pending
 
