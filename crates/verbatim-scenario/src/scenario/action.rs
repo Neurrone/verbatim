@@ -76,7 +76,8 @@ macro_rules! actions {
 
 actions! {
     |rest, fixtures|
-    /// `press`: the combinations, back to back.
+    /// `press`: the combinations one after another, none waiting for what the reader
+    /// does of the one before.
     Press(Vec<Keys>) "press" => {
         let keys = rest.split(' ').map(Keys::parse);
         keys.collect::<Result<_, _>>().map(Self::Press)

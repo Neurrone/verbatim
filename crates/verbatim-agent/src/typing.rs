@@ -47,20 +47,32 @@ struct Stroke {
 /// `first + 1`, and so on. Returns the last character's number.
 pub fn type_text(text: &str, first: u64) -> io::Result<u64> {
     let layout = foreground_layout();
+    let characters = strokes_in(text, layout)?;
+    send(&characters, first, layout)?;
+    Ok(first + characters.len() as u64 - 1)
+}
+
+/// Whether [`type_text`] would type `text` now.
+///
+/// # Errors
+///
+/// Returns the error that it would, for the first character that cannot be typed.
+pub fn can_type(text: &str) -> io::Result<()> {
+    strokes_in(text, foreground_layout()).map(drop)
+}
+
+/// The key transitions of each of `text`'s characters in `layout`, or the error for
+/// the first that it cannot type.
+fn strokes_in(text: &str, layout: HKL) -> io::Result<Vec<Vec<Stroke>>> {
     let scan = |unit| {
         // SAFETY: a plain lookup taking a UTF-16 code unit and a layout
         // handle; an unknown layout makes it report no key.
         unsafe { VkKeyScanExW(unit, layout) }
     };
-    let mut characters = Vec::new();
-    for character in text.chars() {
-        characters.push(
-            strokes_for(&character.to_string(), scan)
-                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?,
-        );
-    }
-    send(&characters, first, layout)?;
-    Ok(first + characters.len() as u64 - 1)
+    text.chars()
+        .map(|character| strokes_for(&character.to_string(), scan))
+        .collect::<Result<_, _>>()
+        .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
 }
 
 /// The keyboard layout of the foreground window's thread, which is the

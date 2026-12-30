@@ -371,23 +371,21 @@ fn session_info_over_the_wire() {
 }
 
 /// A line break is a named key, never typed text, so the request fails
-/// before any key is sent; nothing reaches the desktop the test runs on.
+/// before any key is sent, asked first or not; nothing reaches the desktop the test
+/// runs on.
 #[test]
 fn type_text_refuses_text_it_cannot_type_over_the_wire() {
     let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-h");
     let mut client = TestClient::connect(addr);
     client.hello();
-    let frame = client.request(Request::TypeText {
-        text: "echo\n".to_owned(),
-    });
+    let text = "echo\n".to_owned();
+    let can = client.request(Request::CanType { text: text.clone() });
+    let typed = client.request(Request::TypeText { text });
     let message = "'\\n' is a control character; send named keys with SendKeys";
-    assert_eq!(
-        frame,
-        Frame::Error {
-            to: 2,
-            message: message.to_owned(),
-        }
-    );
+    for (to, frame) in [(2, can), (3, typed)] {
+        let message = message.to_owned();
+        assert_eq!(frame, Frame::Error { to, message });
+    }
 }
 
 #[test]

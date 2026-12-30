@@ -67,23 +67,38 @@ impl ScenarioRun {
         down.iter().rev().filter_map(problem).collect()
     }
 
-    /// Types `text` as real key presses through the agent's `TypeText`,
-    /// each character mapped to its key and shift state in the foreground
-    /// window's keyboard layout, and numbered like a key stroke. Every
-    /// utterance heard so far must have been asserted first.
+    /// Notes on the timeline that `text` is typed, each character by
+    /// [`Self::type_character`], once the agent has said that all of it can be.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails, including when a character
-    /// cannot be typed, in which case nothing was typed.
+    /// cannot be typed in the foreground window's keyboard layout.
     ///
     /// # Panics
     ///
     /// Panics if the speech connection has failed.
-    pub fn type_text(&mut self, text: &str) -> io::Result<()> {
+    pub(crate) fn start_typing(&mut self, text: &str) -> io::Result<()> {
+        self.agent.can_type(text)?;
         self.speech.collect_arrived();
         self.timeline.push_text(text);
-        self.last_input = Some(self.agent.type_text(text)?);
+        Ok(())
+    }
+
+    /// Types one character as real key presses through the agent's `TypeText`,
+    /// mapped to its key and shift state in the foreground window's keyboard
+    /// layout, and numbered like a key stroke.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the speech connection has failed.
+    pub(crate) fn type_character(&mut self, character: char) -> io::Result<()> {
+        self.speech.collect_arrived();
+        self.last_input = Some(self.agent.type_text(character.encode_utf8(&mut [0; 4]))?);
         Ok(())
     }
 

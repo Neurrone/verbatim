@@ -314,20 +314,16 @@ impl scenario_file::Reader for Stepped<'_> {
     /// or, now and then, not at all (`keyboardHandler.py`,
     /// `KeyboardInputGesture.send`). A gesture with NVDA's own key is passed
     /// on to nobody.
-    fn press(&mut self, scenario: &mut ScenarioRun, keys: &[Keys]) -> io::Result<()> {
-        for combination in keys {
-            let pressed = combination.pressed();
-            if combination.count() == 1 || combination.is_gesture() {
-                scenario.send_keys(&[&pressed])?;
-                continue;
-            }
-            self.nvda.take_arrived()?;
-            let from = self.nvda.log.0.len();
-            scenario.hold_keys(&pressed)?;
-            self.nvda.passed_on(from)?;
-            scenario.release_keys(&pressed)?;
+    fn press(&mut self, scenario: &mut ScenarioRun, keys: &Keys) -> io::Result<()> {
+        let pressed = keys.pressed();
+        if keys.count() == 1 || keys.is_gesture() {
+            return scenario.send_keys(&[&pressed]);
         }
-        Ok(())
+        self.nvda.take_arrived()?;
+        let from = self.nvda.log.0.len();
+        scenario.hold_keys(&pressed)?;
+        self.nvda.passed_on(from)?;
+        scenario.release_keys(&pressed)
     }
 }
 

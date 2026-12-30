@@ -11,7 +11,7 @@ use super::window::WindowCondition;
 /// fail at the start instead of at the first message one of them cannot read.
 /// Raise it by one with any change to a message: one added, removed or
 /// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 56;
+pub const AGENT_PROTOCOL_VERSION: u32 = 57;
 
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -597,6 +597,14 @@ pub enum Request {
     ReleaseKey {
         /// The key's name, as it was pressed.
         key: String,
+    },
+    /// Asks whether [`Request::TypeText`] would type `text`, which a caller that types
+    /// it a character at a time asks before the first. Types nothing. Answered by
+    /// [`ReplyPayload::Done`](super::reply::ReplyPayload::Done), or by the error that
+    /// the typing would fail with.
+    CanType {
+        /// The text to type.
+        text: String,
     },
     /// Types `text` as real key presses with `SendInput`: each character is
     /// mapped to its virtual key and Shift, Control, and Alt state in the

@@ -74,6 +74,27 @@ impl AgentClient {
         }
     }
 
+    /// Asks whether `text` can be typed whole in the foreground window's keyboard
+    /// layout, and types nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the first character that cannot be, or if the request
+    /// fails.
+    pub fn can_type(&mut self, text: &str) -> io::Result<()> {
+        match self.request(Request::CanType {
+            text: text.to_owned(),
+        })? {
+            Frame::Reply {
+                payload: ReplyPayload::Done,
+                ..
+            } => Ok(()),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("CanType", &other))
+            }
+        }
+    }
+
     /// Types `text` on the agent's machine as real key presses, each character mapped
     /// to its key and shift state in the foreground window's keyboard
     /// layout and numbered for the harness's barrier. Returns the last

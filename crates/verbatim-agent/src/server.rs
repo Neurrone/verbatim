@@ -20,7 +20,7 @@ use verbatim_model::pids::IGNORE_PIDS_ENV;
 use crate::protocol::{AGENT_PROTOCOL_VERSION, ReplyPayload, Request};
 use crate::{
     desktop, diagnostics, events, evidence, files, jobs, keys, notepad, process, runner_load,
-    scenario_windows, session, terminals, wait_chain,
+    scenario_windows, session, terminals, typing, wait_chain,
 };
 pub use connection::serve;
 use connection::{Connection, Dispatched};
@@ -287,6 +287,7 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
         Request::SendKeys { keys } => send_keys(&keys),
         Request::PressKey { key } => key_transition(&mut connection.held, &key, false),
         Request::ReleaseKey { key } => key_transition(&mut connection.held, &key, true),
+        Request::CanType { text } => typing::can_type(&text).map(|()| ReplyPayload::Done),
         Request::TypeText { text } => type_text(&text),
         Request::RepeatKey {
             key,

@@ -185,7 +185,7 @@ impl ScenarioRun {
             Ok(())
         } else {
             Err(io::Error::other(format!(
-                "no window of {image} came in front within {WINDOW_TIMEOUT:?}, so no input was sent: {:?}",
+                "no window of {image} came in front within {WINDOW_TIMEOUT:?}, so nothing more was sent: {:?}",
                 desktop.foreground
             )))
         }
