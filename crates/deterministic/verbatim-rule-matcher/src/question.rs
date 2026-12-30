@@ -63,7 +63,7 @@ pub enum Many {
 pub(super) enum Price {
     /// A fact of the control itself.
     Own,
-    /// Another control, or a fact that is a request of its own.
+    /// Another control, or a fact read on demand.
     Nearby,
     /// The program's version, whose file is opened.
     Version,
@@ -72,9 +72,9 @@ pub(super) enum Price {
 impl Price {
     pub(super) const ALL: [Self; 3] = [Self::Own, Self::Nearby, Self::Version];
 
-    /// That of a fact of the control, by whether it is a request of its own.
-    pub(super) const fn of(is_own_request: bool) -> Self {
-        if is_own_request {
+    /// That of a fact of the control, by whether it is read on demand.
+    pub(super) const fn of(is_on_demand: bool) -> Self {
+        if is_on_demand {
             Self::Nearby
         } else {
             Self::Own

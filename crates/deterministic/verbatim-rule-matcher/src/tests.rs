@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use verbatim_model::objects::objid;
 use verbatim_model::{Backend, ProgramVersion, Role, State};
 use verbatim_rule_types::{
-    ChildCount, MsaaKind, OneStep, Property, SpokenText, Text, UiaPlainKind,
+    ChildCount, ControlFlag, FocusFlag, MsaaKind, OneStep, Property, SpokenText, Text, UiaPlainKind,
 };
 
 use super::*;
@@ -368,6 +368,21 @@ fn on_focus(table: &Table, matched: &str, action: &str) -> Outcome<Option<Contro
     let module = module("event-rules", "backend = \"msaa\"", &matched, action);
     let rule = &module.event_rules.first().unwrap().rule;
     Judge::new(table, Origin::BuiltIn).event(OWN, rule, &FOCUS)
+}
+
+#[test]
+fn only_a_flag_read_on_demand_waits_for_the_other_facts() {
+    let rule = "role = \"list\"\nis-window-content = true\nfocus-inside = true";
+    let mut table = table();
+    let content = ControlFlag::IsWindowContent;
+    let inside = FocusFlag::FocusInside;
+    let asked = |table: &Table| asks(on_focus(table, rule, "event = \"refuse\""));
+    let first = [Ask::Role, Ask::Flag(content)].map(|ask| Question::Fact(OWN, ask));
+    assert_eq!(asked(&table), first.into());
+    table.tell(OWN, role(Role::List));
+    table.tell(OWN, Told::Flag(content, Answer::Is(true)));
+    let last = Question::Fact(OWN, Ask::Focus(inside));
+    assert_eq!(asked(&table), [last].into());
 }
 
 #[test]

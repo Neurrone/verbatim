@@ -1,14 +1,14 @@
 //! The facts of a control, and of a focus, that are true or false, each one row.
 
-use crate::known::{MsaaKnown, Request, Says, UiaKnown};
+use crate::known::{MsaaKnown, Says, UiaKnown};
 
 /// Makes [`ControlFlag`] and [`FocusFlag`]. A flag of a control that one interface
 /// alone has needs a new group.
 macro_rules! flags {
     (
         Control { $($control:ident = $control_name:literal:
-            $uia_known:ident, $msaa_known:ident, $control_says:ident, $control_request:ident;)+ }
-        Focus { $($focus:ident = $focus_name:literal: $focus_says:ident, $focus_request:ident;)+ }
+            $uia_known:ident, $msaa_known:ident, $control_says:ident;)+ }
+        Focus { $($focus:ident = $focus_name:literal: $focus_says:ident;)+ }
     ) => {
         crate::names! {
             /// A fact of a control that is true or false, in both interfaces.
@@ -38,13 +38,6 @@ macro_rules! flags {
             pub const fn says(self) -> Says {
                 match self { $(Self::$control => Says::$control_says,)+ }
             }
-
-            /// Whether asking for it is a request of its own, which the control's
-            /// other facts do not come with.
-            #[must_use]
-            pub const fn is_own_request(self) -> bool {
-                match self { $(Self::$control => Request::$control_request.is_own(),)+ }
-            }
         }
 
         impl FocusFlag {
@@ -53,33 +46,28 @@ macro_rules! flags {
             pub const fn says(self) -> Says {
                 match self { $(Self::$focus => Says::$focus_says,)+ }
             }
-
-            /// See [`ControlFlag::is_own_request`].
-            #[must_use]
-            pub const fn is_own_request(self) -> bool {
-                match self { $(Self::$focus => Request::$focus_request.is_own(),)+ }
-            }
         }
     };
 }
 
 // A row: the flag's name in a rule file; for a control's, when UI Automation has it
-// and when MSAA does; what a test of it says of the control; and which request
-// answers it.
+// and when MSAA does; and what a test of it says of the control, which is `Asks`
+// for one read on demand. No test finds a wrong `Event`: a rule judged as the event
+// arrives would load, though the event does not bring the flag.
 flags! {
     Control {
         // It fills its window.
-        IsWindowContent = "is-window-content": Event, Event, Which, Shared;
+        IsWindowContent = "is-window-content": Event, Event, Which;
     }
     // Each is known by the one read before the focus is accepted.
     Focus {
         // The object is the committed focus.
-        IsCurrentFocus = "is-current-focus": Nothing, Shared;
+        IsCurrentFocus = "is-current-focus": Nothing;
         // The committed focus is in the object's window.
-        InCurrentFocusWindow = "in-current-focus-window": Nothing, Shared;
+        InCurrentFocusWindow = "in-current-focus-window": Nothing;
         // The object says that something inside it has the focus.
-        FocusInside = "focus-inside": Asks, Own;
+        FocusInside = "focus-inside": Asks;
         // The object's window has the keyboard focus of its own thread.
-        WindowFocused = "window-focused": Nothing, Shared;
+        WindowFocused = "window-focused": Nothing;
     }
 }

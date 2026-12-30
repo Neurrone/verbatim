@@ -231,10 +231,10 @@ impl Vocabulary for Relative {
 }
 
 impl Pattern {
-    /// Whether asking for it is a request of its own, which the element's
-    /// other facts do not come with.
+    /// Whether it is read on demand, as [`Says::is_on_demand`](crate::Says::is_on_demand)
+    /// is of a whole fact.
     #[must_use]
-    pub const fn is_own_request(self) -> bool {
+    pub const fn is_on_demand(self) -> bool {
         match self {
             Self::Selection | Self::Table => true,
             Self::Value | Self::Text => false,

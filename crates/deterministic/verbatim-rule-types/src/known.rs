@@ -31,24 +31,6 @@ pub enum UiaGives {
     Sometimes,
 }
 
-/// Which request answers a fact of a control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Request {
-    /// The one that the control's other facts come with.
-    Shared,
-    /// One of its own.
-    Own,
-}
-
-impl Request {
-    pub(crate) const fn is_own(self) -> bool {
-        match self {
-            Self::Shared => false,
-            Self::Own => true,
-        }
-    }
-}
-
 /// What a test of a fact says of the control a rule is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Says {
@@ -62,13 +44,24 @@ pub enum Says {
     WhichAndWhere,
     /// Neither.
     Nothing,
-    /// Neither, and it is itself read on demand, so another that says which must
-    /// stand beside it. A fact keeps this word whatever it costs at some
-    /// moment, so that no file that loads is refused for it later.
+    /// Neither, and it is itself read on demand ([`Says::is_on_demand`]), so
+    /// another that says which must stand beside it. A fact that the format has
+    /// without this word never gets it, whatever it comes to cost, so that no file
+    /// that loads is refused for it later.
     Asks,
 }
 
 impl Says {
+    /// Whether the fact is read on demand: asked for only once the control's other
+    /// facts leave a rule possible, and not together with them.
+    #[must_use]
+    pub const fn is_on_demand(self) -> bool {
+        match self {
+            Self::Asks => true,
+            Self::Which | Self::Where | Self::WhichAndWhere | Self::Nothing => false,
+        }
+    }
+
     /// Whether it says which controls a rule is about.
     #[must_use]
     pub const fn is_which(self) -> bool {

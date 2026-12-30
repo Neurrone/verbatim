@@ -32,7 +32,7 @@ pub struct Class {
 /// Declares the facts of a control: how each is asked, what answers it and
 /// where the table keeps that, so that no answer is of another type than its
 /// question. A `keyed` fact is one of several of its kind, and says which of them are
-/// a request of their own. The rows of [`window_facts`] join the others, but for what
+/// read on demand. The rows of [`window_facts`] join the others, but for what
 /// Windows tells of itself, which is asked of no control.
 macro_rules! facts {
     (
@@ -62,7 +62,7 @@ macro_rules! facts {
         keyed
         $(
             $(#[doc = $keyed_doc:literal])+
-            $keyed:ident($of:tt: $key:ty), $keyed_field:ident: $value:ty, $is_own:expr;
+            $keyed:ident($of:tt: $key:ty), $keyed_field:ident: $value:ty, $is_on_demand:expr;
         )+
     ) => {
         /// A fact of one control.
@@ -114,7 +114,7 @@ macro_rules! facts {
             pub(super) const fn price(self) -> Price {
                 match self {
                     $(Self::$ask => Price::$price,)+
-                    $(Self::$keyed($of) => Price::of($is_own),)+
+                    $(Self::$keyed($of) => Price::of($is_on_demand),)+
                 }
             }
         }
@@ -147,11 +147,11 @@ window_facts! { facts! { facts {
     /// One of its texts.
     Text(_: Text), texts: Option<String>, false;
     /// Whether this is true of it.
-    Flag(flag: ControlFlag), flags: bool, flag.is_own_request();
+    Flag(flag: ControlFlag), flags: bool, flag.says().is_on_demand();
     /// Whether this is true of it as a focus.
-    Focus(flag: FocusFlag), focus_flags: bool, flag.is_own_request();
+    Focus(flag: FocusFlag), focus_flags: bool, flag.says().is_on_demand();
     /// Whether it offers this UI Automation pattern.
-    Supports(pattern: Pattern), supports: bool, pattern.is_own_request();
+    Supports(pattern: Pattern), supports: bool, pattern.is_on_demand();
 } } }
 
 /// How a list of controls ends.

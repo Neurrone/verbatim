@@ -24,7 +24,9 @@
 //! - A text of a control that a rule can name is one row of [`Text`]'s list, which
 //!   also says who has it and when.
 //! - A fact of a control, or of a focus, that is true or false is one row of
-//!   [`ControlFlag`]'s list, or [`FocusFlag`]'s, which says the same of it.
+//!   [`ControlFlag`]'s list, or [`FocusFlag`]'s. The row says what a test of it says
+//!   of the control, and a control's also when it is known; every flag of a focus is
+//!   known at one moment.
 //! - What a rule can name of a window beside its classes is one row of
 //!   [`window_facts!`], which the parser and the matcher are made from.
 //! - What the listener judges is an [`EarlyRefusal`], which can hold only facts

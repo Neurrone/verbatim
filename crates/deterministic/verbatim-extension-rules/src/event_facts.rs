@@ -1,5 +1,5 @@
-//! What the parser knows of the facts that only an event has, each function asked
-//! of every one.
+//! What one more fact that only an event has needs of the parser. Each function on
+//! [`EventFactName`] or [`EventFact`] is asked of every one.
 
 use toml::Value;
 use verbatim_rule_types::{

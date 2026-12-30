@@ -3,7 +3,7 @@
 
 use toml::{Table, Value};
 use verbatim_model::objects::{CHILDID_SELF, objid};
-use verbatim_rule_types::{Pattern, Relative, Says, Vocabulary as _};
+use verbatim_rule_types::{Pattern, Relative, Vocabulary as _};
 
 use crate::absence::is_only_absence;
 use crate::action::{is_a_word, is_event_word, kind_with};
@@ -52,12 +52,12 @@ pub(crate) fn plain_names(value: &Value) -> Vec<&str> {
 pub(crate) fn needs_identifying(key: &str, value: &Value) -> bool {
     let fact = Fact::named(key);
     Relative::named(key).is_some()
-        || fact.is_some_and(|fact| fact.row().says == Says::Asks)
+        || fact.is_some_and(|fact| fact.row().says.is_on_demand())
         || (fact == Some(Fact::Supports)
             && plain_names(value)
                 .into_iter()
                 .filter_map(Pattern::named)
-                .any(Pattern::is_own_request))
+                .any(Pattern::is_on_demand))
 }
 
 /// Whether this test says which controls a rule is about.

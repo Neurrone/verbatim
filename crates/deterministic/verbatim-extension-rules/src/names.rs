@@ -135,7 +135,8 @@ impl From<FurtherName> for Row {
 }
 
 /// Every fact, in the order that a refusal names them. One in brackets is a list of
-/// its own, whose rows say all of each. Any other stands below what it belongs to,
+/// its own, which has their names; its `From` for [`Row`] has the rest, from the
+/// list's rows where they say it. Any other stands below what it belongs to,
 /// with the words of its [`row!`]: of a control, when UI Automation knows it, when
 /// MSAA does, and what it says.
 macro_rules! facts {
@@ -222,7 +223,7 @@ facts! {
     }
     UiaControl {
         ControlType = "control-type": (Event, Which),
-        // For a pattern that is a request of its own, `needs_identifying` asks more.
+        // For a pattern read on demand, `needs_identifying` asks more.
         Supports = "supports": (Event, Nothing),
     }
     MsaaControl {

@@ -10,19 +10,20 @@
 //! together; the questions of those still open are asked together and answered by
 //! one [`Table::round`]; then those rules are judged again. Each round answers all
 //! it asked, so the rounds end: a path of a rule takes one for each of its steps,
-//! or two for an `active-child`, and one more for a `child-count`, or a `supports`
-//! with `selection` or `table`, at its end; the control's own facts, the action
+//! or two for an `active-child`, and one more where a fact read on demand stands at
+//! its end; the control's own facts, the action
 //! and a program's version each add theirs.
 //!
 //! - **An open fact decides nothing.** `all-of` is false if one part is,
 //!   `any-of` true if one is, and otherwise either is open if a part is; `not`
 //!   leaves open what is open. A fact that could not be read makes its test
 //!   false, and so a `not` around it true.
-//! - **The cheaper is asked first,** in an `any-of` too: the control's own facts,
-//!   then other controls and what is a request of its own (`child-count`,
-//!   `focus-inside`, `supports` with `selection` or `table`), then
-//!   `application-version`. A way to another control is asked with the facts
-//!   wanted there.
+//! - **The cheaper is asked first,** in an `any-of` too: the order is that of
+//!   `Price` (`question.rs`). What a fact costs stands with it in `facts!`
+//!   (`table.rs`), or is what the rule types say of the flag or pattern
+//!   (`Says::is_on_demand`, `Pattern::is_on_demand`); a way to other controls, or a
+//!   count of children, costs the same as a fact read on demand. A way to another
+//!   control is asked with the facts wanted there.
 //! - **A way has three ends:** other controls, none, or unreadable where the
 //!   control it starts from no longer answers. Only the second is
 //!   `missing = true`. A list of which the rest could not be read, of a control
