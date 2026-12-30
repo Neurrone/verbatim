@@ -41,6 +41,8 @@ A test never falls back to another target when its own is missing, and never cho
 
 Where a behaviour is tested in two targets, each target has its own scenario file, with one straight sequence of steps, and its own snapshot. Nothing chooses a step or an expectation by target, so reading one file and its snapshot tells exactly what it does and expects.
 
+A behaviour joins the scenario that already covers its target, and gets a scenario of its own only where none fits, because each scenario takes desktop time at every run and has a recording to keep.
+
 ## Web pages
 
 - A test page is local HTML, served by a local server the test starts, and loads nothing from the network, so what it says does not depend on a site or a connection.
