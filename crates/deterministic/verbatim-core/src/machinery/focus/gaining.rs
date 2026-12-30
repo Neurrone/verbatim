@@ -11,7 +11,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::object::{self, Described};
 use crate::machinery::reducer::{Decision, Ruled};
-use crate::machinery::rules::rounds::silenced;
+use crate::machinery::rules::rounds::{Left, silenced};
 use crate::machinery::what::{Announce, Carried, Gained, On};
 use crate::objects::behaviours::{Behaviours, Judged};
 
@@ -36,10 +36,11 @@ pub(super) enum Ran {
 ///
 /// A rule may leave out the announcement of the focus itself, judged before the commit
 /// on each try: then nothing is read for it. The logs name the
-/// rule once, as the focus is committed.
-pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Ran {
+/// rule once, as the focus is committed. Where the user leaves the program while that is
+/// asked, nothing is committed or said.
+pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<Ran, Left> {
     let commit = focused.corrected(cx);
-    let silenced = silenced(cx, &commit.focus).await;
+    let silenced = silenced(cx, &commit.focus).await?;
     let is_silent = silenced.is_some();
     let cells = Cells::of(&commit);
     let cells = if is_silent {
@@ -52,7 +53,7 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Ran {
         shared.commit_focus(trace, commit)
     });
     let Some((lent, expired)) = committed else {
-        return Ran::Stale;
+        return Ok(Ran::Stale);
     };
     if let Some((by, silence)) = silenced {
         cx.note(Decision::ByRule(by, Ruled::LeftOut(silence)));
@@ -85,7 +86,7 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Ran {
             None => data,
         };
         if run_gaining(cx, &on, data, behaviours).await == Gaining::Ended {
-            return Ran::Ran;
+            return Ok(Ran::Ran);
         }
     }
     let (focus, data, behaviours) = gained;
@@ -105,7 +106,7 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Ran {
     };
     texts.focus_has_its_own_time(cx);
     let _last = run_gaining(cx, &on, data, behaviours).await;
-    Ran::Ran
+    Ok(Ran::Ran)
 }
 
 /// Whether a commit's events go on after one of them.

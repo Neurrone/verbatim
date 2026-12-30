@@ -302,6 +302,11 @@ pub struct UiaFacts {
 }
 
 impl UiaFacts {
+    /// Whether it has a text pattern, `None` where that was not read.
+    pub(crate) const fn text_pattern(&self) -> Option<bool> {
+        self.text_pattern
+    }
+
     /// An element that has none of them.
     const NONE: Self = Self::new(None, Ok(None), Ok(None), Ok(None));
 

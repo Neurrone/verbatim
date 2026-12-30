@@ -20,7 +20,7 @@ use super::focus::WhichControl;
 use super::named::{ChangedProperty, Named};
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
-use super::rules::rounds::{OfChange, refused_change};
+use super::rules::rounds::{Left, OfChange, refused_change};
 use super::started::About;
 use super::what::{
     self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
@@ -457,10 +457,10 @@ impl Cx {
                     (Nested::Made(on, _), Named::Change(changed)) => OfChange::made(on, changed),
                     (Nested::Made(..), _) => None,
                 };
-                if self.refuses(change).await {
-                    Ok(())
-                } else {
-                    run(self, on, data, behaviours, start, event).await
+                match self.refuses(change).await {
+                    Ok(true) => Ok(()),
+                    Ok(false) => run(self, on, data, behaviours, start, event).await,
+                    Err(left) => Err(GaveUp::from(left).into()),
                 }
             }
             Err(why) => {
@@ -474,15 +474,15 @@ impl Cx {
 
     /// Whether a rule refuses `change`, with the line that says so, `None` being an
     /// event that no rule is judged on at its turn.
-    async fn refuses(&mut self, change: Option<OfChange<'_>>) -> bool {
+    async fn refuses(&mut self, change: Option<OfChange<'_>>) -> Result<bool, Left> {
         let Some(change) = change else {
-            return false;
+            return Ok(false);
         };
-        let Some(by) = refused_change(self, change).await else {
-            return false;
+        let Some(by) = refused_change(self, change).await? else {
+            return Ok(false);
         };
         self.note(Decision::by_object(by));
-        true
+        Ok(true)
     }
 
     /// Comes back out one level; the list that ran restored the event
@@ -835,7 +835,7 @@ async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
                 }
             };
         }
-        Some(Taken::AsText) if cx.refuses(OfChange::told(&event)).await => return Ok(()),
+        Some(Taken::AsText) if cx.refuses(OfChange::told(&event)).await? => return Ok(()),
         Some(Taken::AsText) | None => {}
     }
     match what::told(&mut cx, &event).await {

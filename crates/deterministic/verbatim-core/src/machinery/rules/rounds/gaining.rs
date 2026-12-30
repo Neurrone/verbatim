@@ -10,7 +10,9 @@ use verbatim_rule_matcher::{Answer, Happened, Judge, Redirect, Told};
 use verbatim_rule_types::{Text, UiaPlainKind};
 
 use super::super::source::{Does, done_on};
-use super::{Asking, Brought, FocusRounds, Rounds, Wanted, msaa_found, msaa_kind};
+use super::{
+    Asking, Brought, FocusRounds, Left, Rounds, Wanted, element_told, msaa_found, msaa_kind,
+};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::NewFocus;
@@ -30,11 +32,15 @@ pub(in crate::machinery) struct Target {
 /// The control that gets `focus` in its place; `None` where it stays, as it does while no
 /// rule that matches finds one, and where its own node, from which the way to any other
 /// begins, was not found.
-pub(in crate::machinery) async fn redirected(cx: &mut Cx, focus: &NewFocus) -> Option<Target> {
-    focus.node()?;
+pub(in crate::machinery) async fn redirected(
+    cx: &mut Cx,
+    focus: &NewFocus,
+) -> Result<Option<Target>, Left> {
     let by = in_force(cx);
-    let mut rounds = Rounds::of_focus(cx, &by, focus)?;
-    rounds.target(cx).await
+    match (focus.node(), Rounds::of_focus(cx, &by, focus)) {
+        (Some(_), Some(mut rounds)) => rounds.target(cx).await,
+        (None, _) | (_, None) => Ok(None),
+    }
 }
 
 /// The rule that leaves out the announcement of `focus`, the control that the focus goes
@@ -44,15 +50,17 @@ pub(in crate::machinery) async fn redirected(cx: &mut Cx, focus: &NewFocus) -> O
 pub(in crate::machinery) async fn silenced(
     cx: &mut Cx,
     focus: &NewFocus,
-) -> Option<(ByRule, Silence)> {
+) -> Result<Option<(ByRule, Silence)>, Left> {
     let by = in_force(cx);
-    let mut rounds = Rounds::of_focus(cx, &by, focus)?;
+    let Some(mut rounds) = Rounds::of_focus(cx, &by, focus) else {
+        return Ok(None);
+    };
     for silence in [Silence::Everywhere, Silence::InSpeech] {
-        if let Some(by) = rounds.matching(cx, Wanted::Silence(silence)).await {
-            return Some((by, silence));
+        if let Some(by) = rounds.matching(cx, Wanted::Silence(silence)).await? {
+            return Ok(Some((by, silence)));
         }
     }
-    None
+    Ok(None)
 }
 
 fn in_force(cx: &Cx) -> Arc<Generation> {
@@ -95,15 +103,15 @@ impl<'a> Rounds<'a> {
                 Err(_) if api == NodeApi::Uia => Some(String::new()),
                 read => read.or_empty().cloned(),
             };
-            let own = rounds.own;
-            rounds.table.tell(own, Told::Text(text, Answer::Is(is)));
+            rounds.tell([Told::Text(text, Answer::Is(is))]);
         }
+        rounds.tell(element_told(focus));
         Some(rounds)
     }
 
     /// The control that a rule gives the focus to. Where several match, the last in
     /// their order has its way, so each waits for the answers to those after it.
-    async fn target(&mut self, cx: &mut Cx) -> Option<Target> {
+    async fn target(&mut self, cx: &mut Cx) -> Result<Option<Target>, Left> {
         let rules = self.by.event_rules(self.program).filter_map(|on| {
             let rule = &on.rule.rule;
             let redirects = done_on(rule, &self.happened) == Some(Does::Redirects);
@@ -116,27 +124,33 @@ impl<'a> Rounds<'a> {
                 judge.redirect(own, rule.1, happened)
             };
             let one = std::slice::from_ref(rule);
-            let Some(((on, _), to)) = self.first(cx, one, judged).await else {
+            let Some(((on, _), to)) = self.first(cx, one, judged).await? else {
                 continue;
             };
-            let Asking::Of { others, .. } = &self.asking else {
-                return None;
-            };
             // A path can lead back to where it began: the focus then stays.
-            let node = others.get(&to)?.clone();
-            return Some(Target {
+            let node = match &self.asking {
+                Asking::Of { others, .. } => others.get(&to).cloned(),
+                Asking::Failed => None,
+            };
+            let Some(node) = node else {
+                return Ok(None);
+            };
+            return Ok(Some(Target {
                 by: self.by_rule(on.module, &on.rule.id),
                 identity: self.table.identity(to).cloned().flatten(),
                 node,
-            });
+            }));
         }
-        None
+        Ok(None)
     }
 }
 
 impl<N> FocusRounds<'_, N> {
     /// The control that a rule gives the focus to in the object's place.
-    pub(in crate::machinery) async fn goes_to(&mut self, cx: &mut Cx) -> Option<Target> {
+    pub(in crate::machinery) async fn goes_to(
+        &mut self,
+        cx: &mut Cx,
+    ) -> Result<Option<Target>, Left> {
         self.rounds.target(cx).await
     }
 }

@@ -435,7 +435,7 @@ async fn gain_element(
         if focused.pump(cx, &mut pumped).await == Pumped::Replaced {
             continue;
         }
-        if commit_and_run(cx, focused).await == Ran::Stale {
+        if commit_and_run(cx, focused).await? == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;

@@ -7,6 +7,7 @@ use super::turn::{heard_by, moves, of_app};
 use super::*;
 use crate::machinery::reducer::CHECK;
 use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd};
@@ -349,4 +350,61 @@ fn an_elements_active_child_is_found_among_its_children() {
     let did = rig.answer(APP, inputs::answered([rows])).all();
     assert_eq!(did, READ_TARGET);
     assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
+}
+
+/// What the focus's own read told of an element is asked for no second time, by a rule
+/// that gives the focus away or by one that keeps it silent, and what it could not read
+/// neither.
+#[test]
+fn what_the_read_of_an_element_told_is_asked_no_second_time() {
+    let class = |answer| {
+        let mut read = inputs::control(1, 1);
+        let held = read.values.0.iter_mut();
+        let mut held = held.filter(|each| each.id == PropertyId::ClassName);
+        held.next().expect("it is read").value = answer;
+        read
+    };
+    let asks = |rules: &[(&str, &str)], answer| {
+        let mut rig = heard_by(rules, class(answer), Vec::new());
+        inputs::finds(&mut rig, 1, 1).all()
+    };
+    let named = || Ok(Some(PropertyValue::Text("Key".to_owned())));
+    let failed = || Err(AppFailure::Unreadable);
+    let on = [
+        "uia-class-name = \"Other\"",
+        "automation-id = \"other\"",
+        "framework = \"other\"",
+        "control-type = \"MenuItem\"",
+        "supports = \"text\"",
+    ];
+    for on in on {
+        let on = &format!("role = \"unknown\"\n{on}");
+        for does in ["redirect-focus next", "silent"] {
+            for answer in [named, failed as fn() -> _] {
+                assert_eq!(
+                    asks(&[(does, on)], answer()),
+                    asks(&[], answer()),
+                    "{does} {on}"
+                );
+            }
+        }
+    }
+}
+
+/// If the user leaves the program while a rule's own question is out, the focus it is
+/// about is neither committed nor said, ahead of the one that the user went to.
+#[test]
+fn a_focus_left_while_a_rule_asks_is_not_said() {
+    for rule in [TO_ACTIVE, ("silent", "role = \"list\"\nchild-count = 2")] {
+        let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, &[rule]);
+        assert!(
+            did.last().is_some_and(|last| last.starts_with("ask 40 ")),
+            "{did:?}"
+        );
+        rig.goes_to(&[3]);
+        let did = rig.pass(CHECK * 2).all().concat();
+        assert!(!did.contains("say "), "{rule:?}: {did}");
+        let logged = rig.decided().concat();
+        assert!(logged.contains("rules unjudged Left"), "{rule:?}: {logged}");
+    }
 }

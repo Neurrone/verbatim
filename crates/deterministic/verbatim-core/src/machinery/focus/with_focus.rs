@@ -12,7 +12,7 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{Identity, NodeRef};
+use verbatim_protocol::peer::{Identity, NodeRef, NotRead};
 use verbatim_rule_types::FocusKind;
 
 use super::{Job, RetakenAfter, Thing, Unforced, unforced, window_api};
@@ -23,9 +23,9 @@ use crate::machinery::queue::Jobs;
 use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, FoundBy, Joining, LastQueuedFocus, MsaaFocus, QueuedObject,
 };
-use crate::machinery::reducer::{Decision, NoObject};
+use crate::machinery::reducer::{ByRule, Decision, NoObject};
 use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::{FocusRounds, Tried};
+use crate::machinery::rules::rounds::{FocusRounds, Left, Tried};
 use crate::machinery::work::{FocusWindow, FocusWindowRead, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
@@ -105,13 +105,16 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             let rules = in_force(&cx);
             let rounds = FocusRounds::of(&cx, &rules, tried, &object);
             let judged = match rounds.refused(&mut cx).await {
-                Ok(mut let_in) => unforced(&mut cx, &mut let_in)
-                    .await
-                    .map_err(|why| match why {
-                        Unforced::Repeat => Decision::Repeat,
-                        Unforced::Refused(why) => Decision::Refused(why),
-                    }),
-                Err(by) => Err(Decision::by_object(by)),
+                Ok(Ok(mut let_in)) => {
+                    unforced(&mut cx, &mut let_in)
+                        .await
+                        .map_err(|why| match why {
+                            Unforced::Repeat => Decision::Repeat,
+                            Unforced::Refused(why) => Decision::Refused(why),
+                        })
+                }
+                Ok(Err(by)) => Err(Decision::by_object(by)),
+                Err(left) => Err(Decision::Refused(left.into())),
             };
             match judged {
                 Ok((node, may_repeat)) => Joining::MsaaFocus(MsaaFocus {
@@ -188,35 +191,27 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
     }
     match read {
         Ok((object, queued, facts)) => {
-            let is_focus = |cx: &Cx, identity: Option<&Identity>| {
-                cx.with(false, |shared| shared.core.focus.is_focus(identity))
-            };
-            let mut stands = is_focus(cx, object.identity.as_ref());
-            let mut refused = None;
-            let rules = in_force(cx);
-            if !stands && let Some(tried) = tried(facts.as_deref(), &object) {
-                let mut rounds = FocusRounds::of(cx, &rules, tried, &object);
-                if let Some(target) = rounds.goes_to(cx).await {
-                    stands = is_focus(cx, target.identity.as_ref());
-                }
-                if !stands {
-                    refused = rounds.refused_at_all(cx).await;
-                }
-            }
+            let judged = read_again_judged(cx, facts.as_deref(), &object).await;
             // A focus told during the rules' request is newer too.
             if cx.queued(Jobs::focus_waits) {
                 cx.note(Decision::Skipped);
-            } else if stands {
-                if writes {
-                    cx.with(false, |shared| {
-                        LastQueuedFocus::retaken(&mut shared.core, Some(queued));
-                    });
+                return;
+            }
+            match judged {
+                Ok(ReadAgain::Stands) => {
+                    if writes {
+                        cx.with(false, |shared| {
+                            LastQueuedFocus::retaken(&mut shared.core, Some(queued));
+                        });
+                    }
+                    cx.note(Decision::Repeat);
                 }
-                cx.note(Decision::Repeat);
-            } else if let Some(by) = refused {
-                none_queued(cx, Decision::by_object(by));
-            } else {
-                cx.queue_focus(queued, object.node);
+                Ok(ReadAgain::Refused(by)) => none_queued(cx, Decision::by_object(by)),
+                Ok(ReadAgain::Another) => cx.queue_focus(queued, object.node),
+                Err(left) => {
+                    let unread = NotRead::Unanswered(left.into());
+                    none_queued(cx, Decision::NoObject(NoObject::Unread(unread)));
+                }
             }
         }
         // Where the focus is now is not known, so no later one repeats it.
@@ -289,6 +284,40 @@ fn tried<'a>(
         NodeRef::Msaa(_) => Some(msaa_tried(facts, object)),
         NodeRef::Window(_) => None,
     }
+}
+
+/// What the object with the focus, read again, is to the committed focus.
+enum ReadAgain {
+    /// The same, itself or as the control that a rule gives the focus to.
+    Stands,
+    Refused(ByRule),
+    Another,
+}
+
+/// Which of them `object` is, in the window of `facts`, by the rules in force.
+async fn read_again_judged(
+    cx: &mut Cx,
+    facts: Option<&WindowFacts>,
+    object: &Found<CandidateRead, NodeRef>,
+) -> Result<ReadAgain, Left> {
+    let is_focus = |cx: &Cx, identity: Option<&Identity>| {
+        cx.with(false, |shared| shared.core.focus.is_focus(identity))
+    };
+    if is_focus(cx, object.identity.as_ref()) {
+        return Ok(ReadAgain::Stands);
+    }
+    let rules = in_force(cx);
+    let Some(tried) = tried(facts, object) else {
+        return Ok(ReadAgain::Another);
+    };
+    let mut rounds = FocusRounds::of(cx, &rules, tried, object);
+    if let Some(target) = rounds.goes_to(cx).await?
+        && is_focus(cx, target.identity.as_ref())
+    {
+        return Ok(ReadAgain::Stands);
+    }
+    let refused = rounds.refused_at_all(cx).await?;
+    Ok(refused.map_or(ReadAgain::Another, ReadAgain::Refused))
 }
 
 /// The same of an MSAA object.

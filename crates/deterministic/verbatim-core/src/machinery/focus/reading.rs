@@ -135,7 +135,7 @@ pub(super) async fn read_and_commit(
         if focus.is_narrow() && focused.pump(cx, &mut pumped).await == Pumped::Replaced {
             continue;
         }
-        if commit_and_run(cx, focused).await == Ran::Stale {
+        if commit_and_run(cx, focused).await? == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;
@@ -160,7 +160,7 @@ impl Redirected {
     ///
     /// That the user left the program, which stopped answering.
     pub(super) async fn of(cx: &mut Cx, commit: Commit) -> Result<Self, GaveUp> {
-        let Some(target) = redirected(cx, &commit.focus).await else {
+        let Some(target) = redirected(cx, &commit.focus).await? else {
             return Ok(Self(commit));
         };
         let to = ToCommit::Focus(target.node);

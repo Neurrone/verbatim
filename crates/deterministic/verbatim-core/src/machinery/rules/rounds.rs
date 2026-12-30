@@ -22,7 +22,7 @@ use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::tell::{Changed, StateBy};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Cached, Identity, IdentityKey, NodeApi, NodeRef, NodeWindow, UiaEvent,
+    Cached, Identity, IdentityKey, NodeApi, NodeRef, NodeWindow, UiaEvent, Unanswered,
 };
 use verbatim_rule_matcher::{
     Answer, Ask, Class, ControlNumber, Happened, HeldFacts, Judge, KnownWindow, Many, NamedChild,
@@ -30,7 +30,7 @@ use verbatim_rule_matcher::{
 };
 use verbatim_rule_types::{
     ControlFlag, ControlType, EarlyRefusal, FocusFlag, FocusKind, ForPrograms, ModuleName,
-    MsaaKind, Origin, ProgramName, Property, RuleId, Text, UiaPlainKind, window_facts,
+    MsaaKind, Origin, Pattern, ProgramName, Property, RuleId, Text, UiaPlainKind, window_facts,
 };
 
 use super::Generation;
@@ -44,13 +44,15 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::{Focus, Place};
 use crate::machinery::gate::{NearWindow, RuleOn};
 use crate::machinery::named::{ChangedProperty, Named};
+use crate::machinery::object::Control;
 use crate::machinery::reducer::{ByRule, Decision};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::{On, Silence};
-use crate::objects::behaviours::UiaFacts;
+use crate::objects::behaviours::Through;
 
 mod gaining;
 
+use crate::machinery::failure::GaveUp;
 pub(in crate::machinery) use gaining::{redirected, silenced};
 
 /// What a rule on a focus is judged of, beside its object: an MSAA focus, foreground or
@@ -152,26 +154,14 @@ impl<'a> OfChange<'a> {
 /// What Core keeps of the control of a change.
 struct Kept {
     through: Through,
+    /// What the control's own read gave of it that no event of it changes, but for its
+    /// role.
+    lasting: Vec<Told>,
     identity: Option<Identity>,
     window: NodeWindow,
     raw: Option<RawWindow>,
     role: Option<Role>,
     states: Option<StateSet>,
-}
-
-/// The API that such a control is read through.
-enum Through {
-    Msaa,
-    /// UI Automation, with what it alone answered.
-    Uia(Element),
-    /// NVDA's plain window.
-    Window,
-}
-
-/// What Core keeps of an element that no event of it changes.
-struct Element {
-    facts: UiaFacts,
-    control_type: Option<ControlType>,
 }
 
 /// Whom the rules' requests ask.
@@ -186,6 +176,14 @@ enum Asking {
     },
     /// No one: a request had no answer, or the control's node was not found.
     Failed,
+}
+
+/// What became of the questions of one round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Put {
+    Answered,
+    /// A request had no answer, now or before.
+    NoAnswer,
 }
 
 /// What the control was known by before any rule asked.
@@ -315,19 +313,17 @@ impl<'a, N: Clone + Into<NodeRef>> FocusRounds<'a, N> {
         let about = (object.identity.clone(), &object.window, Some(node));
         let judged = (tried.happened.clone(), tried.program, brought);
         let mut rounds = Rounds::on(cx, by, judged, about);
-        let own = rounds.own;
         rounds.tell_kind(
             read.role().or_empty().copied(),
             read.states().or_empty().copied(),
         );
         if api == NodeApi::Uia {
-            for (text, read) in [
+            rounds.tell(element_texts([
                 (Text::UiaClassName, read.class_name()),
                 (Text::AutomationId, read.automation_id()),
-            ] {
-                let is = read.map_or_else(|_| Some(String::new()), Option::<&_>::cloned);
-                rounds.table.tell(own, Told::Text(text, Answer::Is(is)));
-            }
+                (Text::Framework, read.framework_id()),
+            ]));
+            rounds.tell([supports_text(read.text_pattern().or_empty().copied())]);
         }
         Self {
             rounds,
@@ -361,21 +357,29 @@ impl<'a, N: Clone + Into<NodeRef>> FocusRounds<'a, N> {
     pub(in crate::machinery) async fn refused(
         mut self,
         cx: &mut Cx,
-    ) -> Result<Unrefused<'a, N>, ByRule> {
-        match self.rounds.matching(cx, Wanted::ObjectRefusal).await {
-            Some(by) => Err(by),
-            None => Ok(Unrefused(self)),
-        }
+    ) -> Result<Result<Unrefused<'a, N>, ByRule>, Left> {
+        Ok(
+            match self.rounds.matching(cx, Wanted::ObjectRefusal).await? {
+                Some(by) => Err(by),
+                None => Ok(Unrefused(self)),
+            },
+        )
     }
 
     /// Any rule that refuses such a focus, the listener's and those judged as an event
     /// arrives among them.
-    pub(in crate::machinery) async fn refused_at_all(mut self, cx: &mut Cx) -> Option<ByRule> {
+    pub(in crate::machinery) async fn refused_at_all(
+        mut self,
+        cx: &mut Cx,
+    ) -> Result<Option<ByRule>, Left> {
         self.rounds.matching(cx, Wanted::AnyRefusal).await
     }
 
     /// The rule that puts the content of a window inside in the object's place.
-    pub(in crate::machinery) async fn uses_inner_window(&mut self, cx: &mut Cx) -> Option<ByRule> {
+    pub(in crate::machinery) async fn uses_inner_window(
+        &mut self,
+        cx: &mut Cx,
+    ) -> Result<Option<ByRule>, Left> {
         self.rounds.matching(cx, Wanted::InnerWindow).await
     }
 }
@@ -393,13 +397,13 @@ impl<'a, N> Unrefused<'a, N> {
     }
 
     /// Whether a rule takes the focus with no test of its focused state.
-    pub(in crate::machinery) async fn trusted(&mut self, cx: &mut Cx) -> bool {
-        self.0.rounds.matching(cx, Wanted::Trust).await.is_some()
+    pub(in crate::machinery) async fn trusted(&mut self, cx: &mut Cx) -> Result<bool, Left> {
+        Ok(self.0.rounds.matching(cx, Wanted::Trust).await?.is_some())
     }
 
     /// Whether a rule lets the focus repeat the last one.
-    pub(in crate::machinery) async fn lets_repeat(&mut self, cx: &mut Cx) -> bool {
-        self.0.rounds.matching(cx, Wanted::Repeat).await.is_some()
+    pub(in crate::machinery) async fn lets_repeat(&mut self, cx: &mut Cx) -> Result<bool, Left> {
+        Ok(self.0.rounds.matching(cx, Wanted::Repeat).await?.is_some())
     }
 }
 
@@ -410,9 +414,9 @@ impl<'a, N> Unrefused<'a, N> {
 pub(in crate::machinery) async fn refused_change(
     cx: &mut Cx,
     change: OfChange<'_>,
-) -> Option<ByRule> {
+) -> Result<Option<ByRule>, Left> {
     let OfChange { at, came } = change;
-    let (kept, node) = cx.with(false, |shared| {
+    let kept = cx.with(false, |shared| {
         let focus = &shared.core.focus;
         let control = focus.entry(&at)?.control();
         let kept = Kept {
@@ -421,40 +425,36 @@ pub(in crate::machinery) async fn refused_change(
             raw: control.read.raw_window().or_empty().cloned(),
             role: control.read.role().or_empty().copied(),
             states: control.read.states().or_empty().copied(),
-            through: match control.class.uia() {
-                Some(facts) => Through::Uia(Element {
-                    facts: facts.clone(),
-                    control_type: control
-                        .read
-                        .control_type()
-                        .or_empty()
-                        .and_then(|number| ControlType::numbered(*number)),
-                }),
-                None if control.api() == NodeApi::Window => Through::Window,
-                None => Through::Msaa,
-            },
+            through: control.class.through().clone(),
+            lasting: element_told(control),
         };
         let node = focus.node_at(&at)?.if_found();
         Some((kept, node.map(|node| node.node().clone())))
-    })?;
+    });
+    let Some((kept, node)) = kept else {
+        return Ok(None);
+    };
     let in_force = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
-    let (by, named, happened, brought) = match came {
-        Came::Told(event) => {
-            let brought = Brought::Change {
-                window: NearWindow::told(event.window())?,
-                cached: event.cached(),
-            };
-            let happened = told(event, kept.identity.as_ref())?;
-            (event.generation(), event.named(), happened, brought)
-        }
+    let judged = match came {
+        Came::Told(event) => NearWindow::told(event.window())
+            .zip(told(event, kept.identity.as_ref()))
+            .map(|(window, happened)| {
+                let cached = event.cached();
+                let brought = Brought::Change { window, cached };
+                (event.generation(), event.named(), happened, brought)
+            }),
         Came::Made(changed) => {
-            let happened = made(changed, &kept.through, kept.identity.as_ref())?;
-            let brought = Brought::Read {
-                facts: None,
-                raw: kept.raw,
-            };
-            (&*in_force, Named::Change(changed), happened, brought)
+            made(changed, &kept.through, kept.identity.as_ref()).map(|happened| {
+                let brought = Brought::Read {
+                    facts: None,
+                    raw: kept.raw,
+                };
+                (&*in_force, Named::Change(changed), happened, brought)
+            })
         }
+    };
+    let Some((by, named, happened, brought)) = judged else {
+        return Ok(None);
     };
     // The gate and the listener judged none of these as it arrived.
     let is_ungated = match came {
@@ -464,8 +464,13 @@ pub(in crate::machinery) async fn refused_change(
     let judged = (happened, kept.window.program.name(), brought);
     let about = (kept.identity, &kept.window, node);
     let mut rounds = Rounds::on(cx, by, judged, about);
-    if let (Came::Made(_), Through::Uia(element)) = (came, kept.through) {
-        rounds.tell_element(element, kept.role);
+    // Core holds what each event of an element brings, but not whether its name has changed
+    // since.
+    if let (Came::Made(_), Through::Uia(_)) = (came, &kept.through) {
+        rounds.tell(kept.lasting);
+        if let Some(role) = kept.role {
+            rounds.tell([Told::Role(Answer::Is(role))]);
+        }
     }
     // Core has just read both for a change of the states, and neither for another.
     if named == Named::Change(ChangedProperty::States) {
@@ -477,6 +482,59 @@ pub(in crate::machinery) async fn refused_change(
         Wanted::TurnRefusal
     };
     rounds.matching(cx, wanted).await
+}
+
+/// What the read of `control` gave of an element that no event of it changes, each as a
+/// rule's own request would tell it, so that none asks it again; nothing of another
+/// API's.
+fn element_told(control: &Control) -> Vec<Told> {
+    let Some(facts) = control.class.uia() else {
+        return Vec::new();
+    };
+    let texts = [
+        (Text::UiaClassName, facts.class_name()),
+        (Text::AutomationId, facts.automation_id()),
+        (Text::Framework, facts.framework()),
+    ];
+    let texts = texts.map(|(text, read)| (text, read.as_ref().map(Option::as_ref)));
+    let control_type = control.read.control_type().or_empty();
+    let control_type = control_type.and_then(|number| ControlType::numbered(*number));
+    let mut told: Vec<_> = element_texts(texts).into();
+    told.push(supports_text(facts.text_pattern()));
+    told.push(Told::ControlType(
+        control_type.map_or(Answer::Unreadable, Answer::Is),
+    ));
+    told
+}
+
+/// These texts of an element: one whose read failed is empty.
+fn element_texts<const N: usize, E>(texts: [(Text, Result<Option<&String>, E>); N]) -> [Told; N] {
+    texts.map(|(text, read)| {
+        let is = read.map_or_else(|_| Some(String::new()), Option::<&_>::cloned);
+        Told::Text(text, Answer::Is(is))
+    })
+}
+
+/// Whether an element has a text pattern, which one whose read failed has not.
+fn supports_text(read: Option<bool>) -> Told {
+    Told::Supports(Pattern::Text, Answer::Is(read.unwrap_or(false)))
+}
+
+/// The user left the program that a question of the rules was put to: the job ends, and
+/// nothing more is judged, committed or said for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::machinery) struct Left;
+
+impl From<Left> for Unanswered {
+    fn from(_left: Left) -> Self {
+        Self::Left
+    }
+}
+
+impl From<Left> for GaveUp {
+    fn from(left: Left) -> Self {
+        Unanswered::from(left).into()
+    }
 }
 
 impl<'a> Rounds<'a> {
@@ -545,37 +603,16 @@ impl<'a> Rounds<'a> {
     /// Keeps the role and the states that the control's own read gave, a failed read of
     /// either as none.
     fn tell_kind(&mut self, role: Option<Role>, states: Option<StateSet>) {
-        for told in [
+        self.tell([
             Told::Role(Answer::Is(role.unwrap_or(Role::Unknown))),
             Told::States(Answer::Is(states.unwrap_or_default())),
-        ] {
-            self.table.tell(self.own, told);
-        }
+        ]);
     }
 
-    /// Tells of the control, an element whose change Core made itself, what each event of
-    /// it brings and Core holds: `element` and its role, but not its name, which can have
-    /// changed since. What was not read is asked.
-    fn tell_element(&mut self, element: Element, role: Option<Role>) {
-        let Element {
-            facts,
-            control_type,
-        } = element;
-        for (text, read) in [
-            (Text::UiaClassName, facts.class_name()),
-            (Text::AutomationId, facts.automation_id()),
-            (Text::Framework, facts.framework()),
-        ] {
-            if let Ok(is) = read {
-                self.table
-                    .tell(self.own, Told::Text(text, Answer::Is(is.clone())));
-            }
-        }
-        if let Some(role) = role {
-            self.table.tell(self.own, Told::Role(Answer::Is(role)));
-        }
-        if let Some(is) = control_type {
-            self.table.tell(self.own, Told::ControlType(Answer::Is(is)));
+    /// Keeps what is known of the control with no request.
+    fn tell(&mut self, all: impl IntoIterator<Item = Told>) {
+        for told in all {
+            self.table.tell(self.own, told);
         }
     }
 
@@ -601,17 +638,19 @@ impl<'a> Rounds<'a> {
     }
 
     /// The first of the rules that `wanted` names that matches.
-    async fn matching(&mut self, cx: &mut Cx, wanted: Wanted) -> Option<ByRule> {
+    async fn matching(&mut self, cx: &mut Cx, wanted: Wanted) -> Result<Option<ByRule>, Left> {
         let rules = self.tried(wanted);
         let judged = |judge: &Judge<'_>, own, happened: &Happened, rule: &Trying<'a>| match rule {
             Trying::Core(on) => judge.event(own, &on.rule.rule, happened),
             Trying::Listener(each) => judge.early(own, &each.rule.rule, happened),
         };
-        let (rule, ()) = self.first(cx, &rules, judged).await?;
-        Some(match rule {
+        let Some((rule, ())) = self.first(cx, &rules, judged).await? else {
+            return Ok(None);
+        };
+        Ok(Some(match rule {
             Trying::Core(on) => self.by_rule(on.module, &on.rule.id),
             Trying::Listener(each) => self.by_rule(&each.rule.module, &each.rule.id),
-        })
+        }))
     }
 
     /// The first of `rules` that applies as `judged` says of the control and what
@@ -622,7 +661,7 @@ impl<'a> Rounds<'a> {
         cx: &mut Cx,
         rules: &'r [R],
         judged: impl Fn(&Judge<'_>, ControlNumber, &Happened, &R) -> Outcome<T>,
-    ) -> Option<(&'r R, T)> {
+    ) -> Result<Option<(&'r R, T)>, Left> {
         loop {
             // Every module that loads yet is built in.
             let judge = Judge::new(&self.table, Origin::BuiltIn);
@@ -635,16 +674,20 @@ impl<'a> Rounds<'a> {
             };
             for rule in rules {
                 match judged(&judge, self.own, &self.happened, rule) {
-                    Outcome::Matched(with) => return Some((rule, with)),
+                    Outcome::Matched(with) => return Ok(Some((rule, with))),
                     Outcome::Not | Outcome::OverLimit => {}
                     Outcome::Open(asked) => add(asked),
                 }
             }
-            let asked = open?;
+            let Some(asked) = open else {
+                return Ok(None);
+            };
             if self.tell_window(&asked) {
                 continue;
             }
-            self.ask(cx, &asked).await?;
+            if self.ask(cx, &asked).await? == Put::NoAnswer {
+                return Ok(None);
+            }
             // What no control told is unreadable.
             self.table.round(asked, |_, _| {});
         }
@@ -693,11 +736,10 @@ impl<'a> Rounds<'a> {
     }
 
     /// Asks the controls met what is asked of each, and keeps what they told:
-    /// nothing of one that did not answer. `None` when a request had no answer, now
-    /// or before.
-    async fn ask(&mut self, cx: &mut Cx, asked: &Questions) -> Option<()> {
+    /// nothing of one that did not answer.
+    async fn ask(&mut self, cx: &mut Cx, asked: &Questions) -> Result<Put, Left> {
         let Asking::Of { own, others } = &self.asking else {
-            return None;
+            return Ok(Put::NoAnswer);
         };
         let about = Thing::from(own);
         let (asked, known) = Asked::all(self.own, asked, |of| {
@@ -723,12 +765,15 @@ impl<'a> Rounds<'a> {
                 }
                 Err(why) => {
                     cx.note(Decision::RulesUnjudged(why));
+                    if why == Unanswered::Left {
+                        return Err(Left);
+                    }
                     self.asking = Asking::Failed;
-                    return None;
+                    return Ok(Put::NoAnswer);
                 }
             }
         }
-        Some(())
+        Ok(Put::Answered)
     }
 
     /// Keeps what one question had for an answer, and the controls it led to.
@@ -894,7 +939,7 @@ fn made(
     identity: Option<&Identity>,
 ) -> Option<Happened> {
     match through {
-        Through::Msaa => {
+        Through::Msaa { .. } | Through::Ia2 => {
             let kind = match changed {
                 ChangedProperty::Name => MsaaKind::NameChange,
                 ChangedProperty::Value => MsaaKind::ValueChange,
