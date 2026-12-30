@@ -635,14 +635,16 @@ fn a_foreground_read_during_the_start_does_not_stand_for_the_focus_after_a_reloa
         "stop all speech",
         "say c21",
         EXCEL,
+        READS,
     ];
     assert_eq!(then_said(&mut rig, did), said);
+    told::start_finds_hung(&mut rig);
     assert!(rig.idle());
 }
 
 /// A reload that ends during the start has the focus read after a focus was
-/// said too: one that both sides refused is found.
-/// The start that ends meanwhile adds no read, so it is said once.
+/// said too: one that both sides refused is found, and said once, though the
+/// start that ends meanwhile reads the focus again.
 #[test]
 fn a_reload_after_a_focus_told_during_the_start_reads_the_focus() {
     let mut rig = told::said_during_the_start();
@@ -661,9 +663,11 @@ fn a_reload_after_a_focus_told_during_the_start_reads_the_focus() {
         "stop all speech",
         "say c21",
         EXCEL,
+        READS,
     ];
     let did = drain::answers_object(&mut rig, 21, moved);
     assert_eq!(then_said(&mut rig, did), said);
+    told::start_finds_hung(&mut rig);
     assert!(rig.idle());
 }
 

@@ -128,14 +128,9 @@ impl Shared {
                 if let Readiness::Waiting { registered, .. } = &mut self.core.reducer.readiness {
                     *registered = true;
                 }
-                // The listener lets go of a focus that comes before its registration is
-                // made, so a focus known by then, or read then, can be older than one no
-                // one told. With none, the start's own read finds it.
-                let focus_is_older = self.core.peers.has_failed(Peer::Listener)
-                    || self.core.focus.focused().is_some()
-                    || self.jobs.focus_waits()
-                    || self.jobs.round_runs(&self.core.queue);
-                if focus_is_older {
+                // What the first one let go of before this, the start's own read finds,
+                // which waits for it.
+                if self.core.peers.has_failed(Peer::Listener) {
                     self.queue(focus::Job::retake(focus::RetakenAfter::NewListener).into());
                 }
             }

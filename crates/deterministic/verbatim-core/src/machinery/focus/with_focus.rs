@@ -26,19 +26,17 @@ use crate::machinery::rules::Generation;
 use crate::machinery::rules::rounds::{FocusRounds, Left, Tried};
 use crate::machinery::work::{FocusWindow, FocusWindowRead, StartWindow};
 
-/// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
-/// object with the focus, queued as a focus with no repeat test. NVDA tests once,
-/// before its one read, that none was queued ([`focus_is_first`] says how that
-/// differs), so a focus told during the read is said first and the object read
-/// after it.
+/// NVDA's `_setInitialFocus`: the object with the focus, queued as a focus with no
+/// repeat test. NVDA reads nothing where one was queued before its one read
+/// ([`focus_is_first`] says how that differs), so a focus told during the read is said
+/// first and the object read after it.
 ///
 /// No other read of the focus follows until the next focus event, so where the
 /// window, or the object with the focus in it, has gone, whichever read here
 /// finds it, the focus is read once more, where NVDA reads once. The check is
-/// made again before that read: a focus told meanwhile is where the focus went,
-/// and is said once.
+/// made again before that read, so a focus told meanwhile is said once.
 pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
-    if focus_is_first(&mut cx) {
+    if focus_is_first(&mut cx).await {
         return Ok(());
     }
     let mut read = object_with_focus(&mut cx).await;
@@ -46,7 +44,7 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
         && none.gone()
     {
         cx.note(Decision::NoObject(none.clone()));
-        if focus_is_first(&mut cx) {
+        if focus_is_first(&mut cx).await {
             return Ok(());
         }
         read = object_with_focus(&mut cx).await;
@@ -55,17 +53,25 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
-/// Whether a focus leaves the startup's job none to read now: one is committed,
-/// or one waits, behind which the job is then queued again. NVDA asks whether one
-/// was queued (`core.py` 427), since each it queues becomes its focus object. One
-/// here can give up, of which nothing is said, and the startup then reads the
-/// focus.
-fn focus_is_first(cx: &mut Cx) -> bool {
+/// Whether a focus came before the startup's own: one waits, behind which the job is
+/// then queued again, or one is committed, with which the object with the focus is then
+/// compared. The hooks tell of windows before the first listener's registration is made,
+/// and the listener lets go of the UI Automation focuses that come before it, so the
+/// committed focus can be older than one that no one told. NVDA adds its handlers before
+/// its hooks (`core.py` 896 and 904), so it asks only whether a focus was queued
+/// (`core.py` 427), each of which becomes its focus object. One here can give up, of
+/// which nothing is said, and the startup then reads the focus. A focus queued during
+/// the comparison can be such a window too, so the job is queued again behind it.
+async fn focus_is_first(cx: &mut Cx) -> bool {
     if cx.queued(Jobs::focus_waits) {
         cx.queue(Job::initial());
         return true;
     }
-    cx.with(false, |shared| shared.core.focus.focused().is_some())
+    let committed = cx.with(false, |shared| shared.core.focus.focused().is_some());
+    if committed && let Err(Overtaken) = read_again(cx, LastQueued::Kept).await {
+        cx.queue(Job::initial());
+    }
+    committed
 }
 
 /// NVDA's `_fakeFocus`: run only while the commit held when it was queued
@@ -136,7 +142,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
-/// The focus read again once a listener is registered ([`RetakenAfter::NewListener`]),
+/// The focus read again once a listener that replaced another is registered,
 /// since a focus that moved while none heard was told by no one (ADR 0003,
 /// "Limits accepted"), or once the listener changed its rules, since a focus
 /// told by both APIs can have been refused once by each side's. The committed object is kept in silence (ADR 0001, "One
@@ -153,21 +159,39 @@ pub(super) async fn retake(mut cx: Cx, after: RetakenAfter) -> Result<(), GaveUp
         cx.queue(Job::retake(after));
         return Ok(());
     }
-    read_again(&mut cx, &after).await;
+    let last_queued = match after {
+        RetakenAfter::NewListener => LastQueued::Written,
+        RetakenAfter::Reload(_) => LastQueued::Kept,
+    };
+    // The focus queued meanwhile is taken as the newer one.
+    let (Ok(()) | Err(Overtaken)) = read_again(&mut cx, last_queued).await;
     if let RetakenAfter::Reload(said) = after {
         cx.with(true, |shared| shared.say_all_in_turn(said));
     }
     Ok(())
 }
 
-/// The read of [`retake`], at its turn. The last queued focus is written only
-/// after a new listener: after a change of rules it is what was last queued
-/// still, and an event a hung application held back is compared with it.
-async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
-    let writes = matches!(after, RetakenAfter::NewListener);
+/// What a read of the focus that queues nothing does to the last queued focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LastQueued {
+    /// It is written as the committed focus, or as none: the listener that heard the
+    /// MSAA events ended, so one may have been missed.
+    Written,
+    /// It is what was last queued still, since no MSAA event was missed: an event a hung
+    /// application held back, or raises again, is compared with it.
+    Kept,
+}
+
+/// A focus was queued while the focus was read again, so nothing became of what was read.
+struct Overtaken;
+
+/// The committed focus compared with the object that has the focus now, as [`retake`]
+/// says, at its turn.
+async fn read_again(cx: &mut Cx, last_queued: LastQueued) -> Result<(), Overtaken> {
+    let writes = last_queued == LastQueued::Written;
     if in_open_menu(cx).await {
         cx.note(Decision::Repeat);
-        return;
+        return Ok(());
     }
     // The user may have been elsewhere; a new listener may have missed it too.
     let none_queued = |cx: &mut Cx, why| {
@@ -185,7 +209,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
     };
     if cx.queued(Jobs::focus_waits) {
         cx.note(Decision::Skipped);
-        return;
+        return Err(Overtaken);
     }
     match read {
         Ok((object, facts)) => {
@@ -193,7 +217,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
             // A focus told during the rules' request is newer too.
             if cx.queued(Jobs::focus_waits) {
                 cx.note(Decision::Skipped);
-                return;
+                return Err(Overtaken);
             }
             match judged {
                 Ok(ReadAgain::Stands) => {
@@ -216,6 +240,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
         // Where the focus is now is not known, so no later one repeats it.
         Err(none) => none_queued(cx, Decision::NoObject(none)),
     }
+    Ok(())
 }
 
 /// Whether the committed focus is an MSAA menu still open or its selected item.

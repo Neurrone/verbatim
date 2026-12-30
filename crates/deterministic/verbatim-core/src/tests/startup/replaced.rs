@@ -8,17 +8,19 @@ use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, fixtures};
 
 use super::super::APP;
 use super::super::events::property_now;
 use super::super::rig::{Did, Rig};
-use super::super::{drain, inputs, msaa};
+use super::super::{drain, inputs, msaa, pool};
 use super::{
     FOCUS_READ, READS, answered, draws, plain_candidate, plain_read, program, started, told,
 };
 use crate::features::CandidateRead;
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
@@ -314,8 +316,8 @@ fn a_listener_replaced_during_the_start_whose_read_finds_none_leaves_the_startup
     rig.pass(Duration::from_secs(1)).nothing();
 }
 
-/// The object that read found, while the start's job already waits, is the only
-/// one read: it is said once.
+/// The object that read found, while the start's job already waits, is said once: the
+/// start's read finds it again.
 #[test]
 fn a_focus_read_for_a_new_listener_during_the_start_is_said_once() {
     let mut rig = Rig::pooled();
@@ -329,8 +331,14 @@ fn a_focus_read_for_a_new_listener_during_the_start_is_said_once() {
         "ready",
         "stop all speech",
         "say c21",
+        READS,
     ];
-    assert_eq!(draws(&mut rig, 21, drain::ids(9, objid::CLIENT, 6)), said);
+    let object = drain::ids(9, objid::CLIENT, 6);
+    assert_eq!(draws(&mut rig, 21, object), said);
+    rig.decided();
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    found(&mut rig, 22, object).nothing();
+    assert_eq!(rig.decided(), ["repeat"]);
     assert!(rig.idle());
 }
 
@@ -361,8 +369,8 @@ fn a_focus_read_for_a_new_listener_that_gives_up_leaves_the_startups_read() {
 
 /// Core has the focus read again for what `then` tells, during the start, while
 /// it reads a window's foreground and the user has moved on unheard: the window
-/// is said, then the focus read behind it, and the start reads no more. It gives
-/// what Core did as the object found was read.
+/// is said, then the focus read behind it, with the start's own read to come. It
+/// gives what Core did as the object found was read.
 #[track_caller]
 pub(super) fn after_a_focus_moved_unheard(rig: &mut Rig, then: impl FnOnce(&mut Rig)) -> Did {
     let front = drain::FRONT;
@@ -407,13 +415,19 @@ fn a_foreground_read_during_the_start_does_not_stand_for_the_focus_now() {
         rig.answers(Peer::Listener, registration, inputs::registered())
             .nothing();
     });
-    let said = ["work FocusWindow(Foreground)", "stop all speech", "say c21"];
+    let said = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c21",
+        READS,
+    ];
     assert_eq!(did, said);
+    told::start_finds_hung(&mut rig);
     assert!(rig.idle());
 }
 
 /// Where a focus was said during the start, the object a new listener has read
-/// is said once, and the start then reads no more.
+/// is said once, though the start reads the focus again.
 #[test]
 fn a_listener_replaced_after_a_focus_told_during_the_start_has_the_focus_read() {
     let mut rig = told::said_during_the_start();
@@ -428,27 +442,33 @@ fn a_listener_replaced_after_a_focus_told_during_the_start_has_the_focus_read() 
         "say c21",
     ];
     assert_eq!(drain::answers_object(&mut rig, 21, moved), said);
-    assert_eq!(rig.step(Input::Posted(Posted::Hooked)), ["ready"]);
+    let hooked = rig.step(Input::Posted(Posted::Hooked));
+    assert_eq!(hooked, [READS, "ready"]);
+    rig.decided();
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    found(&mut rig, 22, moved).nothing();
+    assert_eq!(rig.decided(), ["repeat"]);
     assert!(rig.idle());
 }
 
-/// The same where that read finds none: the start does not read it again, which
-/// would say the focus held once more.
+/// The same where neither that read nor the start's finds any.
 #[test]
 fn a_focus_said_during_the_start_is_not_said_again_as_it_ends() {
     let mut rig = told::said_during_the_start();
     replaced(&mut rig);
     answered(&mut rig, FocusWindowRead::Hung(WindowHandle::of::<9>())).nothing();
     assert_eq!(rig.decided(), ["no object Hung"]);
-    assert_eq!(rig.step(Input::Posted(Posted::Hooked)), ["ready"]);
+    let hooked = rig.step(Input::Posted(Posted::Hooked));
+    assert_eq!(hooked, [READS, "ready"]);
+    told::start_finds_hung(&mut rig);
     assert!(rig.idle());
 }
 
-/// A focus that came while the first listener registered was told by no one, so once it
-/// has, the object with the focus is read although a focus is committed, such as the
-/// window's whose foreground the hooks told, and is said when it is another.
+/// A focus that came while the first listener registered was told by no one, so the
+/// start reads the object with the focus although a focus is committed, and it is said
+/// when it is another.
 #[test]
-fn a_focus_lost_before_the_first_registration_is_read_once_it_is_made() {
+fn a_focus_lost_before_the_first_registration_is_read_by_the_start() {
     let (mut rig, registration) = first_unregistered();
     let asked = inputs::focuses(&mut rig, 7, 1);
     assert_eq!(asked, [told::LISTENER_READ]);
@@ -458,8 +478,10 @@ fn a_focus_lost_before_the_first_registration_is_read_once_it_is_made() {
         ["open 40", "assign 40", "ask 40 Read", "launch Outpost"]
     );
     assert_eq!(inputs::finds(&mut rig, 7, 1), SAID);
-    let did = rig.answers(Peer::Listener, registration, inputs::registered());
-    assert_eq!(did, [READS]);
+    rig.answers(Peer::Listener, registration, inputs::registered())
+        .nothing();
+    let hooked = rig.step(Input::Posted(Posted::Hooked));
+    assert_eq!(hooked, [READS, "ready"]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     let moved = drain::ids(9, objid::CLIENT, 6);
     assert_eq!(found(&mut rig, 21, moved), ["ask 40 Read Ancestors"]);
@@ -483,25 +505,38 @@ fn first_unregistered() -> (Rig, RequestNumber) {
     (rig, registration)
 }
 
-/// A focus whose read began before the first registration was made is said, and the
-/// focus is read behind it.
+/// The same of a window's foreground that the hooks told and that the pump had not
+/// taken as the registration was made, with the pool not up: the window is said, then
+/// the focus in it.
 #[test]
-fn a_focus_read_during_the_first_registration_has_the_focus_read_behind_it() {
+fn a_foreground_the_pump_holds_at_the_first_registration_does_not_stand_for_the_focus_now() {
     let (mut rig, registration) = first_unregistered();
-    let asked = inputs::focuses(&mut rig, 7, 1);
-    assert_eq!(asked, [told::LISTENER_READ]);
+    let ended = pool::pooled(&rig)[0];
+    rig.lingering.insert(ended);
+    assert_eq!(rig.step(Input::PipeEnded(ended)), ["close unassigned"]);
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
+    let front = drain::FRONT;
+    let top = front.window.get();
+    rig.heard(drain::win(EventKind::Foreground, front))
+        .nothing();
     rig.answers(Peer::Listener, registration, inputs::registered())
         .nothing();
-    let end = ReaderCrossingWalkEnd::Exhausted;
-    assert_eq!(
-        inputs::hears(&mut rig, 7, 1, &[], end),
-        ["open 40", "assign 40", "ask 40 Read", "launch Outpost"]
-    );
-    let [follow, window, stop, say] = SAID;
-    let said = [follow, window, stop, say, READS];
-    assert_eq!(inputs::finds(&mut rig, 7, 1), said);
-    answered(&mut rig, FocusWindowRead::Hung(WindowHandle::of::<9>())).nothing();
-    assert_eq!(rig.decided(), ["no object Hung"]);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    assert_eq!(drain::front_is(&mut rig, top), [drain::reads(&[top])]);
+    let did = drain::accepts(&mut rig, &[top]).all();
+    assert!(did.contains(&"ask 40 Read".to_owned()), "{did:?}");
+    assert_eq!(found(&mut rig, 20, front), ["ask 40 Read Ancestors"]);
+    let said = ["work FocusWindow(Foreground)", "stop all speech", "say c20"];
+    assert_eq!(drain::answers_object(&mut rig, 20, front), said);
+    rig.decided();
+    let exited = Input::Exited(ended, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
+    assert_eq!(rig.step(exited), ["launch Outpost", READS, "ready"]);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let inside = drain::ids(9, objid::CLIENT, 6);
+    assert_eq!(found(&mut rig, 21, inside), ["ask 40 Read Ancestors"]);
+    let did = drain::answers_object(&mut rig, 21, inside).all();
+    assert_eq!(did.last().map(String::as_str), Some("say c21"));
+    rig.decided();
     assert!(rig.idle());
 }
 
