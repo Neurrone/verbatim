@@ -654,6 +654,10 @@ action.event: "ignore" is not what a rule can do to an event; there are refuse, 
 both | role = "pane" | rename = "a"
 action.rename: is not an action
 
+# a misspelt action of a rule on a program's version
+file | applications = ["excel"] ; [[window-rules]] ; id = "a" ; [window-rules.match] ; raw-window-class = "a" ; application-version.at-least = "16" ; [window-rules.action] ; read-wth = "uia"
+action.read-wth: is not an action; did you mean "read-with"?
+
 # two actions on an event
 file | applications = ["notepad"] ; [[event-rules]] ; id = "a" ; action = ["refuse", "silent"] ; [event-rules.match] ; kind = "focus"
 action: must be a table: write `[event-rules.action]`, in single brackets, below the match, and what the rule does below it

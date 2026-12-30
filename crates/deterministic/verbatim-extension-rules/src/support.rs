@@ -167,16 +167,23 @@ impl Report<'_> {
     /// whose event is heard.
     pub(crate) fn has_all(&self, moments: &[Moment]) -> bool {
         let moments = self.heard(moments.to_vec());
-        let reads_with = self.reads_with();
+        let reads_with = self.may_read_with();
         let has = |needed, at: &Moment| self.supported.has(needed, reads_with, *at);
         let mut needed = self.needed.iter();
         needed.all(|(_, needed)| moments.iter().all(|at| has(*needed, at)))
     }
 
-    /// Whether the rule just read says `read-with`.
-    fn reads_with(&self) -> bool {
-        let read_with = Needed::Action(Action::Window(WindowKey::ReadWith));
-        self.needed.iter().any(|(_, needed)| *needed == read_with)
+    /// Whether the rule just read says `read-with`, or may have meant to: a
+    /// mistake in its action can leave nothing known that it does, which is
+    /// refused by itself.
+    fn may_read_with(&self) -> bool {
+        let action = |(_, needed): &(String, Needed)| match needed {
+            Needed::Action(action) => Some(*action),
+            Needed::Used(_) | Needed::Program => None,
+        };
+        let mut actions = self.needed.iter().filter_map(action).peekable();
+        let is_unknown = actions.peek().is_none();
+        is_unknown || actions.any(|action| action == Action::Window(WindowKey::ReadWith))
     }
 
     /// Whether anything is judged at one of `moments`.
@@ -189,7 +196,7 @@ impl Report<'_> {
     /// one of its `moments`, or at none there is while a mistake hides them.
     pub(crate) fn refuse_unsupported(&mut self, moments: Option<&[Moment]>) {
         let supported = self.supported;
-        let reads_with = self.reads_with();
+        let reads_with = self.may_read_with();
         for (path, needed) in std::mem::take(&mut self.needed) {
             let judged = &supported.judged;
             let is_somewhere = needed == Needed::Program

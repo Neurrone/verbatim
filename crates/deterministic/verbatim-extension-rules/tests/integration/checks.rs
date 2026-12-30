@@ -3,16 +3,21 @@
 
 use crate::cases::{file, rule};
 use crate::supported::all;
-use verbatim_extension_rules::{Module, Supported, load};
+use verbatim_extension_rules::{Fact, Module, Moment, Supported, load};
 use verbatim_rule_types::{
-    Backends, Behaviour, ControlPath, Event, EventAction, MsaaKind, Origin, Relative, SpokenText,
-    StateName, Text, TextChange, TextSource, UiaKind, Vocabulary as _,
+    Backends, Behaviour, ControlPath, Event, EventAction, FurtherName, MsaaKind, Origin, Relative,
+    SpokenText, StateName, Text, TextChange, TextSource, UiaKind, Vocabulary as _,
 };
 
 /// What is refused, each as an author reads it but without the name of a
 /// rule `a`.
 fn refusals(text: &str, origin: Origin) -> Vec<String> {
-    let refusals = load(text, origin, &all()).err().unwrap_or_default();
+    refusals_by(&all(), text, origin)
+}
+
+/// The same, of a Verbatim that can act on `supported`.
+fn refusals_by(supported: &Supported, text: &str, origin: Origin) -> Vec<String> {
+    let refusals = load(text, origin, supported).err().unwrap_or_default();
     let read = |refusal: String| match refusal.strip_prefix("rule \"a\": ") {
         Some(rest) => rest.to_owned(),
         None => refusal,
@@ -35,11 +40,28 @@ fn every_valid_file_loads() {
     }
 }
 
+/// Everything, but a program's version only for a rule that says `read-with`.
+fn version_to_read_with() -> Supported {
+    let mut supported = all();
+    let version = Fact::Further(FurtherName::ApplicationVersion);
+    for judges in supported.judged.values_mut() {
+        assert!(judges.facts.remove(&version));
+    }
+    let windows = supported.judged.get_mut(&Moment::BackendChosen).unwrap();
+    windows.facts_to_read_with.insert(version);
+    supported
+}
+
+/// A mistake that hides what a rule on windows does has nothing refused beside
+/// it that only some of those rules may name.
 #[test]
 fn every_broken_file_has_its_one_refusal() {
+    let (all, of_windows) = (all(), version_to_read_with());
     let mut wrong = Vec::new();
     for case in crate::cases::broken() {
-        let found = refusals(&case.file, Origin::BuiltIn);
+        let is_on_windows = case.file.contains("[[window-rules]]");
+        let supported = if is_on_windows { &of_windows } else { &all };
+        let found = refusals_by(supported, &case.file, Origin::BuiltIn);
         if case.refusal.is_empty() || found != [case.refusal] {
             wrong.push(format!(
                 "{}: wanted {}, found {found:#?}",
