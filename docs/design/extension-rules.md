@@ -182,7 +182,7 @@ Roles and states have the names the theme files already use: Verbatim's own, in 
 *Behaviours.* Each is a feature of Core with a neutral name, for either backend, and one Core does not have yet is refused by name.
 
 - `editable-text`: caret keys, with a changed selection spoken from the field's own caret events, and the sounds for suggestions. `editable-text-without-selection-events`: the same for a field that sends none, so the selection is compared after each selection key (Visual Studio, PowerPoint). A control has at most one of the two; adding one replaces the other.
-- `dialog`: its text is read when it is entered. `tree-view-item`. `progress-bar`. `row-navigation`: moving by cell in a row.
+- `dialog`: its text is read when it is entered. `tree-view-item`: how many items it holds is said as it expands, but only in a window seen as a `SysTreeView32`, since the reader counts them by that control's own messages. `progress-bar`. `row-navigation`: moving by cell in a row.
 - `value-from-selection`: the value is the selected item's name, spoken too when the selection changes. `value-after-list-selection`: the control keeps its own value, which is read again and spoken when an item of its drop-down list is selected, for a box that does not report the change. The list may be a window or a child of its own.
 - `position-in-description`: a description such as "L2, 3 of 10" is taken as the level and position, and is not spoken as a description (Qt, iTunes).
 - `spoken-when-shown`: announced when it appears, as a toast or a balloon tip is, if the user's setting for these is on. The same element appearing again within a second is not announced again, as NVDA does for toasts (`UIA/__init__.py` 2815 to 2834).

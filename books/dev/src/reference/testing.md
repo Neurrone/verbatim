@@ -27,7 +27,7 @@ The three are tied together:
 
 A fault is tested in one layer, the cheapest that runs the real code in the real order, because each further test of it is one more to change with the code. A test in a second layer names a fault that the first cannot catch. The test named with a kind is one to follow.
 
-- **Logic with cases that can be wrong:** a unit test of those cases, in the crate that owns the logic. `a_cut_is_at_the_best_end_within_the_limit` (`crates/deterministic/verbatim-text/src/pieces.rs`) has a line for each kind of end, and no setup.
+- **Logic with cases that can be wrong:** a unit test of those cases, in the crate that owns the logic. `a_cut_is_at_the_best_end_within_the_limit` (`crates/deterministic/verbatim-text/src/pieces.rs`) has a line for each case, and no setup.
 - **A declaration,** such as a table's row, a default, a phrase or an extension's rule: no test repeats it, because one that does fails only when somebody means to change it. What reads the declarations is tested once, and two that must agree are compared: `each_setting_is_on_one_page_or_has_a_reason_for_none` (`crates/deterministic/verbatim-settings/src/pages/tests.rs`) names no setting, so a new one edits no test.
 - **A wrong decision, or order of events, in Core:** a scripted test of Core. `a_focus_during_the_wait_is_seen_at_the_next_pass_and_the_line_said` (`crates/deterministic/verbatim-core/src/tests/caret.rs`) tells Core of a focus at one moment of a caret key's wait, and asserts everything Core then does, in order.
 - **A wrong assumption about Windows or an application:** the real-API matrix. `delivered` (`crates/verbatim-api-matrix/src/uia/event_uia_focus.rs`) moves the focus in mockapp, and asserts what the product's own registration hears.

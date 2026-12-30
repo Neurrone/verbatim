@@ -20,12 +20,12 @@ The design principles of `CLAUDE.md` (one owner per fact, a lifecycle as one enu
 
 ## Shared shapes
 
-Built, given here for the sketches below: `Ticket` and `Due` (`machinery/tickets.rs`), `Generation` and `AsOf` (`machinery/as_of.rs`) and `LastReported` (`features/announcement.rs`, private to it until a second feature needs it). Planned: `Window` and `Debounce`.
+Built, given here for the sketches below: `Time`, a moment on the run's clock (`crates/deterministic/verbatim-protocol/src/peer/message.rs`), `Ticket` and `Due` (`machinery/tickets.rs`), `Generation` and `AsOf` (`machinery/as_of.rs`) and `LastReported` (`features/announcement.rs`, private to it until a second feature needs it). Planned: `Window` and `Debounce`.
 
 ```rust
 struct Ticket { of: Awaited, .. }                           // a request, a watch, a time or an utterance's marks, inside the variant that waits for it; dropping it cancels it
 struct Due { timer: TimerNumber }                           // the reducer's own one-shot timer, and another process's; dropping it cancels the timer
-enum Window<T> { Closed, Open { since: Instant, value: T } } // a time window
+enum Window<T> { Closed, Open { since: Time, value: T } } // a time window
 enum Debounce<T> { Idle, Pending { latest: T, due: Ticket } }  // the newest value and when it fires
 enum LastReported<T> { Never, Was(T) }                      // "never reported" is a variant, not a default
 struct Generation<O: FactOwner> { number: NonZeroU64, .. }  // the owner's count of its writes of a fact
@@ -94,14 +94,14 @@ struct Application {
 }
 ```
 
-- Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`. A hung-window tell's job writes it, and it alone judges the stall: the readers report each event dropped for a hung window and keep no mark.
+- Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Time, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`. A hung-window tell's job writes it, and it alone judges the stall: the readers report each event dropped for a hung window and keep no mark.
 - The terminal monitor, a record of `Core`'s beside the applications', written only by its handler. It owns every terminal's model until that terminal ends, the focused terminal's reading state, and the keys that reached the program with their times. Jobs tell it focus changes and a terminal's end; the reducer tells it each key as it sends or passes it.
   ```rust
   enum Reading {
       Baselining { read: Ticket, follow: Ticket },
       Idle { follow: Ticket },
-      Reading { read: Ticket, since: Instant, told: Told },
-      Holding { group_last: Instant, told: Told, typing: Ticket },
+      Reading { read: Ticket, since: Time, told: Told },
+      Holding { group_last: Time, told: Told, typing: Ticket },
       Released { read: Ticket, owed: Owed },
   }
   enum Told { Nothing, Since(Position) }
@@ -131,7 +131,7 @@ struct Application {
 Built: the unsent keys (`UnsentKeys`, `machinery/keys.rs`), NVDA's foreground object (`Foreground`, `machinery/foreground.rs`), the return to the user's desktop (`DesktopReturn`, `machinery/desktop.rs`), the integrity levels, Core's own in `ReducerFacts` (`machinery/reducer.rs`) and each program's beside whether Core serves it (`machinery/links/serving.rs`), and the hook's view, derived from Core's records after every step and published whole (`Reducer::hook_view`). Planned:
 
 ```rust
-enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
+enum Lock { Unlocked, Locked { since: Time, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 enum Link { Off, Connecting { attempts: NonZeroU32, retry: Ticket }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 enum Role { Leader { control: Control, muted: Muted }, Follower }   // Remote: the leader's choices inside Role::Leader
 enum Control { Local, Remote }
