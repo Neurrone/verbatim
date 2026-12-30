@@ -6,12 +6,13 @@
 //! two nodes in it.
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_protocol::peer::walk::{NodeReads, UpBy};
+use verbatim_protocol::peer::walk::NodeReads;
 use verbatim_protocol::peer::{AppFailure, Matcher, NodeApi, NodeRef, PropertyReads, ReadSet};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::Answered;
 use crate::arena;
+use crate::node::Asks;
 use crate::node::Taken;
 use crate::platform::{Apis, Call, Platform};
 use crate::values::{self, SaysFocus, Source, WindowsMet, cache_for};
@@ -24,8 +25,6 @@ pub(crate) struct WalkReads {
     /// Every property that may be read of an element, since one not cached
     /// cannot be.
     pub(crate) cache: Vec<UiaPropertyId>,
-    /// Whether the states of a plain window say that it has the focus.
-    says_focus: SaysFocus,
 }
 
 impl WalkReads {
@@ -44,17 +43,7 @@ impl WalkReads {
         Self {
             cache: cache_for(&all.of_uia()),
             reads,
-            says_focus: SaysFocus::No,
         }
-    }
-
-    /// The same, for a walk up by `up`.
-    pub(crate) fn going_up(self, up: UpBy) -> Self {
-        let says_focus = match up {
-            UpBy::Parent | UpBy::Container => SaysFocus::No,
-            UpBy::ParentPastEdge => SaysFocus::Yes,
-        };
-        Self { says_focus, ..self }
     }
 
     /// What is read of every node.
@@ -73,14 +62,14 @@ pub(crate) struct Record {
 }
 
 impl Record {
-    /// `node`, its `always` set read.
+    /// `node`, met by a walk or a path that goes as `asks`, its `always` set read.
     pub(crate) fn read<P: Apis>(
         platform: &mut Platform<P>,
-        node: &Taken<P>,
+        (node, asks): (&Taken<P>, Asks),
         reads: &WalkReads,
         met: &mut WindowsMet,
     ) -> Call<Self> {
-        let says_focus = reads.says_focus;
+        let says_focus = asks.says_focus();
         Ok(Self {
             api: match node {
                 Taken::Node(node) => arena::api(node),

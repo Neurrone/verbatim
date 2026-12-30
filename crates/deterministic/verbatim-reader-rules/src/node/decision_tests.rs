@@ -302,7 +302,7 @@ const fn node(process: ServedBy) -> Above<&'static str> {
 /// container.
 #[test]
 fn a_walk_takes_its_processs_containers_to_the_top() {
-    let step = |above| walk_step(NOTEPAD, (CHILD, TOP), above);
+    let step = |above| walk_step(Some(NOTEPAD), (CHILD, TOP), above);
     assert_eq!(step(node(NOTEPAD)), WalkStep::Take("above"));
     assert_eq!(
         step(node(ServedBy::Plain)),
@@ -317,21 +317,21 @@ fn a_walk_takes_its_processs_containers_to_the_top() {
 /// another process, or of one not known to be its own, is not taken.
 #[test]
 fn a_walk_ends_at_the_edge_of_its_process() {
-    let from_top = walk_step(NOTEPAD, (TOP, TOP), node(HOST));
+    let from_top = walk_step(Some(NOTEPAD), (TOP, TOP), node(HOST));
     assert_eq!(from_top, WalkStep::End(WalkEnd::Exhausted));
-    let from_child = walk_step(NOTEPAD, (CHILD, TOP), node(HOST));
+    let from_child = walk_step(Some(NOTEPAD), (CHILD, TOP), node(HOST));
     assert_eq!(from_child, WalkStep::End(WalkEnd::ProcessBoundary));
-    let unread = walk_step(NOTEPAD, (CHILD, TOP), node(ServedBy::Unreadable));
+    let unread = walk_step(Some(NOTEPAD), (CHILD, TOP), node(ServedBy::Unreadable));
     assert_eq!(unread, WalkStep::End(WalkEnd::ProcessBoundary));
     // Two processes that cannot be read are not known to be one.
     let unread = ServedBy::Unreadable;
-    let both_unread = walk_step(unread, (CHILD, TOP), node(unread));
+    let both_unread = walk_step(Some(unread), (CHILD, TOP), node(unread));
     assert_eq!(both_unread, WalkStep::End(WalkEnd::ProcessBoundary));
     let plain = Above::Plain {
         at: OTHER,
         process: HOST,
     };
-    let crossed = walk_step(NOTEPAD, (CHILD, TOP), plain);
+    let crossed = walk_step(Some(NOTEPAD), (CHILD, TOP), plain);
     assert_eq!(crossed, WalkStep::<&str>::End(WalkEnd::ProcessBoundary));
 }
 
@@ -340,7 +340,7 @@ fn a_walk_ends_at_the_edge_of_its_process() {
 #[test]
 fn a_walk_past_the_edge_takes_the_window_above() {
     for from in [NOTEPAD, ServedBy::Unreadable] {
-        let step = walk_step(from, (CHILD, TOP), Above::PastEdge("above"));
+        let step = walk_step(Some(from), (CHILD, TOP), Above::PastEdge("above"));
         assert_eq!(step, WalkStep::Take("above"), "{from:?}");
     }
 }
@@ -356,13 +356,13 @@ fn a_walk_ends_at_a_hung_window_and_the_listeners_at_an_msaa_one() {
         at: OTHER,
         process: NOTEPAD,
     };
-    let hung = walk_step(NOTEPAD, (CHILD, TOP), plain);
+    let hung = walk_step(Some(NOTEPAD), (CHILD, TOP), plain);
     assert_eq!(hung, WalkStep::<&str>::End(WalkEnd::PlainFrom(OTHER)));
     let msaa = Above::Msaa {
         at: OTHER,
         process: NOTEPAD,
     };
-    let stopped = walk_step(NOTEPAD, (CHILD, TOP), msaa);
+    let stopped = walk_step(Some(NOTEPAD), (CHILD, TOP), msaa);
     assert_eq!(stopped, WalkStep::<&str>::End(WalkEnd::Msaa(OTHER)));
 }
 

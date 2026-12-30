@@ -138,7 +138,7 @@ impl<P: Apis> Segment<'_, P> {
         };
         let mut met = WindowsMet::default();
         let node = Taken::Node(node);
-        let record = Record::read(platform, &node, &reads, &mut met)?;
+        let record = Record::read(platform, (&node, crossing.asks), &reads, &mut met)?;
         let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
         Ok(Done::PathFrom(ReaderPathAnswer::Node(node)))
     }
@@ -160,7 +160,7 @@ impl<P: Apis> Segment<'_, P> {
         let mut nodes = Vec::new();
         let mut met = WindowsMet::default();
         for node in named.into_iter().flatten().map(Taken::Node) {
-            let record = Record::read(platform, &node, &reads, &mut met)?;
+            let record = Record::read(platform, (&node, Asks::Every), &reads, &mut met)?;
             let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
             nodes.push(of_uia(node)?);
         }
@@ -182,7 +182,7 @@ impl<P: Apis> Segment<'_, P> {
             stop,
             reads,
         } = walk;
-        let reads = WalkReads::new(reads.clone(), &stop.at).going_up(*up);
+        let reads = WalkReads::new(reads.clone(), &stop.at);
         let cache = if *include_start {
             &reads.cache[..]
         } else {
@@ -232,7 +232,7 @@ impl<P: Apis> Segment<'_, P> {
             } else {
                 let at = (&last, taken);
                 let mut finder = self.finder(platform);
-                match finder.step_up((from, *up), at, &mut crossing, &reads.cache)? {
+                match finder.step_up(at, &mut crossing, &reads.cache)? {
                     WalkStep::Take(node) => node,
                     WalkStep::End(end) => break end,
                 }
@@ -241,7 +241,7 @@ impl<P: Apis> Segment<'_, P> {
                 found.holds = true;
                 break ReaderCrossingWalkEnd::Before(met);
             }
-            let mut record = Record::read(platform, &node, &reads, &mut windows)?;
+            let mut record = Record::read(platform, (&node, crossing.asks), &reads, &mut windows)?;
             let matched = match &stop.at {
                 Some(at) => record.holds(platform, &node, at, &mut windows)?,
                 None => false,
@@ -382,7 +382,7 @@ impl<P: Apis> Segment<'_, P> {
             }
             let under = node.clone();
             let node = Taken::Node(node);
-            let record = Record::read(platform, &node, &walk.reads, &mut met);
+            let record = Record::read(platform, (&node, crossing.asks), &walk.reads, &mut met);
             let Some(mut record) = given(record, "a walk's child gone as it was read")? else {
                 continue;
             };

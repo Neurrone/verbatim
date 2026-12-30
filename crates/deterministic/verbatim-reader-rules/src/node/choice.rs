@@ -170,17 +170,16 @@ pub(crate) fn crosses(from: ServedBy, process: ServedBy) -> bool {
     }
 }
 
-/// A walk up's next step, from a subject served by `from`, whose last node
-/// taken (the subject, before any) is in `window`, of top-level window
-/// `top`. NVDA's walk goes up every container to the top
-/// (`nvda/source/api.py` 109 to 147); the rewrite's ends at the desktop, at
-/// the edge of the subject's process, past which the window is the top or
-/// the chain goes on by plain windows (the walk's own, by
+/// A walk up's next step, whose last node taken (the subject, before any) is in
+/// `window`, of top-level window `top`. NVDA's walk goes up every container to
+/// the top (`nvda/source/api.py` 109 to 147); the rewrite's ends at the desktop,
+/// at the edge of the process that `edge` names, if any, past which the window is
+/// the top or the chain goes on by plain windows (the walk's own, by
 /// [`UpBy::ParentPastEdge`](verbatim_protocol::peer::walk::UpBy)), at a hung window, and for the
 /// listener's walk at a window read through MSAA, which the outpost goes on
 /// from (ADR 0003, "A UI Automation focus read").
 pub(crate) fn walk_step<N>(
-    from: ServedBy,
+    edge: Option<ServedBy>,
     (window, top): (WindowHandle, WindowHandle),
     above: Above<N>,
 ) -> WalkStep<N> {
@@ -201,7 +200,7 @@ pub(crate) fn walk_step<N>(
             (process, WalkStep::End(end))
         }
     };
-    if !crosses(from, process) {
+    if !edge.is_some_and(|from| crosses(from, process)) {
         return inside;
     }
     WalkStep::End(if window == top {

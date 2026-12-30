@@ -45,7 +45,7 @@ use crate::platform::{
     Runs, SeenWindow, Value, Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
-use crate::values::{Object, own_window, uia};
+use crate::values::{Object, SaysFocus, own_window, uia};
 
 /// The ids of `window`'s client object, which a window subject read
 /// through MSAA names.
@@ -57,25 +57,67 @@ pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
     }
 }
 
-/// Which windows a walk or a path asks by their own API; any other is read by
-/// plain calls to Windows.
+/// How a walk or a path goes: which windows it asks by their own API, where any
+/// other is read by plain calls to Windows, and for a walk up, by what and to where.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Asks {
-    /// Every window.
+    /// Every window, up by parents and past every edge: a path, or a walk down.
     Every,
-    /// Those of the program that serves its start, whose edge it has not met, for
+    /// Every window, on a walk up that ends at the edge of the program that serves
+    /// its start.
+    ToEdge {
+        /// What serves its start.
+        from: ServedBy,
+        /// By what it goes up.
+        by: Up,
+    },
+    /// Those of the program that serves its start, whose edge it has not met, on
     /// a walk by [`UpBy::ParentPastEdge`].
     Within(ServedBy),
     /// None: that walk is past the edge.
     Nothing,
 }
 
+/// By what a walk that ends at the edge of its program goes up.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Up {
+    /// [`UpBy::Parent`].
+    Parent,
+    /// [`UpBy::Container`].
+    Container,
+}
+
 impl Asks {
     /// Those of a walk by `up` from a start served by `from`.
     pub(crate) const fn of(up: UpBy, from: ServedBy) -> Self {
         match up {
-            UpBy::Parent | UpBy::Container => Self::Every,
+            UpBy::Parent => Self::ToEdge {
+                from,
+                by: Up::Parent,
+            },
+            UpBy::Container => Self::ToEdge {
+                from,
+                by: Up::Container,
+            },
             UpBy::ParentPastEdge => Self::Within(from),
+        }
+    }
+
+    /// The program past whose edge a step up ends or asks nothing, `None` for a way
+    /// that no edge ends.
+    const fn edge(self) -> Option<ServedBy> {
+        match self {
+            Self::ToEdge { from, .. } | Self::Within(from) => Some(from),
+            Self::Every | Self::Nothing => None,
+        }
+    }
+
+    /// Whether the states of a plain window met on this way say that it has the
+    /// focus.
+    pub(crate) const fn says_focus(self) -> SaysFocus {
+        match self {
+            Self::Every | Self::ToEdge { .. } => SaysFocus::No,
+            Self::Within(_) | Self::Nothing => SaysFocus::Yes,
         }
     }
 }

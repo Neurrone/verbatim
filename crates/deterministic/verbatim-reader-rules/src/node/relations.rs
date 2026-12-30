@@ -5,7 +5,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::ServedBy;
-use verbatim_protocol::peer::walk::{NamedChild, StepMove, UpBy};
+use verbatim_protocol::peer::walk::{NamedChild, StepMove};
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
@@ -14,7 +14,7 @@ use super::choice::{
     probed, walk_step,
 };
 use super::windows::{Own, given, navigation};
-use super::{Asks, Crossing, Finder, Parent, Relative, Taken, judged, probe};
+use super::{Asks, Crossing, Finder, Parent, Relative, Taken, Up, judged, probe};
 use crate::arena::Node;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, GoneBy, MsaaObject, Read,
@@ -34,7 +34,7 @@ impl<P: Apis> Finder<'_, P> {
         cache: &[UiaPropertyId],
     ) -> Call<Option<Relative<P>>> {
         let Some(navigate) = navigation(step) else {
-            let above = self.above(node, UpBy::Parent, crossing, cache)?;
+            let above = self.above(node, crossing, cache)?;
             return Ok(above.relative());
         };
         let element = match node.object() {
@@ -275,7 +275,6 @@ impl<P: Apis> Finder<'_, P> {
     pub(crate) fn above(
         &mut self,
         node: &Node<P>,
-        up: UpBy,
         crossing: &mut Crossing<'_, P>,
         cache: &[UiaPropertyId],
     ) -> Call<Parent<P>> {
@@ -322,9 +321,14 @@ impl<P: Apis> Finder<'_, P> {
                 // `super().parent` (`NVDAObjects/window/__init__.py` 287 to
                 // 293).
                 let above = if self.is_window_object(object)? {
-                    let group = match up {
-                        UpBy::Parent | UpBy::ParentPastEdge => None,
-                        UpBy::Container => self.group_box(object, node.window.handle)?,
+                    let group = match crossing.asks {
+                        Asks::ToEdge {
+                            by: Up::Container, ..
+                        } => self.group_box(object, node.window.handle)?,
+                        Asks::Every
+                        | Asks::ToEdge { by: Up::Parent, .. }
+                        | Asks::Within(_)
+                        | Asks::Nothing => None,
                     };
                     if let Some(group) = group {
                         return Ok(Parent::Node(group));
@@ -491,7 +495,7 @@ impl<P: Apis> Finder<'_, P> {
         crossing: &mut Crossing<'_, P>,
     ) -> Call<Api> {
         let unasked = match crossing.asks {
-            Asks::Every => false,
+            Asks::Every | Asks::ToEdge { .. } => false,
             Asks::Within(from) => self.outside(from, window)?,
             Asks::Nothing => true,
         };
@@ -521,8 +525,8 @@ impl<P: Apis> Finder<'_, P> {
         })
     }
 
-    /// What is one step up by `up` from `last`, the last a walk took, which has
-    /// taken `taken` from a start served by `from`, or where the walk ends:
+    /// What is one step up from `last`, the last a walk took, which has taken
+    /// `taken` and goes as `crossing` says, or where the walk ends:
     /// at the desktop, the edge of the start's process, past which a walk by
     /// [`UpBy::ParentPastEdge`] goes on, a hung window, or for the listener's, a
     /// window read through MSAA. A plain window goes up by
@@ -535,17 +539,17 @@ impl<P: Apis> Finder<'_, P> {
     /// ([`after_failed_parent`]).
     pub(crate) fn step_up(
         &mut self,
-        (from, up): (ServedBy, UpBy),
         (last, taken): (&Taken<P>, usize),
         crossing: &mut Crossing<'_, P>,
         cache: &[UiaPropertyId],
     ) -> Call<WalkStep<Taken<P>>> {
         let at = last.window();
         let place = (at.handle, at.top_level);
-        let above = match (crossing.asks, last) {
-            (Asks::Nothing, _) => self.above_past_edge(at.handle),
-            (Asks::Every | Asks::Within(_), last) => match last {
-                Taken::Node(node) => self.above(node, up, crossing, cache),
+        let edge = crossing.asks.edge();
+        let above = match crossing.asks {
+            Asks::Nothing => self.above_past_edge(at.handle),
+            Asks::Every | Asks::ToEdge { .. } | Asks::Within(_) => match last {
+                Taken::Node(node) => self.above(node, crossing, cache),
                 Taken::Plain(window, _) => self.window_above(window.handle, crossing, cache),
             }
             .and_then(|above| self.found_above(above))
@@ -573,7 +577,7 @@ impl<P: Apis> Finder<'_, P> {
                 return Ok(WalkStep::End(end));
             }
         };
-        Ok(walk_step(from, place, next))
+        Ok(walk_step(edge, place, next))
     }
 
     /// `above`, or its window from what Windows holds of it where that is past the
