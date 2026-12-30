@@ -235,6 +235,40 @@ fn a_rule_is_refused_until_core_supports_it() {
     assert_eq!(outcomes(&loaded), outcomes(&LoadedModules::Listed(by_core)));
 }
 
+/// The log names each refusal that the listener judges, and none of Core's.
+#[test]
+fn the_log_names_the_refusals_that_the_listener_judges() {
+    let refusal = |id: &str, class: &str| {
+        format!(
+            "[[event-rules]]\nid = \"{id}\"\nbackend = \"msaa\"\n[event-rules.match]\n\
+             kind = \"show\"\n{class} = \"Grid\"\n[event-rules.action]\nevent = \"refuse\"\n"
+        )
+    };
+    let text = format!(
+        "applications = \"any\"\n{}{}",
+        refusal("early", "raw-window-class"),
+        refusal("of-core", "parent-window-class")
+    );
+    let entries = vec![FolderEntry {
+        name: "Module".into(),
+        kind: EntryKind::Folder,
+    }];
+    let mut disk = Scripted {
+        listing: FolderRead::Entries(entries),
+        files: BTreeMap::from([("Module", FileRead::Blob(text.into_bytes()))]),
+    };
+    let loaded = read(&mut disk, OWN);
+    let ((), log) = verbatim_test_log::logged(|| loaded.log());
+    let log: Vec<_> = log.iter().map(|line| format!("{line:?}")).collect();
+    let [listeners, count] = log.as_slice() else {
+        panic!("the refusal, and the count: {log:?}");
+    };
+    for part in ["the listener judges", "Module", "early"] {
+        assert!(listeners.contains(part), "{listeners}");
+    }
+    assert!(count.contains("are read"), "{count}");
+}
+
 /// Every module that ships loads by Core's own loader, with nothing its author
 /// should change.
 #[test]
