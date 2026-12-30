@@ -41,7 +41,7 @@ pub(crate) struct Turn {
     /// for a job that reads for anything else, such as a change, what a committed
     /// focus says, or the focus as Core finds it of its own accord. A focus's job
     /// begins with its own event, which its commit takes; the pump's has each
-    /// candidate's while it reads that one ([`Self::reading`]). Written by those three
+    /// candidate's while it reads that one ([`Self::reads`]). Written by those three
     /// alone.
     ///
     /// [`Jobs::newer_focus_waits`]: super::Jobs::newer_focus_waits
@@ -178,6 +178,11 @@ impl Asks {
     }
 }
 
+/// What a job had uncommitted before it read a focus that another event told
+/// ([`Turn::reads`]).
+#[must_use = "the turn is judged by the event it reads for until it is given back"]
+pub(in crate::machinery) struct OwnFocus(Option<Cause>);
+
 impl Turn {
     /// The started turn of `waiting`, which began running at `ran`, and its
     /// job.
@@ -221,17 +226,15 @@ impl Turn {
         self.uncommitted = None;
     }
 
-    /// Runs `read`, the read of the focus that `heard` told, which ends with it: until
-    /// then a check judges the waits of the job of `turn` by that event, not by its own.
-    pub(in crate::machinery) async fn reading<T>(
-        turn: &SharedTurn,
-        heard: &Heard,
-        read: impl Future<Output = T>,
-    ) -> T {
-        let own = turn.borrow_mut().uncommitted.replace(heard.cause());
-        let done = read.await;
-        turn.borrow_mut().uncommitted = own;
-        done
+    /// Its job reads the focus that `heard` told: until [`Self::has_read`] takes the
+    /// answer, a check judges its waits by that event, not by its own.
+    pub(in crate::machinery) const fn reads(&mut self, heard: &Heard) -> OwnFocus {
+        OwnFocus(self.uncommitted.replace(heard.cause()))
+    }
+
+    /// The read that gave `own` is done.
+    pub(in crate::machinery) const fn has_read(&mut self, OwnFocus(own): OwnFocus) {
+        self.uncommitted = own;
     }
 
     /// Counts what `count` adds to its figures, unless they are spoiled;

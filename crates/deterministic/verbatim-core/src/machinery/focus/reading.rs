@@ -11,7 +11,7 @@ use verbatim_protocol::peer::step::{
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    CoreRef, Failure, MsaaNodeRef, NodeRef, PlainWindow, Plan, StepFailed, Unanswered,
+    CoreRef, Failure, MsaaNodeRef, NodeRef, NotRead, PlainWindow, Plan, StepFailed, Unanswered,
     property_set, props,
 };
 
@@ -226,10 +226,10 @@ impl Redirected {
             },
             set: PhantomData,
         };
-        match cx.ask(node, is_it).await.map_err(GaveUp::from) {
+        match cx.ask(node, is_it).await {
             Ok(walk) => Ok(matches!(walk.end, CrossingWalkEnd::Before(_)).then_some(last)),
-            Err(why) if why == Unanswered::Left.into() => Err(why),
-            Err(_) => Ok(None),
+            Err(why @ NotRead::Unanswered(Unanswered::Left)) => Err(why.into()),
+            Err(NotRead::Unanswered(_) | NotRead::Step(_)) => Ok(None),
         }
     }
 
