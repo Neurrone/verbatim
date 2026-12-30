@@ -40,7 +40,7 @@ use crate::features::{
     AncestryRead, ControlRead, DescriptionRead, FailedReads, FocusRead, FocusReadFields, NameRead,
     ParentRead, Placed, StatesRead, ValueRead,
 };
-use crate::objects::behaviours::{self, Behaviours, ClassFacts, ClassRead, Composed, Is, Judged};
+use crate::objects::behaviours::{self, Behaviours, ClassFacts, ClassRead, Is, Judged};
 use crate::objects::uia;
 
 /// A control as it was read: which it is, what was read of it, raw, and its
@@ -73,11 +73,11 @@ pub(crate) struct Control {
     /// What its behaviours were chosen from beside what it reads as, its identity
     /// and its window ([`ClassRead`]).
     pub(in crate::machinery) class: ClassFacts,
-    /// Its behaviours: chosen from `class`, or, of an event's object in the focus
-    /// ancestry, those kept there since its commit.
-    pub(in crate::machinery) composed: Composed,
+    /// The behaviours chosen from `class`, before any rule changes them: those it has
+    /// are [`RuledControl`]'s.
+    pub(in crate::machinery) chosen: Behaviours,
     /// Whether it is a text that is not yet an edit field here
-    /// ([`is_unported_text`]), chosen once, as `composed` is.
+    /// ([`is_unported_text`]), chosen once, as they are.
     pub(in crate::machinery) unported_text: bool,
 }
 
@@ -130,7 +130,7 @@ impl Control {
             read,
             text: None,
             placed,
-            composed: Composed::new(behaviours),
+            chosen: behaviours,
             class,
         }
     }
@@ -143,7 +143,7 @@ impl Control {
             .in_own_program(self.is_served_by(own))
             .under(parent);
         Self {
-            composed: Composed::new(behaviours::of(&chosen_from)),
+            chosen: behaviours::of(&chosen_from),
             ..self
         }
     }
@@ -158,7 +158,7 @@ impl Control {
             placed: self.placed.clone(),
             cell: self.cell,
             class: self.class.clone(),
-            composed: self.composed.clone(),
+            chosen: self.chosen,
             unported_text: self.unported_text,
         }
     }
@@ -187,14 +187,10 @@ impl Control {
         self.class.automation_id_if_read()
     }
 
-    /// Its kind.
-    pub(crate) fn behaviours(&self) -> Behaviours {
-        self.composed.behaviours()
-    }
-
-    /// Whether it is an edit field, by its behaviours.
-    pub(crate) fn is_edit_field(&self) -> bool {
-        self.composed.edit().is_some()
+    /// The behaviours chosen of it, before any rule changes them.
+    #[cfg(test)]
+    pub(crate) const fn chosen(&self) -> Behaviours {
+        self.chosen
     }
 
     /// Whether the process `run` serves its window.
@@ -243,7 +239,7 @@ impl Control {
             NodeApi::Msaa | NodeApi::Ia2 => Shape::Object {
                 at: identity.and_then(Identity::event_ids),
                 system_menu: flag(self.read.system_menu()),
-                page: self.composed.has(Is::PageObject),
+                page: self.chosen.has(Is::PageObject),
             },
             NodeApi::Uia if identity.is_some() => Shape::Element {
                 content: flag(self.read.is_content()),
@@ -294,16 +290,15 @@ async fn correct(
 ///
 /// A dialog with no description of its own has its whole text walked for one.
 pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented, Judged)>, GaveUp> {
-    let Some((mut control, node)) = uncorrected(cx, on).await? else {
+    let Some((control, node)) = uncorrected(cx, on).await? else {
         return Ok(None);
     };
-    let kept = on
-        .ancestry_entry()
-        .and_then(|at| cx.read_for(behaviours_at, at));
-    if let Some(kept) = kept {
-        control.composed = Composed::new(kept);
-    }
-    let mut control = ruled(cx, control, node.clone()).await?;
+    let kept = on.ancestry_entry().and_then(|at| {
+        cx.with(false, |shared| {
+            Some(shared.core.focus.entry(&at)?.control().kind())
+        })
+    });
+    let mut control = ruled(cx, control, kept, node.clone()).await?;
     correct(cx, &mut control, node).await?;
     Ok(Some((
         control.presented(),
@@ -333,7 +328,7 @@ pub(in crate::machinery) async fn presented_after(
         let Some((control, node)) = uncorrected(cx, on).await? else {
             return Ok(None);
         };
-        let mut control = ruled(cx, control, node.clone()).await?;
+        let mut control = ruled(cx, control, None, node.clone()).await?;
         if changed == ChangedProperty::Description {
             correct(cx, &mut control, node).await?;
         }
@@ -435,9 +430,15 @@ async fn write(
     (at, node): (&AsOf<Focus, Place>, &ControlRef),
     now: impl FnOnce(&mut FocusReadFields),
 ) -> Result<FailedReads, Unanswered> {
-    let read = cx.with(false, |shared| shared.core.focus.read_again(at, now));
-    let (control, failed) = read.ok_or(Unanswered::NotThere)?;
-    let control = ruled(cx, control, Some(node.node().clone())).await?;
+    let read = cx.with(false, |shared| {
+        let focus = &shared.core.focus;
+        Some((
+            focus.read_again(at, now)?,
+            focus.entry(at)?.control().kind(),
+        ))
+    });
+    let ((control, failed), kind) = read.ok_or(Unanswered::NotThere)?;
+    let control = ruled(cx, control, Some(kind), Some(node.node().clone())).await?;
     cx.with(true, |shared| shared.core.focus.write(at, control))
         .ok_or(Unanswered::NotThere)?;
     Ok(failed)

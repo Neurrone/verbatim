@@ -122,6 +122,13 @@ fn fact_lines(entry: &AncestryEntry, value: Option<&FieldRead<String>>) -> Vec<S
     lines
 }
 
+const fn added(change: Change) -> &'static str {
+    match change {
+        Change::Add => "added",
+        Change::Remove => "removed",
+    }
+}
+
 /// The property that a rule changed of `entry`, by its name in a rule file, and the line
 /// that says what the rule made of it, which rule that was, and what the application had
 /// said, where it says such a thing.
@@ -153,12 +160,12 @@ fn change_line(entry: &AncestryEntry, changed: &ChangedBy) -> (&'static str, Str
             ("role", set(&to.name()), Some(raw))
         }
         PropertyChange::State(state, change) => {
-            let did = match change {
-                Change::Add => "added",
-                Change::Remove => "removed",
-            };
-            let did = format!("{}, {did}", state.name());
+            let did = format!("{}, {}", state.name(), added(*change));
             ("states", did, Some(said(&entry.states, states)))
+        }
+        PropertyChange::Behaviour(behaviour, change) => {
+            let did = format!("{}, {}", behaviour.name(), added(*change));
+            ("behaviours", did, None)
         }
         PropertyChange::Level { said, made } => {
             let raw = match said {
@@ -429,7 +436,7 @@ mod tests {
     use verbatim_protocol::peer::{
         AppFailure, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Unanswered,
     };
-    use verbatim_rule_types::{ModuleName, Origin, Presentation, RuleId, Transform};
+    use verbatim_rule_types::{Behaviour, ModuleName, Origin, Presentation, RuleId, Transform};
 
     use super::*;
 
@@ -579,6 +586,10 @@ mod tests {
             by("one", PropertyChange::Name(is("&b"))),
             by("one", PropertyChange::Description(is("c"))),
             by("one", PropertyChange::Role(Role::EditableText)),
+            by(
+                "one",
+                PropertyChange::Behaviour(Behaviour::EditableText, Change::Add),
+            ),
             by("one", PropertyChange::State(State::Focused, Change::Remove)),
             by(
                 "one",
@@ -642,6 +653,7 @@ mod tests {
             "# description: none",
             r#"# description: "c", set by notepad/one, raw: none"#,
             "# level: 3, set by notepad/one, raw: none",
+            "# behaviours: editable-text, added by notepad/one",
             r#"window-class = "Edit""#,
             r#"raw-window-class = "TEdit""#,
             "window-control-id = -3",

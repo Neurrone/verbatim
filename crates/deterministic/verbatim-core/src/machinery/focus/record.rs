@@ -113,8 +113,8 @@ impl Focus {
     }
 
     /// The committed focus as it was read, also after its reader ended.
-    pub(crate) fn focused(&self) -> Option<&Control> {
-        self.now.as_ref().map(|ancestry| &*ancestry.focus.control)
+    pub(crate) fn focused(&self) -> Option<&RuledControl> {
+        self.now.as_ref().map(|ancestry| &ancestry.focus.control)
     }
 
     /// The committed focus as an event's control.

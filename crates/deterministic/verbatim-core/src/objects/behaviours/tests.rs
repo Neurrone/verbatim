@@ -3,6 +3,7 @@
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::NodeApi;
+use verbatim_rule_types::{Behaviour, Change};
 
 use super::{
     Behaviours, ClassRead, Composed, Is, Judged, Override, Through, UiaFacts, needs_by, present_by,
@@ -91,6 +92,35 @@ fn a_behaviour_brings_all_that_it_needs() {
     );
     assert_eq!(needs_by(Behaviours::NONE, needs), Behaviours::NONE);
     assert_eq!(super::needs(set(&Is::ALL)), set(&Is::ALL));
+}
+
+/// Of one behaviour the last rule has its way, and the two kinds of editable text are one
+/// to them. What a behaviour needs comes with it.
+#[test]
+fn the_rules_change_what_was_chosen_in_their_order() {
+    use Behaviour::{Dialog, EditableText, EditableTextWithoutSelectionEvents as Without};
+    use Change::{Add, Remove};
+    let edit = [Is::EditableText, Is::SelectionDetected];
+    let other = [Is::EditableText];
+    for (chosen, changes, has) in [
+        (&[Is::Dialog][..], &[][..], &[Is::Dialog][..]),
+        (&[], &[(EditableText, Add)], &edit),
+        (&edit, &[(Without, Add)], &other),
+        (&other, &[(EditableText, Add)], &edit),
+        (&edit, &[(EditableText, Remove)], &[]),
+        (&other, &[(EditableText, Remove)], &[]),
+        (&edit, &[(Without, Remove)], &[]),
+        (&[], &[(Dialog, Add), (Dialog, Remove)], &[]),
+        (
+            &[Is::Dialog],
+            &[(Dialog, Remove), (Dialog, Add)],
+            &[Is::Dialog],
+        ),
+        (&edit, &[(Dialog, Remove)], &edit),
+    ] {
+        let changed = super::changed(set(chosen), changes.iter().copied());
+        assert_eq!(changed, set(has), "{chosen:?} {changes:?}");
+    }
 }
 
 #[test]

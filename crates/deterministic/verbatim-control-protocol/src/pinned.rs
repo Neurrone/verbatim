@@ -30,7 +30,7 @@ use verbatim_protocol::peer::{
     AppFailure, AppName, Failure, Id, Keeper, NoAnswer, NotRead, PeerGeneration, ProcessKey,
     RequestNumber, ServedBy, StepFailed, Unanswered, WorkerId,
 };
-use verbatim_rule_types::{Change, ModuleName, Presentation, RuleId, Transform};
+use verbatim_rule_types::{Behaviour, Change, ModuleName, Presentation, RuleId, Transform};
 
 use super::*;
 
@@ -754,6 +754,10 @@ fn every_change_of_a_rule_is_pinned() {
             PropertyChange::State(State::Checked, Change::Add) => r#"{"State":["Checked","Add"]}"#,
             PropertyChange::State(State::Checked, Change::Remove)
                 => r#"{"State":["Checked","Remove"]}"#,
+        ],
+        PropertyChange::Behaviour(..) => [
+            PropertyChange::Behaviour(Behaviour::Dialog, Change::Remove)
+                => r#"{"Behaviour":["Dialog","Remove"]}"#,
         ],
         PropertyChange::Level { .. } => [
             PropertyChange::Level { said: LevelSaid::NotAsked, made }

@@ -6,8 +6,8 @@
 //! `NVDAObjects/IAccessible/`, `UIA/` and `window/` hold theirs
 //! ([`iaccessible`](super::iaccessible), [`uia`](super::uia),
 //! [`window`](super::window)). [`choose`] decides them from what was read of
-//! the control, the program's rules add or remove some, and each present
-//! behaviour brings those it needs, as an NVDA class brings its bases. A
+//! the control, the rules on a control add or remove some ([`changed`]), and each
+//! present behaviour brings those it needs, as an NVDA class brings its bases. A
 //! control of the focus ancestry keeps them, with their facts, in its
 //! [`Composed`]; any other control's are a value of its event, [`Judged`].
 
@@ -15,6 +15,7 @@ use verbatim_model::Role;
 use verbatim_model::objects::EventIds;
 use verbatim_protocol::peer::{AppFailure, Identity, NodeApi};
 use verbatim_rule_matcher::SeenClass;
+use verbatim_rule_types::{Behaviour, Change};
 
 use super::iaccessible::web;
 use super::{iaccessible, uia, window};
@@ -27,7 +28,8 @@ macro_rules! behaviours {
     ($($(#[$doc:meta])* $is:ident = $number:literal,)+) => {
         /// A behaviour, by its number in Core's saved form. A new one is placed
         /// in [`Is::needs`] and in [`Composed::has`], for which the compiler
-        /// asks, and in [`choose`].
+        /// asks, and in [`choose`]; one that a rule may name has its word in
+        /// [`Is::named`].
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Is {
             $($(#[$doc])* $is = $number,)+
@@ -116,6 +118,25 @@ impl Is {
         }
     }
 
+    /// The behaviour that a rule names by `word`, with those it needs; `None` for one
+    /// that Core does not have yet, which is refused as its file loads.
+    pub(crate) const fn named(word: Behaviour) -> Option<Self> {
+        match word {
+            Behaviour::EditableText => Some(Self::SelectionDetected),
+            Behaviour::EditableTextWithoutSelectionEvents => Some(Self::EditableText),
+            Behaviour::Dialog => Some(Self::Dialog),
+            Behaviour::TreeViewItem => Some(Self::TreeViewItem),
+            Behaviour::ProgressBar => Some(Self::ProgressBar),
+            // TODO(port): each of these, in the step that builds it.
+            Behaviour::RowNavigation
+            | Behaviour::ValueFromSelection
+            | Behaviour::ValueAfterListSelection
+            | Behaviour::PositionInDescription
+            | Behaviour::SpokenWhenShown
+            | Behaviour::ValueAfterKeys => None,
+        }
+    }
+
     /// Its bit in a [`Behaviours`]: its number where it is declared.
     #[expect(
         clippy::as_conversions,
@@ -126,7 +147,7 @@ impl Is {
     }
 }
 
-/// A set of behaviours: what [`choose`] answers and the program's rules
+/// A set of behaviours: what [`choose`] answers and the rules on a control
 /// change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Behaviours(u64);
@@ -656,6 +677,29 @@ pub fn choose(read: &ClassRead) -> Behaviours {
 /// own ([`iaccessible`](super::iaccessible)).
 const fn is_dialog(role: Option<Role>) -> bool {
     matches!(role, Some(Role::Dialog | Role::Alert | Role::PropertyPage))
+}
+
+/// `chosen`, as the rules' `changes` have it, in their order, and then with what each
+/// behaviour needs: one that a rule took away comes back with another that needs it, as
+/// a class that an NVDA module leaves out is still there as another's base. The two kinds
+/// of editable text count as one, so a change of either replaces or takes away both.
+pub(crate) fn changed(
+    chosen: Behaviours,
+    changes: impl Iterator<Item = (Behaviour, Change)>,
+) -> Behaviours {
+    let mut set = chosen;
+    for (word, change) in changes {
+        let Some(is) = Is::named(word) else { continue };
+        if matches!(is, Is::EditableText | Is::SelectionDetected) {
+            set.remove(Is::EditableText);
+            set.remove(Is::SelectionDetected);
+        }
+        match change {
+            Change::Add => set.add(is),
+            Change::Remove => set.remove(is),
+        }
+    }
+    needs(set)
 }
 
 /// `chosen`, with every behaviour a present one needs, and those they need.

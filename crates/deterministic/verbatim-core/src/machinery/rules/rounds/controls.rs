@@ -5,7 +5,8 @@
 //! A control of a program with no rule on controls costs a look at its modules, and one
 //! that its own read rules out of every rule costs their ruling: neither costs a request.
 //! A request that fails leaves the rules it was for undone, and those that matched before
-//! it stand. Rules begun later apply from the control's next read.
+//! it stand. Rules begun later apply from the control's next read, and a control keeps its
+//! behaviours until it is read whole again ([`Kind`]).
 
 use std::borrow::Borrow;
 use std::collections::BTreeMap;
@@ -23,8 +24,9 @@ use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, Plan};
 use verbatim_rule_matcher::{Copied, Judge, Outcome, Questions};
 use verbatim_rule_types::{
-    Change, ControlRule, FocusKind, LevelChange, ModuleName, Origin, Presentation, ProgramName,
-    RoleName, Rule, RuleId, SpokenText, StateName, TextChange, TextSource, Transform,
+    Behaviour, Change, Changed, ControlRule, FocusKind, LevelChange, ModuleName, Origin,
+    Presentation, ProgramName, RoleName, Rule, RuleId, SpokenText, StateName, TextChange,
+    TextSource, Transform,
 };
 
 use super::gaining::in_force;
@@ -37,7 +39,7 @@ use crate::machinery::object::Control;
 use crate::machinery::reducer::ByRule;
 use crate::machinery::rules::Generation;
 use crate::machinery::what::Silence;
-use crate::objects::behaviours::Judged;
+use crate::objects::behaviours::{self, Behaviours, Composed, Judged};
 
 /// What the rules make of a control, in their order, the lowest layer first: of one
 /// property the last has its way, but for a text, of which each changes what the one before
@@ -53,7 +55,19 @@ pub(crate) struct Corrections(Vec<Correction>);
 pub(crate) struct RuledControl {
     #[serde(flatten)]
     control: Control,
+    /// Its behaviours: those chosen of it, with what the rules in `given` made of them
+    /// as it was last read whole.
+    pub(in crate::machinery) composed: Composed,
+    given: Vec<Correction<Given>>,
     corrections: Corrections,
+}
+
+/// The behaviours that a control has, and which rules changed them. Of the focus and what
+/// it entered they stand until each is read whole again, as an NVDA object keeps its
+/// classes, whatever a change that it tells makes the rules match.
+pub(in crate::machinery) struct Kind {
+    composed: Composed,
+    given: Vec<Correction<Given>>,
 }
 
 impl Deref for RuledControl {
@@ -66,11 +80,47 @@ impl Deref for RuledControl {
 impl RuledControl {
     /// One that no rule was asked of, for a fixture's commit.
     #[cfg(any(test, feature = "sim"))]
-    pub(in crate::machinery) const fn fixture(control: Control) -> Self {
+    pub(in crate::machinery) fn fixture(control: Control) -> Self {
+        let choice = Choice::Chosen(Vec::new());
+        Self::new(control, choice, Corrections::none())
+    }
+
+    fn new(control: Control, choice: Choice, corrections: Corrections) -> Self {
+        let Kind { composed, given } = match choice {
+            Choice::Chosen(given) => {
+                let changes = given.iter().map(|each| each.makes.0);
+                let has = behaviours::changed(control.chosen, changes);
+                Kind {
+                    composed: Composed::new(has),
+                    given,
+                }
+            }
+            Choice::Kept(kind) => kind,
+        };
         Self {
             control,
-            corrections: Corrections::none(),
+            composed,
+            given,
+            corrections,
         }
+    }
+
+    /// Its behaviours, for it to keep as it is read again.
+    pub(in crate::machinery) fn kind(&self) -> Kind {
+        Kind {
+            composed: self.composed.clone(),
+            given: self.given.clone(),
+        }
+    }
+
+    /// Its behaviours.
+    pub(crate) fn behaviours(&self) -> Behaviours {
+        self.composed.behaviours()
+    }
+
+    /// Whether it is an edit field, by its behaviours.
+    pub(crate) fn is_edit_field(&self) -> bool {
+        self.composed.edit().is_some()
     }
 
     /// What it is presented as.
@@ -94,16 +144,17 @@ impl RuledControl {
         Presented::of(read, text, &self.placed, behaviours, &self.corrections)
     }
 
-    /// What the rules changed of it, in the order applied, as a report tells it: each
+    /// What the rules changed of it, in the order applied, its behaviours first, as a
+    /// report tells it: each
     /// change beside what the application said, which its read alone holds.
-    pub(in crate::machinery) fn changed_by(&self) -> Vec<protocol::ChangedBy> {
-        let changes = self.corrections.0.iter();
-        let told = changes.map(|each| protocol::ChangedBy {
-            module: each.module.clone(),
-            rule: each.rule.clone(),
-            change: each.makes.told_of(&self.control),
+    pub(crate) fn changed_by(&self) -> Vec<protocol::ChangedBy> {
+        let given = self.given.iter().map(|each| {
+            let Given((behaviour, change)) = each.makes;
+            each.told(protocol::PropertyChange::Behaviour(behaviour, change))
         });
-        told.collect()
+        let corrected = self.corrections.0.iter();
+        let corrected = corrected.map(|each| each.told(each.makes.told_of(&self.control)));
+        given.chain(corrected).collect()
     }
 
     /// Writes the text of the dialog it is, which no rule is judged by.
@@ -114,10 +165,33 @@ impl RuledControl {
 
 /// One change, with the rule that makes it.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct Correction {
+struct Correction<M = Makes> {
     module: ModuleName,
     rule: RuleId,
-    makes: Makes,
+    makes: M,
+}
+
+/// A behaviour added or taken away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Given((Behaviour, Change));
+
+impl<M> Correction<M> {
+    /// It as a report tells it, its change told as `change`.
+    fn told(&self, change: protocol::PropertyChange) -> protocol::ChangedBy {
+        protocol::ChangedBy {
+            module: self.module.clone(),
+            rule: self.rule.clone(),
+            change,
+        }
+    }
+}
+
+/// Where a control's behaviours are from.
+enum Choice {
+    /// Chosen now, the control read whole, with what the rules that match so far change.
+    Chosen(Vec<Correction<Given>>),
+    /// Kept from when it was last read whole: no rule changes them.
+    Kept(Kind),
 }
 
 /// One change of one property, with nothing of it left to ask.
@@ -252,7 +326,38 @@ impl Makes {
     }
 }
 
-/// What `rule` makes of a control, `copied` for it: `None` where a text to copy was not
+/// Whether `rule` changes more of a control than its behaviours.
+fn corrects(rule: &ControlRule) -> bool {
+    let Changed {
+        texts,
+        role,
+        presentation,
+        level,
+        announced_as_container,
+        clears_position,
+        states,
+        behaviours: _,
+    } = rule.changes.get();
+    !texts.is_empty()
+        || role.is_some()
+        || presentation.is_some()
+        || level.is_some()
+        || announced_as_container.is_some()
+        || *clears_position
+        || !states.is_empty()
+}
+
+/// What `rule` changes of a control's behaviours, those it takes away first, so that one
+/// kind of editable text may take the other's place in one rule.
+fn given(rule: &ControlRule) -> impl Iterator<Item = Given> {
+    let all = &rule.changes.get().behaviours;
+    [Change::Remove, Change::Add].into_iter().flat_map(|which| {
+        let of_it = all.iter().filter(move |(_, change)| **change == which);
+        of_it.map(|(behaviour, change)| Given((*behaviour, *change)))
+    })
+}
+
+/// What `rule` makes of a control, but for its behaviours, `copied` for it: `None` where a text to copy was not
 /// asked for, since a rule makes all of its changes or none. A copied level that is no
 /// whole number from 1, or one too high for any level, changes nothing alone. A role or a state that Verbatim cannot say yet is
 /// refused as the file loads (`Supported::planned_names`).
@@ -302,15 +407,19 @@ fn made(rule: &ControlRule, copied: &Copied) -> Option<Vec<Makes>> {
     Some(makes)
 }
 
-/// `control`, read now, with what the rules in force make of it, which ask what its read
-/// did not tell of `node`. With no node, a rule that has more to ask does nothing.
+/// `control`, read whole now, with what the rules in force make of it, which ask what its
+/// read did not tell of `node`. With no node, a rule that has more to ask does nothing.
+///
+/// One of the focus ancestry has `kept` the behaviours it had: no rule is asked for them.
 pub(in crate::machinery) async fn ruled(
     cx: &mut Cx,
     control: Control,
+    kept: Option<Kind>,
     node: Option<NodeRef>,
 ) -> Result<RuledControl, Left> {
+    let choice = kept.map_or_else(|| Choice::Chosen(Vec::new()), Choice::Kept);
     let by: Arc<Generation> = in_force(cx);
-    let mut one = OnControl::new(cx, &by, control, node);
+    let mut one = OnControl::new(cx, &by, control, choice, node);
     judge_all::<_, ()>(cx, (&mut one, &[]), &mut [], None).await?;
     Ok(one.ruled())
 }
@@ -332,11 +441,13 @@ pub(in crate::machinery) async fn gained<K>(
     let below = focus.node().cloned();
     let mut of_focus = OnControl {
         control: focus.control(),
+        choice: Choice::Chosen(Vec::new()),
         ruling: Rounds::of_focus(cx, &by, &focus).map(Ruling::begun),
     };
     let entered = above.into_iter().map(|(control, kept)| {
         let node = node(&kept);
-        (OnControl::new(cx, &by, control, node), kept)
+        let choice = Choice::Chosen(Vec::new());
+        (OnControl::new(cx, &by, control, choice, node), kept)
     });
     let mut entered: Vec<_> = entered.collect();
     let silences = [Silence::Everywhere, Silence::InSpeech];
@@ -348,6 +459,7 @@ pub(in crate::machinery) async fn gained<K>(
     judge_all(cx, (&mut of_focus, &*beside), &mut entered, below).await?;
     let mut silenced = None;
     let mut corrections = Corrections::none();
+    let choice = of_focus.choice;
     if let Some(mut ruling) = of_focus.ruling {
         for silence in silences {
             if silenced.is_none() {
@@ -359,10 +471,7 @@ pub(in crate::machinery) async fn gained<K>(
     }
     let entered = entered.into_iter().map(|(on, kept)| (on.ruled(), kept));
     Ok(Gained {
-        focus: focus.with(|control| RuledControl {
-            control,
-            corrections,
-        }),
+        focus: focus.with(|control| RuledControl::new(control, choice, corrections)),
         above: entered.collect(),
         silenced,
     })
@@ -378,6 +487,7 @@ pub(in crate::machinery) struct Gained<K> {
 /// A control with the ruling on it, `None` where no rule is for it.
 struct OnControl<'a, C> {
     control: C,
+    choice: Choice,
     ruling: Option<Ruling<'a>>,
 }
 
@@ -399,21 +509,29 @@ impl<'a> Ruling<'a> {
 impl<'a> OnControl<'a, Control> {
     /// The rules of `by` on `control`, whose program's modules alone are looked at where
     /// none has a rule on one.
-    fn new(cx: &Cx, by: &'a Generation, control: Control, node: Option<NodeRef>) -> Self {
+    fn new(
+        cx: &Cx,
+        by: &'a Generation,
+        control: Control,
+        choice: Choice,
+        node: Option<NodeRef>,
+    ) -> Self {
         let program = control.window().program.name();
         let is_ruled = by.control_rules(program).next().is_some();
         let rounds = is_ruled.then(|| Rounds::of_control(cx, by, &control, FocusKind::Focus, node));
         let ruling = rounds.flatten().map(Ruling::begun);
-        Self { control, ruling }
+        Self {
+            control,
+            choice,
+            ruling,
+        }
     }
 
     /// The control with what was made of it.
     fn ruled(self) -> RuledControl {
         let made = self.ruling.map(|ruling| ruling.corrections);
-        RuledControl {
-            control: self.control,
-            corrections: made.unwrap_or_else(Corrections::none),
-        }
+        let made = made.unwrap_or_else(Corrections::none);
+        RuledControl::new(self.control, self.choice, made)
     }
 }
 
@@ -431,7 +549,7 @@ impl<'a, C: Borrow<Control>> OnControl<'a, C> {
             rounds,
             corrections,
         } = self.ruling.as_mut()?;
-        let (made, open) = rounds.corrected(backend);
+        let (made, open) = rounds.corrected(backend, &mut self.choice);
         *corrections = made;
         Some((rounds, open))
     }
@@ -492,21 +610,35 @@ impl Generation {
 
 impl<'a> Rounds<'a> {
     /// What the rules that match so far make of the control, and what the others ask that
-    /// its read and its window did not tell. The control was read through `backend`.
-    fn corrected(&mut self, backend: Backend) -> (Corrections, Option<Questions>) {
+    /// its read and its window did not tell. The control was read through `backend`. What
+    /// they change of its behaviours is written in `choice`, but where those are kept:
+    /// then a rule that changes nothing else is not judged.
+    fn corrected(
+        &mut self,
+        backend: Backend,
+        choice: &mut Choice,
+    ) -> (Corrections, Option<Questions>) {
         loop {
             // Every module that loads yet is built in.
             let judge = Judge::new(&self.table, Origin::BuiltIn);
             let (mut all, mut open) = (Vec::new(), None);
+            if let Choice::Chosen(given) = choice {
+                given.clear();
+            }
             for (module, rule) in self.by.control_rules(self.program.as_ref()) {
+                if matches!(choice, Choice::Kept(_)) && !corrects(&rule.rule) {
+                    continue;
+                }
                 match judge.control(self.own, &rule.rule, backend) {
                     Outcome::Matched(copied) => {
-                        let makes = made(&rule.rule, &copied).into_iter().flatten();
-                        all.extend(makes.map(|makes| Correction {
-                            module: module.clone(),
-                            rule: rule.id.clone(),
-                            makes,
-                        }));
+                        let Some(makes) = made(&rule.rule, &copied) else {
+                            continue;
+                        };
+                        let id = &rule.id;
+                        all.extend(makes.into_iter().map(|it| by_rule(module, id, it)));
+                        if let Choice::Chosen(so_far) = choice {
+                            so_far.extend(given(&rule.rule).map(|it| by_rule(module, id, it)));
+                        }
                     }
                     Outcome::Not | Outcome::Unjudged(_) => {}
                     Outcome::Open(asked) => open = Some(both(open, asked)),
@@ -580,6 +712,14 @@ impl<'a> Rounds<'a> {
             }
         }
         Ok(())
+    }
+}
+
+fn by_rule<M>(module: &ModuleName, rule: &RuleId, makes: M) -> Correction<M> {
+    Correction {
+        module: module.clone(),
+        rule: rule.clone(),
+        makes,
     }
 }
 

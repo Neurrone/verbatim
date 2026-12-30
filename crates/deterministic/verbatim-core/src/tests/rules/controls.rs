@@ -7,9 +7,14 @@ use super::turn::of_app;
 use super::*;
 use crate::features::{NameRead, ParentRead};
 use crate::machinery::reducer::CHECK;
+use crate::machinery::rules::rounds::RuledControl;
+use crate::objects::behaviours::Is;
+use verbatim_control_protocol::{PropertyChange, TextMade};
+use verbatim_model::class::NonEmptyString;
 use verbatim_model::property::{Attribute, Attributes};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppFailure, Failure, ReaderOutpostTell, RequestNumber};
+use verbatim_rule_types::{Behaviour, Change};
 
 /// What the two requests of an ordinary focus of an element end in, but for its speech.
 const COMMITTED: [&str; 3] = [
@@ -678,4 +683,98 @@ fn a_level_too_high_to_say_is_refused() {
     at(u32::MAX.into()).expect("the highest");
     let why = at(u64::from(u32::MAX) + 1).expect_err("refused");
     assert!(why.contains("from 1 to 4294967295"), "{why}");
+}
+
+/// The behaviours of the control `above` steps above the focus, itself at none.
+fn behaviours(rig: &mut Rig, above: usize) -> Vec<Is> {
+    rig.read(move |core| {
+        let held = core.focus.ancestry_behaviours();
+        let (_, composed) = held.get(above).expect("it is held");
+        composed.behaviours().iter().collect()
+    })
+}
+
+/// A control that a rule makes a dialog has its text read just when one that says it is a
+/// dialog has, and one that a rule takes that from has none read.
+#[test]
+fn a_dialog_by_a_rule_is_read_as_any_dialog_is() {
+    let did = |role, does: Option<&str>| {
+        let mut rig = Rig::listening_with(&[APP]);
+        if let Some(does) = does {
+            begins(&mut rig, &[("uia-class-name = \"Row\"", does)]);
+        }
+        let row = content(2, "Row");
+        let row = telling(row, PropertyId::Role, PropertyValue::Role(role));
+        focused(&mut rig, vec![row])
+    };
+    let dialog = did(Role::Dialog, None);
+    assert_eq!(
+        dialog.last().map(String::as_str),
+        Some("ask 40 Read Subtree")
+    );
+    let made = "set.role = \"dialog\"\nadd-behaviours = \"dialog\"";
+    assert_eq!(did(Role::Pane, Some(made)), dialog);
+    // The role alone brings no text.
+    let none = did(Role::Pane, Some("set.role = \"dialog\""));
+    assert_eq!(said(&none), ["c2 Dialog", "c1"]);
+    let taken = did(Role::Dialog, Some("remove-behaviours = \"dialog\""));
+    assert_eq!(taken, none);
+}
+
+/// The behaviours that a rule gives the focus stand while a change makes the rule match no
+/// more, or match only then, and for those alone no rule is asked again.
+#[test]
+fn a_control_keeps_the_behaviours_it_was_read_with() {
+    let named = |name: &str| format!("uia-class-name = \"Key\"\nname = \"{name}\"");
+    let (first, second) = (named("c1"), named("c2"));
+    let beside = format!("{second}\nprevious.role = \"button\"");
+    let (mut rig, did) = focused_by(&[
+        (&first, "add-behaviours = \"tree-view-item\""),
+        (
+            &second,
+            "add-behaviours = \"dialog\"\nset.description = \"d\"",
+        ),
+        (&beside, "add-behaviours = \"progress-bar\""),
+    ]);
+    assert_eq!(said(&did), ["c1"]);
+    assert_eq!(behaviours(&mut rig, 0), [Is::TreeViewItem]);
+    let watch = rig.last(APP);
+    assert_eq!(said(&renamed_by(&mut rig, watch, "c2")), ["c2"]);
+    assert_eq!(behaviours(&mut rig, 0), [Is::TreeViewItem]);
+    let told = rig.read(|core| {
+        let focus = core.focus.focused().map(RuledControl::changed_by);
+        focus
+            .expect("a focus")
+            .into_iter()
+            .map(|by| by.change)
+            .collect::<Vec<_>>()
+    });
+    let described = NonEmptyString::new("d".to_owned()).expect("a text");
+    assert_eq!(
+        told,
+        [
+            PropertyChange::Behaviour(Behaviour::TreeViewItem, Change::Add),
+            PropertyChange::Description(TextMade::Is(described)),
+        ]
+    );
+}
+
+/// One rule can put one kind of editable text in place of the other, whichever it adds.
+#[test]
+fn a_rule_puts_one_kind_of_editable_text_in_place_of_the_other() {
+    let (with, without) = ("editable-text", "editable-text-without-selection-events");
+    for (adds, removes, has) in [
+        (
+            with,
+            without,
+            &[Is::EditableText, Is::SelectionDetected][..],
+        ),
+        (without, with, &[Is::EditableText]),
+    ] {
+        let does = format!("add-behaviours = \"{adds}\"\nremove-behaviours = \"{removes}\"");
+        let mut rig = Rig::listening_with(&[APP]);
+        begins(&mut rig, &[("uia-class-name = \"Row\"", &does)]);
+        focused(&mut rig, vec![content(2, "Row")]);
+        assert_eq!(behaviours(&mut rig, 1), has, "{adds}");
+    }
 }

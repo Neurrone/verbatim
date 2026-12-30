@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use verbatim_extension_rules::{
-    Action, ControlKey, EventWord, Fact, Judged as _, Judges, Moment, OnEvent, Used,
+    Action, EventWord, Fact, Judged as _, Judges, Moment, OnEvent, Used,
 };
 use verbatim_model::Backend;
 use verbatim_model::objects::{CHILDID_SELF, objid};
@@ -25,6 +25,7 @@ use super::Generation;
 use crate::machinery::gate::{Arrived, Matched, NearWindow, RuleOn};
 use crate::machinery::reducer::ByRule;
 use crate::machinery::what::Silence;
+use crate::objects::behaviours::Is;
 
 /// Where the answer comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -374,14 +375,7 @@ const fn done(does: OnEvent, at: Moment) -> Option<Does> {
 const fn acts(does: Action, at: Moment) -> bool {
     match does {
         Action::Event(does) => done(does, at).is_some(),
-        // A behaviour is none that `has` answers for yet.
-        Action::Control(does) => {
-            matches!(at, Moment::ControlRead(_))
-                && !matches!(
-                    does,
-                    ControlKey::AddBehaviours | ControlKey::RemoveBehaviours
-                )
-        }
+        Action::Control(_) => matches!(at, Moment::ControlRead(_)),
         Action::Window(_) => false,
     }
 }
@@ -430,23 +424,6 @@ const fn hears(event: Event) -> bool {
     }
 }
 
-/// Whether Core has the behaviour for a rule to give or take.
-const fn has(behaviour: Behaviour) -> bool {
-    match behaviour {
-        Behaviour::EditableText
-        | Behaviour::EditableTextWithoutSelectionEvents
-        | Behaviour::Dialog
-        | Behaviour::TreeViewItem
-        | Behaviour::ProgressBar
-        | Behaviour::RowNavigation
-        | Behaviour::ValueFromSelection
-        | Behaviour::ValueAfterListSelection
-        | Behaviour::PositionInDescription
-        | Behaviour::SpokenWhenShown
-        | Behaviour::ValueAfterKeys => false,
-    }
-}
-
 /// The events that a rule is judged on.
 pub(super) fn events() -> BTreeSet<Event> {
     let sent = [Backend::Uia, Backend::Msaa].into_iter();
@@ -457,7 +434,7 @@ pub(super) fn events() -> BTreeSet<Event> {
 /// The behaviours that a rule may name.
 pub(super) fn behaviours() -> BTreeSet<Behaviour> {
     let all = Behaviour::ALL.iter().copied();
-    all.filter(|behaviour| has(*behaviour)).collect()
+    all.filter(|word| Is::named(*word).is_some()).collect()
 }
 
 /// What Core can do and ask at each of its own moments at which it does anything.

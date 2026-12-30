@@ -10,7 +10,7 @@ use verbatim_model::{Pid, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::{
     AppName, Id, NodeApi, PeerGeneration, ProcessRun, RequestNumber, ServedBy, Time,
 };
-use verbatim_rule_types::{Change, ModuleName, Presentation, RuleId, Transform};
+use verbatim_rule_types::{Behaviour, Change, ModuleName, Presentation, RuleId, Transform};
 
 use super::FieldRead;
 
@@ -114,8 +114,9 @@ pub struct ChangedBy {
 
 /// A property that a rule changed, and what the rule made of it. What the
 /// application had said is the entry's own field of that name, or, of a property that
-/// not every entry has a field for, is `said` here. Of a presentation, and of whether
-/// a control is announced as a container, an application says nothing.
+/// not every entry has a field for, is `said` here. Of a presentation, of a
+/// behaviour, and of whether a control is announced as a container, an application says
+/// nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PropertyChange {
     /// Its name.
@@ -134,6 +135,9 @@ pub enum PropertyChange {
     Role(Role),
     /// This one of its states, added or taken away.
     State(State, Change),
+    /// This one of its behaviours, added or taken away. Which it has besides, an entry
+    /// does not say.
+    Behaviour(Behaviour, Change),
     /// Its level.
     Level {
         /// What the application had said.

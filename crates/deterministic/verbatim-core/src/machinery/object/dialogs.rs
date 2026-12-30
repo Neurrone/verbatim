@@ -18,8 +18,8 @@ use crate::machinery::control::{ControlRef, Reached, text_subject};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::focus::{Focus, Place};
-use crate::machinery::object::Control;
 use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
+use crate::machinery::rules::rounds::RuledControl;
 use crate::machinery::thing::Thing;
 use crate::machinery::what::On;
 use crate::objects::behaviours::Is;
@@ -38,7 +38,7 @@ impl Undescribed {
     /// `control`, held as `held`, when it reads as `read`; `None` for one that is
     /// no dialog, or has a description.
     pub(in crate::machinery) fn of(
-        control: &Control,
+        control: &RuledControl,
         read: &FocusRead,
         held: ControlRef<Reached>,
     ) -> Option<Self> {
