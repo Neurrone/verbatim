@@ -42,7 +42,6 @@ use crate::features::{
     ParentRead, Placed, StatesRead, ValueRead,
 };
 use crate::objects::behaviours::{self, Behaviours, ClassFacts, ClassRead, Is, Judged};
-use crate::objects::uia;
 
 /// A control as it was read: which it is, what was read of it, raw, and what its
 /// behaviours are chosen from. The focus ancestry keeps one for
@@ -56,10 +55,9 @@ pub(crate) struct Control {
     #[serde(flatten)]
     pub(in crate::machinery) lasting: Lasting,
     /// What it reads as, as last read, raw: what the application said, so reads
-    /// alone write it, but for the value of an item of File Explorer, which they
-    /// leave out ([`uia::value_of`]). One of the focus ancestry is read by its
-    /// commit, and each property since by the last change that told it whose read
-    /// did not fail ([`Focus::read_again`]).
+    /// alone write it. One of the focus ancestry is read by its commit, and each
+    /// property since by the last change that told it whose read did not fail
+    /// ([`Focus::read_again`]).
     pub(in crate::machinery) read: FocusRead,
     /// Its text, for a dialog whose description was last read as blank or could
     /// not be read ([`Undescribed`]). While held it is what the dialog is
@@ -381,8 +379,7 @@ pub(in crate::machinery) async fn presented_after(
         }
         ChangedProperty::Value => {
             let now = cx.one_of(&node, Read::<ValueRead>::of).await?.into_fields();
-            let class = now.class_name.or_empty();
-            let value = caught(api, uia::value_of(api, class.as_deref(), now.value))?;
+            let value = caught(api, now.value)?;
             write(cx, (&at, &node), |read| read.value = value).await?
         }
         ChangedProperty::Description => {

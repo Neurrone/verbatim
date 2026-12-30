@@ -15,8 +15,8 @@ use verbatim_rule_matcher::{KnownWindow, SeenClass};
 use super::announcement::dialog::ChildRead;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::rules::ProgramRules;
+use crate::objects::behaviours;
 use crate::objects::behaviours::Through;
-use crate::objects::{behaviours, uia};
 
 /// Whether `set` names `property`.
 const fn holds(mut set: &[PropertyId], property: PropertyId) -> bool {
@@ -407,13 +407,8 @@ property_set! {
 }
 
 property_set! {
-    /// What a change of value reads of its control: the value, and the class
-    /// name that an item of File Explorer is known by
-    /// ([`uia::value_of`]).
-    pub struct ValueRead, ValueReadFields {
-        value: props::Value,
-        class_name: props::ClassName,
-    }
+    /// What a change of value reads of its control.
+    pub struct ValueRead, ValueReadFields { value: props::Value }
 }
 
 property_set! {
@@ -574,22 +569,13 @@ impl CandidateRead {
     }
 }
 
-/// What is kept of an ancestry read `$read`, as it was read but for the value
-/// of an item of File Explorer ([`uia::value_of`]), a failure with it,
-/// so that a later rule could tell it from none, then what else its behaviours
-/// are chosen from, with the `api` its node was read through, the `rules` of its
-/// program and its `client_children` read.
+/// What is kept of an ancestry read `$read`, as it was read, then what else its
+/// behaviours are chosen from, with the `api` its node was read through, the `rules` of
+/// its program and its `client_children` read.
 macro_rules! kept {
     ($read:expr, $api:expr, $rules:expr, $client_children:expr) => {
         (
-            FocusRead::new(FocusReadFields {
-                value: uia::value_of(
-                    $api,
-                    $read.class_name().or_empty().map(String::as_str),
-                    $read.value().map(<Option<&_>>::cloned),
-                ),
-                ..$read.kept()
-            }),
+            FocusRead::new($read.kept()),
             behaviours::ClassFacts::new(
                 match $api {
                     NodeApi::Uia => Through::Uia(uia_facts!($read)),

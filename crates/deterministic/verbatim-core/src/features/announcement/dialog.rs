@@ -16,7 +16,6 @@ use super::{Presented, ReadTexts};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::rules::rounds::MadeOf;
 use crate::objects::behaviours::{self, Behaviours, ClassRead, Is};
-use crate::objects::uia;
 
 property_set! {
     /// What the walk reads of each descendant: what the walk and its texts are
@@ -256,18 +255,6 @@ impl<'a, N> Text<'a, N> {
         self.child.read.textless
     }
 
-    /// Its value, of `read` ([`uia::value_of`]).
-    ///
-    /// # Errors
-    ///
-    /// The failure `read` is, for a text whose value is not left out.
-    pub fn value<E>(&self, read: Result<Option<String>, E>) -> Result<Option<String>, E> {
-        let Facts {
-            api, class_name, ..
-        } = &self.child.read;
-        uia::value_of(*api, class_name.as_deref(), read)
-    }
-
     /// The next sibling, whose label it is when that has its name, `name`,
     /// so that it says nothing itself; `None` when it can be no label (156
     /// to 171).
@@ -374,8 +361,6 @@ struct Facts {
     api: NodeApi,
     /// Its automation id, by which its children may be suggestions.
     automation_id: Option<String>,
-    /// Its class name, by which its value may be left out.
-    class_name: Option<String>,
     /// Whether it says that it has no text pattern.
     textless: bool,
 }
@@ -388,7 +373,6 @@ impl Facts {
             states: read.states().or_empty().copied().unwrap_or_default(),
             api: NodeApi::of_held(&node.node),
             automation_id: read.automation_id().or_empty().cloned(),
-            class_name: read.class_name().or_empty().cloned(),
             textless: read.text_pattern().or_empty() == Some(&false),
         }
     }

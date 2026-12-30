@@ -5,7 +5,7 @@ use super::super::inputs::{self, answers};
 use super::super::{drain, msaa, saved};
 use super::turn::of_app;
 use super::*;
-use crate::features::{NameRead, ParentRead};
+use crate::features::{NameRead, ParentRead, ValueRead};
 use crate::machinery::reducer::CHECK;
 use crate::machinery::rules::rounds::RuledControl;
 use crate::objects::behaviours::Is;
@@ -616,6 +616,26 @@ fn a_change_is_said_as_the_rules_correct_it() {
     assert_eq!(said(&renamed_by(&mut rig, watch, "c2")), [""; 0]);
     assert_eq!(said(&renamed_by(&mut rig, watch, "other")), ["other"]);
     assert_eq!(said(&renamed_by(&mut rig, watch, "c3")), ["Mine"]);
+}
+
+/// A changed value that a rule clears is not said, though the change is read.
+#[test]
+fn a_changed_value_that_a_rule_clears_is_not_said() {
+    for (does, expected) in [
+        ("set.name = \"Mine\"", &["5"][..]),
+        ("clear = \"value\"", &[]),
+    ] {
+        let (mut rig, _) = focused_by(&[("uia-class-name = \"Key\"", does)]);
+        let watch = rig.last(APP);
+        let tell = ReaderOutpostTell::Uia(fixtures::uia(fixtures::changed(PropertyId::Value), 7));
+        rig.followed(APP, watch, tell).nothing();
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
+        let value = PropertyValue::Text("5".to_owned());
+        let read = answers::<ValueRead>([inputs::has(PropertyId::Value, value)]);
+        let read = Done::Read(inputs::identified(1, 1, read));
+        let did = answers_with(&mut rig, vec![StepOutcome::Done(read)]);
+        assert_eq!(said(&did), expected, "{does}");
+    }
 }
 
 /// Rules loaded again are asked of the focus as it is next read; until then what the old

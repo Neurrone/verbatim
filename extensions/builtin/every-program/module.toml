@@ -617,6 +617,15 @@ uia-class-name = ["#32770", "NUIDialog", "Credential Dialog Xaml Host", "Shell_D
 set.role = "dialog"
 add-behaviours = "dialog"
 
+# UIA/__init__.py 1369, 2704 to 2705. Hear: the name of a file in File Explorer once, not again as its value.
+[[control-rules]]
+id = "items-view-value-uia"
+backend = "uia"
+[control-rules.match]
+uia-class-name = "UIItem"
+[control-rules.action]
+clear = "value"
+
 # IAccessible/ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
 # In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
 # Unverified: not tried in a browser yet.
