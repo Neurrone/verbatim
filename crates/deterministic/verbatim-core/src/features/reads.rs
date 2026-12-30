@@ -225,12 +225,27 @@ macro_rules! control_reads {
             pub struct ControlRead, ControlReadFields { $($control: props::$control_of,)+ }
         }
 
+        /// Each property of a control whose read failed, with why, of those that
+        /// [`FocusRead`] keeps: all else of the control stands as it is held.
+        #[derive(Debug)]
+        pub(crate) struct FailedReads { $($kept: Option<AppFailure>,)+ }
+
         impl FocusRead {
-            /// The same read, with `held` in place of each property whose read failed.
+            /// The same read, with `held` in place of each property whose read failed,
+            /// and which those are.
             #[must_use]
-            pub(crate) fn or_held(&self, held: &Self) -> Self {
+            pub(crate) fn or_held(&self, held: &Self) -> (Self, FailedReads) {
+                let failed = FailedReads { $($kept: self.$kept().err(),)+ };
                 let (now, held) = (self.copied(), held.copied());
-                Self::new(FocusReadFields { $($kept: now.$kept.or(held.$kept),)+ })
+                let now = Self::new(FocusReadFields { $($kept: now.$kept.or(held.$kept),)+ });
+                (now, failed)
+            }
+
+            /// The same read, with each of `failed` as one that failed.
+            #[must_use]
+            pub(crate) fn failing(&self, failed: &FailedReads) -> Self {
+                let read = self.copied();
+                Self::new(FocusReadFields { $($kept: failed.$kept.map_or(read.$kept, Err),)+ })
             }
         }
 

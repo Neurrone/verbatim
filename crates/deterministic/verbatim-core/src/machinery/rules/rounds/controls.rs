@@ -30,7 +30,7 @@ use verbatim_rule_types::{
 use super::gaining::in_force;
 use super::{Asking, Left, Rounds, Trying, Wanted};
 use crate::features::announcement::{Name, Presented};
-use crate::features::{FocusRead, ParentRead};
+use crate::features::{FailedReads, FocusRead, ParentRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::NewFocus;
 use crate::machinery::object::Control;
@@ -75,17 +75,21 @@ impl RuledControl {
 
     /// What it is presented as.
     pub(in crate::machinery) fn presented(&self) -> Presented {
-        self.presented_as(&self.read, self.text.as_deref())
+        self.presented_by(&self.read, self.text.as_deref())
     }
 
-    /// What it is presented as when it reads as `read`, its own read or that with a
-    /// failure it does not hold, and its text, if it is a dialog described by one, is
+    /// What it is presented as where the reads that `failed` just now have nothing to
+    /// say, whatever it holds of them, and its text, if it is a dialog described by one, is
     /// `text`.
     pub(in crate::machinery) fn presented_as(
         &self,
-        read: &FocusRead,
+        failed: &FailedReads,
         text: Option<&str>,
     ) -> Presented {
+        self.presented_by(&self.read.failing(failed), text)
+    }
+
+    fn presented_by(&self, read: &FocusRead, text: Option<&str>) -> Presented {
         let behaviours = Judged::chosen(self.behaviours());
         Presented::of(read, text, &self.placed, behaviours, &self.corrections)
     }

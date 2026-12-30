@@ -24,7 +24,7 @@ use crate::core::{Core, NotSend};
 #[cfg(any(test, feature = "sim"))]
 use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
-use crate::features::{FocusRead, FocusReadFields};
+use crate::features::{FailedReads, FocusRead, FocusReadFields};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation};
 use crate::machinery::commands::AncestryNode;
 use crate::machinery::control::{ControlRef, Reached};
@@ -298,22 +298,20 @@ impl Focus {
         nodes.zip(composed).collect()
     }
 
-    /// What the ancestry entry `at` names reads as now, `now` changing what
-    /// it last read as, and that control as it is to be judged and held. `None` once its
+    /// The control the ancestry entry `at` names as it is to be judged and held, `now`
+    /// changing what it last read as, and which reads failed. `None` once its
     /// commit is no longer held. A property whose read
-    /// failed keeps what it was last read as; the first has the failure, which
-    /// the change is said by.
+    /// failed keeps what it was last read as; the change is said by the failure.
     pub(in crate::machinery) fn read_again(
         &self,
         at: &AsOf<Self, Place>,
         now: impl FnOnce(&mut FocusReadFields),
-    ) -> Option<(FocusRead, Control)> {
+    ) -> Option<(Control, FailedReads)> {
         let control = &self.entry(at)?.control;
         let mut fields = control.read.copied();
         now(&mut fields);
-        let now = FocusRead::new(fields);
-        let control = control.reading(now.or_held(&control.read));
-        Some((now, control))
+        let (now, failed) = FocusRead::new(fields).or_held(&control.read);
+        Some((control.reading(now), failed))
     }
 
     /// Writes the ancestry entry `at` names as it was read again and judged. `None` once

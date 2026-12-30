@@ -27,7 +27,7 @@ use crate::machinery::started::About;
 use crate::machinery::{applications, desktop, drain, events as handling, message, peers, rules};
 use crate::settings::{dialog, speech};
 
-pub(crate) use reads::AncestryRead;
+pub(crate) use reads::{AncestryRead, FailedReads};
 pub use reads::{
     CandidateRead, CandidateReadFields, CellRead, CellReadFields, CellSpan, ControlRead,
     ControlReadFields, DescriptionRead, DescriptionReadFields, EnteredRead, EnteredReadFields,

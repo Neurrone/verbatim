@@ -10,9 +10,9 @@ use verbatim_protocol::peer::{
     CoreRef, Failure, Identity, NodeApi, NodeRef, NotRead, Plan, StepFailed, UiaNode, Unanswered,
 };
 
-use crate::features::FocusRead;
 use crate::features::announcement::Presented;
 use crate::features::announcement::dialog::{self, BasicRead, Descendants, NameRead, Text, Words};
+use crate::features::{FailedReads, FocusRead};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::control::{ControlRef, Reached, text_subject};
 use crate::machinery::cx::Cx;
@@ -52,21 +52,21 @@ impl Undescribed {
 }
 
 impl Undescribed {
-    /// The ancestry entry `at` as one, while its commit is held, when it reads as
-    /// `read`, or as it was last read; `None` for the second when its text is
-    /// already kept.
+    /// The ancestry entry `at` as one, while its commit is held, as it was last read
+    /// but for the reads that `failed` just now; `None` with none told of when its text
+    /// is already kept.
     pub(super) fn at(
         focus: &Focus,
         at: &AsOf<Focus, Place>,
-        read: Option<&FocusRead>,
+        failed: Option<&FailedReads>,
     ) -> Option<Self> {
         let control = focus.entry(at)?.control();
-        let read = match read {
-            Some(read) => read,
-            None if control.text.is_some() => return None,
-            None => &control.read,
-        };
-        Self::of(control, read, focus.node_at(at)?)
+        let held = focus.node_at(at)?;
+        match failed {
+            Some(failed) => Self::of(control, &control.read.failing(failed), held),
+            None if control.text.is_some() => None,
+            None => Self::of(control, &control.read, held),
+        }
     }
 }
 

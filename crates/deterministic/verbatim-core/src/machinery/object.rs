@@ -37,8 +37,8 @@ use super::what::On;
 use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{
-    AncestryRead, ControlRead, DescriptionRead, FocusRead, FocusReadFields, NameRead, ParentRead,
-    Placed, StatesRead, ValueRead,
+    AncestryRead, ControlRead, DescriptionRead, FailedReads, FocusRead, FocusReadFields, NameRead,
+    ParentRead, Placed, StatesRead, ValueRead,
 };
 use crate::objects::behaviours::{
     self, Behaviours, ClassFacts, ClassRead, Composed, Is, Judged, Rules,
@@ -354,7 +354,7 @@ pub(in crate::machinery) async fn presented_after(
         },
         On::Ancestor(_) | On::Element(_) => kept.if_found().ok_or(Unanswered::NotThere)?,
     };
-    let told = match changed {
+    let failed = match changed {
         ChangedProperty::States => {
             let now = cx
                 .one_of(&node, Read::<StatesRead>::of)
@@ -389,17 +389,17 @@ pub(in crate::machinery) async fn presented_after(
                 .await?
                 .into_fields();
             let answered = now.description.is_ok();
-            let told = write(cx, (&at, &node), |read| read.description = now.description).await?;
+            let failed = write(cx, (&at, &node), |read| read.description = now.description).await?;
             if answered {
                 write_text(cx, &at, None)?;
             }
-            told
+            failed
         }
     };
     let mut walked = None;
     if changed == ChangedProperty::Description {
         let dialog = cx.with(false, |shared| {
-            Undescribed::at(&shared.core.focus, &at, Some(&told))
+            Undescribed::at(&shared.core.focus, &at, Some(&failed))
         });
         if let Some(dialog) = dialog {
             walked = dialogs::text(cx, &dialog).await?;
@@ -418,7 +418,7 @@ pub(in crate::machinery) async fn presented_after(
                 control.text.as_deref()
             }
         };
-        Some((control.presented_as(&told, text), control.behaviours()))
+        Some((control.presented_as(&failed, text), control.behaviours()))
     });
     let (presented, behaviours) = presented.ok_or(Unanswered::NotThere)?;
     Ok(Some((presented, Judged::chosen(behaviours))))
@@ -426,7 +426,7 @@ pub(in crate::machinery) async fn presented_after(
 
 /// Writes what the ancestry entry `at` names reads as now, `now` changing what
 /// it last read as, into the focus's record, its one owner, in one step with what the
-/// rules in force make of it, and answers it ([`Focus::write`]).
+/// rules in force make of it ([`Focus::write`]), and answers which reads failed.
 ///
 /// # Errors
 ///
@@ -436,13 +436,13 @@ async fn write(
     cx: &mut Cx,
     (at, node): (&AsOf<Focus, Place>, &ControlRef),
     now: impl FnOnce(&mut FocusReadFields),
-) -> Result<FocusRead, Unanswered> {
+) -> Result<FailedReads, Unanswered> {
     let read = cx.with(false, |shared| shared.core.focus.read_again(at, now));
-    let (now, control) = read.ok_or(Unanswered::NotThere)?;
+    let (control, failed) = read.ok_or(Unanswered::NotThere)?;
     let control = ruled(cx, control, Some(node.node().clone())).await?;
     cx.with(true, |shared| shared.core.focus.write(at, control))
         .ok_or(Unanswered::NotThere)?;
-    Ok(now)
+    Ok(failed)
 }
 
 /// Writes `text` as the text of the dialog the ancestry entry `at` names
