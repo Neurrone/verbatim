@@ -7,13 +7,13 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{Failure, fixtures};
+use verbatim_protocol::peer::{Failure, NodeWindow, fixtures};
 
 use super::{Held, held, live, stops_at};
 use crate::tests::APP;
 use crate::tests::inputs::{
     answered, as_found, committed_read, control, control_of, finds, first, focuses, has, hears,
-    identified, joined, walk,
+    identified, joined, walk, windowed,
 };
 use crate::tests::msaa::{MSAA_READ, client, drawn, msaa_focus, object};
 use crate::tests::rig::{Did, Rig};
@@ -292,7 +292,9 @@ fn a_gone_elements_walk_goes_on_through_the_window_above() {
 
 /// The listener's part of a walk stands however the rest of it, on from a window it
 /// does not read, failed: the focus was read whole, so it is said, and with it the
-/// ancestor the listener took. No failure of the rest is logged by Core.
+/// ancestor the listener took. Its control is in a window inside the committed focus's
+/// top-level one, so the speech before it is not stopped as for another window. No
+/// failure of the rest is logged by Core.
 #[test]
 fn a_walk_whose_rest_fails_commits_the_listeners_part() {
     let fails = || {
@@ -302,10 +304,14 @@ fn a_walk_whose_rest_fails_commits_the_listeners_part() {
             StepOutcome::Failed(Failure::Defect),
         ]
     };
-    let window = WindowHandle::of::<5>();
+    let stopped_at = WindowHandle::of::<1>();
+    let inside = |number| {
+        let inside = |window: &mut NodeWindow| window.handle = WindowHandle::of::<5>();
+        windowed(control(number, 1), inside)
+    };
     let ends = [
-        ReaderCrossingWalkEnd::Msaa(window),
-        ReaderCrossingWalkEnd::Uia(window),
+        ReaderCrossingWalkEnd::Msaa(stopped_at),
+        ReaderCrossingWalkEnd::Uia(stopped_at),
     ];
     let each = ends
         .into_iter()
@@ -314,22 +320,24 @@ fn a_walk_whose_rest_fails_commits_the_listeners_part() {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
         assert_eq!(focuses(&mut rig, 4, 1), [EVENT_READ]);
-        assert_eq!(hears(&mut rig, 4, 1, &[6], end), [MSAA_READ]);
-        let mut focus = control(4, 1);
+        let heard = [Done::Read(inside(4)), walk(vec![inside(6)], end)];
+        let did = rig.answer(Peer::Listener, answered(heard.map(StepOutcome::Done)));
+        assert_eq!(did, [MSAA_READ]);
+        let mut focus = as_found(inside(4));
         focus.node = fixtures::node(104, 1);
-        let read = StepOutcome::Done(Done::Read(as_found(focus)));
+        let read = StepOutcome::Done(Done::Read(focus));
         let did = rig.answer(APP, answered([read, failed]));
-        assert_eq!(
-            did,
-            [
-                "ask 40 Follow",
-                "drop stale 1",
-                "work FocusWindow(Foreground)",
-                "cancel 40 Withdrawn",
-                "stop all speech",
-                "say c4"
-            ]
-        );
-        assert_eq!(held(&mut rig), live(3, Some(4), &[4, 6]));
+        let said = [
+            "ask 40 Follow",
+            "drop stale 1",
+            "say c4",
+            "cancel 40 Withdrawn",
+        ];
+        assert_eq!(did, said, "{end:?}");
+        let mut expected = live(3, Some(4), &[4, 6]);
+        for entry in &mut expected.ancestry {
+            entry.window = 5;
+        }
+        assert_eq!(held(&mut rig), expected);
     }
 }

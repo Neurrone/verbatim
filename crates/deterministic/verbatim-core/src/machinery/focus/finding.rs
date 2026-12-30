@@ -41,6 +41,10 @@ pub(super) enum NodeFound {
     ReaderEnded,
 }
 
+/// A program's focused element as a read of the outpost's gave it: its identity, its
+/// node and nothing else.
+pub(super) type ProgramFocus = Result<(Option<Identity>, NodeRef, ()), NotRead>;
+
 impl NodeFound {
     /// What a read of the outpost's, `found`, gives of the element told by
     /// `own`: its node only when the two are one. A program that stops answering
@@ -49,10 +53,7 @@ impl NodeFound {
     /// object before it reads any text of it (`eventHandler.py` 386; ADR 0001,
     /// "A focus is said once it is read whole"). A program that the user left
     /// ends the job.
-    pub(super) fn of(
-        own: Option<&Identity>,
-        found: Result<(Option<Identity>, NodeRef, ()), NotRead>,
-    ) -> Result<Self, GaveUp> {
+    pub(super) fn of(own: Option<&Identity>, found: ProgramFocus) -> Result<Self, GaveUp> {
         match found {
             Ok((found, node, ())) if Identity::same(found.as_ref(), own) => Ok(Self::Node(node)),
             Err(NotRead::Unanswered(why @ Unanswered::Left)) => Err(why.into()),

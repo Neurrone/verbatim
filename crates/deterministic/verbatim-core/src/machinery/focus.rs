@@ -27,15 +27,16 @@ pub(in crate::machinery) use with_focus::queue_object_with_focus;
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use verbatim_model::{Backend, Phrase};
+use verbatim_model::{Backend, Phrase, WindowHandle};
 use verbatim_protocol::peer::UiaFocusTell;
 use verbatim_protocol::peer::batch::Redirect;
-use verbatim_protocol::peer::plan::{completion, focus_of, of_msaa_event};
+use verbatim_protocol::peer::plan::{Completed, completion, focus_of, of_msaa_event};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::{CrossingWalkEnd, HeardWalkEnd};
+use verbatim_protocol::peer::{AppFailure, NoAnswer, NotRead, Unanswered};
 use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, Token};
-use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, NotRead, Unanswered};
+use verbatim_protocol::peer::{MsaaNodeRef, NodeRef};
 
 #[cfg(test)]
 pub(crate) use record::EntryFields;
@@ -361,44 +362,20 @@ async fn gain_element(
             .map(|found| (Control::of(found, cx), Kept::Unkept))
             .collect();
         // The program's focus, with the walk on from a window that the
-        // listener's stopped at (ADR 0003, "A UI Automation focus read"); a
-        // completion that fails, or that the program stops answering, leaves the
-        // listener's part, which meets nothing.
-        let mut found = None;
-        let (mut end, stopped) = match ended {
+        // listener's stopped at (ADR 0003, "A UI Automation focus read").
+        let (end, found) = match ended {
             HeardWalkEnd::Ended(end) => (end, None),
             HeardWalkEnd::StoppedAt { window, api } => {
                 match left_of(MOST_ANCESTORS, walked.len()) {
-                    Some(left) => (CrossingWalkEnd::Exhausted, Some((window, api, left))),
+                    Some(left) => {
+                        let asked = completion::<(), EnteredRead>(window, api, held.stop(left));
+                        let completed = cx.ask_prepared(Thing::from(&event), asked).await;
+                        completed_walk(cx, &mut walked, window, completed)?
+                    }
                     None => (CrossingWalkEnd::Most, None),
                 }
             }
         };
-        if let Some((window, api, left)) = stopped {
-            let asked = completion::<(), EnteredRead>(window, api, held.stop(left));
-            match cx.ask_prepared(Thing::from(&event), asked).await {
-                Ok(completed) => {
-                    if let Ok(ancestry) = completed.ancestors {
-                        let ancestors = ancestry.nodes.into_iter();
-                        walked.extend(ancestors.map(|found| {
-                            let node = Kept::Node(found.node.clone());
-                            (Control::of(found, cx), node)
-                        }));
-                        end = ancestry.end;
-                    }
-                    let focus = completed
-                        .focus
-                        .map(|found| (found.identity, found.node, found.read));
-                    found = Some(focus.map_err(NotRead::Step));
-                }
-                Err(why @ Unanswered::Left) => return Err(why.into()),
-                Err(why @ Unanswered::NotResponding) => {
-                    found = Some(Err(NotRead::Unanswered(why)));
-                }
-                // The walk's part is kept, which meets nothing past the window.
-                Err(Unanswered::NotThere | Unanswered::ReaderEnded | Unanswered::Malformed) => {}
-            }
-        }
         let met = held.held.met(end)?;
         // A focus inside the committed one comes after that focus's waiting changes,
         // which another process told.
@@ -454,6 +431,48 @@ async fn gain_element(
         }
         return Ok(());
     }
+}
+
+/// The end of a walk that the listener stopped at `window`, once the program's outpost
+/// answered `completed`, whose ancestors join `walked`; with it the program's focus, or
+/// why it has none, `None` where the request read nothing of it.
+///
+/// Where the walk on from the window failed, the listener's part stands, which goes no
+/// higher and meets nothing. The parent it lacks is that window, so an end above it, as
+/// the desktop, would take a focus inside the same window for a change of window.
+fn completed_walk(
+    cx: &mut Cx,
+    walked: &mut Vec<(Control, Kept)>,
+    window: WindowHandle,
+    completed: Result<Completed<(), EnteredRead>, Unanswered>,
+) -> Result<(CrossingWalkEnd, Option<finding::ProgramFocus>), GaveUp> {
+    let lacks_parent = CrossingWalkEnd::ParentFailed {
+        why: NoAnswer::Failed(AppFailure::Unreadable),
+        from: Some(window),
+    };
+    Ok(match completed {
+        Ok(completed) => {
+            let end = match completed.ancestors {
+                Ok(ancestry) => {
+                    walked.extend(ancestry.nodes.into_iter().map(|found| {
+                        let node = Kept::Node(found.node.clone());
+                        (Control::of(found, cx), node)
+                    }));
+                    ancestry.end
+                }
+                Err(_) => lacks_parent,
+            };
+            let focus = completed
+                .focus
+                .map(|found| (found.identity, found.node, found.read));
+            (end, Some(focus.map_err(NotRead::Step)))
+        }
+        Err(why @ Unanswered::Left) => return Err(why.into()),
+        Err(why @ Unanswered::NotResponding) => (lacks_parent, Some(Err(NotRead::Unanswered(why)))),
+        Err(Unanswered::NotThere | Unanswered::ReaderEnded | Unanswered::Malformed) => {
+            (lacks_parent, None)
+        }
+    })
 }
 
 /// How many of `most` ancestors are left to take after `taken`; `None` when
