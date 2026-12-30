@@ -180,6 +180,18 @@ crate::names! {
     }
 }
 
+impl ControlType {
+    /// The control type of this number: UI Automation numbers them one after
+    /// another in the order of the list
+    /// (<https://learn.microsoft.com/windows/win32/winauto/uiauto-controltype-ids>).
+    #[must_use]
+    pub fn numbered(number: i32) -> Option<Self> {
+        const FIRST: i32 = 50_000;
+        let place = usize::try_from(number.checked_sub(FIRST)?).ok()?;
+        Self::ALL.get(place).copied()
+    }
+}
+
 /// A control near another.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,

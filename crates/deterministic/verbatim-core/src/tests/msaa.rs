@@ -12,10 +12,15 @@ mod verdicts;
 use verbatim_model::objects::{ProviderAnswer, objid};
 
 use crate::tests::inputs::NodeRead;
+use verbatim_control_protocol::{CommittedFocus, ControlIdentity, WindowClass};
+use verbatim_model::class::Class;
 use verbatim_model::objects::MsaaIds;
+use verbatim_model::property::{Attribute, Attributes};
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::window::RawWindow;
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::ReaderMsaaNodeRef;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
@@ -439,6 +444,63 @@ fn a_plain_window_a_programs_walk_answers_is_said_by_its_title() {
         "say c1",
     ];
     assert_eq!(did, said);
+}
+
+/// The focus report gives what a rule can name of an `IAccessible2` object and
+/// of a plain window: of both their window, and of the object its attributes.
+#[test]
+fn the_focus_report_tells_an_object_and_a_plain_window_apart() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let msaa = ReaderCrossingWalkEnd::Msaa(WindowHandle::of::<5>());
+    assert_eq!(hears(&mut rig, 1, 1, &[], msaa), ["ask 40 Read Ancestors"]);
+    let attributes = Attributes([("tag".to_owned(), Attribute::Text("p".to_owned()))].into());
+    let read = || {
+        let raw = RawWindow {
+            class: Class::of("Page"),
+            control_id: 7,
+        };
+        super::inputs::answers::<EnteredRead>([
+            has(PropertyId::RawWindow, PropertyValue::RawWindow(raw)),
+            has(
+                PropertyId::Ia2Attributes,
+                PropertyValue::Attributes(attributes.clone()),
+            ),
+        ])
+    };
+    let mut page = fixtures::msaa_read(6, 5, read());
+    page.node =
+        verbatim_protocol::peer::ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(fixtures::sent(6, 5)));
+    let window = super::inputs::plain(fixtures::node_read(5, 5, read()));
+    let above = super::inputs::walk(vec![page, window], ReaderCrossingWalkEnd::Exhausted);
+    let did = answers(&mut rig, vec![Done::Read(as_found(control(1, 1))), above]);
+    let said = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c1",
+    ];
+    assert_eq!(did, said);
+    let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
+        panic!("a live focus");
+    };
+    let told = ancestry.ancestors.into_iter();
+    let told = told.map(|entry| (entry.window_class, entry.control_id, entry.identity));
+    let class = Ok(Some("Page".to_owned()));
+    let class = WindowClass {
+        seen: class.clone(),
+        real: class,
+    };
+    let object = ControlIdentity::Msaa {
+        attributes: Ok(Some(attributes.clone())),
+    };
+    assert_eq!(
+        told.collect::<Vec<_>>(),
+        [
+            (class.clone(), Ok(Some(7)), object),
+            (class, Ok(Some(7)), ControlIdentity::Window),
+        ]
+    );
 }
 
 /// An MSAA focus's ancestors are kept by their nodes, as the completion's

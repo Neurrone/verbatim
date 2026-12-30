@@ -115,7 +115,10 @@ pub use verbatim_protocol::latency::{LatencyRecord, LatencyStage, LatencyStageKi
 /// Version 10 adds [`Request::StartRecording`] and
 /// [`Request::StopRecording`], and dumps a recorded run as any other.
 /// Version 11 adds [`Request::ReloadRules`].
-pub const PROTOCOL_VERSION: u32 = 11;
+/// Version 12 gives each entry of the focus's ancestry what a rule can name of
+/// it: [`AncestryEntry::window_class`], [`AncestryEntry::control_id`] and
+/// [`AncestryEntry::identity`].
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// A property's read as a report carries it: its value, none, or why the
 /// application's call failed, so that a failed read shows apart from an

@@ -21,6 +21,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use verbatim_model::property::{Attribute, Attributes};
 use verbatim_model::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
 use verbatim_protocol::peer::batch::StepRefusal;
 use verbatim_protocol::peer::end::ReaderEnd;
@@ -645,7 +646,7 @@ fn every_dumped_node_end_and_failure_is_pinned() {
 #[test]
 fn every_committed_focus_is_pinned() {
     let ancestry = || FocusAncestry {
-        focus: FocusEntry {
+        focus: Box::new(FocusEntry {
             entry: AncestryEntry {
                 api: NodeApi::Uia,
                 role: Ok(Some(Role::Button)),
@@ -654,9 +655,20 @@ fn every_committed_focus_is_pinned() {
                 window: WindowHandle::of::<3>(),
                 served_by: ServedBy::Process(ProcessKey::Run(run())),
                 app: AppName::of("notepad"),
+                window_class: WindowClass {
+                    seen: Ok(Some("Edit".into())),
+                    real: Ok(Some("TEdit".into())),
+                },
+                control_id: Ok(Some(-3)),
+                identity: ControlIdentity::Uia {
+                    automation_id: Ok(Some("15".into())),
+                    class_name: Ok(Some(String::new())),
+                    framework: Err(AppFailure::TimedOut),
+                    control_type: Ok(Some(50_004)),
+                },
             },
             value: Ok(Some("on".into())),
-        },
+        }),
         ancestors: vec![AncestryEntry {
             api: NodeApi::Window,
             role: Err(AppFailure::TimedOut),
@@ -665,9 +677,15 @@ fn every_committed_focus_is_pinned() {
             window: WindowHandle::of::<2>(),
             served_by: ServedBy::Plain,
             app: AppName::NotRead,
+            window_class: WindowClass {
+                seen: Ok(None),
+                real: Ok(None),
+            },
+            control_id: Ok(None),
+            identity: ControlIdentity::Window,
         }],
     };
-    let pinned_ancestry = r#"{"focus":{"api":"Uia","role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"window":3,"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"app":{"Read":"notepad"},"value":{"Ok":"on"}},"ancestors":[{"api":"Window","role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"window":2,"served_by":"Plain","app":"NotRead"}]}"#;
+    let pinned_ancestry = r#"{"focus":{"api":"Uia","role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"window":3,"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"app":{"Read":"notepad"},"window_class":{"seen":{"Ok":"Edit"},"real":{"Ok":"TEdit"}},"control_id":{"Ok":-3},"identity":{"Uia":{"automation_id":{"Ok":"15"},"class_name":{"Ok":""},"framework":{"Err":"TimedOut"},"control_type":{"Ok":50004}}},"value":{"Ok":"on"}},"ancestors":[{"api":"Window","role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"window":2,"served_by":"Plain","app":"NotRead","window_class":{"seen":{"Ok":null},"real":{"Ok":null}},"control_id":{"Ok":null},"identity":"Window"}]}"#;
     pinned!(CommittedFocus:
         CommittedFocus::None => [CommittedFocus::None => r#""None""#],
         CommittedFocus::Live { .. } => [
@@ -678,6 +696,29 @@ fn every_committed_focus_is_pinned() {
             CommittedFocus::Detached { commit: 1, ancestry: ancestry() }
                 => &format!(r#"{{"Detached":{{"commit":1,"ancestry":{pinned_ancestry}}}}}"#),
         ],
+    );
+    let parts = Attribute::Parts([("a".to_owned(), "b".to_owned())].into());
+    let attributes = Attributes(
+        [
+            ("formula".to_owned(), parts),
+            ("tag".to_owned(), Attribute::Text("p".into())),
+        ]
+        .into(),
+    );
+    pinned!(ControlIdentity:
+        ControlIdentity::Uia { .. } => [
+            ControlIdentity::Uia {
+                automation_id: Ok(None),
+                class_name: Ok(None),
+                framework: Ok(None),
+                control_type: Ok(None),
+            } => r#"{"Uia":{"automation_id":{"Ok":null},"class_name":{"Ok":null},"framework":{"Ok":null},"control_type":{"Ok":null}}}"#,
+        ],
+        ControlIdentity::Msaa { .. } => [
+            ControlIdentity::Msaa { attributes: Ok(Some(attributes)) }
+                => r#"{"Msaa":{"attributes":{"Ok":{"formula":{"Parts":{"a":"b"}},"tag":{"Text":"p"}}}}}"#,
+        ],
+        ControlIdentity::Window => [ControlIdentity::Window => r#""Window""#],
     );
     pinned!(NodeApi:
         NodeApi::Uia => [NodeApi::Uia => r#""Uia""#],

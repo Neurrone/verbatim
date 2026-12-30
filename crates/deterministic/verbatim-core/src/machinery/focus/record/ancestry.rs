@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::iter;
 
 use verbatim_control_protocol as protocol;
-use verbatim_protocol::peer::NodeRef;
+use verbatim_protocol::peer::{NodeApi, NodeRef};
 
 use super::{Instance, LastSelection, Review};
 use crate::features::FocusSlot;
@@ -93,16 +93,17 @@ pub(crate) struct AncestryEntry {
 }
 
 /// What was read of the focus, as a report tells it.
-pub(super) fn focus_report(focus: &Control) -> protocol::FocusEntry {
-    protocol::FocusEntry {
+pub(super) fn focus_report(focus: &Control) -> Box<protocol::FocusEntry> {
+    Box::new(protocol::FocusEntry {
         entry: entry_report(focus),
         value: focus.read.value().map(Option::<&_>::cloned),
-    }
+    })
 }
 
 /// What was read of one control of the ancestry, as a report tells it, a failed
 /// read apart from none. Its program's name is as of the commit.
 pub(super) fn entry_report(entry: &Control) -> protocol::AncestryEntry {
+    let window = entry.read.raw_window();
     protocol::AncestryEntry {
         api: entry.api(),
         role: entry.read.role().map(Option::<&_>::copied),
@@ -111,6 +112,23 @@ pub(super) fn entry_report(entry: &Control) -> protocol::AncestryEntry {
         window: entry.window().handle,
         served_by: entry.window().process,
         app: entry.app().clone(),
+        window_class: protocol::WindowClass {
+            seen: window.map(|_| entry.class.window_class().map(str::to_owned)),
+            real: window.map(|window| window?.class.name().map(str::to_owned)),
+        },
+        control_id: window.map(|window| Some(window?.control_id)),
+        identity: match entry.api() {
+            NodeApi::Uia => protocol::ControlIdentity::Uia {
+                automation_id: entry.read.automation_id().map(Option::<&_>::cloned),
+                class_name: entry.read.class_name().map(Option::<&_>::cloned),
+                framework: entry.read.framework_id().map(Option::<&_>::cloned),
+                control_type: entry.read.control_type().map(Option::<&_>::copied),
+            },
+            NodeApi::Msaa | NodeApi::Ia2 => protocol::ControlIdentity::Msaa {
+                attributes: entry.read.ia2_attributes().map(Option::<&_>::cloned),
+            },
+            NodeApi::Window => protocol::ControlIdentity::Window,
+        },
     }
 }
 

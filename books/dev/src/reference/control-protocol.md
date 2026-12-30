@@ -85,7 +85,12 @@ for any other version.
   with the API Core read it through (`NodeApi`: UIA, MSAA, `IAccessible2`, or
   Windows alone for a plain window). The focus alone has its value, in the
   same JSON object as the fields every entry has; a client reads an
-  ancestor's with `DumpTree`.
+  ancestor's with `DumpTree`. Each entry also has what a rule of an extension
+  can tell it apart by: the class of its nearest window, as Windows gives it
+  and as the rules have it; that window's control id; and by its API,
+  UI Automation's automation id, class name, framework and control type (its
+  number), or an MSAA object's `IAccessible2` attributes, or nothing more for a
+  plain window. A read that failed says why, apart from one that found none.
 - **`DumpQueue`.** Core's queue, its front first, the request the front
   awaits and the ids Core holds of each reader. The request is `Out`, with
   whom it is asked of (`AskedOf`: the listener or the outpost of a program)

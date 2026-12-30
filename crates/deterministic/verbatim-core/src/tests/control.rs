@@ -5,19 +5,22 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_control_protocol::{
-    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, HeldIds, Outstanding,
+    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, ControlIdentity, HeldIds, Outstanding,
+    WindowClass,
 };
+use verbatim_model::class::Class;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::window::RawWindow;
 use verbatim_model::{HANDLING_DEADLINE, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{
-    AppName, EventKind, NodeApi, Outcome, ProcessKey, Program, ProgramOf, RequestNumber, ServedBy,
-    fixtures,
+    AppFailure, AppName, EventKind, NodeApi, Outcome, ProcessKey, Program, ProgramOf,
+    RequestNumber, ServedBy, fixtures,
 };
 
 use super::effects::Reply as Said;
 use super::inputs::{answers, ask, has, identified, says, windowed};
-use super::rig::{ASKS_SPEECH, Rig};
+use super::rig::{ASKS_SPEECH, Rig, module_of};
 use super::{APP, OTHER, WATCHES_OWN, child_of};
 use crate::features::FocusedRead;
 use crate::machinery::reducer::SILENT_FOR;
@@ -456,13 +459,23 @@ fn the_focus_report_gives_the_focuss_value() {
     assert_eq!(ancestors, [(Ok(Some("c2".to_owned())), NodeApi::Uia)]);
 }
 
-/// The report gives of the focus and of each ancestor what Core read of it
-/// and the window it is in.
+/// The report gives of the focus and of each ancestor what Core read of it and
+/// the window it is in, with what a rule can name of an element: its window's
+/// class as the rules have it and as it is. A read that failed is told as one.
 #[test]
 fn the_focus_report_gives_each_field_of_each_entry() {
     let key = ProcessKey::Run(fixtures::RUN);
+    let text = |text: &str| PropertyValue::Text(text.to_owned());
     let read = |number: u64, window, role, state| {
-        let read = answers::<FocusedRead>([
+        let raw = RawWindow {
+            class: Class::of("TEdit"),
+            control_id: 7,
+        };
+        let mut read = answers::<FocusedRead>([
+            has(PropertyId::RawWindow, PropertyValue::RawWindow(raw)),
+            has(PropertyId::AutomationId, text("15")),
+            has(PropertyId::ClassName, text("TextBox")),
+            has(PropertyId::ControlType, PropertyValue::Integer(50_004)),
             has(PropertyId::Name, PropertyValue::Text(format!("c{number}"))),
             has(PropertyId::Role, PropertyValue::Role(role)),
             has(
@@ -470,6 +483,11 @@ fn the_focus_report_gives_each_field_of_each_entry() {
                 PropertyValue::States(StateSet::new().with(state)),
             ),
         ]);
+        for answer in &mut read.0 {
+            if answer.id == PropertyId::FrameworkId {
+                answer.value = Err(AppFailure::TimedOut);
+            }
+        }
         windowed(identified(number, window, read), |window| {
             window.top_level = WindowHandle::of::<20>();
             window.root_owner = WindowHandle::of::<21>();
@@ -481,7 +499,17 @@ fn the_focus_report_gives_each_field_of_each_entry() {
     };
     let focus = read(1, 1, Role::Button, State::Focused);
     let ancestor = read(2, 5, Role::Pane, State::Focusable);
-    let (rig, _) = super::behaviours::commits_ancestry(focus, vec![ancestor], "c1 Button");
+    let mut rig = Rig::listening_with(&[APP]);
+    let rules = r#"
+        applications = "any"
+        [[window-rules]]
+        id = "edit"
+        match.raw-window-class = "TEdit"
+        action.read-class-as = "Edit"
+    "#;
+    let rules = module_of("test", rules);
+    rig.read(|core| core.rules.begin(rules).expect("a generation").number());
+    let (rig, _) = super::behaviours::commits_in(rig, focus, vec![ancestor], "c1 Button");
     let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("a live focus");
     };
@@ -493,6 +521,17 @@ fn the_focus_report_gives_each_field_of_each_entry() {
         window,
         served_by: ServedBy::Process(key),
         app: AppName::of(&format!("app {number}")),
+        window_class: WindowClass {
+            seen: Ok(Some("Edit".to_owned())),
+            real: Ok(Some("TEdit".to_owned())),
+        },
+        control_id: Ok(Some(7)),
+        identity: ControlIdentity::Uia {
+            automation_id: Ok(Some("15".to_owned())),
+            class_name: Ok(Some("TextBox".to_owned())),
+            framework: Err(AppFailure::TimedOut),
+            control_type: Ok(Some(50_004)),
+        },
     };
     let window = WindowHandle::of::<1>();
     assert_eq!(

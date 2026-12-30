@@ -2273,8 +2273,10 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "verbatim-control",
+ "verbatim-extension-rules",
  "verbatim-model",
  "verbatim-protocol",
+ "verbatim-rule-types",
  "windows",
  "workspace-hack",
 ]

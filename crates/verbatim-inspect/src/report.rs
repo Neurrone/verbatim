@@ -2,17 +2,21 @@
 //! one fact per line.
 
 use verbatim_control::protocol::{
-    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, DumpEnd, DumpedNode, FieldRead, Location,
-    QueueReport, TreeDump, TreeNotDumped,
+    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, ControlIdentity, DumpEnd, DumpedNode,
+    FieldRead, Location, QueueReport, TreeDump, TreeNotDumped,
 };
-use verbatim_model::{Role, State};
+use verbatim_extension_rules::Fact;
+use verbatim_model::property::Attribute;
+use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
 use verbatim_protocol::peer::{AppName, NodeApi, NotRead, ServedBy};
+use verbatim_rule_types::{ControlType, FurtherName, Text};
 
 use crate::{program_text, timestamp};
 
 /// The committed focus's lines: which commit, then the focus, then each
-/// ancestor, nearest first.
+/// ancestor, nearest first, each followed by what a rule of an extension can name
+/// of it.
 pub(crate) fn focus_lines(focus: &CommittedFocus) -> Vec<String> {
     let (commit, ancestry, state) = match focus {
         CommittedFocus::None => return vec!["no focus committed".to_owned()],
@@ -22,20 +26,131 @@ pub(crate) fn focus_lines(focus: &CommittedFocus) -> Vec<String> {
         }
     };
     let head = format!("commit {commit}, {state}");
-    let focus = format!(
-        "focus: {}, value {}",
-        entry_text(&ancestry.focus.entry),
-        read_text(&ancestry.focus.value, "value")
-    );
-    let ancestors = ancestry
-        .ancestors
-        .iter()
-        .map(|entry| format!("ancestor: {}", entry_text(entry)));
-    [head, focus].into_iter().chain(ancestors).collect()
+    let focus = &ancestry.focus.entry;
+    let mut lines = vec![head, format!("focus: {}", entry_text(focus))];
+    lines.extend(fact_lines(focus, Some(&ancestry.focus.value)));
+    for entry in &ancestry.ancestors {
+        lines.push(format!("ancestor: {}", entry_text(entry)));
+        lines.extend(fact_lines(entry, None));
+    }
+    lines
 }
 
-/// One entry of the focus ancestry: its API, role and name, its window and
-/// the program serving it.
+/// What a rule can name of `entry`, a fact a line, as the line of a rule's match
+/// that is true of it. One with nothing to match, or not read, is a comment that
+/// says so, so that all of them can be copied together. `value` is the focus's
+/// alone.
+fn fact_lines(entry: &AncestryEntry, value: Option<&FieldRead<String>>) -> Vec<String> {
+    let text = |fact: Fact, read: &FieldRead<String>| {
+        fact_line(fact, read, |text| format!(" = {}", quoted(text)))
+    };
+    let mut lines = vec![
+        fact_line(Fact::Role, &entry.role, |role| {
+            format!(" = {}", quoted(&role.name()))
+        }),
+        text(Fact::Text(Text::Name), &entry.name),
+    ];
+    lines.extend(value.map(|value| text(Fact::Text(Text::Value), value)));
+    let states = entry
+        .states
+        .map(|states| states.filter(|it| *it != StateSet::new()));
+    lines.push(fact_line(Fact::States, &states, |states| {
+        let names: Vec<_> = states.iter().map(|state| quoted(&state.name())).collect();
+        match &names[..] {
+            [one] => format!(" = {one}"),
+            all => format!(".all-of = [{}]", all.join(", ")),
+        }
+    }));
+    let control_id = Fact::Further(FurtherName::WindowControlId);
+    lines.extend([
+        text(Fact::WindowClass, &entry.window_class.seen),
+        text(Fact::RawWindowClass, &entry.window_class.real),
+        fact_line(control_id, &entry.control_id, |id| format!(" = {id}")),
+    ]);
+    match &entry.identity {
+        ControlIdentity::Uia {
+            automation_id,
+            class_name,
+            framework,
+            control_type,
+        } => lines.extend([
+            text(Fact::Text(Text::AutomationId), automation_id),
+            text(Fact::Text(Text::UiaClassName), class_name),
+            text(Fact::Text(Text::Framework), framework),
+            control_type_line(control_type),
+        ]),
+        ControlIdentity::Msaa { attributes } => match attributes {
+            Ok(Some(attributes)) if !attributes.0.is_empty() => {
+                let each = attributes.0.iter();
+                lines.extend(each.map(|(name, held)| attribute_line(name, held)));
+            }
+            Ok(_) => lines.push(fact_line::<()>(Fact::Attributes, &Ok(None), |()| {
+                String::new()
+            })),
+            Err(why) => lines.push(fact_line::<()>(Fact::Attributes, &Err(*why), |()| {
+                String::new()
+            })),
+        },
+        ControlIdentity::Window => {}
+    }
+    lines
+}
+
+/// The line of `fact`, with what `written` makes of its value after its name.
+fn fact_line<T>(fact: Fact, read: &FieldRead<T>, written: impl FnOnce(&T) -> String) -> String {
+    let name = fact.name();
+    match read {
+        Ok(Some(value)) => format!("{name}{}", written(value)),
+        Ok(None) => format!("# {name}: none"),
+        Err(why) => format!("# {name}: not read, {why:?}"),
+    }
+}
+
+/// The line of a control type, which a rule names, from UI Automation's number.
+fn control_type_line(read: &FieldRead<i32>) -> String {
+    let fact = Fact::ControlType;
+    if let Ok(Some(number)) = read
+        && ControlType::numbered(*number).is_none()
+    {
+        return format!("# {}: {number}, which has no name", fact.name());
+    }
+    let named = read.map(|number| number.and_then(ControlType::numbered));
+    fact_line(fact, &named, |known| format!(" = {}", quoted(known.name())))
+}
+
+/// The line of the attribute `name`. Of one made of parts, a rule can test only
+/// that it is there.
+fn attribute_line(name: &str, held: &Attribute) -> String {
+    let bare = |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '-' | '_');
+    let key = if !name.is_empty() && name.chars().all(bare) {
+        name.to_owned()
+    } else {
+        quoted(name)
+    };
+    let fact = Fact::Attributes.name();
+    match held {
+        Attribute::Text(text) => format!("{fact}.{key} = {}", quoted(text)),
+        Attribute::Parts(parts) => {
+            let parts = parts.iter();
+            let parts = parts.map(|(part, text)| format!("{} {}", quoted(part), quoted(text)));
+            let parts = parts.collect::<Vec<_>>().join(", ");
+            format!("{fact}.{key}.missing = false # its parts: {parts}")
+        }
+    }
+}
+
+/// `text` as a rule file writes it, on one line whatever it holds.
+fn quoted(text: &str) -> String {
+    let written = text.chars().map(|letter| match letter {
+        '"' | '\\' => format!("\\{letter}"),
+        _ if letter.is_control() => format!("\\u{:04X}", u32::from(letter)),
+        _ => letter.to_string(),
+    });
+    format!("\"{}\"", written.collect::<String>())
+}
+
+/// One entry of the focus ancestry: its API, its window and the program serving
+/// it.
 fn entry_text(entry: &AncestryEntry) -> String {
     let served = match entry.served_by {
         ServedBy::Process(key) => program_text(key),
@@ -47,9 +162,8 @@ fn entry_text(entry: &AncestryEntry) -> String {
         AppName::NotRead => "name not read".to_owned(),
     };
     format!(
-        "{} {}, window {} of {served} ({app})",
+        "{}, window {} of {served} ({app})",
         api_text(entry.api),
-        summary(entry.role, &entry.name),
         entry.window.get()
     )
 }
@@ -209,12 +323,15 @@ fn read_text(read: &FieldRead<String>, what: &str) -> String {
 #[cfg(test)]
 mod tests {
     use verbatim_control::protocol::{
-        DumpedProperties, FocusAncestry, FocusEntry, HeldIds, PendingEntry, WaitsAt,
+        DumpedProperties, FocusAncestry, FocusEntry, HeldIds, PendingEntry, WaitsAt, WindowClass,
     };
-    use verbatim_model::{Pid, Rect, StateSet, WindowHandle};
+    use verbatim_extension_rules::{Supported, load};
+    use verbatim_model::property::Attributes;
+    use verbatim_model::{Pid, Rect, WindowHandle};
     use verbatim_protocol::peer::{
         AppFailure, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Unanswered,
     };
+    use verbatim_rule_types::Origin;
 
     use super::*;
 
@@ -237,44 +354,106 @@ mod tests {
         created: 133_000_000_000_000_001,
     };
 
-    /// An entry read through `api`, named `name`, in window 9 of [`RUN`].
-    fn entry(api: NodeApi, name: &str) -> AncestryEntry {
+    /// An entry named `name` and told apart by `identity`, in window 9 of
+    /// [`RUN`].
+    fn entry(api: NodeApi, name: &str, identity: ControlIdentity) -> AncestryEntry {
         AncestryEntry {
             api,
             role: Ok(Some(Role::Button)),
             name: Ok(Some(name.to_owned())),
-            states: Ok(None),
+            states: Ok(Some(
+                StateSet::new().with(State::Focused).with(State::Focusable),
+            )),
             window: WindowHandle::of::<9>(),
             served_by: ServedBy::Process(ProcessKey::Run(RUN)),
             app: AppName::of("explorer"),
+            window_class: WindowClass {
+                seen: Ok(Some("Edit".to_owned())),
+                real: Ok(Some("TEdit".to_owned())),
+            },
+            control_id: Ok(Some(-3)),
+            identity,
         }
     }
 
-    /// The focus prints with its value and each ancestor, each with the API
-    /// Core read it through.
+    /// The lines of an entry are those of a rule's match, whatever its texts
+    /// hold. A fact with none, or whose read failed, is a comment that says which.
     #[test]
-    fn the_focus_prints_each_entry_with_its_api() {
+    fn each_entry_prints_the_lines_of_a_rules_match() {
         assert_eq!(focus_lines(&CommittedFocus::None), ["no focus committed"]);
         let ancestry = FocusAncestry {
-            focus: FocusEntry {
-                entry: entry(NodeApi::Uia, "OK"),
+            focus: Box::new(FocusEntry {
+                entry: entry(
+                    NodeApi::Uia,
+                    "a \"b\"\nc:\\d\u{7f}",
+                    ControlIdentity::Uia {
+                        automation_id: Ok(Some(String::new())),
+                        class_name: Err(AppFailure::Unreadable),
+                        framework: Ok(None),
+                        control_type: Ok(Some(50_004)),
+                    },
+                ),
                 value: Err(AppFailure::TimedOut),
-            },
-            ancestors: vec![entry(NodeApi::Msaa, "pane"), entry(NodeApi::Ia2, "doc")],
+            }),
+            ancestors: vec![entry(
+                NodeApi::Ia2,
+                "doc",
+                ControlIdentity::Msaa {
+                    attributes: Ok(Some(Attributes(
+                        [
+                            ("a b".to_owned(), Attribute::Text("c".to_owned())),
+                            (
+                                "formula".to_owned(),
+                                Attribute::Parts([("d".to_owned(), "e".to_owned())].into()),
+                            ),
+                        ]
+                        .into(),
+                    ))),
+                },
+            )],
         };
         let program = "window 9 of program pid 40 created at 133000000000000001 (explorer)";
-        assert_eq!(
-            focus_lines(&CommittedFocus::Detached {
-                commit: 3,
-                ancestry
-            }),
-            [
-                "commit 3, detached, its reader ended".to_owned(),
-                format!("focus: UIA Button OK, {program}, value (value unread: TimedOut)"),
-                format!("ancestor: MSAA Button pane, {program}"),
-                format!("ancestor: IA2 Button doc, {program}"),
-            ]
-        );
+        let lines = focus_lines(&CommittedFocus::Detached {
+            commit: 3,
+            ancestry,
+        });
+        let focus = [
+            r#"role = "button""#,
+            r#"name = "a \"b\"\u000Ac:\\d\u007F""#,
+            "# value: not read, TimedOut",
+            r#"states.all-of = ["focused", "focusable"]"#,
+            r#"window-class = "Edit""#,
+            r#"raw-window-class = "TEdit""#,
+            "window-control-id = -3",
+            r#"automation-id = """#,
+            "# uia-class-name: not read, Unreadable",
+            "# framework: none",
+            r#"control-type = "Edit""#,
+        ];
+        let ancestor = [
+            r#"role = "button""#,
+            r#"name = "doc""#,
+            r#"states.all-of = ["focused", "focusable"]"#,
+            r#"window-class = "Edit""#,
+            r#"raw-window-class = "TEdit""#,
+            "window-control-id = -3",
+            r#"attributes."a b" = "c""#,
+            r#"attributes.formula.missing = false # its parts: "d" "e""#,
+        ];
+        let of_focus = format!("focus: UIA, {program}");
+        let of_ancestor = format!("ancestor: IA2, {program}");
+        let mut printed = vec!["commit 3, detached, its reader ended", &of_focus];
+        printed.extend(focus);
+        printed.push(&of_ancestor);
+        printed.extend(ancestor);
+        assert_eq!(lines, printed);
+        for (backend, facts) in [("uia", &focus[..]), ("msaa", &ancestor[..])] {
+            let facts = facts.join("\n");
+            let rule = format!(
+                "applications = [\"explorer\"]\n[[control-rules]]\nid = \"copied\"\nbackend = \"{backend}\"\n[control-rules.match]\n{facts}\n[control-rules.action]\nset.name = \"other\"\n"
+            );
+            load(&rule, Origin::BuiltIn, &Supported::whole_format()).expect("a rule");
+        }
     }
 
     /// The queue prints each pending entry, the request the front awaits

@@ -2,6 +2,7 @@
 //! programs and their outposts.
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::property::Attributes;
 use verbatim_model::{Pid, Role, StateSet, WindowHandle};
 use verbatim_protocol::peer::{
     AppName, Id, NodeApi, PeerGeneration, ProcessRun, RequestNumber, ServedBy, Time,
@@ -34,8 +35,8 @@ pub enum CommittedFocus {
 /// The focus and its ancestors.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FocusAncestry {
-    /// The focus.
-    pub focus: FocusEntry,
+    /// The focus, boxed for its size beside the other replies'.
+    pub focus: Box<FocusEntry>,
     /// Its ancestors, nearest first, as Core holds them.
     pub ancestors: Vec<AncestryEntry>,
 }
@@ -71,6 +72,46 @@ pub struct AncestryEntry {
     pub served_by: ServedBy,
     /// Its program's name.
     pub app: AppName,
+    /// The class of its nearest window.
+    pub window_class: WindowClass,
+    /// The read of the same window's control id, 0 for a window with none.
+    pub control_id: FieldRead<i32>,
+    /// What the API it was read through tells it apart by.
+    pub identity: ControlIdentity,
+}
+
+/// The class of a window, each a read of no name where Windows gives none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowClass {
+    /// As the rules of extensions have it, which the rules that match a class
+    /// see.
+    pub seen: FieldRead<String>,
+    /// As Windows gives it.
+    pub real: FieldRead<String>,
+}
+
+/// What one API alone tells a control apart by, that a rule can name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ControlIdentity {
+    /// UI Automation's, of an element.
+    Uia {
+        /// Its automation id.
+        automation_id: FieldRead<String>,
+        /// The class name of the element itself, not of its window.
+        class_name: FieldRead<String>,
+        /// The framework it is made with.
+        framework: FieldRead<String>,
+        /// UI Automation's number for its control type.
+        control_type: FieldRead<i32>,
+    },
+    /// MSAA's, of an object.
+    Msaa {
+        /// Its `IAccessible2` attributes, none for an object without that
+        /// interface.
+        attributes: FieldRead<Attributes>,
+    },
+    /// None: it is a plain window, which its class tells apart.
+    Window,
 }
 
 /// Whether two reports say the same, field for field: not whether they are of
@@ -85,6 +126,9 @@ impl PartialEq for AncestryEntry {
             window,
             served_by,
             app,
+            window_class,
+            control_id,
+            identity,
         } = self;
         *api == other.api
             && *role == other.role
@@ -93,6 +137,9 @@ impl PartialEq for AncestryEntry {
             && *window == other.window
             && says_the_same(*served_by, other.served_by)
             && *app == other.app
+            && *window_class == other.window_class
+            && *control_id == other.control_id
+            && *identity == other.identity
     }
 }
 

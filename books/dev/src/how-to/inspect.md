@@ -198,8 +198,17 @@ logs `host request` and `host audio` with each trace id.
 - `focus` prints Core's committed focus: its commit number and whether its
   reader still runs, then the focus and each ancestor, nearest first, one a
   line, each with the API Core read it through (`UIA`, `MSAA`, `IA2`, or
-  `window` for a plain window), its role and name, its window and the program
-  serving it; the focus also with its value.
+  `window` for a plain window), its window and the program serving it. Below
+  each stand the facts of it that a rule of an extension can match, one a line,
+  written as in a rule file, such as `control-type = "Edit"`, so that a line can
+  be copied into a rule's match. In a rule, the facts that one API alone gives
+  also need its `backend`. A line that begins with `#` is a fact that cannot be
+  copied: `none` when the control has none, or `not read`, with the failure. The
+  facts are those Core holds, as last read: the role, name and states, the
+  focus's value, the window's class as the rules have it and as Windows gives
+  it, its control id, and by API the automation id, class name, framework and
+  control type, or the attributes. A rule can name others, which are in
+  [the format](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md).
 - `queue` prints Core's queue: one `pending:` line per entry, the front
   first, with where its job waits; an `asked:` line with the request the
   front awaits, whom it is asked of (the listener, or an outpost by its
