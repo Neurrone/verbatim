@@ -13,3 +13,17 @@ kind = "value-change"
 window-class = "VsTextEditPane"
 [event-rules.action]
 event = "refuse"
+
+# Lines 70 to 72, 247 to 250. In Object Explorer you hear the level. The value, which is the same number, is
+# spoken too, as in NVDA. For Management Studio NVDA tests Visual Studio's version, 15.3, by a file beside the
+# program; this tests the program's own, so versions built on an older Visual Studio get the level too.
+# Unverified: not tried in Visual Studio yet.
+[[control-rules]]
+id = "object-tree-level"
+backend = "msaa"
+[control-rules.match]
+window-class = "LiteTreeView32"
+role = "tree-item"
+application-version.at-least = "15.3"
+[control-rules.action]
+set.level = { from = "value" }

@@ -788,3 +788,55 @@ fn a_rule_puts_one_kind_of_editable_text_in_place_of_the_other() {
         assert_eq!(behaviours(&mut rig, 1), has, "{adds}");
     }
 }
+
+/// The version of a program is asked of a window of it, once for all that a focus enters,
+/// and kept. A read that failed is neither a version nor its absence, and the next focus
+/// asks again.
+#[test]
+fn the_version_of_a_program_is_asked_once_and_kept() {
+    let rules = [
+        (
+            "uia-class-name = [\"Key\", \"Row\"]\napplication-version.at-least = \"16\"",
+            "set.name = \"New\"",
+        ),
+        (
+            "uia-class-name = \"Key\"\napplication-version.missing = true",
+            "set.name = \"None\"",
+        ),
+    ];
+    let version = |value| {
+        let id = PropertyId::ApplicationVersion;
+        let read = fixtures::msaa_read(50, 1, PropertyReads(vec![PropertyRead { id, value }]));
+        vec![StepOutcome::Done(Done::Read(read))]
+    };
+    let text = |text: &str| Ok(Some(PropertyValue::Text(text.to_owned())));
+    for (value, first, next, logged) in [
+        (text("16.2"), ["New List", "New"], Some("New"), None),
+        (text("15.9"), ["c2 List", "c1"], Some("c3"), None),
+        (Ok(None), ["c2 List", "None"], Some("None"), None),
+        (Err(AppFailure::Unreadable), ["c2 List", "c1"], None, None),
+        (
+            text("not one"),
+            ["c2 List", "c1"],
+            None,
+            Some("rules unjudged Malformed"),
+        ),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        begins(&mut rig, &rules);
+        let row = rows().remove(0);
+        assert_eq!(focused(&mut rig, vec![row]), ["ask 40 Ancestors"]);
+        let did = answers_with(&mut rig, vec![found_above(2..3)]);
+        assert_eq!(did, ["ask 40 Read"], "{value:?}");
+        let asked = rig.steps_asked.concat();
+        assert!(asked.contains("ApplicationVersion"), "{asked}");
+        let did = answers_with(&mut rig, version(value.clone()));
+        assert_eq!(said(&did), first, "{value:?}");
+        assert_eq!(rig.decided(), logged.as_slice());
+        let did = focused_on(&mut rig, 3, Vec::new(), ReaderCrossingWalkEnd::Before(1));
+        match next {
+            Some(next) => assert_eq!(said(&did), [next], "{value:?}"),
+            None => assert_eq!(did, ["ask 40 Read"], "{value:?}"),
+        }
+    }
+}

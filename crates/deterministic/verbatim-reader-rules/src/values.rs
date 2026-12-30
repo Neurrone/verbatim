@@ -28,6 +28,7 @@ use verbatim_protocol::peer::{
     AppFailure, CachedId, CommonProperty, Ia2Property, MsaaProperty, NodeRef, PropertyRead,
     PropertyReads, ReadSet, UiaProperty,
 };
+use verbatim_rule_matcher::Answer;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Missed, UiaCacheApi, Witnessed};
 
@@ -668,6 +669,20 @@ fn read_window<P: Apis>(
             let thread = facts(platform, window)?.thread;
             let focused = has_focus(platform, window, thread)?;
             Some(PropertyValue::Flag(focused))
+        }
+        WindowRead::ProgramVersion => {
+            let owner = facts(platform, window)?.program;
+            let program = platform.program(owner).map_err(CallError::Missed)?;
+            let unreadable = CallError::Failed(AppFailure::Unreadable);
+            let Some(run) = program.and_then(|program| program.key.run()) else {
+                return Err(unreadable);
+            };
+            match platform.version(run)? {
+                Answer::Is(version) => {
+                    version.map(|version| PropertyValue::Text(version.to_string()))
+                }
+                Answer::Unreadable => return Err(unreadable),
+            }
         }
         // A window gone has no probe, and fails the read.
         WindowRead::Provider => {

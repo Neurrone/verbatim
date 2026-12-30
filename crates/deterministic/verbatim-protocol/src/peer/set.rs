@@ -68,14 +68,15 @@ impl<S: PropertySet> ReadAs for S {
 }
 
 /// The properties of a node's identity asked beside `set`. A window asked its
-/// provider alone is told by its address: an `IAccessible2` object's unique id
-/// needs that object, whose fetch from another process takes longer than the
-/// probe does.
+/// provider or its program's version alone is told by its address: an
+/// `IAccessible2` object's unique id needs that object, which only a call into
+/// the application fetches.
 fn identity_asked(set: &[PropertyId]) -> &'static [PropertyId] {
-    if set == [PropertyId::UiaProvider] {
-        &[PropertyId::RuntimeId, PropertyId::MsaaAddress]
-    } else {
-        &OF_IDENTITY
+    match set {
+        [PropertyId::UiaProvider | PropertyId::ApplicationVersion] => {
+            &[PropertyId::RuntimeId, PropertyId::MsaaAddress]
+        }
+        _ => &OF_IDENTITY,
     }
 }
 

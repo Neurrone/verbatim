@@ -14,13 +14,16 @@ use std::collections::{BTreeMap, VecDeque};
 use verbatim_model::class;
 use verbatim_model::objects::{CHILDID_SELF, EventIds, objid};
 use verbatim_model::property::PropertyValue;
+use verbatim_model::property::props;
 use verbatim_model::window::RawWindow;
-use verbatim_model::{Role, StateSet};
+use verbatim_model::{ProgramVersion, Role, StateSet};
+use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::set::PropertyReads;
-use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Cached, Identity, IdentityKey, NodeApi, NodeRef, NodeWindow, Unanswered,
+    AppFailure, Cached, Failure, Identity, IdentityKey, MsaaNodeRef, NodeApi, NodeRef, NodeWindow,
+    NotRead, ProcessKey, ProcessRun, ProgramOf, StepFailed, Unanswered, property_set,
 };
 use verbatim_rule_matcher::{
     Answer, Ask, Class, ControlNumber, Happened, HeldFacts, Judge, KnownWindow, Many, NamedChild,
@@ -35,6 +38,7 @@ use super::Generation;
 use super::request::{Answered, Asked, Learned, Told as Learnt, is_focused, property};
 use super::source::{AtArrival, Does, OnObject, done_on, further, of_window};
 use crate::features::CandidateRead;
+use crate::machinery::applications::Version;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::gate::{NearWindow, RuleOn};
@@ -130,6 +134,11 @@ enum Asking {
     NoNode,
     /// No one any more: a request had no answer.
     Failed,
+}
+
+property_set! {
+    /// What a window is asked for the version of its program.
+    struct VersionRead, VersionReadFields { version: props::ApplicationVersion }
 }
 
 /// What became of the questions of one round.
@@ -657,19 +666,14 @@ impl<'a> Rounds<'a> {
     /// controls met told: nothing of one that did not answer. All that one outpost is to
     /// answer goes to it together, in one request while that has the room.
     async fn ask_all(cx: &mut Cx, mut open: Vec<(&mut Self, Questions)>) -> Result<(), Left> {
+        Self::tell_versions(cx, &mut open).await?;
         let mut by_outpost: Vec<(NodeRef, Vec<(usize, Asked)>)> = Vec::new();
         for (place, (rounds, asked)) in open.iter_mut().enumerate() {
-            let Asking::Of { own, others } = &rounds.asking else {
+            let Asking::Of { own, .. } = &rounds.asking else {
                 continue;
             };
             let about = own.clone();
-            let (asked, known) = Asked::all(rounds.own, asked, |of| {
-                if of == rounds.own {
-                    Some(own)
-                } else {
-                    others.get(&of)
-                }
-            });
+            let (asked, known) = Asked::all(rounds.own, asked, |of| rounds.node(of));
             for known in known {
                 rounds.learn(known);
             }
@@ -718,6 +722,66 @@ impl<'a> Rounds<'a> {
             if matches!(rounds.asking, Asking::Of { .. }) {
                 // What no control told is unreadable.
                 rounds.table.round(asked, |_, _| {});
+            }
+        }
+        Ok(())
+    }
+
+    /// The node of the control `of`, where there is one to ask.
+    fn node(&self, of: ControlNumber) -> Option<&NodeRef> {
+        match &self.asking {
+            Asking::Of { own, others } if of != self.own => others.get(&of),
+            Asking::Of { own, .. } => Some(own),
+            Asking::NoNode | Asking::Failed => None,
+        }
+    }
+
+    /// Answers what is asked of the versions of these controls' programs, each the one its
+    /// window is of: from Core's record of the program, else by one request for each, and
+    /// not one for each control. A rule asks for a version last, so one that needs it has
+    /// nothing else left to ask in the same round. One that could not be read stays
+    /// unreadable for these rules alone.
+    async fn tell_versions(cx: &mut Cx, open: &mut [(&mut Self, Questions)]) -> Result<(), Left> {
+        let mut programs: BTreeMap<ProcessRun, (NodeRef, Vec<_>)> = BTreeMap::new();
+        for (place, (rounds, asked)) in open.iter().enumerate() {
+            for question in asked.iter() {
+                if let Question::Fact(of, Ask::ApplicationVersion) = question
+                    && let Some(node) = rounds.node(of)
+                    && let Some(window) = node.object().window()
+                    && let ProgramOf::Owner(program) = &window.program
+                    && let ProcessKey::Run(run) = program.key
+                {
+                    let of_program = programs.entry(run);
+                    let (_, controls) = of_program.or_insert_with(|| (node.clone(), Vec::new()));
+                    controls.push((place, of));
+                }
+            }
+        }
+        for (run, (about, controls)) in programs {
+            let known = cx.with(false, |shared| shared.core.applications.version(run));
+            let version = match known {
+                Version::Is(known) => known,
+                Version::NotKnown => match version_of(cx, &about).await {
+                    Ok(read) => {
+                        cx.with(true, |shared| {
+                            let records = &mut shared.core.applications;
+                            records.version_read(run, read.clone());
+                        });
+                        read
+                    }
+                    Err(NotRead::Step(_)) => continue,
+                    Err(NotRead::Unanswered(why)) => {
+                        let rounds = open.iter_mut().map(|(rounds, _)| &mut **rounds);
+                        Self::unanswered(cx, why, &about, rounds)?;
+                        continue;
+                    }
+                },
+            };
+            for (place, of) in controls {
+                if let Some((rounds, _)) = open.get_mut(place) {
+                    let told = Told::ApplicationVersion(Answer::Is(version.clone()));
+                    rounds.table.tell(of, told);
+                }
             }
         }
         Ok(())
@@ -898,5 +962,23 @@ impl<'a> Rounds<'a> {
             return Some(Told::WindowClass(Answer::Is(class()?.seen)));
         }
         further(window, ask)
+    }
+}
+
+/// The version of the program that the window of `about` is of, `None` for one that gives
+/// none, asked of the window as its provider is.
+async fn version_of(cx: &mut Cx, about: &NodeRef) -> Result<Option<ProgramVersion>, NotRead> {
+    let unread = NotRead::Step(StepFailed::Failed(Failure::Call(AppFailure::Unreadable)));
+    let window = about.object().window().ok_or(unread)?;
+    let subject = Subject::<MsaaNodeRef>::window(window.handle);
+    let read = cx.ask(about, Read::<VersionRead>::of(subject)).await?;
+    match read.version() {
+        Ok(None) => Ok(None),
+        // The reader writes what it read as a version, so any other text is malformed.
+        Ok(Some(text)) => match ProgramVersion::written(text) {
+            Some(version) => Ok(Some(version)),
+            None => Err(NotRead::Unanswered(Unanswered::Malformed)),
+        },
+        Err(_) => Err(unread),
     }
 }

@@ -206,6 +206,9 @@ pub enum WindowRead {
     /// Whether the window has the keyboard focus of the thread that owns it, by
     /// `GetGUIThreadInfo`.
     Focused,
+    /// The version of the program that owns the window, absent for one that gives
+    /// none.
+    ProgramVersion,
 }
 
 impl MsaaRow {
@@ -215,7 +218,10 @@ impl MsaaRow {
         match self {
             Self::Text(_)
             | Self::OfWindow(
-                WindowRead::Class | WindowRead::ParentClass | WindowRead::TopLevelClass,
+                WindowRead::Class
+                | WindowRead::ParentClass
+                | WindowRead::TopLevelClass
+                | WindowRead::ProgramVersion,
             ) => ValueKind::Text,
             Self::OfWindow(WindowRead::Raw) => ValueKind::RawWindow,
             Self::Location => ValueKind::Rect,
@@ -233,12 +239,16 @@ impl MsaaRow {
     /// for a read of the object's window from Windows or of the ids it was
     /// reached at, so that each is absent only when its object or window is
     /// gone. The provider probe can miss, as its window may not answer in
-    /// time, and the parent's class, as a window may have no parent.
+    /// time, the parent's class, as a window may have no parent, and a program's
+    /// version, as a program may give none.
     #[must_use]
     pub const fn can_miss(self) -> bool {
         match self {
             Self::OfWindow(
-                WindowRead::Process | WindowRead::Provider | WindowRead::ParentClass,
+                WindowRead::Process
+                | WindowRead::Provider
+                | WindowRead::ParentClass
+                | WindowRead::ProgramVersion,
             )
             | Self::Text(_)
             | Self::Location => true,
@@ -389,4 +399,5 @@ rows! {
     LegacyState, uia [LEGACY_STATE => Integer];
     LegacyDescription, uia [LEGACY_DESCRIPTION => Text];
     WindowFocused, msaa [OfWindow(Focused)];
+    ApplicationVersion, msaa [OfWindow(ProgramVersion)];
 }

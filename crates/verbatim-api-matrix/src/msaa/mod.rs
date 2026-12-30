@@ -22,6 +22,7 @@ mod event_switch_end;
 mod event_system_caret;
 mod event_value_change;
 mod facts;
+mod read_application_version;
 mod read_child_count;
 mod read_class_name;
 mod read_client_child_count;

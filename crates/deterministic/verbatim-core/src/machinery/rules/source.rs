@@ -39,6 +39,9 @@ enum Source {
     /// The read of the event's object, or a request of the rules' own
     /// ([`rounds`](super::rounds)).
     Object,
+    /// Core's record of the program of the control's window, or a request of the rules'
+    /// own for it, once in the program's life.
+    Program,
     /// Core has it from nowhere yet.
     Never,
 }
@@ -172,7 +175,7 @@ const fn source(used: Used, at: Moment) -> Source {
             Used::Fact(Fact::Further(fact)) => match fact.told_by() {
                 ToldBy::Window => Source::Window,
                 ToldBy::Windows => Source::Rules,
-                ToldBy::Program => Source::Never,
+                ToldBy::Program => Source::Program,
             },
             Used::Fact(
                 Fact::Text(_)

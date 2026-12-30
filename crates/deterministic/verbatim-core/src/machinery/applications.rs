@@ -1,9 +1,10 @@
 //! The applications Core knows of: one record per program that a reader or
 //! Core's shell told of, by its key, made and dropped in turn.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use verbatim_protocol::peer::ProcessKey;
+use verbatim_model::{Pid, ProgramVersion};
+use verbatim_protocol::peer::{ProcessKey, ProcessRun};
 
 use super::cx::Cx;
 use super::queue::{Entry, Running};
@@ -15,26 +16,74 @@ use verbatim_control_protocol::JobPlace;
 /// Core's record of each application, by its program's key.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Applications {
-    by_key: BTreeSet<ProcessKey>,
+    /// Each run that a reader could open, with what is known of its version.
+    #[serde(with = "super::saved::pairs")]
+    runs: BTreeMap<ProcessRun, Version>,
+    /// Each that Windows lets no one open, whose file so has no version either.
+    unopenable: BTreeSet<Pid>,
     _not_send: NotSend,
+}
+
+/// What Core knows of the version of a run's program.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(super) enum Version {
+    /// No rule needed it, or no read of it has worked.
+    #[default]
+    NotKnown,
+    /// It is this, none for a program that gives none. The program keeps it while it
+    /// runs, as an app module does (`nvda/source/appModuleHandler.py` 558 to 600).
+    Is(Option<ProgramVersion>),
 }
 
 impl Applications {
     /// Whether the program `key` has its record.
     pub(super) fn holds(&self, key: ProcessKey) -> bool {
-        self.by_key.contains(&key)
+        match key {
+            ProcessKey::Run(run) => self.runs.contains_key(&run),
+            ProcessKey::Unopenable(pid) => self.unopenable.contains(&pid),
+        }
+    }
+
+    /// Makes the record of the program `key` unless it is held, and says whether it is
+    /// new.
+    fn add(&mut self, key: ProcessKey) -> bool {
+        let new = !self.holds(key);
+        match key {
+            ProcessKey::Run(run) => {
+                self.runs.entry(run).or_default();
+            }
+            ProcessKey::Unopenable(pid) => {
+                self.unopenable.insert(pid);
+            }
+        }
+        new
+    }
+
+    /// What is known of the version of the program of `run`.
+    pub(super) fn version(&self, run: ProcessRun) -> Version {
+        self.runs.get(&run).cloned().unwrap_or_default()
+    }
+
+    /// Keeps the version read of the program of `run`, which is dropped with its
+    /// record: one that has exited has none to keep it in.
+    pub(super) fn version_read(&mut self, run: ProcessRun, version: Option<ProgramVersion>) {
+        if let Some(known) = self.runs.get_mut(&run) {
+            *known = Version::Is(version);
+        }
     }
 
     /// Records the program `key`, as a test's world begins with it known.
     #[cfg(test)]
     pub(super) fn knows(&mut self, key: ProcessKey) {
-        self.by_key.insert(key);
+        self.add(key);
     }
 
     #[cfg(test)]
     pub(crate) fn records(&self) -> Vec<String> {
-        let records = self.by_key.iter();
-        records.map(|key| shown(*key)).collect()
+        let runs = self.runs.keys().copied().map(ProcessKey::Run);
+        let unopenable = self.unopenable.iter().copied();
+        let unopenable = unopenable.map(ProcessKey::Unopenable);
+        runs.chain(unopenable).map(shown).collect()
     }
 }
 
@@ -84,7 +133,11 @@ impl Entry for Job {
             cx.with(true, move |shared| match self.0 {
                 Told::Started(key) => shared.started(key),
                 Told::Exited(key) => {
-                    shared.core.applications.by_key.remove(&key);
+                    let records = &mut shared.core.applications;
+                    match key {
+                        ProcessKey::Run(run) => _ = records.runs.remove(&run),
+                        ProcessKey::Unopenable(pid) => _ = records.unopenable.remove(&pid),
+                    }
                 }
             });
             Ok(())
@@ -99,9 +152,9 @@ impl Shared {
     fn started(&mut self, key: ProcessKey) {
         let records = &mut self.core.applications;
         if let ProcessKey::Run(run) = key {
-            records.by_key.remove(&ProcessKey::Unopenable(run.pid));
+            records.unopenable.remove(&run.pid);
         }
-        let new = records.by_key.insert(key);
+        let new = records.add(key);
         let run = key.run().filter(|_| new);
         if let Some(run) = run {
             self.effects.push(Effect::Act(ShellAct::Watch(run)));
@@ -115,12 +168,9 @@ impl Shared {
     /// cannot show it to have exited.
     pub(super) fn program_read(&mut self, read: ProcessKey) -> ProcessKey {
         if let ProcessKey::Unopenable(pid) = read {
-            let held = self.core.applications.by_key.iter().find(|key| match key {
-                ProcessKey::Run(run) => run.pid == pid,
-                ProcessKey::Unopenable(_) => false,
-            });
-            if let Some(held) = held {
-                return *held;
+            let mut runs = self.core.applications.runs.keys();
+            if let Some(held) = runs.find(|run| run.pid == pid) {
+                return ProcessKey::Run(*held);
             }
         }
         self.started(read);

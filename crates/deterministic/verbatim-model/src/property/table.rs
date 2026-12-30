@@ -337,6 +337,12 @@ properties! {
     /// and asks the thread in front for Office's dialogs
     /// (`nvda/source/NVDAObjects/IAccessible/msOffice.py` 20 to 25).
     WindowFocused, "window focused", Flag, MSAA;
+    /// The version of the program that owns the object's window, as
+    /// [`ProgramVersion`](crate::ProgramVersion) writes it, none for a program that
+    /// gives none. It is asked of a window, by its handle, for a control of either
+    /// interface, and calls no application, but may wait for the disk. NVDA's is of
+    /// a control's app module (`nvda/source/appModuleHandler.py` 558 to 600).
+    ApplicationVersion, "application version", Text, MSAA;
 }
 
 /// Hands to the macro `$then` the properties that are said plainly, each with its
