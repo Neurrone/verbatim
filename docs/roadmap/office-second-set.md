@@ -46,7 +46,7 @@ The module `devenv` (`nvda/source/appModules/devenv.py:1`, `nvda/source/appModul
 
 - [ ] The module's version from Visual Studio itself, and its window types (`nvda/source/appModules/devenv.py:32`, 43).
 - [ ] The WPF text view with line numbers taken out of its text (`nvda/source/appModules/devenv.py:97`, 134). Gap: the text provider hook.
-- [ ] The text edit pane read through Visual Studio's object model, its value changes (`nvda/source/appModules/devenv.py:138`, 203, 229).
+- [ ] The text edit pane read through Visual Studio's object model, its value changes (`nvda/source/appModules/devenv.py:138`, 203, 229). With it ships the rule `old-editor-selection-keys`.
 - [ ] The object browser's trees giving their focused item (`nvda/source/appModules/devenv.py:233`).
 - [ ] Old editors (`VsTextEditPane`) when Visual Studio's object model does not answer: only then are they read through the display model, which waits for `display-model`. When it answers, NVDA takes `DisplayModelEditableText` off them and reads them as the text edit pane above (`nvda/source/appModules/devenv.py:58`, 66).
 

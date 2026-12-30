@@ -30,7 +30,7 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 - [ ] Class `Terminal`: a terminal: live text while focused. `nvda/source/NVDAObjects/behaviors.py:511`. Legacy: "New output and floods".
 - [ ] Class `EnhancedTermTypedCharSupport`: terminal typing: characters held and echoed once the terminal shows them. `nvda/source/NVDAObjects/behaviors.py:540`. Legacy: "Typing in terminals".
 - [ ] Class `KeyboardHandlerBasedTypedCharSupport`: typed characters taken from the keyboard rather than the application. `nvda/source/NVDAObjects/behaviors.py:622`. Legacy: "Typing in terminals".
-- [ ] Class `RowWithFakeNavigation`: a list view row read as a table row, with column and row commands. `nvda/source/NVDAObjects/behaviors.py:713`. Legacy: "Table cells". Traversal: typed-protocol site 18.
+- [ ] Class `RowWithFakeNavigation`: a list view row read as a table row, with column and row commands. `nvda/source/NVDAObjects/behaviors.py:713`. Legacy: "Table cells". Traversal: typed-protocol site 18. With it ship the rules `gecko-rows`, `wpf-rows-move-by-cell` and `windows-forms-list-rows-move-by-cell`.
 - [ ] Class `RowWithoutCellObjects`: a row whose cells are not objects, read by column. `nvda/source/NVDAObjects/behaviors.py:861`. Legacy: "Table cells".
 - [ ] Class `_FakeTableCell`: a made-up table cell for a row without cell objects. `nvda/source/NVDAObjects/behaviors.py:913`. Legacy: "Table cells".
 - [ ] Class `FocusableUnfocusableContainer`: a focusable container that passes focus to its first child. `nvda/source/NVDAObjects/behaviors.py:971`. Traversal: typed-protocol site 20.

@@ -23,6 +23,7 @@ active-child.states = "selected"
 redirect-focus = "active-child"
 
 [[file]]
+# Lacks sleep mode as a setting of a module.
 applications = ["obu"]
 sleep-mode = true
 
@@ -31,6 +32,7 @@ applications = ["outlook"]
 
 # outlook.py 220 to 225, 524, 659. Heard: a message row by column with Control+Alt and arrows,
 # and no value after its name.
+# Lacks the behaviour row-navigation.
 [[file.control-rules]]
 id = "message-rows-move-by-cell"
 backend = "uia"
@@ -96,6 +98,7 @@ applications = ["taskmgr"]
 # taskmgr.py 13 to 36. Heard: the parts of a row under the mouse and in object navigation. A row that
 # is content itself changes nothing, as in NVDA. Differs: NVDA's climb also ends at a content
 # container inside the row, so a layout part in one is found here and skipped there.
+# Lacks the raw presentation as a fact.
 [[file.control-rules]]
 id = "row-contents-are-content"
 backend = "uia"
@@ -130,6 +133,7 @@ event = "refuse"
 # The same file, 80 to 87, with 404 to 419. Heard: "Candidate" for the list that holds an input method's
 # candidates, without its description. The items themselves wait for input composition. Differs: NVDA
 # names the list only when it is reached from a candidate, not when you move to it directly.
+# Lacks a text of a module's own.
 [[file.control-rules]]
 id = "candidate-list-name"
 backend = "uia"

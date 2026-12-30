@@ -104,7 +104,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [x] `crates/deterministic/verbatim-core/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. The name of Verbatim's menu stays there.
 - [x] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
 
-- [x] Every ported rule that Core and the readers can carry out ships, each not yet heard in its program marked "Unverified" in its comment (Dickson, 2026-12-30). Those left are in [their own folder](../porting/rules/readme.md), and each says there, or as it is loaded, what it waits for.
+- [x] Every ported rule that Core and the readers can carry out ships, each not yet heard in its program marked "Unverified" in its comment (Dickson, 2026-12-30). Those left are in [their own folder](../porting/rules/readme.md), and each says there, or as it is loaded, what it waits for. A rule that waits for a feature is named by the roadmap item that builds it, in the phase that ships it.
 
 ### Applications on GitHub
 

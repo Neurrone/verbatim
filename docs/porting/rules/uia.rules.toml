@@ -7,6 +7,7 @@
 applications = "any"
 
 # init 1234 to 1241. Without it: Control+Alt+arrows do not move by cell in a WPF list row.
+# Lacks the behaviour row-navigation.
 [[file.control-rules]]
 id = "wpf-rows-move-by-cell"
 backend = "uia"
@@ -29,6 +30,7 @@ not.supports = "value"
 add-behaviours = "value-from-selection"
 
 # init 1387 to 1399, 2734 to 2743, 2770 to 2784. Without it: arrowing in the box says nothing.
+# Lacks the behaviour value-after-list-selection.
 [[file.control-rules]]
 id = "windows-forms-combo-box"
 backend = "uia"
@@ -44,6 +46,7 @@ add-behaviours = "value-after-list-selection"
 
 # init 2786 to 2804. Without it: arrowing in a combo box of an older Store app says nothing, when the box sends no change itself.
 # NVDA does this for any focused control with a value whose own list items change; the rule only for combo boxes.
+# Lacks the behaviour value-after-list-selection.
 [[file.control-rules]]
 id = "core-window-combo-box"
 backend = "uia"
@@ -55,6 +58,7 @@ supports = "value"
 add-behaviours = "value-after-list-selection"
 
 # sysListView32.py 23 to 29. Without it: Control+Alt+arrows do not move by cell in a Windows Forms list row.
+# Lacks the behaviour row-navigation.
 [[file.control-rules]]
 id = "windows-forms-list-rows-move-by-cell"
 backend = "uia"
@@ -68,6 +72,7 @@ add-behaviours = "row-navigation"
 
 # init 1282 to 1287, 2815 to 2834. Without it: a toast says nothing.
 # NVDA drops a toast that opens again within a second, as the same element. The behaviour does the same.
+# Lacks the behaviour spoken-when-shown.
 [[file.control-rules]]
 id = "toasts-are-spoken"
 backend = "uia"
@@ -131,7 +136,7 @@ remove-states = "selected"
 applications = "any"
 
 # behaviors.py 511 (Terminal), winConsoleUIA.py 443 to 447. Without it: a console's text is an edit field, not a terminal.
-# Waits for Core to read a console's text as a terminal's (docs/roadmap/windows-builtins.md).
+# Waits for Core to read a console's text as a terminal's (docs/roadmap/terminals.md).
 [[file.control-rules]]
 id = "console-text-is-a-terminal"
 backend = "uia"

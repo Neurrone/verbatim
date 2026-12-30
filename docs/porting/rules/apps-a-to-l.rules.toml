@@ -5,6 +5,7 @@
 applications = ["1password"]
 
 # 1password.py 11 to 21. Without it the flood of changes makes everything slow.
+# Lacks UI Automation's event item-status-change.
 [[file.event-rules]]
 id = "property-floods"
 backend = "uia"
@@ -15,6 +16,7 @@ property = ["name", "is-enabled", "item-status"]
 event = "refuse"
 
 [[file]]
+# Lacks typing-echo as a setting of a module.
 applications = ["calculatorapp"]
 # calculator.py 61 to 70. Keys are spoken although no edit field has the focus, if the user wants them
 # spoken in edit fields.
@@ -22,6 +24,7 @@ typing-echo = true
 
 [[file]]
 # cicero.py, doctts.py, dosvox.py, esysuite.py. These programs speak for themselves.
+# Lacks sleep mode as a setting of a module.
 applications = ["cicero", "doctts", "dosvox", "esysuite", "esybraille"]
 sleep-mode = true
 
@@ -84,6 +87,7 @@ redirect-focus = "active-child"
 applications = ["itunes"]
 
 # itunes.py 25 to 31. In the web pages of the store "2 of 5" is said as a position, not as a description.
+# Lacks the behaviour position-in-description.
 [[file.control-rules]]
 id = "web-items-carry-their-position"
 backend = "msaa"
@@ -94,6 +98,7 @@ not.role = "window"
 add-behaviours = "position-in-description"
 
 # itunes.py 62. "2 of 5" is said as a position, not as a description.
+# Lacks the behaviour position-in-description.
 [[file.control-rules]]
 id = "list-items-carry-their-position"
 backend = "msaa"

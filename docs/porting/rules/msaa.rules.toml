@@ -8,6 +8,7 @@ applications = "any"
 
 # __init__.py 2729 to 2730; map entry Shell_TrayWnd. Hear: "taskbar" in your language when the bar itself gets the focus.
 # Its silence when a newer focus waits is code.
+# Lacks a text of a module's own.
 [[file.control-rules]]
 id = "taskbar-name"
 backend = "msaa"
@@ -49,6 +50,7 @@ applications = "any"
 # SysMonthCal32.py 12 to 45. Hear: "calendar" and the date as its value, and the new date after an arrow key, for which the
 # control sends no event. NVDA also says it after Home, End, Page Up and Page Down, the first two also with Control;
 # the behaviour covers those keys.
+# Lacks the behaviour value-after-keys.
 [[file.control-rules]]
 id = "calendar-date-is-its-value"
 backend = "msaa"
@@ -71,6 +73,7 @@ applications = "any"
 
 # qt.py 109 to 112, __init__.py 1145 to 1172 and 1805 to 1809. Hear: the level and position, not "L2, 3 of 10" as text and
 # not the level number as a value.
+# Lacks the behaviour position-in-description.
 [[file.control-rules]]
 id = "qt-tree-item"
 backend = "msaa"
@@ -88,6 +91,7 @@ applications = "any"
 # msOffice.py 179 to 201, __init__.py 669 to 677. Hear: each symbol as you move in Office's symbol table, which sends no event.
 # The symbol is the name of a text further on, and code must make it the value; without that the old value is said.
 # Home and End too, as for the calendar.
+# Lacks the behaviour value-after-keys, and the module's hook that makes the symbol the value.
 [[file.control-rules]]
 id = "symbol-table-keys"
 backend = "msaa"
@@ -105,6 +109,7 @@ applications = ["winword", "outlook"]
 # winword.py 554 to 559. Hear: the field's name and role, the misspelt word, then its letters, all from the module's on-event
 # hook. NVDA gives this to the field in any program; elsewhere it is spoken as an ordinary field until any-application code.
 # Braille shows the field as usual, as in NVDA.
+# Lacks the module's hook.
 [[file.event-rules]]
 id = "spelling-error-focus"
 backend = "msaa"
@@ -122,6 +127,7 @@ applications = "any"
 
 # mscandui.py 49 to 54. Hear: "candidate" for the list as you enter it. The menu button holds the candidates in some windows of
 # version 21 (184 to 187). NVDA names it only when it is reached from a candidate, this however it is reached.
+# Lacks a text of a module's own.
 [[file.control-rules]]
 id = "candidate-list-name"
 backend = "msaa"
@@ -133,6 +139,7 @@ set.name = { message = "candidate" }
 clear = "description"
 
 # mscandui.py 222 to 230. Hear: "candidate, list" and not "unavailable".
+# Lacks a text of a module's own.
 [[file.control-rules]]
 id = "old-candidate-window-is-a-list"
 backend = "msaa"
@@ -171,6 +178,7 @@ add-behaviours = "editable-text"
 applications = "any"
 
 # mozilla.py 241 to 291. Hear: cell after cell with Control+Alt+Right arrow.
+# Lacks the behaviour row-navigation.
 [[file.control-rules]]
 id = "gecko-rows"
 backend = "msaa"
