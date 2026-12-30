@@ -42,6 +42,7 @@ Every ruling of Dickson's the work can reach, quoted. At least:
 
 What `builder.md`'s list leaves open:
 
+- Whether this builder closes its batch, and so runs the closing checks, or commits its step for the next builder ([the landing guide](main-session.md), "Review and land"); and, for the one that closes it, the commit the batch started from.
 - The tests in other crates that the change can reach, such as the guardian's, which `cargo xtask check` leaves out.
 - Which end-to-end scenarios it runs, if any, with the desktop time they take, and whether it holds the desktop, under [the landing guide](main-session.md)'s "The desktop".
 - For a change that starts to use an event, a read or an act: its cell of the real-API matrix is supported, with its tests, at the same landing ([the testing standard](../../../../books/dev/src/reference/testing.md#three-kinds-of-test)).

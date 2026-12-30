@@ -16,7 +16,7 @@ You are a subagent of Verbatim's main session, working from its brief. In your f
 
 While building, run Clippy and the tests of the crates you touch (`-p`, never the workspace). Add `-p verbatim-test-features`, which shares the whole workspace's build, so little is compiled again.
 
-When the build is complete, before its review, commit and run these, and fix or answer every hit in your report:
+A batch of related steps has its closing checks once. Where your brief says that a later builder closes the batch, commit your step with the tests of the crates you touched passing, and stop. Otherwise, when the build is complete, before its review, commit and run these over the whole batch, and fix or answer every hit in your report:
 
 1. The tests in other crates that the brief names: `cargo xtask check` leaves out crates that only depend on yours.
 2. `cargo xtask ownership`, when you add, move or remove shared state; commit the list it rewrites. A new handle is added with `--update-baseline` and a `# reason` line.
