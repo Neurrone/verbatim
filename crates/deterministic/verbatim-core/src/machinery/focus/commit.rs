@@ -7,9 +7,9 @@ use verbatim_model::objects::FollowGroup;
 use verbatim_model::{TraceId, UtteranceId};
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Identity, MsaaNodeRef, NodeRef, ProcessRun};
+use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, ProcessRun};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{NodeApi, NodeWindow};
+use verbatim_protocol::peer::{Identity, NodeApi, NodeWindow};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{ProgramOf, PropertyRead, PropertyReads, PropertySet};
 use verbatim_rule_types::FocusKind;
