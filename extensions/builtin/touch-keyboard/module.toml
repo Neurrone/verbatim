@@ -1,0 +1,42 @@
+# The touch keyboard, the emoji panel and the clipboard's history. Line numbers are of
+# nvda/source/appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py.
+# Of these controls only the focus and its ancestors are heard to change their names.
+
+applications = [
+  "windowsinternal.composableshell.experiences.textinput.inputapp",
+  "textinputhost",
+]
+
+# Lines 321 to 343. Heard: no stream of touch keyboard keys. The candidates of an input method are left alone.
+# Unverified: not tried with the touch keyboard yet.
+[[event-rules]]
+id = "touch-keyboard-name-floods"
+backend = "uia"
+[event-rules.match]
+kind = "name-change"
+any-of = [
+  { uia-class-name = ["CRootKey", "GridViewItem"] },
+  { automation-id = ["TEMPLATE_PART_ClipboardItemsList", "TEMPLATE_PART_Search_TextBlock"] },
+]
+not.any-of = [
+  { role = "list-item", parent.automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"] },
+  { role = "list-item", parent.automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"], parent.parent.automation-id = "IME_Candidate_Window" },
+  { role = ["pane", "list", "menu"], automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"] },
+]
+[event-rules.action]
+event = "refuse"
+
+# Lines 344 to 352. Heard: no number of a clipboard entry as it changes. NVDA drops two more
+# kinds of name change here: of a control whose parent is the clipboard's list, and of one without a
+# parent. Nothing about the control itself says which those are, so a rule would ask for the parent of
+# every control. The hook that speaks this program's other name changes asks for it instead.
+# Unverified: not tried with the clipboard's history yet.
+[[event-rules]]
+id = "clipboard-name-changes"
+backend = "uia"
+[event-rules.match]
+kind = "name-change"
+windows-build.at-least = 17135
+automation-id = "TEMPLATE_PART_ClipboardItemIndex"
+[event-rules.action]
+event = "refuse"

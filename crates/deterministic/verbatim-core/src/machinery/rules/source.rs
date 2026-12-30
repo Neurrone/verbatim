@@ -61,9 +61,7 @@ const fn source(used: Used, at: Moment) -> Source {
             },
             Used::Fact(
                 Fact::Kind
-                | Fact::Event(
-                    EventFactName::ObjectId | EventFactName::ChildId | EventFactName::Activity,
-                )
+                | Fact::Event(_)
                 | Fact::Text(_)
                 | Fact::Role
                 | Fact::ControlType
@@ -71,11 +69,10 @@ const fn source(used: Used, at: Moment) -> Source {
                 | Fact::Flag(ControlFlag::IsWindowContent),
             )
             | Used::Pattern(_) => Source::Event,
-            // Only a rule that renames a class asks the first, an outpost tells the
-            // second, of which Core judges none, and a read answers the others.
+            // Only a rule that renames a class asks the first, and a read answers the
+            // others.
             Used::Fact(
                 Fact::UnwrappedWindowClass
-                | Fact::Event(EventFactName::Property)
                 | Fact::States
                 | Fact::Presentation
                 | Fact::ChildCount
@@ -123,18 +120,80 @@ const fn source(used: Used, at: Moment) -> Source {
             | Used::Pattern(_)
             | Used::Relative(Relative::One(_)) => Source::Never,
         },
+        Moment::Turn(event) => match used {
+            _ if !has_turn(event) => Source::Never,
+            Used::Fact(
+                Fact::WindowClass
+                | Fact::RawWindowClass
+                | Fact::ParentWindowClass
+                | Fact::TopLevelWindowClass,
+            ) => Source::Window,
+            Used::Fact(Fact::Further(fact)) => match fact.told_by() {
+                ToldBy::Window => Source::Window,
+                ToldBy::Windows => Source::Rules,
+                ToldBy::Program => Source::Never,
+            },
+            Used::Fact(
+                Fact::Kind
+                | Fact::Event(
+                    EventFactName::ObjectId | EventFactName::ChildId | EventFactName::Property,
+                ),
+            ) => Source::Event,
+            Used::Fact(
+                Fact::Text(_)
+                | Fact::Role
+                | Fact::States
+                | Fact::ControlType
+                | Fact::Supports
+                | Fact::ChildCount
+                | Fact::Attributes
+                | Fact::Flag(ControlFlag::IsWindowContent),
+            )
+            | Used::Pattern(Pattern::Text)
+            | Used::Relative(_)
+            | Used::CurrentFocus => Source::Object,
+            Used::Fact(
+                Fact::Event(EventFactName::Activity)
+                | Fact::Presentation
+                | Fact::UnwrappedWindowClass
+                | Fact::Focus(_),
+            )
+            | Used::Pattern(Pattern::Value | Pattern::Selection | Pattern::Table) => Source::Never,
+        },
         // The first two are a reader's, which `supported` has beside this.
-        Moment::Early(_) | Moment::BackendChosen | Moment::Turn(_) | Moment::ControlRead(_) => {
-            Source::Never
-        }
+        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => Source::Never,
     }
+}
+
+/// Whether an outpost tells this event, of what it watches, and not the listener. It
+/// passes no gate as it arrives, so the rules that ask only what it carries, those
+/// that the listener has of its own events among them, are judged at its turn too.
+pub(super) const fn is_of_outpost(event: Event) -> bool {
+    matches!(
+        event,
+        Event::Uia(UiaKind::NameChange | UiaKind::StateChange | UiaKind::DescriptionChange)
+    )
+}
+
+/// Whether a rule may wait for this event's turn: a change that is said of the focus
+/// and its ancestors alone, for which Core reads the control.
+// TODO(port): a change of value, which a progress bar anywhere sounds, and one of a
+// live region, with the events' own reads of a control outside the focus ancestry.
+const fn has_turn(event: Event) -> bool {
+    is_of_outpost(event)
+        || matches!(
+            event,
+            Event::Msaa(MsaaKind::NameChange | MsaaKind::StateChange | MsaaKind::DescriptionChange)
+        )
 }
 
 /// Whether Core does this for a rule judged then, a reader's moments aside.
 const fn acts(does: Action, at: Moment) -> bool {
     match at {
         Moment::Arrived(event) => match does {
-            Action::Event(OnEvent::Word(EventWord::Refuse | EventWord::AllowAnySource)) => true,
+            Action::Event(OnEvent::Word(EventWord::Refuse)) => true,
+            // No test of where it comes from is made of what an outpost tells.
+            Action::Event(OnEvent::Word(EventWord::AllowAnySource)) => !is_of_outpost(event),
             // No other has a test of a repeat to lift.
             Action::Event(OnEvent::Word(EventWord::AllowRepeat)) => {
                 matches!(event, Event::Uia(UiaKind::Focus))
@@ -167,13 +226,14 @@ const fn acts(does: Action, at: Moment) -> bool {
             | Action::Window(_)
             | Action::Control(_) => false,
         },
-        Moment::Early(_) | Moment::BackendChosen | Moment::Turn(_) | Moment::ControlRead(_) => {
-            false
+        Moment::Turn(event) => {
+            has_turn(event) && matches!(does, Action::Event(OnEvent::Word(EventWord::Refuse)))
         }
+        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => false,
     }
 }
 
-/// Whether a rule is judged on this event, by the listener or as Core hears of it.
+/// Whether a rule is judged on this event, by the listener or by Core.
 const fn hears(event: Event) -> bool {
     match event {
         Event::Msaa(
@@ -208,16 +268,16 @@ const fn hears(event: Event) -> bool {
             | UiaKind::LiveRegionChange
             | UiaKind::Notification
             | UiaKind::WindowOpen
-            | UiaKind::ToolTipOpen,
+            | UiaKind::ToolTipOpen
+            | UiaKind::NameChange
+            | UiaKind::StateChange
+            | UiaKind::DescriptionChange,
         ) => true,
         // A destroy is told with no class of its window, and Core drops each.
         Event::Msaa(MsaaKind::Destroy)
-        // An outpost hears a change, of what it watches, and judges no refusal.
+        // Of these Core judges no refusal yet.
         | Event::Uia(
-            UiaKind::NameChange
-            | UiaKind::ValueChange
-            | UiaKind::StateChange
-            | UiaKind::DescriptionChange
+            UiaKind::ValueChange
             | UiaKind::ItemStatusChange
             | UiaKind::TextChange,
         ) => false,
@@ -332,6 +392,16 @@ pub(super) fn waits_for_object(rule: &EventRule, happened: &Happened) -> bool {
         }) => rule.moments().contains(&Moment::FocusRead(kind)),
         Some(_) | None => false,
     }
+}
+
+/// Whether a rule on an event such as `happened`, a change of a control that Core
+/// has read, is judged at its turn: one that asks more than the event carries, or
+/// any where an outpost told it.
+pub(super) fn waits_for_turn(rule: &EventRule, happened: &Happened) -> bool {
+    let event = happened.event();
+    has_turn(event)
+        && rule.action.events().contains(&event)
+        && (is_of_outpost(event) || rule.moments().contains(&Moment::Turn(event)))
 }
 
 /// The questions that a row of [`window_facts`] of the window itself asks.

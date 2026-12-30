@@ -1,11 +1,12 @@
-//! The rules on a focus, a foreground or a menu start that wait for its object:
-//! judged by what the object's one read told, and by a request of their own for the
-//! rest, made only while a rule is still possible.
+//! The rules on a focus, a foreground or a menu start that wait for its object, and
+//! those on a change that wait for its turn: judged by what the event brought and
+//! what the control's one read told, and by a request of their own for the rest, made
+//! only while a rule is still possible.
 //!
 //! The request is the job's own, and holds the job as its other reads do: it ends
 //! with its answer, or with none as its outpost ends or its time is up. The rules
 //! still open then do nothing, and nothing more is asked for them, so a focus that
-//! Core takes is not refused for a slow answer. A focus that overtakes the job
+//! Core takes is not refused for a slow answer, and a change is said. A focus that overtakes the job
 //! meanwhile ends nothing here: who asked looks again once this has answered.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -18,25 +19,32 @@ use verbatim_model::window::RawWindow;
 use verbatim_model::{Role, StateSet};
 use verbatim_protocol::peer::set::PropertyReads;
 use verbatim_protocol::peer::step::Found;
-use verbatim_protocol::peer::{Identity, IdentityKey, NodeApi, NodeRef};
+use verbatim_protocol::peer::tell::{Changed, StateBy};
+use verbatim_protocol::peer::{
+    Cached, Identity, IdentityKey, NoAnswer, NodeApi, NodeRef, NodeWindow, UiaEvent,
+};
 use verbatim_rule_matcher::{
     Answer, Ask, Class, ControlNumber, Happened, Judge, KnownWindow, Many, NamedChild, Outcome,
     Question, Questions, Table, Told,
 };
 use verbatim_rule_types::{
-    ControlFlag, ControlType, FocusFlag, ModuleName, MsaaKind, Origin, ProgramName, RuleId, Text,
-    window_facts,
+    ControlFlag, ControlType, FocusFlag, ModuleName, MsaaKind, Origin, ProgramName, Property,
+    RuleId, Text, window_facts,
 };
 
 use super::Generation;
 use super::request::{Answered, Asked, Learned, Told as Learnt, is_focused, property};
-use super::source::{further, of_window, on_focus_read, waits_for_object};
+use super::source::{
+    further, is_of_outpost, of_window, on_focus_read, waits_for_object, waits_for_turn,
+};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
+use crate::machinery::event::{Event, Said};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::gate::{InWindow, RuleOn};
 use crate::machinery::reducer::Decision;
 use crate::machinery::thing::Thing;
+use crate::machinery::what::On;
 
 /// What a rule on a focus is judged of, beside its object.
 #[derive(Clone, Debug)]
@@ -77,7 +85,7 @@ enum Asking {
         own: NodeRef,
         others: BTreeMap<ControlNumber, NodeRef>,
     },
-    /// No one: a request had no answer.
+    /// No one: a request had no answer, or the control's node was not found.
     Failed,
 }
 
@@ -88,14 +96,18 @@ enum Which {
     Waiting,
     /// All of them, of a focus that no event told.
     All,
+    /// Those of a change that were not judged as it arrived.
+    AtTurn,
 }
 
-/// The rules on one focus, foreground or menu start, once its object is read. What
+/// The rules on one focus, foreground, menu start or change, once its object is read. What
 /// one asked serves the others, whatever they do.
 #[derive(Debug)]
 pub(in crate::machinery) struct Rounds<'a> {
     by: &'a Generation,
     tried: Tried<'a>,
+    /// What a change brought of its element, `None` for one that brought nothing.
+    cached: Option<&'a Cached>,
     /// The window of the object, as its one read gave it.
     raw: Option<RawWindow>,
     table: Table<Option<Identity>, IdentityKey>,
@@ -120,7 +132,80 @@ impl<'a> Rounds<'a> {
         tried: Tried<'a>,
         object: &Found<CandidateRead>,
     ) -> Self {
-        let identity = object.identity.as_ref();
+        let node = Some(object.node.clone());
+        let mut rounds = Self::on(
+            cx,
+            by,
+            tried,
+            (object.identity.clone(), &object.window, node),
+        );
+        let (own, read) = (rounds.own, &object.read);
+        rounds.raw = read.raw_window().or_empty().cloned();
+        rounds.tell_kind(
+            read.role().or_empty().copied(),
+            read.states().or_empty().copied(),
+        );
+        if NodeApi::of_held(&object.node) == NodeApi::Uia {
+            for (text, read) in [
+                (Text::UiaClassName, read.class_name()),
+                (Text::AutomationId, read.automation_id()),
+            ] {
+                let is = read.map_or_else(|_| Some(String::new()), Option::<&_>::cloned);
+                rounds.table.tell(own, Told::Text(text, Answer::Is(is)));
+            }
+        }
+        rounds
+    }
+
+    /// The line that names the rule which refuses `event`, a change of a control of
+    /// the focus ancestry that Core has just read: with `states`, if it was read for
+    /// them. What the event brought answers first, so a rule that this rules out asks
+    /// nothing; while one is possible, each of its steps to another control is one
+    /// request more.
+    pub(in crate::machinery) async fn refused_change(
+        cx: &mut Cx,
+        event: &'a Event<On>,
+        states: Option<StateSet>,
+    ) -> Option<Decision> {
+        let at = event.object().ancestry_entry()?;
+        let (identity, own_window, role, node) = cx.with(false, |shared| {
+            let focus = &shared.core.focus;
+            let control = focus.entry(&at)?.control();
+            let node = focus.node_at(&at)?.if_found();
+            Some((
+                control.identity.clone(),
+                control.window().clone(),
+                control.read.role().or_empty().copied(),
+                node.map(|node| node.node().clone()),
+            ))
+        })?;
+        let window = match event.window() {
+            Ok(Some(facts)) => InWindow::Of(facts),
+            Ok(None) => InWindow::None,
+            Err(NoAnswer::Gone | NoAnswer::Failed(_)) => InWindow::NotFound,
+            Err(NoAnswer::Defect) => return None,
+        };
+        let tried = Tried {
+            happened: Some(changed(event, identity.as_ref())?),
+            window,
+            program: own_window.program.name(),
+        };
+        let mut rounds = Rounds::on(cx, event.generation(), tried, (identity, &own_window, node));
+        rounds.cached = Some(event.cached());
+        if states.is_some() {
+            rounds.tell_kind(role, states);
+        }
+        rounds.matching(cx, EventWord::Refuse, Which::AtTurn).await
+    }
+
+    /// The same on a control of this identity, window and node, of which nothing is
+    /// told yet but whether it is the committed focus.
+    fn on(
+        cx: &Cx,
+        by: &'a Generation,
+        tried: Tried<'a>,
+        (identity, own_window, own_node): (Option<Identity>, &NodeWindow, Option<NodeRef>),
+    ) -> Self {
         let (is_focus, in_its_window, held) = cx.with(false, |shared| {
             let focus = &shared.core.focus;
             let Some(focused) = focus.focused() else {
@@ -129,13 +214,13 @@ impl<'a> Rounds<'a> {
             let window = &focused.lasting.window;
             let process = window.process.key();
             // One request reaches both only then.
-            let is_near = process.is_some() && process == object.window.process.key();
+            let is_near = process.is_some() && process == own_window.process.key();
             let held = is_near.then(|| Held {
                 identity: focused.identity.clone(),
                 node: focus.node().map(|node| node.control().node().clone()),
             });
-            let in_its_window = window.handle == object.window.handle;
-            (focus.is_focus(identity), in_its_window, held)
+            let in_its_window = window.handle == own_window.handle;
+            (focus.is_focus(identity.as_ref()), in_its_window, held)
         });
         let node = held.as_ref().and_then(|held| held.node.clone());
         let mut table = Table::new(
@@ -145,47 +230,45 @@ impl<'a> Rounds<'a> {
             held.map(|held| held.identity),
         );
         let focus = table.focus();
-        let own = table.control(object.identity.clone());
-        let read = &object.read;
+        let own = table.control(identity);
         for told in [
-            Told::Role(Answer::Is(
-                read.role().or_empty().copied().unwrap_or(Role::Unknown),
-            )),
-            Told::States(Answer::Is(
-                read.states().or_empty().copied().unwrap_or_default(),
-            )),
             Told::Focus(FocusFlag::IsCurrentFocus, Answer::Is(is_focus)),
             Told::Focus(FocusFlag::InCurrentFocusWindow, Answer::Is(in_its_window)),
         ] {
             table.tell(own, told);
         }
         let focus = focus.filter(|focus| *focus != own).zip(node);
-        if NodeApi::of_held(&object.node) == NodeApi::Uia {
-            for (text, read) in [
-                (Text::UiaClassName, read.class_name()),
-                (Text::AutomationId, read.automation_id()),
-            ] {
-                let is = read.map_or_else(|_| Some(String::new()), Option::<&_>::cloned);
-                table.tell(own, Told::Text(text, Answer::Is(is)));
-            }
-        }
         let mut rounds = Self {
             by,
             tried,
-            raw: read.raw_window().or_empty().cloned(),
+            cached: None,
+            raw: None,
             table,
             own,
-            asking: Asking::Of {
-                own: object.node.clone(),
+            asking: own_node.clone().map_or(Asking::Failed, |own| Asking::Of {
+                own,
                 others: BTreeMap::new(),
-            },
+            }),
             is_below_focused: None,
         };
-        rounds.meet(own, object.node.clone());
+        if let Some(node) = own_node {
+            rounds.meet(own, node);
+        }
         if let Some((focus, node)) = focus {
             rounds.meet(focus, node);
         }
         rounds
+    }
+
+    /// Keeps the role and the states that the control's own read gave, a failed read of
+    /// either as none.
+    fn tell_kind(&mut self, role: Option<Role>, states: Option<StateSet>) {
+        for told in [
+            Told::Role(Answer::Is(role.unwrap_or(Role::Unknown))),
+            Told::States(Answer::Is(states.unwrap_or_default())),
+        ] {
+            self.table.tell(self.own, told);
+        }
     }
 
     /// Whether an ancestor of the object is focused, where a rule's walk up told, so
@@ -236,12 +319,14 @@ impl<'a> Rounds<'a> {
             .filter(|on| on_focus_read(&on.rule.rule.action) == Some(does))
             .filter(|on| match which {
                 Which::Waiting => waits_for_object(&on.rule.rule, &happened),
+                Which::AtTurn => waits_for_turn(&on.rule.rule, &happened),
                 Which::All => true,
             })
             .collect();
         let early = match which {
             Which::Waiting => Vec::new(),
-            Which::All => self.by.each(|module| &module.refusals),
+            Which::AtTurn if !is_of_outpost(happened.event()) => Vec::new(),
+            Which::AtTurn | Which::All => self.by.each(|module| &module.refusals),
         };
         let early: Vec<_> = early
             .iter()
@@ -294,7 +379,7 @@ impl<'a> Rounds<'a> {
             if of == self.own
                 && let Some(told) = self
                     .by
-                    .brought(window, None, happened, ask)
+                    .brought(window, self.cached, happened, ask)
                     .or_else(|| self.of_raw(self.raw.as_ref()?, ask))
             {
                 self.table.tell(of, told);
@@ -345,6 +430,15 @@ impl<'a> Rounds<'a> {
         let Learned { of, asks, told } = learned;
         let met = match told {
             Learnt::Own(met) => vec![(of, met.node, met.reads)],
+            Learnt::At(step, None) => {
+                self.table.reach(of, step, None);
+                return;
+            }
+            Learnt::At(step, Some(met)) => {
+                let there = self.table.reach(of, step, Some(met.identity));
+                let there = there.map(|there| (there, met.node, met.reads));
+                there.into_iter().collect()
+            }
             Learnt::Named(by, None) => {
                 self.table.name(of, by, None);
                 return;
@@ -482,6 +576,29 @@ impl<'a> Rounds<'a> {
         }
         further(window, ask)
     }
+}
+
+/// What the rules know of `event`, a change of the control `identity`, `None` for a
+/// kind that none is judged on.
+fn changed(event: &Event<On>, identity: Option<&Identity>) -> Option<Happened> {
+    let changed = match event.said() {
+        Said::Win(win) => {
+            let ids = identity.and_then(Identity::event_ids);
+            return Some(msaa_found(win.rule_kind()?, ids));
+        }
+        Said::Uia(UiaEvent::PropertyChanged(changed)) => changed,
+        Said::Uia(_) | Said::UiaFocus | Said::Terminal | Said::Hung => return None,
+    };
+    Some(Happened::UiaChange(match changed {
+        Changed::Name => Property::Name,
+        Changed::Value => Property::Value,
+        Changed::Description => Property::HelpText,
+        Changed::ItemStatus => Property::ItemStatus,
+        Changed::States(StateBy::ToggleState) => Property::ToggleState,
+        Changed::States(StateBy::IsEnabled) => Property::IsEnabled,
+        Changed::States(StateBy::ExpandState) => Property::ExpandState,
+        Changed::Suggestions => return None,
+    }))
 }
 
 fn by_rule(module: &ModuleName, rule: &RuleId, does: EventWord) -> Decision {

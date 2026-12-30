@@ -20,7 +20,7 @@ use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Failure, Identity, Matcher, NodeApi, NodeRef, NonEmpty, StepFailed};
 use verbatim_rule_matcher::{Ask, ControlNumber, End, Many, NamedBy, Question, Questions, Way};
 use verbatim_rule_types::{
-    ControlFlag, FocusFlag, MOST_CONTROLS_SEEN, Pattern, Text, window_facts,
+    ControlFlag, FocusFlag, MOST_CONTROLS_SEEN, OneStep, Pattern, Text, window_facts,
 };
 
 use super::source::of_window;
@@ -61,6 +61,8 @@ pub(super) struct Learned {
 pub(super) enum Told {
     /// Facts of the control.
     Own(Met),
+    /// The control at a place beside it, `None` where there is none.
+    At(OneStep, Option<Met>),
     /// The child it names, with the parent that child says it has.
     Named(NamedBy, Option<(Met, Option<Identity>)>),
     /// Several controls near it.
@@ -205,6 +207,7 @@ struct Step {
 /// Where the answer to one is.
 enum Awaited {
     Own(Handle<Choosing<ReadNode<Chosen>>>),
+    At(OneStep, Handle<Choosing<PathFrom<Chosen>>>),
     Named {
         by: NamedBy,
         child: Handle<Choosing<PathFrom<Chosen>>>,
@@ -232,8 +235,14 @@ impl Request {
                 let read = Read::<Chosen>::of(&node).with_node();
                 Awaited::Own(plan.add(Choosing::new(read, chosen)))
             }
-            // No rule that loads yet asks for one: its relative is refused by name.
-            Some(Way::One(_)) => return,
+            Some(Way::One(step)) => {
+                let there = PathFrom {
+                    start: start(),
+                    path: RawPath::of([Relation::Move(move_of(step))]),
+                    set: PhantomData,
+                };
+                Awaited::At(step, plan.add(Choosing::new(there, chosen)))
+            }
             Some(Way::Named(by)) => {
                 let named = Relation::Names(match by {
                     NamedBy::Focus => NamedChild::Focused,
@@ -384,6 +393,13 @@ impl Awaited {
                 Some(found) => Some(Told::Own(Met::of(found, set)?)),
                 None => None,
             },
+            Self::At(step, there) => match answers.get(there).ok() {
+                Some(PathAnswer::Node(there)) => Some(Told::At(step, Some(Met::of(there, set)?))),
+                Some(PathAnswer::Missed { .. }) => Some(Told::At(step, None)),
+                // One stands there, in a window whose process this reader does not
+                // ask, so it is neither read nor missing.
+                Some(PathAnswer::Msaa { .. }) | None => None,
+            },
             Self::Named { by, child, parent } => match answers.get(child).ok() {
                 Some(PathAnswer::Node(child)) => {
                     let parent = match answers.get(parent).ok() {
@@ -417,6 +433,17 @@ impl Awaited {
             },
         };
         Ok(told.map(Part::Told))
+    }
+}
+
+/// The move that takes a rule's step.
+const fn move_of(step: OneStep) -> StepMove {
+    match step {
+        OneStep::Parent => StepMove::Parent,
+        OneStep::Previous => StepMove::Previous,
+        OneStep::Next => StepMove::Next,
+        OneStep::FirstChild => StepMove::FirstChild,
+        OneStep::LastChild => StepMove::LastChild,
     }
 }
 

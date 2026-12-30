@@ -19,9 +19,13 @@ use super::failure::GaveUp;
 use super::focus::WhichControl;
 use super::named::{ChangedProperty, Named};
 use super::queue::{Entry as Queued, Running};
-use super::reducer::{Decision, Defect, Dropped, PlanFault};
+use super::reducer::{Decision, Defect, Dropped, PlanFault, Refusal};
+use super::rules::rounds::Rounds;
 use super::started::About;
-use super::what::{self, Carried, On, RunKind, Runnable, kept_behaviours};
+use super::what::{
+    self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
+    kept_behaviours,
+};
 use crate::core::Core;
 use crate::features;
 use crate::features::announcement::Rewrite;
@@ -388,7 +392,7 @@ impl Cx {
     /// and a committed [`Cx::focus_now`]. Its own `Stop` ends only it.
     pub async fn run_control_handlers<E: Runnable>(&mut self, on: &On) -> Result<(), Ended> {
         let inside = self.descend()?;
-        self.nested::<E>(on, Start::Control, inside).await
+        self.nested::<E>((on, None), Start::Control, inside).await
     }
 
     /// Runs the event of kind `E` about `on` from the top of its list, hooks
@@ -402,7 +406,7 @@ impl Cx {
     /// (`eventHandler.py` 357 to 359).
     pub async fn run_event<E: Runnable>(&mut self, on: &On) -> Result<(), Ended> {
         let inside = self.descend()?;
-        match self.nested::<E>(on, Start::Top, inside).await {
+        match self.nested::<E>((on, None), Start::Top, inside).await {
             Err(Ended::GaveUp(_)) => Ok(()),
             ran => ran,
         }
@@ -427,10 +431,11 @@ impl Cx {
     }
 
     /// Runs an event nested in the one running, one level deeper already,
-    /// inside the event `inside`.
+    /// inside the event `inside`. One that a reader `told` ends once it is read if a
+    /// rule refuses it, and nothing of its list runs.
     async fn nested<E: Runnable>(
         &mut self,
-        on: &On,
+        (on, told): (&On, Option<&Event<On>>),
         start: Start,
         inside: Option<u32>,
     ) -> Result<(), Ended> {
@@ -443,7 +448,24 @@ impl Cx {
             start,
         });
         let ran = match E::make(self, on).await {
-            Ok((behaviours, data)) => run(self, on, data, behaviours, start, event).await,
+            Ok((behaviours, mut data)) => {
+                let refused = match told {
+                    Some(told) => {
+                        // No behaviour corrects the states, so these are as read.
+                        let states = (E::KIND == Named::Change(ChangedProperty::States))
+                            .then(|| data.presented_mut().map(|presented| presented.states()));
+                        Rounds::refused_change(self, told, states.flatten()).await
+                    }
+                    None => None,
+                };
+                if let Some(by) = refused {
+                    self.note(by);
+                    self.note(Decision::Refused(Refusal::RuleByObject));
+                    Ok(())
+                } else {
+                    run(self, on, data, behaviours, start, event).await
+                }
+            }
             Err(why) => {
                 self.log(Decision::Unmade { event, why });
                 Err(why.into())
@@ -781,9 +803,29 @@ async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
     #[cfg(any(test, feature = "sim"))]
     features::probe::took(&mut cx, &event);
     if let Some(changed) = read_now(&cx, &event) {
-        return raised::run(&mut cx, RunKind::Change(changed), event.object()).await;
+        return match changed {
+            ChangedProperty::States => changed_as::<StateChange>(&mut cx, &event).await,
+            ChangedProperty::Name => changed_as::<NameChange>(&mut cx, &event).await,
+            ChangedProperty::Value => changed_as::<ValueChange>(&mut cx, &event).await,
+            ChangedProperty::Description => changed_as::<DescriptionChange>(&mut cx, &event).await,
+        };
     }
     match what::told(&mut cx, &event).await {
+        Ok(()) | Err(Ended::GaveUp(_) | Ended::Refocused(_)) => Ok(()),
+    }
+}
+
+/// Runs the change `event` tells from the top of its list, its data read now, unless
+/// a rule refuses it.
+async fn changed_as<E: Runnable>(cx: &mut Cx, event: &Event<On>) -> Result<(), GaveUp> {
+    let ran = match cx.descend() {
+        Ok(inside) => {
+            let on = (event.object(), Some(event));
+            cx.nested::<E>(on, Start::Top, inside).await
+        }
+        Err(why) => Err(why),
+    };
+    match ran {
         Ok(()) | Err(Ended::GaveUp(_) | Ended::Refocused(_)) => Ok(()),
     }
 }
