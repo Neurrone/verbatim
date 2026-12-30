@@ -14,6 +14,19 @@ window-class = "VsTextEditPane"
 [event-rules.action]
 event = "refuse"
 
+# NVDAObjects/UIA/VisualStudio.py 18 to 20, 87 to 95. Without it: a completion is spoken by its own name, where NVDA speaks its
+# automation id.
+# Unverified: not tried in Visual Studio yet.
+[[control-rules]]
+id = "completion-names"
+backend = "uia"
+[control-rules.match]
+framework = "WPF"
+uia-class-name = "IntellisenseMenuItem"
+parent.automation-id = ["listBoxCompletions", "CompletionList"]
+[control-rules.action]
+set.name = { from = "automation-id" }
+
 # Lines 70 to 72, 247 to 250. In Object Explorer you hear the level. The value, which is the same number, is
 # spoken too, as in NVDA. For Management Studio NVDA tests Visual Studio's version, 15.3, by a file beside the
 # program; this tests the program's own, so versions built on an older Visual Studio get the level too.

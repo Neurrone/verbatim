@@ -12,6 +12,16 @@ application-version.at-least = "16"
 [window-rules.action]
 read-with = "uia"
 
+# excel.py 72 to 79, 105 to 110. The list of allowed values, opened with Alt+Down, can be read.
+# Unverified: Office is not installed where this was written.
+[[window-rules]]
+id = "data-validation-list-uses-uia"
+[window-rules.match]
+raw-window-class = "SysListView32"
+parent-window-class = "__XLACOOUTER"
+[window-rules.action]
+read-with = "uia"
+
 # NVDAObjects/UIA/__init__.py 1248 to 1252, NVDAObjects/UIA/excel.py 113 to 114. Selecting further cells from the
 # same cell is said each time.
 # Unverified: Office is not installed where this was written.
@@ -24,3 +34,51 @@ window-class = "EXCEL7"
 role = ["data-item", "header-item"]
 [event-rules.action]
 event = "allow-repeat"
+
+# NVDAObjects/UIA/__init__.py 1244 to 1247, excel.py 578 to 587. Without it: a late focus on the old formula bar interrupts
+# editing a cell.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "excel-old-formula-bar"
+backend = "uia"
+[event-rules.match]
+kind = "focus"
+window-class = "EXCEL6"
+role = "pane"
+[event-rules.action]
+event = "refuse"
+
+# NVDAObjects/UIA/__init__.py 1261 to 1264, excel.py 568 to 569. Without it: the field's name is said each time a cell is
+# edited.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "excel-cell-editor-has-no-name"
+backend = "uia"
+[control-rules.match]
+window-class = "EXCEL7"
+role = "editable-text"
+[control-rules.action]
+clear = "name"
+
+# NVDAObjects/UIA/__init__.py 1253 to 1256, excel.py 547 to 553. Without it: the sheet's grid is a "data grid", and is announced again each time the sheet
+# scrolls, since its element dies then.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "excel-grid-is-a-table"
+backend = "uia"
+[control-rules.match]
+window-class = "EXCEL7"
+role = "data-grid"
+[control-rules.action]
+set.role = "table"
+set.announced-as-container = false
+
+# excel.py 87, 88. The window around that list is not announced. In NVDA object navigation goes from the list to the desktop, here to
+# this window.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "data-validation-window-is-not-announced"
+[control-rules.match]
+raw-window-class = "__XLACOOUTER"
+[control-rules.action]
+set.announced-as-container = false
