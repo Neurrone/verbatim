@@ -29,7 +29,9 @@ use super::record::{Record, WalkReads};
 use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
 use crate::node::{Crossing, Finder, Inside, PlainNow, Reached, Relative, Taken, WalkStep, WayUp};
-use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, MsaaObject, Platform};
+use crate::platform::{
+    Apis, Call, CallError, CallErrorExt as _, ChildPlaces, Condition, MsaaObject, Platform,
+};
 use crate::run::Found;
 use crate::values::Object;
 use crate::values::WindowsMet;
@@ -380,7 +382,8 @@ impl<P: Apis> Segment<'_, P> {
                 break PartEnd::Paused(PauseWhy::Budget);
             }
             let mut finder = self.finder(platform);
-            let Some(next) = walk.next_child(&mut finder)? else {
+            let left = budget.get().saturating_sub(reached);
+            let Some(next) = walk.next_child(&mut finder, left)? else {
                 continue;
             };
             reached = reached.saturating_add(1);
@@ -610,16 +613,61 @@ enum Children<P: Apis> {
     Unasked,
     /// An element's, to this one, whose next sibling is asked for next.
     After(P::Element),
-    /// An MSAA object's, fetched as one list, these still to walk.
-    Listed(#[serde(with = "listed")] vec::IntoIter<Object<P>>),
-    /// This MSAA object's, fetched as one list, of these none asked yet whether it is
-    /// the active one that the walk is for.
-    Untested(
-        #[serde(with = "crate::platform::saved_object")] MsaaObject<P>,
-        #[serde(with = "listed")] vec::IntoIter<msaa::Reached<P::Object>>,
-    ),
+    /// An MSAA object's.
+    Listed(Listed<P, Object<P>>),
+    /// An MSAA object's, none asked yet whether it is the active one that the walk is for.
+    Untested(Listed<P, msaa::Reached<P::Object>>),
     /// All of them.
     Walked,
+}
+
+/// How many children a walk to the active one asks for at a time: that one is mostly
+/// among the first, and each costs a call into some applications.
+const UNTESTED_AT_ONCE: usize = 16;
+
+/// The children of an MSAA object still to walk. It is asked for no more of them at a
+/// time than the walk may still reach, so that a long list costs no more than is looked
+/// at. The places are those that the children have when they are asked for: a list that
+/// changes meanwhile is read as it then is.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "P: crate::saved::SavesObjects, T: serde::Serialize",
+    deserialize = "P: crate::saved::RestoresObjects, T: serde::de::DeserializeOwned"
+))]
+struct Listed<P: Apis, T> {
+    #[serde(with = "crate::platform::saved_object")]
+    of: MsaaObject<P>,
+    /// Those it answered.
+    #[serde(with = "listed")]
+    answered: vec::IntoIter<T>,
+    /// Those after them.
+    unasked: ChildPlaces,
+}
+
+impl<P: Apis, T> Listed<P, T> {
+    /// Those of `of` at `unasked`.
+    fn new(of: &MsaaObject<P>, unasked: ChildPlaces) -> Self {
+        Self {
+            of: of.clone(),
+            answered: Vec::new().into_iter(),
+            unasked,
+        }
+    }
+
+    fn is_walked(&self) -> bool {
+        self.answered.len() == 0 && self.unasked.is_empty()
+    }
+
+    /// The next, once `ask` gave those that follow where none is left of those answered.
+    fn next(
+        &mut self,
+        ask: impl FnOnce(&MsaaObject<P>, &mut ChildPlaces) -> Call<Vec<T>>,
+    ) -> Call<Option<T>> {
+        if self.answered.len() == 0 {
+            self.answered = ask(&self.of, &mut self.unasked)?.into_iter();
+        }
+        Ok(self.answered.next())
+    }
 }
 
 /// A child that a walk has come to.
@@ -675,8 +723,8 @@ impl<P: Apis> SubtreeWalk<P> {
         while let Some(level) = self.open.last() {
             let walked = match &level.children {
                 Children::Walked => true,
-                Children::Listed(left) => left.len() == 0,
-                Children::Untested(_, left) => left.len() == 0,
+                Children::Listed(list) => list.is_walked(),
+                Children::Untested(list) => list.is_walked(),
                 Children::Unasked | Children::After(_) => false,
             };
             if !walked {
@@ -699,8 +747,10 @@ impl<P: Apis> SubtreeWalk<P> {
 
     /// The next child of the innermost open node as its tree gives it, with
     /// that node's place; `None` when it has no more. The start's own
-    /// children not read fail the walk, which has then read nothing.
-    fn next_child(&mut self, finder: &mut Finder<'_, P>) -> Answered<Option<Next<P>>> {
+    /// children not read fail the walk: none was read, or, of an MSAA object's asked for
+    /// in parts, the list is not known to its end, and NVDA's one read of it fails whole.
+    /// `most` is how many the walk may still reach in this part.
+    fn next_child(&mut self, finder: &mut Finder<'_, P>, most: usize) -> Answered<Option<Next<P>>> {
         let only_active = self.levels.only().is_some();
         let alone = self.open.len() == 1;
         let Some(level) = self.open.last_mut() else {
@@ -715,57 +765,55 @@ impl<P: Apis> SubtreeWalk<P> {
         let first = matches!(asked, Children::Unasked);
         let read = match (asked, level.node.object()) {
             (Children::Walked, _) => Ok(None),
-            (Children::Untested(parent, mut left), _) => {
-                let Some(child) = left.next() else {
+            (Children::Unasked, Object::Msaa(object)) => {
+                let places = finder.platform.child_places(object);
+                let Some(places) = of_level(places, alone)? else {
                     return Ok(None);
                 };
-                let child = finder.platform.maybe_active_child(&parent, child);
-                level.children = Children::Untested(parent, left);
+                level.children = if only_active {
+                    Children::Untested(Listed::new(object, places))
+                } else {
+                    Children::Listed(Listed::new(object, places))
+                };
+                return self.next_child(finder, most);
+            }
+            (Children::Untested(mut list), _) => {
+                let most = most.min(UNTESTED_AT_ONCE);
+                let child = list.next(|of, places| finder.platform.children_at(of, places, most));
+                let Some(child) = of_level(child, alone)?.flatten() else {
+                    return Ok(None);
+                };
+                let child = finder.platform.maybe_active_child(&list.of, child);
+                level.children = Children::Untested(list);
                 let child = given(child, "a walk's child not read: left out")?.flatten();
                 return Ok(Some(match child {
                     Some(child) => Next::Child(Object::Msaa(child), level.place),
                     None => Next::LeftOut,
                 }));
             }
-            (Children::Unasked, Object::Msaa(object)) if only_active => {
-                let listed = finder.platform.listed_children(object)?;
-                level.children = Children::Untested(object.clone(), listed.into_iter());
-                return self.next_child(finder);
+            (Children::Listed(mut list), _) => {
+                let child = list.next(|of, places| {
+                    let children = finder.platform.objects_at(of, places, most);
+                    children.map(|children| children.into_iter().map(Object::Msaa).collect())
+                });
+                let Some(child) = of_level(child, alone)?.flatten() else {
+                    return Ok(None);
+                };
+                level.children = Children::Listed(list);
+                return Ok(Some(Next::Child(child, level.place)));
             }
-            (Children::Listed(mut left), _) => {
-                let next = left.next();
-                level.children = Children::Listed(left);
-                Ok(next)
+            (Children::Unasked, Object::Uia(element)) => {
+                finder
+                    .platform
+                    .walk(element, TreeStep::FirstChild, &view, cache)
             }
-            (Children::Unasked, Object::Uia(element)) => finder
-                .platform
-                .walk(element, TreeStep::FirstChild, &view, cache)
-                .map(|child| child.map(Object::Uia)),
-            (Children::After(last), _) => finder
-                .platform
-                .walk(&last, TreeStep::Next, &view, cache)
-                .map(|child| child.map(Object::Uia)),
-            (Children::Unasked, Object::Msaa(object)) => {
-                finder.platform.object_children(object).map(|children| {
-                    let children = children.into_iter().map(Object::Msaa);
-                    let mut left = children.collect::<Vec<_>>().into_iter();
-                    let next = left.next();
-                    level.children = Children::Listed(left);
-                    next
-                })
-            }
+            (Children::After(last), _) => finder.platform.walk(&last, TreeStep::Next, &view, cache),
         };
-        let next = if first && alone {
-            read?
-        } else {
-            given(read, "a walk's children not read")?.flatten()
+        let Some(child) = of_level(read, first && alone)?.flatten() else {
+            return Ok(None);
         };
-        if let Some(Object::Uia(element)) = &next
-            && matches!(level.children, Children::Walked)
-        {
-            level.children = Children::After(element.clone());
-        }
-        Ok(next.map(|child| Next::Child(child, level.place)))
+        level.children = Children::After(child.clone());
+        Ok(Some(Next::Child(Object::Uia(child), level.place)))
     }
 
     /// `object`, a child of the innermost open node, as the walk reaches it,
@@ -812,6 +860,15 @@ impl<P: Apis> SubtreeWalk<P> {
     }
 }
 
+/// What `read` gave of a level's children: one that failed fails the walk where it
+/// `is_start`'s, and is none otherwise.
+fn of_level<T>(read: Call<T>, is_start: bool) -> Answered<Option<T>> {
+    if is_start {
+        return Ok(Some(read?));
+    }
+    given(read, "a walk's children not read")
+}
+
 /// What identifies a node a walk down has reached, with no call into its
 /// application: a UI Automation element's runtime id, or the event ids an
 /// MSAA object was made by. An object reached from another has no ids.
@@ -836,13 +893,14 @@ fn visited<P: Apis>(finder: &mut Finder<'_, P>, node: &Node<P>) -> Option<Visite
 mod saved_tests {
     use std::collections::BTreeSet;
 
-    use verbatim_model::objects::{MsaaIds, objid};
+    use verbatim_model::objects::{HeldIds, MsaaIds, objid};
     use verbatim_protocol::peer::batch::ReadSet;
     use verbatim_protocol::peer::fixtures::{text, window};
     use verbatim_protocol::peer::walk::{DepthAndPause, NodeReads, UiaWalker};
 
-    use super::{Children, Level, SubtreeWalk, Tree, Visited, WalkReads};
+    use super::{ChildPlaces, Children, Level, Listed, SubtreeWalk, Tree, Visited, WalkReads};
     use crate::arena::Node;
+    use crate::platform::MsaaObject;
     use crate::saved::{restore_part, saving};
     use crate::scripted::{Apis, el};
     use crate::values::Object;
@@ -857,7 +915,15 @@ mod saved_tests {
             place,
             children,
         };
-        let listed = vec![Object::Uia(el("first")), Object::Uia(el("second"))];
+        let held = HeldIds {
+            event: None,
+            held_child: 0,
+        };
+        let listed = Listed {
+            of: MsaaObject::held(el("list"), held, Vec::new()),
+            answered: vec![Object::Uia(el("first")), Object::Uia(el("second"))].into_iter(),
+            unasked: ChildPlaces::of(2..5),
+        };
         let walk = SubtreeWalk::<Apis> {
             tree: Tree::Walker(UiaWalker::Raw),
             enter: None,
@@ -865,7 +931,7 @@ mod saved_tests {
             reads: WalkReads::new(NodeReads::always(ReadSet::new()), []),
             open: vec![
                 level("start", None, Children::After(el("after"))),
-                level("listed", Some(1), Children::Listed(listed.into_iter())),
+                level("listed", Some(1), Children::Listed(listed)),
                 level("unasked", Some(2), Children::Unasked),
                 level("walked", Some(3), Children::Walked),
             ],

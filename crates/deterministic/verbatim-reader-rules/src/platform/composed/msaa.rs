@@ -98,6 +98,23 @@ impl From<i32> for ChildId {
     }
 }
 
+/// The places in an object's list of children that it was not yet asked for, in order
+/// ([`Platform::child_places`]).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ChildPlaces(std::ops::Range<i32>);
+
+impl ChildPlaces {
+    #[cfg(test)]
+    pub(crate) const fn of(places: std::ops::Range<i32>) -> Self {
+        Self(places)
+    }
+
+    /// Whether none is left.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// An MSAA object's saved form, its kind and how it was acquired:
 /// `#[serde(with = "...::saved_object")]` on its holder.
 pub(crate) mod saved_object {
@@ -297,7 +314,7 @@ impl<A: Apis> MsaaObject<A> {
     pub(crate) const fn event_ids(&self) -> Option<MsaaIds> {
         match &self.acquired {
             Acquired::ByEvent(ids) => Some(*ids),
-            Acquired::Reached(_) => None,
+            Acquired::Reached(_) | Acquired::ChildOf(..) => None,
         }
     }
 }
@@ -397,7 +414,7 @@ impl<A: Apis> Platform<A> {
     pub fn object_ids(&mut self, object: &MsaaObject<A>) -> Read<HeldIds> {
         let event = match &object.acquired {
             Acquired::ByEvent(ids) => Some(ids.event_ids()),
-            Acquired::Reached(_) => self.object_address(object)?,
+            Acquired::Reached(_) | Acquired::ChildOf(..) => self.object_address(object)?,
         };
         Ok(HeldIds {
             event,
@@ -410,7 +427,7 @@ impl<A: Apis> Platform<A> {
     pub fn object_identity(&mut self, object: &MsaaObject<A>) -> Read<Option<Vec<u8>>> {
         match &object.acquired {
             Acquired::ByEvent(_) => self.read_identity(object.object()),
-            Acquired::Reached(identity) => Ok(identity.clone()),
+            Acquired::Reached(identity) | Acquired::ChildOf(_, identity) => Ok(identity.clone()),
         }
     }
 
@@ -537,7 +554,13 @@ impl<A: Apis> Platform<A> {
             .api
             .with_child(object.object(), &child)
             .map_err(Into::into)?;
-        self.reached(made, ChildId::from(child))
+        let identity = self.read_identity(&made)?;
+        let acquired = match (&object.acquired, object.child()) {
+            (Acquired::ByEvent(ids), ChildId::Own) => Acquired::ChildOf(*ids, identity),
+            (Acquired::ByEvent(_), ChildId::Child(_))
+            | (Acquired::Reached(_) | Acquired::ChildOf(..), _) => Acquired::Reached(identity),
+        };
+        self.msaa_object(made, ChildId::from(child), acquired)
     }
 
     /// What a step reached from `object`, as an object of its own.
@@ -562,39 +585,46 @@ impl<A: Apis> Platform<A> {
         }
     }
 
-    /// An MSAA object's children: `accChildCount`, then, for a count above
-    /// zero, `AccessibleChildren` of that many from the first, as NVDA's
-    /// `accessibleChildren(ia, 0, ia.accChildCount)`. A count that failed
-    /// in the application is none, as in NVDA's `_get_children`
-    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1380). A
-    /// simple child has none, since its object's children are its parent's.
-    /// Fewer children than counted are kept as answered and logged as
-    /// handled.
+    /// An MSAA object's children, as [`child_places`](Self::child_places) and
+    /// [`children_at`](Self::children_at) give them.
     pub fn object_children(&mut self, object: &MsaaObject<A>) -> Call<Vec<MsaaObject<A>>> {
-        let mut objects = Vec::new();
-        for child in self.listed_children(object)? {
-            objects.extend(self.reach(object, child)?);
-        }
-        Ok(objects)
+        let mut places = self.child_places(object)?;
+        self.objects_at(object, &mut places, usize::MAX)
     }
 
-    /// What [`object_children`](Self::object_children) lists, none of it asked for
-    /// anything yet.
-    pub(crate) fn listed_children(
+    /// The places of an MSAA object's children, by its `accChildCount`. A count that
+    /// failed in the application is none, as in NVDA's `_get_children`
+    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1380). A
+    /// simple child has none, since its object's children are its parent's.
+    pub(crate) fn child_places(&mut self, object: &MsaaObject<A>) -> Call<ChildPlaces> {
+        if object.child() != ChildId::Own {
+            return Ok(ChildPlaces(0..0));
+        }
+        let count = self.child_count_or_none(object)?;
+        Ok(ChildPlaces(0..count.max(0)))
+    }
+
+    /// The next children of `object`, `most` at most, at the first of `places`, which
+    /// they are then taken from: one `AccessibleChildren`, or no call where no place is
+    /// left. All of them asked for at once is NVDA's `accessibleChildren(ia, 0,
+    /// ia.accChildCount)`. Each child costs a call into some applications, as in one
+    /// made with Qt, so what looks at few of a long list asks for few.
+    ///
+    /// Fewer children than there are places for are kept as answered, end the list and
+    /// are logged as handled.
+    pub(crate) fn children_at(
         &mut self,
         object: &MsaaObject<A>,
+        places: &mut ChildPlaces,
+        most: usize,
     ) -> Call<Vec<Reached<A::Object>>> {
-        if object.child() != ChildId::Own {
+        let ChildPlaces(left) = places;
+        let start = left.start;
+        let count = left.by_ref().take(most).count();
+        if count == 0 {
             return Ok(Vec::new());
         }
-        // A count of zero or below names no child, so nothing is asked.
-        let Some(count) = usize::try_from(self.child_count_or_none(object)?)
-            .ok()
-            .filter(|count| *count > 0)
-        else {
-            return Ok(Vec::new());
-        };
-        let read = self.api.children(object.object(), &0, &count);
+        let read = self.api.children(object.object(), &start, &count);
         let children = Self::msaa(read)?;
         if children.len() < count {
             // An application laying itself out can answer fewer than it
@@ -606,8 +636,23 @@ impl<A: Apis> Platform<A> {
                 obtained = children.len(),
                 "AccessibleChildren answered fewer children than accChildCount"
             );
+            *left = 0..0;
         }
         Ok(children)
+    }
+
+    /// The same children, each as an object.
+    pub(crate) fn objects_at(
+        &mut self,
+        object: &MsaaObject<A>,
+        places: &mut ChildPlaces,
+        most: usize,
+    ) -> Call<Vec<MsaaObject<A>>> {
+        let mut objects = Vec::new();
+        for child in self.children_at(object, places, most)? {
+            objects.extend(self.reach(object, child)?);
+        }
+        Ok(objects)
     }
 
     /// `child`, which `parent` listed, unless its `accState` alone tells that it is
@@ -791,7 +836,12 @@ impl<A: Apis> Platform<A> {
                 let acquired = Acquired::ByEvent(MsaaIds { child, ..*ids });
                 self.msaa_object(made, ChildId::from(child), acquired)
             }
-            Acquired::Reached(_) => self.reached(made, ChildId::from(child)),
+            Acquired::ChildOf(ids, _) if child == CHILDID_SELF => {
+                self.msaa_object(made, ChildId::Own, Acquired::ByEvent(*ids))
+            }
+            Acquired::Reached(_) | Acquired::ChildOf(..) => {
+                self.reached(made, ChildId::from(child))
+            }
         }
     }
 }

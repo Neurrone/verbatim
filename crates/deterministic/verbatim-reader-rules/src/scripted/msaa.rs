@@ -2,13 +2,14 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
+use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::Call;
 use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached};
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{By, Script, key, raw};
-use crate::platform::{Call as Answer, Field, Step, Stepped, Value};
+use crate::platform::{Call as Answer, CallError, Field, Step, Stepped, Value};
 
 impl Script {
     /// The MSAA object an event's ids name.
@@ -265,6 +266,36 @@ impl Script {
                 count: children.len(),
             });
             self.put(fact, &call, &Ok::<_, i32>(reached));
+        }
+        self
+    }
+
+    /// `object`'s children from place `start`, `AccessibleChildren` asked for as many as
+    /// each of `parts` holds, or as a part that fails says, from where the last ended.
+    #[track_caller]
+    pub(crate) fn object_children_in_parts(
+        &mut self,
+        object: ObjectId,
+        mut start: i32,
+        parts: Vec<Result<Vec<ObjectId>, usize>>,
+    ) -> &mut Self {
+        for part in parts {
+            let fact = self.fact(format!("object_children_in_parts({object:?}): {part:?}"));
+            let (count, answer) = match part {
+                Ok(part) => {
+                    let reached = part.iter().map(|child| self.reach(object, *child));
+                    (part.len(), Ok(reached.collect::<Vec<_>>()))
+                }
+                Err(count) => (count, Err(CallError::Failed(AppFailure::Unreadable))),
+            };
+            let answer = Self::result(By::Msaa, answer);
+            let call = Call::Msaa(MsaaCall::Children {
+                object,
+                start,
+                count,
+            });
+            self.put(fact, &call, &answer);
+            start += i32::try_from(count).expect("a short part");
         }
         self
     }

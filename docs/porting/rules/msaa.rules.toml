@@ -309,21 +309,6 @@ event = "refuse"
 # qt: Qt's own accessibility, versions 4 and 5
 applications = "any"
 
-# qt.py 64 to 70. Hear: the item; without it, silence, because Qt 5's container never says it is focused.
-# To be tried in its program before it ships: the item is asked of the container first.
-[[file.event-rules]]
-id = "qt-container-is-trusted"
-backend = "msaa"
-[file.event-rules.match]
-kind = "focus"
-any-of = [
-  { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"] },
-  { window-class = "Qt5QWindowIcon", role = ["list", "tree"] },
-]
-active-child.missing = false
-[file.event-rules.action]
-event = "trust-focus"
-
 # qt.py 129 to 136. Hear: not the program's path.
 [[file.control-rules]]
 id = "qt-application-path"

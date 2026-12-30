@@ -381,6 +381,35 @@ fn each_read_of_an_objects_children_counts_every_call_it_makes() {
     assert_eq!(platform.take_counts().msaa, 1);
 }
 
+/// The parent of a child with no object of its own is the object that an event's ids
+/// made and that named the child, at those ids, though its application gives no object
+/// an identity string, as Qt gives none.
+#[test]
+fn the_parent_of_a_simple_child_keeps_its_events_ids() {
+    use crate::platform::MsaaObject;
+    let list = MsaaIds {
+        window: WindowHandle::of::<1>(),
+        object: objid::CLIENT,
+        child: -5,
+    }
+    .event_ids();
+    let held = |event, held_child| HeldIds { event, held_child };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object_ids(el("simple"), held(None, 3))
+        .object_address(el("simple"), None::<MsaaIds>)
+        .object_children(el("list"), Ok(vec![el("simple")]))
+        .object_child(el("simple"), 0, el("whole"));
+    let from = MsaaObject::held(el("list"), held(Some(list), 0), Vec::new());
+    let children = platform.object_children(&from).expect("its children");
+    let ids = platform.object_ids(&children[0]);
+    assert_eq!(ids, Ok(held(None, 3)));
+    let parent = platform.object_child(&children[0], 0).expect("its parent");
+    let ids = platform.object_ids(&parent);
+    assert_eq!(ids, Ok(held(Some(list), 0)));
+}
+
 /// `AccessibleChildren` answering fewer children than `accChildCount`
 /// reported, as Notepad's Open dialog sometimes does while it lays itself
 /// out, keeps the children it gave and logs one handled line with both

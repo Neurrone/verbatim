@@ -770,3 +770,91 @@ fn a_walk_to_the_active_child_asks_those_before_it_for_their_states_alone() {
     assert_eq!(calls(&[("own", WHOLE, state)], None), alone + 4);
     assert_eq!(calls(&[("failed", WHOLE, failed)], None), alone + 4);
 }
+
+/// An MSAA object is asked for no more of its children than a walk may still reach, or
+/// than a walk to the active one looks at together. What is left makes the walk one that
+/// paused, and it goes on from there. A later part that fails fails the walk, whose list
+/// has no known end.
+#[test]
+fn a_long_list_is_asked_for_in_parts() {
+    let all: Vec<&'static str> = (0..32)
+        .map(|child| &*format!("child {child}").leak())
+        .collect();
+    let (first, second) = all.split_at(16);
+    let down = |levels, budget| {
+        Op::Subtree(BatchStep::boxed(Subtree::Raw {
+            start: Subject::<MsaaNodeRef>::event(FORM_CLIENT, Redirect::No).into(),
+            enter: None,
+            levels,
+            order: WalkOrder::Depth,
+            reads: always(&[PropertyId::States]),
+            budget,
+        }))
+    };
+    let has = |script: &mut Script, start, parts: &[Result<&[&'static str], usize>]| {
+        for child in parts.iter().flatten().copied().flatten() {
+            script.object_ids(el(child), WHOLE);
+        }
+        let parts = parts.iter().map(|part| match part {
+            Ok(part) => Ok(part.iter().copied().map(el).collect()),
+            Err(count) => Err(*count),
+        });
+        script.object_children_in_parts(el("form"), start, parts.collect());
+    };
+    let inactive = |script: &mut Script, children: &[&'static str]| {
+        for child in children {
+            script.object_address(el(child), None::<MsaaIds>);
+            script.field(el(child), Field::State, Ok(Value::I4(0)));
+        }
+    };
+    let answered = |script: &mut Script, children: &[&'static str]| {
+        for child in children {
+            in_form(script, child, WHOLE);
+            // `ROLE_SYSTEM_LISTITEM` and `STATE_SYSTEM_SELECTED`.
+            script.field(el(child), Field::Role, Ok(Value::I4(34)));
+            script.field(el(child), Field::State, Ok(Value::I4(2)));
+        }
+    };
+    let long = |count| {
+        let mut reader = Reader::new();
+        form(reader.script());
+        reader.script().object_child_count(el("form"), Ok(count));
+        reader
+    };
+
+    let mut reader = long(40);
+    has(reader.script(), 0, &[Ok(first), Ok(second)]);
+    inactive(reader.script(), &all[..31]);
+    answered(reader.script(), &all[31..]);
+    let outcomes = reader.ask(vec![down(DepthAndPause::active_child(), Budget::MAX)]);
+    assert_eq!(ended_after(&outcomes, 1), "Matched");
+
+    let one_level = DepthAndPause::down_to(Depth::of::<1>());
+    let mut reader = long(5);
+    has(reader.script(), 0, &[Ok(&all[..3])]);
+    answered(reader.script(), &all[..3]);
+    let outcomes = reader.ask(vec![down(one_level, Budget::of::<3>())]);
+    assert_eq!(ended_after(&outcomes, 3), "Budget");
+    let [StepOutcome::Done(Done::Subtree(SubtreeAnswer::Tree(answer)))] = &outcomes[..] else {
+        panic!("{outcomes:?}");
+    };
+    let (_, rest) = ended(&answer.end, "Tree");
+    let rest = goes_on(&rest.expect("it paused"), Budget::of::<3>());
+    has(reader.script(), 3, &[Ok(&all[3..5])]);
+    answered(reader.script(), &all[3..5]);
+    let outcomes = reader.ask(vec![rest]);
+    let [StepOutcome::Done(Done::Resume(SubtreeAnswer::Tree(answer)))] = &outcomes[..] else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(answer.nodes.len(), 2);
+    assert_eq!(ended(&answer.end, "Tree").0, "Done");
+
+    let mut reader = long(40);
+    has(reader.script(), 0, &[Ok(first), Err(16)]);
+    inactive(reader.script(), first);
+    let outcomes = reader.ask(vec![down(DepthAndPause::active_child(), Budget::MAX)]);
+    assert!(
+        matches!(outcomes[..], [StepOutcome::Failed(_)]),
+        "{outcomes:?}"
+    );
+}

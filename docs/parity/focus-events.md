@@ -93,6 +93,16 @@ What users hear: in a list where several rows can be selected, with a selected r
 
 **Approved** (Dickson, 2026-12-30).
 
+### A Qt list and its item that report the focus together
+
+Qt 5 tells of a focus on the item and then of one on its list. NVDA tries the events that wait together from the newest, and takes the first that passes (`IAccessibleHandler/__init__.py`, `pumpAll`): the list's, which it hands on to the item.
+
+Verbatim: a focus is taken as it arrives, so the item is said, and then the list's focus is handed on to the same item. Qt gives its objects no identity, so nothing tells that this one has the focus already.
+
+What users hear: Tab to VLC's playlist, with its first row active, says "tree view f/0001.wav not selected" once in NVDA; Verbatim breaks off and says "f/0001.wav not selected" again about 0.4 seconds later.
+
+**Pending** (Claude, 2026-12-30).
+
 ### A focus read by NVDA itself that gives its focus away
 
 NVDA hands on every `gainFocus` as it runs (`focusRedirect`, `eventHandler.py` 329 to 332). A focus it reads itself, at its start, after a menu and on the return from the secure desktop, it hands on twice: as it reads it (`objectWithFocus`, `NVDAObjects/__init__.py` 351 to 368), before its tests of it and as its last queued focus, and again as that `gainFocus` runs.

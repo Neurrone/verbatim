@@ -393,6 +393,21 @@ role = "list"
 [event-rules.action]
 redirect-focus = "active-child"
 
+# NVDAObjects/IAccessible/qt.py 64 to 70. Hear: the item, by `qt-container-focus` below; without it, silence as the focus comes
+# back to a list whose item was active before, because Qt 5's list or tree never says that it is focused.
+[[event-rules]]
+id = "qt-container-is-trusted"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+any-of = [
+  { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"] },
+  { window-class = "Qt5QWindowIcon", role = ["list", "tree"] },
+]
+active-child.missing = false
+[event-rules.action]
+event = "trust-focus"
+
 # NVDAObjects/IAccessible/qt.py 35 to 57. Hear: the control and not the pane around it. Two children count as one when the second holds a scroll bar.
 # The map gives NVDA's class only to MSAA's client; its pane is `pane` here too, so a Qt pane with one child also hands on.
 # No other rule here is about a pane of this class. The focus is moved once, as NVDA moves one that an event tells: a list it goes to does not hand it on.
@@ -412,7 +427,7 @@ redirect-focus = "first-child"
 
 # NVDAObjects/IAccessible/qt.py 72 to 73; the map gives Qt 5 only lists and trees. Hear: the item and not only the list.
 # A list or a tree can be all that a window holds, and so what comes to the front.
-# Unverified: not heard yet.
+# Heard in VLC 3 (Qt 5): the row of its playlist, not only the list.
 [[event-rules]]
 id = "qt-container-focus"
 backend = "msaa"

@@ -423,7 +423,7 @@ pub use composed::{
     Apis, CallbackApis, ChildId, Connecting, LineCount, LineStart, MsaaKind, MsaaObject, Platform,
     ReadsBy, ReplayMayBlock, Runs, Tally, cached,
 };
-pub(crate) use composed::{Caches, Classic, saved_object};
+pub(crate) use composed::{Caches, ChildPlaces, Classic, saved_object};
 pub use reads::WindowReads;
 pub use seen::SeenWindow;
 pub(crate) use seen::Walked;

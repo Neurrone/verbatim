@@ -49,6 +49,7 @@ use crate::execute::Segment;
 use crate::node::AnswerPrograms;
 
 pub use edit::{LineCount, LineStart};
+pub(crate) use msaa::ChildPlaces;
 pub(crate) use msaa::saved_object;
 pub use msaa::{ChildId, MsaaKind, MsaaObject};
 pub use uia::{Connecting, cached};
@@ -294,6 +295,10 @@ enum Acquired {
     /// 808): the `accFocus` chain's key and its event ids both take it from
     /// here.
     Reached(Option<Vec<u8>>),
+    /// The same for a child with no object of its own, reached from the object that these
+    /// ids of an event made. That object at child 0 is its parent, which no call says:
+    /// Qt's objects have no identity string.
+    ChildOf(MsaaIds, Option<Vec<u8>>),
 }
 
 /// A miss, which the source listed, passed on as [`CallError::Missed`].
