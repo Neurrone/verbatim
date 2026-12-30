@@ -182,4 +182,4 @@ event = "refuse"
 - **`kind` is always written,** so forgetting it cannot silence everything.
 - **Names may change until version 1.0,** and Verbatim's own files change with them. After it, working files keep working.
 - **Installed rules never change Verbatim's own windows,** so none can silence the dialog where you turn an extension off.
-- **The focus report shows where each property came from,** for example "role: edit, set by notepad/goto-line-is-edit, raw: dialog".
+- **The focus report shows where each property came from.** It gives what the application said, for example `role = "dialog"`, and on the line after what each rule made of it: `# role: editable-text, set by notepad/goto-line-is-edit`.

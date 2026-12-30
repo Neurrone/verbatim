@@ -85,7 +85,8 @@ for any other version.
   with the API Core read it through (`ControlIdentity`: UIA, MSAA, `IAccessible2`, or
   Windows alone for a plain window). The focus and an ancestor have the same
   fields. The role, name, value, states, description, level and position are raw:
-  what the application said, as a rule's match sees it. The level is `NotAsked` for an
+  what the application said, as a rule's match sees it, but for the value of an
+  item of File Explorer, which Core leaves out and gives as none. The level is `NotAsked` for an
   ancestor, unless it was the focus as Core read it, since an ancestor's level is not
   spoken. `changed_by` lists what the
   rules of extensions changed of the control, in the order applied: the module, the

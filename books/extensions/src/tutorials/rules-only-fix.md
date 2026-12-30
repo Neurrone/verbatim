@@ -38,7 +38,7 @@ set.role = "editable-text"
 
 Save the file. Verbatim says "Loaded notepad-goto". Press Control+G in Notepad again, and Verbatim announces an edit field.
 
-Press Verbatim+F1 again. The report now has "role: edit, set by notepad-goto/goto-line-is-edit, raw: dialog".
+Press Verbatim+F1 again. The report still has `role = "dialog"`, which is what Notepad said, and on the line after it `# role: editable-text, set by notepad-goto/goto-line-is-edit`.
 
 ## What you learned
 
