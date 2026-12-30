@@ -400,7 +400,7 @@ That is uTorrent's correction, without its exceptions for the list's own window 
 
 What it costs, in calls to the application for those requests:
 
-- **Qt:** nothing for a control that says it is focused. Otherwise a walk up, which Core's own focused-state test makes anyway; for a list, tree, menu bar or row, also its children up to the first focused or selected one.
+- **Qt:** nothing for a control that says it is focused, but for the application. Otherwise a walk up, whose answer Core's own focused-state test then uses; for a list, tree, menu bar or row, also the child it names as focused and the one it names as selected, and where neither is active, its children: all of them made objects, and their states read up to the first focused or selected one.
 - **Acrobat:** one call for a document or page, if the focus is already in its window. A walk up only for link text.
 - **Start's search:** one walk up, for the results page only. The window looked for belongs to another program, so the walk goes on past the page's process (`UpBy::ParentPastEdge`): first to the window that UI Automation places the page's in, since to Windows the page's is a top-level window with no owner, then up by window, each as Windows describes it. Until Core's rules ask for that walk, the two rules do not match.
 - **Kindle:** the states of the current focus, only while that is the book's page.
