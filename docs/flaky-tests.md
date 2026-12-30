@@ -124,6 +124,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: not shown. The second failure names what was open: the copies of the guardian, Core and the synthesizer's host, each in its own process though its exit had been seen, and Core's also in `provjobd.exe`, which is no program of Verbatim's or of the tests'. That program may keep an ended process's file in use by looking at the process as it ends; nothing seen so far proves it.
 - Fix: none yet. The failure names each path kept and the processes that have it open (`crates/verbatim-test-temp/src/held.rs`). A recurrence, of this or any test that uses `TempFolder`, is read for whether `provjobd.exe` is there again. It also names a read-only file, and one whose holder refuses only writing, neither of which stops a removal. One that says nothing was kept any more means the holder let go within the time that look took.
 
+## A test's program held by Task Manager as it has just ended
+
+- Test: `verbatim-test-temp`'s `a_folder_kept_says_which_file_and_by_which_process`, locally, once in one whole run on 2026-12-31, with Task Manager open.
+- How: the last removal of its folder, just after the copied program was ended, failed with "Access is denied. (os error 5)".
+- Cause: outside Verbatim. The test's own output names who had the program's file open a moment before: `Taskmgr.exe`, beside the program itself. Task Manager looks at each process it lists, and any test that removes a program it just ran can meet it.
+- Fix: none; close Task Manager before a whole run. A recurrence is matched to this entry only by `Taskmgr.exe` among the processes that the failure names.
+
 ## A killed child's exit code missing from the agent's job
 
 - Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.
