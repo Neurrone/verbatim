@@ -384,19 +384,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_control_type_is_the_one_of_its_number() {
-        let of = [49_999, 50_000, 50_004, 50_032, 50_040, 50_041].map(ControlType::numbered);
-        let named = [
-            ControlType::Button,
-            ControlType::Edit,
-            ControlType::Window,
-            ControlType::AppBar,
-        ];
-        let [button, edit, window, last] = named.map(Some);
-        assert_eq!(of, [None, button, edit, window, last, None]);
-    }
-
-    #[test]
     fn every_uia_kind_is_plain_or_a_change_or_a_notification() {
         for kind in UiaKind::ALL {
             let plain = UiaPlainKind::ALL.iter().filter(|each| each.kind() == *kind);

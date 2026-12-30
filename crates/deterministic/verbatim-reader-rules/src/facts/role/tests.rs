@@ -9,6 +9,7 @@ use crate::values::uia;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State};
 use verbatim_protocol::peer::AppFailure;
+use verbatim_rule_types::ControlType;
 use verbatim_windows_calls::api::msaa::numbers::{role, state};
 
 /// The role is `IAccessible2`'s, an MSAA number or its own, and `accRole` only
@@ -200,4 +201,14 @@ fn a_control_types_role_has_its_name() {
         }
     }
     assert!(otherwise.is_empty(), "no such control types: {otherwise:?}");
+}
+
+/// A rule's names of the control types, which it numbers by their order, are Windows'
+/// own for the same numbers.
+#[test]
+fn a_rule_names_each_control_type_as_windows_does() {
+    for id in uia::control_type::BUTTON - 1..50_100 {
+        let named = ControlType::numbered(id).map(ControlType::name);
+        assert_eq!(named, uia::control_type::name(id), "{id}");
+    }
 }
