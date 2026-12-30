@@ -224,10 +224,6 @@ fn a_text_pattern_with_navigable_text_is_an_edit_field_and_a_win32_tree_views_it
         chosen(Role::TreeItem, "SysTreeView32", None),
         set(&[Is::TreeViewItem])
     );
-    assert_eq!(
-        chosen(Role::MenuItem, "SysTreeView32", None),
-        set(&[Is::TreeViewItem])
-    );
     assert_eq!(chosen(Role::TreeItem, "QWidget", None), Behaviours::NONE);
     assert_eq!(chosen(Role::List, "SysTreeView32", None), Behaviours::NONE);
 }

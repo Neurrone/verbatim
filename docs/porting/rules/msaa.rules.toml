@@ -56,18 +56,6 @@ role = "menu-item"
 set.value = { from = "description" }
 clear = "description"
 
-# sysTreeView32.py 47 to 85; map entry SysTreeView32 with a menu item role. Hear: "tree item" and its level.
-[[file.control-rules]]
-id = "tree-menu-item-is-a-tree-item"
-backend = "msaa"
-[file.control-rules.match]
-window-class = "SysTreeView32"
-role = "menu-item"
-[file.control-rules.action]
-set.role = "tree-item"
-add-behaviours = "tree-view-item"
-clear = "value"
-
 # SysMonthCal32.py 12 to 45. Hear: "calendar" and the date as its value, and the new date after an arrow key, for which the
 # control sends no event. NVDA also says it after Home, End, Page Up and Page Down, the first two also with Control;
 # the behaviour covers those keys.

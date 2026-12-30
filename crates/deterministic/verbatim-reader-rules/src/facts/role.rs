@@ -27,12 +27,7 @@ impl OfObject for props::Role {
     const SAYS: ObjectSays = ObjectSays::CALLS_AND_CAN_MISS;
 
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<Role>> {
-        Ok(Some(if from.tree_view_item()? {
-            // `TreeViewItem._get_role` (`sysTreeView32.py` 47 and 48).
-            Role::TreeItem
-        } else {
-            from.role()?
-        }))
+        from.role().map(Some)
     }
 }
 

@@ -18,7 +18,7 @@ use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
 /// NVDA's `TreeViewItem` (`NVDAObjects/IAccessible/sysTreeView32.py` 47,
 /// 48, 84 and 85), chosen for an outline item or menu item in a
-/// `SysTreeView32` window: a tree item with no value. An outline item
+/// `SysTreeView32` window: no value, and the role that it says. An outline item
 /// elsewhere, NVDA's `OutlineItem` (`NVDAObjects/IAccessible/__init__.py`
 /// 2437 to 2443), drops a value that is a whole number and keeps another.
 #[test]
@@ -28,22 +28,15 @@ fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
         script
             .world()
             .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
+            .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
             .window(WindowHandle::of::<256>(), Some(facts(class, false)));
         let tree = class == "SysTreeView32" && matches!(role, role::OUTLINEITEM | role::MENUITEM);
-        if tree {
-            script
-                .world()
-                .window(WindowHandle::of::<256>(), Some(facts(class, false)));
-        } else {
-            script
-                .world()
-                .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
-                .window(WindowHandle::of::<256>(), Some(facts(class, false)))
-                .field(
-                    el("o"),
-                    Field::Text(TextField::Value),
-                    Ok::<_, CallError>(text(value)),
-                );
+        if !tree {
+            script.world().field(
+                el("o"),
+                Field::Text(TextField::Value),
+                Ok::<_, CallError>(text(value)),
+            );
         }
         msaa(&mut script, &[PropertyId::Role, PropertyId::Value])
     };
@@ -54,7 +47,7 @@ fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
     );
     assert_eq!(
         read("SysTreeView32", 12, "Fruit"),
-        [role(Role::TreeItem), Ok(None)]
+        [role(Role::MenuItem), Ok(None)]
     );
     assert_eq!(
         read("Other", role::OUTLINEITEM, " 2 "),

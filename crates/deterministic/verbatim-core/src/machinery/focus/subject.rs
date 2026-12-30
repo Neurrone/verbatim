@@ -9,6 +9,8 @@ use verbatim_protocol::peer::Identity;
 use super::WhichControl;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::object::Control;
+use crate::machinery::rules::rounds::RuledControl;
+use crate::objects::behaviours::Is;
 
 /// What an MSAA menu item of the focus ancestry has above it, nearest first, by
 /// the walk that read it. NVDA goes up from the item's `parent` as it judges
@@ -47,10 +49,12 @@ impl MenuItem {
     }
 }
 
-/// Whether `control` was read as an MSAA menu or menu item.
-pub(super) fn is_in_menu(control: &Control) -> bool {
+/// Whether `control` was read as an MSAA menu or menu item, and is no item of a tree
+/// view, which has the window's focus whatever it says that it is.
+pub(super) fn is_in_menu(control: &RuledControl) -> bool {
     let role = control.read.role().or_empty();
-    is_msaa(control) && matches!(role, Some(Role::Menu | Role::MenuItem))
+    let is_menus = is_msaa(control) && matches!(role, Some(Role::Menu | Role::MenuItem));
+    is_menus && !control.behaviours().has(Is::TreeViewItem)
 }
 
 /// Whether `control` was read as an MSAA object.

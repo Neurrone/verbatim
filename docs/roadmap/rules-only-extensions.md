@@ -96,7 +96,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [x] The windows whose appearing is heard, and toasts: `notices-are-heard-to-appear` and `toasts-are-heard`.
 - [x] `focus_event`'s test of `bosa_sdm` in `crates/deterministic/verbatim-core/src/machinery/drain.rs`: `sdm-child-windows-are-not-focused`.
 - [x] `crates/deterministic/verbatim-core/src/objects/iaccessible.rs`: `msi-dialog`.
-- [ ] The same file: `tree-menu-item-is-a-tree-item`, in part. The reader calls such a menu item a tree item already (`crates/deterministic/verbatim-reader-rules/src/facts/role.rs`), so a rule on a menu item matches none. Once it answers what the application says, `is_in_menu` (`crates/deterministic/verbatim-core/src/machinery/focus/subject.rs`), by which a focus read again after the listener restarts is skipped while a menu is open, must not take the tree for a menu; NVDA has no such read, and judges its other tests of a menu by what the application says. An item's place, level, check box, count and missing value stay the reader's.
+- [x] The same file: `tree-menu-item-is-a-tree-item`. An item's place, level, check box, count and missing value stay the reader's.
 - [ ] `is_generic_client` there names the window classes whose clients are no generic ones. A client that a rule gives a behaviour is none, whatever its class, so a name goes in the change that ships such a rule or has Core choose a behaviour for it.
 - [x] The behaviour of a toggle button of Chromium in `crates/deterministic/verbatim-core/src/objects/behaviours.rs`: `chromium-toggle-button-not-checkable`.
 - [x] `crates/deterministic/verbatim-core/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. The name of Verbatim's menu stays there.

@@ -605,6 +605,19 @@ role = "pane"
 [control-rules.action]
 add-behaviours = "dialog"
 
+# IAccessible/sysTreeView32.py 47 to 85; map entry SysTreeView32 with a menu item role. Hear: "tree item", its level, and
+# how many items it holds as it opens. It has no value: the reader answers none of any item of a tree view.
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "tree-menu-item-is-a-tree-item"
+backend = "msaa"
+[control-rules.match]
+window-class = "SysTreeView32"
+role = "menu-item"
+[control-rules.action]
+set.role = "tree-item"
+add-behaviours = "tree-view-item"
+
 # UIA/__init__.py 1409 to 1417, 2807 to 2808; the names are in UIAHandler/__init__.py 136 to 143. Hear: "dialog" and
 # its text. One that says itself that it is a dialog is one without this.
 [[control-rules]]

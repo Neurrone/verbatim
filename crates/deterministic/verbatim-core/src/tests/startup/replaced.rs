@@ -14,7 +14,9 @@ use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, fixtures};
 use super::super::APP;
 use super::super::events::property_now;
 use super::super::rig::{Did, Rig};
-use super::super::rules::telling;
+use super::super::rules::controls::module_with;
+use super::super::rules::turn::of_app;
+use super::super::rules::{begin_module, telling};
 use super::super::{drain, inputs, msaa};
 use super::{
     FOCUS_READ, READS, answered, draws, plain_candidate, plain_read, program, started, told,
@@ -581,6 +583,26 @@ fn menu_read(
     vec![Done::Read(inputs::addressed(read, ids))]
 }
 
+/// The object `ids`, which reads as `role`, takes the focus, as which Core says `named`.
+#[track_caller]
+fn focused_as(rig: &mut Rig, ids: verbatim_model::objects::MsaaIds, role: Role, named: &str) {
+    let heard = rig.heard(drain::win(EventKind::MsaaFocus, ids));
+    assert_eq!(heard, [drain::reads(&[5])]);
+    assert_eq!(drain::accepts(rig, &[5]), ["ask 40 Read"]);
+    let candidate = menu_read(30, ids, role, &[State::Focused]);
+    assert_eq!(msaa::answers(rig, candidate), ["ask 40 Read Ancestors"]);
+    let of_role = PropertyValue::Role(role);
+    let read = of_app(telling(
+        msaa::object(30, ids, true),
+        PropertyId::Role,
+        of_role,
+    ));
+    let above = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+    let read = vec![inputs::committed_read(read), above];
+    let said = ["work FocusWindow(Foreground)", "stop all speech", named];
+    assert_eq!(msaa::answers(rig, read), said);
+}
+
 /// A classic menu takes no window's focus, which stays on the control behind it
 /// (`GetGUIThreadInfo`). So while the menu is open the control is not said, with
 /// an item selected and before any is; once it has closed, the control is.
@@ -596,25 +618,12 @@ fn the_control_behind_an_open_menu_is_not_said() {
     for (role, child, states, open) in cases {
         let mut rig = ready();
         let menu = drain::ids(5, objid::CLIENT, child);
-        let heard = rig.heard(drain::win(EventKind::MsaaFocus, menu));
-        assert_eq!(heard, [drain::reads(&[5])]);
-        assert_eq!(drain::accepts(&mut rig, &[5]), ["ask 40 Read"]);
-        let candidate = menu_read(30, menu, role, &selected);
-        assert_eq!(
-            msaa::answers(&mut rig, candidate),
-            ["ask 40 Read Ancestors"]
-        );
         let named = if role == Role::Menu {
             "say c30 Menu"
         } else {
             "say c30"
         };
-        let said = ["work FocusWindow(Foreground)", "stop all speech", named];
-        let of_role = PropertyValue::Role(role);
-        let read = telling(msaa::object(30, menu, true), PropertyId::Role, of_role);
-        let above = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-        let read = vec![inputs::committed_read(read), above];
-        assert_eq!(msaa::answers(&mut rig, read), said);
+        focused_as(&mut rig, menu, role, named);
         relaunched(&mut rig);
         rig.listening_asking(["ask 40 Read"]);
         rig.decided();
@@ -626,5 +635,27 @@ fn the_control_behind_an_open_menu_is_not_said() {
         } else {
             assert_eq!(did, [READS], "{role:?} {states:?}");
         }
+    }
+}
+
+/// The item of a tree view that says it is a menu's, and that a rule makes the tree's
+/// again, is no menu's: the focus is read again as one of an item that says it is a tree's.
+#[test]
+fn a_tree_views_item_that_says_it_is_a_menus_is_no_open_menu() {
+    let rule = (
+        "role = \"menu-item\"",
+        "set.role = \"tree-item\"\nadd-behaviours = \"tree-view-item\"",
+    );
+    for role in [Role::TreeItem, Role::MenuItem] {
+        let mut rig = ready();
+        begin_module(
+            &mut rig,
+            module_with("msaa", &[rule], "").expect("it loads"),
+        );
+        let item = drain::ids(5, objid::CLIENT, 2);
+        focused_as(&mut rig, item, role, "say c30");
+        relaunched(&mut rig);
+        rig.listening_asking([READS]);
+        rig.decided();
     }
 }
