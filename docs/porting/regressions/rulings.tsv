@@ -1481,7 +1481,7 @@ old/verbatim-listener-logic/src/tell.rs	a_hung_window_drops_only_the_kinds_nvda_
 old/verbatim-listener-logic/src/tell.rs	a_window_of_0_is_the_desktop_window_for_every_kind	A window of 0 is the desktop window for every kind.	record-test	slice	
 old/verbatim-listener-logic/src/tell.rs	an_invalid_window_is_the_desktop_for_an_end_and_dropped_for_the_rest	An invalid window is the desktop for an end and dropped for the rest.	record-test	slice	
 old/verbatim-listener-logic/src/tell.rs	only_a_windows_own_destruction_is_told_whatever_windows_says_of_it	Only a windows own destruction is told whatever windows says of it.	record-test	slice	
-old/verbatim-listener-logic/src/tell.rs	messengers_hidden_window_and_a_show_of_another_object_are_dropped	Messengers hidden window and a show of another object are dropped.	record-test	later	
+old/verbatim-listener-logic/src/tell.rs	messengers_hidden_window_and_a_show_of_another_object_are_dropped	Messengers hidden window and a show of another object are dropped.	record-test	later	Not Messenger's window: application not supported (Dickson, 2026-12-29).
 old/verbatim-listener-logic/src/tell.rs	a_name_change_of_the_mouse_pointer_is_dropped_and_the_desktops_own_is_kept	A name change of the mouse pointer is dropped and the desktops own is kept.	record-test	later	
 old/verbatim-supervisor/src/lib.rs	each_role_runs_from_its_own_executable	Each role runs from its own executable.	record-test	slice	
 old/verbatim-supervisor/src/relay.rs	a_refused_wake_leaves_the_item_for_the_heartbeat_take	A refused wake leaves the item for the heartbeat take.	simulator	slice	

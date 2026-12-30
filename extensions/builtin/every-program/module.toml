@@ -127,17 +127,6 @@ raw-window-class = ["Progman", "Shell_TrayWnd"]
 [event-rules.action]
 event = "refuse"
 
-# internalWinEventHandler.py 183 to 187. Asking this window anything makes Windows Live Messenger quit.
-# Must be judged by the listener, before any call. Messenger is long gone.
-[[event-rules]]
-id = "messenger-hidden-window"
-backend = "msaa"
-[event-rules.match]
-kind = "any"
-raw-window-class = "MSNHiddenWindowClass"
-[event-rules.action]
-event = "refuse"
-
 # winConsoleUIA.py 431 to 440. Without it: new output is spoken twice.
 [[event-rules]]
 id = "console-notifications"

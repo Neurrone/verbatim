@@ -88,8 +88,8 @@ Corrections in code today that have a rule. The code goes in the change that shi
   - the class map and the unwrapping of a class: `windows-forms-class`, `atl-class`, `toolkit-edit-class`, `toolkit-rich-edit-class`, `toolkit-rich-edit-20-class`, `rich-edit-50-class` and `scintilla-class`;
   - the lists: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`, the last in Explorer only.
 - [x] The test for list views in `crates/deterministic/verbatim-reader-rules/src/node/choice.rs`: `list-views-by-msaa`.
-- [x] The listener's drops by a window's class: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
-- [ ] `messenger-hidden-window` goes, with what names it: Windows Live Messenger is not supported (Dickson, 2026-12-29). The other rules whose program is long gone, or whose version is, are listed for Dickson.
+- [x] The listener's drops by a window's class: `excel-cells-proxied-events`, `ime-candidate-menus` and `desktop-and-taskbar-foreground`.
+- [x] NVDA's rule for Windows Live Messenger's hidden window is not shipped, since the program is not supported (Dickson, 2026-12-29).
 - [ ] `facts/role.rs`, `facts/value.rs`, `facts/value_from_selection.rs` and `facts/suggestions.rs` in `crates/deterministic/verbatim-reader-rules/src`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
 - [ ] `value_of` in `crates/deterministic/verbatim-core/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value, which a dump of the tree shows, and Core leaves it out, of the focus, its ancestors, a dialog's texts and a change of the value. `text_of` in `crates/deterministic/verbatim-reader-rules/src/facts/header_text.rs` leaves it out of a cell's header text too, which the reader joins.
 - [ ] `TOAST_PARENT` in `crates/deterministic/verbatim-core/src/machinery/acceptance.rs` and `SHOW_CLASSES` in `verbatim-window-classes`: `notices-are-heard-to-appear` and `toasts-are-heard`.
