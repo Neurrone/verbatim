@@ -8,4 +8,6 @@ The rules by which Verbatim corrects applications are in [`extensions/builtin`](
 
 The command copies the module beside the Verbatim that runs, has it read the rules again, and prints what came of each module, with every mistake's file, rule, key and reason. Verbatim says "Reloaded" and the module's name, or "Reload of" its name "failed" and the first reason. A module with a mistake keeps the rules it had. A module deleted in the repository is deleted in the copy too.
 
+To see what a rule did, move the focus away and back, then run `verbatim-inspect focus`: after each property of the focus and its ancestors, it names each rule that changed it and what the application had said ([Inspecting](inspect.md)). A rule that is not named did not match, or changed nothing.
+
 The command fails where a module was refused, where no Verbatim runs, and where the one that runs speaks another version of the control protocol. It writes only in the `extensions/builtin` folder beside the running Verbatim, which the next build makes the same as the repository's again.

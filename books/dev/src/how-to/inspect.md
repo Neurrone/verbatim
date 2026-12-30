@@ -204,15 +204,20 @@ logs `host request` and `host audio` with each trace id.
   be copied into a rule's match. In a rule, the facts that one API alone gives
   also need its `backend`. A line that begins with `#` is a fact that cannot be
   copied: `none` when the control has none, or `not read`, with the failure. The
-  facts are these, as Core last read them: the role, name and states, the
+  facts are these, as Core last read them: the role, name, states and description, the
   focus's value (`none` for an item of File Explorer, whose value Core leaves
   out), the window's class as the rules have it and as Windows gives
   it, its control id, and by API the automation id, class name, framework and
   control type, or the attributes. The class as the rules have it is by the rules
   in force when the focus was read: after a reload that changes it, move the focus
-  away and back first. A rule can name other facts, such as the description, which
+  away and back first. A rule can name other facts, which
   are in
   [the format](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md).
+  Each fact is what the application said, whatever the rules made of it. A property that
+  a rule changed has another line after it for each change, in the order applied, with
+  what the rule made of it, the module and the rule, and what the application had said:
+  `# role: editable-text, set by notepad/goto-line-is-edit, raw: dialog`. The changes of a property
+  that has no line, such as the level, follow the description.
 - `queue` prints Core's queue: one `pending:` line per entry, the front
   first, with where its job waits; an `asked:` line with the request the
   front awaits, whom it is asked of (the listener, or an outpost by its

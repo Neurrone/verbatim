@@ -1,12 +1,13 @@
 //! What the control plane asks of the reducer: whether Core is idle, its
 //! quit, and its focus and queue reports.
 
+use std::num::NonZeroU32;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_control_protocol::{
-    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, ControlIdentity, HeldIds, Outstanding,
-    WindowClass,
+    AncestryEntry, AskedOf, AskedRequest, ChangedBy, CommittedFocus, ControlIdentity, EntryWindow,
+    HeldIds, LevelSaid, Outstanding, PropertyChange, TextMade, WindowClass,
 };
 use verbatim_model::class::Class;
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -17,6 +18,7 @@ use verbatim_protocol::peer::{
     AppFailure, AppName, EventKind, NodeApi, Outcome, ProcessKey, Program, ProgramOf,
     RequestNumber, ServedBy, fixtures,
 };
+use verbatim_rule_types::{Change, ModuleName, Presentation, RuleId, Transform};
 
 use super::effects::Reply as Said;
 use super::inputs::{answers, ask, has, identified, says, windowed};
@@ -450,7 +452,7 @@ fn the_focus_report_gives_the_focuss_value() {
         panic!("a live focus");
     };
     assert_eq!(ancestry.focus.value, Ok(Some("on".to_owned())));
-    let named = |entry: &AncestryEntry| (entry.name.clone(), entry.api);
+    let named = |entry: &AncestryEntry| (entry.name.clone(), entry.api());
     assert_eq!(
         named(&ancestry.focus.entry),
         (Ok(Some("c1".to_owned())), NodeApi::Uia)
@@ -477,6 +479,7 @@ fn the_focus_report_gives_each_field_of_each_entry() {
             has(PropertyId::ClassName, text("TextBox")),
             has(PropertyId::ControlType, PropertyValue::Integer(50_004)),
             has(PropertyId::Name, PropertyValue::Text(format!("c{number}"))),
+            has(PropertyId::Description, text("more")),
             has(PropertyId::Role, PropertyValue::Role(role)),
             has(
                 PropertyId::States,
@@ -511,7 +514,7 @@ fn the_focus_report_gives_each_field_of_each_entry() {
     "#;
     let rules = module_of("test", rules);
     rig.read(|core| core.rules.begin(rules).expect("a generation").number());
-    let (rig, _) = super::behaviours::commits_in(rig, focus, vec![ancestor], "c1 Button");
+    let (rig, _) = super::behaviours::commits_in(rig, focus, vec![ancestor], "c1 Button more");
     let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("a live focus");
     };
@@ -523,18 +526,21 @@ fn the_focus_report_gives_each_field_of_each_entry() {
         control_type: Ok(Some(50_004)),
     };
     let entry = |number: u64, window, role, state, identity| AncestryEntry {
-        api: NodeApi::Uia,
         role: Ok(Some(role)),
         name: Ok(Some(format!("c{number}"))),
         states: Ok(Some(StateSet::new().with(state))),
+        description: Ok(Some("more".to_owned())),
+        changed_by: Vec::new(),
         window,
         served_by: ServedBy::Process(key),
         app: AppName::of(&format!("app {number}")),
-        window_class: WindowClass {
-            seen: Ok(Some("Edit".to_owned())),
-            real: Ok(Some("TEdit".to_owned())),
-        },
-        control_id: Ok(Some(7)),
+        window_read: Ok(Some(EntryWindow {
+            class: Some(WindowClass {
+                seen: "Edit".to_owned(),
+                real: "TEdit".to_owned(),
+            }),
+            control_id: 7,
+        })),
         identity,
     };
     let window = WindowHandle::of::<1>();
@@ -548,6 +554,115 @@ fn the_focus_report_gives_each_field_of_each_entry() {
     let unknown = element(failed(), failed(), Ok(None));
     let ancestor = entry(2, window, Role::Pane, State::Focusable, unknown);
     assert_eq!(ancestry.ancestors, [ancestor]);
+}
+
+/// The report gives what each rule changed of the focus and of an ancestor, in the
+/// order applied, beside what the application said of it: what every entry tells stays
+/// raw, and a level not asked is told apart from one that is none or failed.
+#[test]
+fn the_focus_report_gives_what_the_rules_changed() {
+    let text = |text: &str| PropertyValue::Text(text.to_owned());
+    let mut read = answers::<FocusedRead>([
+        has(PropertyId::ClassName, text("Key")),
+        has(PropertyId::Name, text("c1")),
+        has(PropertyId::Value, text("on")),
+        has(PropertyId::PositionInSet, PropertyValue::Count(2)),
+        has(PropertyId::SetSize, PropertyValue::Count(5)),
+    ]);
+    let mut levels = read.0.iter_mut();
+    let level = levels.find(|answer| answer.id == PropertyId::Level);
+    level.expect("a focus's level is asked").value = Err(AppFailure::TimedOut);
+    let above = answers::<FocusedRead>([
+        has(PropertyId::ClassName, text("Row")),
+        has(PropertyId::Value, text("off")),
+    ]);
+    let rules = r#"
+        applications = "any"
+        [[control-rules]]
+        id = "all"
+        backend = "uia"
+        match.uia-class-name = "Key"
+        [control-rules.action]
+        set.name = "&One"
+        set.level = 3
+        set.role = "button"
+        set.presentation = "content"
+        set.announced-as-container = true
+        add-states = "checked"
+        clear = ["value", "description", "position"]
+        [[control-rules]]
+        id = "tidied"
+        backend = "uia"
+        match.uia-class-name = "Key"
+        match.name = "c1"
+        action.transform.name = "strip-ampersand"
+        [[control-rules]]
+        id = "row"
+        backend = "uia"
+        match.uia-class-name = "Row"
+        [control-rules.action]
+        set.level = 4
+        set.value = "new"
+    "#;
+    let mut rig = Rig::listening_with(&[APP]);
+    let rules = module_of("test", rules);
+    rig.read(|core| core.rules.begin(rules).expect("a generation").number());
+    let entered = identified(2, 1, above);
+    let focus = identified(1, 1, read);
+    let (rig, _) =
+        super::behaviours::commits_in(rig, focus, vec![entered], "One Button Checked Level(3)");
+    let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
+        panic!("a live focus");
+    };
+    let changed = |rule: &str, change| ChangedBy {
+        module: ModuleName::new("test").expect("a module's name"),
+        rule: RuleId::new(rule.to_owned()).expect("a rule's name"),
+        change,
+    };
+    let is = |text: &str| TextMade::Is(text.to_owned().try_into().expect("a text"));
+    let said = |text: &str| Ok(Some(text.to_owned()));
+    let focus = &ancestry.focus;
+    assert_eq!(focus.entry.name, said("c1"));
+    assert_eq!(focus.value, said("on"));
+    assert_eq!(focus.entry.states, Ok(None));
+    let all = [
+        PropertyChange::Name(is("&One")),
+        PropertyChange::Value {
+            said: said("on"),
+            made: TextMade::Cleared,
+        },
+        PropertyChange::Description(TextMade::Cleared),
+        PropertyChange::Role(Role::Button),
+        PropertyChange::State(State::Checked, Change::Add),
+        PropertyChange::Presentation(Presentation::Content),
+        PropertyChange::Level {
+            said: LevelSaid::Read(Err(AppFailure::TimedOut)),
+            made: NonZeroU32::new(3).expect("a level"),
+        },
+        PropertyChange::AnnouncedAsContainer(true),
+        PropertyChange::PositionCleared {
+            position_in_set: Ok(Some(2)),
+            set_size: Ok(Some(5)),
+        },
+    ];
+    let tidied = PropertyChange::Name(TextMade::Tidied(Transform::StripAmpersand));
+    let mut told: Vec<_> = all.map(|change| changed("all", change)).into();
+    told.push(changed("tidied", tidied));
+    assert_eq!(focus.entry.changed_by, told);
+    let [entered] = &ancestry.ancestors[..] else {
+        panic!("one ancestor");
+    };
+    let row = [
+        PropertyChange::Value {
+            said: said("off"),
+            made: is("new"),
+        },
+        PropertyChange::Level {
+            said: LevelSaid::NotAsked,
+            made: NonZeroU32::new(4).expect("a level"),
+        },
+    ];
+    assert_eq!(entered.changed_by, row.map(|change| changed("row", change)));
 }
 
 /// The queue report gives the line where a job started waits, none for one

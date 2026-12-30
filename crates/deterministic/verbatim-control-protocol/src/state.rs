@@ -1,12 +1,16 @@
 //! What Core's state is told as: its focus, its queue and requests, and its
 //! programs and their outposts.
 
+use std::num::NonZeroU32;
+
 use serde::{Deserialize, Serialize};
+use verbatim_model::class::NonEmptyString;
 use verbatim_model::property::Attributes;
-use verbatim_model::{Pid, Role, StateSet, WindowHandle};
+use verbatim_model::{Pid, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::{
     AppName, Id, NodeApi, PeerGeneration, ProcessRun, RequestNumber, ServedBy, Time,
 };
+use verbatim_rule_types::{Change, ModuleName, Presentation, RuleId, Transform};
 
 use super::FieldRead;
 
@@ -48,50 +52,151 @@ pub struct FocusEntry {
     /// What every entry of the ancestry has.
     #[serde(flatten)]
     pub entry: AncestryEntry,
-    /// Its value's read.
+    /// Its value's read, raw as [`AncestryEntry::name`] is.
     pub value: FieldRead<String>,
 }
 
 /// What Core read of one control of the focus ancestry. An ancestor is
 /// reported without its value, which
 /// [`Request::DumpTree`](super::Request::DumpTree) reads.
+///
+/// Its role, name, states and description are raw, as the application said them and as
+/// a rule's match sees them. What it is spoken as is those with what Verbatim does for
+/// its kind of control, which no report tells, and then `changed_by`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AncestryEntry {
-    /// The API Core read it through: UI Automation, MSAA, `IAccessible2`,
-    /// or Windows alone for a plain window.
-    pub api: NodeApi,
-    /// Its role's read.
+    /// Its role's read, raw.
     pub role: FieldRead<Role>,
-    /// Its name's read.
+    /// Its name's read, raw.
     pub name: FieldRead<String>,
-    /// Its states' read.
+    /// Its states' read, raw.
     pub states: FieldRead<StateSet>,
+    /// Its description's read, raw, which Core makes with the others of every entry.
+    pub description: FieldRead<String>,
+    /// What the rules of extensions changed of it, in the order applied: a later one
+    /// changes what an earlier one left. Empty for a control that none changed.
+    pub changed_by: Vec<ChangedBy>,
     /// Its window.
     pub window: WindowHandle,
     /// The process serving its window.
     pub served_by: ServedBy,
     /// Its program's name.
     pub app: AppName,
-    /// The class of its nearest window.
-    pub window_class: WindowClass,
-    /// The read of the same window's control id, 0 for a window with none.
-    pub control_id: FieldRead<i32>,
-    /// What the API it was read through tells it apart by.
+    /// The one read of its nearest window.
+    pub window_read: FieldRead<EntryWindow>,
+    /// The API Core read it through, with what that one tells it apart by.
     pub identity: ControlIdentity,
 }
 
-/// The class of a window, each a read of no name where Windows gives none.
+impl AncestryEntry {
+    /// The API Core read it through.
+    #[must_use]
+    pub const fn api(&self) -> NodeApi {
+        match self.identity {
+            ControlIdentity::Uia { .. } => NodeApi::Uia,
+            ControlIdentity::Msaa => NodeApi::Msaa,
+            ControlIdentity::Ia2 { .. } => NodeApi::Ia2,
+            ControlIdentity::Window => NodeApi::Window,
+        }
+    }
+}
+
+/// One property of a control that a rule changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedBy {
+    /// The rule's module.
+    pub module: ModuleName,
+    /// The rule, by its own name.
+    pub rule: RuleId,
+    /// The property, and what the rule made of it.
+    pub change: PropertyChange,
+}
+
+/// A property that a rule changed, and what the rule made of it. What the
+/// application had said is the entry's own field of that name, or, of a property that
+/// not every entry has a field for, is `said` here. Of a presentation, and of whether
+/// a control is announced as a container, an application says nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PropertyChange {
+    /// Its name.
+    Name(TextMade),
+    /// Its description.
+    Description(TextMade),
+    /// Its value.
+    Value {
+        /// What the application had said: of the focus, its
+        /// [`value`](FocusEntry::value).
+        said: FieldRead<String>,
+        /// What the rule made of it.
+        made: TextMade,
+    },
+    /// Its role, to this one.
+    Role(Role),
+    /// This one of its states, added or taken away.
+    State(State, Change),
+    /// Its level.
+    Level {
+        /// What the application had said.
+        said: LevelSaid,
+        /// What the rule made of it.
+        made: NonZeroU32,
+    },
+    /// Its position, "2 of 5", which the rule left out.
+    PositionCleared {
+        /// Its place, as the application had said it.
+        position_in_set: FieldRead<u32>,
+        /// Of how many, as the application had said it.
+        set_size: FieldRead<u32>,
+    },
+    /// What it is there for, to this.
+    Presentation(Presentation),
+    /// Whether it is announced as the focus enters it, to this.
+    AnnouncedAsContainer(bool),
+}
+
+/// What a rule made of a text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextMade {
+    /// This text.
+    Is(NonEmptyString),
+    /// Nothing to say.
+    Cleared,
+    /// The text it was, tidied so.
+    Tidied(Transform),
+}
+
+/// What the application said of a control's level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LevelSaid {
+    /// Core does not ask it of an ancestor, whose level is not spoken.
+    NotAsked,
+    /// Its read.
+    Read(FieldRead<u32>),
+}
+
+/// What one read answers of a window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryWindow {
+    /// Its class, none where Windows gives no name.
+    #[serde(deserialize_with = "verbatim_model::required::present")]
+    pub class: Option<WindowClass>,
+    /// Its control id, 0 for a window with none.
+    pub control_id: i32,
+}
+
+/// The class of a window.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowClass {
     /// As the rules of extensions have it, which the rules that match a class
     /// see: those in force when Core read the control, so a reload since may have
     /// changed it.
-    pub seen: FieldRead<String>,
+    pub seen: String,
     /// As Windows gives it.
-    pub real: FieldRead<String>,
+    pub real: String,
 }
 
-/// What one API alone tells a control apart by, that a rule can name.
+/// The API a control was read through, with what that API alone tells it apart by
+/// that a rule can name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ControlIdentity {
     /// UI Automation's, of an element.
@@ -105,13 +210,14 @@ pub enum ControlIdentity {
         /// UI Automation's number for its control type.
         control_type: FieldRead<i32>,
     },
-    /// MSAA's, of an object.
-    Msaa {
-        /// Its `IAccessible2` attributes, none for an object without that
-        /// interface.
+    /// MSAA, of an object without `IAccessible2`, which has nothing of the kind.
+    Msaa,
+    /// `IAccessible2`'s, of an object of MSAA that has that interface.
+    Ia2 {
+        /// Its attributes.
         attributes: FieldRead<Attributes>,
     },
-    /// None: it is a plain window, which its class tells apart.
+    /// No API but Windows itself: it is a plain window, which its class tells apart.
     Window,
 }
 
@@ -120,26 +226,26 @@ pub enum ControlIdentity {
 impl PartialEq for AncestryEntry {
     fn eq(&self, other: &Self) -> bool {
         let Self {
-            api,
             role,
             name,
             states,
+            description,
+            changed_by,
             window,
             served_by,
             app,
-            window_class,
-            control_id,
+            window_read,
             identity,
         } = self;
-        *api == other.api
-            && *role == other.role
+        *role == other.role
             && *name == other.name
             && *states == other.states
+            && *description == other.description
+            && *changed_by == other.changed_by
             && *window == other.window
             && says_the_same(*served_by, other.served_by)
             && *app == other.app
-            && *window_class == other.window_class
-            && *control_id == other.control_id
+            && *window_read == other.window_read
             && *identity == other.identity
     }
 }

@@ -114,8 +114,13 @@ impl Placed {
     /// The level read, none for a place that reads none.
     #[must_use]
     pub fn level(&self) -> Option<u32> {
-        match &self.0 {
-            Place::Focus { level, .. } => level.as_ref().ok().copied().flatten(),
+        self.level_read()?.ok().flatten()
+    }
+
+    /// The level's read, `None` for a place that reads none.
+    pub(crate) const fn level_read(&self) -> Option<Result<Option<u32>, AppFailure>> {
+        match self.0 {
+            Place::Focus { level, .. } => Some(level),
             Place::Entered { .. } | Place::Told => None,
         }
     }

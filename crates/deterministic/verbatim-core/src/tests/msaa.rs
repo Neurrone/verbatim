@@ -12,7 +12,7 @@ mod verdicts;
 use verbatim_model::objects::{ProviderAnswer, objid};
 
 use crate::tests::inputs::NodeRead;
-use verbatim_control_protocol::{CommittedFocus, ControlIdentity, WindowClass};
+use verbatim_control_protocol::{CommittedFocus, ControlIdentity, EntryWindow, WindowClass};
 use verbatim_model::class::Class;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{Attribute, Attributes};
@@ -485,21 +485,21 @@ fn the_focus_report_tells_an_object_and_a_plain_window_apart() {
         panic!("a live focus");
     };
     let told = ancestry.ancestors.into_iter();
-    let told = told.map(|entry| (entry.window_class, entry.control_id, entry.identity));
-    let class = Ok(Some("Page".to_owned()));
-    let class = WindowClass {
-        seen: class.clone(),
-        real: class,
+    let told = told.map(|entry| (entry.window_read, entry.identity));
+    let window = EntryWindow {
+        class: Some(WindowClass {
+            seen: "Page".to_owned(),
+            real: "Page".to_owned(),
+        }),
+        control_id: 7,
     };
-    let object = ControlIdentity::Msaa {
+    let window = Ok(Some(window));
+    let object = ControlIdentity::Ia2 {
         attributes: Ok(Some(attributes.clone())),
     };
     assert_eq!(
         told.collect::<Vec<_>>(),
-        [
-            (class.clone(), Ok(Some(7)), object),
-            (class, Ok(Some(7)), ControlIdentity::Window),
-        ]
+        [(window.clone(), object), (window, ControlIdentity::Window),]
     );
 }
 

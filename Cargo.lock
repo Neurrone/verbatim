@@ -2003,6 +2003,7 @@ dependencies = [
  "serde_json",
  "verbatim-model",
  "verbatim-protocol",
+ "verbatim-rule-types",
  "workspace-hack",
 ]
 

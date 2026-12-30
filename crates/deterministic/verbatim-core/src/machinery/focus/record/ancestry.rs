@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::iter;
 
 use verbatim_control_protocol as protocol;
+use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::NodeRef;
 
 use super::{Instance, LastSelection, Review};
@@ -12,7 +13,6 @@ use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
 use crate::machinery::control::Reached;
 use crate::machinery::focus::{Subject, WhichControl};
-use crate::machinery::object::Control;
 use crate::machinery::rules::rounds::RuledControl;
 use crate::machinery::tickets::Ticket;
 use crate::objects::behaviours::Through;
@@ -95,7 +95,7 @@ pub(crate) struct AncestryEntry {
 }
 
 /// What was read of the focus, as a report tells it.
-pub(super) fn focus_report(focus: &Control) -> Box<protocol::FocusEntry> {
+pub(super) fn focus_report(focus: &RuledControl) -> Box<protocol::FocusEntry> {
     Box::new(protocol::FocusEntry {
         entry: entry_report(focus),
         value: focus.read.value().map(Option::<&_>::cloned),
@@ -103,22 +103,28 @@ pub(super) fn focus_report(focus: &Control) -> Box<protocol::FocusEntry> {
 }
 
 /// What was read of one control of the ancestry, as a report tells it, a failed
-/// read apart from none. Its program's name is as of the commit.
-pub(super) fn entry_report(entry: &Control) -> protocol::AncestryEntry {
-    let window = entry.read.raw_window();
+/// read apart from none, and what the rules changed of it. Its program's name is as of the commit.
+pub(super) fn entry_report(entry: &RuledControl) -> protocol::AncestryEntry {
+    // Both classes are of the one read, so a window has both or neither.
+    let window_read = |window: &RawWindow| protocol::EntryWindow {
+        class: (window.class.name().zip(entry.class.window_class())).map(|(real, seen)| {
+            protocol::WindowClass {
+                seen: seen.to_owned(),
+                real: real.to_owned(),
+            }
+        }),
+        control_id: window.control_id,
+    };
     protocol::AncestryEntry {
-        api: entry.api(),
         role: entry.read.role().map(Option::<&_>::copied),
         name: entry.read.name().map(Option::<&_>::cloned),
         states: entry.read.states().map(Option::<&_>::copied),
+        description: entry.read.description().map(Option::<&_>::cloned),
+        changed_by: entry.changed_by(),
         window: entry.window().handle,
         served_by: entry.window().process,
         app: entry.app().clone(),
-        window_class: protocol::WindowClass {
-            seen: window.map(|_| entry.class.window_class().map(str::to_owned)),
-            real: window.map(|window| window?.class.name().map(str::to_owned)),
-        },
-        control_id: window.map(|window| Some(window?.control_id)),
+        window_read: (entry.read.raw_window()).map(|window| window.map(window_read)),
         identity: match entry.class.through() {
             Through::Uia(facts) => protocol::ControlIdentity::Uia {
                 automation_id: facts.automation_id().clone(),
@@ -126,7 +132,8 @@ pub(super) fn entry_report(entry: &Control) -> protocol::AncestryEntry {
                 framework: facts.framework().clone(),
                 control_type: entry.read.control_type().map(Option::<&_>::copied),
             },
-            Through::Msaa { .. } | Through::Ia2 => protocol::ControlIdentity::Msaa {
+            Through::Msaa { .. } => protocol::ControlIdentity::Msaa,
+            Through::Ia2 => protocol::ControlIdentity::Ia2 {
                 attributes: entry.read.ia2_attributes().map(Option::<&_>::cloned),
             },
             Through::Window => protocol::ControlIdentity::Window,

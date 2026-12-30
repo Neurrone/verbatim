@@ -12,6 +12,7 @@ use std::num::NonZeroU32;
 use std::ops::Deref;
 use std::sync::Arc;
 
+use verbatim_control_protocol as protocol;
 use verbatim_model::class::NonEmptyString;
 use verbatim_model::{Backend, Role, State, StateSet};
 use verbatim_protocol::peer::batch::Subject;
@@ -87,6 +88,18 @@ impl RuledControl {
         Presented::of(read, text, &self.placed, behaviours, &self.corrections)
     }
 
+    /// What the rules changed of it, in the order applied, as a report tells it: each
+    /// change beside what the application said, which its read alone holds.
+    pub(in crate::machinery) fn changed_by(&self) -> Vec<protocol::ChangedBy> {
+        let changes = self.corrections.0.iter();
+        let told = changes.map(|each| protocol::ChangedBy {
+            module: each.module.clone(),
+            rule: each.rule.clone(),
+            change: each.makes.told_of(&self.control),
+        });
+        told.collect()
+    }
+
     /// Writes the text of the dialog it is, which no rule is judged by.
     pub(in crate::machinery) fn set_text(&mut self, text: Option<String>) {
         self.control.text = text;
@@ -127,6 +140,15 @@ impl TextMade {
         NonEmptyString::new(text).map_or(Self::Nothing, Self::Is)
     }
 
+    /// It as a report tells it.
+    fn told(&self) -> protocol::TextMade {
+        match self {
+            Self::Is(text) => protocol::TextMade::Is(text.clone()),
+            Self::Nothing => protocol::TextMade::Cleared,
+            Self::Tidied(how) => protocol::TextMade::Tidied(*how),
+        }
+    }
+
     /// What `held` becomes, a phrase of Verbatim's own tidied as it is.
     fn make(&self, held: Option<Name>) -> Option<Name> {
         match self {
@@ -161,6 +183,32 @@ impl Corrections {
 }
 
 impl Makes {
+    /// This change of `control`, as a report tells it.
+    fn told_of(&self, control: &Control) -> protocol::PropertyChange {
+        use protocol::PropertyChange;
+        match self {
+            Self::Text(SpokenText::Name, made) => PropertyChange::Name(made.told()),
+            Self::Text(SpokenText::Description, made) => PropertyChange::Description(made.told()),
+            Self::Text(SpokenText::Value, made) => PropertyChange::Value {
+                said: control.read.value().map(Option::<&_>::cloned),
+                made: made.told(),
+            },
+            Self::Role(role) => PropertyChange::Role(*role),
+            Self::State(state, change) => PropertyChange::State(*state, *change),
+            Self::Level(made) => PropertyChange::Level {
+                said: (control.placed.level_read())
+                    .map_or(protocol::LevelSaid::NotAsked, protocol::LevelSaid::Read),
+                made: *made,
+            },
+            Self::NoPosition => PropertyChange::PositionCleared {
+                position_in_set: control.read.position_in_set().map(Option::<&_>::copied),
+                set_size: control.read.set_size().map(Option::<&_>::copied),
+            },
+            Self::Presentation(is) => PropertyChange::Presentation(*is),
+            Self::AnnouncedAsContainer(is) => PropertyChange::AnnouncedAsContainer(*is),
+        }
+    }
+
     fn correct(&self, presented: &mut Presented) {
         let text = |held: Option<&str>, made: &TextMade| {
             let made = made.make(held.map(|text| Name::read(text.to_owned())));

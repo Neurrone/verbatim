@@ -2,15 +2,16 @@
 //! one fact per line.
 
 use verbatim_control::protocol::{
-    AncestryEntry, AskedOf, AskedRequest, CommittedFocus, ControlIdentity, DumpEnd, DumpedNode,
-    FieldRead, Location, QueueReport, TreeDump, TreeNotDumped,
+    AncestryEntry, AskedOf, AskedRequest, ChangedBy, CommittedFocus, ControlIdentity, DumpEnd,
+    DumpedNode, EntryWindow, FieldRead, LevelSaid, Location, PropertyChange, QueueReport, TextMade,
+    TreeDump, TreeNotDumped,
 };
 use verbatim_extension_rules::Fact;
 use verbatim_model::property::Attribute;
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
 use verbatim_protocol::peer::{AppName, NodeApi, NotRead, ServedBy};
-use verbatim_rule_types::{ControlType, FurtherName, Text};
+use verbatim_rule_types::{Change, ControlType, FurtherName, Text};
 
 use crate::{program_text, timestamp};
 
@@ -38,34 +39,58 @@ pub(crate) fn focus_lines(focus: &CommittedFocus) -> Vec<String> {
 
 /// What a rule can name of `entry`, a fact a line, as the line of a rule's match
 /// that is true of it. One with nothing to match, or not read, is a comment that
-/// says so, so that all of them can be copied together. `value` is the focus's
-/// alone.
+/// says so, so that all of them can be copied together. After a property, what the
+/// rules changed of it is a comment too; after the last, what they changed of one that
+/// has no line. `value` is the focus's alone.
 fn fact_lines(entry: &AncestryEntry, value: Option<&FieldRead<String>>) -> Vec<String> {
     let text = |fact: Fact, read: &FieldRead<String>| {
         fact_line(fact, read, |text| format!(" = {}", quoted(text)))
     };
-    let mut lines = vec![
-        fact_line(Fact::Role, &entry.role, |role| {
-            format!(" = {}", quoted(&role.name()))
-        }),
-        text(Fact::Text(Text::Name), &entry.name),
-    ];
-    lines.extend(value.map(|value| text(Fact::Text(Text::Value), value)));
+    let changes = entry.changed_by.iter();
+    let mut changes: Vec<_> = changes.map(|each| change_line(entry, each)).collect();
+    let mut lines = Vec::new();
+    let mut property = |fact: Fact, line: String| {
+        lines.push(line);
+        let of_it = changes.extract_if(.., |(property, _)| *property == fact.name());
+        lines.extend(of_it.map(|(_, line)| line));
+    };
+    let role = fact_line(Fact::Role, &entry.role, |role| {
+        format!(" = {}", quoted(&role.name()))
+    });
+    property(Fact::Role, role);
+    let name = Fact::Text(Text::Name);
+    property(name, text(name, &entry.name));
+    if let Some(value) = value {
+        let fact = Fact::Text(Text::Value);
+        property(fact, text(fact, value));
+    }
     let states = entry
         .states
         .map(|states| states.filter(|it| *it != StateSet::new()));
-    lines.push(fact_line(Fact::States, &states, |states| {
+    let states = fact_line(Fact::States, &states, |states| {
         let names: Vec<_> = states.iter().map(|state| quoted(&state.name())).collect();
         match &names[..] {
             [one] => format!(" = {one}"),
             all => format!(".all-of = [{}]", all.join(", ")),
         }
-    }));
+    });
+    property(Fact::States, states);
+    let description = Fact::Text(Text::Description);
+    property(description, text(description, &entry.description));
+    lines.extend(changes.into_iter().map(|(_, line)| line));
+    let window = |fact: Fact, told: fn(&EntryWindow) -> Option<String>| {
+        let read = (entry.window_read.as_ref()).map(|window| window.as_ref().and_then(told));
+        fact_line(fact, &read.map_err(|why| *why), |told| format!(" = {told}"))
+    };
     let control_id = Fact::Further(FurtherName::WindowControlId);
     lines.extend([
-        text(Fact::WindowClass, &entry.window_class.seen),
-        text(Fact::RawWindowClass, &entry.window_class.real),
-        fact_line(control_id, &entry.control_id, |id| format!(" = {id}")),
+        window(Fact::WindowClass, |window| {
+            window.class.as_ref().map(|class| quoted(&class.seen))
+        }),
+        window(Fact::RawWindowClass, |window| {
+            window.class.as_ref().map(|class| quoted(&class.real))
+        }),
+        window(control_id, |window| Some(window.control_id.to_string())),
     ]);
     match &entry.identity {
         ControlIdentity::Uia {
@@ -79,7 +104,8 @@ fn fact_lines(entry: &AncestryEntry, value: Option<&FieldRead<String>>) -> Vec<S
             text(Fact::Text(Text::Framework), framework),
             control_type_line(control_type),
         ]),
-        ControlIdentity::Msaa { attributes } => match attributes {
+        ControlIdentity::Msaa => lines.push(format!("# {}: none", Fact::Attributes.name())),
+        ControlIdentity::Ia2 { attributes } => match attributes {
             Ok(Some(attributes)) if !attributes.0.is_empty() => {
                 let each = attributes.0.iter();
                 lines.extend(each.map(|(name, held)| attribute_line(name, held)));
@@ -94,6 +120,78 @@ fn fact_lines(entry: &AncestryEntry, value: Option<&FieldRead<String>>) -> Vec<S
         ControlIdentity::Window => {}
     }
     lines
+}
+
+/// The property that a rule changed of `entry`, by its name in a rule file, and the line
+/// that says what the rule made of it, which rule that was, and what the application had
+/// said, where it says such a thing.
+fn change_line(entry: &AncestryEntry, changed: &ChangedBy) -> (&'static str, String) {
+    let text = |read: &FieldRead<String>| said(read, |text| quoted(text));
+    let states = |states: &StateSet| {
+        let names: Vec<_> = states.iter().map(State::name).collect();
+        if names.is_empty() {
+            "none".to_owned()
+        } else {
+            names.join(", ")
+        }
+    };
+    let number = |read: &FieldRead<u32>| said(read, u32::to_string);
+    let set = |to: &dyn std::fmt::Display| format!("{to}, set");
+    let made = |made: &TextMade| match made {
+        TextMade::Is(text) => set(&quoted(text.as_str())),
+        TextMade::Cleared => "cleared".to_owned(),
+        TextMade::Tidied(how) => format!("{}, applied", how.name()),
+    };
+    let (property, did, raw) = match &changed.change {
+        PropertyChange::Name(to) => ("name", made(to), Some(text(&entry.name))),
+        PropertyChange::Description(to) => {
+            ("description", made(to), Some(text(&entry.description)))
+        }
+        PropertyChange::Value { said, made: to } => ("value", made(to), Some(text(said))),
+        PropertyChange::Role(to) => {
+            let raw = said(&entry.role, |role| role.name());
+            ("role", set(&to.name()), Some(raw))
+        }
+        PropertyChange::State(state, change) => {
+            let did = match change {
+                Change::Add => "added",
+                Change::Remove => "removed",
+            };
+            let did = format!("{}, {did}", state.name());
+            ("states", did, Some(said(&entry.states, states)))
+        }
+        PropertyChange::Level { said, made } => {
+            let raw = match said {
+                LevelSaid::NotAsked => "not asked of an ancestor".to_owned(),
+                LevelSaid::Read(read) => number(read),
+            };
+            ("level", set(made), Some(raw))
+        }
+        PropertyChange::PositionCleared {
+            position_in_set,
+            set_size,
+        } => {
+            let raw = format!("{} of {}", number(position_in_set), number(set_size));
+            ("position", "cleared".to_owned(), Some(raw))
+        }
+        PropertyChange::Presentation(to) => ("presentation", set(&to.name()), None),
+        PropertyChange::AnnouncedAsContainer(to) => ("announced-as-container", set(to), None),
+    };
+    let (module, rule) = (changed.module.as_str(), changed.rule.as_str());
+    let raw = raw.map_or_else(String::new, |raw| format!(", raw: {raw}"));
+    (
+        property,
+        format!("# {property}: {did} by {module}/{rule}{raw}"),
+    )
+}
+
+/// What a read answered, in the words of a line about a change.
+fn said<T>(read: &FieldRead<T>, written: impl FnOnce(&T) -> String) -> String {
+    match read {
+        Ok(Some(value)) => written(value),
+        Ok(None) => "none".to_owned(),
+        Err(why) => format!("not read, {why:?}"),
+    }
 }
 
 /// The line of `fact`, with what `written` makes of its value after its name.
@@ -163,7 +261,7 @@ fn entry_text(entry: &AncestryEntry) -> String {
     };
     format!(
         "{}, window {} of {served} ({app})",
-        api_text(entry.api),
+        api_text(entry.api()),
         entry.window.get()
     )
 }
@@ -331,7 +429,7 @@ mod tests {
     use verbatim_protocol::peer::{
         AppFailure, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Unanswered,
     };
-    use verbatim_rule_types::Origin;
+    use verbatim_rule_types::{ModuleName, Origin, Presentation, RuleId, Transform};
 
     use super::*;
 
@@ -356,22 +454,25 @@ mod tests {
 
     /// An entry named `name` and told apart by `identity`, in window 9 of
     /// [`RUN`].
-    fn entry(api: NodeApi, name: &str, identity: ControlIdentity) -> AncestryEntry {
+    fn entry(name: &str, identity: ControlIdentity) -> AncestryEntry {
         AncestryEntry {
-            api,
             role: Ok(Some(Role::Button)),
             name: Ok(Some(name.to_owned())),
             states: Ok(Some(
                 StateSet::new().with(State::Focused).with(State::Focusable),
             )),
+            description: Ok(None),
+            changed_by: Vec::new(),
             window: WindowHandle::of::<9>(),
             served_by: ServedBy::Process(ProcessKey::Run(RUN)),
             app: AppName::of("explorer"),
-            window_class: WindowClass {
-                seen: Ok(Some("Edit".to_owned())),
-                real: Ok(Some("TEdit".to_owned())),
-            },
-            control_id: Ok(Some(-3)),
+            window_read: Ok(Some(EntryWindow {
+                class: Some(WindowClass {
+                    seen: "Edit".to_owned(),
+                    real: "TEdit".to_owned(),
+                }),
+                control_id: -3,
+            })),
             identity,
         }
     }
@@ -384,7 +485,6 @@ mod tests {
         let ancestry = FocusAncestry {
             focus: Box::new(FocusEntry {
                 entry: entry(
-                    NodeApi::Uia,
                     "a \"b\"\nc:\\d\u{7f}",
                     ControlIdentity::Uia {
                         automation_id: Ok(Some(String::new())),
@@ -396,9 +496,8 @@ mod tests {
                 value: Err(AppFailure::TimedOut),
             }),
             ancestors: vec![entry(
-                NodeApi::Ia2,
                 "doc",
-                ControlIdentity::Msaa {
+                ControlIdentity::Ia2 {
                     attributes: Ok(Some(Attributes(
                         [
                             ("a b".to_owned(), Attribute::Text("c".to_owned())),
@@ -422,6 +521,7 @@ mod tests {
             r#"name = "a \"b\"\u000Ac:\\d\u007F""#,
             "# value: not read, TimedOut",
             r#"states.all-of = ["focused", "focusable"]"#,
+            "# description: none",
             r#"window-class = "Edit""#,
             r#"raw-window-class = "TEdit""#,
             "window-control-id = -3",
@@ -434,6 +534,7 @@ mod tests {
             r#"role = "button""#,
             r#"name = "doc""#,
             r#"states.all-of = ["focused", "focusable"]"#,
+            "# description: none",
             r#"window-class = "Edit""#,
             r#"raw-window-class = "TEdit""#,
             "window-control-id = -3",
@@ -454,6 +555,113 @@ mod tests {
             );
             load(&rule, Origin::BuiltIn, &Supported::whole_format()).expect("a rule");
         }
+    }
+
+    /// What the rules changed is said after the property it is of, in the order applied,
+    /// or after them all for one that has no line; each says the rule and what the
+    /// application had said.
+    #[test]
+    fn what_a_rule_changed_is_said_after_its_property() {
+        let by = |rule: &str, change| ChangedBy {
+            module: ModuleName::new("notepad").expect("a module's name"),
+            rule: RuleId::new(rule.to_owned()).expect("a rule's name"),
+            change,
+        };
+        let is = |text: &str| TextMade::Is(text.to_owned().try_into().expect("a text"));
+        let value = || Ok(Some("5".to_owned()));
+        let level = |said| PropertyChange::Level {
+            said,
+            made: std::num::NonZeroU32::new(3).expect("a level"),
+        };
+        let mut focus = entry("&a", ControlIdentity::Msaa);
+        focus.changed_by = vec![
+            by("one", level(LevelSaid::Read(Ok(None)))),
+            by("one", PropertyChange::Name(is("&b"))),
+            by("one", PropertyChange::Description(is("c"))),
+            by("one", PropertyChange::Role(Role::EditableText)),
+            by("one", PropertyChange::State(State::Focused, Change::Remove)),
+            by(
+                "one",
+                PropertyChange::Value {
+                    said: value(),
+                    made: TextMade::Cleared,
+                },
+            ),
+            by(
+                "two",
+                PropertyChange::Name(TextMade::Tidied(Transform::StripAmpersand)),
+            ),
+            by("two", PropertyChange::State(State::Checked, Change::Add)),
+        ];
+        let mut above = entry("d", ControlIdentity::Window);
+        above.role = Err(AppFailure::TimedOut);
+        above.changed_by = vec![
+            by(
+                "one",
+                PropertyChange::Value {
+                    said: value(),
+                    made: is("6"),
+                },
+            ),
+            by("one", PropertyChange::Role(Role::Button)),
+            by("one", PropertyChange::Presentation(Presentation::Layout)),
+            by("one", level(LevelSaid::NotAsked)),
+            by("one", PropertyChange::AnnouncedAsContainer(false)),
+            by(
+                "one",
+                PropertyChange::PositionCleared {
+                    position_in_set: Ok(Some(2)),
+                    set_size: Ok(Some(5)),
+                },
+            ),
+        ];
+        let focus = focus_lines(&CommittedFocus::Live {
+            commit: 3,
+            ancestry: FocusAncestry {
+                focus: Box::new(FocusEntry {
+                    entry: focus,
+                    value: value(),
+                }),
+                ancestors: vec![above],
+            },
+        });
+        let program = "window 9 of program pid 40 created at 133000000000000001 (explorer)";
+        let expected = [
+            "commit 3, live",
+            &format!("focus: MSAA, {program}"),
+            r#"role = "button""#,
+            r"# role: editable-text, set by notepad/one, raw: button",
+            r#"name = "&a""#,
+            r#"# name: "&b", set by notepad/one, raw: "&a""#,
+            r#"# name: strip-ampersand, applied by notepad/two, raw: "&a""#,
+            r#"value = "5""#,
+            r#"# value: cleared by notepad/one, raw: "5""#,
+            r#"states.all-of = ["focused", "focusable"]"#,
+            "# states: focused, removed by notepad/one, raw: focused, focusable",
+            "# states: checked, added by notepad/two, raw: focused, focusable",
+            "# description: none",
+            r#"# description: "c", set by notepad/one, raw: none"#,
+            "# level: 3, set by notepad/one, raw: none",
+            r#"window-class = "Edit""#,
+            r#"raw-window-class = "TEdit""#,
+            "window-control-id = -3",
+            "# attributes: none",
+            &format!("ancestor: window, {program}"),
+            "# role: not read, TimedOut",
+            "# role: button, set by notepad/one, raw: not read, TimedOut",
+            r#"name = "d""#,
+            r#"states.all-of = ["focused", "focusable"]"#,
+            "# description: none",
+            r#"# value: "6", set by notepad/one, raw: "5""#,
+            "# presentation: layout, set by notepad/one",
+            "# level: 3, set by notepad/one, raw: not asked of an ancestor",
+            "# announced-as-container: false, set by notepad/one",
+            "# position: cleared by notepad/one, raw: 2 of 5",
+            r#"window-class = "Edit""#,
+            r#"raw-window-class = "TEdit""#,
+            "window-control-id = -3",
+        ];
+        assert_eq!(focus, expected);
     }
 
     /// The queue prints each pending entry, the request the front awaits

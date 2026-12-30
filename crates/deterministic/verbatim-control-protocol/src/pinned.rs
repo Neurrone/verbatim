@@ -15,21 +15,22 @@
 //!
 //! [`pin`] also takes each `null` out in turn, which must be refused.
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use verbatim_model::property::{Attribute, Attributes};
-use verbatim_model::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
+use verbatim_model::{CellPosition, Pid, Rect, Role, State, StateSet, TableCounts, WindowHandle};
 use verbatim_protocol::peer::batch::StepRefusal;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::walk_answers::{PauseWhy, StopWhy};
 use verbatim_protocol::peer::{
-    AppFailure, AppName, Failure, Id, Keeper, NoAnswer, NodeApi, NotRead, PeerGeneration,
-    ProcessKey, RequestNumber, ServedBy, StepFailed, Unanswered, WorkerId,
+    AppFailure, AppName, Failure, Id, Keeper, NoAnswer, NotRead, PeerGeneration, ProcessKey,
+    RequestNumber, ServedBy, StepFailed, Unanswered, WorkerId,
 };
+use verbatim_rule_types::{Change, ModuleName, Presentation, RuleId, Transform};
 
 use super::*;
 
@@ -648,18 +649,25 @@ fn every_committed_focus_is_pinned() {
     let ancestry = || FocusAncestry {
         focus: Box::new(FocusEntry {
             entry: AncestryEntry {
-                api: NodeApi::Uia,
                 role: Ok(Some(Role::Button)),
                 name: Ok(Some("OK".into())),
                 states: Ok(Some(StateSet::default())),
+                description: Ok(Some("more".into())),
+                changed_by: vec![ChangedBy {
+                    module: ModuleName::new("notepad").expect("a module's name"),
+                    rule: RuleId::new("is-edit".into()).expect("a rule's name"),
+                    change: PropertyChange::Role(Role::EditableText),
+                }],
                 window: WindowHandle::of::<3>(),
                 served_by: ServedBy::Process(ProcessKey::Run(run())),
                 app: AppName::of("notepad"),
-                window_class: WindowClass {
-                    seen: Ok(Some("Edit".into())),
-                    real: Ok(Some("TEdit".into())),
-                },
-                control_id: Ok(Some(-3)),
+                window_read: Ok(Some(EntryWindow {
+                    class: Some(WindowClass {
+                        seen: "Edit".into(),
+                        real: "TEdit".into(),
+                    }),
+                    control_id: -3,
+                })),
                 identity: ControlIdentity::Uia {
                     automation_id: Ok(Some("15".into())),
                     class_name: Ok(Some(String::new())),
@@ -670,22 +678,22 @@ fn every_committed_focus_is_pinned() {
             value: Ok(Some("on".into())),
         }),
         ancestors: vec![AncestryEntry {
-            api: NodeApi::Window,
             role: Err(AppFailure::TimedOut),
             name: Ok(None),
             states: Ok(None),
+            description: Err(AppFailure::Unreadable),
+            changed_by: Vec::new(),
             window: WindowHandle::of::<2>(),
             served_by: ServedBy::Plain,
             app: AppName::NotRead,
-            window_class: WindowClass {
-                seen: Ok(None),
-                real: Ok(None),
-            },
-            control_id: Ok(None),
+            window_read: Ok(Some(EntryWindow {
+                class: None,
+                control_id: 0,
+            })),
             identity: ControlIdentity::Window,
         }],
     };
-    let pinned_ancestry = r#"{"focus":{"api":"Uia","role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"window":3,"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"app":{"Read":"notepad"},"window_class":{"seen":{"Ok":"Edit"},"real":{"Ok":"TEdit"}},"control_id":{"Ok":-3},"identity":{"Uia":{"automation_id":{"Ok":"15"},"class_name":{"Ok":""},"framework":{"Err":"TimedOut"},"control_type":{"Ok":50004}}},"value":{"Ok":"on"}},"ancestors":[{"api":"Window","role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"window":2,"served_by":"Plain","app":"NotRead","window_class":{"seen":{"Ok":null},"real":{"Ok":null}},"control_id":{"Ok":null},"identity":"Window"}]}"#;
+    let pinned_ancestry = r#"{"focus":{"role":{"Ok":"Button"},"name":{"Ok":"OK"},"states":{"Ok":0},"description":{"Ok":"more"},"changed_by":[{"module":"notepad","rule":"is-edit","change":{"Role":"EditableText"}}],"window":3,"served_by":{"Process":{"Run":{"pid":40,"created":133000000000000001}}},"app":{"Read":"notepad"},"window_read":{"Ok":{"class":{"seen":"Edit","real":"TEdit"},"control_id":-3}},"identity":{"Uia":{"automation_id":{"Ok":"15"},"class_name":{"Ok":""},"framework":{"Err":"TimedOut"},"control_type":{"Ok":50004}}},"value":{"Ok":"on"}},"ancestors":[{"role":{"Err":"TimedOut"},"name":{"Ok":null},"states":{"Ok":null},"description":{"Err":"Unreadable"},"changed_by":[],"window":2,"served_by":"Plain","app":"NotRead","window_read":{"Ok":{"class":null,"control_id":0}},"identity":"Window"}]}"#;
     pinned!(CommittedFocus:
         CommittedFocus::None => [CommittedFocus::None => r#""None""#],
         CommittedFocus::Live { .. } => [
@@ -714,17 +722,67 @@ fn every_committed_focus_is_pinned() {
                 control_type: Ok(None),
             } => r#"{"Uia":{"automation_id":{"Ok":null},"class_name":{"Ok":null},"framework":{"Ok":null},"control_type":{"Ok":null}}}"#,
         ],
-        ControlIdentity::Msaa { .. } => [
-            ControlIdentity::Msaa { attributes: Ok(Some(attributes)) }
-                => r#"{"Msaa":{"attributes":{"Ok":{"formula":{"Parts":{"a":"b"}},"tag":{"Text":"p"}}}}}"#,
+        ControlIdentity::Msaa => [ControlIdentity::Msaa => r#""Msaa""#],
+        ControlIdentity::Ia2 { .. } => [
+            ControlIdentity::Ia2 { attributes: Ok(Some(attributes)) }
+                => r#"{"Ia2":{"attributes":{"Ok":{"formula":{"Parts":{"a":"b"}},"tag":{"Text":"p"}}}}}"#,
         ],
         ControlIdentity::Window => [ControlIdentity::Window => r#""Window""#],
     );
-    pinned!(NodeApi:
-        NodeApi::Uia => [NodeApi::Uia => r#""Uia""#],
-        NodeApi::Msaa => [NodeApi::Msaa => r#""Msaa""#],
-        NodeApi::Ia2 => [NodeApi::Ia2 => r#""Ia2""#],
-        NodeApi::Window => [NodeApi::Window => r#""Window""#],
+}
+
+/// Each change that a rule can make, with what the application had said of a property
+/// that not every entry has a field for.
+#[test]
+fn every_change_of_a_rule_is_pinned() {
+    let made = NonZeroU32::new(3).expect("a level");
+    pinned!(PropertyChange:
+        PropertyChange::Name(_) => [
+            PropertyChange::Name(TextMade::Cleared) => r#"{"Name":"Cleared"}"#,
+        ],
+        PropertyChange::Description(_) => [
+            PropertyChange::Description(TextMade::Cleared) => r#"{"Description":"Cleared"}"#,
+        ],
+        PropertyChange::Value { .. } => [
+            PropertyChange::Value { said: Ok(Some("5".into())), made: TextMade::Cleared }
+                => r#"{"Value":{"said":{"Ok":"5"},"made":"Cleared"}}"#,
+        ],
+        PropertyChange::Role(_) => [
+            PropertyChange::Role(Role::Button) => r#"{"Role":"Button"}"#,
+        ],
+        PropertyChange::State(..) => [
+            PropertyChange::State(State::Checked, Change::Add) => r#"{"State":["Checked","Add"]}"#,
+            PropertyChange::State(State::Checked, Change::Remove)
+                => r#"{"State":["Checked","Remove"]}"#,
+        ],
+        PropertyChange::Level { .. } => [
+            PropertyChange::Level { said: LevelSaid::NotAsked, made }
+                => r#"{"Level":{"said":"NotAsked","made":3}}"#,
+            PropertyChange::Level { said: LevelSaid::Read(Ok(None)), made }
+                => r#"{"Level":{"said":{"Read":{"Ok":null}},"made":3}}"#,
+        ],
+        PropertyChange::PositionCleared { .. } => [
+            PropertyChange::PositionCleared {
+                position_in_set: Ok(Some(2)),
+                set_size: Err(AppFailure::TimedOut),
+            } => r#"{"PositionCleared":{"position_in_set":{"Ok":2},"set_size":{"Err":"TimedOut"}}}"#,
+        ],
+        PropertyChange::Presentation(_) => [
+            PropertyChange::Presentation(Presentation::Layout) => r#"{"Presentation":"Layout"}"#,
+            PropertyChange::Presentation(Presentation::Content) => r#"{"Presentation":"Content"}"#,
+        ],
+        PropertyChange::AnnouncedAsContainer(_) => [
+            PropertyChange::AnnouncedAsContainer(false) => r#"{"AnnouncedAsContainer":false}"#,
+        ],
+    );
+    pinned!(TextMade:
+        TextMade::Is(_) => [
+            TextMade::Is("a".to_owned().try_into().expect("a text")) => r#"{"Is":"a"}"#,
+        ],
+        TextMade::Cleared => [TextMade::Cleared => r#""Cleared""#],
+        TextMade::Tidied(_) => [
+            TextMade::Tidied(Transform::StripAmpersand) => r#"{"Tidied":"StripAmpersand"}"#,
+        ],
     );
 }
 
