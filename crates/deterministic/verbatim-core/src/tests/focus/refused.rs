@@ -24,6 +24,8 @@ use crate::tests::inputs::{
 };
 use crate::tests::msaa::candidate;
 use crate::tests::rig::{Did, Rig};
+use crate::tests::rules::begin_module;
+use crate::tests::rules::controls::{content, module_with, of_class};
 
 /// The request unanswered, the element's read failed, or the read of whether its
 /// text can be selected failed, for which NVDA makes no object
@@ -339,6 +341,50 @@ fn a_slow_msaa_focus_gives_way_as_its_object_is_read() {
     let gives_way = ["ask Listener Read Ancestors", "cancel 40 Withdrawn"];
     assert_eq!(rig.pass(CHECK), gives_way);
     rig.decided();
+}
+
+/// So does it while the rules ask of it, or of what is above it, just before its commit.
+#[test]
+fn a_focus_whose_rules_are_slow_gives_way_to_a_newer_one() {
+    let corrects = "set.name = \"Ruled\"";
+    let silent = "[[event-rules]]\nid = \"silent\"\nbackend = \"uia\"\n\
+                  [event-rules.match]\nkind = \"focus\"\nuia-class-name = \"Key\"\n\
+                  previous.missing = false\n[event-rules.action]\nevent = \"silent\"\n";
+    let on = |class| format!("uia-class-name = \"{class}\"\nprevious.missing = false");
+    let (focus, above) = (on("Key"), on("Row"));
+    let modules = [
+        (
+            module_with("uia", &[(&focus, corrects)], ""),
+            "ask 40 PathFrom",
+        ),
+        (
+            module_with("uia", &[(&above, corrects)], ""),
+            "ask 40 Ancestors",
+        ),
+        (module_with("uia", &[], silent), "ask 40 PathFrom"),
+    ];
+    for (module, asks) in modules {
+        let mut rig = in_window_1();
+        begin_module(&mut rig, module.expect("rules that load"));
+        let told = rig.heard(told_in(4, 4));
+        assert_eq!(told, ["ask Listener Read Ancestors"]);
+        let read = Done::Read(of_class(4, "Key"));
+        let above = walk(vec![content(5, "Row")], ReaderCrossingWalkEnd::Exhausted);
+        let heard = answered([read, above].map(StepOutcome::Done));
+        assert_eq!(rig.answer(Peer::Listener, heard), ["ask 40 Read"]);
+        assert_eq!(finds(&mut rig, 4, 4), [asks]);
+        rig.decided();
+        rig.pass(PUMP_MAX_DELAY).nothing();
+        rig.heard(told_in(1, 1)).nothing();
+        let gives_way = ["ask Listener Read Ancestors", "cancel 40 Withdrawn"];
+        assert_eq!(rig.pass(CHECK), gives_way, "{asks}");
+        let logged = rig.decided();
+        assert_eq!(
+            logged.last().map(String::as_str),
+            Some("gave up focus after waiting: GaveUp(Unanswered(Left))"),
+            "{logged:?}"
+        );
+    }
 }
 
 /// A focus whose keyboard focus read had no answer is not known to lack
