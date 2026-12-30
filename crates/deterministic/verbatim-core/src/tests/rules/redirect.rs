@@ -3,8 +3,9 @@
 use super::super::dialogs::one_text;
 use super::super::{AppOutpost, OTHER, startup};
 use super::around::{bare, children, failed, near, path, paused};
+use super::controls::module_with;
 use super::object::{of_focus, read_again_by, tried};
-use super::turn::{heard_by, moves, of_app};
+use super::turn::{heard_by, moves, moves_by, of_app, on_focus};
 use super::*;
 use crate::machinery::reducer::CHECK;
 use verbatim_model::property::PropertyId;
@@ -49,7 +50,8 @@ fn item_read_in(process: ServedBy) -> [StepOutcome; 2] {
         }
     });
     let item = called(role(item, Role::ListItem), "Red");
-    let list = called(role(msaa::ancestor(21, 9, false), Role::List), "Rows");
+    let list = of_app(msaa::object(21, msaa::client(0), false));
+    let list = called(role(list, Role::List), "Rows");
     let above = inputs::walk(vec![list], ReaderCrossingWalkEnd::Exhausted);
     [inputs::committed_read(item), above].map(StepOutcome::Done)
 }
@@ -102,6 +104,53 @@ fn a_silence_is_of_the_control_that_gets_the_focus() {
         assert_eq!(did.contains("say Red"), is_said, "{role}: {did}");
         assert!(did.contains("say Rows"), "{role}: {did}");
         let _ = rig.decided();
+    }
+}
+
+/// What is said where the list gives its focus to its item by the event rules
+/// `on_event`, and `on_control` correct the controls.
+fn corrected_after(on_event: &[(&str, &str)], on_control: &[(&str, &str)]) -> String {
+    let mut module = on_focus(EventKind::MsaaFocus, on_event);
+    let corrects = module_with("msaa", on_control, "").expect("rules that load");
+    module.control_rules = corrects.control_rules;
+    let (mut rig, did) = moves_by(EventKind::MsaaFocus, Role::List, module);
+    assert_eq!(did, ASKED);
+    let did = rig.answer(APP, inputs::answered(item_is_active())).all();
+    assert_eq!(did, READ_TARGET);
+    let did = rig.answer(APP, inputs::answered(item_read())).all();
+    assert_eq!(rig.decided().first().map(String::as_str), Some(REDIRECTED));
+    let said = did.iter().filter(|line| line.starts_with("say "));
+    said.map(String::as_str).collect::<Vec<_>>().join("; ")
+}
+
+const RED_IS_BLUE: (&str, &str) = ("name = \"Red\"", "set.name = \"Blue\"");
+
+/// The control that gets the focus, and what is entered above it, are said as the rules
+/// on controls correct them.
+#[test]
+fn the_control_that_gets_the_focus_is_said_as_corrected() {
+    let rows = ("name = \"Rows\"", "set.name = \"Lines\"");
+    let said = corrected_after(&[TO_ACTIVE], &[RED_IS_BLUE, rows]);
+    assert!(
+        said.contains("say Lines") && said.contains("say Blue"),
+        "{said}"
+    );
+    assert!(!said.contains("Rows") && !said.contains("Red"), "{said}");
+}
+
+/// A rule on a control and one on its event see what the application said of the control
+/// that gets the focus, not what another rule makes of it.
+#[test]
+fn a_rule_sees_the_raw_facts_of_the_control_that_gets_the_focus() {
+    let of_blue = ("name = \"Blue\"", "set.name = \"Green\"");
+    for (silent, is_said) in [("name = \"Red\"", false), ("name = \"Blue\"", true)] {
+        let on_event = [TO_ACTIVE, ("silent", silent)];
+        let said = corrected_after(&on_event, &[RED_IS_BLUE, of_blue]);
+        assert!(
+            said.contains("say Rows") && !said.contains("Green"),
+            "{said}"
+        );
+        assert_eq!(said.contains("say Blue"), is_said, "{silent}: {said}");
     }
 }
 

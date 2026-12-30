@@ -448,7 +448,7 @@ pub(super) fn of_app(read: NodeRead) -> NodeRead {
 
 /// The rules on an MSAA event of the kind `kind` alone, each what it does to one that
 /// its match says, with the rig's own on windows.
-fn on_focus(kind: EventKind, rules: &[(&str, &str)]) -> Module {
+pub(super) fn on_focus(kind: EventKind, rules: &[(&str, &str)]) -> Module {
     let kind = match kind {
         EventKind::Foreground => "foreground",
         EventKind::MenuStart | EventKind::PopupStart => "menu-start",
@@ -470,8 +470,13 @@ fn on_focus(kind: EventKind, rules: &[(&str, &str)]) -> Module {
 /// All that Core does once an event of `kind` on the client object of window 9, of
 /// `role`, has its object committed below a group named "Format", by the rules `rules`.
 pub(super) fn moves(kind: EventKind, role: Role, rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
+    moves_by(kind, role, on_focus(kind, rules))
+}
+
+/// The same by the rules of `module`.
+pub(super) fn moves_by(kind: EventKind, role: Role, module: Module) -> (Rig, Vec<String>) {
     let mut rig = Rig::listening_with(&[APP]);
-    let rules = begin_module(&mut rig, on_focus(kind, rules));
+    let rules = begin_module(&mut rig, module);
     rig.decided();
     let ids = msaa::client(0);
     let tell = Box::new(win(kind, ids));

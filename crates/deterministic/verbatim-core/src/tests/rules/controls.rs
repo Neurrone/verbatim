@@ -33,7 +33,11 @@ fn module(rules: &[(&str, &str)]) -> Result<Module, String> {
 }
 
 /// The same of rules on what is read through `backend`, with the text `more` after them.
-fn module_with(backend: &str, rules: &[(&str, &str)], more: &str) -> Result<Module, String> {
+pub(super) fn module_with(
+    backend: &str,
+    rules: &[(&str, &str)],
+    more: &str,
+) -> Result<Module, String> {
     let rules = rules.iter().enumerate().map(|(at, (matched, does))| {
         format!(
             "[[control-rules]]\nid = \"rule-{at}\"\nbackend = \"{backend}\"\n\
