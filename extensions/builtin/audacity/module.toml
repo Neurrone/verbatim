@@ -1,0 +1,13 @@
+# Audacity. Line numbers are of nvda/source/appModules.
+
+applications = ["audacity"]
+
+# audacity.py 12 to 19. You hear "Play", not "ampersand Play".
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "button-names-without-ampersands"
+[control-rules.match]
+window-class = "Button"
+not.role = ["menu-bar", "menu-item", "menu"]
+[control-rules.action]
+transform.name = "strip-ampersand"

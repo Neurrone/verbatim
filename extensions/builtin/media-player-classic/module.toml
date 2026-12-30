@@ -1,0 +1,13 @@
+# Media Player Classic. Line numbers are of nvda/source/appModules.
+
+applications = ["mplayerc", "mpc-hc", "mpc-hc64"]
+
+# mplayerc.py 12 to 14. Heard: the status line, by Report status bar, which looks at corrected roles.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "status-line-is-a-status-bar"
+[control-rules.match]
+window-class = "#32770"
+window-control-id = 10021
+[control-rules.action]
+set.role = "status-bar"

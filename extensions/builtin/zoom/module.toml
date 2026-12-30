@@ -1,0 +1,13 @@
+# Zoom. Line numbers are of nvda/source/appModules.
+
+applications = ["zoom"]
+
+# zoom.py 11 to 16. Heard: chat messages while the meeting is in front.
+# Unverified: the program is not installed where this was written.
+[[event-rules]]
+id = "chat-alerts-are-spoken"
+[event-rules.match]
+kind = "alert"
+window-class = "zoom_acc_notify_wnd"
+[event-rules.action]
+event = "allow-any-source"

@@ -1,0 +1,22 @@
+# ESET's window. Line numbers are of nvda/source/appModules.
+
+applications = ["egui"]
+
+# egui.py 13. Its controls are announced although they do not say that they are focused.
+# Unverified: the program is not installed where this was written.
+[[event-rules]]
+id = "focus-is-trusted"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+[event-rules.action]
+event = "trust-focus"
+
+# egui.py 12. ESET's descriptions are not spoken.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "no-descriptions"
+[control-rules.match]
+not.description.blank = true
+[control-rules.action]
+clear = "description"

@@ -1,0 +1,35 @@
+# LibreOffice. Its process is soffice.bin; the ending is left out, as .exe is. Line numbers are of nvda/source/appModules.
+
+applications = ["soffice"]
+
+# soffice.py 281 to 285, 590 to 595. Heard: no "multi line" and "editable" in each cell.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "cell-states"
+backend = "msaa"
+[control-rules.match]
+window-class = ["SALTMPSUBFRAME", "SALSUBFRAME", "SALFRAME"]
+role = "cell"
+[control-rules.action]
+remove-states = ["multiline", "editable"]
+
+# soffice.py 405 to 409, 607, 608. Heard: a paragraph's text, without its value and description.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "paragraph-says-only-its-text"
+backend = "msaa"
+[control-rules.match]
+window-class = ["SALTMPSUBFRAME", "SALSUBFRAME", "SALFRAME"]
+role = ["block-quote", "paragraph"]
+[control-rules.action]
+clear = ["value", "description"]
+
+# soffice.py 610 to 619. Heard: a document without its description.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "document-has-no-description"
+[control-rules.match]
+window-class = ["SALTMPSUBFRAME", "SALFRAME"]
+role = ["document", "text-frame"]
+[control-rules.action]
+clear = "description"

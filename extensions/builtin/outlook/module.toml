@@ -12,6 +12,15 @@ application-version.at-least = "16"
 [window-rules.action]
 read-with = "uia"
 
+# outlook.py 182, 183. Heard: the calendar as the rules and hooks below expect it.
+# Unverified: Office is not installed where this was written.
+[[window-rules]]
+id = "calendar-through-msaa"
+[window-rules.match]
+raw-window-class = ["WeekViewWnd", "DayViewWnd"]
+[window-rules.action]
+read-with = "msaa"
+
 # outlook.py 788 to 791. Every day of the date picker reached is said, though all have the same ids.
 # Unverified: Office is not installed where this was written.
 [[event-rules]]
@@ -37,3 +46,136 @@ any-of = [
 ]
 [event-rules.action]
 event = "allow-repeat"
+
+# outlook.py 125 to 129. Heard: the day reached in the date picker.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "date-picker-window-is-heard"
+[event-rules.match]
+kind = "focus"
+window-class = "rctrl_renwnd32"
+[event-rules.action]
+event = "allow-any-source"
+
+# outlook.py 203 to 209. Heard: a folder or list item whose focused state is missing.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "lists-are-trusted"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+role = ["tree", "tree-item", "list", "list-item"]
+[event-rules.action]
+event = "trust-focus"
+
+# outlook.py 453 to 457. Heard: nothing for the calendar's own changes while you move in it.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "calendar-changes-are-silent"
+backend = "msaa"
+[event-rules.match]
+kind = ["name-change", "state-change"]
+any-of = [
+  { window-class = "AfxWndW", window-control-id = 109 },
+  { window-class = ["WeekViewWnd", "DayViewWnd"] },
+]
+[event-rules.action]
+event = "refuse"
+
+# outlook.py 201, 202. Heard: a menu item without its description.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "menus-have-no-description"
+[control-rules.match]
+role = ["menu-bar", "menu-item"]
+[control-rules.action]
+clear = "description"
+
+# outlook.py 210 to 214. Heard: "list item", not "unknown". NVDA calls a client area without children unknown too (IAccessible/__init__.py
+# 760 to 777, 1060 to 1071, 2291), which a rule sees as a pane.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "unknown-grid-is-a-list-item"
+backend = "msaa"
+[control-rules.match]
+all-of = [
+  { any-of = [{ role = "unknown" }, { role = "pane", child-count = 0 }] },
+  { any-of = [{ window-class = "SUPERGRID", window-control-id = 4704 }, { window-class = "rctrl_renwnd32", window-control-id = 109 }] },
+]
+[control-rules.action]
+set.role = "list-item"
+
+# outlook.py 240 to 245. Heard: no jumble of field names when an appointment opens.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "embedded-forms-are-not-dialogs"
+backend = "msaa"
+[control-rules.match]
+parent-window-class = "AfxWndW"
+[control-rules.action]
+remove-behaviours = "dialog"
+
+# outlook.py 250, 251, 779 to 781. Heard: the date once, not twice.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "date-picker-button-value"
+backend = "msaa"
+[control-rules.match]
+window-control-id = 4352
+role = "button"
+[control-rules.action]
+clear = "value"
+
+# outlook.py 252, 253, 784 to 786. Heard: the day once, not twice.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "date-picker-cell-value"
+backend = "msaa"
+[control-rules.match]
+window-class = "rctrl_renwnd32"
+role = "cell"
+[control-rules.action]
+clear = "value"
+
+# outlook.py 674 to 676. Heard: a conversation's heading as a tree item.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "message-row-roles-tree"
+backend = "uia"
+[control-rules.match]
+uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"]
+role = "tree"
+[control-rules.action]
+set.role = "tree-item"
+
+# outlook.py 677, 678. Heard: a message as a list item.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "message-row-roles-data"
+backend = "uia"
+[control-rules.match]
+uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"]
+role = "data-item"
+[control-rules.action]
+set.role = "list-item"
+
+# outlook.py 661 to 667. Heard: "level 1" for a conversation's heading.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "conversation-heading-level"
+backend = "uia"
+[control-rules.match]
+uia-class-name = "ThreadHeader"
+[control-rules.action]
+set.level = 1
+
+# outlook.py 668, 669. Heard: "level 2" for a message inside a conversation.
+# Unverified: Office is not installed where this was written.
+[[control-rules]]
+id = "conversation-message-level"
+backend = "uia"
+[control-rules.match]
+uia-class-name = "ThreadItem"
+parent.uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"]
+[control-rules.action]
+set.level = 2

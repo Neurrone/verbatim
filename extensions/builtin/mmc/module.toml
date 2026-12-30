@@ -1,0 +1,24 @@
+# Microsoft Management Console. Line numbers are of nvda/source/appModules.
+
+applications = ["mmc"]
+
+# mmc.py 71 to 80. Heard: whole list rows, which UI Automation gives only in part there.
+# Unverified: not tried in the program yet.
+[[window-rules]]
+id = "list-views-through-msaa"
+[window-rules.match]
+window-class = "SysListView32"
+[window-rules.action]
+read-with = "msaa"
+
+# mmc.py 25 to 39, 63 to 67. Heard: no "cell", and no position such as "65537 of 12".
+# Unverified: not tried in the program yet.
+[[control-rules]]
+id = "graphical-cells-are-list-items"
+backend = "msaa"
+[control-rules.match]
+window-class = "AfxWnd42u"
+role = ["cell", "row-header"]
+[control-rules.action]
+set.role = "list-item"
+clear = "position"

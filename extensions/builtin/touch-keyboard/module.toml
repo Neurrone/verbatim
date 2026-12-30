@@ -40,3 +40,25 @@ windows-build.at-least = 17135
 automation-id = "TEMPLATE_PART_ClipboardItemIndex"
 [event-rules.action]
 event = "refuse"
+
+# Lines 372 to 389. Heard: voice typing's messages. Suggested actions need a hook. Differs: this also lets in a notification
+# from an element without a window, which NVDA drops.
+# Unverified: not tried in the program yet.
+[[event-rules]]
+id = "keyboard-notifications"
+backend = "uia"
+[event-rules.match]
+kind = "notification"
+[event-rules.action]
+event = "allow-any-source"
+
+# Lines 431 to 437. Heard: the emoji reached; NVDA's text keys do not take the arrows.
+# Unverified: not tried in the program yet.
+[[control-rules]]
+id = "emoji-search-box-has-no-text-keys"
+backend = "uia"
+[control-rules.match]
+automation-id = "Windows.Shell.InputApp.FloatingSuggestionUI.DelegationTextBox"
+not.role = "list-item"
+[control-rules.action]
+remove-behaviours = "editable-text"

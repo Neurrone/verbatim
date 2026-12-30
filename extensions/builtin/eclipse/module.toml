@@ -14,3 +14,16 @@ window-class = "SWT_Window0"
 role = "editable-text"
 [event-rules.action]
 event = "refuse"
+
+# eclipse.py 177 to 185. Moving in a tree does not say the item you left first.
+# Unverified: Eclipse is not installed where this was written.
+[[event-rules]]
+id = "old-tree-item-focus"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "SysTreeView32"
+role = ["tree-item", "check-box"]
+not.states = "focused"
+[event-rules.action]
+event = "refuse"

@@ -1,0 +1,12 @@
+# The Web Conference plugin. Line numbers are of nvda/source/appModules.
+
+applications = ["webconferenceplugin"]
+
+# webconferenceplugin.py 12 to 19. Heard: no beeps from its progress bars.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "no-progress-bars"
+[control-rules.match]
+window-class = "msctls_progress32"
+[control-rules.action]
+remove-behaviours = "progress-bar"

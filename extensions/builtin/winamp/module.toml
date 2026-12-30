@@ -1,0 +1,23 @@
+# Winamp. Line numbers are of nvda/source/appModules.
+
+applications = ["winamp"]
+
+# winamp.py 74, 75. Heard: no title each time the track changes.
+# Unverified: the program is not installed where this was written.
+[[event-rules]]
+id = "main-window-name-changes"
+backend = "msaa"
+[event-rules.match]
+kind = "name-change"
+window-class = "Winamp v1.x"
+[event-rules.action]
+event = "refuse"
+
+# winamp.py 133, 134. Heard: "list item" for a track.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "playlist-is-a-list-item"
+[control-rules.match]
+window-class = "Winamp PE"
+[control-rules.action]
+set.role = "list-item"

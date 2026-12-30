@@ -1,0 +1,13 @@
+# Notepad. Line numbers are of nvda/source/appModules.
+
+applications = ["notepad"]
+
+# notepad.py 81 to 84. Heard: "edit", not "dialog", in Go to line.
+# Unverified: not tried in the program yet.
+[[control-rules]]
+id = "goto-line-is-edit"
+backend = "uia"
+[control-rules.match]
+automation-id = "LineNumberBox"
+[control-rules.action]
+set.role = "editable-text"

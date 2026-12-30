@@ -1,0 +1,12 @@
+# FastLogEntry. Line numbers are of nvda/source/appModules.
+
+applications = ["fastlogentry"]
+
+# fastlogentry.py 11, 12, 18. The editor's meaningless name is not said.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "editor-name-is-garbage"
+[control-rules.match]
+window-class = "TSynMemo"
+[control-rules.action]
+clear = "name"

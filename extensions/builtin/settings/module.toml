@@ -1,0 +1,14 @@
+# Settings. Line numbers are of nvda/source/appModules.
+
+applications = ["systemsettings"]
+
+# systemsettings.py 14 to 30. Heard: no beeps from the output volume meter. The input meter needs a hook.
+# Unverified: not tried in the program yet.
+[[control-rules]]
+id = "output-volume-meter"
+backend = "uia"
+[control-rules.match]
+uia-class-name = "ProgressBar"
+next.automation-id.prefix = "SystemSettings_Audio_Output_VolumeValue_"
+[control-rules.action]
+remove-behaviours = "progress-bar"

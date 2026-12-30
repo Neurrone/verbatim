@@ -1,0 +1,61 @@
+# iTunes. Line numbers are of nvda/source/appModules.
+
+applications = ["itunes"]
+
+# itunes.py 36 to 38. The frame around a web page never takes the focus.
+# Unverified: the program is not installed where this was written.
+[[event-rules]]
+id = "web-wrapper-is-never-focused"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "iTunesWebViewControl"
+role = "document"
+[event-rules.action]
+event = "refuse"
+
+# itunes.py 91 to 95. Leaving the Music list with Tab does not say an item of it again.
+# Unverified: the program is not installed where this was written.
+[[event-rules]]
+id = "list-items-must-be-focused"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["iTunesList", "iTunesSources", "iTunesTrackList"]
+role = ["list-item", "tree-item"]
+not.states = "focused"
+[event-rules.action]
+event = "refuse"
+
+# itunes.py 39. The same frame is not announced around the page.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "web-wrapper-is-layout"
+backend = "msaa"
+[control-rules.match]
+window-class = "iTunesWebViewControl"
+role = "document"
+[control-rules.action]
+set.presentation = "layout"
+
+# itunes.py 32 to 35. A button that holds other controls is not announced around them. Focused itself, it is spoken.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "buttons-are-not-containers"
+backend = "msaa"
+[control-rules.match]
+role = "button"
+not.window-class = "WebViewWindowClass"
+[control-rules.action]
+set.announced-as-container = false
+
+# itunes.py 63. Items are said without a value.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "list-items-have-no-value"
+backend = "msaa"
+[control-rules.match]
+window-class = ["iTunesList", "iTunesSources", "iTunesTrackList"]
+role = ["list-item", "tree-item"]
+[control-rules.action]
+clear = "value"

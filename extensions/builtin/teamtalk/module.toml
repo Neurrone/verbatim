@@ -1,0 +1,13 @@
+# TeamTalk. Line numbers are of nvda/source/appModules.
+
+applications = ["teamtalk4classic", "teamtalk3"]
+
+# teamtalk4classic.py 17 to 23. Heard: no beeps from the voice level meter.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "level-meter-is-silent"
+[control-rules.match]
+window-class = "msctls_progress32"
+name = "VU"
+[control-rules.action]
+remove-behaviours = "progress-bar"

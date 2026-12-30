@@ -1,0 +1,13 @@
+# Notepad++. Line numbers are of nvda/source/appModules.
+
+applications = ["notepad++"]
+
+# notepadPlusPlus.py 52, 53, 72, 73. Heard: the line, without the editor's useless name.
+# Unverified: not tried in the program yet.
+[[control-rules]]
+id = "editor-has-no-name"
+[control-rules.match]
+window-class = "Scintilla"
+window-control-id = 0
+[control-rules.action]
+clear = "name"

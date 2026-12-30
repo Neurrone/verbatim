@@ -1,0 +1,25 @@
+# Start's search. Line numbers are of nvda/source/appModules.
+
+applications = ["searchui", "searchapp", "searchhost"]
+
+# searchui.py 25 to 29, 79, 80. Heard: the search highlight shown in the empty box, as its description.
+# Unverified: not tried in the program yet.
+[[control-rules]]
+id = "search-box-says-its-highlight"
+backend = "uia"
+[control-rules.match]
+automation-id = "SearchTextBox"
+last-child.automation-id = "PlaceholderTextContentPresenter"
+[control-rules.action]
+set.description = { from = "last-child.name" }
+
+# searchui.py 55 to 66. Heard: how many suggestions there are. Without a first child nothing changes, as in NVDA.
+# Unverified: not tried in the program yet.
+[[control-rules]]
+id = "suggestion-count-is-named"
+backend = "uia"
+[control-rules.match]
+windows-build.at-least = 18363
+automation-id = "suggestionCountForNarrator"
+[control-rules.action]
+set.name = { from = "first-child.name" }

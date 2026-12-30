@@ -1,0 +1,27 @@
+# Kindle. Line numbers are of nvda/source/appModules.
+
+applications = ["kindle"]
+
+# kindle.py 420 to 428, 443 to 452. Turning a page into a new section does not announce that section in the contents tree. Kindle 1.19
+# and older name the page only by its name, which is not known at this moment; there it is announced.
+# Unverified: the program is not installed where this was written.
+[[event-rules]]
+id = "page-turn-focus-is-bogus"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+current-focus.attributes.class = "KindleBookPageView"
+current-focus.states = "focused"
+[event-rules.action]
+event = "refuse"
+
+# kindle.py 456 to 464. You hear "footnote", not "link".
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "footnote-links-are-footnotes"
+backend = "msaa"
+[control-rules.match]
+role = "link"
+attributes.xml-roles.has-word = "kindle-footnoteref"
+[control-rules.action]
+set.role = "footnote"

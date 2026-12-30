@@ -1,0 +1,16 @@
+# Tera Term. Line numbers are of nvda/source/appModules.
+
+applications = ["ttermpro"]
+
+# ttermpro.py 14, 15, 24 to 27. Heard: nothing when the terminal's title changes. NVDA knows the terminal by its client role; being the
+# window's content says the same without a read.
+# Unverified: the program is not installed where this was written.
+[[event-rules]]
+id = "terminal-title-changes"
+backend = "msaa"
+[event-rules.match]
+kind = "name-change"
+window-class = "VTWin32"
+is-window-content = true
+[event-rules.action]
+event = "refuse"

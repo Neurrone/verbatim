@@ -1,0 +1,12 @@
+# Quick settings. Line numbers are of nvda/source/appModules.
+
+applications = ["shellexperiencehost", "shellhost"]
+
+# shellexperiencehost.py 78 to 83. Heard: quick settings under the mouse.
+# Unverified: not tried in the program yet.
+[[window-rules]]
+id = "control-centre-through-uia"
+[window-rules.match]
+raw-window-class = "ControlCenterWindow"
+[window-rules.action]
+read-with = "uia"

@@ -1,0 +1,23 @@
+# The Open with window. Line numbers are of nvda/source/appModules.
+
+applications = ["openwith"]
+
+# openwith.py 44 to 54. Heard: the Open with window, which is silent or says "pane" without it.
+# Unverified: not tried in the program yet.
+[[window-rules]]
+id = "open-with-through-uia"
+[window-rules.match]
+raw-window-class = ["Shell_Flyout", "Open With"]
+[window-rules.action]
+read-with = "uia"
+
+# openwith.py 25, 26, 41, 42. Heard: "dialog" and its text.
+# Unverified: not tried in the program yet.
+[[control-rules]]
+id = "open-with-is-a-dialog"
+backend = "uia"
+[control-rules.match]
+automation-id = "ImmersiveOpenWithFlyout"
+[control-rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"

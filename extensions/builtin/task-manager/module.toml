@@ -1,0 +1,12 @@
+# Task Manager. Line numbers are of nvda/source/appModules.
+
+applications = ["taskmgr"]
+
+# taskmgr.py 38 to 47. Heard: whole list rows.
+# Unverified: not tried in the program yet.
+[[window-rules]]
+id = "list-views-through-msaa"
+[window-rules.match]
+window-class = "SysListView32"
+[window-rules.action]
+read-with = "msaa"

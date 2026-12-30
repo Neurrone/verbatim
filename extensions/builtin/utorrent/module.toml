@@ -1,0 +1,23 @@
+# uTorrent. Line numbers are of nvda/source/appModules.
+
+applications = ["utorrent"]
+
+# utorrent.py 21 to 36, 64 to 75. Heard: nothing, where the list would be said again every second.
+# Unverified: the program is not installed where this was written.
+[[event-rules]]
+id = "list-focus-every-second"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "SysListView32"
+not.any-of = [
+  { role = "window" },
+  { window-control-id = 1206, role = "list-item" },
+]
+any-of = [
+  { is-current-focus = true },
+  { current-focus.role = "menu-item", current-focus.states = "focused" },
+  { current-focus.role = "menu", current-focus.not.states = "invisible" },
+]
+[event-rules.action]
+event = "refuse"

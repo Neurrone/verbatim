@@ -1,0 +1,23 @@
+# Voice access. Line numbers are of nvda/source/appModules.
+
+applications = ["voiceaccess"]
+
+# voiceaccess.py 20 to 24. Heard: Voice access's window under the mouse.
+# Unverified: not tried in the program yet.
+[[window-rules]]
+id = "voice-access-through-uia"
+[window-rules.match]
+raw-window-class = "Voice access"
+[window-rules.action]
+read-with = "uia"
+
+# voiceaccess.py 25 to 50. Heard: dictated text and "microphone on" in every program. Differs: one that Windows marks "most recent"
+# stops earlier speech first, as everywhere in Verbatim.
+# Unverified: not tried in the program yet.
+[[event-rules]]
+id = "voice-access-is-heard"
+backend = "uia"
+[event-rules.match]
+kind = "notification"
+[event-rules.action]
+event = "allow-any-source"

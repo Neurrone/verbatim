@@ -1,0 +1,27 @@
+# Calculator. Line numbers are of nvda/source/appModules.
+
+applications = ["calculatorapp", "calculator"]
+
+# calculator.py 25 to 42, 76 to 81, 90. While you type, the display and the expression do not speak each change.
+# Unverified: not tried in the program yet.
+[[event-rules]]
+id = "entry-and-result-changes-are-silent"
+backend = "uia"
+[event-rules.match]
+kind = "name-change"
+any-of = [
+  { automation-id = ["CalculatorResults", "CalculatorExpression", "CalculatorAlwaysOnTopResults", "ExpressionContainer", "ContentPresenter", "Light Dismiss", "Value1", "Value2"] },
+  { uia-class-name = "LandmarkTarget" },
+]
+[event-rules.action]
+event = "refuse"
+
+# calculator.py 73, 74. Name changes told by MSAA are dropped, so nothing is said twice.
+# Unverified: not tried in the program yet.
+[[event-rules]]
+id = "older-interface-changes-are-silent"
+backend = "msaa"
+[event-rules.match]
+kind = "name-change"
+[event-rules.action]
+event = "refuse"

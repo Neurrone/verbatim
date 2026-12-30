@@ -1,0 +1,30 @@
+# Thunderbird. Line numbers are of nvda/source/appModules.
+
+applications = ["thunderbird"]
+
+# thunderbird.py 19 to 31. Heard: "menu item" for an entry of a menu that is made of plain web elements.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "popup-entry-is-a-menu-item"
+backend = "msaa"
+[control-rules.match]
+role = "section"
+name.blank = true
+attributes.tag = "div"
+attributes.class.has-word = "popup-menuitem"
+[control-rules.action]
+set.role = "menu-item"
+
+# thunderbird.py 32. Heard: that entry's name, from its first child. A rule of its own, so that the role stays if the child cannot be
+# read, as in NVDA.
+# Unverified: the program is not installed where this was written.
+[[control-rules]]
+id = "popup-entry-name"
+backend = "msaa"
+[control-rules.match]
+role = "section"
+name.blank = true
+attributes.tag = "div"
+attributes.class.has-word = "popup-menuitem"
+[control-rules.action]
+set.name = { from = "first-child.name" }
