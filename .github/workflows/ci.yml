@@ -1,6 +1,6 @@
 # CI per books/dev/src/explanation/architecture.md D3: GitHub-hosted Windows runners build and run
 # unit and provider tests, then the end-to-end suite runner-direct (the e2e
-# job below) and the real-API matrix (the api-matrix job); a Linux runner lints and tests the vocabulary and logic
+# job below), the applications' scenarios (the applications job) and the real-API matrix (the api-matrix job); a Linux runner lints and tests the vocabulary and logic
 # tiers and xtask (the ci-linux job).
 #
 # The nvda/ submodule is reference material only and is deliberately not

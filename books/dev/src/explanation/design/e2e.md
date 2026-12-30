@@ -57,6 +57,8 @@ A scenario also fails after its body for every remote-operation fallback in an o
 
 CI's `e2e` job runs the scenarios in groups on separate runners at once. The `plan` job chooses the fewest groups whose estimates are each within a target (`TARGET_SECONDS`, `xtask/src/plan.rs`), from the median durations in `xtask/e2e-durations.txt`, so that the suite is not the longest job of a push; nobody edits the count. A scenario over the target is a group of its own, and one over 9 minutes fails the plan, since the 11-minute step limit keeps a minute's margin and a minute for a failure's dumps. A coverage run multiplies every estimate by its measured slowdown (`COVERAGE_SLOWDOWN`, in the same file) and gets more groups rather than longer ones. Each group checks that the test binary's scenarios are the plan's, so none is dropped silently.
 
+CI's `applications` job runs the scenarios that open an application Windows does not have, today VLC alone. An `application` fixture is what puts a scenario there rather than in the suite. The job runs the programs that the `e2e` job built, so it starts once that job has ended and holds nothing up, and has the application from a cache keyed by the file that pins its version and SHA-256. It runs on x64 alone.
+
 A local-only scenario, one needing what GitHub's Windows Server runner lacks such as Windows 11 Notepad, says so with its reason in its `local-only` line, the one place this is recorded. CI leaves it out and sets `VERBATIM_E2E_SKIP_LOCAL_ONLY=1`, so one run there anyway fails rather than passes; the skip never comes from detecting the machine, so a local run cannot lose a scenario silently.
 
 ## The recording of a run

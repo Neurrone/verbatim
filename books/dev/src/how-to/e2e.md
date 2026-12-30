@@ -35,6 +35,12 @@ A scenario runs with the default theme unless its file says `theme <name>`, abov
 
 Every run writes its settings file afresh as it starts.
 
+### Running a scenario of an application
+
+`fixture application vlc playlist=<file>,<file>` opens VLC, at the version that `crates/verbatim-e2e/src/vlc.rs` pins, on files that need not exist, since nothing plays. The run downloads it into `target/e2e-stage` when it is not there, as `cargo xtask vlc` does by itself, and never uses or changes a VLC you have installed. Close your own VLC first: its window has the same title, and the run fails rather than take the wrong one.
+
+No run of the whole suite has such a scenario, and `cargo xtask e2e-group` names each that it leaves out. Run it by its name here; on GitHub the `applications` job runs them all. Where VLC cannot be downloaded, the run fails and says that the scenario did not run.
+
 ### Sending keys to a window that no fixture opened
 
 A step's keys go only to a fixture's window, its dialogs and the reader's own windows. `await-front <program>.exe <title>` adds a window that the scenario's keys open, such as Start's search or the list Alt+Tab shows: it waits up to 20 seconds, as other steps do for a window, for one of that program whose title holds the text to be in front, and from then on keys may go to that window until it goes. When another program or title is in front at the end, the run fails and sends nothing more.
@@ -111,7 +117,7 @@ On the other machine, which needs Windows 11, a signed-in session that does not 
 
 1. Match it to [the known failures](https://github.com/Neurrone/verbatim/blob/main/docs/flaky-tests.md) first. For a GitHub run, `cargo xtask flaky <run-id>` prints `known`, `new` or `unnamed` for each failure.
 2. Read the failure's printout, written where the scenario failed: what failed (for speech, both sequences and the first difference), every line carrying the failing step's trace ID from every log in time order, and the timeline up to the failure. The last line before speech stopped is usually the diagnosis; a `cancelled` utterance's cause is in the lines above it.
-3. Read the artifacts in `target/e2e-artifacts/<name>`, or for a GitHub run the `e2e-<scenario>` artifact, which every scenario that ran has, passed or failed (`e2e-group-<group>` holds the test output and agent logs):
+3. Read the artifacts in `target/e2e-artifacts/<name>`, or for a GitHub run the `e2e-<scenario>` artifact, which every scenario that ran has, passed or failed (`e2e-group-<group>` holds the test output and agent logs; `e2e-applications` holds all of these for the `applications` job):
    - `summary.txt`: the result, latency counts, outpost crashes.
    - `timeline.txt` and `latency.csv`: inputs and speech, and each utterance's latency.
    - `foreground.txt`: what held the foreground before setup and after teardown.
