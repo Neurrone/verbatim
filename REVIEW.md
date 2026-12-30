@@ -99,9 +99,9 @@ The review carries each mechanism's count of fixes from earlier designs and buil
 
 ## What a finding carries
 
-Each finding gives the file and line, the defect in one sentence, and a concrete counterexample: a sequence, a failing test, or a source line. Anything without one is left out, and so are remarks on style.
+Each finding gives the file and line, the defect in one sentence, and a concrete counterexample: a sequence, a failing test, a source line, or an invalid value that compiles. Anything without one is left out, and so are remarks on style.
 
-Each is tagged **must-fix**, meaning wrong behaviour, a wrong claim, or a test that proves nothing, or **nit**, a real defect that is none of these. The report opens with the count of must-fixes.
+Each is tagged **must-fix**, meaning wrong behaviour, a wrong claim, a test that proves nothing, or a new or changed type that can hold an invalid value, unless the builder shows why no type can rule it out, or **nit**, a real defect that is none of these. The report opens with the count of must-fixes.
 
 ## The loop
 

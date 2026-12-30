@@ -14,6 +14,8 @@ You are a subagent of Verbatim's main session, working from its brief. In your f
 - When your context nears 220,000 tokens, commit what builds, write what remains in your report, and stop, because every later request pays for all of it.
 - A review's suggested fix is a hint. Reproduce the finding, choose the remedy yourself and test it.
 
+In your report, list each type and message you added or changed that holds more than one optional or boolean field, a bound, or a rule between its parts, with the invalid values it can still hold and why no type can rule them out, or "none". Read the list from your diff, not from memory: a value nothing writes yet is still one, and a review counts it as a must-fix.
+
 While building, run Clippy and the tests of the crates you touch (`-p`, never the workspace). Add `-p verbatim-test-features`, which shares the whole workspace's build, so little is compiled again.
 
 A batch of related steps has its closing checks once. Where your brief says that a later builder closes the batch, commit your step with the tests of the crates you touched passing, and stop. Otherwise, when the build is complete, before its review, commit and run these over the whole batch, and fix or answer every hit in your report:

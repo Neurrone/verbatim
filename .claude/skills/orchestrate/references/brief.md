@@ -12,7 +12,7 @@ A design's brief opens with the skill's first question under "Design".
 
 ## Done so far and what remains
 
-What earlier steps finished, with commit hashes, what this subagent does, and its worktree. A review's brief carries the builder's evidence: the tests, timings and comparisons made, with results, so that they are not made again.
+What earlier steps finished, with commit hashes, what this subagent does, and its worktree. A review's brief carries the builder's evidence: the tests, timings and comparisons made, with results, so that they are not made again, and its list of types with the invalid values they can still hold, which the review checks against the diff.
 
 ## What to read
 
