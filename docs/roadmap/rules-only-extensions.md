@@ -77,7 +77,9 @@ Before the first corrections are tried, since each is written from it (Dickson, 
   - `results-not-really-focused`, in Start's search;
   - `desktop-background-is-silent`, by Windows+D;
   - `help-keyword-list-focus`, in HTML Help's index;
-  - `web-block-quote`, in Firefox and Chrome, and `chromium-figure`, in Chrome and Visual Studio Code. In a dialog's text both read IAccessible2's attributes, which the walk does not ask of its controls: a request of their own, of its sections and groups, brings them.
+  - `web-block-quote`, in Firefox alone, by Tab to a link in a quotation. In a dialog's text it and `chromium-figure` read IAccessible2's attributes, which the walk does not ask of its controls: a request of their own, of its sections and groups, brings them.
+
+  Trying a rule in Chrome or Visual Studio Code waits for [browse mode](browse.md).
 
   Two that need Office are tried with [Word and Outlook](office-word-outlook.md). uTorrent's `list-focus-every-second` is not tried in its program, and its comment says so (Dickson, 2026-12-29).
 
