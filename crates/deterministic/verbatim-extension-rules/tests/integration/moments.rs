@@ -116,7 +116,7 @@ fn a_refusal_is_judged_as_early_as_what_it_names_is_there() {
 fn the_listener_judges_no_half_of_a_refusal() {
     let moments = judged(
         "both",
-        "kind = \"foreground\"\nwindow-class = \"x\"\nis-window-content = true",
+        "kind = \"focus\"\nwindow-class = \"x\"\nis-window-content = true",
         "event = \"refuse\"",
         Origin::BuiltIn,
     );
@@ -124,8 +124,8 @@ fn the_listener_judges_no_half_of_a_refusal() {
     assert_eq!(
         moments,
         [
-            Moment::Arrived(Event::Uia(UiaKind::Foreground)),
-            Moment::Arrived(Event::Msaa(MsaaKind::Foreground)),
+            Moment::Arrived(UIA_FOCUS),
+            Moment::Arrived(Event::Msaa(MsaaKind::Focus)),
         ]
     );
 }
@@ -187,7 +187,7 @@ fn any_covers_the_kinds_of_version_1_0() {
         Origin::Installed,
     );
     // What version 1.0 sends: a kind added later is not among them.
-    assert_eq!(moments.len(), 17 + 17);
+    assert_eq!(moments.len(), 16 + 17);
 }
 
 /// A refusal is the listener's, and so costs Core nothing, where this Verbatim's

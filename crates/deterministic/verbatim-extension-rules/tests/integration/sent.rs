@@ -9,7 +9,7 @@ use verbatim_extension_rules::{built_in_window_rules, load};
 use verbatim_rule_types::{
     ClassFact, EarlyRefusal, EarlyText, Event, EventRule, ForPrograms, ListenerRules, Matcher,
     ModuleName, MsaaEarlyFact, MsaaKind, Named, NumberTest, OneOrMore, Origin, Rule, RuleId,
-    TextTest, UiaEarlyFact, UiaElementKind, UiaKind, WindowClass,
+    TextTest, UiaEarlyFact, UiaKind, WindowClass,
 };
 
 use crate::cases::file;
@@ -74,7 +74,7 @@ fn every_ported_rule_is_the_same_written_and_read_back() {
 #[test]
 fn the_listener_judges_the_refusals_it_has_every_fact_for() {
     let is = |text: &str| OneOrMore::one(TextTest::Is(OneOrMore::one(text.to_owned())));
-    let uia = OneOrMore::one(UiaElementKind::new(UiaKind::Notification).unwrap());
+    let uia = OneOrMore::one(UiaKind::Notification);
     let cases = [
         (
             ("both", "kind = \"focus\"\nwindow-class = \"x\""),

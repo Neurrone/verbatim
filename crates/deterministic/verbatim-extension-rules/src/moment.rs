@@ -6,7 +6,7 @@ use std::fmt;
 use verbatim_model::Backend;
 use verbatim_rule_types::{
     Backends, ControlRule, EarlyRefusal, Event, EventRule, FocusEvent, FocusKind, MsaaKnown,
-    Origin, Property, Relative, UiaKind, UiaKnown, WindowRule,
+    Origin, Property, Relative, UiaKnown, WindowRule,
 };
 
 use crate::action::{EventWord, OnEvent};
@@ -70,8 +70,8 @@ impl Moment {
                 | EventWord::AllowRepeat
                 | EventWord::UseInnerWindow,
             ) => match event.focus() {
-                Some(focus) if focus.backend == Backend::Msaa => Self::FocusRead(focus.kind),
-                Some(_) => Self::Arrived(event),
+                Some(FocusEvent::Msaa(kind)) => Self::FocusRead(kind),
+                Some(FocusEvent::Uia(_)) => Self::Arrived(event),
                 None => Self::Turn(event),
             },
         }
@@ -82,13 +82,7 @@ impl Moment {
     pub const fn event(self) -> Option<Event> {
         match self {
             Self::Early(event) | Self::Arrived(event) | Self::Turn(event) => Some(event),
-            Self::FocusRead(kind) => Some(
-                FocusEvent {
-                    backend: Backend::Msaa,
-                    kind,
-                }
-                .event(),
-            ),
+            Self::FocusRead(kind) => Some(FocusEvent::Msaa(kind).event()),
             Self::BackendChosen | Self::ControlRead(_) => None,
         }
     }
@@ -143,9 +137,6 @@ impl Moment {
             // The whole rule says that, as an `EarlyRefusal` or as none.
             Self::Early(_) => why("the listener judges only what it has before it tells Core"),
             Self::Arrived(event) if is_carried(event, used) => None,
-            Self::Arrived(Event::Uia(UiaKind::Foreground)) => {
-                why("Windows tells it of a window, so only the window's facts are known")
-            }
             Self::Arrived(Event::Uia(_)) => {
                 why("Core makes no read there, so only what the event carries is known")
             }
@@ -208,7 +199,7 @@ fn is_carried(event: Event, used: Used) -> bool {
     match used {
         Used::Fact(fact) => fact.row().is_carried_by(event),
         Used::Pattern(pattern) => match event {
-            Event::Msaa(_) | Event::Uia(UiaKind::Foreground) => false,
+            Event::Msaa(_) => false,
             Event::Uia(_) => pattern.known() == UiaKnown::Event,
         },
         Used::Relative(_) | Used::CurrentFocus => false,
@@ -335,7 +326,7 @@ impl Judged for EarlyRefusal {
             Self::ByMsaa { kinds, .. } => kinds.iter().copied().map(Event::Msaa).collect(),
             Self::ByUia { kinds, .. } => {
                 let kinds = kinds.iter();
-                kinds.map(|kind| Event::Uia(kind.get())).collect()
+                kinds.map(|kind| Event::Uia(*kind)).collect()
             }
         };
         events.into_iter().map(Moment::Early).collect()

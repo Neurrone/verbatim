@@ -2,8 +2,8 @@
 //! and the name an author meant by a wrong one.
 
 use verbatim_rule_types::{
-    ControlFlag, Event, EventFactName, FocusFlag, FurtherName, MsaaKnown, Says, Text, UiaKind,
-    UiaKnown, Vocabulary, names,
+    ControlFlag, Event, EventFactName, FocusFlag, FurtherName, MsaaKnown, Says, Text, UiaKnown,
+    Vocabulary, names,
 };
 
 use crate::event_facts::Only;
@@ -91,8 +91,7 @@ impl Row {
     /// carries" in the design).
     pub(crate) fn is_carried_by(self, event: Event) -> bool {
         match event {
-            // Windows tells a foreground of a window, with no element.
-            Event::Msaa(_) | Event::Uia(UiaKind::Foreground) => self.msaa == Some(MsaaKnown::Event),
+            Event::Msaa(_) => self.msaa == Some(MsaaKnown::Event),
             Event::Uia(_) => self.uia == Some(UiaKnown::Event),
         }
     }
@@ -105,7 +104,7 @@ impl Row {
             && match self.of {
                 FactOf::Event | FactOf::UiaEvent | FactOf::MsaaEvent => true,
                 FactOf::Control | FactOf::UiaControl | FactOf::MsaaControl => {
-                    matches!(event, Event::Msaa(_) | Event::Uia(UiaKind::Foreground))
+                    matches!(event, Event::Msaa(_))
                 }
                 // Read of the window, or of the object before its focus is accepted.
                 FactOf::Window | FactOf::Focus => false,

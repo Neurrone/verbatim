@@ -574,9 +574,9 @@ match.states: cannot be used by `refuse` when a UI Automation "focus" event arri
 uia | kind = ["focus", "foreground"] ; window-class = "a" | event = "refuse"
 match.kind: Windows tells "foreground" of a window, by MSAA's event whatever reads the window, so a rule with `backend = "uia"` would never match; give it a rule with no `backend`
 
-# a role on a UI Automation foreground
+# a role on a foreground with no backend
 both | kind = "foreground" ; role = "pane" | event = "refuse"
-match.role: cannot be used by `refuse` when a UI Automation "foreground" event arrives: Windows tells it of a window, so only the window's facts are known
+match.role: cannot be used by `refuse` when an MSAA "foreground" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
 
 # a role on a UI Automation foreground on an ancestor
 msaa | kind = "focus" ; ancestor = { value = "a" } | event = "trust-focus"

@@ -4,8 +4,8 @@ use toml::{Table, Value};
 use verbatim_model::Backend;
 use verbatim_rule_types::{
     Backends, Changes, ClassStep, ControlRule, Event, EventAction, EventRule, EventRuleFact,
-    FocusAction, LevelChange, OneOrMore, Origin, RenameFact, RuleFact, TextChange, TextSource,
-    TextTest, Vocabulary as _, WindowFact, WindowRule,
+    FocusAction, FocusKind, LevelChange, OneOrMore, Origin, RenameFact, RuleFact, TextChange,
+    TextSource, TextTest, Vocabulary as _, WindowFact, WindowRule,
 };
 
 use crate::action::{
@@ -174,8 +174,15 @@ impl ReadRule for PlacedRule {
         let moments = does.map_or_else(
             |_| Vec::new(),
             |does| {
-                let each = events.known.iter();
-                each.map(|event| Moment::latest(does, *event)).collect()
+                let latest = |event: &Event| match Moment::latest(does, *event) {
+                    // Whichever backend reads the window: a rule for both names
+                    // nothing of the object, which only MSAA's read then has.
+                    Moment::FocusRead(FocusKind::Foreground) if backends == Ok(Backends::Both) => {
+                        Moment::Arrived(*event)
+                    }
+                    latest => latest,
+                };
+                events.known.iter().map(latest).collect()
             },
         );
         let kinds = events.all.as_ref().map(|_| ()).map_err(|refused| *refused);

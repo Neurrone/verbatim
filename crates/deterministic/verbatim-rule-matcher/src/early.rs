@@ -102,9 +102,7 @@ pub fn is_of(refusal: &EarlyRefusal, happened: &Happened) -> bool {
     match refusal {
         EarlyRefusal::ByWindow { events, .. } => events.iter().any(|each| *each == event),
         EarlyRefusal::ByMsaa { kinds, .. } => kinds.iter().any(|kind| Event::Msaa(*kind) == event),
-        EarlyRefusal::ByUia { kinds, .. } => {
-            kinds.iter().any(|kind| Event::Uia(kind.get()) == event)
-        }
+        EarlyRefusal::ByUia { kinds, .. } => kinds.iter().any(|kind| Event::Uia(*kind) == event),
     }
 }
 

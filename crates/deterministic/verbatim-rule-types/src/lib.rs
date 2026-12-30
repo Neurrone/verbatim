@@ -67,7 +67,7 @@ mod values;
 mod vocabulary;
 
 pub use applications::{Applications, EmptyName, ProgramName};
-pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact, UiaElementKind};
+pub use early::{EarlyRefusal, MsaaEarlyFact, UiaEarlyFact};
 pub use event::{Event, FocusEvent};
 pub use event_facts::{EventFact, EventFactName};
 pub use flags::{ControlFlag, FocusFlag};
@@ -78,7 +78,7 @@ pub use list::OneOrMore;
 pub use module::{Module, Origin};
 pub use names::{
     Behaviour, ControlType, FocusKind, MsaaKind, OneStep, Pattern, Presentation, Property,
-    Relative, Transform, UiaKind, UiaPlainKind,
+    Relative, Transform, UiaFocusKind, UiaKind, UiaPlainKind,
 };
 pub use planned::{ModelName, OfModel, PlannedName, RoleName, StateName};
 pub use rule::{

@@ -36,12 +36,11 @@ crate::names! {
         LiveRegionChange = "live-region-change",
     }
 
-    /// The kinds of event UI Automation sends, with the foreground, which
-    /// Windows tells of a window whichever backend reads it.
+    /// The kinds of event UI Automation sends. It has no foreground: Windows tells
+    /// that of a window by MSAA's event, whichever backend reads the window.
     #[derive(serde::Serialize, serde::Deserialize)]
     UiaKind {
         Focus = "focus",
-        Foreground = "foreground",
         MenuStart = "menu-start",
         Alert = "alert",
         NameChange = "name-change",
@@ -59,7 +58,7 @@ crate::names! {
         TextChange = "text-change",
     }
 
-    /// The kinds of event that move the focus, which both backends send.
+    /// The kinds of event that move the focus, all of which MSAA sends.
     #[derive(serde::Serialize, serde::Deserialize)]
     FocusKind {
         Focus = "focus",
@@ -67,11 +66,17 @@ crate::names! {
         MenuStart = "menu-start",
     }
 
+    /// Those of [`FocusKind`] that UI Automation sends.
+    #[derive(serde::Serialize, serde::Deserialize)]
+    UiaFocusKind {
+        Focus = "focus",
+        MenuStart = "menu-start",
+    }
+
     /// The kinds of event UI Automation sends that carry nothing but their
     /// control: no property, as a change does, and no activity.
     UiaPlainKind {
         Focus = "focus",
-        Foreground = "foreground",
         MenuStart = "menu-start",
         Alert = "alert",
         Selection = "selection",
@@ -296,7 +301,6 @@ impl UiaKind {
     pub const fn is_in_any(self) -> bool {
         match self {
             Self::Focus
-            | Self::Foreground
             | Self::MenuStart
             | Self::Alert
             | Self::NameChange
@@ -330,7 +334,6 @@ impl UiaKind {
                 Property::IsEnabled,
             ],
             Self::Focus
-            | Self::Foreground
             | Self::MenuStart
             | Self::Alert
             | Self::Selection
@@ -351,7 +354,6 @@ impl UiaPlainKind {
     pub const fn kind(self) -> UiaKind {
         match self {
             Self::Focus => UiaKind::Focus,
-            Self::Foreground => UiaKind::Foreground,
             Self::MenuStart => UiaKind::MenuStart,
             Self::Alert => UiaKind::Alert,
             Self::Selection => UiaKind::Selection,
@@ -396,10 +398,13 @@ mod tests {
     }
 
     #[test]
-    fn every_focus_kind_is_sent_by_both_backends() {
+    fn every_kind_that_moves_the_focus_is_among_its_backends() {
         for kind in FocusKind::ALL {
             assert!(MsaaKind::named(kind.name()).is_some());
+        }
+        for kind in UiaFocusKind::ALL {
             assert!(UiaKind::named(kind.name()).is_some());
+            assert!(FocusKind::named(kind.name()).is_some());
         }
     }
 }

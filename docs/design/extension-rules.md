@@ -191,13 +191,12 @@ Roles and states have the names the theme files already use: Verbatim's own, in 
 
 ## What each kind of event carries
 
-These lists are closed, one per backend, and Core and the readers share them. For an author they say what a rule may name as the event arrives. Whether the event itself brings a fact or Core reads it is no part of the format. A rule naming a kind its backend never sends is refused; with no `backend`, both must send it. One a version does not hear yet is refused too.
+These lists are closed, one per backend, and Core and the readers share them. For an author they say what a rule may name as the event arrives. Whether the event itself brings a fact or Core reads it is no part of the format. A rule naming a kind its backend never sends is refused; with no `backend`, both must send it. The exception is `foreground`, which Windows tells of a window by MSAA's event, whichever backend reads the window. A rule names it with `"msaa"`, or with no `backend` if it names only the window's facts and `is-window-content`; with `"uia"` it would never match, and is refused at load (Dickson, 2026-12-30). One a version does not hear yet is refused too.
 
 **MSAA:** every event carries the window's facts, `object-id`, `child-id`, and so `is-window-content`. Its kinds: `focus`, `foreground`, `menu-start` and `menu-end` (a popup's included), `alert`, `name-change`, `value-change`, `state-change`, `description-change`, `selection`, `selection-add`, `selection-remove`, `selection-within`, `show`, `hide`, `destroy`, `live-region-change`.
 
-**UI Automation:** every event but `foreground` carries the window's facts, `role`, `control-type`, `name`, `uia-class-name`, `automation-id`, `framework`, `provider-description`, `is-window-content` and `supports` with `text`. Its kinds:
+**UI Automation:** every event carries the window's facts, `role`, `control-type`, `name`, `uia-class-name`, `automation-id`, `framework`, `provider-description`, `is-window-content` and `supports` with `text`. Its kinds:
 
-- `foreground`, which Windows tells of a window by MSAA's event, whichever backend reads it: only the window's facts and `is-window-content`. A rule names it with no `backend` or with `"msaa"`; with `"uia"` it would never match, and is refused at load (Dickson, 2026-12-30).
 - `focus`, `menu-start`, `alert`, `window-open`, `tool-tip-open`, `live-region-change`, `text-change`, `selection`, `selection-add`, `selection-remove`: nothing more. Whether the element of a `selection` is still selected is asked when the event is handled, as NVDA does (`explorer.py` 503; Dickson, 2026-12-25).
 - `notification`: also `activity`.
 - *The next five are heard only of the focus,* and `text-change` only where Core asks for it, as in Word's document: Core registers for changes of the control that has the focus alone (`follow_parts`, `crates/deterministic/verbatim-reader-rules/src/registration.rs`). NVDA does the same by default on Windows 11 (`UIAHandler/utils.py` 400 to 407), so a rule or hook that names a change of another control hears nothing there either. The value of a progress bar is the exception, heard of any program.

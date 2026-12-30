@@ -19,7 +19,7 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_rule_matcher::{Answer, KnownWindow, Near, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
     ControlFlag, EarlyText, Event, EventFactName, ForPrograms, FurtherName, ListenerRules, Module,
-    ModuleName, Named, ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, UiaKind, WindowRule,
+    ModuleName, Named, ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, WindowRule,
     WindowRules,
 };
 
@@ -87,7 +87,7 @@ impl Core {
         let events = source::events();
         let early = events.iter().map(|event| {
             let judges = match event {
-                Event::Msaa(_) | Event::Uia(UiaKind::Foreground) => &of_msaa,
+                Event::Msaa(_) => &of_msaa,
                 Event::Uia(_) => &of_uia,
             };
             (Moment::Early(*event), judges.clone())

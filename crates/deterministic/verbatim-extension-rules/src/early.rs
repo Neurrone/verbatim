@@ -3,8 +3,7 @@
 
 use verbatim_rule_types::{
     ClassFact, ControlFlag, EarlyRefusal, Event, EventAction, EventRule, EventRuleFact, Matcher,
-    MsaaEarlyFact, ObjectFact, OneOrMore, Origin, RuleFact, UiaEarlyFact, UiaElementKind,
-    WindowFact,
+    MsaaEarlyFact, ObjectFact, OneOrMore, Origin, RuleFact, UiaEarlyFact, WindowFact,
 };
 
 use crate::event_facts;
@@ -43,7 +42,7 @@ pub(crate) fn early_refusal(rule: &EventRule, origin: Origin) -> Option<EarlyRef
         return Some(EarlyRefusal::ByMsaa { kinds, when });
     }
     let uia = |event: &Event| match event {
-        Event::Uia(kind) => UiaElementKind::new(*kind),
+        Event::Uia(kind) => Some(*kind),
         Event::Msaa(_) => None,
     };
     Some(EarlyRefusal::ByUia {

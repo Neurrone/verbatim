@@ -36,45 +36,10 @@ pub enum EarlyRefusal {
     /// By what UI Automation's events bring too.
     ByUia {
         /// The events it refuses.
-        kinds: OneOrMore<UiaElementKind>,
+        kinds: OneOrMore<UiaKind>,
         /// What must hold of them.
         when: Matcher<UiaEarlyFact>,
     },
-}
-
-/// A kind of UI Automation event that tells of an element: any but the
-/// foreground, which Windows tells of a window; on the wire the kind, of which
-/// the foreground does not decode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "UiaKind", into = "UiaKind")]
-pub struct UiaElementKind(UiaKind);
-
-impl UiaElementKind {
-    /// The same kind, or `None` for the foreground.
-    #[must_use]
-    pub fn new(kind: UiaKind) -> Option<Self> {
-        (kind != UiaKind::Foreground).then_some(Self(kind))
-    }
-
-    /// The same among every kind.
-    #[must_use]
-    pub const fn get(self) -> UiaKind {
-        self.0
-    }
-}
-
-impl TryFrom<UiaKind> for UiaElementKind {
-    type Error = &'static str;
-
-    fn try_from(kind: UiaKind) -> Result<Self, Self::Error> {
-        Self::new(kind).ok_or("a foreground is told of a window, not of an element")
-    }
-}
-
-impl From<UiaElementKind> for UiaKind {
-    fn from(kind: UiaElementKind) -> Self {
-        kind.get()
-    }
 }
 
 /// A fact the listener has of an MSAA event.

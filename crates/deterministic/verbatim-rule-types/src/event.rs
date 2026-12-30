@@ -6,7 +6,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use verbatim_model::Backend;
 
-use crate::names::{FocusKind, MsaaKind, UiaKind};
+use crate::names::{FocusKind, MsaaKind, UiaFocusKind, UiaKind};
 use crate::vocabulary::Vocabulary as _;
 
 /// A kind of event, from the backend that sends it.
@@ -18,13 +18,13 @@ pub enum Event {
     Uia(UiaKind),
 }
 
-/// An event that moves the focus, from either backend.
+/// An event that moves the focus, from the backend that sends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct FocusEvent {
-    /// Which sent it.
-    pub backend: Backend,
-    /// What kind it is.
-    pub kind: FocusKind,
+pub enum FocusEvent {
+    /// One MSAA sends.
+    Msaa(FocusKind),
+    /// One UI Automation sends.
+    Uia(UiaFocusKind),
 }
 
 impl Event {
@@ -78,10 +78,10 @@ impl Event {
     /// The same as an event that moves the focus, or `None` if it does not.
     #[must_use]
     pub fn focus(self) -> Option<FocusEvent> {
-        FocusKind::named(self.name()).map(|kind| FocusEvent {
-            backend: self.backend(),
-            kind,
-        })
+        match self {
+            Self::Msaa(kind) => FocusKind::named(kind.name()).map(FocusEvent::Msaa),
+            Self::Uia(kind) => UiaFocusKind::named(kind.name()).map(FocusEvent::Uia),
+        }
     }
 }
 
@@ -89,13 +89,12 @@ impl FocusEvent {
     /// The same among every kind of event.
     #[must_use]
     pub const fn event(self) -> Event {
-        match (self.backend, self.kind) {
-            (Backend::Msaa, FocusKind::Focus) => Event::Msaa(MsaaKind::Focus),
-            (Backend::Msaa, FocusKind::Foreground) => Event::Msaa(MsaaKind::Foreground),
-            (Backend::Msaa, FocusKind::MenuStart) => Event::Msaa(MsaaKind::MenuStart),
-            (Backend::Uia, FocusKind::Focus) => Event::Uia(UiaKind::Focus),
-            (Backend::Uia, FocusKind::Foreground) => Event::Uia(UiaKind::Foreground),
-            (Backend::Uia, FocusKind::MenuStart) => Event::Uia(UiaKind::MenuStart),
+        match self {
+            Self::Msaa(FocusKind::Focus) => Event::Msaa(MsaaKind::Focus),
+            Self::Msaa(FocusKind::Foreground) => Event::Msaa(MsaaKind::Foreground),
+            Self::Msaa(FocusKind::MenuStart) => Event::Msaa(MsaaKind::MenuStart),
+            Self::Uia(UiaFocusKind::Focus) => Event::Uia(UiaKind::Focus),
+            Self::Uia(UiaFocusKind::MenuStart) => Event::Uia(UiaKind::MenuStart),
         }
     }
 }
