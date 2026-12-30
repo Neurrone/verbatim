@@ -118,7 +118,9 @@ impl StopPlace { pub fn of<T>(self, list: &[T]) -> Option<&T> { .. } }
 pub struct CrossingWalkAnswer { pub nodes: Vec<NodeAnswer<NodeRef>>, pub end: CrossingWalkEnd, pub probes: Vec<Probe> }
 pub enum CrossingWalkEnd { Before(StopPlace), Matched, Most, Exhausted, ProcessBoundary,
                        ParentFailed { why: NoAnswer, from: Option<WindowHandle> },
-                       PlainFrom(WindowHandle), Msaa(WindowHandle) }
+                       PlainFrom(WindowHandle) }
+/// How the walk of the listener's read of a focus event ends: at a window that the program's outpost goes on from, or as any walk.
+pub enum HeardWalkEnd { StoppedAt { window: WindowHandle, api: Backend }, Ended(CrossingWalkEnd) }
 pub struct TreeAnswer { pub nodes: Vec<Branch<NodeRef>>, pub probes: Vec<Probe>, pub end: TreeEnd }
 /// A node in the walk's order, with the private place of the one it is under, counted over the walk's parts.
 pub struct Branch<R> { pub node: NodeAnswer<R>, pub parent: Option<NodePlace> }
