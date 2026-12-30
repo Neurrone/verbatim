@@ -190,9 +190,7 @@ fn a_refusal_is_judged_by_the_window_as_it_was_found() {
 /// One that could not be read is neither a text nor blank.
 #[test]
 fn a_ui_automation_refusal_is_judged_by_the_texts_that_came() {
-    let happened = Happened::UiaNotification {
-        activity: String::new(),
-    };
+    let happened = notified("");
     let text = |text: &str| Answer::Is(Some(text.to_owned()));
     let judged = |matched: &str, id: Answer<Option<String>>| {
         let matched = format!("kind = \"notification\"\n{matched}");

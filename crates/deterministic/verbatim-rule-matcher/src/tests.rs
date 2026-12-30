@@ -349,6 +349,13 @@ fn a_copy_is_its_source_or_the_rule_does_nothing() {
     }
 }
 
+/// A notification of this activity.
+fn notified(activity: &str) -> Happened {
+    Happened::UiaNotification {
+        activity: activity.to_owned(),
+    }
+}
+
 const FOCUS: Happened = Happened::Msaa {
     kind: MsaaKind::Focus,
     object_id: objid::CLIENT,
@@ -628,9 +635,6 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
         "event = \"refuse\"",
     );
     let of = |happened| judge.event(OWN, &events.event_rules.first().unwrap().rule, &happened);
-    let notified = |activity: &str| Happened::UiaNotification {
-        activity: activity.to_owned(),
-    };
     assert_eq!(of(notified(" ")), Outcome::Matched(None));
     assert_eq!(of(notified("a")), Outcome::Not);
     assert_eq!(of(Happened::Uia(UiaPlainKind::Alert)), Outcome::Not);

@@ -50,6 +50,7 @@ Each item lands by itself.
 - [x] A kind of reading step is declared once: what it needs is stated there, and each crate has the code of the steps in one place. A text read and then its controls and formatting are one mechanism, for a unit and for a range.
 - [x] A request of the control protocol travels whole from the plane to what answers it, as one type of the protocol's crate (`Asked`), and what Core answers says itself what the client is told. The protocol's form does not change.
 - [x] A text that a rule can name of a control is one row (`texts!`, `crates/deterministic/verbatim-rule-types/src/texts.rs`), and every other fact's row says when it is known and what it says of a control, so that none is left out unseen.
+- [x] A yes or no that a rule can name of a control or a focus is one row (`flags!`, `crates/deterministic/verbatim-rule-types/src/flags.rs`), with what it costs to ask, and it is asked and answered by its name. What the parser knows of an event's own facts is in one file, and so is what the matcher knows.
 - [x] The faults injected for tests have one list (`faults!`), and so have a behaviour of a control (`behaviours!`), a scenario's action (`actions!`) and the roles.
 - [x] Measured, then narrowed the same way: a kind of event already told that comes to be spoken; a command of Core's with held work. The clipboard's report is an extension's, so what it takes is counted once the extension host is there.
 - [x] What every event carries (its time and trace) is one value, and so is the head of every request (its number, trace and deadline).
