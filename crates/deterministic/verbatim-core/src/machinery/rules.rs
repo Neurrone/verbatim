@@ -4,6 +4,7 @@
 //! "When the rules change while Verbatim runs").
 
 pub(crate) mod reload;
+mod source;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,16 +17,16 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_rule_matcher::{Answer, KnownWindow, Near, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
     ControlFlag, EarlyText, Event, EventFactName, ForPrograms, FurtherName, ListenerRules, Module,
-    ModuleName, MsaaKind, Named, ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, UiaKind,
-    WindowRule, WindowRules,
+    ModuleName, Named, ProgramName, Rule, RulesGeneration, RulesInUse, ToldBy, UiaKind, WindowRule,
+    WindowRules,
 };
 
 use crate::core::{Core, NotSend};
 
 impl Core {
-    /// What Core and its readers can act on of a module's file, the one place
-    /// that says so: a rule that needs more is refused as its file is loaded.
-    /// The rules on windows are judged, by all that Windows says of one but its
+    /// What Core and its readers can act on of a module's file: a rule that needs
+    /// more is refused as its file is loaded. What Core judges is said in `source`,
+    /// and what the readers do here. The rules on windows are judged, by all that Windows says of one but its
     /// program's version and its own build, which nothing here reads yet. Of the
     /// rules on events, the listener judges the refusals it can before it tells
     /// Core: one of an MSAA event by the window's real class and the event's
@@ -79,37 +80,20 @@ impl Core {
         };
         let texts = EarlyText::ALL.iter().map(|text| Fact::Text((*text).into()));
         of_uia.facts.extend(texts);
-        // UI Automation's changes of a property are heard by an outpost, which
-        // judges no refusal. Windows tells of the window in front, so its event
-        // is MSAA's too.
-        let heard = [
-            UiaKind::Focus,
-            UiaKind::MenuStart,
-            UiaKind::Alert,
-            UiaKind::Selection,
-            UiaKind::SelectionAdd,
-            UiaKind::SelectionRemove,
-            UiaKind::LiveRegionChange,
-            UiaKind::Notification,
-            UiaKind::WindowOpen,
-            UiaKind::ToolTipOpen,
-        ]
-        .map(Event::Uia);
-        // A destroy is told with no class of its window, and Core drops each, so
-        // no rule has one to judge.
-        let hooked = Event::sent_by(Backend::Msaa).into_iter();
-        let hooked = hooked.filter(|event| *event != Event::Msaa(MsaaKind::Destroy));
-        let hooked = hooked.chain([Event::Uia(UiaKind::Foreground)]);
-        let early: BTreeMap<_, _> = hooked
-            .map(|event| (event, of_msaa.clone()))
-            .chain(heard.map(|event| (event, of_uia.clone())))
-            .collect();
-        let events = early.keys().copied().collect();
-        let early = early
-            .into_iter()
-            .map(|(event, judges)| (Moment::Early(event), judges));
+        let events = source::events();
+        let early = events.iter().map(|event| {
+            let judges = match event {
+                Event::Msaa(_) | Event::Uia(UiaKind::Foreground) => &of_msaa,
+                Event::Uia(_) => &of_uia,
+            };
+            (Moment::Early(*event), judges.clone())
+        });
         Supported {
-            judged: early.chain([(Moment::BackendChosen, windows)]).collect(),
+            judged: early
+                .chain([(Moment::BackendChosen, windows)])
+                .chain(source::judged())
+                .collect(),
+            behaviours: source::behaviours(),
             events,
             ..Supported::default()
         }

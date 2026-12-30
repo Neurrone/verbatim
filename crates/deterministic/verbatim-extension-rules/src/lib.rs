@@ -23,9 +23,8 @@
 //!   nothing is supported unless it is said: Core holds the one table.
 //! - A mistake is a `Refused`, which only recording a refusal makes, so
 //!   the parser cannot drop part of a file without saying why.
-//! - When a rule is judged is worked out from the rule ([`Judged`]) and never
-//!   stored beside it. Whether the listener judges it is whether it can be an
-//!   `EarlyRefusal` ([`early_refusal`]).
+//! - When a rule is judged is worked out from the rule ([`Judged`]). Which side
+//!   judges a refusal, the listener or Core, is said at [`Module::held`].
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -72,3 +71,4 @@ pub use moment::{Judged, Moment};
 pub use names::{Fact, RuleKind};
 pub use refusal::{Refusal, RuleName, Warning};
 pub use support::{Judges, Supported};
+pub use uses::Used;

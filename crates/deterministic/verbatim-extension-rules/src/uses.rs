@@ -1,7 +1,7 @@
 //! What a rule asks for, everything inside its match included.
 
 use verbatim_rule_types::{
-    ClassFact, EventRuleFact, FocusTest, Matcher, NearFact, ObjectFact, Pattern, Relative,
+    ClassFact, EventRuleFact, FocusTest, Matcher, NearFact, ObjectFact, OneStep, Pattern, Relative,
     RenameFact, RuleFact, SetTest, Step, WindowClass, WindowFact,
 };
 
@@ -9,11 +9,28 @@ use crate::names::Fact;
 
 /// Something a rule asks of a control or event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Used {
+pub enum Used {
+    /// This fact.
     Fact(Fact),
+    /// Whether it has this pattern.
     Pattern(Pattern),
+    /// This step to another control.
     Relative(Relative),
+    /// The committed focus.
     CurrentFocus,
+}
+
+impl Used {
+    /// Everything the format has.
+    pub fn all() -> impl Iterator<Item = Self> {
+        let steps = OneStep::ALL.iter().copied().map(Relative::One);
+        let relatives = steps.chain([Relative::Ancestor, Relative::Child, Relative::ActiveChild]);
+        Fact::all()
+            .map(Self::Fact)
+            .chain(Pattern::ALL.iter().copied().map(Self::Pattern))
+            .chain(relatives.map(Self::Relative))
+            .chain([Self::CurrentFocus])
+    }
 }
 
 /// What a fact asks for, everything inside it included, each told to `see`.
