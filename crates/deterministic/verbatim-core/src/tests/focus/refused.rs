@@ -1,20 +1,23 @@
 //! A focus whose read or walk fails, or that is not accepted.
 
 use verbatim_model::Role;
+use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    AppFailure, Cached, ListenerTell, Outcome, PropertyRead, ReaderChecked, fixtures,
+    AppFailure, Cached, EventKind, ListenerTell, Outcome, PropertyRead, ReaderChecked, fixtures,
 };
 
 use super::{gained, held, stops_at};
 use crate::Peer;
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 use crate::tests::APP;
+use crate::tests::drain::{front_is, reads, win};
 use crate::tests::inputs::{
-    TIMED_OUT, answered, control, control_of, finds, first, focus_tell, focuses, has, hears,
-    identified, ids, reacted, walk,
+    TIMED_OUT, answered, ask, control, control_of, finds, first, focus_of, focus_tell, focuses,
+    has, hears, identified, ids, reacted, walk,
 };
 use crate::tests::rig::{Did, Rig};
 
@@ -95,6 +98,147 @@ fn a_focus_left_while_its_program_hangs_leaves_the_record_as_it_was() {
             "gave up focus after waiting: GaveUp(Unanswered(Left))"
         ]
     );
+}
+
+/// A focus told in window 2, whose program does not answer, with control 1 of
+/// window 1 committed and window 1 in front.
+fn slow_elsewhere() -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    rig.goes_to(&[1]);
+    assert_eq!(focuses(&mut rig, 4, 2), ["ask Listener Read Ancestors"]);
+    rig
+}
+
+/// A focus on control `number`, which its event says is in window `window`.
+fn told_in(number: u64, window: u64) -> ListenerTell {
+    let mut tell = focus_of(number, window, None);
+    tell.window = fixtures::window_of_class(window, "RAIL_WINDOW");
+    ListenerTell::UiaFocus(tell)
+}
+
+/// An MSAA event of `kind` on the client of window `window`.
+fn msaa(kind: EventKind, window: u64) -> ListenerTell {
+    let ids = MsaaIds {
+        window: fixtures::window(window).handle,
+        object: objid::CLIENT,
+        child: CHILDID_SELF,
+    };
+    win(kind, ids)
+}
+
+/// The user went to a window whose program is slow and came back at once: the
+/// focus told there gives way to the one told since, and the control that the
+/// user is in is said again, as NVDA says every focus it executes
+/// (`eventHandler.py` 312 to 359).
+#[test]
+fn a_slow_focus_gives_way_to_a_newer_one_of_the_window_in_use() {
+    let mut rig = slow_elsewhere();
+    rig.heard(told_in(1, 1)).nothing();
+    let gives_way = ["ask Listener Read Ancestors", "cancel Listener Withdrawn"];
+    assert_eq!(rig.pass(CHECK), gives_way);
+    assert_eq!(
+        rig.decided(),
+        [
+            "left request 2 of Listener.1",
+            "gave up focus after waiting: GaveUp(Unanswered(Left))"
+        ]
+    );
+    let mut did = hears(&mut rig, 1, 1, &[], ReaderCrossingWalkEnd::Before(1));
+    did.push(finds(&mut rig, 1, 1));
+    let said = [
+        "ask 40 Read",
+        "ask 40 Follow",
+        "say c1",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(did, said);
+    assert_eq!(reacted(&mut rig).len(), 1);
+}
+
+/// So does it to one that no pump has sorted yet, a focus or a foreground.
+#[test]
+fn a_slow_focus_gives_way_to_a_newer_one_not_sorted_yet() {
+    let accepting = reads(&[1]);
+    let left = "cancel Listener Withdrawn";
+    let pumps = [
+        (EventKind::MsaaFocus, [accepting.as_str(), left]),
+        (EventKind::Foreground, [left, "work ForegroundWindow"]),
+    ];
+    for (kind, did) in pumps {
+        let mut rig = slow_elsewhere();
+        rig.pass(PUMP_MAX_DELAY).nothing();
+        rig.heard(msaa(kind, 1)).nothing();
+        assert_eq!(rig.pass(CHECK), did, "{kind:?}");
+        rig.decided();
+    }
+}
+
+/// With nothing newer of a window in use, the focus waits for its program:
+/// its own window may not have come to the front yet, and what another
+/// program tells in the background, or a change, says nothing of the user.
+#[test]
+fn a_slow_focus_with_no_newer_one_in_use_is_waited_for() {
+    let others = [
+        None,
+        Some(told_in(5, 3)),
+        Some(msaa(EventKind::Foreground, 3)),
+        Some(msaa(EventKind::MsaaFocus, 3)),
+        Some(msaa(EventKind::NameChange, 1)),
+    ];
+    for other in others {
+        let told = format!("{other:?}");
+        let mut rig = slow_elsewhere();
+        rig.pass(PUMP_MAX_DELAY).nothing();
+        if let Some(other) = other {
+            rig.heard(other).nothing();
+        }
+        assert_eq!(rig.pass(CHECK), [""; 0], "{told}");
+        assert_eq!(rig.pass(CHECK), [""; 0], "{told}");
+    }
+}
+
+/// A focus of the window in use that was told before the slow one is not
+/// newer: it waits unsorted while its foreground is deferred.
+#[test]
+fn a_slow_focus_does_not_give_way_to_an_older_one() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    rig.goes_to(&[1]);
+    let did = rig.heard(msaa(EventKind::Foreground, 1));
+    did.nothing();
+    // The pump that the focus asks for finds the older window not in front yet.
+    assert_eq!(focuses(&mut rig, 4, 2), ["work ForegroundWindow"]);
+    assert_eq!(front_is(&mut rig, 2), ["ask Listener Read Ancestors"]);
+    assert_eq!(rig.pass(CHECK), [""; 0]);
+}
+
+/// Only a focus's own read gives way, not that of another job.
+#[test]
+fn a_slow_read_of_another_job_does_not_give_way_to_a_newer_focus() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    rig.goes_to(&[1]);
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 2)), ["ask 40 Activate"]);
+    rig.heard(told_in(1, 1)).nothing();
+    assert_eq!(rig.pass(CHECK), [""; 0]);
+}
+
+/// The object of an MSAA focus is the focus's read too, before it is queued.
+#[test]
+fn a_slow_msaa_focus_gives_way_as_its_object_is_read() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    rig.goes_to(&[1]);
+    let did = rig.heard(msaa(EventKind::MsaaFocus, 2));
+    assert_eq!(did, [reads(&[2])]);
+    let did = rig.accepts([fixtures::window_of_class(2, "Edit")]);
+    assert_eq!(did, ["ask 40 Read"]);
+    rig.pass(PUMP_MAX_DELAY).nothing();
+    rig.heard(told_in(1, 1)).nothing();
+    let gives_way = ["ask Listener Read Ancestors", "cancel 40 Withdrawn"];
+    assert_eq!(rig.pass(CHECK), gives_way);
+    rig.decided();
 }
 
 /// A focus whose keyboard focus read had no answer is not known to lack

@@ -5,13 +5,14 @@
 //! (ADR 0007, "The rewrite", "How a feature's control flow is written").
 
 use verbatim_model::{HANDLING_DEADLINE, ThreadId, TraceId, WindowHandle};
+use verbatim_protocol::peer::EventThread;
 use verbatim_protocol::peer::NodeWindow;
-use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered};
+use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered, WinEventTell};
 
 use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::failure::WorkLeft;
 use crate::machinery::links::{CallPlace, GenerationRecord};
-use crate::machinery::queue::Waits;
+use crate::machinery::queue::{Reads, Waits};
 use crate::machinery::tickets::{Due, Timed, after};
 
 /// Which windows are in use, as Windows says when the shell answers a check.
@@ -33,6 +34,13 @@ impl InUse {
     /// Whether `window` is in use.
     pub(in crate::machinery) fn holds(&self, window: &NodeWindow) -> bool {
         window.root_owner == self.root_owner || window.thread == self.thread
+    }
+
+    /// Whether the window that `tell` names is in use, by what the event says of
+    /// it, before anything is read: a window that another owns, or a child, by its
+    /// thread alone.
+    pub(in crate::machinery) fn holds_event(&self, tell: &WinEventTell) -> bool {
+        tell.ids.window == self.root_owner || tell.thread == EventThread::Known(self.thread)
     }
 }
 
@@ -142,7 +150,10 @@ impl Shared {
     }
 
     /// Ends the running job's wait if it has lasted long enough and the user
-    /// has left both its window and the focus's. With no focus, blocking work
+    /// has left both its window and the focus's. A read of a focus that is not
+    /// committed ends too once the user has left its window and a newer focus
+    /// or foreground of a window in use waits behind it, which says that they
+    /// are back where the focus is. With no focus, blocking work
     /// is ended by time alone, or it could silence Verbatim as it starts.
     /// It runs between polls, from the check's answer, which can come with
     /// no job running.
@@ -150,6 +161,12 @@ impl Shared {
         let Some(front) = self.jobs.front() else {
             return;
         };
+        let newer = in_use.is_some_and(|in_use| {
+            let waits = &front.turn.borrow().run.waits;
+            let told = Reads::ToldFocus;
+            matches!(waits, Waits::Answer { reads, .. } if *reads == told)
+                && self.jobs.newer_focus_waits(&self.core.queue, &in_use)
+        });
         let now = self.core.now;
         let lasted = |began, time| after(began, time) <= now;
         let left = |window: &NodeWindow| in_use.is_some_and(|in_use| !in_use.holds(window));
@@ -165,7 +182,7 @@ impl Shared {
             self.spoiled(trace, counted);
             self.log_of(trace, Decision::Left(number));
             deliver(Err(WorkLeft));
-        } else if let Waits::Answer { number, began } | Waits::CaretPass { number, began } =
+        } else if let Waits::Answer { number, began, .. } | Waits::CaretPass { number, began } =
             turn.run.waits
         {
             let trace = turn.trace();
@@ -173,7 +190,7 @@ impl Shared {
             let judged = self.core.links.judged().into_iter();
             let mut own = judged.filter(|(each, _)| *each == number);
             let left = own.next().is_some_and(|(_, window)| left(&window))
-                && focus.is_none_or(|focus| left(&focus));
+                && (newer || focus.is_none_or(|focus| left(&focus)));
             if left && lasted(began, CHECK) {
                 self.log_of(trace, Decision::Left(number));
                 let why = Unanswered::Left.into();

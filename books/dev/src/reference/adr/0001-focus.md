@@ -54,7 +54,7 @@ Core holds the one focus ancestry and judges repeats, acceptance and the foregro
 
 ### The foreground and the window title
 
-- Every test against the foreground is Core's, made in arrival order. A foreground change ends no entry, waiting or asked: Core gives up only the running request, when a half-second check finds that the user has left both its window and the focus's ([ADR 0003](0003-readers-tell-core-asks.md), "A frozen window").
+- Every test against the foreground is Core's, made in arrival order. A foreground change ends no entry, waiting or asked: Core gives up only the running request, when a half-second check finds that the user has left both its window and the focus's, or its window for one whose newer event waits ([ADR 0003](0003-readers-tell-core-asks.md), "A frozen window").
 - The listener's foreground message is the only report of a foreground change. It empties nothing: the readers' last focus is kept, so a return to a window whose focus did not change says nothing, as NVDA's ([ADR 0003](0003-readers-tell-core-asks.md), "The ancestors Core already knows and leaving a window"). Rejected: a placeholder focus for the window, because NVDA keeps its focus object, so object navigation and reporting the focus would differ.
 - A foreground change into a window read through MSAA is a whole-window focus, as NVDA queues a focus on the window.
 - The title rule: the window's title is said when the focus enters a top-level window it was not in, decided in Core from the focus's ancestry, so that the title does not depend on the timing of the application's events.

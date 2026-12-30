@@ -216,6 +216,20 @@ pub(crate) struct Run {
     pub(in crate::machinery) reads: crate::machinery::reads::Reads,
 }
 
+/// What a job reads for, which says what ends its waits at a check.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::machinery) enum Reads {
+    /// A focus, foreground or menu start that an event told, not committed yet:
+    /// it gives way to a newer one too ([`Jobs::newer_focus_waits`]).
+    ///
+    /// [`Jobs::newer_focus_waits`]: super::Jobs::newer_focus_waits
+    ToldFocus,
+    /// Anything else, such as a change, what a committed focus says, or the
+    /// focus as Core reads it of its own accord.
+    #[default]
+    Else,
+}
+
 /// What the running job awaits. Each wait holds when its chain of requests,
 /// or its blocking work, began, from which the chain's one due time is
 /// counted (ADR 0003); another kind of wait ends the chain (Claude,
@@ -224,8 +238,12 @@ pub(in crate::machinery) enum Waits {
     /// Nothing: it can be polled. `chain` is when its chain of requests
     /// began, if it has one, which its next request keeps.
     Nothing { chain: Option<Time> },
-    /// The answer of this request.
-    Answer { number: RequestNumber, began: Time },
+    /// The answer of this request, which reads what `reads` says.
+    Answer {
+        number: RequestNumber,
+        began: Time,
+        reads: Reads,
+    },
     /// The answer of this request, a caret key's pass's read: a command
     /// that joins ends it.
     CaretPass { number: RequestNumber, began: Time },

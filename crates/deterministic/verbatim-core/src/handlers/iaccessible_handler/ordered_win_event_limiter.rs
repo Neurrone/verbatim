@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use verbatim_model::objects::{CHILDID_SELF, EventIds, MsaaIds, objid};
 use verbatim_protocol::cause::Cause;
-use verbatim_protocol::peer::{EventKind, EventThread, WinEventTell};
+use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEventTell};
 
 use crate::machinery::rules::Generation;
 
@@ -320,6 +320,21 @@ impl Limiter {
     /// foreground's two places leave together.
     pub(crate) fn oldest(&self) -> Option<Cause> {
         self.held.first_key_value().map(|(_, heard)| heard.cause)
+    }
+
+    /// Whether it holds a focus or a foreground that Core took after `since`
+    /// and that `asked` accepts.
+    pub(crate) fn focus_told_after(
+        &self,
+        since: Time,
+        asked: impl Fn(&WinEventTell) -> bool,
+    ) -> bool {
+        self.held.values().any(|heard| {
+            let kind = heard.tell.event.kind();
+            matches!(kind, EventKind::MsaaFocus | EventKind::Foreground)
+                && heard.cause.stepped() > since
+                && asked(&heard.tell)
+        })
     }
 
     /// Every event it holds, the oldest first, each by its trace: its own, as a

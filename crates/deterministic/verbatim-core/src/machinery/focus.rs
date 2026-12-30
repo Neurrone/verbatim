@@ -36,7 +36,7 @@ use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::{CrossingWalkEnd, HeardWalkEnd};
 use verbatim_protocol::peer::{AppFailure, NoAnswer, NotRead, StepFailed, Unanswered};
 use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, Token};
-use verbatim_protocol::peer::{MsaaNodeRef, NodeRef};
+use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, NodeWindow};
 
 #[cfg(test)]
 pub(crate) use record::EntryFields;
@@ -54,10 +54,10 @@ use super::events::{Ended, Refocused};
 use super::failure::GaveUp;
 use super::object::Control;
 use super::queue::last_focus::{FoundBy, Started};
-use super::queue::{Entry, Running};
+use super::queue::{Entry, Reads, Running};
 use super::reducer::Decision;
 use super::started::{About, place_of_node};
-use super::thing::{KeptElement, Thing};
+use super::thing::{KeptElement, Thing, window_of};
 use super::tickets::Awaited;
 use crate::core::Core;
 use crate::features::{self, CandidateRead, EnteredRead, FocusedRead};
@@ -149,6 +149,22 @@ impl Job {
             instance,
             Box::new(Event::of_focus(tell, element, rules)),
         ))
+    }
+
+    /// The window of the event that told it, where one did and named one.
+    pub(in crate::machinery) fn told_in(&self) -> Option<NodeWindow> {
+        match &self.0 {
+            Kind::Gain(_, event) => window_of(event.window(), event.program()),
+            Kind::MsaaFocus(_, node, from, _) if from.is_told() => node.object().window().cloned(),
+            Kind::Started(_, node, _) => node.object().window().cloned(),
+            Kind::MsaaFocus(..)
+            | Kind::WithFocus(..)
+            | Kind::Searched(_)
+            | Kind::Reattach(_)
+            | Kind::Initial
+            | Kind::Fake
+            | Kind::Retake(_) => None,
+        }
     }
 
     /// Attaches a focus detached on `run` again, once `run`'s new outpost is
@@ -251,10 +267,12 @@ impl Entry for Job {
     fn run(self, mut cx: Cx) -> Running {
         match self.0 {
             Kind::Gain(instance, event) => Box::pin(async move {
+                cx.reads = Reads::ToldFocus;
                 let gained = gain_element(&mut cx, instance, *event).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::Started(instance, node, by) => Box::pin(async move {
+                cx.reads = Reads::ToldFocus;
                 let focus = ToCommit::Started(node, by);
                 let gained = read_and_commit(&mut cx, (instance, focus), None).await;
                 or_gave_up(&mut cx, instance, gained)
@@ -265,6 +283,9 @@ impl Entry for Job {
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::MsaaFocus(instance, node, from, may_repeat) => Box::pin(async move {
+                if from.is_told() {
+                    cx.reads = Reads::ToldFocus;
+                }
                 let focus = match from {
                     FoundBy::Event | FoundBy::AfterMenu => ToCommit::Focus(node.into()),
                     FoundBy::InPlace(swapped) => ToCommit::InPlace(node, swapped),

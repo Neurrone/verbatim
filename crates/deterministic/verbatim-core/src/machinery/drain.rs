@@ -28,7 +28,7 @@ use super::kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
 use super::queue::last_focus::MenuStart;
 use super::queue::last_focus::{CaretEvents, CaretTarget};
-use super::queue::{Arrival, Awaiting, Entry, Running};
+use super::queue::{Arrival, Awaiting, Entry, Reads, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
 use super::started::About;
@@ -520,10 +520,12 @@ async fn try_run(
             hung(cx, &heard, &seen, (teller, &mut runs.hung));
             continue;
         }
+        cx.reads = Reads::ToldFocus;
         let tried = match candidacy {
             Candidacy::Foreground => foreground(cx, &heard, &seen).await,
             Candidacy::Focus => focus_event(cx, &heard, &seen).await,
         };
+        cx.reads = Reads::Else;
         let valid = match tried {
             Candidate::Valid(drawn) => {
                 let joining = drawn.joining();
@@ -733,7 +735,10 @@ async fn menu_start(
     }
     let ids = fake.tell().ids;
     let told = (ids, &*seen.facts, seen.thing());
-    let ended = match focus::candidate(cx, told, &fake.rules(), Tests::MenuStart(start)).await {
+    cx.reads = Reads::ToldFocus;
+    let tried = focus::candidate(cx, told, &fake.rules(), Tests::MenuStart(start)).await;
+    cx.reads = Reads::Else;
+    let ended = match tried {
         Candidate::Valid(drawn) => {
             let joining = drawn.joining();
             let joined = cx.with(true, |shared| shared.join_focus(joining, fake.cause()));
