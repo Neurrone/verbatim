@@ -665,6 +665,11 @@ enum In {
 /// Whether the check refuses the notification, by the modules `rules`, making
 /// just the calls that `within` answers.
 fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
+    refused_by(rules, brought, within).is_some()
+}
+
+/// The same, with the one line that names the rule, which a refusal alone logs.
+fn refused_by(rules: &[&str], brought: &Notified<'_>, within: In) -> Option<String> {
     use crate::scripted::rules::listener_rules_of;
     use verbatim_model::property::{PropertyId, PropertyValue};
     use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, PropertyRead};
@@ -755,9 +760,16 @@ fn refused(rules: &[&str], brought: &Notified<'_>, within: In) -> bool {
         runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
         probes: BTreeMap::new(),
     };
-    let found = check.run(&mut script, &Names::new(), &MayBlock);
+    let (found, log) = logged(|| check.run(&mut script, &Names::new(), &MayBlock));
     assert!(script.world().done(), "{script:?}");
-    matches!(found.element, super::CheckedElement::Refused(_))
+    let mut lines = log
+        .iter()
+        .filter(|line| line.message.starts_with("a rule refuses"));
+    let line = lines.next().map(|line| format!("{line:?}"));
+    assert_eq!(lines.next(), None);
+    let is_refused = matches!(found.element, super::CheckedElement::Refused(_));
+    assert_eq!(is_refused, line.is_some(), "{log:?}");
+    line
 }
 
 /// A refusal by what an event brought alone stops the check before it makes any
@@ -790,13 +802,24 @@ event = "refuse"
         automation_id: "",
         class_name: "Pear",
     };
-    assert!(refused(&[RULES], &pear, In::NotAsked));
+    let by = refused_by(&[RULES], &pear, In::NotAsked).expect("refused");
+    for part in [
+        "\\\"a\\\"",
+        "UiaNotification",
+        "Pear",
+        "(\"class\", \"None\")",
+    ] {
+        assert!(by.contains(part), "{part} in {by}");
+    }
     let text = Notified {
         program: None,
         automation_id: "Text",
         class_name: "Plum",
     };
-    assert!(refused(&[RULES], &text, In::Window("Basket", "notepad")));
+    let by = refused_by(&[RULES], &text, In::Window("Basket", "notepad")).expect("refused");
+    for part in ["\\\"b\\\"", "Text", "WindowHandle(31)", "Basket"] {
+        assert!(by.contains(part), "{part} in {by}");
+    }
 }
 
 /// A refusal of one program's waits for the window, whose program is judged,

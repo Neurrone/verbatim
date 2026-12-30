@@ -3,6 +3,7 @@
 use std::num::NonZeroU32;
 
 use verbatim_protocol::peer::fixtures::{TRACE, rules};
+use verbatim_test_log::logged;
 use verbatim_windows_calls::api::{Asked, Call, Registration, Replayed, Source, WindowsCall};
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::ObjectId;
@@ -318,7 +319,7 @@ fn of_a_grid() -> serde_json::Value {
 }
 
 /// The hook refuses a `WinEvent` by its window's real class and its ids, for every
-/// program: it hands nothing on, and reads no clock. One a rule cannot decide so, by
+/// program: it hands nothing on, reads no clock, and logs the rule. One a rule cannot decide so, by
 /// another window's class, is told, as is every destroy, which Core drops itself.
 #[test]
 fn a_hook_refuses_an_event_by_its_class_and_ids() {
@@ -347,7 +348,19 @@ fn a_hook_refuses_an_event_by_its_class_and_ids() {
             time: 0,
         };
         let mut api = Replayed::new(script);
-        let told = hooked_tell(&mut api, callback, TRACE, &held).is_some();
+        let (told, log) = logged(|| hooked_tell(&mut api, callback, TRACE, &held).is_some());
+        if told {
+            assert_eq!(log, []);
+        } else {
+            let [line] = log.as_slice() else {
+                panic!("the refusal alone: {log:?}");
+            };
+            assert_eq!(line.kind, verbatim_log::LineKind::Debug);
+            let line = format!("{line:?}");
+            for part in ["Test", "Msaa", "object_id: ", "WindowHandle(32)", "Grid"] {
+                assert!(line.contains(part), "{part} in {line}");
+            }
+        }
         assert_eq!(
             api.source().clock.is_none(),
             told,

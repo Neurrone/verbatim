@@ -20,6 +20,7 @@ use super::composed::{Apis, Platform};
 use super::{Ancestor, Call, CallError, Read, WindowNow, Windows as _};
 use crate::event::About;
 use crate::node::top;
+use crate::win_event::log_refusal;
 
 /// A window as read now, with the class the rules have it seen as, which only
 /// [`Platform`] makes.
@@ -239,9 +240,10 @@ impl<A: Apis> Platform<A> {
     }
 
     /// Whether one of `refusals` refuses the event `about`, whose window
-    /// `walked` found. The refusals for one program judge the windows it owns,
-    /// as its rules on windows do, and an event in no window by the event's own
-    /// program. Nothing is read of the window unless a refusal is still possible.
+    /// `walked` found; the log then says which. The refusals for one program judge
+    /// the windows it owns, as its rules on windows do, and an event in no window by
+    /// the event's own program. Nothing is read of the window unless a refusal is
+    /// still possible.
     ///
     /// # Errors
     ///
@@ -271,20 +273,26 @@ impl<A: Apis> Platform<A> {
         };
         // By what the event brought alone, whose program is not known before
         // its window is.
-        let mut is_refused = false;
+        let mut refused_by = None;
         possible.retain(|refusal| {
             let rule = std::iter::once(&refusal.rule);
             match judge(&rules, None).refusal(event, rule) {
                 WindowOutcome::Judged(None) => false,
-                WindowOutcome::Judged(Some(_)) => {
-                    is_refused |= refusal.programs == Applications::Any;
+                WindowOutcome::Judged(Some(by)) => {
+                    if refusal.programs == Applications::Any {
+                        refused_by.get_or_insert(by);
+                    }
                     true
                 }
                 WindowOutcome::Open(_) => true,
             }
         });
-        if is_refused || possible.is_empty() {
-            return Ok(is_refused);
+        if let Some(by) = refused_by {
+            log_refusal(by, &happened, None, None, &texts);
+            return Ok(true);
+        }
+        if possible.is_empty() {
+            return Ok(false);
         }
         let seen = match walked {
             Walked::NotYet => return Ok(false),
@@ -309,22 +317,29 @@ impl<A: Apis> Platform<A> {
                 Walked::NotYet | Walked::To(_) | Walked::Failed => EarlyWindow::Unreadable,
             };
             return match judge.refusal(EarlyEvent { window, ..event }, of_program()) {
-                WindowOutcome::Judged(refusal) => Ok(refusal.is_some()),
+                WindowOutcome::Judged(refusal) => {
+                    if let Some(by) = refusal {
+                        log_refusal(by, &happened, None, None, &texts);
+                    }
+                    Ok(refusal.is_some())
+                }
                 WindowOutcome::Open(open) => Err(unanswerable(open)),
             };
         };
-        self.beside(seen, |parent, top_level| {
+        let refusal = self.beside(seen, |parent, top_level| {
             let window = EarlyWindow::Seen {
                 window: KnownWindow::Read(&seen.now.raw),
                 class: seen.class(),
                 parent,
                 top_level,
             };
-            match judge.refusal(EarlyEvent { window, ..event }, of_program()) {
-                WindowOutcome::Judged(refusal) => WindowOutcome::Judged(refusal.is_some()),
-                WindowOutcome::Open(open) => WindowOutcome::Open(open),
-            }
-        })
+            judge.refusal(EarlyEvent { window, ..event }, of_program())
+        })?;
+        if let Some(by) = refusal {
+            let class = &seen.now.raw.class;
+            log_refusal(by, &happened, Some(seen.handle), Some(class), &texts);
+        }
+        Ok(refusal.is_some())
     }
 
     /// What `judged` says of `window`, given the windows beside it, each read

@@ -16,7 +16,7 @@ use verbatim_rule_matcher::{
     Answer as FactAnswer, EarlyEvent, EarlyWindow, Happened, WindowJudge, WindowOutcome,
 };
 use verbatim_rule_types::{
-    Applications, EarlyRefusal, Event, ListenerRules, Named, RulesGeneration,
+    Applications, EarlyRefusal, EarlyText, Event, ListenerRules, Named, RulesGeneration,
 };
 use verbatim_windows_calls::api::msaa::numbers::event;
 use verbatim_windows_calls::api::route::Route;
@@ -94,8 +94,8 @@ impl HookRefusals {
     }
 
     /// Whether a rule refuses the event `told` of `ids`, whose window's real class is
-    /// `class`, with no call. One that a rule cannot decide by those is told:
-    /// `Core::supported` lets no rule ask for more.
+    /// `class`, with no call; the log then says which. One that a rule cannot decide
+    /// by those is told: `Core::supported` lets no rule ask for more.
     fn refuse(&self, told: Told, ids: MsaaIds, class: &Class) -> bool {
         if self.refusals.is_empty() {
             return false;
@@ -113,11 +113,36 @@ impl HookRefusals {
             windows_build: FactAnswer::Unreadable,
             version: None,
         };
-        matches!(
-            judge.refusal(event, self.refusals.iter()),
-            WindowOutcome::Judged(Some(_))
-        )
+        let WindowOutcome::Judged(Some(by)) = judge.refusal(event, self.refusals.iter()) else {
+            return false;
+        };
+        log_refusal(by, &happened, Some(ids.window), Some(class), &[]);
+        true
     }
+}
+
+/// Logs that `refusal` refuses the event that `happened` in `window`, by whose class
+/// and the element's texts it was judged, each as far as it was read: Core is never
+/// told of such an event, so this alone names the rule. It makes no call, and formats
+/// and copies nothing unless `debug` is on, since the hook's thread writes it too, once
+/// for each event of a flood; as every line, it is then queued and never waited for.
+pub(crate) fn log_refusal(
+    refusal: &Named<EarlyRefusal>,
+    happened: &Happened,
+    window: Option<WindowHandle>,
+    class: Option<&Class>,
+    texts: &[(EarlyText, FactAnswer<Option<String>>)],
+) {
+    log::debug!(
+        Category::Events,
+        module = refusal.module.as_str(),
+        rule = refusal.id.as_str(),
+        ?happened,
+        ?window,
+        ?class,
+        ?texts,
+        "a rule refuses the event before Core is told of it"
+    );
 }
 
 /// Whether a refusal names a kind of MSAA's events.
