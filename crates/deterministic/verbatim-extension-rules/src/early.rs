@@ -11,7 +11,9 @@ use crate::event_facts;
 
 /// The rule as the listener judges it, or `None` for one that Core judges: any
 /// but a built-in refusal, and one that tests more than the listener has for
-/// each of its events. So a rule is judged whole in one place: one for both
+/// each of its events by the format. One that names what this Verbatim's listener
+/// lacks is Core's all the same ([`Module::held`](crate::Module::held)). So a rule
+/// is judged whole in one place: one for both
 /// interfaces that names more than classes is Core's, and one for the foreground
 /// of a window read through UI Automation alone.
 #[must_use]

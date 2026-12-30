@@ -32,8 +32,9 @@ enum Source {
     Never,
 }
 
-/// Where `used` comes from at `at`, asked only of what its row says is known then:
-/// a new one, or a new moment, does not compile unplaced.
+/// Where `used` comes from at `at`: a new one, or a new moment, does not compile
+/// unplaced. It holds only of what its row says is known then, since a rule that
+/// names anything else there is refused by that row, whatever is said here.
 const fn source(used: Used, at: Moment) -> Source {
     match at {
         Moment::Arrived(_) => match used {

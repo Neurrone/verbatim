@@ -344,7 +344,7 @@ pub(crate) enum Then {
 pub enum Start {
     /// At its top: NVDA's `executeEvent`.
     Top,
-    /// At the control's handlers, skipping rules, hooks and the document:
+    /// At the control's handlers, skipping hooks and the document:
     /// NVDA's direct call `obj.event_x()`.
     Control,
 }
@@ -380,7 +380,7 @@ impl Nesting {
 impl Cx {
     /// Runs the control handlers of the event of kind `E` about `on`, whose
     /// data Core makes now: NVDA's direct call `obj.event_x()`, which skips
-    /// rules, hooks and the document.
+    /// hooks and the document.
     ///
     /// # Errors
     ///

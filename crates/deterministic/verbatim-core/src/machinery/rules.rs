@@ -26,12 +26,13 @@ use crate::core::{Core, NotSend};
 impl Core {
     /// What Core and its readers can act on of a module's file: a rule that needs
     /// more is refused as its file is loaded. What Core judges is said in `source`,
-    /// and what the readers do here. The rules on windows are judged, by all that Windows says of one but its
-    /// program's version and its own build, which nothing here reads yet. Of the
-    /// rules on events, the listener judges the refusals it can before it tells
-    /// Core: one of an MSAA event by the window's real class and the event's
-    /// ids, for every program, since it knows neither the program nor more of
-    /// the window without a call, and Core does not judge yet what it leaves.
+    /// and what the readers do here. The rules on windows are judged, by all that
+    /// Windows says of one but its program's version and its own build, which
+    /// nothing here reads yet. Of the rules on events, the listener judges the
+    /// refusals it can before it tells Core: one of an MSAA event by the window's
+    /// real class and the event's ids, for every program, since it knows neither
+    /// the program nor more of the window without a call. A refusal that needs
+    /// more is Core's.
     #[must_use]
     pub fn supported() -> Supported {
         let read_with_it = FurtherName::ALL

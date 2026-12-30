@@ -3,7 +3,7 @@
 //! passed by a `WinEvent` at the drain, a listener's UI Automation event as it
 //! arrives, and a UI Automation focus as it joins
 //! ([`LastQueuedFocus`](super::queue::last_focus::LastQueuedFocus)). A watch's
-//! event, which an outpost tells, and a hung window's do not pass it.
+//! event, which an outpost tells, and the report that a window is hung do not pass it.
 //!
 //! An event whose reader broke its own rule, or whose window was never answered
 //! for, ends before it: nothing of it is judged.
@@ -70,8 +70,9 @@ pub(in crate::machinery) struct Arrived<'a> {
     pub(in crate::machinery) window: InWindow<'a>,
     /// The program its window is of, `None` where that is not known, when only
     /// the rules for every program are tried on it. The read of a hung window does
-    /// not say it: every such event is refused as hung but a caret's show or hide,
-    /// on which a rule for named programs is therefore not tried.
+    /// not say it, so a rule for named programs is not tried on its events. Of those
+    /// a rule can name, each is refused as hung later but a menu's end and a caret's
+    /// show.
     pub(in crate::machinery) program: Option<&'a ProgramName>,
     /// What it brought of its element, `None` for a `WinEvent`.
     pub(in crate::machinery) cached: Option<&'a Cached>,
