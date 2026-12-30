@@ -18,6 +18,22 @@ pub(super) fn key_transition(
     name: &str,
     up: bool,
 ) -> io::Result<ReplyPayload> {
+    let number = NEXT_INPUT.fetch_add(1, Ordering::Relaxed);
+    transition(held, name, up, |key| {
+        verbatim_control::send_keys::inject_transition(key, up, Some(number))
+    })?;
+    Ok(ReplyPayload::KeysSent { input: number })
+}
+
+/// Makes one key's transition by `inject`, and keeps in `held` the keys that may be
+/// down: one from before its press, and until its release was injected, so that a key
+/// whose release failed is released as the connection ends.
+fn transition(
+    held: &mut Vec<(String, KeyName)>,
+    name: &str,
+    up: bool,
+    inject: impl FnOnce(KeyName) -> io::Result<()>,
+) -> io::Result<()> {
     let key = verbatim_control::send_keys::parse_key(name)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     let position = held.iter().position(|(held_name, _)| held_name == name);
@@ -34,12 +50,12 @@ pub(super) fn key_transition(
         }
         (false, None) => held.push((name.to_owned(), key)),
         (true, Some(position)) => {
+            inject(key)?;
             held.remove(position);
+            return Ok(());
         }
     }
-    let number = NEXT_INPUT.fetch_add(1, Ordering::Relaxed);
-    verbatim_control::send_keys::inject_transition(key, up, Some(number))?;
-    Ok(ReplyPayload::KeysSent { input: number })
+    inject(key)
 }
 
 /// Answers [`Request::SendKeys`](crate::protocol::Request::SendKeys), injecting nothing unless every key name
@@ -92,4 +108,24 @@ pub(super) fn repeat_key(
     verbatim_control::send_keys::inject_transition(key, true, Some(last))?;
     held.pop();
     Ok(ReplyPayload::KeysSent { input: last })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::transition;
+
+    /// A key whose release was not injected is held still, for the connection's end to
+    /// release, and one whose release was is not.
+    #[test]
+    fn a_key_is_held_until_its_release_is_injected() {
+        let mut held = Vec::new();
+        transition(&mut held, "alt", false, |_| Ok(())).expect("pressed");
+        let failed = transition(&mut held, "alt", true, |_| Err(io::Error::other("no")));
+        assert!(failed.is_err());
+        assert_eq!(held.len(), 1);
+        transition(&mut held, "alt", true, |_| Ok(())).expect("released");
+        assert_eq!(held, []);
+    }
 }
