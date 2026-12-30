@@ -14,13 +14,13 @@ use verbatim_protocol::peer::step::{
     ResumeTree, Subtree, TreeAnswer, TreeEnd,
 };
 use verbatim_protocol::peer::walk::{
-    Budget, Depth, DepthAndPause, NamedChild, Pause, RawPath, Relation, StepMove,
+    Budget, DepthAndPause, NamedChild, RawPath, Relation, StepMove,
 };
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Failure, Identity, Matcher, NodeApi, NodeRef, NonEmpty, StepFailed};
 use verbatim_rule_matcher::{Ask, ControlNumber, End, Many, NamedBy, Question, Questions, Way};
 use verbatim_rule_types::{
-    ControlFlag, FocusFlag, MOST_CONTROLS_SEEN, OneStep, Pattern, Text, window_facts,
+    ChildCount, ControlFlag, FocusFlag, MOST_CONTROLS_SEEN, OneStep, Pattern, Text, window_facts,
 };
 
 use super::source::of_window;
@@ -99,10 +99,30 @@ impl Rest {
 /// What a walk over children had before the part of it that is awaited.
 #[derive(Debug)]
 struct Before {
-    many: Many,
+    children: Children,
     met: Vec<Met>,
     /// The budgets of all its parts, with the awaited one's.
-    budget: u16,
+    spent: Budget,
+}
+
+/// Which children a walk over them is for.
+#[derive(Clone, Copy, Debug)]
+enum Children {
+    All,
+    /// None after the first that is focused or selected.
+    ToActive,
+    /// None past one more than this many.
+    Past(ChildCount),
+}
+
+impl From<Children> for Many {
+    fn from(children: Children) -> Self {
+        match children {
+            Children::All => Self::Children,
+            Children::ToActive => Self::ChildrenToActive,
+            Children::Past(count) => Self::ChildrenPast(count),
+        }
+    }
 }
 
 /// A control that a request read.
@@ -268,23 +288,12 @@ impl Request {
                 let walk = parents_of(&node, None);
                 Awaited::Ancestors(plan.add(Choosing::new(walk, chosen)))
             }
-            Some(Way::Many(
-                many @ (Many::Children | Many::ChildrenToActive | Many::ChildrenPast(_)),
-            )) => {
-                let (levels, most) = children(many);
-                let walk = Subtree {
-                    start: start(),
-                    enter: None,
-                    levels,
-                    budget: budget(most),
-                    set: PhantomData,
-                };
-                let before = Before {
-                    many,
-                    met: Vec::new(),
-                    budget: most,
-                };
-                Awaited::Children(before, plan.add(Choosing::new(walk, chosen)))
+            Some(Way::Many(Many::Children)) => children(plan, (start(), Children::All), chosen),
+            Some(Way::Many(Many::ChildrenToActive)) => {
+                children(plan, (start(), Children::ToActive), chosen)
+            }
+            Some(Way::Many(Many::ChildrenPast(count))) => {
+                children(plan, (start(), Children::Past(count)), chosen)
             }
         };
         self.steps.push(Step {
@@ -357,28 +366,31 @@ impl Before {
             TreeEnd::Stopped(_) => self.ends(End::Unread),
             // Its reader lets a walk go as this drops it.
             TreeEnd::Paused { why: _, walk } => match self.more() {
-                Some(more) => {
-                    self.budget = self.budget.saturating_add(more);
-                    Part::Paused(self, walk, budget(more))
-                }
+                Some((more, spent)) => Part::Paused(Self { spent, ..self }, walk, more),
                 None => self.ends(End::More),
             },
         }))
     }
 
     fn ends(self, end: End) -> Part {
-        Part::Told(Told::Listed(self.many, self.met, end))
+        Part::Told(Told::Listed(self.children.into(), self.met, end))
     }
 
-    /// The budget to go on for, `None` once what it has is enough or it may see no
-    /// more: as many again as were asked for, so that a long list takes few requests.
-    fn more(&self) -> Option<u16> {
-        let Many::ChildrenPast(count) = self.many else {
+    /// The budget to go on for, and all then spent, `None` once what it has is enough or
+    /// it may see no more: as many again as were asked for, so that a long list takes few
+    /// requests.
+    fn more(&self) -> Option<(Budget, Budget)> {
+        let Children::Past(count) = self.children else {
             return None;
         };
-        let left = MOST_CONTROLS_SEEN.saturating_sub(self.budget);
-        let is_enough = self.met.len() > usize::from(count.get());
-        (!is_enough && left > 0).then(|| self.budget.min(left))
+        if self.met.len() > usize::from(count.get()) {
+            return None;
+        }
+        let spent = u16::from(self.spent);
+        let then = spent.saturating_mul(2).min(MOST_CONTROLS_SEEN);
+        // Nought is no budget.
+        let more = Budget::try_from(then.saturating_sub(spent)).ok()?;
+        Some((more, Budget::try_from(then).ok()?))
     }
 }
 
@@ -447,33 +459,38 @@ const fn move_of(step: OneStep) -> StepMove {
     }
 }
 
-/// How far a walk over the children goes for `many`: past none that is not needed,
-/// and over no more than a rule may see. A pause that could not be made is left out,
-/// since the whole list answers a shorter one too.
-fn children(many: Many) -> (DepthAndPause, u16) {
-    const CHILDREN: Depth = Depth::of::<1>();
-    let whole = (DepthAndPause::down_to(CHILDREN), MOST_CONTROLS_SEEN);
-    match many {
-        Many::Ancestors | Many::Children => whole,
-        Many::ChildrenToActive => {
+/// The walk over the children of `start` that `children` needs, past none that is not
+/// needed and over no more than a rule may see, added to `plan`.
+fn children(
+    plan: &mut Plan,
+    (start, children): (Subject<NodeRef>, Children),
+    chosen: Vec<PropertyId>,
+) -> Awaited {
+    const MOST: Budget = Budget::of::<MOST_CONTROLS_SEEN>();
+    let (pause_at, budget) = match children {
+        Children::All => (None, MOST),
+        Children::ToActive => {
             let active = NonEmpty::of(
                 Matcher::HasState(State::Focused),
                 [Matcher::HasState(State::Selected)],
             );
-            let pause = Pause {
-                at: Matcher::any(active),
-                from_depth: CHILDREN,
-            };
-            let levels = DepthAndPause::new(Some(CHILDREN), Some(pause));
-            (levels.unwrap_or(whole.0), whole.1)
+            (Some(Matcher::any(active)), MOST)
         }
-        Many::ChildrenPast(count) => (whole.0, count.get().saturating_add(1)),
-    }
-}
-
-/// A budget of `most` children, which is always one that a request may name.
-fn budget(most: u16) -> Budget {
-    Budget::try_from(most).unwrap_or(Budget::of::<MOST_CONTROLS_SEEN>())
+        Children::Past(count) => (None, Budget::past(count)),
+    };
+    let walk = Subtree {
+        start,
+        enter: None,
+        levels: DepthAndPause::one_level(pause_at),
+        budget,
+        set: PhantomData,
+    };
+    let before = Before {
+        children,
+        met: Vec::new(),
+        spent: budget,
+    };
+    Awaited::Children(before, plan.add(Choosing::new(walk, chosen)))
 }
 
 /// Whether `reads`, of a walk that asked for the states, say that the control is

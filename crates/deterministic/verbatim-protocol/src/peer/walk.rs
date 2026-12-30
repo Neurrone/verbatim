@@ -8,6 +8,7 @@ use std::num::{NonZeroU8, NonZeroU16};
 
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
+use verbatim_rule_types::{ChildCount, MOST_CONTROLS_SEEN};
 
 use super::batch::{Known, Subject};
 use super::ids::{NamesIds, SeenRef, names_no_ids};
@@ -87,6 +88,15 @@ bounded! {
     /// The most nodes one request of a subtree's walk reaches. The walk
     /// pauses there, and Core resumes it: it bounds an answer, never a walk.
     Budget(u16, NonZeroU16, 4096),
+}
+
+impl Budget {
+    /// What tells that a node has more children than `count`: one more.
+    #[must_use]
+    pub const fn past(count: ChildCount) -> Self {
+        const { assert!(MOST_CONTROLS_SEEN <= 4096, "a count out of its bounds") };
+        Self(NonZeroU16::MIN.saturating_add(count.get()))
+    }
 }
 
 /// One step along NVDA's relations, of the five that have a simple form.
@@ -441,6 +451,19 @@ impl DepthAndPause {
         Self {
             depth: Some(depth),
             pause: None,
+        }
+    }
+
+    /// The children alone, pausing at each that holds `pause_at`, if any is asked for.
+    #[must_use]
+    pub fn one_level(pause_at: Option<Matcher>) -> Self {
+        const CHILDREN: Depth = Depth::of::<1>();
+        Self {
+            depth: Some(CHILDREN),
+            pause: pause_at.map(|at| Pause {
+                at,
+                from_depth: CHILDREN,
+            }),
         }
     }
 
