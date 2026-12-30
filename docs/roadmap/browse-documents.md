@@ -11,7 +11,6 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 ### Browse mode's own work
 
 - [ ] The EdgeHTML check: whether any Windows 11 screen still loads `edgehtml.dll`; the EdgeHTML items below are ported if one does and dropped, with the evidence, if none does. The check covers the windows of other programs too, since old UI frameworks are supported.
-- [ ] Start menu search results, a Chromium (WebView2) document inside the search host that NVDA reads through IAccessible2 (`nvda/source/appModules/searchui.py`, `StartChromiumObj`): a scenario types a query and arrows through the results, as NVDA's capture of 2026-10-06 says them ("Notepad, App, Press right to view options 1 of 5" after the first letter, each result with its position as the arrows move).
 - [ ] Applications that host web content (WebView2 hosts, Visual Studio Code, WhatsApp, Teams beyond its menus, Thunderbird and other readers), each tested against stock browse mode first, and only what is still needed ported.
 
 ### MSHTML, WebKit and web dialogs
@@ -153,7 +152,6 @@ Quick navigation:
 - [ ] **Application module `itunes`**: for the executables itunes. `nvda/source/appModules/itunes.py:23`, `nvda/source/appModules/itunes.py:1`. The window object around a page of the store takes its parent from the object itself, not from the window; without this, the objects around a page go round for ever (`nvda/source/appModules/itunes.py:29`).
 - [ ] **Application module `thunderbird`**: for the executables thunderbird. `nvda/source/appModules/thunderbird.py:18`, `nvda/source/appModules/thunderbird.py:1`.
 - [ ] **Application module `whatsapp_root`**: for the executable WhatsApp.Root.exe, since NVDA writes the dots of a program's name as underscores (`nvda/source/appModuleHandler.py:112`). `nvda/source/appModules/whatsapp_root.py:12`, `nvda/source/appModules/whatsapp_root.py:1`.
-- [ ] **Application module `msedgewebview2`**: for the executables msedgewebview2. `nvda/source/appModules/msedgewebview2.py:1`.
 
 ### Ruled not applicable
 
