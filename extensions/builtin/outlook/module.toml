@@ -82,6 +82,43 @@ any-of = [
 [event-rules.action]
 event = "refuse"
 
+# outlook.py 259 to 269, 286 to 288. Heard: every message reached; all have the same ids.
+# NVDA tests for a version after 9, which every Outlook supported here is.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "supergrid-focus-is-never-a-repeat"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+is-window-content = true
+any-of = [
+  { window-class = "SUPERGRID", window-control-id = 4704 },
+  { window-class = "rctrl_renwnd32", window-control-id = 109 },
+]
+[event-rules.action]
+event = "allow-repeat"
+
+# outlook.py 290 to 295. Heard: nothing for a grid that claims the focus while the calendar has it.
+# Trees and lists are left out, since line 209 lets their focus pass after this test is chosen.
+# NVDA tests for a version after 9, which every Outlook supported here is.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "supergrid-focus-needs-the-keyboard"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+is-window-content = true
+not.any-of = [
+  { window-focused = true },
+  { role = ["tree", "tree-item", "list", "list-item"] },
+]
+any-of = [
+  { window-class = "SUPERGRID", window-control-id = 4704 },
+  { window-class = "rctrl_renwnd32", window-control-id = 109 },
+]
+[event-rules.action]
+event = "refuse"
+
 # outlook.py 201, 202. Heard: a menu item without its description.
 # Unverified: Office is not installed where this was written.
 [[control-rules]]
