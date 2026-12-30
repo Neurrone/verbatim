@@ -258,8 +258,7 @@ fn a_later_override_wins_and_the_node_rules_apply_last() {
     let mut presented = Presented::read(&read, &Placed::TOLD);
     present_by(&mut presented, set(&[Is::TreeViewItem]), list);
     assert_eq!(presented.value(), Some("second"));
-    // The desktop's own override names it; a node rule, applied after
-    // it, sets the value.
+    // The desktop's own override names it, and its value stays as it was read.
     let desktop = Judged::chosen(set(&[Is::Desktop]));
     let presented = Presented::told(&read, desktop);
     let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);

@@ -2,9 +2,10 @@
 //! application said of it. A copy, like every match, is of what the application said,
 //! whatever other rules make of its source.
 //!
-//! A program with no rule on a control of its interface costs a look at its modules and
-//! no request. A request that fails leaves the rules it was for undone, and those that
-//! matched before it stand. Rules begun later apply from the control's next read.
+//! A control of a program with no rule on controls costs a look at its modules, and one
+//! that its own read rules out of every rule costs their judging: neither costs a request.
+//! A request that fails leaves the rules it was for undone, and those that matched before
+//! it stand. Rules begun later apply from the control's next read.
 
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
