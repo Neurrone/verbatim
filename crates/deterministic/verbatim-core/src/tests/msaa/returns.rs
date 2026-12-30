@@ -22,8 +22,9 @@ use crate::tests::inputs::{checked, focus_of, says, walk};
 use crate::tests::keys::press;
 use crate::tests::rig::{Did, Rig};
 use crate::tests::startup::{FAKE, READS, RETURN, answered, back, menu_ends, program};
-use crate::tests::{APP, OTHER};
+use crate::tests::{APP, OTHER, rules};
 use crate::{Defect, Input, Peer, WindowRead, WorkDone};
+use verbatim_rule_types::{Applications, Origin};
 
 /// The refusal of a focus that a child window of an SDM window reports.
 const SDM: &str = "backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\nchild-id = 0\n\
@@ -137,7 +138,7 @@ fn put_behind(window: &mut WindowFacts) {
 /// ruling of 2026-11-18, "a read tried and found gone or not focused, or whose
 /// reader ended, ends it", and the refusals made before the object is asked for that a
 /// user can most easily meet.
-const TRIES: [(&str, Tried, &str, Return); 32] = [
+const TRIES: [(&str, Tried, &str, Return); 33] = [
     (
         "a key",
         |rig| assert_eq!(press(rig, 1, says("key")).said(), ["say key"]),
@@ -285,13 +286,35 @@ const TRIES: [(&str, Tried, &str, Return); 32] = [
         Return::Unsaid,
     ),
     (
+        // No file that loads could match it: one for every program names a class,
+        // which such a window's event does not bring. So the rule is widened here.
+        "a foreground of an ignored process's window, which a rule by its ids names",
+        |rig| {
+            let by_ids = "backend = \"msaa\"\n[event-rules.match]\nkind = \"foreground\"\n\
+                          object-id.at-least = -4";
+            let mut module = rules::refusal("[\"app40\"]", by_ids, Origin::Installed);
+            module.applications = Applications::Any;
+            let rules = rules::begin_module(rig, module);
+            let tell = Box::new(win(EventKind::Foreground, ids(TOP, objid::CLIENT, 0)));
+            rig.tells(FromListener::Event { rules, tell }).nothing();
+            assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+            assert_eq!(front_is(rig, TOP), [reads(&[TOP])]);
+            let work = rig.work.expect("the window's acceptance was asked");
+            let read = vec![(WindowHandle::of::<TOP>(), WindowRead::Ignored)];
+            rig.step(Input::worked(work, Ok(WorkDone::Acceptance(read))))
+                .nothing();
+        },
+        "refused Ignored",
+        Return::Said,
+    ),
+    (
         "a focus in a child window of an SDM window",
         |rig| {
             let mut facts = fixtures::window_of_class(WINDOW, "Edit");
             facts.parent = Some(fixtures::raw_window("bosa_sdm_msword"));
             let program = crate::tests::rig::named(ProcessKey::Run(APP.run()));
             let inside = crate::tests::rig::found(facts, program);
-            let rules = crate::tests::rules::begin_with(rig, SDM);
+            let rules = rules::begin_with(rig, SDM);
             let tell = Box::new(win(EventKind::MsaaFocus, client(0)));
             let heard = rig.tells(FromListener::Event { rules, tell });
             read_as(rig, heard, Some(inside)).nothing();
