@@ -273,6 +273,26 @@ pub(crate) struct Windows {
     /// Its input goes to the reader's own windows, and only Alt+Tab, which no
     /// application receives, is pressed in this one ([`Self::may_send`]).
     started_on: Option<Window>,
+    /// The windows that `await-front` steps found in front, Windows' own or another
+    /// program's, which the scenario's keys opened.
+    awaited: Vec<Awaited>,
+}
+
+/// A window by its handle, which names it until it goes, and its process, so that
+/// none of another program's that is given the handle after it is taken for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Awaited {
+    window: u64,
+    pid: u32,
+}
+
+impl Awaited {
+    const fn of(window: &WindowInfo) -> Self {
+        Self {
+            window: window.window,
+            pid: window.pid,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -330,7 +350,7 @@ impl Windows {
     /// evidence. `reader` waits for what the reader does of what the step did
     /// last, and presses its keys.
     pub(crate) fn step(
-        &self,
+        &mut self,
         found: &Found,
         step: &Step,
         scenario: &mut ScenarioRun,
@@ -388,7 +408,7 @@ impl Windows {
     /// Does `action`. This alone sends a scenario's input, and only where
     /// [`Self::may_send`] says it may go.
     fn act(
-        &self,
+        &mut self,
         action: &Action,
         scenario: &mut ScenarioRun,
         reader: &mut dyn Reader,
@@ -419,12 +439,27 @@ impl Windows {
                     .repeat_key(&key.pressed(), REPEAT_DELAY, REPEAT_INTERVAL, times - 1)
                     .map(drop)
             }
+            Action::KeyDown(key) => {
+                self.may_send(Taker::of(std::slice::from_ref(key.alone())), scenario)?;
+                scenario.hold_keys(&key.alone().pressed())
+            }
+            // Wherever it goes, since a key that is down must come up.
+            Action::KeyUp(key) => scenario.release_keys(&key.alone().pressed()),
+            Action::AwaitFront(awaited) => {
+                let is = |window: &WindowInfo| awaited.is(&window.image, &window.title);
+                let agent = scenario.agent();
+                let front = agent.await_front(awaited.title(), WINDOW_TIMEOUT, is)?;
+                self.awaited.push(Awaited::of(&front));
+                Ok(())
+            }
             Action::Type(text) => {
                 self.may_send(Taker::Window, scenario)?;
                 scenario.type_text(text)
             }
             Action::Front(fixture) => {
-                self.in_front(scenario)?;
+                if !self.awaited_in_front(scenario)? {
+                    self.in_front(scenario)?;
+                }
                 scenario.bring_window_forward(&self.of(fixture)?.title)
             }
             Action::Hang(_) => Err(io::Error::other("hang is a step's only action")),
@@ -445,7 +480,8 @@ impl Windows {
             .ok_or_else(|| io::Error::other(format!("{fixture} opened no window")))
     }
 
-    /// Whether input that `taker` takes may be sent: while one of the opened
+    /// Whether input that `taker` takes may be sent: while a window that an
+    /// `await-front` step found is in front, and otherwise while one of the opened
     /// windows, a dialog of one or a window of the reader's own process is in
     /// front; in a scenario that opens none,
     /// of the reader's own windows, a reader gesture whatever is in front,
@@ -453,6 +489,9 @@ impl Windows {
     /// of the reader's own process is in front, waited for up to the window
     /// bound.
     fn may_send(&self, taker: Taker, scenario: &mut ScenarioRun) -> io::Result<()> {
+        if self.awaited_in_front(scenario)? {
+            return Ok(());
+        }
         if !self.opened.is_empty() {
             let front = scenario.agent().foreground_info()?.foreground;
             let own = scenario.own_windows();
@@ -473,6 +512,20 @@ impl Windows {
             }
             Taker::Window => scenario.await_own_window(),
         }
+    }
+
+    /// Whether the window in front is one that an `await-front` step found.
+    fn awaited_in_front(&self, scenario: &mut ScenarioRun) -> io::Result<bool> {
+        if self.awaited.is_empty() {
+            return Ok(false);
+        }
+        let front = scenario.agent().foreground_info()?.foreground;
+        Ok(front.is_some_and(|front| self.is_awaited(&front)))
+    }
+
+    /// Whether `front` is a window that an `await-front` step found, and answers.
+    fn is_awaited(&self, front: &WindowInfo) -> bool {
+        !front.hung && self.awaited.contains(&Awaited::of(front))
     }
 
     /// Whether Alt+Tab may be pressed while `front` is in front: in a window of
@@ -614,6 +667,7 @@ impl Live {
                 windows: Windows {
                     opened: Vec::new(),
                     started_on: started_on.transpose()?,
+                    awaited: Vec::new(),
                 },
                 held,
             });
@@ -878,6 +932,7 @@ mod tests {
                 root_owner: 5,
                 pid: 2,
             }),
+            awaited: Vec::new(),
         };
         let may = |front: Option<&WindowInfo>| windows.may_switch(front, "reader.exe");
         assert!(may(Some(&front("Reader.exe", 7))));
@@ -886,6 +941,26 @@ mod tests {
         assert!(!may(Some(&front("WindowsTerminal.exe", 7))));
         assert!(!may(None));
         assert!(!Windows::default().may_switch(Some(&front("text_box_form.exe", 5)), "reader.exe"));
+    }
+
+    /// An awaited window is known by its handle and process, whatever its title has
+    /// become: not another of its program, nor one of another program that has its
+    /// handle now, nor while it does not answer.
+    #[test]
+    fn an_awaited_window_takes_keys_until_it_goes() {
+        let search = front("SearchHost.exe", 7);
+        let mut windows = Windows::default();
+        assert!(!windows.is_awaited(&search));
+        windows.awaited.push(Awaited::of(&search));
+        let changed = |change: &dyn Fn(&mut WindowInfo)| {
+            let mut window = search.clone();
+            change(&mut window);
+            windows.is_awaited(&window)
+        };
+        assert!(changed(&|window| window.title = "n".to_owned()));
+        assert!(!changed(&|window| window.window = 8));
+        assert!(!changed(&|window| window.pid = 2));
+        assert!(!changed(&|window| window.hung = true));
     }
 
     /// Only Alt+Tab alone is Windows' own: any other key with it goes to the

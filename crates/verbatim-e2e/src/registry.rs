@@ -312,6 +312,8 @@ fn run(def: &ScenarioDef) {
             .unwrap_or_else(|error| panic!("scenario {:?}: setup failed: {error}", def.name));
         created.walk(&mut scenario)
     });
+    // At once, since what is recorded of a failure takes a while.
+    problems.extend(scenario.release_all());
     // When the body ended, so the recording's check can tell that the video
     // reaches it: on the performance counter, which the run's recording
     // places on its clock.

@@ -282,6 +282,9 @@ pub struct ScenarioRun {
     run_folder: Option<RunFolder>,
     /// The number of the last key or character the scenario injected.
     last_input: Option<u64>,
+    /// The keys the scenario has pressed and not released, in order, which
+    /// [`ScenarioRun::release_all`] releases however the run ends.
+    keys_down: Vec<String>,
     /// Processes of Verbatim's own that the scenario expects to exit, such
     /// as a reader it crashes on purpose.
     expected_exits: Vec<u32>,

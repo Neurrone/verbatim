@@ -66,6 +66,33 @@ impl AgentClient {
         }
     }
 
+    /// Waits up to `timeout` for a window to be in front, shown or not yet shown,
+    /// whose title holds `title`, and returns it if it is one that `is` takes. The
+    /// foreground's change ends the wait, never a poll, and the one read of
+    /// the window in front as it ends both names the window and verifies it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails, or, naming the window in front, if no
+    /// such window came to be.
+    pub fn await_front(
+        &mut self,
+        title: &str,
+        timeout: Duration,
+        is: impl FnOnce(&WindowInfo) -> bool,
+    ) -> io::Result<WindowInfo> {
+        let condition = WindowCondition::Foreground {
+            title_contains: title.to_owned(),
+        };
+        let (met, desktop) = self.wait_for_window(condition, timeout)?;
+        match desktop.foreground {
+            Some(window) if met && is(&window) => Ok(window),
+            front => Err(io::Error::other(format!(
+                "the window titled {title:?} did not come to the front within {timeout:?}: {front:?} is"
+            ))),
+        }
+    }
+
     /// Minimizes every window, as Show Desktop does, waits up to `timeout`
     /// for every window that can be minimized to be, then up to `timeout`
     /// again for the desktop to hold the foreground; returns what became

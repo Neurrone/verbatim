@@ -2,6 +2,8 @@
 //! holds only a scenario the runner can drive.
 
 mod action;
+mod awaited;
+mod key;
 mod reload;
 mod saved;
 mod settings_file;
@@ -13,6 +15,8 @@ use verbatim_config::themes::is_valid_theme_id;
 use verbatim_input::keys::vk_from_name;
 
 pub use action::{Action, CoreFault, Fault, ReaderCrash, Reload};
+pub use awaited::AwaitedWindow;
+pub use key::Key;
 pub use saved::Saved;
 pub use settings_file::SettingsFile;
 
@@ -377,8 +381,8 @@ impl fmt::Display for Evidence {
 /// What of the reader's a step's next action waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum After {
-    /// Nothing: its program has just hung, and says nothing, or it is to come
-    /// while the rules are read again.
+    /// Nothing, since no reader says anything of it (`Action::is_silent`), or the
+    /// next action, an `await-front`, waits by itself.
     AtOnce,
     /// It has begun to speak: its speech is queued.
     Speech,
@@ -415,7 +419,9 @@ impl Step {
         self.actions().zip(&self.then).map(move |(before, next)| {
             paused = before.is_pause().then(|| !paused.unwrap_or(false));
             let after = match paused {
-                None if matches!(before, Action::Hang(_) | Action::Reload(_)) => After::AtOnce,
+                None if before.is_silent() || matches!(next, Action::AwaitFront(_)) => {
+                    After::AtOnce
+                }
                 Some(paused) => After::Paused(paused),
                 None if next.is_pause() => After::Playing,
                 None => After::Speech,
@@ -524,6 +530,7 @@ impl Scenario {
         scenario.hangs_in_their_place()?;
         scenario.reloads_in_their_place()?;
         scenario.applies_nothing()?;
+        scenario.keys_down_come_up()?;
         Ok(scenario)
     }
 
@@ -632,8 +639,11 @@ impl Scenario {
             let caret_keys = match step.action.heard_or_not() {
                 Action::Press(keys) => keys.iter().all(Keys::is_caret_key),
                 Action::Hold(key, _) => key.is_caret_key(),
-                Action::Type(_)
+                Action::KeyDown(_)
+                | Action::KeyUp(_)
+                | Action::Type(_)
                 | Action::Front(_)
+                | Action::AwaitFront(_)
                 | Action::Close
                 | Action::Hang(_)
                 | Action::Recover(_)
@@ -656,9 +666,11 @@ impl Scenario {
                     Action::Front(name) | Action::Hang(name) => {
                         front = self.fixtures.iter().find(|fixture| fixture.name() == *name);
                     }
-                    Action::Close => front = None,
+                    Action::Close | Action::AwaitFront(_) => front = None,
                     Action::Press(_)
                     | Action::Hold(..)
+                    | Action::KeyDown(_)
+                    | Action::KeyUp(_)
                     | Action::Type(_)
                     | Action::Recover(_)
                     | Action::StartReader
@@ -685,8 +697,11 @@ impl Scenario {
                     Action::Recover(fixture) => (false, *fixture),
                     Action::Press(_)
                     | Action::Hold(..)
+                    | Action::KeyDown(_)
+                    | Action::KeyUp(_)
                     | Action::Type(_)
                     | Action::Front(_)
+                    | Action::AwaitFront(_)
                     | Action::Close
                     | Action::StartReader
                     | Action::QuitReader
@@ -727,8 +742,11 @@ impl Scenario {
             let pressed = step.actions().any(|action| match action {
                 Action::Press(keys) => keys.iter().any(activates),
                 Action::Hold(key, _) => activates(key),
-                Action::Type(_)
+                Action::KeyDown(key) => activates(key.alone()),
+                Action::KeyUp(_)
+                | Action::Type(_)
                 | Action::Front(_)
+                | Action::AwaitFront(_)
                 | Action::Close
                 | Action::Hang(_)
                 | Action::Recover(_)
@@ -830,9 +848,11 @@ impl Scenario {
                             step.heading()
                         ));
                     }
-                    Action::Close => front = None,
+                    Action::Close | Action::AwaitFront(_) => front = None,
                     Action::Press(_)
                     | Action::Hold(..)
+                    | Action::KeyDown(_)
+                    | Action::KeyUp(_)
                     | Action::Type(_)
                     | Action::Recover(_)
                     | Action::StartReader

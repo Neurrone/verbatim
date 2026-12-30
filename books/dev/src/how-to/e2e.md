@@ -35,6 +35,28 @@ A scenario runs with the default theme unless its file says `theme <name>`, abov
 
 Every run writes its settings file afresh as it starts.
 
+### Sending keys to a window that no fixture opened
+
+A step's keys go only to a fixture's window, its dialogs and the reader's own windows. `await-front <program>.exe <title>` adds a window that the scenario's keys open, such as Start's search or the list Alt+Tab shows: it waits up to 20 seconds, as other steps do for a window, for one of that program whose title holds the text to be in front, and from then on keys may go to that window until it goes. When another program or title is in front at the end, the run fails and sends nothing more.
+
+`key-down <key>` holds one key until a later step's `key-up <key>`, which the scenario must have. A run that fails between them releases the key at once. Alt+Tab with its list open, in either reader:
+
+```
+key-down alt
+  until handled
+press tab
+  then await-front explorer.exe Task Switching
+  until handled
+press shift+tab
+  then key-up alt
+  until focus Text
+```
+
+- A `then` after a key waits for the reader's speech of that key, which here is the item the key moved to. A `then` after a `key-down` or an `await-front`, and an `await-front` itself, do not wait for speech.
+- The agent cannot read the focus inside the shell's own windows: `until focus` fails there, where `until handled` ends on the reader's report.
+- Such a scenario is `local-only`, since what those windows hold differs from machine to machine.
+- Stopping the command itself while a key is down ends the agent before it can release the key: press and release that key by hand.
+
 To run against an agent of your own:
 
 ```

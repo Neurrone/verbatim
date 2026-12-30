@@ -491,6 +491,7 @@ impl ScenarioRun {
             _settings_held: settings_held,
             run_folder: started.run_folder,
             last_input: None,
+            keys_down: Vec::new(),
             expected_exits: Vec::new(),
             dumps_before: started.dumps_before,
             dumps_collected: Vec::new(),

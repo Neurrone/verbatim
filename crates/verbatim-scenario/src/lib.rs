@@ -9,6 +9,7 @@
 //! Tier: tool. A scenario file is `<feature>/scenarios/<name>.scenario`, under Core's features or the built-in extensions, and its recordings and speech files are in the folder `<name>` beside it. Start reading at `scenario::Scenario::parse`; `files::check` is a step of `cargo xtask ci`. The end-to-end suite's type for a run's lifecycle is `verbatim-e2e`'s `ScenarioRun`, not this crate's `Scenario`.
 //!
 //! - A `Scenario` holds only what is valid: every step has its evidence, and `front` names a fixture the scenario has.
+//! - An `await-front` names a window by its program and its title, neither of them empty ([`scenario::AwaitedWindow`]). A `key-down` holds one key ([`scenario::Key`]) until a later `key-up`, which every scenario has, and is refused where no fixture opens a window for it to go to.
 //! - `start-reader`, `quit-reader` and `until exit` are refused out of their place.
 //! - A step `until saved` names a setting and a value of its kind, as the settings' own types read them (`scenario::Saved`), and NVDA saves none as it changes, so its scenario says `reference none`.
 //! - A field `setting` has both readers start with a setting, named the same way; in a scenario NVDA runs, NVDA has it too (`verbatim_config::nvda::given`). A field `settings-file` has Verbatim find a file that nothing can write over ([`scenario::SettingsFile`]).

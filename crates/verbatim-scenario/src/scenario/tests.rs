@@ -698,3 +698,89 @@ fn a_settings_file_is_a_runs_own_or_unwritable() {
         assert_eq!(parsed(&head), Err(why.to_owned()), "{head}");
     }
 }
+
+/// A window that no fixture opened is named by its program and its title, so that a
+/// step never takes whatever is in front. It waits by itself, for no speech, and what
+/// comes after it for none either.
+#[test]
+fn an_awaited_window_is_named_by_its_program_and_title() {
+    let parsed = |step: &str| {
+        let text = format!(
+            "fixture text-box text=\"a\"\nbody\npress windows\n  then {step}\n  then type n\n  until handled"
+        );
+        Scenario::parse("x", &text)
+    };
+    let search = parsed("await-front SearchHost.exe Search").expect("parses");
+    let step = &search.steps[0];
+    assert_eq!(
+        step.words(),
+        "press windows, then await-front SearchHost.exe Search, then type n"
+    );
+    let after: Vec<After> = step.then_after().map(|(after, _)| after).collect();
+    assert_eq!(after, [After::AtOnce, After::AtOnce]);
+    let Action::AwaitFront(window) = &step.then[0] else {
+        panic!("no await-front: {step:?}");
+    };
+    assert!(window.is("searchhost.exe", "Search - all"));
+    assert!(!window.is("explorer.exe", "Search"));
+    assert!(!window.is("SearchHost.exe", "Start"));
+    for named in [
+        "SearchHost.exe",
+        "SearchHost.exe \"\"",
+        "SearchHost.exe \" \"",
+        "* Search",
+        "*.exe Search",
+        ".exe Search",
+        "SearchHost Search",
+    ] {
+        let refused = parsed(&format!("await-front {named}"));
+        assert!(refused.is_err(), "{named}: {refused:?}");
+    }
+}
+
+/// A key held from one step to a later one comes up again in the scenario.
+#[test]
+fn a_key_that_goes_down_comes_up() {
+    let parsed = |head: &str, steps: &[&str]| {
+        let steps = steps
+            .iter()
+            .map(|step| format!("{step}\n  until handled\n"));
+        let text = format!("{head}\nbody\n{}", steps.collect::<String>());
+        Scenario::parse("x", &text)
+    };
+    let of = |steps: &[&str]| parsed("fixture text-box text=\"a\"", steps);
+    let held = of(&["key-down alt", "press tab", "press tab", "key-up alt"]);
+    let held = held.expect("parses");
+    assert_eq!(held.headings()[3], "step 4: key-up alt");
+    let keys: Vec<usize> = held.steps.iter().map(|step| step.action.keys()).collect();
+    assert_eq!(keys, [1, 1, 1, 0]);
+    let refused: [(&[&str], &str); 7] = [
+        (&["key-down alt+tab"], "line 3: \"alt+tab\" is not one key"),
+        (&["key-down alt"], "alt is down and never comes up"),
+        (&["key-up alt"], "step 1: key-up alt: this key is not down"),
+        (
+            &["key-down alt", "key-up shift"],
+            "step 2: key-up shift: this key is not down",
+        ),
+        (
+            &["key-down alt", "key-down alt"],
+            "step 2: key-down alt: this key is down already",
+        ),
+        (
+            &["key-down alt", "press alt+tab"],
+            "step 2: press alt+tab: this presses a key that is down",
+        ),
+        (
+            &["key-down tab", "hold tab 2"],
+            "step 2: hold tab 2: this presses a key that is down",
+        ),
+    ];
+    for (steps, why) in refused {
+        assert_eq!(of(steps), Err(why.to_owned()), "{steps:?}");
+    }
+    let nowhere = parsed("reference none a trial", &["key-down alt", "key-up alt"]);
+    assert_eq!(
+        nowhere,
+        Err("step 1: key-down alt: a key is held down in a scenario that starts the reader before the body and opens a fixture".to_owned())
+    );
+}

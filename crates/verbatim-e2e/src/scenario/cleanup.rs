@@ -96,10 +96,10 @@ impl ScenarioRun {
     /// waiting for them on window events up to the close timeout, and
     /// closes each still open ([`close_left_window`]). Returns everything
     /// that could not be closed or deleted, and each window left open, each
-    /// a failure.
+    /// a failure. A key still down is released first ([`Self::release_all`]).
     pub fn clean_up(&mut self) -> Vec<String> {
         self.cleaned_up = true;
-        let mut problems = Vec::new();
+        let mut problems = self.release_all();
         self.started
             .extend(self.launched.iter().flat_map(|launched| {
                 std::iter::once(launched.pid).chain(launched.owners.iter().copied())
@@ -528,6 +528,9 @@ impl Drop for ScenarioRun {
     /// by its process id, and what the scenario opened is closed. Anything that will not close is printed; the run has
     /// already failed.
     fn drop(&mut self) {
+        for problem in self.release_all() {
+            eprintln!("cleanup after a failed run: {problem}");
+        }
         if let Reader::Verbatim(run) = &mut self.reader
             && matches!(
                 run.state,

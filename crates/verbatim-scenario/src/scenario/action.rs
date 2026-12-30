@@ -4,7 +4,7 @@ use std::fmt;
 
 use verbatim_rule_types::ModuleName;
 
-use super::{Fixture, Keys, head};
+use super::{AwaitedWindow, Fixture, Key, Keys, head};
 use crate::text;
 
 /// The name of the fixture named `name`, one the scenario opens.
@@ -91,11 +91,19 @@ actions! {
             _ => Err(format!("{rest:?} is not one key and how often it repeats")),
         }
     },
+    /// `key-down`: presses one key and leaves it down until a later `key-up`; it is
+    /// released however the run ends.
+    KeyDown(Key) "key-down" => Key::parse(rest).map(Self::KeyDown),
+    /// `key-up`: releases a key that a `key-down` holds.
+    KeyUp(Key) "key-up" => Key::parse(rest).map(Self::KeyUp),
     /// `type`.
     Type(String) "type" => text::read(rest).map(Self::Type),
     /// `front`: brings the named fixture's window forward, as its taskbar
     /// button does.
     Front(&'static str) "front" => opened(rest, fixtures).map(Self::Front),
+    /// `await-front`: waits for a window that the keys before it open, such as
+    /// Start's search, to be in front, and takes it for one of the scenario's.
+    AwaitFront(AwaitedWindow) "await-front" => AwaitedWindow::parse(rest).map(Self::AwaitFront),
     /// `close`: closes the application in front.
     Close "close" if rest.is_empty() => Ok(Self::Close),
     /// `hang`: brings the named fixture's window forward and holds every thread
@@ -126,7 +134,10 @@ actions! {
     Unheard(Box<Self>) "unheard" => match Self::parse(rest, fixtures)? {
         act @ (Self::Front(_) | Self::Press(_)) => Ok(Self::Unheard(Box::new(act))),
         Self::Hold(..)
+        | Self::KeyDown(_)
+        | Self::KeyUp(_)
         | Self::Type(_)
+        | Self::AwaitFront(_)
         | Self::Close
         | Self::Hang(_)
         | Self::Recover(_)
@@ -242,13 +253,26 @@ impl Action {
         }
     }
 
+    /// Whether no reader says anything of it that a next action could wait for: its
+    /// program has just hung, the rules are to be read meanwhile, a key has only
+    /// gone down, or the window that is in front was opened by an earlier key.
+    pub(super) const fn is_silent(&self) -> bool {
+        matches!(
+            self,
+            Self::Hang(_) | Self::Reload(_) | Self::KeyDown(_) | Self::AwaitFront(_)
+        )
+    }
+
     /// Whether it is Shift alone, pressed or held, whose repeats do nothing.
     pub(super) fn is_pause(&self) -> bool {
         match self {
             Self::Press(keys) => matches!(keys.as_slice(), [key] if key.is_pause()),
             Self::Hold(key, _) => key.is_pause(),
-            Self::Type(_)
+            Self::KeyDown(_)
+            | Self::KeyUp(_)
+            | Self::Type(_)
             | Self::Front(_)
+            | Self::AwaitFront(_)
             | Self::Close
             | Self::Hang(_)
             | Self::Recover(_)
@@ -268,8 +292,11 @@ impl Action {
         match self {
             Self::Press(keys) => keys.iter().map(Keys::count).sum(),
             Self::Hold(_, times) => usize::try_from(*times).unwrap_or(usize::MAX),
+            Self::KeyDown(_) => 1,
             Self::Type(text) => text.chars().count(),
-            Self::Front(_)
+            Self::KeyUp(_)
+            | Self::Front(_)
+            | Self::AwaitFront(_)
             | Self::Close
             | Self::Hang(_)
             | Self::Recover(_)
@@ -288,7 +315,10 @@ impl Action {
             Self::Type(text) => Some(text),
             Self::Press(_)
             | Self::Hold(..)
+            | Self::KeyDown(_)
+            | Self::KeyUp(_)
             | Self::Front(_)
+            | Self::AwaitFront(_)
             | Self::Close
             | Self::Hang(_)
             | Self::Recover(_)
@@ -309,6 +339,8 @@ impl fmt::Display for Action {
                 .iter()
                 .try_for_each(|keys| write!(formatter, " {}", keys.0)),
             Self::Hold(keys, times) => write!(formatter, " {} {times}", keys.0),
+            Self::KeyDown(key) | Self::KeyUp(key) => write!(formatter, " {}", key.alone().0),
+            Self::AwaitFront(window) => write!(formatter, " {window}"),
             Self::Type(typed) => write!(formatter, " {}", text::write(typed)),
             Self::Front(fixture) | Self::Hang(fixture) | Self::Recover(fixture) => {
                 write!(formatter, " {fixture}")

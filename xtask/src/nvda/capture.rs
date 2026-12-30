@@ -250,24 +250,14 @@ fn bring_forward(
 }
 
 /// Waits for the window of `image` titled with `title` to take the
-/// foreground by itself, shown or not yet shown, and returns it as it was
-/// then. The wait is woken by the foreground's change, never polled, and
-/// the one read of the window in front as it ends both names the window
-/// and verifies it.
+/// foreground by itself, and returns it as it was then.
 fn await_front(agent: &mut AgentClient, image: &str, title: &str) -> io::Result<WindowInfo> {
-    let (_, desktop) = agent.wait_for_window(
-        WindowCondition::Foreground {
-            title_contains: title.to_owned(),
-        },
-        verbatim_e2e::scenario::WINDOW_TIMEOUT,
-    )?;
-    desktop
-        .foreground
-        .filter(|window| named(window, image, Some(title)))
-        .ok_or_else(|| {
+    let limit = verbatim_e2e::scenario::WINDOW_TIMEOUT;
+    agent
+        .await_front(title, limit, |window| named(window, image, Some(title)))
+        .map_err(|why| {
             io::Error::other(format!(
-                "no window of {image} titled {title:?} took the foreground within {:?}; the remaining steps were not run",
-                verbatim_e2e::scenario::WINDOW_TIMEOUT
+                "no window of {image}: {why}; the remaining steps were not run"
             ))
         })
 }

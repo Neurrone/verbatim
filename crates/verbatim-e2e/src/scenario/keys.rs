@@ -31,12 +31,13 @@ impl ScenarioRun {
     ///
     /// # Errors
     ///
-    /// Returns an error if the request fails; the agent then releases them as
-    /// the connection ends.
+    /// Returns an error if the request fails; those that went down are released as
+    /// the run ends ([`Self::release_all`]).
     pub(crate) fn hold_keys(&mut self, combination: &str) -> io::Result<()> {
         self.timeline.push_keys(&[combination]);
         for key in combination.split('+') {
             self.last_input = Some(self.agent.press_key(key)?);
+            self.keys_down.push(key.to_owned());
         }
         Ok(())
     }
@@ -49,8 +50,21 @@ impl ScenarioRun {
     pub(crate) fn release_keys(&mut self, combination: &str) -> io::Result<()> {
         for key in combination.rsplit('+') {
             self.last_input = Some(self.agent.release_key(key)?);
+            self.keys_down.retain(|down| down != key);
         }
         Ok(())
+    }
+
+    /// Releases every key still down, the last pressed first: none after a run that
+    /// did all its steps. Returns what could not be released, each a failure, which
+    /// the agent then releases as the connection ends.
+    pub(crate) fn release_all(&mut self) -> Vec<String> {
+        let down = std::mem::take(&mut self.keys_down);
+        let problem = |key: &String| {
+            let released = self.agent.release_key(key).err();
+            released.map(|error| format!("could not release {key}: {error}"))
+        };
+        down.iter().rev().filter_map(problem).collect()
     }
 
     /// Types `text` as real key presses through the agent's `TypeText`,
