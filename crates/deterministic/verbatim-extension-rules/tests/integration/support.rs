@@ -218,7 +218,7 @@ fn rule_with(thing: Thing, moment: Moment, supported: &Supported) -> Option<Stri
     let is_judged_there = |text: &String| {
         load(text, Origin::BuiltIn, supported).is_ok_and(|module| {
             let mut events = module.event_rules.iter();
-            events.all(|rule| rule.rule.moments(Origin::BuiltIn) == [moment])
+            events.all(|rule| rule.rule.moments() == [moment])
         })
     };
     texts.into_iter().find(is_judged_there)

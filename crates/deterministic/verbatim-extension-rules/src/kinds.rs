@@ -60,11 +60,21 @@ impl KindParser<'_, '_> {
             let Ok(backends) = self.backends else {
                 continue;
             };
-            let sent: Vec<Vec<Event>> = backends
-                .each()
-                .iter()
-                .map(|backend| kind.sent_by(*backend))
-                .collect();
+            let is_of_ui_automation_alone = backends == Backends::Only(Backend::Uia);
+            if is_of_ui_automation_alone && kind == KindWord::One(UiaKind::Foreground.name()) {
+                let reason = "Windows tells \"foreground\" of a window, by MSAA's event whatever \
+                              reads the window, so a rule with `backend = \"uia\"` would never \
+                              match; give it a rule with no `backend`";
+                all = Err(self.report.refuse(path, reason));
+                continue;
+            }
+            let each = backends.each().iter();
+            let mut sent: Vec<Vec<Event>> = each.map(|backend| kind.sent_by(*backend)).collect();
+            if is_of_ui_automation_alone {
+                for sent in &mut sent {
+                    sent.retain(|event| *event != Event::Uia(UiaKind::Foreground));
+                }
+            }
             if sent.iter().any(Vec::is_empty) {
                 all = Err(self.never_sent(kind, backends));
                 continue;
@@ -194,7 +204,8 @@ pub(crate) struct Events {
 /// A `kind` as a rule names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KindWord {
-    /// Every kind of version 1.0 that the rule's backends send.
+    /// Every kind of version 1.0 that the rule's backends send, so with UI
+    /// Automation alone not the foreground.
     Any,
     /// One of this name, which one backend or both send.
     One(&'static str),

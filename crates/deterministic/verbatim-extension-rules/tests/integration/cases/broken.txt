@@ -367,8 +367,8 @@ both | current-focus.blank = true
 match.current-focus.blank: is a test of a text, as in `name.blank = true`
 
 # a fact that not every kind has
-uia | kind = "any" ; uia-class-name = "a" | event = "refuse"
-match.uia-class-name: cannot be used by `refuse` when a UI Automation "foreground" event arrives: Windows tells it of a window, so only the window's facts are known
+uia | kind = "any" ; activity = "a" | event = "refuse"
+match.activity: cannot be used by `refuse` when a UI Automation "focus" event arrives: a "focus" event has no activity; only a notification has
 
 # children read of every control in a window
 uia | window-class = "EXCEL7" ; child = { role = "data-grid" }
@@ -570,8 +570,12 @@ match.description: cannot be used by `refuse` when a UI Automation "focus" event
 uia | kind = "focus" ; states = "busy" | event = "refuse"
 match.states: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
 
+# the foreground with UI Automation alone, which no event of it tells
+uia | kind = ["focus", "foreground"] ; window-class = "a" | event = "refuse"
+match.kind: Windows tells "foreground" of a window, by MSAA's event whatever reads the window, so a rule with `backend = "uia"` would never match; give it a rule with no `backend`
+
 # a role on a UI Automation foreground
-uia | kind = "foreground" ; role = "pane" | event = "refuse"
+both | kind = "foreground" ; role = "pane" | event = "refuse"
 match.role: cannot be used by `refuse` when a UI Automation "foreground" event arrives: Windows tells it of a window, so only the window's facts are known
 
 # a role on a UI Automation foreground on an ancestor
@@ -811,7 +815,7 @@ msaa | kind = "focus" ; ancestor = { child = { window-class = "z" } } | event = 
 match.ancestor.child: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, is-window-content = true, attributes; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # a pattern read on demand of a parent, though its events' kinds have one parent each
-uia | kind = "foreground" ; parent = { supports = "selection" } | event = "silent"
+uia | kind = ["focus", "menu-start"] ; parent = { supports = "selection" } | event = "silent"
 match.parent.supports: is read on demand, so the rule must also directly say which controls it is about, by one of name, value, automation-id, uia-class-name, role, states, presentation, is-window-content = true, control-type; one inside a `not` does not count, nor one with only `missing` or `blank`
 
 # a pattern read on demand of the current focus

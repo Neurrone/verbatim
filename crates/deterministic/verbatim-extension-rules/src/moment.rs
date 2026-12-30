@@ -5,14 +5,15 @@ use std::fmt;
 
 use verbatim_model::Backend;
 use verbatim_rule_types::{
-    Backends, ControlRule, Event, EventAction, EventRule, FocusAction, FocusEvent, FocusKind,
-    MsaaKnown, Origin, Property, Relative, UiaKind, UiaKnown, WindowRule,
+    Backends, ControlRule, EarlyRefusal, Event, EventAction, EventRule, FocusAction, FocusEvent,
+    FocusKind, MsaaKnown, Origin, Property, Relative, UiaKind, UiaKnown, WindowRule,
 };
 
 use crate::action::{EventWord, OnEvent};
 use crate::early::early_refusal;
 use crate::matcher::is_of;
 use crate::names::{Fact, FactOf};
+use crate::refusal::Report;
 use crate::uses::{Used, Uses};
 
 /// When a rule is judged.
@@ -225,16 +226,13 @@ fn uses(rule: &EventRule) -> Vec<Used> {
     uses
 }
 
-/// When the rule is judged for `event`: a refusal as early as what it
-/// names is there, and any other action at its one moment.
-fn moment(rule: &EventRule, event: Event, origin: Origin) -> Moment {
+/// When Core judges the rule for `event`: a refusal as early as what it names is
+/// there, and any other action at its one moment.
+fn moment(rule: &EventRule, event: Event) -> Moment {
     let does = does(&rule.action);
     let latest = Moment::latest(does, event);
     if does != OnEvent::Word(EventWord::Refuse) {
         return latest;
-    }
-    if early_refusal(rule, origin).is_some() {
-        return Moment::Early(event);
     }
     let arrived = Moment::Arrived(event);
     if uses(rule).iter().all(|used| arrived.lacks(*used).is_none()) {
@@ -244,28 +242,78 @@ fn moment(rule: &EventRule, event: Event, origin: Origin) -> Moment {
     }
 }
 
+/// A rule on an event, with who judges it: decided once, as its file loads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacedRule {
+    /// The rule as its author wrote it.
+    pub rule: EventRule,
+    /// The form in which the listener judges it, or `None` if Core does.
+    early: Option<EarlyRefusal>,
+}
+
+impl PlacedRule {
+    /// The rule of a module of `origin`: the listener's if the format gives the
+    /// listener all it names.
+    pub(crate) fn new(rule: EventRule, origin: Origin) -> Self {
+        let early = early_refusal(&rule, origin);
+        Self { rule, early }
+    }
+
+    /// The same, but Core's if the listener lacks something that the rule just
+    /// read, this one, needs, and Core does not or the listener judges nothing.
+    pub(crate) fn placed(self, report: &Report<'_>) -> Self {
+        let early = self.moments();
+        if self.early.is_none() || report.has_all(&early) {
+            return self;
+        }
+        let of_core = Self {
+            early: None,
+            ..self.clone()
+        };
+        if report.has_all(&of_core.moments()) || !report.is_judged(&early) {
+            of_core
+        } else {
+            self
+        }
+    }
+
+    /// The form in which the listener judges it, or `None` if Core does.
+    #[must_use]
+    pub const fn early(&self) -> Option<&EarlyRefusal> {
+        self.early.as_ref()
+    }
+
+    /// The listener's form of it, or the rule itself if it is Core's.
+    pub(crate) fn parted(self) -> Result<EarlyRefusal, EventRule> {
+        self.early.ok_or(self.rule)
+    }
+}
+
 /// When a rule is judged.
 pub trait Judged {
     /// When the rule is judged, once for each event or interface it is about.
-    /// `origin` is its module's, since the listener judges only built-in rules.
-    fn moments(&self, origin: Origin) -> Vec<Moment>;
+    fn moments(&self) -> Vec<Moment>;
 }
 
 impl Judged for WindowRule {
-    fn moments(&self, _: Origin) -> Vec<Moment> {
+    fn moments(&self) -> Vec<Moment> {
         vec![Moment::BackendChosen]
     }
 }
 
-impl Judged for EventRule {
-    fn moments(&self, origin: Origin) -> Vec<Moment> {
-        let events = self.action.events().into_iter();
-        events.map(|event| moment(self, event, origin)).collect()
+impl Judged for PlacedRule {
+    fn moments(&self) -> Vec<Moment> {
+        let events = self.rule.action.events().into_iter();
+        let at = |event| match self.early {
+            Some(_) => Moment::Early(event),
+            None => moment(&self.rule, event),
+        };
+        events.map(at).collect()
     }
 }
 
 impl Judged for ControlRule {
-    fn moments(&self, _: Origin) -> Vec<Moment> {
+    fn moments(&self) -> Vec<Moment> {
         let each = self.backends.each().iter();
         each.map(|backend| Moment::ControlRead(*backend)).collect()
     }

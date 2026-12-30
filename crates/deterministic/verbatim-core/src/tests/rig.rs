@@ -260,7 +260,7 @@ pub(super) const IS_THE_RIGS: &str = "rig-";
 pub(super) fn module_of(name: &str, text: &str) -> BTreeMap<ModuleName, Arc<Module>> {
     let origin = Origin::BuiltIn;
     let loaded = verbatim_extension_rules::load(text, origin, &crate::Core::supported());
-    let (module, _) = loaded.expect("a good file").held(origin);
+    let (module, _) = loaded.expect("a good file").held();
     let name = ModuleName::new(name).expect("a module's name");
     BTreeMap::from([(name, Arc::new(module))])
 }

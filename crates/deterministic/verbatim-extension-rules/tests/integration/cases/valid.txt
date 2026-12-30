@@ -210,3 +210,6 @@ both | role = "pane" | set.name = "a" ; transform.name = "strip-ampersand"
 
 # a refusal of a UI Automation focus by whether it fills its window, which the event brings
 uia | kind = "focus" ; is-window-content = true | event = "refuse"
+
+# every kind that UI Automation sends brings its element, the foreground being none
+uia | kind = "any" ; uia-class-name = "a" | event = "refuse"

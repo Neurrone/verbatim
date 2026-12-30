@@ -5,10 +5,10 @@ use std::collections::BTreeSet;
 use toml::de::DeTable;
 use toml::{Table, Value};
 use verbatim_rule_types::{
-    Applications, ControlRule, EventRule, OneOrMore, Origin, ProgramName, Rule, RuleId, WindowRule,
+    Applications, ControlRule, OneOrMore, Origin, ProgramName, Rule, RuleId, WindowRule,
 };
 
-use crate::early::early_refusal;
+use crate::moment::PlacedRule;
 use crate::names::{RuleKind, near};
 use crate::not_toml::refuse_not_toml;
 use crate::raw::shown;
@@ -24,36 +24,28 @@ pub struct Module {
     pub applications: Applications,
     /// Its rules on windows, which do not go by order.
     pub window_rules: Vec<Rule<WindowRule>>,
-    /// Its rules on events, which do not either.
-    pub event_rules: Vec<Rule<EventRule>>,
+    /// Its rules on events, which do not either, each with who judges it.
+    pub event_rules: Vec<Rule<PlacedRule>>,
     /// Its rules on controls, the later of two that conflict winning.
     pub control_rules: Vec<Rule<ControlRule>>,
     /// What its author should change though it works.
     pub warnings: Vec<Warning>,
-    /// Its refusals that the format lets the listener judge, but that name what
-    /// this Verbatim's listener does not have, so that Core judges them.
-    left_to_core: Vec<RuleName>,
 }
 
 impl Module {
-    /// Its rules as Core holds them, and what its author should change. The
-    /// listener judges a refusal of a built-in module, `origin`, that names only
-    /// what it has before it tells Core of the event ([`early_refusal`]), as far
-    /// as the [`Supported`] the file was loaded for says so. Every other is
-    /// Core's, by what the event brings.
+    /// Its rules as Core holds them, those that the listener judges apart, and what
+    /// its author should change. The listener judges a refusal of a built-in module
+    /// that names only what it has, by the format and by the [`Supported`] the file
+    /// was loaded for, before it tells Core of the event. Every other is Core's, by
+    /// what the event brings ([`PlacedRule::early`]).
     #[must_use]
-    pub fn held(self, origin: Origin) -> (verbatim_rule_types::Module, Vec<Warning>) {
+    pub fn held(self) -> (verbatim_rule_types::Module, Vec<Warning>) {
         let mut refusals = Vec::new();
         let mut event_rules = Vec::new();
-        for written in self.event_rules {
-            let name = RuleName::Id(written.id.as_str().to_owned());
-            let is_left = self.left_to_core.contains(&name);
-            match early_refusal(&written.rule, origin).filter(|_| !is_left) {
-                Some(rule) => refusals.push(Rule {
-                    id: written.id,
-                    rule,
-                }),
-                None => event_rules.push(written),
+        for Rule { id, rule } in self.event_rules {
+            match rule.parted() {
+                Ok(rule) => refusals.push(Rule { id, rule }),
+                Err(rule) => event_rules.push(Rule { id, rule }),
             }
         }
         let held = verbatim_rule_types::Module {
@@ -108,7 +100,6 @@ pub fn load(text: &str, origin: Origin, supported: &Supported) -> Result<Module,
     match module {
         Ok(module) if report.refusals.is_empty() => Ok(Module {
             warnings: report.warnings,
-            left_to_core: report.left_to_core,
             ..module
         }),
         Ok(_) | Err(Refused { .. }) => Err(report.refusals),
@@ -136,7 +127,7 @@ fn module(report: &mut Report, table: &Table, headings: &[Heading]) -> Parsed<Mo
         ids: BTreeSet::new(),
     };
     let window_rules = rules.of_kind::<WindowRule>();
-    let event_rules = rules.of_kind::<EventRule>();
+    let event_rules = rules.of_kind::<PlacedRule>();
     let control_rules = rules.of_kind::<ControlRule>();
     Ok(Module {
         applications: applications?,
@@ -144,7 +135,6 @@ fn module(report: &mut Report, table: &Table, headings: &[Heading]) -> Parsed<Mo
         event_rules: event_rules?,
         control_rules: control_rules?,
         warnings: Vec::new(),
-        left_to_core: Vec::new(),
     })
 }
 

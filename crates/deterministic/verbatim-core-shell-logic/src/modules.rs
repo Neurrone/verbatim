@@ -303,7 +303,7 @@ fn outcome(
         }
         ModuleFile::Error(error) => return Err(unread(error.lossy())),
     };
-    let (module, warnings) = load(text, Origin::BuiltIn, supported)?.held(Origin::BuiltIn);
+    let (module, warnings) = load(text, Origin::BuiltIn, supported)?.held();
     Ok(GoodModule::new(name.clone(), module, warnings))
 }
 

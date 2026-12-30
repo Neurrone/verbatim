@@ -17,7 +17,7 @@ fn refusals(written: &[(&str, &str)]) -> Vec<Named<EarlyRefusal>> {
             format!("backend = \"{backend}\"")
         };
         let module = module("event-rules", &backend, matched, "event = \"refuse\"");
-        let (held, _) = module.held(Origin::BuiltIn);
+        let (held, _) = module.held();
         let rule = held.refusals.first().unwrap().clone();
         Named {
             module: ModuleName::new("Test").unwrap(),

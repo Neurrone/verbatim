@@ -94,7 +94,7 @@ pub(crate) fn listener_rules_of(texts: &[&str]) -> Arc<ListenerRules> {
     let modules = texts.iter().map(|text| {
         let module = load(text, Origin::BuiltIn, &Supported::whole_format());
         let module = module.unwrap_or_else(|refusals| panic!("{refusals:#?}"));
-        module.held(Origin::BuiltIn).0
+        module.held().0
     });
     let modules: Vec<_> = modules.collect();
     fn each<R>(programs: &Applications, rules: Vec<Rule<R>>) -> Vec<ForPrograms<R>> {

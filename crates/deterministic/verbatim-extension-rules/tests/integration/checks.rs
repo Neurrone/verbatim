@@ -444,7 +444,7 @@ fn an_action_keeps_the_path_it_names() {
         "redirect-focus = \"ancestor.first-child\"",
     );
     let EventAction::RedirectFocus(to, Backends::Both) =
-        good(&text).event_rules.remove(0).rule.action
+        good(&text).event_rules.remove(0).rule.rule.action
     else {
         panic!("{text}")
     };

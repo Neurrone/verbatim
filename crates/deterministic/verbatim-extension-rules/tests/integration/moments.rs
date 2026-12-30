@@ -1,6 +1,6 @@
 //! When each rule is judged.
 
-use verbatim_extension_rules::{Judged, Module, Moment, load};
+use verbatim_extension_rules::{Fact, Judged, Module, Moment, load};
 use verbatim_model::Backend;
 use verbatim_rule_types::{Event, FocusKind, MsaaKind, Origin, Rule, UiaKind};
 
@@ -13,7 +13,7 @@ fn judged(backend: &str, matched: &str, action: &str, origin: Origin) -> Vec<Mom
         .unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
     let rules = judgeable(&module);
     let (_, rule) = rules.first().unwrap();
-    rule.moments(origin)
+    rule.moments()
 }
 
 /// Every rule of a module, with its id.
@@ -188,4 +188,42 @@ fn any_covers_the_kinds_of_version_1_0() {
     );
     // What version 1.0 sends: a kind added later is not among them.
     assert_eq!(moments.len(), 17 + 17);
+}
+
+/// A refusal is the listener's, and so costs Core nothing, where this Verbatim's
+/// listener has all it names, and Core's where only Core has. Who judges it is what
+/// Core then holds. With UI Automation alone "any" has no foreground, which only
+/// Core could judge there.
+#[test]
+fn a_refusal_is_cores_only_where_the_listener_lacks_what_it_names() {
+    let mut supported = crate::supported::all();
+    for (moment, judges) in &mut supported.judged {
+        if let Moment::Early(Event::Msaa(_)) = moment {
+            judges.facts.remove(&Fact::WindowClass);
+            judges.programs = false;
+        }
+    }
+    let (any, one) = ("applications = \"any\"", "applications = [\"a\"]");
+    let raw = "kind = \"show\"\nraw-window-class = \"x\"";
+    let seen = "kind = \"show\"\nwindow-class = \"x\"";
+    let every = "kind = \"any\"\nwindow-class = \"x\"";
+    for (head, backend, matched, is_cores) in [
+        (any, "msaa", raw, false),
+        (any, "msaa", seen, true),
+        (one, "msaa", raw, true),
+        (any, "uia", every, false),
+        (one, "uia", every, false),
+        (any, "both", every, true),
+    ] {
+        let text = file(head, backend, matched, "event = \"refuse\"");
+        let module = load(&text, Origin::BuiltIn, &supported)
+            .unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
+        let rule = &module.event_rules.first().unwrap().rule;
+        let is_early = |moment: &Moment| matches!(moment, Moment::Early(_));
+        assert_eq!(rule.early().is_none(), is_cores, "{text}");
+        assert_eq!(rule.moments().iter().any(is_early), !is_cores, "{text}");
+        let (held, _) = module.held();
+        let parted = (held.refusals.len(), held.event_rules.len());
+        assert_eq!(parted, if is_cores { (0, 1) } else { (1, 0) }, "{text}");
+    }
 }

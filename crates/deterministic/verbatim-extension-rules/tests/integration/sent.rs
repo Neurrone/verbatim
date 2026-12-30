@@ -5,7 +5,7 @@ use std::fmt::Debug;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use verbatim_extension_rules::{early_refusal, load};
+use verbatim_extension_rules::load;
 use verbatim_rule_types::{
     ClassFact, EarlyRefusal, EarlyText, Event, EventRule, ForPrograms, ListenerRules, Matcher,
     ModuleName, MsaaEarlyFact, MsaaKind, Named, NumberTest, OneOrMore, Origin, Rule, RuleId,
@@ -39,8 +39,10 @@ fn every_ported_rule_is_the_same_written_and_read_back() {
         let ids = |rules: &[Rule<EventRule>]| -> Vec<RuleId> {
             rules.iter().map(|rule| rule.id.clone()).collect()
         };
-        let mut all = ids(&written.event_rules);
-        let (module, _) = written.held(Origin::BuiltIn);
+        let mut all: Vec<_> = (written.event_rules.iter())
+            .map(|rule| rule.id.clone())
+            .collect();
+        let (module, _) = written.held();
         is_the_same_read_back(&module);
         // Each rule on an event is the listener's or Core's, and never both's.
         let mut parted = ids(&module.event_rules);
@@ -111,9 +113,13 @@ fn the_listener_judges_the_refusals_it_has_every_fact_for() {
             matched,
             "event = \"refuse\"",
         );
-        let module = load(&text, Origin::BuiltIn, &all()).unwrap();
-        let rule = &module.event_rules.first().unwrap().rule;
-        assert_eq!(early_refusal(rule, Origin::BuiltIn), wanted, "{matched}");
-        assert_eq!(early_refusal(rule, Origin::Installed), None, "{matched}");
+        for (origin, wanted) in [
+            (Origin::BuiltIn, wanted.as_ref()),
+            (Origin::Installed, None),
+        ] {
+            let module = load(&text, origin, &all()).unwrap();
+            let rule = &module.event_rules.first().unwrap().rule;
+            assert_eq!(rule.early(), wanted, "{matched}");
+        }
     }
 }

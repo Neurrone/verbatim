@@ -366,7 +366,7 @@ const FOCUS: Happened = Happened::Msaa {
 fn on_focus(table: &Table, matched: &str, action: &str) -> Outcome<Option<ControlNumber>> {
     let matched = format!("kind = \"focus\"\n{matched}");
     let module = module("event-rules", "backend = \"msaa\"", &matched, action);
-    let rule = &module.event_rules.first().unwrap().rule;
+    let rule = &module.event_rules.first().unwrap().rule.rule;
     Judge::new(table, Origin::BuiltIn).event(OWN, rule, &FOCUS)
 }
 
@@ -621,7 +621,7 @@ fn the_current_focus_is_no_step() {
             &matched,
             "event = \"silent\"",
         );
-        let rule = &module.event_rules.first().unwrap().rule;
+        let rule = &module.event_rules.first().unwrap().rule.rule;
         Judge::new(table, Origin::BuiltIn).event(OWN, rule, &FOCUS)
     };
     let on = "ancestor.role = \"window\"\ncurrent-focus.role = \"list\"";
@@ -649,7 +649,13 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
         rule,
         "event = \"refuse\"",
     );
-    let of = |happened| judge.event(OWN, &events.event_rules.first().unwrap().rule, &happened);
+    let of = |happened| {
+        judge.event(
+            OWN,
+            &events.event_rules.first().unwrap().rule.rule,
+            &happened,
+        )
+    };
     assert_eq!(of(notified(" ")), Outcome::Matched(None));
     assert_eq!(of(notified("a")), Outcome::Not);
     assert_eq!(of(Happened::Uia(UiaPlainKind::Alert)), Outcome::Not);
@@ -660,7 +666,7 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
         "event = \"refuse\"",
     );
     let of = |property| {
-        let rule = &changes.event_rules.first().unwrap().rule;
+        let rule = &changes.event_rules.first().unwrap().rule.rule;
         judge.event(OWN, rule, &Happened::UiaChange(property))
     };
     assert_eq!(of(Property::ToggleState), Outcome::Matched(None));
@@ -678,7 +684,7 @@ fn a_rule_is_for_its_own_events_and_interfaces() {
             object_id,
             child_id,
         };
-        judge.event(OWN, &ids.event_rules.first().unwrap().rule, &happened)
+        judge.event(OWN, &ids.event_rules.first().unwrap().rule.rule, &happened)
     };
     assert_eq!(of(objid::CLIENT, 3), Outcome::Matched(None));
     for (object_id, child_id) in [

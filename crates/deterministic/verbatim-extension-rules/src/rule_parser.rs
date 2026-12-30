@@ -14,7 +14,7 @@ use crate::action::{
 use crate::advice::{by_one_of_identifying, is_control, one_of_findable};
 use crate::kinds::KindParser;
 use crate::matcher::{MatchParser, is_of};
-use crate::moment::{Judged, Moment};
+use crate::moment::{Judged, Moment, PlacedRule};
 use crate::names::{Fact, RuleKind, near};
 use crate::raw::{
     identifies, is_findable, key_path, misplaced, names_directly, refuse_misplaced, shown,
@@ -90,6 +90,11 @@ pub(crate) trait ReadRule: Judged + Sized {
     const KIND: RuleKind;
     /// Reads one from a table whose keys and `id` are checked apart.
     fn read(parser: &mut RuleParser<'_, '_>, table: &Table) -> Parsed<Self>;
+    /// The same once what it needs is known, by which one that could be judged in
+    /// two places is given its own.
+    fn placed(self, _report: &Report<'_>) -> Self {
+        self
+    }
 }
 
 impl ReadRule for WindowRule {
@@ -147,7 +152,7 @@ impl ReadRule for WindowRule {
     }
 }
 
-impl ReadRule for EventRule {
+impl ReadRule for PlacedRule {
     const KIND: RuleKind = RuleKind::Event;
 
     fn read(parser: &mut RuleParser<'_, '_>, table: &Table) -> Parsed<Self> {
@@ -185,10 +190,15 @@ impl ReadRule for EventRule {
             parser.is_identified(path, does, value, backends);
         }
         let action = event_action(parser.report, action?, events.all?, backends?)?;
-        Ok(Self {
+        let rule = EventRule {
             action,
             when: when?,
-        })
+        };
+        Ok(Self::new(rule, parser.report.origin))
+    }
+
+    fn placed(self, report: &Report<'_>) -> Self {
+        self.placed(report)
     }
 }
 
@@ -236,8 +246,8 @@ impl<'s> RuleParser<'_, 's> {
         if !self.is_any {
             self.report.needs("match", Needed::Program);
         }
-        let origin = self.report.origin;
-        let moments = rule.as_ref().ok().map(|rule| rule.moments(origin));
+        let rule = rule.map(|rule| rule.placed(self.report));
+        let moments = rule.as_ref().ok().map(Judged::moments);
         let moments = moments.map(|moments| self.report.heard(moments));
         self.report.refuse_unsupported(moments.as_deref());
         rule

@@ -135,9 +135,8 @@ const fn hears(event: Event) -> bool {
         | Event::Uia(
             UiaKind::Focus
             // Windows tells of the window in front, and each side judges that as
-            // MSAA's event, before it is known what reads the window. A refusal of
-            // UI Automation's alone loads and has nothing to do: Core refuses the
-            // foreground of a window that UI Automation reads whatever the rules say.
+            // MSAA's event, before it is known what reads the window. So this is
+            // never alone: a rule names it only beside MSAA's.
             | UiaKind::Foreground
             | UiaKind::MenuStart
             | UiaKind::Alert

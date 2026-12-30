@@ -422,14 +422,14 @@ fn the_focus_is_judged_by_the_control_id_of_its_own_window() {
 
 /// The rules of `origin` whose one, `refused`, refuses what `matched` says, written
 /// after its id, of the programs `applications`.
-fn refusal(applications: &str, matched: &str, origin: Origin) -> Module {
+pub(super) fn refusal(applications: &str, matched: &str, origin: Origin) -> Module {
     let text = format!(
         "applications = {applications}\n[[event-rules]]\nid = \"refused\"\n{matched}\n\
          [event-rules.action]\nevent = \"refuse\""
     );
     let loaded = verbatim_extension_rules::load(&text, origin, &crate::Core::supported());
     let loaded = loaded.unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
-    loaded.held(origin).0
+    loaded.held().0
 }
 
 /// Begins the generation of that rule for every program, an installed module's, so
@@ -438,7 +438,7 @@ pub(super) fn begin_with(rig: &mut Rig, matched: &str) -> RulesGeneration {
     begin_module(rig, refusal("\"any\"", matched, Origin::Installed))
 }
 
-fn begin_module(rig: &mut Rig, module: Module) -> RulesGeneration {
+pub(super) fn begin_module(rig: &mut Rig, module: Module) -> RulesGeneration {
     let name = ModuleName::new("test").expect("a module's name");
     let modules = BTreeMap::from([(name, std::sync::Arc::new(module))]);
     rig.read(|core| core.rules.begin(modules).expect("a generation").number())
@@ -640,11 +640,11 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
     assert_eq!(events(&mut rig), 1);
 }
 
-/// A refusal of Verbatim's own is the listener's where that has all it names, so
-/// that a flood costs Core nothing, and Core's where it has not: an MSAA event's
-/// program, or more of its window than the real class.
+/// What the listener has of an event, by who judges a refusal of Verbatim's own
+/// that names it: of an MSAA event neither the program nor more of its window than
+/// the real class.
 #[test]
-fn a_built_in_refusal_is_cores_only_where_the_listener_lacks_what_it_names() {
+fn the_listener_judges_a_refusal_by_what_it_has_of_the_event() {
     let is_cores = |applications: &str, backend: &str, matched: &str| {
         let matched = format!("{backend}\n[event-rules.match]\n{matched}");
         let module = refusal(applications, &matched, Origin::BuiltIn);
@@ -656,6 +656,7 @@ fn a_built_in_refusal_is_cores_only_where_the_listener_lacks_what_it_names() {
     let raw = "raw-window-class = \"Grid\"";
     let numbered = &format!("kind = \"any\"\n{raw}\nobject-id.at-least = 1");
     let in_front = &format!("kind = \"foreground\"\n{raw}");
+    let every = "kind = \"any\"\nwindow-class = \"Grid\"";
     let notified = "kind = \"notification\"\nwindow-class = \"Grid\"\nautomation-id = \"Id\"";
     for (applications, backend, matched, wanted) in [
         (any, msaa, numbered.as_str(), false),
@@ -664,7 +665,7 @@ fn a_built_in_refusal_is_cores_only_where_the_listener_lacks_what_it_names() {
         (one, uia, notified, false),
         (one, msaa, numbered, true),
         (one, "", in_front, true),
-        (any, uia, in_front, true),
+        (any, uia, every, false),
         (any, msaa, "kind = \"focus\"\nwindow-class = \"Grid\"", true),
         (
             any,

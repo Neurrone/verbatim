@@ -153,25 +153,25 @@ impl Report<'_> {
         self.needed.push((path.to_owned(), needed.into()));
     }
 
+    /// Whether all that the rule just read needs is there at each of `moments`
+    /// whose event is heard.
+    pub(crate) fn has_all(&self, moments: &[Moment]) -> bool {
+        let moments = self.heard(moments.to_vec());
+        let mut needed = self.needed.iter();
+        needed.all(|(_, needed)| moments.iter().all(|at| self.supported.has(*needed, *at)))
+    }
+
+    /// Whether anything is judged at one of `moments`.
+    pub(crate) fn is_judged(&self, moments: &[Moment]) -> bool {
+        let mut moments = moments.iter();
+        moments.any(|at| self.supported.judged.contains_key(at))
+    }
+
     /// Refuses what the rule just read needs and what is not judged at every
-    /// one of its `moments`, or at none there is while a mistake hides them. A
-    /// refusal that needs more than the listener has is left to Core instead, if
-    /// Core has all of it as the event arrives.
+    /// one of its `moments`, or at none there is while a mistake hides them.
     pub(crate) fn refuse_unsupported(&mut self, moments: Option<&[Moment]>) {
-        let all_needed = std::mem::take(&mut self.needed);
         let supported = self.supported;
-        let lacks = |moment: &Moment| {
-            let mut needed = all_needed.iter().map(|(_, needed)| *needed);
-            needed.any(|needed| !supported.has(needed, *moment))
-        };
-        if let Some(arrived) = moments.and_then(as_they_arrive)
-            && moments.unwrap_or_default().iter().any(lacks)
-            && !arrived.iter().any(lacks)
-        {
-            self.left_to_core.extend(self.rule.clone());
-            return;
-        }
-        for (path, needed) in all_needed {
+        for (path, needed) in std::mem::take(&mut self.needed) {
             let judged = &supported.judged;
             let is_somewhere =
                 needed == Needed::Program || judged.values().any(|judges| judges.has(needed));
@@ -203,19 +203,6 @@ impl Report<'_> {
         };
         moments.into_iter().filter(is_heard).collect()
     }
-}
-
-/// The same events as they reach Core, for a rule that the listener judges.
-fn as_they_arrive(moments: &[Moment]) -> Option<Vec<Moment>> {
-    let arrived = moments.iter().map(|moment| match moment {
-        Moment::Early(event) => Some(Moment::Arrived(*event)),
-        Moment::BackendChosen
-        | Moment::Arrived(_)
-        | Moment::FocusRead(_)
-        | Moment::Turn(_)
-        | Moment::ControlRead(_) => None,
-    });
-    arrived.collect()
 }
 
 impl From<OnEvent> for Needed {
