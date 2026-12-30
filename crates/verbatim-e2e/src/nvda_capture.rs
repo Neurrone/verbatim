@@ -146,22 +146,20 @@ impl Log {
             // object's `event_gainFocus` speaks it (`NVDAObjects/__init__.py`).
             // It empties the name of a combo box's edit field
             // (`NVDAObjects/IAccessible/__init__.py`, `_get_name`).
-            Evidence::Focus(name) => since.iter().any(|entry| match &entry.did {
-                Did::Event(event, Some(of)) => {
-                    event == "gainFocus" && (of == name || of.is_empty())
-                }
-                Did::Ready(_)
-                | Did::Say(..)
-                | Did::Said(_)
-                | Did::Cancel
-                | Did::Paused(_)
-                | Did::Sound(_)
-                | Did::Tone(..)
-                | Did::Key(..)
-                | Did::Resent(..)
-                | Did::Event(..)
-                | Did::Answer(..) => false,
-            }),
+            // Qt's focus comes to a list with no name, which speaks its active
+            // item instead (`NVDAObjects/IAccessible/qt.py`, `Container`).
+            Evidence::Focus(name) => {
+                let focused = |is: &dyn Fn(Option<&str>) -> bool| {
+                    since.iter().any(|entry| {
+                        matches!(&entry.did, Did::Event(event, of)
+                            if event == "gainFocus" && is(of.as_deref()))
+                    })
+                };
+                let said =
+                    |entry: &Entry| matches!(&entry.did, Did::Say(_, said) if says(said, name));
+                focused(&|of| of.is_some_and(|of| of == name || of.is_empty()))
+                    || focused(&|of| of.is_none()) && since.iter().any(said)
+            }
             // A caret key's script waits for the caret itself
             // (`editableText.py`, `_caretMovementScriptHelper`), and a
             // terminal's text is read by a thread whose speech comes later
@@ -625,6 +623,16 @@ mod tests {
             r#"[5,"event",["gainFocus",""]]"#,
         ];
         assert!(log(&lines).received(0, &field));
+
+        // A list with no name, whose active item is said in its place.
+        let mut lines = vec![
+            r#"[1,"key",[160,42,16,"",null,2]]"#,
+            r#"[3,"key",[9,15,16,"\t",null,4]]"#,
+            r#"[5,"event",["gainFocus",null]]"#,
+        ];
+        assert!(!log(&lines).received(0, &tab));
+        lines.push(r#"[6,"say",[1,"alpha not selected"]]"#);
+        assert!(log(&lines).received(0, &tab));
 
         let typing = step("type aB", "caret 2");
         let mut lines = vec![

@@ -35,5 +35,6 @@ synth_settings_ring: its recording was made before a listener was told its rules
 text_box_keys: its recording was made before a listener was told its rules
 theme_sounds: its recording was made before a listener was told its rules
 verbatim_menu_exit: its recording was made before a listener was told its rules
+vlc_playlist: new, to be recorded with the others
 web_page_lines: its recording was made before a listener was told its rules
 windows_in_turn: its recording was made before a listener was told its rules

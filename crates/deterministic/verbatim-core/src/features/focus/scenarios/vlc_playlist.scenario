@@ -1,23 +1,25 @@
 # VLC's playlist gets the focus; End, Up, Home and Down in it; and it gets the
 # focus again with the row that was active.
-parity docs/parity/focus-events.md
+parity docs/parity/focus-events.md#the-item-that-a-qt-list-gives-its-focus-to
 fixture application vlc playlist=alpha.wav,beta.wav,gamma.wav,delta.wav
 
 body
+# VLC makes its playlist some time after the key, and nothing with a name has
+# the focus before the first row, so each Tab waits for what is said.
 press control+l
-  until handled
-press tab
-  until handled
-press tab
+  then press tab
+  then press tab
   until focus alpha.wav
 press end
   until focus delta.wav
 press uparrow
   until focus gamma.wav
+# The button has no name. As the playlist gets the focus again, UI Automation,
+# which the agent reads, still names the button's neighbour.
 press tab
   until handled
 press shift+tab
-  until focus gamma.wav
+  until handled
 press home
   until focus alpha.wav
 press downarrow

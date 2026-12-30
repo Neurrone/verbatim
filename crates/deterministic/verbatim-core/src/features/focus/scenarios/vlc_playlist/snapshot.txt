@@ -1,0 +1,30 @@
+# Verbatim's expected speech for vlc_playlist.
+
+step 1: press control+l, then press tab, then press tab
+cut split button
+cut split button
+cut tree view
+cut tree view item expanded
+cut tree view item expanded
+say tree view
+say alpha.wav not selected
+
+step 2: press end
+say delta.wav
+
+step 3: press uparrow
+say gamma.wav
+
+step 4: press tab
+say drop down button subMenu Change playlistview
+
+step 5: press shift+tab
+say split button
+say tree view
+say gamma.wav
+
+step 6: press home
+say alpha.wav
+
+step 7: press downarrow
+say beta.wav
