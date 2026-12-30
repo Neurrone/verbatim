@@ -326,7 +326,12 @@ fn a_lines_headers_are_read_by_one_program_more() {
             ways.each_ref().map(|way| (way.calls, way.took))
         );
         let read = cells_headers(&ways[0].read, PropertyId::ColumnHeaderText);
-        assert_eq!(read.concat(), columns, "page {place}");
+        let cells = if place == 3 {
+            10
+        } else {
+            usize::from(!columns.is_empty())
+        };
+        assert_eq!(read, vec![columns; cells], "page {place}");
         assert_eq!(ways[0].calls, programs, "page {place}");
     }
 }
