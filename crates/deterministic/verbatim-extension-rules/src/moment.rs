@@ -239,7 +239,7 @@ fn moment(rule: &EventRule, event: Event) -> Moment {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlacedRule {
     /// The rule as its author wrote it.
-    pub rule: EventRule,
+    rule: EventRule,
     /// The form in which the listener judges it, or `None` if Core does.
     early: Option<EarlyRefusal>,
 }
@@ -268,6 +268,12 @@ impl PlacedRule {
         } else {
             self
         }
+    }
+
+    /// The rule as its author wrote it.
+    #[must_use]
+    pub const fn rule(&self) -> &EventRule {
+        &self.rule
     }
 
     /// The form in which the listener judges it, or `None` if Core does.

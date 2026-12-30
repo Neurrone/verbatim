@@ -49,7 +49,7 @@ fn all_rules(modules: &[(String, Module)]) -> Vec<(String, AnyRule<'_>)> {
     for (place, module) in modules {
         found.extend(with_name(place, &module.window_rules, AnyRule::Window));
         found.extend(with_name(place, &module.event_rules, |placed| {
-            AnyRule::Event(&placed.rule)
+            AnyRule::Event(placed.rule())
         }));
         found.extend(with_name(place, &module.control_rules, AnyRule::Control));
     }
