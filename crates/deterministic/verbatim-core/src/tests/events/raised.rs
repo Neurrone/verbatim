@@ -579,7 +579,12 @@ fn a_waiting_caret_event_sent_to_an_unnamed_focus_is_about_an_unnamed_one() {
         let read = if named {
             object(20, client(0), true)
         } else {
-            ancestor(20, crate::tests::msaa::WINDOW, true)
+            // Its address was read as none.
+            let mut read = object(20, client(0), true);
+            let mut held = read.values.0.iter_mut();
+            let address = held.find(|each| each.id == PropertyId::MsaaAddress);
+            address.expect("it is asked").value = Ok(None);
+            read
         };
         let read = crate::tests::inputs::committed_read(read);
         let walked = crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);

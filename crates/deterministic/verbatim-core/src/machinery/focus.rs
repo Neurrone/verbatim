@@ -424,7 +424,7 @@ async fn gain_element(
         // "Extensions").
         let commit = Commit {
             instance,
-            focus: NewFocus::focus(Control::of(heard.element, cx), node),
+            focus: NewFocus::sought_apart(Control::of(heard.element, cx), node),
             walked,
             met,
             end,

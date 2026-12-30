@@ -64,26 +64,32 @@ pub(in crate::machinery) struct NewFocus {
 }
 
 impl NewFocus {
-    /// That of a focus, or of the object with the focus, of any API: `control`, as it was
-    /// read at `node`, or as the listener read the element whose node `node` was sought.
-    pub(super) const fn focus(control: Control, node: NodeFound) -> Self {
+    /// That of a focus, or of the object with the focus, of any API, at the node that its
+    /// read gave.
+    pub(super) fn focus(found: Found<FocusedRead, NodeRef>, cx: &Cx) -> Self {
+        Self::read_as(FocusKind::Focus, found, cx)
+    }
+
+    /// The object of the event `by`, the same way.
+    pub(super) fn started(found: Found<FocusedRead, MsaaNodeRef>, by: Started, cx: &Cx) -> Self {
+        Self::read_as(by.kind(), found.into(), cx)
+    }
+
+    fn read_as(kind: FocusKind, found: Found<FocusedRead, NodeRef>, cx: &Cx) -> Self {
+        Self {
+            node: NodeFound::Node(found.node.clone()),
+            control: Control::of(found, cx),
+            kind,
+        }
+    }
+
+    /// That of an element that the listener read, `control`, and whose node its own
+    /// program was then asked for apart, with what that found.
+    pub(super) const fn sought_apart(control: Control, node: NodeFound) -> Self {
         Self {
             control,
             node,
             kind: FocusKind::Focus,
-        }
-    }
-
-    /// The object of the event `by`, read at `node` as `found`.
-    pub(super) fn started(
-        (node, found): (MsaaNodeRef, Found<FocusedRead, MsaaNodeRef>),
-        by: Started,
-        cx: &Cx,
-    ) -> Self {
-        Self {
-            control: Control::of(Found::<_, NodeRef>::from(found), cx),
-            node: NodeFound::Node(node.into()),
-            kind: by.kind(),
         }
     }
 
@@ -436,7 +442,7 @@ pub(super) fn fixture_commit(
     Commit {
         instance: focus.new_instance(),
         walked: walked.collect(),
-        focus: NewFocus::focus(entry(focused), NodeFound::Unfound),
+        focus: NewFocus::sought_apart(entry(focused), NodeFound::Unfound),
         met: None,
         end: CrossingWalkEnd::Exhausted,
         held: focus.held().held,

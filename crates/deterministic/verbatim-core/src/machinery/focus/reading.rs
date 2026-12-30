@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{
 
 use super::commit::corrected;
 use super::record::{Kept, MOST_ANCESTORS, Walk};
-use super::{Commit, Instance, NewFocus, NodeFound, Ran, commit_and_run, left_of, pumped_watch};
+use super::{Commit, Instance, NewFocus, Ran, commit_and_run, left_of, pumped_watch};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
@@ -99,7 +99,7 @@ impl ToCommit {
 
 /// The read of the focus itself in the request of [`read_and_commit`].
 enum Asked {
-    Started(MsaaNodeRef, Handle<ReadMsaaNode<FocusedRead>>, Started),
+    Started(Handle<ReadMsaaNode<FocusedRead>>, Started),
     Focus(Handle<ReadNode<FocusedRead>>),
 }
 
@@ -222,7 +222,7 @@ async fn read(cx: &mut Cx, instance: Instance, focus: &ToCommit) -> Result<Optio
     let read = match focus {
         ToCommit::Started(node, by) => {
             let read = plan.add(ReadMsaaNode::of(Subject::from(node)));
-            Asked::Started(node.clone(), read, *by)
+            Asked::Started(read, *by)
         }
         ToCommit::Focus(_) | ToCommit::InPlace(..) | ToCommit::Now(_) => {
             Asked::Focus(plan.add(ReadStep::of(Subject::from(&node)).with_node()))
@@ -240,7 +240,7 @@ async fn read(cx: &mut Cx, instance: Instance, focus: &ToCommit) -> Result<Optio
     });
     let mut got = cx.ask(&node, plan).await?;
     let new = match read {
-        Asked::Started(node, read, by) => NewFocus::started((node, made(got.get(read)?)?), by, cx),
+        Asked::Started(read, by) => NewFocus::started(made(got.get(read)?)?, by, cx),
         Asked::Focus(read) => {
             let mut found = made(got.get(read)?)?;
             if let Some(of) = in_place {
@@ -248,7 +248,7 @@ async fn read(cx: &mut Cx, instance: Instance, focus: &ToCommit) -> Result<Optio
                 let shortcut = of.read.shortcut().map(Option::<&_>::cloned);
                 found.read = found.read.called(name, shortcut);
             }
-            NewFocus::focus(Control::of(found, cx), NodeFound::Node(node.clone()))
+            NewFocus::focus(found, cx)
         }
     };
     let ancestry = match got.get(ancestry) {
