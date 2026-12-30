@@ -39,7 +39,7 @@ use crate::objects::behaviours::Judged;
 /// What the rules make of a control, in their order, the lowest layer first: of one
 /// property the last has its way, but for a text, of which each changes what the one before
 /// left. Empty, none changes it. Made only here, by judging them.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Corrections(Vec<Correction>);
 
 /// A control as it was read, with what the rules made of just that read: what is kept and
@@ -254,9 +254,9 @@ pub(in crate::machinery) async fn ruled(
     node: Option<NodeRef>,
 ) -> Result<RuledControl, Left> {
     let by: Arc<Generation> = in_force(cx);
-    let mut one = [Rounds::on_control(cx, &by, &control, node)];
-    let corrections = corrections(cx, &mut one, &[], None).await?;
-    let corrections = corrections.into_iter().next().unwrap_or_default();
+    let mut one = Judging::by(Rounds::on_control(cx, &by, &control, node));
+    judge_all(cx, (&mut one, &[]), &mut [], None).await?;
+    let corrections = one.made;
     Ok(RuledControl {
         control,
         corrections,
@@ -278,21 +278,20 @@ pub(in crate::machinery) async fn gained<K>(
 ) -> Result<Gained<K>, Left> {
     let by = in_force(cx);
     let below = focus.node().cloned();
-    let mut all = vec![Rounds::of_focus(cx, &by, &focus)];
-    all.extend(above.iter().map(|(control, kept)| {
-        // The window of each is what its rules are for, so that one whose program has none
-        // costs a look at its modules.
-        Rounds::on_control(cx, &by, control, node(kept))
-    }));
+    let mut of_focus = Judging::by(Rounds::of_focus(cx, &by, &focus));
+    let entered = above
+        .iter()
+        .map(|(control, kept)| Judging::by(Rounds::on_control(cx, &by, control, node(kept))));
+    let mut entered: Vec<_> = entered.collect();
     let silences = [Silence::Everywhere, Silence::InSpeech];
-    let of_focus = all.first().and_then(Option::as_ref);
-    let beside = silences.into_iter().flat_map(|silence| {
-        of_focus.map_or_else(Vec::new, |rounds| rounds.tried(Wanted::Silence(silence)))
+    let beside = of_focus.rounds.iter().flat_map(|rounds| {
+        let tried = silences.map(|silence| rounds.tried(Wanted::Silence(silence)));
+        tried.into_iter().flatten()
     });
     let beside: Vec<_> = beside.collect();
-    let corrections = corrections(cx, &mut all, &beside, below).await?;
+    judge_all(cx, (&mut of_focus, &beside), &mut entered, below).await?;
     let mut silenced = None;
-    if let Some(Some(rounds)) = all.first_mut() {
+    if let Some(rounds) = &mut of_focus.rounds {
         for silence in silences {
             if silenced.is_none() {
                 let by = rounds.matching(cx, Wanted::Silence(silence)).await?;
@@ -300,16 +299,23 @@ pub(in crate::machinery) async fn gained<K>(
             }
         }
     }
-    let mut corrections = corrections.into_iter();
-    let mut with = |control| RuledControl {
-        control,
-        corrections: corrections.next().unwrap_or_default(),
-    };
+    let corrections = of_focus.made;
+    let entered: Vec<_> = entered.into_iter().map(|judged| judged.made).collect();
     Ok(Gained {
-        focus: focus.with(&mut with),
+        focus: focus.with(|control| RuledControl {
+            control,
+            corrections,
+        }),
         above: above
             .into_iter()
-            .map(|(control, kept)| (with(control), kept))
+            .zip(entered)
+            .map(|((control, kept), corrections)| {
+                let control = RuledControl {
+                    control,
+                    corrections,
+                };
+                (control, kept)
+            })
             .collect(),
         silenced,
     })
@@ -322,33 +328,49 @@ pub(in crate::machinery) struct Gained<K> {
     pub(in crate::machinery) silenced: Option<(ByRule, Silence)>,
 }
 
-/// What the rules on each of these controls make of it, in their order, `None` being one
-/// that no rule is for. What they have to ask goes together, with what `beside` has,
-/// other rules on the first; the nodes that the listener did not keep are looked for above
-/// `below`.
-async fn corrections<'a>(
+/// The rules on one control as they are judged, and what they make of it so far.
+struct Judging<'a> {
+    /// `None` for a control that no rule is for.
+    rounds: Option<Rounds<'a>>,
+    made: Corrections,
+}
+
+impl<'a> Judging<'a> {
+    const fn by(rounds: Option<Rounds<'a>>) -> Self {
+        Self {
+            rounds,
+            made: Corrections(Vec::new()),
+        }
+    }
+
+    /// Judges them by what is known, and answers what is open.
+    fn judge(&mut self) -> Option<Questions> {
+        let (made, open) = self.rounds.as_mut()?.corrected();
+        self.made = made;
+        open
+    }
+}
+
+/// Judges the rules on the control `first` and on those of `above`. What they have to ask
+/// goes together, with what `beside` has, other rules on the first; the nodes that the
+/// listener did not keep are looked for above `below`.
+async fn judge_all<'a>(
     cx: &mut Cx,
-    all: &mut [Option<Rounds<'a>>],
-    beside: &[Trying<'a>],
+    (first, beside): (&mut Judging<'a>, &[Trying<'a>]),
+    above: &mut [Judging<'a>],
     mut below: Option<NodeRef>,
-) -> Result<Vec<Corrections>, Left> {
+) -> Result<(), Left> {
     loop {
-        let (mut made, mut open) = (Vec::new(), Vec::new());
-        for rounds in &mut *all {
-            let (corrections, asked) = rounds
-                .as_mut()
-                .map_or_else(Default::default, Rounds::corrected);
-            made.push(corrections);
-            open.push(asked);
+        let mut of_first = first.judge();
+        let of_above: Vec<_> = above.iter_mut().map(Judging::judge).collect();
+        if of_first.is_none() && of_above.iter().all(Option::is_none) {
+            return Ok(());
         }
-        if open.iter().all(Option::is_none) {
-            return Ok(made);
+        if let Some(rounds) = &mut first.rounds {
+            of_first = rounds.also_open(beside, of_first);
         }
-        if let (Some(Some(rounds)), Some(asked)) = (all.first_mut(), open.first_mut()) {
-            *asked = rounds.also_open(beside, asked.take());
-        }
-        let open = all.iter_mut().zip(open);
-        let open = open.filter_map(|(rounds, asked)| Some((rounds.as_mut()?, asked?)));
+        let all = std::iter::once((&mut *first, of_first)).chain(above.iter_mut().zip(of_above));
+        let open = all.filter_map(|(judging, asked)| Some((judging.rounds.as_mut()?, asked?)));
         let mut open: Vec<_> = open.collect();
         if open.iter().any(|(rounds, _)| rounds.is_unasked())
             && let Some(below) = below.take()
@@ -357,7 +379,7 @@ async fn corrections<'a>(
         }
         open.retain(|(rounds, _)| !rounds.is_unasked());
         if open.is_empty() {
-            return Ok(made);
+            return Ok(());
         }
         Rounds::ask_all(cx, open).await?;
     }
