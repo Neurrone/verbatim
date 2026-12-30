@@ -8,7 +8,7 @@ use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{EventKind, NodeApi, PropertyReads, fixtures};
+use verbatim_protocol::peer::{EventKind, PropertyReads, fixtures};
 
 use super::{
     CANDIDATE, READ, TOP, accepts, candidate_of, ids, last_focus, msaa_focus_committed, reads,
@@ -359,8 +359,13 @@ fn an_ia2_objects_msaa_caret_events_are_refused() {
 fn element(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> ClassRead {
     let [class_name, _, automation_id] = names.map(|name| name.map(str::to_owned));
     let window_class = names[1].map(crate::machinery::rules::Generation::unruled);
-    let uia = UiaFacts::new(Some(text), class_name, automation_id, None, None);
-    ClassRead::new(NodeApi::Uia, role, window_class, uia, None, None, None)
+    let facts = UiaFacts {
+        text_pattern: Some(text),
+        class_name: Ok(class_name),
+        automation_id: Ok(automation_id),
+        ..UiaFacts::NONE
+    };
+    ClassRead::of_element(role, window_class, facts)
 }
 
 /// The facts of window 9, whose class decides no API.

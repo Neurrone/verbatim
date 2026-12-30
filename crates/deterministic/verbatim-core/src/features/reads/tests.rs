@@ -54,7 +54,7 @@ fn an_items_view_item_is_kept_with_no_value() {
             }),
         });
         let read = R::parse(PropertyReads(reads.collect())).expect("every property");
-        let (kept, _, _) = read.split(None, api, Generation::none().on(None));
+        let (kept, _, _) = read.split(api, Generation::none().on(None));
         kept.value().expect("read").cloned()
     }
     let value = Some("readme.txt".to_owned());

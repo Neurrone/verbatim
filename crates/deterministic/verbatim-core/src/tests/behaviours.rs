@@ -326,10 +326,8 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
             has(PropertyId::AutomationId, named(PropertyId::AutomationId)),
             has(PropertyId::FrameworkId, named(PropertyId::FrameworkId)),
         ]));
-        let (_, _, class) = read
-            .expect("each answered")
-            .split(None, NodeApi::Uia, seen_by);
-        class
+        let (read, _, class) = read.expect("each answered").split(NodeApi::Uia, seen_by);
+        ClassRead::of_control(&class, &read, None)
     }
     let rules = Rules::NONE;
     let generations = Generations::first(module_of("rig", RULES));

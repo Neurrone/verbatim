@@ -18,10 +18,11 @@ use crate::machinery::control::{ControlRef, Reached, text_subject};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::focus::{Focus, Place};
+use crate::machinery::object::Control;
 use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::On;
-use crate::objects::behaviours::{Behaviours, Is};
+use crate::objects::behaviours::Is;
 
 /// A dialog with no description of its own, whose text is its description,
 /// NVDA's `Dialog` (`NVDAObjects/behaviors.py` 184 to 189): what its text is
@@ -34,17 +35,18 @@ pub(in crate::machinery) struct Undescribed {
 }
 
 impl Undescribed {
-    /// `control`, of `read` and `behaviours`; `None` for one that is no dialog,
-    /// or has a description.
+    /// `control`, held as `held`, when it reads as `read`; `None` for one that is
+    /// no dialog, or has a description.
     pub(in crate::machinery) fn of(
-        (read, behaviours): (&FocusRead, Behaviours),
-        control: ControlRef<Reached>,
+        control: &Control,
+        read: &FocusRead,
+        held: ControlRef<Reached>,
     ) -> Option<Self> {
         let own = read.description().or_empty();
         let blank = own.is_none_or(|own| own.trim().is_empty());
-        (blank && behaviours.has(Is::Dialog)).then(|| Self {
-            control,
-            automation_id: read.automation_id().or_empty().cloned(),
+        (blank && control.behaviours().has(Is::Dialog)).then(|| Self {
+            control: held,
+            automation_id: control.automation_id().map(str::to_owned),
         })
     }
 }
@@ -64,7 +66,7 @@ impl Undescribed {
             None if control.text.is_some() => return None,
             None => &control.read,
         };
-        Self::of((read, control.behaviours()), focus.node_at(at)?)
+        Self::of(control, read, focus.node_at(at)?)
     }
 }
 

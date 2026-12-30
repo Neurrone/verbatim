@@ -2,7 +2,7 @@
 
 use verbatim_model::property::{Property, props};
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, tell};
+use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, tell};
 use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
 use super::carrying::Carrying;
@@ -13,6 +13,7 @@ use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, EventObject};
 use crate::machinery::events::{self, Ended, Start};
+use crate::machinery::failure::OrEmpty;
 use crate::machinery::kinds::{Facts, Runs};
 use crate::machinery::named::{ChangedProperty, Named, nvda_events};
 use crate::machinery::rules::ProgramRules;
@@ -197,29 +198,24 @@ pub(crate) fn class_cached(
     told: &Cached,
 ) -> Result<ClassRead, Unclassed> {
     // The role may be judged with no control type, as a dialog's is.
-    if matches!(carried::<props::NativeWindow>(told), Carried::Failed)
-        || matches!(carried::<props::ControlType>(told), Carried::Failed)
+    if matches!(carried::<props::NativeWindow>(told), Carried::Failed(_))
+        || matches!(carried::<props::ControlType>(told), Carried::Failed(_))
     {
         return Err(Unclassed::Failed);
     }
-    // Only UI Automation caches these, and its element has no MSAA ids.
-    Ok(ClassRead::new(
-        NodeApi::Uia,
+    // Only UI Automation caches these. No cache holds a parent's automation id, so
+    // a suggestion outside the focus ancestry is told with its own role.
+    Ok(ClassRead::of_element(
         carried::<props::Role>(told).or_fail()?,
         window_class,
-        UiaFacts::new(
-            carried::<props::HasTextPattern>(told).or_unset()?,
-            carried::<props::ClassName>(told).or_fail()?,
+        UiaFacts {
+            text_pattern: carried::<props::HasTextPattern>(told).or_unset()?,
+            text_can_be_selected: None,
+            class_name: Ok(carried::<props::ClassName>(told).or_fail()?),
             // One that failed is empty (1866 to 1871).
-            carried::<props::AutomationId>(told).or_unset()?,
-            carried::<props::FrameworkId>(told).or_fail()?,
-            // No cache holds a parent's, so a suggestion outside the focus
-            // ancestry is told with its own role.
-            None,
-        ),
-        None,
-        None,
-        None,
+            automation_id: carried::<props::AutomationId>(told).answered()?,
+            framework: Ok(carried::<props::FrameworkId>(told).or_fail()?),
+        },
     ))
 }
 
@@ -230,7 +226,7 @@ enum Carried<T> {
     /// Nothing: its kind caches none.
     Nothing,
     /// A read that failed.
-    Failed,
+    Failed(AppFailure),
     /// Its value, `None` when the control has none.
     Read(Option<T>),
 }
@@ -238,9 +234,15 @@ enum Carried<T> {
 impl<T> Carried<T> {
     /// The value, none when its read failed.
     fn or_unset(self) -> Result<Option<T>, Unclassed> {
+        self.answered().map(OrEmpty::or_empty)
+    }
+
+    /// The read, a failed one with it.
+    fn answered(self) -> Result<Result<Option<T>, AppFailure>, Unclassed> {
         match self {
-            Self::Failed => Ok(None),
-            read @ (Self::Nothing | Self::Read(_)) => read.or_fail(),
+            Self::Nothing => Err(Unclassed::Uncached),
+            Self::Failed(why) => Ok(Err(why)),
+            Self::Read(value) => Ok(Ok(value)),
         }
     }
 
@@ -248,7 +250,7 @@ impl<T> Carried<T> {
     fn or_fail(self) -> Result<Option<T>, Unclassed> {
         match self {
             Self::Nothing => Err(Unclassed::Uncached),
-            Self::Failed => Err(Unclassed::Failed),
+            Self::Failed(_) => Err(Unclassed::Failed),
             Self::Read(value) => Ok(value),
         }
     }
@@ -258,9 +260,7 @@ impl<T> Carried<T> {
 fn carried<P: Property>(told: &Cached) -> Carried<P::Value> {
     match told.answer(P::ID).map(|answer| &answer.value) {
         None => Carried::Nothing,
-        Some(Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_))) => {
-            Carried::Failed
-        }
+        Some(Err(why)) => Carried::Failed(*why),
         // `Cached` holds each value as its property's kind, so it is taken.
         Some(Ok(value)) => Carried::Read(value.clone().and_then(P::take)),
     }
@@ -279,7 +279,7 @@ fn becomes(kind: EventKind, told: Option<tell::Changed>) -> Becomes {
 fn role_told(told: &Cached) -> FocusRead {
     let role = match carried::<props::Role>(told) {
         Carried::Read(role) => role,
-        Carried::Failed | Carried::Nothing => None,
+        Carried::Failed(_) | Carried::Nothing => None,
     };
     FocusRead::new(FocusReadFields {
         role: Ok(role),

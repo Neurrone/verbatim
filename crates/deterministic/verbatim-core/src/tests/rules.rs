@@ -418,7 +418,7 @@ fn a_controls_window_is_judged_by_the_control_id_read_with_it() {
     for (id, seen) in [(7, "_WwG"), (8, "RAIL_WINDOW")] {
         let given = [in_rail_window(id)];
         let read = ControlRead::parse(answers::<ControlRead>(given)).expect("the set asked for");
-        let (_, _, read) = read.split(None, NodeApi::Msaa, rules.on(None));
+        let (_, _, read) = read.split(NodeApi::Msaa, rules.on(None));
         assert_eq!(read.window_class(), Some(seen), "{id}");
     }
 }

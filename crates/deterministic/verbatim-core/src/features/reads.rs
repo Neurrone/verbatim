@@ -8,13 +8,14 @@ use verbatim_model::property::{Plain, PropertyValue};
 use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
 use verbatim_protocol::peer::{
-    AppFailure, Failure, Identity, NodeApi, PropertySet, StepFailed, property_set, props,
+    AppFailure, Failure, NodeApi, PropertySet, StepFailed, property_set, props,
 };
 use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
 use super::announcement::dialog::ChildRead;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::rules::ProgramRules;
+use crate::objects::behaviours::Through;
 use crate::objects::{behaviours, uia};
 
 /// Whether `set` names `property`.
@@ -123,15 +124,14 @@ impl Placed {
 /// A read a control of the focus ancestry is made from: [`FocusedRead`] for the
 /// focus, [`ControlRead`] for an event's object, [`EnteredRead`] for an ancestor.
 pub(crate) trait AncestryRead: verbatim_protocol::peer::PropertySet {
-    /// What is kept of it, by its place, and what its behaviours are chosen
-    /// from, with the `identity` it was read with, the `api` its node was read
-    /// through, and the `rules` its window's class is seen by.
+    /// What is kept of it, by its place, and what else its behaviours are chosen
+    /// from, with the `api` its node was read through, and the `rules` its
+    /// window's class is seen by.
     fn split(
         &self,
-        identity: Option<&Identity>,
         api: NodeApi,
         rules: ProgramRules<'_>,
-    ) -> (FocusRead, Placed, behaviours::ClassRead);
+    ) -> (FocusRead, Placed, behaviours::ClassFacts);
 
     /// How many rows and columns the control spans as a table's cell: one for
     /// a cell that gives none, as NVDA says it
@@ -214,8 +214,8 @@ macro_rules! control_reads {
         property_set! {
             /// What Core reads of a control as it becomes the focus
             /// ([`FocusedRead`]), or as an event about it is made from a read: what it
-            /// reads as, [`FocusRead`], and what its behaviours are chosen from,
-            /// [`ClassRead`](behaviours::ClassRead); with the facts of rules that
+            /// reads as, [`FocusRead`], and what else its behaviours are chosen from,
+            /// [`ClassFacts`](behaviours::ClassFacts); with the facts of rules that
             /// [`EnteredRead`] has, and what the control controls.
             pub struct ControlRead, ControlReadFields { $($control: props::$control_of,)+ }
         }
@@ -260,13 +260,13 @@ control_reads! { @ [] [] []
     kept system_menu: SystemMenu,
     kept raw_window: RawWindow,
     both text_pattern: HasTextPattern,
-    kept class_name: ClassName,
-    kept automation_id: AutomationId,
+    both class_name: ClassName,
+    both automation_id: AutomationId,
     control client_children: ClientChildCount,
     both cell: Cell,
     both row_span: RowSpan,
     both column_span: ColumnSpan,
-    kept framework_id: FrameworkId,
+    both framework_id: FrameworkId,
     both provider_description: ProviderDescription,
     kept control_type: ControlType,
     both parent_window_class: ParentWindowClass,
@@ -523,20 +523,16 @@ property_set! {
     }
 }
 
-/// What UI Automation alone answers of a control read as `$read` through the
-/// API `$api`: none of an MSAA object, whose class name is its window's.
+/// What UI Automation alone answers of a control read as `$read`.
 macro_rules! uia_facts {
-    ($read:expr, $api:expr) => {
-        match $api {
-            NodeApi::Uia => behaviours::UiaFacts::new(
-                $read.text_pattern().or_empty().copied(),
-                $read.class_name().or_empty().cloned(),
-                $read.automation_id().or_empty().cloned(),
-                $read.framework_id().or_empty().cloned(),
-                // Known once its ancestors are (`ClassRead::under`).
-                None,
-            ),
-            NodeApi::Msaa | NodeApi::Ia2 | NodeApi::Window => behaviours::UiaFacts::NONE,
+    ($read:expr) => {
+        behaviours::UiaFacts {
+            text_pattern: $read.text_pattern().or_empty().copied(),
+            // Known of a focus alone (`ClassFacts::with_text_selection`).
+            text_can_be_selected: None,
+            class_name: $read.class_name().map(<Option<&_>>::cloned),
+            automation_id: $read.automation_id().map(<Option<&_>>::cloned),
+            framework: $read.framework_id().map(<Option<&_>>::cloned),
         }
     };
 }
@@ -552,26 +548,21 @@ impl CandidateRead {
     /// caret target is judged from: its window's class seen as `rules` have it.
     #[must_use]
     pub(crate) fn of_element(&self, rules: ProgramRules<'_>) -> behaviours::ClassRead {
-        behaviours::ClassRead::new(
-            NodeApi::Uia,
+        behaviours::ClassRead::of_element(
             self.role().or_empty().copied(),
             seen(rules, self.raw_window().or_empty()),
-            uia_facts!(self, NodeApi::Uia),
-            None,
-            None,
-            None,
+            uia_facts!(self),
         )
     }
 }
 
 /// What is kept of an ancestry read `$read`, as it was read but for the value
 /// of an item of File Explorer ([`uia::value_of`]), a failure with it,
-/// so that a later rule could tell it from none, then what its behaviours
-/// are chosen from, with the `identity` it was read with, the `api` its
-/// node was read through, the `rules` of its program and its
-/// `client_children` read.
+/// so that a later rule could tell it from none, then what else its behaviours
+/// are chosen from, with the `api` its node was read through, the `rules` of its
+/// program and its `client_children` read.
 macro_rules! kept {
-    ($read:expr, $identity:expr, $api:expr, $rules:expr, $client_children:expr) => {
+    ($read:expr, $api:expr, $rules:expr, $client_children:expr) => {
         (
             FocusRead::new(FocusReadFields {
                 value: uia::value_of(
@@ -581,19 +572,17 @@ macro_rules! kept {
                 ),
                 ..$read.kept()
             }),
-            behaviours::ClassRead::new(
-                $api,
-                $read.role().or_empty().copied(),
-                seen($rules, $read.raw_window().or_empty()),
-                uia_facts!($read, $api),
-                $identity.and_then(Identity::event_ids),
-                $client_children,
-                $read
-                    .ia2_attributes()
-                    .or_empty()
-                    .and_then(|it| it.text("xml-roles")?.split(' ').next())
-                    .map(str::to_owned),
-            ),
+            behaviours::ClassFacts {
+                through: match $api {
+                    NodeApi::Uia => Through::Uia(uia_facts!($read)),
+                    NodeApi::Msaa => Through::Msaa {
+                        client_children: $client_children,
+                    },
+                    NodeApi::Ia2 => Through::Ia2,
+                    NodeApi::Window => Through::Window,
+                },
+                window_class: seen($rules, $read.raw_window().or_empty()),
+            },
         )
     };
 }
@@ -612,12 +601,11 @@ macro_rules! cell_span {
 impl AncestryRead for ControlRead {
     fn split(
         &self,
-        identity: Option<&Identity>,
         api: NodeApi,
         rules: ProgramRules<'_>,
-    ) -> (FocusRead, Placed, behaviours::ClassRead) {
+    ) -> (FocusRead, Placed, behaviours::ClassFacts) {
         let client_children = self.client_children().or_empty().copied();
-        let (kept, class) = kept!(self, identity, api, rules, client_children);
+        let (kept, class) = kept!(self, api, rules, client_children);
         let placed = Placed(Place::Focus {
             keyboard_shortcut: self.keyboard_shortcut().map(<Option<&_>>::cloned),
             level: self.level().map(<Option<&_>>::copied),
@@ -637,11 +625,10 @@ impl AncestryRead for ControlRead {
 impl AncestryRead for FocusedRead {
     fn split(
         &self,
-        identity: Option<&Identity>,
         api: NodeApi,
         rules: ProgramRules<'_>,
-    ) -> (FocusRead, Placed, behaviours::ClassRead) {
-        let (kept, placed, class) = self.control.split(identity, api, rules);
+    ) -> (FocusRead, Placed, behaviours::ClassFacts) {
+        let (kept, placed, class) = self.control.split(api, rules);
         // A failure drops the focus before this ([`FocusedRead::unmade`]).
         let can_be = self.alone.text_can_be_selected().or_empty().copied();
         (kept, placed, class.with_text_selection(can_be))
@@ -659,13 +646,12 @@ impl AncestryRead for FocusedRead {
 impl AncestryRead for EnteredRead {
     fn split(
         &self,
-        identity: Option<&Identity>,
         api: NodeApi,
         rules: ProgramRules<'_>,
-    ) -> (FocusRead, Placed, behaviours::ClassRead) {
+    ) -> (FocusRead, Placed, behaviours::ClassFacts) {
         // A generic client has no children, so it is never an entered ancestor,
         // whose count is not read.
-        let (kept, class) = kept!(self, identity, api, rules, None);
+        let (kept, class) = kept!(self, api, rules, None);
         let placed = Placed(Place::Entered {
             list_shortcut: self.list_shortcut().map(<Option<&_>>::cloned),
         });

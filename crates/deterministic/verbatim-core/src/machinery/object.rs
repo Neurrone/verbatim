@@ -39,7 +39,9 @@ use crate::features::{
     AncestryRead, ControlRead, DescriptionRead, FocusRead, FocusReadFields, NameRead, ParentRead,
     Placed, StatesRead, ValueRead,
 };
-use crate::objects::behaviours::{self, Behaviours, ClassRead, Composed, Is, Judged, Rules};
+use crate::objects::behaviours::{
+    self, Behaviours, ClassFacts, ClassRead, Composed, Is, Judged, Rules,
+};
 use crate::objects::uia;
 
 /// A control as it was read: which it is, what was read of it, raw, and its
@@ -69,8 +71,9 @@ pub(crate) struct Control {
     pub(in crate::machinery) placed: Placed,
     /// Whether it is a table's cell.
     pub(in crate::machinery) cell: bool,
-    /// What its behaviours were chosen from.
-    pub(in crate::machinery) class: ClassRead,
+    /// What its behaviours were chosen from beside what it reads as, its identity
+    /// and its window ([`ClassRead`]).
+    pub(in crate::machinery) class: ClassFacts,
     /// Its behaviours: chosen from `class`, or, of an event's object in the focus
     /// ancestry, those kept there since its commit.
     pub(in crate::machinery) composed: Composed,
@@ -115,13 +118,11 @@ impl Control {
         rules: &Generation,
     ) -> Self {
         let api = found.node.api();
-        let (read, placed, class) = found.read.split(
-            found.identity.as_ref(),
-            api,
-            rules.on(found.window.program.name()),
-        );
-        let class = class.in_own_program(found.window.process.is(ProcessKey::Run(own)));
-        let behaviours = behaviours::of(&class, &Rules::loaded());
+        let rules = rules.on(found.window.program.name());
+        let (read, placed, class) = found.read.split(api, rules);
+        let chosen_from = ClassRead::of_control(&class, &read, found.identity.as_ref())
+            .in_own_program(found.window.process.is(ProcessKey::Run(own)));
+        let behaviours = behaviours::of(&chosen_from, &Rules::loaded());
         Self {
             cell: found.read.is_cell(),
             identity: found.identity,
@@ -137,11 +138,13 @@ impl Control {
 
     /// The same, its kind chosen again now that its parent is known, whose
     /// automation id is `parent`: `None` for one that has none or was not read.
-    pub(in crate::machinery) fn under(self, parent: Option<&str>) -> Self {
-        let class = self.class.under(parent);
+    /// Core's own process is `own`.
+    pub(in crate::machinery) fn under(self, parent: Option<&str>, own: ProcessRun) -> Self {
+        let chosen_from = ClassRead::of_control(&self.class, &self.read, self.identity.as_ref())
+            .in_own_program(self.is_served_by(own))
+            .under(parent);
         Self {
-            composed: Composed::new(behaviours::of(&class, &Rules::loaded())),
-            class,
+            composed: Composed::new(behaviours::of(&chosen_from, &Rules::loaded())),
             ..self
         }
     }
@@ -167,7 +170,7 @@ impl Control {
 
     /// Its automation id, as its children's kinds are chosen by it.
     pub(in crate::machinery) fn automation_id(&self) -> Option<&str> {
-        self.read.automation_id().or_empty().map(String::as_str)
+        self.class.automation_id_if_read()
     }
 
     /// Its kind.
@@ -272,7 +275,7 @@ fn is_unported_text(api: NodeApi, read: &FocusRead, behaviours: Behaviours) -> b
 /// A correction whose reads fail leaves the control as it was read.
 async fn correct(cx: &mut Cx, control: &mut Control, node: Option<NodeRef>) -> Result<(), GaveUp> {
     let held = control.held(node.into());
-    let dialog = Undescribed::of((&control.read, control.behaviours()), held);
+    let dialog = Undescribed::of(control, &control.read, held);
     if let Some(dialog) = dialog {
         control.text = dialogs::text(cx, &dialog).await?;
     }
@@ -502,7 +505,8 @@ pub(crate) async fn uncorrected(
             // The listener keeps the element, not a job.
             let (found, parent) = cx.read_event::<ControlRead, ParentRead>(element).await?;
             let parent = parent.as_ref().and_then(|it| it.automation_id().or_empty());
-            let control = Control::of(found, cx).under(parent.map(String::as_str));
+            let own = cx.with(false, |shared| shared.core.own);
+            let control = Control::of(found, cx).under(parent.map(String::as_str), own);
             return Ok(Some((control, None)));
         }
         On::Element(EventObject::Msaa(object)) => {

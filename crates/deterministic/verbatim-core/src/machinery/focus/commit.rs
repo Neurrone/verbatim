@@ -6,9 +6,9 @@ use std::iter;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{TraceId, UtteranceId};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Identity, NodeRef};
+use verbatim_protocol::peer::{Identity, NodeRef, ProcessRun};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{NodeApi, NodeWindow, ProcessRun, step::Found};
+use verbatim_protocol::peer::{NodeApi, NodeWindow, step::Found};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{ProgramOf, PropertyRead, PropertyReads, PropertySet};
 
@@ -57,15 +57,15 @@ impl Commit {
     /// The commit, each control's kind chosen again by its parent's automation id:
     /// the next control's up, and the last's that of the entry the walk met,
     /// `met`. A walk that ended short of a control's parent leaves its parent
-    /// unknown.
-    fn under_parents(self, met: Option<&str>) -> Self {
+    /// unknown. Core's own process is `own`.
+    fn under_parents(self, met: Option<&str>, own: ProcessRun) -> Self {
         let above = self
             .walked
             .iter()
             .map(|(control, _)| control.automation_id());
         let above: Vec<_> = above.chain([met]).map(|id| id.map(str::to_owned)).collect();
         let mut above = above.iter().map(Option::as_deref);
-        let mut under = |control: Control| control.under(above.next().flatten());
+        let mut under = |control: Control| control.under(above.next().flatten(), own);
         Self {
             focus: under(self.focus),
             walked: self
@@ -384,6 +384,7 @@ pub(super) fn corrected(cx: &Cx, commit: Commit) -> Commit {
         let met = shared.core.focus.entries_met(&commit.held, commit.met);
         let met: Vec<_> = met.map(AncestryEntry::control).collect();
         let parent = met.first().and_then(|entry| entry.automation_id());
-        commit.under_parents(parent).with_menu_items(&met)
+        let own = shared.core.own;
+        commit.under_parents(parent, own).with_menu_items(&met)
     })
 }

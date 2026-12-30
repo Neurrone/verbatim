@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::iter;
 
 use verbatim_control_protocol as protocol;
-use verbatim_protocol::peer::{NodeApi, NodeRef};
+use verbatim_protocol::peer::NodeRef;
 
 use super::{Instance, LastSelection, Review};
 use crate::features::FocusSlot;
@@ -14,6 +14,7 @@ use crate::machinery::control::Reached;
 use crate::machinery::focus::{Subject, WhichControl};
 use crate::machinery::object::Control;
 use crate::machinery::tickets::Ticket;
+use crate::objects::behaviours::Through;
 
 /// The focus and its ancestors, nearest first. An ancestry cannot lack its
 /// focus. What was read of them stands apart from their nodes, so that it is
@@ -117,17 +118,17 @@ pub(super) fn entry_report(entry: &Control) -> protocol::AncestryEntry {
             real: window.map(|window| window?.class.name().map(str::to_owned)),
         },
         control_id: window.map(|window| Some(window?.control_id)),
-        identity: match entry.api() {
-            NodeApi::Uia => protocol::ControlIdentity::Uia {
-                automation_id: entry.read.automation_id().map(Option::<&_>::cloned),
-                class_name: entry.read.class_name().map(Option::<&_>::cloned),
-                framework: entry.read.framework_id().map(Option::<&_>::cloned),
+        identity: match &entry.class.through {
+            Through::Uia(facts) => protocol::ControlIdentity::Uia {
+                automation_id: facts.automation_id.clone(),
+                class_name: facts.class_name.clone(),
+                framework: facts.framework.clone(),
                 control_type: entry.read.control_type().map(Option::<&_>::copied),
             },
-            NodeApi::Msaa | NodeApi::Ia2 => protocol::ControlIdentity::Msaa {
+            Through::Msaa { .. } | Through::Ia2 => protocol::ControlIdentity::Msaa {
                 attributes: entry.read.ia2_attributes().map(Option::<&_>::cloned),
             },
-            NodeApi::Window => protocol::ControlIdentity::Window,
+            Through::Window => protocol::ControlIdentity::Window,
         },
     }
 }

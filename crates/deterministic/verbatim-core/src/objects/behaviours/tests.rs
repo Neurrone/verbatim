@@ -5,7 +5,7 @@ use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::NodeApi;
 
 use super::{
-    BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, UiaFacts,
+    BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, Through, UiaFacts,
     needs_by, present_by,
 };
 use crate::features::announcement::{Change, Presented, Rewrite};
@@ -17,11 +17,11 @@ fn set(behaviours: &[Is]) -> Behaviours {
 }
 
 fn class(role: Role, window_class: &str, text_pattern: Option<bool>) -> ClassRead {
-    ClassRead {
-        window_class: Some(Generation::unruled(window_class)),
-        uia: UiaFacts::new(text_pattern, None, None, None, None),
-        ..ClassRead::of_role(NodeApi::Uia, Some(role))
-    }
+    let facts = UiaFacts {
+        text_pattern,
+        ..UiaFacts::NONE
+    };
+    ClassRead::of_element(Some(role), Some(Generation::unruled(window_class)), facts)
 }
 
 /// A control with `role` in a window of class `window_class`, the plain
@@ -37,11 +37,10 @@ fn msaa_of(api: NodeApi, role: Role, window_class: &str, object: i32, child: i32
         object,
         child,
     };
-    ClassRead {
-        window_class: Some(Generation::unruled(window_class)),
-        msaa: Some(ids.event_ids()),
-        ..ClassRead::of_role(api, Some(role))
-    }
+    let mut read = ClassRead::of_role(api, Some(role));
+    read.facts.window_class = Some(Generation::unruled(window_class));
+    read.msaa = Some(ids.event_ids());
+    read
 }
 
 fn read(role: Role) -> FocusRead {
@@ -59,8 +58,9 @@ fn read(role: Role) -> FocusRead {
 fn text_that_can_be_selected_takes_the_caret_keys_whatever_its_role() {
     let edit = set(&[Is::EditableText, Is::SelectionDetected]);
     let of = |role, pattern, can_be| {
-        let class = class(role, "Chrome_RenderWidgetHostHWND", pattern);
-        super::of(&class.with_text_selection(can_be), &Rules::NONE)
+        let mut class = class(role, "Chrome_RenderWidgetHostHWND", pattern);
+        class.facts = class.facts.with_text_selection(can_be);
+        super::of(&class, &Rules::NONE)
     };
     assert_eq!(of(Role::StaticText, Some(true), Some(true)), edit);
     assert_eq!(
@@ -158,8 +158,13 @@ fn a_text_pattern_with_navigable_text_is_an_edit_field_and_a_win32_tree_views_it
         assert_eq!(kept, set(&[Is::EditableText]), "{window}");
     }
     for name in ["TermControl", "WPFTermControl"] {
-        let mut terminal = class(Role::Document, "Pane", Some(true));
-        terminal.uia.class_name = Some(name.to_owned());
+        let facts = UiaFacts {
+            text_pattern: Some(true),
+            class_name: Ok(Some(name.to_owned())),
+            ..UiaFacts::NONE
+        };
+        let pane = Some(Generation::unruled("Pane"));
+        let terminal = ClassRead::of_element(Some(Role::Document), pane, facts);
         assert_eq!(super::choose(&terminal), set(&[Is::EditableText]), "{name}");
     }
     assert_eq!(
@@ -214,8 +219,8 @@ fn the_client_object_of_an_edit_or_rich_edit_window_is_an_edit_field() {
     let child = msaa(Role::EditableText, "Edit", CLIENT, 1);
     let element = class(Role::EditableText, "Edit", None);
     let unaddressed = ClassRead {
-        window_class: Some(Generation::unruled("Edit")),
-        ..ClassRead::of_role(NodeApi::Msaa, Some(Role::EditableText))
+        msaa: None,
+        ..msaa(Role::EditableText, "Edit", CLIENT, 0)
     };
     for other in [child, element, unaddressed] {
         assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");
@@ -381,9 +386,10 @@ fn a_pages_toggle_buttons_and_switches_have_their_own_states() {
 #[test]
 fn a_childless_generic_client_is_one_and_its_role_is_unknown() {
     use verbatim_model::objects::objid::CLIENT;
-    let generic = |class: &str, object: i32, children: Option<u32>| ClassRead {
-        client_children: children,
-        ..msaa(Role::Pane, class, object, 0)
+    let generic = |class: &str, object: i32, client_children: Option<u32>| {
+        let mut read = msaa(Role::Pane, class, object, 0);
+        read.facts.through = Through::Msaa { client_children };
+        read
     };
     let frame = generic("wxWindowNR", CLIENT, Some(0));
     assert_eq!(super::choose(&frame), set(&[Is::GenericClient]));
@@ -393,14 +399,8 @@ fn a_childless_generic_client_is_one_and_its_role_is_unknown() {
         generic("wxWindowNR", CLIENT, Some(2)),
         generic("wxWindowNR", CLIENT, None),
         generic("wxWindowNR", 0, Some(0)),
-        ClassRead {
-            client_children: Some(0),
-            ..msaa_of(NodeApi::Ia2, Role::Pane, "wxWindowNR", CLIENT, 0)
-        },
-        ClassRead {
-            client_children: Some(0),
-            ..class(Role::Pane, "wxWindowNR", None)
-        },
+        msaa_of(NodeApi::Ia2, Role::Pane, "wxWindowNR", CLIENT, 0),
+        class(Role::Pane, "wxWindowNR", None),
     ] {
         assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");
     }

@@ -13,13 +13,14 @@
 
 use verbatim_model::Role;
 use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::NodeApi;
+use verbatim_protocol::peer::{AppFailure, Identity, NodeApi};
 use verbatim_rule_matcher::SeenClass;
 
 use super::iaccessible::web;
 use super::{iaccessible, uia, window};
 use crate::features::announcement::{Presented, Rewrite};
-use crate::features::own_program;
+use crate::features::{FocusRead, own_program};
+use crate::machinery::failure::OrEmpty as _;
 
 /// Declares [`Is`] and makes [`Is::ALL`] from the same lines.
 macro_rules! behaviours {
@@ -226,117 +227,222 @@ impl Composed {
 }
 
 /// What NVDA's predicates read of a control to choose its behaviours: the one
-/// input of [`of`], made from a read, with which the focus ancestry keeps it, or
-/// from the values cached with a tell. Each field but the API is `None` when
-/// the control has none. A new fact is a field here and an argument of
-/// [`ClassRead::new`], so each place that makes one says where it reads the
-/// fact, or, for one known only after the read, has a function of its own, as
-/// [`ClassRead::under`].
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// input of [`of`], made from a read's parts or from the values cached with a
+/// tell, and not kept, since each part has its own holder. Each field but the
+/// facts is `None` when the control has none. A new fact is a field here and is
+/// given by each function that makes one, or, for one known only after the
+/// read, by a function of its own, as [`ClassRead::under`].
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassRead {
-    /// The API its node was read through: an `IAccessible2` object takes no
-    /// class of its window's (`NVDAObjects/IAccessible/__init__.py` 760 to
-    /// 768).
-    api: NodeApi,
+    /// What nothing else holds of it.
+    facts: ClassFacts,
     /// Its role.
     role: Option<Role>,
-    /// The class its nearest window is seen as by the rules of extensions, `None`
-    /// where its real one was not read.
-    window_class: Option<SeenClass>,
-    /// What only UI Automation answers of it.
-    uia: UiaFacts,
     /// The MSAA object it is, as its identity holds it: `None` for an element,
     /// or an object with no address.
     msaa: Option<EventIds>,
-    /// A generic client's count of children, as the reader reads
-    /// [`props::ClientChildCount`](verbatim_model::property::props::ClientChildCount):
-    /// `None` for any other control, or one whose count was not read.
-    client_children: Option<u32>,
     /// The first of the ARIA roles its page gives it, `IAccessible2`'s
     /// attribute `xml-roles`: `None` for a control with none.
     aria_role: Option<String>,
+    /// Its parent's automation id, the next control's up in the focus ancestry
+    /// or an event's own read of it ([`ClassRead::under`]).
+    parent_automation_id: Option<String>,
     /// Whether Core's own process serves its window
     /// ([`ClassRead::in_own_program`]): `None` for a control whose process was
     /// not compared.
     own_program: Option<bool>,
 }
 
-/// What only UI Automation answers of a control, each `None` when it was not
-/// read, or failed; a text a control does not give is empty.
+/// What was read of a control that its behaviours are chosen from and that
+/// nothing else holds, with which the focus ancestry keeps it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ClassFacts {
+    /// The API its node was read through, with what only that API answers.
+    pub(crate) through: Through,
+    /// The class its nearest window is seen as by the rules of extensions, `None`
+    /// where its real one was not read.
+    pub(crate) window_class: Option<SeenClass>,
+}
+
+/// The API a control was read through, with what only that API answers of it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Through {
+    /// UI Automation.
+    Uia(UiaFacts),
+    /// MSAA.
+    Msaa {
+        /// A generic client's count of children, as the reader reads
+        /// [`props::ClientChildCount`](verbatim_model::property::props::ClientChildCount):
+        /// `None` for any other control, or one whose count was not read.
+        client_children: Option<u32>,
+    },
+    /// `IAccessible2`, whose object takes no class of its window's
+    /// (`NVDAObjects/IAccessible/__init__.py` 760 to 768).
+    Ia2,
+    /// No API: a plain window.
+    Window,
+}
+
+/// What only UI Automation answers of a control. A flag is `None` when it was
+/// not read, or failed; a text is as its read answered, which a report tells
+/// ([`UiaFacts::automation_id_if_read`] is what a choice takes).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiaFacts {
     /// Whether it has a text pattern.
-    text_pattern: Option<bool>,
+    pub(crate) text_pattern: Option<bool>,
     /// Whether its text can be selected, asked of a focus alone, and only where
-    /// its role does not say ([`ClassRead::with_text_selection`]).
-    text_can_be_selected: Option<bool>,
+    /// its role does not say ([`ClassFacts::with_text_selection`]).
+    pub(crate) text_can_be_selected: Option<bool>,
     /// The class name the element itself has, not its window's.
-    class_name: Option<String>,
+    pub(crate) class_name: Result<Option<String>, AppFailure>,
     /// Its automation id.
-    automation_id: Option<String>,
+    pub(crate) automation_id: Result<Option<String>, AppFailure>,
     /// The framework it is made with.
-    framework: Option<String>,
-    /// Its parent's automation id, the next control's up in the focus ancestry
-    /// or an event's own read of it ([`ClassRead::under`]).
-    parent_automation_id: Option<String>,
+    pub(crate) framework: Result<Option<String>, AppFailure>,
 }
 
 impl UiaFacts {
-    /// A control UI Automation does not read.
-    pub(crate) const NONE: Self = Self::new(None, None, None, None, None);
+    /// An element that has none of them.
+    pub(crate) const NONE: Self = Self {
+        text_pattern: None,
+        text_can_be_selected: None,
+        class_name: Ok(None),
+        automation_id: Ok(None),
+        framework: Ok(None),
+    };
 
-    /// Every fact of an element, in the order of the fields.
-    pub(crate) const fn new(
-        text_pattern: Option<bool>,
-        class_name: Option<String>,
-        automation_id: Option<String>,
-        framework: Option<String>,
-        parent_automation_id: Option<String>,
-    ) -> Self {
+    /// Its class name, none for one that failed.
+    fn class_name_if_read(&self) -> Option<&str> {
+        if_read(&self.class_name)
+    }
+
+    /// Its automation id, none for one that failed.
+    fn automation_id_if_read(&self) -> Option<&str> {
+        if_read(&self.automation_id)
+    }
+}
+
+/// The text `read`, none for a read that failed, as NVDA's getters answer.
+fn if_read(read: &Result<Option<String>, AppFailure>) -> Option<&str> {
+    let read = read.as_ref().map_err(|why| *why);
+    read.map(Option::as_deref).or_empty()
+}
+
+impl ClassFacts {
+    /// Those of a control read through `api`, of which none was read.
+    const fn unread(api: NodeApi) -> Self {
+        let through = match api {
+            NodeApi::Uia => Through::Uia(UiaFacts::NONE),
+            NodeApi::Msaa => Through::Msaa {
+                client_children: None,
+            },
+            NodeApi::Ia2 => Through::Ia2,
+            NodeApi::Window => Through::Window,
+        };
         Self {
-            text_pattern,
-            text_can_be_selected: None,
-            class_name,
-            automation_id,
-            framework,
-            parent_automation_id,
+            through,
+            window_class: None,
         }
+    }
+
+    /// The API its node was read through.
+    pub(crate) const fn api(&self) -> NodeApi {
+        match self.through {
+            Through::Uia(_) => NodeApi::Uia,
+            Through::Msaa { .. } => NodeApi::Msaa,
+            Through::Ia2 => NodeApi::Ia2,
+            Through::Window => NodeApi::Window,
+        }
+    }
+
+    /// The class its nearest window is seen as.
+    pub(crate) fn window_class(&self) -> Option<&str> {
+        self.window_class.as_ref()?.name()
+    }
+
+    /// What UI Automation alone answers of it, `None` for another API's.
+    const fn uia(&self) -> Option<&UiaFacts> {
+        match &self.through {
+            Through::Uia(facts) => Some(facts),
+            Through::Msaa { .. } | Through::Ia2 | Through::Window => None,
+        }
+    }
+
+    /// Its automation id, none for one that failed or another API's control.
+    pub(crate) fn automation_id_if_read(&self) -> Option<&str> {
+        self.uia()?.automation_id_if_read()
+    }
+
+    /// The same control, a focus, whose own read says whether its text can be
+    /// selected, which is asked of no other: NVDA asks as it makes any object,
+    /// and an event's object outside the focus is given no caret key.
+    pub(crate) fn with_text_selection(mut self, can_be: Option<bool>) -> Self {
+        if let Through::Uia(facts) = &mut self.through {
+            facts.text_can_be_selected = can_be;
+        }
+        self
     }
 }
 
 impl ClassRead {
-    /// Every fact of a control, in the order of the fields.
-    pub(crate) const fn new(
-        api: NodeApi,
-        role: Option<Role>,
-        window_class: Option<SeenClass>,
-        uia: UiaFacts,
-        msaa: Option<EventIds>,
-        client_children: Option<u32>,
-        aria_role: Option<String>,
+    /// A control of the focus ancestry or an event's, of which `facts` and `read`
+    /// were read, with the identity `identity`.
+    pub(crate) fn of_control(
+        facts: &ClassFacts,
+        read: &FocusRead,
+        identity: Option<&Identity>,
     ) -> Self {
         Self {
-            api,
-            role,
-            window_class,
-            uia,
-            msaa,
-            client_children,
-            aria_role,
+            facts: facts.clone(),
+            role: read.role().or_empty().copied(),
+            msaa: identity.and_then(Identity::event_ids),
+            aria_role: read
+                .ia2_attributes()
+                .or_empty()
+                .and_then(|it| it.text("xml-roles")?.split(' ').next())
+                .map(str::to_owned),
+            parent_automation_id: None,
             own_program: None,
         }
     }
 
+    /// An element of `role`, whose window is seen as `window_class`, and of which
+    /// UI Automation answered `facts`: it has no MSAA ids and no attributes of
+    /// `IAccessible2`.
+    pub(crate) const fn of_element(
+        role: Option<Role>,
+        window_class: Option<SeenClass>,
+        facts: UiaFacts,
+    ) -> Self {
+        let facts = ClassFacts {
+            through: Through::Uia(facts),
+            window_class,
+        };
+        Self::of_facts(facts, role)
+    }
+
     /// A control read through `api`, of which only the role was read.
     pub(crate) const fn of_role(api: NodeApi, role: Option<Role>) -> Self {
-        Self::new(api, role, None, UiaFacts::NONE, None, None, None)
+        Self::of_facts(ClassFacts::unread(api), role)
+    }
+
+    /// A control of which only `facts` and the role are known.
+    const fn of_facts(facts: ClassFacts, role: Option<Role>) -> Self {
+        Self {
+            facts,
+            role,
+            msaa: None,
+            aria_role: None,
+            parent_automation_id: None,
+            own_program: None,
+        }
     }
 
     /// The same control, below a parent with the automation id `parent`, which
     /// only UI Automation has it choose by.
     pub(crate) fn under(mut self, parent: Option<&str>) -> Self {
-        if self.api == NodeApi::Uia {
-            self.uia.parent_automation_id = parent.map(str::to_owned);
+        if self.facts.uia().is_some() {
+            self.parent_automation_id = parent.map(str::to_owned);
         }
         self
     }
@@ -348,29 +454,14 @@ impl ClassRead {
         self
     }
 
-    /// The same control, a focus, whose own read says whether its text can be
-    /// selected, which is asked of no other: NVDA asks as it makes any object,
-    /// and an event's object outside the focus is given no caret key.
-    pub(crate) fn with_text_selection(mut self, can_be: Option<bool>) -> Self {
-        if self.api == NodeApi::Uia {
-            self.uia.text_can_be_selected = can_be;
-        }
-        self
-    }
-
     /// Whether its text can be selected, as far as it was asked.
     pub(super) fn text_can_be_selected(&self) -> bool {
-        self.uia.text_can_be_selected == Some(true)
+        (self.facts.uia()).is_some_and(|uia| uia.text_can_be_selected == Some(true))
     }
 
     /// Its parent's automation id.
     pub(super) fn parent_automation_id(&self) -> Option<&str> {
-        self.uia.parent_automation_id.as_deref()
-    }
-
-    /// The API its node was read through.
-    pub(crate) const fn api(&self) -> NodeApi {
-        self.api
+        self.parent_automation_id.as_deref()
     }
 
     /// Its role.
@@ -380,12 +471,12 @@ impl ClassRead {
 
     /// The class its nearest window is seen as.
     pub(crate) fn window_class(&self) -> Option<&str> {
-        self.window_class.as_ref()?.name()
+        self.facts.window_class()
     }
 
     /// Whether it has a UI Automation text pattern.
-    pub(super) const fn text_pattern(&self) -> Option<bool> {
-        self.uia.text_pattern
+    pub(super) fn text_pattern(&self) -> Option<bool> {
+        self.facts.uia()?.text_pattern
     }
 
     /// Whether NVDA chooses `WordDocument` for it
@@ -396,11 +487,11 @@ impl ClassRead {
     /// read that raises leaves the class unchosen.
     pub(crate) fn is_word_document(&self) -> bool {
         const WORD: Option<&str> = Some("_WwG");
-        let content = self.uia.automation_id.as_deref();
-        let named = self.uia.class_name.as_deref() == WORD
+        let content = self.facts.automation_id_if_read();
+        let named = self.class_name() == WORD
             || self.window_class() == WORD
             || content.is_some_and(|id| id.starts_with("UIA_AutomationId_Word_Content"));
-        self.uia.text_pattern == Some(true) && named && self.role == Some(Role::Document)
+        self.text_pattern() == Some(true) && named && self.role == Some(Role::Document)
     }
 
     /// Whether NVDA's class for it takes the text's own change events: a
@@ -410,10 +501,12 @@ impl ClassRead {
     pub(super) fn takes_text_changes(&self) -> bool {
         self.is_word_document()
             || self.window_class() == Some("ConsoleWindowClass")
-            || matches!(
-                self.uia.class_name.as_deref(),
-                Some("TermControl" | "WPFTermControl")
-            )
+            || matches!(self.class_name(), Some("TermControl" | "WPFTermControl"))
+    }
+
+    /// The class name UI Automation gives the element itself.
+    fn class_name(&self) -> Option<&str> {
+        self.facts.uia()?.class_name_if_read()
     }
 
     /// The MSAA object it is.
@@ -423,7 +516,10 @@ impl ClassRead {
 
     /// A generic client's count of children.
     pub(super) const fn client_children(&self) -> Option<u32> {
-        self.client_children
+        match self.facts.through {
+            Through::Msaa { client_children } => client_children,
+            Through::Uia(_) | Through::Ia2 | Through::Window => None,
+        }
     }
 
     /// The first of the ARIA roles its page gives it.
@@ -433,7 +529,7 @@ impl ClassRead {
 
     /// Whether it is an `IAccessible2` object.
     pub(super) const fn is_ia2(&self) -> bool {
-        matches!(self.api, NodeApi::Ia2)
+        matches!(self.facts.through, Through::Ia2)
     }
 }
 

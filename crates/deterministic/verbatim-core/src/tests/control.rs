@@ -466,7 +466,7 @@ fn the_focus_report_gives_the_focuss_value() {
 fn the_focus_report_gives_each_field_of_each_entry() {
     let key = ProcessKey::Run(fixtures::RUN);
     let text = |text: &str| PropertyValue::Text(text.to_owned());
-    let read = |number: u64, window, role, state| {
+    let read = |(number, window), role, state, failed: &[PropertyId]| {
         let raw = RawWindow {
             class: Class::of("TEdit"),
             control_id: 7,
@@ -484,7 +484,7 @@ fn the_focus_report_gives_each_field_of_each_entry() {
             ),
         ]);
         for answer in &mut read.0 {
-            if answer.id == PropertyId::FrameworkId {
+            if failed.contains(&answer.id) {
                 answer.value = Err(AppFailure::TimedOut);
             }
         }
@@ -497,8 +497,10 @@ fn the_focus_report_gives_each_field_of_each_entry() {
             });
         })
     };
-    let focus = read(1, 1, Role::Button, State::Focused);
-    let ancestor = read(2, 5, Role::Pane, State::Focusable);
+    let framework = &[PropertyId::FrameworkId];
+    let focus = read((1, 1), Role::Button, State::Focused, framework);
+    let names = &[PropertyId::AutomationId, PropertyId::ClassName];
+    let ancestor = read((2, 5), Role::Pane, State::Focusable, names);
     let mut rig = Rig::listening_with(&[APP]);
     let rules = r#"
         applications = "any"
@@ -513,7 +515,14 @@ fn the_focus_report_gives_each_field_of_each_entry() {
     let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
         panic!("a live focus");
     };
-    let entry = |number: u64, window, role, state| AncestryEntry {
+    let failed = || Err(AppFailure::TimedOut);
+    let element = |automation_id, class_name, framework| ControlIdentity::Uia {
+        automation_id,
+        class_name,
+        framework,
+        control_type: Ok(Some(50_004)),
+    };
+    let entry = |number: u64, window, role, state, identity| AncestryEntry {
         api: NodeApi::Uia,
         role: Ok(Some(role)),
         name: Ok(Some(format!("c{number}"))),
@@ -526,20 +535,18 @@ fn the_focus_report_gives_each_field_of_each_entry() {
             real: Ok(Some("TEdit".to_owned())),
         },
         control_id: Ok(Some(7)),
-        identity: ControlIdentity::Uia {
-            automation_id: Ok(Some("15".to_owned())),
-            class_name: Ok(Some("TextBox".to_owned())),
-            framework: Err(AppFailure::TimedOut),
-            control_type: Ok(Some(50_004)),
-        },
+        identity,
     };
     let window = WindowHandle::of::<1>();
+    let [id, class] = ["15", "TextBox"].map(|text| Ok(Some(text.to_owned())));
+    let known = element(id, class, failed());
     assert_eq!(
         ancestry.focus.entry,
-        entry(1, window, Role::Button, State::Focused)
+        entry(1, window, Role::Button, State::Focused, known)
     );
     let window = WindowHandle::of::<5>();
-    let ancestor = entry(2, window, Role::Pane, State::Focusable);
+    let unknown = element(failed(), failed(), Ok(None));
+    let ancestor = entry(2, window, Role::Pane, State::Focusable, unknown);
     assert_eq!(ancestry.ancestors, [ancestor]);
 }
 
