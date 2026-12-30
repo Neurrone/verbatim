@@ -67,9 +67,10 @@ impl Listener {
     pub fn refuses(&self, refusals: HookRefusals) {
         let hooks = self.hooks.as_ref().expect("it has hooks");
         hooks.change(refusals, &by()).expect("the hook thread runs");
-        self.next(1, |heard| {
+        self.next("answers that the refusals are taken", 1, |heard| {
             matches!(heard, Listened::RefusalsTaken(_)).then_some(())
-        });
+        })
+        .unwrap_or_else(|missed| panic!("{missed}"));
     }
 
     /// The listener's registration for the desktop's UI Automation events,
@@ -120,7 +121,8 @@ impl Listener {
         kinds: &[EventKind],
         count: usize,
     ) -> Vec<WinEventTell> {
-        self.next(count, |heard| match heard {
+        let what = format!("events {kinds:?} of {windows:?}");
+        self.next(&what, count, |heard| match heard {
             Listened::WinEvent(tell)
                 if windows.contains(&tell.ids.window) && kinds.contains(&tell.event.kind()) =>
             {
@@ -131,6 +133,7 @@ impl Listener {
             | Listened::HooksSet(_)
             | Listened::RefusalsTaken(_) => None,
         })
+        .unwrap_or_else(|missed| panic!("{missed}"))
     }
 
     /// The `WinEvent`s of `kinds` that name a window of `windows` and that
@@ -160,7 +163,7 @@ impl Listener {
             );
         }
         let left = std::cell::RefCell::new(Vec::new());
-        self.next(1, |heard| {
+        self.next("alerts that mark the last event", 1, |heard| {
             let Listened::WinEvent(tell) = heard else {
                 return None;
             };
@@ -172,7 +175,8 @@ impl Listener {
                 left.borrow_mut().push(tell);
             }
             None
-        });
+        })
+        .unwrap_or_else(|missed| panic!("{missed}"));
         left.into_inner()
     }
 
@@ -192,7 +196,8 @@ impl Listener {
     ) -> Vec<WinEventTell> {
         let thread = verbatim_win32::window::window_thread(isize::from(window));
         let thread = EventThread::Known(thread.expect("the window has a thread"));
-        self.next(count, |heard| match heard {
+        let what = format!("events {kinds:?} of {thread:?}");
+        self.next(&what, count, |heard| match heard {
             Listened::WinEvent(tell)
                 if tell.thread == thread && kinds.contains(&tell.event.kind()) =>
             {
@@ -203,6 +208,7 @@ impl Listener {
             | Listened::HooksSet(_)
             | Listened::RefusalsTaken(_) => None,
         })
+        .unwrap_or_else(|missed| panic!("{missed}"))
     }
 
     /// The next `count` focus events of the process `process`, in the order
@@ -212,18 +218,7 @@ impl Listener {
     ///
     /// When fewer come within [`WAIT`].
     pub fn focuses(&self, process: u32, count: usize) -> Vec<Heard<Element>> {
-        self.next(count, |heard| match heard {
-            Listened::Uia(heard)
-                if heard.about.kind() == EventKind::UiaFocus
-                    && heard.about.process.get() == process =>
-            {
-                Some(heard)
-            }
-            Listened::Uia(_)
-            | Listened::WinEvent(_)
-            | Listened::HooksSet(_)
-            | Listened::RefusalsTaken(_) => None,
-        })
+        self.uia_events(process, &[EventKind::UiaFocus], count)
     }
 
     /// The next `count` UI Automation events of the process `process` whose
@@ -238,7 +233,23 @@ impl Listener {
         kinds: &[EventKind],
         count: usize,
     ) -> Vec<Heard<Element>> {
-        self.next(count, |heard| match heard {
+        self.uia_events_in_time(process, kinds, count)
+            .unwrap_or_else(|missed| panic!("{missed}"))
+    }
+
+    /// As [`Self::uia_events`], for a test that has more to say when fewer come.
+    ///
+    /// # Errors
+    ///
+    /// What was awaited and what came instead, when fewer come within [`WAIT`].
+    pub fn uia_events_in_time(
+        &self,
+        process: u32,
+        kinds: &[EventKind],
+        count: usize,
+    ) -> Result<Vec<Heard<Element>>, String> {
+        let what = format!("events {kinds:?} of process {process}");
+        self.next(&what, count, |heard| match heard {
             Listened::Uia(heard)
                 if kinds.contains(&heard.about.kind()) && heard.about.process.get() == process =>
             {
@@ -251,18 +262,25 @@ impl Listener {
         })
     }
 
-    fn next<T>(&self, count: usize, of: impl Fn(Listened<Element>) -> Option<T>) -> Vec<T> {
+    /// The next `count` that `of` takes, which `what` names, or what came instead
+    /// when fewer come within [`WAIT`].
+    fn next<T>(
+        &self,
+        what: &str,
+        count: usize,
+        of: impl Fn(Listened<Element>) -> Option<T>,
+    ) -> Result<Vec<T>, String> {
         let until = Instant::now() + WAIT;
         let mut found = Vec::new();
         let mut came = Vec::new();
         while found.len() < count {
             let left = until.saturating_duration_since(Instant::now());
-            let heard = self.heard.recv_timeout(left).unwrap_or_else(|error| {
-                panic!(
-                    "{} of {count} events came: {error}; all: {came:#?}",
+            let heard = self.heard.recv_timeout(left).map_err(|error| {
+                format!(
+                    "{} of {count} {what} came: {error}; all: {came:#?}",
                     found.len()
                 )
-            });
+            })?;
             came.push(match &heard {
                 Listened::HooksSet(_) => "the hooks set".to_owned(),
                 Listened::RefusalsTaken(_) => "refusals taken".to_owned(),
@@ -279,7 +297,7 @@ impl Listener {
             });
             found.extend(of(heard));
         }
-        found
+        Ok(found)
     }
 }
 

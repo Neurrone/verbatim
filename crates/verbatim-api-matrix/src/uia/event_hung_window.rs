@@ -11,13 +11,15 @@
 //! (`_shouldSkipEventForHungWindow`, `UIAHandler/utils.py` 438 to 459). Each test
 //! waits for Windows to call the window hung, about 5 seconds.
 
+use std::time::Instant;
+
 use verbatim_live::reader::platform::Element;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::ElementKey;
-use verbatim_protocol::peer::EventKind::{HungWindow, UiaWindowOpened};
+use verbatim_protocol::peer::EventKind::{HungWindow, UiaFocus, UiaWindowOpened};
 use verbatim_protocol::peer::{EventKind, ListenerTell};
 use verbatim_reader_rules::event::Heard;
-use verbatim_win32::window::{Readability, readability, thread_and_process};
+use verbatim_win32::window::{Readability, ghost_of, readability, thread_and_process};
 
 use super::event_uia_focus::in_front;
 use crate::common::{Listener, MockApp, OwnWindow, until_ghosted};
@@ -54,6 +56,40 @@ fn known() -> (MockApp, OwnWindow, Listener, Vec<ElementKey>) {
     (app, own, listener, ids)
 }
 
+/// `heard` of `app`, whose window has hung since `hung`, or a failure with the state
+/// of the window and its ghost, and whether UI Automation held what did not come: what
+/// it holds comes once the window answers, before the focus "notes" takes then, and
+/// what is lost does not.
+fn in_time(
+    heard: Result<Vec<Heard<Element>>, String>,
+    (app, listener, notes): (&mut MockApp, &Listener, &ElementKey),
+    hung: Instant,
+) -> Vec<Heard<Element>> {
+    let missed = match heard {
+        Ok(heard) => return heard,
+        Err(missed) => missed,
+    };
+    let took = hung.elapsed();
+    let window = isize::from(app.window());
+    let (state, ghost) = (readability(window), ghost_of(window));
+    app.release();
+    app.apply("focus notes");
+    let mut held = Vec::new();
+    let end = loop {
+        match listener.uia_events_in_time(app.process(), &[UiaFocus], 1) {
+            Ok(focus) => held.extend(runtime_ids(&focus)),
+            Err(none) => break none,
+        }
+        if held.last() == Some(notes) {
+            break "\"notes\" was heard".to_owned();
+        }
+    };
+    panic!(
+        "{missed}; {took:?} into the hang, the window {window} was {state:?} and its ghost \
+         {ghost:?}; the focuses heard once it answered: {held:?}, and then: {end}"
+    );
+}
+
 /// The ghost of a hung window opens: the event arrives, and is a report of the
 /// ghost's window. Of the focus of the hung window's own element, and then of one
 /// in it, both raised while it hangs, the second alone arrives, as itself.
@@ -62,12 +98,15 @@ fn known() -> (MockApp, OwnWindow, Listener, Vec<ElementKey>) {
 fn delivered() {
     let (mut app, _own, listener, ids) = known();
     app.hang();
+    let hung = Instant::now();
     let ghost = until_ghosted(app.window());
-    let heard = listener.uia_events(process(ghost), &[UiaWindowOpened], 1);
+    let opened = listener.uia_events_in_time(process(ghost), &[UiaWindowOpened], 1);
+    let heard = in_time(opened, (&mut app, &listener, &ids[1]), hung);
     assert_eq!(report(&heard[0]), Some((HungWindow, ghost)));
     app.while_hung("focus root");
     app.while_hung("focus level");
-    let focus = listener.focuses(app.process(), 1);
+    let focus = listener.uia_events_in_time(app.process(), &[UiaFocus], 1);
+    let focus = in_time(focus, (&mut app, &listener, &ids[1]), hung);
     let hangs = readability(isize::from(app.window()));
     app.release();
     assert_eq!((hangs, report(&focus[0])), (Readability::Ghosted, None));
