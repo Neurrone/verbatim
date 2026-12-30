@@ -118,7 +118,7 @@ Verbatim does the same by the rule `office-dialog-field`, for the spelling field
 
 What users hear: in Word's spelling window NVDA says the field's own name, and Verbatim the dialog's label for it. If a field's window reports a new name while it has the focus, NVDA says nothing, and Verbatim says that name. No such report has been seen, since Office is not installed where this was written. To match it, the committed focus would have to keep which of its properties were replaced, and every later read of it to leave those out. [The rules of extensions](../design/extension-rules.md), "A window inside a dialog", has the rest.
 
-**Pending** (Claude, 2026-12-30).
+**Approved** (Dickson, 2026-12-30).
 
 ### The focused cell of Microsoft Management Console's disk view
 
