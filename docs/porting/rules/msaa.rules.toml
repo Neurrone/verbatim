@@ -83,16 +83,6 @@ set.value = { from = "name" }
 clear = "name"
 add-behaviours = "value-after-keys"
 
-# Map entry MsiDialogCloseClass, Windows' installer. Hear: the dialog's text when it opens.
-[[file.control-rules]]
-id = "msi-dialog"
-backend = "msaa"
-[file.control-rules.match]
-window-class = "MsiDialogCloseClass"
-role = "pane"
-[file.control-rules.action]
-add-behaviours = "dialog"
-
 # __init__.py 2803 to 2806. Hear: "list"; object navigation finds it.
 [[file.control-rules]]
 id = "cygwin-setup-list"

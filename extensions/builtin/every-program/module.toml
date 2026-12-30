@@ -593,6 +593,18 @@ role = "pane"
 set.role = "dialog"
 add-behaviours = "dialog"
 
+# IAccessible/__init__.py 2884, the map's entry for MsiDialogCloseClass. Hear: the dialog's text when a window of Windows'
+# installer opens.
+# Unverified: not heard where this was written.
+[[control-rules]]
+id = "msi-dialog"
+backend = "msaa"
+[control-rules.match]
+window-class = "MsiDialogCloseClass"
+role = "pane"
+[control-rules.action]
+add-behaviours = "dialog"
+
 # IAccessible/ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
 # In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
 # Unverified: not tried in a browser yet.

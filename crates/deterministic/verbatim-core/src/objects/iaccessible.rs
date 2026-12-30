@@ -33,11 +33,6 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
     {
         chosen.add(Is::TreeViewItem);
     }
-    // An `MsiDialogCloseClass` window's client object, a dialog (2884).
-    // `NUIDialog`'s client (2914), Office's, is a dialog by a built-in rule.
-    if is_client(read.msaa()) && window_class == Some("MsiDialogCloseClass") {
-        chosen.add(Is::Dialog);
-    }
     web::choose(read, window_class, chosen);
     // 761 to 771: the window's classes, for the window's client object
     // that is not `IAccessible2` (765), since `IAccessible2` supersedes the
@@ -68,8 +63,10 @@ fn is_text(read: &ClassRead) -> bool {
 /// Whether NVDA makes the control a `ContentGenericClient` (760 to 777): a
 /// client object whose MSAA role is client, with no children, when no other
 /// class was chosen. The reader reads the count only of a client object of
-/// that role, so a count read is that test. A window class whose rules may
-/// give such a client another class, not yet ported, is not one: the static
+/// that role, so a count read is that test. One that a rule of an extension gives a
+/// behaviour is none either, which is known once the rules are judged
+/// ([`changed`](super::behaviours::changed)). A window class for which NVDA may
+/// give such a client another class, by neither a rule nor Core yet, is not one: the static
 /// map's client entries (2836 to 2920), the special cases and extra classes
 /// by window class (621 to 735), and the window's classes
 /// (`window/__init__.py` 123 to 151), so that a client no port judges is
@@ -78,20 +75,16 @@ fn is_text(read: &ClassRead) -> bool {
 // `UnidentifiedEdit` and `DisplayModelEditableText` (`window/__init__.py`
 // 140 to 148), which a client with a blinking caret takes (`window::choose_client`).
 fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
-    /// The window classes the static map gives a client object a class.
-    const MAPPED: [&str; 25] = [
+    /// The window classes the static map gives a client object a class, but those that a
+    /// built-in rule gives the same behaviour.
+    const MAPPED: [&str; 19] = [
         "ReBarWindow32",
         "TRxRichEdit",
         "TRichView",
         "TRichViewEdit",
         "TTntDrawGrid.UnicodeClass",
-        "TWizardForm",
         "SysLink",
         "TGroupBox",
-        "TFormOptions",
-        "TMessageForm",
-        "TTabSheet",
-        "MsiDialogCloseClass",
         "AcrobatSDIWindow",
         "SysMonthCal32",
         "Scintilla",
@@ -103,7 +96,6 @@ fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
         "Shell_TrayWnd",
         "Shell DocObject View",
         "listview",
-        "NUIDialog",
         "_WwB",
     ];
     /// The window classes NVDA's special cases and the window's classes

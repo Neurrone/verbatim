@@ -124,6 +124,12 @@ fn the_rules_change_what_was_chosen_in_their_order() {
             &[Is::Dialog],
         ),
         (&edit, &[(Dialog, Remove)], &edit),
+        (&[Is::GenericClient], &[(Dialog, Add)], &[Is::Dialog]),
+        (
+            &[Is::GenericClient],
+            &[(Dialog, Remove)],
+            &[Is::GenericClient],
+        ),
     ] {
         let changes = changes.iter().map(|(word, change)| {
             let named = Is::named(*word).expect("one that Core has");
@@ -436,11 +442,8 @@ fn a_childless_generic_client_is_one_and_its_role_is_unknown() {
     ] {
         assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");
     }
-    // Another class is chosen first: a dialog by its window class, and
-    // the edit classes; and a class whose rules NVDA has and Verbatim
-    // does not yet is never taken for a generic client.
-    let dialog = generic("MsiDialogCloseClass", CLIENT, Some(0));
-    assert_eq!(super::choose(&dialog), set(&[Is::Dialog]));
+    // The edit classes are chosen first; and a class whose rules NVDA has
+    // and Verbatim does not yet is never taken for a generic client.
     let edit = generic("Edit", CLIENT, Some(0));
     assert_eq!(
         super::choose(&edit),

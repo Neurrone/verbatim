@@ -795,7 +795,8 @@ pub fn of(read: &ClassRead) -> Behaviours {
 /// `NVDAObjects/IAccessible/__init__.py` 581 to 777,
 /// `NVDAObjects/window/__init__.py` 123 to 151). Each adds to a set, so
 /// only the generic client, chosen when nothing else is, depends on the
-/// order, and MSAA's choice, which makes it, is last.
+/// order, and MSAA's choice, which makes it, is last. The rules come after all of it,
+/// and what they add ends it ([`changed`]).
 #[must_use]
 pub fn choose(read: &ClassRead) -> Behaviours {
     let mut chosen = Behaviours::NONE;
@@ -823,8 +824,8 @@ pub fn choose(read: &ClassRead) -> Behaviours {
 /// or a property page (`_staticMap`, `IAccessible/__init__.py` 2847 to
 /// 2849), which for UI Automation is the dialog role its reader gives an
 /// element whose `IsDialog` holds or a window of a dialog class
-/// (`UIA/__init__.py` 1407 to 1417). MSAA's client of a dialog class is its
-/// own ([`iaccessible`](super::iaccessible)).
+/// (`UIA/__init__.py` 1407 to 1417). MSAA's client of a dialog class is one by a
+/// built-in rule.
 const fn is_dialog(role: Option<Role>) -> bool {
     matches!(role, Some(Role::Dialog | Role::Alert | Role::PropertyPage))
 }
@@ -832,7 +833,8 @@ const fn is_dialog(role: Option<Role>) -> bool {
 /// `chosen`, as the rules' `changes` have it, in their order, and then with what each
 /// behaviour needs: one that a rule took away comes back with another that needs it, as
 /// a class that an NVDA module leaves out is still there as another's base. An added kind
-/// of text takes the place of the one there, whichever that is.
+/// of text takes the place of the one there, whichever that is, and any that is added that
+/// of [`Is::GenericClient`], which is a control that nothing else is known of.
 pub(crate) fn changed(
     chosen: Behaviours,
     changes: impl Iterator<Item = (Is, Change)>,
@@ -841,7 +843,10 @@ pub(crate) fn changed(
     for (is, change) in changes {
         set.remove(is);
         match change {
-            Change::Add => set.add(is),
+            Change::Add => {
+                set.remove(Is::GenericClient);
+                set.add(is);
+            }
             Change::Remove => {}
         }
     }

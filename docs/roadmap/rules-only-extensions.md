@@ -94,7 +94,9 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [ ] `value_of` in `crates/deterministic/verbatim-core/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value, which a dump of the tree shows, and Core leaves it out, of the focus, its ancestors, a dialog's texts and a change of the value. `text_in` in `crates/deterministic/verbatim-reader-rules/src/facts/header_text.rs` leaves it out of a cell's headers too, whose names, values, descriptions and classes the reader answers apart.
 - [x] The windows whose appearing is heard, and toasts: `notices-are-heard-to-appear` and `toasts-are-heard`.
 - [x] `focus_event`'s test of `bosa_sdm` in `crates/deterministic/verbatim-core/src/machinery/drain.rs`: `sdm-child-windows-are-not-focused`.
-- [ ] `crates/deterministic/verbatim-core/src/objects/iaccessible.rs`: `tree-menu-item-is-a-tree-item`, in part, and `msi-dialog`. `is_generic_client` there names about 40 window classes whose clients are no generic ones; once rules or Core claim those clients, that they are claimed is the test, not their names.
+- [x] `crates/deterministic/verbatim-core/src/objects/iaccessible.rs`: `msi-dialog`.
+- [ ] The same file: `tree-menu-item-is-a-tree-item`, in part.
+- [ ] `is_generic_client` there names the window classes whose clients are no generic ones. A client that a rule gives a behaviour is none, whatever its class, so a name goes in the change that ships such a rule or has Core choose a behaviour for it.
 - [ ] `ChromiumToggleButton` in `crates/deterministic/verbatim-core/src/objects/behaviours.rs`: `chromium-toggle-button-not-checkable`.
 - [x] `crates/deterministic/verbatim-core/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. The name of Verbatim's menu stays there.
 - [x] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
