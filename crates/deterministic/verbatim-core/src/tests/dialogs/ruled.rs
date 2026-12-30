@@ -2,7 +2,7 @@
 
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, State};
-use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::{
     PauseWhy, ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeEnd, SubtreeAnswer, TreeNode,
 };
@@ -10,14 +10,16 @@ use verbatim_protocol::peer::{AppFailure, NodeRef, PropertyReads};
 
 use super::super::msaa;
 use super::super::rig::rigs_module;
-use super::super::rules::controls::{begins, content, focused, module_with, said};
+use super::super::rules::controls::{begins, content, focused, focused_as, module_with, said};
 use super::super::rules::turn::of_app;
 use super::super::rules::{begin_module, telling};
 use super::{
-    APP, PropertyId, PropertyValue, Rig, child, done, from_window, has, identified, inputs, names,
-    only_named, part, paused,
+    APP, PropertyId, PropertyValue, Rig, TIMED_OUT, answered, child, done, from_window, has,
+    identified, inputs, names, only_named, part, paused,
 };
 use verbatim_rule_types::Module;
+
+const WHOLE: ReaderCrossingWalkEnd = ReaderCrossingWalkEnd::Exhausted;
 
 /// A window's frame that a rule calls a dialog, as `delphi-options-window` does, is judged
 /// by the role that the application gave it: it is not announced, so its text is not read
@@ -329,6 +331,74 @@ fn a_control_that_a_rule_makes_a_container_is_gone_into() {
     let focus = vec![child(1, Role::CheckBox, &[State::Focused], None)];
     let did = rig.answer(APP, inside(focus)).all();
     assert_eq!(did.last().map(String::as_str), Some("say c1"), "{did:?}");
+}
+
+/// A container that only a rule makes one and that is gone as it is walked, or whose walk
+/// fails, now or as it goes on, has no more children, and the text of the others is said.
+#[test]
+fn a_container_by_a_rule_that_is_gone_leaves_the_dialog_its_other_texts() {
+    let gone = || StepOutcome::NotThere(Missing::Object);
+    for failed in [gone(), StepOutcome::Failed(TIMED_OUT)] {
+        let nodes = vec![
+            row(6, Role::List, "Row"),
+            row(7, Role::List, "Row"),
+            row(8, Role::StaticText, "Other"),
+        ];
+        let rule = ("uia-class-name = \"Row\"", "set.role = \"pane\"");
+        let (mut rig, did) = walked(&[rule], nodes);
+        assert_eq!(did, ["ask 40 Subtree"]);
+        assert_eq!(rig.answer(APP, answered([failed])), ["ask 40 Subtree"]);
+        let inside = vec![child(20, Role::StaticText, &[], None)];
+        let inside = SubtreeAnswer::Tree(part(inside, paused(PauseWhy::Budget)));
+        let did = rig.answer(APP, done([Done::Subtree(inside)]));
+        assert_eq!(did, ["ask 40 Resume"]);
+        assert_eq!(rig.answer(APP, answered([gone()])), ["ask 40 Read Read"]);
+        let text = described(&mut rig, &["Inside", "After"], 2);
+        assert_eq!(text.as_deref(), Some("Inside\nAfter"));
+    }
+}
+
+/// An element that fills a window and that a rule so makes a dialog, as
+/// `dialogs-known-by-class` does, has told the rule all it needs as the focus was read: it
+/// is said with its text, as the focus and above it, and nothing is asked for the rule.
+#[test]
+fn an_element_that_fills_a_window_is_a_dialog_by_a_rule_that_asks_nothing() {
+    let rule = "is-window-content = true\nuia-class-name = \"Form\"";
+    let does = "set.role = \"dialog\"\nadd-behaviours = \"dialog\"";
+    let form = |number| {
+        let window = PropertyValue::Window(verbatim_model::WindowHandle::of::<9>());
+        telling(content(number, "Form"), PropertyId::NativeWindow, window)
+    };
+    for is_focus in [true, false] {
+        let mut rig = Rig::listening_with(&[APP]);
+        begins(&mut rig, &[(rule, does)]);
+        let (number, did, walk) = if is_focus {
+            let did = focused_as(&mut rig, 1, form(1), Vec::new(), WHOLE);
+            (1, did, "ask 40 Subtree")
+        } else {
+            (3, focused(&mut rig, vec![form(3)]), "ask 40 Read Subtree")
+        };
+        let asked = did.iter().filter(|line| line.starts_with("ask "));
+        let asked: Vec<_> = asked.collect();
+        assert_eq!(asked, ["ask 40 Follow", walk], "{did:?}");
+        let text = part(
+            vec![child(6, Role::StaticText, &[], None)],
+            ReaderTreeEnd::Done,
+        );
+        let text = if is_focus {
+            done([Done::Subtree(SubtreeAnswer::Tree(text))])
+        } else {
+            from_window(number, text)
+        };
+        assert_eq!(rig.answer(APP, text), ["ask 40 Read"]);
+        assert_eq!(rig.answer(APP, names(&["Text"])), ["ask 40 Read ReadRange"]);
+        let did = rig.answer(APP, only_named(1)).all();
+        assert_eq!(
+            said(&did).first(),
+            Some(&&*format!("c{number} Dialog Text")),
+            "{did:?}"
+        );
+    }
 }
 
 /// A fact that the walk does not read, as `web-block-quote` needs the attributes of a

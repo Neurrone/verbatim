@@ -538,11 +538,13 @@ property_set! {
     }
 }
 
-/// What UI Automation alone answers of a control read as `$read`.
+/// What UI Automation alone answers of a control read as `$read`, whose read of whether it
+/// has a window of its own is `$has_window`, `None` where that was not asked.
 macro_rules! uia_facts {
-    ($read:expr) => {
+    ($read:expr, $has_window:expr) => {
         behaviours::UiaFacts::new(
             $read.text_pattern().or_empty().copied(),
+            $has_window,
             $read.class_name().map(<Option<&_>>::cloned),
             $read.automation_id().map(<Option<&_>>::cloned),
             $read.framework_id().map(<Option<&_>>::cloned),
@@ -564,7 +566,7 @@ impl CandidateRead {
         behaviours::ClassRead::of_element(
             self.role().or_empty().copied(),
             seen(rules, self.raw_window().or_empty()),
-            uia_facts!(self),
+            uia_facts!(self, None),
         )
     }
 }
@@ -578,7 +580,11 @@ macro_rules! kept {
             FocusRead::new($read.kept()),
             behaviours::ClassFacts::new(
                 match $api {
-                    NodeApi::Uia => Through::Uia(uia_facts!($read)),
+                    NodeApi::Uia => {
+                        // One that failed is none, as a rule's own request tells it.
+                        let has_window = $read.native_window().or_empty().is_some();
+                        Through::Uia(uia_facts!($read, Some(has_window)))
+                    }
                     NodeApi::Msaa => Through::Msaa {
                         client_children: $client_children,
                     },

@@ -3,7 +3,7 @@
 use verbatim_model::Role;
 use verbatim_protocol::peer::batch::{MAX_STEPS, Point, ReadRange, StepRefusal, Subject};
 use verbatim_protocol::peer::plan::NoPlace;
-use verbatim_protocol::peer::step::{Branch, Read as ReadStep, ResumeTree, TreeEnd};
+use verbatim_protocol::peer::step::{Branch, Read as ReadStep, ResumeTree, TreeAnswer, TreeEnd};
 use verbatim_protocol::peer::walk::Budget;
 use verbatim_protocol::peer::{
     CoreRef, Failure, Identity, NodeApi, NodeRef, NotRead, Plan, StepFailed, UiaNode, Unanswered,
@@ -220,31 +220,65 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
     let mut below = Descendants::of(dialog.automation_id.clone());
     let by = in_force(cx);
     let mut rules = OnWalk::new(&by);
-    let mut walk = Walk::WHOLE;
+    let mut walk = Walk::Dialog;
     loop {
         if take(cx, &mut rules, &mut below, walk, part.nodes).await? {
             return Ok(String::new());
         }
-        part = match part.end {
-            TreeEnd::Paused { why: _, walk } => {
-                let resumed = ResumeTree::new(walk, Budget::MAX);
-                cx.ask(about.clone(), resumed).await?
+        let resumed = match part.end {
+            TreeEnd::Paused {
+                why: _,
+                walk: paused,
+            } => {
+                let resumed = ResumeTree::new(paused, Budget::MAX);
+                unless_gone(walk, cx.ask(about.clone(), resumed).await)?
             }
             end @ (TreeEnd::Done | TreeEnd::Stopped(_)) => {
                 if let TreeEnd::Stopped(why) = end {
                     cx.log(Decision::DialogTextCut(why));
                 }
-                let Some((next, node)) = below.unwalked() else {
-                    break;
-                };
-                walk = next;
-                let into = dialog::walk(Subject::from(node));
-                cx.ask(about.clone(), into).await?
+                None
             }
+        };
+        part = if let Some(part) = resumed {
+            part
+        } else {
+            let next = next_container(cx, &about, &mut below).await?;
+            let Some((next, first)) = next else {
+                break;
+            };
+            walk = next;
+            first
         };
     }
     let said = said(cx, &about, below.texts()).await?;
     Ok(said.join("\n"))
+}
+
+/// The walk of the next container that only the rules make one, with its first part.
+async fn next_container(
+    cx: &mut Cx,
+    about: &Thing,
+    below: &mut Descendants,
+) -> Result<Option<(Walk, TreeAnswer<ChildRead>)>, NoText> {
+    while let Some((walk, node)) = below.unwalked() {
+        let into = dialog::walk(Subject::from(node));
+        if let Some(first) = unless_gone(walk, cx.ask(about.clone(), into).await)? {
+            return Ok(Some((walk, first)));
+        }
+    }
+    Ok(None)
+}
+
+/// The part that `walk` answered; `None` for one through a container that is gone or whose
+/// call failed, which has no more children, as [`or_gone`] has a text. The dialog's own
+/// walk that failed leaves it without its text.
+fn unless_gone<T>(walk: Walk, part: Result<T, NotRead>) -> Result<Option<T>, NoText> {
+    match (walk, part) {
+        (_, Ok(part)) => Ok(Some(part)),
+        (Walk::Container { .. }, Err(NotRead::Step(why))) => or_gone(Err(why)),
+        (Walk::Dialog | Walk::Container { .. }, Err(why)) => Err(why.into()),
+    }
 }
 
 /// Takes the next nodes of `walk` as what the rules make of them, and says whether the

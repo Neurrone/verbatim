@@ -162,12 +162,15 @@ fn a_composed_control_has_exactly_the_behaviours_chosen() {
 }
 
 /// A control is of one kind of text: the last chosen, but that an edit field that tells
-/// its selection stays one. Two kinds saved together are refused.
+/// its selection stays one. A generic client is nothing else. Two kinds saved together, or
+/// a generic client with another, are refused.
 #[test]
-fn a_control_is_of_one_kind_of_text() {
-    use Is::{EditableText, SelectionDetected, UnportedText};
+fn a_control_is_of_one_kind_of_text_and_a_generic_client_nothing_else() {
+    use Is::{Dialog, EditableText, GenericClient, SelectionDetected, UnportedText};
     for (chosen, has) in [
-        ([EditableText, UnportedText], &[UnportedText][..]),
+        ([GenericClient, Dialog], &[Dialog][..]),
+        ([UnportedText, GenericClient], &[UnportedText]),
+        ([EditableText, UnportedText], &[UnportedText]),
         ([UnportedText, EditableText], &[EditableText]),
         (
             [SelectionDetected, EditableText],
@@ -179,7 +182,11 @@ fn a_control_is_of_one_kind_of_text() {
         assert_eq!(Behaviours::try_from(u64::from(set)), Ok(set), "{chosen:?}");
     }
     let bits = |of: &[Is]| of.iter().fold(0, |bits, is| bits | is.bit());
-    for refused in [&[EditableText, UnportedText][..], &[SelectionDetected]] {
+    for refused in [
+        &[EditableText, UnportedText][..],
+        &[SelectionDetected],
+        &[GenericClient, Dialog],
+    ] {
         assert!(Behaviours::try_from(bits(refused)).is_err(), "{refused:?}");
     }
     assert!(Behaviours::try_from(1 << 63).is_err());

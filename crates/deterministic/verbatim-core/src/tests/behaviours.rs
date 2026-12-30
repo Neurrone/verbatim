@@ -211,6 +211,10 @@ fn cached(role: Role, text_pattern: bool) -> Cached {
             id: PropertyId::HasTextPattern,
             value: Ok(Some(PropertyValue::Flag(text_pattern))),
         },
+        PropertyRead {
+            id: PropertyId::NativeWindow,
+            value: Ok(None),
+        },
         text(PropertyId::ClassName),
         text(PropertyId::AutomationId),
         text(PropertyId::FrameworkId),

@@ -401,6 +401,8 @@ fn element_told(facts: &UiaFacts, control: &Control) -> Vec<Told> {
     let texts = texts.map(|(text, read)| (text, read.as_ref().map(Option::as_ref)));
     let mut told: Vec<_> = element_texts(texts).into();
     told.push(supports_text(facts.text_pattern()));
+    let has_window = facts.has_window().map(Answer::Is);
+    told.extend(has_window.map(|is| Told::Flag(ControlFlag::IsWindowContent, is)));
     told.push(control_type(control.read.control_type().or_empty()));
     told
 }

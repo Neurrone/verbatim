@@ -145,9 +145,10 @@ impl Is {
         Some(NamedBehaviour { word, is })
     }
 
-    /// Which half of a [`Behaviours`] holds it.
+    /// Where a [`Set`] holds it.
     const fn half(self) -> Half {
         match self {
+            Self::GenericClient => Half::GenericClient,
             Self::UnportedText => Half::Text(Text::Unported),
             Self::EditableText => Half::Text(Text::Edit(())),
             Self::SelectionDetected => Half::Text(Text::DetectedEdit(())),
@@ -155,7 +156,6 @@ impl Is {
             | Self::ProgressBar
             | Self::Desktop
             | Self::Dialog
-            | Self::GenericClient
             | Self::PageObject
             | Self::Region
             | Self::Switch
@@ -231,59 +231,101 @@ impl<F> Text<F> {
     }
 }
 
-/// Which half of a [`Behaviours`] holds a behaviour.
+/// Where a [`Set`] holds a behaviour.
 enum Half {
+    /// It is [`Is::GenericClient`], which is the whole of a set.
+    GenericClient,
     /// It is a kind of text.
     Text(Text),
     /// It is none, and this is its bit in [`Others`].
     Other(u64),
 }
 
-/// The behaviours that are no kind of text, each by its [`Is::bit`].
+/// The behaviours that are neither [`Is::GenericClient`] nor a kind of text, each by its
+/// [`Is::bit`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Others(u64);
+
+/// The behaviours of a control, with the facts `F` that an edit field keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Set<F = ()> {
+    /// [`Is::GenericClient`], which is a control that nothing else is known of.
+    GenericClient,
+    /// Any others, or none.
+    Of {
+        text: Option<Text<F>>,
+        others: Others,
+    },
+}
+
+impl<F> Set<F> {
+    /// Whether `is` is in the set.
+    const fn has(&self, is: Is) -> bool {
+        match (is.half(), self) {
+            (Half::GenericClient, Self::GenericClient) => true,
+            (
+                Half::Text(kind),
+                Self::Of {
+                    text: Some(text), ..
+                },
+            ) => text.is(kind),
+            (Half::Other(bit), Self::Of { others, .. }) => others.0 & bit != 0,
+            (Half::GenericClient, Self::Of { .. })
+            | (Half::Text(_), Self::Of { text: None, .. })
+            | (Half::Text(_) | Half::Other(_), Self::GenericClient) => false,
+        }
+    }
+}
 
 /// A set of behaviours: what [`choose`] answers and the rules on a control
 /// change. Saved as the bits of all it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "u64", into = "u64")]
-pub struct Behaviours {
-    text: Option<Text>,
-    others: Others,
-}
+pub struct Behaviours(Set);
 
 impl Behaviours {
     /// No behaviour.
-    pub const NONE: Self = Self {
+    pub const NONE: Self = Self(Set::Of {
         text: None,
         others: Others(0),
-    };
+    });
 
     /// Whether `is` is in the set.
     #[must_use]
     pub const fn has(self, is: Is) -> bool {
-        match (is.half(), self.text) {
-            (Half::Text(kind), Some(text)) => text.is(kind),
-            (Half::Text(_), None) => false,
-            (Half::Other(bit), _) => self.others.0 & bit != 0,
-        }
+        self.0.has(is)
     }
 
     /// Adds `is`. A kind of text takes the place of another, but that an edit field that
-    /// tells its selection stays one.
+    /// tells its selection stays one. Any takes that of [`Is::GenericClient`], which joins
+    /// no other.
     pub const fn add(&mut self, is: Is) {
-        match is.half() {
-            Half::Text(_) if self.has(is) => {}
-            Half::Text(kind) => self.text = Some(kind),
-            Half::Other(bit) => self.others.0 |= bit,
-        }
+        let (text, others) = match self.0 {
+            Set::GenericClient => (None, Others(0)),
+            Set::Of { text, others } => (text, others),
+        };
+        self.0 = match is.half() {
+            Half::GenericClient if text.is_none() && others.0 == 0 => Set::GenericClient,
+            Half::Text(kind) if !self.has(is) => Set::Of {
+                text: Some(kind),
+                others,
+            },
+            Half::Other(bit) => Set::Of {
+                text,
+                others: Others(others.0 | bit),
+            },
+            Half::GenericClient | Half::Text(_) => return,
+        };
     }
 
     /// Removes `is`. The kinds of text are one to this, so any takes away the one there.
     pub const fn remove(&mut self, is: Is) {
-        match is.half() {
-            Half::Text(_) => self.text = None,
-            Half::Other(bit) => self.others.0 &= !bit,
+        match (is.half(), &mut self.0) {
+            (Half::GenericClient, Set::GenericClient) => *self = Self::NONE,
+            (Half::Text(_), Set::Of { text, .. }) => *text = None,
+            (Half::Other(bit), Set::Of { others, .. }) => others.0 &= !bit,
+            (Half::GenericClient, Set::Of { .. })
+            | (Half::Text(_) | Half::Other(_), Set::GenericClient) => {}
         }
     }
 
@@ -321,11 +363,7 @@ impl FromIterator<Is> for Behaviours {
 /// keeps any, made once at the commit that brings the control into the
 /// ancestry. A behaviour with facts is present exactly when its facts are.
 #[derive(Clone, Debug)]
-pub struct Composed {
-    text: Option<Text<EditFacts>>,
-    /// Those that are no kind of text, which keep no facts.
-    others: Others,
-}
+pub struct Composed(Set<EditFacts>);
 
 /// What an edit field keeps: its feature's facts, which [`Composed::edit`]
 /// lends. It keeps none of its own yet: its presence is what the hook's view
@@ -337,42 +375,55 @@ impl Composed {
     /// The behaviours `chosen`, with the facts of each that keeps any.
     #[must_use]
     pub fn new(chosen: Behaviours) -> Self {
-        let Behaviours { text, others } = chosen;
-        let text = text.map(|text| match text {
-            Text::Unported => Text::Unported,
-            Text::Edit(()) => Text::Edit(EditFacts {}),
-            Text::DetectedEdit(()) => Text::DetectedEdit(EditFacts {}),
-        });
-        Self { text, others }
+        Self(match chosen.0 {
+            Set::GenericClient => Set::GenericClient,
+            Set::Of { text, others } => Set::Of {
+                text: text.map(|text| match text {
+                    Text::Unported => Text::Unported,
+                    Text::Edit(()) => Text::Edit(EditFacts {}),
+                    Text::DetectedEdit(()) => Text::DetectedEdit(EditFacts {}),
+                }),
+                others,
+            },
+        })
     }
 
     /// Whether the control has `is`.
     #[must_use]
     pub const fn has(&self, is: Is) -> bool {
-        self.behaviours().has(is)
+        self.0.has(is)
     }
 
     /// Its behaviours, as a set.
     #[must_use]
     pub const fn behaviours(&self) -> Behaviours {
-        let text = match &self.text {
-            None => None,
-            Some(Text::Unported) => Some(Text::Unported),
-            Some(Text::Edit(_)) => Some(Text::Edit(())),
-            Some(Text::DetectedEdit(_)) => Some(Text::DetectedEdit(())),
-        };
-        Behaviours {
-            text,
-            others: self.others,
-        }
+        Behaviours(match &self.0 {
+            Set::GenericClient => Set::GenericClient,
+            Set::Of { text, others } => Set::Of {
+                text: match text {
+                    None => None,
+                    Some(Text::Unported) => Some(Text::Unported),
+                    Some(Text::Edit(_)) => Some(Text::Edit(())),
+                    Some(Text::DetectedEdit(_)) => Some(Text::DetectedEdit(())),
+                },
+                others: *others,
+            },
+        })
     }
 
     /// An edit field's facts, when it is one.
     #[must_use]
     pub const fn edit(&self) -> Option<&EditFacts> {
-        match &self.text {
-            Some(Text::Edit(facts) | Text::DetectedEdit(facts)) => Some(facts),
-            Some(Text::Unported) | None => None,
+        match &self.0 {
+            Set::Of {
+                text: Some(Text::Edit(facts) | Text::DetectedEdit(facts)),
+                ..
+            } => Some(facts),
+            Set::GenericClient
+            | Set::Of {
+                text: Some(Text::Unported) | None,
+                ..
+            } => None,
         }
     }
 }
@@ -443,6 +494,8 @@ pub enum Through {
 pub struct UiaFacts {
     /// Whether it has a text pattern.
     text_pattern: Option<bool>,
+    /// Whether it has a window of its own.
+    has_window: Option<bool>,
     /// Whether its text can be selected, asked of a focus alone, and only where
     /// its role does not say ([`ClassFacts::with_text_selection`]).
     text_can_be_selected: Option<bool>,
@@ -460,19 +513,26 @@ impl UiaFacts {
         self.text_pattern
     }
 
-    /// An element that has none of them.
-    const NONE: Self = Self::new(None, Ok(None), Ok(None), Ok(None));
+    /// Whether it has a window of its own, `None` where that was not read.
+    pub(crate) const fn has_window(&self) -> Option<bool> {
+        self.has_window
+    }
+
+    /// An element of which none was read.
+    const NONE: Self = Self::new(None, None, Ok(None), Ok(None), Ok(None));
 
     /// Those of an element, in the order of the fields: whether its text can be
     /// selected is told of a focus alone ([`ClassFacts::with_text_selection`]).
     pub(crate) const fn new(
         text_pattern: Option<bool>,
+        has_window: Option<bool>,
         class_name: Result<Option<String>, AppFailure>,
         automation_id: Result<Option<String>, AppFailure>,
         framework: Result<Option<String>, AppFailure>,
     ) -> Self {
         Self {
             text_pattern,
+            has_window,
             text_can_be_selected: None,
             class_name,
             automation_id,
@@ -827,8 +887,7 @@ const fn is_dialog(role: Option<Role>) -> bool {
 /// `chosen`, as the rules' `changes` have it, in their order, and then with what each
 /// behaviour needs: one that a rule took away comes back with another that needs it, as
 /// a class that an NVDA module leaves out is still there as another's base. An added kind
-/// of text takes the place of the one there, whichever that is, and any that is added that
-/// of [`Is::GenericClient`], which is a control that nothing else is known of.
+/// of text takes the place of the one there, whichever that is.
 pub(crate) fn changed(
     chosen: Behaviours,
     changes: impl Iterator<Item = (Is, Change)>,
@@ -837,10 +896,7 @@ pub(crate) fn changed(
     for (is, change) in changes {
         set.remove(is);
         match change {
-            Change::Add => {
-                set.remove(Is::GenericClient);
-                set.add(is);
-            }
+            Change::Add => set.add(is),
             Change::Remove => {}
         }
     }

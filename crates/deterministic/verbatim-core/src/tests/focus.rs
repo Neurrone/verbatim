@@ -19,6 +19,7 @@ use super::inputs::{
 use super::rig::Rig;
 use crate::features::{FocusRead, FocusReadFields, FocusSlot};
 use crate::machinery::focus::EntryFields;
+use crate::objects::behaviours::{Behaviours, Composed};
 use crate::probe::{self, Focused};
 
 /// The record, whole, as a test compares it: each field of the commit held,
@@ -79,7 +80,7 @@ pub(super) fn entry(number: u64, said: bool, focus: bool) -> EntryFields {
         ),
         text: None,
         placed: if focus { FOCUS_PLACED } else { ENTERED_PLACED }.to_owned(),
-        composed: "Composed { text: None, others: Others(0) }".to_owned(),
+        composed: format!("{:?}", Composed::new(Behaviours::NONE)),
         reported,
     }
 }
@@ -100,7 +101,7 @@ pub(super) fn fixture_entry() -> EntryFields {
         read: format!("{:?}", FocusRead::new(FocusReadFields::unread())),
         text: None,
         placed: FOCUS_PLACED.to_owned(),
-        composed: "Composed { text: None, others: Others(0) }".to_owned(),
+        composed: format!("{:?}", Composed::new(Behaviours::NONE)),
         reported: NEVER_SAID.to_owned(),
     }
 }

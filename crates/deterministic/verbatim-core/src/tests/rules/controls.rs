@@ -81,7 +81,7 @@ fn focused_on(
 }
 
 /// The same of the element `number` as `read`.
-fn focused_as(
+pub(in crate::tests) fn focused_as(
     rig: &mut Rig,
     number: u64,
     read: NodeRead,

@@ -358,7 +358,13 @@ fn an_ia2_objects_msaa_caret_events_are_refused() {
 fn element(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> ClassRead {
     let [class_name, _, automation_id] = names.map(|name| name.map(str::to_owned));
     let window_class = names[1].map(crate::machinery::rules::Generation::unruled);
-    let facts = UiaFacts::new(Some(text), Ok(class_name), Ok(automation_id), Ok(None));
+    let facts = UiaFacts::new(
+        Some(text),
+        None,
+        Ok(class_name),
+        Ok(automation_id),
+        Ok(None),
+    );
     ClassRead::of_element(role, window_class, facts)
 }
 

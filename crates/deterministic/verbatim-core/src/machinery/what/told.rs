@@ -193,9 +193,12 @@ pub(crate) fn class_cached(
     told: &Cached,
 ) -> Result<ClassRead, Unclassed> {
     // The role may be judged with no control type, as a dialog's is.
-    if matches!(carried::<props::NativeWindow>(told), Carried::Failed(_))
-        || matches!(carried::<props::ControlType>(told), Carried::Failed(_))
-    {
+    let has_window = match carried::<props::NativeWindow>(told) {
+        Carried::Failed(_) => return Err(Unclassed::Failed),
+        Carried::Nothing => None,
+        Carried::Read(window) => Some(window.is_some()),
+    };
+    if matches!(carried::<props::ControlType>(told), Carried::Failed(_)) {
         return Err(Unclassed::Failed);
     }
     // Only UI Automation caches these. No cache holds a parent's automation id, so
@@ -205,6 +208,7 @@ pub(crate) fn class_cached(
         window_class,
         UiaFacts::new(
             carried::<props::HasTextPattern>(told).or_unset()?,
+            has_window,
             Ok(carried::<props::ClassName>(told).or_fail()?),
             // One that failed is empty (1866 to 1871).
             carried::<props::AutomationId>(told).answered()?,

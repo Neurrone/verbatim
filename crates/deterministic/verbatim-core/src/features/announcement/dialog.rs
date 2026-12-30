@@ -143,22 +143,25 @@ pub struct Descendants<N = NodeRef> {
 /// One walk of a dialog's descendants, and what of them it is of: the places of its nodes
 /// count from its own first.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Walk {
-    /// The container it goes through, `None` for the dialog itself.
-    of: Option<usize>,
-    /// The place of its first node among the nodes of all of them.
-    first: usize,
+pub(crate) enum Walk {
+    /// The first, through the dialog itself.
+    Dialog,
+    /// One through a container that only the rules make one.
+    Container {
+        /// The container's place among the nodes of all of them.
+        of: usize,
+        /// The place there of this walk's first node.
+        first: usize,
+    },
 }
 
 impl Walk {
-    /// The first, of all of them.
-    pub(crate) const WHOLE: Self = Self { of: None, first: 0 };
-
     /// The place among all of them of the container that a node of it lies in.
     fn container(self, parent: Option<NodePlace>) -> Option<usize> {
-        match parent {
-            Some(parent) => self.first.checked_add(parent.get()),
-            None => self.of,
+        match (self, parent) {
+            (Self::Dialog, parent) => parent.map(NodePlace::get),
+            (Self::Container { of, .. }, None) => Some(of),
+            (Self::Container { first, .. }, Some(parent)) => first.checked_add(parent.get()),
         }
     }
 }
@@ -308,8 +311,8 @@ impl<N> Descendants<N> {
             self.looked_at = place.saturating_add(1);
             let is_unwalked = child.descent.enters() && !is_container(&child.read);
             if is_unwalked && self.levels_above(place) < Depth::MAX.get() {
-                let walk = Walk {
-                    of: Some(place),
+                let walk = Walk::Container {
+                    of: place,
                     first: self.nodes.len(),
                 };
                 return self.nodes.get(place).map(|child| (walk, &child.node));
