@@ -9,7 +9,7 @@
 //! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
 //! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window but its class: those by the class are rules, which the hook's thread judges by the refusals the root sends it, as the check of a UI Automation event does by the root's before its other calls. Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
-//! - Its root has a stage before its rules, which takes them and a recording's messages alone, and one after: it hears nothing without rules, since setting the desktop's hooks, and then registering for UI Automation, is what it does as they come. A UI Automation event is told with the generation of the rules the root had as it took the event, and its check holds those rules itself, so one that waits behind a stuck check keeps them. A `WinEvent` is told with the generation whose refusals the hook's thread judged it by, which can be older until that thread has taken the newest.
+//! - Its root has a stage before its rules, which takes them and a recording's messages alone, and one after: it hears nothing without rules, since setting the desktop's hooks, and then registering for UI Automation, is what it does as they come. It tells no UI Automation event that comes before the registration is made. A UI Automation event is told with the generation of the rules the root had as it took the event, and its check holds those rules itself, so one that waits behind a stuck check keeps them. A `WinEvent` is told with the generation whose refusals the hook's thread judged it by, which can be older until that thread has taken the newest.
 //! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its rules, which of them Core knows it uses, its probes and its desktop's `WinEvent` hooks, which the event thread sets once; neither the root nor the listener has a `Serialize` of its own, and neither is quiet until those hooks are set.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -591,7 +591,8 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// Has a UI Automation event checked, unless its process is ignored or
-    /// its window hung, which is told in its place.
+    /// its window hung, which is told in its place, or its registration is not
+    /// made yet.
     fn heard(&mut self, heard: Heard<E>) {
         let Heard {
             about,
@@ -600,6 +601,19 @@ impl<E: Clone + Debug> Listener<E> {
                 runtime_id,
             },
         } = heard;
+        match self.desktop {
+            // NVDA hears none until all its handlers are added
+            // (`MTAThreadInitEvent`, `UIAHandler/__init__.py` 877 to 881 for the
+            // focus). As one is added UI Automation tells what a program last
+            // gave the focus, though another window is in front since: the
+            // taskbar's Start button after its menu closed. The focus of now is
+            // read by Core once the registration is made, at its start and after
+            // it replaced a listener.
+            Desktop::Hooking | Desktop::Registering(_) => {
+                return self.release(about.process, element);
+            }
+            Desktop::Registered(_) => {}
+        }
         let awaited = self.awaits(&about);
         let hang = awaited.and_then(|key| about.hang(key));
         match (hang, awaited) {

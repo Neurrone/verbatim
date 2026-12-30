@@ -42,6 +42,28 @@ fn every_win_event_the_hook_keeps_is_told_as_it_heard_it() {
     assert_eq!(listening.did(), [idle(2)]);
 }
 
+/// What UI Automation tells as the listener's handlers are added is not told, nor is
+/// its process: it can be a focus that a window behind the one in front still has.
+/// The hooks' `WinEvent`s are.
+#[test]
+fn a_uia_event_that_comes_before_the_registration_is_made_is_not_told() {
+    let mut listening = Listening::new(&[]);
+    listening.hooks_set();
+    listening.uia(EventKind::UiaFocus, "stale");
+    listening.uia(EventKind::UiaToolTipOpened, "stale");
+    let released = || Did::ReleasesOnRegistration(1);
+    assert_eq!(listening.did(), [released(), released()]);
+    let tell = listening.win_event(WinEvent::Focus, (NOTEPAD, objid::CLIENT));
+    assert_eq!(listening.did(), [event(ListenerTell::WinEvent(tell))]);
+    listening.registered(Ok(()));
+    let about = listening.uia(EventKind::UiaFocus, "focus");
+    assert_eq!(listening.did(), first_event(KEY));
+    listening.check(CHECK, (&about, "focus"), &[], &[]);
+    listening.checked(CHECK, focus_found(&about, "focus"));
+    let told = focus_told(&about, KEY, 0, none_kept());
+    assert_eq!(listening.did(), [event(told)]);
+}
+
 #[test]
 fn an_ignored_process_is_never_told() {
     let mut listening = Listening::started(&[PROCESS]);
