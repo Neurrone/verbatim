@@ -9,10 +9,10 @@ use crate::platform::Value;
 use crate::platform::{Ancestor, CallError, Condition, GoneBy, PlainFacts, PlainRead};
 use crate::scripted::{Script, el};
 use verbatim_model::objects::{MsaaIds, objid};
-use verbatim_model::property::PropertyId;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Pid, StateSet, WindowHandle};
 use verbatim_protocol::peer::batch::{BatchStep, Known, Op, Subject};
-use verbatim_protocol::peer::walk::{Ancestors, UpBy, WalkStop};
+use verbatim_protocol::peer::walk::{Ancestors, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd as WalkEnd,
 };
@@ -303,4 +303,40 @@ fn a_walk_starts_at_a_window_whose_object_is_not_fetched() {
     let expected = [(PANEL.0, true), (FORM.0, false), (FORM.0, false)];
     assert_eq!(windows(walked), expected);
     assert_eq!(walked.end, WalkEnd::Exhausted);
+}
+
+/// A plain window's states say nothing of the keyboard focus in a walk that ends at
+/// the edge of its program, and its thread is not asked: only one past the edge
+/// says it.
+#[test]
+fn an_ordinary_walks_plain_window_does_not_say_that_it_is_focused() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    script.window(PANEL.0, facts(PANEL.1, NOTEPAD));
+    place_in(script, PANEL, 50);
+    script.program(Pid::of::<8120>(), notepad());
+    script.window(PANEL.0, facts(PANEL.1, NOTEPAD));
+    let client = msaa_ids(52, objid::CLIENT, 0).expect("ids");
+    let [failed, ..] = not_given();
+    script.object(client, Err::<ObjectId, _>(failed));
+    script.plain(PANEL.0, titled("Fruit"));
+    place_in(script, PANEL, 50);
+    // Whether it is an edit field, by its class.
+    script.window(PANEL.0, facts(PANEL.1, NOTEPAD));
+    let walk = Op::Ancestors(BatchStep::boxed(Ancestors::Raw {
+        start: Subject::<MsaaNodeRef>::window(PANEL.0).into(),
+        up: UpBy::Parent,
+        include_start: true,
+        stop: WalkStop {
+            most: Some(Steps::of::<1>()),
+            ..WalkStop::default()
+        },
+        reads: always(&[PropertyId::States]),
+    }));
+    let outcomes = reader.ask_judged(vec![walk], judged());
+    let walked = walked(&outcomes);
+    assert_eq!(windows(walked), [(PANEL.0, true)]);
+    let read = walked.nodes[0].values.answer(PropertyId::States);
+    let states = PropertyValue::States(StateSet::new());
+    assert_eq!(read.expect("the states").value, Ok(Some(states)));
 }
