@@ -111,6 +111,15 @@ impl Script {
         self
     }
 
+    /// The opening of process `pid` fails with `code`.
+    #[track_caller]
+    pub(crate) fn unopened(&mut self, pid: Pid, code: i32) -> &mut Self {
+        let fact = self.fact(format!("unopened({}): {code}", pid.get()));
+        let open = Call::Process(ProcessCall::Open { pid });
+        self.put(fact, &open, &Err::<ObjectId, i32>(code));
+        self
+    }
+
     /// The version of the program that `run` is of, or the failure to read it,
     /// its process opened for it.
     #[track_caller]

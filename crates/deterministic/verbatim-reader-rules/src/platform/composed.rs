@@ -556,15 +556,34 @@ impl<A: Apis> Platform<A> {
         if let Some(known) = self.caches.versions.get(&run) {
             return Ok(Answer::Is(known.clone()));
         }
-        let state = run_state(&mut self.api, run.pid, run.created).map_err(Into::into)?;
-        let RunState::Runs(process) = state else {
-            return Ok(Answer::Unreadable);
+        let failed = |code| {
+            log::handled!(
+                Category::Processes,
+                pid = run.pid.get(),
+                code,
+                "the version of a process's program could not be read"
+            );
+            Ok(Answer::Unreadable)
         };
-        let Ok(version) = self.api.version(&process).map_err(Into::into)? else {
-            return Ok(Answer::Unreadable);
-        };
-        self.caches.versions.insert(run, version.clone());
-        Ok(Answer::Is(version))
+        match run_state(&mut self.api, run.pid, run.created).map_err(Into::into)? {
+            RunState::Runs(process) => match self.api.version(&process).map_err(Into::into)? {
+                Ok(version) => {
+                    self.caches.versions.insert(run, version.clone());
+                    Ok(Answer::Is(version))
+                }
+                Err(code) => failed(code),
+            },
+            RunState::Ended => Ok(Answer::Unreadable),
+            RunState::Refused => {
+                log::handled!(
+                    Category::Processes,
+                    pid = run.pid.get(),
+                    "the version of a process's program was not read: Windows refused to open it"
+                );
+                Ok(Answer::Unreadable)
+            }
+            RunState::Failed(code) => failed(code),
+        }
     }
 
     /// What a window's provider is, by the raw probe.
@@ -637,14 +656,16 @@ impl<A: Apis> Windows for Platform<A> {
 
 #[cfg(test)]
 mod cache_tests {
+    use verbatim_log::LineKind;
     use verbatim_model::{Pid, ProgramVersion, ThreadId, WindowHandle};
-    use verbatim_protocol::peer::ProcessRun;
+    use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
     use verbatim_rule_matcher::Answer;
+    use verbatim_test_log::logged;
     use verbatim_windows_calls::api::uia::numbers::property;
 
     use super::{Classic, ReplayMayBlock, Runs};
     use crate::crew::WorkerId;
-    use crate::scripted::{el, scripted};
+    use crate::scripted::{Script, el, scripted};
     use crate::worker::Worker;
 
     /// A worker's part holds its call caches, each request and walker as
@@ -716,5 +737,43 @@ mod cache_tests {
             assert_eq!(platform.version(run(created)), Ok(answer), "{created}");
         }
         assert!(platform.world().done(), "{platform:?}");
+    }
+
+    /// A version not read is logged with its process, and with the code of a
+    /// call that failed; a program that has ended is no failure.
+    #[test]
+    fn a_version_not_read_is_logged_unless_its_program_has_ended() {
+        let pid = Pid::of::<9>();
+        let run = ProcessRun { pid, created: 1 };
+        let logs = |script: &dyn Fn(&mut Script), fields: Option<&[(&'static str, &str)]>| {
+            let mut platform = scripted();
+            script(platform.world());
+            let (read, lines) = logged(|| platform.version(run));
+            assert_eq!(read, Ok(Answer::Unreadable));
+            assert!(platform.world().done(), "{platform:?}");
+            let written: Vec<_> = lines
+                .iter()
+                .map(|line| (line.kind, line.fields.clone()))
+                .collect();
+            let wanted = fields.map(|fields| {
+                let fields = fields
+                    .iter()
+                    .map(|(name, value)| (*name, (*value).to_owned()));
+                (LineKind::DebugWarning, fields.collect())
+            });
+            assert_eq!(written, Vec::from_iter(wanted));
+        };
+        let refused = Program {
+            key: ProcessKey::Unopenable(pid),
+            name: AppName::NotRead,
+        };
+        let coded: &[_] = &[("pid", "9"), ("code", "-5")];
+        logs(&|world| _ = world.version(run, &Err(-5)), Some(coded));
+        logs(&|world| _ = world.unopened(pid, -5), Some(coded));
+        logs(
+            &|world| _ = world.program(pid, Some(refused.clone())),
+            Some(&[("pid", "9")]),
+        );
+        logs(&|world| _ = world.program(pid, None), None);
     }
 }
