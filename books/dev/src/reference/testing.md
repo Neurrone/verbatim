@@ -2,7 +2,7 @@
 
 Every test in Verbatim meets this standard: unit tests, the real-API matrix, and the end-to-end scenarios. A test that cannot meet it is redesigned, not weakened. Code review checks every test change against it.
 
-Which kind of test a behaviour gets follows the rewrite's verification strategy ("Three kinds of test", below).
+Which test a fault gets is said under "Each kind of fault has one home", below.
 
 The standard was set on 2026-10-07, after an audit found tests that passed without testing what they claimed: speech checks that skipped unexpected utterances, scenarios that accepted whichever of two applications a machine had, and tolerances that let real regressions through.
 
@@ -23,11 +23,23 @@ The three are tied together:
 - A change that uses a new event or action of Windows adds its test to the real-API matrix at the same time.
 - A real-API matrix test that finds an application behaving as no recording assumed adds that behaviour to the recorder.
 
+### Each kind of fault has one home
+
+A fault is tested in one layer, the cheapest that runs the real code in the real order, because each further test of it is one more to change with the code. A test in a second layer names a fault that the first cannot catch. The test named with a kind is one to follow.
+
+- **Logic with cases that can be wrong:** a unit test of those cases, in the crate that owns the logic. `a_cut_is_at_the_best_end_within_the_limit` (`crates/deterministic/verbatim-text/src/pieces.rs`) has a line for each kind of end, and no setup.
+- **A declaration,** such as a table's row, a default, a phrase or an extension's rule: no test repeats it, because one that does fails only when somebody means to change it. What reads the declarations is tested once, and two that must agree are compared: `each_setting_is_on_one_page_or_has_a_reason_for_none` (`crates/deterministic/verbatim-settings/src/pages/tests.rs`) names no setting, so a new one edits no test.
+- **A wrong decision, or order of events, in Core:** a scripted test of Core. `a_focus_during_the_wait_is_seen_at_the_next_pass_and_the_line_said` (`crates/deterministic/verbatim-core/src/tests/caret.rs`) tells Core of a focus at one moment of a caret key's wait, and asserts everything Core then does, in order.
+- **A wrong assumption about Windows or an application:** the real-API matrix. `delivered` (`crates/verbatim-api-matrix/src/uia/event_uia_focus.rs`) moves the focus in mockapp, and asserts what the product's own registration hears.
+- **Threads, pipes, crashes and restarts:** a test with whole processes. `a_core_that_ends_before_its_quit_is_heard_does_not_come_back` (`crates/verbatim-guardian/tests/guardian/judged.rs`) forces a rare order by holding one thread, with no sleep.
+- **Wrong speech in a real program:** an end-to-end scenario. `text_box_keys` (`crates/deterministic/verbatim-core/src/features/editable_text/scenarios/`) is one straight sequence of keys, each step ended by where the caret is.
+- **A recording that does not reproduce its run:** the replay of that run, which needs no test written: `cargo xtask ci` replays each recording kept beside its scenario.
+
 ## One target, one code path
 
 A test runs against one fixed application and exercises one backend. Nothing about what it runs against, or what it expects, depends on the machine.
 
-- Win32 and MSAA edit controls are tested in a Windows Forms text box the harness creates, which behaves the same everywhere.
+- Win32 and MSAA edit controls are tested in a Windows Forms text box the harness creates, which behaves the same everywhere. The rich text box of Windows Forms, beside it, stands for rich edit controls; the harness does not create it yet, and gains it as [the text phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/text.md) reads them.
 - Changes on a focused classic control are tested in Windows' Folder Options, which is left with Escape so that no setting changes.
 - UIA documents are tested in Windows 11 Notepad. Those scenarios are local-only (`VERBATIM_E2E_SKIP_LOCAL_ONLY`), since GitHub's Windows Server runner has classic Notepad instead.
 - Editing behaviour is covered against both: each editing scenario exists once for the Windows Forms box and once for Windows 11 Notepad. Formatting, such as spelling errors, has tests of its own.
@@ -91,7 +103,7 @@ A test known to fail is listed with its cause and fix in [the known failures](ht
 
 ## Tests exercise the real code
 
-- A test measures or exercises the production code, never a copy of its logic or a stand-in for one of Verbatim's own components written for the test, and a behaviour is asserted at one level, the cheapest that runs the real code in the real order, with a further level only for what that one cannot reach. One exception is a test of a crate's own rules where that crate cannot depend on the real part; the stand-in's docs name that crate, and the real part has tests of its own. A stand-in for a device of Core's shell is allowed where the real one needs the desktop or another process; its docs name each test that needs it and why.
+- A test, and any process it starts to help it, uses the product's own function, options and check, never a copy of them or a stand-in for one of Verbatim's own components written for the test, because a copy goes on passing when the product changes. One exception is a test of a crate's own rules where that crate cannot depend on the real part; the stand-in's docs name that crate, and the real part has tests of its own. A stand-in for a device of Core's shell is allowed where the real one needs the desktop or another process; its docs name each test that needs it and why.
 - A failure path is tested by making the real operation fail at a fault point placed just before it (`verbatim-faults`, [its root docs](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-faults/src/lib.rs)), so the code takes the path the real failure takes; the test selects the one call that fails, and the point must fire exactly as often as armed. Fault points are compiled only into the unit tests of the crate that places them.
 - Each `None` or `Err` arm a change adds for a failure outside Verbatim's code is tested through a fault point, and each rule a change adds over a fact with another writer is tested with that writer's input, because the tests of the 2026-11-27 audit's origins pinned only the sequence each change was about.
 - A test is removed only once the cheaper test that replaces it passes on the same behaviour.

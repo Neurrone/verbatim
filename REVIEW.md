@@ -63,7 +63,8 @@ A design states:
 
 - the speech in each sequence it changes;
 - what the replaced code did and said, and what other code relied on it for, each mapped to new code, a test or a ruling;
-- its size against NVDA's lines for the behaviour, a figure to report, not a gate.
+- its size against NVDA's lines for the behaviour, a figure to report, not a gate;
+- where it claims to make changes cheaper, the files that one real roadmap item takes, counted by adding that item first, because a count made by reading alone can be far off.
 
 It also carries these tables, with only the rows it adds or changes, and one without them is returned unreviewed:
 
