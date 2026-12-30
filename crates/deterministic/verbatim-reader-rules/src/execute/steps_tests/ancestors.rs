@@ -499,6 +499,18 @@ fn past_edge(start: Subject<NodeRef>, set: &[PropertyId]) -> Op {
     }))
 }
 
+/// Scripts the program that shows the windows past the edge.
+fn host(script: &mut Script) {
+    let program = Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: REUSER,
+            created: 1,
+        }),
+        name: AppName::of("host"),
+    };
+    script.program(REUSER, Some(program));
+}
+
 /// Scripts `window`, of `class` and `title`, served by `process`, as a walk past
 /// the edge asks Windows of it, with the window `above` it.
 fn plain_above(
@@ -507,13 +519,6 @@ fn plain_above(
     title: &str,
     above: WindowHandle,
 ) {
-    let program = Program {
-        key: ProcessKey::Run(ProcessRun {
-            pid: process,
-            created: 1,
-        }),
-        name: AppName::of("host"),
-    };
     let facts = PlainFacts {
         text: title.to_owned(),
         visible: true,
@@ -522,7 +527,6 @@ fn plain_above(
     };
     place(script, (window, class, process), false);
     script
-        .program(process, Some(program))
         .plain(window, PlainRead::Found(facts))
         .ancestor(window, Ancestor::Parent, Some(above));
 }
@@ -563,21 +567,9 @@ fn a_walk_past_the_edge_answers_the_windows_above_with_no_call() {
     let start = below(script, &[], (&[NATIVE_WINDOW], &[]));
     script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
     script.ancestor(WindowHandle::of::<34>(), Ancestor::Parent, Some(HOST));
+    host(script);
     plain_above(script, (HOST, "Host", REUSER), "Search", FRAME);
-    script
-        .window(FRAME, facts("Frame", NOTEPAD))
-        .ancestor(FRAME, Ancestor::Root, Some(FRAME))
-        .ancestor(FRAME, Ancestor::RootOwner, Some(FRAME))
-        .ancestor(FRAME, Ancestor::Parent, Some(DESKTOP))
-        .plain(
-            FRAME,
-            PlainRead::Found(PlainFacts {
-                text: "Outer".to_owned(),
-                visible: true,
-                disabled: false,
-                multiline: false,
-            }),
-        );
+    plain_above(script, (FRAME, "Frame", NOTEPAD), "Outer", DESKTOP);
     let outcomes = reader.ask(vec![past_edge(start, &PLAIN)]);
     let walked = walked(&outcomes);
     let expected = [(40, plain("Search", "Host")), (41, plain("Outer", "Frame"))];
@@ -590,6 +582,37 @@ fn a_walk_past_the_edge_answers_the_windows_above_with_no_call() {
     );
 }
 
+/// A window that is a top-level one to Windows, whose element UI Automation places in
+/// another program's window, as it places a Start menu result's web view, is below
+/// the edge too: the walk goes on from the window UI Automation names.
+#[test]
+fn a_walk_past_the_edge_goes_on_from_the_window_the_parent_is_in() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let set = [PropertyId::RawWindow];
+    let cache = crate::values::cache_for(&ReadSet::of(&set).of_uia());
+    let start = below(script, &[], (&[NATIVE_WINDOW], &cache));
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
+    script.ancestor(WindowHandle::of::<34>(), Ancestor::Parent, Some(DESKTOP));
+    let above_pane = Ok::<_, CallError>(Some(el("host")));
+    script.walk(
+        el("pane"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &cache,
+        above_pane,
+    );
+    script.caches("host", NATIVE_WINDOW, &Value::I4(40));
+    host(script);
+    plain_above(script, (HOST, "Host", REUSER), "Input", FRAME);
+    plain_above(script, (FRAME, "Frame", REUSER), "Search", DESKTOP);
+    let outcomes = reader.ask(vec![past_edge(start, &set)]);
+    let walked = walked(&outcomes);
+    let class = |class| vec![Some(PropertyValue::RawWindow(raw_window(class)))];
+    assert_eq!(above(walked), [(40, class("Host")), (41, class("Frame"))]);
+    assert_eq!(walked.end, WalkEnd::Exhausted);
+}
+
 /// It is one walk from an MSAA object too, whose own program's objects it asks: here
 /// the edit box's window object, then the form, of another program, unasked.
 #[test]
@@ -597,6 +620,7 @@ fn a_walk_past_the_edge_from_an_msaa_object_asks_its_own_program_alone() {
     let mut reader = Reader::new();
     let script = reader.script();
     walks_to_form(script);
+    host(script);
     plain_above(script, (FORM.0, FORM.1, REUSER), "Form", DESKTOP);
     let client = MsaaIds {
         window: BOX.0,

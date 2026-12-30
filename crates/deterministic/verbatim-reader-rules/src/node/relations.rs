@@ -6,7 +6,6 @@ use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::ServedBy;
 use verbatim_protocol::peer::walk::{NamedChild, StepMove, UpBy};
-use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
@@ -509,12 +508,12 @@ impl<P: Apis> Finder<'_, P> {
         let place = (at.handle, at.top_level);
         let above = match (crossing.asks, last) {
             (Asks::Nothing, _) => self.above_past_edge(at.handle),
-            (Asks::Every | Asks::Within(_), Taken::Node(node)) => self
-                .above(node, up, crossing, cache)
-                .and_then(|above| self.found_above(above)),
-            (Asks::Every | Asks::Within(_), Taken::Plain(window, _)) => self
-                .window_above(window.handle, crossing, cache)
-                .and_then(|above| self.found_above(above)),
+            (Asks::Every | Asks::Within(_), last) => match last {
+                Taken::Node(node) => self.above(node, up, crossing, cache),
+                Taken::Plain(window, _) => self.window_above(window.handle, crossing, cache),
+            }
+            .and_then(|above| self.found_above(above))
+            .and_then(|above| self.past_edge(above, crossing)),
         };
         let next = match above {
             Ok(next) => next,
@@ -538,13 +537,44 @@ impl<P: Apis> Finder<'_, P> {
                 return Ok(WalkStep::End(end));
             }
         };
-        match (walk_step(from, place, next), crossing.asks) {
-            (WalkStep::End(ReaderCrossingWalkEnd::ProcessBoundary), Asks::Within(_)) => {
-                crossing.asks = Asks::Nothing;
-                self.step_up((from, up), (last, taken), crossing, cache)
+        Ok(walk_step(from, place, next))
+    }
+
+    /// `above`, or its window from what Windows holds of it where that is past the
+    /// edge of the program a walk by [`UpBy::ParentPastEdge`] asks, which then asks
+    /// none. It is the window found that the walk goes on from, not Windows' parent
+    /// of the last: a Start menu result's web view is a window of its own to
+    /// Windows, with no parent or owner, and UI Automation alone places it in the
+    /// menu, as NVDA finds it.
+    ///
+    /// # Errors
+    ///
+    /// [`CallError::Gone`] for a window gone as it was read.
+    fn past_edge(
+        &mut self,
+        above: Above<Taken<P>>,
+        crossing: &mut Crossing<'_, P>,
+    ) -> Call<Above<Taken<P>>> {
+        let Asks::Within(from) = crossing.asks else {
+            return Ok(above);
+        };
+        let (window, process) = match &above {
+            // The desktop's own, the top.
+            Above::Node {
+                process: ServedBy::Plain,
+                ..
             }
-            (step, _) => Ok(step),
+            | Above::Top
+            | Above::PastEdge(_) => return Ok(above),
+            Above::Node { node, process } => (node.window().handle, *process),
+            Above::Msaa { at, process } | Above::Plain { at, process } => (*at, *process),
+        };
+        if !crosses(from, process) {
+            return Ok(above);
         }
+        crossing.asks = Asks::Nothing;
+        let (window, facts) = self.plain(window)?;
+        Ok(Above::PastEdge(Taken::Plain(window, facts)))
     }
 
     /// Whether `window` is not known to be of the program `from` names.
