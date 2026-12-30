@@ -125,30 +125,44 @@ pub enum UiaForRules<'a> {
     },
 }
 
-impl UiaEvent {
-    /// What rules know of it by itself, `None` for a kind that no rule is judged
-    /// on as it arrives: one no rule can name, or one that a watch tells.
-    #[must_use]
-    pub fn for_rules(&self) -> Option<UiaForRules<'_>> {
-        if let Self::Notification { activity, .. } = self {
-            return Some(UiaForRules::Notification { activity });
-        }
-        self.plain_kind().map(UiaForRules::Plain)
-    }
+/// The rule kind that a `WinEvent`'s row ends with: `unnamed` for none.
+macro_rules! msaa_rule_kind {
+    (unnamed) => {
+        None
+    };
+    ($kind:ident) => {
+        Some(MsaaKind::$kind)
+    };
 }
 
-/// The rule kind that a row of the table ends with: `unnamed` for none, and
-/// `itself` for one that says more than its kind, which
-/// [`UiaEvent::for_rules`] gives.
-macro_rules! rule_kind {
-    ($of:ident, unnamed) => {
+/// The pattern of a UI Automation event's row in [`UiaEvent::for_rules`]: it binds
+/// `$told` to what a rule knows of the event besides its kind, where its last word
+/// is `itself`.
+macro_rules! uia_rule_pattern {
+    ($told:ident, Notification, itself) => {
+        Self::Notification {
+            activity: $told,
+            ..
+        }
+    };
+    ($told:ident, $event:ident, $word:ident) => {
+        Self::$event { .. }
+    };
+}
+
+/// What a UI Automation event's row says by its last word that rules know of it:
+/// `unnamed` for nothing, and `itself` for more than its kind, which only a
+/// notification tells. On any other row that word is taken for the name of a kind,
+/// and there is none of that name, so it does not compile.
+macro_rules! uia_rule_kind {
+    ($told:ident, $event:ident, unnamed) => {
         None
     };
-    ($of:ident, itself) => {
-        None
+    ($told:ident, Notification, itself) => {
+        Some(UiaForRules::Notification { activity: $told })
     };
-    ($of:ident, $kind:ident) => {
-        Some($of::$kind)
+    ($told:ident, $event:ident, $kind:ident) => {
+        Some(UiaForRules::Plain(UiaPlainKind::$kind))
     };
 }
 
@@ -231,7 +245,7 @@ macro_rules! event_kinds {
             #[must_use]
             pub const fn rule_kind(&self) -> Option<MsaaKind> {
                 match self {
-                    $( Self::$wvar { .. } => rule_kind!(MsaaKind, $wrule), )*
+                    $( Self::$wvar { .. } => msaa_rule_kind!($wrule), )*
                 }
             }
         }
@@ -245,11 +259,13 @@ macro_rules! event_kinds {
                 }
             }
 
-            /// The kind that a rule names it by, for one that says nothing more
-            /// to a rule.
-            const fn plain_kind(&self) -> Option<UiaPlainKind> {
+            /// What rules know of it by itself, `None` for a kind that no rule is
+            /// judged on as it arrives: one no rule can name, or one that a watch
+            /// tells.
+            #[must_use]
+            pub fn for_rules(&self) -> Option<UiaForRules<'_>> {
                 match self {
-                    $( Self::$uvar { .. } => rule_kind!(UiaPlainKind, $urule), )*
+                    $( uia_rule_pattern!(told, $uvar, $urule) => uia_rule_kind!(told, $uvar, $urule), )*
                 }
             }
         }
