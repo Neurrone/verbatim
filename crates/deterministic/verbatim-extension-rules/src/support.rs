@@ -148,10 +148,7 @@ impl Needed {
             Self::Action(Action::Window(key)) => key.name(),
             Self::Action(Action::Event(does)) => does.name(),
             Self::Action(Action::Control(key)) => key.name(),
-            Self::Used(Used::Fact(fact)) => fact.name(),
-            Self::Used(Used::Pattern(pattern)) => pattern.name(),
-            Self::Used(Used::Relative(relative)) => relative.name(),
-            Self::Used(Used::CurrentFocus) => "current-focus",
+            Self::Used(used) => used.name(),
             Self::Program => "applications",
         }
     }

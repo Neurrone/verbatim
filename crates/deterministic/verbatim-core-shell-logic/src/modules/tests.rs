@@ -235,19 +235,53 @@ fn a_rule_is_refused_until_core_supports_it() {
     assert_eq!(outcomes(&loaded), outcomes(&LoadedModules::Listed(by_core)));
 }
 
-/// The log names each refusal that the listener judges, and none of Core's.
+/// The log says of each rule who judges it, when, of which events and by what, and
+/// of a refusal that denies something that it also refuses where that cannot be read.
+/// What the event always says, as its ids, is never unread.
 #[test]
-fn the_log_names_the_refusals_that_the_listener_judges() {
-    let refusal = |id: &str, class: &str| {
+fn the_log_says_when_each_rule_is_judged_and_by_what() {
+    let on_event = |id: &str, kind: &str, matched: &str, does: &str| {
         format!(
             "[[event-rules]]\nid = \"{id}\"\nbackend = \"msaa\"\n[event-rules.match]\n\
-             kind = \"show\"\n{class} = \"Grid\"\n[event-rules.action]\nevent = \"refuse\"\n"
+             kind = {kind}\n{matched}\n[event-rules.action]\nevent = \"{does}\"\n"
         )
     };
+    let raw = "raw-window-class = \"Grid\"";
     let text = format!(
-        "applications = \"any\"\n{}{}",
-        refusal("early", "raw-window-class"),
-        refusal("of-core", "parent-window-class")
+        "applications = \"any\"\n[[window-rules]]\nid = \"window\"\n[window-rules.match]\n\
+         window-class = \"Grid\"\n[window-rules.action]\nread-with = \"uia\"\n{}{}{}{}{}",
+        on_event(
+            "early",
+            "[\"show\", \"hide\"]",
+            &format!("{raw}\nnot.object-id = 3"),
+            "refuse"
+        ),
+        on_event(
+            "of-core",
+            "\"show\"",
+            &format!("{raw}\nnot.parent-window-class = \"Bar\""),
+            "refuse"
+        ),
+        on_event(
+            "allowed",
+            "\"show\"",
+            &format!("{raw}\nnot.top-level-window-class = \"Top\""),
+            "allow-any-source"
+        ),
+        on_event(
+            "twice-denied",
+            "\"show\"",
+            &format!(
+                "{raw}\nnot.any-of = [{{ window-class = \"A\" }}, {{ not.parent-window-class = \"B\" }}]"
+            ),
+            "refuse"
+        ),
+        on_event(
+            "renamed",
+            "\"show\"",
+            "window-class = \"RichEdit20A\"",
+            "refuse"
+        ),
     );
     let entries = vec![FolderEntry {
         name: "Module".into(),
@@ -259,14 +293,57 @@ fn the_log_names_the_refusals_that_the_listener_judges() {
     };
     let loaded = read(&mut disk, OWN);
     let ((), log) = verbatim_test_log::logged(|| loaded.log());
-    let log: Vec<_> = log.iter().map(|line| format!("{line:?}")).collect();
-    let [listeners, count] = log.as_slice() else {
-        panic!("the refusal, and the count: {log:?}");
-    };
-    for part in ["the listener judges", "Module", "early"] {
-        assert!(listeners.contains(part), "{listeners}");
+    let mut lines = Vec::new();
+    for line in log {
+        let mut fields = line.fields.iter().filter(|(name, _)| *name != "module");
+        let first = fields.next().map(|(_, value)| value.replace('"', ""));
+        let rest = fields.map(|(name, value)| format!("{name} {}", value.replace(['"', '\\'], "")));
+        lines.push((
+            first.unwrap_or_default(),
+            rest.collect::<Vec<_>>().join("; "),
+        ));
     }
-    assert!(count.contains("are read"), "{count}");
+    let core = "by Core; when as it is told of the event, before any read";
+    let wanted = [
+        (
+            "window",
+            "by Core and each reader; when as a window's backend is chosen; names \
+             window-class"
+                .to_owned(),
+        ),
+        (
+            "early",
+            "by the listener; when before Core is told of the event; events MSAA show, MSAA hide; \
+             names object-id, raw-window-class"
+                .to_owned(),
+        ),
+        (
+            "of-core",
+            format!("{core}; events MSAA show; names parent-window-class, raw-window-class"),
+        ),
+        ("of-core", "denied parent-window-class".to_owned()),
+        (
+            "allowed",
+            format!("{core}; events MSAA show; names raw-window-class, top-level-window-class"),
+        ),
+        (
+            "twice-denied",
+            format!(
+                "{core}; events MSAA show; names parent-window-class, raw-window-class, window-class"
+            ),
+        ),
+        ("twice-denied", "denied window-class".to_owned()),
+        (
+            "renamed",
+            format!("{core}; events MSAA show; names window-class"),
+        ),
+    ];
+    let wanted = wanted.map(|(rule, said)| (rule.to_owned(), said));
+    assert_eq!(lines.get(..8), Some(wanted.as_slice()), "{lines:#?}");
+    let [(warning, _), _count] = &lines[8..] else {
+        panic!("what to change, and the count: {lines:#?}");
+    };
+    assert!(warning.contains("RichEdit20A"), "{warning}");
 }
 
 /// Every module that ships loads by Core's own loader, with nothing its author

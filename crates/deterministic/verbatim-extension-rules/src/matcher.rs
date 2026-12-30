@@ -459,7 +459,7 @@ impl MatchParser<'_, '_> {
     /// tests: an event carries only whether the control has text.
     fn patterns_are_had(&mut self, supports: &ObjectFact, path: &str) -> Parsed<()> {
         let mut patterns = Vec::new();
-        supports.uses(&mut |used| patterns.push(used));
+        supports.uses(&mut |used, _| patterns.push(used));
         for pattern in patterns {
             self.had(pattern, path)?;
             self.report.needs(path, pattern);

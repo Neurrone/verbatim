@@ -78,7 +78,8 @@ impl Moment {
     }
 
     /// The event it is of, if it is of one.
-    pub(crate) const fn event(self) -> Option<Event> {
+    #[must_use]
+    pub const fn event(self) -> Option<Event> {
         match self {
             Self::Early(event) | Self::Arrived(event) | Self::Turn(event) => Some(event),
             Self::FocusRead(kind) => Some(
@@ -217,15 +218,6 @@ const fn does(action: &EventAction) -> OnEvent {
     })
 }
 
-/// What the match of a rule on an event asks for.
-fn uses(rule: &EventRule) -> Vec<Used> {
-    let mut uses = Vec::new();
-    if let Some(when) = &rule.when {
-        when.uses(&mut |used| uses.push(used));
-    }
-    uses
-}
-
 /// When Core judges the rule for `event`: a refusal as early as what it names is
 /// there, and any other action at its one moment.
 fn moment(rule: &EventRule, event: Event) -> Moment {
@@ -235,7 +227,11 @@ fn moment(rule: &EventRule, event: Event) -> Moment {
         return latest;
     }
     let arrived = Moment::Arrived(event);
-    if uses(rule).iter().all(|used| arrived.lacks(*used).is_none()) {
+    if rule
+        .asks()
+        .iter()
+        .all(|(used, _)| arrived.lacks(*used).is_none())
+    {
         arrived
     } else {
         latest
@@ -289,26 +285,83 @@ impl PlacedRule {
     }
 }
 
-/// When a rule is judged.
+/// When a rule is judged, and by what.
 pub trait Judged {
     /// When the rule is judged, once for each event or interface it is about.
     fn moments(&self) -> Vec<Moment>;
+
+    /// All that its match asks for, as often as it does, each with whether it is
+    /// denied. What cannot be read passes no test, so the match can hold for that
+    /// alone where what it asks is denied: inside a `not`, or an odd number of them.
+    fn asks(&self) -> Vec<(Used, bool)>;
+}
+
+/// All that `when` asks for.
+fn asks_of(when: &impl Uses) -> Vec<(Used, bool)> {
+    let mut asks = Vec::new();
+    when.uses(&mut |used, is_denied| asks.push((used, is_denied)));
+    asks
 }
 
 impl Judged for WindowRule {
     fn moments(&self) -> Vec<Moment> {
         vec![Moment::BackendChosen]
     }
+
+    fn asks(&self) -> Vec<(Used, bool)> {
+        match self {
+            Self::ReadWith { when, .. } => asks_of(when),
+            Self::TakePart { when, .. } => asks_of(when),
+            Self::Rename { when, .. } => asks_of(when),
+        }
+    }
+}
+
+/// As the listener judges it.
+impl Judged for EarlyRefusal {
+    fn moments(&self) -> Vec<Moment> {
+        let events: Vec<Event> = match self {
+            Self::ByWindow { events, .. } => events.iter().copied().collect(),
+            Self::ByMsaa { kinds, .. } => kinds.iter().copied().map(Event::Msaa).collect(),
+            Self::ByUia { kinds, .. } => {
+                let kinds = kinds.iter();
+                kinds.map(|kind| Event::Uia(kind.get())).collect()
+            }
+        };
+        events.into_iter().map(Moment::Early).collect()
+    }
+
+    fn asks(&self) -> Vec<(Used, bool)> {
+        match self {
+            Self::ByWindow { when, .. } => when.as_ref().map_or_default(asks_of),
+            Self::ByMsaa { when, .. } => asks_of(when),
+            Self::ByUia { when, .. } => asks_of(when),
+        }
+    }
+}
+
+/// As Core judges it.
+impl Judged for EventRule {
+    fn moments(&self) -> Vec<Moment> {
+        let events = self.action.events().into_iter();
+        events.map(|event| moment(self, event)).collect()
+    }
+
+    fn asks(&self) -> Vec<(Used, bool)> {
+        self.when.as_ref().map_or_default(asks_of)
+    }
 }
 
 impl Judged for PlacedRule {
     fn moments(&self) -> Vec<Moment> {
-        let events = self.rule.action.events().into_iter();
-        let at = |event| match self.early {
-            Some(_) => Moment::Early(event),
-            None => moment(&self.rule, event),
-        };
-        events.map(at).collect()
+        match &self.early {
+            Some(early) => early.moments(),
+            None => self.rule.moments(),
+        }
+    }
+
+    fn asks(&self) -> Vec<(Used, bool)> {
+        self.rule.asks()
     }
 }
 
@@ -316,5 +369,9 @@ impl Judged for ControlRule {
     fn moments(&self) -> Vec<Moment> {
         let each = self.backends.each().iter();
         each.map(|backend| Moment::ControlRead(*backend)).collect()
+    }
+
+    fn asks(&self) -> Vec<(Used, bool)> {
+        asks_of(&self.when)
     }
 }

@@ -6,13 +6,14 @@
 //! replay's decoding both parse that, by [`Listed::parsed`], so nothing parsed is
 //! recorded beside its source.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize, Serializer};
 use verbatim_core::{BuiltInModules, Core, GoodModule, ReadModule};
-use verbatim_extension_rules::{Refusal, Supported, load};
+use verbatim_extension_rules::{Fact, Judged, Moment, Refusal, Supported, Used, load};
 use verbatim_log::Category;
-use verbatim_rule_types::{ModuleName, Origin};
+use verbatim_rule_types::{EventAction, Module, ModuleName, Origin, Rule, RuleId};
 use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead};
 use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
@@ -167,9 +168,9 @@ impl LoadedModules {
         }
     }
 
-    /// Logs how many modules and rules loaded, each refusal that the listener
-    /// judges, every other rule on an event being Core's, and each reason that
-    /// refused a module.
+    /// Logs how many modules and rules loaded, when each rule is judged, by whom and
+    /// by what ([`log_rule`]), what the author of a module should change, and each
+    /// reason that refused one.
     pub fn log(&self) {
         let modules = match self.listed() {
             Ok(modules) => modules,
@@ -188,13 +189,15 @@ impl LoadedModules {
             match read.outcome() {
                 Ok(good) => {
                     loaded = loaded.saturating_add(1);
-                    rules = rules.saturating_add(good.module().rule_count());
-                    for refusal in &good.module().refusals {
-                        verbatim_log::debug!(
+                    let module = good.module();
+                    rules = rules.saturating_add(module.rule_count());
+                    log_module(read.folder(), module);
+                    for warning in good.warnings() {
+                        verbatim_log::warning!(
                             Category::General,
                             module = read.folder(),
-                            rule = refusal.id.as_str(),
-                            "the listener judges this refusal, before Core hears of the event"
+                            %warning,
+                            "a rule of a built-in module works, but should be changed"
                         );
                     }
                 }
@@ -227,6 +230,91 @@ impl LoadedModules {
             Self::Code(code) => BuiltInModules::Unlisted(of_code(code)),
             Self::Text(text) => BuiltInModules::Unlisted(text.lossy()),
         }
+    }
+}
+
+/// Logs each rule of `module`, whose folder is `folder`.
+fn log_module(folder: &str, module: &Module) {
+    for Rule { id, rule } in &module.window_rules {
+        log_rule(folder, id, rule, false);
+    }
+    for Rule { id, rule } in &module.refusals {
+        log_rule(folder, id, rule, true);
+    }
+    for Rule { id, rule } in &module.event_rules {
+        log_rule(
+            folder,
+            id,
+            rule,
+            matches!(rule.action, EventAction::Refuse(_)),
+        );
+    }
+    for Rule { id, rule } in &module.control_rules {
+        log_rule(folder, id, rule, false);
+    }
+}
+
+/// Logs the rule `id`: who judges it and when, a line for each time there is, of
+/// which events, and what its match names, which is read only once the cheaper of
+/// it leaves the rule possible. A refusal has a line more if it denies anything
+/// that a read may fail for: what cannot be read passes no test, so a `not` around
+/// that test holds, and the rule refuses. It is no mistake, but the rule's text does
+/// not show it.
+fn log_rule(folder: &str, id: &RuleId, rule: &impl Judged, is_refusal: bool) {
+    let rule_id = id.as_str();
+    let mut times: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
+    for at in rule.moments() {
+        let events = times.entry(judged_at(at)).or_default();
+        events.extend(at.event().map(|event| event.to_string()));
+    }
+    let asks = rule.asks();
+    let named = |only_denied: bool| {
+        let asks = asks
+            .iter()
+            .filter(|(_, is_denied)| *is_denied || !only_denied);
+        let mut names: Vec<_> = asks.map(|(used, _)| used.name()).collect();
+        names.sort_unstable();
+        names.dedup();
+        names.join(", ")
+    };
+    for ((by, when), events) in times {
+        verbatim_log::debug!(
+            Category::General,
+            module = folder,
+            rule = rule_id,
+            by,
+            when,
+            events = (!events.is_empty()).then(|| events.join(", ")),
+            names = named(false),
+            "a rule is loaded"
+        );
+    }
+    // An event always says what it is and of what ids.
+    let is_read = |used: &Used| !matches!(used, Used::Fact(Fact::Kind | Fact::Event(_)));
+    if is_refusal
+        && asks
+            .iter()
+            .any(|(used, is_denied)| *is_denied && is_read(used))
+    {
+        verbatim_log::debug!(
+            Category::General,
+            module = folder,
+            rule = rule_id,
+            denied = named(true),
+            "a refusal with a `not` also refuses where what is denied cannot be read"
+        );
+    }
+}
+
+/// Who judges a rule at `at`, and when that is.
+const fn judged_at(at: Moment) -> (&'static str, &'static str) {
+    match at {
+        Moment::Early(_) => ("the listener", "before Core is told of the event"),
+        Moment::BackendChosen => ("Core and each reader", "as a window's backend is chosen"),
+        Moment::Arrived(_) => ("Core", "as it is told of the event, before any read"),
+        Moment::FocusRead(_) => ("Core", "after the read of the focus's object"),
+        Moment::Turn(_) => ("Core", "at the event's turn"),
+        Moment::ControlRead(_) => ("Core", "as a control is read"),
     }
 }
 
