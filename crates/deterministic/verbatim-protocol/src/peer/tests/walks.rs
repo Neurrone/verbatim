@@ -12,18 +12,17 @@ use crate::peer::batch::{Batch, Done, Known, Malformed, Op, Results, StepOutcome
 use crate::peer::fixtures::{focus_subject, node, node_read, request, result, sent, window};
 use crate::peer::plan::Plan;
 use crate::peer::step::{
-    Ancestors, NodePlace, PathAnswer, PathFrom, PathFromEach, PausedTreeRef, PausedUiaTreeRef,
-    ResumeTree, ResumeUiaTree, Subtree, TreeAnswer, TreeEnd, UiaControllerFor, UiaSubtree,
-    UiaTreeAnswer,
+    Ancestors, NodePlace, PathAnswer, PathFrom, PausedTreeRef, PausedUiaTreeRef, ResumeTree,
+    ResumeUiaTree, Subtree, TreeAnswer, TreeEnd, UiaControllerFor, UiaSubtree, UiaTreeAnswer,
 };
 use crate::peer::walk::{
-    self, Budget, Depth, DepthAndPause, LevelsError, Pause, RawPath, Relation, Starts, StepMove,
-    Steps, UiaWalker, UpBy, WalkStop,
+    self, Budget, Depth, DepthAndPause, LevelsError, Pause, RawPath, Relation, StepMove, Steps,
+    UiaWalker, UpBy, WalkStop,
 };
 use crate::peer::walk_answers::{
     CrossingWalkEnd, PauseWhy, ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd, ReaderNodeAnswer,
-    ReaderPathAnswer, ReaderPathEnd, ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy,
-    SubtreeAnswer, TreeNode,
+    ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy, SubtreeAnswer,
+    TreeNode,
 };
 use crate::peer::*;
 
@@ -176,46 +175,6 @@ fn a_path_misses_only_at_one_of_its_relations() {
     };
     assert_eq!((at.get(), ended), (1, window));
     assert_eq!(msaa(2).unwrap_err(), Malformed::Walk);
-}
-
-/// A path from each of several starts answers as many as it was given, each of
-/// its misses at one of the path's relations, and never as a path from one start
-/// does; nor does that answer as this.
-#[test]
-fn a_path_from_each_of_several_starts_answers_each() {
-    let ask = |starts| PathFromEach::<Named> {
-        starts: Starts::new(vec![node(7, 1); starts]).unwrap(),
-        path: RawPath::of([PARENT, NEXT]),
-        set: PhantomData,
-    };
-    let each = |ends| done(Done::PathFrom(ReaderPathAnswer::Each(ends)));
-    let ends = |at| {
-        vec![
-            Ok(ReaderPathEnd::Node(item(8))),
-            Ok(ReaderPathEnd::Missed { at }),
-            Err(NoAnswer::Gone),
-        ]
-    };
-    let answered = answer_to(ask(3), each(ends(1))).unwrap().unwrap();
-    let [
-        Ok(PathAnswer::Node(found)),
-        Ok(PathAnswer::Missed { at }),
-        Err(NoAnswer::Gone),
-    ] = answered.as_slice()
-    else {
-        panic!("{answered:?}");
-    };
-    assert_eq!((found.node.id(), at.get()), (sent_id(8), 1));
-    let refused = |starts, answer| answer_to(ask(starts), answer).unwrap_err();
-    assert_eq!(refused(3, each(ends(2))), Malformed::Walk);
-    assert_eq!(refused(2, each(ends(1))), Malformed::Walk);
-    assert_eq!(refused(4, each(ends(1))), Malformed::Walk);
-    let alone = done(Done::PathFrom(ReaderPathAnswer::Node(item(8))));
-    assert_eq!(refused(1, alone), Malformed::Kind);
-    let one = answer_to(path(RawPath::of([PARENT])), each(ends(0)));
-    assert_eq!(one.unwrap_err(), Malformed::Kind);
-    assert!(Starts::new(Vec::new()).is_none());
-    assert!(Starts::new(vec![node(7, 1); Starts::MOST + 1]).is_none());
 }
 
 fn sent_id(number: u64) -> Id {

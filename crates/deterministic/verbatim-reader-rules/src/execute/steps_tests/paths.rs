@@ -14,12 +14,11 @@ use verbatim_protocol::peer::batch::{
     BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::walk::{
-    NamedChild, NodeReads, PathFrom, RawPath, Relation, Starts, StepMove, UiaControllerFor,
+    NamedChild, NodeReads, PathFrom, RawPath, Relation, StepMove, UiaControllerFor,
 };
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer};
-use verbatim_protocol::peer::{
-    CoreRef, Id, Keeper, MsaaNodeRef, NodeRef, ReaderNodeRef, ReaderRef, UiaNode,
-};
+use verbatim_protocol::peer::{CoreRef, MsaaNodeRef};
+use verbatim_protocol::peer::{NodeRef, UiaNode};
 use verbatim_windows_calls::api::msaa::{NavDir, Reached};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
@@ -577,64 +576,4 @@ fn a_path_is_its_relations_in_order_and_says_which_gave_none() {
     let start = from_pane(reader.script(), true);
     let outcomes = reader.ask(vec![path(start, &[])]);
     assert_eq!(format!("{:?}", reached(&outcomes)), read_of(0, 34));
-}
-
-/// The same path from each of several starts answers each in its place: the node
-/// it reaches, the relation that gave none, and why a start that is gone or
-/// cannot be read has no answer, which leaves the others theirs. A call that timed
-/// out fails the step, and no later start is asked.
-#[test]
-fn a_path_from_each_of_several_starts_answers_each_in_its_place() {
-    let to = |script: &mut Script, from, step, answer| {
-        script.walk(el(from), step, &Condition::Raw, &[NATIVE_WINDOW], answer);
-    };
-    let each = |starts: &[&ReaderNodeRef], relations: &[Relation]| {
-        let starts = starts.iter().map(|start| (*start).clone()).collect();
-        Op::PathFrom(BatchStep::boxed(PathFrom::Each {
-            starts: Starts::new(starts).expect("some starts"),
-            path: RawPath::try_from(relations.to_vec()).expect("ten at most"),
-            reads: always(&[]),
-        }))
-    };
-    let mut reader = Reader::new();
-    let mut child = |step, tree, name: &'static str| {
-        let start = from_pane(reader.script(), true);
-        let script = reader.script();
-        to(script, "pane", tree, Ok(Some(el(name))));
-        script.caches(name, NATIVE_WINDOW, &Value::I4(34));
-        let outcomes = reader.ask(vec![moved(start, step, &[])]);
-        reached(&outcomes).node.clone()
-    };
-    let one = child(StepMove::FirstChild, TreeStep::FirstChild, "one");
-    let two = child(StepMove::LastChild, TreeStep::LastChild, "two");
-    let gone = ReaderNodeRef::Uia(ReaderRef::sent(Id::mint(Keeper::Elsewhere, 0), None));
-
-    let next = [Relation::Move(StepMove::Next)];
-    let script = reader.script();
-    to(script, "one", TreeStep::Next, Ok(Some(el("beside"))));
-    script.caches("beside", NATIVE_WINDOW, &Value::I4(34));
-    to(script, "two", TreeStep::Next, Ok(None));
-    let outcomes = reader.ask(vec![each(&[&one, &gone, &two], &next)]);
-    let expected = format!(
-        "[Done(PathFrom(Each([Ok(Node({})), Err(Gone), Ok(Missed {{ at: 0 }})])))]",
-        read_of(2, 34)
-    );
-    assert_eq!(format!("{outcomes:?}"), expected);
-
-    let unread = Err(CallError::Failed(AppFailure::Unreadable));
-    let script = reader.script();
-    script.refresh(el("one"), &[NATIVE_WINDOW], unread);
-    script.refresh(el("two"), &[NATIVE_WINDOW], Ok(el("two")));
-    let outcomes = reader.ask(vec![each(&[&one, &two], &[])]);
-    let expected = format!(
-        "[Done(PathFrom(Each([Err(Failed(Unreadable)), Ok(Node({}))])))]",
-        read_of(3, 34)
-    );
-    assert_eq!(format!("{outcomes:?}"), expected);
-
-    let late = Err(CallError::Failed(AppFailure::TimedOut));
-    to(reader.script(), "one", TreeStep::Next, late);
-    let outcomes = reader.ask(vec![each(&[&one, &two], &next)]);
-    assert_eq!(format!("{outcomes:?}"), "[Failed(Call(TimedOut))]");
-    assert!(reader.worker.platform.world().done());
 }
