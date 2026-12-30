@@ -184,7 +184,7 @@ pub(crate) fn walk_step<N>(
     (window, top): (WindowHandle, WindowHandle),
     above: Above<N>,
 ) -> WalkStep<N> {
-    let process = match &above {
+    let (process, inside) = match above {
         // The top, or the desktop's own node, whose window no program
         // serves.
         Above::Node {
@@ -192,26 +192,23 @@ pub(crate) fn walk_step<N>(
             ..
         }
         | Above::Top => return WalkStep::End(ReaderCrossingWalkEnd::Exhausted),
-        Above::Node { process, .. }
-        | Above::Msaa { process, .. }
-        | Above::Plain { process, .. } => *process,
-        // The edge is below it.
-        Above::PastEdge(_) => from,
+        // The edge is below it, whichever program that is.
+        Above::PastEdge(node) => return WalkStep::Take(node),
+        Above::Node { node, process } => (process, WalkStep::Take(node)),
+        Above::Msaa { at, process } => (process, WalkStep::End(ReaderCrossingWalkEnd::Msaa(at))),
+        Above::Plain { at, process } => {
+            let end = ReaderCrossingWalkEnd::PlainFrom(at);
+            (process, WalkStep::End(end))
+        }
     };
-    if crosses(from, process) {
-        let end = if window == top {
-            ReaderCrossingWalkEnd::Exhausted
-        } else {
-            ReaderCrossingWalkEnd::ProcessBoundary
-        };
-        return WalkStep::End(end);
+    if !crosses(from, process) {
+        return inside;
     }
-    match above {
-        Above::Node { node, .. } | Above::PastEdge(node) => WalkStep::Take(node),
-        Above::Msaa { at, .. } => WalkStep::End(ReaderCrossingWalkEnd::Msaa(at)),
-        Above::Plain { at, .. } => WalkStep::End(ReaderCrossingWalkEnd::PlainFrom(at)),
-        Above::Top => WalkStep::End(ReaderCrossingWalkEnd::Exhausted),
-    }
+    WalkStep::End(if window == top {
+        ReaderCrossingWalkEnd::Exhausted
+    } else {
+        ReaderCrossingWalkEnd::ProcessBoundary
+    })
 }
 
 /// Where a walk ends whose step up from its last node failed with nothing to go

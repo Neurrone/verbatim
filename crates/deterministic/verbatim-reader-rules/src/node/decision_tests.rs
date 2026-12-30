@@ -334,6 +334,16 @@ fn a_walk_ends_at_the_edge_of_its_process() {
     assert_eq!(crossed, WalkStep::<&str>::End(WalkEnd::ProcessBoundary));
 }
 
+/// A walk past the edge takes the window it found there, whether or not the
+/// process that serves its start can be read.
+#[test]
+fn a_walk_past_the_edge_takes_the_window_above() {
+    for from in [NOTEPAD, ServedBy::Unreadable] {
+        let step = walk_step(from, (CHILD, TOP), Above::PastEdge("above"));
+        assert_eq!(step, WalkStep::Take("above"), "{from:?}");
+    }
+}
+
 /// Within its process, a walk ends at a hung window, which the chain
 /// goes on from by plain calls, as NVDA reads a hung window as a plain
 /// window (`nvda/source/NVDAObjects/window/__init__.py` 97 to 98), and

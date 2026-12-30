@@ -584,7 +584,10 @@ impl<P: Apis> Finder<'_, P> {
 
     /// The window above `window` when it is past the edge of the program `from`
     /// names, so that a step up from a window's own element, whose parent is that
-    /// window's, asks no other program for it.
+    /// window's, asks no other program for it. Its caller takes an element that
+    /// gives its node's window as its own to be that window's element: of two that
+    /// give one window, one under the other, the upper is not walked. A host that
+    /// hangs is not asked either.
     fn window_past(&mut self, from: ServedBy, window: WindowHandle) -> Read<Option<WindowHandle>> {
         let Some(parent) = self.platform.ancestor(window, Ancestor::Parent)? else {
             return Ok(None);
