@@ -714,6 +714,7 @@ mod tests {
             assert_eq!(gone, Acceptance::Accepted(Why::AnyWindow), "{event:?}");
         }
     }
+
     /// A module's `allow-any-source` lifts every test of where an event comes
     /// from; a rule matched for another action lifts none.
     #[test]
