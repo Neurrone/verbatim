@@ -37,7 +37,7 @@ Core holds every rule that decides what is spoken, written to read like NVDA's, 
 
 ### Properties, event kinds and requests
 
-- Properties and event kinds are each declared once, and extensions name entries of the same tables. A read names a set of properties fixed at compile time, from which the cached request and the remote program are built. Reason: a new property is one entry instead of a change to about twenty files, and the compiler checks that a rule uses only what its read asked for.
+- Properties and event kinds are each declared once, and extensions name entries of the same tables. A read names a set of properties fixed at compile time, or, for a question of the rules alone, one chosen as Core runs, since which facts a rule names is known only once its file is loaded; from the set the cached request and the remote program are built. Reason: a new property is one entry instead of a change to about twenty files, and the compiler checks that a rule uses only what its read asked for.
 - One request list is shared by Core's own features and the extension surface: properties, navigation, find a descendant by property, and text reads. Reason: a new command is then its gesture and its handler, and adds no kind of request.
 - A classic edit control's text is read by window messages in its outpost's worker, as NVDA's `EditTextInfo` reads a version 0 control, but a line's text by itself, with `EM_GETLINE`, where NVDA slices it from the whole text (Claude, 2026-12-19). Reason: offsets have one representation, in the process that reads them; what users hear matches NVDA, whose whole read only finds the line; and a caret pass takes the same time at any length of text ([classic edit text](../../explanation/design/classic-edit.md)).
 
