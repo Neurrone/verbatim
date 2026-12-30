@@ -20,12 +20,14 @@ use crate::machinery::what::{Unclassed, class_cached};
 /// `focus` in NVDA's order (`UIAHandler/__init__.py` 874 to 958), after the
 /// rules of `by`, those its listener judged it by, which judge its window too and
 /// may let it repeat (`shouldAllowDuplicateUIAFocusEvent`);
-/// `Err` is why nothing is queued.
+/// `Err` is why nothing is queued. What a rule did to let it in joins `did`, whatever
+/// comes of it.
 pub(super) fn judge(
     (last, focus): (&LastQueuedFocus, &Focus),
     tell: &UiaFocusTell,
     by: &Generation,
     background: Background,
+    did: &mut Vec<Decision>,
 ) -> Result<(QueuedFocus, CoreRef<Token>), Decision> {
     let Told::Element { token, .. } = &tell.element else {
         // A follow's focus, which only its watch takes.
@@ -37,10 +39,10 @@ pub(super) fn judge(
     if !native(tell, rules) {
         return Err(Decision::Refused(Refusal::NotNative));
     }
-    if !passed.may_repeat() && last.uia_repeat(tell, focus) {
-        return Err(Decision::Refused(Refusal::Repeat));
+    if last.uia_repeat(tell, focus) {
+        did.push(passed.repeats().ok_or(Decision::Refused(Refusal::Repeat))?);
     }
-    passed.accept(background)?;
+    did.extend(passed.accept(background)?);
     if event::unfocused(tell.checked.keyboard_focus.as_ref()) {
         return Err(Decision::Refused(Refusal::NoKeyboardFocus));
     }

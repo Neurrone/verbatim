@@ -20,7 +20,7 @@ use verbatim_rule_matcher::Happened;
 use verbatim_rule_types::{EventRule, ModuleName, ProgramName, Rule, UiaPlainKind};
 
 use super::acceptance::{
-    Acceptance, Background, Requested, WhyNot, accept_from_gone, should_accept,
+    Acceptance, Background, Requested, Why, WhyNot, accept_from_gone, should_accept,
 };
 use super::named::Named;
 use super::reducer::{Decision, Defect, Dropped, Refusal, RuleSaw, Ruled};
@@ -291,6 +291,7 @@ pub(in crate::machinery) struct RuleOn<'a> {
 #[derive(Debug)]
 pub(in crate::machinery) struct Passed<'a> {
     event: Arrived<'a>,
+    by: &'a Generation,
     matched: Matched<'a>,
 }
 
@@ -305,13 +306,17 @@ pub(in crate::machinery) fn rules<'a>(
         let rule = by.rule_on(rule, &event);
         return Err(Decision::ByRule(rule, Ruled::Refused(RuleSaw::Event)));
     }
-    Ok(Passed { event, matched })
+    Ok(Passed { event, by, matched })
 }
 
 impl Passed<'_> {
     /// Whether its window counts, with background progress bars reported as
-    /// `background` says; `Err` is why it does not.
-    pub(in crate::machinery) fn accept(&self, background: Background) -> Result<(), Decision> {
+    /// `background` says: `Ok` has what a rule did, where one made it count, and `Err`
+    /// is why it does not.
+    pub(in crate::machinery) fn accept(
+        &self,
+        background: Background,
+    ) -> Result<Option<Decision>, Decision> {
         let event = self.event.named();
         let judged = match self.event.0 {
             Of::WinEvent {
@@ -330,15 +335,23 @@ impl Passed<'_> {
             }
         };
         match judged {
-            Acceptance::Accepted(_) => Ok(()),
+            Acceptance::Accepted(Why::ByRule) => {
+                Ok(self.did(self.matched.allows_any_source, Ruled::AnySource))
+            }
+            Acceptance::Accepted(_) => Ok(None),
             Acceptance::Refused(WhyNot::WindowGone) => Err(Decision::Dropped(Dropped::WindowGone)),
             Acceptance::Refused(why) => Err(Decision::Refused(Refusal::Acceptance(why))),
         }
     }
 
-    /// Whether a rule lets it repeat the last focus.
-    pub(in crate::machinery) const fn may_repeat(&self) -> bool {
-        self.matched.allows_repeat.is_some()
+    /// What a rule that lets it repeat the last focus did, if one does.
+    pub(in crate::machinery) fn repeats(&self) -> Option<Decision> {
+        self.did(self.matched.allows_repeat, Ruled::Repeats)
+    }
+
+    /// That `rule`, if there is one, did `did` to it.
+    fn did(&self, rule: Option<RuleOn<'_>>, did: Ruled) -> Option<Decision> {
+        rule.map(|rule| Decision::ByRule(self.by.rule_on(rule, &self.event), did))
     }
 
     /// What it says came to the front, `None` for an event that is no foreground.
@@ -352,13 +365,13 @@ impl Passed<'_> {
 
 /// Judges a listener's UI Automation event other than a focus as it arrives, by
 /// the rules of `by` and by acceptance (`UIAHandler/__init__.py` 819 to 832). The
-/// listener's callback drops were made before it told. `Err` is why nothing is
-/// queued for it.
+/// listener's callback drops were made before it told. `Ok` has what a rule did to
+/// have it taken, and `Err` is why nothing is queued for it.
 pub(in crate::machinery) fn uia_event(
     tell: &UiaTell,
     by: &Generation,
     background: Background,
-) -> Result<(), Decision> {
+) -> Result<Option<Decision>, Decision> {
     let Some(arrived) = Arrived::uia(tell) else {
         return Err(Decision::Dropped(Dropped::ReaderBroke));
     };

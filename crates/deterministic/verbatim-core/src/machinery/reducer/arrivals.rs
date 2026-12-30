@@ -371,8 +371,11 @@ impl Shared {
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
                 let cause = self.told_cause(tell.stamp, check);
-                if let Err(why) = gate::uia_event(&tell, &rules, background) {
-                    return self.log_of(cause.trace(), why);
+                match gate::uia_event(&tell, &rules, background) {
+                    Ok(did) => did
+                        .into_iter()
+                        .for_each(|did| self.log_of(cause.trace(), did)),
+                    Err(why) => return self.log_of(cause.trace(), why),
                 }
                 let event = Event::listened(tell, rules);
                 let job = lists::Job::new(event.map(On::Element)).into();

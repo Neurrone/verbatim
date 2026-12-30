@@ -69,6 +69,13 @@ pub enum RuleSaw {
 pub enum Ruled {
     /// It refused an event, or the focus Core read for itself, by this.
     Refused(RuleSaw),
+    /// It had an event taken wherever it came from.
+    AnySource,
+    /// It let a focus repeat the last one.
+    Repeats,
+    /// It had a focus taken on a control that does not say it is focused, with no look at
+    /// what is above.
+    Trusted,
     /// It put the content of a window inside in a focus's place.
     InnerWindow,
     /// It left out this much of the announcement of a focus.
@@ -101,6 +108,9 @@ impl std::fmt::Display for Ruled {
             }
             Self::Refused(RuleSaw::Event) => "refused by its event",
             Self::Refused(RuleSaw::Object) => "refused by its object",
+            Self::AnySource => "taken from any source",
+            Self::Repeats => "allowed to repeat",
+            Self::Trusted => "trusted as focused",
             Self::InnerWindow => "inner window",
             Self::LeftOut(Silence::Everywhere) => "left out of announcement",
             Self::LeftOut(Silence::InSpeech) => "left out of speech",
@@ -332,6 +342,9 @@ impl Decision {
             Self::ByRule(
                 _,
                 Ruled::Refused(_)
+                | Ruled::AnySource
+                | Ruled::Repeats
+                | Ruled::Trusted
                 | Ruled::InnerWindow
                 | Ruled::LeftOut(_)
                 | Ruled::Redirected(Redirection::Went),

@@ -40,7 +40,7 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::gate::{NearWindow, RuleOn};
 use crate::machinery::object::Control;
 use crate::machinery::queue::last_focus::ReadObject;
-use crate::machinery::reducer::{ByRule, Decision};
+use crate::machinery::reducer::{ByRule, Decision, Ruled};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::Silence;
 use crate::objects::behaviours::UiaFacts;
@@ -367,14 +367,24 @@ impl<'a, N> Unrefused<'a, N> {
         self.0.rounds.is_below_focused
     }
 
-    /// Whether a rule takes the focus with no test of its focused state.
+    /// Whether a rule takes the focus with no test of its focused state, with the line
+    /// that says so.
     pub(in crate::machinery) async fn trusted(&mut self, cx: &mut Cx) -> Result<bool, Left> {
-        Ok(self.0.rounds.matching(cx, Wanted::Trust).await?.is_some())
+        self.lets(cx, Wanted::Trust, Ruled::Trusted).await
     }
 
-    /// Whether a rule lets the focus repeat the last one.
+    /// Whether a rule lets the focus repeat the last one, with the line that says so.
     pub(in crate::machinery) async fn lets_repeat(&mut self, cx: &mut Cx) -> Result<bool, Left> {
-        Ok(self.0.rounds.matching(cx, Wanted::Repeat).await?.is_some())
+        self.lets(cx, Wanted::Repeat, Ruled::Repeats).await
+    }
+
+    /// Whether one of the rules `wanted` matches, with the line that it did `did`.
+    async fn lets(&mut self, cx: &mut Cx, wanted: Wanted, did: Ruled) -> Result<bool, Left> {
+        let Some(by) = self.0.rounds.matching(cx, wanted).await? else {
+            return Ok(false);
+        };
+        cx.note(Decision::ByRule(by, did));
+        Ok(true)
     }
 }
 

@@ -462,7 +462,12 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
     }
     let background = cx.with(false, |shared| background(&shared.core));
     match passed.accept(background) {
-        Ok(()) => true,
+        Ok(did) => {
+            if let Some(did) = did {
+                cx.with(false, |shared| shared.log_of(heard.cause().trace(), did));
+            }
+            true
+        }
         Err(why) => fate(why),
     }
 }

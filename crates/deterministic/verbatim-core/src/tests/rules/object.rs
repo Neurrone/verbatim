@@ -13,6 +13,10 @@ const OBJECT: MsaaIds = msaa::client(3);
 /// What Core does once it takes that focus, and the lines of one that a rule refused.
 pub(super) const TAKEN: [&str; 1] = [msaa::MSAA_READ];
 pub(super) const REFUSED: [&str; 1] = ["by test refused: refused by its object"];
+/// The line of one that a rule took with no look at what is above it.
+pub(super) const TRUSTED: [&str; 1] = ["by test trust-focusd: trusted as focused"];
+/// The line of one that a rule let repeat.
+const REPEATED: &str = "by test allow-repeatd: allowed to repeat";
 
 /// The rules of the application on an MSAA focus, each what it does to one that its
 /// match says, with the rig's own on windows.
@@ -114,7 +118,14 @@ fn a_rule_asks_of_the_object_only_while_it_is_possible() {
 #[test]
 fn a_trusted_focus_needs_no_focused_state() {
     let trust = ("trust-focus", "role = \"document\"");
-    assert_eq!(tried(&[trust], Role::Document, false).1, TAKEN);
+    let (mut rig, did) = tried(&[trust], Role::Document, false);
+    assert_eq!(
+        (did, rig.decided()),
+        (
+            TAKEN.map(str::to_owned).to_vec(),
+            TRUSTED.map(str::to_owned).to_vec()
+        )
+    );
     assert_eq!(tried(&[trust], Role::Button, false).1, ["ask 40 Ancestors"]);
     let refuse = ("refuse", "in-current-focus-window = true");
     let (mut rig, did) = tried(&[trust, refuse], Role::Document, false);
@@ -370,8 +381,9 @@ fn a_focus_that_a_rule_lets_repeat_is_said_again() {
     let taken = || (TAKEN.map(str::to_owned).to_vec(), said());
     let other = ("allow-repeat", "role = \"document\"\nfocus-inside = true");
     for ids in [msaa::client(0), OBJECT] {
-        let (_, all) = thrice(ids, &[("allow-repeat", "role = \"button\"")]);
+        let (mut rig, all) = thrice(ids, &[("allow-repeat", "role = \"button\"")]);
         assert_eq!(all, [taken(), taken(), taken()], "{ids:?}");
+        assert_eq!(rig.decided(), [REPEATED, REPEATED], "{ids:?}");
         let (mut rig, without) = thrice(ids, &[]);
         assert_eq!(rig.decided(), ["repeat", "repeat"], "{ids:?}");
         assert_eq!(without[0], taken(), "{ids:?}");
@@ -388,7 +400,7 @@ fn a_focus_that_a_rule_lets_repeat_is_said_again() {
 fn a_rule_that_lets_a_focus_repeat_is_asked_of_a_repeat_alone() {
     let let_in = ("allow-repeat", "role = \"button\"\nfocus-inside = true");
     for ids in [msaa::client(0), OBJECT] {
-        for (inside, lines) in [(true, &[][..]), (false, &["repeat"])] {
+        for (inside, lines) in [(true, [REPEATED]), (false, ["repeat"])] {
             let mut rig = Rig::listening_with(&[APP]);
             let rules = begin_module(&mut rig, of_focus(&[let_in]));
             let button = (Role::Button, true);
@@ -422,13 +434,17 @@ fn the_focus_read_after_a_menu_may_repeat_by_a_rule() {
     assert_eq!(startup::answered(&mut rig, program), ["ask 40 Read"]);
     let read = of_app(msaa::candidate(21, msaa::client(0), true));
     assert_eq!(msaa::answers(&mut rig, vec![Done::Read(read)]), TAKEN);
+    assert_eq!(rig.decided(), [REPEATED]);
 }
 
 /// A UI Automation focus on the element that has it is a repeat, unless a rule lets
 /// it in by what the event brings.
 #[test]
 fn a_ui_automation_focus_may_repeat_by_a_rule() {
-    for (class, lines) in [("RAIL_WINDOW", &[][..]), ("Grid", &["refused Repeat"])] {
+    for (is_let_in, class, line) in [
+        (true, "RAIL_WINDOW", REPEATED),
+        (false, "Grid", "refused Repeat"),
+    ] {
         let mut rig = Rig::listening_with(&[APP]);
         inputs::first(&mut rig);
         let on = format!(
@@ -442,8 +458,8 @@ fn a_ui_automation_focus_may_repeat_by_a_rule() {
         checked.kept = [(fixtures::sent(1, 1), Ok(true))].into_iter().collect();
         let tell = Box::new(inputs::focus_tell(1, 1, Some(checked)));
         let did = rig.tells(FromListener::Event { rules, tell }).all();
-        assert_eq!(did.is_empty(), !lines.is_empty(), "{class} {did:?}");
-        assert_eq!(rig.decided(), lines, "{class}");
+        assert_eq!(!did.is_empty(), is_let_in, "{class} {did:?}");
+        assert_eq!(rig.decided(), [line], "{class}");
     }
 }
 

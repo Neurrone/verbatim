@@ -664,7 +664,8 @@ fn what_comes_after_is_judged_on_the_field() {
         if again {
             assert_eq!(did, [msaa::MSAA_READ]);
             assert_eq!(said_as(&mut rig, field()), said);
-            assert_eq!(rig.decided(), [SWAPS]);
+            let repeated = "by test allow-repeatd: allowed to repeat";
+            assert_eq!(rig.decided(), [SWAPS, repeated]);
         } else {
             assert_eq!(did, [""; 0]);
             assert_eq!(rig.decided(), [SWAPS, "repeat"]);

@@ -305,7 +305,8 @@ fn a_rule_takes_an_event_from_any_source() {
         let ruled = |rules: &[(&str, &str)], applications: &str| {
             decided(ruled(applications, rules, Origin::Installed), tell())
         };
-        assert_eq!(ruled(&[(ALLOW, &allowed)], "\"any\""), [""; 0], "{kind}");
+        let taken = ["by test allow-any-sourced: taken from any source"];
+        assert_eq!(ruled(&[(ALLOW, &allowed)], "\"any\""), taken, "{kind}");
         for other in [
             on(kind, "window-class = \"List\""),
             on("live-region-change", matched),

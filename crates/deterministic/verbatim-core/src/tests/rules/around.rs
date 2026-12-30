@@ -3,7 +3,7 @@
 
 use super::super::inputs::NodeRead;
 use super::super::{APP, inputs, msaa};
-use super::object::{REFUSED, TAKEN, tried};
+use super::object::{REFUSED, TAKEN, TRUSTED, tried};
 use super::*;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::StepOutcome;
@@ -178,7 +178,7 @@ fn a_page_is_judged_by_another_programs_window_above_it() {
     let unfocused: &[&str] = &["refused NotFocused"];
     for (says_focused, above, end, lines) in [
         (true, in_box(), top, &REFUSED[..]),
-        (false, in_results(), top, &[]),
+        (false, in_results(), top, &TRUSTED),
         (true, vec![input(&[])], failed, &[]),
         (false, vec![input(&[])], failed, unfocused),
         (true, Vec::new(), top, &[]),
@@ -193,7 +193,8 @@ fn a_page_is_judged_by_another_programs_window_above_it() {
         let past = ["number: 30 ", "up: ParentPastEdge,", "Some(Steps(99))"];
         asks_of(&rig.steps_asked[0], &past);
         let did = msaa::answers(&mut rig, vec![inputs::walk(above, end)]).all();
-        let taken = if lines.is_empty() { &TAKEN[..] } else { &[] };
+        let is_taken = lines.is_empty() || lines == TRUSTED;
+        let taken = if is_taken { &TAKEN[..] } else { &[] };
         assert_eq!(did, taken, "{case}");
         assert_eq!(rig.decided(), lines, "{case}");
     }

@@ -385,7 +385,12 @@ impl Shared {
         joining: Joining,
         cause: Cause,
     ) -> Result<(), Decision> {
-        let job = LastQueuedFocus::join(&mut self.core, joining).inspect_err(|why| {
+        let mut did = Vec::new();
+        let joined = LastQueuedFocus::join(&mut self.core, joining, &mut did);
+        for did in did {
+            self.log_of(cause.trace(), did);
+        }
+        let job = joined.inspect_err(|why| {
             self.core.queue.last_focus.not_joined(why);
             // The committed focus may be told again as its program answers.
             if matches!(why, Decision::Refused(Refusal::Repeat)) {
@@ -412,10 +417,11 @@ impl Shared {
 
 impl LastQueuedFocus {
     /// Makes the focus of `joining` the last queued focus of `core`, if what
-    /// `core` holds now allows it, and gives its job; or says why not.
+    /// `core` holds now allows it, and gives its job; or says why not. What a rule did
+    /// to let it in joins `did`.
     /// Private to this file, so that only [`Shared::join_focus`], which
     /// queues the job, writes a focus.
-    fn join(core: &mut Core, joining: Joining) -> Result<Job, Decision> {
+    fn join(core: &mut Core, joining: Joining, did: &mut Vec<Decision>) -> Result<Job, Decision> {
         let last = &core.queue.last_focus;
         let (instance, queued, job) = match joining {
             Joining::Arrived {
@@ -424,7 +430,7 @@ impl LastQueuedFocus {
                 background,
             } => {
                 let (queued, token) =
-                    arrival::judge((last, &core.focus), &tell, &rules, background)?;
+                    arrival::judge((last, &core.focus), &tell, &rules, background, did)?;
                 let instance = core.focus.new_instance();
                 (
                     instance,
