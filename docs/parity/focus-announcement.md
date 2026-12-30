@@ -120,6 +120,16 @@ What users hear: in Word's spelling window NVDA says the field's own name, and V
 
 **Approved** (Dickson, 2026-12-30).
 
+### A list inside an Office dialog whose focused item has the number of the dialog's own
+
+When an item of Office's old dialogs reports the focus and the window inside is a list with a focused item, NVDA goes on to that item and refuses it, and the list's own event says it. It goes on only if the item's number in the list differs from the number of the event's child (`IAccessibleHandler/__init__.py` 743 to 760). That test is there for a list that reports its own items, and here it compares numbers of two different windows.
+
+Verbatim refuses the focus whatever the numbers are.
+
+What users hear: where the two numbers happen to be the same, NVDA says the list and then its item, and Verbatim the item alone. No such case has been seen, since Office is not installed where this was written.
+
+**Pending** (Claude, 2026-12-30).
+
 ### The focused cell of Microsoft Management Console's disk view
 
 NVDA moves the focus from the table to its first selected cell (`appModules/mmc.py` 16 to 22, 60 to 62).
