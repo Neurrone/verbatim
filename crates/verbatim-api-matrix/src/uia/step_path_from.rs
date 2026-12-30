@@ -3,10 +3,11 @@
 
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::Op;
-use verbatim_protocol::peer::walk::StepMove;
+use verbatim_protocol::peer::walk::{NamedChild, Relation, StepMove};
 
 use crate::common::{
-    Api, Child, MockApp, Reached, after_gone, answer, hung, path, path_name, text,
+    Api, Child, MockApp, Reached, after_gone, answer, answer_alone, hung, path, path_name, path_of,
+    text, window,
 };
 
 /// The path of `moves` from a node, reading the name of the one it reaches.
@@ -32,6 +33,35 @@ fn value() {
     ] {
         let reached = answer(&app, Child::Notes, along(moves));
         assert_eq!(path_name(&reached), name, "{moves:?}");
+    }
+    drop(app);
+    named_children();
+}
+
+/// The child an element names as selected: the first of two, the only one, whose
+/// own parent is that list, and none of a list with none selected. An element
+/// names no focused child.
+fn named_children() {
+    use NamedChild::{Focused, Selected};
+    use StepMove::{LastChild, Parent, Previous};
+    let app = MockApp::start_chosen(Api::Uia);
+    let (last, before, named) = (
+        Relation::Move(LastChild),
+        Relation::Move(Previous),
+        Relation::Names(Selected),
+    );
+    for (relations, name) in [
+        (vec![last, named], Ok(text("Five"))),
+        (vec![last, before, named], Ok(text("Four"))),
+        (
+            vec![last, before, named, Relation::Move(Parent)],
+            Ok(text("Single")),
+        ),
+        (vec![last, before, before, named], Err(3)),
+        (vec![last, Relation::Names(Focused)], Err(1)),
+    ] {
+        let step = path_of(window(&app), relations.clone(), &[PropertyId::Name]);
+        assert_eq!(path_name(&answer_alone(step)), name, "{relations:?}");
     }
 }
 

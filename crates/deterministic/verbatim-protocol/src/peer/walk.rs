@@ -104,16 +104,18 @@ pub enum StepMove {
     LastChild,
 }
 
-/// A child an MSAA object names when asked, NVDA's `activeChild`: what it
-/// answers, which some controls get wrong, so whether it is a child of the
-/// object that says so of itself is for the asker to check.
+/// A child an object names when asked, NVDA's `activeChild` for an MSAA one:
+/// what it answers, which some controls get wrong, so whether it is a child of
+/// the object that says so of itself is for the asker to check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NamedChild {
     /// The one with the focus, by `accFocus`
-    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1744 to 1756).
+    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1744 to 1756); not
+    /// there for an element, which has no property that names it.
     Focused,
     /// The first one selected, by `accSelection`
-    /// (`nvda/source/NVDAObjects/IAccessible/hh.py` 31 to 43).
+    /// (`nvda/source/NVDAObjects/IAccessible/hh.py` 31 to 43), or for an element by
+    /// its selection pattern's selected elements, which Core asks for nowhere yet.
     Selected,
 }
 
@@ -122,8 +124,7 @@ pub enum NamedChild {
 pub enum Relation {
     /// One of the five that have a simple form.
     Move(StepMove),
-    /// The child an MSAA object names; not there for an element, which is
-    /// not asked.
+    /// The child an object names.
     Names(NamedChild),
 }
 

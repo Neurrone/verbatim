@@ -5,7 +5,7 @@ use super::{along, always, at, moved, read_of};
 use crate::platform::{Ancestor, Condition, Step};
 use crate::platform::{CallError, GoneBy, Stepped, Value};
 use crate::scripted::{Script, el};
-use crate::values::uia::NATIVE_WINDOW;
+use crate::values::uia::{NATIVE_WINDOW, SELECTED_ITEMS};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::PropertyId;
@@ -434,6 +434,43 @@ fn a_child_an_object_names_is_reached_as_it_names_it() {
         script.object_ids(el("item"), held(4));
     });
     assert_eq!(simple, None);
+}
+
+/// The child an element names as selected is the first its selection gives, read
+/// in the API of its window as any relation is; one with none selected, or whose
+/// selection or first selected element cannot be read, names none. An element
+/// names no focused child and is not asked for one.
+#[test]
+fn a_child_an_element_names_as_selected_is_its_selections_first() {
+    let named = |which, steps: &dyn Fn(&mut Script)| {
+        let mut reader = Reader::new();
+        let start = from_pane(reader.script(), true);
+        steps(reader.script());
+        let outcomes = reader.ask(vec![along(start, Relation::Names(which), &[])]);
+        assert!(reader.worker.platform.world().done());
+        format!("{outcomes:?}")
+    };
+    let selected = |answer: Result<Vec<_>, CallError>, first: Option<Result<_, CallError>>| {
+        named(NamedChild::Selected, &|script| {
+            script.elements(el("pane"), SELECTED_ITEMS, answer.clone());
+            if let Some(first) = first {
+                let given = first.is_ok();
+                script.refresh(el("two"), &[NATIVE_WINDOW], first);
+                if given {
+                    script.caches("two", NATIVE_WINDOW, &Value::I4(34));
+                }
+            }
+        })
+    };
+    let missed = "[Done(PathFrom(Missed { at: 0 }))]";
+    let some = || Ok(["two", "three"].map(el).to_vec());
+    let unread = || CallError::Failed(AppFailure::Unreadable);
+    let node = format!("[Done(PathFrom(Node({})))]", read_of(0, 34));
+    assert_eq!(selected(some(), Some(Ok(el("two")))), node);
+    assert_eq!(selected(Ok(Vec::new()), None), missed);
+    assert_eq!(selected(Err(unread()), None), missed);
+    assert_eq!(selected(some(), Some(Err(unread()))), missed);
+    assert_eq!(named(NamedChild::Focused, &|_| {}), missed);
 }
 
 /// Scripts Notepad's pane, window 34's element, `first` of the answer to

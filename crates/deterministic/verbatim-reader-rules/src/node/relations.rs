@@ -53,9 +53,20 @@ impl<P: Apis> Finder<'_, P> {
         let Some(to) = to else {
             return Ok(None);
         };
-        // A sibling or child that is its own window's root changes API as
-        // the parent does: NVDA's `correctAPIForRelation`
-        // (`NVDAObjects/UIA/__init__.py` 2130 to 2134, on 2156 to 2233).
+        self.element_crossed(node, to, crossing, cache)
+    }
+
+    /// `to`, an element a relation of `node` gave, in the API of its window: a
+    /// sibling or child that is its own window's root changes API as the parent
+    /// does, NVDA's `correctAPIForRelation` (`NVDAObjects/UIA/__init__.py` 2130 to
+    /// 2134, on 2156 to 2233).
+    fn element_crossed(
+        &mut self,
+        node: &Node<P>,
+        to: P::Element,
+        crossing: &mut Crossing<'_, P>,
+        cache: &[UiaPropertyId],
+    ) -> Call<Option<Relative<P>>> {
         match own_window(self.platform.api(), &to)? {
             Some(window) if window != node.window.handle => {
                 let reached = Some(Object::Uia(to));
@@ -156,8 +167,9 @@ impl<P: Apis> Finder<'_, P> {
     }
 
     /// The child `node`'s object names as `which`, in the API of its window:
-    /// `None` when it names none or itself, for a simple child, which has none,
-    /// and for an element, which is not asked.
+    /// `None` when it names none, for an MSAA object that names itself, for a
+    /// simple child, which has none, and for the focused one of an element, which
+    /// has no property that names it.
     pub(crate) fn named(
         &mut self,
         node: &Node<P>,
@@ -166,7 +178,12 @@ impl<P: Apis> Finder<'_, P> {
         cache: &[UiaPropertyId],
     ) -> Call<Option<Relative<P>>> {
         let object = match node.object() {
-            Object::Uia(_) => return Ok(None),
+            Object::Uia(element) => {
+                return match which {
+                    NamedChild::Focused => Ok(None),
+                    NamedChild::Selected => self.first_selected(node, element, crossing, cache),
+                };
+            }
             Object::Msaa(object) => object,
         };
         if self.platform.object_ids(object)?.held_child != CHILDID_SELF {
@@ -177,6 +194,25 @@ impl<P: Apis> Finder<'_, P> {
         };
         let window = self.platform.object_window(&child)?;
         self.crossed(node, (child, window), crossing, cache)
+    }
+
+    /// The first element `node`'s names as selected in it, by UI Automation's
+    /// selection pattern, as NVDA takes a combo box's value from the first of
+    /// `GetCurrentSelection` (`NVDAObjects/UIA/__init__.py` 2762 to 2766). One call
+    /// gives them all, and only the first is fetched.
+    fn first_selected(
+        &mut self,
+        node: &Node<P>,
+        element: &P::Element,
+        crossing: &mut Crossing<'_, P>,
+        cache: &[UiaPropertyId],
+    ) -> Call<Option<Relative<P>>> {
+        let selected = self.platform.elements(element, uia::SELECTED_ITEMS)?;
+        let Some(first) = selected.into_iter().next() else {
+            return Ok(None);
+        };
+        let first = self.platform.refresh(&first, cache)?;
+        self.element_crossed(node, first, crossing, cache)
     }
 
     /// `reached`, an object in `window` that a relation of `node`'s object
