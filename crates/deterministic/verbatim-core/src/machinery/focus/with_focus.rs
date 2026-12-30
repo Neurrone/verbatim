@@ -89,9 +89,9 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
         }
     };
     let rule = match &served {
-        Served::Api(Backend::Msaa, _) => {
+        Served::Api(Backend::Msaa, facts) => {
             let rules = in_force(&cx);
-            let mut rounds = Rounds::of(&cx, &rules, served.tried(&object), &object);
+            let mut rounds = Rounds::of(&cx, &rules, tried(Backend::Msaa, facts, &object), &object);
             if let Some(rule) = rounds.refused(&mut cx).await {
                 cx.note(rule);
                 not_queued(&mut cx, Decision::Refused(Refusal::RuleByObject));
@@ -180,8 +180,15 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
                 return;
             }
             let rules = in_force(cx);
-            let mut rounds = Rounds::of(cx, &rules, served.tried(&object), &object);
-            let refused = rounds.refused_at_all(cx).await;
+            let refused = match &served {
+                Served::Api(api, facts) => {
+                    let tried = tried(*api, facts, &object);
+                    let mut rounds = Rounds::of(cx, &rules, tried, &object);
+                    rounds.refused_at_all(cx).await
+                }
+                // No event could name it, so no rule is tried on it.
+                Served::Plain => None,
+            };
             // A focus told during the rules' request is newer too.
             if cx.queued(Jobs::focus_waits) {
                 cx.note(Decision::Skipped);
@@ -255,29 +262,26 @@ enum Served {
     Plain,
 }
 
-impl Served {
-    /// `object`, read so, as the rules on a focus try it: by its own ids, and by
-    /// the facts of the window with the focus only if it is in that one.
-    fn tried<'a>(&'a self, object: &'a Found<CandidateRead>) -> Tried<'a> {
-        let window = match self {
-            Self::Api(_, facts) if facts.window.handle == object.window.handle => {
-                InWindow::Of(facts)
-            }
-            Self::Api(..) | Self::Plain => InWindow::NotFound,
-        };
-        let happened = match self {
-            Self::Api(Backend::Uia, _) => Some(Happened::Uia(UiaPlainKind::Focus)),
-            Self::Api(Backend::Msaa, _) => {
-                let ids = object.identity.as_ref().and_then(Identity::event_ids);
-                Some(msaa_found(MsaaKind::Focus, ids))
-            }
-            Self::Plain => None,
-        };
-        Tried {
-            happened,
-            window,
-            program: object.window.program.name(),
+/// `object`, read through `api` in the window with the focus, whose facts are `facts`,
+/// as the rules on a focus try it: by its own ids, and by those facts only if it is in
+/// that window.
+fn tried<'a>(api: Backend, facts: &'a WindowFacts, object: &'a Found<CandidateRead>) -> Tried<'a> {
+    let window = if facts.window.handle == object.window.handle {
+        InWindow::Of(facts)
+    } else {
+        InWindow::NotFound
+    };
+    let happened = match api {
+        Backend::Uia => Happened::Uia(UiaPlainKind::Focus),
+        Backend::Msaa => {
+            let ids = object.identity.as_ref().and_then(Identity::event_ids);
+            msaa_found(MsaaKind::Focus, ids)
         }
+    };
+    Tried {
+        happened,
+        window,
+        program: object.window.program.name(),
     }
 }
 

@@ -18,8 +18,7 @@ use verbatim_rule_matcher::{
 };
 use verbatim_rule_types::{
     Behaviour, ControlFlag, ControlType, Event, EventAction, EventFactName, EventRule, FocusAction,
-    FocusEvent, FocusKind, MsaaKind, Origin, Pattern, ProgramName, Relative, ToldBy, UiaKind,
-    window_facts,
+    FocusKind, MsaaKind, Origin, Pattern, ProgramName, Relative, ToldBy, UiaKind, window_facts,
 };
 
 use super::Generation;
@@ -171,19 +170,29 @@ const fn source(used: Used, at: Moment) -> Source {
 pub(super) const fn is_of_outpost(event: Event) -> bool {
     matches!(
         event,
-        Event::Uia(UiaKind::NameChange | UiaKind::StateChange | UiaKind::DescriptionChange)
+        Event::Uia(
+            UiaKind::NameChange
+                | UiaKind::ValueChange
+                | UiaKind::StateChange
+                | UiaKind::DescriptionChange
+        )
     )
 }
 
-/// Whether a rule may wait for this event's turn: a change that is said of the focus
-/// and its ancestors alone, for which Core reads the control.
-// TODO(port): a change of value, which a progress bar anywhere sounds, and one of a
-// live region, with the events' own reads of a control outside the focus ancestry.
+/// Whether a rule may wait for this event's turn: a change that Core acts on, of the
+/// focus and its ancestors alone.
+// TODO(port): a progress bar's value elsewhere, with its sound (`progress_bar.rs`), and
+// a live region's change: each with Core's read of a control outside the focus ancestry.
 const fn has_turn(event: Event) -> bool {
     is_of_outpost(event)
         || matches!(
             event,
-            Event::Msaa(MsaaKind::NameChange | MsaaKind::StateChange | MsaaKind::DescriptionChange)
+            Event::Msaa(
+                MsaaKind::NameChange
+                    | MsaaKind::ValueChange
+                    | MsaaKind::StateChange
+                    | MsaaKind::DescriptionChange
+            )
         )
 }
 
@@ -270,17 +279,14 @@ const fn hears(event: Event) -> bool {
             | UiaKind::WindowOpen
             | UiaKind::ToolTipOpen
             | UiaKind::NameChange
+            | UiaKind::ValueChange
             | UiaKind::StateChange
             | UiaKind::DescriptionChange,
         ) => true,
         // A destroy is told with no class of its window, and Core drops each.
         Event::Msaa(MsaaKind::Destroy)
         // Of these Core judges no refusal yet.
-        | Event::Uia(
-            UiaKind::ValueChange
-            | UiaKind::ItemStatusChange
-            | UiaKind::TextChange,
-        ) => false,
+        | Event::Uia(UiaKind::ItemStatusChange | UiaKind::TextChange) => false,
     }
 }
 
@@ -381,27 +387,36 @@ pub(super) const fn on_focus_read(action: &EventAction) -> Option<EventWord> {
     }
 }
 
-/// Whether a rule on an event such as `happened` waits for the event's object to be read. Judged
-/// before, what it asks of the object would be unreadable, so that a `not` around
-/// it would match.
-pub(super) fn waits_for_object(rule: &EventRule, happened: &Happened) -> bool {
-    match happened.event().focus() {
-        Some(FocusEvent {
-            backend: Backend::Msaa,
-            kind,
-        }) => rule.moments().contains(&Moment::FocusRead(kind)),
-        Some(_) | None => false,
-    }
+/// When Core judges a rule on an event. Judged at another moment, what it asks could be
+/// unread, so that a `not` around it would match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum JudgedAt {
+    /// As the event reaches Core, which has read nothing for it.
+    Arrival,
+    /// Once the object of a focus, a foreground or a menu start is read.
+    ObjectRead,
+    /// At the turn of a change: by more than the event carries, or by anything where an
+    /// outpost told it, which passes no gate as it arrives.
+    Turn,
 }
 
-/// Whether a rule on an event such as `happened`, a change of a control that Core
-/// has read, is judged at its turn: one that asks more than the event carries, or
-/// any where an outpost told it.
-pub(super) fn waits_for_turn(rule: &EventRule, happened: &Happened) -> bool {
+/// When `rule` is judged on `happened`, `None` for a rule on other events.
+pub(super) fn judged_at(rule: &EventRule, happened: &Happened) -> Option<JudgedAt> {
     let event = happened.event();
-    has_turn(event)
-        && rule.action.events().contains(&event)
-        && (is_of_outpost(event) || rule.moments().contains(&Moment::Turn(event)))
+    if !rule.action.events().contains(&event) {
+        return None;
+    }
+    if is_of_outpost(event) {
+        return Some(JudgedAt::Turn);
+    }
+    let mut moments = rule.moments().into_iter();
+    match moments.find(|moment| moment.event() == Some(event))? {
+        Moment::Arrived(_) => Some(JudgedAt::Arrival),
+        Moment::FocusRead(_) => Some(JudgedAt::ObjectRead),
+        Moment::Turn(_) => Some(JudgedAt::Turn),
+        // The listener's, and those of the rules on windows and controls.
+        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => None,
+    }
 }
 
 /// The questions that a row of [`window_facts`] of the window itself asks.
@@ -464,8 +479,7 @@ impl Generation {
                 continue;
             };
             let rule = &on.rule.rule;
-            let is_of = rule.action.events().contains(&happened.event());
-            if !is_of || waits_for_object(rule, happened) {
+            if judged_at(rule, happened) != Some(JudgedAt::Arrival) {
                 continue;
             }
             // Each round answers all that was asked, so the rule ends.

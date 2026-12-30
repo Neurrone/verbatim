@@ -2,20 +2,24 @@
 //! (`features/editable_text/selection.rs`), by the sequences of typing over
 //! it, selecting on and leaving that a caret event can meet.
 
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{
-    KeySeq, NewSelection, Order, SelectedText, SelectionChange, SelectionDifference,
+    KeySeq, NewSelection, Order, Role, SelectedText, SelectionChange, SelectionDifference,
 };
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
-use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, UiaEvent, fixtures};
+use verbatim_protocol::peer::{
+    EventKind, FromListener, Outcome, PropertyReads, RequestNumber, UiaEvent, fixtures,
+};
 
 use super::APP;
 use super::caret::{classic_edit, edit_field};
 use super::drain::carets::caret_drained;
 use super::drain::{accepts, reads, win};
-use super::inputs::{answered, focuses};
+use super::inputs::{addressed, answered, focuses, has};
 use super::keys::{deferred, held_by_the_hook};
-use super::msaa::client;
+use super::msaa::{client, provider};
 use super::rig::{Did, Rig};
+use super::rules::begin_with;
 use super::settings::caret;
 use crate::commands::{Refused, Resolved};
 use crate::machinery::keys::RELEASE_AFTER;
@@ -212,6 +216,42 @@ fn a_value_change_waiting_is_counted_once() {
             answers(&mut rig, extended(now)),
             ["say Selected(Character(\"a\"))"]
         );
+    }
+}
+
+/// A value change that a rule refuses is no change of the text, so the words stay
+/// those of what was selected: as Eclipse tells one when its selection alone changed.
+/// An edit field's value is not read, so the rule is judged with no read before it.
+#[test]
+fn a_refused_value_change_leaves_the_words_as_they_are() {
+    for (role, refused) in [(Role::EditableText, true), (Role::Button, false)] {
+        let mut rig = classic_edit(false);
+        let rules = begin_with(
+            &mut rig,
+            "backend = \"msaa\"\n[event-rules.match]\nkind = \"value-change\"\n\
+             window-class = \"Edit\"\nrole = \"editable-text\"",
+        );
+        let tell = Box::new(win(EventKind::ValueChange, client(0)));
+        rig.tells(FromListener::Event { rules, tell }).nothing();
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+        // The rules began anew, so the window's own reader is chosen anew.
+        assert_eq!(accepts(&mut rig, &[9]), ["ask 40 Read"]);
+        let now = rig.now.0;
+        assert_eq!(provider(&mut rig, false, now), ["ask 40 Read"]);
+        let role = PropertyReads(vec![has(PropertyId::Role, PropertyValue::Role(role))]);
+        let read = addressed(fixtures::node_read(20, 9, role), client(0));
+        answers(&mut rig, vec![StepOutcome::Done(Done::Read(read))]).nothing();
+        let by: &[&str] = &["by test refused Word(Refuse)", "refused RuleByObject"];
+        assert_eq!(rig.decided(), if refused { by } else { &[] });
+        in_edit(&mut rig);
+        let did = answers(&mut rig, extended(NewSelection::NotAsked)).all();
+        let said = if refused {
+            "say Selected(Character(\"a\"))"
+        } else {
+            // General words, which name the whole of the selection.
+            READ
+        };
+        assert_eq!(did, [said]);
     }
 }
 

@@ -1,9 +1,9 @@
 //! The refusals of a change that wait for its turn.
 
-use super::super::APP;
 use super::super::inputs::{self, answers, first, identified};
+use super::super::{APP, classic, drain, msaa};
 use super::*;
-use crate::features::{NameRead, StatesRead};
+use crate::features::{NameRead, StatesRead, ValueRead};
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
@@ -168,4 +168,173 @@ fn a_change_whose_question_has_no_answer_is_said() {
     let did = rig.answer(APP, Outcome::NotThere).all();
     assert_eq!(did, ["say new"]);
     assert_eq!(rig.decided(), ["rules unjudged NotThere"]);
+}
+
+/// A change of the value of the focus, control 1's, is refused as a change of its
+/// name is, by what the event carries or by another control.
+#[test]
+fn a_change_of_an_elements_value_is_refused() {
+    for (test, asks, refused) in [
+        ("", false, true),
+        ("parent.automation-id = \"list\"", true, true),
+        ("parent.automation-id = \"other\"", true, false),
+    ] {
+        let (mut rig, watch) = focused(&format!(
+            "kind = \"value-change\"\nuia-class-name = \"Key\"\n{test}"
+        ));
+        let value = PropertyValue::Text("5".to_owned());
+        let read = answers::<ValueRead>([inputs::has(PropertyId::Value, value)]);
+        let mut did = changed(&mut rig, watch, PropertyId::Value, read);
+        if asks {
+            assert_eq!(did, [STEP], "{test}");
+            did = rig
+                .answer(APP, inputs::answered([there("list", test)]))
+                .all();
+        }
+        let said: &[&str] = if refused { &[] } else { &["say 5"] };
+        assert_eq!(did, said, "{test}");
+        assert_eq!(rig.decided(), if refused { &REFUSED[..] } else { &[] });
+    }
+}
+
+/// What Core does once an MSAA change of `kind` of the client object of window 9, of
+/// the class `Edit`, was told by a listener that has `rules`, and its window read.
+fn msaa_changed(rig: &mut Rig, rules: RulesGeneration, kind: EventKind) -> Vec<String> {
+    let tell = Box::new(win(kind, msaa::client(0)));
+    rig.tells(FromListener::Event { rules, tell }).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [drain::reads(&[9])]);
+    // The rules began anew, so the window's own reader is chosen anew.
+    assert_eq!(drain::accepts(rig, &[9]), [READ]);
+    let now = rig.now.0;
+    msaa::provider(rig, false, now).all()
+}
+
+/// An MSAA change of value, told by the listener, waits for its turn where a rule
+/// names what the event does not carry, all of which one request asks: here the role
+/// and the states, denied beside whether it is the window's content, which its ids
+/// tell. A rule that the event rules out asks nothing.
+#[test]
+fn an_msaa_change_of_value_is_refused_by_a_read_of_its_control() {
+    let field = [State::Focusable];
+    let link = [State::Focusable, State::ReadOnly, State::Linked];
+    for (class, content, read, refused) in [
+        ("Edit", false, Some((Role::Button, &field[..])), true),
+        ("Edit", false, Some((Role::Button, &link[..])), false),
+        ("Edit", false, Some((Role::Link, &field[..])), false),
+        ("Edit", false, None, false),
+        ("Edit", true, None, false),
+        ("Other", false, None, false),
+    ] {
+        let of = format!("{class} {content} {read:?}");
+        let mut rig = classic::item("Button", Role::Button);
+        // The focus is its window's content, so the rule denies that it is not.
+        let matched = format!(
+            "backend = \"msaa\"\n[event-rules.match]\nkind = \"value-change\"\n\
+             window-class = \"{class}\"\nrole = \"button\"\nstates = \"focusable\"\n\
+             not.any-of = [\n  {{ states.all-of = [\"read-only\", \"linked\"] }},\n  \
+             {{ is-window-content = {content} }},\n]"
+        );
+        let rules = begin_with(&mut rig, &matched);
+        rig.decided();
+        assert_eq!(
+            msaa_changed(&mut rig, rules, EventKind::ValueChange),
+            [READ]
+        );
+        let value = |value| {
+            let value = PropertyValue::Text(value);
+            let read = answers::<ValueRead>([inputs::has(PropertyId::Value, value)]);
+            let read = fixtures::node_read(20, msaa::WINDOW, read);
+            Done::Read(inputs::addressed(read, msaa::client(0)))
+        };
+        let mut did = msaa::answers(&mut rig, vec![value("5".to_owned())]).all();
+        if class == "Edit" && !content {
+            assert_eq!(did, [READ], "{of} {:?}", rig.read);
+            let set = rig.read.clone().expect("a read");
+            assert!(set.contains("Role") && set.contains("States"), "{set}");
+            did = if let Some((role, states)) = read {
+                let read = PropertyReads(vec![
+                    inputs::has(PropertyId::Role, PropertyValue::Role(role)),
+                    inputs::has(
+                        PropertyId::States,
+                        PropertyValue::States(states.iter().copied().collect()),
+                    ),
+                ]);
+                let read = fixtures::node_read(20, msaa::WINDOW, read);
+                let read = inputs::addressed(read, msaa::client(0));
+                msaa::answers(&mut rig, vec![Done::Read(read)])
+            } else {
+                rig.answer(APP, Outcome::NotThere)
+            }
+            .all();
+        }
+        let said: &[&str] = if refused { &[] } else { &["say 5"] };
+        assert_eq!(did, said, "{of}");
+        let is_lost = class == "Edit" && !content && read.is_none();
+        let decided: &[&str] = match (refused, is_lost) {
+            (true, _) => &REFUSED,
+            (false, true) => &["rules unjudged NotThere"],
+            (false, false) => &[],
+        };
+        assert_eq!(rig.decided(), decided, "{of}");
+    }
+}
+
+/// An MSAA change of states waits for its turn, where its own read tells them: judged
+/// as it arrives, with none read, a rule that denies one would refuse every change.
+#[test]
+fn an_msaa_change_of_states_is_judged_by_its_own_read() {
+    for (states, refused) in [
+        (&[State::Focused, State::Pressed][..], false),
+        (&[State::Pressed], true),
+    ] {
+        let mut rig = classic::item("Button", Role::Button);
+        let matched = "backend = \"msaa\"\n[event-rules.match]\nkind = \"state-change\"\n\
+             window-class = \"Edit\"\nnot.states = \"focused\"";
+        let rules = begin_with(&mut rig, matched);
+        rig.decided();
+        assert_eq!(
+            msaa_changed(&mut rig, rules, EventKind::StateChange),
+            [READ]
+        );
+        let did = classic::now_with(&mut rig, states).all();
+        assert_eq!(did.is_empty(), refused, "{did:?}");
+        assert_eq!(rig.decided(), if refused { &REFUSED[..] } else { &[] });
+    }
+}
+
+/// Core says and sounds nothing for a progress bar outside the focus, so a rule on its
+/// value asks nothing. Once it is sounded, the rule is to be judged first.
+#[test]
+fn a_progress_bar_elsewhere_costs_a_rule_nothing() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let rules = begin_with(
+        &mut rig,
+        "backend = \"msaa\"\n[event-rules.match]\nkind = \"value-change\"\n\
+         window-class = \"Edit\"\nrole = \"progress-bar\"",
+    );
+    assert_eq!(
+        msaa_changed(&mut rig, rules, EventKind::ValueChange),
+        [""; 0]
+    );
+    assert!(rig.idle());
+}
+
+/// A focus told while the question is out waits for its answer: the change of the one
+/// it leaves is refused, or said, before the new focus is read.
+#[test]
+fn a_focus_told_as_a_change_is_judged_waits_for_it() {
+    for (id, refused) in [("list", true), ("other", false)] {
+        let test = "parent.automation-id = \"list\"";
+        let (mut rig, did) = renamed(&format!(
+            "kind = \"name-change\"\nuia-class-name = \"Key\"\n{test}"
+        ));
+        assert_eq!(did, [STEP]);
+        let did = inputs::focuses(&mut rig, 5, 1).all();
+        assert_eq!(did, [""; 0], "{id}");
+        let did = rig.answer(APP, inputs::answered([there(id, test)])).all();
+        let read = "ask Listener Read Ancestors";
+        let did_then: &[&str] = if refused { &[read] } else { &["say new", read] };
+        assert_eq!(did, did_then);
+        assert_eq!(rig.decided(), if refused { &REFUSED[..] } else { &[] });
+    }
 }

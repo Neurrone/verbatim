@@ -353,6 +353,15 @@ pub enum Start {
     Control,
 }
 
+/// An event that is read as it runs.
+#[derive(Clone, Copy)]
+enum Nested<'a> {
+    /// Core made it, about this control, and it starts there.
+    Made(&'a On, Start),
+    /// A reader told it, so it starts at its top, and a rule may refuse it.
+    Told(&'a Event<On>),
+}
+
 /// What an entry came to, as the log has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -392,7 +401,8 @@ impl Cx {
     /// and a committed [`Cx::focus_now`]. Its own `Stop` ends only it.
     pub async fn run_control_handlers<E: Runnable>(&mut self, on: &On) -> Result<(), Ended> {
         let inside = self.descend()?;
-        self.nested::<E>((on, None), Start::Control, inside).await
+        self.nested::<E>(Nested::Made(on, Start::Control), inside)
+            .await
     }
 
     /// Runs the event of kind `E` about `on` from the top of its list, hooks
@@ -406,7 +416,7 @@ impl Cx {
     /// (`eventHandler.py` 357 to 359).
     pub async fn run_event<E: Runnable>(&mut self, on: &On) -> Result<(), Ended> {
         let inside = self.descend()?;
-        match self.nested::<E>((on, None), Start::Top, inside).await {
+        match self.nested::<E>(Nested::Made(on, Start::Top), inside).await {
             Err(Ended::GaveUp(_)) => Ok(()),
             ran => ran,
         }
@@ -431,14 +441,17 @@ impl Cx {
     }
 
     /// Runs an event nested in the one running, one level deeper already,
-    /// inside the event `inside`. One that a reader `told` ends once it is read if a
+    /// inside the event `inside`. One that a reader told ends once it is read if a
     /// rule refuses it, and nothing of its list runs.
     async fn nested<E: Runnable>(
         &mut self,
-        (on, told): (&On, Option<&Event<On>>),
-        start: Start,
+        nested: Nested<'_>,
         inside: Option<u32>,
     ) -> Result<(), Ended> {
+        let (on, start) = match nested {
+            Nested::Made(on, start) => (on, start),
+            Nested::Told(event) => (event.object(), Start::Top),
+        };
         let event = self.nesting.number();
         self.log(Decision::Runs {
             event,
@@ -448,19 +461,12 @@ impl Cx {
             start,
         });
         let ran = match E::make(self, on).await {
-            Ok((behaviours, mut data)) => {
-                let refused = match told {
-                    Some(told) => {
-                        // No behaviour corrects the states, so these are as read.
-                        let states = (E::KIND == Named::Change(ChangedProperty::States))
-                            .then(|| data.presented_mut().map(|presented| presented.states()));
-                        Rounds::refused_change(self, told, states.flatten()).await
-                    }
-                    None => None,
+            Ok((behaviours, data)) => {
+                let is_refused = match nested {
+                    Nested::Made(..) => false,
+                    Nested::Told(event) => self.refuses(event).await,
                 };
-                if let Some(by) = refused {
-                    self.note(by);
-                    self.note(Decision::Refused(Refusal::RuleByObject));
+                if is_refused {
                     Ok(())
                 } else {
                     run(self, on, data, behaviours, start, event).await
@@ -473,6 +479,17 @@ impl Cx {
         };
         self.leave();
         ran
+    }
+
+    /// Whether a rule refuses the change `event` that a reader told, with the lines that
+    /// say so.
+    async fn refuses(&mut self, event: &Event<On>) -> bool {
+        let Some(by) = Rounds::refused_change(self, event).await else {
+            return false;
+        };
+        self.note(by);
+        self.note(Decision::Refused(Refusal::RuleByObject));
+        true
     }
 
     /// Comes back out one level; the list that ran restored the event
@@ -779,13 +796,21 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
     }
 }
 
-/// The change that `event` tells of a control of the focus ancestry, which is
-/// read now, as NVDA reads it when it handles the event, whichever API told it:
-/// a UI Automation property's change names the property alone, and NVDA uses
-/// the value that arrives with it for nothing (`UIAHandler/__init__.py` 973).
-/// `None` for any other event, and for a change of the value of an edit field,
-/// whose handler says nothing of it (`editable_text::value_change`).
-fn read_now(cx: &Cx, event: &Event<On>) -> Option<ChangedProperty> {
+/// How Core takes a change of a control of the focus ancestry.
+enum Taken {
+    /// One whose property is read now, as NVDA reads it when it handles the event,
+    /// whichever API told it: a UI Automation property's change names the property
+    /// alone, and NVDA uses the value that arrives with it for nothing
+    /// (`UIAHandler/__init__.py` 973).
+    Read(ChangedProperty),
+    /// One of an edit field's value, which its handler takes as a change of the text
+    /// and does not read (`editable_text::value_change`).
+    AsText,
+}
+
+/// How Core takes the change that `event` tells of a control of the focus ancestry,
+/// `None` for any other event.
+fn read_now(cx: &Cx, event: &Event<On>) -> Option<Taken> {
     let (Said::Win(_) | Said::Uia(UiaEvent::PropertyChanged(_))) = event.said() else {
         return None;
     };
@@ -794,7 +819,11 @@ fn read_now(cx: &Cx, event: &Event<On>) -> Option<ChangedProperty> {
     };
     let kept = kept_behaviours(cx, Some(event.object().ancestry_entry()?))?.known()?;
     let is_text = changed == ChangedProperty::Value && kept.has(Is::EditableText);
-    (!is_text).then_some(changed)
+    Some(if is_text {
+        Taken::AsText
+    } else {
+        Taken::Read(changed)
+    })
 }
 
 /// A told event: its data made at its turn, then its list from the top. A
@@ -802,13 +831,19 @@ fn read_now(cx: &Cx, event: &Event<On>) -> Option<ChangedProperty> {
 async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
     #[cfg(any(test, feature = "sim"))]
     features::probe::took(&mut cx, &event);
-    if let Some(changed) = read_now(&cx, &event) {
-        return match changed {
-            ChangedProperty::States => changed_as::<StateChange>(&mut cx, &event).await,
-            ChangedProperty::Name => changed_as::<NameChange>(&mut cx, &event).await,
-            ChangedProperty::Value => changed_as::<ValueChange>(&mut cx, &event).await,
-            ChangedProperty::Description => changed_as::<DescriptionChange>(&mut cx, &event).await,
-        };
+    match read_now(&cx, &event) {
+        Some(Taken::Read(changed)) => {
+            return match changed {
+                ChangedProperty::States => changed_as::<StateChange>(&mut cx, &event).await,
+                ChangedProperty::Name => changed_as::<NameChange>(&mut cx, &event).await,
+                ChangedProperty::Value => changed_as::<ValueChange>(&mut cx, &event).await,
+                ChangedProperty::Description => {
+                    changed_as::<DescriptionChange>(&mut cx, &event).await
+                }
+            };
+        }
+        Some(Taken::AsText) if cx.refuses(&event).await => return Ok(()),
+        Some(Taken::AsText) | None => {}
     }
     match what::told(&mut cx, &event).await {
         Ok(()) | Err(Ended::GaveUp(_) | Ended::Refocused(_)) => Ok(()),
@@ -819,10 +854,7 @@ async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
 /// a rule refuses it.
 async fn changed_as<E: Runnable>(cx: &mut Cx, event: &Event<On>) -> Result<(), GaveUp> {
     let ran = match cx.descend() {
-        Ok(inside) => {
-            let on = (event.object(), Some(event));
-            cx.nested::<E>(on, Start::Top, inside).await
-        }
+        Ok(inside) => cx.nested::<E>(Nested::Told(event), inside).await,
         Err(why) => Err(why),
     };
     match ran {

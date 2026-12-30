@@ -103,7 +103,7 @@ pub(in crate::machinery) async fn candidate(
         return Candidate::Refused(Refusal::NotMenu);
     }
     let tried = Tried {
-        happened: Some(msaa(tests.kind(), ids.object, ids.child)),
+        happened: msaa(tests.kind(), ids.object, ids.child),
         window: InWindow::Of(window),
         program: about.program_name(),
     };

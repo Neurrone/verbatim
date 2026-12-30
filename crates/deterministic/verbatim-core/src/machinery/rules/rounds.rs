@@ -28,20 +28,19 @@ use verbatim_rule_matcher::{
     Question, Questions, Table, Told,
 };
 use verbatim_rule_types::{
-    ControlFlag, ControlType, FocusFlag, ModuleName, MsaaKind, Origin, ProgramName, Property,
-    RuleId, Text, window_facts,
+    ControlFlag, ControlType, EarlyRefusal, FocusFlag, ForPrograms, MsaaKind, Origin, ProgramName,
+    Property, Text, window_facts,
 };
 
 use super::Generation;
 use super::request::{Answered, Asked, Learned, Told as Learnt, is_focused, property};
-use super::source::{
-    further, is_of_outpost, of_window, on_focus_read, waits_for_object, waits_for_turn,
-};
+use super::source::{JudgedAt, further, is_of_outpost, judged_at, of_window, on_focus_read};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::gate::{InWindow, RuleOn};
+use crate::machinery::named::{ChangedProperty, Named};
 use crate::machinery::reducer::Decision;
 use crate::machinery::thing::Thing;
 use crate::machinery::what::On;
@@ -50,9 +49,8 @@ use crate::machinery::what::On;
 #[derive(Clone, Debug)]
 pub(in crate::machinery) struct Tried<'a> {
     /// What the rules know of the event, or would have known of the focus Core
-    /// read for itself; `None` for an object that no event could name, on which no
-    /// rule is tried.
-    pub(in crate::machinery) happened: Option<Happened>,
+    /// read for itself.
+    pub(in crate::machinery) happened: Happened,
     /// Its window, whose facts are asked of the object where they are not here.
     pub(in crate::machinery) window: InWindow<'a>,
     /// The program its window is of.
@@ -89,15 +87,22 @@ enum Asking {
     Failed,
 }
 
-/// Which rules on an event are tried.
-#[derive(Clone, Copy, Debug)]
-enum Which {
-    /// Those that waited for its object, the others being judged as it arrived.
-    Waiting,
-    /// All of them, of a focus that no event told.
-    All,
-    /// Those of a change that were not judged as it arrived.
-    AtTurn,
+/// What the control was known by before any rule asked.
+#[derive(Debug)]
+enum Brought<'a> {
+    /// The object of a focus, a foreground or a menu start: its window, `None` where its
+    /// one read gave none.
+    Object(Option<RawWindow>),
+    /// The control of a change: what its event carried.
+    Change(&'a Cached),
+}
+
+/// A rule tried, with what it does.
+enum Trying<'a> {
+    /// One that Core judges.
+    Core(RuleOn<'a>, EventWord),
+    /// A refusal in the listener's form.
+    Listener(ForPrograms<EarlyRefusal>),
 }
 
 /// The rules on one focus, foreground, menu start or change, once its object is read. What
@@ -106,10 +111,7 @@ enum Which {
 pub(in crate::machinery) struct Rounds<'a> {
     by: &'a Generation,
     tried: Tried<'a>,
-    /// What a change brought of its element, `None` for one that brought nothing.
-    cached: Option<&'a Cached>,
-    /// The window of the object, as its one read gave it.
-    raw: Option<RawWindow>,
+    brought: Brought<'a>,
     table: Table<Option<Identity>, IdentityKey>,
     own: ControlNumber,
     asking: Asking,
@@ -133,14 +135,11 @@ impl<'a> Rounds<'a> {
         object: &Found<CandidateRead>,
     ) -> Self {
         let node = Some(object.node.clone());
-        let mut rounds = Self::on(
-            cx,
-            by,
-            tried,
-            (object.identity.clone(), &object.window, node),
-        );
-        let (own, read) = (rounds.own, &object.read);
-        rounds.raw = read.raw_window().or_empty().cloned();
+        let read = &object.read;
+        let brought = Brought::Object(read.raw_window().or_empty().cloned());
+        let about = (object.identity.clone(), &object.window, node);
+        let mut rounds = Self::on(cx, by, (tried, brought), about);
+        let own = rounds.own;
         rounds.tell_kind(
             read.role().or_empty().copied(),
             read.states().or_empty().copied(),
@@ -158,24 +157,26 @@ impl<'a> Rounds<'a> {
     }
 
     /// The line that names the rule which refuses `event`, a change of a control of
-    /// the focus ancestry that Core has just read: with `states`, if it was read for
-    /// them. What the event brought answers first, so a rule that this rules out asks
-    /// nothing; while one is possible, each of its steps to another control is one
-    /// request more.
+    /// the focus ancestry, once Core has made the read that it makes for one. What the
+    /// event brought answers first, so a rule that this rules out asks nothing; while
+    /// one is possible, its facts of the control are one request more, and each of its
+    /// steps to another control is one.
     pub(in crate::machinery) async fn refused_change(
         cx: &mut Cx,
         event: &'a Event<On>,
-        states: Option<StateSet>,
     ) -> Option<Decision> {
         let at = event.object().ancestry_entry()?;
-        let (identity, own_window, role, node) = cx.with(false, |shared| {
+        let (identity, own_window, kind, node) = cx.with(false, |shared| {
             let focus = &shared.core.focus;
             let control = focus.entry(&at)?.control();
             let node = focus.node_at(&at)?.if_found();
             Some((
                 control.identity.clone(),
                 control.window().clone(),
-                control.read.role().or_empty().copied(),
+                (
+                    control.read.role().or_empty().copied(),
+                    control.read.states().or_empty().copied(),
+                ),
                 node.map(|node| node.node().clone()),
             ))
         })?;
@@ -186,24 +187,33 @@ impl<'a> Rounds<'a> {
             Err(NoAnswer::Defect) => return None,
         };
         let tried = Tried {
-            happened: Some(changed(event, identity.as_ref())?),
+            happened: changed(event, identity.as_ref())?,
             window,
             program: own_window.program.name(),
         };
-        let mut rounds = Rounds::on(cx, event.generation(), tried, (identity, &own_window, node));
-        rounds.cached = Some(event.cached());
-        if states.is_some() {
+        let brought = Brought::Change(event.cached());
+        let about = (identity, &own_window, node);
+        let mut rounds = Rounds::on(cx, event.generation(), (tried, brought), about);
+        // Core has just read both for a change of the states, and neither for another.
+        if event.named() == Named::Change(ChangedProperty::States) {
+            let (role, states) = kind;
             rounds.tell_kind(role, states);
         }
-        rounds.matching(cx, EventWord::Refuse, Which::AtTurn).await
+        let mut rules = if is_of_outpost(rounds.tried.happened.event()) {
+            rounds.of_listener()
+        } else {
+            Vec::new()
+        };
+        rules.extend(rounds.of_core(EventWord::Refuse, |at| at == Some(JudgedAt::Turn)));
+        rounds.matching(cx, rules).await
     }
 
-    /// The same on a control of this identity, window and node, of which nothing is
+    /// The rules on a control of this identity, window and node, of which nothing is
     /// told yet but whether it is the committed focus.
     fn on(
         cx: &Cx,
         by: &'a Generation,
-        tried: Tried<'a>,
+        (tried, brought): (Tried<'a>, Brought<'a>),
         (identity, own_window, own_node): (Option<Identity>, &NodeWindow, Option<NodeRef>),
     ) -> Self {
         let (is_focus, in_its_window, held) = cx.with(false, |shared| {
@@ -241,8 +251,7 @@ impl<'a> Rounds<'a> {
         let mut rounds = Self {
             by,
             tried,
-            cached: None,
-            raw: None,
+            brought,
             table,
             own,
             asking: own_node.clone().map_or(Asking::Failed, |own| Asking::Of {
@@ -279,13 +288,16 @@ impl<'a> Rounds<'a> {
 
     /// The line that names the rule which waited for the object and refuses it.
     pub(in crate::machinery) async fn refused(&mut self, cx: &mut Cx) -> Option<Decision> {
-        self.matching(cx, EventWord::Refuse, Which::Waiting).await
+        let rules = self.waiting(EventWord::Refuse);
+        self.matching(cx, rules).await
     }
 
     /// The same of any rule that refuses such a focus, the listener's and those
     /// judged as an event arrives among them.
     pub(in crate::machinery) async fn refused_at_all(&mut self, cx: &mut Cx) -> Option<Decision> {
-        self.matching(cx, EventWord::Refuse, Which::All).await
+        let mut rules = self.of_listener();
+        rules.extend(self.of_core(EventWord::Refuse, |_| true));
+        self.matching(cx, rules).await
     }
 
     /// The line that names the rule which puts the content of a window inside in the
@@ -300,39 +312,46 @@ impl<'a> Rounds<'a> {
 
     /// Whether a rule takes the focus with no test of its focused state.
     pub(in crate::machinery) async fn trusted(&mut self, cx: &mut Cx) -> bool {
-        let rule = self.matching(cx, EventWord::TrustFocus, Which::Waiting);
-        rule.await.is_some()
+        let rules = self.waiting(EventWord::TrustFocus);
+        self.matching(cx, rules).await.is_some()
     }
 
     /// Whether a rule lets the focus repeat the last one.
     pub(in crate::machinery) async fn lets_repeat(&mut self, cx: &mut Cx) -> bool {
-        let rule = self.matching(cx, EventWord::AllowRepeat, Which::Waiting);
-        rule.await.is_some()
+        let rules = self.waiting(EventWord::AllowRepeat);
+        self.matching(cx, rules).await.is_some()
     }
 
-    /// The line that names the first of those rules that does `does` and matches.
-    /// Each turn answers all that the rules still possible asked, so it ends.
-    async fn matching(&mut self, cx: &mut Cx, does: EventWord, which: Which) -> Option<Decision> {
-        let happened = self.tried.happened.clone()?;
+    /// Core's rules that do `does` and waited for the object.
+    fn waiting(&self, does: EventWord) -> Vec<Trying<'a>> {
+        self.of_core(does, |at| at == Some(JudgedAt::ObjectRead))
+    }
+
+    /// Core's rules that do `does`, of those `is_tried` takes by when each is judged.
+    fn of_core(
+        &self,
+        does: EventWord,
+        is_tried: impl Fn(Option<JudgedAt>) -> bool,
+    ) -> Vec<Trying<'a>> {
         let rules = self.by.event_rules(self.tried.program);
-        let rules: Vec<RuleOn<'a>> = rules
+        rules
             .filter(|on| on_focus_read(&on.rule.rule.action) == Some(does))
-            .filter(|on| match which {
-                Which::Waiting => waits_for_object(&on.rule.rule, &happened),
-                Which::AtTurn => waits_for_turn(&on.rule.rule, &happened),
-                Which::All => true,
-            })
-            .collect();
-        let early = match which {
-            Which::Waiting => Vec::new(),
-            Which::AtTurn if !is_of_outpost(happened.event()) => Vec::new(),
-            Which::AtTurn | Which::All => self.by.each(|module| &module.refusals),
-        };
-        let early: Vec<_> = early
-            .iter()
-            .filter(|each| each.programs.include(self.tried.program))
-            .map(|each| &each.rule)
-            .collect();
+            .filter(|on| is_tried(judged_at(&on.rule.rule, &self.tried.happened)))
+            .map(|on| Trying::Core(on, does))
+            .collect()
+    }
+
+    /// The refusals that the listener judges, of the events it hears.
+    fn of_listener(&self) -> Vec<Trying<'a>> {
+        let program = self.tried.program;
+        let rules = self.by.each(|module| &module.refusals).into_iter();
+        let rules = rules.filter(move |each| each.programs.include(program));
+        rules.map(Trying::Listener).collect()
+    }
+
+    /// The line that names the first of `rules` that matches.
+    /// Each turn answers all that the rules still possible asked, so it ends.
+    async fn matching(&mut self, cx: &mut Cx, rules: Vec<Trying<'a>>) -> Option<Decision> {
         loop {
             // Every module that loads yet is built in.
             let judge = Judge::new(&self.table, Origin::BuiltIn);
@@ -343,22 +362,28 @@ impl<'a> Rounds<'a> {
                     None => asked,
                 });
             };
-            for rule in &early {
-                match judge.early(self.own, &rule.rule, &happened) {
-                    Outcome::Matched(()) => return Some(by_rule(&rule.module, &rule.id, does)),
-                    Outcome::Not | Outcome::OverLimit => {}
-                    Outcome::Open(asked) => add(asked),
-                }
-            }
-            for on in &rules {
-                match judge.event(self.own, &on.rule.rule, &happened) {
-                    Outcome::Matched(_) => return Some(by_rule(on.module, &on.rule.id, does)),
+            for rule in &rules {
+                let judged = match rule {
+                    Trying::Core(on, _) => {
+                        match judge.event(self.own, &on.rule.rule, &self.tried.happened) {
+                            Outcome::Matched(_) => Outcome::Matched(()),
+                            Outcome::Not => Outcome::Not,
+                            Outcome::OverLimit => Outcome::OverLimit,
+                            Outcome::Open(asked) => Outcome::Open(asked),
+                        }
+                    }
+                    Trying::Listener(each) => {
+                        judge.early(self.own, &each.rule.rule, &self.tried.happened)
+                    }
+                };
+                match judged {
+                    Outcome::Matched(()) => return Some(rule.line()),
                     Outcome::Not | Outcome::OverLimit => {}
                     Outcome::Open(asked) => add(asked),
                 }
             }
             let asked = open?;
-            if self.tell_window(&asked, &happened) {
+            if self.tell_window(&asked) {
                 continue;
             }
             self.ask(cx, &asked).await?;
@@ -369,18 +394,22 @@ impl<'a> Rounds<'a> {
 
     /// Answers what is asked of the object's window from its facts, or from what
     /// its one read gave of it, and says whether that was anything.
-    fn tell_window(&mut self, asked: &Questions, happened: &Happened) -> bool {
+    fn tell_window(&mut self, asked: &Questions) -> bool {
         let mut is_told = false;
         for question in asked.iter() {
             let Question::Fact(of, ask) = question else {
                 continue;
             };
             let window = (self.tried.window, self.tried.program);
+            let (cached, raw) = match &self.brought {
+                Brought::Object(raw) => (None, raw.as_ref()),
+                Brought::Change(cached) => (Some(*cached), None),
+            };
             if of == self.own
                 && let Some(told) = self
                     .by
-                    .brought(window, self.cached, happened, ask)
-                    .or_else(|| self.of_raw(self.raw.as_ref()?, ask))
+                    .brought(window, cached, &self.tried.happened, ask)
+                    .or_else(|| self.of_raw(raw?, ask))
             {
                 self.table.tell(of, told);
                 is_told = true;
@@ -601,10 +630,17 @@ fn changed(event: &Event<On>, identity: Option<&Identity>) -> Option<Happened> {
     }))
 }
 
-fn by_rule(module: &ModuleName, rule: &RuleId, does: EventWord) -> Decision {
-    Decision::ByRule {
-        module: module.clone(),
-        rule: rule.clone(),
-        does: OnEvent::Word(does),
+impl Trying<'_> {
+    /// The line that names it.
+    fn line(&self) -> Decision {
+        let (module, rule, does) = match self {
+            Self::Core(on, does) => (on.module, &on.rule.id, *does),
+            Self::Listener(each) => (&each.rule.module, &each.rule.id, EventWord::Refuse),
+        };
+        Decision::ByRule {
+            module: module.clone(),
+            rule: rule.clone(),
+            does: OnEvent::Word(does),
+        }
     }
 }
