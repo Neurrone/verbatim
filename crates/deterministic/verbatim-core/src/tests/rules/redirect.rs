@@ -186,6 +186,44 @@ fn a_silence_of_the_control_that_gets_a_windows_focus_names_the_windows_event() 
     }
 }
 
+/// Whether the element that gets a window's or a menu's focus is what fills a window is
+/// asked of it, by whether it has a window of its own.
+#[test]
+fn an_element_that_gets_a_windows_focus_is_asked_whether_it_fills_a_window() {
+    for (kind, role) in [
+        (EventKind::Foreground, Role::List),
+        (EventKind::MenuStart, Role::Menu),
+    ] {
+        for own_window in [None, Some(PropertyValue::Window(WindowHandle::of::<9>()))] {
+            let next = ("redirect-focus next", "role = [\"list\", \"menu\"]");
+            let content = "role = \"list-item\"\nis-window-content = true";
+            let (mut rig, _) = moves(kind, role, &[next, ("silent", content)]);
+            let there = path(Some(inputs::as_found(inputs::control(30, 9))));
+            let did = rig.answer(APP, inputs::answered([there])).all();
+            assert_eq!(did, READ_TARGET, "{kind:?}");
+            let item = PropertyValue::Role(Role::ListItem);
+            let item = telling(of_app(inputs::control(30, 9)), PropertyId::Role, item);
+            let read = inputs::committed_read(called(item, "Red"));
+            let above = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+            let read = [read, above].map(StepOutcome::Done);
+            let did = rig.answer(APP, inputs::answered(read)).all();
+            assert_eq!(did, ["ask 40 Read"], "{kind:?}");
+            assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
+            let told = PropertyRead {
+                id: PropertyId::NativeWindow,
+                value: Ok(own_window.clone()),
+            };
+            let told = fixtures::node_read(30, 9, PropertyReads(vec![told]));
+            let told = StepOutcome::Done(Done::Read(told));
+            let did = rig.answer(APP, inputs::answered([told])).all().concat();
+            let is_said = did.contains("say Red");
+            assert_eq!(is_said, own_window.is_none(), "{kind:?}: {did}");
+            let logged = rig.decided().concat();
+            assert_eq!(logged.contains("by test silentd"), !is_said, "{logged}");
+        }
+    }
+}
+
 /// The focus stays where there is no such control, where whether there is one could not be
 /// read, where it answers no more, and where it is in another program or in one not known.
 /// The log says why a control that the rule found did not get it.

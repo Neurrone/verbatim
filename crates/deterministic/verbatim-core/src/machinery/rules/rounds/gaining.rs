@@ -78,8 +78,10 @@ impl<'a> Rounds<'a> {
             (NodeApi::Window, _) => return None,
             (NodeApi::Uia, FocusKind::Focus) => Happened::Uia(UiaPlainKind::Focus),
             // An element has the others only from an MSAA object that gave it its focus.
-            (NodeApi::Uia, FocusKind::Foreground | FocusKind::MenuStart)
-            | (NodeApi::Msaa | NodeApi::Ia2, _) => {
+            (NodeApi::Uia, FocusKind::Foreground | FocusKind::MenuStart) => {
+                Happened::MsaaToElement(msaa_kind(kind))
+            }
+            (NodeApi::Msaa | NodeApi::Ia2, _) => {
                 let ids = focus.identity.as_ref().and_then(Identity::event_ids);
                 msaa_found(msaa_kind(kind), ids)
             }

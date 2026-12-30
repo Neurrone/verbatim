@@ -674,8 +674,10 @@ impl Generation {
                         ..
                     } => *object_id == objid::CLIENT && *child_id == CHILDID_SELF,
                     Happened::MsaaUnnamed(_) => false,
-                    // It has a window of its own.
-                    Happened::Uia(_)
+                    // It has a window of its own, which only an event of the
+                    // element itself brings.
+                    Happened::MsaaToElement(_)
+                    | Happened::Uia(_)
                     | Happened::UiaChange(_)
                     | Happened::UiaStatesChange
                     | Happened::UiaNotification { .. } => {

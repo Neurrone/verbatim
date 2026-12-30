@@ -19,6 +19,9 @@ pub enum Happened {
     /// The same of an object that Core found itself and that no ids name: it passes
     /// no test of them, and fills no window.
     MsaaUnnamed(MsaaKind),
+    /// One of MSAA's whose focus a rule gave to an element of UI Automation: it passes
+    /// no test of ids, and whether the element fills a window is asked of that one.
+    MsaaToElement(MsaaKind),
     /// One of UI Automation's that carries nothing more.
     Uia(UiaPlainKind),
     /// UI Automation's change of this property, which says its kind.
@@ -38,7 +41,9 @@ impl Happened {
     #[must_use]
     pub const fn event(&self) -> Event {
         match self {
-            Self::Msaa { kind, .. } | Self::MsaaUnnamed(kind) => Event::Msaa(*kind),
+            Self::Msaa { kind, .. } | Self::MsaaUnnamed(kind) | Self::MsaaToElement(kind) => {
+                Event::Msaa(*kind)
+            }
             Self::Uia(kind) => Event::Uia(kind.kind()),
             Self::UiaChange(property) => Event::Uia(property.change()),
             Self::UiaStatesChange => Event::Uia(UiaKind::StateChange),
@@ -55,6 +60,7 @@ impl Happened {
                 ..
             } => Some((*object_id, *child_id)),
             Self::MsaaUnnamed(_)
+            | Self::MsaaToElement(_)
             | Self::Uia(_)
             | Self::UiaChange(_)
             | Self::UiaStatesChange
@@ -83,6 +89,7 @@ impl Happened {
                 EventFact::Property(_),
                 Self::Msaa { .. }
                 | Self::MsaaUnnamed(_)
+                | Self::MsaaToElement(_)
                 | Self::Uia(_)
                 | Self::UiaStatesChange
                 | Self::UiaNotification { .. },
@@ -91,6 +98,7 @@ impl Happened {
                 EventFact::Activity(_) | EventFact::BlankActivity,
                 Self::Msaa { .. }
                 | Self::MsaaUnnamed(_)
+                | Self::MsaaToElement(_)
                 | Self::Uia(_)
                 | Self::UiaChange(_)
                 | Self::UiaStatesChange,
@@ -98,6 +106,7 @@ impl Happened {
             | (
                 EventFact::ObjectId(_) | EventFact::ChildId(_),
                 Self::MsaaUnnamed(_)
+                | Self::MsaaToElement(_)
                 | Self::Uia(_)
                 | Self::UiaChange(_)
                 | Self::UiaStatesChange
