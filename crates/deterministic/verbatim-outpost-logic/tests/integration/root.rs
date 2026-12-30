@@ -12,7 +12,7 @@ use verbatim_outpost_logic::Stage;
 use verbatim_outpost_logic::root::OutpostRoot;
 use verbatim_protocol::peer::batch::Vitals;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::fixtures::{RUN, request, text};
+use verbatim_protocol::peer::fixtures::{RUN, request, text, window_rules};
 use verbatim_protocol::peer::{
     Answer, AppName, Assignment, FromOutpost, Handled, HeldView, Outcome, OutpostAsk,
     OutpostResult, Position, Spent, Time, ToAssignedOutpost, ToUnassignedOutpost, WINDOW,
@@ -151,7 +151,7 @@ fn assign() -> Vec<u8> {
         program: RUN,
         rules: verbatim_rule_types::WindowRules {
             generation: RulesGeneration::FIRST.next().expect("a second"),
-            rules: Vec::new(),
+            ..window_rules()
         },
     }))
 }

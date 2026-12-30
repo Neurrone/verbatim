@@ -158,21 +158,24 @@ fn each_answer_knows_the_outposts_program() {
 
 /// Rules of the generation after the first, with one rule.
 fn one_rule() -> WindowRules {
+    let rules = vec![ForPrograms {
+        programs: Applications::Any,
+        rule: Named {
+            module: ModuleName::new("module").expect("a module's name"),
+            id: RuleId::new("rule".to_owned()).expect("a rule's name"),
+            rule: WindowRule::ReadWith {
+                backend: Backend::Msaa,
+                when: Matcher::Fact(WindowFact::Further(FurtherFact::ApplicationVersion(
+                    OrMissing::Missing,
+                ))),
+            },
+        },
+    }];
+    let mut first = fixtures::window_rules();
+    first.rules = rules;
     WindowRules {
         generation: RulesGeneration::FIRST.next().expect("a second"),
-        rules: vec![ForPrograms {
-            programs: Applications::Any,
-            rule: Named {
-                module: ModuleName::new("module").expect("a module's name"),
-                id: RuleId::new("rule".to_owned()).expect("a rule's name"),
-                rule: WindowRule::ReadWith {
-                    backend: Backend::Msaa,
-                    when: Matcher::Fact(WindowFact::Further(FurtherFact::ApplicationVersion(
-                        OrMissing::Missing,
-                    ))),
-                },
-            },
-        }],
+        ..first
     }
 }
 
@@ -252,7 +255,7 @@ fn a_run_keeps_its_rules_when_its_outpost_is_given_others() {
     let taken = served.job();
     let third = WindowRules {
         generation: one_rule().generation.next().expect("a third"),
-        rules: Vec::new(),
+        ..fixtures::window_rules()
     };
     served.core(ToAssignedOutpost::Rules(third.clone()));
     served.send(2, vec![focus()]);

@@ -5,11 +5,11 @@ use std::fmt::Debug;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use verbatim_extension_rules::load;
+use verbatim_extension_rules::{built_in_window_rules, load};
 use verbatim_rule_types::{
     ClassFact, EarlyRefusal, EarlyText, Event, EventRule, ForPrograms, ListenerRules, Matcher,
     ModuleName, MsaaEarlyFact, MsaaKind, Named, NumberTest, OneOrMore, Origin, Rule, RuleId,
-    RulesGeneration, TextTest, UiaEarlyFact, UiaElementKind, UiaKind, WindowClass, WindowRules,
+    TextTest, UiaEarlyFact, UiaElementKind, UiaKind, WindowClass,
 };
 
 use crate::cases::file;
@@ -59,15 +59,11 @@ fn every_ported_rule_is_the_same_written_and_read_back() {
             rule: named(rule),
         }));
     }
-    is_the_same_read_back(&WindowRules {
-        generation: RulesGeneration::FIRST,
-        rules: windows.clone(),
-    });
+    let mut rules = built_in_window_rules();
+    std::sync::Arc::make_mut(&mut rules).rules = windows;
+    is_the_same_read_back(&*rules);
     is_the_same_read_back(&ListenerRules {
-        windows: std::sync::Arc::new(WindowRules {
-            generation: RulesGeneration::FIRST,
-            rules: windows,
-        }),
+        windows: rules,
         refusals,
     });
 }

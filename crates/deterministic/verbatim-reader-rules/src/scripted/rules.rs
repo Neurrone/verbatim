@@ -4,9 +4,9 @@
 use std::sync::{Arc, LazyLock};
 
 use verbatim_extension_rules::{Supported, load};
+use verbatim_protocol::peer::fixtures;
 use verbatim_rule_types::{
-    Applications, ForPrograms, ListenerRules, ModuleName, Named, Origin, Rule, RulesGeneration,
-    WindowRules,
+    Applications, ForPrograms, ListenerRules, ModuleName, Named, Origin, Rule, WindowRules,
 };
 
 /// Classes the tests' windows have: standard controls read through MSAA, and
@@ -113,11 +113,10 @@ pub(crate) fn listener_rules_of(texts: &[&str]) -> Arc<ListenerRules> {
         windows.extend(each(&module.applications, module.window_rules));
         refusals.extend(each(&module.applications, module.refusals));
     }
+    let mut rules = fixtures::window_rules();
+    rules.rules = windows;
     Arc::new(ListenerRules {
-        windows: Arc::new(WindowRules {
-            generation: RulesGeneration::FIRST,
-            rules: windows,
-        }),
+        windows: Arc::new(rules),
         refusals,
     })
 }

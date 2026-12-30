@@ -9,9 +9,10 @@ use verbatim_model::Backend;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Subject;
+use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::reference::NodeRef;
 use verbatim_reader_rules::run::Run;
-use verbatim_rule_types::{ForPrograms, ModuleName, Named, Origin, RulesGeneration, WindowRules};
+use verbatim_rule_types::{ForPrograms, ModuleName, Named, Origin};
 
 use crate::common::{
     Api, Child, Job, MockApp, Outcome, Reader, Taskbar, after_gone, batch, msaa_child, property,
@@ -29,7 +30,7 @@ fn probed_by(class: &str, version: &str, subject: impl Into<Subject<NodeRef>>) -
     let module = verbatim_extension_rules::load(&text, Origin::BuiltIn, &Core::supported());
     let module = module.expect("the rule loads");
     let programs = module.applications;
-    let rules = module.window_rules.into_iter().map(|rule| ForPrograms {
+    let named = module.window_rules.into_iter().map(|rule| ForPrograms {
         programs: programs.clone(),
         rule: Named {
             module: ModuleName::new("Test").expect("a module's name"),
@@ -37,10 +38,9 @@ fn probed_by(class: &str, version: &str, subject: impl Into<Subject<NodeRef>>) -
             rule: rule.rule,
         },
     });
-    let rules = Arc::new(WindowRules {
-        generation: RulesGeneration::FIRST,
-        rules: rules.collect(),
-    });
+    let mut rules = fixtures::window_rules();
+    rules.rules = named.collect();
+    let rules = Arc::new(rules);
     let steps = batch(vec![read(subject, &[PropertyId::UiaProvider])]);
     let run = Run::of_test(1, steps).by_rules(rules);
     let Outcome::Ran(run) = Reader::new().run(Job::Steps(run)) else {
