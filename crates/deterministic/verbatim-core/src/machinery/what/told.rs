@@ -208,14 +208,13 @@ pub(crate) fn class_cached(
     Ok(ClassRead::of_element(
         carried::<props::Role>(told).or_fail()?,
         window_class,
-        UiaFacts {
-            text_pattern: carried::<props::HasTextPattern>(told).or_unset()?,
-            text_can_be_selected: None,
-            class_name: Ok(carried::<props::ClassName>(told).or_fail()?),
+        UiaFacts::new(
+            carried::<props::HasTextPattern>(told).or_unset()?,
+            Ok(carried::<props::ClassName>(told).or_fail()?),
             // One that failed is empty (1866 to 1871).
-            automation_id: carried::<props::AutomationId>(told).answered()?,
-            framework: Ok(carried::<props::FrameworkId>(told).or_fail()?),
-        },
+            carried::<props::AutomationId>(told).answered()?,
+            Ok(carried::<props::FrameworkId>(told).or_fail()?),
+        ),
     ))
 }
 

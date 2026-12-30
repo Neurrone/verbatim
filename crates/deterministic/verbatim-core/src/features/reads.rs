@@ -526,14 +526,12 @@ property_set! {
 /// What UI Automation alone answers of a control read as `$read`.
 macro_rules! uia_facts {
     ($read:expr) => {
-        behaviours::UiaFacts {
-            text_pattern: $read.text_pattern().or_empty().copied(),
-            // Known of a focus alone (`ClassFacts::with_text_selection`).
-            text_can_be_selected: None,
-            class_name: $read.class_name().map(<Option<&_>>::cloned),
-            automation_id: $read.automation_id().map(<Option<&_>>::cloned),
-            framework: $read.framework_id().map(<Option<&_>>::cloned),
-        }
+        behaviours::UiaFacts::new(
+            $read.text_pattern().or_empty().copied(),
+            $read.class_name().map(<Option<&_>>::cloned),
+            $read.automation_id().map(<Option<&_>>::cloned),
+            $read.framework_id().map(<Option<&_>>::cloned),
+        )
     };
 }
 
@@ -572,8 +570,8 @@ macro_rules! kept {
                 ),
                 ..$read.kept()
             }),
-            behaviours::ClassFacts {
-                through: match $api {
+            behaviours::ClassFacts::new(
+                match $api {
                     NodeApi::Uia => Through::Uia(uia_facts!($read)),
                     NodeApi::Msaa => Through::Msaa {
                         client_children: $client_children,
@@ -581,8 +579,8 @@ macro_rules! kept {
                     NodeApi::Ia2 => Through::Ia2,
                     NodeApi::Window => Through::Window,
                 },
-                window_class: seen($rules, $read.raw_window().or_empty()),
-            },
+                seen($rules, $read.raw_window().or_empty()),
+            ),
         )
     };
 }

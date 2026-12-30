@@ -118,11 +118,11 @@ pub(super) fn entry_report(entry: &Control) -> protocol::AncestryEntry {
             real: window.map(|window| window?.class.name().map(str::to_owned)),
         },
         control_id: window.map(|window| Some(window?.control_id)),
-        identity: match &entry.class.through {
+        identity: match entry.class.through() {
             Through::Uia(facts) => protocol::ControlIdentity::Uia {
-                automation_id: facts.automation_id.clone(),
-                class_name: facts.class_name.clone(),
-                framework: facts.framework.clone(),
+                automation_id: facts.automation_id().clone(),
+                class_name: facts.class_name().clone(),
+                framework: facts.framework().clone(),
                 control_type: entry.read.control_type().map(Option::<&_>::copied),
             },
             Through::Msaa { .. } | Through::Ia2 => protocol::ControlIdentity::Msaa {

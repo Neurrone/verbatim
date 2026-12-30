@@ -258,10 +258,10 @@ pub struct ClassRead {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClassFacts {
     /// The API its node was read through, with what only that API answers.
-    pub(crate) through: Through,
+    through: Through,
     /// The class its nearest window is seen as by the rules of extensions, `None`
     /// where its real one was not read.
-    pub(crate) window_class: Option<SeenClass>,
+    window_class: Option<SeenClass>,
 }
 
 /// The API a control was read through, with what only that API answers of it.
@@ -289,27 +289,53 @@ pub enum Through {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiaFacts {
     /// Whether it has a text pattern.
-    pub(crate) text_pattern: Option<bool>,
+    text_pattern: Option<bool>,
     /// Whether its text can be selected, asked of a focus alone, and only where
     /// its role does not say ([`ClassFacts::with_text_selection`]).
-    pub(crate) text_can_be_selected: Option<bool>,
+    text_can_be_selected: Option<bool>,
     /// The class name the element itself has, not its window's.
-    pub(crate) class_name: Result<Option<String>, AppFailure>,
+    class_name: Result<Option<String>, AppFailure>,
     /// Its automation id.
-    pub(crate) automation_id: Result<Option<String>, AppFailure>,
+    automation_id: Result<Option<String>, AppFailure>,
     /// The framework it is made with.
-    pub(crate) framework: Result<Option<String>, AppFailure>,
+    framework: Result<Option<String>, AppFailure>,
 }
 
 impl UiaFacts {
     /// An element that has none of them.
-    pub(crate) const NONE: Self = Self {
-        text_pattern: None,
-        text_can_be_selected: None,
-        class_name: Ok(None),
-        automation_id: Ok(None),
-        framework: Ok(None),
-    };
+    const NONE: Self = Self::new(None, Ok(None), Ok(None), Ok(None));
+
+    /// Those of an element, in the order of the fields: whether its text can be
+    /// selected is told of a focus alone ([`ClassFacts::with_text_selection`]).
+    pub(crate) const fn new(
+        text_pattern: Option<bool>,
+        class_name: Result<Option<String>, AppFailure>,
+        automation_id: Result<Option<String>, AppFailure>,
+        framework: Result<Option<String>, AppFailure>,
+    ) -> Self {
+        Self {
+            text_pattern,
+            text_can_be_selected: None,
+            class_name,
+            automation_id,
+            framework,
+        }
+    }
+
+    /// Its class name, as its read answered.
+    pub(crate) const fn class_name(&self) -> &Result<Option<String>, AppFailure> {
+        &self.class_name
+    }
+
+    /// Its automation id, as its read answered.
+    pub(crate) const fn automation_id(&self) -> &Result<Option<String>, AppFailure> {
+        &self.automation_id
+    }
+
+    /// The framework it is made with, as its read answered.
+    pub(crate) const fn framework(&self) -> &Result<Option<String>, AppFailure> {
+        &self.framework
+    }
 
     /// Its class name, none for one that failed.
     fn class_name_if_read(&self) -> Option<&str> {
@@ -329,6 +355,15 @@ fn if_read(read: &Result<Option<String>, AppFailure>) -> Option<&str> {
 }
 
 impl ClassFacts {
+    /// Those of a control read as `through` has it, in a window seen as
+    /// `window_class`.
+    pub(crate) const fn new(through: Through, window_class: Option<SeenClass>) -> Self {
+        Self {
+            through,
+            window_class,
+        }
+    }
+
     /// Those of a control read through `api`, of which none was read.
     const fn unread(api: NodeApi) -> Self {
         let through = match api {
@@ -339,10 +374,12 @@ impl ClassFacts {
             NodeApi::Ia2 => Through::Ia2,
             NodeApi::Window => Through::Window,
         };
-        Self {
-            through,
-            window_class: None,
-        }
+        Self::new(through, None)
+    }
+
+    /// The API its node was read through, with what only that API answers.
+    pub(crate) const fn through(&self) -> &Through {
+        &self.through
     }
 
     /// The API its node was read through.
@@ -414,10 +451,7 @@ impl ClassRead {
         window_class: Option<SeenClass>,
         facts: UiaFacts,
     ) -> Self {
-        let facts = ClassFacts {
-            through: Through::Uia(facts),
-            window_class,
-        };
+        let facts = ClassFacts::new(Through::Uia(facts), window_class);
         Self::of_facts(facts, role)
     }
 
