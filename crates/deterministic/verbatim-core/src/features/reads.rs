@@ -213,11 +213,10 @@ macro_rules! control_reads {
 
         property_set! {
             /// What Core reads of a control as it becomes the focus
-            /// ([`FocusedRead`]), or as an event about it is made from a read: what is
-            /// kept, [`FocusRead`], and
-            /// what its behaviours are chosen from,
-            /// [`ClassRead`](behaviours::ClassRead), which is not kept; with the facts
-            /// of rules that [`EnteredRead`] has, and what the control controls.
+            /// ([`FocusedRead`]), or as an event about it is made from a read: what it
+            /// reads as, [`FocusRead`], and what its behaviours are chosen from,
+            /// [`ClassRead`](behaviours::ClassRead); with the facts of rules that
+            /// [`EnteredRead`] has, and what the control controls.
             pub struct ControlRead, ControlReadFields { $($control: props::$control_of,)+ }
         }
 

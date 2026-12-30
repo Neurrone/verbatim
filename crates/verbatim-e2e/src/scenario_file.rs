@@ -266,8 +266,8 @@ fn list(folder: &Path, under: &str, items: &mut Vec<String>) -> io::Result<()> {
 /// The windows a scenario's input may go to.
 #[derive(Debug, Default)]
 pub(crate) struct Windows {
-    /// Those the fixtures opened, to which alone the input goes when there are
-    /// any.
+    /// Those the fixtures opened, to which, their dialogs and the reader's own
+    /// windows alone the input goes when there are any.
     opened: Vec<Window>,
     /// The text box a `start body` scenario opened before the reader started.
     /// Its input goes to the reader's own windows, and only Alt+Tab, which no
@@ -385,8 +385,8 @@ impl Windows {
         held(&step.until, scenario)
     }
 
-    /// Does `action`. This alone sends a scenario's input, and only while one
-    /// of these windows, a dialog of one or the reader's own is in front ([`Self::may_send`]).
+    /// Does `action`. This alone sends a scenario's input, and only where
+    /// [`Self::may_send`] says it may go.
     fn act(
         &self,
         action: &Action,

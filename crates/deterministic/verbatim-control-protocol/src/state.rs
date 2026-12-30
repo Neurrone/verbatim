@@ -84,7 +84,8 @@ pub struct AncestryEntry {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowClass {
     /// As the rules of extensions have it, which the rules that match a class
-    /// see.
+    /// see: those in force when Core read the control, so a reload since may have
+    /// changed it.
     pub seen: FieldRead<String>,
     /// As Windows gives it.
     pub real: FieldRead<String>,

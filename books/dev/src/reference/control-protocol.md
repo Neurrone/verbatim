@@ -87,7 +87,8 @@ for any other version.
   same JSON object as the fields every entry has; a client reads an
   ancestor's with `DumpTree`. Each entry also has what a rule of an extension
   can tell it apart by: the class of its nearest window, as Windows gives it
-  and as the rules have it; that window's control id; and by its API,
+  and as the rules in force when Core read the control have it; that window's
+  control id; and by its API,
   UI Automation's automation id, class name, framework and control type (its
   number), or an MSAA object's `IAccessible2` attributes, or nothing more for a
   plain window. A read that failed says why, apart from one that found none.
