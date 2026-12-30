@@ -363,3 +363,78 @@ window-class = "SysLink"
 role = "pane"
 [event-rules.action]
 event = "silent-in-speech"
+
+# NVDAObjects/IAccessible/__init__.py 2344 to 2351; map entry Shell DocObject View. Hear: the licence or web page and not the pane around it.
+# Unverified: not heard yet.
+[[event-rules]]
+id = "document-view-to-its-document"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "Shell DocObject View"
+role = "pane"
+first-child.window-class = "Internet Explorer_Server"
+[event-rules.action]
+redirect-focus = "first-child"
+
+# NVDAObjects/IAccessible/hh.py 27 to 54. Hear: the selected keyword and not only "list". The keyword says it is selected, not focused.
+# The list names the selected keyword itself, and `active-child` asks it before looking at the children. The children
+# must be listed by number, because asking this list for a neighbour moves the focus.
+# Unverified: not heard yet.
+[[event-rules]]
+id = "help-keyword-list-focus"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "hh_kwd_vlist"
+role = "list"
+[event-rules.action]
+redirect-focus = "active-child"
+
+# NVDAObjects/IAccessible/qt.py 35 to 57. Hear: the control and not the pane around it. Two children count as one when the second holds a scroll bar.
+# The map gives NVDA's class only to MSAA's client; its pane is `pane` here too, so a Qt pane with one child also hands on.
+# No other rule here is about a `pane`. As in NVDA, the focus is moved once: a list it goes to does not hand it on.
+# Unverified: not heard yet.
+[[event-rules]]
+id = "qt-client-with-one-widget"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = "QWidget"
+role = "pane"
+any-of = [{ child-count = 1 }, { first-child.next.first-child.role = "scroll-bar" }]
+[event-rules.action]
+redirect-focus = "first-child"
+
+# NVDAObjects/IAccessible/qt.py 72 to 73; the map gives Qt 5 only lists and trees. Hear: the item and not only the list.
+# Unverified: not heard yet.
+[[event-rules]]
+id = "qt-container-focus"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+any-of = [
+  { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"] },
+  { window-class = "Qt5QWindowIcon", role = ["list", "tree"] },
+]
+[event-rules.action]
+redirect-focus = "active-child"
+
+# NVDAObjects/UIA/__init__.py 1226 to 1233, 2905 to 2919. Without it: a menu of Office with no item selected is "menu item", not the menu.
+# NVDA takes this focus without asking whether the item has it (shouldAllowUIAFocusEvent, 2908). The reader does so
+# already (focus_reads, crates/deterministic/verbatim-reader-rules/src/event/check.rs), since trust-focus cannot name `previous`.
+# NVDA gives up after four parents; the rule looks at every ancestor in the program. A name of only spaces counts as
+# none here, not in NVDA.
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "empty-menu-item-is-its-menu"
+backend = "uia"
+[event-rules.match]
+kind = "focus"
+uia-class-name = "NetUITWMenuItem"
+control-type = "MenuItem"
+name.blank = true
+previous.missing = true
+ancestor.role = "menu"
+[event-rules.action]
+redirect-focus = "ancestor"

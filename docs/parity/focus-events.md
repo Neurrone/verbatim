@@ -73,6 +73,26 @@ What users hear: in Outlook's date picker, if the focus goes from a day to a con
 
 **Approved** (Dickson, 2026-12-30).
 
+### A focus that a rule gives to an ancestor
+
+NVDA climbs four parents at most from Office's empty menu item to the menu that gets its focus (`NVDAObjects/UIA/__init__.py` 2910 to 2919).
+
+Verbatim: `redirect-focus = "ancestor"` looks at every ancestor in the same program that is read with the focus, at most 99.
+
+What users hear: in a menu more than four levels above such an item, Verbatim says the menu, and NVDA the empty item. By source: Office is not installed where this was written.
+
+**Approved** (Dickson, 2026-12-25).
+
+### The item that a Qt list gives its focus to
+
+NVDA goes through the children in order and takes the first that is focused or selected, since Qt's own answer for the focused child was wrong (`NVDAObjects/IAccessible/qt.py` 13 to 34).
+
+Verbatim: `active-child` asks the list which child has the focus, then which is selected, and takes an answer that is a child of the list and itself says that it is focused or selected. Only then does it go through the children, as NVDA does.
+
+What users hear: in a list where several rows can be selected, with a selected row above the focused one, Verbatim says the focused row and NVDA the selected one above it. Elsewhere both say the same row. By source: not heard yet.
+
+**Pending** (Claude, 2026-12-30).
+
 ### While a focus is pending
 
 NVDA runs its event queue inside a script with `flushQueue`, which takes the head of the queue `qsize() + 1` times (`queueHandler.py` 61 to 63), so one event that arrived meanwhile can run too.

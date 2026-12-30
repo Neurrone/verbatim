@@ -227,7 +227,7 @@ Caret, terminal and console events are Core's hot path, so no rule is judged for
   2. the first child it names when asked what is selected;
   3. the first of its children, in order, that is focused or selected, within the rule's 1,000 controls.
 
-  A child named in the first two counts only if it is a child of the control and itself says that it is focused or selected. So HTML Help's index, whose first answer fails and whose second is right (`hh.py` 31 to 43), costs a few calls and not one for each keyword; and Qt, whose first answer is not to be trusted (`qt.py` 13 to 34), is found by the list.
+  A child named in the first two counts only if it is a child of the control and itself says that it is focused or selected. So HTML Help's index, whose first answer fails and whose second is right (`hh.py` 31 to 43), costs a few calls and not one for each keyword; and Qt, whose first answer is not to be trusted (`qt.py` 13 to 34), is found by the list where it names none that is right.
 
 For any other event `silent` would do what `refuse` does, so only `refuse` and `allow-any-source` are allowed there.
 
@@ -275,8 +275,9 @@ A rule whose match finds no such control does nothing. Changes that must apply w
 
 - *What you hear:* that ancestor, with its own corrections, as any focus, after the containers around it that the focus enters. Nothing is said of the control that reported the focus, or of those between the two, since NVDA changes the control before it works out the ancestors (`eventHandler.py` 331, 351 and 418). An ancestor that already has the focus is said again: NVDA's test for a repeat compares the control that reported the focus (`UIAHandler/__init__.py` 902 to 910), not the one it goes to.
 - *How far it looks:* at every ancestor in the same program that Verbatim reads with the focus, at most 99 (`MOST_ANCESTORS`). A group box around an MSAA control's window is one of them. NVDA's one climb of this kind stops at the fourth parent (`NVDAObjects/UIA/__init__.py` 2910 to 2919), so a menu farther up takes the focus here and not in NVDA. A window of another program, the desktop included, never takes it.
-- *What it costs:* nothing while no ancestor matches. The one that matches is then read as a focus is, in one request. If it no longer answers, the focus stays.
-- *An ancestor the last focus had too* is not read again with the new focus. If the match names a fact of it that Core did not keep, or one that may have changed since, such as its name or states, one request reads that for every such ancestor that no nearer match rules out.
+- *What it costs:* nothing while the control's own facts rule each such rule out. Else one request for its ancestors, the last focus's among them, two if a rule asks more of one, and one more for the windows above the program where none of its own matches. The ancestor that matches is then read as a focus is, in one request.
+
+**When the focus stays, whichever path:** nothing stands at it, or that could not be read; the control there does not answer or is in another program; or a UI Automation focus's own node was not found, since every path begins there. If the program stops answering and the user has left it, the job ends, as it does for any focus. Where several of these rules match, the last in the order of layers has its way (Claude, 2026-12-30).
 
 ## Raw or corrected
 

@@ -96,7 +96,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 
 Or, in place of `event` and only with `kind = "focus"`:
 
-- `redirect-focus`: the focus goes to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`. The rule must also say directly which controls it is about, as by `role`.
+- `redirect-focus`: the focus goes to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`. The rule must also say directly which controls it is about, as by `role`. UI Automation does not tell which child has the focus, so there `"active-child"` is the child it says is selected, or else the first of up to 1,000 children that is focused or selected. If there is no such control, the focus stays.
 
 **On a control, one or more:**
 
