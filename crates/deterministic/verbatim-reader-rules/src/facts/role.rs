@@ -3,19 +3,14 @@
 use super::{ObjectSays, OfCache, OfObject, OfPlain, Reads};
 use crate::platform::{Apis, Call, CallbackApis};
 use crate::values::roles::{role_of_msaa, role_of_type, states_of_msaa, transform_role_states};
-use crate::values::{Cached, Msaa, Plain, PlainField, beside, number_of, text_of, uia};
+use crate::values::{Cached, Msaa, Plain, PlainField, beside, number_of, uia};
 use verbatim_model::property::props;
 use verbatim_model::{Role, StateSet};
 use verbatim_windows_calls::api::Witnessed;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 /// What the role rule ([`Cached::role`]) reads.
-pub(crate) const ROLE: &[UiaPropertyId] = &[
-    uia::CONTROL_TYPE,
-    uia::TOGGLE_STATE,
-    uia::CLASS_NAME,
-    uia::IS_DIALOG,
-];
+pub(crate) const ROLE: &[UiaPropertyId] = &[uia::CONTROL_TYPE, uia::TOGGLE_STATE, uia::IS_DIALOG];
 
 impl OfCache for props::Role {
     const READS: Reads = Reads {
@@ -64,17 +59,12 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
 
     /// `NVDAObjects/UIA/__init__.py` `_get_role`, and whether the element says that it
     /// is a dialog, from the cache. NVDA catches the failure of that (1407 to 1412) and
-    /// of its toggle state (1904 to 1908), and not of the class name and the control
-    /// type, by which it is judged. A dialog known by its class name is one by a rule of
-    /// the built-in modules.
+    /// of its toggle state (1904 to 1908), and not of the control type, by which it is
+    /// judged. A dialog or a terminal known by its class name is one by a rule of the
+    /// built-in modules.
     fn judge_role(&mut self) -> Call<Role> {
-        let class = text_of(self.ask(uia::CLASS_NAME).or_fail()?);
-        let class = class.as_str();
         if self.set_or_unset(uia::IS_DIALOG)? {
             return Ok(Role::Dialog);
-        }
-        if matches!(class, "TermControl" | "WPFTermControl") {
-            return Ok(Role::Terminal);
         }
         let role =
             number_of(&self.ask(uia::CONTROL_TYPE).or_fail()?).map_or(Role::Unknown, role_of_type);

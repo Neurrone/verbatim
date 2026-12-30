@@ -79,8 +79,8 @@ type Control<'a> = (
 /// Each cached property the role and the states are read from, failing in
 /// turn, on a worker's read as on a handler's. What NVDA catches costs what it
 /// tells alone: the role goes on without a dialog's flag or a toggle state,
-/// and the states without that one. The class name and the control type, which
-/// it does not, fail the role, and the states of a control whose states ask it.
+/// and the states without that one. The control type, which it does not, fails the
+/// role, and the states of a control whose states ask it.
 #[test]
 fn each_cached_property_failing_costs_only_what_it_tells() {
     use State::{Focusable, Focused, Pressed, Selectable, Selected};
@@ -111,7 +111,6 @@ fn each_cached_property_failing_costs_only_what_it_tells() {
             &toggle,
             (Some(Role::ToggleButton), Some(pressed)),
             &[
-                (uia::CLASS_NAME, (None, None)),
                 (uia::CONTROL_TYPE, (None, None)),
                 (
                     uia::TOGGLE_STATE,
@@ -131,7 +130,6 @@ fn each_cached_property_failing_costs_only_what_it_tells() {
             &item,
             (Some(Role::ListItem), Some(&[Selectable, Selected])),
             &[
-                (uia::CLASS_NAME, (None, None)),
                 (uia::CONTROL_TYPE, (None, None)),
                 (
                     uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE,
@@ -147,7 +145,6 @@ fn each_cached_property_failing_costs_only_what_it_tells() {
             &dialog,
             (Some(Role::Dialog), Some(&[Focusable])),
             &[
-                (uia::CLASS_NAME, (None, Some(&[Focusable]))),
                 (uia::IS_DIALOG, (Some(Role::ListItem), Some(&[Focusable]))),
                 (uia::IS_KEYBOARD_FOCUSABLE, (Some(Role::Dialog), Some(&[]))),
             ],
@@ -156,7 +153,6 @@ fn each_cached_property_failing_costs_only_what_it_tells() {
             &plain,
             (Some(Role::Button), Some(&[Focusable])),
             &[
-                (uia::CLASS_NAME, (None, Some(&[Focusable]))),
                 (uia::CONTROL_TYPE, (None, Some(&[Focusable]))),
                 (uia::IS_KEYBOARD_FOCUSABLE, (Some(Role::Button), Some(&[]))),
             ],

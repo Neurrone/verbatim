@@ -42,7 +42,6 @@ impl OfCache for props::States {
         also: &[
             uia::CONTROL_TYPE,
             uia::TOGGLE_STATE,
-            uia::CLASS_NAME,
             uia::IS_DIALOG,
             uia::IS_OFFSCREEN,
             uia::HAS_TEXT,

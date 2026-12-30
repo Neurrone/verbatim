@@ -617,6 +617,16 @@ uia-class-name = ["#32770", "NUIDialog", "Credential Dialog Xaml Host", "Shell_D
 set.role = "dialog"
 add-behaviours = "dialog"
 
+# behaviors.py 511, 517. Hear: "terminal" for Windows Terminal and a terminal in Visual Studio.
+# A console's text is one too, which its reading does not know yet (docs/roadmap/windows-builtins.md).
+[[control-rules]]
+id = "terminals-are-terminals"
+backend = "uia"
+[control-rules.match]
+uia-class-name = ["TermControl", "WPFTermControl"]
+[control-rules.action]
+set.role = "terminal"
+
 # UIA/__init__.py 1369, 2704 to 2705. Hear: the name of a file in File Explorer once, not again as its value.
 [[control-rules]]
 id = "items-view-value-uia"

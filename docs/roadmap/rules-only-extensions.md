@@ -90,9 +90,9 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [x] The test for list views in `crates/deterministic/verbatim-reader-rules/src/node/choice.rs`: `list-views-by-msaa`.
 - [x] The listener's drops by a window's class: `excel-cells-proxied-events`, `ime-candidate-menus` and `desktop-and-taskbar-foreground`.
 - [x] NVDA's rule for Windows Live Messenger's hidden window is not shipped, since the program is not supported (Dickson, 2026-12-29).
-- [ ] `facts/role.rs`, `facts/value.rs`, `facts/value_from_selection.rs` and `facts/suggestions.rs` in `crates/deterministic/verbatim-reader-rules/src`: `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
+- [ ] `facts/value.rs`, `facts/value_from_selection.rs` and `facts/suggestions.rs` in `crates/deterministic/verbatim-reader-rules/src`: `looping-selector-value`, and `search-fields-are-edit-fields` in part.
 - [ ] The value of an item of File Explorer, which is its name again: `items-view-value-uia`, for the focus, its ancestors, a dialog's texts and a change of the value. *Left:* `text_in` in `crates/deterministic/verbatim-reader-rules/src/facts/header_text.rs` leaves it out of a cell's headers in code, whose names, values, descriptions and classes the reader answers apart.
-- [x] A window that UI Automation names a dialog's class: `dialogs-known-by-class`.
+- [x] A window that UI Automation names a dialog's class, and Windows Terminal: `dialogs-known-by-class` and `terminals-are-terminals` (not the console's half).
 - [x] The windows whose appearing is heard, and toasts: `notices-are-heard-to-appear` and `toasts-are-heard`.
 - [x] `focus_event`'s test of `bosa_sdm` in `crates/deterministic/verbatim-core/src/machinery/drain.rs`: `sdm-child-windows-are-not-focused`.
 - [x] `crates/deterministic/verbatim-core/src/objects/iaccessible.rs`: `msi-dialog`.

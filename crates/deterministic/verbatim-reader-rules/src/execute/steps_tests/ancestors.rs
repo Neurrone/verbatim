@@ -72,7 +72,6 @@ fn an_element_gone_after_its_cache_fill_answers_its_role() {
     let script = reader.script();
     let cache = [
         uia::CONTROL_TYPE,
-        uia::CLASS_NAME,
         NATIVE_WINDOW,
         uia::TOGGLE_STATE,
         uia::IS_DIALOG,
@@ -84,7 +83,6 @@ fn an_element_gone_after_its_cache_fill_answers_its_role() {
         uia::CONTROL_TYPE,
         &Value::I4(uia::control_type::EDIT),
     );
-    script.caches("notepad", uia::CLASS_NAME, &Value::Absent);
     script.caches("notepad", uia::IS_DIALOG, &Value::Absent);
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
     script.walk(

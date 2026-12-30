@@ -4,7 +4,7 @@ use crate::platform::{CallError, Field, Value};
 use crate::scripted::{el, scripted};
 use crate::values::roles::role_of_type;
 use crate::values::tests::msaa_values::msaa;
-use crate::values::tests::{BUTTON, CHECK_BOX, LIST, SEPARATOR, WHOLE, one, role, states, text};
+use crate::values::tests::{BUTTON, CHECK_BOX, LIST, SEPARATOR, WHOLE, one, role, states};
 use crate::values::uia;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State};
@@ -142,23 +142,6 @@ fn a_dialog_is_one_by_its_flag() {
         ),
         Some(PropertyValue::Role(Role::Dialog))
     );
-}
-
-#[test]
-fn a_terminal_control_is_a_terminal() {
-    for class in ["TermControl", "WPFTermControl"] {
-        assert_eq!(
-            one(
-                &[
-                    (uia::CONTROL_TYPE, Value::I4(uia::control_type::PANE)),
-                    (uia::CLASS_NAME, text(class))
-                ],
-                PropertyId::Role
-            ),
-            Some(PropertyValue::Role(Role::Terminal)),
-            "{class}"
-        );
-    }
 }
 
 /// Each control type's role has the type's name, but for the types that Verbatim names
