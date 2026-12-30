@@ -180,8 +180,11 @@ fn hang() {
 /// the program answers finds the slider, fetched with what is read of it: what
 /// a web page's element says of itself too, of which this one says nothing.
 fn stops_at_the_first_request_of_its_focus() {
-    let (mut app, _own, _listener) = in_front();
+    let (mut app, _own, listener) = in_front();
     app.apply("focus level");
+    // UI Automation asks mockapp as it tells the listener of that focus, and the
+    // call held is the next of any client.
+    let _heard = listener.focuses(app.process(), 1);
     // What `focus_of` asks, the focused element's identity, and its name.
     let asked = || {
         let focus = Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::fixture());
