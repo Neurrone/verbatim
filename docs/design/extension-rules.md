@@ -342,7 +342,7 @@ The action, the backend and the facts named decide the moment; the author does n
 3. **At the join,** when Core decides whether the event enters its queue, in this order:
    1. `refuse` rules that name only what the event carries, and see the event's own window. No call is made for an event they refuse. A foreground is judged as MSAA's, since it is not known yet what reads its window.
    2. Core's own tests of where the event comes from, which `allow-any-source` lifts.
-   3. For an MSAA focus, foreground or menu start, the one read of the object, with what the rules need ("Refusing a focus").
+   3. For an MSAA focus, foreground or menu start, the one read of the object, then what the rules still possible need ("Refusing a focus").
    4. `use-inner-window`. Everything after it sees the control that took the place.
    5. Every other `refuse` of a focus, foreground or menu start, then the focused-state and repeat tests with `trust-focus` and `allow-repeat`.
 
@@ -390,13 +390,15 @@ event = "refuse"
 
 That is uTorrent's correction, without its exceptions for the list's own window and for the items of one list. The rest are in [the rules for NVDA's corrections](../porting/rules/readme.md). `current-focus` needs no other fact to say which controls the rule is about: it is one control, asked at most once a focus. As in NVDA, a rule covers a foreground change or a menu's start only when `kind` names it.
 
-**What Core has then, and what a rule adds.** Before a focus is accepted, Core has what the event carried and one read of the object (`CandidateRead`, `crates/deterministic/verbatim-core/src/features/reads.rs`). It has no ancestor, child or attribute. Rules get theirs in that same read:
+**What Core has then, and what a rule adds.** Before a focus is accepted, Core has what the event carried and one read of the object (`CandidateRead`, `crates/deterministic/verbatim-core/src/features/reads.rs`). Rules get the rest in requests of their own (`machinery/rules/rounds.rs` beside it):
 
-- Core first tests what the event itself carries: the program, the window and the ids. Rules these rule out ask for nothing.
-- For the rest, Core adds to its request the `ancestor`, `child`, `child-count`, `focus-inside`, `attributes`, `window-focused` or `current-focus` states they name. A step of a request can already run only if an earlier step found an object with a given role and states (`Test` and `Condition`, `verbatim-protocol/src/peer/condition.rs` and `matcher.rs`; run by `runs` in the reader's `execute.rs`). So the outpost asks for each only if they leave its rule possible. Such a test reads the role and states again, two calls in MSAA, because no step reuses what another read; rules with the same test share it. It can test for equal values only, so a rule's `prefix`, `contains` and `has-word` are judged by Core on the answer. Rules share one walk up and one list of children, whose length is `child-count`, and a request holds 16 steps.
-- So there is no second request, no kind of request of their own and no waiting state. Three answers are asked only when a rule needs them (Dickson, 2026-12-24): whether the focus is inside an object (`focus-inside`), whether its window has the keyboard (`window-focused`), and which child is selected (`active-child`).
+- Core first tests what the event itself carries, then the role and the states that its one read told. Rules these rule out ask for nothing, so with no rule still possible a focus has the calls it has with no rules at all.
+- For the rest, Core asks in one request for all that the rules still possible name, of the object and of the committed focus. It asks again only if an answer leaves open a rule that names something dearer, such as `focus-inside` beside an attribute. `trust-focus` is judged after `refuse` and the repeat, and only for an object that does not say it is focused.
+- *Why a second request, and not more steps of the first:* the role and the states decide most rules, so after the first answer Core knows which questions are left. In one request each would stand behind a test of its own, which reads the role and states again, can test for equal values only, and counts against the 16 steps a request holds. The price is one more round trip, and only for a focus where a rule is still possible.
+- If a request has no answer, the rules still open do nothing and nothing more is asked for them. Core's own tests go on, so a focus that is accepted today is not refused for a slow answer.
+- Core looks for the focus itself at three moments. At its start no rule is judged, as in NVDA. After a menu the rules that wait for the object are, for an MSAA one. After a new listener or a change of rules every `refuse` is, by either interface, or what was refused would be spoken.
 
-What it costs, in calls to the application inside that request, beside the two of a test:
+What it costs, in calls to the application for those requests:
 
 - **Qt:** nothing for a control that says it is focused. Otherwise a walk up, which Core's own focused-state test makes anyway; for a list, tree, menu bar or row, also its children up to the first focused or selected one.
 - **Acrobat:** one call for a document or page, if the focus is already in its window. A walk up only for link text.

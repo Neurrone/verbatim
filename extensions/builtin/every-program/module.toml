@@ -191,3 +191,36 @@ kind = "alert"
 parent-window-class = "ToastChildWindowClass"
 [event-rules.action]
 event = "allow-any-source"
+
+# NVDAObjects/IAccessible/adobeAcrobat.py 238 and 329 to 354. Hear: the document, or the message shown instead of it.
+# By window class in every program, as NVDA does, since Foxit has one of the two.
+# Unverified in Foxit, which is not installed where this was written.
+[[event-rules]]
+id = "acrobat-document-is-trusted"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+any-of = [
+  { role = "document" },
+  { role = "page", states = "read-only" },
+  { is-window-content = true },
+]
+[event-rules.action]
+event = "trust-focus"
+
+# NVDAObjects/IAccessible/adobeAcrobat.py 259 to 269. Hear: the form field, not the document before it.
+[[event-rules]]
+id = "acrobat-document-before-its-field"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+focus-inside = true
+in-current-focus-window = true
+any-of = [
+  { role = "document" },
+  { role = "page", states = "read-only" },
+]
+[event-rules.action]
+event = "refuse"
