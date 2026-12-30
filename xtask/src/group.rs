@@ -166,10 +166,11 @@ fn in_suite(name: &str) -> bool {
     registry::find(name).is_none_or(|def| def.found.scenario.in_suite())
 }
 
-/// The names of the scenarios that open an application.
+/// The names of the scenarios that the `applications` job runs: those that open
+/// an application, less the local-only.
 fn of_applications() -> impl Iterator<Item = &'static str> {
     registry::every()
-        .filter(|def| def.found.scenario.application().is_some())
+        .filter(|def| def.local_only.is_none() && def.found.scenario.application().is_some())
         .map(|def| def.name)
 }
 

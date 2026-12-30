@@ -464,35 +464,14 @@ jobs:
       # and so finds built. It has a call of its own, since built together with
       # others its features would change crates they share. PowerShell fails a
       # step on its last command's exit code alone, so each is checked.
-      - name: Build the end-to-end test binary and xtask
+      - id: build
+        name: Build the end-to-end test binary and xtask
         run: |
           cargo test -p verbatim-e2e --test e2e --no-run
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build -p xtask
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build -p verbatim-scenario-replay
-      # For the `applications` job, which runs this build rather than making its
-      # own. The test binary has a hash in its name, so it is copied to one of
-      # its own.
-      - name: Gather the built programs for the applications job
-        if: matrix.group == 1 && github.event_name != 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          $built = cargo test -p verbatim-e2e --test e2e --no-run --message-format=json | ConvertFrom-Json | Where-Object { $_.executable }
-          if ($LASTEXITCODE -ne 0 -or @($built).Count -ne 1) { throw "cargo named $(@($built).Count) test binaries, not one" }
-          Copy-Item $built.executable target\debug\e2e-tests.exe
-      - name: Upload the built programs for the applications job
-        if: matrix.group == 1 && github.event_name != 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-programs
-          path: |
-            target/debug/*.exe
-            target/debug/espeak-ng-data/
-            target/debug/extensions/
-            target/debug/sounds/
-          if-no-files-found: error
-          retention-days: 1
       # The scenarios' video.
       - uses: ./.github/actions/ffmpeg
       # The Windows Terminal scenarios drive the harness's own portable copy
@@ -624,6 +603,29 @@ jobs:
           E2E_SCENARIO: ${{ inputs.scenario }}
         shell: pwsh
         run: ./.github/scripts/end-e2e-run.ps1
+      # For the `applications` job, which runs this build rather than making its
+      # own. The test binary has a hash in its name, so it is copied to one of
+      # its own. After the suite, passed or failed, so that a failure of the
+      # artifact service stops no scenario.
+      - name: Gather the built programs for the applications job
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.group == 1 && github.event_name != 'workflow_dispatch'"
+        shell: pwsh
+        run: |
+          $built = cargo test -p verbatim-e2e --test e2e --no-run --message-format=json | ConvertFrom-Json | Where-Object { $_.executable }
+          if ($LASTEXITCODE -ne 0 -or @($built).Count -ne 1) { throw "cargo named $(@($built).Count) test binaries, not one" }
+          Copy-Item $built.executable target\debug\e2e-tests.exe
+      - name: Upload the built programs for the applications job
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.group == 1 && github.event_name != 'workflow_dispatch'"
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-programs
+          path: |
+            target/debug/*.exe
+            target/debug/espeak-ng-data/
+            target/debug/extensions/
+            target/debug/sounds/
+          if-no-files-found: error
+          retention-days: 1
       # The group's coverage, passing or failing: the lcov file and HTML
       # report of its profiles, which the coverage job merges, and the
       # profiles themselves, in an artifact of their own so that job does
