@@ -51,7 +51,7 @@ use crate::node::AnswerPrograms;
 pub use edit::{LineCount, LineStart};
 pub(crate) use msaa::ChildPlaces;
 pub(crate) use msaa::saved_object;
-pub use msaa::{ChildId, MsaaKind, MsaaObject};
+pub use msaa::{ChildId, MsaaObject};
 pub use uia::{Connecting, cached};
 
 /// What a UI Automation handler calls, none of it a call into an
@@ -283,7 +283,8 @@ impl Count for Tally {
     }
 }
 
-/// How an MSAA object was acquired, which gives its event ids.
+/// How an MSAA object was acquired, which gives its event ids. A simple child has one way
+/// more (`msaa::AcquiredChild`).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 enum Acquired {
     /// By an event's ids, which are its own.
@@ -295,10 +296,6 @@ enum Acquired {
     /// 808): the `accFocus` chain's key and its event ids both take it from
     /// here.
     Reached(Option<Vec<u8>>),
-    /// The same for a child with no object of its own, reached from the object that these
-    /// ids of an event made. That object at child 0 is its parent, which no call says:
-    /// Qt's objects have no identity string.
-    ChildOf(MsaaIds, Option<Vec<u8>>),
 }
 
 /// A miss, which the source listed, passed on as [`CallError::Missed`].

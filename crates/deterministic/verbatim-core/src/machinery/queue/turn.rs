@@ -12,6 +12,7 @@ use verbatim_protocol::peer::{Backwards, Spent, Time};
 use super::Resume;
 use super::run::{Arrival, Awaiting, Entry, EntryId, Pause, Run, Task, WaitPoint, Waiting, Waits};
 use crate::features::Job;
+use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 use crate::machinery::keys::HeldKey;
 
 /// A started entry's whole state but its job, which the job, through its
@@ -40,11 +41,11 @@ pub(crate) struct Turn {
     /// for a job that reads for anything else, such as a change, what a committed
     /// focus says, or the focus as Core finds it of its own accord. A focus's job
     /// begins with its own event, which its commit takes; the pump's has each
-    /// candidate's while it reads that one ([`Cx::read_told`]).
+    /// candidate's while it reads that one ([`Self::reading`]). Written by those three
+    /// alone.
     ///
     /// [`Jobs::newer_focus_waits`]: super::Jobs::newer_focus_waits
-    /// [`Cx::read_told`]: crate::machinery::cx::Cx::read_told
-    pub(in crate::machinery) uncommitted: Option<Cause>,
+    uncommitted: Option<Cause>,
     /// The step that queued it.
     pub(in crate::machinery) joined: Time,
     /// The step it began running.
@@ -207,6 +208,30 @@ impl Turn {
             asks: Ok(Asks::default()),
         };
         (turn, job)
+    }
+
+    /// The event that told of the focus its job reads and has not committed.
+    pub(in crate::machinery) const fn uncommitted(&self) -> Option<Cause> {
+        self.uncommitted
+    }
+
+    /// Its job committed a focus: what it reads from here on is no longer to be
+    /// committed.
+    pub(in crate::machinery) const fn committed(&mut self) {
+        self.uncommitted = None;
+    }
+
+    /// Runs `read`, the read of the focus that `heard` told, which ends with it: until
+    /// then a check judges the waits of the job of `turn` by that event, not by its own.
+    pub(in crate::machinery) async fn reading<T>(
+        turn: &SharedTurn,
+        heard: &Heard,
+        read: impl Future<Output = T>,
+    ) -> T {
+        let own = turn.borrow_mut().uncommitted.replace(heard.cause());
+        let done = read.await;
+        turn.borrow_mut().uncommitted = own;
+        done
     }
 
     /// Counts what `count` adds to its figures, unless they are spoiled;

@@ -35,7 +35,7 @@ use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
 use super::queue::last_focus::{Joining, ReadObject};
-use super::queue::{Arrival, Awaiting, Jobs, Pause, SharedTurn, Waits};
+use super::queue::{Arrival, Awaiting, Jobs, Pause, SharedTurn, Turn, Waits};
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared};
 use super::speech::{Marked, Speech};
@@ -44,6 +44,7 @@ use super::tickets::Ticket;
 use super::work::{Blocking, WorkDone};
 use crate::core::Core;
 use crate::features::{FocusSlot, Job};
+use crate::handlers::iaccessible_handler::ordered_win_event_limiter;
 
 /// Hands blocking work's ending to the job.
 pub(crate) type Worked = Box<dyn FnOnce(Result<Result<WorkDone, WorkFailed>, WorkLeft>)>;
@@ -749,18 +750,14 @@ impl Cx {
         })
     }
 
-    /// Runs `read`, the read of the focus that the event of `cause` told, which
-    /// ends with it: until then a check judges the job's waits by that event, not
-    /// by the job's own.
+    /// Runs `read`, the read of the focus that `heard` told ([`Turn::reading`]).
     pub(crate) async fn read_told<T>(
         &mut self,
-        cause: Cause,
+        heard: &ordered_win_event_limiter::Heard,
         read: impl AsyncFnOnce(&mut Self) -> T,
     ) -> T {
-        let own = self.turn.borrow_mut().uncommitted.replace(cause);
-        let done = read(self).await;
-        self.turn.borrow_mut().uncommitted = own;
-        done
+        let turn = Rc::clone(&self.turn);
+        Turn::reading(&turn, heard, read(self)).await
     }
 
     /// Reads an event's element, of set `S`, and its parent, of set `P`, `None`

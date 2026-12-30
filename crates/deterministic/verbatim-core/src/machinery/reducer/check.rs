@@ -162,7 +162,7 @@ impl Shared {
             return;
         };
         let newer = in_use.is_some_and(|in_use| {
-            let read = front.turn.borrow().uncommitted;
+            let read = front.turn.borrow().uncommitted();
             let waits = |read| self.jobs.newer_focus_waits(&self.core.queue, read, &in_use);
             read.is_some_and(waits)
         });

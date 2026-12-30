@@ -935,7 +935,7 @@ mod saved_tests {
         let listed = Listed {
             of: MsaaObject::held(el("list"), held, Vec::new()),
             answered: vec![Object::Uia(el("first")), Object::Uia(el("second"))].into_iter(),
-            unasked: ChildPlaces::of(2..5),
+            unasked: ChildPlaces::of(3),
         };
         let walk = SubtreeWalk::<Apis> {
             tree: Tree::Walker(UiaWalker::Raw),

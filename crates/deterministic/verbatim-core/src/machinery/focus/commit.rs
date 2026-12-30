@@ -305,7 +305,7 @@ impl Shared {
         if ended {
             self.core.focus.detach();
         }
-        turn.borrow_mut().uncommitted = None;
+        turn.borrow_mut().committed();
         Some(committed)
     }
 

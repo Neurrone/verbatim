@@ -572,7 +572,7 @@ async fn candidate(cx: &mut Cx, heard: &Heard, seen: &Seen, tests: Tests) -> Can
     let told = (heard.tell().ids, &*seen.facts, seen.thing());
     let rules = heard.rules();
     let read = async |cx: &mut Cx| focus::candidate(cx, told, &rules, tests).await;
-    cx.read_told(heard.cause(), read).await
+    cx.read_told(heard, read).await
 }
 
 /// NVDA's `processForegroundWinEvent` (`IAccessibleHandler/__init__.py`

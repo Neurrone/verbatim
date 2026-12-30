@@ -410,6 +410,31 @@ fn the_parent_of_a_simple_child_keeps_its_events_ids() {
     assert_eq!(ids, Ok(held(Some(list), 0)));
 }
 
+/// An object that an event's ids made and that names itself among its children is at
+/// those ids there too, though it has no identity string.
+#[test]
+fn an_object_among_its_own_children_keeps_its_events_ids() {
+    use crate::platform::MsaaObject;
+    let ids = MsaaIds {
+        window: WindowHandle::of::<1>(),
+        object: objid::CLIENT,
+        child: -5,
+    };
+    let held = HeldIds {
+        event: Some(ids.event_ids()),
+        held_child: 0,
+    };
+    let mut platform = scripted();
+    platform
+        .world()
+        .object_children(el("list"), Ok(vec![el("list")]))
+        .object_child(el("list"), 0, el("same"))
+        .object_address(el("same"), None::<MsaaIds>);
+    let from = MsaaObject::held(el("list"), held, Vec::new());
+    let children = platform.object_children(&from).expect("its children");
+    assert_eq!(platform.object_ids(&children[0]), Ok(held));
+}
+
 /// `AccessibleChildren` answering fewer children than `accChildCount`
 /// reported, as Notepad's Open dialog sometimes does while it lays itself
 /// out, keeps the children it gave and logs one handled line with both

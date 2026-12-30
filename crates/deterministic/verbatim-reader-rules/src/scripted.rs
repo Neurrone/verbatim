@@ -560,8 +560,11 @@ impl Script {
     /// How `object` answers a step that reached `reached`: an object held
     /// at a child id of its own, by its `object_ids` fact, is that child of
     /// `object`'s, as `accFocus` and `AccessibleChildren` answer a simple
-    /// child; any other is an object of its own.
+    /// child; itself is its child 0; any other is an object of its own.
     fn reach(&mut self, object: ObjectId, reached: ObjectId) -> Reached<ObjectId> {
+        if reached == object {
+            return Reached::Child(CHILDID_SELF);
+        }
         match self.held.get(&reached) {
             Some((held, fact)) if held.held_child != CHILDID_SELF => {
                 let (child, fact) = (held.held_child, *fact);
