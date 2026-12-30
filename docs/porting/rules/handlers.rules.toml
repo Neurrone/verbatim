@@ -4,30 +4,6 @@
 [[file]]
 applications = "any"
 
-# eventHandler.py 506 to 515. Tool tips and input method candidates are heard to appear, also from
-# a program not in front. NVDA also names Internet Explorer's notices and the old Skype's; both are out of scope.
-# Core still takes the event only for the window's content or an object the program numbers itself,
-# as NVDA does (IAccessibleHandler/__init__.py 898 to 908).
-[[file.event-rules]]
-id = "notices-are-heard-to-appear"
-backend = "msaa"
-[file.event-rules.match]
-kind = "show"
-raw-window-class = ["tooltips_class32", "mscandui21.candidate", "mscandui40.candidate", "MSCandUIWindow_Candidate"]
-[file.event-rules.action]
-event = "allow-any-source"
-
-# eventHandler.py 516 to 522. A toast is spoken in any program. NVDA lifts the test for MSAA's alert only;
-# UI Automation's is judged by the ordinary tests (UIAHandler/__init__.py 269).
-[[file.event-rules]]
-id = "toasts-are-heard"
-backend = "msaa"
-[file.event-rules.match]
-kind = "alert"
-parent-window-class = "ToastChildWindowClass"
-[file.event-rules.action]
-event = "allow-any-source"
-
 # IAccessibleHandler/__init__.py 603 to 609, NVDAObjects/IAccessible/msOffice.py 65 to 84. In Office's old
 # dialogs, such as Word's Font, you hear the real edit field, named by the dialog's label, and can read in it.
 # The object ids are NVDA's limit (NVDAObjects/IAccessible/__init__.py 669 to 673). Differences: docs/design/extension-rules.md, "A window inside a dialog".

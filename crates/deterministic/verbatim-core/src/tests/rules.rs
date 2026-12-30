@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::objects::objid;
+use verbatim_model::objects::{WindowRelation, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::RawWindow;
 use verbatim_model::{NotificationKind, NotificationProcessing, Role};
@@ -461,10 +461,20 @@ fn the_focus_is_judged_by_the_control_id_of_its_own_window() {
 /// The rules of `origin` whose one, `refused`, refuses what `matched` says, written
 /// after its id, of the programs `applications`.
 pub(super) fn refusal(applications: &str, matched: &str, origin: Origin) -> Module {
-    let text = format!(
-        "applications = {applications}\n[[event-rules]]\nid = \"refused\"\n{matched}\n\
-         [event-rules.action]\nevent = \"refuse\""
-    );
+    ruled(applications, &[("refuse", matched)], origin)
+}
+
+/// The rules of `origin`, each of `rules` what it does to the event that its match
+/// says, named so with a `d` after it, of the programs `applications`.
+fn ruled(applications: &str, rules: &[(&str, &str)], origin: Origin) -> Module {
+    let rules = rules.iter().map(|(does, matched)| {
+        format!(
+            "[[event-rules]]\nid = \"{does}d\"\n{matched}\n\
+             [event-rules.action]\nevent = \"{does}\"\n"
+        )
+    });
+    let rules: String = rules.collect();
+    let text = format!("applications = {applications}\n{rules}");
     let loaded = verbatim_extension_rules::load(&text, origin, &crate::Core::supported());
     let loaded = loaded.unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
     loaded.held().0
@@ -720,5 +730,88 @@ fn the_listener_judges_a_refusal_by_what_it_has_of_the_event() {
     ] {
         let is = is_cores(applications, backend, matched);
         assert_eq!(is, wanted, "{applications} {backend} {matched}");
+    }
+}
+
+/// A rule takes an event of a window behind the one in front, of either interface,
+/// and a show, which is taken from no window without one. It takes no event that it
+/// does not match, and none that another rule refuses.
+#[test]
+fn a_rule_takes_an_event_from_any_source() {
+    const ALLOW: &str = "allow-any-source";
+    let behind = || {
+        let mut facts = super::drain::under_top(9);
+        let front = facts.foreground.as_mut().expect("a window in front");
+        front.window_is = WindowRelation::Outside;
+        front.root_owner_is = WindowRelation::Outside;
+        front.same_root_owner = false;
+        facts.window.raw = fixtures::raw_window("Grid");
+        facts.parent = Some(fixtures::raw_window("Bar"));
+        facts
+    };
+    let decided = |module: Module, tell: ListenerTell| {
+        let mut rig = Rig::listening_with(&[APP]);
+        super::drain::msaa_focus_committed(&mut rig);
+        let rules = begin_module(&mut rig, module);
+        rig.decided();
+        let tell = Box::new(tell);
+        let did = rig.tells(FromListener::Event { rules, tell });
+        if rig.pumped(did).all() == [super::drain::reads(&[9])] {
+            drop(rig.accepts([behind()]).all());
+        }
+        rig.decided()
+    };
+    let focus = || win(EventKind::MsaaFocus, super::msaa::client(1));
+    let show = || win(EventKind::Show, super::msaa::client(0));
+    let alert = || win(EventKind::Alert, super::msaa::client(0));
+    let selected = || {
+        let mut tell = fixtures::uia(UiaEvent::ElementSelected, 7);
+        tell.window = Ok(Some(behind()));
+        let checked = fixtures::checked();
+        ListenerTell::Uia { tell, checked }
+    };
+    let (unrelated, never) = ("refused Acceptance(Unrelated)", "refused Acceptance(Never)");
+    let raw = "raw-window-class = \"Grid\"";
+    let cases: [(&dyn Fn() -> ListenerTell, _, _, _, _); 4] = [
+        (&focus, "msaa", "focus", raw, unrelated),
+        (&show, "msaa", "show", raw, never),
+        (
+            &alert,
+            "msaa",
+            "alert",
+            "parent-window-class = \"Bar\"",
+            unrelated,
+        ),
+        (
+            &selected,
+            "uia",
+            "selection",
+            "window-class = \"Grid\"",
+            unrelated,
+        ),
+    ];
+    for (tell, backend, kind, matched, without) in cases {
+        let on = |kind: &str, matched: &str| {
+            format!("backend = \"{backend}\"\n[event-rules.match]\nkind = \"{kind}\"\n{matched}")
+        };
+        let allowed = on(kind, matched);
+        let ruled = |rules: &[(&str, &str)], applications: &str| {
+            decided(ruled(applications, rules, Origin::Installed), tell())
+        };
+        assert_eq!(ruled(&[(ALLOW, &allowed)], "\"any\""), [""; 0], "{kind}");
+        for other in [
+            on(kind, "window-class = \"List\""),
+            on("live-region-change", matched),
+        ] {
+            assert_eq!(ruled(&[(ALLOW, &other)], "\"any\""), [without], "{other}");
+        }
+        assert_eq!(
+            ruled(&[(ALLOW, &allowed)], "[\"app50\"]"),
+            [without],
+            "{kind}"
+        );
+        let both = [(ALLOW, allowed.as_str()), ("refuse", allowed.as_str())];
+        let refused = ["by test refused Word(Refuse)", "refused RuleByEvent"];
+        assert_eq!(ruled(&both, "\"any\""), refused, "{kind}");
     }
 }

@@ -2022,7 +2022,6 @@ dependencies = [
  "verbatim-rule-types",
  "verbatim-settings",
  "verbatim-text",
- "verbatim-window-classes",
  "workspace-hack",
 ]
 

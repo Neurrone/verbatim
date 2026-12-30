@@ -1,12 +1,11 @@
 //! What NVDA's classes of windows mean to Verbatim beside the interface each is
-//! read through: which are tree views, which edit text, and whose shows are
-//! heard. The first two judge the class a window is seen as
-//! ([`SeenClass`]), which the rules of extensions decide,
-//! as they do the interface.
+//! read through: which are tree views, and which edit text. Both judge the class a
+//! window is seen as ([`SeenClass`]), which the rules of extensions decide, as they
+//! do the interface.
 //!
 //! Tier: logic. Strings and pure functions only, with no thread and no Windows
-//! bindings, which run on Core's reducer thread and in the readers' code, so
-//! the replay runs them as they run live.
+//! bindings, which run in the readers' code, so the replay runs them as they run
+//! live.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -23,21 +22,6 @@
 )]
 
 use verbatim_rule_matcher::SeenClass;
-
-/// The class of a standard tooltip, help balloons included.
-pub const TOOLTIP_CLASS: &str = "tooltips_class32";
-
-/// The classes whose shows NVDA accepts (`eventHandler.py` 506 to 515):
-/// Core's acceptance judges by them, and the readers' hook tells the
-/// shows of no other class.
-pub const SHOW_CLASSES: [&str; 6] = [
-    "Frame Notification Bar",
-    TOOLTIP_CLASS,
-    "mscandui21.candidate",
-    "mscandui40.candidate",
-    "MSCandUIWindow_Candidate",
-    "TTrayAlert",
-];
 
 /// Whether a window of `class` is a Win32 tree view, whose outline and menu
 /// items are tree view items to NVDA's static map: it is seen as

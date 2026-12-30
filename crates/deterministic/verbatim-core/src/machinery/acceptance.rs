@@ -9,13 +9,9 @@ use verbatim_model::class::Class;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::window::{Topmost, WindowFacts};
-use verbatim_window_classes::SHOW_CLASSES;
 
 use super::gate::Matched;
 use super::named::Named;
-
-/// The parent class of a toast's window (517).
-const TOAST_PARENT: &str = "ToastChildWindowClass";
 
 /// The class prefix of a Windows Runtime core window (536).
 const CORE_WINDOW_PREFIX: &str = "Windows.UI.Core";
@@ -35,15 +31,13 @@ pub(crate) enum Acceptance {
 pub(super) enum Test {
     /// Accepted while background progress bars are reported (rule 3).
     Progress,
-    /// Refused from any window (rule 4).
+    /// Refused from any window (rules 4 and 5). The classes whose shows NVDA accepts
+    /// are a module's rule, `notices-are-heard-to-appear`.
     Never,
-    /// Accepted from one of six classes, and refused from any other (rule 5).
-    ShowClass,
-    /// Accepted where its window's parent is a toast's (rule 6).
-    Toast,
     /// Accepted from any window, whether or not it is still there (rule 7).
     AnyWindow,
-    /// None: its window alone decides (rules 8 to 12).
+    /// None: its window alone decides (rules 8 to 12). A toast's alert (rule 6) is let
+    /// in by a module's rule, `toasts-are-heard`.
     Window,
 }
 
@@ -61,10 +55,6 @@ pub(crate) enum Why {
     ByRule,
     /// A value change, with background progress bars reported (rule 3).
     BackgroundProgress,
-    /// A show from one of the six classes (rule 5).
-    ShowClass,
-    /// An alert whose window's parent is a toast's (rule 6).
-    Toast,
     /// A menu end, switch end or desktop switch, from any window (rule 7).
     AnyWindow,
     /// An event of the desktop window (rule 8).
@@ -84,10 +74,9 @@ pub(crate) enum Why {
 /// Why an event was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhyNot {
-    /// A hide (rule 4).
-    Hide,
-    /// A show from a class not among the six (rule 5).
-    ShowClass,
+    /// A hide or a show, which only a module's rule or a request lets in (rules 4
+    /// and 5).
+    Never,
     /// Its window had gone when its facts were read.
     WindowGone,
     /// No rule accepted it (rule 14).
@@ -180,27 +169,9 @@ pub(super) fn should_accept(
         Test::Progress if background == Background::Reported => {
             return Accepted(Why::BackgroundProgress);
         }
-        Test::Never => return Refused(WhyNot::Hide),
-        Test::ShowClass => {
-            let shown = class
-                .name()
-                .is_some_and(|name| SHOW_CLASSES.contains(&name));
-            return if shown {
-                Accepted(Why::ShowClass)
-            } else {
-                Refused(WhyNot::ShowClass)
-            };
-        }
-        Test::Toast
-            if facts
-                .parent
-                .as_ref()
-                .is_some_and(|parent| parent.class.is(TOAST_PARENT)) =>
-        {
-            return Accepted(Why::Toast);
-        }
+        Test::Never => return Refused(WhyNot::Never),
         Test::AnyWindow => return Accepted(Why::AnyWindow),
-        Test::Progress | Test::Toast | Test::Window => {}
+        Test::Progress | Test::Window => {}
     }
     if facts.desktop {
         return Accepted(Why::DesktopWindow);
@@ -245,7 +216,7 @@ pub(super) fn accept_from_gone(event: Option<Named>) -> Acceptance {
     match event.map(Named::test) {
         None => Acceptance::Accepted(Why::Untested),
         Some(Test::AnyWindow) => Acceptance::Accepted(Why::AnyWindow),
-        Some(Test::Progress | Test::Never | Test::ShowClass | Test::Toast | Test::Window) => {
+        Some(Test::Progress | Test::Never | Test::Window) => {
             Acceptance::Refused(WhyNot::WindowGone)
         }
     }
@@ -269,8 +240,8 @@ mod tests {
     };
 
     use super::{
-        Acceptance, Background, CORE_WINDOW_PREFIX, Matched, Named, Request, Requested,
-        SHOW_CLASSES, TOAST_PARENT, Why, WhyNot, accept_from_gone, should_accept,
+        Acceptance, Background, CORE_WINDOW_PREFIX, Matched, Named, Request, Requested, Why,
+        WhyNot, accept_from_gone, should_accept,
     };
 
     const PROCESS: Pid = Pid::of::<40>();
@@ -428,47 +399,15 @@ mod tests {
     }
 
     #[test]
-    fn a_hide_is_refused_even_in_the_foreground() {
+    fn a_hide_and_a_show_are_refused_even_in_the_foreground() {
         let mut facts = background("Button");
         front(&mut facts).window_is = WindowRelation::Under;
-        assert_eq!(
-            accept(Named::Hide, Some(&facts), false),
-            Acceptance::Refused(WhyNot::Hide)
-        );
-    }
-
-    #[test]
-    fn a_show_is_accepted_by_its_class_alone() {
-        for class in SHOW_CLASSES {
+        for event in [Named::Hide, Named::Show] {
             assert_eq!(
-                accept(Named::Show, Some(&background(class)), false),
-                Acceptance::Accepted(Why::ShowClass)
+                accept(event, Some(&facts), false),
+                Acceptance::Refused(WhyNot::Never)
             );
         }
-        let mut facts = background("Button");
-        front(&mut facts).window_is = WindowRelation::Equal;
-        assert_eq!(
-            accept(Named::Show, Some(&facts), false),
-            Acceptance::Refused(WhyNot::ShowClass)
-        );
-        facts.window.raw.class = Class::Unnamed;
-        assert_eq!(
-            accept(Named::Show, Some(&facts), false),
-            Acceptance::Refused(WhyNot::ShowClass)
-        );
-    }
-
-    #[test]
-    fn an_alert_under_a_toast_window_is_accepted_and_another_background_alert_refused() {
-        let mut facts = background("Windows.UI.Core.CoreWindow");
-        facts.parent = Some(raw_window(TOAST_PARENT));
-        assert_eq!(
-            accept(Named::Alert, Some(&facts), false),
-            Acceptance::Accepted(Why::Toast)
-        );
-        assert!(refused(Named::Alert, &background("#32770")));
-        // The toast's parent accepts no other event.
-        assert!(refused(Named::GainFocus, &facts));
     }
 
     #[test]
@@ -629,22 +568,20 @@ mod tests {
         // A hide and a show are decided before the desktop's rule.
         let mut facts = background("Button");
         facts.desktop = true;
-        assert_eq!(
-            accept(Named::Hide, Some(&facts), false),
-            Acceptance::Refused(WhyNot::Hide)
-        );
-        assert_eq!(
-            accept(Named::Show, Some(&facts), false),
-            Acceptance::Refused(WhyNot::ShowClass)
-        );
+        for event in [Named::Hide, Named::Show] {
+            assert_eq!(
+                accept(event, Some(&facts), false),
+                Acceptance::Refused(WhyNot::Never)
+            );
+        }
     }
 
     /// Each tested kind is judged by the rule `shouldAcceptEvent` has for its name (499
-    /// to 529), and by its window where it has none, which here nothing accepts.
+    /// to 529), and by its window where it has none, which here nothing accepts. No
+    /// module's rule is on it, so a show and an alert are judged by those alone.
     #[test]
     fn each_tested_kind_is_judged_by_nvdas_rule_for_its_name() {
-        let mut facts = background("Button");
-        facts.parent = Some(raw_window(TOAST_PARENT));
+        let facts = background("Button");
         let changes = [
             Changed::Name,
             Changed::Value,
@@ -661,9 +598,7 @@ mod tests {
             };
             let expected = match event.text() {
                 "valueChange" => Acceptance::Accepted(Why::BackgroundProgress),
-                "hide" => Acceptance::Refused(WhyNot::Hide),
-                "show" => Acceptance::Refused(WhyNot::ShowClass),
-                "alert" => Acceptance::Accepted(Why::Toast),
+                "hide" | "show" => Acceptance::Refused(WhyNot::Never),
                 "menuEnd" | "switchEnd" | "desktopSwitch" => Acceptance::Accepted(Why::AnyWindow),
                 _ => Acceptance::Refused(WhyNot::Unrelated),
             };
@@ -746,8 +681,8 @@ mod tests {
         };
         for (event, refused) in [
             (Named::GainFocus, WhyNot::Unrelated),
-            (Named::Hide, WhyNot::Hide),
-            (Named::Show, WhyNot::ShowClass),
+            (Named::Hide, WhyNot::Never),
+            (Named::Show, WhyNot::Never),
         ] {
             let taken = judged(event, EventWord::AllowAnySource);
             assert_eq!(taken, Acceptance::Accepted(Why::ByRule), "{event:?}");

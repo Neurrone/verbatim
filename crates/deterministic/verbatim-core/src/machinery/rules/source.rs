@@ -88,11 +88,10 @@ const fn source(used: Used, at: Moment) -> Source {
 const fn acts(does: Action, at: Moment) -> bool {
     match at {
         Moment::Arrived(_) => match does {
-            Action::Event(OnEvent::Word(EventWord::Refuse)) => true,
+            Action::Event(OnEvent::Word(EventWord::Refuse | EventWord::AllowAnySource)) => true,
             Action::Event(
                 OnEvent::Word(
-                    EventWord::AllowAnySource
-                    | EventWord::Silent
+                    EventWord::Silent
                     | EventWord::SilentInSpeech
                     | EventWord::TrustFocus
                     | EventWord::AllowRepeat
@@ -232,10 +231,10 @@ fn judges(at: Moment) -> Judges {
 const fn on_arrival(action: &EventAction) -> Option<OnEvent> {
     match action {
         EventAction::Refuse(_) => Some(OnEvent::Word(EventWord::Refuse)),
-        EventAction::AllowAnySource(_)
-        | EventAction::Focus(..)
-        | EventAction::UseInnerWindow
-        | EventAction::RedirectFocus(..) => None,
+        EventAction::AllowAnySource(_) => Some(OnEvent::Word(EventWord::AllowAnySource)),
+        EventAction::Focus(..) | EventAction::UseInnerWindow | EventAction::RedirectFocus(..) => {
+            None
+        }
     }
 }
 

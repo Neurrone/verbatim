@@ -22,7 +22,7 @@ macro_rules! nvda_events {
         $then! {
             bare: {
                 /// An alert.
-                Alert "alert" [Toast] => ALERT,
+                Alert "alert" [Window] => ALERT,
                 /// A selection.
                 Selection "selection" [Window] => SELECTION,
                 /// An addition to a selection.
@@ -32,7 +32,7 @@ macro_rules! nvda_events {
                 /// A change of the selection within a control.
                 SelectionWithin "selectionWithIn" [Window] => SELECTION_WITHIN,
                 /// A control shown.
-                Show "show" [ShowClass] => SHOW,
+                Show "show" [Never] => SHOW,
                 /// A control hidden.
                 Hide "hide" [Never] => HIDE,
                 /// A caret moved.

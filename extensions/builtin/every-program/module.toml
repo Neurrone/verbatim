@@ -164,3 +164,32 @@ parent-window-class.prefix = "bosa_sdm"
 not.raw-window-class.prefix = "bosa_sdm"
 [event-rules.action]
 event = "refuse"
+
+# eventHandler.py 506 to 515. Tool tips and input method candidates are heard to appear, also from a program not in
+# front. A window with none of these names is not heard to appear at all. Core still takes the event only for the
+# window's content or an object the program numbers itself, as NVDA does (IAccessibleHandler/__init__.py 898 to 908).
+# The first name is of Internet Explorer's notices and the last of the old Skype's. Unverified: neither is installed
+# where this was written.
+[[event-rules]]
+id = "notices-are-heard-to-appear"
+backend = "msaa"
+[event-rules.match]
+kind = "show"
+raw-window-class = [
+  "Frame Notification Bar", "tooltips_class32", "mscandui21.candidate", "mscandui40.candidate",
+  "MSCandUIWindow_Candidate", "TTrayAlert",
+]
+[event-rules.action]
+event = "allow-any-source"
+
+# eventHandler.py 516 to 522. A toast is heard in any program. NVDA lifts the test for MSAA's alert only;
+# UI Automation's is judged by the ordinary tests (UIAHandler/__init__.py 269). Differs: the parent's class is the
+# corrected one, so one wrapped as "ATL:ToastChildWindowClass" would count too; no window is known to have it.
+[[event-rules]]
+id = "toasts-are-heard"
+backend = "msaa"
+[event-rules.match]
+kind = "alert"
+parent-window-class = "ToastChildWindowClass"
+[event-rules.action]
+event = "allow-any-source"
