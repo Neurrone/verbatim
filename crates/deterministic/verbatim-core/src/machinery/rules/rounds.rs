@@ -205,6 +205,16 @@ impl<'a> Rounds<'a> {
         self.matching(cx, EventWord::Refuse, Which::All).await
     }
 
+    /// The line that names the rule which puts the content of a window inside in the
+    /// object's place.
+    pub(in crate::machinery) async fn uses_inner_window(
+        &mut self,
+        cx: &mut Cx,
+    ) -> Option<Decision> {
+        let does = EventWord::UseInnerWindow;
+        self.matching(cx, does, Which::Waiting).await
+    }
+
     /// Whether a rule takes the focus with no test of its focused state.
     pub(in crate::machinery) async fn trusted(&mut self, cx: &mut Cx) -> bool {
         let rule = self.matching(cx, EventWord::TrustFocus, Which::Waiting);

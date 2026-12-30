@@ -317,6 +317,43 @@ fn the_foreground_start_is_the_front_window() {
     assert_eq!(facts.window.handle, EDITOR);
 }
 
+/// The keyboard's window is found inside another at any depth, and not where it is that
+/// window itself, a dialog it owns, or none. One that hangs or is
+/// gone is not given.
+#[test]
+fn the_focus_inside_a_window_is_below_it_at_any_depth() {
+    const PANE: WindowHandle = WindowHandle::of::<0x500>();
+    let inside = |handle, parent| Window {
+        parent,
+        ..top("Edit", 5, 7, handle)
+    };
+    let desk = || {
+        editor_with_dialog()
+            .with(PANE, inside(PANE, DIALOG))
+            .with(EDIT, inside(EDIT, PANE))
+    };
+    let read = |desk: Desk, within| live(composing(desk).focus_inside(within));
+    for (focus, within, is_inside) in [
+        (EDIT, DIALOG, true),
+        (EDIT, PANE, true),
+        (EDIT, EDIT, false),
+        (EDIT, EDITOR, false),
+        (DIALOG, EDITOR, false),
+        (DIALOG, PANE, false),
+    ] {
+        let read = read(desk().focused(thread(5), focus), within);
+        let found = read.map(|facts| facts.window.handle);
+        assert_eq!(found, is_inside.then_some(focus), "{focus:?} {within:?}");
+    }
+    let none = read(desk().unfocused(thread(5)), DIALOG);
+    assert!(none.is_none(), "{none:?}");
+    let desk = || desk().focused(thread(5), EDIT);
+    let hung = read(desk().hanging(EDIT), DIALOG);
+    assert!(hung.is_none(), "{hung:?}");
+    let gone = read(desk().gone(EDIT), DIALOG);
+    assert!(gone.is_none(), "{gone:?}");
+}
+
 /// NVDA's plain arms: with no window in front the desktop, a ghost, and a
 /// hung window, each told without its facts.
 #[test]

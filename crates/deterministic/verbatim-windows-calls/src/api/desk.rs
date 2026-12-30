@@ -46,7 +46,7 @@ const FIRST_THREAD: ThreadId = match ThreadId::new(1) {
     None => panic!("1 is an id"),
 };
 
-/// A top-level window on the desktop: visible, with no text, no extended style
+/// A window on the desktop, or in another: visible, with no text, no extended style
 /// and the control id 0.
 #[derive(Clone, Debug)]
 pub struct Window {
@@ -54,6 +54,8 @@ pub struct Window {
     pub class: &'static str,
     /// The thread and the process that own it.
     pub owner: WindowOwner,
+    /// The window it is a child of: the desktop window for a top-level one.
+    pub parent: WindowHandle,
     /// The window that owns it, or itself.
     pub root_owner: WindowHandle,
     /// The ghost Windows shows in its place, when its application is hung.
@@ -217,6 +219,18 @@ impl Desk {
         }
     }
 
+    /// The top-level window that `window` is, or is in.
+    #[track_caller]
+    fn root(&self, window: WindowHandle) -> WindowHandle {
+        let mut root = window;
+        while let Some(there) = self.window("ancestor", root)
+            && there.parent != DESKTOP
+        {
+            root = there.parent;
+        }
+        root
+    }
+
     /// The window in front, as `question` asks for it.
     #[track_caller]
     fn front(&self, question: &str) -> Option<WindowHandle> {
@@ -250,6 +264,7 @@ impl Window {
         Self {
             class,
             owner,
+            parent: DESKTOP,
             root_owner: handle,
             ghost: None,
             hung: false,
@@ -349,8 +364,8 @@ impl WindowsApi for Desk {
             // The desktop window has none, not even itself.
             .filter(|_| *window != DESKTOP)
             .map(|there| match which {
-                Ancestor::Parent => DESKTOP,
-                Ancestor::Root => *window,
+                Ancestor::Parent => there.parent,
+                Ancestor::Root => self.root(*window),
                 Ancestor::RootOwner => there.root_owner,
             }))
     }

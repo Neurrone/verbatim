@@ -302,6 +302,20 @@ pub struct FocusedRead {
 }
 
 impl FocusedRead {
+    /// The same read, as if the application had answered so for the name and shortcut.
+    pub(crate) fn called(
+        self,
+        name: Result<Option<String>, AppFailure>,
+        shortcut: Result<Option<String>, AppFailure>,
+    ) -> Self {
+        let mut control = self.control.into_fields();
+        (control.name, control.keyboard_shortcut) = (name, shortcut);
+        Self {
+            control: ControlRead::new(control),
+            ..self
+        }
+    }
+
     /// The properties of both.
     const ALL: [PropertyId; ControlRead::PROPERTIES.len() + FocusAloneRead::PROPERTIES.len()] = {
         let mut all = [PropertyId::Name; _];

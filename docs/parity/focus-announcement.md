@@ -110,15 +110,15 @@ Verbatim reads the attributes of a focus and its ancestors and makes no states o
 
 NVDA spells each key of a shortcut it says, a single character as a character and a longer key as text, joining the keys and the shortcuts as it found them (`speech/shortcutKeys.py` 25 to 151): "Alt+n" is "Alt+" then the character "n". Verbatim splits it the same way, each one-character key a character segment, which the speech process says by its name in the character table and as itself otherwise.
 
-### The name of Word's spelling field
+### The name of the field in an Office dialog
 
-From Word 2010 on, NVDA keeps the field's own name (`parentSDMCanOverrideName`, `NVDAObjects/IAccessible/winword.py:525`).
+In Office's old dialogs NVDA puts the field with the keyboard in the place of the dialog's item that reports the focus, with that item's name and shortcut (`NVDAObjects/IAccessible/msOffice.py` 67 to 85). It sets them on the field's object, so they stay whatever the field's window reports later. From Word 2010 on, the spelling field keeps its own name (`parentSDMCanOverrideName`, `NVDAObjects/IAccessible/winword.py:525`).
 
-Verbatim: not built. The rule `office-dialog-field` will put the field in the place of the dialog's item that reports the focus, with that item's name and shortcut, and with the place on the screen MSAA gives.
+Verbatim does the same by the rule `office-dialog-field`, for the spelling field too, and with the place on the screen MSAA gives. The name and the shortcut are the focus's as it is read, and a later report of a new name reads the field's own.
 
-What users hear: NVDA says the field's own name; Verbatim says the dialog's label for it. [The rules of extensions](../design/extension-rules.md), "A window inside a dialog", has the rest.
+What users hear: in Word's spelling window NVDA says the field's own name, and Verbatim the dialog's label for it. If a field's window reports a new name while it has the focus, NVDA says nothing, and Verbatim says that name. No such report has been seen, since Office is not installed where this was written. To match it, the committed focus would have to keep which of its properties were replaced, and every later read of it to leave those out. [The rules of extensions](../design/extension-rules.md), "A window inside a dialog", has the rest.
 
-**Pending** (Claude, 2026-12-24).
+**Pending** (Claude, 2026-12-30).
 
 ### The focused cell of Microsoft Management Console's disk view
 

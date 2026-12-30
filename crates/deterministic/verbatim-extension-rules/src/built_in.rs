@@ -48,17 +48,22 @@ pub fn built_in_window_rules() -> Arc<WindowRules> {
 static RULES: LazyLock<Arc<WindowRules>> = LazyLock::new(|| Arc::new(shipped()));
 
 /// Read as a file that is not built in, since reading a built-in one asks for
-/// these.
+/// these, and with none of its other rules, which may do what only a built-in one may.
 #[expect(
     clippy::panic,
     reason = "the file is part of the build, whose tests load it"
 )]
 fn shipped() -> WindowRules {
     let text = include_str!("../../../../extensions/builtin/every-program/module.toml");
+    // The lines before the first rule, then each rule on windows.
+    let mut parts = text.split("\n[[");
+    let head = parts.next().unwrap_or_default().to_owned();
+    let on_windows = parts.filter(|rule| rule.starts_with("window-rules]]"));
+    let text = on_windows.fold(head, |file, rule| file + "\n[[" + rule);
     let name = ModuleName::new("every-program");
     match (
         name,
-        crate::load(text, Origin::Installed, &Supported::whole_format()),
+        crate::load(&text, Origin::Installed, &Supported::whole_format()),
     ) {
         (Some(name), Ok(module)) => {
             let programs = module.applications;

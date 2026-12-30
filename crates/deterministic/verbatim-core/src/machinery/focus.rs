@@ -56,6 +56,7 @@ use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Watcher;
 use super::object::{self, Control, Described};
+use super::queue::last_focus::Swapped;
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
@@ -446,6 +447,14 @@ enum Kind {
         Option<EventKind>,
         Option<Instance>,
     ),
+    /// The content of a window inside, of an MSAA focus event on the control in whose
+    /// place a rule put it, with what it keeps of that one: read and queued as `Drawn`.
+    InPlace(
+        Instance,
+        #[serde(with = "crate::machinery::saved::held")] NodeRef,
+        Swapped,
+        Option<Instance>,
+    ),
     /// What the search made again for the node of a focus whose program stopped
     /// answering found.
     Searched(finding::Searched),
@@ -510,6 +519,16 @@ impl Job {
         Self(Kind::Drawn(instance, node, event, may_repeat))
     }
 
+    /// The same of the content `node` in the place of the control of `swapped`.
+    pub(in crate::machinery) const fn in_place(
+        instance: Instance,
+        node: NodeRef,
+        swapped: Swapped,
+        may_repeat: Option<Instance>,
+    ) -> Self {
+        Self(Kind::InPlace(instance, node, swapped, may_repeat))
+    }
+
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
     /// queues once as it starts, and which queues itself again behind a focus
     /// that waits.
@@ -540,7 +559,7 @@ impl From<Job> for features::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         match self.0 {
-            Kind::Gain(..) | Kind::Drawn(..) => "focus",
+            Kind::Gain(..) | Kind::Drawn(..) | Kind::InPlace(..) => "focus",
             Kind::Searched(_) => "focus search",
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
@@ -554,6 +573,10 @@ impl Entry for Job {
             Kind::Gain(_, event) => About::event(event),
             Kind::Drawn(_, node, event, _) => About {
                 event: *event,
+                place: place_of_node(node),
+            },
+            Kind::InPlace(_, node, _, _) => About {
+                event: Some(EventKind::MsaaFocus),
                 place: place_of_node(node),
             },
             Kind::Reattach(run) => About::place(JobPlace::Program(ProcessKey::Run(*run))),
@@ -571,6 +594,11 @@ impl Entry for Job {
             }),
             Kind::Drawn(instance, node, _, may_repeat) => Box::pin(async move {
                 let gained = gain_drawn(&mut cx, (instance, node), may_repeat).await;
+                or_gave_up(&mut cx, instance, gained)
+            }),
+            Kind::InPlace(instance, node, swapped, may_repeat) => Box::pin(async move {
+                let how = NarrowRule::KeptInPlaceOf(swapped);
+                let gained = read_and_commit(&mut cx, (instance, node), may_repeat, how).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::Searched(searched) => Box::pin(searched.run(cx)),

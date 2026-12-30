@@ -492,7 +492,7 @@ set.role = "layered-pane"
 applications = "any"
 
 # msOffice.py 20 to 25. Hear: nothing from a pane that is not focused, such as file recovery.
-# It is judged after office-dialog-field (in handlers.rules.toml), which puts the real field in the place of an item that says
+# It is judged after office-dialog-field (in the module for every program), which puts the real field in the place of an item that says
 # it is focused; this then sees the field and does not match. It is left with items that do not say so.
 # NVDA asks for the focus of the thread in front, this of the window's own thread.
 [[file.event-rules]]

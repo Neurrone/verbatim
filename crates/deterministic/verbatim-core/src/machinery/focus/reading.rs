@@ -7,7 +7,7 @@ use verbatim_protocol::peer::step::{Ancestors, CrossingWalkAnswer, Read as ReadS
 use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    CoreRef, Failure, NodeRef, PlainWindow, Plan, StepFailed, property_set, props,
+    CoreRef, Failure, MsaaNodeRef, NodeRef, PlainWindow, Plan, StepFailed, property_set, props,
 };
 
 use super::record::{Kept, MOST_ANCESTORS, Walk};
@@ -16,6 +16,7 @@ use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::object::Control;
+use crate::machinery::queue::last_focus::Swapped;
 use crate::machinery::reducer::Decision;
 use crate::machinery::thing::Thing;
 
@@ -50,9 +51,14 @@ pub(super) fn read_no_ancestry<S, N>(
 /// Whether a commit of a node runs ADR 0003's narrow ordering rule, the
 /// committed focus's watch pumped when the walk met it: a drawn focus keeps
 /// it; [`Cx::focus_now`], NVDA's `executeEvent`, skips it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) enum NarrowRule {
     Kept,
+    /// Kept, for a focus in the place of this control: it has that one's name and
+    /// shortcut to everything that reads it, and its ancestors begin with the content of
+    /// that one's window. That one's own parent is not asked, since the answer is wrong
+    /// (`NVDAObjects/IAccessible/msOffice.py` 38 to 48).
+    KeptInPlaceOf(Swapped),
     Skipped,
 }
 
@@ -72,21 +78,33 @@ pub(super) async fn read_and_commit(
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
     let mut pumped = false;
+    let in_place = match &narrow {
+        NarrowRule::KeptInPlaceOf(swapped) => Some(swapped),
+        NarrowRule::Kept | NarrowRule::Skipped => None,
+    };
     loop {
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
         let read = plan.add(ReadStep::<FocusedRead>::of(Subject::from(&node)).with_node());
         let ancestry = plan.add(Ancestors::<EnteredRead> {
-            start: Subject::from(&node),
+            start: in_place.map_or_else(
+                || Subject::from(&node),
+                |of| Subject::<MsaaNodeRef>::window(of.window).into(),
+            ),
             up: UpBy::Container,
-            include_start: false,
+            include_start: in_place.is_some(),
             stop: held.stop(MOST_ANCESTORS),
             set: PhantomData,
         });
         let mut got = cx.ask(&node, plan).await?;
-        let found = got.get(read)?;
+        let mut found = got.get(read)?;
         if let Some(why) = found.read.unmade() {
             return Err(why.into());
+        }
+        if let Some(of) = in_place {
+            let name = of.read.name().map(Option::<&_>::cloned);
+            let shortcut = of.read.shortcut().map(Option::<&_>::cloned);
+            found.read = found.read.called(name, shortcut);
         }
         let focus = Control::of(found, cx);
         if let Some(last) = may_repeat
@@ -120,7 +138,7 @@ pub(super) async fn read_and_commit(
             };
         }
         let met = held.held.met(end)?;
-        if narrow == NarrowRule::Kept
+        if !matches!(narrow, NarrowRule::Skipped)
             && !pumped
             && met == Some(0)
             && let Some(mark) = cx.read(pumped_watch)

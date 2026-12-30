@@ -19,6 +19,7 @@ use verbatim_protocol::peer::{
     CoreRef, EventKind, Identity, NodeApi, NodeRef, NodeWindow, PeerGeneration, Token, Told,
     UiaFocusTell,
 };
+use verbatim_protocol::peer::{property_set, props};
 
 use crate::core::Core;
 use crate::features::CandidateRead;
@@ -111,6 +112,25 @@ pub(crate) struct QueuedObject {
     role: Option<Role>,
     /// Whether it takes MSAA caret events.
     caret: CaretTarget,
+}
+
+property_set! {
+    /// What the content of a window inside takes from the control in whose place a rule
+    /// puts it, each as its read answered, a failure too.
+    pub(in crate::machinery) struct SwappedRead, SwappedReadFields {
+        name: props::Name,
+        shortcut: props::KeyboardShortcut,
+    }
+}
+
+/// What the content of a window inside keeps of the control in whose place a rule put
+/// it (`use-inner-window`): all else of the focus is the content's own, the identity
+/// that a repeat is judged by among it. It goes with the focus's job, which reads the
+/// content as of this name and shortcut, inside this window, and ends with it.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) struct Swapped {
+    pub(in crate::machinery) read: SwappedRead,
+    pub(in crate::machinery) window: WindowHandle,
 }
 
 impl QueuedObject {
@@ -265,6 +285,9 @@ pub(in crate::machinery) enum JoinRule {
     /// (`IAccessibleHandler/__init__.py` 762 to 783). A repeat by ids alone was
     /// judged once its object was read.
     MsaaFocus,
+    /// The object is the content of a window inside, in the place of the control of this
+    /// and of an MSAA focus event: as `MsaaFocus` if it may repeat, else as `Unjudged`.
+    InPlaceOf { swapped: Swapped, may_repeat: bool },
     /// None, as NVDA queues `gainFocus` with no test against a focus its
     /// other thread queued while the object was read:
     /// - a menu start (`processMenuStartWinEvent`, 940 to 974);
@@ -350,18 +373,24 @@ impl LastQueuedFocus {
                 event,
             } => {
                 let newest = core.queue.newest_key();
-                let may_repeat = match rule {
+                let repeated = || last.may_be_repeated_by(object.identity.as_ref(), newest);
+                let (may_repeat, swapped) = match rule {
                     JoinRule::Foreground(ids) => match last.drops_foreground(ids) {
                         Some(why) => return Err(Decision::Refused(why).into()),
-                        None => None,
+                        None => (None, None),
                     },
-                    JoinRule::MsaaFocus => {
-                        last.may_be_repeated_by(object.identity.as_ref(), newest)
-                    }
-                    JoinRule::Unjudged => None,
+                    JoinRule::MsaaFocus => (repeated(), None),
+                    JoinRule::InPlaceOf {
+                        swapped,
+                        may_repeat,
+                    } => (may_repeat.then(repeated).flatten(), Some(swapped)),
+                    JoinRule::Unjudged => (None, None),
                 };
                 let instance = core.focus.new_instance();
-                let job = Job::drawn(instance, node, event, may_repeat);
+                let job = match swapped {
+                    Some(swapped) => Job::in_place(instance, node, swapped, may_repeat),
+                    None => Job::drawn(instance, node, event, may_repeat),
+                };
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
                 (instance, queued, job)
             }

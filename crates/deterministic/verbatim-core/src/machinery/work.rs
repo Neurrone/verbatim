@@ -436,6 +436,10 @@ works! {
         /// Finds the window NVDA's `objectWithFocus` or `objectInForeground`
         /// starts from.
         FocusWindow(StartWindow) => FocusWindowRead, act None;
+        /// Finds the foreground thread's focus window, if it is a child of this one at any
+        /// depth, as `isDescendantWindow` finds it for `SDMChild`
+        /// (`NVDAObjects/IAccessible/msOffice.py` 67 to 75), and a program answers for it.
+        FocusInside(WindowHandle) => Option<Box<WindowFacts>>, act None;
     }
     held {
         /// Reads the clipboard's text, given whole where it is shorter than this many

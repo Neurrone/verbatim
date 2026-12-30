@@ -68,6 +68,7 @@ use verbatim_core::{
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Program, ProgramOf, RequestNumber};
 use verbatim_reader_rules::answers::windows::{self as compose, Readability};
 use verbatim_reader_rules::event::owned_acceptance;
@@ -122,6 +123,17 @@ pub trait Windows {
     ///
     /// Its miss.
     fn focus_window(&mut self, relation: StartWindow) -> Result<FocusWindowRead, Self::Miss>;
+
+    /// The facts of the window with the keyboard focus, if it is inside `within` and a
+    /// program answers for it.
+    ///
+    /// # Errors
+    ///
+    /// Its miss.
+    fn focus_inside(
+        &mut self,
+        within: WindowHandle,
+    ) -> Result<Option<Box<WindowFacts>>, Self::Miss>;
 
     /// The foreground window, `GetForegroundWindow`'s, or none when no
     /// window is in front.
@@ -181,6 +193,25 @@ impl<A: WindowsApi + Witnessed> Composing<A> {
     /// `window`, or the hung window it stands for when it is a ghost.
     fn judged(&mut self, window: WindowHandle) -> Result<WindowHandle, A::Miss> {
         Ok(compose::hung_of_ghost(&mut self.0, window)?.unwrap_or(window))
+    }
+
+    /// Whether `window` is below `within`, by its parents.
+    fn is_inside(&mut self, window: WindowHandle, within: WindowHandle) -> Result<bool, A::Miss> {
+        let mut at = window;
+        while let Some(parent) = compose::ancestor(&mut self.0, at, Ancestor::Parent)? {
+            if parent == within {
+                return Ok(true);
+            }
+            at = parent;
+        }
+        Ok(false)
+    }
+
+    /// The focus of the front window's thread, as NVDA reads it. The thread's id is 0
+    /// for a window gone since, which Windows reads as the foreground thread's.
+    fn focus_behind(&mut self, front: WindowHandle) -> Result<Option<WindowHandle>, A::Miss> {
+        let thread = compose::window_thread(&mut self.0, front)?;
+        compose::thread_focus(&mut self.0, thread)
     }
 }
 
@@ -291,18 +322,39 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
         };
         let front = self.foreground_window()?.unwrap_or(desktop);
         let focus = match relation {
-            // NVDA reads the focus of the front window's thread, whose id is
-            // 0 for a window gone since, which Windows reads as the
-            // foreground thread's.
-            StartWindow::Focus => {
-                let thread = compose::window_thread(&mut self.0, front)?;
-                compose::thread_focus(&mut self.0, thread)?.unwrap_or(front)
-            }
+            StartWindow::Focus => self.focus_behind(front)?.unwrap_or(front),
             StartWindow::Foreground => front,
         };
         if focus == desktop {
             return Ok(FocusWindowRead::Desktop(focus));
         }
+        self.start_of(focus)
+    }
+
+    fn focus_inside(&mut self, within: WindowHandle) -> Result<Option<Box<WindowFacts>>, A::Miss> {
+        let Some(front) = self.foreground_window()? else {
+            return Ok(None);
+        };
+        let Some(focus) = self.focus_behind(front)? else {
+            return Ok(None);
+        };
+        if !self.is_inside(focus, within)? {
+            return Ok(None);
+        }
+        Ok(match self.start_of(focus)? {
+            FocusWindowRead::Program { facts, .. } => Some(facts),
+            FocusWindowRead::Desktop(_)
+            | FocusWindowRead::Ghost { .. }
+            | FocusWindowRead::Hung(_)
+            | FocusWindowRead::Gone
+            | FocusWindowRead::ConsoleHostUnread(_) => None,
+        })
+    }
+}
+
+impl<A: WindowsApi + ProcessApi + Witnessed> Composing<A> {
+    /// What the window `focus`, which is not the desktop, is read as.
+    fn start_of(&mut self, focus: WindowHandle) -> Result<FocusWindowRead, A::Miss> {
         if let Some(hung) = compose::hung_of_ghost(&mut self.0, focus)? {
             return Ok(FocusWindowRead::Ghost {
                 window: focus,
@@ -455,6 +507,7 @@ pub fn work<W: Windows>(
         }
         Asked::ForegroundWindow(_, answer) => answer.done(windows.foreground_window()?),
         Asked::FocusWindow(from, answer) => answer.done(windows.focus_window(from.0)?),
+        Asked::FocusInside(within, answer) => answer.done(windows.focus_inside(within.0)?),
     })
 }
 

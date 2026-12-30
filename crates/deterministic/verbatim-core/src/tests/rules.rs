@@ -1,13 +1,17 @@
 //! The rules' generations through Core: what a listener is told as it
-//! starts, and the generation an event is judged by.
+//! starts, the generation an event is judged by, and what the rule does that puts
+//! the content of a window inside in the place of a focus.
 
 use std::collections::BTreeMap;
 
-use verbatim_model::objects::{WindowRelation, objid};
+use verbatim_model::objects::{MsaaIds, WindowRelation, objid};
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValue::Flag};
 use verbatim_model::window::RawWindow;
-use verbatim_model::{NotificationKind, NotificationProcessing, Role, State, StateSet};
+use verbatim_model::{
+    NotificationKind, NotificationProcessing, Role, State, StateSet, WindowHandle,
+};
 use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     AppName, EventKind, FromListener, ListenerTell, NoAnswer, NodeApi, NodeWindow, Outcome,
     ProcessKey, Program, ProgramOf, PropertyRead, PropertyReads, PropertySet as _,
@@ -21,9 +25,10 @@ use verbatim_rule_types::{
 mod arrival;
 mod object;
 
+use super::inputs::NodeRead;
 use super::rig::{Rig, module_of, named};
 use super::saved::{restore_into, restoring};
-use super::{APP, drain::win};
+use super::{APP, drain::win, inputs, msaa};
 use crate::machinery::links::Peer;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::work::FocusWindowRead;
@@ -494,4 +499,229 @@ pub(super) fn begin_module(rig: &mut Rig, module: Module) -> RulesGeneration {
     let name = ModuleName::new("test").expect("a module's name");
     let modules = BTreeMap::from([(name, std::sync::Arc::new(module))]);
     rig.read(|core| core.rules.begin(modules).expect("a generation").number())
+}
+
+/// The control of a dialog that says it has the focus, in the window 9, and the content
+/// of the window 10 inside it.
+const ITEM: MsaaIds = msaa::client(3);
+const FIELD: MsaaIds = MsaaIds {
+    window: WindowHandle::of::<10>(),
+    child: 0,
+    ..ITEM
+};
+/// What Core asks once the item says it is focused, and once a window inside is found.
+const ASKS_INSIDE: [&str; 1] = ["work FocusInside(WindowHandle(9))"];
+const ASKS_CONTENT: [&str; 1] = ["ask 40 Read Read"];
+/// The line of a rule that puts a window's content in the item's place.
+const SWAPS: &str = "by test use-inner-windowd Word(UseInnerWindow)";
+
+/// Core with the rule that puts what is in a window inside one of the class `Edit` in
+/// the place of its focus, and `rules` after it.
+fn swapping(rules: &[(&str, &str)]) -> (Rig, RulesGeneration) {
+    let rules = [&[("use-inner-window", "window-class = \"Edit\"")], rules].concat();
+    let rules = rules.iter().map(|(does, on)| {
+        let on = format!("backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
+        (*does, on)
+    });
+    let rules: Vec<_> = rules.collect();
+    let rules: Vec<_> = rules.iter().map(|(does, on)| (*does, &**on)).collect();
+    let mut module = ruled("[\"app40\"]", &rules, Origin::BuiltIn);
+    let rigs = super::rig::rigs_module();
+    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
+    module.window_rules.clone_from(rigs);
+    let mut rig = Rig::listening_with(&[APP]);
+    let rules = begin_module(&mut rig, module);
+    (rig, rules)
+}
+
+/// `read` with `value` as what `id` answered.
+fn telling(mut read: NodeRead, id: PropertyId, value: PropertyValue) -> NodeRead {
+    let told = read.values.0.iter_mut().find(|each| each.id == id);
+    *told.expect("a property the read asks") = inputs::has(id, value);
+    read
+}
+
+fn called(read: NodeRead, name: &str) -> NodeRead {
+    telling(read, PropertyId::Name, PropertyValue::Text(name.to_owned()))
+}
+
+/// The object `ids` as a candidate's read finds it, the node `number`.
+fn found_as(number: u64, ids: MsaaIds, role: Role, focused: bool) -> Done {
+    let program = ProgramOf::Owner(named(ProcessKey::Run(fixtures::RUN)));
+    let read = msaa::candidate(number, ids, focused);
+    let read = inputs::windowed(read, |window| window.program = program);
+    Done::Read(telling(read, PropertyId::Role, PropertyValue::Role(role)))
+}
+
+/// What Core does with a focus told of the item, a button that says whether it is
+/// `focused`, the node 21.
+fn item_told(rig: &mut Rig, rules: RulesGeneration, focused: bool) -> Vec<String> {
+    let tell = Box::new(win(EventKind::MsaaFocus, ITEM));
+    let did = rig.tells(FromListener::Event { rules, tell });
+    assert_eq!(rig.pumped(did).all(), [super::drain::reads(&[9])]);
+    let did = rig.accepts([fixtures::window_of_class(9, "Edit")]);
+    assert_eq!(did.all(), ["ask 40 Read"]);
+    msaa::answers(rig, vec![found_as(21, ITEM, Role::Button, focused)]).all()
+}
+
+/// What Core does as its shell finds the window 10, of the class `class`, inside the
+/// item's, or none that a program answers for.
+fn found_inside(rig: &mut Rig, class: Option<&str>) -> Vec<String> {
+    let facts = class.map(|class| fixtures::window_of_class(10, class));
+    let number = rig.work.take().expect("the work was begun");
+    let did = rig.step(Input::worked(number, Ok(WorkDone::FocusInside(facts))));
+    did.all()
+}
+
+/// What Core does as the content of that window answers with `content`, beside the
+/// item's name and shortcut.
+fn content_told(rig: &mut Rig, class: &str, content: Done) -> Vec<String> {
+    assert_eq!(found_inside(rig, Some(class)), ASKS_CONTENT);
+    let taken = [
+        (PropertyId::Name, "Font:"),
+        (PropertyId::KeyboardShortcut, "Alt+f"),
+    ];
+    let taken = taken.map(|(id, text)| inputs::has(id, PropertyValue::Text(text.to_owned())));
+    let taken = fixtures::msaa_read(21, 9, PropertyReads(taken.to_vec()));
+    msaa::answers(rig, vec![content, Done::Read(taken)]).all()
+}
+
+/// The field, an edit field that does not say it is focused, as the node 22.
+fn field_told(rig: &mut Rig, rules: RulesGeneration) -> Vec<String> {
+    assert_eq!(item_told(rig, rules, true), ASKS_INSIDE);
+    content_told(rig, "Field", found_as(22, FIELD, Role::EditableText, false))
+}
+
+/// What Core says as the focus reads as `read`, below the dialog.
+fn said_as(rig: &mut Rig, read: NodeRead) -> Vec<String> {
+    let role = PropertyValue::Role(Role::Group);
+    let dialog = telling(msaa::ancestor(30, 9, false), PropertyId::Role, role);
+    let above = inputs::walk(
+        vec![called(dialog, "Format")],
+        ReaderCrossingWalkEnd::Exhausted,
+    );
+    let did = msaa::answers(rig, vec![inputs::committed_read(read), above]);
+    let did = inputs::with_text_read(rig, did, "text");
+    let said = did.into_iter().filter(|line| line.starts_with("say "));
+    said.collect()
+}
+
+/// The field's read as the focus, with a name of its own.
+fn field() -> NodeRead {
+    let read = called(msaa::object(22, FIELD, false), "own");
+    telling(
+        read,
+        PropertyId::Role,
+        PropertyValue::Role(Role::EditableText),
+    )
+}
+
+/// The content of the window with the keyboard comes in the item's place: with the
+/// item's name and shortcut, below the content of the item's window, and with no test of
+/// its own focused state. A refusal by what the event carries is not judged on it.
+#[test]
+fn the_field_inside_takes_the_place_of_its_item() {
+    let refuse = ("refuse", "child-id = 0");
+    let (mut rig, rules) = swapping(&[refuse]);
+    assert_eq!(field_told(&mut rig, rules), [msaa::MSAA_READ]);
+    let walk = &rig.steps_asked[1];
+    let from = "start: MsaaWindow(WindowHandle(9))";
+    assert!(
+        walk.contains(from) && walk.contains("include_start: true"),
+        "{walk}"
+    );
+    let said = ["say Format Group", "say Font: EditableText Alt+ f"];
+    assert_eq!(said_as(&mut rig, field()), said);
+    assert_eq!(rig.decided(), [SWAPS]);
+}
+
+/// The rules after it, and the repeat, are judged on the field: another focus on the
+/// item is the field's again.
+#[test]
+fn what_comes_after_is_judged_on_the_field() {
+    let refuse = |role| [("refuse", role)];
+    let (mut rig, rules) = swapping(&refuse("role = \"button\""));
+    assert_eq!(field_told(&mut rig, rules), [msaa::MSAA_READ]);
+    assert_eq!(rig.decided(), [SWAPS]);
+    let (mut rig, rules) = swapping(&refuse("role = \"editable-text\""));
+    assert_eq!(field_told(&mut rig, rules), [""; 0]);
+    let refused = "by test refused Word(Refuse)";
+    assert_eq!(rig.decided(), [SWAPS, refused, "refused RuleByObject"]);
+
+    for (role, again) in [("button", false), ("editable-text", true)] {
+        let on = format!("role = \"{role}\"");
+        let (mut rig, rules) = swapping(&[("allow-repeat", &on)]);
+        assert_eq!(field_told(&mut rig, rules), [msaa::MSAA_READ]);
+        let said = said_as(&mut rig, field());
+        let _ = rig.decided();
+        let did = field_told(&mut rig, rules);
+        if again {
+            assert_eq!(did, [msaa::MSAA_READ]);
+            assert_eq!(said_as(&mut rig, field()), said);
+            assert_eq!(rig.decided(), [SWAPS]);
+        } else {
+            assert_eq!(did, [""; 0]);
+            assert_eq!(rig.decided(), [SWAPS, "repeat"]);
+        }
+    }
+}
+
+/// The item keeps its place where the keyboard is in no window inside its own, in one
+/// that the rule matches too, or in one that hangs or goes before its content is read.
+/// One that does not say it is focused is not asked at all.
+#[test]
+fn an_item_with_no_field_to_read_keeps_its_place() {
+    for found in [None, Some("Edit")] {
+        let (mut rig, rules) = swapping(&[]);
+        assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
+        let case = format!("{found:?}");
+        let did = found_inside(&mut rig, found);
+        assert_eq!(did, [msaa::MSAA_READ], "{case}");
+        assert!(
+            rig.steps_asked[1].contains("include_start: false"),
+            "{case}"
+        );
+        let item = called(msaa::object(21, ITEM, true), "own");
+        let said = ["say Format Group", "say own"];
+        assert_eq!(said_as(&mut rig, item), said, "{case}");
+        assert_eq!(rig.decided(), [""; 0], "{case}");
+    }
+    let (mut rig, rules) = swapping(&[]);
+    assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
+    assert_eq!(found_inside(&mut rig, Some("Field")), ASKS_CONTENT);
+    assert_eq!(rig.answer(APP, Outcome::NotThere), [msaa::MSAA_READ]);
+    assert!(rig.steps_asked[1].contains("include_start: false"));
+    assert_eq!(rig.decided(), ["rules unjudged NotThere"]);
+
+    let (mut rig, rules) = swapping(&[]);
+    assert_eq!(item_told(&mut rig, rules, false), ["ask 40 Ancestors"]);
+}
+
+/// A list view inside gives its item with the focus, which NVDA makes anew: under its
+/// own name, below its own list, and only if it is focused. Another list is asked for no
+/// item, since the event was of a child.
+#[test]
+fn an_item_of_a_list_view_inside_keeps_its_own_name() {
+    let item = MsaaIds { child: 4, ..FIELD };
+    for (focused, does) in [(true, msaa::MSAA_READ), (false, "ask 40 Ancestors")] {
+        let (mut rig, rules) = swapping(&[]);
+        assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
+        let content = found_as(22, item, Role::ListItem, focused);
+        let did = content_told(&mut rig, "SysListView32", content);
+        assert_eq!(did, [does]);
+        assert_eq!(rig.decided(), [SWAPS]);
+        if focused {
+            assert!(rig.steps_asked[1].contains("include_start: false"));
+            let read = called(msaa::object(22, item, true), "Arial");
+            let said = ["say Format Group", "say Arial"];
+            assert_eq!(said_as(&mut rig, read), said);
+        }
+    }
+    for (class, asks) in [("SysListView32", "ListChild"), ("ListBox", "No")] {
+        let (mut rig, rules) = swapping(&[]);
+        assert_eq!(item_told(&mut rig, rules, true), ASKS_INSIDE);
+        assert_eq!(found_inside(&mut rig, Some(class)), ASKS_CONTENT);
+        let content = &rig.steps_asked[0];
+        assert!(content.contains(&format!("redirect: {asks}")), "{content}");
+    }
 }

@@ -47,7 +47,7 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 
 ## Rules from extensions
 
-Built in part: `refuse`, `trust-focus` and `allow-repeat` by the object's own facts and by the committed focus; the roadmap has the rest. Extensions correct which focuses count by rules, never by code (Dickson, 2026-12-24); [the rules of extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "Refusing a focus", has the facts and actions named here.
+Built in part: `refuse`, `trust-focus`, `allow-repeat` and `use-inner-window` by the object's own facts and by the committed focus; the roadmap has the rest. Extensions correct which focuses count by rules, never by code (Dickson, 2026-12-24); [the rules of extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "Refusing a focus", has the facts and actions named here.
 
 - **The definition has these rows, in this order:** a `refuse` that names only what the event carries; where the event comes from, lifted by `allow-any-source`; the read; `use-inner-window`, which puts a control inside the window in the candidate's place; every other `refuse`; the focused state, lifted by `trust-focus`; and the duplicate test, lifted by `allow-repeat`.
 - **What the rules need of an MSAA candidate is asked in requests of their own,** once its one read has told the role and states, and only while a rule is still possible, because those two decide most rules (Claude, 2026-12-30). The candidate's job waits for the answer as it does for its other reads, so there is no new waiting state.

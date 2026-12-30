@@ -165,6 +165,22 @@ not.raw-window-class.prefix = "bosa_sdm"
 [event-rules.action]
 event = "refuse"
 
+# IAccessibleHandler/__init__.py 603 to 609, NVDAObjects/IAccessible/msOffice.py 65 to 84. In Office's old
+# dialogs, such as Word's Font, you hear the real edit field, named by the dialog's label, and can read in it.
+# The object ids are NVDA's limit (NVDAObjects/IAccessible/__init__.py 669 to 673). Differences:
+# docs/parity/focus-announcement.md, "The name of the field in an Office dialog".
+# Unverified: Office is not installed where this was written.
+[[event-rules]]
+id = "office-dialog-field"
+backend = "msaa"
+[event-rules.match]
+kind = "focus"
+window-class.prefix = "bosa_sdm"
+object-id = [-4, 21]
+states = "focused"
+[event-rules.action]
+event = "use-inner-window"
+
 # eventHandler.py 506 to 515. Tool tips and input method candidates are heard to appear, also from a program not in
 # front. A window with none of these names is not heard to appear at all. Core still takes the event only for the
 # window's content or an object the program numbers itself, as NVDA does (IAccessibleHandler/__init__.py 898 to 908).
