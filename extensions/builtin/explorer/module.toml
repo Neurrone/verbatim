@@ -14,7 +14,7 @@ read-with = "uia"
 
 # explorer.py 207 to 211, 286 to 288. Going to the desktop does not say "pane". Only MSAA has a missing name:
 # through UI Automation NVDA says "pane", and so does this.
-# Unverified: not heard yet.
+# Unverified: on Windows 11, Windows+D goes to the desktop's icons, which are said, and not to its background.
 [[event-rules]]
 id = "desktop-background-is-silent"
 backend = "msaa"
@@ -26,8 +26,8 @@ name.missing = true
 [event-rules.action]
 event = "silent"
 
-# explorer.py 443 to 449. Task View and Windows+X do not say "unknown".
-# Unverified: not heard yet.
+# explorer.py 443 to 449. Opening Task View does not say "unknown". Windows+X, for which NVDA has it too, says the
+# same without it on Windows 11.
 [[event-rules]]
 id = "staging-windows-are-silent"
 [event-rules.match]

@@ -326,7 +326,8 @@ not.states = "focused"
 event = "refuse"
 
 # NVDAObjects/IAccessible/__init__.py 2482 to 2487. Heard: not the task list itself, only the icon in it. NVDA leaves it out of braille too.
-# Unverified: not heard yet.
+# Unverified: the Alt+Tab list that Windows 11 shows has the class XamlExplorerHostIslandWindow and is read by UI Automation, so
+# this rule and the next never match it.
 [[event-rules]]
 id = "task-list-focus"
 backend = "msaa"
@@ -339,7 +340,7 @@ not.child-count = 0
 event = "silent"
 
 # NVDAObjects/IAccessible/__init__.py 2496 to 2499. Heard: nothing for an icon that is not shown. Braille still shows it, as in NVDA.
-# Unverified: not heard yet.
+# Unverified, as the rule above.
 [[event-rules]]
 id = "invisible-task-list-icon"
 backend = "msaa"
