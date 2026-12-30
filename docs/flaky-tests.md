@@ -53,6 +53,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: ffmpeg's trial of `aac_mf` had not ended within `TRIAL_LIMIT`, 5 seconds, beside the other unit tests. What held it is not shown. The recorder then takes ffmpeg's encoder, as it should.
 - Fix: the test alone gives the trial that is to succeed 20 seconds (Dickson, 2026-12-27); the product keeps its 5, and so does the test's trial at a rate the encoder refuses, so that both end within nextest's 30 seconds. A failure of either names how long its trial took. The first at 20 seconds is an encoder that hangs, and a slow one passes and is among the slowest tests that its step prints; the refused trial at 5 seconds, with nothing in its log, is this entry's again and does not tell the two apart. This entry goes once either has shown which it is.
 
+## The hosted agent's console is in front once the Start menu closes
+
+- Step: "Clear the desktop" (`.github/actions/clear-desktop/action.yml`), in `ci-arm64 (units)`, once (run 52650972653, 2026-12-30). No test had started.
+- How: "Start: opened, and closed with Escape", then "the desktop is not in front", naming `hosted-compute-agent`, class `ConsoleWindowClass`.
+- Cause: Windows gave the foreground to the console of GitHub's own agent, and not to the desktop, as Start closed. Why it chose that window this time is not shown.
+- Fix: none yet; the job is run again. A recurrence is matched to this entry by the window's name. If it comes back often, the step minimizes that console before it presses Escape.
+
 ## The recording's video tests find no window in front
 
 - Tests: `verbatim-guardian`'s `asked::video::a_crash_leaves_its_sound_and_the_next_cores_in_one_video` and `asked::video::a_video_has_the_sound_of_its_recording`, locally, in two runs on 2026-12-27.
