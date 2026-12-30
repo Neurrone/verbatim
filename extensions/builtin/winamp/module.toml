@@ -13,7 +13,8 @@ window-class = "Winamp v1.x"
 [event-rules.action]
 event = "refuse"
 
-# winamp.py 133, 134. Heard: "list item" for a track.
+# winamp.py 133, 134. Heard: "list item" for a track. Missing: the track's name, asked of Winamp by messages (108 to 131), and
+# the track said again after an arrow key (136 to 155), which are code.
 # Unverified: the program is not installed where this was written.
 [[control-rules]]
 id = "playlist-is-a-list-item"

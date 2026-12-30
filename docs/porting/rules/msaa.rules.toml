@@ -17,6 +17,18 @@ role = "pane"
 [file.control-rules.action]
 set.name = { message = "taskbar" }
 
+# sysListView32.py 452 and 827. Hear: not the columns a second time.
+# Waits for a list view's columns to be read: NVDA says them in the item's name (790 to 825), and until Verbatim does, the
+# description is the only place they are heard.
+[[file.control-rules]]
+id = "list-view-items-have-no-description"
+backend = "msaa"
+[file.control-rules.match]
+window-class = "SysListView32"
+role = ["list-item", "check-box"]
+[file.control-rules.action]
+clear = ["value", "description"]
+
 [[file]]
 # windows-controls: Windows' common controls and their relatives, in every program
 applications = "any"

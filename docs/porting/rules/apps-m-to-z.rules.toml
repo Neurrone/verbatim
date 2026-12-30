@@ -40,7 +40,7 @@ add-behaviours = "row-navigation"
 clear = "value"
 
 [[file]]
-applications = ["searchui", "searchapp", "searchhost"]
+applications = ["searchhost"]
 
 # searchui.py 30 to 43, 76, 77. Heard: nothing for the results page while the search box has the
 # focus. The ancestor is named twice, so that a page without it keeps the ordinary test. It is another

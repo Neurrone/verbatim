@@ -2,7 +2,9 @@
 
 applications = ["soffice"]
 
-# soffice.py 281 to 285, 590 to 595. Heard: no "multi line" and "editable" in each cell.
+# soffice.py 281 to 285, 590 to 595. Heard: no "multi line" and "editable" in each cell. Missing, all code: the cell's name kept
+# as its coordinates (274 to 277), "selected" for one of several selected cells and no "not selected" for a cell alone
+# (286 to 295), and "has formula" (296 to 298).
 # Unverified: the program is not installed where this was written.
 [[control-rules]]
 id = "cell-states"

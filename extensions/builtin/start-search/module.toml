@@ -1,6 +1,6 @@
 # Start's search. Line numbers are of nvda/source/appModules.
 
-applications = ["searchui", "searchapp", "searchhost"]
+applications = ["searchhost"]
 
 # searchui.py 25 to 29, 79, 80. Heard: the search highlight shown in the empty box, as its description.
 # Unverified: not tried in the program yet.

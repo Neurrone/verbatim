@@ -2,7 +2,8 @@
 
 applications = ["fastlogentry"]
 
-# fastlogentry.py 11, 12, 18. The editor's meaningless name is not said.
+# fastlogentry.py 11, 12, 18. The editor's meaningless name is not said. Missing: its text, which NVDA reads from
+# the screen.
 # Unverified: the program is not installed where this was written.
 [[control-rules]]
 id = "editor-name-is-garbage"

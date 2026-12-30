@@ -12,7 +12,8 @@ not.raw-window-class = "Start"
 [window-rules.action]
 read-with = "uia"
 
-# explorer.py 455 to 457. The emoji panel's frame is heard to open.
+# explorer.py 455 to 457. The emoji panel's frame is read through UI Automation. Missing: NVDA hands the frame's opening on to
+# the panel inside it (484 to 497), which is code, so this alone does not say that it opened.
 # Unverified: not tried in the program yet.
 [[window-rules]]
 id = "frame-window-uses-uia"
@@ -45,17 +46,16 @@ window-class = ["ForegroundStaging", "LauncherTipWnd", "ApplicationManager_Deskt
 [event-rules.action]
 event = "silent"
 
-# explorer.py 35 to 37, 293 to 302. Alt+Tab does not announce its own empty window first.
+# explorer.py 35 to 37, 296 to 302. Alt+Tab does not announce its own empty window first. NVDA also names the window of Windows 10
+# and earlier (294, 295).
 # Unverified: not tried in the program yet.
 [[event-rules]]
 id = "task-switching-window"
 backend = "uia"
 [event-rules.match]
 kind = "focus"
-any-of = [
-  { uia-class-name = "MultitaskingViewFrame", role = "window" },
-  { uia-class-name = "Windows.UI.Input.InputSite.WindowClass", role = "pane" },
-]
+uia-class-name = "Windows.UI.Input.InputSite.WindowClass"
+role = "pane"
 [event-rules.action]
 event = "refuse"
 

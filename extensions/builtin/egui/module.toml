@@ -12,7 +12,7 @@ kind = "focus"
 [event-rules.action]
 event = "trust-focus"
 
-# egui.py 12. ESET's descriptions are not spoken.
+# egui.py 12. ESET's descriptions are not spoken. Missing: a value that repeats the name is dropped too (15, 16), which is code.
 # Unverified: the program is not installed where this was written.
 [[control-rules]]
 id = "no-descriptions"

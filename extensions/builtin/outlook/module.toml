@@ -174,7 +174,9 @@ role = "cell"
 [control-rules.action]
 clear = "value"
 
-# outlook.py 674 to 676. Heard: a conversation's heading as a tree item.
+# outlook.py 674 to 676. Heard: a conversation's heading as a tree item. This rule and the three after it reach a row only through UI
+# Automation. The message list's window is read by MSAA, and NVDA goes from its focus to the row itself (297 to 311),
+# which is code: until then they change nothing there.
 # Unverified: Office is not installed where this was written.
 [[control-rules]]
 id = "message-row-roles-tree"

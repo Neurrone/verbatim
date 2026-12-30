@@ -809,19 +809,9 @@ child-count = 0
 [control-rules.action]
 set.role = "link"
 
-# IAccessible/sysListView32.py 452. Hear: not the columns a second time.
-# Unverified: not heard where this was written.
-[[control-rules]]
-id = "list-view-items-have-no-description"
-backend = "msaa"
-[control-rules.match]
-window-class = "SysListView32"
-role = ["list-item", "check-box"]
-[control-rules.action]
-clear = "description"
-
 # IAccessible/sysListView32.py 452 to 461; map entry SysListView32 with a menu item role. Hear: the other columns as the value. Missing: the
-# drawn text of an owner-drawn list without a description, which waits for the display model.
+# drawn text of an owner-drawn list without a description, which waits for the display model; and the marks of text direction
+# that Windows puts in such texts stay (460, 461).
 # Unverified: not heard where this was written.
 [[control-rules]]
 id = "list-view-menu-item"
@@ -904,7 +894,8 @@ role = "pane"
 [control-rules.action]
 set.role = "group"
 
-# IAccessible/__init__.py 2447 to 2448; map entry TTntDrawGrid.UnicodeClass. Hear: "list" and not a pane.
+# IAccessible/__init__.py 2447 to 2454; map entry TTntDrawGrid.UnicodeClass. Hear: "list" and not a pane. Missing: that several
+# of its items can be selected, which is read of a control that calls itself a list.
 # Unverified: no program with this control is installed where this was written.
 [[control-rules]]
 id = "tnt-draw-grid-is-a-list"
@@ -916,7 +907,6 @@ role = "pane"
 set.role = "list"
 
 # IAccessible/sysListView32.py 452 and 827; map entry TPTShellList. Hear: the item's name alone.
-# Missing: NVDA also takes the position from the list view's own count.
 # Unverified: no program with this control is installed where this was written.
 [[control-rules]]
 id = "pt-shell-list"
@@ -1089,7 +1079,8 @@ is-window-content = true
 set.role = "editable-text"
 add-states = "multiline"
 
-# IAccessible/winword.py 552. Hear: no description after the misspelt text.
+# IAccessible/winword.py 552. Hear: no description after the misspelt text. Missing: the error said and spelt as the focus
+# reaches it (554 to 559), which is code.
 # Unverified: Office is not installed where this was written.
 [[control-rules]]
 id = "spelling-error-has-no-description"
@@ -1101,7 +1092,8 @@ is-window-content = true
 [control-rules.action]
 clear = "description"
 
-# IAccessible/mscandui.py 38. Hear: "list item" for a candidate that says it is a button.
+# IAccessible/mscandui.py 38. Hear: "list item" for a candidate that says it is a button. Missing: the candidate's number, its
+# characters described and no shortcut key (40 to 71), which are code.
 # Unverified: not heard where this was written.
 [[control-rules]]
 id = "candidate-button-is-a-list-item"
@@ -1124,7 +1116,7 @@ role = "list-item"
 add-states = "selectable"
 
 # IAccessible/adobeAcrobat.py 99 to 109. Hear: "text frame" at most, not "pane", inside a document. In Foxit too, by window
-# class.
+# class. Missing: the role that the document's own tags give (99 to 103), which is code.
 # Unverified: not tried in Acrobat yet, nor in Foxit, which is not installed where this was written.
 [[control-rules]]
 id = "acrobat-pane-is-text-frame"
