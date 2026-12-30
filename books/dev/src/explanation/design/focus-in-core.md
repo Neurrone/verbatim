@@ -50,9 +50,9 @@ A desktop switch is drained in its place among the MSAA events and runs at the f
 
 At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then, for an API, the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup's job runs behind a focus that waits. A focus whose job gave up was not said, so the startup then reads.
 
-Where a focus is committed by then, NVDA's `_setInitialFocus` reads nothing (`core.py` 422 to 435), and Core compares it with the object that has the focus, in silence where they are the same. The first listener lets go of the UI Automation events that come before its registration is made, while its hooks already tell of windows, so the committed focus can be a window whose own focus was told by no one. NVDA adds its UI Automation handlers before its hooks (`core.py` 896 and 904).
+Where a focus is committed by then, NVDA's `_setInitialFocus` reads nothing (`core.py` 422 to 435), and Core compares it with the object that has the focus, by the read below, in silence where they are the same or the window is hung. The comparison gives way to a UI Automation focus told during it and is made again behind that one, each time one is. The first listener lets go of the UI Automation events that come before its registration is made, while its hooks already tell of windows, so the committed focus can be a window whose own focus was told by no one. NVDA adds its UI Automation handlers before its hooks (`core.py` 896 and 904).
 
-Nothing reads the focus again after the startup's read until the next focus event, so that read alone does one thing more: where the window, or the object with the focus in it, has gone by any read up to that object's, the focus is read once more, never a third time, behind a focus told meanwhile and compared with it ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
+Nothing reads the focus again after the startup's read until the next focus event, so that read alone, where no focus is committed, does one thing more: where the window, or the object with the focus in it, has gone by any read up to that object's, the focus is read once more. Where a focus was told meanwhile, the comparison above is made behind it instead ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
 
 ## The focus after the listener is replaced or changes its rules
 
@@ -109,7 +109,7 @@ Two outposts are kept started and waiting, and one is given to an application wh
 ## Limits
 
 - What else a replaced listener's gap held is not asked for: the names, states and values of MSAA objects, and destroyed windows.
-- The read after a replacement finds the program's focused element, so on a Start menu search result, whose program reports its search box, it says the search box.
+- The read after a replacement, and the start's where a focus is committed, find the program's focused element, so on a Start menu search result, whose program reports its search box, they say the search box.
 - An item of an MSAA list is known by its place, so one that took a deleted item's place during the gap is not said. One whose focus the new listener hears just before the read is said twice, and so is one told after it, since what came between is not known.
 - The moment an event reaches Core is the listener's pipe's, not NVDA's message loop's.
 - An item that takes a deleted one's ids with no key between, and reads the same in all six values, is not said.
