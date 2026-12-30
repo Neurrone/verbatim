@@ -91,7 +91,7 @@ Verbatim: `active-child` asks the list which child has the focus, then which is 
 
 What users hear: in a list where several rows can be selected, with a selected row above the focused one, Verbatim says the focused row and NVDA the selected one above it. Where the list names no focused child that is right, and the focused row is above a selected one, Verbatim says the selected row and NVDA the focused one. Elsewhere both say the same row. By source: not heard yet.
 
-**Pending** (Claude, 2026-12-30).
+**Approved** (Dickson, 2026-12-30).
 
 ### A window, a menu or a focus read by NVDA itself that gives its focus away
 
