@@ -11,6 +11,7 @@ Designs:
 - Live regions: `EVENT_OBJECT_LIVEREGIONCHANGED` through the listener and Core with NVDA's repeat suppression, and IAccessible2 live regions through the helper.
   - A live region in a tab that is not in front is not spoken. Firefox gives all its tabs one window, so the region's page is compared with the page in front; without this, background tabs speak over the one being read (`nvda/nvdaHelper/remote/ia2LiveRegions.cpp:152`).
   - A text that can be edited is never a live region, whatever its author wrote; without this, typing in it is echoed with echo off (`nvda/nvdaHelper/remote/ia2LiveRegions.cpp:163`).
+  - A rule refuses a live region by the controls around it, as one can already by what the event carries: `live-text-repeats-the-selection` and `clipboard-live-region` in [the rules to port](../porting/rules/readme.md), without which Visual Studio says each completion twice and an entry is said as the clipboard history closes. Until then a file with such a rule is refused as it loads (Dickson, 2026-12-30).
 
 Waiting for Dickson: each new batch step for live regions and document reads.
 
