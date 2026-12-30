@@ -582,3 +582,31 @@ backend = "uia"
 automation-id = "NonDefaultAppTile"
 [file.control-rules.action]
 set.name = { from = "first-child.next.name" }
+
+[[file]]
+# Nothing in Windows 11 creates this window: neither explorer.exe nor Taskbar.dll names its class, and of the libraries in
+# System32 only those that read other programs' windows do, UIAutomationCore, UiaManager and SRH (build 26300). From every-program.
+applications = "any"
+
+# IAccessible/__init__.py 2417 to 2428. Hear: a "button" named by the time.
+[[file.control-rules]]
+id = "clock-with-no-value"
+backend = "msaa"
+[file.control-rules.match]
+window-class = "TrayClockWClass"
+role = ["button", "clock"]
+value.missing = true
+[file.control-rules.action]
+set.role = "button"
+
+# IAccessible/__init__.py 2417 to 2434. Hear: "clock" and the time, without the name that repeats them.
+[[file.control-rules]]
+id = "clock-with-a-value"
+backend = "msaa"
+[file.control-rules.match]
+window-class = "TrayClockWClass"
+role = ["button", "clock"]
+value.missing = false
+[file.control-rules.action]
+set.role = "clock"
+clear = "name"

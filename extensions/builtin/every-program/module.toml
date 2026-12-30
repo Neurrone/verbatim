@@ -461,31 +461,6 @@ redirect-focus = "ancestor"
 
 # Corrections of what a control says.
 
-# IAccessible/__init__.py 2417 to 2428. Hear: a "button" named by the time.
-# Unverified: not heard where this was written.
-[[control-rules]]
-id = "clock-with-no-value"
-backend = "msaa"
-[control-rules.match]
-window-class = "TrayClockWClass"
-role = ["button", "clock"]
-value.missing = true
-[control-rules.action]
-set.role = "button"
-
-# IAccessible/__init__.py 2417 to 2434. Hear: "clock" and the time, without the name that repeats them.
-# Unverified: not heard where this was written.
-[[control-rules]]
-id = "clock-with-a-value"
-backend = "msaa"
-[control-rules.match]
-window-class = "TrayClockWClass"
-role = ["button", "clock"]
-value.missing = false
-[control-rules.action]
-set.role = "clock"
-clear = "name"
-
 # IAccessible/__init__.py 2480. Hear: the icon alone, not "list" before it.
 # Unverified: not heard where this was written.
 [[control-rules]]
@@ -604,6 +579,7 @@ set.role = "dialog"
 add-behaviours = "dialog"
 
 # IAccessible/ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
+# In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
 # Unverified: not tried in a browser yet.
 [[control-rules]]
 id = "aria-dialog-has-no-text"
@@ -616,6 +592,7 @@ attributes.xml-roles.has-word = ["dialog", "tabpanel"]
 remove-behaviours = "dialog"
 
 # IAccessible/ia2Web.py 487. Hear: "block quote".
+# In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
 # Unverified: not tried in a browser yet.
 [[control-rules]]
 id = "web-block-quote"
@@ -628,6 +605,7 @@ attributes.tag = "blockquote"
 set.role = "block-quote"
 
 # IAccessible/chromium.py 197. Hear: "figure", not "grouping". NVDA takes the tag in any case of letters; only a mixed "Figure" is missed.
+# Verbatim reads Chrome's pages by UI Automation, so it matches nothing until browse mode (`docs/roadmap/browse.md`).
 # Unverified: not tried in a browser yet.
 [[control-rules]]
 id = "chromium-figure"
