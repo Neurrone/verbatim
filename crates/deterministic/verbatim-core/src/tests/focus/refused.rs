@@ -106,7 +106,7 @@ fn slow_elsewhere() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     rig.goes_to(&[1]);
-    assert_eq!(focuses(&mut rig, 4, 2), ["ask Listener Read Ancestors"]);
+    assert_eq!(rig.heard(told_in(4, 2)), ["ask Listener Read Ancestors"]);
     rig
 }
 
@@ -208,7 +208,7 @@ fn a_slow_focus_does_not_give_way_to_an_older_one() {
     let did = rig.heard(msaa(EventKind::Foreground, 1));
     did.nothing();
     // The pump that the focus asks for finds the older window not in front yet.
-    assert_eq!(focuses(&mut rig, 4, 2), ["work ForegroundWindow"]);
+    assert_eq!(rig.heard(told_in(4, 2)), ["work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, 2), ["ask Listener Read Ancestors"]);
     assert_eq!(rig.pass(CHECK), [""; 0]);
 }
