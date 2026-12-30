@@ -47,7 +47,7 @@ pub(super) fn tried(rules: &[(&str, &str)], role: Role, focused: bool) -> (Rig, 
 
 /// The same of the next event, on the object `ids`, read as the node `number`, as
 /// judged by the generation `rules`.
-fn tried_on(
+pub(super) fn tried_on(
     rig: &mut Rig,
     rules: RulesGeneration,
     (number, ids): (u64, MsaaIds),

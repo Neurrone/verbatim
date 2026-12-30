@@ -26,7 +26,7 @@ use crate::core::Core;
 use crate::features::CandidateRead;
 use crate::machinery::acceptance::Background;
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::focus::{Focus, Instance, Job, MsaaFocus, WhichControl};
+use crate::machinery::focus::{Again, Focus, Instance, Job, MsaaFocus, WhichControl};
 use crate::machinery::gate::CameToFront;
 use crate::machinery::kinds::Kind;
 use crate::machinery::queue::{Arrival, Awaiting};
@@ -85,6 +85,8 @@ enum Repeatable {
 pub(in crate::machinery) enum MayRepeat {
     /// None: something came between.
     Nothing,
+    /// That one, which a rule lets it say again: its turn neither compares them nor asks.
+    Allowed,
     /// That one, on the same item by its ids.
     Item(Instance),
     /// That one, on another control: only where a rule hands this focus on to it.
@@ -461,9 +463,12 @@ impl LastQueuedFocus {
                 (instance, queued, job)
             }
             Joining::MsaaFocus(focus) => {
-                let (ReadObject { object, node }, from) = focus.into_parts();
+                let (ReadObject { object, node }, from, again) = focus.into_parts();
                 let newest = core.queue.newest_key();
-                let may_repeat = last.may_be_repeated_by(object.identity.as_ref(), newest);
+                let may_repeat = match again {
+                    Again::Allowed => MayRepeat::Allowed,
+                    Again::AskedAtTurn => last.may_be_repeated_by(object.identity.as_ref(), newest),
+                };
                 let instance = core.focus.new_instance();
                 let job = Job::msaa_focus(instance, (node, from), may_repeat);
                 let queued = QueuedFocus::Object(object, Repeatable::Until(newest));

@@ -186,7 +186,8 @@ enum Wanted {
     AnyRefusal,
     /// Those that waited for the object and trust the focus.
     Trust,
-    /// Those that waited for the object and let the focus repeat the last one.
+    /// Those that let the focus repeat the last one: of an MSAA object they waited for it,
+    /// and of an element, which a rule gave the focus to, none waits.
     Repeat,
     /// Those that waited for the object and put the content of a window inside in its
     /// place.
@@ -202,13 +203,14 @@ impl Wanted {
             Does::AtArrival(AtArrival::Refuses) => matches!(self, Self::AnyRefusal),
             // The last is asked for the control that it gives the focus to
             // (`Rounds::target`).
-            Does::AtArrival(AtArrival::AllowsAnySource | AtArrival::AllowsRepeat)
-            | Does::Redirects => false,
+            Does::AtArrival(AtArrival::AllowsAnySource) | Does::Redirects => false,
             Does::OnObject(OnObject::Refuses) => {
                 matches!(self, Self::ObjectRefusal | Self::AnyRefusal)
             }
             Does::OnObject(OnObject::TrustsFocus) => matches!(self, Self::Trust),
-            Does::OnObject(OnObject::AllowsRepeat) => matches!(self, Self::Repeat),
+            Does::AtArrival(AtArrival::AllowsRepeat) | Does::OnObject(OnObject::AllowsRepeat) => {
+                matches!(self, Self::Repeat)
+            }
             Does::OnObject(OnObject::UsesInnerWindow) => matches!(self, Self::InnerWindow),
             Does::RefusesAtTurn => matches!(self, Self::TurnRefusal | Self::AnyRefusal),
             Does::Silences(Silence::Everywhere) => {

@@ -240,7 +240,9 @@ impl Redirected {
         let last = match may_repeat {
             MayRepeat::Item(last) if !went => return Ok(Some(last)),
             MayRepeat::Item(last) | MayRepeat::Other(last) if went => last,
-            MayRepeat::Nothing | MayRepeat::Item(_) | MayRepeat::Other(_) => return Ok(None),
+            MayRepeat::Nothing | MayRepeat::Allowed | MayRepeat::Item(_) | MayRepeat::Other(_) => {
+                return Ok(None);
+            }
         };
         let known = cx.read_for(|core, last| core.focus.known_as(*last), last);
         let Some((node, known)) = self.commit.focus.node().zip(known) else {

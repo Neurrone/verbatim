@@ -64,6 +64,17 @@ pub(in crate::machinery) enum Candidate {
 pub(in crate::machinery) struct MsaaFocus {
     object: ReadObject<MsaaNodeRef>,
     from: FoundBy,
+    again: Again,
+}
+
+/// What the tests of an MSAA focus that passed them found of its being a repeat of the last
+/// queued focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::machinery) enum Again {
+    /// It is none by its ids: what it reads as at its turn may show one.
+    AskedAtTurn,
+    /// It is one, which a rule lets be said again.
+    Allowed,
 }
 
 impl MsaaFocus {
@@ -73,21 +84,22 @@ impl MsaaFocus {
         cx: &mut Cx,
         mut let_in: Unrefused<'_, MsaaNodeRef>,
     ) -> Result<Self, Unforced> {
-        unforced(cx, &mut let_in).await?;
-        Ok(Self::queued(&let_in, FoundBy::AfterMenu))
+        let again = unforced(cx, &mut let_in).await?;
+        Ok(Self::queued(&let_in, FoundBy::AfterMenu, again))
     }
 
     /// The focus on the object that passed its tests.
-    fn queued(let_in: &Unrefused<'_, MsaaNodeRef>, from: FoundBy) -> Self {
+    fn queued(let_in: &Unrefused<'_, MsaaNodeRef>, from: FoundBy, again: Again) -> Self {
         Self {
             object: let_in.queued(),
             from,
+            again,
         }
     }
 
-    /// The object, and how it was found.
-    pub(in crate::machinery) fn into_parts(self) -> (ReadObject<MsaaNodeRef>, FoundBy) {
-        (self.object, self.from)
+    /// The object, how it was found, and what is known of a repeat.
+    pub(in crate::machinery) fn into_parts(self) -> (ReadObject<MsaaNodeRef>, FoundBy, Again) {
+        (self.object, self.from, self.again)
     }
 }
 
@@ -189,12 +201,10 @@ pub(in crate::machinery) async fn candidate(
         Err(left) => return left.into(),
     };
     Candidate::Valid(match tests {
-        Tests::Focus => {
-            if let Err(why) = unforced(cx, &mut let_in).await {
-                return why.into();
-            }
-            Drawn::MsaaFocus(MsaaFocus::queued(&let_in, FoundBy::Event))
-        }
+        Tests::Focus => match unforced(cx, &mut let_in).await {
+            Ok(again) => Drawn::MsaaFocus(MsaaFocus::queued(&let_in, FoundBy::Event, again)),
+            Err(why) => return why.into(),
+        },
         Tests::Forced => Drawn::Foreground(ids, let_in.queued()),
         Tests::MenuStart(start) => Drawn::MenuStart(start, let_in.queued()),
     })
@@ -214,10 +224,11 @@ async fn inner_judged(cx: &mut Cx, content: Content, rules: &Generation) -> Cand
         Ok(Err(by)) => return Candidate::RefusedByRule(by),
         Err(left) => return left.into(),
     };
-    if let Err(why) = unrepeated(cx, &mut let_in).await {
-        return why.into();
-    }
-    let focus = MsaaFocus::queued(&let_in, FoundBy::InPlace(swapped));
+    let again = match unrepeated(cx, &mut let_in).await {
+        Ok(again) => again,
+        Err(why) => return why.into(),
+    };
+    let focus = MsaaFocus::queued(&let_in, FoundBy::InPlace(swapped), again);
     Candidate::Valid(Drawn::MsaaFocus(focus))
 }
 
@@ -396,9 +407,10 @@ impl From<Unforced> for Candidate {
 /// override of the test does.
 ///
 /// A rule that lets the focus repeat is asked for one alone that is a repeat by its
-/// ids. One that is a repeat by what it reads as is found at its turn, which asks then.
-async fn unforced(cx: &mut Cx, let_in: &mut Unrefused<'_, MsaaNodeRef>) -> Result<(), Unforced> {
-    unrepeated(cx, let_in).await?;
+/// ids, and what is let in so is asked no more. One that is a repeat by what it reads as is
+/// found at its turn, which asks then.
+async fn unforced(cx: &mut Cx, let_in: &mut Unrefused<'_, MsaaNodeRef>) -> Result<Again, Unforced> {
+    let again = unrepeated(cx, let_in).await?;
     let object = let_in.object();
     // A walk that gave up shows no focused ancestor.
     let allowed = says_focused(object)
@@ -412,20 +424,23 @@ async fn unforced(cx: &mut Cx, let_in: &mut Unrefused<'_, MsaaNodeRef>) -> Resul
     if !allowed {
         return Err(Unforced::Refused(Refusal::NotFocused));
     }
-    Ok(())
+    Ok(again)
 }
 
 /// Tells of a focus that repeats the last queued one by its ids, if no rule lets it.
-async fn unrepeated<N>(cx: &mut Cx, let_in: &mut Unrefused<'_, N>) -> Result<(), Unforced> {
+async fn unrepeated<N>(cx: &mut Cx, let_in: &mut Unrefused<'_, N>) -> Result<Again, Unforced> {
     let identity = let_in.object().identity.as_ref();
     let is_repeat = cx.with(false, |shared| {
         let core = &shared.core;
         core.queue.last_focus.repeated_by(identity, &core.focus)
     });
-    if is_repeat && !let_in.lets_repeat(cx).await? {
-        return Err(Unforced::Repeat);
+    if !is_repeat {
+        Ok(Again::AskedAtTurn)
+    } else if let_in.lets_repeat(cx).await? {
+        Ok(Again::Allowed)
+    } else {
+        Err(Unforced::Repeat)
     }
-    Ok(())
 }
 
 /// The API that reads the window whose facts are `window`, as NVDA's
