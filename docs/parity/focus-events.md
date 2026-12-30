@@ -53,6 +53,16 @@ What users hear: the document's name and role, where NVDA says nothing. No brows
 
 **Approved** (Dickson, 2026-12-25).
 
+### A focus that a rule refuses and that repeats the last one
+
+NVDA tests whether an MSAA focus repeats the last queued one before it asks the object whether to allow it (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 767 to 779). A repeat counts as handled, so the older focuses gathered with it are not tried (1061 to 1092).
+
+Verbatim: a rule's `refuse` is judged first, as the event it refuses never happened ([the rules of extensions](../design/extension-rules.md), "When each rule is judged"), so the older focuses gathered with it are tried.
+
+What users hear: nothing of the refused control in either. If another control's focus was gathered just before it, Verbatim says that control and NVDA says nothing. No program has been seen to send the two in that order.
+
+**Pending** (Claude, 2026-12-30).
+
 ### While a focus is pending
 
 NVDA runs its event queue inside a script with `flushQueue`, which takes the head of the queue `qsize() + 1` times (`queueHandler.py` 61 to 63), so one event that arrived meanwhile can run too.

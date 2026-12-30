@@ -342,7 +342,8 @@ impl<'a> Rounds<'a> {
                 step,
             } in steps
             {
-                // One that is gone answers nothing, and its questions stay open.
+                // One that is gone answers nothing, and its questions are then
+                // unreadable, so that a `not` around one holds.
                 if let Ok(found) = answers.get(step) {
                     let api = NodeApi::of_held(&found.node);
                     read.push((of, asks, api, found.read.answers(&set, api)?));
