@@ -39,7 +39,7 @@ Every run writes its settings file afresh as it starts.
 
 `fixture application vlc playlist=<file>,<file>` opens VLC, at the version that `crates/verbatim-e2e/src/vlc.rs` pins, on files that need not exist, since nothing plays. The run downloads it into `target/e2e-stage` when it is not there, as `cargo xtask vlc` does by itself, and never uses or changes a VLC you have installed. Close your own VLC first: its window has the same title, and the run fails rather than take the wrong one.
 
-No run of the whole suite has such a scenario, and `cargo xtask e2e-group` names each that it leaves out. Run it by its name here; on GitHub the `applications` job runs them all. Where VLC cannot be downloaded, the run fails and says that the scenario did not run.
+No run of the whole suite has such a scenario, and `cargo xtask e2e-group` names each that it leaves out. Run it by its name here; on GitHub the `applications` job runs each that is not local-only. Where VLC cannot be downloaded, the run fails and says that the scenario did not run.
 
 ### Sending keys to a window that no fixture opened
 

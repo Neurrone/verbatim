@@ -5,7 +5,7 @@
 //! xtask builds neither the registry crate nor the test binary.
 //!
 //! The suite is the scenario files the test binary builds its tests from,
-//! each not marked local-only, and the agent's session check
+//! each neither local-only nor of an application, and the agent's session check
 //! ([`SESSION_CHECK`]), the one test the binary adds outside them. Each
 //! Windows group checks this reading against the test binary's own listing
 //! and the real registry (`xtask/src/group.rs`), so a scenario is never
