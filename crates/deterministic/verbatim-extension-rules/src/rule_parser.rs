@@ -174,13 +174,16 @@ impl ReadRule for PlacedRule {
         let moments = does.map_or_else(
             |_| Vec::new(),
             |does| {
-                let latest = |event: &Event| match Moment::latest(does, *event) {
-                    // Whichever backend reads the window: a rule for both names
-                    // nothing of the object, which only MSAA's read then has.
-                    Moment::FocusRead(FocusKind::Foreground) if backends == Ok(Backends::Both) => {
+                // A foreground comes whichever backend reads the window, so a rule
+                // for both names nothing of its object, which only MSAA's read has.
+                let is_for_both = backends == Ok(Backends::Both);
+                let latest = |event: &Event| {
+                    let latest = Moment::latest(does, *event);
+                    if is_for_both && latest == Moment::FocusRead(FocusKind::Foreground) {
                         Moment::Arrived(*event)
+                    } else {
+                        latest
                     }
-                    latest => latest,
                 };
                 events.known.iter().map(latest).collect()
             },
