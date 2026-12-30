@@ -541,7 +541,7 @@ mod tests {
     #[test]
     fn a_text_is_known_with_an_event_exactly_if_every_event_brings_it() {
         for text in Text::ALL {
-            let brings = |each: &CachedId| PropertyId::from(*each) == text.property();
+            let brings = |each: &CachedId| PropertyId::from(*each) == text.property().id();
             assert_eq!(
                 text.uia_known() == UiaKnown::Event,
                 UIA_CACHED.iter().any(brings),

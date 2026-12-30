@@ -41,6 +41,45 @@ impl PropertyId {
     }
 }
 
+/// The properties that a node's identity is read from, asked beside any other.
+pub const OF_IDENTITY: [PropertyId; 3] = [
+    PropertyId::RuntimeId,
+    PropertyId::MsaaAddress,
+    PropertyId::Ia2UniqueId,
+];
+
+/// A property that is none of [`OF_IDENTITY`], which each read of a node asks already:
+/// a set that named one would ask it twice, and no answer would be right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BesideIdentity(PropertyId);
+
+impl BesideIdentity {
+    /// The property `P`. One of an identity does not compile:
+    ///
+    /// ```compile_fail,E0080
+    /// use verbatim_model::property::{BesideIdentity, props};
+    ///
+    /// let _ = BesideIdentity::of::<props::RuntimeId>();
+    /// ```
+    #[must_use]
+    pub const fn of<P: Property>() -> Self {
+        const {
+            let [runtime_id, address, unique_id] = OF_IDENTITY;
+            assert!(
+                !P::ID.is(runtime_id) && !P::ID.is(address) && !P::ID.is(unique_id),
+                "a node's identity is read already"
+            );
+        }
+        Self(P::ID)
+    }
+
+    /// It.
+    #[must_use]
+    pub const fn id(self) -> PropertyId {
+        self.0
+    }
+}
+
 /// The type of a property's value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ValueKind {

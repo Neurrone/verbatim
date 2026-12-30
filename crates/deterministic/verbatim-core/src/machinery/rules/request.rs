@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 
 use verbatim_model::State;
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{BesideIdentity, PropertyId, PropertyValue, props};
 use verbatim_protocol::peer::batch::{MAX_STEPS, Subject};
 use verbatim_protocol::peer::plan::{Answers, Asks as _, Handle, Plan, Prepared};
 use verbatim_protocol::peer::set::PropertyReads;
@@ -35,7 +35,7 @@ pub(super) struct Asked {
     way: Option<Way>,
     /// The facts asked of it, or of each control there.
     asks: Vec<Ask>,
-    set: BTreeSet<PropertyId>,
+    set: BTreeSet<BesideIdentity>,
 }
 
 /// What became of one of those that its control answered.
@@ -440,7 +440,7 @@ const fn move_of(step: OneStep) -> StepMove {
 fn children(
     plan: &mut Plan,
     (start, children): (Subject<NodeRef>, Children),
-    set: BTreeSet<PropertyId>,
+    set: BTreeSet<BesideIdentity>,
 ) -> Awaited {
     const MOST: Budget = Budget::of::<MOST_CONTROLS_SEEN>();
     let (pause_at, budget) = match children {
@@ -479,22 +479,22 @@ pub(super) fn is_focused(reads: &PropertyReads) -> Option<bool> {
 
 /// The property that a control is asked to answer `ask`, `None` for what no read
 /// gives.
-pub(super) const fn property(ask: Ask) -> Option<PropertyId> {
+pub(super) const fn property(ask: Ask) -> Option<BesideIdentity> {
     Some(match ask {
         Ask::RawWindowClass | Ask::WindowClass | window_facts! { of_window! {} } => {
-            PropertyId::RawWindow
+            BesideIdentity::of::<props::RawWindow>()
         }
-        Ask::ParentWindowClass => PropertyId::ParentWindowClass,
-        Ask::TopLevelWindowClass => PropertyId::TopLevelWindowClass,
+        Ask::ParentWindowClass => BesideIdentity::of::<props::ParentWindowClass>(),
+        Ask::TopLevelWindowClass => BesideIdentity::of::<props::TopLevelWindowClass>(),
         Ask::Text(text) => Text::property(text),
-        Ask::Role => PropertyId::Role,
-        Ask::States => PropertyId::States,
-        Ask::ControlType => PropertyId::ControlType,
-        Ask::Attributes => PropertyId::Ia2Attributes,
-        Ask::Supports(Pattern::Text) => PropertyId::HasTextPattern,
-        Ask::Flag(ControlFlag::IsWindowContent) => PropertyId::NativeWindow,
-        Ask::Focus(FocusFlag::FocusInside) => PropertyId::FocusInside,
-        Ask::Focus(FocusFlag::WindowFocused) => PropertyId::WindowFocused,
+        Ask::Role => BesideIdentity::of::<props::Role>(),
+        Ask::States => BesideIdentity::of::<props::States>(),
+        Ask::ControlType => BesideIdentity::of::<props::ControlType>(),
+        Ask::Attributes => BesideIdentity::of::<props::Ia2Attributes>(),
+        Ask::Supports(Pattern::Text) => BesideIdentity::of::<props::HasTextPattern>(),
+        Ask::Flag(ControlFlag::IsWindowContent) => BesideIdentity::of::<props::NativeWindow>(),
+        Ask::Focus(FocusFlag::FocusInside) => BesideIdentity::of::<props::FocusInside>(),
+        Ask::Focus(FocusFlag::WindowFocused) => BesideIdentity::of::<props::WindowFocused>(),
         Ask::UnwrappedWindowClass
         | Ask::ApplicationVersion
         | Ask::Presentation

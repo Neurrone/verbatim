@@ -486,7 +486,7 @@ fn a_plain_chunk_is_one_run_in_no_control() {
 fn a_uia_texts_controls_are_asked_no_other_apis_properties() {
     use crate::peer::step::Step as _;
     for id in [PropertyId::MsaaAddress, PropertyId::Ia2UniqueId] {
-        assert!(crate::peer::identity::Identity::PROPERTIES.contains(&id));
+        assert!(verbatim_model::property::OF_IDENTITY.contains(&id));
     }
     let Op::ReadTextWithFormatting(asked) = ask().op(None) else {
         panic!("another step");

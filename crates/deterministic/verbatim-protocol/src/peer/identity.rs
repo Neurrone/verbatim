@@ -7,7 +7,7 @@ use super::reference::{ReaderMsaaNodeRef, ReaderNodeRef};
 use std::num::NonZeroI32;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{ElementKey, EventIds, HeldIds, Ia2Key, MsaaIds, objid};
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{OF_IDENTITY, PropertyValue};
 use verbatim_windows_calls::failure::AppFailure;
 
 /// Which object an event or a read is about. An object whose identity could not be
@@ -66,13 +66,6 @@ pub enum IdentityKey {
 }
 
 impl Identity {
-    /// The properties a node's identity is read from.
-    pub(super) const PROPERTIES: [PropertyId; 3] = [
-        PropertyId::RuntimeId,
-        PropertyId::MsaaAddress,
-        PropertyId::Ia2UniqueId,
-    ];
-
     /// The element with this runtime id.
     pub(super) const fn element(runtime_id: ElementKey) -> Self {
         Self(Which::Element(runtime_id))
@@ -113,7 +106,7 @@ impl Identity {
         node: &ReaderNodeRef,
         values: &mut PropertyReads,
     ) -> Result<Option<Self>, Malformed> {
-        let [runtime_id, held, unique_id] = Self::PROPERTIES.map(|id| {
+        let [runtime_id, held, unique_id] = OF_IDENTITY.map(|id| {
             let place = values.0.iter().position(|answer| answer.id == id);
             place.map(|place| values.0.remove(place).value)
         });

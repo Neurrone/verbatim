@@ -4,13 +4,13 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use super::identity::Identity;
 use super::properties::{NodeApi, ReadSet};
 use super::reference::NodeRef;
 
 pub use super::read::{PropertyRead, PropertyReads, SetMismatch, answers_in_order};
 pub use crate::peer_property_set as property_set;
-pub use verbatim_model::property::{PropertyId, props};
+use verbatim_model::property::OF_IDENTITY;
+pub use verbatim_model::property::{BesideIdentity, PropertyId, props};
 
 /// A set of properties, declared with [`property_set!`].
 pub trait PropertySet: Sized + Send + 'static {
@@ -75,7 +75,7 @@ fn identity_asked(set: &[PropertyId]) -> &'static [PropertyId] {
     if set == [PropertyId::UiaProvider] {
         &[PropertyId::RuntimeId, PropertyId::MsaaAddress]
     } else {
-        &Identity::PROPERTIES
+        &OF_IDENTITY
     }
 }
 
@@ -137,7 +137,17 @@ impl PropertySet for () {
 /// assert_eq!(button.value(), Ok(None));
 /// ```
 ///
-/// A property the set does not name cannot be read.
+/// A property the set does not name cannot be read. One of a node's identity cannot be
+/// named, since each read asks for those already:
+///
+/// ```compile_fail,E0080
+/// use verbatim_protocol::peer::set::{property_set, props};
+///
+/// property_set! {
+///     /// Which element it is.
+///     struct Which, WhichFields { runtime_id: props::RuntimeId }
+/// }
+/// ```
 #[macro_export]
 macro_rules! peer_property_set {
     (
@@ -242,7 +252,7 @@ macro_rules! peer_property_set {
 
         impl $crate::peer::set::PropertySet for $set {
             const PROPERTIES: &'static [$crate::model::property::PropertyId] = &[
-                $( <$property as $crate::model::property::Property>::ID ),+
+                $( $crate::peer::set::BesideIdentity::of::<$property>().id() ),+
             ];
 
             fn parse(

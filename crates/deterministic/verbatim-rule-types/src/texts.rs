@@ -1,6 +1,6 @@
 //! The texts of a control that a rule can name, each one row.
 
-use verbatim_model::property::PropertyId;
+use verbatim_model::property::{BesideIdentity, props};
 
 use crate::known::{MsaaKnown, Says, UiaGives, UiaKnown};
 
@@ -38,11 +38,11 @@ macro_rules! texts {
         impl Text {
             /// The property that holds it.
             #[must_use]
-            pub const fn property(self) -> PropertyId {
+            pub const fn property(self) -> BesideIdentity {
                 match self {
-                    $(Self::$spoken => PropertyId::$spoken_property,)+
-                    $(Self::$early => PropertyId::$early_property,)+
-                    $(Self::$uia => PropertyId::$uia_property,)+
+                    $(Self::$spoken => BesideIdentity::of::<props::$spoken_property>(),)+
+                    $(Self::$early => BesideIdentity::of::<props::$early_property>(),)+
+                    $(Self::$uia => BesideIdentity::of::<props::$uia_property>(),)+
                 }
             }
 
@@ -150,7 +150,7 @@ mod tests {
         for text in Text::ALL {
             let name = text.name().replace('-', " ");
             if let Some(named) = PROPERTIES.iter().find(|each| each.name == name) {
-                assert_eq!(text.property(), named.id, "{name}");
+                assert_eq!(text.property().id(), named.id, "{name}");
             }
         }
     }

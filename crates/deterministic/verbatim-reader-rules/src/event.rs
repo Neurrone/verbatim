@@ -102,7 +102,7 @@ impl About {
     /// listener hears came with.
     pub(crate) fn early_texts(&self) -> Vec<(EarlyText, Answer<Option<String>>)> {
         let answer = |of: &EarlyText| {
-            let id = Text::from(*of).property();
+            let id = Text::from(*of).property().id();
             let answer = match self.cached.answer(id).map(|answer| &answer.value) {
                 Some(Ok(Some(PropertyValue::Text(text)))) => Answer::Is(Some(text.clone())),
                 Some(Ok(None)) => Answer::Is(None),

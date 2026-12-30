@@ -3,11 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use verbatim_model::property::PropertyId;
+use verbatim_model::property::{BesideIdentity, OF_IDENTITY, PropertyId};
 
 use super::Read;
 use crate::peer::batch;
-use crate::peer::identity::Identity;
 use crate::peer::properties::NodeApi;
 use crate::peer::read::{PropertyReads, SetMismatch};
 use crate::peer::reference::NodeRef;
@@ -28,10 +27,11 @@ impl Chosen {
 }
 
 impl ReadAs for Chosen {
-    type Asked = BTreeSet<PropertyId>;
+    type Asked = BTreeSet<BesideIdentity>;
 
     fn properties(set: &Self::Asked) -> Vec<PropertyId> {
-        Identity::PROPERTIES.iter().chain(set).copied().collect()
+        let set = set.iter().map(|asked| asked.id());
+        OF_IDENTITY.into_iter().chain(set).collect()
     }
 
     fn of_node(
@@ -39,7 +39,7 @@ impl ReadAs for Chosen {
         api: NodeApi,
         values: PropertyReads,
     ) -> Result<Self, SetMismatch> {
-        let set: Vec<_> = set.iter().copied().collect();
+        let set: Vec<_> = set.iter().map(|asked| asked.id()).collect();
         of_node(&set, api, values).map(Self)
     }
 }
@@ -47,7 +47,10 @@ impl ReadAs for Chosen {
 impl Read<Chosen> {
     /// Reads `set` of `subject`.
     #[must_use]
-    pub fn chosen(subject: impl Into<batch::Subject<NodeRef>>, set: BTreeSet<PropertyId>) -> Self {
+    pub fn chosen(
+        subject: impl Into<batch::Subject<NodeRef>>,
+        set: BTreeSet<BesideIdentity>,
+    ) -> Self {
         Self {
             subject: subject.into(),
             set,
@@ -57,7 +60,7 @@ impl Read<Chosen> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::property::PropertyValue;
+    use verbatim_model::property::{PropertyValue, props};
 
     use super::*;
     use crate::peer::read::PropertyRead;
@@ -70,8 +73,11 @@ mod tests {
     }
 
     fn answers(reads: &[PropertyRead], api: NodeApi) -> Result<Vec<PropertyRead>, SetMismatch> {
-        let set = [PropertyId::FocusInside, PropertyId::Ia2Attributes].into();
-        let chosen = Chosen::of_node(&set, api, PropertyReads(reads.to_vec()));
+        let set = [
+            BesideIdentity::of::<props::FocusInside>(),
+            BesideIdentity::of::<props::Ia2Attributes>(),
+        ];
+        let chosen = Chosen::of_node(&set.into(), api, PropertyReads(reads.to_vec()));
         chosen.map(|chosen| chosen.into_reads().0)
     }
 

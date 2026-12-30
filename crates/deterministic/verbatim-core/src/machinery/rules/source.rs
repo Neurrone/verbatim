@@ -584,7 +584,7 @@ impl Generation {
             }
             window_facts! { of_window! {} } => further(&facts?.window.raw, ask),
             Ask::Text(text) => {
-                let is = match value(text.property())? {
+                let is = match value(text.property().id())? {
                     Some(text) => {
                         let PropertyValue::Text(is) = text else {
                             return None;

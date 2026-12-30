@@ -707,7 +707,7 @@ impl<'a> Rounds<'a> {
     /// failed is settled here ("Missing, empty and unreadable" in
     /// `docs/design/extension-rules.md`); `None` is that it is unreadable.
     fn told(&self, ask: Ask, api: NodeApi, reads: &PropertyReads) -> Option<Told> {
-        let reading = &reads.answer(property(ask)?)?.value;
+        let reading = &reads.answer(property(ask)?.id())?.value;
         let value = reading.as_ref().ok().and_then(Option::as_ref);
         let class = |name: &str| {
             let class = class::Class::of(name);
