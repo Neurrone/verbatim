@@ -98,6 +98,16 @@ impl<'a> Rounds<'a> {
             };
             rounds.tell([Told::Text(text, Answer::Is(is))]);
         }
+        match api {
+            // Only an MSAA object can have them, and one that has none, or whose read
+            // failed, answers a rule's own request with none.
+            NodeApi::Msaa | NodeApi::Ia2 => {
+                let attributes = read.ia2_attributes().or_empty();
+                let attributes = attributes.map_or_default(|held| held.0.clone());
+                rounds.tell([Told::Attributes(Answer::Is(attributes))]);
+            }
+            NodeApi::Uia | NodeApi::Window => {}
+        }
         if let Some(facts) = focus.class.uia() {
             rounds.tell(element_told(facts, focus));
         }

@@ -7,6 +7,7 @@ use super::turn::of_app;
 use super::*;
 use crate::features::{NameRead, ParentRead};
 use crate::machinery::reducer::CHECK;
+use verbatim_model::property::{Attribute, Attributes};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppFailure, Failure, ReaderOutpostTell, RequestNumber};
 
@@ -71,8 +72,19 @@ fn focused_on(
     above: Vec<NodeRead>,
     end: ReaderCrossingWalkEnd,
 ) -> Vec<String> {
+    focused_as(rig, number, of_class(number, "Key"), above, end)
+}
+
+/// The same of the element `number` as `read`.
+fn focused_as(
+    rig: &mut Rig,
+    number: u64,
+    read: NodeRead,
+    above: Vec<NodeRead>,
+    end: ReaderCrossingWalkEnd,
+) -> Vec<String> {
     inputs::focuses(rig, number, 1).all();
-    let focus = inputs::committed_read(of_class(number, "Key"));
+    let focus = inputs::committed_read(read);
     let steps = [focus, inputs::walk(above, end)];
     let heard = inputs::answered(steps.map(StepOutcome::Done));
     assert_eq!(rig.answer(Peer::Listener, heard).all(), ["ask 40 Read"]);
@@ -200,6 +212,42 @@ fn a_control_is_said_as_the_rules_correct_it() {
             "{rules:?}"
         );
         assert_eq!(said(&did), [is], "{rules:?}");
+    }
+}
+
+/// A rule has its way over what a control's behaviour makes of it, as a dialog is said
+/// with no value of its own.
+#[test]
+fn a_rule_corrects_what_a_behaviour_overrides() {
+    let nine = PropertyValue::Text("9".to_owned());
+    for (rules, value) in [
+        (&[][..], None),
+        (
+            &[("uia-class-name = \"Key\"", "set.value = \"5\"")],
+            Some("5"),
+        ),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        begins(&mut rig, rules);
+        let dialog = PropertyValue::Role(Role::Dialog);
+        let read = telling(of_class(1, "Key"), PropertyId::Role, dialog);
+        let read = telling(read, PropertyId::Value, nine.clone());
+        let did = focused_as(
+            &mut rig,
+            1,
+            read,
+            Vec::new(),
+            ReaderCrossingWalkEnd::Exhausted,
+        );
+        assert_eq!(did.last().map(String::as_str), Some("ask 40 Subtree"));
+        let _ = rig.answer(APP, Outcome::NotThere).all();
+        let _ = rig.decided();
+        let presented = rig.read(|core| {
+            let focus = core.focus.focus_handle().expect("a focus");
+            let presented = crate::machinery::object::presented_at(core, &focus.at());
+            presented.and_then(|it| it.value().map(str::to_owned))
+        });
+        assert_eq!(presented.as_deref(), value);
     }
 }
 
@@ -352,6 +400,10 @@ fn an_msaa_focus_and_what_it_enters_are_corrected() {
             "set.role = \"icon\"",
         ),
         ("is-window-content = true", "set.name = \"Content\""),
+        (
+            "role = \"list-item\"\nattributes.kind = \"note\"",
+            "set.name = \"Noted\"",
+        ),
     ];
     let mut rig = Rig::listening_with(&[APP]);
     let mut module = module_with("msaa", &rules, "").expect("rules that load");
@@ -378,8 +430,14 @@ fn an_msaa_focus_and_what_it_enters_are_corrected() {
     let above = of_role(msaa::object(30, above, false), Role::Group);
     let above = inputs::walk(vec![above], ReaderCrossingWalkEnd::Exhausted);
     let read = of_role(msaa::object(21, focus, true), Role::ListItem);
+    let kind = Attributes([("kind".to_owned(), Attribute::Text("note".to_owned()))].into());
+    let kind = PropertyValue::Attributes(kind);
+    let mut read = telling(read, PropertyId::Ia2Attributes, kind);
+    let address = PropertyId::MsaaAddress;
+    read.values.0.retain(|each| each.id != address);
+    let read = msaa::ia2(read, Some(focus), 7);
     let did = msaa::answers(&mut rig, vec![inputs::committed_read(read), above]).all();
-    assert_eq!(said(&did), ["Content Group", "c21 Icon"], "{did:?}");
+    assert_eq!(said(&did), ["Content Group", "Noted Icon"], "{did:?}");
     assert!(!did.iter().any(|line| line.starts_with("ask ")), "{did:?}");
 }
 

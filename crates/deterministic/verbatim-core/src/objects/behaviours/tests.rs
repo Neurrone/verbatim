@@ -235,7 +235,7 @@ fn the_client_object_of_an_edit_or_rich_edit_window_is_an_edit_field() {
 }
 
 #[test]
-fn a_later_override_wins_and_the_node_rules_apply_last() {
+fn a_later_override_wins_and_the_desktops_names_it() {
     let list: &[(Is, Override)] = &[
         (Is::EditableText, |presented| {
             presented.set_value(Some("first".to_owned()));
