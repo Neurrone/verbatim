@@ -22,6 +22,7 @@ use verbatim_rule_types::{
     ProgramName, Rule, RuleId, RulesGeneration, RulesInUse, WindowFact, WindowRule,
 };
 
+mod around;
 mod arrival;
 mod object;
 mod redirect;

@@ -2,7 +2,8 @@
 
 use super::super::dialogs::one_text;
 use super::super::{AppOutpost, OTHER, startup};
-use super::object::{bare, children, failed, near, of_focus, path, paused, read_again_by, tried};
+use super::around::{bare, children, failed, near, path, paused};
+use super::object::{of_focus, read_again_by, tried};
 use super::turn::{heard_by, moves, of_app};
 use super::*;
 use crate::machinery::reducer::CHECK;
