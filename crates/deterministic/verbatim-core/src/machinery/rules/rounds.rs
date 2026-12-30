@@ -350,8 +350,8 @@ impl<'a> Rounds<'a> {
         &mut self,
         cx: &mut Cx,
     ) -> Option<Decision> {
-        let does = EventWord::UseInnerWindow;
-        self.matching(cx, does, Which::Waiting).await
+        let rules = self.waiting(EventWord::UseInnerWindow);
+        self.matching(cx, rules).await
     }
 
     /// Whether a rule takes the focus with no test of its focused state.

@@ -143,7 +143,7 @@ async fn inner_judged(cx: &mut Cx, inner: Inner, rules: &Generation) -> Candidat
     let (facts, object, swapped) = inner;
     let ids = client(facts.window.handle);
     let tried = Tried {
-        happened: Some(msaa(MsaaKind::Focus, ids.object, ids.child)),
+        happened: msaa(MsaaKind::Focus, ids.object, ids.child),
         window: InWindow::Of(&facts),
         program: object.window.program.name(),
     };
