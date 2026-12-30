@@ -43,7 +43,7 @@ Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/deterministic/
 
 ## Core: feature records
 
-Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features/synth_settings_ring.rs`), the tree level last said (`features/announcement.rs`), the settings file's read (`Loaded`, `crates/verbatim-config/src/store.rs`), the profiles (`core.settings`, [`machinery/settings.rs`](../../crates/deterministic/verbatim-core/src/machinery/settings.rs)) and the press tally (`core.presses`, [`machinery/commands.rs`](../../crates/deterministic/verbatim-core/src/machinery/commands.rs)). Planned:
+Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features/synth_settings_ring.rs`), the tree level last said (`features/announcement.rs`), the settings file's read (`Loaded`, `crates/verbatim-config/src/store.rs`), the profiles (`core.settings`, [`machinery/settings.rs`](../../crates/deterministic/verbatim-core/src/machinery/settings.rs)), the press tally (`core.presses`, [`machinery/commands.rs`](../../crates/deterministic/verbatim-core/src/machinery/commands.rs)) and the generations of extensions' rules (`core.rules`, [`machinery/rules.rs`](../../crates/deterministic/verbatim-core/src/machinery/rules.rs)). Planned:
 
 - Say-all's reading adds `caret: Follows` and `held: Held` to `Running`, and `Idle(LastRun)`:
   ```rust
@@ -73,7 +73,7 @@ Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features
 - Recognition: `Idle | Recognizing { call: Ticket } | Showing { result, refresh: Ticket }`.
 - Maths: `Inactive | Interacting { source, document }`.
 - Braille: `Main { blink: Blink, scroll: AutoScroll } | Message { until: Ticket, key }`, with `enum Blink { Off, On { next: Ticket } }` and `enum AutoScroll { Off, Running { next: Ticket } }`; braille input `Empty | Composing { dots: Cells, window: Window<()> }`.
-- Plain last reported values (cell memory, the last tree level, table memory, pass-through, Excel's formatting): each a `LastReported<T>`.
+- Plain last reported values (cell memory, table memory, pass-through, Excel's formatting): each a `LastReported<T>`.
 - Time windows (the toast, the live region, Visual Studio's tool tip): each a `Window<T>`.
 - One-shot timers (the desktop name, the lock key report, the move to the parent document, the spelling sound, the elements list, the cursor shape): each a due's `Ticket` inside the variant that waits.
 - Table navigation's expectation: `enum Expecting { Nothing, TableMove { from: Cell, due: Ticket } }`.
@@ -85,8 +85,8 @@ Built as `core.applications` (`machinery/applications.rs`) with `process` alone,
 ```rust
 struct Application {
     process: ProcessKey,
-    sleep: Sleep,                                // enum Sleep { Awake, Asleep }
-    accepted: AcceptedEvents,
+    sleep: Sleep,                                // built, in `machinery/commands.rs`: Awake, Asleep or Full; no record holds one yet
+    requested: Requested,                        // built, in `machinery/acceptance.rs`: events asked for by name, process and window class; the gate judges by an empty one
     hung: Hung,
     bars: BTreeMap<ScreenPoint, Bar>,            // by each bar's centre, as NVDA's progressValueCache
     docs: BTreeMap<DocId, Document>,

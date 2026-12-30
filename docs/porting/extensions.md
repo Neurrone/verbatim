@@ -20,13 +20,13 @@ Part of [the porting guide](readme.md). How to decide that an NVDA behaviour is 
 
 ## From NVDA's pattern to a rule
 
-A correction in an app module, or in a class NVDA chooses by a raw fact such as a window's class, is a rule. Each example is a rule's id, in `extensions/builtin/` or, while it waits, in [the rules for NVDA's corrections](rules/readme.md). [The rules of extensions](../design/extension-rules.md) says what each word means.
+A correction in an app module, or in a class NVDA chooses by a raw fact such as a window's class, is a rule. Each example is a rule's id, in `extensions/builtin/` or, while it waits, in [the rules for NVDA's corrections](rules/readme.md). [The rules of extensions](../design/extension-rules.md) says what each word means, and [the extension system](../design/extensions.md), "Finding your way from NVDA", has the rest of an app module: hooks, calls, and how a match says NVDA's tests.
 
 | NVDA | The rule |
 |---|---|
 | `windowClassMap`, `normalizeWindowClassName` | `read-class-as`: `toolkit-edit-class` |
 | `isGoodUIAWindow`, `isBadUIAWindow`, `goodUIAWindowClassNames`, `badUIAWindowClassNames` | `read-with`: `shell-windows-use-uia`, `windows-read-by-msaa`. A choice by a user's setting is Core's |
-| `findOverlayClasses`, `_staticMap`, `chooseNVDAObjectOverlayClasses`, `event_NVDAObject_init` | a control rule whose match is the choice and whose action is what the class overrides, by the rows below. For what the class does: `add-behaviours`, `tree-menu-item-is-a-tree-item`; `clsList.remove` is `remove-behaviours`, `aria-dialog-has-no-text` |
+| `findOverlayClasses`, `_staticMap`, `chooseNVDAObjectOverlayClasses`, `event_NVDAObject_init` | a control rule whose match is the choice and whose action is what the class overrides, by the rows below. For what the class does: `add-behaviours`, `tree-menu-item-is-a-tree-item`; `clsList.remove` is `remove-behaviours`, `aria-dialog-has-no-text`. What no rule can say is `on-node`, with the extension host |
 | `_get_role` | `set.role`: `task-list-icon`. The new role brings no behaviour, so a dialog also adds `dialog`: `delphi-dialogs` |
 | `_get_states` | `add-states`, `remove-states`: `chromium-toggle-button-not-checkable` |
 | `_get_name`, `_get_value`, `_get_description` | none: `clear`, `console-has-no-name`, `items-view-value-uia`, `netui-page-has-no-description`. Another text of the control or of a neighbour: `set` with `from`, `drop-down-is-named-by-its-label`. The module's own words, `{ message = .. }`, and a text worked out, by `on-node`, come with [the extension host](../roadmap/extension-host.md) |
@@ -39,11 +39,11 @@ A correction in an app module, or in a class NVDA chooses by a raw fact such as 
 | `shouldAllowDuplicateUIAFocusEvent`, `isDuplicateIAccessibleEvent` | `allow-repeat`: `excel-cell-focus-repeats`, `spelling-error-repeats` |
 | `focusRedirect`, or an `event_gainFocus` that only gives the focus to a child | `redirect-focus`: `qt-client-with-one-widget`, `help-keyword-list-focus` |
 | `event_gainFocus` that returns and says nothing | `silent`: `staging-windows-are-silent`. A `reportFocus` that does: `silent-in-speech`, `syslink-container-focus` |
-| any other `event_` that returns early, `shouldProcessUIAPropertyChangedEvent` | `refuse`: `clipboard-name-changes`. By a control around it, only for a change of the focus or an ancestor; for a live region with [browse mode](../roadmap/browse.md) |
+| any other `event_` that returns early, `shouldProcessUIAPropertyChangedEvent` | `refuse`, with `property` for one property: `clipboard-name-changes`. By a control around it, only for a change of the focus or an ancestor; for a live region with [browse mode](../roadmap/browse.md) |
 | an `event_` that speaks, or passes the event to another object | no rule: `on-event`, with the extension host |
 | `requestEvents`, the exceptions of `shouldAcceptEvent`, a true `shouldProcessUIANotificationEvent` | `allow-any-source`: `toasts-are-heard`, `voice-access-is-heard`. It lets the event in; what is said of it is Core's, for [alerts and toasts](../roadmap/focus.md) and [live regions](../roadmap/browse.md) in their phases |
 | `TextInfo` chosen by class | `read-class-as` where the window is really an edit, rich edit or Scintilla field; otherwise `read-text-with`, with [the text phase](../roadmap/text.md) |
-| `sleepMode`, `disableBrowseModeByDefault` | module declarations, refused until Verbatim has each |
+| `sleepMode`, `disableBrowseModeByDefault` | the module's declarations `sleep-mode` and `browse-mode = "off"`, refused until Verbatim has each |
 
 A file with a word that Verbatim cannot act on yet is refused whole, naming the word. What Verbatim can act on is said in code: [`source.rs`](../../crates/deterministic/verbatim-core/src/machinery/rules/source.rs) for each fact, action and event at each moment, `Core::supported` in `rules.rs` above it for windows and the listener, and `Is::named` in [`behaviours.rs`](../../crates/deterministic/verbatim-core/src/objects/behaviours.rs) for behaviours.
 

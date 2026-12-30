@@ -308,16 +308,12 @@ Its name-change hook may not be needed: on Windows 11 22H2 and later NVDA by def
 
 ### Finding your way from NVDA
 
-- `chooseNVDAObjectOverlayClasses`: a rule that changes the control or its behaviours, or `on-node`.
-- `event_NVDAObject_init`: a rule on the control, or `on-node`.
-- `event_x` with `nextHandler()`: `on-event`, answering `pass`; without it, `handled`. In a rule: `silent` for `event_gainFocus`, `silent-in-speech` for `reportFocus`, `refuse` for any other event.
-- `shouldProcessUIAPropertyChangedEvent`: `refuse` with `property`. `shouldProcessUIANotificationEvent`: `allow-any-source`.
-- `shouldAllow...FocusEvent`: `refuse` or `trust-focus`. `isDuplicateIAccessibleEvent`: `allow-repeat`.
-- `isPresentableFocusAncestor`: `set.announced-as-container`. `presentationType`: `set.presentation`. `positionInfo`: `set.level`, `clear = "position"`.
+What an app module chooses, overrides or refuses becomes a rule: the porting guide has [the rule for each](../porting/extensions.md#from-nvdas-pattern-to-a-rule), with an example. The rest:
+
+- `event_x` with `nextHandler()`: `on-event`, answering `pass`; without it, `handled`.
 - `obj.name is None`: `missing`, with `backend = "msaa"`. `not obj.name`: `blank`. `event_objectID` and `event_childID` compared with the client: `is-window-content`.
-- `isGoodUIAWindow`, `isBadUIAWindow`: `read-with`. `windowClassMap`: `read-class-as`. `requestEvents`: `allow-any-source`.
 - `script_x`: a command. `getLastScriptRepeatCount`: `presses`.
-- `sleepMode`, `disableBrowseModeByDefault`: declarations. `productVersion`: `cx.application()`.
+- `productVersion`: `cx.application()`.
 - `api.getStatusBar()`: `cx.status_bar()`. `_get_statusBar`: the `status-bar` hook.
 - `ui.message`: `message`. `speech.speakObject(obj, FOCUS)`: `announce`. `config.conf`: `cx.setting`.
 - `core.callLater`, `queueHandler`, `winUser.sendMessage`, `api.getClipData`, a script on one control, own windows: not in the first version ("What is built when").
