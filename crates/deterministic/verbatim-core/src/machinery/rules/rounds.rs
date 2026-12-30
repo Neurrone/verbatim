@@ -457,7 +457,7 @@ impl<'a> Rounds<'a> {
         let node = held.as_ref().and_then(|held| held.node.clone());
         let mut table = Table::new(
             by.build(),
-            |one: &Option<Identity>| one.as_ref().map_or_else(Vec::new, Identity::keys),
+            |one: &Option<Identity>| one.as_ref().map_or_else(Vec::new, |one| one.keys().into()),
             |one: &Option<Identity>, other| Identity::same(one.as_ref(), other.as_ref()),
             held.map(|held| held.identity),
         );

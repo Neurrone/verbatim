@@ -1,6 +1,7 @@
 //! Which object an event or a read is about.
 
 use super::batch::{Known, Malformed};
+use super::program::NonEmpty;
 use super::read::{PropertyReads, Reading};
 use super::reference::{ReaderMsaaNodeRef, ReaderNodeRef};
 use std::num::NonZeroI32;
@@ -238,22 +239,22 @@ impl Identity {
     /// What to look it up by: each thing that alone can make it the
     /// [same](Self::is) as another.
     #[must_use]
-    pub fn keys(&self) -> Vec<IdentityKey> {
+    pub fn keys(&self) -> NonEmpty<IdentityKey> {
         match &self.0 {
-            Which::Element(key) => vec![IdentityKey::Element(key.clone())],
-            Which::Window(window) => vec![IdentityKey::Window(*window)],
+            Which::Element(key) => NonEmpty::one(IdentityKey::Element(key.clone())),
+            Which::Window(window) => NonEmpty::one(IdentityKey::Window(*window)),
             Which::Object { ids, .. } | Which::Unnumbered { ids, .. } => {
-                vec![IdentityKey::Events(*ids)]
+                NonEmpty::one(IdentityKey::Events(*ids))
             }
             Which::Ia2 {
                 window,
                 unique_id,
                 ids,
                 ..
-            } => vec![
+            } => NonEmpty::of(
                 IdentityKey::Unique(*window, *unique_id),
-                IdentityKey::Events(*ids),
-            ],
+                [IdentityKey::Events(*ids)],
+            ),
         }
     }
 
