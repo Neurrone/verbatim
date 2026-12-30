@@ -2,15 +2,61 @@
 //! window, one `WM_GETOBJECT` into its application. A probe the window does
 //! not answer in time is its `missing` outcome.
 
+use std::sync::Arc;
+
+use verbatim_core::Core;
+use verbatim_model::Backend;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_protocol::peer::batch::Subject;
+use verbatim_protocol::peer::reference::NodeRef;
+use verbatim_reader_rules::run::Run;
+use verbatim_rule_types::{ForPrograms, ModuleName, Named, Origin, RulesGeneration, WindowRules};
 
 use crate::common::{
-    Api, Child, MockApp, after_gone, msaa_child, property, property_after, read, values,
+    Api, Child, Job, MockApp, Outcome, Reader, Taskbar, after_gone, batch, msaa_child, property,
+    property_after, read, values,
 };
 
+/// What the probe of `subject`'s window comes to by the one rule that a window
+/// of the class `class`, whose program's version passes `version`, is read through
+/// UI Automation.
+fn probed_by(class: &str, version: &str, subject: impl Into<Subject<NodeRef>>) -> ProviderAnswer {
+    let text = format!(
+        "applications = \"any\"\n[[window-rules]]\nid = \"a\"\n[window-rules.match]\n\
+         raw-window-class = \"{class}\"\napplication-version.{version}\n[window-rules.action]\nread-with = \"uia\""
+    );
+    let module = verbatim_extension_rules::load(&text, Origin::BuiltIn, &Core::supported());
+    let module = module.expect("the rule loads");
+    let programs = module.applications;
+    let rules = module.window_rules.into_iter().map(|rule| ForPrograms {
+        programs: programs.clone(),
+        rule: Named {
+            module: ModuleName::new("Test").expect("a module's name"),
+            id: rule.id,
+            rule: rule.rule,
+        },
+    });
+    let rules = Arc::new(WindowRules {
+        generation: RulesGeneration::FIRST,
+        rules: rules.collect(),
+    });
+    let steps = batch(vec![read(subject, &[PropertyId::UiaProvider])]);
+    let run = Run::of_test(1, steps).by_rules(rules);
+    let Outcome::Ran(run) = Reader::new().run(Job::Steps(run)) else {
+        panic!("the read did not run");
+    };
+    let outcomes = run.finish();
+    let [Some(PropertyValue::Probe(probe))] = values(&outcomes[0])[..] else {
+        panic!("{outcomes:?}");
+    };
+    probe.answer
+}
+
 /// mockapp's MSAA window has no UI Automation provider of its own, and its UI
-/// Automation window has one.
+/// Automation window has one. A rule that names the version of the window's
+/// program answers for a window with none: File Explorer has a version, mockapp
+/// does not.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -35,6 +81,20 @@ fn value() {
         (probe.window, probe.answer),
         (app.window(), ProviderAnswer::Provider)
     );
+    drop(app);
+
+    let by_rule = ProviderAnswer::ByRule(Backend::Uia);
+    let taskbar = Taskbar::find();
+    let of_explorer = |version| probed_by("Shell_TrayWnd", version, taskbar.subject(Api::Msaa));
+    assert_eq!(of_explorer("at-least = \"1\""), by_rule);
+    assert_ne!(of_explorer("missing = true"), by_rule);
+    drop(taskbar);
+
+    let app = MockApp::start(Api::Msaa);
+    let class = verbatim_win32::window::window_class_name(isize::from(app.window()));
+    let of_mockapp = |version| probed_by(&class, version, msaa_child(app.window(), 0));
+    assert_eq!(of_mockapp("missing = true"), by_rule);
+    assert_eq!(of_mockapp("at-least = \"0\""), ProviderAnswer::NoProvider);
 }
 
 /// A window that answers later than the probe waits has its own answer,

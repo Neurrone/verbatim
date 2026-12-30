@@ -119,20 +119,21 @@ impl Ia2Key {
 
 /// A probe of a window for a UI Automation provider: one raw
 /// `WM_GETOBJECT` for the UI Automation root object, waiting at most 3
-/// seconds (`docs/parity/backends.md`, "The UIA provider probe").
+/// seconds (`docs/parity/backends.md`, "The UIA provider probe"). A window
+/// that a rule decides by its program's version is sent none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Probe {
     /// The window.
     pub window: WindowHandle,
     /// The thread that owns it, which keys the verdict with the window.
     pub thread: super::ThreadId,
-    /// What the window answered.
+    /// What the window answered, or the rule said.
     pub answer: ProviderAnswer,
     /// When the probe began, in microseconds on the run's shared clock.
     pub began_us: u64,
 }
 
-/// What a window answered a [`Probe`], parsed where the probe is made.
+/// What a [`Probe`] came to, parsed where the probe is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ProviderAnswer {
     /// It has a UI Automation provider NVDA uses.
@@ -144,6 +145,9 @@ pub enum ProviderAnswer {
     TimedOut,
     /// Windows refused or failed the message.
     Failed,
+    /// The window was not asked: the rules, which here know its program's
+    /// version, say that it is read through this interface.
+    ByRule(crate::Backend),
 }
 
 impl ProviderAnswer {
@@ -163,6 +167,7 @@ impl ProviderAnswer {
             Self::TimedOut => crate::Backend::Msaa,
             // As NVDA's helper answers "no provider" on an error.
             Self::Failed => crate::Backend::Msaa,
+            Self::ByRule(backend) => backend,
         }
     }
 }

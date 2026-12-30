@@ -152,15 +152,6 @@ parent-window-class = "__XLACOOUTER"
 [file.window-rules.action]
 read-with = "uia"
 
-# excel.py 111 to 118. Fields such as the password in Protect Sheet are read correctly.
-[[file.window-rules]]
-id = "rich-edit-uses-uia"
-[file.window-rules.match]
-raw-window-class = "RICHEDIT60W"
-application-version.at-least = "16"
-[file.window-rules.action]
-read-with = "uia"
-
 # excel.py 87, 88. The window around that list is not announced. NVDA gives the list the desktop as its parent, since
 # the list and this window each name the other as parent for ever; Core stops at a control seen before. In NVDA object
 # navigation goes from the list to the desktop, here to this window.

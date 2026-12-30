@@ -390,7 +390,8 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
 
 /// A provider probe of `window`, timed from its start: one call into its
 /// application, which a busy one does not answer in time. A provider NVDA
-/// does not use is none.
+/// does not use is none. A window that the rules decide once its program's
+/// version is known is not asked.
 ///
 /// # Errors
 ///
@@ -398,12 +399,17 @@ fn console_formatted<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) 
 pub(crate) fn probe<P: Apis>(platform: &mut Platform<P>, seen: &SeenWindow) -> Call<Probe> {
     let window = seen.handle;
     let began_us = platform.now().map_err(Into::into)?.0;
-    let answer = match platform.provider(window)? {
-        ProviderAnswer::Provider if !usable(platform, seen)? => ProviderAnswer::NoProvider,
-        answer @ (ProviderAnswer::Provider
-        | ProviderAnswer::NoProvider
-        | ProviderAnswer::TimedOut
-        | ProviderAnswer::Failed) => answer,
+    let answer = if let Some(backend) = platform.backend_by_version(seen)? {
+        ProviderAnswer::ByRule(backend)
+    } else {
+        match platform.provider(window)? {
+            ProviderAnswer::Provider if !usable(platform, seen)? => ProviderAnswer::NoProvider,
+            answer @ (ProviderAnswer::Provider
+            | ProviderAnswer::NoProvider
+            | ProviderAnswer::TimedOut
+            | ProviderAnswer::Failed
+            | ProviderAnswer::ByRule(_)) => answer,
+        }
     };
     Ok(Probe {
         window,

@@ -145,6 +145,7 @@ impl Script {
             Ok(ProviderAnswer::NoProvider) => Probe::Answered(0),
             Ok(ProviderAnswer::TimedOut) => Probe::Failed(ERROR_TIMEOUT),
             Ok(ProviderAnswer::Failed) => Probe::Failed(ERROR_ACCESS_DENIED),
+            Ok(ProviderAnswer::ByRule(_)) => panic!("a window is not asked what a rule says"),
             Err(CallError::Gone(_)) => Probe::Failed(ERROR_INVALID_WINDOW_HANDLE),
             Err(
                 error @ (CallError::Refused

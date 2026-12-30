@@ -336,6 +336,44 @@ fn a_window_is_judged_by_the_rules_for_its_owner() {
     }
 }
 
+/// A rule that names the version of a window's program is left to the window's
+/// probe, which Core asks for though another rule would decide without it. One
+/// that gives the window another class by it is refused as its file is loaded.
+#[test]
+fn a_rule_by_version_is_left_to_the_probe() {
+    let text = |action: &str| {
+        format!(
+            "applications = \"any\"\n\
+             [[window-rules]]\nid = \"a\"\n\
+             [window-rules.match]\nraw-window-class = \"RAIL_WINDOW\"\n\
+             application-version.at-least = \"16\"\n[window-rules.action]\n{action}\n\
+             [[window-rules]]\nid = \"b\"\n\
+             [window-rules.match]\nraw-window-class = \"RAIL_WINDOW\"\n\
+             [window-rules.action]\nread-with = \"msaa\""
+        )
+    };
+    let supported = crate::Core::supported();
+    let load = |text: &str| verbatim_extension_rules::load(text, Origin::BuiltIn, &supported);
+    let reads = text("read-with = \"uia\"");
+    load(&reads).expect("the rule loads");
+    let mut rig = Rig::listening_with(&[APP]);
+    let rules = rig.read(move |core| {
+        let begun = core.rules.begin(module_of("by-version", &reads));
+        begun.expect("a generation").number()
+    });
+    let owner = ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
+    assert_eq!(msaa_focus(&mut rig, rules, owner), ["asked"]);
+    let asked = rig.read.take().expect("a read");
+    assert!(asked.contains("UiaProvider"), "{asked}");
+
+    let refusals = load(&text("read-class-as = \"Edit\"")).expect_err("a refusal");
+    let said: Vec<String> = refusals.iter().map(ToString::to_string).collect();
+    let [said] = said.as_slice() else {
+        panic!("{said:?}");
+    };
+    assert!(said.contains("application-version"), "{said}");
+}
+
 /// The rule that a window of the class `RAIL_WINDOW` and the control id 7 is
 /// Word's.
 fn word_by_its_control_id() -> BTreeMap<ModuleName, std::sync::Arc<Module>> {

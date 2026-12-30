@@ -26,13 +26,13 @@ use crate::core::{Core, NotSend};
 impl Core {
     /// What Core and its readers can act on of a module's file: a rule that needs
     /// more is refused as its file is loaded. What Core judges is said in `source`,
-    /// and what the readers do here. The rules on windows are judged, by all that
-    /// Windows says of one but its program's version and its own build, which
-    /// nothing here reads yet. Of the rules on events, the listener judges the
-    /// refusals it can before it tells Core: one of an MSAA event by the window's
-    /// real class and the event's ids, for every program, since it knows neither
-    /// the program nor more of the window without a call. A refusal that needs
-    /// more is Core's.
+    /// and what the readers do here. The rules on windows are judged by all that
+    /// Windows says of one but its own build, which nothing here reads yet, and
+    /// by its program's version where a rule says how the window is read. Of the
+    /// rules on events, the listener judges the refusals it can before it tells
+    /// Core: one of an MSAA event by the window's real class and the event's
+    /// ids, for every program, since it knows neither the program nor more of
+    /// the window without a call. A refusal that needs more is Core's.
     #[must_use]
     pub fn supported() -> Supported {
         let read_with_it = FurtherName::ALL
@@ -56,6 +56,7 @@ impl Core {
             .into_iter()
             .chain(read_with_it.map(Fact::Further))
             .collect(),
+            facts_to_read_with: [Fact::Further(FurtherName::ApplicationVersion)].into(),
             programs: true,
             ..Judges::default()
         };
@@ -301,10 +302,11 @@ impl<'a> ProgramRules<'a> {
         let modules = modules.filter(move |module| module.applications.include(self.name));
         WindowJudge {
             rules: modules.flat_map(|module| module.window_rules.iter().map(|rule| &rule.rule)),
-            // Neither is read yet, and a rule that names one is refused as its
-            // file is loaded (`Core::supported`).
+            // Not read yet, and a rule that names it is refused as its file is
+            // loaded (`Core::supported`).
             windows_build: Answer::Unreadable,
-            version: Some(&Answer::Unreadable),
+            // Core is told no window's: the window's probe judges by it.
+            version: None,
         }
     }
 
@@ -318,7 +320,8 @@ impl<'a> ProgramRules<'a> {
     }
 
     /// The interface the rules say the window of `facts` is read through, `None`
-    /// where none says it and its provider is to be asked.
+    /// where none says it and its probe is to be taken, as it is for a rule that
+    /// waits for the version of the window's program.
     pub(crate) fn backend(self, facts: &WindowFacts) -> Option<Backend> {
         let window = KnownWindow::Read(&facts.window.raw);
         let parent = facts.parent.as_ref().map(KnownWindow::Read);
@@ -327,7 +330,7 @@ impl<'a> ProgramRules<'a> {
         let seen = self.seen(window)?;
         match self.judge().backend(window, &seen, parent, top_level) {
             WindowOutcome::Judged(backend) => backend,
-            // Every window a rule may name is told.
+            // Every window a rule may name is told, so it waits for the version.
             WindowOutcome::Open(_) => None,
         }
     }

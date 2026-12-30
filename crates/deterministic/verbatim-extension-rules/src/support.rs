@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use verbatim_model::Backend;
 use verbatim_rule_types::{Behaviour, Event, FocusKind, OneStep, Pattern, Relative};
 
-use crate::action::{Action, OnEvent};
+use crate::action::{Action, OnEvent, WindowKey};
 use crate::moment::Moment;
 use crate::names::Fact;
 use crate::refusal::{NOT_YET, Report};
@@ -38,6 +38,9 @@ pub struct Judges {
     pub actions: BTreeSet<Action>,
     /// The facts it may name, of any control it may go to.
     pub facts: BTreeSet<Fact>,
+    /// Those that a rule which says `read-with` may name besides, and one that
+    /// says `read-class-as` may not.
+    pub facts_to_read_with: BTreeSet<Fact>,
     /// The patterns it may test.
     pub patterns: BTreeSet<Pattern>,
     /// The steps it may take to another control.
@@ -52,9 +55,11 @@ pub struct Judges {
 impl Supported {
     /// Whether what is judged at `at` has this. Where nothing is judged, what the
     /// rule itself asks for says so, and not its program.
-    fn has(&self, needed: Needed, at: Moment) -> bool {
+    fn has(&self, needed: Needed, reads_with: bool, at: Moment) -> bool {
         let judges = self.judged.get(&at);
-        judges.map_or(needed == Needed::Program, |judges| judges.has(needed))
+        judges.map_or(needed == Needed::Program, |judges| {
+            judges.has(needed, reads_with)
+        })
     }
 
     /// Everything the format has, at every moment: for tests of the format and
@@ -80,6 +85,7 @@ impl Supported {
         let judges = Judges {
             actions: Action::all().collect(),
             facts: Fact::all().collect(),
+            facts_to_read_with: BTreeSet::new(),
             patterns: Pattern::ALL.iter().copied().collect(),
             relatives: one
                 .chain([Relative::Ancestor, Relative::Child, Relative::ActiveChild])
@@ -119,10 +125,14 @@ impl From<Used> for Needed {
 }
 
 impl Judges {
-    fn has(&self, needed: Needed) -> bool {
+    /// Whether it has this, for a rule that says `read-with` or for another.
+    fn has(&self, needed: Needed, reads_with: bool) -> bool {
         match needed {
             Needed::Action(action) => self.actions.contains(&action),
-            Needed::Used(Used::Fact(fact)) => self.facts.contains(&fact),
+            Needed::Used(Used::Fact(fact)) => {
+                self.facts.contains(&fact)
+                    || (reads_with && self.facts_to_read_with.contains(&fact))
+            }
             Needed::Used(Used::Pattern(pattern)) => self.patterns.contains(&pattern),
             Needed::Used(Used::Relative(relative)) => self.relatives.contains(&relative),
             Needed::Used(Used::CurrentFocus) => self.current_focus,
@@ -157,8 +167,16 @@ impl Report<'_> {
     /// whose event is heard.
     pub(crate) fn has_all(&self, moments: &[Moment]) -> bool {
         let moments = self.heard(moments.to_vec());
+        let reads_with = self.reads_with();
+        let has = |needed, at: &Moment| self.supported.has(needed, reads_with, *at);
         let mut needed = self.needed.iter();
-        needed.all(|(_, needed)| moments.iter().all(|at| self.supported.has(*needed, *at)))
+        needed.all(|(_, needed)| moments.iter().all(|at| has(*needed, at)))
+    }
+
+    /// Whether the rule just read says `read-with`.
+    fn reads_with(&self) -> bool {
+        let read_with = Needed::Action(Action::Window(WindowKey::ReadWith));
+        self.needed.iter().any(|(_, needed)| *needed == read_with)
     }
 
     /// Whether anything is judged at one of `moments`.
@@ -171,12 +189,13 @@ impl Report<'_> {
     /// one of its `moments`, or at none there is while a mistake hides them.
     pub(crate) fn refuse_unsupported(&mut self, moments: Option<&[Moment]>) {
         let supported = self.supported;
+        let reads_with = self.reads_with();
         for (path, needed) in std::mem::take(&mut self.needed) {
             let judged = &supported.judged;
-            let is_somewhere =
-                needed == Needed::Program || judged.values().any(|judges| judges.has(needed));
+            let is_somewhere = needed == Needed::Program
+                || judged.values().any(|judges| judges.has(needed, reads_with));
             let mut moments = moments.unwrap_or_default().iter();
-            let why = match moments.find(|moment| !supported.has(needed, **moment)) {
+            let why = match moments.find(|moment| !supported.has(needed, reads_with, **moment)) {
                 _ if !is_somewhere => NOT_YET.to_owned(),
                 Some(moment) => format!("{NOT_YET} {moment}"),
                 None => continue,

@@ -1,0 +1,13 @@
+# Excel. Line numbers are of nvda/source/appModules.
+
+applications = ["excel"]
+
+# excel.py 111 to 118. Fields such as the password in Protect Sheet are read correctly.
+# Unverified: Office is not installed where this was written.
+[[window-rules]]
+id = "rich-edit-uses-uia"
+[window-rules.match]
+raw-window-class = "RICHEDIT60W"
+application-version.at-least = "16"
+[window-rules.action]
+read-with = "uia"

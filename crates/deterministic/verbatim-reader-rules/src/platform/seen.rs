@@ -12,7 +12,8 @@ use verbatim_rule_matcher::{
     WindowOutcome, is_of,
 };
 use verbatim_rule_types::{
-    Applications, EarlyRefusal, ForPrograms, ProgramName, WindowRule, WindowRules,
+    Applications, EarlyRefusal, ForPrograms, FurtherName, Matcher, ProgramName, WindowFact,
+    WindowRule, WindowRules,
 };
 
 use super::composed::{Apis, Platform};
@@ -46,11 +47,34 @@ fn judge<'r>(
 ) -> WindowJudge<'r, impl Iterator<Item = &'r WindowRule> + Clone> {
     WindowJudge {
         rules: rules.of(name),
-        // Neither is read yet, and a rule that names one is refused as its
-        // file is loaded (`Core::supported`).
+        // Not read yet, and a rule that names it is refused as its file is
+        // loaded (`Core::supported`).
         windows_build: Answer::Unreadable,
         version: None,
     }
+}
+
+/// Whether `rule` says how a window is read, and names its program's version.
+fn reads_by_version(rule: &WindowRule) -> bool {
+    fn names(when: &Matcher<WindowFact>) -> bool {
+        match when {
+            Matcher::Fact(fact) => {
+                matches!(fact, WindowFact::Further(fact)
+                    if fact.name() == FurtherName::ApplicationVersion)
+            }
+            Matcher::All(all) | Matcher::Any(all) => all.iter().any(names),
+            Matcher::Not(one) => names(one),
+        }
+    }
+    match rule {
+        WindowRule::ReadWith { when, .. } => names(when),
+        WindowRule::TakePart { .. } | WindowRule::Rename { .. } => false,
+    }
+}
+
+/// Whether nothing but the version is still to be told.
+const fn waits_for_version(open: OpenWindow) -> bool {
+    open.version && !open.parent && !open.top_level
 }
 
 /// How far the walk to an event's window has come.
@@ -147,8 +171,10 @@ impl<A: Apis> Platform<A> {
     }
 
     /// The interface the rules say `window` is read through, `None` where none
-    /// says it and its provider is to be asked. Its parent and its top-level
-    /// window are read only for a rule that is still possible and names one.
+    /// says it and its provider is to be probed. Its parent and its top-level
+    /// window are read only for a rule that is still possible and names one. One
+    /// that waits for the version of the window's program says nothing here: the
+    /// probe judges it ([`Self::backend_by_version`]).
     ///
     /// # Errors
     ///
@@ -158,6 +184,55 @@ impl<A: Apis> Platform<A> {
         let name = self.owner_of(&window.now)?;
         let judge = judge(&rules, name.as_ref());
         let raw = KnownWindow::Read(&window.now.raw);
+        self.beside(window, |parent, top_level| {
+            match judge.backend(raw, window.class(), parent, top_level) {
+                WindowOutcome::Open(open) if waits_for_version(open) => WindowOutcome::Judged(None),
+                outcome @ (WindowOutcome::Judged(_) | WindowOutcome::Open(_)) => outcome,
+            }
+        })
+    }
+
+    /// The interface the rules say `window` is read through, given the version of
+    /// its program, `None` where no rule that names one is still possible without
+    /// it, or none says it even so. Nothing is read for a rule that names no
+    /// version, since [`Self::backend_by_rules`] judged those.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::seen_window`]'s.
+    pub(crate) fn backend_by_version(&mut self, window: &SeenWindow) -> Call<Option<Backend>> {
+        let rules = self.job_rules()?;
+        let program = self.program(window.now.program)?;
+        let name = program.as_ref().and_then(|program| program.name.read());
+        let judge = judge(&rules, name);
+        let by_version = judge.rules.clone().filter(|rule| reads_by_version(rule));
+        if by_version.clone().next().is_none() {
+            return Ok(None);
+        }
+        let raw = KnownWindow::Read(&window.now.raw);
+        let waiting = WindowJudge {
+            rules: by_version,
+            windows_build: judge.windows_build,
+            version: None,
+        };
+        let waits = self.beside(window, |parent, top_level| {
+            match waiting.backend(raw, window.class(), parent, top_level) {
+                WindowOutcome::Judged(_) => WindowOutcome::Judged(false),
+                WindowOutcome::Open(open) if waits_for_version(open) => WindowOutcome::Judged(true),
+                WindowOutcome::Open(open) => WindowOutcome::Open(open),
+            }
+        })?;
+        if !waits {
+            return Ok(None);
+        }
+        let version = match program.as_ref().and_then(|program| program.key.run()) {
+            Some(run) => self.version(run)?,
+            None => Answer::Unreadable,
+        };
+        let judge = WindowJudge {
+            version: Some(&version),
+            ..judge
+        };
         self.beside(window, |parent, top_level| {
             judge.backend(raw, window.class(), parent, top_level)
         })
@@ -284,10 +359,11 @@ impl<A: Apis> Platform<A> {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_model::objects::ProviderAnswer;
     use verbatim_model::window::ServingProcess;
-    use verbatim_model::{Backend, Pid, WindowHandle};
+    use verbatim_model::{Backend, Pid, ProgramVersion, WindowHandle};
     use verbatim_protocol::peer::fixtures::raw_window;
-    use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
+    use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, Time};
 
     use super::{Ancestor, WindowNow};
     use crate::node::AnswerPrograms;
@@ -392,6 +468,83 @@ read-with = "msaa"
                 assert_eq!(chosen(&mut platform), backend, "{named} in {platform:?}");
                 assert!(platform.world().done(), "{platform:?}");
             }
+        }
+    }
+
+    /// A rule that names the version is judged as the window is probed, once all
+    /// else it names holds, and by the version of the window's owner, as a
+    /// console's client is. The window is asked nothing that a rule decides.
+    #[test]
+    fn a_rule_by_version_is_judged_in_the_probe() {
+        const EVERY: &str = r#"
+applications = "any"
+[[window-rules]]
+id = "a"
+[window-rules.match]
+window-class = "Fruit"
+[window-rules.action]
+read-with = "msaa"
+"#;
+        const NEWER: &str = r#"
+applications = ["excel"]
+[[window-rules]]
+id = "b"
+[window-rules.match]
+window-class = ["Fruit", "Pear"]
+parent-window-class = "Basket"
+application-version.at-least = "16"
+[window-rules.action]
+read-with = "uia"
+"#;
+        let host = Pid::of::<70>();
+        let run = ProcessRun {
+            pid: Pid::of::<71>(),
+            created: 1,
+        };
+        let version = |text| Some(Ok(ProgramVersion::written(text)));
+        let by_rule = ProviderAnswer::ByRule;
+        // What the version read says, none where it is not read, and the probe.
+        for (class, parent, version, answer) in [
+            ("Fruit", "Basket", version("16.0.1"), by_rule(Backend::Uia)),
+            ("Fruit", "Basket", version("15.9"), by_rule(Backend::Msaa)),
+            ("Fruit", "Basket", Some(Ok(None)), by_rule(Backend::Msaa)),
+            ("Fruit", "Basket", Some(Err(-1)), by_rule(Backend::Msaa)),
+            ("Pear", "Basket", version("16"), by_rule(Backend::Uia)),
+            ("Pear", "Basket", version("15"), ProviderAnswer::NoProvider),
+            ("Pear", "Box", None, ProviderAnswer::NoProvider),
+            ("Stone", "", None, ProviderAnswer::NoProvider),
+        ] {
+            let mut platform = scripted_listener();
+            let excel = Program {
+                key: ProcessKey::Run(run),
+                name: AppName::of("excel"),
+            };
+            let known = AnswerPrograms::seeded(run.pid, Some(excel));
+            platform.judge_by(rules_of(&[EVERY, NEWER]), known);
+            let world = platform.world();
+            world.now(Time(0));
+            let window = WindowNow {
+                process: ServingProcess::Process(host),
+                program: run.pid,
+                ..of(class)
+            };
+            world.window(WINDOW, Some(window));
+            if !parent.is_empty() {
+                world.ancestor(WINDOW, Ancestor::Parent, Some(PARENT));
+                world.window(PARENT, Some(of(parent)));
+            }
+            if let Some(version) = &version {
+                world.version(run, version);
+            }
+            if answer == ProviderAnswer::NoProvider {
+                world.provider(WINDOW, Ok(answer));
+            }
+            let case = format!("{class} in {parent:?}, {version:?}");
+            assert_eq!(chosen(&mut platform), None, "{case}");
+            let seen = platform.seen_window(WINDOW).expect("seen").expect("there");
+            let probe = crate::node::probe(&mut platform, &seen).expect("a probe");
+            assert_eq!(probe.answer, answer, "{case}");
+            assert!(platform.world().done(), "{case}: {platform:?}");
         }
     }
 
