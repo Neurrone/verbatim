@@ -7,8 +7,8 @@ use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use crate::common::{
-    Api, Child, MockApp, above, after_gone, ancestors, ancestry, answer, answer_alone, hung,
-    msaa_child, place_under, role, text,
+    Api, Child, MockApp, Reader, above, after_gone, ancestors, ancestry, answer, answer_alone,
+    hung, msaa_child, place_under, reached, role, text,
 };
 
 /// Above the fixture's node: its client area, then the window's own object, then
@@ -69,6 +69,40 @@ fn value() {
 fn window_above() -> Vec<Vec<Option<PropertyValue>>> {
     let untitled = |is| vec![None, role(is)];
     vec![untitled(Role::StaticText), untitled(Role::Window)]
+}
+
+/// Past the edge of the program, where a walk by parent ends, one by
+/// [`UpBy::ParentPastEdge`] goes on by window from what Windows holds: it answers the
+/// other program's window though that program has stopped answering, and the same
+/// window from an element.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn past_the_edge() {
+    for api in [Api::Msaa, Api::Uia] {
+        let app = MockApp::start(api);
+        let mut host = MockApp::start_beside(&app);
+        place_under(isize::from(app.window()), isize::from(host.window()));
+        let mut reader = Reader::new();
+        let (start, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
+        let mut walked = |up| {
+            let outcomes = reader.keep(vec![above(start.clone(), up)]);
+            let walked = ancestry(&outcomes[0]);
+            kept.extend(outcomes);
+            walked
+        };
+        let (own, end) = walked(UpBy::Parent);
+        assert_eq!(end, ReaderCrossingWalkEnd::ProcessBoundary, "{api:?}");
+        // UI Automation itself asks a window's parent as it answers an element in the
+        // window, so a hung host is one whose walk ends below the edge there.
+        if matches!(api, Api::Msaa) {
+            host.hang();
+        }
+        let hosts = vec![text("Matrix Window"), role(Role::Window)];
+        let expected = [own, vec![hosts]].concat();
+        let end = ReaderCrossingWalkEnd::Exhausted;
+        assert_eq!(walked(UpBy::ParentPastEdge), (expected, end), "{api:?}");
+        reader.release(&mut kept);
+    }
 }
 
 /// A walk from a node gone where it stands goes on from the window above its

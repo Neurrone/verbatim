@@ -25,6 +25,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use std::collections::BTreeMap;
 use verbatim_protocol::peer::batch::{Known, Redirect, Verdict};
+use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use verbatim_model::objects::ElementKey;
@@ -56,9 +57,32 @@ pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
     }
 }
 
+/// Which windows a walk or a path asks by their own API; any other is read by
+/// plain calls to Windows.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Asks {
+    /// Every window.
+    Every,
+    /// Those of the program that serves its start, whose edge it has not met, for
+    /// a walk by [`UpBy::ParentPastEdge`].
+    Within(ServedBy),
+    /// None: that walk is past the edge.
+    Nothing,
+}
+
+impl Asks {
+    /// Those of a walk by `up` from a start served by `from`.
+    pub(crate) const fn of(up: UpBy, from: ServedBy) -> Self {
+        match up {
+            UpBy::Parent | UpBy::Container => Self::Every,
+            UpBy::ParentPastEdge => Self::Within(from),
+        }
+    }
+}
+
 /// What a walk or a path is lent beside its stops: Core's standing
-/// verdicts, whether it is the listener's, the probes it makes, and an object
-/// its next step takes.
+/// verdicts, whether it is the listener's, which windows it asks, the probes it
+/// makes, and an object its next step takes.
 #[derive(Debug)]
 pub(crate) struct Crossing<'a, P: Apis> {
     /// Core's standing verdicts, on every window probed in the last half
@@ -67,6 +91,8 @@ pub(crate) struct Crossing<'a, P: Apis> {
     /// Whether it stops at a window read through MSAA, as the listener's
     /// walk does (ADR 0003, "A UI Automation focus read").
     pub(crate) stops_at_msaa: bool,
+    /// Which windows it asks.
+    pub(crate) asks: Asks,
     /// The probes it made of windows neither rules nor verdict decided.
     pub(crate) probes: Vec<Probe>,
     /// The client object of this window, which the step that put a skipped
@@ -142,7 +168,8 @@ pub(crate) enum Parent<P: Apis> {
     /// The client object of this window, read through MSAA, which the
     /// listener's walk does not read.
     Msaa(WindowHandle),
-    /// This window, whose application is hung: only plain calls read it.
+    /// This window, whose application is hung, or is one the walk does not ask
+    /// ([`Asks`]): only plain calls read it.
     Plain(WindowHandle),
     /// This window, whose own MSAA object cannot be fetched: NVDA's plain
     /// `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270). Its
@@ -155,8 +182,8 @@ pub(crate) enum Parent<P: Apis> {
 pub(crate) enum Taken<P: Apis> {
     /// An object, in the API of its window.
     Node(Node<P>),
-    /// A window whose own MSAA object cannot be fetched, as NVDA's plain
-    /// `Window`, with its facts.
+    /// A window whose own MSAA object cannot be fetched, or that is past the edge
+    /// of the start's program, as NVDA's plain `Window`, with its facts.
     Plain(NodeWindow, PlainFacts),
 }
 

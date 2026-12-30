@@ -269,6 +269,12 @@ pub enum UpBy {
     /// (`NVDAObjects/IAccessible/__init__.py` 2336 to 2341), and the parent of
     /// every other object, and of a window in none.
     Container,
+    /// `parent`, and past the edge of the start's program by window to the top,
+    /// where the others end at the edge: each window there is answered as NVDA's
+    /// plain `Window`, from what Windows holds of it, with no call into the program
+    /// that shows it. UI Automation may ask that program itself for the parent of an
+    /// element below the edge. Core asks for this walk nowhere yet.
+    ParentPastEdge,
 }
 
 /// A start's ancestors, nearest first.

@@ -27,7 +27,7 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use super::record::{Record, WalkReads};
 use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
-use crate::node::{Crossing, Finder, PlainNow, Reached, Relative, Taken, WalkStep};
+use crate::node::{Asks, Crossing, Finder, PlainNow, Reached, Relative, Taken, WalkStep};
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, Platform};
 use crate::run::Found;
 use crate::values::Object;
@@ -217,7 +217,10 @@ impl<P: Apis> Segment<'_, P> {
                 (start, window.window.process)
             }
         };
-        let mut crossing = self.crossing(batch.verdicts());
+        let mut crossing = Crossing {
+            asks: Asks::of(*up, from),
+            ..self.crossing(batch.verdicts())
+        };
         let mut before = self.finder(platform).until(&stop.before)?;
         let mut nodes = Vec::new();
         let mut last = start;

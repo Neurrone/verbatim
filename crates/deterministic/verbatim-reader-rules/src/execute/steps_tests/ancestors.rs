@@ -2,10 +2,10 @@
 //! at.
 
 use super::super::calls_tests::{
-    DESKTOP, NOTEPAD, NOTEPAD_TOP, Reader, facts, notepad, place, read,
+    DESKTOP, NOTEPAD, NOTEPAD_TOP, REUSER, Reader, facts, notepad, place, read,
 };
 use super::{BOX, FORM, WHOLE, always, at, msaa_ids, place_in, read_first, up_from};
-use crate::platform::{Ancestor, Condition, Field, TextField};
+use crate::platform::{Ancestor, Condition, Field, PlainFacts, PlainRead, TextField};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el};
 use crate::values::uia;
@@ -17,12 +17,15 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject, Verdict,
 };
-use verbatim_protocol::peer::fixtures::focus_subject;
+use verbatim_protocol::peer::fixtures::{focus_subject, raw_window};
 use verbatim_protocol::peer::walk::{Ancestors, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd as WalkEnd,
 };
-use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, Time, UiaNode};
+use verbatim_protocol::peer::{
+    AppName, CoreRef, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ServedBy, Time,
+    UiaNode,
+};
 use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -483,4 +486,148 @@ fn an_ancestor_above_one_that_is_no_window_is_in_its_window_with_no_call() {
     let windows = walked.nodes.iter().map(|node| at(node).handle);
     let in_the_pane = WindowHandle::of::<34>();
     assert_eq!(windows.collect::<Vec<_>>(), [in_the_pane, in_the_pane]);
+}
+
+/// A walk by [`UpBy::ParentPastEdge`] from `start`, `set` read of each node.
+fn past_edge(start: Subject<NodeRef>, set: &[PropertyId]) -> Op {
+    Op::Ancestors(BatchStep::boxed(Ancestors::Raw {
+        start,
+        up: UpBy::ParentPastEdge,
+        include_start: false,
+        stop: WalkStop::default(),
+        reads: always(set),
+    }))
+}
+
+/// Scripts `window`, of `class` and `title`, served by `process`, as a walk past
+/// the edge asks Windows of it, with the window `above` it.
+fn plain_above(
+    script: &mut Script,
+    (window, class, process): (WindowHandle, &str, Pid),
+    title: &str,
+    above: WindowHandle,
+) {
+    let program = Program {
+        key: ProcessKey::Run(ProcessRun {
+            pid: process,
+            created: 1,
+        }),
+        name: AppName::of("host"),
+    };
+    let facts = PlainFacts {
+        text: title.to_owned(),
+        visible: true,
+        disabled: false,
+        multiline: false,
+    };
+    place(script, (window, class, process), false);
+    script
+        .program(process, Some(program))
+        .plain(window, PlainRead::Found(facts))
+        .ancestor(window, Ancestor::Parent, Some(above));
+}
+
+/// What a walk answered of each node: its handle, its name, its role and its class.
+fn above(walked: &ReaderCrossingWalkAnswer) -> Vec<(u64, Vec<Option<PropertyValue>>)> {
+    let nodes = walked.nodes.iter().map(|node| {
+        let reads = node.values.0.iter();
+        let values = reads.map(|read| read.value.clone().expect("a read"));
+        (at(node).handle.get(), values.collect())
+    });
+    nodes.collect()
+}
+
+const PLAIN: [PropertyId; 3] = [PropertyId::Name, PropertyId::Role, PropertyId::RawWindow];
+
+/// A plain window's name, role, which is NVDA's `Window`'s
+/// (`nvda/source/NVDAObjects/window/__init__.py` 193 to 194), and class.
+fn plain(title: &str, class: &str) -> Vec<Option<PropertyValue>> {
+    vec![
+        Some(PropertyValue::Text(title.to_owned())),
+        Some(PropertyValue::Role(Role::Window)),
+        Some(PropertyValue::RawWindow(raw_window(class))),
+    ]
+}
+
+const HOST: WindowHandle = WindowHandle::of::<40>();
+const FRAME: WindowHandle = WindowHandle::of::<41>();
+
+/// Past the edge of the start's program a walk by [`UpBy::ParentPastEdge`] answers
+/// each window from what Windows holds of it, to the desktop: neither the element
+/// below the edge is asked for its parent, nor a window above it for its provider or
+/// its object, one of the start's own program too.
+#[test]
+fn a_walk_past_the_edge_answers_the_windows_above_with_no_call() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let start = below(script, &[], (&[NATIVE_WINDOW], &[]));
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
+    script.ancestor(WindowHandle::of::<34>(), Ancestor::Parent, Some(HOST));
+    plain_above(script, (HOST, "Host", REUSER), "Search", FRAME);
+    script
+        .window(FRAME, facts("Frame", NOTEPAD))
+        .ancestor(FRAME, Ancestor::Root, Some(FRAME))
+        .ancestor(FRAME, Ancestor::RootOwner, Some(FRAME))
+        .ancestor(FRAME, Ancestor::Parent, Some(DESKTOP))
+        .plain(
+            FRAME,
+            PlainRead::Found(PlainFacts {
+                text: "Outer".to_owned(),
+                visible: true,
+                disabled: false,
+                multiline: false,
+            }),
+        );
+    let outcomes = reader.ask(vec![past_edge(start, &PLAIN)]);
+    let walked = walked(&outcomes);
+    let expected = [(40, plain("Search", "Host")), (41, plain("Outer", "Frame"))];
+    assert_eq!(above(walked), expected);
+    assert_eq!(walked.end, WalkEnd::Exhausted);
+    let served: Vec<_> = walked.nodes.iter().map(|node| at(node).process).collect();
+    assert!(
+        matches!(served[..], [ServedBy::Plain, ServedBy::Plain]),
+        "{served:?}"
+    );
+}
+
+/// It is one walk from an MSAA object too, whose own program's objects it asks: here
+/// the edit box's window object, then the form, of another program, unasked.
+#[test]
+fn a_walk_past_the_edge_from_an_msaa_object_asks_its_own_program_alone() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    walks_to_form(script);
+    plain_above(script, (FORM.0, FORM.1, REUSER), "Form", DESKTOP);
+    let client = MsaaIds {
+        window: BOX.0,
+        object: objid::CLIENT,
+        child: 0,
+    };
+    let start = Subject::<MsaaNodeRef>::event(client, Redirect::No).into();
+    let outcomes = reader.ask(vec![past_edge(start, &[PropertyId::RawWindow])]);
+    let walked = walked(&outcomes);
+    let class = |class| vec![Some(PropertyValue::RawWindow(raw_window(class)))];
+    assert_eq!(above(walked), [(51, class(BOX.1)), (50, class(FORM.1))]);
+    assert_eq!(walked.end, WalkEnd::Exhausted);
+}
+
+/// A window that goes as it is reached past the edge ends the walk with why, naming
+/// it, as one below the edge does.
+#[test]
+fn a_window_gone_past_the_edge_ends_the_walk() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let start = below(script, &[], (&[NATIVE_WINDOW], &[]));
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
+    script
+        .ancestor(WindowHandle::of::<34>(), Ancestor::Parent, Some(HOST))
+        .window(HOST, None)
+        .plain(HOST, PlainRead::Gone);
+    let outcomes = reader.ask(vec![past_edge(start, &PLAIN)]);
+    let walked = walked(&outcomes);
+    assert!(walked.nodes.is_empty(), "{walked:?}");
+    let WalkEnd::ParentFailed { from, .. } = walked.end else {
+        panic!("{walked:?}");
+    };
+    assert_eq!(from, Some(HOST));
 }

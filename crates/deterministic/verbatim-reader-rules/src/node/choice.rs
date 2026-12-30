@@ -145,8 +145,11 @@ pub(crate) enum Above<N> {
     /// A window read through MSAA, at which the listener's walk stops,
     /// served by `process`.
     Msaa { at: WindowHandle, process: ServedBy },
-    /// A hung window, read by plain calls, served by `process`.
+    /// A window read by plain calls, hung or one the walk does not ask, served by
+    /// `process`.
     Plain { at: WindowHandle, process: ServedBy },
+    /// A window above the edge, for a walk that has gone on past it.
+    PastEdge(N),
 }
 
 /// Whether a walk up takes the node above, or where it ends.
@@ -158,12 +161,22 @@ pub(crate) enum WalkStep<N> {
     End(ReaderCrossingWalkEnd),
 }
 
+/// Whether a window that `process` serves is past the edge of the program `from`
+/// names: one that cannot be read is not known to be of any.
+pub(crate) fn crosses(from: ServedBy, process: ServedBy) -> bool {
+    match from.same_process(process) {
+        Same::Yes => false,
+        Same::No | Same::Unknown => true,
+    }
+}
+
 /// A walk up's next step, from a subject served by `from`, whose last node
 /// taken (the subject, before any) is in `window`, of top-level window
 /// `top`. NVDA's walk goes up every container to the top
 /// (`nvda/source/api.py` 109 to 147); the rewrite's ends at the desktop, at
 /// the edge of the subject's process, past which the window is the top or
-/// the chain goes on by plain windows, at a hung window, and for the
+/// the chain goes on by plain windows (the walk's own, by
+/// [`UpBy::ParentPastEdge`](verbatim_protocol::peer::walk::UpBy)), at a hung window, and for the
 /// listener's walk at a window read through MSAA, which the outpost goes on
 /// from (ADR 0003, "A UI Automation focus read").
 pub(crate) fn walk_step<N>(
@@ -182,13 +195,10 @@ pub(crate) fn walk_step<N>(
         Above::Node { process, .. }
         | Above::Msaa { process, .. }
         | Above::Plain { process, .. } => *process,
+        // The edge is below it.
+        Above::PastEdge(_) => from,
     };
-    // A process that cannot be read is no known edge's: the walk ends there.
-    let crossed = match from.same_process(process) {
-        Same::Yes => false,
-        Same::No | Same::Unknown => true,
-    };
-    if crossed {
+    if crosses(from, process) {
         let end = if window == top {
             ReaderCrossingWalkEnd::Exhausted
         } else {
@@ -197,7 +207,7 @@ pub(crate) fn walk_step<N>(
         return WalkStep::End(end);
     }
     match above {
-        Above::Node { node, .. } => WalkStep::Take(node),
+        Above::Node { node, .. } | Above::PastEdge(node) => WalkStep::Take(node),
         Above::Msaa { at, .. } => WalkStep::End(ReaderCrossingWalkEnd::Msaa(at)),
         Above::Plain { at, .. } => WalkStep::End(ReaderCrossingWalkEnd::PlainFrom(at)),
         Above::Top => WalkStep::End(ReaderCrossingWalkEnd::Exhausted),
