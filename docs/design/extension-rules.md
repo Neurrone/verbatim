@@ -235,7 +235,7 @@ For any other event `silent` would do what `refuse` does, so only `refuse` and `
 
 - `set.name`, `set.value`, `set.description`: to a text, to one of the module's own messages, or to a copy (below).
 - `set.role`, `set.presentation`: to one of the names above.
-- `set.level`: to a whole number from 1, or a copy of `name` or `value`. A copied text that is not a whole number changes nothing. The level is not part of the `position` that `clear` empties, so a rule may set one and clear the other.
+- `set.level`: to a whole number from 1 to 4294967295, or a copy of `name` or `value`. A copied text that is not a whole number changes nothing. The level is not part of the `position` that `clear` empties, so a rule may set one and clear the other.
 - `set.announced-as-container`: `false` leaves the control out of what is announced when the focus enters it from outside, and `true` puts it in, whatever its role or presentation. Nothing else changes: object navigation still finds it, and a focus on it is spoken. A menu is never announced this way.
 - `clear`: `name`, `value`, `description` or `position` ("2 of 5"), one or a list of all to clear.
 - `transform.name`, `transform.value`, `transform.description`: `strip-ampersand`, which removes every `&` as NVDA does (`audacity.py` 19). There is no word for direction marks, since Verbatim removes them from every name, value and description ([the parity entry](../parity/text.md)). It works on the raw text or, with `set` on the same property in the same rule, on what `set` gave. No other two changes to one property are allowed in a rule.

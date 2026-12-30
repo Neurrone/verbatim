@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::num::NonZeroU64;
+use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::Backend;
@@ -565,7 +565,7 @@ pub enum TextSource {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LevelChange {
     /// This number.
-    To(NonZeroU64),
+    To(NonZeroU32),
     /// The number this raw name or value is, if it is one.
     From(TextSource),
 }

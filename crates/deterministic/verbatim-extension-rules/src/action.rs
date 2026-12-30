@@ -1,7 +1,7 @@
 //! Reads the action of each kind of rule.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
+use std::num::NonZeroU32;
 
 use toml::{Table, Value};
 use verbatim_model::Backend;
@@ -782,13 +782,13 @@ impl<'a, 's> Changing<'a, 's> {
         }
         let level = value
             .as_integer()
-            .and_then(|level| u64::try_from(level).ok());
+            .and_then(|level| u32::try_from(level).ok());
         level
-            .and_then(NonZeroU64::new)
+            .and_then(NonZeroU32::new)
             .map(LevelChange::To)
             .ok_or_else(|| {
-                let reason = "must be a whole number from 1, or { from = \"value\" } or \
-                              { from = \"name\" }";
+                let reason = "must be a whole number from 1 to 4294967295, or \
+                              { from = \"value\" } or { from = \"name\" }";
                 self.refuse(path, reason)
             })
     }

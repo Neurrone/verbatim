@@ -230,9 +230,7 @@ fn made(rule: &ControlRule, copied: &Copied) -> Option<Vec<Makes>> {
     }
     makes.extend(changed.presentation.map(Makes::Presentation));
     let level = match &changed.level {
-        Some(LevelChange::To(level)) => {
-            Some(NonZeroU32::try_from(*level).unwrap_or(NonZeroU32::MAX))
-        }
+        Some(LevelChange::To(level)) => Some(*level),
         Some(LevelChange::From(_)) => {
             let level = copied.level.as_deref();
             level.and_then(|level| level.trim().parse().ok())

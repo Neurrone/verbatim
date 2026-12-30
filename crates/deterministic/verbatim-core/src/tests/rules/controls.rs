@@ -588,3 +588,12 @@ fn a_state_that_cannot_be_said_is_refused_by_name() {
         "{why}"
     );
 }
+
+/// A level that no control can have is refused as the file loads.
+#[test]
+fn a_level_too_high_to_say_is_refused() {
+    let at = |level: u64| module(&[("name = \"a\"", &format!("set.level = {level}"))]);
+    at(u32::MAX.into()).expect("the highest");
+    let why = at(u64::from(u32::MAX) + 1).expect_err("refused");
+    assert!(why.contains("from 1 to 4294967295"), "{why}");
+}

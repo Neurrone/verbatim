@@ -780,7 +780,7 @@ action.set.name: a text of the module's own, { message = ... }, is not supported
 
 # a level below 1
 both | role = "pane" | set.level = 0
-action.set.level: must be a whole number from 1, or { from = "value" } or { from = "name" }
+action.set.level: must be a whole number from 1 to 4294967295, or { from = "value" } or { from = "name" }
 
 # a level from a description
 both | role = "pane" | set.level = { from = "description" }
