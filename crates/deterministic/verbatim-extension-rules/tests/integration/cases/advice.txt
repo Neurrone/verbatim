@@ -212,8 +212,8 @@ both | kind = ["focus", "foreground", "menu-start"] ; role = "pane" | event = "s
 
 # no kind, for a redirect
 both | role = "pane" | redirect-focus = "parent"
-`redirect-focus` is only for focus
-both | kind = "focus" ; role = "pane" | redirect-focus = "parent"
+`redirect-focus` is only for focus, foreground, menu-start
+both | kind = ["focus", "foreground", "menu-start"] ; role = "pane" | redirect-focus = "parent"
 
 # no kind, for a refusal
 both | window-class = "a" | event = "refuse"
