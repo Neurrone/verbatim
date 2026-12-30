@@ -70,13 +70,13 @@ Before the first corrections are tried, since each is written from it (Dickson, 
 ### The first corrections
 
 - [ ] The rules to try first, each in its program, since each rests on a different part of the format:
-  - `list-view-unfocused-state-change`, Select All in a long list view, which must cause no read: it ships, and was not heard live;
+  - `list-view-unfocused-state-change`, Select All in a long list view, which must cause no read: it ships. In Notepad++'s list of three windows no such event came, so it did not act;
   - `qt-application-focus-proves-nothing`, `qt-container-is-trusted` and `qt-container-focus`, in a Qt 5 list: heard in VLC 3, in its playlist of 1,000 rows, where the last two act and say what NVDA says. The first only refused the focus of a button that the next key had left, which NVDA was not heard with. From the key to the speech, in a release build, against NVDA (2026-12-30): the first Tab to the playlist 43 to 61 ms against 161 to 252, the arrows, Home and End 18 to 34 ms against 35 to 48, and Shift+Tab back to it 254 to 304 ms against 171 to 204. That last is two asks of VLC for its selected row, about 80 ms each, one to let the focus in and one at its turn to hand it on. Left: whether the row that the first found is kept for the second;
-  - `acrobat-document-before-its-field`, tabbing through a form in Acrobat Reader, which Dickson installs;
-  - `results-not-really-focused`, in Start's search;
+  - `acrobat-document-before-its-field`, tabbing through a form in Acrobat Reader: in a form of one page the fields are said as NVDA says them, but as the window comes to the front the document's focus follows its field's and is said after it, which the rule did not refuse. Left: why, and a form of several pages;
+  - `results-not-really-focused`, in Start's search: it does not ship yet, and without it the results page is said after the search box and the suggestions are not. It waits for the page's process to be named by the program it works for;
   - `desktop-background-is-silent`, by Windows+D;
-  - `help-keyword-list-focus`, in HTML Help's index;
-  - `web-block-quote`, in Firefox alone, by Tab to a link in a quotation. In a dialog's text the attributes that it and `chromium-figure` need are asked of its sections and groups alone.
+  - `help-keyword-list-focus`, in HTML Help's index: the list calls itself a pane on Windows 11, so neither the rule nor NVDA's own class acts;
+  - `web-block-quote`, in Firefox alone, by Tab to a link in a quotation: "block quote" is said, as NVDA does, but by the role that Firefox 162 gives, and the rule did not act. In a dialog's text the attributes that it and `chromium-figure` need are asked of its sections and groups alone.
 
   Trying a rule in Chrome or Visual Studio Code waits for [browse mode](browse.md).
 

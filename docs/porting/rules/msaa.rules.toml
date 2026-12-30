@@ -29,6 +29,19 @@ role = ["list-item", "check-box"]
 [file.control-rules.action]
 clear = ["value", "description"]
 
+# MSHTML.py 1226 to 1232 and 1270 to 1271. Hear: not the page's address and "MSAAHTML Registered Handler".
+# Waits for a match that tells the control's root from the page: in HTML Help it took the page itself, and cleared its title,
+# which NVDA says.
+[[file.control-rules]]
+id = "mshtml-root-has-no-name"
+backend = "msaa"
+[file.control-rules.match]
+window-class = "Internet Explorer_Server"
+role = "pane"
+is-window-content = true
+[file.control-rules.action]
+clear = ["name", "description"]
+
 [[file]]
 # windows-controls: Windows' common controls and their relatives, in every program
 applications = "any"

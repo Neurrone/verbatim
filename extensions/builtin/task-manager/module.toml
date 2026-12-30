@@ -3,7 +3,7 @@
 applications = ["taskmgr"]
 
 # taskmgr.py 38 to 47. Heard: whole list rows.
-# Unverified: not tried in the program yet.
+# Unverified: the program runs elevated, where a test's keys do not reach it.
 [[window-rules]]
 id = "list-views-through-msaa"
 [window-rules.match]

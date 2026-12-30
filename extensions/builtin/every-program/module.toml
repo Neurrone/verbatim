@@ -222,7 +222,8 @@ event = "allow-any-source"
 
 # NVDAObjects/IAccessible/adobeAcrobat.py 238 and 329 to 354. Hear: the document, or the message shown instead of it.
 # By window class in every program, as NVDA does, since Foxit has one of the two.
-# Unverified: not tried in Acrobat yet, nor in Foxit, which is not installed where this was written.
+# Unverified: in Acrobat Reader it let the document's focus in, which came just after its field's, so the document was said
+# after the field, with "1/1". NVDA said the document without either. Foxit is not installed where this was written.
 [[event-rules]]
 id = "acrobat-document-is-trusted"
 backend = "msaa"
@@ -238,7 +239,8 @@ any-of = [
 event = "trust-focus"
 
 # NVDAObjects/IAccessible/adobeAcrobat.py 259 to 269. Hear: the form field, not the document before it.
-# Unverified, as the rule above.
+# Unverified: in a form of one page in Acrobat Reader it did not refuse the document's focus that followed the field's as the
+# window came to the front; why is not known. Foxit is not installed where this was written.
 [[event-rules]]
 id = "acrobat-document-before-its-field"
 backend = "msaa"
@@ -255,7 +257,8 @@ any-of = [
 event = "refuse"
 
 # NVDAObjects/IAccessible/adobeAcrobat.py 323 to 326. Hear: no focus on link text unless something around it is focused; NVDA's test sees the removed state.
-# Unverified, as the rules above.
+# Unverified: in Acrobat Reader a tagged document's link took the focus itself and never its text; Foxit is not installed
+# where this was written.
 [[event-rules]]
 id = "acrobat-link-text-focus"
 backend = "msaa"
@@ -308,7 +311,7 @@ event = "allow-repeat"
 # NVDAObjects/IAccessible/adobeAcrobat.py 298 to 299 and 329 to 352. Heard: not the whole field after each key, in Adobe
 # Acrobat, Adobe Reader and Foxit, by window class. Nothing is heard of it until Verbatim reads the text of such a field,
 # whose value it does not say.
-# Unverified: not tried in a form yet.
+# Unverified: keys were typed in a form in Acrobat Reader, and no such event was seen to be refused.
 [[event-rules]]
 id = "acrobat-field-value-change"
 backend = "msaa"
@@ -326,7 +329,7 @@ event = "refuse"
 
 # NVDAObjects/IAccessible/sysListView32.py 468 to 470. Heard: no "not selected" of the item that an arrow key leaves in a
 # Win32 list view. The items that Select All selects are neither read nor said, by this rule or without it.
-# Unverified: not tried in a list view yet.
+# Unverified: in Notepad++'s list of its windows no state change came from an item without the focus.
 [[event-rules]]
 id = "list-view-unfocused-state-change"
 backend = "msaa"
@@ -395,7 +398,8 @@ redirect-focus = "first-child"
 # NVDAObjects/IAccessible/hh.py 27 to 54. Hear: the selected keyword and not only "list". The keyword says it is selected, not focused.
 # The list names the selected keyword itself, and `active-child` asks it before looking at the children. The children
 # must be listed by number, because asking this list for a neighbour moves the focus.
-# Unverified: not heard yet.
+# Unverified: in HTML Help on Windows 11 the list calls itself a pane, so neither this nor NVDA's class takes it. NVDA says
+# all its keywords run together, and Verbatim "unknown".
 [[event-rules]]
 id = "help-keyword-list-focus"
 backend = "msaa"
@@ -747,7 +751,7 @@ clear = "value"
 
 # IAccessible/ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
 # In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
-# Unverified: not tried in a browser yet.
+# Heard in Firefox, as NVDA says it.
 [[control-rules]]
 id = "aria-dialog-has-no-text"
 backend = "msaa"
@@ -760,7 +764,7 @@ remove-behaviours = "dialog"
 
 # IAccessible/ia2Web.py 487. Hear: "block quote".
 # In Firefox. Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
-# Unverified: not tried in a browser yet.
+# Unverified: Firefox 162 gives a quotation the role of a block quote itself, which is said without this.
 [[control-rules]]
 id = "web-block-quote"
 backend = "msaa"
@@ -835,18 +839,6 @@ role = "pane"
 set.role = "list"
 set.presentation = "content"
 clear = "name"
-
-# IAccessible/MSHTML.py 1226 to 1232 and 1270 to 1271. Hear: not the page's address and "MSAAHTML Registered Handler".
-# Unverified: not heard where this was written.
-[[control-rules]]
-id = "mshtml-root-has-no-name"
-backend = "msaa"
-[control-rules.match]
-window-class = "Internet Explorer_Server"
-role = "pane"
-is-window-content = true
-[control-rules.action]
-clear = ["name", "description"]
 
 # IAccessible/delphi.py 7 to 11. Hear: "text", without the window's name.
 # Unverified: no program with this control is installed where this was written.
@@ -1117,7 +1109,8 @@ add-states = "selectable"
 
 # IAccessible/adobeAcrobat.py 99 to 109. Hear: "text frame" at most, not "pane", inside a document. In Foxit too, by window
 # class. Missing: the role that the document's own tags give (99 to 103), which is code.
-# Unverified: not tried in Acrobat yet, nor in Foxit, which is not installed where this was written.
+# Heard in Acrobat Reader, as NVDA says it: nothing of the panes around a field. Unverified in Foxit, which is not installed
+# where this was written.
 [[control-rules]]
 id = "acrobat-pane-is-text-frame"
 backend = "msaa"
@@ -1128,7 +1121,8 @@ role = "pane"
 set.role = "text-frame"
 
 # IAccessible/adobeAcrobat.py 323 to 326. Hear: link text as text, not a read-only edit field you could enter.
-# Unverified: not tried in Acrobat yet, nor in Foxit, which is not installed where this was written.
+# Unverified: in Acrobat Reader a tagged document's link took the focus itself and never its text; Foxit is not installed
+# where this was written.
 [[control-rules]]
 id = "acrobat-link-text-states"
 backend = "msaa"
@@ -1142,7 +1136,7 @@ remove-states = ["focusable", "focused"]
 
 # IAccessible/mozilla.py 127 to 137. Hear: no "table" for one that Firefox says is only for layout. What is in such a table is layout in NVDA
 # too; that needs the nearest table, so it is Core's, with tables.
-# Unverified: not tried in a browser yet.
+# Heard in Firefox, as NVDA says it: no "table". Its cell is still said.
 [[control-rules]]
 id = "gecko-layout-table"
 backend = "msaa"
@@ -1155,7 +1149,7 @@ set.presentation = "layout"
 
 # IAccessible/ia2Web.py 187 to 192. Hear: the cell with its row and column, not the row before it.
 # Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
-# Unverified: not tried in a browser yet.
+# Heard in Firefox, as NVDA says it: no row. The cell's row and column are not said yet.
 [[control-rules]]
 id = "web-table-row-is-not-a-container"
 backend = "msaa"
@@ -1168,7 +1162,7 @@ set.announced-as-container = false
 # IAccessible/ia2Web.py 257 to 258, 511 to 518. Hear: a page's title, not its address after it. The same for ARIA applications and dialogs, but
 # not for an article, which NVDA leaves alone.
 # Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
-# Unverified: not tried in a browser yet.
+# Heard in Firefox, as NVDA says it.
 [[control-rules]]
 id = "web-document-has-no-address"
 backend = "msaa"
@@ -1185,7 +1179,7 @@ clear = "value"
 # IAccessible/ia2Web.py 208 to 211. Hear: "selected" and "not selected" in a grid as for other cells that can take the focus. NVDA asks the
 # attribute of any role; the role is named so that a dialog's text asks it of cells alone.
 # Verbatim reads Chrome's pages by UI Automation, so it matches none of them until browse mode (`docs/roadmap/browse.md`).
-# Unverified: not tried in a browser yet.
+# Unverified: in Firefox it acted on cells that said already that they can take the focus, so nothing changed.
 [[control-rules]]
 id = "web-grid-cell-is-focusable"
 backend = "msaa"

@@ -10,6 +10,7 @@ applications = ["mmc"]
 # Differs: active-child takes a focused child before a selected one, and NVDA wants the first selected
 # one, so a focused cell that is not selected would win.
 # To be tried in its program before it ships: the cell the table names first must be the selected one.
+# Disk Management asks for elevation, so it was not tried.
 [[file.event-rules]]
 id = "graphical-table-to-its-selected-cell"
 backend = "msaa"
@@ -47,7 +48,7 @@ applications = ["searchhost"]
 # program's window, described by Windows, so the walk goes past the page's own process.
 # This rule and the next two wait for that process, msedgewebview2, to be named by the program it works for,
 # as NVDA names it (msedgewebview2.py 14 to 21): until then no rule for these applications is judged on the page.
-# Unverified.
+# Heard in Start's search without it: "Search document" after the search box, which NVDA does not say.
 [[file.event-rules]]
 id = "results-not-really-focused"
 backend = "msaa"

@@ -67,7 +67,7 @@ set.announced-as-container = false
 applications = ["explorer"]
 
 # explorer.py 98 to 105, 243 to 255. The tray's toolbar hands its focus to the focused icon.
-# To be tried in its program before it ships: the icon must say itself that it is focused.
+# Not shipped: Windows 11's taskbar, tried by Windows+B, has no window of class ToolbarWindow32 or SysPager, so nothing matches it.
 [[file.event-rules]]
 id = "tray-toolbar-passes-its-focus"
 backend = "msaa"
