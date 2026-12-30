@@ -231,7 +231,7 @@ fn announce_ancestry(ancestry: &Ancestry) -> Words { /* the worksheet rule reads
 
 ### Flags read by NVDA's own reading code
 
-- NVDA: an app module sets flags (a Unicode window, a text class) that NVDA's reading code reads. `appModules/teamtalk4classic.py:12`; `appModules/itunes.py:27`.
+- NVDA: an app module sets flags (a Unicode window, a text class) that NVDA's reading code reads. `appModules/itunes.py:27`.
 - Verbatim: a read rule matched in Core and sent as a field of the read request; the outpost never keeps it.
 - Trap: the outpost caching the flag holds a copy of an extension's rule.
 

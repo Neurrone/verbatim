@@ -16,7 +16,7 @@ app module	appModules/__init__.py	executable shellhost	windows-builtins	extensio
 app module	appModules/__init__.py	executable springtoolsuite4	third-party-builtins	extension	a focus veto
 app module	appModules/__init__.py	executable ssms	office-second-set		
 app module	appModules/__init__.py	executable sts	third-party-builtins	extension	a focus veto
-app module	appModules/__init__.py	executable teamtalk3	third-party-builtins	extension	
+app module	appModules/__init__.py	executable teamtalk3	third-party-builtins	out	TeamTalk 3 and 4 Classic are obsolete
 app module	appModules/__init__.py	executable textinputhost	windows-builtins	extension	after the input composition phase's candidate support
 app module	appModules/__init__.py	executable totalcmd64	third-party-builtins	extension	an `on-focus` hook
 app module	appModules/__init__.py	executable zend-eclipse-php	third-party-builtins	extension	a focus veto
@@ -65,7 +65,7 @@ app module	appModules/spotify.py	spotify	third-party-builtins	extension
 app module	appModules/systemsettings.py	systemsettings	windows-builtins	extension	a node rule
 app module	appModules/taskmgr.py	taskmgr	windows-builtins	extension	node rules `presentation`, `backend` rules
 app module	appModules/teams.py	teams	third-party-builtins	out	classic Teams, whose end of availability was 2025-07-01 (https://learn.microsoft.com/microsoftteams/teams-classic-client-end-of-availability); new Teams is ms-teams.exe, read as a WebView2 host
-app module	appModules/teamtalk4classic.py	teamtalk4classic	third-party-builtins	extension	
+app module	appModules/teamtalk4classic.py	teamtalk4classic	third-party-builtins	out	TeamTalk 3 and 4 Classic are obsolete
 app module	appModules/thunderbird.py	thunderbird	browse-documents	extension	app module over Gecko; needs browse mode
 app module	appModules/totalcmd.py	totalcmd	third-party-builtins	extension	an `on-focus` hook
 app module	appModules/ttermpro.py	ttermpro	display-model	extension	terminal read through the display model
@@ -911,7 +911,7 @@ class choice	appModules/soffice.py	SymphonyText.TextInfo: choose SymphonyTextInf
 class choice	appModules/systemsettings.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	windows-builtins	extension	a node rule
 class choice	appModules/taskmgr.py	AppModule.chooseNVDAObjectOverlayClasses: insert BrokenUIAChild	windows-builtins	extension	node rules `presentation`, `backend` rules
 class choice	appModules/teams.py	AppModule.chooseNVDAObjectOverlayClasses: insert PopOverMenu	third-party-builtins	out	classic Teams, whose end of availability was 2025-07-01 (https://learn.microsoft.com/microsoftteams/teams-classic-client-end-of-availability); new Teams is ms-teams.exe, read as a WebView2 host
-class choice	appModules/teamtalk4classic.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	third-party-builtins	extension	
+class choice	appModules/teamtalk4classic.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	third-party-builtins	out	TeamTalk 3 and 4 Classic are obsolete
 class choice	appModules/totalcmd.py	AppModule.chooseNVDAObjectOverlayClasses: insert TCList	third-party-builtins	extension	an `on-focus` hook
 class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: insert DisplayModelLiveText	display-model	extension	terminal read through the display model
 class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: insert Terminal	display-model	extension	terminal read through the display model
@@ -1611,7 +1611,7 @@ event handler	appModules/soffice.py	SymphonyTable.event_selectionWithIn	office-e
 event handler	appModules/soffice.py	SymphonyText.event_valueChange	office-excel		
 event handler	appModules/spotify.py	AppModule.event_NVDAObject_init	third-party-builtins	extension	
 event handler	appModules/spotify.py	AppModule.event_gainFocus	third-party-builtins	extension	
-event handler	appModules/teamtalk4classic.py	AppModule.event_NVDAObject_init	third-party-builtins	extension	
+event handler	appModules/teamtalk4classic.py	AppModule.event_NVDAObject_init	third-party-builtins	out	TeamTalk 3 and 4 Classic are obsolete
 event handler	appModules/thunderbird.py	AppModule.event_NVDAObject_init	browse-documents	extension	app module over Gecko; needs browse mode
 event handler	appModules/thunderbird.py	AppModule.event_gainFocus	browse-documents	extension	app module over Gecko; needs browse mode
 event handler	appModules/thunderbird.py	AppModule.event_nameChange	browse-documents	extension	app module over Gecko; needs browse mode

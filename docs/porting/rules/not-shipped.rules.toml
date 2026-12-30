@@ -610,3 +610,16 @@ value.missing = false
 [file.control-rules.action]
 set.role = "clock"
 clear = "name"
+
+[[file]]
+# TeamTalk 3 and 4 Classic are obsolete (Dickson, 2026-12-30).
+applications = ["teamtalk4classic", "teamtalk3"]
+
+# teamtalk4classic.py 17 to 23. You hear no beeps from the voice level meter.
+[[file.control-rules]]
+id = "level-meter-is-silent"
+[file.control-rules.match]
+window-class = "msctls_progress32"
+name = "VU"
+[file.control-rules.action]
+remove-behaviours = "progress-bar"
