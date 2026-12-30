@@ -8,7 +8,7 @@ The design principles of `CLAUDE.md` (one owner per fact, a lifecycle as one enu
 
 - A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own: tickets, timers, peer links and generations, the window verdicts (`core.verdicts`), and the queue's arrival bookkeeping, the unsent keys among them ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Values that go stale across a wait").
 - An answer to a record's request, a watched event, a due and a speech mark are late results: each becomes the job it was given, at the back of the queue, and its ticket is in the record (Claude, 2026-12-05). Leaving the variant that holds the ticket removes the job too, so a job that runs is still wanted. A tell, a key and a foreground or lock change are entries, applied in turn.
-- Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extensions phase, an extension instance's call lane. Each is the only writer of its own state, out of turn, through its handler; jobs read it and tell it something only with `core.tell(monitor, input)`. A new monitor is a ruling of Dickson's.
+- Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extension host's phase, an extension instance's call lane. Each is the only writer of its own state, out of turn, through its handler; jobs read it and tell it something only with `core.tell(monitor, input)`. A new monitor is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, and each variant holds the fields valid in it, so leaving a variant drops everything in it (Claude, 2026-12-03).
 - A request in flight lives in the variant that awaits it, as its `Ticket`, whose drop cancels the request at its peer. Who may own a request is in [Asking the readers](readers.md#who-owns-a-request); the request's lifecycle is Core's one mechanism, in `machinery/`.
 - A due's `Ticket` lives inside the variant that waits for it, made by `cx.queue_after(delay, job)`; dropping it cancels the timer, and the reducer alone judges that it fired.
@@ -90,7 +90,7 @@ struct Application {
     hung: Hung,
     bars: BTreeMap<ScreenPoint, Bar>,            // by each bar's centre, as NVDA's progressValueCache
     docs: BTreeMap<DocId, Document>,
-    instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extensions phase
+    instances: BTreeMap<Layer, Instance>,        // each instance's call lane a monitor, from the extension host's phase
 }
 ```
 

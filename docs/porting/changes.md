@@ -48,7 +48,7 @@ A property that is read as an event is handled, such as the effect of a drop, is
 ## A behaviour of the focus
 
 - **Declared:** a variant of `Is` (`verbatim-core/src/objects/behaviours.rs`): a line of `behaviours!`. The docs of `Is` name its other places.
-- **What chooses it** is in `choose` there, or in that of the module of the API whose class it is in NVDA. A fact it is chosen by that is not read yet is a field of `ClassFacts`, or of `UiaFacts` where UI Automation alone answers it; one that the control holds already is taken from there by `ClassRead::of_control`.
+- **What chooses it** is a rule's `add-behaviours` wherever a class, a role or another fact that a rule can name decides it: its word is in `Behaviour` (`verbatim-rule-types/src/names.rs`), and `Is::named` maps the two. Any other choice, such as one by a role that means the same in every program, is in `choose` there, or in that of the module of the API whose class it is in NVDA. A fact it is chosen by that is not read yet is a field of `ClassFacts`, or of `UiaFacts` where UI Automation alone answers it; one that the control holds already is taken from there by `ClassRead::of_control`.
 - **Its handlers and what it says** are in its feature, each named in its event's list as `entry!(Behaviour => handler)` (`features/events.rs`).
 - **What it holds between events** belongs to the focus's record, so that the next focus drops it: a file of its own under `machinery/focus/record/`, as `selection.rs` is, with its field in `Watched` (`ancestry.rs` there), and its start in `machinery/focus/commit.rs`.
 - **Example:** what the caret's move selected, `features/editable_text/selection.rs` with `machinery/focus/record/selection.rs`.

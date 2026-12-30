@@ -71,20 +71,8 @@ cx.say(match copied {
 ### Wait loop on NVDA's own state
 
 - NVDA: sleeps and re-reads its own last-seen UI Automation focus until a value appears, up to ten 50 ms tries. `appModules/excel.py:31` to 48.
-- Verbatim: no form, because Core's own facts are never polled. An event rule refuses the unknown-role MSAA focus, so the later UI Automation focus is judged on its own; NVDA's redirect within 500 ms is a parity difference recorded as pending.
+- Verbatim: no form, because Core's own facts are never polled. An event rule that refuses the unknown-role MSAA focus leaves the later UI Automation focus to be judged on its own. That rule is not written yet; its form is that of `syslink-container-focus` with `event = "refuse"`, and NVDA's redirect within 500 ms is then a difference for the parity ledger.
 - Trap: a reader that polls "the last focus" needs a copy of Core's focus.
-
-```toml
-[[event-rules]]
-id = "excel-msaa-focus-waits-for-uia"
-backend = "msaa"
-[event-rules.match]
-kind = "focus"
-window-class = "EXCEL6"
-role = "unknown"
-[event-rules.action]
-event = "refuse"
-```
 
 ### Unbounded wait ended only by a pending focus
 
@@ -289,24 +277,13 @@ fn merge_key(&self) -> Option<MergeKey>   // a newer event replaces a waiting on
 ### Callback-thread prefilter or veto hook
 
 - NVDA: drops an event on the callback thread before queueing it, by fixed tests or by asking the app module. `UIAHandler/__init__.py:763` to 798; `appModuleHandler.py:786` and 791; `UIAHandler/__init__.py:1100`; `appModules/1password.py:12`.
-- Verbatim: the listener makes only NVDA's fixed callback drops, which need no rule (`crates/deterministic/verbatim-listener-logic/src/lib.rs`); every rule's drop is Core's, judged as the event arrives or at the drain, a rule of the job's kind, not built yet. No module code runs in a reader.
+- Verbatim: the listener makes only NVDA's fixed callback drops, which need no rule (`crates/deterministic/verbatim-listener-logic/src/lib.rs`); a module's veto is a `refuse` rule. The author does not choose who judges it, since the facts it names do: the listener, for a built-in rule that names only window classes, an MSAA event's ids or an element's class and automation id, as `console-notifications`; Core as the event arrives, by what the event carries; Core once it has read an MSAA focus's object; or Core at the event's turn, for a change of the focus or an ancestor, by anything else a rule can name ([the rules of extensions](../design/extension-rules.md), "When each rule is judged"). No module code runs in a reader.
 - Trap: extension code called from the listener's callback puts a host call on the event path and makes the listener a judge.
-
-```toml
-[[event-rules]]
-id = "property-floods"   # appModules/1password.py 11 to 21
-backend = "uia"
-[event-rules.match]
-kind = ["name-change", "state-change", "item-status-change"]
-property = ["name", "is-enabled", "item-status"]
-[event-rules.action]
-event = "refuse"
-```
 
 ### Requested events
 
 - NVDA: an app module or overlay asks for background events of a kind from its process, removed when the process ends. `appModules/outlook.py:129`; `appModules/zoom.py:12`; `eventHandler.py:451`; `NVDAObjects/UIA/__init__.py:2737`.
-- Verbatim: an `allow-any-source` rule in the listener's filters, computed by Core's reducer from the registrations its records hold (the module's instance in `Application`), so the next change it sends leaves it out once its owner ends (Claude, 2026-12-03, joining the audits' two forms: the filter is the listener's data, its owner a Core record).
+- Verbatim: for a module, an `allow-any-source` rule, which Core judges as the event arrives (`machinery/gate.rs`) and which goes with its module. The listener filters nothing by it. For a behaviour of Core's own, a request in `Requested` (`machinery/acceptance.rs`), which nothing makes yet.
 - Trap: a registration made as a side effect of building an object and undone by a clean-up function has two writers and leaks when the clean-up is missed.
 
 ```toml

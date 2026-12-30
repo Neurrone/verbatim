@@ -50,7 +50,7 @@ The homes ADR 0007 and the source organization study name, and the ones that fol
 | `UIAHandler/__init__.py`: `UIAWindowHandleCache` | `machinery/reducer/verdicts.rs` | rule |
 | `core.py`: `requestPump` and `CorePump` | `machinery/pump.rs` (the request) and `machinery/queue.rs` (when it runs) | rule |
 | `NVDAObjects/window/`: window messages, `edit.py`'s `EM_*` reads | the `EM_*` calls in `crates/verbatim-ia2/src/window.rs`, and their rules in `crates/deterministic/verbatim-reader-rules/src/edit.rs` | scope |
-| Overlay classes chosen by predicates (`findOverlayClasses`) | a pure classification in Core, `behaviours::choose`, with each API's part in that API's module; an app module's overlays become node rules | rule |
+| Overlay classes chosen by predicates (`findOverlayClasses`) | control rules of the application's module, or of `every-program` for a toolkit's class ([the table](extensions.md#from-nvdas-pattern-to-a-rule)); what no rule can say in Core, `behaviours::choose`, with each API's part in that API's module | rule |
 | `NVDAObjects/behaviors.py`: the general behaviours | `objects/behaviours.rs`, or the feature that owns one (`features/editable_text.rs`) | rule |
 | `NVDAObjects/IAccessible/__init__.py` and its class files | `objects/iaccessible.rs`, and `objects/iaccessible/<file>.rs` for each class file | rule |
 | `NVDAObjects/UIA/__init__.py` and its class files | `objects/uia.rs`, and `objects/uia/<file>.rs` for each class file | rule |

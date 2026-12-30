@@ -37,7 +37,7 @@ The guide and the documents beside it cite the old product's code two ways. `leg
 - [Asking the readers](readers.md): the batch, per-read types, named misses, record-owned requests, and the held caret key.
 - [Text](text.md): how NVDA's `TextInfo` code is ported over [the text interface](../design/rewrite/text-interface.md).
 - [Speech and phrases](speech.md): composing speech in Core, phrases, and what the speech reducer owns.
-- [Extensions and built-ins](extensions.md): what is an extension, how a built-in module is laid out and written.
+- [Extensions and built-ins](extensions.md): what is an extension, the rule for each of NVDA's patterns, when code is right instead, and how a built-in module is laid out and written.
 - [Tests, scenarios and recordings](verification.md): what a ported behaviour carries to prove it, and how to replay a recording.
 - [Don't translate](dont-translate.md): NVDA mechanisms replaced rather than ported.
 - [The port list](port-list/readme.md): every script, event handler, application module, class, key binding, setting, dialog and menu item in NVDA's source, with its phase and ruling.
@@ -56,7 +56,7 @@ The code sketches use only names the code or a design defines, each where its fo
 
 Where a sketch needs an operation the design has not named, it writes a stand-in or describes the gap, listed under "Undecided" until the design names it.
 
-A record's methods in a sketch (`core.features.navigator.caret_moved()`) are the feature's own reads and transitions, written by the porter and named after what NVDA's code asks; they are not design names. A manifest sketch uses the rule grammar of [the extensions guide's rules page](../../books/extensions/src/reference/rules.md), which the rewrite's extensions design carries over.
+A record's methods in a sketch (`core.features.navigator.caret_moved()`) are the feature's own reads and transitions, written by the porter and named after what NVDA's code asks; they are not design names. A rule in a sketch is one of `extensions/builtin/` or [the rules for NVDA's corrections](rules/readme.md), by its id; the grammar is in [the Extensions guide](../../books/extensions/src/reference/rules.md).
 
 Citations of NVDA are to the pinned commit `732d1ce2f`; a path is under `nvda/source/` unless it starts with `nvdaHelper/`, which is under `nvda/`.
 
@@ -67,4 +67,4 @@ Not built, so a sketch that uses one shows only the shape: `TextInfo`, `make_tex
 APIs and shapes a sketch needs that the design has not yet decided. Each is written in the guide as a stand-in or a described gap, never invented; when the design decides one, the stand-in is replaced here and in every sketch. Each names the phase whose "Designs needed before building" decides it.
 
 - How a probe other than the caret (a value, a window's existence, an object-model program) is watched after Core sends a key: a new step, Dickson's, in the keys phase's design.
-- Extension API additions that several patterns need: `retake-focus`, `report-and-navigate`, `reads-settings` and `when` on rules, the listener's unwaitable target, and the node reference for a synthetic child. Each is Dickson's, in the extensions phase, or the office phase for the interface's second set.
+- Extension API additions that several patterns need: the listener's unwaitable target, and the node reference for a synthetic child. Each is Dickson's, in the extension host's phase, or the office phase for the interface's second set.

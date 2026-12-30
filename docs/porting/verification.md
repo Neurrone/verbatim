@@ -14,6 +14,8 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 ## What a ported item carries
 
+A correction that is only a rule carries [what a rule needs before it ships](extensions.md#before-a-rule-ships) instead.
+
 - Record tests beside the code, built from the record's one `fixture`, never a struct literal. Tests drive whole jobs, not their stages.
 - At least one scenario in the folder's `scenarios/` for each sequence the item changes, in [the scenario format](../../books/dev/src/explanation/design/e2e.md).
 - NVDA's speech from a live NVDA run of the scenario, taken before the expectation is written, in the batch's NVDA runs, with Verbatim not running.

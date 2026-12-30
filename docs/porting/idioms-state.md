@@ -151,7 +151,7 @@ self.core.commit(generation, commit, Reach::Watched { node, watch });   // the o
 ### Liveness override
 
 - NVDA: marks a process alive for ever when it cannot wait on its handle. `appModules/csrss.py:17`; `appModuleHandler.py:629`.
-- Verbatim: the listener's `Unwaitable { created }` target, ended by its identity; an addition the extensions phase decides.
+- Verbatim: the listener's `Unwaitable { created }` target, ended by its identity; an addition [the extension host's phase](../roadmap/extension-host.md) decides.
 - Trap: an owner that never ends keeps its records for ever.
 
 ### Object reference held across events
@@ -224,7 +224,7 @@ cx.say(Span::message(if on { Message::MouseAudioOn } else { Message::MouseAudioO
 ### Setting-gated behaviour
 
 - NVDA: an app module branches on a configuration value. `appModules/excel.py:134`; `appModules/winword.py:63`.
-- Verbatim: in Core, the job reads the setting through `Core::setting` where it uses it, at its turn, and keeps it in no record. In an extension, the settings it declared in `reads-settings` arrive in the context, and a rule takes `when`; both are extension API additions.
+- Verbatim: in Core, the job reads the setting through `Core::setting` where it uses it, at its turn, and keeps it in no record. In an extension, the settings it declared in `reads-settings` arrive in the context, with [the extension host](../roadmap/extension-host.md). A rule cannot ask for a setting, so a correction that depends on one is code.
 - Trap: a guest reading its own copy of the settings reads them at a time Core did not choose.
 
 ```rust

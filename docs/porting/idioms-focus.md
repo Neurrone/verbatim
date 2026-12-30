@@ -23,14 +23,14 @@ let repeated = kept.of(token) == Some(Ok(true));
 ### Focus redirect property before the commit
 
 - NVDA: an object names another as the real focus, followed in `executeEvent` before the pre-gain-focus work. `eventHandler.py:330` to 332; `appModules/mmc.py:17`; `NVDAObjects/IAccessible/qt.py:56`; `NVDAObjects/IAccessible/__init__.py:2344`; `NVDAObjects/window/excel.py:893`.
-- Verbatim: a stage of the focus job reads the target and commits it in place of the told node. For an extension, an event rule with `redirect-focus`, applied to Core's focus read before the commit.
+- Verbatim: a stage of the focus job reads the target and commits it in place of the told node. For a class or application, an event rule with `redirect-focus`, judged on that read, with the target named by a path from the control: `qt-client-with-one-widget`.
 - Trap: a reader that redirects before telling Core hides the told node from Core's judgement.
 - Trap: giving up when there is no target. The told node is then the focus, as in NVDA. The read is the one under ["Property computed by reading when asked"](#property-computed-by-reading-when-asked).
 
 ### Focus bounce: a focus handler hands focus to another object
 
 - NVDA: in `event_gainFocus`, executes or queues a gain focus on a child or another object, sometimes unless a focus is pending. `appModules/explorer.py:101`; `appModules/logonui.py:27`; `appModules/spotify.py:26`; `NVDAObjects/IAccessible/hh.py:45`; `NVDAObjects/IAccessible/sysListView32.py:254`; `NVDAObjects/JAB/__init__.py:689`; `NVDAObjects/window/excel.py:2159`.
-- Verbatim: where NVDA executes the focus (`eventHandler.executeEvent("gainFocus", obj)`), `cx.focus_now(node)?` inside the handler: it reads the node and its ancestors, commits it and runs its `FocusEntered` and `GainFocus` lists in the calling job, with neither the acceptance nor the repeat test, as `executeEvent` has neither. Once it has committed it returns `Err(Ended::Refocused)`, so `?` ends the handler, every event that ran it, and the replaced focus's remaining lists. An extension's `hand-on-focus` answer does the same. Where NVDA queues the focus, `cx.queue_focus`, whose focus job takes it at its turn; where NVDA does so only with no focus pending, a test of `Jobs::focus_waits` comes first.
+- Verbatim: where NVDA executes the focus (`eventHandler.executeEvent("gainFocus", obj)`), `cx.focus_now(node)?` inside the handler: it reads the node and its ancestors, commits it and runs its `FocusEntered` and `GainFocus` lists in the calling job, with neither the acceptance nor the repeat test, as `executeEvent` has neither. Once it has committed it returns `Err(Ended::Refocused)`, so `?` ends the handler, every event that ran it, and the replaced focus's remaining lists. Where the class or application decides it and a path names the target, a `redirect-focus` rule does it before the commit, as `help-keyword-list-focus`; where NVDA first asks more, an extension's `hand-on-focus` answer does the same as `cx.focus_now`. Where NVDA queues the focus, `cx.queue_focus`, whose focus job takes it at its turn; where NVDA does so only with no focus pending, a test of `Jobs::focus_waits` comes first.
 - Trap: matching away `Ended::Refocused` lets a list go on with a control that is no longer the focus.
 
 ```rust
@@ -67,7 +67,7 @@ let is_focus = identity.is(focus)
 ### Re-reading the system focus
 
 - NVDA: an app module asks the system for the focused object and executes a focus on it. `appModules/excel.py:90` and 100.
-- Verbatim: Core's focus job reads the system focus by asking the reader of the window in front for the program's focus (`Subject::<CoreRef<UiaNode>>::focus`), and judges it. For an extension, the `retake-focus` effect, an extension API addition (Dickson's at the extensions phase).
+- Verbatim: Core's focus job reads the system focus by asking the reader of the window in front for the program's focus (`Subject::<CoreRef<UiaNode>>::focus`), and judges it. For an extension, the effect that has Core ask again, with [the extension host](../roadmap/extension-host.md).
 - Trap: an extension that reads the system focus and acts on it is a second focus judge.
 
 ```rust
@@ -78,17 +78,13 @@ cx.queue(FocusJob::retake());
 
 - NVDA: a class or app module forces, refuses or conditionally allows a focus event, sometimes reading the current focus or the system; duplicates are judged by a method of the previous focus's class. `IAccessibleHandler/__init__.py:767` to 782; `NVDAObjects/IAccessible/__init__.py:874`; `NVDAObjects/IAccessible/msOffice.py:20`; `NVDAObjects/IAccessible/winword.py:561`; `UIAHandler/__init__.py:911`; `NVDAObjects/UIA/__init__.py:1632`; `appModules/calc.py:26`; `appModules/outlook.py:209`; `appModules/explorer.py:51`; `appModules/searchui.py:32` to 43; `appModules/instantbird.py:15`; `appModules/utorrent.py:21` to 26.
 - NVDA drops a UI Automation focus in this order (`UIAHandler/__init__.py` 873): its window isn't read through UI Automation (`class::by_class`, or else `Checked::probe`); it repeats the last one; its window isn't accepted; `Checked::keyboard_focus` is `Some(Read::Answered(false))`. A read that failed drops nothing (`NVDAObjects/UIA/__init__.py` 1632).
-- Verbatim: a rule that names only the event's cached properties is a `refuse` that Core judges as the tell arrives, from what the tell carries. A rule that needs a live read is a property that `cx.read_event` reads, or for an MSAA focus a `Test` step in its batch, whose answer Core judges before the commit; never a second ask after the tell. The duplicate rule reads the previous focus's class from the last focus accepted (Claude, 2026-12-03, choosing by what the rule reads among the audits' four placements). An extension's refusal that needs a read before the commit is a rule with `backend = "msaa"`, whose facts Core adds to its one read of the object; a UI Automation focus has only what the event carries.
-- Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape the design principles forbid (`books/dev/src/explanation/principles-in-code.md`).
+- Verbatim: for a class or application, `refuse`, `trust-focus` and `allow-repeat` rules ([the table](extensions.md#from-nvdas-pattern-to-a-rule)), all judged before the focus is committed:
+  - *A UI Automation focus* by what the event carries alone, so no relative and no state.
+  - *An MSAA focus* by its object too, `acrobat-document-before-its-field`. What the rules still possible name beyond the role and states is a request of their own.
+  - *A repeat:* the rule is asked of the new focus, where NVDA asks the last one's class.
 
-```rust
-/// NVDAObjects/IAccessible/msOffice.py 20: the live check rides in the walk
-let mut p = Plan::new();
-let walked = p.add(step::Ancestors { .. });
-let check = p.add(step::Test { .. });   // its outcome is its own: a failed check keeps the walk's answer
-let mut got = cx.ask(&event, p).await?;   // an MSAA focus's event, which has no node yet
-let (walked, check) = (got.get(walked)?, got.get(check));
-```
+  What Core's own test needs beyond that is a property that `cx.read_event` reads for UI Automation, never a second ask after the tell.
+- Trap: a veto in the listener that reads the focus needs Core's focus there; a veto in Core that asks the reader again after the tell is the "Core corrects a reader by asking again" shape the design principles forbid (`books/dev/src/explanation/principles-in-code.md`).
 
 ### A kept object compared with the focus
 
@@ -133,7 +129,7 @@ if committed_app != read_app {
 ### Navigator write from a module
 
 - NVDA: an app module sets the navigator object. `appModules/outlook.py:338`.
-- Verbatim: the navigator is Core's `Navigator` record; a module asks with the `report-and-navigate` effect, an extension API addition (Dickson's).
+- Verbatim: the navigator is Core's `Navigator` record; a module asks with `navigate` ([the extension system](../design/extensions.md), "Handing an event on"), with the extension host.
 - Trap: an extension that holds and writes the navigator is a second writer of a Core fact.
 
 ## Time windows and remembered output
@@ -180,12 +176,12 @@ cx.change(move |core| core.features.say_all.commit_line_reached(mark));
 ### Overlay as a static property patch
 
 - NVDA: an overlay class or `event_NVDAObject_init` sets a role, name, state or flag by window class, control id and role. `appModules/explorer.py:158`; `appModules/notepad.py:81`; `appModules/mplayerc.py:12`; `appModules/audacity.py:12`.
-- Verbatim: a control rule in the module's `module.toml` (`set`, `clear`, `transform`, the states), applied by Core to answers with its provenance; `on-node` only where code is needed.
+- Verbatim: a control rule in the module's `module.toml`, applied by Core to answers with its provenance: [the table](extensions.md#from-nvdas-pattern-to-a-rule) has the action for each getter.
 - Trap: patching in the outpost makes the outpost class-aware and gives Core's announcement a second source.
 
 ```toml
 [[control-rules]]
-id = "line-number-box-is-an-edit"   # appModules/notepad.py
+id = "goto-line-is-edit"   # appModules/notepad.py 81 to 84
 backend = "uia"
 [control-rules.match]
 automation-id = "LineNumberBox"
@@ -196,7 +192,7 @@ set.role = "editable-text"
 ### Overlay chosen by predicates
 
 - NVDA: composes an object's class at run time from predicates over its properties, with a static map and per-API `findOverlayClasses`. `NVDAObjects/__init__.py:110`; `NVDAObjects/IAccessible/__init__.py:581` and 2840; `NVDAObjects/UIA/__init__.py:1221`.
-- Verbatim: a pure classification function in the Core feature that owns the class, over the read's typed answer, with any extra property declared in the read type; the outpost keeps only a navigation table saying how to walk a class, which is executor data (Claude, 2026-12-03: anything that changes speech is classified in Core).
+- Verbatim: a control rule where the predicates are facts a rule can name, a window's class above all: `msi-dialog` is one entry of the static map. What is left, a choice by a role in every program or by what no rule can ask, is `behaviours::choose`, a pure function over the read's typed answer, with any extra property declared in the read type; the rules' `add-behaviours` and `remove-behaviours` apply to what it chose. The outpost keeps only a navigation table saying how to walk a class, which is executor data (Claude, 2026-12-03: anything that changes speech is classified in Core).
 - Trap: classifying in both the outpost and Core gives two answers for one node.
 
 ```rust
@@ -207,7 +203,7 @@ fn choose(read: &ClassRead) -> Behaviours { /* NVDA's predicates, in NVDA's orde
 ### Property computed by reading when asked
 
 - NVDA: an overlay's getter makes calls when read, sometimes to a relative. `appModules/winamp.py:107`; `appModules/poedit.py:241`; `appModules/openwith.py:16`.
-- Verbatim: declared in the read type, a relative's property as a `PathFrom` or `Ancestors` step in Core's own batch, so one request fetches it; an `on-node` hook with one read only for logic the rule language cannot state (Claude, 2026-12-03: data first).
+- Verbatim: declared in the read type, a relative's property as a `PathFrom` or `Ancestors` step in Core's own batch, so one request fetches it. For an application, a rule that matches the relative or copies its text, `drop-down-is-named-by-its-label`; an `on-node` hook only for logic no rule can state (Claude, 2026-12-03: data first).
 - Trap: a lazy read per property access is a round trip each.
 
 ```rust
@@ -222,22 +218,14 @@ let Ok(PathAnswer::Node(target)) = got.get(target) else { .. };   // it can with
 ### Object that rewrites another's presentation
 
 - NVDA: a worksheet's parent getter sets its parent's flags and states. `NVDAObjects/UIA/excel.py:555`.
-- Verbatim: a rule over the focus ancestry in Core, applied when the ancestry is announced; no record is written by another node's rule.
+- Verbatim: a control rule about the other object itself, which finds it by its neighbour: `excel-sheet-is-not-selected` knows the sheet by its child, the grid. No record is written by another control's rule.
 - Trap: one node's code writing another's record is a second writer.
-
-```rust
-fn announce_ancestry(ancestry: &Ancestry) -> Words { /* the worksheet rule reads the parent from the ancestry */ }
-```
 
 ### Flags read by NVDA's own reading code
 
-- NVDA: an app module sets flags (a Unicode window, a text class) that NVDA's reading code reads. `appModules/itunes.py:27`.
-- Verbatim: a read rule matched in Core and sent as a field of the read request; the outpost never keeps it.
+- NVDA: an app module sets flags that NVDA's reading code reads. `appModules/itunes.py:25` to 31.
+- Verbatim: by what the flag means. That a description holds the position is a behaviour a rule adds once Core has it, `list-items-carry-their-position`; how a text is read is `read-text-with`, with [the text phase](../roadmap/text.md); a fault of one relation or call is met in the reader, for every program.
 - Trap: the outpost caching the flag holds a copy of an extension's rule.
-
-```rust
-let read = cx.ask(node, step::ReadText { .. }).await?;   // the rule's field travels in the step
-```
 
 ### Gestures bound per object class
 
@@ -249,13 +237,13 @@ let read = cx.ask(node, step::ReadText { .. }).await?;   // the rule's field tra
 [[commands]]
 id = "change-item"   # appModules/miranda32.py 199 to 201, initOverlayClass
 gestures = ["upArrow", "downArrow", "leftArrow", "rightArrow", "home", "end", "pageUp", "pageDown"]
-when-focus = { window-class = "CListControl" }   # the scope key's name is the extensions phase's to decide
+when-focus = { window-class = "CListControl" }   # the scope key's name is the extension host phase's to decide
 ```
 
 ### Default behaviour switched off for a class
 
 - NVDA: an app module removes a behaviour class, here the progress bar, from an object's classes. `appModules/systemsettings.py:26`.
-- Verbatim: a control rule with `remove-behaviours`, as in `output-volume-meter` ([the rules for NVDA's corrections](rules/readme.md)), whose match finds the meter by the control beside it.
+- Verbatim: a control rule with `remove-behaviours`: `output-volume-meter`, whose match finds the meter by the control beside it.
 - Trap: switching it off in the outpost hides events from Core instead of Core deciding not to act.
 
 ### Module hook run as a stage of a Core loop or command
@@ -269,7 +257,7 @@ when-focus = { window-class = "CListControl" }   # the scope key's name is the e
 ### Handler chain with `nextHandler`
 
 - NVDA: an event passes through global plugins, the app module, the tree interceptor and the object; each may drop it by not calling `nextHandler`, replace the report, or add work after it. `eventHandler.py:140`; `appModules/explorer.py:428` to 451; `appModules/totalcmd.py:41`; `appModules/thunderbird.py:34`; `appModules/wlmail.py:53`.
-- Verbatim: one list per kind of event in `features/events.rs`, run top to bottom in the event's job, once no rule refused the event as it arrived (`machinery/gate.rs`): the extensions' hooks highest layer first, browse mode's document, the control's behaviours, the default, then built-in handlers ordered after the default. Each entry answers `Verdict::Pass` or `Verdict::Stop` with its reason. A hook answers `pass`, `drop` with the words it said, `rewrite`, `hand-on` or `hand-on-focus`; replacing the report is a hook that speaks and answers `drop`. Work after the default is a built-in entry placed after it, and extensions have no form for it; the tree-interceptor layer is Core's document record.
+- Verbatim: one list per kind of event in `features/events.rs`, run top to bottom in the event's job, once no rule refused the event, as it arrived (`machinery/gate.rs`) or at its turn: the extensions' hooks highest layer first, browse mode's document, the control's behaviours, the default, then built-in handlers ordered after the default. Each entry answers `Verdict::Pass` or `Verdict::Stop` with its reason. A hook answers `pass`, `drop` with the words it said, `rewrite`, `hand-on` or `hand-on-focus`; replacing the report is a hook that speaks and answers `drop`. Work after the default is a built-in entry placed after it, and extensions have no form for it; the tree-interceptor layer is Core's document record.
 - Trap: calling the next layer from inside a hook in another process nests crossings and holds the job across them.
 - Hosts are not built yet, so how a job asks one has no form.
 
