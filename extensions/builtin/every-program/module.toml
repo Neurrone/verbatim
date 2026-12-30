@@ -127,6 +127,18 @@ raw-window-class = ["Progman", "Shell_TrayWnd"]
 [event-rules.action]
 event = "refuse"
 
+# winConsoleUIA.py 356 to 358. Without it: the console's window takes the focus from its text for a moment, and the
+# console is said twice.
+[[event-rules]]
+id = "console-window-focus"
+backend = "uia"
+[event-rules.match]
+kind = "focus"
+window-class = "ConsoleWindowClass"
+automation-id = "Console Window"
+[event-rules.action]
+event = "refuse"
+
 # winConsoleUIA.py 431 to 440. Without it: new output is spoken twice.
 [[event-rules]]
 id = "console-notifications"

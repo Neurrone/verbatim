@@ -23,7 +23,7 @@ Waiting for Dickson:
 - [ ] Class `LegacyWinConsole`: a legacy console read without UI Automation. `nvda/source/NVDAObjects/IAccessible/winConsole.py:26`.
 - [ ] Class `ConsoleUIATextInfo`: the console host's text, with its range quirks. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:39`. Legacy: "Console windows".
 - [ ] Class `ConsoleUIATextInfoWorkaroundEndInclusive`: the older console host's end-inclusive ranges. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:130`. Legacy: "Console windows".
-- [ ] Class `consoleUIAWindow`: the console window around the console's text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:356`. Legacy: "Console windows".
+- [x] Class `consoleUIAWindow`: the console window around the console's text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:356`. Legacy: "Console windows".
 - [ ] Class `WinConsoleUIA`: a console read through UI Automation. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:361`. Legacy: "Console windows".
 - [ ] Class `_WinTerminalUIATextInfo`: Windows Terminal's text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:450`. Legacy: "Review cursor in terminals".
 - [ ] Class `_DiffBasedWinTerminalUIA`: Windows Terminal read by comparing its text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:463`. Legacy: "New output and floods".

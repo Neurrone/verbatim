@@ -279,17 +279,6 @@ remove-states = "selected"
 [[file]]
 applications = "any"
 
-# winConsoleUIA.py 356 to 358. Without it: the console's window can take the focus from its text.
-[[file.event-rules]]
-id = "console-window-focus"
-backend = "uia"
-[file.event-rules.match]
-kind = "focus"
-window-class = "ConsoleWindowClass"
-automation-id = "Console Window"
-[file.event-rules.action]
-event = "refuse"
-
 # behaviors.py 511 (Terminal), winConsoleUIA.py 443 to 447, 489. Without it: Windows Terminal is "static text".
 [[file.control-rules]]
 id = "terminals-are-terminals"
