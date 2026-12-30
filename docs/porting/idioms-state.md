@@ -136,7 +136,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
-// The machinery's commit, one transition of the focus job's step (machinery/focus.rs):
+// The machinery's commit, one transition of the focus job's step (machinery/focus/commit.rs):
 let watch = self.watch(&node, FollowGroup::Base, each);   // each item becomes an event job about `On::Focus`
 self.core.commit(generation, commit, Reach::Watched { node, watch });   // the old committed value, and its follow's ticket, dropped here
 ```

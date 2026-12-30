@@ -4,7 +4,6 @@
 //! its lists of the windows whose shows and alerts are heard, which are a module's
 //! rules. The first rule that decides ends it.
 
-use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::Pid;
 use verbatim_model::class::Class;
 use verbatim_model::objects::WindowRelation;
@@ -161,8 +160,7 @@ pub(super) fn should_accept(
     if requested.has(event, facts) {
         return Accepted(Why::Requested);
     }
-    let from_any = OnEvent::Word(EventWord::AllowAnySource);
-    if matched.does(from_any).is_some() {
+    if matched.allows_any_source.is_some() {
         return Accepted(Why::ByRule);
     }
     let class = &facts.window.raw.class;
@@ -227,7 +225,7 @@ pub(super) fn accept_from_gone(event: Option<Named>) -> Acceptance {
 mod tests {
     use crate::machinery::gate::RuleOn;
     use crate::machinery::named::ChangedProperty;
-    use verbatim_extension_rules::{EventWord, OnEvent};
+    use crate::machinery::rules::AtArrival;
     use verbatim_model::class::Class;
     use verbatim_model::objects::WindowRelation;
     use verbatim_model::window::ServingProcess;
@@ -669,8 +667,9 @@ mod tests {
             rule: &rule,
         };
         let facts = background("Button");
-        let judged = |event, word| {
-            let matched = Matched::only(OnEvent::Word(word), on);
+        let judged = |event, does| {
+            let mut matched = Matched::default();
+            matched.add(does, on);
             let none = Requested::default();
             should_accept(
                 Some(event),
@@ -685,9 +684,9 @@ mod tests {
             (Named::Hide, WhyNot::Never),
             (Named::Show, WhyNot::Never),
         ] {
-            let taken = judged(event, EventWord::AllowAnySource);
+            let taken = judged(event, AtArrival::AllowsAnySource);
             assert_eq!(taken, Acceptance::Accepted(Why::ByRule), "{event:?}");
-            let other = judged(event, EventWord::AllowRepeat);
+            let other = judged(event, AtArrival::AllowsRepeat);
             assert_eq!(other, Acceptance::Refused(refused), "{event:?}");
         }
     }

@@ -8,6 +8,8 @@ mod request;
 pub(crate) mod rounds;
 mod source;
 
+pub(in crate::machinery) use source::AtArrival;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

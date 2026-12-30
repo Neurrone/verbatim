@@ -189,7 +189,11 @@ event = "allow-any-source"
             assert_eq!(of.on(None).backend(&plum), denied, "{build:?}");
             let backend = of.on(None).backend(&facts);
             assert_eq!(backend, holds.then_some(Backend::Uia), "{build:?}");
-            assert_eq!(!of.on_arrival(&arrived).is_empty(), holds, "{build:?}");
+            assert_eq!(
+                of.on_arrival(&arrived).allows_any_source.is_some(),
+                holds,
+                "{build:?}"
+            );
             assert_eq!(of.window_rules().windows_build, build);
         }
     }

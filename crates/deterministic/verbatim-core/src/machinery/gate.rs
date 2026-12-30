@@ -8,9 +8,6 @@
 //! An event whose reader broke its own rule, or whose window was never answered
 //! for, ends before it: nothing of it is judged.
 
-use std::collections::BTreeMap;
-
-use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
@@ -24,7 +21,7 @@ use super::acceptance::{
 };
 use super::named::Named;
 use super::reducer::{ByRule, Decision, Dropped, Refusal, RuleSaw};
-use super::rules::Generation;
+use super::rules::{AtArrival, Generation};
 
 /// The window of a `WinEvent`, as the drain read it.
 #[derive(Clone, Copy, Debug)]
@@ -193,20 +190,26 @@ impl<'a> Arrived<'a> {
     }
 }
 
-/// The rules that matched, the first for each action. Made only by the gate.
+/// The rules that matched, the first for each thing one does to an event as it arrives.
 #[derive(Debug, Default)]
-pub(in crate::machinery) struct Matched<'a>(BTreeMap<OnEvent, RuleOn<'a>>);
+pub(in crate::machinery) struct Matched<'a> {
+    /// The one that refuses it.
+    pub(in crate::machinery) refuses: Option<RuleOn<'a>>,
+    /// The one that takes it wherever it comes from.
+    pub(in crate::machinery) allows_any_source: Option<RuleOn<'a>>,
+    /// The one that lets it repeat the last focus.
+    pub(in crate::machinery) allows_repeat: Option<RuleOn<'a>>,
+}
 
 impl<'a> Matched<'a> {
-    /// `rule` alone, matched for `action`, for a test.
-    #[cfg(test)]
-    pub(in crate::machinery) fn only(action: OnEvent, rule: RuleOn<'a>) -> Self {
-        Self(BTreeMap::from([(action, rule)]))
-    }
-
-    /// The rule that does `action`, if one matched.
-    pub(in crate::machinery) fn does(&self, action: OnEvent) -> Option<RuleOn<'a>> {
-        self.0.get(&action).copied()
+    /// Keeps `on`, which does `does`, if it is the first that does.
+    pub(in crate::machinery) fn add(&mut self, does: AtArrival, on: RuleOn<'a>) {
+        let first = match does {
+            AtArrival::Refuses => &mut self.refuses,
+            AtArrival::AllowsAnySource => &mut self.allows_any_source,
+            AtArrival::AllowsRepeat => &mut self.allows_repeat,
+        };
+        first.get_or_insert(on);
     }
 }
 
@@ -238,8 +241,8 @@ pub(in crate::machinery) fn rules<'a>(
     event: Arrived<'a>,
     by: &'a Generation,
 ) -> Result<Passed<'a>, Decision> {
-    let matched = Matched(by.on_arrival(&event));
-    if let Some(rule) = matched.does(OnEvent::Word(EventWord::Refuse)) {
+    let matched = by.on_arrival(&event);
+    if let Some(rule) = matched.refuses {
         return Err(Decision::RefusedByRule {
             by: rule.into(),
             saw: RuleSaw::Event,
@@ -276,9 +279,9 @@ impl Passed<'_> {
         }
     }
 
-    /// Whether a rule does this to it.
-    pub(in crate::machinery) fn does(&self, does: OnEvent) -> bool {
-        self.matched.does(does).is_some()
+    /// Whether a rule lets it repeat the last focus.
+    pub(in crate::machinery) const fn may_repeat(&self) -> bool {
+        self.matched.allows_repeat.is_some()
     }
 
     /// What it says came to the front, `None` for an event that is no foreground.

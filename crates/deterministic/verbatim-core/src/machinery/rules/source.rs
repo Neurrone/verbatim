@@ -3,7 +3,7 @@
 //! [`Core::supported`](crate::Core::supported) is made. When a fact is known, and
 //! for which interface, is said by the fact's own row and not here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use verbatim_extension_rules::{
     Action, EventWord, Fact, Judged as _, Judges, Moment, OnEvent, Used,
@@ -17,12 +17,12 @@ use verbatim_rule_matcher::{
     Answer, Ask, Class, Happened, Judge, KnownWindow, Outcome, Question, Table, Told,
 };
 use verbatim_rule_types::{
-    Behaviour, ControlFlag, ControlType, Event, EventAction, EventFactName, EventRule, FocusKind,
-    MsaaKind, Origin, Pattern, ProgramName, Relative, ToldBy, UiaKind, window_facts,
+    Behaviour, ControlFlag, ControlType, Event, EventFactName, EventRule, FocusKind, MsaaKind,
+    Origin, Pattern, ProgramName, Relative, ToldBy, UiaKind, window_facts,
 };
 
 use super::Generation;
-use crate::machinery::gate::{Arrived, NearWindow, RuleOn};
+use crate::machinery::gate::{Arrived, Matched, NearWindow, RuleOn};
 
 /// Where the answer comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,49 +196,112 @@ const fn has_turn(event: Event) -> bool {
         )
 }
 
-/// Whether Core does this for a rule judged then, a reader's moments aside.
-const fn acts(does: Action, at: Moment) -> bool {
+/// What Core does by a rule on an event, by when it judges the rule: judged at another
+/// moment, what a rule asks could be unread, so that a `not` around it would match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Does {
+    /// This, as the event reaches Core, which has read nothing for it.
+    AtArrival(AtArrival),
+    /// This, once the object of a focus, a foreground or a menu start is read.
+    OnObject(OnObject),
+    /// It refuses a change at its turn: by more than the event carries, or by anything
+    /// where an outpost told it, which passes no gate as it arrives.
+    RefusesAtTurn,
+}
+
+/// What a rule does to an event as it arrives ([`Matched`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::machinery) enum AtArrival {
+    Refuses,
+    AllowsAnySource,
+    AllowsRepeat,
+}
+
+/// What a rule does to a focus, a foreground or a menu start by its object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OnObject {
+    Refuses,
+    TrustsFocus,
+    AllowsRepeat,
+    UsesInnerWindow,
+}
+
+/// What Core does by a rule that does `does`, judged at `at`, `None` where it does
+/// nothing: the one table by which a rule loads for a moment and runs at it, so that
+/// one that loads has the code that performs it, which matches on the answer.
+const fn done(does: OnEvent, at: Moment) -> Option<Does> {
+    let word = match does {
+        OnEvent::Word(word) => word,
+        OnEvent::RedirectFocus => return None,
+    };
     match at {
-        Moment::Arrived(event) => match does {
-            Action::Event(OnEvent::Word(EventWord::Refuse)) => true,
-            // No test of where it comes from is made of what an outpost tells.
-            Action::Event(OnEvent::Word(EventWord::AllowAnySource)) => !is_of_outpost(event),
-            // No other has a test of a repeat to lift.
-            Action::Event(OnEvent::Word(EventWord::AllowRepeat)) => {
-                matches!(event, Event::Uia(UiaKind::Focus))
-            }
-            Action::Event(
-                OnEvent::Word(
-                    EventWord::Silent
-                    | EventWord::SilentInSpeech
-                    | EventWord::TrustFocus
-                    | EventWord::UseInnerWindow,
-                )
-                | OnEvent::RedirectFocus,
-            )
-            | Action::Window(_)
-            | Action::Control(_) => false,
+        // The gate that lifts the others is not passed.
+        Moment::Arrived(event) if is_of_outpost(event) => match word {
+            EventWord::Refuse => Some(Does::RefusesAtTurn),
+            EventWord::AllowAnySource
+            | EventWord::AllowRepeat
+            | EventWord::Silent
+            | EventWord::SilentInSpeech
+            | EventWord::TrustFocus
+            | EventWord::UseInnerWindow => None,
         },
-        Moment::FocusRead(kind) => match does {
-            Action::Event(OnEvent::Word(EventWord::Refuse)) => true,
+        Moment::Arrived(event) => match word {
+            EventWord::Refuse => Some(Does::AtArrival(AtArrival::Refuses)),
+            EventWord::AllowAnySource => Some(Does::AtArrival(AtArrival::AllowsAnySource)),
+            // No other has a test of a repeat to lift.
+            EventWord::AllowRepeat if matches!(event, Event::Uia(UiaKind::Focus)) => {
+                Some(Does::AtArrival(AtArrival::AllowsRepeat))
+            }
+            EventWord::AllowRepeat
+            | EventWord::Silent
+            | EventWord::SilentInSpeech
+            | EventWord::TrustFocus
+            | EventWord::UseInnerWindow => None,
+        },
+        Moment::FocusRead(kind) => match (word, kind) {
+            (EventWord::Refuse, _) => Some(Does::OnObject(OnObject::Refuses)),
             // The other two have no test of the focused state or of a repeat to lift, and
             // the last is of a focus alone.
-            Action::Event(OnEvent::Word(
+            (EventWord::TrustFocus, FocusKind::Focus) => {
+                Some(Does::OnObject(OnObject::TrustsFocus))
+            }
+            (EventWord::AllowRepeat, FocusKind::Focus) => {
+                Some(Does::OnObject(OnObject::AllowsRepeat))
+            }
+            (EventWord::UseInnerWindow, FocusKind::Focus) => {
+                Some(Does::OnObject(OnObject::UsesInnerWindow))
+            }
+            (
                 EventWord::TrustFocus | EventWord::AllowRepeat | EventWord::UseInnerWindow,
-            )) => matches!(kind, FocusKind::Focus),
-            Action::Event(
-                OnEvent::Word(
-                    EventWord::AllowAnySource | EventWord::Silent | EventWord::SilentInSpeech,
-                )
-                | OnEvent::RedirectFocus,
+                FocusKind::Foreground | FocusKind::MenuStart,
             )
-            | Action::Window(_)
-            | Action::Control(_) => false,
+            | (
+                EventWord::AllowAnySource | EventWord::Silent | EventWord::SilentInSpeech,
+                _,
+            ) => None,
         },
-        Moment::Turn(event) => {
-            has_turn(event) && matches!(does, Action::Event(OnEvent::Word(EventWord::Refuse)))
-        }
-        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => false,
+        Moment::Turn(event) if has_turn(event) => match word {
+            EventWord::Refuse => Some(Does::RefusesAtTurn),
+            EventWord::AllowAnySource
+            | EventWord::AllowRepeat
+            | EventWord::Silent
+            | EventWord::SilentInSpeech
+            | EventWord::TrustFocus
+            | EventWord::UseInnerWindow => None,
+        },
+        Moment::Turn(_)
+        // The listener's, and those of the rules on windows and controls.
+        | Moment::Early(_)
+        | Moment::BackendChosen
+        | Moment::ControlRead(_) => None,
+    }
+}
+
+/// Whether Core does this for a rule judged then, a reader's moments aside.
+const fn acts(does: Action, at: Moment) -> bool {
+    match does {
+        Action::Event(does) => done(does, at).is_some(),
+        Action::Window(_) | Action::Control(_) => false,
     }
 }
 
@@ -351,44 +414,16 @@ fn judges(at: Moment) -> Judges {
     judges
 }
 
-/// What `action` does at `at`, `None` where Core does it not: a rule loads for a moment
-/// and runs at it by the one table ([`acts`]).
-fn does_at(action: &EventAction, at: Moment) -> Option<OnEvent> {
-    let does = OnEvent::of(action);
-    acts(Action::Event(does), at).then_some(does)
-}
-
-/// When Core judges a rule on an event. Judged at another moment, what it asks could be
-/// unread, so that a `not` around it would match.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum JudgedAt {
-    /// As the event reaches Core, which has read nothing for it.
-    Arrival,
-    /// Once the object of a focus, a foreground or a menu start is read.
-    ObjectRead,
-    /// At the turn of a change: by more than the event carries, or by anything where an
-    /// outpost told it, which passes no gate as it arrives.
-    Turn,
-}
-
-/// When `rule` is judged on `happened`, and what it then does; `None` for a rule on
+/// What Core does by `rule` on `happened`, and so when it judges it; `None` for a rule on
 /// other events, or that does nothing then.
-pub(super) fn judged_at(rule: &EventRule, happened: &Happened) -> Option<(JudgedAt, OnEvent)> {
+pub(super) fn done_on(rule: &EventRule, happened: &Happened) -> Option<Does> {
     let event = happened.event();
     if !rule.action.events().contains(&event) {
         return None;
     }
     let mut moments = rule.moments().into_iter();
     let moment = moments.find(|moment| moment.event() == Some(event))?;
-    let at = match moment {
-        Moment::Arrived(_) if is_of_outpost(event) => JudgedAt::Turn,
-        Moment::Arrived(_) => JudgedAt::Arrival,
-        Moment::FocusRead(_) => JudgedAt::ObjectRead,
-        Moment::Turn(_) => JudgedAt::Turn,
-        // The listener's, and those of the rules on windows and controls.
-        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => return None,
-    };
-    Some((at, does_at(&rule.action, moment)?))
+    done(OnEvent::of(&rule.action), moment)
 }
 
 /// The questions that a row of [`window_facts`] of the window itself asks.
@@ -432,11 +467,8 @@ impl Generation {
     /// The rules that match `event` as it arrives, the first for each action. An
     /// event that is no rule's kind costs one look at each rule's kinds, and a fact
     /// is worked out only once a rule asks for it.
-    pub(in crate::machinery) fn on_arrival(
-        &self,
-        event: &Arrived<'_>,
-    ) -> BTreeMap<OnEvent, RuleOn<'_>> {
-        let mut matched = BTreeMap::new();
+    pub(in crate::machinery) fn on_arrival(&self, event: &Arrived<'_>) -> Matched<'_> {
+        let mut matched = Matched::default();
         let Some(happened) = &event.happened() else {
             return matched;
         };
@@ -445,7 +477,7 @@ impl Generation {
         let own = table.control(());
         for on in self.event_rules(event.program()) {
             let rule = &on.rule.rule;
-            let Some((JudgedAt::Arrival, does)) = judged_at(rule, happened) else {
+            let Some(Does::AtArrival(does)) = done_on(rule, happened) else {
                 continue;
             };
             // Each round answers all that was asked, so the rule ends.
@@ -473,7 +505,7 @@ impl Generation {
                 }
             };
             if is_matched {
-                matched.entry(does).or_insert(on);
+                matched.add(does, on);
             }
         }
         matched

@@ -12,7 +12,6 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use verbatim_extension_rules::{EventWord, OnEvent};
 use verbatim_model::class;
 use verbatim_model::objects::{CHILDID_SELF, EventIds, objid};
 use verbatim_model::property::PropertyValue;
@@ -36,7 +35,7 @@ use verbatim_rule_types::{
 
 use super::Generation;
 use super::request::{Answered, Asked, Learned, Told as Learnt, is_focused, property};
-use super::source::{JudgedAt, further, is_of_outpost, judged_at, of_window};
+use super::source::{AtArrival, Does, OnObject, done_on, further, is_of_outpost, of_window};
 use crate::features::CandidateRead;
 use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
@@ -210,17 +209,19 @@ enum Wanted {
 }
 
 impl Wanted {
-    /// Whether one of Core's that is judged at `at` and does `does` is among them.
-    fn takes(self, at: JudgedAt, does: OnEvent) -> bool {
-        let (waits, word) = match self {
-            Self::ObjectRefusal => (Some(JudgedAt::ObjectRead), EventWord::Refuse),
-            Self::TurnRefusal => (Some(JudgedAt::Turn), EventWord::Refuse),
-            Self::AnyRefusal => (None, EventWord::Refuse),
-            Self::Trust => (Some(JudgedAt::ObjectRead), EventWord::TrustFocus),
-            Self::Repeat => (Some(JudgedAt::ObjectRead), EventWord::AllowRepeat),
-            Self::InnerWindow => (Some(JudgedAt::ObjectRead), EventWord::UseInnerWindow),
-        };
-        does == OnEvent::Word(word) && waits.is_none_or(|waits| waits == at)
+    /// Whether one of Core's that does `does` is among them.
+    const fn takes(self, does: Does) -> bool {
+        match does {
+            Does::AtArrival(AtArrival::Refuses) => matches!(self, Self::AnyRefusal),
+            Does::AtArrival(AtArrival::AllowsAnySource | AtArrival::AllowsRepeat) => false,
+            Does::OnObject(OnObject::Refuses) => {
+                matches!(self, Self::ObjectRefusal | Self::AnyRefusal)
+            }
+            Does::OnObject(OnObject::TrustsFocus) => matches!(self, Self::Trust),
+            Does::OnObject(OnObject::AllowsRepeat) => matches!(self, Self::Repeat),
+            Does::OnObject(OnObject::UsesInnerWindow) => matches!(self, Self::InnerWindow),
+            Does::RefusesAtTurn => matches!(self, Self::TurnRefusal | Self::AnyRefusal),
+        }
     }
 }
 
@@ -517,8 +518,7 @@ impl<'a> Rounds<'a> {
         let of_listener = of_listener.into_iter();
         let of_listener = of_listener.filter(|each| each.programs.include(program));
         let of_core = self.by.event_rules(program).filter(|on| {
-            judged_at(&on.rule.rule, &self.happened)
-                .is_some_and(|(at, does)| wanted.takes(at, does))
+            done_on(&on.rule.rule, &self.happened).is_some_and(|does| wanted.takes(does))
         });
         let of_listener = of_listener.map(Trying::Listener);
         of_listener.chain(of_core.map(Trying::Core)).collect()
