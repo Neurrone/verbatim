@@ -5,7 +5,8 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::ServedBy;
-use verbatim_protocol::peer::walk::{NamedChild, StepMove};
+use verbatim_protocol::peer::walk::{NamedChild, StepMove, UpBy};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
@@ -14,13 +15,13 @@ use super::choice::{
     probed, walk_step,
 };
 use super::windows::{Own, given, navigation};
-use super::{Asks, Crossing, Finder, Parent, Relative, Taken, Up, judged, probe};
+use super::{Asks, Crossing, Finder, Inside, Parent, Relative, Taken, WayUp, judged, probe};
 use crate::arena::Node;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, GoneBy, MsaaObject, Read,
     Step, Stepped, Value, Windows as _, or_none,
 };
-use crate::values::{Object, own_window, uia};
+use crate::values::{Object, SaysFocus, own_window, uia};
 use verbatim_windows_calls::api::msaa::numbers::role;
 
 impl<P: Apis> Finder<'_, P> {
@@ -34,7 +35,7 @@ impl<P: Apis> Finder<'_, P> {
         cache: &[UiaPropertyId],
     ) -> Call<Option<Relative<P>>> {
         let Some(navigate) = navigation(step) else {
-            let above = self.above(node, crossing, cache)?;
+            let above = self.above(node, Asks::Every, crossing, cache)?;
             return Ok(above.relative());
         };
         let element = match node.object() {
@@ -70,7 +71,8 @@ impl<P: Apis> Finder<'_, P> {
         match own_window(self.platform.api(), &to)? {
             Some(window) if window != node.window.handle => {
                 let reached = Some(Object::Uia(to));
-                let to = self.in_window((window, Own::Root), reached, crossing, cache)?;
+                let to =
+                    self.in_window((window, Own::Root), reached, Asks::Every, crossing, cache)?;
                 Ok(to.relative())
             }
             Some(_) | None => Ok(Some(Relative::Node(self.node(Object::Uia(to))?))),
@@ -229,7 +231,13 @@ impl<P: Apis> Finder<'_, P> {
         if window == node.window.handle {
             return Ok(Some(Relative::Node(self.node_in(reached, window)?)));
         }
-        let to = self.in_window((window, Own::Root), Some(reached), crossing, cache)?;
+        let to = self.in_window(
+            (window, Own::Root),
+            Some(reached),
+            Asks::Every,
+            crossing,
+            cache,
+        )?;
         Ok(to.relative())
     }
 
@@ -246,7 +254,8 @@ impl<P: Apis> Finder<'_, P> {
         Ok(false)
     }
 
-    /// The object above `node` by `up`, in the API of its window: NVDA's
+    /// The object above `node`, for a step that asks `asks`, in the API of its
+    /// window: NVDA's
     /// `parent` with `correctAPIForRelation`, or its `container`, which is the
     /// parent (`NVDAObjects/__init__.py` 684 to 692) but for a window's own
     /// MSAA object inside a group box
@@ -275,12 +284,16 @@ impl<P: Apis> Finder<'_, P> {
     pub(crate) fn above(
         &mut self,
         node: &Node<P>,
+        asks: Asks,
         crossing: &mut Crossing<'_, P>,
         cache: &[UiaPropertyId],
     ) -> Call<Parent<P>> {
         match node.object() {
             Object::Uia(element) => {
-                if let Asks::Within(from) = crossing.asks
+                if let Asks::Up(Inside {
+                    from,
+                    by: UpBy::ParentPastEdge,
+                }) = asks
                     && own_window(self.platform.api(), element)? == Some(node.window.handle)
                     && let Some(window) = self.window_past(from, node.window.handle)?
                 {
@@ -291,12 +304,12 @@ impl<P: Apis> Finder<'_, P> {
                     .walk(element, TreeStep::Parent, &Condition::Raw, cache);
                 let Some(above) = given(above, "an element's parent goes on by window")?.flatten()
                 else {
-                    return self.window_above(node.window.handle, crossing, cache);
+                    return self.window_above(node.window.handle, asks, crossing, cache);
                 };
                 match own_window(self.platform.api(), &above)? {
                     Some(window) if window != node.window.handle => {
                         let above = Some(Object::Uia(above));
-                        self.in_window((window, Own::Client), above, crossing, cache)
+                        self.in_window((window, Own::Client), above, asks, crossing, cache)
                     }
                     // Neither is a window, so both are in the same one, which
                     // the application is not asked for again (2146 to 2153).
@@ -321,14 +334,16 @@ impl<P: Apis> Finder<'_, P> {
                 // `super().parent` (`NVDAObjects/window/__init__.py` 287 to
                 // 293).
                 let above = if self.is_window_object(object)? {
-                    let group = match crossing.asks {
-                        Asks::ToEdge {
-                            by: Up::Container, ..
-                        } => self.group_box(object, node.window.handle)?,
+                    let group = match asks {
+                        Asks::Up(Inside {
+                            by: UpBy::Container,
+                            ..
+                        }) => self.group_box(object, node.window.handle)?,
                         Asks::Every
-                        | Asks::ToEdge { by: Up::Parent, .. }
-                        | Asks::Within(_)
-                        | Asks::Nothing => None,
+                        | Asks::Up(Inside {
+                            by: UpBy::Parent | UpBy::ParentPastEdge,
+                            ..
+                        }) => None,
                     };
                     if let Some(group) = group {
                         return Ok(Parent::Node(group));
@@ -339,7 +354,7 @@ impl<P: Apis> Finder<'_, P> {
                     given(above, "an MSAA object's parent goes on by window")?.flatten()
                 };
                 let Some(above) = above else {
-                    return self.window_above(node.window.handle, crossing, cache);
+                    return self.window_above(node.window.handle, asks, crossing, cache);
                 };
                 // One that names no window makes no object in NVDA, which goes
                 // on by window (`correctAPIForRelation(...) or super().parent`,
@@ -348,16 +363,18 @@ impl<P: Apis> Finder<'_, P> {
                 // out (`docs/parity/backends.md`, "A parent that cannot be read").
                 let window = self.platform.object_window(&above);
                 let Some(window) = given(window, "a parent in no window goes on by window")? else {
-                    return self.window_above(node.window.handle, crossing, cache);
+                    return self.window_above(node.window.handle, asks, crossing, cache);
                 };
                 if window == node.window.handle {
                     return Ok(Parent::Node(self.node_in(Object::Msaa(above), window)?));
                 }
-                if let Some(skipped) = self.skipped((node, object), (&above, window), crossing)? {
+                if let Some(skipped) =
+                    self.skipped((node, object), (&above, window), asks, crossing)?
+                {
                     return Ok(Parent::Node(skipped));
                 }
                 let above = Some(Object::Msaa(above));
-                self.in_window((window, Own::Client), above, crossing, cache)
+                self.in_window((window, Own::Client), above, asks, crossing, cache)
             }
         }
     }
@@ -404,25 +421,27 @@ impl<P: Apis> Finder<'_, P> {
         let Some((into, reached)) = into else {
             return self.node(object).map(Some);
         };
-        Ok(match self.in_window(into, reached, crossing, cache)? {
-            Parent::Node(node) => Some(node),
-            Parent::Plain(window) | Parent::Unread(window) | Parent::Msaa(window) => {
-                log::handled!(
-                    Category::Uia,
-                    ?window,
-                    "a walk down's child window reads no object: left out"
-                );
-                None
-            }
-            // No child is the desktop; were one, it would end the walk there.
-            Parent::Top | Parent::Desktop(_) => {
-                log::debug!(
-                    Category::Uia,
-                    "a walk down's child is the desktop: left out"
-                );
-                None
-            }
-        })
+        Ok(
+            match self.in_window(into, reached, Asks::Every, crossing, cache)? {
+                Parent::Node(node) => Some(node),
+                Parent::Plain(window) | Parent::Unread(window) | Parent::Msaa(window) => {
+                    log::handled!(
+                        Category::Uia,
+                        ?window,
+                        "a walk down's child window reads no object: left out"
+                    );
+                    None
+                }
+                // No child is the desktop; were one, it would end the walk there.
+                Parent::Top | Parent::Desktop(_) => {
+                    log::debug!(
+                        Category::Uia,
+                        "a walk down's child is the desktop: left out"
+                    );
+                    None
+                }
+            },
+        )
     }
 
     /// Whether an MSAA object is a window's own object, NVDA's `WindowRoot`:
@@ -443,18 +462,20 @@ impl<P: Apis> Finder<'_, P> {
     /// The object of `window` that a step into it reaches, `reached` when
     /// that is already in the window's API: else the window's own element,
     /// or `own`, its own MSAA object of the step's relation, and
-    /// [`Parent::Unread`] where that cannot be fetched.
+    /// [`Parent::Unread`] where that cannot be fetched. It is plain where the step,
+    /// which asks `asks`, does not ask it.
     pub(super) fn in_window(
         &mut self,
         (window, own): (WindowHandle, Own),
         reached: Option<Object<P>>,
+        asks: Asks,
         crossing: &mut Crossing<'_, P>,
         cache: &[UiaPropertyId],
     ) -> Call<Parent<P>> {
         if self.platform.desktop()? == Some(window) {
             return Ok(Parent::Desktop(window));
         }
-        let api = self.api(window, crossing)?;
+        let api = self.api(window, asks, crossing)?;
         let reached = reached.map(|object| match &object {
             Object::Uia(_) => (Backend::Uia, object),
             Object::Msaa(_) => (Backend::Msaa, object),
@@ -481,7 +502,7 @@ impl<P: Apis> Finder<'_, P> {
         Ok(Parent::Node(self.node_in(object, window)?))
     }
 
-    /// The API of `window` ([`api_of`]), from its hung state and class,
+    /// The API of `window` ([`api_of`]) for a step that asks `asks`, from its hung state and class,
     /// read by local calls, Core's verdicts and the probes made already; a
     /// probe it makes is kept for Core to write.
     ///
@@ -492,12 +513,19 @@ impl<P: Apis> Finder<'_, P> {
     pub(super) fn api(
         &mut self,
         window: WindowHandle,
+        asks: Asks,
         crossing: &mut Crossing<'_, P>,
     ) -> Call<Api> {
-        let unasked = match crossing.asks {
-            Asks::Every | Asks::ToEdge { .. } => false,
-            Asks::Within(from) => self.outside(from, window)?,
-            Asks::Nothing => true,
+        let unasked = match asks {
+            Asks::Up(Inside {
+                from,
+                by: UpBy::ParentPastEdge,
+            }) => self.outside(from, window)?,
+            Asks::Every
+            | Asks::Up(Inside {
+                by: UpBy::Parent | UpBy::Container,
+                ..
+            }) => false,
         };
         let plain = unasked || self.platform.hung(window)?;
         // Its API is then plain whatever its class, so its class is not read.
@@ -526,7 +554,7 @@ impl<P: Apis> Finder<'_, P> {
     }
 
     /// What is one step up from `last`, the last a walk took, which has taken
-    /// `taken` and goes as `crossing` says, or where the walk ends:
+    /// `taken` and is at `way`, or where the walk ends:
     /// at the desktop, the edge of the start's process, past which a walk by
     /// [`UpBy::ParentPastEdge`] goes on, a hung window, or for the listener's, a
     /// window read through MSAA. A plain window goes up by
@@ -540,23 +568,27 @@ impl<P: Apis> Finder<'_, P> {
     pub(crate) fn step_up(
         &mut self,
         (last, taken): (&Taken<P>, usize),
+        way: &mut WayUp,
         crossing: &mut Crossing<'_, P>,
         cache: &[UiaPropertyId],
     ) -> Call<WalkStep<Taken<P>>> {
         let at = last.window();
         let place = (at.handle, at.top_level);
-        let edge = crossing.asks.edge();
-        let above = match crossing.asks {
-            Asks::Nothing => self.above_past_edge(at.handle),
-            Asks::Every | Asks::ToEdge { .. } | Asks::Within(_) => match last {
-                Taken::Node(node) => self.above(node, crossing, cache),
-                Taken::Plain(window, _) => self.window_above(window.handle, crossing, cache),
+        let step = match *way {
+            WayUp::Past => self.above_past_edge(at.handle),
+            WayUp::Inside(inside) => {
+                self.above_inside(last, inside, crossing, cache)
+                    .and_then(|above| match past_edge(inside, &above) {
+                        None => Ok(walk_step(inside.from, place, above)),
+                        Some(window) => {
+                            *way = WayUp::Past;
+                            self.take_past_edge(window)
+                        }
+                    })
             }
-            .and_then(|above| self.found_above(above))
-            .and_then(|above| self.past_edge(above, crossing)),
         };
-        let next = match above {
-            Ok(next) => next,
+        match step {
+            Ok(step) => Ok(step),
             Err(error) => {
                 // A refused read stops the run. Any other ends the walk,
                 // which then takes it, so logs it; with nothing walked and no
@@ -574,47 +606,48 @@ impl<P: Apis> Finder<'_, P> {
                     return Err(error);
                 };
                 error.log_taken("a walk's parent read ends the walk");
-                return Ok(WalkStep::End(end));
+                Ok(WalkStep::End(end))
             }
-        };
-        Ok(walk_step(edge, place, next))
+        }
     }
 
-    /// `above`, or its window from what Windows holds of it where that is past the
-    /// edge of the program a walk by [`UpBy::ParentPastEdge`] asks, which then asks
-    /// none. It is the window found that the walk goes on from, not Windows' parent
-    /// of the last: a Start menu result's web view is a window of its own to
-    /// Windows, with no parent or owner, and UI Automation alone places it in the
-    /// menu, as NVDA finds it.
+    /// What the walk up `inside` finds above `last`.
     ///
     /// # Errors
     ///
-    /// [`CallError::Gone`] for a window gone as it was read.
-    fn past_edge(
+    /// Those of [`Self::above`], and [`CallError::Gone`] for a window gone as it was
+    /// read plain.
+    fn above_inside(
         &mut self,
-        above: Above<Taken<P>>,
+        last: &Taken<P>,
+        inside: Inside,
         crossing: &mut Crossing<'_, P>,
+        cache: &[UiaPropertyId],
     ) -> Call<Above<Taken<P>>> {
-        let Asks::Within(from) = crossing.asks else {
-            return Ok(above);
+        let asks = Asks::Up(inside);
+        let above = match last {
+            Taken::Node(node) => self.above(node, asks, crossing, cache)?,
+            Taken::Plain(window, ..) => self.window_above(window.handle, asks, crossing, cache)?,
         };
-        let (window, process) = match &above {
-            // The desktop's own, the top.
-            Above::Node {
-                process: ServedBy::Plain,
-                ..
-            }
-            | Above::Top
-            | Above::PastEdge(_) => return Ok(above),
-            Above::Node { node, process } => (node.window().handle, *process),
-            Above::Msaa { at, process } | Above::Plain { at, process } => (*at, *process),
-        };
-        if !crosses(from, process) {
-            return Ok(above);
-        }
-        crossing.asks = Asks::Nothing;
-        let (window, facts) = self.plain(window)?;
-        Ok(Above::PastEdge(Taken::Plain(window, facts)))
+        Ok(match above {
+            Parent::Node(node) => Above::Node {
+                process: node.window.process,
+                node: Taken::Node(node),
+            },
+            Parent::Unread(at) => Above::Node {
+                process: self.served_at(at)?,
+                node: inside.plain(self.plain(at)?),
+            },
+            Parent::Top | Parent::Desktop(_) => Above::Top,
+            Parent::Msaa(at) => Above::Msaa {
+                at,
+                process: self.served_at(at)?,
+            },
+            Parent::Plain(at) => Above::Plain {
+                at,
+                process: self.served_at(at)?,
+            },
+        })
     }
 
     /// Whether `window` is not known to be of the program `from` names.
@@ -636,51 +669,50 @@ impl<P: Apis> Finder<'_, P> {
         Ok((!desktop && self.outside(from, parent)?).then_some(parent))
     }
 
-    /// The window above `window` for a walk past the edge, from what Windows holds
-    /// of it.
+    /// The step of a walk past the edge to the window above `window`, from what
+    /// Windows holds of it.
     ///
     /// # Errors
     ///
     /// [`CallError::Gone`] for a window gone as it was read.
-    fn above_past_edge(&mut self, window: WindowHandle) -> Call<Above<Taken<P>>> {
+    fn above_past_edge(&mut self, window: WindowHandle) -> Call<WalkStep<Taken<P>>> {
         let parent = self.platform.ancestor(window, Ancestor::Parent)?;
-        Ok(match parent {
-            Some(parent) if self.platform.desktop()? != Some(parent) => {
-                let (window, facts) = self.plain(parent)?;
-                Above::PastEdge(Taken::Plain(window, facts))
-            }
-            Some(_) | None => Above::Top,
-        })
+        match parent {
+            Some(parent) if self.platform.desktop()? != Some(parent) => self.take_past_edge(parent),
+            Some(_) | None => Ok(WalkStep::End(ReaderCrossingWalkEnd::Exhausted)),
+        }
     }
 
-    /// What a walk up found above, with what [`walk_step`] judges it by.
+    /// The step that takes `window`, past the edge, from what Windows holds of it.
     ///
     /// # Errors
     ///
-    /// [`CallError::Gone`] for a window gone as it was read plain.
-    fn found_above(&mut self, above: Parent<P>) -> Call<Above<Taken<P>>> {
-        Ok(match above {
-            Parent::Node(node) => Above::Node {
-                process: node.window.process,
-                node: Taken::Node(node),
-            },
-            Parent::Unread(at) => {
-                let process = self.served_at(at)?;
-                let (window, facts) = self.plain(at)?;
-                Above::Node {
-                    process,
-                    node: Taken::Plain(window, facts),
-                }
-            }
-            Parent::Top | Parent::Desktop(_) => Above::Top,
-            Parent::Msaa(at) => Above::Msaa {
-                at,
-                process: self.served_at(at)?,
-            },
-            Parent::Plain(at) => Above::Plain {
-                at,
-                process: self.served_at(at)?,
-            },
-        })
+    /// [`CallError::Gone`] for a window gone as it was read.
+    fn take_past_edge(&mut self, window: WindowHandle) -> Call<WalkStep<Taken<P>>> {
+        let (window, facts) = self.plain(window)?;
+        Ok(WalkStep::Take(Taken::Plain(window, facts, SaysFocus::Yes)))
     }
+}
+
+/// The window of `above` where that is past the edge of the program that the walk
+/// `inside` asks and goes on past, which then asks none. It is the window found that the
+/// walk goes on from, not Windows' parent of the last: a Start menu result's web view is
+/// a window of its own to Windows, with no parent or owner, and UI Automation alone
+/// places it in the menu, as NVDA finds it.
+fn past_edge<P: Apis>(inside: Inside, above: &Above<Taken<P>>) -> Option<WindowHandle> {
+    match inside.by {
+        UpBy::Parent | UpBy::Container => return None,
+        UpBy::ParentPastEdge => {}
+    }
+    let (window, process) = match above {
+        // The desktop's own, the top.
+        Above::Node {
+            process: ServedBy::Plain,
+            ..
+        }
+        | Above::Top => return None,
+        Above::Node { node, process } => (node.window().handle, *process),
+        Above::Msaa { at, process } | Above::Plain { at, process } => (*at, *process),
+    };
+    crosses(inside.from, process).then_some(window)
 }

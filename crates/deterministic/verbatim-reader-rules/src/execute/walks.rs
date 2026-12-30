@@ -27,7 +27,7 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use super::record::{Record, WalkReads};
 use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
-use crate::node::{Asks, Crossing, Finder, PlainNow, Reached, Relative, Taken, WalkStep};
+use crate::node::{Crossing, Finder, Inside, PlainNow, Reached, Relative, Taken, WalkStep, WayUp};
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, Platform};
 use crate::run::Found;
 use crate::values::Object;
@@ -138,7 +138,7 @@ impl<P: Apis> Segment<'_, P> {
         };
         let mut met = WindowsMet::default();
         let node = Taken::Node(node);
-        let record = Record::read(platform, (&node, crossing.asks), &reads, &mut met)?;
+        let record = Record::read(platform, &node, &reads, &mut met)?;
         let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
         Ok(Done::PathFrom(ReaderPathAnswer::Node(node)))
     }
@@ -160,7 +160,7 @@ impl<P: Apis> Segment<'_, P> {
         let mut nodes = Vec::new();
         let mut met = WindowsMet::default();
         for node in named.into_iter().flatten().map(Taken::Node) {
-            let record = Record::read(platform, (&node, Asks::Every), &reads, &mut met)?;
+            let record = Record::read(platform, &node, &reads, &mut met)?;
             let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
             nodes.push(of_uia(node)?);
         }
@@ -213,14 +213,16 @@ impl<P: Apis> Segment<'_, P> {
                 (Taken::Node(start), from)
             }
             Reached::Window(window) => {
-                let start = self.finder(platform).client_or_plain(&window)?;
-                (start, window.window.process)
+                let from = window.window.process;
+                let inside = Inside { from, by: *up };
+                (
+                    self.finder(platform).client_or_plain(&window, inside)?,
+                    from,
+                )
             }
         };
-        let mut crossing = Crossing {
-            asks: Asks::of(*up, from),
-            ..self.crossing(batch.verdicts())
-        };
+        let mut way = WayUp::Inside(Inside { from, by: *up });
+        let mut crossing = self.crossing(batch.verdicts());
         let mut before = self.finder(platform).until(&stop.before)?;
         let mut nodes = Vec::new();
         let mut last = start;
@@ -232,7 +234,7 @@ impl<P: Apis> Segment<'_, P> {
             } else {
                 let at = (&last, taken);
                 let mut finder = self.finder(platform);
-                match finder.step_up(at, &mut crossing, &reads.cache)? {
+                match finder.step_up(at, &mut way, &mut crossing, &reads.cache)? {
                     WalkStep::Take(node) => node,
                     WalkStep::End(end) => break end,
                 }
@@ -241,7 +243,7 @@ impl<P: Apis> Segment<'_, P> {
                 found.holds = true;
                 break ReaderCrossingWalkEnd::Before(met);
             }
-            let mut record = Record::read(platform, (&node, crossing.asks), &reads, &mut windows)?;
+            let mut record = Record::read(platform, &node, &reads, &mut windows)?;
             let matched = match &stop.at {
                 Some(at) => record.holds(platform, &node, at, &mut windows)?,
                 None => false,
@@ -382,7 +384,7 @@ impl<P: Apis> Segment<'_, P> {
             }
             let under = node.clone();
             let node = Taken::Node(node);
-            let record = Record::read(platform, (&node, crossing.asks), &walk.reads, &mut met);
+            let record = Record::read(platform, &node, &walk.reads, &mut met);
             let Some(mut record) = given(record, "a walk's child gone as it was read")? else {
                 continue;
             };
@@ -465,7 +467,7 @@ impl<P: Apis> Segment<'_, P> {
                 let window = node.window.clone();
                 self.answer_node(HeldObject::Node(node), window, values, found)
             }
-            Taken::Plain(window, _) => self.read_plain(window, values, found),
+            Taken::Plain(window, ..) => self.read_plain(window, values, found),
         })
     }
 }

@@ -12,10 +12,9 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::Answered;
 use crate::arena;
-use crate::node::Asks;
 use crate::node::Taken;
 use crate::platform::{Apis, Call, Platform};
-use crate::values::{self, SaysFocus, Source, WindowsMet, cache_for};
+use crate::values::{self, Source, WindowsMet, cache_for};
 
 /// What a walk reads of each node, with the UI Automation cache that a hop
 /// asks for it.
@@ -56,34 +55,31 @@ impl WalkReads {
 #[derive(Debug)]
 pub(crate) struct Record {
     api: NodeApi,
-    says_focus: SaysFocus,
     /// Each property read so far, once.
     values: PropertyReads,
 }
 
 impl Record {
-    /// `node`, met by a walk or a path that goes as `asks`, its `always` set read.
+    /// `node`, met by a walk or a path, its `always` set read.
     pub(crate) fn read<P: Apis>(
         platform: &mut Platform<P>,
-        (node, asks): (&Taken<P>, Asks),
+        node: &Taken<P>,
         reads: &WalkReads,
         met: &mut WindowsMet,
     ) -> Call<Self> {
-        let says_focus = asks.says_focus();
         Ok(Self {
             api: match node {
                 Taken::Node(node) => arena::api(node),
                 Taken::Plain(..) => NodeApi::Window,
             },
-            says_focus,
-            values: Self::values(platform, (node, says_focus), &reads.reads.always, met)?,
+            values: Self::values(platform, node, &reads.reads.always, met)?,
         })
     }
 
     /// `set` read of `node`, a plain window's from its facts.
     fn values<P: Apis>(
         platform: &mut Platform<P>,
-        (node, says_focus): (&Taken<P>, SaysFocus),
+        node: &Taken<P>,
         set: &ReadSet<NodeRef>,
         met: &mut WindowsMet,
     ) -> Call<PropertyReads> {
@@ -92,8 +88,8 @@ impl Record {
                 let source = Source::Object(node.object(), set);
                 values::read_among(platform, node.window.handle, source, met)
             }
-            Taken::Plain(window, facts) => {
-                values::read_plain(platform, window.handle, (facts, says_focus), set.commons())
+            Taken::Plain(window, facts, says_focus) => {
+                values::read_plain(platform, window.handle, (facts, *says_focus), set.commons())
             }
         }
     }
@@ -110,7 +106,7 @@ impl Record {
         missing.retain(|id| self.values.answer(*id).is_none());
         if !missing.is_empty() {
             let missing = ReadSet::of(&missing);
-            let read = Self::values(platform, (node, self.says_focus), &missing, met)?;
+            let read = Self::values(platform, node, &missing, met)?;
             self.values.0.extend(read.0);
         }
         Ok(())

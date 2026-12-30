@@ -57,69 +57,45 @@ pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
     }
 }
 
-/// How a walk or a path goes: which windows it asks by their own API, where any
-/// other is read by plain calls to Windows, and for a walk up, by what and to where.
+/// Which windows a step from one object to another asks by their own API. Any other is
+/// read by plain calls to Windows.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Asks {
-    /// Every window, up by parents and past every edge: a path, or a walk down.
+    /// Every window, past every edge: a path, or a walk down.
     Every,
-    /// Every window, on a walk up that ends at the edge of the program that serves
-    /// its start.
-    ToEdge {
-        /// What serves its start.
-        from: ServedBy,
-        /// By what it goes up.
-        by: Up,
-    },
-    /// Those of the program that serves its start, whose edge it has not met, on
-    /// a walk by [`UpBy::ParentPastEdge`].
-    Within(ServedBy),
-    /// None: that walk is past the edge.
-    Nothing,
+    /// Those that a walk up asks, inside the program that serves its start.
+    Up(Inside),
 }
 
-/// By what a walk that ends at the edge of its program goes up.
+/// A walk up that has not met the edge of the program that serves its start.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Up {
-    /// [`UpBy::Parent`].
-    Parent,
-    /// [`UpBy::Container`].
-    Container,
+pub(crate) struct Inside {
+    /// What serves its start.
+    pub(crate) from: ServedBy,
+    /// By what it goes up. By [`UpBy::ParentPastEdge`] it asks only the windows of
+    /// that program, and goes on past the edge; else it asks every window, and ends
+    /// there.
+    pub(crate) by: UpBy,
 }
 
-impl Asks {
-    /// Those of a walk by `up` from a start served by `from`.
-    pub(crate) const fn of(up: UpBy, from: ServedBy) -> Self {
-        match up {
-            UpBy::Parent => Self::ToEdge {
-                from,
-                by: Up::Parent,
-            },
-            UpBy::Container => Self::ToEdge {
-                from,
-                by: Up::Container,
-            },
-            UpBy::ParentPastEdge => Self::Within(from),
-        }
+impl Inside {
+    /// `window` with its `facts`, which the walk takes as NVDA's plain `Window`.
+    pub(crate) fn plain<P: Apis>(self, (window, facts): (NodeWindow, PlainFacts)) -> Taken<P> {
+        let says_focus = match self.by {
+            UpBy::Parent | UpBy::Container => SaysFocus::No,
+            UpBy::ParentPastEdge => SaysFocus::Yes,
+        };
+        Taken::Plain(window, facts, says_focus)
     }
+}
 
-    /// The program past whose edge a step up ends or asks nothing, `None` for a way
-    /// that no edge ends.
-    const fn edge(self) -> Option<ServedBy> {
-        match self {
-            Self::ToEdge { from, .. } | Self::Within(from) => Some(from),
-            Self::Every | Self::Nothing => None,
-        }
-    }
-
-    /// Whether the states of a plain window met on this way say that it has the
-    /// focus.
-    pub(crate) const fn says_focus(self) -> SaysFocus {
-        match self {
-            Self::Every | Self::ToEdge { .. } => SaysFocus::No,
-            Self::Within(_) | Self::Nothing => SaysFocus::Yes,
-        }
-    }
+/// Where a walk up is.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WayUp {
+    /// Inside the program that serves its start.
+    Inside(Inside),
+    /// Past the edge of that program, by [`UpBy::ParentPastEdge`]: it asks no window.
+    Past,
 }
 
 /// What a walk or a path is lent beside its stops: Core's standing
@@ -133,8 +109,6 @@ pub(crate) struct Crossing<'a, P: Apis> {
     /// Whether it stops at a window read through MSAA, as the listener's
     /// walk does (ADR 0003, "A UI Automation focus read").
     pub(crate) stops_at_msaa: bool,
-    /// Which windows it asks.
-    pub(crate) asks: Asks,
     /// The probes it made of windows neither rules nor verdict decided.
     pub(crate) probes: Vec<Probe>,
     /// The client object of this window, which the step that put a skipped
@@ -211,7 +185,7 @@ pub(crate) enum Parent<P: Apis> {
     /// listener's walk does not read.
     Msaa(WindowHandle),
     /// This window, whose application is hung, or is one the walk does not ask
-    /// ([`Asks`]): only plain calls read it.
+    /// ([`UpBy::ParentPastEdge`]): only plain calls read it.
     Plain(WindowHandle),
     /// This window, whose own MSAA object cannot be fetched: NVDA's plain
     /// `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270). Its
@@ -225,8 +199,9 @@ pub(crate) enum Taken<P: Apis> {
     /// An object, in the API of its window.
     Node(Node<P>),
     /// A window whose own MSAA object cannot be fetched, or that is past the edge
-    /// of the start's program, as NVDA's plain `Window`, with its facts.
-    Plain(NodeWindow, PlainFacts),
+    /// of the start's program, as NVDA's plain `Window`, with its facts, and whether
+    /// its states say that it has the focus.
+    Plain(NodeWindow, PlainFacts, SaysFocus),
 }
 
 // Derived, it would ask a platform to be cloned.
@@ -234,7 +209,9 @@ impl<P: Apis> Clone for Taken<P> {
     fn clone(&self) -> Self {
         match self {
             Self::Node(node) => Self::Node(node.clone()),
-            Self::Plain(window, facts) => Self::Plain(window.clone(), facts.clone()),
+            Self::Plain(window, facts, says_focus) => {
+                Self::Plain(window.clone(), facts.clone(), *says_focus)
+            }
         }
     }
 }
@@ -244,7 +221,7 @@ impl<P: Apis> Taken<P> {
     pub(crate) const fn window(&self) -> &NodeWindow {
         match self {
             Self::Node(node) => &node.window,
-            Self::Plain(window, _) => window,
+            Self::Plain(window, ..) => window,
         }
     }
 }
@@ -551,18 +528,21 @@ impl<P: Apis> Finder<'_, P> {
         Ok(window.fetched(object))
     }
 
-    /// [`Self::client`] for a walk up to start from, or the window as NVDA's
+    /// [`Self::client`] for the walk up `inside` to start from, or the window as NVDA's
     /// plain `Window` where its object cannot be fetched, as a step into it
     /// takes it ([`Parent::Unread`]).
-    pub(crate) fn client_or_plain(&mut self, window: &WindowNode) -> Call<Taken<P>> {
+    pub(crate) fn client_or_plain(
+        &mut self,
+        window: &WindowNode,
+        inside: Inside,
+    ) -> Call<Taken<P>> {
         self.still_at(&window.window, &window.class)?;
         let object = self.platform.object(client_ids(window.window.handle));
         let object = windows::given(object, "a walk's start not fetched: the window is plain")?;
         if let Some(object) = object {
             return Ok(Taken::Node(window.fetched(object)));
         }
-        let (window, facts) = self.plain(window.window.handle)?;
-        Ok(Taken::Plain(window, facts))
+        Ok(inside.plain(self.plain(window.window.handle)?))
     }
 
     /// The MSAA object `ids` names, redirected as `redirect` says.
@@ -783,7 +763,7 @@ impl<P: Apis> Finder<'_, P> {
         }
         let node = match taken {
             Taken::Node(node) => node,
-            Taken::Plain(window, _) => {
+            Taken::Plain(window, ..) => {
                 let met = (0..).zip(until).find(
                     |(_, known)| matches!(known, Until::Plain(held) if *held == window.handle),
                 );

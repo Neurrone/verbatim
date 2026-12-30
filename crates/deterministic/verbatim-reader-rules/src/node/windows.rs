@@ -17,7 +17,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
 
 use super::choice::Api;
-use super::{Crossing, Finder, Parent, Relative, client_ids};
+use super::{Asks, Crossing, Finder, Parent, Relative, client_ids};
 use crate::arena::Node;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Read, Value,
@@ -117,20 +117,23 @@ impl<P: Apis> Finder<'_, P> {
     ) -> Call<Option<Relative<P>>> {
         match navigation(step) {
             Some(direction) => self.window_beside(window, direction, crossing, cache),
-            None => Ok(self.window_above(window, crossing, cache)?.relative()),
+            None => Ok(self
+                .window_above(window, Asks::Every, crossing, cache)?
+                .relative()),
         }
     }
 
-    /// The parent of `window` in its own API, the desktop's being none
+    /// The parent of `window` in its own API, for a step that asks `asks`, the desktop's being none
     /// (`NVDAObjects/window/__init__.py` 287 to 293).
     pub(super) fn window_above(
         &mut self,
         window: WindowHandle,
+        asks: Asks,
         crossing: &mut Crossing<'_, P>,
         cache: &[UiaPropertyId],
     ) -> Call<Parent<P>> {
         match self.platform.ancestor(window, Ancestor::Parent)? {
-            Some(parent) => self.in_window((parent, Own::Client), None, crossing, cache),
+            Some(parent) => self.in_window((parent, Own::Client), None, asks, crossing, cache),
             None => Ok(Parent::Top),
         }
     }
@@ -147,7 +150,7 @@ impl<P: Apis> Finder<'_, P> {
         let Some(to) = self.usable_window(window, direction)? else {
             return Ok(None);
         };
-        let to = self.in_window((to, Own::Root), None, crossing, cache)?;
+        let to = self.in_window((to, Own::Root), None, Asks::Every, crossing, cache)?;
         Ok(to.relative())
     }
 
@@ -202,7 +205,8 @@ impl<P: Apis> Finder<'_, P> {
     /// `window` is the parent of `node`'s, `node`'s object is no window, and
     /// the window object above it is there and has `above` as its parent
     /// (`NVDAObjects/IAccessible/__init__.py` 1245 to 1255). `None` where one
-    /// of these does not hold or cannot be read.
+    /// of these does not hold or cannot be read, or the step, which asks `asks`, does
+    /// not ask one of the two windows.
     ///
     /// NVDA's tests are made cheapest first: an object of Windows Forms that is
     /// its window's own but does not say so by its address is told by its role,
@@ -213,6 +217,7 @@ impl<P: Apis> Finder<'_, P> {
         &mut self,
         (node, object): (&Node<P>, &MsaaObject<P>),
         (above, window): (&MsaaObject<P>, WindowHandle),
+        asks: Asks,
         crossing: &mut Crossing<'_, P>,
     ) -> Call<Option<Node<P>>> {
         let own = node.window.handle;
@@ -228,7 +233,10 @@ impl<P: Apis> Finder<'_, P> {
             return Ok(None);
         }
         for each in [own, window] {
-            let api = given(self.api(each, crossing), "a skipped window's API read")?;
+            let api = given(
+                self.api(each, asks, crossing),
+                "a skipped window's API read",
+            )?;
             if api != Some(Api::Of(Backend::Msaa)) {
                 return Ok(None);
             }

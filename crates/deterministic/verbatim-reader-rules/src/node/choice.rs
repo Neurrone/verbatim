@@ -148,8 +148,6 @@ pub(crate) enum Above<N> {
     /// A window read by plain calls, hung or one the walk does not ask, served by
     /// `process`.
     Plain { at: WindowHandle, process: ServedBy },
-    /// A window above the edge, for a walk that has gone on past it.
-    PastEdge(N),
 }
 
 /// Whether a walk up takes the node above, or where it ends.
@@ -173,13 +171,13 @@ pub(crate) fn crosses(from: ServedBy, process: ServedBy) -> bool {
 /// A walk up's next step, whose last node taken (the subject, before any) is in
 /// `window`, of top-level window `top`. NVDA's walk goes up every container to
 /// the top (`nvda/source/api.py` 109 to 147); the rewrite's ends at the desktop,
-/// at the edge of the process that `edge` names, if any, past which the window is
-/// the top or the chain goes on by plain windows (the walk's own, by
-/// [`UpBy::ParentPastEdge`](verbatim_protocol::peer::walk::UpBy)), at a hung window, and for the
+/// at the edge of the process that `from` names, past which the window is the top or
+/// the chain goes on by plain windows (a walk that goes on there itself does not come
+/// here), at a hung window, and for the
 /// listener's walk at a window read through MSAA, which the outpost goes on
 /// from (ADR 0003, "A UI Automation focus read").
 pub(crate) fn walk_step<N>(
-    edge: Option<ServedBy>,
+    from: ServedBy,
     (window, top): (WindowHandle, WindowHandle),
     above: Above<N>,
 ) -> WalkStep<N> {
@@ -191,8 +189,6 @@ pub(crate) fn walk_step<N>(
             ..
         }
         | Above::Top => return WalkStep::End(ReaderCrossingWalkEnd::Exhausted),
-        // The edge is below it, whichever program that is.
-        Above::PastEdge(node) => return WalkStep::Take(node),
         Above::Node { node, process } => (process, WalkStep::Take(node)),
         Above::Msaa { at, process } => (process, WalkStep::End(ReaderCrossingWalkEnd::Msaa(at))),
         Above::Plain { at, process } => {
@@ -200,7 +196,7 @@ pub(crate) fn walk_step<N>(
             (process, WalkStep::End(end))
         }
     };
-    if !edge.is_some_and(|from| crosses(from, process)) {
+    if !crosses(from, process) {
         return inside;
     }
     WalkStep::End(if window == top {

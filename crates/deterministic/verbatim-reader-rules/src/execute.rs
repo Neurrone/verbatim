@@ -46,7 +46,7 @@ use verbatim_protocol::peer::{
 
 use crate::arena::{self, Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
 use crate::event::named_programs;
-use crate::node::{Asks, Crossing, Finder, PlainNow, Reached};
+use crate::node::{Crossing, Finder, PlainNow, Reached};
 use crate::platform::Apis;
 use crate::platform::{
     Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
@@ -519,7 +519,6 @@ impl<P: Apis> Segment<'_, P> {
         Crossing {
             verdicts,
             stops_at_msaa: self.run.stops_at_msaa(),
-            asks: Asks::Every,
             probes: Vec::new(),
             client: None,
             role: None,
