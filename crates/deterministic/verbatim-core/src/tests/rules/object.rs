@@ -835,8 +835,10 @@ fn what_is_asked_of_children_is_what_a_rule_needs() {
     let names: Vec<_> = (0..4).map(|_| path(None)).collect();
     let did = rig.answer(APP, inputs::answered(names));
     assert_eq!(did, ["ask 40 Subtree"]);
-    let pause = "at: Any(NonEmpty { first: HasState(Focused), rest: [HasState(Selected)] })";
-    asks_of(&rig.steps_asked[0], &[pause, "budget: Budget(1000)"]);
+    asks_of(
+        &rig.steps_asked[0],
+        &["ActiveChild", "budget: Budget(1000)"],
+    );
 }
 
 /// The active child is the one the control names as focused, else as selected, if that

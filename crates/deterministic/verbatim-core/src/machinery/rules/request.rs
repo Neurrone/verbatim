@@ -14,10 +14,10 @@ use verbatim_protocol::peer::step::{
     Subtree, TreeAnswer, TreeEnd,
 };
 use verbatim_protocol::peer::walk::{
-    Budget, DepthAndPause, NamedChild, RawPath, Relation, StepMove, UpBy,
+    Budget, Depth, DepthAndPause, NamedChild, RawPath, Relation, StepMove, UpBy,
 };
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Failure, Identity, Matcher, NodeRef, NonEmpty, StepFailed};
+use verbatim_protocol::peer::{Failure, Identity, NodeRef, StepFailed};
 use verbatim_rule_matcher::{Ask, ControlNumber, End, Many, NamedBy, Question, Questions, Way};
 use verbatim_rule_types::{
     ChildCount, ControlFlag, FocusFlag, MOST_CONTROLS_SEEN, OneStep, Pattern, Text, window_facts,
@@ -198,7 +198,7 @@ struct Before {
 #[derive(Clone, Copy, Debug)]
 enum Children {
     All,
-    /// None after the first that is focused or selected.
+    /// The first that is focused or selected, alone.
     ToActive,
     /// None past one more than this many.
     Past(ChildCount),
@@ -545,21 +545,16 @@ fn children(
     set: BTreeSet<BesideIdentity>,
 ) -> Awaited {
     const MOST: Budget = Budget::of::<MOST_CONTROLS_SEEN>();
-    let (pause_at, budget) = match children {
-        Children::All => (None, MOST),
-        Children::ToActive => {
-            let active = NonEmpty::of(
-                Matcher::HasState(State::Focused),
-                [Matcher::HasState(State::Selected)],
-            );
-            (Some(Matcher::any(active)), MOST)
-        }
-        Children::Past(count) => (None, Budget::past(count)),
+    let one_level = DepthAndPause::down_to(Depth::of::<1>());
+    let (levels, budget) = match children {
+        Children::All => (one_level, MOST),
+        Children::ToActive => (DepthAndPause::active_child(), MOST),
+        Children::Past(count) => (one_level, Budget::past(count)),
     };
     let walk = Subtree {
         start,
         enter: None,
-        levels: DepthAndPause::one_level(pause_at),
+        levels,
         budget,
         set,
     };

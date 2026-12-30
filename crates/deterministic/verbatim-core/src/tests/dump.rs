@@ -208,7 +208,7 @@ fn a_tree_dump_walks_the_focus_top_level_window_through_its_programs_outpost() {
     let walk = rig.descended.as_deref().expect("a walk");
     assert!(
         walk.starts_with(
-            "Raw { start: UiaWindow(WindowHandle(2)), enter: None, levels: DepthAndPause { depth: Some(Depth(64)), pause: None }, order: Depth,"
+            "Raw { start: UiaWindow(WindowHandle(2)), enter: None, levels: DepthAndPause(Every { depth: Some(Depth(64)), pause: None }), order: Depth,"
         ),
         "{walk}"
     );

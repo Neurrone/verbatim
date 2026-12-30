@@ -7,9 +7,11 @@
 use std::num::{NonZeroU8, NonZeroU16};
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::State;
 use verbatim_names_ids::NamesIds;
 use verbatim_rule_types::{ChildCount, MOST_CONTROLS_SEEN};
 
+use super::NonEmpty;
 use super::batch::{Known, Subject};
 use super::ids::{NamesIds, SeenRef, names_no_ids};
 use super::matcher::Matcher;
@@ -363,19 +365,30 @@ impl std::fmt::Display for LevelsError {
 impl std::error::Error for LevelsError {}
 
 /// The levels a subtree's walk takes and pauses in: each branch ends at
-/// `depth`, and a pause falls at a level no deeper. A walk with no depth
+/// its depth, and a pause falls at a level no deeper. A walk with no depth
 /// ends whole past level 100 ([`StopWhy::TooDeep`](super::walk_answers::StopWhy)).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "LevelsFields", into = "LevelsFields")]
-pub struct DepthAndPause {
-    depth: Option<Depth>,
-    pause: Option<Pause>,
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Levels", into = "Levels")]
+pub struct DepthAndPause(Levels);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+enum Levels {
+    /// Every node down to `depth` is answered.
+    Every {
+        depth: Option<Depth>,
+        pause: Option<Pause>,
+    },
+    /// See [`DepthAndPause::active_child`].
+    ActiveChild,
 }
 
-#[derive(Serialize, Deserialize)]
-struct LevelsFields {
-    depth: Option<Depth>,
-    pause: Option<Pause>,
+impl Default for DepthAndPause {
+    fn default() -> Self {
+        Self(Levels::Every {
+            depth: None,
+            pause: None,
+        })
+    }
 }
 
 impl DepthAndPause {
@@ -387,68 +400,81 @@ impl DepthAndPause {
     pub fn new(depth: Option<Depth>, pause: Option<Pause>) -> Result<Self, LevelsError> {
         match (depth, &pause) {
             (Some(depth), Some(pause)) if pause.from_depth > depth => Err(LevelsError),
-            (Some(_) | None, Some(_) | None) => Ok(Self { depth, pause }),
+            (Some(_) | None, Some(_) | None) => Ok(Self(Levels::Every { depth, pause })),
         }
     }
 
     /// Every level down to `depth`, with no pause.
     #[must_use]
     pub const fn down_to(depth: Depth) -> Self {
-        Self {
+        Self(Levels::Every {
             depth: Some(depth),
             pause: None,
-        }
+        })
     }
 
-    /// The children alone, pausing at each that holds `pause_at`, if any is asked for.
+    /// The children alone, up to the first that is focused or selected, at which it
+    /// pauses and which alone is answered. Those before it count towards the budget.
     #[must_use]
-    pub fn one_level(pause_at: Option<Matcher>) -> Self {
-        const CHILDREN: Depth = Depth::of::<1>();
-        Self {
-            depth: Some(CHILDREN),
-            pause: pause_at.map(|at| Pause {
-                at,
-                from_depth: CHILDREN,
-            }),
-        }
+    pub const fn active_child() -> Self {
+        Self(Levels::ActiveChild)
     }
 
     /// Every level, pausing as `pause` says.
     #[must_use]
     pub const fn pausing(pause: Pause) -> Self {
-        Self {
+        Self(Levels::Every {
             depth: None,
             pause: Some(pause),
-        }
+        })
     }
 
     /// The level each branch ends at.
     #[must_use]
     pub const fn depth(&self) -> Option<Depth> {
-        self.depth
+        match &self.0 {
+            Levels::Every { depth, .. } => *depth,
+            Levels::ActiveChild => Some(Depth::of::<1>()),
+        }
     }
 
-    /// Where it pauses.
+    /// Where it pauses among the nodes it answers.
     #[must_use]
     pub const fn pause(&self) -> Option<&Pause> {
-        self.pause.as_ref()
+        match &self.0 {
+            Levels::Every { pause, .. } => pause.as_ref(),
+            Levels::ActiveChild => None,
+        }
+    }
+
+    /// What the one node that an [`active_child`](Self::active_child) walk answers
+    /// holds, `None` for a walk that answers every node.
+    #[must_use]
+    pub fn only(&self) -> Option<Matcher> {
+        match self.0 {
+            Levels::Every { .. } => None,
+            Levels::ActiveChild => Some(Matcher::any(NonEmpty::of(
+                Matcher::HasState(State::Focused),
+                [Matcher::HasState(State::Selected)],
+            ))),
+        }
     }
 }
 
-impl TryFrom<LevelsFields> for DepthAndPause {
+impl TryFrom<Levels> for DepthAndPause {
     type Error = LevelsError;
 
-    fn try_from(fields: LevelsFields) -> Result<Self, LevelsError> {
-        Self::new(fields.depth, fields.pause)
+    fn try_from(levels: Levels) -> Result<Self, LevelsError> {
+        match levels {
+            Levels::Every { depth, pause } => Self::new(depth, pause),
+            Levels::ActiveChild => Ok(Self::active_child()),
+        }
     }
 }
 
-impl From<DepthAndPause> for LevelsFields {
+impl From<DepthAndPause> for Levels {
     fn from(levels: DepthAndPause) -> Self {
-        Self {
-            depth: levels.depth,
-            pause: levels.pause,
-        }
+        levels.0
     }
 }
 

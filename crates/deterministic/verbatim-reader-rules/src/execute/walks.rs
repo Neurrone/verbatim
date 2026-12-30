@@ -22,13 +22,14 @@ use verbatim_protocol::peer::{
     AppFailure, CoreRef, Failure, Id, Matcher, NodeRef, PropertyReads, ReaderNodeRef, ReaderRef,
     UiaNode,
 };
+use verbatim_windows_calls::api::msaa;
 use verbatim_windows_calls::api::uia::TreeStep;
 
 use super::record::{Record, WalkReads};
 use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
 use crate::node::{Crossing, Finder, Inside, PlainNow, Reached, Relative, Taken, WalkStep, WayUp};
-use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, Platform};
+use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, MsaaObject, Platform};
 use crate::run::Found;
 use crate::values::Object;
 use crate::values::WindowsMet;
@@ -369,6 +370,7 @@ impl<P: Apis> Segment<'_, P> {
         let mut nodes = Vec::new();
         let mut reached = 0_usize;
         let mut met = WindowsMet::default();
+        let only = walk.levels.only();
         let end = loop {
             walk.close_read();
             if walk.open.is_empty() {
@@ -378,10 +380,13 @@ impl<P: Apis> Segment<'_, P> {
                 break PartEnd::Paused(PauseWhy::Budget);
             }
             let mut finder = self.finder(platform);
-            let Some((child, parent)) = walk.next_child(&mut finder)? else {
+            let Some(next) = walk.next_child(&mut finder)? else {
                 continue;
             };
             reached = reached.saturating_add(1);
+            let Next::Child(child, parent) = next else {
+                continue;
+            };
             let Some(node) = walk.child(&mut finder, child, crossing)? else {
                 continue;
             };
@@ -397,6 +402,11 @@ impl<P: Apis> Segment<'_, P> {
             let Some(mut record) = given(record, "a walk's child gone as it was read")? else {
                 continue;
             };
+            if let Some(only) = &only
+                && !record.holds(platform, &node, only, &mut met)?
+            {
+                continue;
+            }
             let enters = match &walk.enter {
                 Some(enter) => record.holds(platform, &node, enter, &mut met)?,
                 None => true,
@@ -405,7 +415,8 @@ impl<P: Apis> Segment<'_, P> {
                 Some(pause) if walk.open.len() >= pause.from_depth.get() => {
                     record.holds(platform, &node, &pause.at, &mut met)?
                 }
-                Some(_) | None => false,
+                Some(_) => false,
+                None => only.is_some(),
             };
             let answered =
                 self.answer_record(platform, node, record, &walk.reads, &mut met, found)?;
@@ -601,8 +612,22 @@ enum Children<P: Apis> {
     After(P::Element),
     /// An MSAA object's, fetched as one list, these still to walk.
     Listed(#[serde(with = "listed")] vec::IntoIter<Object<P>>),
+    /// This MSAA object's, fetched as one list, of these none asked yet whether it is
+    /// the active one that the walk is for.
+    Untested(
+        #[serde(with = "crate::platform::saved_object")] MsaaObject<P>,
+        #[serde(with = "listed")] vec::IntoIter<msaa::Reached<P::Object>>,
+    ),
     /// All of them.
     Walked,
+}
+
+/// A child that a walk has come to.
+enum Next<P: Apis> {
+    /// It, with its parent's place.
+    Child(Object<P>, Option<u32>),
+    /// One that is not the active one the walk is for.
+    LeftOut,
 }
 
 /// An MSAA object's children still to walk, saved as a list.
@@ -633,9 +658,10 @@ impl<P: Apis> SubtreeWalk<P> {
         reads: NodeReads<NodeRef>,
     ) -> Self {
         let pause = levels.pause().map(|pause| &pause.at);
+        let only = levels.only();
         Self {
             tree,
-            reads: WalkReads::new(reads, enter.into_iter().chain(pause)),
+            reads: WalkReads::new(reads, enter.into_iter().chain(pause).chain(only.as_ref())),
             enter: enter.cloned(),
             levels: levels.clone(),
             open: Vec::new(),
@@ -650,6 +676,7 @@ impl<P: Apis> SubtreeWalk<P> {
             let walked = match &level.children {
                 Children::Walked => true,
                 Children::Listed(left) => left.len() == 0,
+                Children::Untested(_, left) => left.len() == 0,
                 Children::Unasked | Children::After(_) => false,
             };
             if !walked {
@@ -673,10 +700,8 @@ impl<P: Apis> SubtreeWalk<P> {
     /// The next child of the innermost open node as its tree gives it, with
     /// that node's place; `None` when it has no more. The start's own
     /// children not read fail the walk, which has then read nothing.
-    fn next_child(
-        &mut self,
-        finder: &mut Finder<'_, P>,
-    ) -> Answered<Option<(Object<P>, Option<u32>)>> {
+    fn next_child(&mut self, finder: &mut Finder<'_, P>) -> Answered<Option<Next<P>>> {
+        let only_active = self.levels.only().is_some();
         let alone = self.open.len() == 1;
         let Some(level) = self.open.last_mut() else {
             return Ok(None);
@@ -690,6 +715,23 @@ impl<P: Apis> SubtreeWalk<P> {
         let first = matches!(asked, Children::Unasked);
         let read = match (asked, level.node.object()) {
             (Children::Walked, _) => Ok(None),
+            (Children::Untested(parent, mut left), _) => {
+                let Some(child) = left.next() else {
+                    return Ok(None);
+                };
+                let child = finder.platform.maybe_active_child(&parent, child);
+                level.children = Children::Untested(parent, left);
+                let child = given(child, "a walk's child not read: left out")?.flatten();
+                return Ok(Some(match child {
+                    Some(child) => Next::Child(Object::Msaa(child), level.place),
+                    None => Next::LeftOut,
+                }));
+            }
+            (Children::Unasked, Object::Msaa(object)) if only_active => {
+                let listed = finder.platform.listed_children(object)?;
+                level.children = Children::Untested(object.clone(), listed.into_iter());
+                return self.next_child(finder);
+            }
             (Children::Listed(mut left), _) => {
                 let next = left.next();
                 level.children = Children::Listed(left);
@@ -723,7 +765,7 @@ impl<P: Apis> SubtreeWalk<P> {
         {
             level.children = Children::After(element.clone());
         }
-        Ok(next.map(|child| (child, level.place)))
+        Ok(next.map(|child| Next::Child(child, level.place)))
     }
 
     /// `object`, a child of the innermost open node, as the walk reaches it,

@@ -21,7 +21,7 @@ use verbatim_windows_calls::object::ObjectId;
 
 use super::super::calls_tests::{NOTEPAD, Reader, facts, notepad, place};
 use super::{FORM, WHOLE, always, holds_of_none, msaa_ids, place_in};
-use crate::platform::{Ancestor, CallError, Condition, GoneBy, Value};
+use crate::platform::{Ancestor, CallError, Condition, Field, GoneBy, Value};
 use crate::scripted::{Script, el};
 use crate::values::cache_for;
 use crate::values::uia::NATIVE_WINDOW;
@@ -716,4 +716,57 @@ fn an_msaa_walk_down_of_new_objects_ends_past_a_hundred_levels() {
     }
     let outcomes = reader.ask(vec![down_form()]);
     assert_eq!(ended_after(&outcomes, 100), "TooDeep");
+}
+
+/// Of each child before the active one, `accState` alone is asked, and of one that is
+/// an object of its own whether it is a window's own object too, which tells nothing
+/// of the states NVDA reads. None after the active one is asked anything, and it alone
+/// is answered.
+#[test]
+fn a_walk_to_the_active_child_asks_those_before_it_for_their_states_alone() {
+    let simple = HeldIds {
+        event: None,
+        held_child: 3,
+    };
+    let to_active = || {
+        Op::Subtree(BatchStep::boxed(Subtree::Raw {
+            start: Subject::<MsaaNodeRef>::event(FORM_CLIENT, Redirect::No).into(),
+            enter: None,
+            levels: DepthAndPause::active_child(),
+            order: WalkOrder::Depth,
+            reads: always(&[PropertyId::States]),
+            budget: Budget::MAX,
+        }))
+    };
+    let calls = |inactive: &[(&'static str, HeldIds, Result<Value, CallError>)], after| {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        form(script);
+        for (child, held, state) in inactive {
+            if *held == WHOLE {
+                script.object_address(el(child), None::<MsaaIds>);
+            }
+            script.object_ids(el(child), *held);
+            script.field(el(child), Field::State, state.clone());
+        }
+        in_form(script, "active", WHOLE);
+        // `ROLE_SYSTEM_LISTITEM` and `STATE_SYSTEM_SELECTED`.
+        script.field(el("active"), Field::Role, Ok(Value::I4(34)));
+        script.field(el("active"), Field::State, Ok(Value::I4(2)));
+        let children = inactive.iter().map(|(child, ..)| el(child));
+        let children = children.chain([el("active")]).chain(after);
+        script.object_children(el("form"), Ok(children.collect()));
+        let outcomes = reader.ask(vec![to_active()]);
+        assert_eq!(ended_after(&outcomes, 1), "Matched");
+        reader.script().answered()
+    };
+    let alone = calls(&[], None);
+    assert_eq!(calls(&[], Some(el("after"))), alone);
+    let state = Ok(Value::I4(0));
+    let failed = Err(CallError::Failed(AppFailure::Unreadable));
+    // The object at the child id, which is no call into the application, then its state.
+    assert_eq!(calls(&[("child", simple, state.clone())], None), alone + 2);
+    // Its state, then its identity: the query, the string and the ids that names.
+    assert_eq!(calls(&[("own", WHOLE, state)], None), alone + 4);
+    assert_eq!(calls(&[("failed", WHOLE, failed)], None), alone + 4);
 }

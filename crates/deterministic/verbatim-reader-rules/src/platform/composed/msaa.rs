@@ -5,8 +5,8 @@ use std::fmt::{self, Debug};
 use std::num::NonZeroI32;
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::WindowHandle;
-use verbatim_model::objects::{CHILDID_SELF, EventIds, HeldIds, MsaaIds};
+use verbatim_model::objects::{CHILDID_SELF, EventIds, HeldIds, MsaaIds, objid};
+use verbatim_model::{State, StateSet, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::walk::NamedChild;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached};
@@ -15,6 +15,7 @@ use verbatim_windows_calls::api::{Missed, MsaaObjects, Unmade};
 use super::{Acquired, Apis, Platform, unmade_error};
 use crate::answers::{self, Api};
 use crate::platform::{Call, CallError, CallErrorExt as _, Field, Read, Step, Stepped, Value};
+use crate::values::roles::states_of_msaa;
 
 /// An MSAA object, plain or `IAccessible2`, with how it was acquired. Only
 /// [`Platform::msaa_object`] makes one from a call's answer, which asks for
@@ -433,10 +434,16 @@ impl<A: Apis> Platform<A> {
     /// none. Its object and child ids are its own where it names window 0,
     /// as NVDA's are (`NVDAObjects/IAccessible/__init__.py` 802 to 807).
     pub fn object_address(&mut self, object: &MsaaObject<A>) -> Read<Option<EventIds>> {
-        let Some(identity) = self.object_identity(object)? else {
+        let identity = self.object_identity(object)?;
+        self.address_in(identity.as_ref())
+    }
+
+    /// The event ids that `identity` names.
+    fn address_in(&mut self, identity: Option<&Vec<u8>>) -> Read<Option<EventIds>> {
+        let Some(identity) = identity else {
             return Ok(None);
         };
-        let (window, object, child) = match self.api.address_of(&identity).map_err(Into::into)? {
+        let (window, object, child) = match self.api.address_of(identity).map_err(Into::into)? {
             Ok(Some(address)) => address,
             Ok(None) => return Ok(None),
             // Taken as no address, as NVDA takes any failure of its read.
@@ -564,6 +571,19 @@ impl<A: Apis> Platform<A> {
     /// Fewer children than counted are kept as answered and logged as
     /// handled.
     pub fn object_children(&mut self, object: &MsaaObject<A>) -> Call<Vec<MsaaObject<A>>> {
+        let mut objects = Vec::new();
+        for child in self.listed_children(object)? {
+            objects.extend(self.reach(object, child)?);
+        }
+        Ok(objects)
+    }
+
+    /// What [`object_children`](Self::object_children) lists, none of it asked for
+    /// anything yet.
+    pub(crate) fn listed_children(
+        &mut self,
+        object: &MsaaObject<A>,
+    ) -> Call<Vec<Reached<A::Object>>> {
         if object.child() != ChildId::Own {
             return Ok(Vec::new());
         }
@@ -587,11 +607,57 @@ impl<A: Apis> Platform<A> {
                 "AccessibleChildren answered fewer children than accChildCount"
             );
         }
-        let mut objects = Vec::new();
-        for child in children {
-            objects.extend(self.reach(object, child)?);
+        Ok(children)
+    }
+
+    /// `child`, which `parent` listed, unless its `accState` alone tells that it is
+    /// neither focused nor selected: NVDA reads a child's states after it has made an
+    /// object of each (`nvda/source/NVDAObjects/IAccessible/qt.py` 28 to 32), and what
+    /// else an object is asked for is no part of those two. A state that failed is none, as in
+    /// NVDA. The own object of a window tells nothing of itself, since NVDA takes that
+    /// window's client object for it (`NVDAObjects/IAccessible/__init__.py` 1398 to
+    /// 1414), so a child that is an object is asked for its identity too.
+    pub(crate) fn maybe_active_child(
+        &mut self,
+        parent: &MsaaObject<A>,
+        child: Reached<A::Object>,
+    ) -> Call<Option<MsaaObject<A>>> {
+        let made;
+        let (object, own) = match &child {
+            Reached::Nothing | Reached::Other => return Ok(None),
+            Reached::Child(id) => {
+                let with_child = self.api.with_child(parent.object(), id);
+                let with_child: Read<_> = with_child.map_err(Into::into);
+                made = with_child?;
+                (&made, None)
+            }
+            Reached::Object(object) => (object, Some(object)),
+        };
+        let state = self.api.state(object);
+        let state = Self::answered(state, "a failed accState is no states")?;
+        let states = match state.map(|raw| answers::value(&raw)) {
+            Some(Ok(Value::I4(bits))) => states_of_msaa(bits),
+            Some(_) | None => StateSet::default(),
+        };
+        if states.contains(State::Focused) || states.contains(State::Selected) {
+            return Ok(self.reach(parent, child)?);
         }
-        Ok(objects)
+        let Some(object) = own else {
+            return Ok(None);
+        };
+        let identity = self.read_identity(object)?;
+        let is_window = self.address_in(identity.as_ref())?.is_some_and(|ids| {
+            ids.object == objid::WINDOW && ids.child == CHILDID_SELF && ids.window.is_some()
+        });
+        if !is_window {
+            return Ok(None);
+        }
+        let object = object.clone();
+        Ok(Some(self.msaa_object(
+            object,
+            ChildId::Own,
+            Acquired::Reached(identity),
+        )?))
     }
 
     /// An MSAA object's `accChildCount` as NVDA's child reads take it: one
