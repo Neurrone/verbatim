@@ -43,7 +43,7 @@ pub(super) const ARTIFACTS_FOLDER: &str = "dumps";
 /// The sizes of the sections a `check dump` run traces Core and each reader
 /// on, in bytes, which a debug build's parent reads from
 /// [`verbatim_process::recording::trace::TEST_RING_BYTES`]: 512 KiB of each
-/// the panic slots', leaving Core a ring of about 512 KiB and a reader one of
+/// the panic slots', leaving Core a ring of about 768 KiB and a reader one of
 /// about 256 KiB, against the 64 MiB of normal use. The text box's outpost
 /// wraps its ring, and Core its own, so both replay from a checkpoint.
 ///
@@ -52,12 +52,12 @@ pub(super) const ARTIFACTS_FOLDER: &str = "dumps";
 /// key's speech, so the ring must then hold the one before it too. That one
 /// starts half a ring and its own length earlier, so half of Core's ring must
 /// hold two checkpoints and what Core writes after its last speech, about
-/// 45 KiB. A checkpoint holds every installed rule, and so grows with them: at
-/// 50 KiB of it a ring of 256 KiB sometimes held no speech, and one of
-/// 512 KiB always does up to about 100 KiB.
+/// 45 KiB. A checkpoint holds every installed rule, and so grows with them, since
+/// a scenario runs with those that ship: this ring does for one of up to about
+/// 165 KiB, where one was 112 KB (2026-12-31).
 ///
 /// Each section is also its process's commit, resident as it fills.
-pub(super) const DUMPED_RING_BYTES: &str = "1048576,786432";
+pub(super) const DUMPED_RING_BYTES: &str = "1310720,786432";
 
 /// How long the replay of one dump may take, about ten times the 0.9 to 2.5
 /// seconds it does in a debug build: a bound on a hang, as of a job of Core's
