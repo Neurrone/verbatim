@@ -113,7 +113,7 @@ what changed.
 
 States are spoken in one fixed order, whatever order the object
 reported them in: unavailable, focused, selected, busy, pressed, checked,
-half checked, read only, expanded, collapsed, invisible, submenu (has popup),
+half checked, read only, expanded, collapsed, invisible, subMenu (has popup),
 protected, required, invalid entry, off screen. A negated state ("not selected", "not checked",
 "not pressed") takes the same place in that order as its positive form,
 so an unchecked, unavailable check box is "check box unavailable not
@@ -122,7 +122,7 @@ checked".
 Some states are never worth hearing, whatever the reason: that an
 object is focusable, selectable, or checkable says nothing the role and
 the negated states do not. A combo box always has a popup, so its
-"submenu" is dropped, and so are expanded and collapsed on a menu item
+"subMenu" is dropped, and so are expanded and collapsed on a menu item
 that opens a submenu.
 
 A query, such as reporting the current object, speaks every remaining

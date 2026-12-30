@@ -507,7 +507,7 @@ jobs:
       # group downloads it only when the pin changes: run 45925893426's
       # group 4 ran no scenario when GitHub's release server answered 504.
       # A restored folder is used only when its stamp holds the pinned
-      # SHA-256 (`crates/verbatim-e2e/src/windows_terminal.rs`, `prepare`).
+      # SHA-256 (`crates/verbatim-e2e/src/portable.rs`, `prepare`).
       - id: windows-terminal-cache
         uses: actions/cache/restore@v6
         with:

@@ -42,13 +42,13 @@ const STAMP: &str = "verbatim-release.sha256";
 /// folder under `stage_dir`, downloading and checking it when it is
 /// missing or was unpacked from another archive, and returns that folder.
 /// An unpacked release is left as it is, settings included; a scenario
-/// clears the settings before it starts the terminal.
+/// clears the settings before it starts the program.
 ///
 /// # Errors
 ///
 /// Returns an error if the download fails, the archive's SHA-256 is not the
-/// pinned one, unpacking fails, or the archive holds no
-/// one folder with its executable.
+/// pinned one, unpacking fails, or the archive does not hold exactly one
+/// folder with its executable.
 pub fn prepare(release: &Release, stage_dir: &Path) -> io::Result<PathBuf> {
     let folder = stage_dir.join(release.folder);
     let stamp = folder.join(STAMP);
