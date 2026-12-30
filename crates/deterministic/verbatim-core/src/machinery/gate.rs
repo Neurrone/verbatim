@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 use verbatim_extension_rules::OnEvent;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Cached, NoAnswer, NodeWindow, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent, WinEventTell,
+    Cached, NoAnswer, NodeWindow, Told, UiaEvent, UiaFocusTell, UiaForRules, UiaTell, WinEventTell,
 };
 use verbatim_rule_matcher::Happened;
-use verbatim_rule_types::{EventRule, ModuleName, MsaaKind, ProgramName, Rule, UiaPlainKind};
+use verbatim_rule_types::{EventRule, ModuleName, ProgramName, Rule, UiaPlainKind};
 
 use super::acceptance::{
     Acceptance, Background, Requested, WhyNot, accept_from_gone, should_accept,
@@ -258,41 +258,9 @@ pub(in crate::machinery) fn uia_event(
 }
 
 /// What the rules know of the `WinEvent` of `tell`, `None` for a kind that no
-/// rule can name.
+/// rule is judged on.
 fn msaa(tell: &WinEventTell) -> Option<Happened> {
-    let kind = match tell.event {
-        WinEvent::Focus => MsaaKind::Focus,
-        WinEvent::Foreground => MsaaKind::Foreground,
-        WinEvent::MenuStart | WinEvent::PopupStart => MsaaKind::MenuStart,
-        WinEvent::MenuEnd | WinEvent::PopupEnd => MsaaKind::MenuEnd,
-        WinEvent::Alert => MsaaKind::Alert,
-        WinEvent::NameChange => MsaaKind::NameChange,
-        WinEvent::ValueChange => MsaaKind::ValueChange,
-        WinEvent::StateChange => MsaaKind::StateChange,
-        WinEvent::DescriptionChange => MsaaKind::DescriptionChange,
-        WinEvent::Selection => MsaaKind::Selection,
-        WinEvent::SelectionAdd => MsaaKind::SelectionAdd,
-        WinEvent::SelectionRemove => MsaaKind::SelectionRemove,
-        WinEvent::SelectionWithin => MsaaKind::SelectionWithin,
-        WinEvent::Show => MsaaKind::Show,
-        WinEvent::Hide => MsaaKind::Hide,
-        WinEvent::Destroy => MsaaKind::Destroy,
-        WinEvent::LiveRegionChange => MsaaKind::LiveRegionChange,
-        WinEvent::SwitchEnd
-        | WinEvent::ScrollingStart
-        | WinEvent::DesktopSwitch { .. }
-        | WinEvent::SystemCaret
-        | WinEvent::Ia2CaretMoved
-        | WinEvent::Ia2DocumentLoadComplete
-        | WinEvent::Ia2AttributeChanged
-        | WinEvent::Ia2PageChanged
-        | WinEvent::ConsoleCaret
-        | WinEvent::ConsoleUpdateRegion
-        | WinEvent::ConsoleUpdateSimple
-        | WinEvent::ConsoleUpdateScroll
-        | WinEvent::ConsoleLayout => return None,
-    };
-    Some(Happened::Msaa {
+    tell.event.rule_kind().map(|kind| Happened::Msaa {
         kind,
         object_id: tell.ids.object,
         child_id: tell.ids.child,
@@ -300,32 +268,12 @@ fn msaa(tell: &WinEventTell) -> Option<Happened> {
 }
 
 /// What the rules know of the UI Automation event `event`, `None` for a kind
-/// that no rule can name, and for one that only a watch's teller sends.
+/// that no rule is judged on as it arrives.
 fn uia(event: &UiaEvent) -> Option<Happened> {
-    let kind = match event {
-        UiaEvent::Notification { activity, .. } => {
-            let activity = activity.clone();
-            return Some(Happened::UiaNotification { activity });
-        }
-        UiaEvent::MenuOpened => UiaPlainKind::MenuStart,
-        UiaEvent::ElementSelected => UiaPlainKind::Selection,
-        UiaEvent::SelectionAdded => UiaPlainKind::SelectionAdd,
-        UiaEvent::SelectionRemoved => UiaPlainKind::SelectionRemove,
-        UiaEvent::LiveRegionChanged => UiaPlainKind::LiveRegionChange,
-        UiaEvent::WindowOpened => UiaPlainKind::WindowOpen,
-        UiaEvent::ToolTipOpened => UiaPlainKind::ToolTipOpen,
-        UiaEvent::SystemAlert => UiaPlainKind::Alert,
-        UiaEvent::Progress { .. }
-        | UiaEvent::LayoutInvalidated
-        | UiaEvent::DragStarted
-        | UiaEvent::DragCancelled
-        | UiaEvent::DragCompleted
-        | UiaEvent::DragEffect { .. }
-        | UiaEvent::DropTargetEffect { .. }
-        | UiaEvent::ActiveTextPosition
-        | UiaEvent::PropertyChanged(_)
-        | UiaEvent::TextChanged
-        | UiaEvent::TextSelectionChanged => return None,
-    };
-    Some(Happened::Uia(kind))
+    event.for_rules().map(|what| match what {
+        UiaForRules::Plain(kind) => Happened::Uia(kind),
+        UiaForRules::Notification { activity } => Happened::UiaNotification {
+            activity: activity.to_owned(),
+        },
+    })
 }

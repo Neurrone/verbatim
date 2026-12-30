@@ -23,7 +23,7 @@ use verbatim_model::{
 use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Cached, CachedId, Changed, EventKind, EventStamp, HungTell, NodeWindow, ProcessKey,
-    Program, ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty,
+    Program, ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaForRules, UiaProperty,
     WinEventTell,
 };
 
@@ -86,36 +86,16 @@ pub struct Heard<E> {
 impl About {
     /// What the rules know of it, `None` for a kind that no rule can name.
     pub(crate) fn happened(&self) -> Option<Happened> {
-        let kind = match &self.said {
-            Said::Focus => UiaPlainKind::Focus,
-            Said::Terminal => return None,
-            Said::Uia(event) => match event {
-                UiaEvent::Notification { activity, .. } => {
-                    let activity = activity.clone();
-                    return Some(Happened::UiaNotification { activity });
-                }
-                UiaEvent::MenuOpened => UiaPlainKind::MenuStart,
-                UiaEvent::ElementSelected => UiaPlainKind::Selection,
-                UiaEvent::SelectionAdded => UiaPlainKind::SelectionAdd,
-                UiaEvent::SelectionRemoved => UiaPlainKind::SelectionRemove,
-                UiaEvent::LiveRegionChanged => UiaPlainKind::LiveRegionChange,
-                UiaEvent::WindowOpened => UiaPlainKind::WindowOpen,
-                UiaEvent::ToolTipOpened => UiaPlainKind::ToolTipOpen,
-                UiaEvent::SystemAlert => UiaPlainKind::Alert,
-                UiaEvent::Progress { .. }
-                | UiaEvent::LayoutInvalidated
-                | UiaEvent::DragStarted
-                | UiaEvent::DragCancelled
-                | UiaEvent::DragCompleted
-                | UiaEvent::DragEffect { .. }
-                | UiaEvent::DropTargetEffect { .. }
-                | UiaEvent::ActiveTextPosition
-                | UiaEvent::PropertyChanged(_)
-                | UiaEvent::TextChanged
-                | UiaEvent::TextSelectionChanged => return None,
-            },
-        };
-        Some(Happened::Uia(kind))
+        match &self.said {
+            Said::Focus => Some(Happened::Uia(UiaPlainKind::Focus)),
+            Said::Terminal => None,
+            Said::Uia(event) => event.for_rules().map(|what| match what {
+                UiaForRules::Plain(kind) => Happened::Uia(kind),
+                UiaForRules::Notification { activity } => Happened::UiaNotification {
+                    activity: activity.to_owned(),
+                },
+            }),
+        }
     }
 
     /// The texts of its element that a refusal may name, which every event the

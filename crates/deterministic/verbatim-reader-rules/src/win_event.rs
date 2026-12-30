@@ -16,7 +16,7 @@ use verbatim_rule_matcher::{
     Answer as FactAnswer, EarlyEvent, EarlyWindow, Happened, WindowJudge, WindowOutcome,
 };
 use verbatim_rule_types::{
-    Applications, EarlyRefusal, Event, ListenerRules, MsaaKind, Named, RulesGeneration,
+    Applications, EarlyRefusal, Event, ListenerRules, Named, RulesGeneration,
 };
 use verbatim_windows_calls::api::msaa::numbers::event;
 use verbatim_windows_calls::api::route::Route;
@@ -132,44 +132,12 @@ fn names_msaa(refusal: &EarlyRefusal) -> bool {
 }
 
 /// What the rules know of the event `told` of `ids`, `None` for a kind that no rule
-/// is judged on (a destroy, by `Core::supported`, or one that none can name), which a
-/// rule for `any` kind leaves too, where NVDA's drops by class alone take it. None of
-/// these has an object id above 0 in an Excel window, where a caret's and a scroll
-/// bar's are below it, and a console's window has a class of its own.
-const fn happened(told: Told, ids: MsaaIds) -> Option<Happened> {
-    let kind = match told {
-        Told::Focus => MsaaKind::Focus,
-        Told::Foreground => MsaaKind::Foreground,
-        Told::MenuStart | Told::PopupStart => MsaaKind::MenuStart,
-        Told::MenuEnd | Told::PopupEnd => MsaaKind::MenuEnd,
-        Told::Alert => MsaaKind::Alert,
-        Told::NameChange => MsaaKind::NameChange,
-        Told::ValueChange => MsaaKind::ValueChange,
-        Told::StateChange => MsaaKind::StateChange,
-        Told::DescriptionChange => MsaaKind::DescriptionChange,
-        Told::Selection => MsaaKind::Selection,
-        Told::SelectionAdd => MsaaKind::SelectionAdd,
-        Told::SelectionRemove => MsaaKind::SelectionRemove,
-        Told::SelectionWithin => MsaaKind::SelectionWithin,
-        Told::Show => MsaaKind::Show,
-        Told::Hide => MsaaKind::Hide,
-        Told::LiveRegionChange => MsaaKind::LiveRegionChange,
-        Told::DesktopSwitch { .. }
-        | Told::Destroy
-        | Told::ScrollingStart
-        | Told::SwitchEnd
-        | Told::SystemCaret
-        | Told::Ia2CaretMoved
-        | Told::Ia2DocumentLoadComplete
-        | Told::Ia2AttributeChanged
-        | Told::Ia2PageChanged
-        | Told::ConsoleCaret
-        | Told::ConsoleUpdateRegion
-        | Told::ConsoleUpdateSimple
-        | Told::ConsoleUpdateScroll
-        | Told::ConsoleLayout => return None,
-    };
-    Some(Happened::Msaa {
+/// is judged on, which a rule for `any` kind leaves too, where NVDA's drops by class
+/// alone take it. None of these has an object id above 0 in an Excel window, where a
+/// caret's and a scroll bar's are below it, and a console's window has a class of its
+/// own.
+fn happened(told: Told, ids: MsaaIds) -> Option<Happened> {
+    told.rule_kind().map(|kind| Happened::Msaa {
         kind,
         object_id: ids.object,
         child_id: ids.child,
