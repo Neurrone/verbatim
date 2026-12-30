@@ -5,10 +5,13 @@ fixture application vlc playlist=alpha.wav,beta.wav,gamma.wav,delta.wav
 
 body
 # VLC makes its playlist some time after the key, and nothing with a name has
-# the focus before the first row, so each Tab waits for what is said.
+# the focus before the first row, so each key waits for what the one before it
+# has said.
 press control+l
-  then press tab
-  then press tab
+  until handled
+press tab
+  until handled
+press tab
   until focus alpha.wav
 press end
   until focus delta.wav
