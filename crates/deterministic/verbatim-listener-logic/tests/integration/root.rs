@@ -15,10 +15,15 @@ use verbatim_protocol::peer::ToUnstartedListener;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::text;
 use verbatim_protocol::peer::fixtures::{rules, window_rules};
-use verbatim_protocol::peer::{AppFailure, ListenerAsk, Time, ToListener};
+use verbatim_protocol::peer::{
+    AppFailure, AppName, Cached, FromListener, ListenerAsk, ProcessKey, ProcessRun, Program, Time,
+    ToListener,
+};
 use verbatim_protocol::peer::{WinEvent, fixtures};
+use verbatim_reader_rules::event::{About, Heard, Listened, Object, Said};
 use verbatim_reader_rules::platform::CallError;
-use verbatim_reader_rules::rig::Element;
+use verbatim_reader_rules::reader::Effect;
+use verbatim_reader_rules::rig::{Element, unopened};
 use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::shell::{Root, ShellInput, Stop, Unstepped};
 use verbatim_rule_types::{ListenerRules, WindowRules};
@@ -62,16 +67,42 @@ fn first_rules() -> Vec<u8> {
     serde_json::to_vec(&ToUnstartedListener::Rules(rules())).expect("a frame")
 }
 
-/// The listener starts at its rules, as it makes its start.
+/// The listener ignores the processes its root was made with: an event of one tells
+/// Core nothing, while another process's is told before its event is checked.
 #[test]
-fn its_rules_start_it() {
-    let mut root = ListenerRoot::<Element>::new(ignored());
-    assert_eq!(text(&root.start()), "[]");
-    let (_, started) = Listener::<Element>::new(ignored(), rules());
-    let begun = root.message(&first_rules(), &mut At(NOW.0).turn());
-    assert_eq!(text(&begun.expect("its rules")), text(&started));
-    assert_eq!(root.next_due(), None);
-    assert_eq!(root.dump().ids, []);
+fn an_event_of_a_process_its_root_ignores_is_not_told() {
+    let mut root = listening();
+    for input in [
+        ShellInput::Delivered(Listened::HooksSet(Vec::new())),
+        ShellInput::Answered(ListenerAnswer::Registered(Ok(()))),
+    ] {
+        root.step(input, &mut At(NOW.0).turn()).expect("its start");
+    }
+    for (pid, told) in [(Pid::of::<77>(), false), (Pid::of::<78>(), true)] {
+        let key = ProcessKey::Run(ProcessRun { pid, created: 1 });
+        let about = About {
+            said: Said::Focus,
+            process: pid,
+            program: Some(Program {
+                key,
+                name: AppName::of("notepad"),
+            }),
+            at: NOW,
+            hung: None,
+            cached: Cached::default(),
+            trace: fixtures::TRACE,
+        };
+        let object = Object {
+            element: unopened("focus"),
+            runtime_id: fixtures::element_key(&[42, 1]),
+        };
+        let heard = ShellInput::Delivered(Listened::Uia(Heard { about, object }));
+        let did = root.step(heard, &mut At(NOW.0).turn()).expect("its step");
+        let process = did
+            .iter()
+            .any(|did| matches!(did, Effect::Send(FromListener::Process(of)) if *of == key));
+        assert_eq!(process, told, "{did:?}");
+    }
 }
 
 /// A frame is Core's message, stepped as the listener steps it; one that is

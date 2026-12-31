@@ -8,7 +8,7 @@ use verbatim_protocol::peer::{CancelReason, EventKind, FromListener, ToListener,
 use verbatim_reader_rules::event::CheckedEvent;
 use verbatim_rule_types::{ListenerRules, RulesGeneration, WindowRules};
 
-use crate::protocol::rig::Listening;
+use crate::protocol::rig::{Listening, conhost};
 use crate::protocol::{
     CHECK, Did, NEXT, READING, TERMINAL, focus_found, focused, read, root, token,
 };
@@ -112,6 +112,32 @@ fn a_check_keeps_its_rules_and_core_is_told_which_are_in_use() {
     };
     listening.checked(CHECK, found);
     assert_eq!(told_of_rules(&mut listening), ["event 2"]);
+}
+
+/// An event is told with the rules of its own check, neither the newest nor the
+/// oldest in use: another application's check, still under way, has those.
+#[test]
+fn an_event_names_the_rules_of_its_own_check_beside_anothers_older_one() {
+    let mut listening = Listening::started(&[]);
+    let stuck = listening.uia(EventKind::UiaFocus, "stuck");
+    given_rules(&mut listening, 2);
+    assert_eq!(hook_follows(&mut listening), ["uses 2 1"]);
+    listening.process = conhost();
+    let answered = listening.uia(EventKind::UiaFocus, "answered");
+    given_rules(&mut listening, 3);
+    assert_eq!(hook_follows(&mut listening), ["uses 3 1"]);
+
+    let of_stuck = listening.check_rules(CHECK).windows.generation;
+    let of_answered = listening.check_rules(NEXT).windows.generation;
+    assert_eq!([of_stuck, of_answered], [generation(1), generation(2)]);
+    let found = CheckedEvent {
+        rules: of_answered,
+        ..focus_found(&answered, "answered")
+    };
+    listening.checked(NEXT, found);
+    assert_eq!(told_of_rules(&mut listening), ["event 2"]);
+    listening.checked(CHECK, focus_found(&stuck, "stuck"));
+    assert_eq!(told_of_rules(&mut listening), ["event 1", "uses 3 3"]);
 }
 
 /// A check judges by the refusals of the rules its event was heard under too,

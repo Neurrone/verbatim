@@ -4,7 +4,6 @@
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::Arc;
 
 use serde::Serialize;
 
@@ -23,9 +22,7 @@ use verbatim_reader_rules::saved::{NotQuiet, Quiets, Saves};
 use verbatim_reader_rules::shell::{Root, ShellInput, Stop, Unstepped};
 use verbatim_rule_types::RulesGeneration;
 use verbatim_windows_calls::api::others::ProcessCall;
-use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{Asked, At, Call, Replayed, ReplayedSink, Source, WinEventSink};
-use verbatim_windows_calls::blob::Hash;
+use verbatim_windows_calls::api::{Answers, At, Call, Replayed};
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 use verbatim_windows_calls::utf16::Utf16;
@@ -58,7 +55,7 @@ const OPENED: ObjectId = ObjectId {
 };
 
 /// It answers the process calls an outpost makes to hold its program's run.
-impl Source for Program {
+impl Answers for Program {
     fn answer(&mut self, call: &Call) -> Option<Json> {
         let Call::Process(call) = call else {
             panic!("an outpost's root asks of processes alone, not {call:?}")
@@ -75,58 +72,6 @@ impl Source for Program {
             ProcessCall::Integrity { .. } => panic!("an outpost reads no integrity level"),
         };
         Some(answer.unwrap())
-    }
-
-    fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
-        panic!("{call:?}: {error}")
-    }
-
-    fn now(&mut self) -> Option<u64> {
-        panic!("the turn gives the time")
-    }
-
-    fn began(&mut self) -> Option<u64> {
-        panic!("the turn gives the time")
-    }
-
-    fn timer(&mut self, due: u64) -> bool {
-        panic!("no timer, due at {due}");
-    }
-
-    fn due(&mut self, _: Option<u64>) -> bool {
-        false
-    }
-
-    fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
-        None
-    }
-
-    fn hooked(&mut self, _: ObjectId, _: WinEventSink) {
-        panic!("no hook")
-    }
-
-    fn handled(&mut self, _: ObjectId, _: ReplayedSink) {
-        panic!("no handler")
-    }
-
-    fn registering(&mut self, asked: &Asked) -> Option<ObjectId> {
-        panic!("no registration is asked for: {asked:?}");
-    }
-
-    fn handed(&self, route: Route, _: &str) -> Option<std::num::NonZeroU64> {
-        panic!("the turn hands on, not this on {route:?}")
-    }
-
-    fn refused(&mut self) -> bool {
-        panic!("no gate")
-    }
-
-    fn unwritten(&mut self, _: NonZeroU32) -> Option<std::io::Error> {
-        panic!("no write to Core")
-    }
-
-    fn blob(&mut self, call: &Call, _: Hash) -> Option<Arc<[u8]>> {
-        panic!("{call:?}: no blob")
     }
 }
 

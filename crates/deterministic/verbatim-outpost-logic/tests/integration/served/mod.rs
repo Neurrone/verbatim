@@ -225,7 +225,7 @@ pub const fn gave(worker: u64, job: Given) -> Did<FromOutpost> {
 
 /// What an event of `kind` says, as [`UiaEvent::example`] makes it; a terminal's
 /// change.
-fn said(kind: EventKind) -> Said {
+pub fn said(kind: EventKind) -> Said {
     if kind == EventKind::TerminalChanged {
         Said::Terminal
     } else {
@@ -292,6 +292,25 @@ pub fn hang(follow: u64, at: u64, facts: &WindowFacts) -> Did<FromOutpost> {
         follow: request(follow),
         tell: Box::new(ReaderOutpostTell::Hung(tell)),
     })
+}
+
+/// The focus, read by request 1 as the reading worker's first object,
+/// followed as request 20, and 63 events of it told, which with the read's
+/// answer fill Core's window of 64 unstepped messages.
+#[must_use]
+pub fn filled() -> (Served, ReaderRef<UiaNode>) {
+    let mut served = Served::new(0);
+    let node = served.focused(1, kept_by(READING, 0));
+    served.followed(20, &node);
+    let property = EventKind::UiaPropertyChanged;
+    for heard in 1..64 {
+        served.heard(20, property);
+        let release = gave(READING, Given::Release(0, 1));
+        let did = [told(20, property, 0, followed()), release];
+        assert_eq!(served.did(), did, "event {heard}");
+        assert_eq!(served.release(), (vec![], vec!["document"]));
+    }
+    (served, node)
 }
 
 /// An outpost served to a test, which is its Core, its workers and its
@@ -568,14 +587,27 @@ impl Served {
     /// be hung.
     pub fn heard_of(&mut self, follow: u64, kind: EventKind, hung: Option<Box<WindowFacts>>) {
         let about = About {
+            hung,
+            ..self.about(said(kind))
+        };
+        self.heard_about(follow, about);
+    }
+
+    /// What an event of the outpost's program says, `said`, heard now.
+    pub fn about(&self, said: Said) -> About {
+        About {
             trace: verbatim_protocol::peer::fixtures::TRACE,
-            said: said(kind),
+            said,
             process: Pid::of::<40>(),
             program: Some(program(RUN)),
             at: Time(self.now),
-            hung,
+            hung: None,
             cached: Cached::default(),
-        };
+        }
+    }
+
+    /// The event of follow `follow` that says `about`, on its element.
+    pub fn heard_about(&mut self, follow: u64, about: About) {
         let object = Object {
             element: unopened("document"),
             runtime_id: runtime_id(),

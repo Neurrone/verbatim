@@ -1,7 +1,7 @@
 //! The rig fails a test that leaves an effect, a job or an answer untaken.
 
 use verbatim_protocol::peer::EventKind;
-use verbatim_reader_rules::rig::{Given, stepping, unopened};
+use verbatim_reader_rules::rig::Given;
 
 use crate::protocol::rig::Listening;
 use crate::protocol::{Did, KEY, READING, first_event, focused, read, root, token};
@@ -44,12 +44,4 @@ fn a_job_taken_and_never_answered_fails_the_test() {
 #[should_panic(expected = "asks never answered: [SetHooks(")]
 fn an_ask_never_answered_fails_the_test() {
     drop(Listening::new(&[]));
-}
-
-/// An element dropped on its way strays, and fails the step that dropped
-/// it.
-#[test]
-#[should_panic(expected = "unopened elements were dropped on their way")]
-fn an_element_dropped_on_its_way_fails_its_step() {
-    stepping(|| drop(unopened("dropped")));
 }

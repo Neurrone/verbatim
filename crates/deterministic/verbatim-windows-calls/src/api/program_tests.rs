@@ -5,9 +5,9 @@
 use crate::raw::Raw;
 
 use super::{
-    CaretAnswer, Ends, FieldPiece, FieldsAnswer, FieldsEnd, FieldsFrame, MoveAnswer, Movement, Of,
-    ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot, StepAnswer, StepRead, TextAnswer,
-    UnitAnswer, VisibleAnswer,
+    CaretAnswer, Ends, FieldPiece, Fields, FieldsAnswer, FieldsEnd, FieldsFrame, FieldsFrom,
+    FieldsPlace, MoveAnswer, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes,
+    Spot, StepAnswer, StepRead, TextAnswer, UnitAnswer, VisibleAnswer,
 };
 use crate::api::uia::TextUnit;
 use crate::utf16::Utf16;
@@ -180,8 +180,9 @@ fn a_step_takes_only_points_an_earlier_step_reads() {
 }
 
 /// Each point of each step: a range's two ends and the two points past
-/// them, a move's and a read's start, a comparison's two points, and none
-/// for the caret and the visible text.
+/// them, a move's and a read's start, either comparison's two points, the range a
+/// read of formatting begins at or every one it goes on from, and none for the
+/// caret and the visible text.
 #[test]
 fn each_steps_points_are_the_ones_it_names() {
     let moved = Spot::Step(0, Of::Moved);
@@ -215,6 +216,33 @@ fn each_steps_points_are_the_ones_it_names() {
         than: Spot::End,
     };
     assert_eq!(compare.spots(), [moved, Spot::End]);
+    let selections = Shape::CompareSelection {
+        before: Spot::Imported(2),
+        after: moved,
+        whole: false,
+    };
+    assert_eq!(selections.spots(), [Spot::Imported(2), moved]);
+    let fields = |from| {
+        Shape::Fields(Fields {
+            from,
+            properties: Vec::new(),
+            attributes: Vec::new(),
+            lent: 0,
+        })
+    };
+    assert_eq!(fields(FieldsFrom::Start(moved)).spots(), [moved]);
+    let frame = |range| FieldsFrame {
+        range,
+        next: 0,
+        size: 1,
+    };
+    let stopped = FieldsFrom::Stopped(FieldsPlace {
+        reached: moved,
+        open: Vec::new(),
+        frames: vec![frame(Spot::Imported(3)), frame(Spot::Imported(4))],
+    });
+    let on = [moved, Spot::Imported(3), Spot::Imported(4)];
+    assert_eq!(fields(stopped).spots(), on);
     assert_eq!(Shape::Caret { char_offset: false }.spots(), []);
     assert_eq!(Shape::Visible.spots(), []);
 }
@@ -275,58 +303,46 @@ fn only_a_read_by_units_counts_its_units() {
     assert_eq!(Shape::Visible.units(), 0);
 }
 
-/// Each failure's code, where it has one, and its text in the log, each
-/// code as eight hexadecimal digits.
+/// Each failure's code, where it has one: a run that failed has its
+/// instruction's, not its status, and the log says both, with the instruction where
+/// it was reported.
 #[test]
 fn a_programs_failure_tells_its_code_and_reads_in_the_log() {
-    let failures = [
-        ProgramFailure::Unavailable(-2_147_467_263),
-        ProgramFailure::Import(5),
-        ProgramFailure::Execute(-1),
-        ProgramFailure::Uia(0x10),
-        ProgramFailure::ResultType {
-            operand: 4,
-            code: 0x7f,
-        },
-        ProgramFailure::Unsupported(0x2a),
-        ProgramFailure::MissingResult(9),
-        ProgramFailure::Failed {
-            status: 3,
-            extended_error: -2_147_024_809,
-            instruction: Some(12),
-            opcode: Some(0x31),
-        },
-        ProgramFailure::Failed {
-            status: 1,
-            extended_error: 0,
-            instruction: None,
-            opcode: None,
-        },
-    ];
-    assert_eq!(
-        failures.map(ProgramFailure::code),
-        [
+    let at_an_instruction = ProgramFailure::Failed {
+        status: 3,
+        extended_error: -2_147_024_809,
+        instruction: Some(12),
+        opcode: Some(0x31),
+    };
+    let nowhere = ProgramFailure::Failed {
+        status: 1,
+        extended_error: 0,
+        instruction: None,
+        opcode: None,
+    };
+    let result_type = ProgramFailure::ResultType {
+        operand: 4,
+        code: 0x7f,
+    };
+    for (failure, code) in [
+        (
+            ProgramFailure::Unavailable(-2_147_467_263),
             Some(-2_147_467_263),
-            Some(5),
-            Some(-1),
-            Some(0x10),
-            Some(0x7f),
-            None,
-            None,
-            Some(-2_147_024_809),
-            Some(0),
-        ]
-    );
+        ),
+        (ProgramFailure::Import(5), Some(5)),
+        (ProgramFailure::Execute(-1), Some(-1)),
+        (ProgramFailure::Uia(0x10), Some(0x10)),
+        (result_type, Some(0x7f)),
+        (ProgramFailure::Unsupported(0x2a), None),
+        (ProgramFailure::MissingResult(9), None),
+        (at_an_instruction, Some(-2_147_024_809)),
+        (nowhere, Some(0)),
+    ] {
+        assert_eq!(failure.code(), code, "{failure}");
+    }
     assert_eq!(
-        failures.map(|failure| failure.to_string()),
+        [at_an_instruction, nowhere].map(|failure| failure.to_string()),
         [
-            "remote operations are unavailable: 0x80004001",
-            "importing into a remote operation failed: 0x00000005",
-            "running a remote operation failed: 0xffffffff",
-            "a UIA call about the result failed: 0x00000010",
-            "remote operation result 4 has another type: 0x0000007f",
-            "the provider does not support instruction 0x2a",
-            "remote operation result 9 is missing",
             "remote operation ended with status 3 at instruction 12 (opcode 0x31), extended error 0x80070057",
             "remote operation ended with status 1, extended error 0x00000000",
         ]

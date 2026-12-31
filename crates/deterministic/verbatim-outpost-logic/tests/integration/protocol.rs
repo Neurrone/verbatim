@@ -3,8 +3,8 @@
 
 use crate::served::{
     DOCUMENT, Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending,
-    ending_worked, failed, focus, followed, found, gave, hang, idle, kept_by, kept_by_root, key,
-    missing, node_read, pong, read, told,
+    ending_worked, failed, filled, focus, followed, found, gave, hang, idle, kept_by, kept_by_root,
+    key, missing, node_read, pong, read, said, told,
 };
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Backend, WindowHandle};
@@ -16,6 +16,7 @@ use verbatim_protocol::peer::{
     Answer, AppFailure, AppName, CancelReason, Failure, FromOutpost, Outcome as Ending, OutpostAsk,
     OutpostResult, ProcessKey, Program, ReaderRef, UiaNode,
 };
+use verbatim_reader_rules::event::{About, Said};
 use verbatim_reader_rules::execute::Unanswered;
 use verbatim_reader_rules::platform::{CallError, GoneBy};
 use verbatim_reader_rules::rig::Element;
@@ -45,6 +46,31 @@ fn a_caret_events_element_is_kept_in_its_nodes_window() {
     assert_eq!(served.did(), [told(20, caret, 0, element(0))]);
     let ids = [(node.id(), false), (kept_by_root(0), false)];
     assert_eq!(served.outpost.dump().ids, ids);
+}
+
+/// Neither an event whose program had ended as it came, which names no run, nor a
+/// focus, which only the listener hears, is told: each is logged, and its element
+/// released.
+#[test]
+fn an_event_of_an_ended_program_and_a_focus_are_not_told() {
+    let (mut served, _) = following();
+    let ended = About {
+        program: None,
+        ..served.about(said(EventKind::UiaPropertyChanged))
+    };
+    let focus = served.about(Said::Focus);
+    for (about, why) in [
+        (ended, Did::Logged("an event of a program that had ended")),
+        (
+            focus,
+            Did::Defect("a follow heard a focus, which only the listener hears"),
+        ),
+    ] {
+        served.heard_about(20, about);
+        assert_eq!(served.did(), [why, gave(READING, Given::Release(0, 1))]);
+        assert_eq!(served.release(), (vec![], vec!["document"]));
+        assert_eq!(served.did(), []);
+    }
 }
 
 /// A follow registers each element its opening found with the nearest
@@ -263,6 +289,7 @@ fn a_run_keeps_its_rules_when_its_outpost_is_given_others() {
     let Job::Steps(mut run) = taken.job else {
         panic!("not a run");
     };
+    assert_eq!(run.rules(), &std::sync::Arc::new(one_rule()));
     run.answer(StepOutcome::Failed(Failure::Defect));
     served.complete(taken.worker, Outcome::Ran(run.returned()));
     assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
@@ -638,15 +665,8 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
 /// makes room, after that event and before one heard later.
 #[test]
 fn a_barrier_asked_behind_a_waiting_event_is_answered_in_its_place() {
-    let (mut served, node) = following();
-    let (property, changed) = (EventKind::UiaPropertyChanged, EventKind::UiaTextChanged);
-    for heard in 1..64 {
-        served.heard(20, property);
-        let release = gave(READING, Given::Release(0, 1));
-        let did = [told(20, property, 0, followed()), release];
-        assert_eq!(served.did(), did, "event {heard}");
-        assert_eq!(served.release(), (vec![], vec!["document"]));
-    }
+    let (mut served, node) = filled();
+    let changed = EventKind::UiaTextChanged;
     served.heard(20, changed);
     assert_eq!(served.did(), [gave(READING, Given::Release(0, 1))]);
     assert_eq!(served.release(), (vec![], vec!["document"]));

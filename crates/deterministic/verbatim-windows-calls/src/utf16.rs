@@ -256,9 +256,30 @@ mod tests {
 
     #[test]
     fn malformed_bytes_are_refused() {
-        assert_eq!(wtf8_units(&[0xC0, 0x80]), None);
-        assert_eq!(wtf8_units(&[0xE0, 0x41, 0x41]), None);
-        assert_eq!(wtf8_units(&[0xED, 0xA0, 0x80]), Some(vec![0xD800]));
+        let refused: [(&str, &[u8]); 8] = [
+            ("two bytes for one's", &[0xC0, 0x80]),
+            ("no continuation", &[0xE0, 0x41, 0x41]),
+            ("three bytes for two's", &[0xE0, 0x9F, 0xBF]),
+            ("four bytes for three's", &[0xF0, 0x8F, 0xBF, 0xBF]),
+            ("above U+10FFFF", &[0xF4, 0x90, 0x80, 0x80]),
+            ("cut short after one", &[0xC3]),
+            ("cut short after two", &[0x61, 0xE2, 0x82]),
+            ("cut short after three", &[0xF0, 0x9F, 0x98]),
+        ];
+        for (why, bytes) in refused {
+            assert_eq!(wtf8_units(bytes), None, "{why}");
+        }
+        // A lone surrogate, and the least and greatest of three bytes and of four.
+        let taken: [(&[u8], &[u16]); 5] = [
+            (&[0xE0, 0xA0, 0x80], &[0x800]),
+            (&[0xED, 0xA0, 0x80], &[0xD800]),
+            (&[0xEF, 0xBF, 0xBF], &[0xFFFF]),
+            (&[0xF0, 0x90, 0x80, 0x80], &[0xD800, 0xDC00]),
+            (&[0xF4, 0x8F, 0xBF, 0xBF], &[0xDBFF, 0xDFFF]),
+        ];
+        for (bytes, units) in taken {
+            assert_eq!(wtf8_units(bytes).as_deref(), Some(units), "{bytes:X?}");
+        }
     }
 
     /// A string held as a value is read as its units; JSON whose string's

@@ -1,23 +1,26 @@
 //! What an event is told as: its window, its process and its element.
 
+use std::collections::BTreeSet;
+
 use verbatim_listener_logic::Input;
 use verbatim_model::Pid;
 use verbatim_model::objects::objid;
+use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::batch::{BatchStep, Missing, Op, Read, ReadSet, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
     AppName, EventKind, FromListener, Id, Keeper, ListenerTell, Outcome, ProcessKey, ProcessRun,
-    Program, ReaderRef, ToListener, WinEvent,
+    Program, ReaderRef, ReaderTold, ToListener, WinEvent,
 };
-use verbatim_reader_rules::event::CheckedEvent;
-use verbatim_reader_rules::rig::Given;
+use verbatim_reader_rules::event::{CheckedElement, CheckedEvent};
+use verbatim_reader_rules::rig::{Given, unopened};
 use verbatim_rule_types::RulesGeneration;
 
 use crate::protocol::rig::{Listening, conhost, running};
 use crate::protocol::{
-    CHECK, Did, HOST, KEY, NEXT, NOTEPAD, PROCESS, READING, RUN, TERMINAL, ended, event,
-    first_event, focus_found, focus_told, focused, idle, named, none_kept, process, read, read_by,
-    results, root, token,
+    CHECK, Did, Expected, HOST, KEY, NEXT, NOTEPAD, PROCESS, READING, RUN, TERMINAL, edit_facts,
+    ended, event, first_event, focus_found, focus_told, focused, idle, named, none_kept, process,
+    read, read_by, results, root, runtime_id, token,
 };
 
 /// Every `WinEvent` the hook keeps is told as it heard it, with no read of
@@ -85,6 +88,84 @@ fn an_element_in_an_ignored_processs_window_is_released() {
     listening.check(CHECK, (&about, "focus"), &[], &[]);
     listening.checked(CHECK, focus_found(&about, "focus"));
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Release(0, 1))]);
+    listening.release(CHECK, (0, 1));
+    assert_eq!(listening.did(), []);
+}
+
+/// An ignored process that owns an event's window is not told with an event that
+/// is, where its top-level window is another's.
+#[test]
+fn an_ignored_owner_is_not_told_with_an_event_that_is() {
+    let mut listening = Listening::started(&[PROCESS]);
+    listening.process = conhost();
+    let about = listening.uia(EventKind::UiaFocus, "focus");
+    assert_eq!(listening.did(), first_event(HOST));
+    listening.check(CHECK, (&about, "focus"), &[], &[]);
+    let window = || {
+        let mut facts = edit_facts();
+        facts.root.process = ServingProcess::Process(HOST.pid());
+        Ok(Some(facts))
+    };
+    let found = CheckedEvent {
+        window: window(),
+        ..focus_found(&about, "focus")
+    };
+    // The window's owner is among the programs it found.
+    assert_eq!(found.programs, BTreeSet::from([named(KEY)]));
+    listening.checked(CHECK, found);
+    let told = Expected {
+        window: window(),
+        ..focus_told(&about, HOST, 0, none_kept())
+    };
+    assert_eq!(listening.did(), [event(told)]);
+}
+
+/// A hung window is not told where its top-level window is an ignored process's,
+/// whichever process the event came from.
+#[test]
+fn a_hung_window_of_an_ignored_process_is_not_told() {
+    for (ignored, told) in [(vec![], Some(HOST)), (vec![PROCESS], None)] {
+        let mut listening = Listening::started(&ignored);
+        listening.process = conhost();
+        listening.hung(told, Some(HOST));
+    }
+}
+
+/// An event a rule refused is not told, and its element is released by the worker
+/// that checked it.
+#[test]
+fn an_event_a_rule_refused_is_not_told() {
+    let mut listening = Listening::started(&[]);
+    let about = listening.uia(EventKind::UiaFocus, "focus");
+    assert_eq!(listening.did(), first_event(KEY));
+    listening.check(CHECK, (&about, "focus"), &[], &[]);
+    let found = CheckedEvent {
+        element: CheckedElement::Refused(unopened("focus")),
+        ..focus_found(&about, "focus")
+    };
+    listening.checked(CHECK, found);
+    assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Release(0, 1))]);
+    listening.release(CHECK, (0, 1));
+    assert_eq!(listening.did(), []);
+}
+
+/// A progress bar's change is told with its runtime id alone, as it is spoken from
+/// what came with it: its element, though found in a window, is released.
+#[test]
+fn a_progress_bars_element_is_not_kept() {
+    let mut listening = Listening::started(&[]);
+    let about = listening.uia(EventKind::UiaProgress, "bar");
+    assert_eq!(listening.did(), first_event(KEY));
+    listening.check(CHECK, (&about, "bar"), &[], &[]);
+    listening.checked(CHECK, focus_found(&about, "bar"));
+    let told = Expected {
+        element: ReaderTold::Followed {
+            runtime_id: runtime_id(),
+        },
+        ..focus_told(&about, KEY, 0, none_kept())
+    };
+    let release = Did::Gave(CHECK, Given::Release(0, 1));
+    assert_eq!(listening.did(), [event(told), release]);
     listening.release(CHECK, (0, 1));
     assert_eq!(listening.did(), []);
 }

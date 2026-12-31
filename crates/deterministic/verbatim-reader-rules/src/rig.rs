@@ -491,3 +491,23 @@ pub fn attributes_of(formats: FormatSet) -> Vec<UiaAttributeId> {
 pub fn header_cache() -> Vec<UiaPropertyId> {
     header_text::header_cache()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Element, stepping, unopened};
+
+    /// An element dropped on its way strays, and fails the step that dropped it.
+    #[test]
+    #[should_panic(expected = "unopened elements were dropped on their way")]
+    fn an_element_dropped_on_its_way_fails_its_step() {
+        stepping(|| drop(unopened("dropped")));
+    }
+
+    /// An element's reference let go of on the root's thread fails the step that let
+    /// go of it: its release can wait for its application.
+    #[test]
+    #[should_panic(expected = "elements were released on the main thread")]
+    fn an_element_released_by_a_step_fails_it() {
+        stepping(|| drop(Element::new("released")));
+    }
+}

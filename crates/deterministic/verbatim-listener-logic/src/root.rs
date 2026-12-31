@@ -199,7 +199,7 @@ mod tests {
     use verbatim_windows_calls::api::At;
 
     use super::ListenerRoot;
-    use crate::{ListenedApp, Workers};
+    use crate::{ListenedApp, Listener, Workers};
 
     type Listening = ListenerRoot<String>;
 
@@ -257,7 +257,8 @@ mod tests {
     /// once those are set; its first `Barrier` waits for both.
     #[test]
     fn it_listens_only_once_it_has_its_rules() {
-        let mut root = Listening::new(BTreeSet::new());
+        let ignored = || BTreeSet::from([Pid::of::<77>()]);
+        let mut root = Listening::new(ignored());
         assert_eq!(text(&root.start()), "[]");
         for early in [ask(1, ListenerAsk::Ping), ask(1, ListenerAsk::Barrier)] {
             let refused = root.message(&early, &mut At(NOW.0).turn());
@@ -270,6 +271,10 @@ mod tests {
         let begun = text(&root.message(&first_rules(), &mut At(NOW.0).turn()));
         assert!(begun.contains("Own(SetHooks(HookRefusals"), "{begun}");
         assert!(!begun.contains("RegisterDesktop"), "{begun}");
+        // All its listener does at its start, its first worker's among it.
+        let (_, starts) = Listener::<String>::new(ignored(), rules());
+        assert_eq!(begun, format!("Ok({})", text(&starts)));
+        assert_eq!(root.next_due(), None);
         // Any that come later are its from then on, before its hooks are set too, and
         // its hook thread is sent their refusals.
         let again = text(&root.message(&rules_of(2), &mut At(NOW.0).turn()));

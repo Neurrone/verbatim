@@ -3,33 +3,15 @@
 //! test is its Core and its workers.
 
 use crate::served::{
-    Did, Given, READING, Served, answered, chunks, element, focus, followed, found, gave, kept_by,
+    Did, Given, READING, Served, answered, chunks, element, filled, focus, found, gave, kept_by,
     kept_by_root, line, node_read, told,
 };
 use verbatim_model::TextUnit;
+use verbatim_protocol::peer::CancelReason;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Earlier, Op, Point, ReadText, StepOutcome, StepPlace, Subject,
 };
-use verbatim_protocol::peer::{CancelReason, ReaderRef, UiaNode};
-
-/// The focus, read by request 1 as the reading worker's first object,
-/// followed as request 20, and 63 events of it told, which with the read's
-/// answer fill Core's window of 64 unstepped messages.
-fn filled() -> (Served, ReaderRef<UiaNode>) {
-    let mut served = Served::new(0);
-    let node = served.focused(1, kept_by(READING, 0));
-    served.followed(20, &node);
-    let property = EventKind::UiaPropertyChanged;
-    for heard in 1..64 {
-        served.heard(20, property);
-        let release = gave(READING, Given::Release(0, 1));
-        let did = [told(20, property, 0, followed()), release];
-        assert_eq!(served.did(), did, "event {heard}");
-        assert_eq!(served.release(), (vec![], vec!["document"]));
-    }
-    (served, node)
-}
 
 /// An answer gives Core the ids it names, each kept by the worker that
 /// read it: here the node and where its line starts.
