@@ -4,6 +4,7 @@
 # holds the search for the letters alone since the profile's suggestions are off.
 # As Backspace shortens the text, Edge refuses to compare the selection held with
 # the one now.
+local-only on GitHub's runner the taskbar at times gives none of its controls the focus as Edge is minimized, which the fixture waits for before it brings Edge back
 fixture web-page browser=edge page=words-and-links.html focus=Measured lines
 
 body

@@ -768,7 +768,7 @@ jobs:
               core.setFailed(`no artifact for: ${failed.join(', ')}`);
             }
 
-  # The scenarios that open an application, today VLC or Edge
+  # The scenarios that open an application, today VLC; Edge's are local-only
   # (books/dev/src/how-to/e2e.md): apart from the e2e job, which waits for
   # nothing here and whose build this runs, so it starts once that job has
   # ended, passed or failed. A run started by hand has no such job: the e2e

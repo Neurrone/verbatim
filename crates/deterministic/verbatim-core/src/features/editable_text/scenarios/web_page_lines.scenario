@@ -1,5 +1,6 @@
 # The caret in a web page's editable text in Edge: a line, words of it, a line
 # with a link, and the arrow keys through the link and out of it.
+local-only on GitHub's runner the taskbar at times gives none of its controls the focus as Edge is minimized, which the fixture waits for before it brings Edge back
 fixture web-page browser=edge page=words-and-links.html focus=Measured lines
 
 body
