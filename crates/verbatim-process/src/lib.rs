@@ -96,6 +96,8 @@ pub mod scheduling;
 pub mod session;
 pub mod signal;
 pub mod start_fault;
+#[cfg(test)]
+mod testing;
 pub mod transport;
 
 use std::ffi::OsString;

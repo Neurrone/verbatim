@@ -68,13 +68,26 @@ fn held(snapshots: bool) -> Held {
     (capture, reached, go)
 }
 
+/// A link of a child that asked for nothing.
+fn link() -> CrashLink {
+    CrashLink::new().expect("a link")
+}
+
+/// A new target watched through `link` by `capture`, and a handle of it.
+fn watched(
+    link: CrashLink,
+    capture: impl FnOnce(&ProcessHandle, u32) -> Result<Snapshot, u32> + Send + 'static,
+) -> (CrashWatch, ProcessHandle) {
+    let (child, process) = target();
+    let watch = CrashWatch::start(link, child, capture).expect("a watch");
+    (watch, process)
+}
+
 /// What is coming of a hung child whose capture does not return until the
 /// sender is dropped.
 pub(in crate::crash) fn stuck() -> (Coming, Sender<()>) {
-    let (child, _process) = target();
     let (capture, reached, go) = held(false);
-    let watch = CrashWatch::start(CrashLink::new().expect("a link"), child, capture);
-    let watch = watch.expect("a watch");
+    let (watch, _process) = watched(link(), capture);
     watch.end_hung().expect("the end begins");
     reached.recv_timeout(BOUND).expect("the capture begins");
     (watch.close().expect("Core asked"), go)
@@ -124,10 +137,8 @@ fn code(process: &ProcessHandle) -> u32 {
 /// comes within its limit, nor whoever takes the snapshot.
 #[test]
 fn a_stuck_capture_holds_up_neither_the_childs_end_nor_the_dump() {
-    let (child, process) = target();
     let (capture, reached, go) = held(false);
-    let watch = CrashWatch::start(CrashLink::new().expect("a link"), child, capture);
-    let watch = watch.expect("a watch");
+    let (watch, process) = watched(link(), capture);
     let began = Instant::now();
     watch.end_hung().expect("the end begins");
     reached.recv_timeout(BOUND).expect("the capture begins");
@@ -146,10 +157,8 @@ fn a_stuck_capture_holds_up_neither_the_childs_end_nor_the_dump() {
 /// nothing.
 #[test]
 fn a_hung_child_that_ends_during_its_snapshot_leaves_it() {
-    let (child, process) = target();
     let (capture, reached, go) = held(true);
-    let watch = CrashWatch::start(CrashLink::new().expect("a link"), child, capture);
-    let watch = watch.expect("a watch");
+    let (watch, process) = watched(link(), capture);
     let child = Arc::clone(&watch.child);
     child.link.asked().set().expect("asked");
     reached.recv_timeout(BOUND).expect("the snapshot is taken");
@@ -170,11 +179,10 @@ fn a_hung_child_that_ends_during_its_snapshot_leaves_it() {
 #[test]
 fn an_ask_taken_back_is_still_an_ask_and_holds_no_one() {
     for dropped in [true, false] {
-        let (child, process) = target();
         let (capture, reached, go) = held(false);
-        let link = CrashLink::new().expect("a link");
+        let link = link();
         link.asked().set().expect("asked");
-        let watch = CrashWatch::start(link, child, capture).expect("a watch");
+        let (watch, process) = watched(link, capture);
         reached.recv_timeout(BOUND).expect("the capture begins");
         watch.child.link.asked().reset().expect("taken back");
         process.terminate(0).expect("it ends");
@@ -193,10 +201,8 @@ fn an_ask_taken_back_is_still_an_ask_and_holds_no_one() {
 /// coming, and its later ask is not answered.
 #[test]
 fn a_watch_closed_before_an_ask_answers_none() {
-    let (child, process) = target();
     let (capture, reached, _go) = held(false);
-    let watch = CrashWatch::start(CrashLink::new().expect("a link"), child, capture);
-    let watch = watch.expect("a watch");
+    let (watch, process) = watched(link(), capture);
     let child = Arc::clone(&watch.child);
     assert!(watch.close().is_none());
     child.link.asked().set().expect("asked");
@@ -214,16 +220,15 @@ fn a_watch_closed_before_an_ask_answers_none() {
 fn a_drop_frees_no_snapshot() {
     use crate::guardian::job::Access;
     for closed in [false, true] {
-        let (child, process) = target();
         let (cloned, clone) = channel();
         let capture = move |process: &ProcessHandle, pid: u32| {
             let snapshot = Snapshot::capture(process, pid, unrecorded())?;
             let _ = cloned.send(snapshot.clone_pid()?);
             Ok(snapshot)
         };
-        let link = CrashLink::new().expect("a link");
+        let link = link();
         link.asked().set().expect("asked");
-        let watch = CrashWatch::start(link, child, capture).expect("a watch");
+        let (watch, process) = watched(link, capture);
         let clone = clone.recv_timeout(BOUND).expect("a snapshot");
         let clone = ProcessHandle::open(clone, Access::Watch).expect("the clone opens");
         // Set once the snapshot was sent.
@@ -243,11 +248,10 @@ fn a_drop_frees_no_snapshot() {
 /// record it wrote; and one that asks and stays is ended.
 #[test]
 fn a_child_that_asked_before_its_watch_is_snapshotted_and_ended_if_it_stays() {
-    let (child, process) = target();
-    let link = CrashLink::new().expect("a link");
+    let link = link();
     link.page().write(7, CrashReason::Panicked);
     link.asked().set().expect("asked");
-    let watch = CrashWatch::start(link, child, unwritten).expect("a watch");
+    let (watch, process) = watched(link, unwritten);
     assert_eq!(code(&process), ENDED_BY_CORE);
     let coming = watch.close().expect("it asked");
     assert_eq!(coming.asked(), Asked::Crashed);
@@ -259,11 +263,10 @@ fn a_child_that_asked_before_its_watch_is_snapshotted_and_ended_if_it_stays() {
 /// record.
 #[test]
 fn a_child_that_wrote_a_bad_record_is_snapshotted_without_it() {
-    let (child, process) = target();
-    let link = CrashLink::new().expect("a link");
+    let link = link();
     link.page().write(0, CrashReason::Panicked);
     link.asked().set().expect("asked");
-    let watch = CrashWatch::start(link, child, unwritten).expect("a watch");
+    let (watch, process) = watched(link, unwritten);
     let coming = watch.close().expect("it asked");
     let asked = coming.asked();
     let (_snapshot, record) = coming.resolve().expect("the snapshot");

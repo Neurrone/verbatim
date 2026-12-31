@@ -21,10 +21,11 @@ use windows::Win32::System::Threading::{THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY
 
 use super::*;
 use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot, Stacks};
-use crate::guardian::job::{Access, GenerationJob, ProcessHandle};
+use crate::guardian::job::{Access, ProcessHandle};
 use crate::recording::dump::{Destination, Kind, Named, ToCopy};
 use crate::recording::trace::Traced;
 use crate::scheduling::{ThreadPriority, own_priority, prioritize_current_thread};
+use crate::testing::Target;
 
 /// How long a test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);
@@ -32,35 +33,13 @@ const BOUND: Duration = Duration::from_secs(10);
 /// The generation the tests' Core is of.
 const GENERATION: NonZeroU32 = NonZeroU32::MIN;
 
-/// A process standing for a Core, which runs until its job is dropped.
-struct Target {
-    _job: GenerationJob,
-    process: ProcessHandle,
-    pid: NonZeroU32,
-}
-
 impl Target {
-    fn start() -> Self {
-        let job = GenerationJob::create().expect("a job");
-        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
-        let exe = Path::new(&system).join("System32").join("PING.EXE");
-        let (process, pid) = job
-            .start(&exe, "-n 120 127.0.0.1".as_ref(), &[])
-            .expect("started");
-        Self {
-            _job: job,
-            process,
-            pid: NonZeroU32::new(pid).expect("a process id"),
-        }
-    }
-
     /// Its minidump, as of a crash that left `record`.
     fn minidump(&self, record: Option<CrashRecord>) -> Minidump {
         Minidump {
             name: CrashDump::new(DumpedProcess::core(self.pid, GENERATION), DumpReason::Crash),
             stacks: Stacks::Taken {
-                snapshot: Snapshot::capture(&self.process, self.pid.get(), unrecorded())
-                    .expect("the snapshot"),
+                snapshot: self.snapshot(),
                 record,
             },
         }

@@ -406,21 +406,14 @@ pub(super) fn created_of(process: &impl AsRawHandle) -> io::Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
-    use crate::guardian::job::GenerationJob;
+    use crate::testing::Target;
 
     /// A process this test's process started is among its children,
     /// watched, and its exit is seen through the handle `children` gives.
     #[test]
     fn a_started_process_is_listed_among_its_parents_children() {
-        let job = GenerationJob::create().expect("a job");
-        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
-        let exe = Path::new(&system).join("System32").join("PING.EXE");
-        let (_process, pid) = job
-            .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
-            .expect("started");
+        let Target { job, pid, .. } = Target::start();
         let own = ProcessHandle::own().expect("this process");
         let children = children(&own).expect("the children");
         let watched = children
@@ -429,7 +422,7 @@ mod tests {
                 Child::Watched {
                     pid: listed,
                     process,
-                } if *listed == pid => Some(process),
+                } if *listed == pid.get() => Some(process),
                 Child::Watched { .. } | Child::Unopened { .. } => None,
             })
             .unwrap_or_else(|| panic!("{children:?} lacks {pid}"));

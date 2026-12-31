@@ -356,6 +356,7 @@ mod tests {
 
     use super::*;
     use crate::ExitRead;
+    use crate::testing::{Target, only_runs};
 
     /// A list that filled its room is read again with more; one that did
     /// not is whole, though the job counts more than it lists.
@@ -370,17 +371,12 @@ mod tests {
     /// `IsProcessInJob` and by the job's list, and the job's end ends it.
     #[test]
     fn a_started_process_is_in_its_generation_job() {
-        let job = GenerationJob::create().expect("a job");
-        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
-        let exe = Path::new(&system).join("System32").join("PING.EXE");
-        let (process, pid) = job
-            .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
-            .expect("started");
+        let Target { job, process, pid } = Target::start();
         assert!(matches!(job.holds(&process), InJob::Yes));
         let JobList::Read(pids) = job.processes() else {
             panic!("the list could not be read");
         };
-        assert!(pids.contains(&pid), "{pids:?} lacks {pid}");
+        assert!(pids.contains(&pid.get()), "{pids:?} lacks {pid}");
         job.terminate(77).expect("ended");
         // SAFETY: the process handle this test holds, waited on for its
         // exit.
@@ -398,9 +394,7 @@ mod tests {
         let memory = verbatim_recording::memory::Memory::start(log).expect("a log");
         let generation = NonZeroU32::new(3).expect("not 0");
         let job = GenerationJob::recorded(generation, memory.recorder).expect("a job");
-        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
-        let exe = Path::new(&system).join("System32").join("PING.EXE");
-        let arguments = "-n 30 127.0.0.1".as_ref();
+        let (exe, arguments) = only_runs();
         let (process, pid) = job.start(&exe, arguments, &[]).expect("started");
         assert!(matches!(job.processes(), JobList::Read(_)));
         let opened = job.open(pid).expect("opened");

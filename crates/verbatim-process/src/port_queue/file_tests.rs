@@ -10,20 +10,11 @@ use std::time::Duration;
 
 use super::{FIRST_GIVEN_KEY, ITEM_KEY, PortQueue, Received, port_queue};
 use crate::overlapped::{Completion, End, Flow, Port, Wakes as _, pipe};
-use crate::transport::{EVENT_PIPE_BUFFER, PortReader, Reading, Took, put_frame};
+use crate::testing::framed;
+use crate::transport::{EVENT_PIPE_BUFFER, PortReader, Reading, Took};
 
 /// How long a test waits for what is already on its way.
 const BOUND: Duration = Duration::from_secs(10);
-
-fn framed(body: &[u8]) -> Vec<u8> {
-    let mut buffer = Vec::new();
-    put_frame(&mut buffer, |buffer| {
-        buffer.extend_from_slice(body);
-        Ok(())
-    })
-    .expect("framed");
-    buffer
-}
 
 /// A reader on a new pipe whose file is `queue`'s, nothing read yet, and the
 /// pipe's writing end.

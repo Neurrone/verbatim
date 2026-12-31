@@ -9,16 +9,7 @@ use super::frame::MAX_HEADER_BYTES;
 use super::*;
 use crate::event::Event;
 use crate::overlapped::{Completions, End, Flow, Port, pipe};
-
-fn framed(body: &[u8]) -> Vec<u8> {
-    let mut buffer = Vec::new();
-    put_frame(&mut buffer, |buffer| {
-        buffer.extend_from_slice(body);
-        Ok(())
-    })
-    .expect("framed");
-    buffer
-}
+use crate::testing::framed;
 
 fn framed_with_raw(body: &[u8], raw: &[u8]) -> Vec<u8> {
     let mut buffer = Vec::new();

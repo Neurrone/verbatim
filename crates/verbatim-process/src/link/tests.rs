@@ -12,6 +12,7 @@ use super::read_set::Pipe;
 use super::*;
 use crate::overlapped::{End, Flow, Wakes as _, pipe};
 use crate::port_queue;
+use crate::testing::framed;
 use crate::transport::{BlockingReader, BlockingWriter, read_frame};
 use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc;
@@ -85,14 +86,12 @@ fn body(index: usize, length: usize) -> Vec<u8> {
         .collect()
 }
 
-fn framed(body: &[u8]) -> Vec<u8> {
-    let mut frame = Vec::new();
-    put_frame(&mut frame, |buffer| {
-        buffer.extend_from_slice(body);
-        Ok(())
-    })
-    .expect("framed");
-    frame
+/// A writer, the port its completions come by and its pipe's other end.
+fn writer() -> (RootPort<()>, PipeWriter, OwnedHandle) {
+    let mut port = RootPort::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    (port, writer, theirs)
 }
 
 /// Reads every frame's body from `theirs` until the pipe ends.
@@ -122,9 +121,7 @@ fn finish(port: &mut RootPort<()>, writer: &mut PipeWriter) -> io::Result<()> {
 
 #[test]
 fn every_frame_is_read_whole_and_in_order_and_the_end_only_after_the_last() {
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    let (mut port, mut writer, theirs) = writer();
     let reading = read_all(theirs);
     // Bodies from a few bytes to many times the pipe's buffer, so writes
     // pend and frames queue behind them.
@@ -154,9 +151,7 @@ fn every_frame_is_read_whole_and_in_order_and_the_end_only_after_the_last() {
 
 #[test]
 fn a_write_that_fails_at_once_is_the_end() {
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    let (_port, mut writer, theirs) = writer();
     drop(theirs);
     assert!(matches!(
         writer.send(framed(b"one")),
@@ -169,9 +164,7 @@ fn a_write_that_fails_at_once_is_the_end() {
 
 #[test]
 fn a_write_that_fails_in_flight_is_the_end() {
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    let (mut port, mut writer, theirs) = writer();
     writer.send(framed(&body(0, 200_000))).expect("sent");
     writer.send(framed(b"after")).expect("queued");
     assert_eq!(writer.state(), WriterState::InFlight);
@@ -235,9 +228,7 @@ fn a_failed_write_ends_the_pipe_for_a_reader_still_reading() {
 
 #[test]
 fn an_idle_writer_closes_at_once_and_its_reader_sees_the_end() {
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    let (mut port, mut writer, theirs) = writer();
     let reading = read_all(theirs);
     writer.send(framed(b"only")).expect("sent");
     finish(&mut port, &mut writer).expect("written");
@@ -486,6 +477,7 @@ fn write(writer: &mut BlockingWriter, bytes: &[u8]) {
 #[test]
 fn each_frame_read_is_received_at_its_place() {
     use verbatim_recording::ids::{Dir, LogId, PipeId, ReaderRole};
+    use verbatim_recording::line::Kind;
     use verbatim_recording::memory::Memory;
     use verbatim_recording::recorder::Stamp;
     let one = NonZeroU32::MIN;
@@ -495,92 +487,67 @@ fn each_frame_read_is_received_at_its_place() {
     })
     .expect("a log in memory");
     let mut end = CoreEnd::recorded(memory.recorder);
-    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-    let peer = thread::spawn(move || -> io::Result<()> {
-        let mut writer = BlockingWriter::new(theirs)?;
-        std::io::Write::write_all(&mut writer, &encode(&Note(1))?)?;
-        std::io::Write::write_all(&mut writer, &framed(b"\"not a note\""))?;
-        std::io::Write::write_all(&mut writer, &encode(&Note(2))?)?;
-        Ok(())
-    });
     let peer_one = generation(5);
-    let child = LogId::Reader {
-        role: ReaderRole::Outpost,
-        pid: one,
-        generation: one,
-        peer: NonZeroU64::MIN,
-    };
-    let places = Places::new(PipeId {
-        child,
+    let pipe = PipeId {
+        child: LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: one,
+            generation: one,
+            peer: NonZeroU64::MIN,
+        },
         dir: Dir::ToCore,
-    });
-    end.control(ReadControl::Open(
-        peer_one,
-        ours,
-        decode::<Note>,
-        Some(places),
-    ));
+    };
+    let mut peer = end.open_at(peer_one, decode::<Note>, Some(Places::new(pipe)));
+    write(&mut peer, &encode(&Note(1)).expect("encoded"));
+    write(&mut peer, &framed(b"\"not a note\""));
+    write(&mut peer, &encode(&Note(2)).expect("encoded"));
+    drop(peer);
     let arrived = end.until_ended(peer_one);
-    peer.join().expect("the peer ends").expect("written");
     let stamps: Vec<_> = arrived
         .iter()
         .filter_map(|arrived| match arrived {
             Arrived::Message(_, message) => Some(message.stamp()),
-            Arrived::Undecoded(_) | Arrived::Ended(_) => None,
+            Arrived::Undecoded(frame) => Some(frame.stamp()),
+            Arrived::Ended(_) => None,
         })
         .collect();
-    let received: Vec<_> = memory
-        .log()
-        .expect("loads")
+    let log = memory.log().expect("loads");
+    let received: Vec<_> = log
         .lines
         .iter()
-        .filter(|numbered| numbered.line.kind.name() == "receive")
-        .map(|numbered| Stamp::Line(numbered.n))
+        .filter_map(|numbered| match &numbered.line.kind {
+            Kind::Receive(receive) => Some((Stamp::Line(numbered.n), receive)),
+            _ => None,
+        })
         .collect();
-    assert_eq!(stamps, [received[0], received[2]]);
-    let pipe = r#"{"child":"outpost-1-1-1","dir":"to_core"}"#;
+    let lines: Vec<_> = received.iter().map(|(stamp, _)| *stamp).collect();
+    assert_eq!(stamps, lines);
+    let places = received
+        .iter()
+        .map(|(_, receive)| (receive.at.pipe, receive.at.place.get()));
     assert_eq!(
-        memory.written().expect("read back"),
-        [
-            (
-                "receive",
-                format!(r#"{{"at":{{"pipe":{pipe},"place":1}},"item":1}}"#)
-            ),
-            (
-                "receive",
-                format!(
-                    r#"{{"at":{{"pipe":{pipe},"place":2}},"item":{{"generation":5,"undecoded":"\"not a note\""}}}}"#
-                )
-            ),
-            (
-                "receive",
-                format!(r#"{{"at":{{"pipe":{pipe},"place":3}},"item":2}}"#)
-            ),
-            // The pipe's end, stamped for Core's take.
-            (
-                "send",
-                r#"{"hand":{"route":"core_inbox","item":5}}"#.to_owned()
-            ),
-        ]
+        places.collect::<Vec<_>>(),
+        [(pipe, 1), (pipe, 2), (pipe, 3)]
+    );
+    // The undecoded frame is kept as text.
+    let undecoded = received[1].1.item.text();
+    assert!(
+        undecoded.contains(r#""undecoded":"\"not a note\"""#),
+        "{undecoded}"
     );
 }
 
 #[test]
 fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
     let mut end = CoreEnd::new();
-    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-    let peer = thread::spawn(move || -> io::Result<()> {
-        let mut writer = BlockingWriter::new(theirs)?;
-        std::io::Write::write_all(&mut writer, &encode(&Note(1))?)?;
-        std::io::Write::write_all(&mut writer, &framed(b"not a note"))?;
-        std::io::Write::write_all(&mut writer, &encode(&Note(2))?)?;
-        Ok(())
-    });
     let peer_one = generation(5);
-    end.control(ReadControl::Open(peer_one, ours, decode::<Note>, None));
+    let mut peer = end.open(peer_one, decode::<Note>);
     assert!(end.set.holds(peer_one));
+    write(&mut peer, &encode(&Note(1)).expect("encoded"));
+    write(&mut peer, &framed(b"not a note"));
+    write(&mut peer, &encode(&Note(2)).expect("encoded"));
+    drop(peer);
     let arrived = end.until_ended(peer_one);
-    peer.join().expect("the peer ends").expect("written");
     assert_eq!(
         arrived,
         [
@@ -643,19 +610,12 @@ fn each_pipe_decodes_its_frames_as_its_own_pairs() {
 #[test]
 fn a_frame_cut_by_the_pipes_end_is_the_end() {
     let mut end = CoreEnd::new();
-    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
     let mut cut = encode(&Note(3)).expect("encoded");
     cut.truncate(cut.len() - 2);
     let mut whole = encode(&Note(1)).expect("encoded");
     whole.extend(cut);
-    thread::spawn(move || -> io::Result<()> {
-        std::io::Write::write_all(&mut BlockingWriter::new(theirs)?, &whole)
-    })
-    .join()
-    .expect("the peer ends")
-    .expect("written");
     let peer_one = generation(6);
-    end.control(ReadControl::Open(peer_one, ours, decode::<Note>, None));
+    write(&mut end.open(peer_one, decode::<Note>), &whole);
     assert_eq!(
         end.until_ended(peer_one),
         [
@@ -668,9 +628,8 @@ fn a_frame_cut_by_the_pipes_end_is_the_end() {
 #[test]
 fn close_cancels_the_read_in_flight_and_the_set_no_longer_holds_the_pipe() {
     let mut end = CoreEnd::new();
-    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
     let peer_one = generation(7);
-    end.control(ReadControl::Open(peer_one, ours, decode::<Note>, None));
+    let mut writer = end.open(peer_one, decode::<Note>);
     // The posted wake starts the read, which waits: the peer has written
     // nothing.
     end.turn();
@@ -690,7 +649,6 @@ fn close_cancels_the_read_in_flight_and_the_set_no_longer_holds_the_pipe() {
     assert!(end.set.pipes.is_empty());
     // What the peer writes now reaches nobody, and no end is sent for a
     // pipe Core closed.
-    let mut writer = BlockingWriter::new(theirs).expect("a writer");
     assert!(std::io::Write::write_all(&mut writer, &encode(&Note(9)).expect("encoded")).is_err());
     assert_eq!(end.arrived(), []);
 }
@@ -711,9 +669,7 @@ fn a_pipes_end_cores_port_refuses_ends_the_reading_thread() {
     }
 
     let mut end = CoreEnd::<Unshared>::new();
-    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
-    end.control(ReadControl::Open(generation(1), ours, decode, None));
-    drop(theirs);
+    drop(end.open(generation(1), decode));
     let refused = port_queue::refused::<Read<Unshared>>(1);
     let Woke::Io(completion) = end.io.wait(Some(BOUND)).expect("waited") else {
         panic!("the pipe's first wake or end");
@@ -732,10 +688,9 @@ fn a_pipes_end_cores_port_refuses_ends_the_reading_thread() {
 #[test]
 fn a_dropped_port_is_core_gone() {
     let mut end = CoreEnd::<Note>::new();
-    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
-    end.control(ReadControl::Open(generation(1), ours, decode, None));
+    let peer = end.open(generation(1), decode);
     end.turn();
-    drop(theirs);
+    drop(peer);
     end.core = RootPort::new().expect("another port");
     let Woke::Io(completion) = end.io.wait(Some(BOUND)).expect("waited") else {
         panic!("the pipe's end");
@@ -778,9 +733,7 @@ fn a_completion_with_no_write_in_flight_is_refused_and_the_writer_goes_on() {
 /// none once they are written.
 #[test]
 fn a_writer_counts_the_frames_behind_its_write_in_flight() {
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
+    let (mut port, mut writer, theirs) = writer();
     assert_eq!(writer.queued(), 0);
     writer.send(framed(&body(0, 200_000))).expect("sent");
     assert_eq!(writer.queued(), 0, "the first frame is in flight");
