@@ -31,7 +31,7 @@ fn unread(number: u64, error: &serde_json::Error) -> String {
 /// Each way in which what `process` said is not whole: an utterance that never
 /// ended though one said later was heard; a key's
 /// cut or pause that speech never took ([`cuts::lost`]); an event's sound
-/// neither played nor said not to be ([`unplayed`]); and each line read for these
+/// neither played nor said not to be, or played and never reported ([`unplayed`]); and each line read for these
 /// whose content is not what it names. What was handed on before the
 /// log's first line is unknown, and passed over.
 pub(crate) fn unlike(process: &Process) -> Vec<String> {
@@ -106,8 +106,9 @@ fn neighbours(process: &Process) -> impl Iterator<Item = [(u64, &Line); 2]> {
 
 /// Each event's sound that Core's thread did not give the mixer as soon as it had
 /// written its line: the thread's next line says that it was played, or else an
-/// [`UNPLAYED`] one, which speech's thread writes, says why it was not. And each of
-/// these lines whose content is not what it names.
+/// [`UNPLAYED`] one, which speech's thread writes, says why it was not. Each sound
+/// played with no such line just before it. And each of these lines whose content
+/// is not what it names.
 fn unplayed(process: &Process) -> Vec<String> {
     let mut found = Vec::new();
     let mut refusals = BTreeSet::new();
@@ -124,7 +125,15 @@ fn unplayed(process: &Process) -> Vec<String> {
     for [(number, line), (after, next)] in neighbours(process) {
         let (event, sounding) = match reported(line) {
             Ok(Some(reported)) => reported,
-            Ok(None) => continue,
+            Ok(None) => {
+                if let Kind::Speech(speech) = &next.kind
+                    && speech.what == SOUND
+                {
+                    let played = speech.item.text();
+                    found.push(format!("Core played a sound it never reported: {played}"));
+                }
+                continue;
+            }
             Err(error) => {
                 found.push(unread(number, &error));
                 continue;

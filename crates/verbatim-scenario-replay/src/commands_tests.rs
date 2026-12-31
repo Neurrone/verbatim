@@ -200,6 +200,23 @@ fn a_sound_reported_and_not_played_is_noticed() {
     }
 }
 
+/// A sound that was played has the line that reports it just before it.
+#[test]
+fn a_sound_played_and_not_reported_is_noticed() {
+    let missing: [&[Step]; 3] = [
+        &[Sounded("start")],
+        &[Said(1), Sounded("start"), Over(CUT, 1)],
+        &[Started, Sounded("start"), Sounded("start")],
+    ];
+    for steps in missing {
+        let found = log(steps);
+        assert!(
+            matches!(found.as_slice(), [only] if only.contains("a sound it never reported")),
+            "{found:?}"
+        );
+    }
+}
+
 /// A line read here whose content is not what it names is found, by its number and
 /// once, though another check reads it too.
 #[test]
