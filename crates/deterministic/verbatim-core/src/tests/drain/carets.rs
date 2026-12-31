@@ -162,24 +162,11 @@ fn an_msaa_caret_event_sent_to_a_refused_focus_never_runs_on_another() {
     assert_eq!(crate::tests::pump::watched(&mut rig), []);
 }
 
-/// A job executes a focus at once on control `number` of window 1, whose node
-/// it reads through the committed focus: what Core did as it was committed.
+/// A job executes a focus at once on control `number` of window 1: what Core did
+/// as it was committed.
 #[track_caller]
 fn replaced_at_once(rig: &mut Rig, number: u64) -> Did {
-    let did = rig.probe(|mut cx: Cx| async move {
-        let node = cx.read(|core| core.focus().node()).expect("a node");
-        let mut plan = node.plan();
-        let read = plan.about(|subject| {
-            verbatim_protocol::peer::step::Read::<crate::probe::Nothing>::of(subject).with_node()
-        });
-        let found = cx.ask_node(plan).await?.get(read)?;
-        match cx.focus_now(found.node).await {
-            Err(crate::Ended::Refocused(_)) => Ok(()),
-            Err(crate::Ended::GaveUp(why)) => Err(why),
-        }
-    });
-    assert_eq!(did, [CANDIDATE]);
-    let did = crate::tests::pump::found_104(rig);
+    let did = crate::tests::pump::focuses_at_once(rig);
     assert_eq!(did, ["ask 40 Read Ancestors"]);
     crate::tests::pump::executes(rig, number, &[], ReaderCrossingWalkEnd::Exhausted)
 }

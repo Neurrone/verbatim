@@ -186,6 +186,47 @@ pub(super) fn holding() -> Job {
     Job::new("holding", |cx| ask(cx, APP, 1))
 }
 
+/// The listener tells `tells`, in that order, while a job holds the front, so the
+/// drain at its end takes them all: what Core then asked, the starts logged being
+/// those since.
+#[track_caller]
+fn batch(rig: &mut Rig, tells: impl IntoIterator<Item = ListenerTell>) -> Vec<String> {
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    for tell in tells {
+        rig.heard(tell).nothing();
+    }
+    rig.starts();
+    let mut did = rig.answer(APP, activated()).all();
+    assert_eq!(did.remove(0), "say Ok(None)");
+    did
+}
+
+/// What the job [`drains`] makes drains.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Drains {
+    /// Nothing at all.
+    Nothing,
+    /// The MSAA events alone.
+    Unsorted,
+    /// Those, then what waits in the queue.
+    Pending,
+}
+
+/// A job that asks the application, then drains `what`, then says "drained".
+pub(super) fn drains(what: Drains) -> Job {
+    Job::new("drains", move |mut cx: Cx| async move {
+        let (plan, _) = super::effects::plan();
+        drop(cx.ask(&super::effects::at(APP, 1), plan).await);
+        match what {
+            Drains::Nothing => {}
+            Drains::Unsorted => cx.drain(Drain::Only).await,
+            Drains::Pending => cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await,
+        }
+        cx.say("drained");
+        Ok(())
+    })
+}
+
 /// The read of a drawn focus's node and its ancestry at its job's turn, asked
 /// of the application.
 const READ: &str = super::msaa::MSAA_READ;
@@ -277,12 +318,11 @@ fn a_foreground_and_its_windows_focus_are_one_batch_and_the_focus_is_taken() {
 #[test]
 fn a_lists_focus_then_its_items_take_the_item_alone() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    rig.pass(Duration::from_millis(1)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
-    rig.starts();
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::MsaaFocus, client(0)),
+        win(EventKind::MsaaFocus, client(3)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(
         reads_object(&mut rig, 20, client(3)),
@@ -377,16 +417,8 @@ fn the_whole_pump_is_delayed_not_only_the_drain() {
 #[test]
 fn a_deferral_is_counted_alike_by_a_jobs_drain_and_the_pumps() {
     let mut rig = Rig::listening_with(&[APP]);
-    let drains = Job::new("drains", |mut cx: Cx| async move {
-        drop(
-            cx.ask(&super::effects::at(APP, 1), super::effects::plan().0)
-                .await,
-        );
-        cx.drain(Drain::Only).await;
-        cx.say("drained");
-        Ok(())
-    });
-    assert_eq!(rig.step(Input::Probe(drains)), ["ask 40 Activate"]);
+    let job = drains(Drains::Unsorted);
+    assert_eq!(rig.step(Input::Probe(job)), ["ask 40 Activate"]);
     told(&mut rig, EventKind::Foreground, FRONT).nothing();
     assert_eq!(rig.answer(APP, activated()), ["work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, 5), ["say drained"]);
@@ -406,13 +438,12 @@ fn a_deferral_is_counted_alike_by_a_jobs_drain_and_the_pumps() {
 #[test]
 fn a_focus_then_another_windows_foreground_takes_only_the_window() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
     let other = ids(12, objid::CLIENT, 0);
-    rig.heard(win(EventKind::Foreground, other)).nothing();
-    rig.starts();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
+    let tells = [
+        win(EventKind::MsaaFocus, client(0)),
+        win(EventKind::Foreground, other),
+    ];
+    assert_eq!(batch(&mut rig, tells), ["work ForegroundWindow"]);
     assert_eq!(front_is(&mut rig, 12), [reads(&[9, 12])]);
     let facts = vec![window(9, TOP, 12), window(12, 12, 12)];
     assert_eq!(rig.accepts(facts), [CANDIDATE]);
@@ -436,20 +467,12 @@ fn a_focus_then_another_windows_foreground_takes_only_the_window() {
 #[test]
 fn a_repeat_of_the_last_queued_focus_ends_its_run_with_nothing_queued() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        told(&mut rig, EventKind::MsaaFocus, client(0)),
-        [reads(&[9])]
-    );
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    assert_eq!(
-        reads_object(&mut rig, 20, client(0)),
-        object_committed("c20")
-    );
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(1)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    msaa_focus_committed(&mut rig);
+    let tells = [
+        win(EventKind::MsaaFocus, client(1)),
+        win(EventKind::MsaaFocus, client(0)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     candidate_of(&mut rig, 21, client(0)).nothing();
     assert_eq!(rig.decided(), ["repeat", "skipped"]);
@@ -463,11 +486,11 @@ fn a_repeat_of_the_last_queued_focus_ends_its_run_with_nothing_queued() {
 #[test]
 fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
-    told(&mut rig, EventKind::Foreground, ids(9, objid::CLIENT, 0)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
+    let tells = [
+        win(EventKind::MsaaFocus, client(3)),
+        win(EventKind::Foreground, ids(9, objid::CLIENT, 0)),
+    ];
+    assert_eq!(batch(&mut rig, tells), ["work ForegroundWindow"]);
     front_is(&mut rig, TOP).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     front_is(&mut rig, TOP).nothing();
@@ -500,12 +523,12 @@ fn a_ui_automation_focus_is_never_among_the_unsorted_events() {
 #[test]
 fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    rig.heard(switch()).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::MsaaFocus, client(0)),
+        switch(),
+        win(EventKind::MsaaFocus, client(3)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
@@ -528,12 +551,12 @@ fn a_desktop_switch_between_two_focuses_leaves_all_three_handled() {
 #[test]
 fn a_state_change_between_two_focuses_ends_the_first_run_and_both_are_said() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    told(&mut rig, EventKind::StateChange, client(5)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::MsaaFocus, client(0)),
+        win(EventKind::StateChange, client(5)),
+        win(EventKind::MsaaFocus, client(3)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     // A's run ends at the state change: A is tried, and the events after
     // it are judged by facts read after its calls.
@@ -554,21 +577,12 @@ fn a_state_change_between_two_focuses_ends_the_first_run_and_both_are_said() {
 #[test]
 fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        told(&mut rig, EventKind::MsaaFocus, client(0)),
-        [reads(&[9])]
-    );
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    assert_eq!(
-        reads_object(&mut rig, 20, client(0)),
-        object_committed("c20")
-    );
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    rig.heard(win(EventKind::Foreground, ids(12, objid::CLIENT, 0)))
-        .nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
+    msaa_focus_committed(&mut rig);
+    let tells = [
+        win(EventKind::Foreground, ids(12, objid::CLIENT, 0)),
+        win(EventKind::MsaaFocus, client(0)),
+    ];
+    assert_eq!(batch(&mut rig, tells), ["work ForegroundWindow"]);
     front_is(&mut rig, TOP).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
     front_is(&mut rig, TOP).nothing();
@@ -612,23 +626,12 @@ fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
 #[test]
 fn a_switch_drained_in_a_flush_runs_ahead_of_what_waited() {
     let mut rig = Rig::listening_with(&[APP]);
-    let command = Job::new("command", |mut cx: Cx| async move {
-        drop(
-            cx.ask(&super::effects::at(APP, 1), super::effects::plan().0)
-                .await,
-        );
-        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
-        cx.say("command");
-        Ok(())
-    });
-    assert_eq!(
-        super::inputs::unheld(&mut rig, command),
-        ["ask 40 Activate"]
-    );
+    let command = super::inputs::unheld(&mut rig, drains(Drains::Pending));
+    assert_eq!(command, ["ask 40 Activate"]);
     super::inputs::unheld(&mut rig, says("later")).nothing();
     rig.heard(switch()).nothing();
     assert_eq!(rig.answer(APP, activated()), [reads(&[9])]);
-    let then = [SWITCHED.as_slice(), &["say later", "say command"]].concat();
+    let then = [SWITCHED.as_slice(), &["say later", "say drained"]].concat();
     assert_eq!(accepts(&mut rig, &[9]), then);
 }
 
@@ -638,16 +641,8 @@ fn a_switch_drained_in_a_flush_runs_ahead_of_what_waited() {
 #[test]
 fn a_switch_drained_in_a_nested_drain_runs_next_and_begins_no_round() {
     let mut rig = Rig::listening_with(&[APP]);
-    let drains = Job::new("drains", |mut cx: Cx| async move {
-        drop(
-            cx.ask(&super::effects::at(APP, 1), super::effects::plan().0)
-                .await,
-        );
-        cx.drain(Drain::Only).await;
-        cx.say("drained");
-        Ok(())
-    });
-    assert_eq!(rig.step(Input::Probe(drains)), ["ask 40 Activate"]);
+    let job = drains(Drains::Unsorted);
+    assert_eq!(rig.step(Input::Probe(job)), ["ask 40 Activate"]);
     rig.tell(EventKind::UiaWindowOpened, 3).nothing();
     rig.heard(switch()).nothing();
     assert_eq!(rig.answer(APP, activated()), [reads(&[9])]);
@@ -664,25 +659,15 @@ fn a_switch_drained_in_a_nested_drain_runs_next_and_begins_no_round() {
 /// without it would not.
 #[test]
 fn an_idle_drain_makes_no_work() {
-    let run = |drains: bool| {
+    let run = |what| {
         let mut rig = Rig::listening_with(&[APP]);
-        let command = Job::new("command", move |mut cx: Cx| async move {
-            drop(
-                cx.ask(&super::effects::at(APP, 1), super::effects::plan().0)
-                    .await,
-            );
-            if drains {
-                cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
-            }
-            cx.say("command");
-            Ok(())
-        });
-        assert_eq!(rig.step(Input::Probe(command)), ["ask 40 Activate"]);
-        assert_eq!(rig.answer(APP, activated()), ["say command"]);
+        let job = drains(what);
+        assert_eq!(rig.step(Input::Probe(job)), ["ask 40 Activate"]);
+        assert_eq!(rig.answer(APP, activated()), ["say drained"]);
         let due = rig.reducer.next_due();
         (format!("{due:?}"), rig.decided(), rig.idle())
     };
-    assert_eq!(run(true), run(false));
+    assert_eq!(run(Drains::Pending), run(Drains::Nothing));
 }
 
 /// With no window in front, a foreground's window is not in front, so the

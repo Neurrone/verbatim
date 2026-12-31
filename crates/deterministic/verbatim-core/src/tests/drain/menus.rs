@@ -9,16 +9,15 @@ use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::{EventKind, fixtures};
 
 use super::{
-    CANDIDATE, READ, TOP, accepts, candidate_of, holding, last_focus, msaa_focus_committed, reads,
+    CANDIDATE, READ, TOP, accepts, batch, candidate_of, last_focus, msaa_focus_committed, reads,
     reads_node, told, win,
 };
-use crate::Input;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::last_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
 use crate::tests::APP;
-use crate::tests::inputs::{self, NodeRead, activated, has};
+use crate::tests::inputs::{self, NodeRead, has};
 use crate::tests::msaa::{answers, client, object_committed};
 use crate::tests::rig::Rig;
 
@@ -105,11 +104,11 @@ fn a_last_focus_is_a_menu_only_as_an_msaa_object() {
 #[test]
 fn a_menu_start_after_a_focus_on_the_menu_is_skipped() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(1)).nothing();
-    told(&mut rig, EventKind::MenuStart, client(1)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::MsaaFocus, client(1)),
+        win(EventKind::MenuStart, client(1)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     let focused = StateSet::from_iter([State::Focused]);
     let read = vec![Done::Read(menu(20, client(1), focused))];
@@ -122,11 +121,11 @@ fn a_menu_start_after_a_focus_on_the_menu_is_skipped() {
 #[test]
 fn a_menu_start_after_a_focus_on_no_menu_takes_the_focus() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    told(&mut rig, EventKind::MenuStart, client(1)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::MsaaFocus, client(0)),
+        win(EventKind::MenuStart, client(1)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     assert_eq!(candidate_of(&mut rig, 20, client(0)), [CANDIDATE]);
     let read = vec![Done::Read(menu(21, client(1), StateSet::new()))];

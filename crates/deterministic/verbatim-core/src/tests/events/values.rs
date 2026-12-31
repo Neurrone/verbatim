@@ -10,13 +10,17 @@ use verbatim_protocol::peer::{
 
 use super::lists::runs_list;
 use super::{passed, probe_passed, ran, rig, runs, top};
+use crate::features::announcement::Name;
 use crate::machinery::events::{Entry, HookAnswer, Hooked};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{self, EntryScript};
 use crate::tests::APP;
 use crate::tests::inputs::{change_read, hears_element};
 use crate::tests::rig::{Did, Rig};
-use crate::{Change, Cx, Ended, HookId, On, Rewrite, Start, StateChange, ValueChange, Verdict};
+use crate::{
+    Change, Cx, DescriptionChange, Ended, Entered, HookId, NameChange, On, Rewrite, Start,
+    StateChange, ValueChange, Verdict,
+};
 
 /// The application tells, on the focus's watch `watch`, a change of states,
 /// which are read as `states`.
@@ -77,13 +81,55 @@ async fn says_diff(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, End
     Ok(Verdict::Pass)
 }
 
+#[expect(clippy::unused_async, reason = "a script is a list's handler")]
+async fn says_name(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
+    let change = data.downcast_ref::<NameChange>().expect("a name change");
+    let now = change.presented().name().and_then(Name::text);
+    cx.say(format!("name {now:?} {:?}", change.heard()));
+    Ok(Verdict::Pass)
+}
+
+#[expect(clippy::unused_async, reason = "a script is a list's handler")]
+async fn says_value(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
+    let change = data.downcast_ref::<ValueChange>().expect("a value change");
+    let now = change.presented();
+    let (value, states) = (now.value(), now.states());
+    cx.say(format!("value {value:?} {:?} {states:?}", change.heard()));
+    Ok(Verdict::Pass)
+}
+
+#[expect(clippy::unused_async, reason = "a script is a list's handler")]
+async fn says_description(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
+    let change = data.downcast_ref::<DescriptionChange>();
+    let change = change.expect("a description change");
+    let now = change.presented().description();
+    cx.say(format!("description {now:?} {:?}", change.heard()));
+    Ok(Verdict::Pass)
+}
+
+#[expect(clippy::unused_async, reason = "a script is a list's handler")]
+async fn says_entered(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
+    let entered = data.downcast_ref::<Entered>().expect("an entered");
+    let now = entered.presented();
+    let name = now.name().and_then(Name::text);
+    cx.say(format!("entered {name:?} {:?}", now.value()));
+    Ok(Verdict::Pass)
+}
+
+/// Each says what the change it is handed holds, and whether that was said before.
+const SAYS_NAME: EntryScript = |cx, on, data| Box::pin(says_name(cx, on, data));
+const SAYS_VALUE: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
+const SAYS_DESCRIPTION: EntryScript = |cx, on, data| Box::pin(says_description(cx, on, data));
+const SAYS_ENTERED: EntryScript = |cx, on, data| Box::pin(says_entered(cx, on, data));
+/// It says the states that the change gained and lost.
+pub(super) const SAYS_DIFF: EntryScript = |cx, on, data| Box::pin(says_diff(cx, on, data));
+
 #[test]
 fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_default_runs() {
     let mut rig = Rig::listening_with(&[APP]);
     crate::tests::inputs::first(&mut rig);
     let watch = rig.last(crate::tests::APP);
-    let says: EntryScript = |cx, on, data| Box::pin(says_diff(cx, on, data));
-    probe::script([says; 3]);
+    probe::script([SAYS_DIFF; 3]);
     let none = StateSet::new();
     let checked = StateSet::from_iter([State::Checked]);
     // The commit said the focus with no states. Each probe runs after the
@@ -247,35 +293,10 @@ fn a_told_notification_carries_what_it_said() {
 /// said by the default first, and heard as new once and as said after.
 #[test]
 fn a_name_and_a_description_told_of_the_focus_are_new_then_heard() {
-    use crate::{DescriptionChange, NameChange};
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_name(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data.downcast_ref::<NameChange>().expect("a name change");
-        let now = change
-            .presented()
-            .name()
-            .and_then(crate::features::announcement::Name::text);
-        cx.say(format!("name {now:?} {:?}", change.heard()));
-        Ok(Verdict::Pass)
-    }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_description(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data
-            .downcast_ref::<DescriptionChange>()
-            .expect("a description change");
-        cx.say(format!(
-            "description {:?} {:?}",
-            change.presented().description(),
-            change.heard()
-        ));
-        Ok(Verdict::Pass)
-    }
     let mut rig = Rig::listening_with(&[APP]);
     crate::tests::inputs::first(&mut rig);
     let watch = rig.last(crate::tests::APP);
-    let name: EntryScript = |cx, on, data| Box::pin(says_name(cx, on, data));
-    let description: EntryScript = |cx, on, data| Box::pin(says_description(cx, on, data));
-    probe::script([name, name, description, description]);
+    probe::script([SAYS_NAME, SAYS_NAME, SAYS_DESCRIPTION, SAYS_DESCRIPTION]);
     let text = |text: &str| PropertyValue::Text(text.to_owned());
     let mut did = property_now(&mut rig, watch, PropertyId::Name, text("renamed"));
     did.push(property_now(
@@ -315,7 +336,6 @@ fn a_name_and_a_description_told_of_the_focus_are_new_then_heard() {
 /// focus.
 #[test]
 fn each_kind_with_values_reads_the_control_it_runs_on() {
-    use crate::{DescriptionChange, Entered, NameChange};
     async fn runs_each(cx: &mut Cx, on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
         cx.run_event::<NameChange>(on).await?;
         cx.run_event::<ValueChange>(on).await?;
@@ -324,66 +344,13 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
         cx.run_event::<Entered>(on).await?;
         Ok(Verdict::Pass)
     }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_name(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data.downcast_ref::<NameChange>().expect("a name change");
-        let now = change
-            .presented()
-            .name()
-            .and_then(crate::features::announcement::Name::text);
-        cx.say(format!("name {now:?} {:?}", change.heard()));
-        Ok(Verdict::Pass)
-    }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_value(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data.downcast_ref::<ValueChange>().expect("a value change");
-        let states = change.presented().states();
-        cx.say(format!(
-            "value {:?} {:?} {states:?}",
-            change.presented().value(),
-            change.heard()
-        ));
-        Ok(Verdict::Pass)
-    }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_description(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data
-            .downcast_ref::<crate::DescriptionChange>()
-            .expect("a description change");
-        cx.say(format!(
-            "description {:?} {:?}",
-            change.presented().description(),
-            change.heard()
-        ));
-        Ok(Verdict::Pass)
-    }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_states(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data.downcast_ref::<StateChange>().expect("a state change");
-        let presented = change.presented().states();
-        cx.say(format!(
-            "states {:?} {presented:?}",
-            change.presented().states()
-        ));
-        Ok(Verdict::Pass)
-    }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_entered(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let entered = data.downcast_ref::<crate::Entered>().expect("an entered");
-        let name = entered
-            .presented()
-            .name()
-            .and_then(crate::features::announcement::Name::text);
-        cx.say(format!("entered {name:?}"));
-        Ok(Verdict::Pass)
-    }
     let mut rig = rig(&[
         |cx, on, data| Box::pin(runs_each(cx, on, data)),
-        |cx, on, data| Box::pin(says_name(cx, on, data)),
-        |cx, on, data| Box::pin(says_value(cx, on, data)),
-        |cx, on, data| Box::pin(says_description(cx, on, data)),
-        |cx, on, data| Box::pin(says_states(cx, on, data)),
-        |cx, on, data| Box::pin(says_entered(cx, on, data)),
+        SAYS_NAME,
+        SAYS_VALUE,
+        SAYS_DESCRIPTION,
+        SAYS_DIFF,
+        SAYS_ENTERED,
     ]);
     let read = "ask Listener Read PathFrom";
     assert_eq!(rig.tell_pumped(EventKind::UiaWindowOpened, 1), [read]);
@@ -392,8 +359,8 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
         r#"say name Some("c1") New"#.to_owned(),
         format!("say value None New {none:?}"),
         "say description None New".to_owned(),
-        format!("say states {none:?} {none:?}"),
-        r#"say entered Some("c1")"#.to_owned(),
+        format!("say gained {none:?} lost {none:?}"),
+        r#"say entered Some("c1") None"#.to_owned(),
     ];
     let last = said.len() - 1;
     for (turn, says) in said.iter().enumerate() {
@@ -424,13 +391,13 @@ const fn renames<E: crate::Carried>() -> Entry<E> {
     })
 }
 
-const RENAMED: &[Entry<crate::NameChange>] =
+const RENAMED: &[Entry<NameChange>] =
     &[renames(), crate::machinery::events::entry!(probe::scripted)];
 const REVALUED: &[Entry<ValueChange>] =
     &[renames(), crate::machinery::events::entry!(probe::scripted)];
-const REDESCRIBED: &[Entry<crate::DescriptionChange>] =
+const REDESCRIBED: &[Entry<DescriptionChange>] =
     &[renames(), crate::machinery::events::entry!(probe::scripted)];
-const REENTERED: &[Entry<crate::Entered>] =
+const REENTERED: &[Entry<Entered>] =
     &[renames(), crate::machinery::events::entry!(probe::scripted)];
 
 /// A hook's rewrite of a name, a value or a description makes that
@@ -439,67 +406,25 @@ const REENTERED: &[Entry<crate::Entered>] =
 /// presented as rewritten.
 #[test]
 fn a_rewrite_of_a_name_value_or_description_makes_its_diff_again() {
-    use crate::{DescriptionChange, Entered, NameChange};
     async fn runs_each(cx: &mut Cx, on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
         assert_eq!(runs_list(cx, on, RENAMED).await?, Verdict::Pass);
         assert_eq!(runs_list(cx, on, REVALUED).await?, Verdict::Pass);
         assert_eq!(runs_list(cx, on, REDESCRIBED).await?, Verdict::Pass);
         runs_list(cx, on, REENTERED).await
     }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_name(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data.downcast_ref::<NameChange>().expect("a name change");
-        let now = change
-            .presented()
-            .name()
-            .and_then(crate::features::announcement::Name::text);
-        cx.say(format!("name {now:?} {:?}", change.heard()));
-        Ok(Verdict::Pass)
-    }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_value(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data.downcast_ref::<ValueChange>().expect("a value change");
-        cx.say(format!(
-            "value {:?} {:?}",
-            change.presented().value(),
-            change.heard()
-        ));
-        Ok(Verdict::Pass)
-    }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_description(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data
-            .downcast_ref::<DescriptionChange>()
-            .expect("a description change");
-        cx.say(format!(
-            "description {:?} {:?}",
-            change.presented().description(),
-            change.heard()
-        ));
-        Ok(Verdict::Pass)
-    }
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_entered(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let entered = data.downcast_ref::<Entered>().expect("an entered");
-        let presented = entered.presented();
-        let name = presented
-            .name()
-            .and_then(crate::features::announcement::Name::text);
-        cx.say(format!("entered {name:?} {:?}", presented.value()));
-        Ok(Verdict::Pass)
-    }
     let mut rig = rig(&[
         |cx, on, data| Box::pin(runs_each(cx, on, data)),
-        |cx, on, data| Box::pin(says_name(cx, on, data)),
-        |cx, on, data| Box::pin(says_value(cx, on, data)),
-        |cx, on, data| Box::pin(says_description(cx, on, data)),
-        |cx, on, data| Box::pin(says_entered(cx, on, data)),
+        SAYS_NAME,
+        SAYS_VALUE,
+        SAYS_DESCRIPTION,
+        SAYS_ENTERED,
     ]);
     let read = "ask Listener Read PathFrom";
     assert_eq!(rig.tell_pumped(EventKind::UiaWindowOpened, 1), [read]);
+    let value = format!(r#"say value Some("50") New {:?}"#, StateSet::new());
     let said = [
         r#"say name Some("renamed") New"#,
-        r#"say value Some("50") New"#,
+        value.as_str(),
         r#"say description Some("tip") New"#,
         r#"say entered Some("renamed") Some("50")"#,
     ];

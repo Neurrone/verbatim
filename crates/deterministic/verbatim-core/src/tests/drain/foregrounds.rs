@@ -13,8 +13,8 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{EventKind, ListenerTell, ProcessKey, ReaderUiaFocusTell, fixtures};
 
 use super::{
-    CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, front_is, holding, ids, reads, reads_node,
-    told, under_top, window,
+    CANDIDATE, FRONT, READ, TOP, accepts, batch, candidate_of, front_is, ids, reads, reads_node,
+    told, under_top, win, window,
 };
 use crate::features::FocusedRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
@@ -155,11 +155,11 @@ fn an_older_focus_of_the_run_is_said_after_the_focus_that_dropped_the_foreground
     let older = super::ids(10, FRONT.object, 0);
     for gone in [false, true] {
         let mut rig = Rig::listening_with(&[APP]);
-        assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-        told(&mut rig, EventKind::MsaaFocus, older).nothing();
-        told(&mut rig, EventKind::Foreground, FRONT).nothing();
-        let did = rig.answer(APP, inputs::activated());
-        assert_eq!(did, ["say Ok(None)", "work ForegroundWindow"]);
+        let tells = [
+            win(EventKind::MsaaFocus, older),
+            win(EventKind::Foreground, FRONT),
+        ];
+        assert_eq!(batch(&mut rig, tells), ["work ForegroundWindow"]);
         assert_eq!(front_is(&mut rig, TOP), [reads(&[TOP, 10])]);
         assert_eq!(accepts(&mut rig, &[TOP, 10]), [CANDIDATE]);
         rig.heard(document_focus(7, None)).nothing();

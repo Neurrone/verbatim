@@ -259,19 +259,9 @@ const REWRITTEN: &[Entry<StateChange>] = &[
 
 #[test]
 fn a_rewrite_makes_the_diff_again() {
-    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
-    async fn says_gained(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-        let change = data.downcast_ref::<StateChange>().expect("a state change");
-        cx.say(format!(
-            "gained {:?} lost {:?}",
-            change.gained(),
-            change.lost()
-        ));
-        Ok(Verdict::Pass)
-    }
     let mut rig = rig(&[
         |cx, on, _| Box::pin(runs_list(cx, on, REWRITTEN)),
-        |cx, on, data| Box::pin(says_gained(cx, on, data)),
+        super::values::SAYS_DIFF,
     ]);
     assert_eq!(
         rig.tell_pumped(EventKind::UiaWindowOpened, 1),

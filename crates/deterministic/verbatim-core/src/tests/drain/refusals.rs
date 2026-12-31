@@ -7,12 +7,12 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, Outcome, ProcessKey, ProcessRun, fixtures};
 
 use super::{
-    CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, holding, ids, reads, reads_node,
-    reads_object, told, under_top,
+    CANDIDATE, FRONT, READ, TOP, accepts, batch, candidate_of, ids, reads, reads_node,
+    reads_object, told, under_top, win,
 };
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
-use crate::tests::inputs::{self, activated};
+use crate::tests::inputs;
 use crate::tests::msaa::{answers, candidate, client, object_committed, unread};
 use crate::tests::rig::{Did, Rig};
 use crate::{Defect, Input};
@@ -119,11 +119,11 @@ fn a_caret_shown_in_a_window_that_is_not_read_is_refused() {
 #[test]
 fn a_hung_windows_events_are_refused() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::NameChange, client(1)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::NameChange, client(1)),
+        win(EventKind::MsaaFocus, client(0)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     let hung = crate::WindowRead::Hung {
         facts: under_top(9),
         program: crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
@@ -169,11 +169,11 @@ fn a_program_first_seen_by_the_drains_read_is_recorded() {
 #[test]
 fn window_facts_never_read_drop_every_event_of_the_drain() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::NameChange, client(1)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::NameChange, client(1)),
+        win(EventKind::MsaaFocus, client(0)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     let work = rig.work.expect("a work was begun");
     rig.defects.push(Defect::AcceptanceFailed);
     rig.step(Input::worked(work, Err(crate::WorkFailed::Failed)))
@@ -186,13 +186,13 @@ fn window_facts_never_read_drop_every_event_of_the_drain() {
 #[test]
 fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MenuEnd, client(1)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    told(&mut rig, EventKind::NameChange, client(2)).nothing();
-    told(&mut rig, EventKind::ValueChange, client(3)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::MenuEnd, client(1)),
+        win(EventKind::MsaaFocus, client(0)),
+        win(EventKind::NameChange, client(2)),
+        win(EventKind::ValueChange, client(3)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     // The focus's run is tried, then the name change queued, and the
     // value change's window is read again.
@@ -220,17 +220,18 @@ fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
         answers(rig, vec![above])
     };
     let failed = |rig: &mut Rig| rig.answer(APP, Outcome::NotThere);
-    let refusals: [(fn(&mut Rig) -> Did, &str); 2] = [
+    type Refuses = fn(&mut Rig) -> Did;
+    let refusals: [(Refuses, &str); 2] = [
         (failed, "refused Unread(Unanswered(NotThere))"),
         (unfocused, "refused NotFocused"),
     ];
     for (refuses, refused) in refusals {
         let mut rig = Rig::listening_with(&[APP]);
-        assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-        told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-        told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
-        let did = rig.answer(APP, activated());
-        assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+        let tells = [
+            win(EventKind::MsaaFocus, client(0)),
+            win(EventKind::MsaaFocus, client(3)),
+        ];
+        assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
         assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
         rig.read = None;
         assert_eq!(refuses(&mut rig), [CANDIDATE], "{refused}");
@@ -245,11 +246,11 @@ fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
 #[test]
 fn a_candidate_unanswered_past_the_due_leaves_the_older_refused() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+    let tells = [
+        win(EventKind::MsaaFocus, client(0)),
+        win(EventKind::MsaaFocus, client(3)),
+    ];
+    assert_eq!(batch(&mut rig, tells), [reads(&[9])]);
     assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
     // Core withdraws the ask at its deadline, which is the drain's due.
     let passed = rig.pass(verbatim_model::HANDLING_DEADLINE);

@@ -7,7 +7,7 @@ use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
-use verbatim_protocol::peer::fixtures::{self, focus_subject};
+use verbatim_protocol::peer::fixtures::{self};
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
@@ -605,27 +605,11 @@ fn the_probe_of_a_tell_that_is_no_focus_or_is_dropped_is_written_as_it_arrives()
 /// before it reads the walk: an executed focus whose read failed.
 #[test]
 fn a_walks_probe_is_written_though_its_job_ends_before_reading_it() {
-    use crate::probe::Nothing;
-    use crate::tests::pump::found_104;
-    use crate::{Cx, Ended};
     use verbatim_protocol::peer::batch::Missing;
-    use verbatim_protocol::peer::step;
+
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let read =
-                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
-            let found = cx
-                .ask(&crate::tests::effects::at(APP, 1), read.with_node())
-                .await?;
-            match cx.focus_now(found.node).await {
-                Err(Ended::Refocused(_)) => Ok(()),
-                Err(Ended::GaveUp(why)) => Err(why),
-            }
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(found_104(&mut rig), [super::MSAA_READ]);
+    let did = crate::tests::pump::focuses_at_once(&mut rig);
+    assert_eq!(did, [super::MSAA_READ]);
     let walked = probed_walk(&rig, Vec::new(), ReaderCrossingWalkEnd::Exhausted);
     let steps = vec![
         StepOutcome::NotThere(Missing::Object),

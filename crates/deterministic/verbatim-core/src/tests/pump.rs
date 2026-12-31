@@ -2,9 +2,8 @@
 //! (ADR 0007, "The rewrite", "How Core asks the readers"). A test has the probe's entry, last in each list, run its
 //! script.
 
-use crate::Drain;
-use crate::commands::Pressed;
 use std::any::Any;
+use std::convert::Infallible;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::PropertyReads;
@@ -15,12 +14,13 @@ use verbatim_protocol::peer::{EventKind, UiaEvent};
 use verbatim_protocol::peer::{RequestNumber, fixtures, step};
 
 use super::APP;
+use super::drain;
 use super::focus::{Held, entered, gained, held, live_said};
 use super::inputs::{activated, unheld};
 use super::inputs::{control, finds, first, focuses, hears, joined, reacted};
 use super::rig::Did;
 use super::rig::Rig;
-use crate::probe::{self, EntryScript, Job, Nothing};
+use crate::probe::{self, EntryScript, Nothing};
 use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 
 /// The application tells an item of the focus's watch `watch`, a change of a
@@ -73,11 +73,29 @@ async fn asks(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
 }
 
 /// Finds the application's focused node, then executes a focus on it.
-async fn refocuses(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
+async fn refocus(cx: &mut Cx) -> Result<Infallible, Ended> {
     let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
     let found = cx.ask(&super::effects::at(APP, 1), read.with_node()).await;
     let found = found.map_err(GaveUp::from)?;
-    match cx.focus_now(found.node).await? {}
+    cx.focus_now(found.node).await
+}
+
+async fn refocuses(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
+    match refocus(cx).await? {}
+}
+
+/// A job finds the application's focused node, 104, and executes a focus on it:
+/// what Core asked then.
+#[track_caller]
+pub(super) fn focuses_at_once(rig: &mut Rig) -> Did {
+    let did = rig.probe(|mut cx: Cx| async move {
+        match refocus(&mut cx).await {
+            Err(Ended::Refocused(_)) => Ok(()),
+            Err(Ended::GaveUp(why)) => Err(why),
+        }
+    });
+    assert_eq!(did, ["ask 40 Read"]);
+    found_104(rig)
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -320,13 +338,7 @@ fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it(
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let watch = rig.last(APP);
-    let command = Job::new("command", |mut cx: Cx| async move {
-        let (plan, _) = super::effects::plan();
-        let _ = cx.ask(&super::effects::at(APP, 1), plan).await;
-        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
-        cx.say("command");
-        Ok(())
-    });
+    let command = drain::drains(drain::Drains::Pending);
     assert_eq!(unheld(&mut rig, command), ["ask 40 Activate"]);
     focuses(&mut rig, 4, 1).nothing();
     // The command pumps: the focus job, queued before it, reads.
@@ -348,7 +360,7 @@ fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it(
     let after = [
         "ask 40 Follow",
         "say c4",
-        "say command",
+        "say drained",
         "say later",
         "cancel 40 Withdrawn",
     ];
@@ -477,21 +489,7 @@ fn an_executed_focus_ends_the_replaced_focuss_remaining_lists() {
 #[test]
 fn a_focus_after_an_executed_first_focus_stops_at_its_ancestry() {
     let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let read =
-                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
-            let found = cx
-                .ask(&super::effects::at(APP, 1), read.with_node())
-                .await?;
-            match cx.focus_now(found.node).await {
-                Err(Ended::Refocused(_)) => Ok(()),
-                Err(Ended::GaveUp(why)) => Err(why),
-            }
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
+    assert_eq!(focuses_at_once(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
         executes(&mut rig, 4, &[5], ReaderCrossingWalkEnd::Exhausted),
         [
