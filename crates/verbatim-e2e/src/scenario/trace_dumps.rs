@@ -12,9 +12,8 @@
 //! that passes. It is a program, not a library this crate links, so that xtask,
 //! which links this crate, builds none of Core.
 //!
-//! A recorded run writes no dump into the folder: its dumps go into the
-//! recording's folder, so only a traced run, `off` or `check dump`'s, adds
-//! entries.
+//! In a recorded run an end leaves only its minidump, in the recording's folder,
+//! so a dump asked for is all that adds an entry.
 
 use std::io::{self, Read as _};
 use std::os::windows::process::CommandExt as _;
@@ -163,7 +162,7 @@ impl ScenarioRun {
     /// # Errors
     ///
     /// The request fails, or is answered with no dump in Verbatim's dumps
-    /// folder, as a recorded run answers with its recording's folder.
+    /// folder.
     pub(crate) fn ask_dump(&mut self) -> io::Result<String> {
         let folder = format!(r"{}\{DUMPS_FOLDER}", self.run_dir);
         let control = self.control_client("ask for a dump (check dump)")?;

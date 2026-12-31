@@ -262,7 +262,7 @@ impl crate::Core {
             options: file.theme.options(),
             loudness: file.audio.sounds().heard_at(voice),
             // TODO(port): say-all's record answers here once its reading
-            // is back (docs/roadmap/text.md).
+            // is back (docs/roadmap/review.md).
             say_all: false,
         }
     }

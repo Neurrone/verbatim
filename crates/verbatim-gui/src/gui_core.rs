@@ -52,8 +52,6 @@ pub(super) enum ModalPhase {
 /// wxWidgets' sight.
 pub(super) fn log_native_modal(title: &str, phase: ModalPhase) {
     match phase {
-        // The end-to-end harness reads these lines (`verbatim-e2e`'s
-        // `artifacts.rs`).
         ModalPhase::Shown => log::io!(
             Category::Gui,
             title,
