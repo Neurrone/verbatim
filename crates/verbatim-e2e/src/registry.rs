@@ -337,7 +337,7 @@ fn run(def: &ScenarioDef) {
         .as_ref()
         .err()
         .and_then(|payload| payload.downcast_ref::<SpeechFailure>())
-        .is_some_and(wants_verbatim_dump);
+        .is_some_and(|failure| failure.waited_out);
     // An application that stopped responding is asked what it waits on
     // at once, before anything else, while it may still hang; then the
     // machine's load is read, for every failure, since a window wait or a
@@ -530,13 +530,6 @@ thread_local! {
     static CAUGHT_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// Whether a body that failed with `failure` dumps Verbatim: when a wait
-/// for its speech ran out, the one failure where Verbatim may be stuck,
-/// and not when its speech differed.
-fn wants_verbatim_dump(failure: &SpeechFailure) -> bool {
-    failure.waited_out
-}
-
 /// Runs a scenario's setup, body or teardown, catching a panic, whose
 /// message the scenario's report then carries; while it runs,
 /// [`panic_is_reported_later`] is true on this thread, so the suite's panic
@@ -638,51 +631,31 @@ fn write_foreground(dir: &std::path::Path, lines: &[String]) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_waited_out_failure_dumps_verbatim_and_a_mismatch_does_not() {
-        let failure = |waited_out| SpeechFailure {
-            message: String::new(),
-            point: FailurePoint::now(&crate::timeline::Timeline::new()),
-            waited_out,
-        };
-        assert!(wants_verbatim_dump(&failure(true)));
-        assert!(!wants_verbatim_dump(&failure(false)));
-    }
-
-    /// The scenarios of the files, each with its local-only reason
-    /// replaced by `local_only`'s.
-    fn fixture(local_only: [Option<&'static str>; 2]) -> Vec<ScenarioDef> {
-        every()
-            .take(2)
-            .zip(local_only)
-            .map(|(def, local_only)| ScenarioDef { local_only, ..def })
-            .collect()
-    }
-
+    /// Only `1` skips, and only a local-only scenario; a setting that is none
+    /// of those known is an error for every scenario, never a run or a skip.
     #[test]
     fn the_skip_setting_skips_exactly_the_local_only_scenarios() {
-        let scenarios = fixture([None, Some("a reason")]);
-        let skipped: Vec<bool> = scenarios
-            .iter()
-            .map(|def| skips(def, Some("1")).expect("1 is a valid setting"))
-            .collect();
-        assert_eq!(skipped, vec![false, true]);
-    }
-
-    #[test]
-    fn every_scenario_runs_when_the_skip_setting_is_unset_empty_or_0() {
-        let scenarios = fixture([None, Some("a reason")]);
-        for setting in [None, Some(""), Some("0")] {
-            for def in &scenarios {
-                assert_eq!(skips(def, setting), Ok(false), "{setting:?} {}", def.name);
-            }
+        let def = every().next().expect("a scenario");
+        let anywhere = ScenarioDef {
+            local_only: None,
+            ..def
+        };
+        let local = ScenarioDef {
+            local_only: Some("a reason"),
+            ..def
+        };
+        for (setting, local_skipped) in [
+            (None, false),
+            (Some(""), false),
+            (Some("0"), false),
+            (Some("1"), true),
+        ] {
+            let skipped = [&anywhere, &local].map(|def| skips(def, setting));
+            assert_eq!(skipped, [Ok(false), Ok(local_skipped)], "{setting:?}");
         }
-    }
-
-    #[test]
-    fn an_unrecognized_skip_setting_is_an_error() {
-        let scenarios = fixture([None, None]);
-        let error = skips(&scenarios[0], Some("yes")).expect_err("yes is not a valid setting");
-        assert!(error.contains(SKIP_LOCAL_ONLY_ENV), "{error}");
+        for def in [&anywhere, &local] {
+            let error = skips(def, Some("yes")).expect_err("yes is no setting");
+            assert!(error.contains(SKIP_LOCAL_ONLY_ENV), "{error}");
+        }
     }
 }

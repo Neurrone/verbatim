@@ -506,6 +506,19 @@ mod tests {
 
     use super::*;
 
+    /// When the fault of [`restart`] was requested.
+    const REQUESTED: &str = "2026-12-20T10:00:00.000000Z";
+
+    /// A defect `process` writes of its processes at `time`.
+    fn defect_at(time: &str, process: &str, said: &str) -> String {
+        format!("{time} {process} defect processes [-] {said}")
+    }
+
+    /// The guardian's, as the fault is requested.
+    fn guardian(said: &str) -> String {
+        defect_at(REQUESTED, "guardian", said)
+    }
+
     /// How a stand-in control plane answers the fault.
     enum Answer {
         /// Its connection ends, as a faulted Core's does.
@@ -575,8 +588,9 @@ mod tests {
         (control, release)
     }
 
-    /// The connection's end answers a fault; an answer, which only the
-    /// end may give, fails the step; and a Core the fault does not end
+    /// The connection's end answers a fault; any frame, which only the
+    /// end may be answered by, fails the step, one answering another request
+    /// too; and a Core the fault does not end
     /// fails it within the read's bound, saying so, rather than waiting on.
     #[test]
     fn a_fault_is_answered_by_the_connections_end_alone_within_a_bound() {
@@ -584,14 +598,16 @@ mod tests {
         let (mut control, _hold) = connected(Answer::End, bound);
         faulted_end(&mut control, InjectedFault::Crash, 7).expect("ends");
 
-        let (mut control, _hold) = connected(Answer::Refuse, bound);
-        let answered = faulted_end(&mut control, InjectedFault::Crash, 7).unwrap_err();
-        assert!(
-            answered
-                .to_string()
-                .starts_with("Core (pid 7) sent a frame after Crash"),
-            "{answered}"
-        );
+        for answer in [Answer::Refuse, Answer::Other] {
+            let (mut control, _hold) = connected(answer, bound);
+            let answered = faulted_end(&mut control, InjectedFault::Crash, 7).unwrap_err();
+            assert!(
+                answered
+                    .to_string()
+                    .starts_with("Core (pid 7) sent a frame after Crash"),
+                "{answered}"
+            );
+        }
 
         let (mut control, _hold) = connected(Answer::Silence, bound);
         let began = Instant::now();
@@ -602,19 +618,6 @@ mod tests {
                 .to_string()
                 .starts_with("Core (pid 7) did not end after Hang"),
             "{silent}"
-        );
-    }
-
-    /// A frame read before the connection's end fails the step, even
-    /// one answering another request.
-    #[test]
-    fn any_frame_before_the_connections_end_fails_a_fault() {
-        let (mut control, _hold) = connected(Answer::Other, Duration::from_secs(5));
-        let sent = faulted_end(&mut control, InjectedFault::Crash, 7).unwrap_err();
-        assert!(
-            sent.to_string()
-                .starts_with("Core (pid 7) sent a frame after Crash"),
-            "{sent}"
         );
     }
 
@@ -629,8 +632,7 @@ mod tests {
     fn restart(fault: CoreFault) -> Restart {
         Restart {
             fault,
-            requested_us: crate::artifacts::parse_utc_us("2026-12-20T10:00:00.000000Z")
-                .expect("parses"),
+            requested_us: crate::artifacts::parse_utc_us(REQUESTED).expect("parses"),
             faulted: 9,
             generation: 1,
             spoken: Spoken::default(),
@@ -645,20 +647,32 @@ mod tests {
     fn only_the_lines_the_fault_caused_are_taken_out() {
         let restart = restart(CoreFault::PanicCore);
         let caused = [
-            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core crashed; it is snapshotted pid=9 record=Ok(CrashRecord { thread: ThreadId(14960), reason: Panicked })",
-            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core exited abnormally pid=9 exit=Ended(Panicked) then=Restart",
-            "2026-12-20T10:00:00.000000Z core-1 defect processes [-] another thread of Core's panicked; the process ends thread=verbatim-input-hook",
+            guardian(
+                "Core crashed; it is snapshotted pid=9 record=Ok(CrashRecord { thread: ThreadId(14960), reason: Panicked })",
+            ),
+            guardian("Core exited abnormally pid=9 exit=Ended(Panicked) then=Restart"),
+            defect_at(
+                REQUESTED,
+                "core-1",
+                "another thread of Core's panicked; the process ends thread=verbatim-input-hook",
+            ),
         ];
         let panic = "2026-12-20T10:00:00.000000Z thread 'verbatim-core' panicked at crates\\verbatim-live\\src\\core_shell\\mod.rs:68:37:";
         let kept = [
-            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core exited abnormally pid=10 exit=Ended(Panicked) then=Restart",
-            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core exited abnormally pid=9 exit=Crashed(3221225477) then=Restart",
-            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core's thread is stuck in a turn; it is ended pid=9",
-            "2026-12-20T10:00:00.000000Z guardian defect processes [-] a process of the old generation outlived its bound; the next Core starts beside it pid=9",
-            "2026-12-20T10:00:00.000000Z core-2 defect processes [-] Core found a defect pid=9",
-            "2026-12-20T09:59:59.999999Z core-1 defect processes [-] Core found a defect before the fault",
-            "2026-12-20T10:00:00.000000Z thread 'verbatim-core' panicked at crates\\a.rs:1:1:",
-            "a defect's own message",
+            guardian("Core exited abnormally pid=10 exit=Ended(Panicked) then=Restart"),
+            guardian("Core exited abnormally pid=9 exit=Crashed(3221225477) then=Restart"),
+            guardian("Core's thread is stuck in a turn; it is ended pid=9"),
+            guardian(
+                "a process of the old generation outlived its bound; the next Core starts beside it pid=9",
+            ),
+            defect_at(REQUESTED, "core-2", "Core found a defect pid=9"),
+            defect_at(
+                "2026-12-20T09:59:59.999999Z",
+                "core-1",
+                "Core found a defect before the fault",
+            ),
+            format!("{REQUESTED} thread 'verbatim-core' panicked at crates\\a.rs:1:1:"),
+            "a defect's own message".to_owned(),
         ];
         assert!(caused.iter().all(|line| restart.caused(line, None)));
         assert!(restart.caused(panic, Some("the injected fault PanicCore")));
@@ -667,7 +681,7 @@ mod tests {
             !kept
                 .iter()
                 .enumerate()
-                .any(|(index, line)| { restart.caused(line, kept.get(index + 1).copied()) })
+                .any(|(index, line)| restart.caused(line, kept.get(index + 1).map(String::as_str)))
         );
     }
 
@@ -677,14 +691,14 @@ mod tests {
     #[test]
     fn each_fault_takes_out_its_own_guardian_lines_and_misses_none() {
         let snapshotted = |reason: &str| {
-            format!(
-                "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core crashed; it is snapshotted pid=9 record=Ok(CrashRecord {{ thread: ThreadId(5100), reason: {reason} }})"
-            )
+            guardian(&format!(
+                "Core crashed; it is snapshotted pid=9 record=Ok(CrashRecord {{ thread: ThreadId(5100), reason: {reason} }})"
+            ))
         };
         let ended = |fields: &str| {
-            format!(
-                "2026-12-20T10:00:00.100000Z guardian defect processes [-] Core exited abnormally pid=9 {fields} then=Restart"
-            )
+            guardian(&format!(
+                "Core exited abnormally pid=9 {fields} then=Restart"
+            ))
         };
         let panicked = [snapshotted("Panicked"), ended("exit=Ended(Panicked)")];
         let crashed = [
@@ -693,7 +707,7 @@ mod tests {
         ];
         let fast_failed = [ended("exit=Crashed(3221226505)")];
         let hung = [
-            "2026-12-20T10:00:00.000000Z guardian defect processes [-] Core's thread is stuck in a turn; it is ended pid=9".to_owned(),
+            guardian("Core's thread is stuck in a turn; it is ended pid=9"),
             ended("reason=\"hang\" exit=EndedByGuardian"),
         ];
         let logs: [(CoreFault, &[String]); 6] = [
@@ -736,13 +750,25 @@ mod tests {
     /// or says what is missing.
     #[test]
     fn a_restart_is_reported_from_the_guardians_line_for_the_faulted_core() {
-        let log = "\
-2026-12-20T10:00:00.000000Z guardian defect processes [-] Core exited abnormally pid=8 exit=Ended(Panicked) then=Restart
-2026-12-20T10:00:01.000000Z guardian defect processes [-] Core exited abnormally pid=9 exit=Ended(Panicked) then=Restart
-";
-        let ended = crate::artifacts::parse_utc_us("2026-12-20T10:00:01.000000Z").expect("parses");
-        assert_eq!(ended_us(log, 9), Some(ended));
-        assert_eq!(ended_us(log, 10), None);
+        let at = "2026-12-20T10:00:01.000000Z";
+        let log = [
+            guardian("Core exited abnormally pid=8 exit=Ended(Panicked) then=Restart"),
+            defect_at(
+                at,
+                "guardian",
+                "Core exited abnormally pid=9 exit=Ended(Panicked) then=Restart",
+            ),
+        ]
+        .join("\n");
+        let ended = crate::artifacts::parse_utc_us(at).expect("parses");
+        assert_eq!(ended_us(&log, 9), Some(ended));
+        assert_eq!(ended_us(&log, 10), None);
+        // What a report says before the goal, which is not this test's.
+        let times = |restart: &Restart, ended| {
+            let report = restart.report(ended);
+            let (times, _) = report.split_once(" (goal: ").expect("a goal");
+            times.to_owned()
+        };
         let restart = Restart {
             requested_us: ended - 2_500,
             spoken: Spoken {
@@ -753,8 +779,8 @@ mod tests {
             ..restart(CoreFault::PanicCore)
         };
         assert_eq!(
-            restart.report(Some(ended)),
-            "restart after fault panic-core (Core pid 9): it ended 2.5 ms after the request; the focus utterance queued 300.0 ms after Core's end; the focus utterance played 812.3 ms after Core's end (goal: at most 1 second from Core's end to the focus utterance's first audio, the recording's announcement not counted)"
+            times(&restart, Some(ended)),
+            "restart after fault panic-core (Core pid 9): it ended 2.5 ms after the request; the focus utterance queued 300.0 ms after Core's end; the focus utterance played 812.3 ms after Core's end"
         );
         let announced = Restart {
             spoken: Spoken {
@@ -765,16 +791,16 @@ mod tests {
             ..restart.clone()
         };
         assert_eq!(
-            announced.report(Some(ended)),
-            "restart after fault panic-core (Core pid 9): it ended 2.5 ms after the request; the focus utterance queued 358.4 ms after Core's end; the focus utterance played 1680.0 ms after Core's end, behind the recording's announcement, which played 412.4 ms after Core's end (goal: at most 1 second from Core's end to the focus utterance's first audio, the recording's announcement not counted)"
+            times(&announced, Some(ended)),
+            "restart after fault panic-core (Core pid 9): it ended 2.5 ms after the request; the focus utterance queued 358.4 ms after Core's end; the focus utterance played 1680.0 ms after Core's end, behind the recording's announcement, which played 412.4 ms after Core's end"
         );
         let unheard = Restart {
             spoken: Spoken::default(),
             ..restart
         };
         assert_eq!(
-            unheard.report(None),
-            "restart after fault panic-core (Core pid 9): the guardian logged no \"Core exited abnormally\" for it; the focus utterance queued: not heard; the focus utterance played: not heard (goal: at most 1 second from Core's end to the focus utterance's first audio, the recording's announcement not counted)"
+            times(&unheard, None),
+            "restart after fault panic-core (Core pid 9): the guardian logged no \"Core exited abnormally\" for it; the focus utterance queued: not heard; the focus utterance played: not heard"
         );
     }
 }

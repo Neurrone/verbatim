@@ -127,6 +127,42 @@ mod tests {
         assert_eq!(settings_prelaunch(&windows), [10, 11]);
     }
 
+    #[test]
+    fn a_desktop_that_did_not_take_the_foreground_names_the_window_that_kept_it() {
+        let desktop = ForegroundInfo {
+            foreground: Some(window("phase 6", "WindowsTerminal.exe", 29864)),
+            windows: Vec::new(),
+        };
+        let refused = MinimizeOutcome::Refused {
+            limit_us: 15_000_000,
+        };
+        let failure =
+            minimize_failure(&TaskbarCommand::Handled, refused, &desktop).expect("a failure");
+        assert_eq!(
+            failure,
+            "every window was minimized, but SetForegroundWindow refused the desktop's window, and the desktop did not take the foreground within 15000.0 ms; \"phase 6\" of WindowsTerminal.exe (pid 29864) kept it: foreground window \"phase 6\" (WindowsTerminal.exe pid 29864, class Class, minimized); visible windows: "
+        );
+        assert_eq!(
+            minimize_failure(
+                &TaskbarCommand::Handled,
+                MinimizeOutcome::NotMinimized {
+                    limit_us: 15_000_000
+                },
+                &desktop
+            )
+            .expect("a failure"),
+            "not every window was minimized within 15000.0 ms; the taskbar handled its Minimize All command: foreground window \"phase 6\" (WindowsTerminal.exe pid 29864, class Class, minimized); visible windows: "
+        );
+        assert_eq!(
+            minimize_failure(
+                &TaskbarCommand::Handled,
+                MinimizeOutcome::DesktopInFront,
+                &desktop
+            ),
+            None
+        );
+    }
+
     /// A message box Show Desktop cannot minimize, as the paging-file one
     /// GitHub's runner image shows at logon, fails the start, named; the
     /// desktop, windows that are minimized or cloaked, and a window Windows

@@ -393,46 +393,6 @@ mod tests {
     }
 
     #[test]
-    fn resolve_verbatim_exe_path_defaults_under_the_workspace_root() {
-        assert_eq!(
-            resolve_verbatim_exe_path(None),
-            workspace_root()
-                .join("target")
-                .join("debug")
-                .join("verbatim.exe")
-        );
-    }
-
-    #[test]
-    fn files_match_true_for_identical_content() {
-        let dir = temp_dir("files-match-identical");
-        let a = dir.join("a.bin");
-        let b = dir.join("b.bin");
-        fs::write(&a, b"same bytes").expect("write a");
-        fs::write(&b, b"same bytes").expect("write b");
-        assert!(files_match(&a, &b).expect("compares"));
-    }
-
-    #[test]
-    fn files_match_false_for_different_content() {
-        let dir = temp_dir("files-match-different");
-        let a = dir.join("a.bin");
-        let b = dir.join("b.bin");
-        fs::write(&a, b"one").expect("write a");
-        fs::write(&b, b"two").expect("write b");
-        assert!(!files_match(&a, &b).expect("compares"));
-    }
-
-    #[test]
-    fn files_match_false_when_destination_missing() {
-        let dir = temp_dir("files-match-missing");
-        let a = dir.join("a.bin");
-        fs::write(&a, b"content").expect("write a");
-        let b = dir.join("missing.bin");
-        assert!(!files_match(&a, &b).expect("compares"));
-    }
-
-    #[test]
     fn copy_into_stage_copies_missing_and_skips_unchanged_and_recopies_changed() {
         let source_dir = temp_dir("stage-source");
         let stage_dir = temp_dir("stage-destination");

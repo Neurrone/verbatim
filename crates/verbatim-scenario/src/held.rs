@@ -388,11 +388,11 @@ mod tests {
     }
 
     /// One world holds for the whole run: the first step of one and the second
-    /// of the other is no run of either.
+    /// of the other is no run of either. White space around its words is not heard.
     #[test]
     fn one_world_holds_for_every_step() {
         let whole = |text| [uttered(text, Some(UtteranceEnding::Completed))];
-        assert_eq!(held([&whole("a"), &whole("b mwp 1 l ")]), Ok(()));
+        assert_eq!(held([&whole("a"), &whole(" b mwp 1 l\r\n")]), Ok(()));
         assert_eq!(held([&whole("c"), &whole("d")]), Ok(()));
         let mixed = held([&whole("a"), &whole("d")]).expect_err("of two worlds");
         assert!(mixed.contains("snapshot on world 1"), "{mixed}");
@@ -429,13 +429,5 @@ mod tests {
         let mut held = Held::new(&scenario, Some(snapshot), run);
         let refused = held.step(&scenario.steps[1], &[]).expect_err("the second");
         assert_eq!(refused, "the scenario's next step is step 1: press a");
-    }
-
-    #[test]
-    fn a_readers_words_have_no_white_space_around_them() {
-        assert_eq!(
-            spoken("text editor alpha\r\n", "mwp1l"),
-            "text editor alpha"
-        );
     }
 }

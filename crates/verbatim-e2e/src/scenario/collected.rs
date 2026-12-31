@@ -283,9 +283,6 @@ impl ScenarioRun {
     }
 }
 
-/// The crash dumps in [`CRASH_DUMP_FOLDER`] of Verbatim's processes, or
-/// `None` when the folder does not exist, which is when crash dumps are
-/// not configured.
 /// Whether `exit_code` is an exception code, an `NTSTATUS` of error
 /// severity (`0xC0000000` and above), as a process ended by an unhandled
 /// exception or a fail-fast exits with.
@@ -293,6 +290,9 @@ pub(super) fn is_exception_code(exit_code: i32) -> bool {
     u32::from_ne_bytes(exit_code.to_ne_bytes()) >= 0xC000_0000
 }
 
+/// The crash dumps in [`CRASH_DUMP_FOLDER`] of Verbatim's processes, or
+/// `None` when the folder does not exist, which is when crash dumps are
+/// not configured.
 pub(super) fn crash_dumps(agent: &mut AgentClient, images: &Images) -> Option<Vec<String>> {
     agent.list_files(CRASH_DUMP_FOLDER).ok().map(|names| {
         names

@@ -424,15 +424,6 @@ fn a_pause_no_step_asserted_is_left_behind_at_the_next_input() {
 }
 
 #[test]
-fn a_sound_played_at_once_is_an_utterance_of_its_own() {
-    let mut speech = collector(vec![Frame::Sound {
-        indication: "exit".to_owned(),
-        at: Time(0),
-    }]);
-    speech.expect_sequence(&["sound: exit"]);
-}
-
-#[test]
 fn an_utterance_that_begins_with_a_sound_is_no_sound_played_at_once() {
     let played = Frame::Sound {
         indication: "blank".to_owned(),
@@ -449,6 +440,8 @@ fn an_utterance_that_begins_with_a_sound_is_no_sound_played_at_once() {
     assert_eq!(sounds, [Some("blank"), None, None]);
 }
 
+/// A sound played at once is an utterance of its own, heard in full; the one
+/// that says a window does not respond is noted once it is read.
 #[test]
 fn the_not_responding_sound_is_noted_once_read() {
     let mut speech = collector(vec![

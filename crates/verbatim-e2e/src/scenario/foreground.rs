@@ -513,10 +513,7 @@ pub(super) fn describe_foreground(info: &ForegroundInfo) -> String {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_agent::protocol::{MinimizeOutcome, TaskbarCommand};
-
     use super::*;
-    use crate::scenario::starting::minimize_failure;
     use crate::scenario::tests::window;
 
     #[test]
@@ -529,42 +526,6 @@ mod tests {
         let windows = [owned(4, 1), owned(3, 1), owned(1, 1), owned(2, 2)];
         let dialogs = dialogs_of(&windows[2], &windows).map(|dialog| dialog.window);
         assert_eq!(dialogs.collect::<Vec<_>>(), [4, 3]);
-    }
-
-    #[test]
-    fn a_desktop_that_did_not_take_the_foreground_names_the_window_that_kept_it() {
-        let desktop = ForegroundInfo {
-            foreground: Some(window("phase 6", "WindowsTerminal.exe", 29864)),
-            windows: Vec::new(),
-        };
-        let refused = MinimizeOutcome::Refused {
-            limit_us: 15_000_000,
-        };
-        let failure =
-            minimize_failure(&TaskbarCommand::Handled, refused, &desktop).expect("a failure");
-        assert_eq!(
-            failure,
-            "every window was minimized, but SetForegroundWindow refused the desktop's window, and the desktop did not take the foreground within 15000.0 ms; \"phase 6\" of WindowsTerminal.exe (pid 29864) kept it: foreground window \"phase 6\" (WindowsTerminal.exe pid 29864, class Class, minimized); visible windows: "
-        );
-        assert_eq!(
-            minimize_failure(
-                &TaskbarCommand::Handled,
-                MinimizeOutcome::NotMinimized {
-                    limit_us: 15_000_000
-                },
-                &desktop
-            )
-            .expect("a failure"),
-            "not every window was minimized within 15000.0 ms; the taskbar handled its Minimize All command: foreground window \"phase 6\" (WindowsTerminal.exe pid 29864, class Class, minimized); visible windows: "
-        );
-        assert_eq!(
-            minimize_failure(
-                &TaskbarCommand::Handled,
-                MinimizeOutcome::DesktopInFront,
-                &desktop
-            ),
-            None
-        );
     }
 
     /// A console window the console host has made but not yet shown, its
