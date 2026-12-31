@@ -482,15 +482,15 @@ fn a_runtime_id_is_known_by_its_numbers() {
 /// What a program may execute, as [`LIMIT`] says it.
 const LENT: i32 = LIMIT.cast_signed();
 
-/// What Core asks of a text by NVDA's settings as they come: what the cache of each
-/// control in it holds, and the attributes of each run.
-fn as_core_asks() -> (Vec<i32>, Vec<i32>) {
+/// What Core asks of a text whose `formats` are told: what the cache of each control
+/// in it holds, and the attributes of each run.
+fn as_core_asks(formats: FormatSet) -> (Vec<i32>, Vec<i32>) {
     let step = ReadTextWithFormatting::<TextControl> {
         subject: focus_subject(),
         at: Point::Start,
         unit: TextUnit::Line,
         count: 1,
-        formats: FormatSet::BY_DEFAULT,
+        formats,
         char_offset: false,
         set: PhantomData,
     };
@@ -505,6 +505,36 @@ fn as_core_asks() -> (Vec<i32>, Vec<i32>) {
     )
 }
 
+/// What each attribute of a line of mixed formatting executes is charged: with every
+/// format told, the line executes no more than it is charged beside those that Core
+/// asks of its own accord. By the line alone, the room that the other charges leave
+/// would hide one charged too little.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn each_attribute_of_a_line_is_charged() {
+    let app = MockApp::start_annotated();
+    let page = Page::of(app.window());
+    let read = |formats| {
+        let (properties, attributes) = as_core_asks(formats);
+        let asked = (&properties[..], &attributes[..]);
+        let read = read_by(&page, (0, 20), asked, (LENT, LENT), true);
+        println!("RESULT {} attributes: {:?}", attributes.len(), read.runs);
+        within(&read, (LENT, LENT));
+        let (executed, charged) = read.runs[0];
+        let executed = i32::try_from(executed.expect("a count")).expect("a count");
+        assert!(read.whole && read.runs.len() == 1, "{:?}", read.said);
+        (executed, charged, read.said)
+    };
+    let (executed, charged, said) = read(FormatSet::BY_DEFAULT);
+    let every = read(FormatSet::ALL);
+    assert_eq!(every.2, said, "the same parts are read of it");
+    let more = (every.0 - executed, every.1 - charged);
+    assert!(
+        more.0 <= more.1,
+        "executed and charged for the others: {more:?}"
+    );
+}
+
 /// What reading a combo box's selected item executes is
 /// charged, whatever is left of what the program is lent.
 #[test]
@@ -512,7 +542,7 @@ fn as_core_asks() -> (Vec<i32>, Vec<i32>) {
 fn what_is_read_by_others_is_charged() {
     let app = MockApp::start_cells();
     let page = Page::of(app.window());
-    let (properties, attributes) = as_core_asks();
+    let (properties, attributes) = as_core_asks(FormatSet::BY_DEFAULT);
     for lent in [LENT, 4_000, 3_000] {
         let read = read_by(
             &page,
@@ -538,7 +568,7 @@ fn what_is_read_by_others_is_charged() {
 fn a_line_of_many_links_is_read_in_few_runs() {
     let app = MockApp::start_links();
     let page = Page::of(app.window());
-    let (properties, attributes) = as_core_asks();
+    let (properties, attributes) = as_core_asks(FormatSet::BY_DEFAULT);
     println!("RESULT {} properties, {attributes:?}", properties.len());
     let mut at = 0;
     for links in [1_usize, 30, 130] {

@@ -167,10 +167,12 @@ fn read_both(
     (ways, fell)
 }
 
-/// The lines of a log that say that calls answer in a program's place.
+/// The lines of a log that say that calls answer in a program's place, as a defect
+/// does of one whose reads do not parse.
 fn fallbacks(lines: Vec<Line>) -> Vec<Line> {
     let mut lines = lines;
-    lines.retain(|line| line.kind == LineKind::UiaClassicFallback);
+    let says = [LineKind::UiaClassicFallback, LineKind::Defect];
+    lines.retain(|line| says.contains(&line.kind));
     lines
 }
 
@@ -246,11 +248,12 @@ fn each_line_is_one_program() {
 }
 
 /// Controls that a provider lists or places at fault are read as by calls, which
-/// follow NVDA. The first line lists the next line's link before its own, and a
+/// follow NVDA, each line by one program. The first line lists the next line's link before its own, and a
 /// range with no child has null for its children, as WPF's has.
 fn faulty_controls_are_read_as_by_calls() {
     let [programs, _] = both(&mut MockApp::start_faulty(), 13, None);
     let words = in_words(&programs);
+    assert_eq!(programs.calls, 13);
     let expected: [&[&str]; 13] = [
         &["one two\n"],
         &[
@@ -275,10 +278,12 @@ fn faulty_controls_are_read_as_by_calls() {
 
     // The link has gone, so what its group holds cannot be asked.
     let [programs, _] = both(&mut MockApp::start_faulty(), 13, Some("disconnect gone"));
+    assert_eq!(programs.calls, 13);
     let last = &in_words(&programs)[10];
     assert_eq!(last, &["p ", "<broken", "?q r s", ">", " t\n"]);
     // One directly in the page leaves the whole of its lines plain.
     let [programs, _] = both(&mut MockApp::start_faulty(), 13, Some("disconnect ranged"));
+    assert_eq!(programs.calls, 13);
     assert_eq!(in_words(&programs)[6], ["?no range range\n"]);
 }
 
@@ -393,6 +398,7 @@ fn an_annotation_of_a_part_is_found() {
     let [programs, _] = both_of(&mut MockApp::start_annotated(), None, |page| {
         lines_asking(page, 2, &[PropertyId::AutomationId], &spelling)
     });
+    assert_eq!(programs.calls, 2);
     let chunks = programs.read.chunks.iter();
     let runs = chunks.map(|chunk| {
         let pieces = chunk.fields().pieces();
@@ -424,6 +430,7 @@ fn an_annotation_of_a_part_is_found() {
 fn a_link_of_the_format_is_told() {
     let links = |app: &mut MockApp| {
         let [programs, _] = both_of(app, None, |page| as_core_asks(page, 2));
+        assert_eq!(programs.calls, 2);
         let chunks = programs.read.chunks.iter();
         let pieces = chunks.flat_map(|chunk| chunk.fields().pieces());
         let runs = pieces.filter_map(|piece| {
@@ -503,21 +510,19 @@ fn joins() {
 
 /// A line of 30 links is one program and one of 130 is three, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
-/// Asked all that Core asks of a line it speaks, the one of 130 takes one more.
+/// How many they take asked all that Core asks is the program's own case
+/// (`contract/facts/fields.rs`).
 fn many() {
     let mut app = MockApp::start_links();
-    let mut runs = |asked: fn(_, u16) -> Op| {
-        [1, 2, 3, 4].map(|lines| {
-            let [programs, by_calls] = both_of(&mut app, None, |page| asked(page, lines));
-            println!(
-                "RESULT {lines} lines: {} runs in {:?}, {} calls in {:?}",
-                programs.calls, programs.took, by_calls.calls, by_calls.took
-            );
-            programs.calls
-        })
-    };
-    assert_eq!(runs(lines), [1, 2, 5, 7]);
-    assert_eq!(runs(as_core_asks), [1, 2, 6, 8]);
+    let runs = [1, 2, 3, 4].map(|count| {
+        let [programs, by_calls] = both(&mut app, count, None);
+        println!(
+            "RESULT {count} lines: {} runs in {:?}, {} calls in {:?}",
+            programs.calls, programs.took, by_calls.calls, by_calls.took
+        );
+        programs.calls
+    });
+    assert_eq!(runs, [1, 2, 5, 7]);
 }
 
 /// A link that has gone, which its paragraph still lists, is read as by calls.
