@@ -435,7 +435,7 @@ fn an_answer_for_an_ended_connection_is_dropped() {
     );
 }
 
-/// Each request Core answers reaches it as itself with what it carries, and has
+/// Each of these requests reaches Core as itself with what it carries, and has
 /// the one reply its answer posts: here [`ABANDONED`], each being dropped.
 #[test]
 fn a_request_reaches_core_as_what_was_asked() {

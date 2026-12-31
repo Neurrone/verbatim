@@ -12,7 +12,9 @@ use super::launching::launch;
 /// would inherit another test's inheritable handle.
 static LAUNCHING: RwLock<()> = RwLock::new(());
 
-/// Held by a test while a child it launched may run.
+/// Held by a test while a child it launched may run. A thread takes it once:
+/// taken again, it waits for good where a test asked meanwhile for the lock
+/// alone. A test's later launches are by [`TestLaunch::start_holding`].
 pub(crate) type Launching = RwLockReadGuard<'static, ()>;
 
 /// Holds [`LAUNCHING`] with the other tests that launch.

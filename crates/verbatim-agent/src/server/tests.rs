@@ -389,8 +389,8 @@ fn read_file_over_the_wire() {
 
 /// End to end: an agent tunnels a real control-plane connection to a
 /// `ControlPlane`. Exercises the full handoff — the agent
-/// protocol's `Hello`/`OpenControlTunnel` on a raw `TcpStream`, then
-/// the same stream handed to `verbatim_control::client::Client` to
+/// protocol's `Hello`/`OpenControlTunnel` by a [`TestClient`], then its
+/// stream handed to `verbatim_control::client::Client` to
 /// complete the control protocol's own `Hello` and a `Status` request
 /// answered in Core's place.
 #[test]
