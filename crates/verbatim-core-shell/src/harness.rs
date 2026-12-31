@@ -126,8 +126,8 @@ fn keyboard_in(value: Option<OsString>, debug: bool) -> Result<Keyboard, String>
 /// pipe of its own beside a running Verbatim.
 pub const CONTROL_PIPE: &str = "VERBATIM_CONTROL_PIPE";
 
-/// The pipe to serve: [`CONTROL_PIPE`]'s value when it names one, else the
-/// well-known pipe.
+/// The pipe to serve: the one [`CONTROL_PIPE`] names, or the well-known pipe where
+/// it is unset.
 ///
 /// # Errors
 ///
