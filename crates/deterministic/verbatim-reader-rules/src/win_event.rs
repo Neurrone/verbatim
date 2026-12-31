@@ -29,7 +29,9 @@ use verbatim_windows_calls::object::ObjectId;
 
 use crate::platform::Read;
 
-/// `IA2_EVENT_DOCUMENT_LOAD_COMPLETE` (`AccessibleEventID.idl`).
+/// `IA2_EVENT_DOCUMENT_LOAD_COMPLETE`, numbered, as the three after it are, by its
+/// place among the members of `IA2EventID` from 0x101
+/// (`nvda/include/ia2/api/AccessibleEventID.idl`).
 pub const IA2_EVENT_DOCUMENT_LOAD_COMPLETE: u32 = 0x105;
 /// `IA2_EVENT_OBJECT_ATTRIBUTE_CHANGED`.
 pub const IA2_EVENT_OBJECT_ATTRIBUTE_CHANGED: u32 = 0x110;

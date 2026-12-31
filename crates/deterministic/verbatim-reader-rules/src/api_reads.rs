@@ -56,15 +56,6 @@ impl UiaRead {
         }
     }
 
-    /// The kind of value it gives, which its entry's kind must be.
-    #[must_use]
-    pub const fn gives(self) -> ValueKind {
-        match self {
-            Self::Cached(_, read) => read.gives(),
-            Self::Rule(rule) => rule.id().entry().kind,
-        }
-    }
-
     /// Whether an element that is there can have none, which a text but the
     /// value answers as an empty one:
     /// false for a read of the nearest window's facts from Windows, absent
@@ -115,14 +106,6 @@ impl CachedRead {
             Self::Rule(rule) => rule.about().ids,
         }
     }
-
-    /// The kind of value it gives.
-    const fn gives(self) -> ValueKind {
-        match self {
-            Self::Row { conversion, .. } => conversion.gives(),
-            Self::Rule(rule) => rule.id().entry().kind,
-        }
-    }
 }
 
 /// How MSAA reads a property.
@@ -135,15 +118,6 @@ pub enum MsaaRead {
 }
 
 impl MsaaRead {
-    /// The kind of value it gives, which its entry's kind must be.
-    #[must_use]
-    pub const fn gives(self) -> ValueKind {
-        match self {
-            Self::Row(row) => row.gives(),
-            Self::Rule(rule) => rule.id().entry().kind,
-        }
-    }
-
     /// Whether the read can find no value while its object is there
     /// ([`MsaaRow::can_miss`]).
     #[must_use]
@@ -266,18 +240,13 @@ pub const fn plain_row(id: PropertyId) -> Option<WindowRead> {
     }
 }
 
-/// Whether two kinds are one, as a constant asks it, where `==` cannot be.
-#[expect(clippy::as_conversions, reason = "each kind's own number")]
-const fn is_kind(one: ValueKind, other: ValueKind) -> bool {
-    one as u8 == other as u8
-}
-
 // Each API's reads agree with the table's `apis`: an API reads a property
 // exactly when its entry names it. A property that stops the build here has an
 // API in its entry and no read of it above, or a read and not the API. Nor has a
-// property a rule and a row for one API, whose row would never be read. Each read
-// gives the kind of value its entry declares, and caches an id, but for the
-// runtime id's, which is a call of its own.
+// property a rule and a row for one API, whose row would never be read. A read of
+// `IAccessible2` gives the kind of value its entry declares, as `rows!` checks of
+// the others' rows, and one of UI Automation caches an id, but for the runtime
+// id's, which is a call of its own.
 const _: () = {
     let mut rest = PROPERTIES;
     while let [entry, after @ ..] = rest {
@@ -288,15 +257,14 @@ const _: () = {
         assert!(msaa(entry.id).is_some() == entry.apis.msaa);
         assert!(ia2(entry.id).is_some() == entry.apis.ia2);
         if let Some(read) = uia(entry.id) {
-            assert!(is_kind(read.gives(), entry.kind));
             let live = matches!(read, UiaRead::Rule(ElementRule::RuntimeId));
             assert!(read.ids().is_empty() == live);
         }
-        if let Some(read) = msaa(entry.id) {
-            assert!(is_kind(read.gives(), entry.kind));
-        }
         if let Some(read) = ia2(entry.id) {
-            assert!(is_kind(read.gives(), entry.kind));
+            assert!(
+                read.gives().is(entry.kind),
+                "an `IAccessible2` read gives another kind of value"
+            );
         }
         assert!(
             CacheRule::of(entry.id).is_none() || cached_row(entry.id).is_none(),
