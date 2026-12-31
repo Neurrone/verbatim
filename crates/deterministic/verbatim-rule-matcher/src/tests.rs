@@ -4,7 +4,8 @@ use verbatim_model::objects::objid;
 use verbatim_model::property::Attribute;
 use verbatim_model::{Backend, ProgramVersion, Role, State};
 use verbatim_rule_types::{
-    ChildCount, ControlFlag, FocusFlag, MsaaKind, OneStep, Property, SpokenText, Text, UiaPlainKind,
+    ChildCount, ControlFlag, FocusFlag, MsaaKind, OneStep, Pattern, Property, SpokenText, Text,
+    UiaPlainKind,
 };
 
 use super::*;
@@ -185,6 +186,80 @@ fn a_missing_attribute_passes_no_test_of_its_text() {
         assert_eq!(matched(&told, test) == Outcome::Matched(()), is, "{test}");
         let unreadable = matched(&unreadable, test) == Outcome::Matched(());
         assert_eq!(unreadable, is_unreadable, "{test}");
+    }
+}
+
+#[test]
+fn each_test_of_a_text_passes_the_texts_it_says() {
+    let mut table = table();
+    table.tell(OWN, name("a quick fox"));
+    for (test, is) in [
+        ("name = [\"a\", \"a quick fox\"]", true),
+        ("name = \"a quick\"", false),
+        ("name.prefix = [\"b\", \"a qui\"]", true),
+        ("name.prefix = \"quick\"", false),
+        ("name.contains = [\"b\", \"ick f\"]", true),
+        ("name.contains = \"slow\"", false),
+        ("name.has-word = [\"slow\", \"quick\"]", true),
+        ("name.has-word = \"qui\"", false),
+        ("name = { prefix = \"a\", contains = \"slow\" }", false),
+    ] {
+        assert_eq!(matched(&table, test) == Outcome::Matched(()), is, "{test}");
+    }
+}
+
+/// `at-least` takes the number or the version it names, and `below` does not.
+#[test]
+fn a_bound_is_in_at_least_and_not_in_below() {
+    let mut table = table();
+    let version = ProgramVersion::written("16.0.1");
+    table.tell(OWN, Told::ApplicationVersion(Answer::Is(version)));
+    table.tell(OWN, role(Role::List));
+    for (test, is) in [
+        ("application-version.at-least = \"16.0.1\"", true),
+        ("application-version.at-least = \"16.0.2\"", false),
+        ("application-version.below = \"16.0.1\"", false),
+        ("application-version.below = \"16.0.2\"", true),
+        ("windows-build.at-least = 22631", true),
+        ("windows-build.at-least = 22632", false),
+        ("windows-build.below = 22631", false),
+        ("windows-build.below = 22632", true),
+    ] {
+        let rule = format!("role = \"list\"\n{test}");
+        assert_eq!(matched(&table, &rule) == Outcome::Matched(()), is, "{test}");
+    }
+}
+
+/// Each pattern is a fact of its own, so a set of them is tested apart from
+/// [`a_set_is_tested_whole`].
+#[test]
+fn a_set_of_patterns_is_tested_whole() {
+    let mut table = table();
+    table.tell(OWN, role(Role::List));
+    for (pattern, is) in [
+        (Pattern::Value, true),
+        (Pattern::Text, true),
+        (Pattern::Selection, false),
+        (Pattern::Table, false),
+    ] {
+        table.tell(OWN, Told::Supports(pattern, Answer::Is(is)));
+    }
+    for (test, is) in [
+        ("any-of = [\"selection\", \"value\"]", true),
+        ("any-of = [\"selection\", \"table\"]", false),
+        ("all-of = [\"value\", \"text\"]", true),
+        ("all-of = [\"value\", \"selection\"]", false),
+    ] {
+        let rule = format!("role = \"list\"\nsupports.{test}");
+        let module = module(
+            "control-rules",
+            "backend = \"uia\"",
+            &rule,
+            "clear = \"name\"",
+        );
+        let rule = &module.control_rules.first().unwrap().rule;
+        let judged = Judge::new(&table, Origin::BuiltIn).control(OWN, rule, Backend::Uia);
+        assert_eq!(matches!(judged, Outcome::Matched(_)), is, "{test}");
     }
 }
 
@@ -694,6 +769,63 @@ fn the_current_focus_is_no_step() {
     assert_eq!(on_focus(&table, without), Outcome::Not);
     table.tell(focus, role(Role::List));
     assert_eq!(on_focus(&table, on), Outcome::Matched(()));
+}
+
+/// An event that Core made of what it found is judged by its kind, and passes no test
+/// of what it cannot say.
+#[test]
+fn an_event_that_says_less_passes_no_test_of_the_rest() {
+    let table = table();
+    let judged = |backend: &str, matched: &str, happened: &Happened| {
+        let backend = format!("backend = \"{backend}\"");
+        let module = module("event-rules", &backend, matched, "event = \"refuse\"");
+        let rule = module.event_rules.first().unwrap().rule.rule();
+        Judge::new(&table, Origin::BuiltIn).event(OWN, rule, happened)
+    };
+    for (happened, backend, kind, more) in [
+        (
+            Happened::MsaaUnnamed(MsaaKind::Show),
+            "msaa",
+            "show",
+            "object-id.below = 9",
+        ),
+        (
+            Happened::MsaaUnnamed(MsaaKind::Show),
+            "msaa",
+            "show",
+            "child-id.below = 9",
+        ),
+        (
+            Happened::MsaaToElement(MsaaStart::MenuStart),
+            "msaa",
+            "menu-start",
+            "child-id.below = 9",
+        ),
+        (
+            Happened::UiaStatesChange,
+            "uia",
+            "state-change",
+            "property = \"toggle-state\"",
+        ),
+    ] {
+        let of_kind = format!("kind = \"{kind}\"");
+        assert_eq!(
+            judged(backend, &of_kind, &happened),
+            Outcome::Matched(()),
+            "{happened:?}"
+        );
+        let more = format!("{of_kind}\n{more}");
+        assert_eq!(
+            judged(backend, &more, &happened),
+            Outcome::Not,
+            "{happened:?}: {more}"
+        );
+    }
+    let foreground = Happened::MsaaToElement(MsaaStart::Foreground);
+    assert_eq!(
+        judged("msaa", "kind = \"menu-start\"", &foreground),
+        Outcome::Not
+    );
 }
 
 #[test]

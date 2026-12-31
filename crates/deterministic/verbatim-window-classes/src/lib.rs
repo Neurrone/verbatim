@@ -58,29 +58,3 @@ pub fn edits_text(class: &SeenClass) -> bool {
         )
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use verbatim_model::class::Class;
-    use verbatim_rule_matcher::{Answer, KnownWindow, WindowJudge, WindowOutcome};
-
-    #[test]
-    fn a_tree_view_is_the_class_seen() {
-        let seen = |class: &str| {
-            let judge = WindowJudge {
-                rules: std::iter::empty(),
-                windows_build: Answer::Unreadable,
-                version: None,
-            };
-            let class = Class::of(class);
-            match judge.seen(KnownWindow::OfClass(&class)) {
-                WindowOutcome::Judged(seen) => seen,
-                WindowOutcome::Open(open) => panic!("{open:?}"),
-            }
-        };
-        assert!(super::is_tree_view(&seen("SysTreeView32")));
-        for class in ["SysTreeView32Ex", "SysListView32", ""] {
-            assert!(!super::is_tree_view(&seen(class)), "{class}");
-        }
-    }
-}

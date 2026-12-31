@@ -10,8 +10,5 @@ license.workspace = true
 verbatim-rule-matcher.workspace = true
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
-[dev-dependencies]
-verbatim-model.workspace = true
-
 [lints]
 workspace = true

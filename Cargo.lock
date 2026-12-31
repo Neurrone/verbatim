@@ -2825,7 +2825,6 @@ dependencies = [
 name = "verbatim-window-classes"
 version = "0.1.0"
 dependencies = [
- "verbatim-model",
  "verbatim-rule-matcher",
  "workspace-hack",
 ]

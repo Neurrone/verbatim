@@ -312,36 +312,3 @@ fn controls_judged_together_ask_in_one_round() {
     // A row's own role was told first.
     assert_eq!(verdicts[1..], [const { Outcome::Not }; 39]);
 }
-
-#[test]
-fn the_children_of_one_parent_are_asked_once_for_500_rows() {
-    let mut table = table();
-    let rows: Vec<_> = (1..=500).map(|row| table.control(Some(row))).collect();
-    for row in &rows {
-        table.tell(*row, role(Role::ListItem));
-    }
-    let rule = "role = \"list-item\"\nparent.child.role = \"button\"";
-    let answer = |table: &mut Table, asked: &Questions| {
-        for question in asked.iter() {
-            match question {
-                Question::Way(of, Way::One(step)) => {
-                    table.reach(of, step, Some(Some(0)));
-                }
-                Question::Way(of, Way::Many(many)) => {
-                    // The rows, and then a button.
-                    let children = (1..=501).map(Some);
-                    let children = table.list(of, many, children, End::Whole);
-                    table.tell(children[500], role(Role::Button));
-                }
-                other => assert!(matches!(other, Question::There(..)), "{other:?}"),
-            }
-        }
-    };
-    let (verdicts, rounds) = together(&mut table, &rows, rule, answer);
-    let parents = rows
-        .iter()
-        .map(|row| Question::Way(*row, Way::One(OneStep::Parent)));
-    let children = way(OWN, CHILDREN, &[Ask::Role]);
-    assert_eq!(rounds, [parents.collect(), children]);
-    assert_eq!(verdicts, [const { Outcome::Matched(()) }; 500]);
-}

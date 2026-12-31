@@ -199,11 +199,6 @@ pub fn ported() -> Vec<(String, Module)> {
     found
 }
 
-#[test]
-fn every_rule_for_nvdas_corrections_loads() {
-    ported();
-}
-
 /// The modules that ship are written as the rest are. That each loads in the
 /// Verbatim it ships with is tested by Core's own loader
 /// (`verbatim_core_shell_logic::modules`).

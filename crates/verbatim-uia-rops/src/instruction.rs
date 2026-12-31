@@ -500,6 +500,114 @@ pub enum Instruction {
 }
 
 impl Instruction {
+    /// Where the instruction may jump, each counted in instructions from it; none
+    /// for one that only goes on.
+    pub(crate) fn jumps(&mut self) -> Vec<&mut i32> {
+        match self {
+            Self::ForkIfFalse { offset, .. }
+            | Self::ForkIfTrue { offset, .. }
+            | Self::Fork { offset }
+            | Self::NewTryBlock {
+                catch_offset: offset,
+            } => vec![offset],
+            Self::NewLoopBlock {
+                break_offset,
+                continue_offset,
+            } => vec![break_offset, continue_offset],
+            Self::Nop
+            | Self::Set { .. }
+            | Self::Halt
+            | Self::EndLoopBlock
+            | Self::BreakLoop
+            | Self::ContinueLoop
+            | Self::EndTryBlock
+            | Self::SetOperationStatus { .. }
+            | Self::GetOperationStatus { .. }
+            | Self::Add { .. }
+            | Self::Subtract { .. }
+            | Self::Multiply { .. }
+            | Self::Divide { .. }
+            | Self::BinaryAdd { .. }
+            | Self::BinarySubtract { .. }
+            | Self::BinaryMultiply { .. }
+            | Self::BinaryDivide { .. }
+            | Self::InPlaceBoolNot { .. }
+            | Self::InPlaceBoolAnd { .. }
+            | Self::InPlaceBoolOr { .. }
+            | Self::BoolNot { .. }
+            | Self::BoolAnd { .. }
+            | Self::BoolOr { .. }
+            | Self::Compare { .. }
+            | Self::NewInt { .. }
+            | Self::NewUint { .. }
+            | Self::NewBool { .. }
+            | Self::NewDouble { .. }
+            | Self::NewChar { .. }
+            | Self::NewString { .. }
+            | Self::NewPoint { .. }
+            | Self::NewRect { .. }
+            | Self::NewArray { .. }
+            | Self::NewStringMap { .. }
+            | Self::NewNull { .. }
+            | Self::GetPointProperty { .. }
+            | Self::GetRectProperty { .. }
+            | Self::ArrayAppend { .. }
+            | Self::ArraySetAt { .. }
+            | Self::ArrayRemoveAt { .. }
+            | Self::ArrayGetAt { .. }
+            | Self::ArraySize { .. }
+            | Self::StringMapInsert { .. }
+            | Self::StringMapRemove { .. }
+            | Self::StringMapHasKey { .. }
+            | Self::StringMapLookup { .. }
+            | Self::StringMapSize { .. }
+            | Self::StringGetAt { .. }
+            | Self::StringSubstr { .. }
+            | Self::StringConcat { .. }
+            | Self::StringSize { .. }
+            | Self::GetPropertyValue { .. }
+            | Self::Navigate { .. }
+            | Self::Is { .. }
+            | Self::NewGuid { .. }
+            | Self::LookupId { .. }
+            | Self::LookupGuid { .. }
+            | Self::NewCacheRequest { .. }
+            | Self::CacheRequestAddProperty { .. }
+            | Self::CacheRequestAddPattern { .. }
+            | Self::PopulateCache { .. }
+            | Self::Stringify { .. }
+            | Self::GetMetadataValue { .. }
+            | Self::CallExtension { .. }
+            | Self::IsExtensionSupported { .. }
+            | Self::TextRangeClone { .. }
+            | Self::GetTextPattern { .. }
+            | Self::GetTextPattern2 { .. }
+            | Self::TextPatternRangeFromChild { .. }
+            | Self::TextPatternGetSelection { .. }
+            | Self::TextPatternGetVisibleRanges { .. }
+            | Self::TextPatternGetDocumentRange { .. }
+            | Self::TextPattern2GetCaretRange { .. }
+            | Self::TextRangeCompare { .. }
+            | Self::TextRangeCompareEndpoints { .. }
+            | Self::TextRangeExpandToEnclosingUnit { .. }
+            | Self::TextRangeFindAttribute { .. }
+            | Self::TextRangeFindText { .. }
+            | Self::TextRangeGetAttributeValue { .. }
+            | Self::TextRangeGetBoundingRectangles { .. }
+            | Self::TextRangeGetEnclosingElement { .. }
+            | Self::TextRangeGetText { .. }
+            | Self::TextRangeMove { .. }
+            | Self::TextRangeMoveEndpointByUnit { .. }
+            | Self::TextRangeMoveEndpointByRange { .. }
+            | Self::TextRangeSelect { .. }
+            | Self::TextRangeAddToSelection { .. }
+            | Self::TextRangeRemoveFromSelection { .. }
+            | Self::TextRangeScrollIntoView { .. }
+            | Self::TextRangeGetChildren { .. }
+            | Self::TextRangeShowContextMenu { .. } => Vec::new(),
+        }
+    }
+
     /// The instruction's opcode.
     #[must_use]
     pub fn opcode(&self) -> Opcode {

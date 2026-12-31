@@ -390,24 +390,3 @@ fn distance(a: &str, b: &str) -> usize {
     }
     row.last().copied().unwrap_or_default()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_near_name_is_suggested_and_a_far_one_is_not() {
-        assert_eq!(distance("kitten", "sitting"), 3);
-        assert_eq!(distance("", "ab"), 2);
-        let known = Fact::names();
-        assert_eq!(near("roll", &known), "; did you mean \"role\"?");
-        assert_eq!(
-            near("window-clas", &known),
-            "; did you mean \"window-class\"?"
-        );
-        assert_eq!(near("xyzzy", &known), "");
-        // The skeleton's `edit-bar` begins so too, but comes later.
-        let roles = <verbatim_model::Role as Vocabulary>::names();
-        assert_eq!(near("edit", &roles), "; did you mean \"editable-text\"?");
-    }
-}

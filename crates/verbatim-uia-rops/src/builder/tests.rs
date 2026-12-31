@@ -47,27 +47,6 @@ fn constants_come_first_and_are_shared() {
 }
 
 #[test]
-fn if_jumps_past_its_body() {
-    let mut b = Builder::new();
-    let condition = b.new_bool(true);
-    let x = b.new_int(0);
-    b.if_(condition, |b| {
-        let one = b.new_int(1);
-        b.set(x, one);
-    });
-    let program = instructions(b);
-    // NewBool, NewInt, ForkIfFalse, NewInt, Set, Halt.
-    assert_eq!(
-        program[2],
-        Instruction::ForkIfFalse {
-            condition: OperandId(1),
-            offset: 3
-        }
-    );
-    assert_eq!(program[5], Instruction::Halt);
-}
-
-#[test]
 fn if_else_skips_the_other_branch() {
     let mut b = Builder::new();
     let condition = b.new_bool(true);

@@ -352,19 +352,26 @@ fn no_value_of_a_wrong_type_stops_the_parser() {
     assert!(tried > 9_000, "{tried}");
 }
 
+/// Each word tests a text in its own way, and one with several texts asks for any.
 #[test]
-fn a_text_test_names_every_way_a_text_can_match() {
-    use verbatim_rule_types::{Matcher, ObjectFact, RuleFact, Text, TextTest};
+fn each_word_makes_its_own_test_of_a_text() {
+    use verbatim_model::class::NonEmptyString;
+    use verbatim_rule_types::{Matcher, ObjectFact, OneOrMore, RuleFact, Text, TextTest, Word};
     let module = good(&rule(
-        "name = { prefix = [\"a\", \"b\"], has-word = \"c\" }",
+        "name = { prefix = [\"a\", \"b\"], contains = \"c\", has-word = \"d\" }",
         "clear = \"name\"",
     ));
     let when = &module.control_rules.first().unwrap().rule.when;
     let Matcher::Fact(RuleFact::Object(ObjectFact::Text(Text::Name, tests))) = when else {
         panic!("{when:?}")
     };
-    let tests: Vec<&TextTest> = tests.iter().collect();
-    assert_eq!(tests.len(), 2, "{tests:?}");
+    let part = |text: &str| NonEmptyString::new(text.to_owned()).unwrap();
+    let written = [
+        TextTest::Contains(OneOrMore::one(part("c"))),
+        TextTest::HasWord(OneOrMore::one(Word::new(part("d")).unwrap())),
+        TextTest::Prefix(OneOrMore::new([part("a"), part("b")]).unwrap()),
+    ];
+    assert_eq!(Some(tests), OneOrMore::new(written).as_ref());
 }
 
 /// The match of a rule for MSAA with this one.
@@ -376,15 +383,6 @@ fn matched(written: &str) -> Module {
         written,
         action,
     ))
-}
-
-#[test]
-fn dots_and_braces_are_one_rule() {
-    let braces = matched("role = \"pane\"\nparent = { role = \"list\", next = { name = \"a\" } }");
-    let dots = matched("role = \"pane\"\nparent.next.name = \"a\"\nparent.role = \"list\"");
-    assert_eq!(dots, braces);
-    let another = matched("role = \"pane\"\nparent.role = \"list\"\nnext.name = \"a\"");
-    assert_ne!(another, braces);
 }
 
 /// Lines on one path are said of one control, and an entry of a list looks

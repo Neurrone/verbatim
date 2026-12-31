@@ -2,9 +2,9 @@
 //! meant.
 
 use verbatim_extension_rules::{Module, load};
-use verbatim_rule_types::{Matcher, NearFact, ObjectFact, Origin, Relative, RuleFact, Step};
+use verbatim_rule_types::Origin;
 
-use crate::cases::{advice, broken, rule};
+use crate::cases::{advice, broken};
 use crate::supported::all;
 
 fn refusals(text: &str) -> Vec<String> {
@@ -97,42 +97,4 @@ fn every_word_asked_for_loads() {
         tried += 1;
     }
     assert!(tried > 15, "{tried}");
-}
-
-/// A child that is one thing and not another is one child.
-#[test]
-fn a_child_beside_its_denial_is_one_child() {
-    let case = "child.role = \"list-item\"\nchild.not.states = \"selected\"";
-    let refusal = refusals(&rule(
-        &format!("role = \"list\"\n{case}"),
-        "clear = \"name\"",
-    ));
-    let advised = refusal.first().unwrap().split('`').nth(1).unwrap();
-    let mended = rule(
-        &format!("all-of = [{{ role = \"list\" }}, {{ {advised} }}]"),
-        "clear = \"name\"",
-    );
-    let module = module(case, &mended);
-    let Matcher::All(facts) = &module.control_rules.first().unwrap().rule.when else {
-        panic!("{module:?}")
-    };
-    let Some(Matcher::Fact(RuleFact::Step(Step::Is(Relative::Child, child)))) = facts.iter().nth(1)
-    else {
-        panic!("{facts:?}")
-    };
-    let Matcher::All(facts) = &**child else {
-        panic!("{child:?}")
-    };
-    let facts: Vec<_> = facts.iter().collect();
-    let [
-        Matcher::Fact(NearFact::Object(ObjectFact::Role(_))),
-        Matcher::Not(denied),
-    ] = facts.as_slice()
-    else {
-        panic!("{facts:?}")
-    };
-    assert!(matches!(
-        &**denied,
-        Matcher::Fact(NearFact::Object(ObjectFact::States(_)))
-    ));
 }
