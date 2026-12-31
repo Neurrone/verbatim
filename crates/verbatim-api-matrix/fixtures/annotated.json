@@ -17,7 +17,7 @@
     ]
    ],
    "annotations_of_a_part": true,
-   "styles": { "links": [[15, 19]] },
+   "styles": { "links": [[15, 19]], "distinct_colors": true },
    "children": [
     {
      "id": "link",

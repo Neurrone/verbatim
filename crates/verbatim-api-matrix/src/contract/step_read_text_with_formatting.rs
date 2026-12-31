@@ -510,7 +510,8 @@ fn joins() {
 
 /// A line of 30 links is one program and one of 130 is three, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
-/// How many the first three take asked all that Core asks is the program's own case
+/// Asked all that Core asks, the lines joined are the calls' too, each control with
+/// every property; how many runs the first three take then is the program's own case
 /// (`contract/facts/fields.rs`).
 fn many() {
     let mut app = MockApp::start_links();
@@ -523,6 +524,8 @@ fn many() {
         programs.calls
     });
     assert_eq!(runs, [1, 2, 5, 7]);
+    let [programs, _] = both_of(&mut app, None, |page| as_core_asks(page, 4));
+    println!("RESULT 4 lines as Core asks: {} runs", programs.calls);
 }
 
 /// A link that has gone, which its paragraph still lists, is read as by calls.

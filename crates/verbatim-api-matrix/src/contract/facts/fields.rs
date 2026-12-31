@@ -24,7 +24,8 @@ use verbatim_windows_calls::api::program::{
 use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
 use windows::Win32::UI::Accessibility::{
     AnnotationType_SpellingError, IUIAutomationTextRange, UIA_AnnotationTypesAttributeId,
-    UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId, UIA_RuntimeIdPropertyId,
+    UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId, UIA_ForegroundColorAttributeId,
+    UIA_RuntimeIdPropertyId, UIA_StrikethroughStyleAttributeId,
 };
 
 use super::{Page, TEXT, cached, range, runtime_id, text};
@@ -505,37 +506,47 @@ fn as_core_asks(formats: FormatSet) -> (Vec<i32>, Vec<i32>) {
     )
 }
 
-/// What the attributes of a line of mixed formatting execute is charged, taken
-/// together: with every format told, the line executes no more than it is charged
-/// beside those that Core asks of its own accord. By the line alone, the room that
-/// the other charges leave would hide one charged too little. An attribute executes
-/// one instruction less than it is charged here, since no part of the line is split
-/// down to its characters; and what the annotation types are charged beside it is in
-/// both reads, so this says nothing of it.
+/// What an attribute executes is charged, and what the annotation types do beside it:
+/// with either told as well, a line executes no more than it is charged for more. By
+/// the line alone, the room that the other charges leave would hide one charged too
+/// little, and so would the read of a whole line that has no control in it, which is
+/// charged and not made. An attribute executes its most where it is not supported and
+/// the line is split down to its characters, each on the first page of its own colour.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn each_attribute_of_a_line_is_charged() {
-    let app = MockApp::start_annotated();
-    let page = Page::of(app.window());
-    let read = |formats| {
-        let (properties, attributes) = as_core_asks(formats);
-        let asked = (&properties[..], &attributes[..]);
-        let read = read_by(&page, (0, 20), asked, (LENT, LENT), true);
-        println!("RESULT {} attributes: {:?}", attributes.len(), read.runs);
-        within(&read, (LENT, LENT));
-        let (executed, charged) = read.runs[0];
-        let executed = i32::try_from(executed.expect("a count")).expect("a count");
-        assert!(read.whole && read.runs.len() == 1, "{:?}", read.said);
-        (executed, charged, read.said)
-    };
-    let (executed, charged, said) = read(FormatSet::BY_DEFAULT);
-    let every = read(FormatSet::ALL);
-    assert_eq!(every.2, said, "the same parts are read of it");
-    let more = (every.0 - executed, every.1 - charged);
-    assert!(
-        more.0 <= more.1,
-        "executed and charged for the others: {more:?}"
-    );
+    let [colour, weight] = [UIA_ForegroundColorAttributeId, UIA_FontWeightAttributeId];
+    // One mockapp at a time.
+    for (start, at, first, second) in [
+        (
+            MockApp::start_annotated as fn() -> MockApp,
+            (10, 20),
+            colour,
+            UIA_StrikethroughStyleAttributeId,
+        ),
+        (
+            MockApp::start_page,
+            (0, 19),
+            weight,
+            UIA_AnnotationTypesAttributeId,
+        ),
+    ] {
+        let app = start();
+        let page = Page::of(app.window());
+        let read = |attributes: &[i32]| {
+            let read = read_by(&page, at, (PLAIN.0, attributes), (LENT, LENT), true);
+            println!("RESULT {} attributes: {:?}", attributes.len(), read.runs);
+            within(&read, (LENT, LENT));
+            let (executed, charged) = read.runs[0];
+            let executed = i32::try_from(executed.expect("a count")).expect("a count");
+            assert!(read.whole && read.runs.len() == 1, "{:?}", read.said);
+            (executed, charged, read.said)
+        };
+        let (one, two) = (read(&[first.0]), read(&[first.0, second.0]));
+        assert_eq!(one.2, two.2, "the same runs");
+        let more = (two.0 - one.0, two.1 - one.1);
+        assert!(more.0 <= more.1, "executed and charged for more: {more:?}");
+    }
 }
 
 /// What reading a combo box's selected item executes is

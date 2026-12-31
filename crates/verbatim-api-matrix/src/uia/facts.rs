@@ -49,7 +49,7 @@ use windows::core::{AgileReference, BSTR, IUnknown, Interface as _};
 
 use crate::common::control::Controls;
 use crate::common::{
-    Api, Child, FOLLOW, MockApp, OwnWindow, Reader, WAIT, bring_to_front, follow, follow_as,
+    Api, Child, FOLLOW, MockApp, OwnWindow, Reader, WAIT, bring_to_front, follow, follow_as, hide,
     node_of, on_platform, reached,
 };
 
@@ -656,8 +656,9 @@ fn an_enclosing_element_answers() {
 
 /// The search down from the desktop's root for a window's element, by its handle: a
 /// child window is found under the window it is in, and one that the control view
-/// leaves out is found. For one that has closed, and for one whose application was
-/// killed, it finds none.
+/// leaves out is found, and so is a dialog, under the window that owns it while that is
+/// shown and under the desktop once it is hidden. For one that has closed, and for one
+/// whose application was killed, it finds none.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_search_from_the_root_answers() {
@@ -684,6 +685,11 @@ fn a_search_from_the_root_answers() {
     let killed = app.window();
     drop(app);
     assert_eq!(found(killed), None);
+    let owner = OwnWindow::show();
+    let dialog = OwnWindow::show_owned(&owner, true);
+    assert_eq!(found(dialog.window()), own(dialog.window()));
+    hide(owner.window().into());
+    assert_eq!(found(dialog.window()), own(dialog.window()));
 }
 
 /// The element of a window that has closed, and of one whose application was

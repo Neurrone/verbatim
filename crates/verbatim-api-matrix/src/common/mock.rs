@@ -178,7 +178,8 @@ impl MockApp {
     }
 
     /// The same over a document (`fixtures/annotated.json`) whose first line,
-    /// asked whole, answers the misspelling of one of its words as its own.
+    /// asked whole, answers the misspelling of one of its words as its own, and whose
+    /// characters each have their own colour.
     pub fn start_annotated() -> Self {
         Self::start_over(Api::Uia, "annotated.json")
     }
