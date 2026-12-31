@@ -68,6 +68,7 @@ fn list_to_item(rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
     let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, rules);
     assert_eq!(did, ASKED);
     let did = rig.answer(APP, inputs::answered(item_is_active())).all();
+    assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
     (rig, did)
 }
 
@@ -398,6 +399,8 @@ fn a_focus_with_no_control_to_go_to_stays() {
     for (there, read, why) in [
         (path(None), None, None),
         (failed(), None, None),
+        // The way leads back to the control that reported the focus.
+        (path(Some(bare(near(31, 0, &[])))), None, None),
         (
             found(),
             Some(gone()),
@@ -490,6 +493,7 @@ fn an_element_is_asked_for_its_selected_child() {
     let list = path(Some(inputs::as_found(inputs::control(1, 1))));
     let did = rig.answer(APP, inputs::answered([item, list])).all();
     assert_eq!(did, READ_TARGET, "{:?}", rig.decided());
+    assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
     let did = rig
         .answer(APP, inputs::answered(item_read()))
         .all()
@@ -667,7 +671,7 @@ fn a_newer_focus_waits_for_the_control_that_gets_the_focus() {
 /// Each path leads to its own control: the ancestor is the one that the match found, and
 /// not the nearest.
 #[test]
-fn a_focus_goes_to_an_ancestor_or_a_first_child() {
+fn a_focus_goes_to_an_ancestor_or_the_control_one_step_away() {
     let ancestor = (
         "redirect-focus ancestor",
         "role = \"menu-item\"\nancestor.role = \"menu\"",
@@ -688,15 +692,24 @@ fn a_focus_goes_to_an_ancestor_or_a_first_child() {
     assert_eq!(did, READ_TARGET);
     assert!(are_of(&rig, 28), "{:?}", rig.steps_asked);
 
-    let first = ("redirect-focus first-child", "role = \"list\"");
-    let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, &[first]);
-    assert_eq!(did, ["ask 40 PathFrom"]);
-    let path_of = RawPath::of([Relation::Move(StepMove::FirstChild)]);
-    assert_eq!(rig.read, Some(format!("{path_of:?}")));
-    let there = path(Some(bare(near(30, 30, &[]))));
-    let did = rig.answer(APP, inputs::answered([there])).all();
-    assert_eq!(did, READ_TARGET);
-    assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
+    for (step, takes) in [
+        ("first-child", StepMove::FirstChild),
+        ("last-child", StepMove::LastChild),
+        ("next", StepMove::Next),
+        ("previous", StepMove::Previous),
+        ("parent", StepMove::Parent),
+    ] {
+        let does = format!("redirect-focus {step}");
+        let rule = (&*does, "role = \"list\"");
+        let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, &[rule]);
+        assert_eq!(did, ["ask 40 PathFrom"], "{step}");
+        let path_of = RawPath::of([Relation::Move(takes)]);
+        assert_eq!(rig.read, Some(format!("{path_of:?}")), "{step}");
+        let there = path(Some(bare(near(30, 30, &[]))));
+        let did = rig.answer(APP, inputs::answered([there])).all();
+        assert_eq!(did, READ_TARGET, "{step}");
+        assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
+    }
 }
 
 /// The text of a dialog that the focus goes to is read from it and said, and none of the

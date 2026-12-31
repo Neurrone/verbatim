@@ -197,6 +197,13 @@ fn a_control_is_said_as_the_rules_correct_it() {
             ],
             "One",
         ),
+        (
+            &[
+                (on, "add-states = [\"checked\", \"selected\"]"),
+                (on, "remove-states = \"checked\""),
+            ],
+            "c1 Selected",
+        ),
         // A rule is judged by what the application said, whatever another makes of it.
         (
             &[
@@ -546,33 +553,28 @@ fn a_control_left_while_its_rules_ask_is_not_said() {
     leaves(&mut rig, "a change");
 }
 
-/// A control that the walk does not find, and one whose walk or question has no answer,
-/// is said as the application gave it, and nothing more is asked.
+/// A control that the walk does not find, or whose walk or question has no answer, is said
+/// as the application gave it by a rule that needs the answer, and nothing more is asked.
 #[test]
 fn a_control_that_cannot_be_asked_is_said_as_it_is() {
-    let rules = [(
-        "uia-class-name = \"Row\"\nparent.missing = false",
-        "set.name = \"Ruled\"",
-    )];
     let failed = || StepOutcome::Failed(Failure::Call(AppFailure::TimedOut));
-    for (walked, asks) in [
-        (found_above(5..8), false),
-        (failed(), false),
-        (found_above(2..3), true),
+    for (walked, test) in [
+        (found_above(5..8), "parent.missing = false"),
+        (failed(), "parent.missing = false"),
+        (found_above(2..3), "parent.missing = true"),
     ] {
+        let case = format!("{walked:?}");
         let mut rig = Rig::listening_with(&[APP]);
-        begins(&mut rig, &rules);
-        assert_eq!(
-            focused(&mut rig, vec![content(2, "Row")]),
-            ["ask 40 Ancestors"]
-        );
+        let on = format!("uia-class-name = \"Row\"\n{test}");
+        begins(&mut rig, &[(&on, "set.name = \"Ruled\"")]);
+        let above = vec![rows().remove(0)];
+        assert_eq!(focused(&mut rig, above), ["ask 40 Ancestors"]);
         let mut did = answers_with(&mut rig, vec![walked]);
-        if asks {
-            assert_eq!(did, ["ask 40 PathFrom"]);
+        if did == ["ask 40 PathFrom"] {
             did = answers_with(&mut rig, vec![failed()]);
         }
         assert_eq!(did.get(..3), Some(&COMMITTED.map(str::to_owned)[..]));
-        assert!(!did.iter().any(|line| line.contains("Ruled")), "{did:?}");
+        assert_eq!(said(&did), ["c2 List", "c1"], "{case}");
     }
 }
 
@@ -597,6 +599,25 @@ fn a_text_is_copied_from_a_relative() {
         let of = format!("{beside:?}");
         let did = answers_with(&mut rig, vec![beside]);
         assert_eq!(said(&did), [is], "{of}");
+    }
+}
+
+/// A level copied from the control's own value is said where that is a number, and
+/// any other text gives none.
+#[test]
+fn a_level_is_copied_from_a_text_that_is_a_number() {
+    for (value, is) in [(" 5 ", "c1  5  Level(5)"), ("five", "c1 five")] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let rule = (
+            "uia-class-name = \"Key\"",
+            "set.level = { from = \"value\" }",
+        );
+        begins(&mut rig, &[rule]);
+        let value = PropertyValue::Text(value.to_owned());
+        let read = telling(of_class(1, "Key"), PropertyId::Value, value);
+        let whole = ReaderCrossingWalkEnd::Exhausted;
+        let did = focused_as(&mut rig, 1, read, Vec::new(), whole);
+        assert_eq!(said(&did), [is]);
     }
 }
 
@@ -676,13 +697,9 @@ fn a_change_told_while_the_rules_ask_waits_its_turn() {
     assert_eq!(renamed_by(&mut rig, watch, "new"), ["ask 40 PathFrom"]);
     tells_name(&mut rig, watch);
     let did = answers_with(&mut rig, vec![there(Some("Label"))]);
-    assert_eq!(said(&did), ["Label"]);
-    let did = if did.iter().any(|line| line == "ask 40 Read") {
-        did
-    } else {
-        rig.pass(PUMP_MAX_DELAY).all()
-    };
-    assert!(did.iter().any(|line| line == "ask 40 Read"), "{did:?}");
+    assert_eq!(did, ["say Label"]);
+    // The pump that it asked for has its time from the end of the job before.
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
     assert_eq!(said(&reads_name(&mut rig, "last")), ["last"]);
 }
 

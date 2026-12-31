@@ -6,7 +6,7 @@ use super::super::{APP, inputs, msaa};
 use super::object::{REFUSED, TAKEN, TRUSTED, tried};
 use super::*;
 use verbatim_model::WindowHandle;
-use verbatim_protocol::peer::batch::StepOutcome;
+use verbatim_protocol::peer::batch::{MAX_STEPS, StepOutcome};
 use verbatim_protocol::peer::walk_answers::{
     PauseWhy, ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd, StopWhy,
     SubtreeAnswer, TreeNode,
@@ -493,6 +493,29 @@ fn a_control_met_again_is_the_same_one() {
         ];
         asked.extend((!is_refused).then(none_past));
         assert_eq!(refuses(on, asked), is_refused, "{id}");
+    }
+}
+
+/// An object's active child is asked for by four steps, its focused and its selected
+/// child each with its parent, so a request holds those of four controls.
+#[test]
+fn a_named_childs_two_steps_are_kept_in_one_request() {
+    let row = |child: i32| near(child.unsigned_abs().into(), child, &[]);
+    let none = |steps| (0..steps).map(|_| path(None)).collect();
+    let (whole, rest) = (["PathFrom"; MAX_STEPS].join(" "), ["PathFrom"; 4].join(" "));
+    for (rows, rest) in [(4, None), (5, Some((&*rest, none(4))))] {
+        let of_each = ["Subtree"; 5][..rows].join(" ");
+        let empty = (0..rows).map(|_| children(Vec::new(), ReaderTreeEnd::Done));
+        let first = (100..).take(rows).map(row).collect();
+        let mut asked = vec![
+            ("Subtree", vec![children(first, ReaderTreeEnd::Done)]),
+            (&*whole, none(MAX_STEPS)),
+        ];
+        asked.extend(rest);
+        // With neither, its children are looked through for the first that is either.
+        asked.push((&*of_each, empty.collect()));
+        let on = "child.states = \"focusable\"\nchild.active-child.states = \"busy\"";
+        assert!(!refuses(on, asked));
     }
 }
 

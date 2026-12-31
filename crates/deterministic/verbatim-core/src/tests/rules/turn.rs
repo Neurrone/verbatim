@@ -11,7 +11,7 @@ use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{
-    AppFailure, Cached, Failure, Outcome, ReaderOutpostTell, RequestNumber,
+    AppFailure, Cached, Changed, Failure, Outcome, ReaderOutpostTell, RequestNumber, StateBy,
 };
 
 /// What a change's own read asks, and what one step to another control does.
@@ -61,14 +61,9 @@ fn found_of_class(rig: &mut Rig, class: &str) {
     inputs::finds(rig, 1, 1).all();
 }
 
-/// What Core does once a change of `property` was told and read as `read`.
-fn changed(
-    rig: &mut Rig,
-    watch: RequestNumber,
-    property: PropertyId,
-    read: PropertyReads,
-) -> Vec<String> {
-    let mut tell = fixtures::uia(fixtures::changed(property), 7);
+/// `event` was told of an element of the class "Key", and its own read is asked for.
+fn told_of_key(rig: &mut Rig, watch: RequestNumber, event: UiaEvent) {
+    let mut tell = fixtures::uia(event, 7);
     let text = |id, text: &str| inputs::has(id, PropertyValue::Text(text.to_owned()));
     let brought = [(PropertyId::ClassName, "Key"), (PropertyId::Name, "Pear")];
     let brought = brought.map(|(id, is)| text(id, is));
@@ -76,6 +71,16 @@ fn changed(
     let tell = ReaderOutpostTell::Uia(tell);
     rig.followed(APP, watch, tell).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [READ]);
+}
+
+/// What Core does once a change of `property` was told and read as `read`.
+fn changed(
+    rig: &mut Rig,
+    watch: RequestNumber,
+    property: PropertyId,
+    read: PropertyReads,
+) -> Vec<String> {
+    told_of_key(rig, watch, fixtures::changed(property));
     let read = StepOutcome::Done(Done::Read(identified(1, 1, read)));
     rig.answer(APP, inputs::answered([read])).all()
 }
@@ -187,12 +192,28 @@ fn a_change_of_states_is_judged_by_its_own_read() {
     }
 }
 
+/// What a change of this kind reads, a new text or a checked check box.
+fn new_after(kind: &str) -> PropertyReads {
+    let text = |id| inputs::has(id, PropertyValue::Text("new".to_owned()));
+    match kind {
+        "name-change" => answers::<NameRead>([text(PropertyId::Name)]),
+        "value-change" => answers::<ValueRead>([text(PropertyId::Value)]),
+        "description-change" => answers::<DescriptionRead>([text(PropertyId::Description)]),
+        _ => answers::<StatesRead>([
+            inputs::has(PropertyId::Role, PropertyValue::Role(Role::CheckBox)),
+            inputs::has(
+                PropertyId::States,
+                PropertyValue::States(StateSet::new().with(State::Checked)),
+            ),
+        ]),
+    }
+}
+
 /// Core makes the changes of a focus found late itself. A rule refuses one as it does the
 /// change that the outpost tells, by what Core holds of the control, with no call but the
 /// change's own. Which property of UI Automation changed is known but for the states'.
 #[test]
 fn a_change_that_core_makes_of_an_element_is_refused() {
-    let text = |id, text: &str| inputs::has(id, PropertyValue::Text(text.to_owned()));
     for (kind, test, refused) in [
         ("name-change", "", true),
         ("name-change", "property = \"name\"", true),
@@ -218,20 +239,7 @@ fn a_change_that_core_makes_of_an_element_is_refused() {
         });
         asked.nothing();
         assert_eq!(rig.pass(PUMP_MAX_DELAY), [READ], "{on}");
-        let read = match kind {
-            "name-change" => answers::<NameRead>([text(PropertyId::Name, "new")]),
-            "value-change" => answers::<ValueRead>([text(PropertyId::Value, "new")]),
-            "description-change" => {
-                answers::<DescriptionRead>([text(PropertyId::Description, "new")])
-            }
-            _ => answers::<StatesRead>([
-                inputs::has(PropertyId::Role, PropertyValue::Role(Role::CheckBox)),
-                inputs::has(
-                    PropertyId::States,
-                    PropertyValue::States(StateSet::new().with(State::Checked)),
-                ),
-            ]),
-        };
+        let read = new_after(kind);
         let read = StepOutcome::Done(Done::Read(identified(1, 1, read)));
         let did = rig.answer(APP, inputs::answered([read])).all();
         assert_eq!(did.is_empty(), refused, "{on} {did:?}");
@@ -295,10 +303,59 @@ fn a_change_of_an_elements_value_is_refused() {
     }
 }
 
+/// A change that an element tells is refused by a rule that names its property, and by
+/// none that names another.
+#[test]
+fn a_rule_names_the_property_that_an_element_told() {
+    let changed = [
+        (Changed::Name, "name-change", "name"),
+        (Changed::Value, "value-change", "value"),
+        (Changed::Description, "description-change", "help-text"),
+        (
+            Changed::States(StateBy::IsEnabled),
+            "state-change",
+            "is-enabled",
+        ),
+        (
+            Changed::States(StateBy::ExpandState),
+            "state-change",
+            "expand-state",
+        ),
+        (
+            Changed::States(StateBy::ToggleState),
+            "state-change",
+            "toggle-state",
+        ),
+    ];
+    for (event, kind, told) in changed {
+        // A rule on a property that its kind does not have does not load.
+        for (_, _, named) in changed.into_iter().filter(|(_, of, _)| *of == kind) {
+            let (mut rig, watch) = focused(&format!(
+                "kind = \"{kind}\"\nuia-class-name = \"Key\"\nproperty = \"{named}\""
+            ));
+            told_of_key(&mut rig, watch, UiaEvent::PropertyChanged(event));
+            let read = StepOutcome::Done(Done::Read(identified(1, 1, new_after(kind))));
+            rig.answer(APP, inputs::answered([read])).all();
+            let logged: &[&str] = if named == told { &REFUSED } else { &[] };
+            assert_eq!(rig.decided(), logged, "{told} by {named}");
+        }
+    }
+}
+
 /// What Core does once an MSAA change of `kind` of the client object of window 9, of
 /// the class `Edit`, was told by a listener that has `rules`, and its window read.
 fn msaa_changed(rig: &mut Rig, rules: RulesGeneration, kind: EventKind) -> Vec<String> {
-    let tell = Box::new(win(kind, msaa::client(0)));
+    msaa_changed_on(rig, rules, kind, msaa::client(0))
+}
+
+/// The same of the object `ids` of that window.
+fn msaa_changed_on(
+    rig: &mut Rig,
+    rules: RulesGeneration,
+    kind: EventKind,
+    ids: MsaaIds,
+) -> Vec<String> {
+    let tell = Box::new(win(kind, ids));
     rig.tells(FromListener::Event { rules, tell }).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [drain::reads(&[9])]);
     // The rules began anew, so the window's own reader is chosen anew.
@@ -377,6 +434,48 @@ fn an_msaa_change_of_value_is_refused_by_a_read_of_its_control() {
     }
 }
 
+/// An MSAA change of name or description is judged as one of value is, by a rule of its
+/// own kind alone.
+#[test]
+fn an_msaa_change_of_name_or_description_is_refused_by_its_kind() {
+    let of = |read| {
+        let read = fixtures::node_read(20, msaa::WINDOW, read);
+        vec![Done::Read(inputs::addressed(read, msaa::client(0)))]
+    };
+    for (event, kind, by) in [
+        (EventKind::NameChange, "name-change", "name-change"),
+        (EventKind::NameChange, "name-change", "description-change"),
+        (
+            EventKind::DescriptionChange,
+            "description-change",
+            "description-change",
+        ),
+        (
+            EventKind::DescriptionChange,
+            "description-change",
+            "name-change",
+        ),
+    ] {
+        let mut rig = classic::item("Button", Role::Button);
+        let matched = format!(
+            "backend = \"msaa\"\n[event-rules.match]\nkind = \"{by}\"\n\
+             window-class = \"Edit\"\nrole = \"button\""
+        );
+        let rules = begin_with(&mut rig, &matched);
+        rig.decided();
+        assert_eq!(msaa_changed(&mut rig, rules, event), [READ]);
+        let mut did = msaa::answers(&mut rig, of(new_after(kind))).all();
+        if by == kind {
+            assert_eq!(did, [READ], "{kind}");
+            let role = inputs::has(PropertyId::Role, PropertyValue::Role(Role::Button));
+            did = msaa::answers(&mut rig, of(PropertyReads(vec![role]))).all();
+            assert_eq!(rig.decided(), REFUSED);
+        }
+        let said: &[&str] = if by == kind { &[] } else { &["say new"] };
+        assert_eq!(did, said, "{kind} by {by}");
+    }
+}
+
 /// An MSAA change of states waits for its turn, where its own read tells them: judged
 /// as it arrives, with none read, a rule that denies one would refuse every change. So
 /// is one that Core makes, of a change of the selection.
@@ -409,12 +508,14 @@ fn a_change_elsewhere_costs_a_rule_nothing() {
         EventKind::StateChange,
         EventKind::SelectionAdd,
     ] {
-        let mut rig = Rig::listening_with(&[APP]);
+        let mut rig = classic::item("Button", Role::Button);
         let matched = "backend = \"msaa\"\n[event-rules.match]\n\
                        kind = [\"value-change\", \"state-change\"]\n\
-                       window-class = \"Edit\"\nnot.states = \"focused\"";
+                       window-class = [\"Edit\", \"Button\"]\nnot.states = \"focused\"";
         let rules = begin_with(&mut rig, matched);
-        assert_eq!(msaa_changed(&mut rig, rules, kind), [""; 0], "{kind:?}");
+        rig.decided();
+        let did = msaa_changed_on(&mut rig, rules, kind, msaa::client(3));
+        assert_eq!(did, [""; 0], "{kind:?}");
         assert_eq!(rig.decided(), [""; 0], "{kind:?}");
         assert!(rig.idle());
     }
