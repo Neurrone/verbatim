@@ -163,11 +163,7 @@ pub(super) fn pinging() -> (
 fn a_request_for_a_recording_is_written() {
     use verbatim_control::client::Client;
     use verbatim_control::protocol::Request;
-    let core = verbatim_recording::ids::LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    };
-    let memory = verbatim_recording::memory::Memory::start(core).expect("a log");
+    let memory = verbatim_recording::memory::Memory::of_core().expect("a log");
     let pipe = super::test_pipe();
     let mut shell = detached_into(memory.recorder);
     let start = Request::StartRecording {
@@ -280,11 +276,7 @@ fn inputs_of(
 /// of the shell's, logged, and is stepped all the same: the run exited.
 #[test]
 fn an_exit_of_a_run_not_watched_is_stepped_and_logged() {
-    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .expect("a recorder");
+    let memory = verbatim_recording::memory::Memory::of_core().expect("a recorder");
     let mut shell = detached_into(memory.recorder);
     let run = ProcessRun {
         pid: Pid::of::<4>(),
@@ -400,11 +392,7 @@ fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
     use verbatim_live::core_shell::door::link::Arrived;
     use verbatim_recording::line::{Kind, Take};
     use verbatim_recording::recorder::carrier::HookStamp;
-    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .expect("a memory recorder");
+    let memory = verbatim_recording::memory::Memory::of_core().expect("a memory recorder");
     let mut shell = detached_into(memory.recorder);
     let ended = Arrived::Ended(
         memory
@@ -463,11 +451,7 @@ fn a_message_to_a_broken_pipe_has_its_send_line() {
     use verbatim_recording::ids::{Dir, LogId, PipeId, Places};
     use verbatim_recording::line::{Kind, Sent};
     let one = std::num::NonZeroU32::MIN;
-    let memory = verbatim_recording::memory::Memory::start(LogId::Core {
-        pid: one,
-        generation: one,
-    })
-    .expect("a memory recorder");
+    let memory = verbatim_recording::memory::Memory::of_core().expect("a memory recorder");
     let mut port = RootPort::<()>::new().expect("a port");
     let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let child = LogId::Reader {
@@ -519,11 +503,7 @@ fn a_message_after_its_pipes_close_has_no_send_line() {
     use verbatim_recording::line::{Kind, Sent};
     use verbatim_windows_calls::json::Body;
     let one = std::num::NonZeroU32::MIN;
-    let memory = verbatim_recording::memory::Memory::start(LogId::Core {
-        pid: one,
-        generation: one,
-    })
-    .expect("a memory recorder");
+    let memory = verbatim_recording::memory::Memory::of_core().expect("a memory recorder");
     let mut shell = detached_into(memory.recorder);
     let (_commands, _messages, child) = pinging();
     let pipe = PipeId {
@@ -565,12 +545,7 @@ fn a_message_after_its_pipes_close_has_no_send_line() {
 #[test]
 fn an_exit_held_before_the_quit_is_kept() {
     use verbatim_recording::line::{Kind, Take};
-    let one = std::num::NonZeroU32::MIN;
-    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-        pid: one,
-        generation: one,
-    })
-    .expect("a memory recorder");
+    let memory = verbatim_recording::memory::Memory::of_core().expect("a memory recorder");
     let mut shell = detached_into(memory.recorder);
     let (_commands, _messages, child) = pinging();
     child.terminate(1).expect("the child ends");

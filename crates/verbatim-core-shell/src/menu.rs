@@ -70,11 +70,11 @@ impl MenuApi for Gui {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU32;
+
     use std::time::Duration;
 
     use verbatim_config::gui::MenuEnded;
-    use verbatim_recording::ids::LogId;
+
     use verbatim_recording::memory::Memory;
     use verbatim_windows_calls::api::{MenuApi, Recorded};
 
@@ -85,11 +85,7 @@ mod tests {
     /// at once.
     #[test]
     fn the_guis_end_is_written_with_its_answers() {
-        let memory = Memory::start(LogId::Core {
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-        })
-        .expect("a recorder");
+        let memory = Memory::of_core().expect("a recorder");
         let (menu, gone) = verbatim_gui::menu();
         // The loop is dropped unrun, so the GUI is gone at once.
         drop(gone);

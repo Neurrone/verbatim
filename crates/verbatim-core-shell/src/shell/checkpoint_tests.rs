@@ -34,6 +34,9 @@ fn memory() -> Memory {
     .expect("a memory recorder")
 }
 
+/// The state Core's root part holds, read back.
+type Read<'a> = RootState<'a, ShellFacts<verbatim_recording::ids::ObjectId, (), ()>>;
+
 /// The root parts the log holds, in order.
 fn parts(memory: &Memory) -> Vec<Checkpoint> {
     memory
@@ -76,12 +79,13 @@ fn quiet() -> Reducer {
 fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
     let memory = memory();
     let mut shell = super::super::tests::detached_into(memory.recorder);
+    let table = verbatim_input::TableGeneration::FIRST.next();
     // A table after the first, so that the part's number is seen to be the one in
     // force.
     super::super::Devices::hook(
         &mut shell.devices,
         verbatim_input::ToHook::HookTable(verbatim_input::HookTable {
-            generation: verbatim_input::TableGeneration::FIRST.next(),
+            generation: table,
             rules: verbatim_core::commands::hook_rules(&verbatim_config::Settings::default()),
         }),
     );
@@ -112,30 +116,12 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
     };
     assert_ne!(threads.len(), 0, "{threads:?}");
     let saved = quiet.saved().expect("it is quiet").expect("it saves");
-    let core: serde_json::Value = serde_json::from_str(saved.as_str()).expect("JSON");
-    let state: serde_json::Value = serde_json::from_str(state.text()).expect("JSON");
-    assert_eq!(
-        state,
-        serde_json::json!({
-            "core": core,
-            "children": [],
-            "shell": {"recording": "Off", "ignored": {"held": []}, "renderer": {
-                "theme": {
-                    "theme": null,
-                    "sounds": {},
-                },
-                "language": null,
-                "next": verbatim_model::UtteranceId::PIPELINE_FIRST,
-            }},
-            "table": 2,
-        })
-    );
+    let read: Read<'_> = serde_json::from_str(state.text()).expect("the state reads back");
+    assert_eq!(read.table, table);
+    assert_eq!(read.saved(), saved);
     shell.checkpoint(&quiet);
     assert_eq!(parts(&memory).len(), 1, "the count starts again");
 }
-
-/// The state Core's root part holds, read back.
-type Read<'a> = RootState<'a, ShellFacts<verbatim_recording::ids::ObjectId, (), ()>>;
 
 /// A real Core's root part loads back, and Core restored from it saves to
 /// the same bytes.

@@ -5,7 +5,6 @@
 use verbatim_core::{Exit, Leaving, Posted};
 use verbatim_input::FromHook;
 use verbatim_live::core_shell::door::link::Arrived;
-use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::carrier::HookStamp;
@@ -25,12 +24,7 @@ fn enter() -> [FromHook; 2] {
 /// Has Core quit with Enter, its release, a pipe's end and an
 /// item waiting in its inbox, in that order; and gives the `take` lines it wrote.
 fn takes() -> Vec<Take> {
-    let one = std::num::NonZeroU32::MIN;
-    let core = LogId::Core {
-        pid: one,
-        generation: one,
-    };
-    let memory = Memory::start(core).expect("a memory recorder");
+    let memory = Memory::of_core().expect("a memory recorder");
     let mut shell = detached_into(memory.recorder);
     let inbox = shell.inbox.outside();
     for (place, told) in (1..).zip(enter()) {

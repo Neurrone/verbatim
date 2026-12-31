@@ -34,11 +34,6 @@ impl ClockApi for Set {
     }
 }
 
-const LOG: LogId = LogId::Core {
-    pid: NonZeroU32::MIN,
-    generation: NonZeroU32::MIN,
-};
-
 /// The lines of `memory`'s thread's turns, each with its time.
 fn lines(memory: &Memory) -> Vec<(&'static str, u64)> {
     let log = memory.log().expect("the log loads");
@@ -72,7 +67,11 @@ type Timed<T> = Vec<(T, i64)>;
 fn woken_near_a_due(past: i64, item: Option<Input>) -> (Timed<String>, Timed<&'static str>) {
     let clock = Set(Arc::new(AtomicU64::new(1_000)));
     let read = clock.clone();
-    let memory = Memory::clocked(LOG, Box::new(move || read.read())).unwrap();
+    let core = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    };
+    let memory = Memory::clocked(core, Box::new(move || read.read())).unwrap();
     let mut turns =
         LiveTurns::of_thread(clock.clone(), Carrier::of(memory.recorder)).expect("the one");
     let mut noted = Noted::new(a_reducer());
@@ -140,7 +139,7 @@ fn a_timers_wake_is_taken_only_once_due() {
 /// what Core took and no more.
 #[test]
 fn a_key_after_a_panic_has_no_take() {
-    let memory = Memory::start(LOG).unwrap();
+    let memory = Memory::of_core().unwrap();
     let mut turns = LiveTurns::of_thread(Still, Carrier::of(memory.recorder)).expect("the one");
     let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     let key = |place, input| Stamped::made(Stamp::Key { seq: 7, place }, Woke(input));
@@ -173,7 +172,7 @@ fn a_key_after_a_panic_has_no_take() {
 fn a_failed_wait_is_cores_last_input() {
     use verbatim_recording::line::Halt;
     use verbatim_windows_calls::api::CoreStop;
-    let memory = Memory::start(LOG).unwrap();
+    let memory = Memory::of_core().unwrap();
     let mut turns = LiveTurns::of_thread(Still, Carrier::of(memory.recorder)).expect("the one");
     let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     let (ended, _) = serve_to_end(a_reducer(), &mut Recording::default(), start);
@@ -199,7 +198,7 @@ fn a_failed_wait_is_cores_last_input() {
 /// again; one whose turns were only let go may.
 #[test]
 fn a_thread_whose_turns_are_over_opens_none_again() {
-    let memory = Memory::start(LOG).unwrap();
+    let memory = Memory::of_core().unwrap();
     let opened = || LiveTurns::of_thread(Still, Carrier::of(memory.recorder));
     drop(opened().expect("the one"));
     let after = opened().expect("the one, let go before").over(&Over::Exit);

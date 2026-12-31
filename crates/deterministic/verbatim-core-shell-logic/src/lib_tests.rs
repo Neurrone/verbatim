@@ -594,16 +594,11 @@ fn the_hook_starts_with_the_settings_keys_and_interrupts() {
 #[test]
 fn the_hooks_first_table_is_given_only_with_its_line_written() {
     use verbatim_input::TableGeneration;
-    use verbatim_recording::ids::LogId;
+
     use verbatim_recording::memory::Memory;
     use verbatim_recording::recorder::{Carrier, carrier};
 
-    let one = std::num::NonZeroU32::MIN;
-    let memory = Memory::start(LogId::Core {
-        pid: one,
-        generation: one,
-    })
-    .unwrap();
+    let memory = Memory::of_core().unwrap();
     let before = Carrier::<carrier::Start>::of(memory.recorder);
     let start = crate::start::KeysStart::new(&verbatim_config::Settings::default());
     let table = start.tell(&before);

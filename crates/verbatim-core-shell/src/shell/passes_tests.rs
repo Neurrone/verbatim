@@ -10,7 +10,6 @@ use verbatim_audio::{
     AudioTap, MIX, Mixer, MixerBuilder, OutputGeneration, PassRecorder, PcmFormat, Sound,
 };
 use verbatim_config::PlayerConfig;
-use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
 use verbatim_test_temp::TempFolder;
@@ -52,11 +51,7 @@ fn logged(memory: &Memory) -> u64 {
 /// has played that its log lacks: the mixer, what has its passes written, its
 /// log, and the frames that had played.
 fn amid_a_sound() -> (Mixer, PassRecorder, Memory, u64) {
-    let memory = Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .expect("a recorder");
+    let memory = Memory::of_core().expect("a recorder");
     let (tell, told) = channel();
     let mut builder = MixerBuilder::silent(&PlayerConfig::default());
     let passes = builder.record(memory.recorder, |_| 7).expect("an event");

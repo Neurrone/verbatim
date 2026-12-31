@@ -6,7 +6,6 @@ use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
 use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
-use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, carrier, testing::by};
 use verbatim_windows_calls::api::{Hands, Turn};
@@ -526,12 +525,7 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
 
 /// The lines of a Core that says what its devices do.
 fn memory() -> Memory {
-    let one = std::num::NonZeroU32::MIN;
-    let core = LogId::Core {
-        pid: one,
-        generation: one,
-    };
-    Memory::start(core).expect("a memory recorder")
+    Memory::of_core().expect("a memory recorder")
 }
 
 /// What the lines of `memory` say Core's thread did of the hook, speech, the sounds
@@ -660,9 +654,7 @@ fn a_line_written_making_an_effect_shows_its_trace() {
     open.send(&mut effects, ask, None);
     for effect in effects {
         let ((), lines) = logged(|| {
-            shell
-                .apply(effect, crate::tests::now(), &by(), &mut Vec::new())
-                .expect("Core goes on");
+            super::tests::apply(&mut shell, effect);
         });
         let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();
         assert_eq!(traces, [Some(trace)], "{lines:?}");
@@ -716,9 +708,7 @@ fn what_the_gui_is_told_too_late_is_logged() {
     let too_late = crate::menu::told_too_late(&told);
     let effect = Effect::Act(ShellAct::Gui(told));
     let ((), lines) = logged(|| {
-        shell
-            .apply(effect, crate::tests::now(), &by(), &mut Vec::new())
-            .expect("Core goes on");
+        super::tests::apply(&mut shell, effect);
     });
     let said = lines.iter().filter(|line| line.message == too_late);
     assert_eq!(said.count(), 1, "{lines:?}");

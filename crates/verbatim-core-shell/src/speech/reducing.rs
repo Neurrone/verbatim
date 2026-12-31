@@ -781,11 +781,7 @@ mod tests {
     /// each end one, and a mark within one does not.
     #[test]
     fn dropped_audio_is_told_a_run_at_a_time() {
-        let core = verbatim_recording::ids::LogId::Core {
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-        };
-        let memory = verbatim_recording::memory::Memory::start(core).unwrap();
+        let memory = verbatim_recording::memory::Memory::of_core().unwrap();
         let (_, queue) = port().unwrap();
         let (mut shell, _mixer, _noted) = shell_of(queue, Box::new(|_| {}), memory.recorder);
         let generation = OutputGeneration(1);

@@ -359,11 +359,7 @@ mod tests {
     /// it ends is not: the launch and the end of each are lines. A pipe stands for its job, which Windows refuses as no job.
     #[test]
     fn a_host_windows_will_not_end_is_told() {
-        let core = verbatim_recording::ids::LogId::Core {
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-        };
-        let memory = Memory::start(core).unwrap();
+        let memory = Memory::of_core().unwrap();
         let (speech, _queue) = crate::speech::reducing::port().unwrap();
         let mut hosts =
             HostChildren::new(PathBuf::new(), Arc::new(|_| {}), speech, memory.recorder);

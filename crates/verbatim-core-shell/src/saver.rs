@@ -471,11 +471,7 @@ pub(crate) mod tests {
         loaded: Loaded,
         saves: Vec<Settings>,
     ) -> Vec<serde_json::Value> {
-        let log = verbatim_recording::ids::LogId::Core {
-            generation: std::num::NonZeroU32::MIN,
-            pid: std::num::NonZeroU32::MIN,
-        };
-        let memory = verbatim_recording::memory::Memory::start(log).unwrap();
+        let memory = verbatim_recording::memory::Memory::of_core().unwrap();
         let saver = Saver::start(disk.clone(), root(), loaded, memory.recorder).unwrap();
         for settings in saves {
             saver.save(settings, None);

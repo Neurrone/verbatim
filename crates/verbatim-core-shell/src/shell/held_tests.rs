@@ -2,7 +2,6 @@
 //! reach Core.
 
 use std::io::Error;
-use std::num::NonZeroU32;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -11,7 +10,6 @@ use verbatim_core::{
 };
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
 
@@ -45,10 +43,7 @@ fn gives(work: Held, text: &str) -> HeldDone {
 /// recording.
 #[test]
 fn the_shell_does_held_work_and_answers_its_number() {
-    let memory = Memory::start(LogId::Core {
-        generation: NonZeroU32::MIN,
-        pid: NonZeroU32::MIN,
-    });
+    let memory = Memory::of_core();
     let memory = memory.unwrap();
     let mut shell = detached(ShellStart {
         recorder: memory.recorder,

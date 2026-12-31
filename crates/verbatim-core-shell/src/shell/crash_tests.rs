@@ -346,11 +346,7 @@ fn a_child_that_exits_cleanly_during_its_snapshot_leaves_it() {
 /// stands for its job, which Windows refuses as no job.
 #[test]
 fn a_reader_windows_will_not_end_is_told() {
-    let core = LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    };
-    let memory = verbatim_recording::memory::Memory::start(core).expect("a log");
+    let memory = verbatim_recording::memory::Memory::of_core().expect("a log");
     let (commands, _messages, mut child) = pinging();
     child.end(EndWhy::Unwanted).expect("its job ends it");
     let refused = crate::launch::refused(std::num::NonZeroU64::MIN, memory.recorder);

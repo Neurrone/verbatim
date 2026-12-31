@@ -11,7 +11,6 @@ use verbatim_core::{
     NotReloaded, ReloadOf, Reply, ShellAct,
 };
 use verbatim_core_shell_logic::modules::LoadedModules;
-use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Sent};
 use verbatim_recording::memory::Memory;
 use verbatim_windows_calls::api::{FilesApi, FilesObjects, FolderRead, Misses};
@@ -66,12 +65,7 @@ fn what_is_read_is_written_and_reads_back_as_the_same() {
         std::fs::create_dir_all(&module).expect("a module's folder");
         std::fs::write(module.join("module.toml"), text).expect("a module's file");
     }
-    let one = std::num::NonZeroU32::MIN;
-    let core = LogId::Core {
-        pid: one,
-        generation: one,
-    };
-    let memory = Memory::start(core).expect("a memory recorder");
+    let memory = Memory::of_core().expect("a memory recorder");
     let mut shell = detached_into(memory.recorder);
     shell.loader = Loader::new(folder.to_path_buf());
     assert!(
