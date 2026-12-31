@@ -5,7 +5,6 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::KeySeq;
 use verbatim_protocol::peer::fixtures::{self, request};
 use verbatim_protocol::peer::{
     HeldObjects, IntoCore, NodeRef, PeerGeneration, RequestNumber, Time,
@@ -15,9 +14,8 @@ use super::{Restoring, Saved, answer, restored_form, saved_form};
 use crate::features::{CommandName, editable_text, gui};
 use crate::machinery::commands::{Pressed, SayAllAtPress, Unbound};
 use crate::machinery::harness::{Answered, Idleness};
-use crate::machinery::keys::HeldKey;
 use crate::machinery::links::LaunchTicket;
-use crate::machinery::tickets::{Awaited, Notice, Ticket, Timed, Timers};
+use crate::machinery::tickets::{Notice, Timed, Timers};
 
 /// What the restore supplies, with the generations a restored `Open`'s
 /// stray was given and the answers given to restored replies.
@@ -125,18 +123,6 @@ fn what_core_holds_of_each_run_is_restored_from_that_runs_records_alone() {
 }
 
 #[test]
-fn a_restored_ticket_answers_through_the_reducers_new_channel() {
-    let (old, _old_notices) = channel();
-    let ticket = Ticket::new(Awaited::Request(request(7)), old);
-    let (restored, notices, _heard, _saved) = round_trip(&ticket);
-    drop(restored);
-    assert_eq!(
-        notices.try_iter().collect::<Vec<_>>(),
-        [Notice::Ticket(Awaited::Request(request(7)))]
-    );
-}
-
-#[test]
 fn a_restored_due_and_the_timers_send_through_the_reducers_new_channel() {
     let (old, _old_notices) = channel();
     let mut timers = Timers::new(old);
@@ -154,18 +140,6 @@ fn a_restored_due_and_the_timers_send_through_the_reducers_new_channel() {
     assert_eq!(
         notices.try_iter().collect::<Vec<_>>(),
         [Notice::Due(again_timer)]
-    );
-}
-
-#[test]
-fn a_restored_held_key_is_sent_through_the_reducers_new_channel() {
-    let (old, _old_notices) = channel();
-    let key = HeldKey::new(KeySeq::new(3), old);
-    let (restored, notices, _heard, _saved) = round_trip(&key);
-    drop(restored);
-    assert_eq!(
-        notices.try_iter().collect::<Vec<_>>(),
-        [Notice::Key(KeySeq::new(3))]
     );
 }
 

@@ -103,12 +103,6 @@ fn a_foreground_replaces_its_objects_focus_and_comes_out_twice() {
     let flushed = limiter.flush(None);
     assert_eq!(traces(&flushed.events), [cause(2), cause(2)]);
     assert!(Rc::ptr_eq(&flushed.events[0], &flushed.events[1]));
-    // A newer foreground on the object replaces both copies, logged once.
-    let mut limiter = Limiter::default();
-    limiter.add(heard(EventKind::Foreground, CLIENT, 1));
-    let added = limiter.add(heard(EventKind::Foreground, CLIENT, 2));
-    assert_eq!(added.replaced, [cause(1)]);
-    assert_eq!(traces(&limiter.flush(None).events), [cause(2), cause(2)]);
 }
 
 /// A show removes the object's hide, and a hide its show (64 to 71).

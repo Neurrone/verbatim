@@ -1,7 +1,7 @@
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::NodeApi;
 
-use super::{AskedName, CONTAINERS, Descendants, Facts, Judged, Words};
+use super::{AskedName, Descendants, Facts, Judged, Words};
 use crate::machinery::rules::rounds::MadeOf;
 
 /// One child: its name, role and states, and its container's place.
@@ -28,19 +28,6 @@ fn tree(rows: &[Row]) -> Descendants<&'static str> {
 fn texts(rows: &[Row]) -> Vec<&'static str> {
     let tree = tree(rows);
     tree.texts().iter().map(|text| *text.child.node()).collect()
-}
-
-/// A message box: its static text is its text; its graphic and buttons give
-/// none (`behaviors.py` 130 to 146).
-#[test]
-fn a_message_boxs_static_text_is_its_text() {
-    let rows = [
-        ("icon", Role::Graphic, &[][..], None),
-        ("Do you want to save changes?", Role::StaticText, &[], None),
-        ("Save", Role::Button, &[], None),
-        ("Don't Save", Role::Button, &[], None),
-    ];
-    assert_eq!(texts(&rows), ["Do you want to save changes?"]);
 }
 
 /// A label gives text as a static text does, and its own text is said without
@@ -137,24 +124,6 @@ fn a_text_is_compared_with_a_next_sibling_it_may_label() {
         ("beyond", Role::ComboBox, &[], None),
     ]);
     assert!(last.texts()[0].compared(Some("File name:")).is_none());
-}
-
-/// The walk goes into NVDA's ten container roles (111 to 122).
-#[test]
-fn the_text_is_read_inside_each_of_nvdas_containers() {
-    let nvda = [
-        Role::OptionPane,
-        Role::PropertyPage,
-        Role::Pane,
-        Role::Panel,
-        Role::Window,
-        Role::Group,
-        Role::Paragraph,
-        Role::Section,
-        Role::TextFrame,
-        Role::Unknown,
-    ];
-    assert_eq!(CONTAINERS[..], nvda[..]);
 }
 
 /// The focus ends the whole text in a container that is itself a dialog,

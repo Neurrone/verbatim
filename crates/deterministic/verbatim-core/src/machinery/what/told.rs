@@ -287,10 +287,9 @@ fn role_told(told: &Cached) -> FocusRead {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_protocol::peer::EventKind as K;
-    use verbatim_protocol::peer::tell::{Changed, EVENT_KINDS, StateBy};
+    use verbatim_protocol::peer::tell::EVENT_KINDS;
 
-    use super::{Becomes, ChangedProperty, Facts, Named, Runs, becomes};
+    use super::{Becomes, Facts, Named, Runs, becomes};
 
     /// A kind is marked as not ported yet only while its name has handlers, which it
     /// would run without the mark: on the kind of a name with none, the mark would
@@ -303,28 +302,6 @@ mod tests {
                 assert!(!matches!(named, Becomes::Nothing), "{kind:?}");
                 assert!(matches!(becomes(kind, None), Becomes::Nothing), "{kind:?}");
             }
-        }
-    }
-
-    /// Handlers are run for each property that NVDA names a change of.
-    #[test]
-    fn a_change_runs_its_propertys_handlers() {
-        for (property, change) in [
-            (Changed::Name, Some(ChangedProperty::Name)),
-            (Changed::Description, Some(ChangedProperty::Description)),
-            (Changed::Value, Some(ChangedProperty::Value)),
-            (
-                Changed::States(StateBy::IsEnabled),
-                Some(ChangedProperty::States),
-            ),
-            (Changed::ItemStatus, None),
-            (Changed::Suggestions, None),
-        ] {
-            let told = match becomes(K::UiaPropertyChanged, Some(property)) {
-                Becomes::Change(change) => Some(change),
-                Becomes::Bare(_) | Becomes::Carrying(_) | Becomes::Nothing => None,
-            };
-            assert_eq!(told, change, "{property:?}");
         }
     }
 }

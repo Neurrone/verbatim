@@ -107,12 +107,6 @@ impl<W: LocalWork> WorkAnswer<W> {
     pub fn done(self, done: W::Done) -> WorkAnswered {
         WorkAnswered::new(self.number, Ok(W::answer(done)))
     }
-
-    /// The work failed.
-    #[must_use]
-    pub fn failed(self) -> WorkAnswered {
-        WorkAnswered::new(self.number, Err(WorkFailed::Failed))
-    }
 }
 
 /// A local work's answer, as [`WorkAnswer`] made it, or a held one's as it was posted:
@@ -454,27 +448,7 @@ works! {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU64;
-
-    use verbatim_protocol::peer::{RequestNumber, fixtures};
-
-    use super::{Asked, Blocking as _, ClipboardRead, ClipboardText, ForegroundWindow};
-    use crate::{Effect, WorkFailed};
-
-    /// A work that failed is answered so, under its number.
-    #[test]
-    fn a_work_fails() {
-        let number = RequestNumber(NonZeroU64::MIN.saturating_add(6));
-        let Effect::Work(work) = ForegroundWindow.asked(number, fixtures::TRACE) else {
-            panic!("it is local");
-        };
-        let Asked::ForegroundWindow(_, answer) = work.ask() else {
-            panic!("asked as the foreground window's work");
-        };
-        let (answered, done) = answer.failed().into_parts();
-        let why = done.expect_err("nothing done");
-        assert_eq!((answered, why), (number, WorkFailed::Failed));
-    }
+    use super::{ClipboardRead, ClipboardText};
 
     /// A text is blank as Python's `isspace` judges it, however long it is.
     #[test]

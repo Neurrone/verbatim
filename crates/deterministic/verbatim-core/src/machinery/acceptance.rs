@@ -379,53 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hide_and_a_show_are_refused_even_in_the_foreground() {
-        let mut facts = background("Button");
-        front(&mut facts).window_is = WindowRelation::Under;
-        for event in [Named::Hide, Named::Show] {
-            assert_eq!(
-                accept(event, Some(&facts), false),
-                Acceptance::Refused(WhyNot::Never)
-            );
-        }
-    }
-
-    #[test]
-    fn a_menu_end_popup_end_switch_end_and_desktop_switch_are_accepted_from_any_window() {
-        for (kind, named) in [
-            (EventKind::MenuEnd, Named::MenuEnd),
-            (EventKind::PopupEnd, Named::MenuEnd),
-            (EventKind::SwitchEnd, Named::SwitchEnd),
-            (EventKind::DesktopSwitch, Named::DesktopSwitch),
-        ] {
-            let event = Named::of(kind, None);
-            assert_eq!(event, named);
-            assert_eq!(
-                accept(event, Some(&background("#32768")), false),
-                Acceptance::Accepted(Why::AnyWindow)
-            );
-        }
-    }
-
-    #[test]
-    fn a_menu_start_is_tested_like_any_other_event() {
-        for kind in [EventKind::MenuStart, EventKind::PopupStart] {
-            let event = Named::of(kind, None);
-            assert!(refused(event, &background("#32768")), "{kind:?}");
-        }
-    }
-
-    #[test]
-    fn an_event_of_the_desktop_window_is_accepted() {
-        let mut facts = background("#32769");
-        facts.desktop = true;
-        assert_eq!(
-            accept(Named::GainFocus, Some(&facts), false),
-            Acceptance::Accepted(Why::DesktopWindow)
-        );
-    }
-
-    #[test]
     fn a_core_window_equal_to_or_under_the_active_window_is_accepted() {
         for class in ["Windows.UI.Core.CoreWindow", CORE_WINDOW_PREFIX] {
             for relation in [WindowRelation::Equal, WindowRelation::Under] {

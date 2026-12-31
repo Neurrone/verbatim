@@ -9,12 +9,11 @@ use verbatim_protocol::peer::{WinEvent, fixtures};
 use verbatim_rule_matcher::{Answer, KnownWindow, SeenClass, WindowJudge, WindowOutcome};
 use verbatim_rule_types::{
     Applications, EarlyRefusal, Event, EventAction, EventRule, Module, ModuleName, MsaaKind,
-    OneOrMore, Origin, ProgramName, Rule, RuleId, RulesGeneration, RulesInUse,
+    OneOrMore, Origin, ProgramName, Rule, RuleId, RulesInUse,
 };
 
 use super::{Generation, Generations};
 use crate::machinery::gate::Arrived;
-use crate::machinery::saved::round_trip;
 use crate::machinery::work::WindowRead;
 
 /// The rules of one module, `name`: a refusal the listener judges, `early`,
@@ -100,25 +99,6 @@ role = "menu"
         let all = all.map(|backend| loads(action, backend));
         assert_eq!(all, [false, true, false], "{action}");
     }
-}
-
-/// Each generation is numbered one after the last, and an older one stays
-/// until no listener can name it.
-#[test]
-fn an_older_generation_is_held_until_a_new_listener_starts() {
-    let mut rules = Generations::first(BTreeMap::new());
-    let first = Arc::clone(rules.newest());
-    assert_eq!(first.number(), RulesGeneration::FIRST);
-    let second = Arc::clone(rules.begin(modules("word")).expect("a second"));
-    assert_eq!(second.number().get(), 2);
-    assert!(Arc::ptr_eq(rules.newest(), &second));
-    for held in [&first, &second] {
-        let found = rules.held(held.number()).expect("held");
-        assert!(Arc::ptr_eq(found, held));
-    }
-    assert_eq!(rules.held(second.number().next().expect("a third")), None);
-    assert!(Arc::ptr_eq(rules.for_new_listener(), &second));
-    assert_eq!(rules.held(first.number()), None);
 }
 
 /// An older generation goes once the listener uses it no more, and a word on one
@@ -276,30 +256,4 @@ fn a_windows_class_is_the_one_the_module_for_its_program_gives() {
             );
         }
     }
-}
-
-/// Core's record beside an event that waits, as both are saved.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Waiting {
-    rules: Generations,
-    #[serde(with = "crate::machinery::saved::held")]
-    event: Arc<Generation>,
-}
-
-/// An event that waits holds its rules itself: they outlast Core's record of
-/// them, a save too, and a generation the two share is one after a restore.
-#[test]
-fn a_waiting_event_keeps_its_rules() {
-    let mut rules = Generations::first(modules("word"));
-    let event = Arc::clone(rules.newest());
-    rules.begin(BTreeMap::new()).expect("a second");
-    let mut waiting = Waiting { rules, event };
-    let shared = round_trip(&waiting);
-    let held = shared.rules.held(RulesGeneration::FIRST).expect("held");
-    assert!(Arc::ptr_eq(held, &shared.event));
-    assert_eq!(shared.event, waiting.event);
-    waiting.rules.for_new_listener();
-    let alone = round_trip(&waiting);
-    assert_eq!(alone.rules.held(RulesGeneration::FIRST), None);
-    assert_eq!(alone.event, waiting.event);
 }

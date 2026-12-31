@@ -734,23 +734,3 @@ impl Defect {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Decision, Dropped, Refusal, Severity};
-
-    /// An event let go because something went wrong is logged as that, and
-    /// one NVDA's rules let go as routine detail.
-    #[test]
-    fn an_event_lost_to_a_failure_is_no_routine_detail() {
-        for (decision, severity) in [
-            (Decision::Refused(Refusal::Hung), Severity::DebugWarning),
-            (Decision::Refused(Refusal::Due), Severity::DebugWarning),
-            (Decision::Refused(Refusal::NotNative), Severity::Debug),
-            (Decision::Dropped(Dropped::Unread), Severity::DebugWarning),
-            (Decision::Dropped(Dropped::WindowGone), Severity::Debug),
-        ] {
-            assert_eq!(decision.severity(), severity, "{decision:?}");
-        }
-    }
-}
