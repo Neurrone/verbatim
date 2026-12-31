@@ -17,9 +17,6 @@ replace-unreached = Couldn't reach the running Verbatim, abandoning start.
 replace-declined = Couldn't replace the running Verbatim, which is still running. Abandoning start.
 # A launch failed with no other Verbatim at fault.
 start-failed = Couldn't start Verbatim.
-# The box shown at start when the settings file failed to load, in NVDA's words.
-config-error-title = Configuration File Error
-config-error-text = Your configuration file contains errors. Your configuration has been reset to factory defaults. More details about the errors can be found in the log file.
 
 ## The Verbatim menu and tray icon.
 

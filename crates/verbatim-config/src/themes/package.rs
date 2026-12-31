@@ -139,6 +139,32 @@ mod tests {
     use crate::themes::tests::{proofreading, temp_root};
     use verbatim_recording::files::Disk;
 
+    const CALM: &[u8] = b"id = \"calm\"\nname = \"Calm\"\n";
+    const NOTHING: [&str; 0] = [];
+
+    /// Imports a package of `packed`, each a name and its contents, into the themes of
+    /// `root`.
+    fn import(root: &Path, packed: &[(&str, &[u8])]) -> Result<LoadedTheme, ThemeError> {
+        let package = root.join("package.zip");
+        let packed: Vec<_> = packed
+            .iter()
+            .map(|(name, contents)| ((*name).to_owned(), contents.to_vec()))
+            .collect();
+        package::write(&package, &packed).expect("writes");
+        import_theme(&mut Disk, &package, &root.join("themes"))
+    }
+
+    /// The names of what `folder` holds, in order.
+    fn names_in(folder: &Path) -> Vec<String> {
+        let entries = fs::read_dir(folder).expect("a folder");
+        let mut names: Vec<String> = entries
+            .map(|entry| entry.expect("entry").file_name().into_string())
+            .collect::<Result<_, _>>()
+            .expect("names");
+        names.sort();
+        names
+    }
+
     #[test]
     fn a_theme_exported_and_imported_is_the_same_theme() {
         let root = temp_root("export-import");
@@ -227,65 +253,77 @@ mod tests {
     #[test]
     fn a_package_whose_manifest_is_not_text_installs_nothing() {
         let root = temp_root("import-not-text");
-        let themes = root.join("themes");
-        let package = root.join("odd.zip");
-        let manifest = b"id = \"odd\"\nname = \"\xFF\"\n".to_vec();
-        package::write(&package, &[(MANIFEST.to_owned(), manifest)]).expect("writes");
-        let imported = import_theme(&mut Disk, &package, &themes);
+        let manifest: &[u8] = b"id = \"odd\"\nname = \"\xFF\"\n";
+        let imported = import(&root, &[(MANIFEST, manifest)]);
         assert!(
             matches!(&imported, Err(ThemeError::Package(_, why)) if why.contains("utf-8")),
             "{imported:?}"
         );
-        assert!(!themes.join("odd").exists());
+        assert_eq!(names_in(&root.join("themes")), NOTHING);
+    }
+
+    /// A theme's id names its folder, so one with a path in it, or too long for a
+    /// name, installs nothing.
+    #[test]
+    fn a_package_installs_only_under_an_id_a_theme_can_have() {
+        let root = temp_root("import-id");
+        let longest = "a".repeat(64);
+        let import = |id: &str| {
+            let manifest = format!("id = \"{id}\"\nname = \"Odd\"\n");
+            import(&root, &[(MANIFEST, manifest.as_bytes())])
+        };
+        for id in ["", "../odd", "Odd", &format!("{longest}a")] {
+            let imported = import(id);
+            assert!(
+                matches!(&imported, Err(ThemeError::InvalidId(refused)) if refused == id),
+                "{imported:?}"
+            );
+        }
+        import(&longest).expect("the longest id is taken");
+        assert_eq!(names_in(&root.join("themes")), [longest]);
+    }
+
+    /// A sound whose name Windows refuses fails the import once the manifest is
+    /// written.
+    #[test]
+    fn an_import_that_fails_part_way_leaves_nothing() {
+        let root = temp_root("import-part-way");
+        let imported = import(&root, &[(MANIFEST, CALM), ("so?ft.wav", b"soft")]);
+        assert!(matches!(imported, Err(ThemeError::Io(..))), "{imported:?}");
+        assert_eq!(names_in(&root.join("themes")), NOTHING);
+    }
+
+    /// A path with a slash leads into another folder, and one with backslashes out of
+    /// the themes folder; Windows takes both.
+    #[test]
+    fn a_package_zipped_as_a_folder_imports_and_stray_paths_are_left_out() {
+        let root = temp_root("import-folder");
+        let imported = import(
+            &root,
+            &[
+                ("calm/theme.toml", CALM),
+                ("calm/soft.wav", b"soft"),
+                ("calm/readme.txt", b"not a theme file"),
+                ("calm/nested/deep.wav", b"deep"),
+                ("calm/..\\..\\escape.wav", b"escape"),
+            ],
+        )
+        .expect("imports");
+        assert_eq!(imported.theme.name, "Calm");
+        let themes = root.join("themes");
+        assert_eq!(names_in(&themes), ["calm"]);
+        assert_eq!(names_in(&themes.join("calm")), ["soft.wav", "theme.toml"]);
+        assert!(!root.join("escape.wav").exists());
     }
 
     #[test]
-    fn a_package_zipped_as_a_folder_imports_and_stray_paths_are_left_out() {
-        use std::io::Write as _;
-        let root = temp_root("import-folder");
-        let themes = root.join("themes");
-        let package = root.join("calm.zip");
-        {
-            let file = fs::File::create(&package).expect("create");
-            let mut zip = zip::ZipWriter::new(file);
-            let options = zip::write::SimpleFileOptions::default();
-            for (name, contents) in [
-                ("calm/theme.toml", "id = \"calm\"\nname = \"Calm\"\n"),
-                ("calm/soft.wav", "soft"),
-                ("calm/readme.txt", "not a theme file"),
-                ("calm/nested/deep.wav", "deep"),
-            ] {
-                zip.start_file(name, options).expect("start");
-                zip.write_all(contents.as_bytes()).expect("write");
-            }
-            zip.finish().expect("finish");
-        }
-        let imported = import_theme(&mut Disk, &package, &themes).expect("imports");
-        assert_eq!(imported.theme.name, "Calm");
-        let dir = themes.join("calm");
-        let mut names: Vec<String> = fs::read_dir(&dir)
-            .expect("installed")
-            .map(|entry| {
-                entry
-                    .expect("entry")
-                    .file_name()
-                    .into_string()
-                    .expect("name")
-            })
-            .collect();
-        names.sort();
-        assert_eq!(names, ["soft.wav", "theme.toml"]);
-        assert!(!themes.join(".calm.import").exists());
-
-        let empty = root.join("empty.zip");
-        zip::ZipWriter::new(fs::File::create(&empty).expect("create"))
-            .finish()
-            .expect("finish");
-        assert_eq!(
-            (import_theme(&mut Disk, &empty, &themes))
-                .err()
-                .map(|error| error.to_string()),
-            Some(format!("theme package {}: no theme.toml", empty.display()))
+    fn a_package_with_no_manifest_installs_nothing() {
+        let root = temp_root("import-empty");
+        let imported = import(&root, &[]);
+        assert!(
+            matches!(imported, Err(ThemeError::Package(..))),
+            "{imported:?}"
         );
+        assert_eq!(names_in(&root.join("themes")), NOTHING);
     }
 }

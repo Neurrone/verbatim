@@ -344,6 +344,18 @@ mod tests {
         assert_eq!(theme.reported_formats(), FormatSet::BY_DEFAULT);
     }
 
+    /// The names in a theme's package come from outside, and this check alone keeps an
+    /// import inside the theme's folder.
+    #[test]
+    fn a_plain_file_name_leads_nowhere_else() {
+        for name in ["ding.wav", "a..b.wav", ".hidden", "\u{e9}.wav"] {
+            assert!(is_plain_file_name(name), "{name:?}");
+        }
+        for name in ["", ".", "..", "a/b.wav", "a\\b.wav", "C:b.wav", "a\n.wav"] {
+            assert!(!is_plain_file_name(name), "{name:?}");
+        }
+    }
+
     #[test]
     fn problems_are_found() {
         let mut theme = Theme::new("broken", "Broken");

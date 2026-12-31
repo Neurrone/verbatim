@@ -10,14 +10,20 @@ use crate::is_plain_file_name;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-/// The most files a package may hold.
-const MAX_FILES: usize = 256;
+/// The most a package may hold.
+struct Limits {
+    files: usize,
+    /// Of one file, unpacked.
+    file_bytes: u64,
+    /// Of all the files together, unpacked.
+    total_bytes: u64,
+}
 
-/// The largest file a package may hold, unpacked.
-const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
-
-/// The most a package may hold altogether, unpacked.
-const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+const LIMITS: Limits = Limits {
+    files: 256,
+    file_bytes: 16 * 1024 * 1024,
+    total_bytes: 64 * 1024 * 1024,
+};
 
 /// One file of a package: its plain file name and its contents.
 pub(crate) type PackedFile = (String, Vec<u8>);
@@ -33,11 +39,20 @@ pub(crate) fn read(
     manifest: &str,
     wanted: impl Fn(&str) -> bool,
 ) -> Result<Vec<PackedFile>, String> {
+    read_within(&LIMITS, path, manifest, wanted)
+}
+
+fn read_within(
+    limits: &Limits,
+    path: &Path,
+    manifest: &str,
+    wanted: impl Fn(&str) -> bool,
+) -> Result<Vec<PackedFile>, String> {
     let file = fs::File::open(path).map_err(|error| error.to_string())?;
     let mut archive =
         ZipArchive::new(io::BufReader::new(file)).map_err(|error| error.to_string())?;
-    if archive.len() > MAX_FILES {
-        return Err(format!("more than {MAX_FILES} files"));
+    if archive.len() > limits.files {
+        return Err(format!("more than {} files", limits.files));
     }
     let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
     let prefix = if names.iter().any(|name| name == manifest) {
@@ -75,17 +90,17 @@ pub(crate) fn read(
         }
         let mut contents = Vec::new();
         (&mut entry)
-            .take(MAX_FILE_BYTES + 1)
+            .take(limits.file_bytes.saturating_add(1))
             .read_to_end(&mut contents)
             .map_err(|error| format!("{name}: {error}"))?;
         // A length past `u64` saturates, and is refused as too large below.
         let size = u64::try_from(contents.len()).unwrap_or(u64::MAX);
-        if size > MAX_FILE_BYTES {
-            return Err(format!("{name} is larger than {MAX_FILE_BYTES} bytes"));
+        if size > limits.file_bytes {
+            return Err(format!("{name} is larger than {} bytes", limits.file_bytes));
         }
         total = total.saturating_add(size);
-        if total > MAX_TOTAL_BYTES {
-            return Err(format!("more than {MAX_TOTAL_BYTES} bytes"));
+        if total > limits.total_bytes {
+            return Err(format!("more than {} bytes", limits.total_bytes));
         }
         files.push((name, contents));
     }
@@ -120,4 +135,41 @@ fn write_to(path: &Path, files: &[PackedFile]) -> Result<(), String> {
     }
     let mut writer = zip.finish().map_err(|error| error.to_string())?;
     writer.flush().map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use verbatim_test_temp::TempFolder;
+
+    /// Each limit takes what is exactly at it and refuses one more, so a package can
+    /// not fill the disk.
+    #[test]
+    fn a_package_over_a_limit_is_refused() {
+        let root = TempFolder::new("config-package-limits");
+        let path = root.join("package.zip");
+        let limits = Limits {
+            files: 3,
+            file_bytes: 10,
+            total_bytes: 16,
+        };
+        for (sizes, read) in [
+            (vec![1, 1, 1], Ok(3)),
+            (vec![1, 1, 1, 1], Err("more than 3 files")),
+            (vec![1, 10], Ok(2)),
+            (vec![1, 11], Err("1.wav is larger than 10 bytes")),
+            (vec![6, 10], Ok(2)),
+            (vec![7, 10], Err("more than 16 bytes")),
+        ] {
+            let files: Vec<PackedFile> = sizes
+                .iter()
+                .enumerate()
+                .map(|(at, size)| (format!("{at}.wav"), vec![0; *size]))
+                .collect();
+            write(&path, &files).expect("writes");
+            let found = read_within(&limits, &path, "0.wav", |_| true);
+            let found = found.map(|files| files.len());
+            assert_eq!(found, read.map_err(str::to_owned), "{sizes:?}");
+        }
+    }
 }

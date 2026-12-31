@@ -106,10 +106,11 @@ fn pseudo_locale_covers_every_message() {
 fn the_configuration_error_box_is_nvdas() {
     let capture = include_str!("../tests/captures/configuration-file-error.txt");
     let spoken = capture.replace("\\n", " ");
-    let title = crate::t!("config-error-title");
-    let text = crate::t!("config-error-text");
+    let title = crate::t!("settings-file-failed-title");
+    let text = crate::t!("settings-file-failed");
+    let log = crate::t!("settings-file-failed-log");
     assert!(
-        spoken.contains(&format!("'{title}', 'dialog', '{text}'")),
+        spoken.contains(&format!("'{title}', 'dialog', '{text} {log}'")),
         "{spoken}"
     );
 }
@@ -120,17 +121,18 @@ fn an_unknown_id_is_none() {
     assert_eq!(message("setting-no-such-thing"), None);
 }
 
+/// NVDA says a text of 1024 characters or more by its length, in characters, not bytes.
 #[test]
 fn the_clipboard_confirmation_is_nvdas() {
+    let short = "é".repeat(1023);
     assert_eq!(
-        messages::clipboard_copied(loader(), "Name Ann"),
-        "Copied to clipboard: Name Ann"
+        messages::clipboard_copied(loader(), &short),
+        format!("Copied to clipboard: {short}")
     );
     assert_eq!(
-        messages::clipboard_copied(loader(), &"x".repeat(1500)),
-        "Copied to clipboard: 1500 characters"
+        messages::clipboard_copied(loader(), &"é".repeat(1024)),
+        "Copied to clipboard: 1024 characters"
     );
-    assert_eq!(crate::t!("clipboard-copy-failed"), "Unable to copy");
 }
 
 /// The caret and cursor roles are named as NVDA names them

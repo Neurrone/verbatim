@@ -90,38 +90,61 @@ pub enum Indication {
     Progress,
 }
 
-/// The fixed ids of the indications that carry no role or state, in
-/// catalogue order (which is category order).
-const FIXED: [(Indication, &str); 28] = [
-    (Indication::Description, "description"),
-    (Indication::Shortcut, "shortcut"),
-    (Indication::Position, "position"),
-    (Indication::Level, "level"),
-    (Indication::CellCoordinates, "cell-coordinates"),
-    (Indication::SpellingError, "spelling-error"),
-    (Indication::GrammarError, "grammar-error"),
-    (Indication::FontName, "font-name"),
-    (Indication::FontSize, "font-size"),
-    (Indication::Color, "color"),
-    (Indication::BackgroundColor, "background-color"),
-    (Indication::FontAttributes, "font-attributes"),
-    (Indication::Strikethrough, "strikethrough"),
-    (Indication::UnderlineStyle, "underline-style"),
-    (Indication::BulletStyle, "bullet-style"),
-    (Indication::Link, "link"),
-    (Indication::Capital, "capital"),
-    (Indication::Blank, "blank"),
-    (Indication::SkippedLines, "skipped-lines"),
-    (Indication::AppNotResponding, "app-not-responding"),
-    (Indication::Start, "start"),
-    (Indication::Exit, "exit"),
-    (Indication::Error, "error"),
-    (Indication::BrowseMode, "browse-mode"),
-    (Indication::FocusMode, "focus-mode"),
-    (Indication::SuggestionsOpened, "suggestions-opened"),
-    (Indication::SuggestionsClosed, "suggestions-closed"),
-    (Indication::Progress, "progress"),
-];
+/// Declares the indications that carry no role or state, each with its fixed id, in
+/// catalogue order (which is category order). One left out does not compile.
+macro_rules! fixed_indications {
+    ($($indication:ident $id:literal,)+) => {
+        const FIXED: &[(Indication, &str)] = &[$((Indication::$indication, $id),)+];
+
+        impl Indication {
+            /// The stable id theme files name the indication by: `role-` and
+            /// `state-` followed by the role's or state's name in kebab case,
+            /// `state-not-` for a negated state, and a fixed id otherwise (see each
+            /// variant). Renaming a `Role` or `State` variant would change its id,
+            /// so variants are never renamed.
+            #[must_use]
+            pub fn id(self) -> String {
+                match self {
+                    Self::Role(role) => format!("role-{}", role.name()),
+                    Self::State(state) => format!("state-{}", state.name()),
+                    Self::NegatedState(state) => format!("state-not-{}", state.name()),
+                    $(Self::$indication => $id.to_owned(),)+
+                }
+            }
+        }
+    };
+}
+
+fixed_indications! {
+    Description "description",
+    Shortcut "shortcut",
+    Position "position",
+    Level "level",
+    CellCoordinates "cell-coordinates",
+    SpellingError "spelling-error",
+    GrammarError "grammar-error",
+    FontName "font-name",
+    FontSize "font-size",
+    Color "color",
+    BackgroundColor "background-color",
+    FontAttributes "font-attributes",
+    Strikethrough "strikethrough",
+    UnderlineStyle "underline-style",
+    BulletStyle "bullet-style",
+    Link "link",
+    Capital "capital",
+    Blank "blank",
+    SkippedLines "skipped-lines",
+    AppNotResponding "app-not-responding",
+    Start "start",
+    Exit "exit",
+    Error "error",
+    BrowseMode "browse-mode",
+    FocusMode "focus-mode",
+    SuggestionsOpened "suggestions-opened",
+    SuggestionsClosed "suggestions-closed",
+    Progress "progress",
+}
 
 impl Indication {
     /// The whole catalogue: the roles; each state that has words, but those
@@ -144,51 +167,6 @@ impl Indication {
         }
         all.extend(FIXED.iter().map(|(indication, _)| *indication));
         all
-    }
-
-    /// The stable id theme files name the indication by: `role-` and
-    /// `state-` followed by the role's or state's name in kebab case,
-    /// `state-not-` for a negated state, and a fixed id otherwise (see each
-    /// variant). Renaming a `Role` or `State` variant would change its id,
-    /// so variants are never renamed.
-    #[must_use]
-    pub fn id(self) -> String {
-        match self {
-            Self::Role(role) => format!("role-{}", role.name()),
-            Self::State(state) => format!("state-{}", state.name()),
-            Self::NegatedState(state) => format!("state-not-{}", state.name()),
-            fixed @ (Self::Description
-            | Self::Shortcut
-            | Self::Position
-            | Self::Level
-            | Self::CellCoordinates
-            | Self::SpellingError
-            | Self::GrammarError
-            | Self::FontName
-            | Self::FontSize
-            | Self::Color
-            | Self::BackgroundColor
-            | Self::FontAttributes
-            | Self::Strikethrough
-            | Self::UnderlineStyle
-            | Self::BulletStyle
-            | Self::Link
-            | Self::Capital
-            | Self::Blank
-            | Self::SkippedLines
-            | Self::AppNotResponding
-            | Self::Start
-            | Self::Exit
-            | Self::Error
-            | Self::BrowseMode
-            | Self::FocusMode
-            | Self::SuggestionsOpened
-            | Self::SuggestionsClosed
-            | Self::Progress) => FIXED
-                .iter()
-                .find(|(indication, _)| *indication == fixed)
-                .map_or_else(String::new, |(_, id)| (*id).to_owned()),
-        }
     }
 
     /// The indication with this id, or `None` for an id this version does
