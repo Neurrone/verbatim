@@ -194,7 +194,7 @@ A paragraph naming `not_an_entry`.
 ## `windows_terminal_control_flood`'s command marks steps
 
 - `quit_inside_a_file_dialog` on GitHub's runner
-  - How: as above, in `nested_name`.
+  - Seen as above, in `nested_name`.
 
 ## mockapp's call-count tests
 

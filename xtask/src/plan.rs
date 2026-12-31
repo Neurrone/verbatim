@@ -272,30 +272,30 @@ mod tests {
     }
 
     #[test]
-    fn every_scenario_lands_in_exactly_one_group_for_one_to_six_groups() {
+    fn every_scenario_is_in_one_group_whatever_the_listing_order() {
         let table = table().expect("the table parses");
         let listed = listing();
+        let mut reversed = listed.clone();
+        reversed.reverse();
         for count in 1..=6 {
             let groups = assign(&listed, &table, count);
-            assert_eq!(groups.len(), count, "{count} groups");
-            let mut assigned: Vec<String> = groups.into_iter().flatten().collect();
+            assert_eq!(assign(&reversed, &table, count), groups, "{count} groups");
+            assert_eq!(groups.len(), count);
+            let mut assigned = groups.concat();
             assigned.sort();
             assert_eq!(assigned, listed, "{count} groups");
         }
     }
 
     #[test]
-    fn the_assignment_does_not_depend_on_the_listing_order() {
-        let table = table().expect("the table parses");
-        let listed = listing();
-        let mut reversed = listed.clone();
-        reversed.reverse();
-        for count in 1..=6 {
-            assert_eq!(
-                assign(&listed, &table, count),
-                assign(&reversed, &table, count),
-                "{count} groups"
-            );
+    fn a_line_that_is_no_duration_or_repeats_a_scenario_is_refused() {
+        for (text, says) in [
+            ("5\n", "line 1: not <seconds> <name>: \"5\""),
+            ("5 a b\n", "line 1: not <seconds> <name>: \"5 a b\""),
+            ("fast a\n", "line 1: \"fast\" is not a number"),
+            ("# seconds\n5 a\n6 a\n", "line 3: a is named twice"),
+        ] {
+            assert_eq!(parse_durations(text), Err(says.to_owned()));
         }
     }
 

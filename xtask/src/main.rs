@@ -184,6 +184,8 @@ mod clean_targets;
 mod durations;
 #[cfg(windows)]
 mod flaky;
+#[cfg(all(test, windows))]
+mod git_tests;
 #[cfg(windows)]
 mod park;
 #[cfg(windows)]

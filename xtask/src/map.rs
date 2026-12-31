@@ -202,9 +202,7 @@ mod tests {
             ("crates/b/src/main.rs", "//! B.\n"),
             ("xtask/src/main.rs", "//! The tasks.\n"),
         ] {
-            let path = root.path().join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, source).unwrap();
+            root.write(path, source);
         }
         let a =
             "crates/a/src/lib.rs, 1 line: A.\ncrates/a/src/lib/part.rs, 1 line: no module doc\n";

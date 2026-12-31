@@ -175,4 +175,38 @@ mod tests {
         assert!(found[1].contains("lists crates/c"));
         assert_eq!(mismatches(&built, &built), Vec::<String>::new());
     }
+
+    /// A crate that a built one may depend on, by a feature `uia-facts` does not
+    /// turn on, is not built.
+    #[test]
+    fn the_crates_built_are_those_taken_and_what_they_always_depend_on() {
+        let root = verbatim_test_temp::TempFolder::new("xtask-uia-facts");
+        root.write(
+            "uia-facts/Cargo.toml",
+            "[workspace.dependencies]\na = { path = \"../crates/a\" }\nserde = \"1\"\n",
+        );
+        let package = |name: &str, dependencies: Value| {
+            let manifest = format!("C:\\w\\crates\\{name}\\Cargo.toml");
+            serde_json::json!({ "id": name, "name": name, "manifest_path": manifest, "dependencies": dependencies })
+        };
+        let none = || serde_json::json!([]);
+        let on = |name: &str| serde_json::json!({ "pkg": name, "dep_kinds": [{ "kind": null }] });
+        let of_a = serde_json::json!([
+            { "name": "b", "optional": false },
+            { "name": "c", "optional": true },
+        ]);
+        let metadata = serde_json::json!({
+            "workspace_root": "C:\\w",
+            "workspace_members": ["a", "b", "c", "d"],
+            "packages": [package("a", of_a), package("b", none()), package("c", none()), package("d", none())],
+            "resolve": { "nodes": [
+                { "id": "a", "deps": [on("b"), on("c")] },
+                { "id": "b", "deps": [] },
+                { "id": "c", "deps": [] },
+                { "id": "d", "deps": [on("a")] },
+            ]},
+        });
+        let built = ["crates/a", "crates/b"].map(str::to_owned);
+        assert_eq!(built_crates(&root, &metadata), Ok(built.into()));
+    }
 }

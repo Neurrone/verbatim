@@ -218,14 +218,10 @@ mod tests {
     #[test]
     fn a_malformed_marker_fails_the_check_naming_its_line() {
         let root = verbatim_test_temp::TempFolder::new("xtask-markers-malformed");
-        let source = root.join("crates").join("verbatim-a").join("src");
-        fs::create_dir_all(&source).unwrap();
-        fs::create_dir_all(root.join("old")).unwrap();
-        fs::write(
-            source.join("lib.rs"),
+        root.write(
+            "crates/verbatim-a/src/lib.rs",
             "// TODO(port): a reason.\n// `TODO(port): a mention`\nfn a() {} // TODO (port): spaced\n",
-        )
-        .unwrap();
+        );
         assert_eq!(
             check(&root),
             Err("crates/verbatim-a/src/lib.rs:3: malformed port marker: not written `TODO(port)` (docs/porting/markers.md)\n  verbatim-a: 1 TODO(port), 0 PERF(port)\n  total: 1 TODO(port), 0 PERF(port)\n".to_owned())

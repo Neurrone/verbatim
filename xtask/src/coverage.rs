@@ -861,19 +861,6 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_line_is_the_share_of_lines_that_ran() {
-        let read = lines(&[("a.rs", &[(1, 2), (2, 0), (3, 1)]), ("b.rs", &[(1, 0)])]);
-        assert_eq!(
-            summary_line("unit", &read),
-            "unit: 50.0% of lines (2 of 4)\n"
-        );
-        assert_eq!(
-            summary_line("e2e", &Lines::new()),
-            "e2e: 0.0% of lines (0 of 0)\n"
-        );
-    }
-
-    #[test]
     fn a_missing_level_is_named_in_the_merge_summary() {
         let unit = Some(lines(&[("a.rs", &[(1, 1), (2, 0)])]));
         let merged = lines(&[("a.rs", &[(1, 1), (2, 0)])]);

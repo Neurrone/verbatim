@@ -360,6 +360,7 @@ fn clean(root: &Path, dry_run: bool) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git_tests::GitRepository;
 
     /// Each option is known, in any order and once; anything else is
     /// refused.
@@ -441,12 +442,6 @@ prunable gitdir file points to non-existent location
         );
     }
 
-    /// Runs git in `root`, failing the test if git fails.
-    fn run_git(root: &Path, git_args: &[&str]) {
-        let (code, _) = git(root, git_args).expect("git runs");
-        assert_eq!(code, 0, "git {}", git_args.join(" "));
-    }
-
     /// In a real repository: a merged branch's worktree and a deleted
     /// branch's are cleaned; a branch ahead of main, a detached HEAD ahead
     /// of it and a locked worktree are kept, and a `target` that is a
@@ -457,18 +452,12 @@ prunable gitdir file points to non-existent location
         let temp = verbatim_test_temp::TempFolder::new("xtask-clean-targets");
         let root = temp.path().join("main");
         fs::create_dir_all(&root).expect("make the repository's folder");
-        run_git(&root, &["init", "--quiet", "--initial-branch=main"]);
-        run_git(&root, &["config", "user.email", "clean@example.invalid"]);
-        run_git(&root, &["config", "user.name", "clean"]);
-        run_git(&root, &["config", "commit.gpgsign", "false"]);
-        run_git(&root, &["commit", "--quiet", "--allow-empty", "-m", "base"]);
-        run_git(&root, &["branch", "merged"]);
-        run_git(&root, &["branch", "ahead"]);
-        run_git(&root, &["branch", "deleted"]);
-        run_git(
-            &root,
-            &["commit", "--quiet", "--allow-empty", "-m", "main moves on"],
-        );
+        let repository = GitRepository::new(&root, "main");
+        repository.commit("base");
+        for branch in ["merged", "ahead", "deleted"] {
+            repository.git(&["branch", branch]);
+        }
+        repository.commit("main moves on");
         let tree = |name: &str| temp.path().join(name);
         for (name, args) in [
             ("merged", vec!["merged"]),
@@ -480,20 +469,14 @@ prunable gitdir file points to non-existent location
             let path = tree(name).to_string_lossy().into_owned();
             let mut command = vec!["worktree", "add", "--quiet", path.as_str()];
             command.extend(args);
-            run_git(&root, &command);
+            repository.git(&command);
         }
-        run_git(
-            &tree("ahead"),
-            &["commit", "--quiet", "--allow-empty", "-m", "ahead"],
-        );
-        run_git(
-            &tree("detached"),
-            &["commit", "--quiet", "--allow-empty", "-m", "own"],
-        );
+        GitRepository(&tree("ahead")).commit("ahead");
+        GitRepository(&tree("detached")).commit("own");
         let locked = tree("locked").to_string_lossy().into_owned();
-        run_git(&root, &["worktree", "lock", "--reason", "build", &locked]);
+        repository.git(&["worktree", "lock", "--reason", "build", &locked]);
         // A branch deleted under its worktree, which is cleaned.
-        run_git(&root, &["update-ref", "-d", "refs/heads/deleted"]);
+        repository.git(&["update-ref", "-d", "refs/heads/deleted"]);
 
         let (_, listing) = git(&root, &["worktree", "list", "--porcelain"]).expect("git runs");
         let main = resolve(&root, "refs/heads/main")
@@ -542,26 +525,16 @@ prunable gitdir file points to non-existent location
         // folders, and with `--dry-run` nothing.
         let names = ["main", "merged", "ahead", "locked", "detached", "deleted"];
         for name in names {
-            let target = tree(name).join("target").join("debug");
-            fs::create_dir_all(&target).expect("make a target folder");
-            fs::write(target.join("built"), "1234").expect("write a build");
+            temp.write(&format!("{name}/target/debug/built"), "1234");
         }
         // The main checkout's profile, which is cleared but for its lock.
-        let main_lock = tree("main")
-            .join("target")
-            .join("debug")
-            .join(".cargo-lock");
-        fs::write(&main_lock, "").expect("write cargo's lock");
+        let main_lock = temp.write("main/target/debug/.cargo-lock", "");
         // A worktree on main whose `target` is a junction to a folder
         // elsewhere: the junction is kept, and so is what it points at.
         let linked = tree("linked").to_string_lossy().into_owned();
-        run_git(
-            &root,
-            &["worktree", "add", "--quiet", "--detach", &linked, "main"],
-        );
+        repository.git(&["worktree", "add", "--quiet", "--detach", &linked, "main"]);
         let elsewhere = temp.path().join("elsewhere");
-        fs::create_dir_all(&elsewhere).expect("make the junction's folder");
-        fs::write(elsewhere.join("built"), "1234").expect("write a build");
+        temp.write("elsewhere/built", "1234");
         verbatim_test_temp::junction(&tree("linked").join("target"), &elsewhere);
         assert!(clean(&root, true).expect("the dry run runs"));
         for name in names {

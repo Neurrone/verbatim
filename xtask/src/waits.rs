@@ -309,9 +309,13 @@ mod tests {
             cfg_test_lines(source),
             [true, true, true, true, true, true, true, true, true, false]
         );
-        // A test module in a file of its own ends at its declaration.
-        let source = "#[cfg(test)]\nmod tests;\nuse self::charge::{Abandoned, InCharge};\n";
-        assert_eq!(cfg_test_lines(source), [true, true, false]);
+        // A test module in a file of its own ends at its declaration, and a
+        // marked item after it is test code too.
+        let source = "#[cfg(test)]\nmod tests;\nuse self::charge::{Abandoned, InCharge};\n#[cfg(test)]\nfn helper() {\n}\nfn after() {}\n";
+        assert_eq!(
+            cfg_test_lines(source),
+            [true, true, false, true, true, true, false]
+        );
     }
 
     #[test]

@@ -404,6 +404,7 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git_tests::GitRepository;
     use std::collections::BTreeMap;
 
     /// The steps for a change to `tested`, in a workspace of a library
@@ -538,53 +539,36 @@ mod tests {
         assert_eq!(steps_for(&[], false).len(), 0);
     }
 
-    /// Runs git with `git_args` in `root`, failing the test if git fails.
-    fn run_git(root: &Path, git_args: &[&str]) {
-        git(root, git_args).unwrap_or_else(|error| panic!("{error}"));
-    }
-
     /// The change is the committed, staged, unstaged and untracked files
     /// since the merge base, a rename under both names, and no ignored
-    /// file, nor a file changed only on the base's side.
+    /// file, nor a file changed only on the base's side; a commit's are its
+    /// own alone.
     #[test]
     fn the_changed_files_are_everything_since_the_merge_base_but_the_ignored() {
         let temp = verbatim_test_temp::TempFolder::new("xtask-check-changed");
-        let root = temp.path();
-        let write = |file: &str, text: &str| {
-            let path = root.join(file);
-            std::fs::create_dir_all(path.parent().expect("a file has a folder"))
-                .expect("create the folder");
-            std::fs::write(path, text).expect("write the file");
-        };
-        run_git(root, &["init", "--quiet", "--initial-branch=base"]);
-        run_git(root, &["config", "user.email", "check@example.invalid"]);
-        run_git(root, &["config", "user.name", "check"]);
-        run_git(root, &["config", "commit.gpgsign", "false"]);
+        let repository = GitRepository::new(&temp, "base");
         for file in ["a.rs", "old.rs", "kept.rs", "staged.rs", "sub/dir.rs"] {
-            write(file, "fn main() {}\n");
+            temp.write(file, "fn main() {}\n");
         }
-        write(".gitignore", "ignored.rs\n");
-        run_git(root, &["add", "."]);
-        run_git(root, &["commit", "--quiet", "-m", "base"]);
-        run_git(root, &["switch", "--quiet", "-c", "branch"]);
-        write("committed.rs", "1\n");
-        run_git(root, &["mv", "old.rs", "new.rs"]);
-        run_git(root, &["add", "committed.rs"]);
-        run_git(root, &["commit", "--quiet", "-m", "branch"]);
+        temp.write(".gitignore", "ignored.rs\n");
+        repository.commit("base");
+        repository.git(&["switch", "--quiet", "-c", "branch"]);
+        temp.write("committed.rs", "1\n");
+        repository.git(&["mv", "old.rs", "new.rs"]);
+        repository.commit("branch");
         // A commit on the base after the branch left it is not the branch's.
-        run_git(root, &["switch", "--quiet", "base"]);
-        write("kept.rs", "0\n");
-        run_git(root, &["commit", "--quiet", "-am", "base moves on"]);
-        run_git(root, &["switch", "--quiet", "branch"]);
-        write("staged.rs", "2\n");
-        run_git(root, &["add", "staged.rs"]);
-        write("a.rs", "3\n");
-        write("sub/dir.rs", "4\n");
-        write("untracked.rs", "5\n");
-        write("ignored.rs", "6\n");
-        let changed = changed_files(root, "base").expect("git answers");
+        repository.git(&["switch", "--quiet", "base"]);
+        temp.write("kept.rs", "0\n");
+        repository.commit("base moves on");
+        repository.git(&["switch", "--quiet", "branch"]);
+        temp.write("staged.rs", "2\n");
+        repository.git(&["add", "staged.rs"]);
+        temp.write("a.rs", "3\n");
+        temp.write("sub/dir.rs", "4\n");
+        temp.write("untracked.rs", "5\n");
+        temp.write("ignored.rs", "6\n");
         assert_eq!(
-            changed,
+            changed_files(&temp, "base").expect("git answers"),
             [
                 "a.rs",
                 "committed.rs",
@@ -594,6 +578,10 @@ mod tests {
                 "sub/dir.rs",
                 "untracked.rs",
             ]
+        );
+        assert_eq!(
+            commit_files(&temp, "HEAD").expect("git answers"),
+            ["committed.rs", "new.rs", "old.rs"]
         );
     }
 }

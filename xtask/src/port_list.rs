@@ -132,14 +132,7 @@ mod tests {
         rulings(ITEMS, &table, |phase| phase == "browse")
     }
 
-    #[test]
-    fn a_stamp_of_the_current_source_is_no_violation() {
-        assert_eq!(
-            stale("nvda 1\nitems.tsv 2\n", &made_from("1")),
-            Vec::<String>::new()
-        );
-    }
-
+    /// The other source, unchanged, is none.
     #[test]
     fn a_moved_pin_is_a_violation() {
         assert_eq!(

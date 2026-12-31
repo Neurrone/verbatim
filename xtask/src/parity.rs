@@ -263,10 +263,8 @@ mod tests {
             Err("line 5: a checklist box is `[ ]` or `[x]`".to_owned())
         );
         let root = verbatim_test_temp::TempFolder::new("xtask-parity-box");
-        let folder = root.join(FOLDER);
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("bad.md"), text).unwrap();
-        fs::write(folder.join("good.md"), phase("- [x] Command `a`.\n")).unwrap();
+        root.write("docs/roadmap/bad.md", text);
+        root.write("docs/roadmap/good.md", phase("- [x] Command `a`.\n"));
         assert_eq!(
             check(&root),
             Ok(vec![

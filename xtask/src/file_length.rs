@@ -91,9 +91,7 @@ mod tests {
             fs::create_dir(root.path().join(folder)).unwrap();
         }
         for (path, lines) in files {
-            let path = root.path().join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, "//\n".repeat(*lines)).unwrap();
+            root.write(path, "//\n".repeat(*lines));
         }
         findings(&lengths(root.path()).unwrap(), exceptions)
     }

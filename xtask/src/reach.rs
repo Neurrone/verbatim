@@ -252,10 +252,10 @@ mod tests {
 
     /// A small workspace's metadata: `model`; `core` on it; `app` on
     /// `core`, with a program; `tool` with a development edge to `model`;
-    /// `gen` with a build edge to `leaf`; `mock`, a program alone; `matrix`,
+    /// `leaf` and `gen` on nothing; `mock`, a program alone; `matrix`,
     /// which runs `mock` and depends on nothing; `xtask`, in the root's
     /// `xtask` folder, a program on `model`; the replay program on `core`,
-    /// with a development edge to `leaf`; and a third-party `serde` that
+    /// with a build edge to `gen` and a development edge to `leaf`; and a third-party `serde` that
     /// `model` uses.
     fn fixture() -> Value {
         let id = |name: &str| format!("path+file:///w/crates/{name}#0.1.0");
@@ -303,11 +303,11 @@ mod tests {
                 {"id": id("app"), "deps": [dep("core", None)]},
                 {"id": id("tool"), "deps": [dep("model", Some("dev"))]},
                 {"id": id("leaf"), "deps": []},
-                {"id": id("gen"), "deps": [dep("leaf", Some("build"))]},
+                {"id": id("gen"), "deps": []},
                 {"id": id("mock"), "deps": []},
                 {"id": id("matrix"), "deps": []},
                 {"id": id("xtask"), "deps": [dep("model", None)]},
-                {"id": id(REPLAY), "deps": [dep("core", None), dep("leaf", Some("dev"))]},
+                {"id": id(REPLAY), "deps": [dep("core", None), dep("gen", Some("build")), dep("leaf", Some("dev"))]},
                 {"id": "registry#serde@1", "deps": []},
             ]},
         })
@@ -420,6 +420,7 @@ mod tests {
             ("crates/model/src/lib.rs", "model", true),
             ("crates/core/src/lib.rs", "core", true),
             ("crates/leaf/src/lib.rs", "leaf", false),
+            ("crates/gen/src/lib.rs", "gen", true),
             ("crates/mock/src/main.rs", "mock", false),
             ("xtask/src/reach.rs", "xtask", false),
         ] {

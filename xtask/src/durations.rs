@@ -183,11 +183,9 @@ fn durations(log: &str) -> Vec<(String, f64)> {
     found
 }
 
-/// A log line's text, after what is put before it: by GitHub, an RFC 3339
-/// time in UTC, such as `2026-11-03T01:27:03.1234567Z `, and by
-/// `gh run view --log` the job's and step's names and a tab before that.
+/// A log line's text, after the RFC 3339 time in UTC that GitHub puts before it,
+/// such as `2026-11-03T01:27:03.1234567Z `.
 fn untimed(line: &str) -> &str {
-    let line = line.rsplit('\t').next().unwrap_or(line);
     let is_time = |stamp: &str| {
         stamp.starts_with(|c: char| c.is_ascii_digit())
             && stamp
@@ -222,13 +220,14 @@ fn strip_escapes(text: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The logs are asked for with their colours.
     #[test]
     fn a_log_with_the_summary_takes_each_duration_from_its_line() {
         let log = "2026-11-03T01:27:10.0000000Z running 2 tests\n\
                    2026-11-03T01:27:40.5000000Z test conhost_typing ... ok\n\
                    2026-11-03T01:28:40.5000000Z test text_box_editing ... FAILED\n\
                    2026-11-03T01:28:41.0000000Z end-of-run summary, one line per scenario that ran:\n\
-                   2026-11-03T01:28:41.0000000Z summary: conhost_typing pass 41.2s\n\
+                   2026-11-03T01:28:41.0000000Z \u{1b}[1msummary: conhost_typing pass 41.2s\u{1b}[0m\n\
                    2026-11-03T01:28:41.0000000Z summary: text_box_editing fail 7.1s\n";
         assert_eq!(
             durations(log),
@@ -237,12 +236,6 @@ mod tests {
                 ("text_box_editing".to_string(), 7.1),
             ]
         );
-    }
-
-    #[test]
-    fn a_line_from_gh_run_view_has_its_names_before_a_tab() {
-        let line = "e2e (2)\tRun the E2E suite\t1970-01-02T00:00:01.5000000Z running 1 tests";
-        assert_eq!(untimed(line), "running 1 tests");
     }
 
     #[test]

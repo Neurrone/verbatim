@@ -804,8 +804,8 @@ mod tests {
         assert_eq!(replay_told(&temp.path().join("none")), Vec::<String>::new());
     }
 
-    /// Of cargo's commands, only a build's named programs are started once, none
-    /// of whose code runs, and one that is not there fails the step.
+    /// Of cargo's commands, only a build's named programs are started once, and
+    /// one that is not there fails the step.
     #[cfg(windows)]
     #[test]
     fn the_programs_a_build_names_are_started_once() {
@@ -840,28 +840,19 @@ mod tests {
         assert_eq!(given, [(name.as_ref(), Some(list.as_os_str()))]);
     }
 
-    /// Both hosts lint Core with `sim` off, which no other step builds.
-    #[test]
-    fn both_hosts_lint_core_without_the_test_features() {
-        for steps in [lint_steps(&Workspace::default()), other_host_steps()] {
-            let names: Vec<&str> = steps.iter().map(|(name, _)| *name).collect();
-            assert!(
-                names.contains(&"clippy without the test features"),
-                "{names:?}"
-            );
-        }
-    }
-
     /// GitHub's Linux job replays every scenario's recording, with no name
     /// given, with the checks of the saved states; Windows replays them
-    /// plainly (`xtask/src/parts.rs`).
+    /// plainly (`xtask/src/parts.rs`). It lints Core with the test features
+    /// off, as Windows does.
     #[test]
-    fn the_other_host_replays_every_recording_with_the_checks() {
+    fn the_other_host_lints_core_as_built_and_replays_with_the_checks() {
         let steps = other_host_steps();
         let replay = steps.iter().find(|(name, _)| *name == "scenario replay");
         assert_eq!(
             replay.map(|(_, command)| command.join(" ")).as_deref(),
             Some("run --quiet --package verbatim-scenario-replay -- --checks")
         );
+        let core = BTreeSet::from(["verbatim-core".to_owned()]);
+        assert!(steps.contains(&without_the_test_features(&core)));
     }
 }

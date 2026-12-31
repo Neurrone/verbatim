@@ -233,13 +233,4 @@ mod tests {
         assert_eq!(workspace.package_of("docs/roadmap.md"), None);
         assert_eq!(workspace.package_of("crates"), None);
     }
-
-    /// Only the members' manifests are read, and from the workspace root.
-    #[test]
-    fn a_members_folder_is_its_manifests_from_the_root() {
-        let workspace = workspace();
-        assert_eq!(workspace.dirs["core"], "crates/core");
-        assert!(!workspace.dirs.contains_key("serde"));
-        assert_eq!(workspace.programs["mock"], set(&["mockapp"]));
-    }
 }

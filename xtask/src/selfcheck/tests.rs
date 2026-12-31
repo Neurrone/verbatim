@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::git_tests::GitRepository;
+
 use super::*;
 
 /// A corpus holding `files`, the identifiers `known` and the captures
@@ -28,44 +30,34 @@ fn seven(mark: char) -> String {
 }
 
 #[test]
-fn a_diff3_conflict_is_found_by_its_base_marker() {
-    let conflicted = format!(
-        "{} HEAD\nours\n{} parent of 1234567 (a commit)\nbase\n{}\ntheirs\n{} branch\n",
-        seven('<'),
-        seven('|'),
-        seven('='),
-        seven('>')
-    );
-    let lines: Vec<usize> = merge_markers("docs/roadmap.md", conflicted.as_bytes())
-        .into_iter()
-        .map(|hit| hit.line)
-        .collect();
-    assert_eq!(lines, [1, 3, 7, 5]);
-    // The base marker alone, as a rebase left it on main.
-    let base_only = format!("row\n{} parent of 1234567 (a commit)\nrow\n", seven('|'));
-    assert_eq!(
-        merge_markers("docs/roadmap.md", base_only.as_bytes()).len(),
-        1
-    );
-}
-
-#[test]
 fn merge_markers_are_found_in_any_file_and_a_lone_rule_of_equals_signs_is_not() {
-    let conflicted = format!(
-        "a\n{} HEAD\nours\n{}\ntheirs\n{} branch\n",
-        seven('<'),
-        seven('='),
-        seven('>')
-    );
-    let lines: Vec<usize> = merge_markers("any.toml", conflicted.as_bytes())
-        .into_iter()
-        .map(|hit| hit.line)
-        .collect();
-    assert_eq!(lines, [2, 6, 4]);
-    let heading = format!("Title\n{}\n", seven('='));
-    assert_eq!(merge_markers("doc.md", heading.as_bytes()), []);
-    let crlf = format!("{}\r\n", seven('>'));
-    assert_eq!(merge_markers("crlf.txt", crlf.as_bytes()).len(), 1);
+    let [ours, base, middle, theirs] = ['<', '|', '=', '>'].map(seven);
+    for (file, text, lines) in [
+        (
+            "any.toml",
+            format!("a\n{ours} HEAD\nours\n{middle}\ntheirs\n{theirs} branch\n"),
+            &[2, 6, 4][..],
+        ),
+        (
+            "docs/roadmap.md",
+            format!(
+                "{ours} HEAD\nours\n{base} parent of 1234567 (a commit)\nbase\n{middle}\ntheirs\n{theirs} branch\n"
+            ),
+            &[1, 3, 7, 5],
+        ),
+        // The base marker alone, as a rebase left it on main.
+        (
+            "docs/roadmap.md",
+            format!("row\n{base} parent of 1234567 (a commit)\nrow\n"),
+            &[2],
+        ),
+        ("doc.md", format!("Title\n{middle}\n"), &[]),
+        ("crlf.txt", format!("{theirs}\r\n"), &[1]),
+    ] {
+        let found = merge_markers(file, text.as_bytes());
+        let found: Vec<usize> = found.into_iter().map(|hit| hit.line).collect();
+        assert_eq!(found, lines, "{text}");
+    }
 }
 
 #[test]
@@ -256,24 +248,17 @@ fn the_changed_lines_are_read_from_a_diff_without_context() {
 #[test]
 fn the_added_lines_are_found_with_diff_prefixes_configured_away() {
     let temp = verbatim_test_temp::TempFolder::new("xtask-selfcheck-prefix");
-    let root = temp.path();
-    let run =
-        |git_args: &[&str]| check::git(root, git_args).unwrap_or_else(|error| panic!("{error}"));
-    run(&["init", "--quiet", "--initial-branch=main"]);
-    run(&["config", "user.email", "selfcheck@example.invalid"]);
-    run(&["config", "user.name", "selfcheck"]);
-    run(&["config", "commit.gpgsign", "false"]);
-    fs::write(root.join("a.md"), "one\n").expect("write");
-    run(&["add", "."]);
-    run(&["commit", "--quiet", "-m", "base"]);
-    let base = run(&["rev-parse", "HEAD"]);
-    fs::write(root.join("a.md"), "one\ntwo -> three\n").expect("write");
+    let repository = GitRepository::new(&temp, "main");
+    temp.write("a.md", "one\n");
+    repository.commit("base");
+    let base = repository.git(&["rev-parse", "HEAD"]);
+    temp.write("a.md", "one\ntwo -> three\n");
     let expected = BTreeMap::from([("a.md".to_owned(), BTreeSet::from([2]))]);
-    for (key, value) in [("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true")] {
-        run(&["config", key, value]);
-        let diff = run(&diff_arguments(base.trim()));
+    for key in ["diff.noprefix", "diff.mnemonicPrefix"] {
+        repository.git(&["config", key, "true"]);
+        let diff = repository.git(&diff_arguments(base.trim()));
         assert_eq!(changed_lines(&diff).added, expected, "{key}");
-        run(&["config", "--unset", key]);
+        repository.git(&["config", "--unset", key]);
     }
 }
 

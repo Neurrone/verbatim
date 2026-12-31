@@ -262,33 +262,25 @@ fn what_is_written_after_the_asking_starts_is_kept() {
     assert!(target.unused.iter().all(|path| !path.exists()));
 }
 
-/// A `target` with a link in the place of a folder this command deletes from,
-/// or of the one that holds them, is refused: nothing behind it is deleted.
+/// A link in the place of a folder this command deletes from, or of one that
+/// holds them, the `target` among them, is refused: nothing behind it is deleted.
 #[test]
-fn a_linked_folder_in_target_is_refused() {
-    for linked in ["", "build", "incremental"] {
+fn a_linked_folder_is_refused() {
+    for linked in [
+        "target",
+        "target/debug",
+        "target/debug/build",
+        "target/debug/incremental",
+    ] {
         let target = Target::new();
-        // Joining nothing would end the path with a separator.
-        let link = match linked {
-            "" => target.debug.clone(),
-            folder => target.debug.join(folder),
-        };
+        // Windows makes a link by a path with its own separators alone.
+        let link: PathBuf = linked.split('/').collect();
+        let link = target.temp.path().join(link);
         let elsewhere = target.temp.path().join("elsewhere");
         fs::rename(&link, &elsewhere).expect("move the folder");
         verbatim_test_temp::junction(&link, &elsewhere);
         let refused = target.clean(false);
-        assert!(Target::has(&target.unused), "behind {}", link.display());
+        assert!(Target::has(&target.unused), "behind {linked}");
         assert!(refused.expect_err("a link").contains("is a link"));
     }
-}
-
-/// A `target` that is a link is refused, and nothing behind it is deleted.
-#[test]
-fn a_linked_target_is_refused() {
-    let target = Target::new();
-    let link = target.temp.path().join("link");
-    verbatim_test_temp::junction(&link, &target.target());
-    let refused = clean(&link, &target.running, false, |_| Ok(target.answer()));
-    assert!(refused.expect_err("a link").contains("is a link"));
-    assert!(Target::has(&target.unused));
 }

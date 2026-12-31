@@ -891,16 +891,10 @@ mod tests {
     #[test]
     fn the_check_on_disk_skips_excluded_directories_and_compares_letter_case() {
         let root = verbatim_test_temp::TempFolder::new("xtask-docs");
-        let write = |path: &str, text: &str| {
-            let file = root.join(path);
-            fs::create_dir_all(file.parent().expect("a file has a parent"))
-                .expect("create the fixture's directory");
-            fs::write(file, text).expect("write the fixture's file");
-        };
-        write("docs/readme.md", "[guide](Guide.md)\n");
-        write("docs/guide.md", "");
-        write("experiments/run.md", "[gone](gone.md)\n");
-        write("target-x/notes.md", "[gone](gone.md)\n");
+        root.write("docs/readme.md", "[guide](Guide.md)\n");
+        root.write("docs/guide.md", "");
+        root.write("experiments/run.md", "[gone](gone.md)\n");
+        root.write("target-x/notes.md", "[gone](gone.md)\n");
         let result = check(&root);
         drop(root);
         assert_eq!(
