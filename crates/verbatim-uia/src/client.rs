@@ -1,15 +1,18 @@
 //! The per-thread UIA client wrapper.
 //!
 //! Every outpost thread that talks to UIA — the process's registering
-//! thread and the outpost's worker — owns its own [`Uia`]. Construction joins the
-//! multithreaded apartment (decision D1) and creates a fresh
-//! `IUIAutomation`; the in-process client library gives each thread an
+//! thread and the outpost's worker — owns its own [`Uia`], made in the apartment it
+//! has joined, a fresh `IUIAutomation`; the in-process client library gives each thread an
 //! independent object, so nothing is shared across threads and there is no COM
 //! marshaling hazard.
 
 mod setup;
 
+use verbatim_recording::recorder::Recorder;
 use verbatim_win32::calls::count;
+use verbatim_win32::threads::Mta;
+use verbatim_windows_calls::api::passed::ClientApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 use verbatim_windows_calls::counts::CallKind;
 use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
 use windows::Win32::Foundation::E_INVALIDARG;
@@ -27,6 +30,40 @@ pub(crate) use setup::{create_client, ensure_ready};
 /// A UIA client bound to the current thread's multithreaded apartment.
 pub struct Uia {
     client: IUIAutomation,
+}
+
+/// The calls that make a thread's client and let go of it, each written by `recorder`.
+fn calls(recorder: &'static Recorder) -> impl ClientApi<Client = Uia> {
+    Recorded::new(Raw, recorder)
+}
+
+/// The live calls.
+struct Raw;
+
+impl Misses for Raw {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for Raw {}
+
+/// A thread has one client, so its line holds nothing that tells it from another.
+impl Told for Uia {
+    fn told(&self) -> serde_json::Value {
+        ().told()
+    }
+}
+
+impl ClientApi for Raw {
+    type Client = Uia;
+
+    fn make(&mut self) -> std::io::Result<Uia> {
+        let client = create_client()?;
+        Ok(Uia { client })
+    }
+
+    fn end(&mut self, client: Uia) {
+        drop(client);
+    }
 }
 
 /// How long UIA waits to connect to an application's provider before it
@@ -51,7 +88,7 @@ pub const UIA_TRANSACTION_TIMEOUT: std::time::Duration = verbatim_model::READER_
 
 impl Uia {
     /// Joins the multithreaded apartment and creates a UIA client on the
-    /// current thread. Each of its calls waits up to [`UIA_CONNECTION_TIMEOUT`]
+    /// current thread, with no line written of either: a tool's or a test's. Each of its calls waits up to [`UIA_CONNECTION_TIMEOUT`]
     /// to connect to an application's provider and [`UIA_TRANSACTION_TIMEOUT`]
     /// for it to answer.
     ///
@@ -59,25 +96,25 @@ impl Uia {
     ///
     /// Returns the COM error if apartment initialization or client creation
     /// fails.
-    pub fn new() -> windows::core::Result<Self> {
-        Ok(Self {
-            client: {
-                crate::init_mta()?;
-                create_client()?
-            },
-        })
+    pub fn new() -> std::io::Result<Self> {
+        Self::joined(&Mta::join()?)
     }
 
-    /// A client for this thread, whose apartment `_by` proves, which it does
-    /// not change. Otherwise as [`Uia::new`].
+    /// A client for this thread, whose apartment `by` proves, which it does
+    /// not change, its making written by what records the thread's COM set-up.
+    /// Otherwise as [`Uia::new`].
     ///
     /// # Errors
     ///
     /// Returns the COM error if client creation fails.
-    pub fn joined(_by: &impl crate::Opens<crate::ById>) -> windows::core::Result<Self> {
-        Ok(Self {
-            client: create_client()?,
-        })
+    pub fn joined(by: &impl crate::Opens<ById>) -> std::io::Result<Self> {
+        calls(by.recorder()).make()
+    }
+
+    /// Lets go of the client on its thread, whose apartment `by` proves, as a line of
+    /// what records the thread's COM set-up.
+    pub fn end(self, by: &impl crate::Opens<ById>) {
+        calls(by.recorder()).end(self);
     }
 
     /// Borrows the underlying client for registration modules that need it.

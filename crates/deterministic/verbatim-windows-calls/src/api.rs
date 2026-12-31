@@ -37,7 +37,6 @@ pub mod desk;
 mod ends;
 mod gate;
 mod outside;
-pub mod passed;
 mod replay;
 pub mod route;
 #[macro_use]
@@ -941,6 +940,7 @@ api! {
 pub mod callback;
 pub mod msaa;
 pub mod others;
+pub mod passed;
 pub mod program;
 pub mod uia;
 

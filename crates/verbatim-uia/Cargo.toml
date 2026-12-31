@@ -7,6 +7,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-model.workspace = true
 verbatim-process.workspace = true
@@ -23,8 +24,9 @@ verbatim-protocol.workspace = true
 
 [features]
 # Calls of a registered focus handler, `FocusHandle::call`, and a program's
-# element read with its defaults, `Answered::with_defaults`.
-test-support = []
+# element read with its defaults, `Answered::with_defaults`; and what a
+# test of a thread that calls it needs of `verbatim-win32`.
+test-support = ["verbatim-win32/test-support"]
 
 [lints]
 workspace = true

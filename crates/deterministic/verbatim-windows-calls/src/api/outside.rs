@@ -37,17 +37,10 @@ macro_rules! outside {
 outside! {
     /// The thread joins a single-threaded apartment.
     JoinSta = "join_sta";
-    /// The thread joins the multithreaded apartment.
-    JoinMta = "join_mta";
-    /// The thread's UI Automation client is made.
-    MakeClient = "make_client";
     /// The thread lets go of its client and what it kept from its calls.
     EndClient = "end_client";
     /// The thread leaves its apartment.
     LeaveApartment = "leave_apartment";
-    /// A reader's main thread starts the thread its registrations are made on,
-    /// and waits until that has joined its apartment and made its client.
-    StartRegistering = "start_registering";
     /// Core's port, the thread that reads its children's pipes and the control
     /// plane are started.
     StartPorts = "start_ports";

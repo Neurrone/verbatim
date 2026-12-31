@@ -10,6 +10,10 @@
 use std::marker::PhantomData;
 use std::thread::JoinHandle;
 
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::passed::ApartmentApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded};
+
 use windows::Win32::System::Com::{
     APTTYPE, APTTYPE_MAINSTA, APTTYPE_MTA, APTTYPE_NA, APTTYPE_STA, APTTYPEQUALIFIER,
     APTTYPEQUALIFIER_NA_ON_MAINSTA, APTTYPEQUALIFIER_NA_ON_STA, COINIT_APARTMENTTHREADED,
@@ -104,6 +108,43 @@ impl MayBlock {
     }
 }
 
+/// The calls that join a thread to an apartment and have it leave, each written by
+/// `recorder`.
+fn calls(recorder: &'static Recorder) -> impl ApartmentApi {
+    Recorded::new(Raw, recorder)
+}
+
+/// The live calls.
+struct Raw;
+
+impl Misses for Raw {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for Raw {}
+
+impl ApartmentApi for Raw {
+    fn join_sta(&mut self) -> std::io::Result<()> {
+        // SAFETY: CoInitializeEx with no reserved pointer is always sound;
+        // the returned HRESULT is inspected rather than assumed successful.
+        Ok(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()?)
+    }
+
+    fn join_mta(&mut self) -> std::io::Result<()> {
+        // SAFETY: as in `join_sta`.
+        Ok(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?)
+    }
+
+    fn leave(&mut self) {
+        // SAFETY: balances the successful CoInitializeEx of this thread, which the
+        // proof that asks, made there and not `Send`, holds.
+        unsafe { CoUninitialize() };
+    }
+}
+
+/// The recorder of a thread whose joining writes no line.
+static UNRECORDED: Recorder = Recorder::Off;
+
 /// Proof that this thread is in the multithreaded apartment. Not `Send`: it
 /// proves something of the thread that made it. The thread stays in the
 /// apartment while it lives, since leaving takes it ([`Mta::leave`]).
@@ -114,33 +155,50 @@ impl MayBlock {
 /// before any client is made (`verbatim_uia::InMta`).
 #[derive(Debug)]
 pub struct Mta {
+    /// What records the thread's COM set-up.
+    recorder: &'static Recorder,
     /// The thread's own.
     _thread: PhantomData<*const ()>,
 }
 
 impl Mta {
-    /// Joins this thread to the multithreaded apartment.
+    /// Joins this thread to the multithreaded apartment, with no line written of it or
+    /// of its leaving: for a callback of UI Automation's, which joins for each event
+    /// inside its `callback` line, and for a tool or a test.
     ///
     /// # Errors
     ///
     /// The COM error when the joining fails, as on a thread already in a
     /// single-threaded apartment.
-    pub fn join() -> windows::core::Result<Self> {
-        // SAFETY: CoInitializeEx with no reserved pointer is always sound;
-        // the returned HRESULT is inspected rather than assumed successful.
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
+    pub fn join() -> std::io::Result<Self> {
+        Self::joined(&UNRECORDED)
+    }
+
+    /// Joins this thread to the multithreaded apartment, each call of its COM set-up
+    /// written by `recorder`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Mta::join`].
+    pub fn joined(recorder: &'static Recorder) -> std::io::Result<Self> {
+        calls(recorder).join_mta()?;
         Ok(Self {
+            recorder,
             _thread: PhantomData,
         })
+    }
+
+    /// What records the thread's COM set-up.
+    #[must_use]
+    pub const fn recorder(&self) -> &'static Recorder {
+        self.recorder
     }
 
     /// Leaves the apartment, balancing [`Mta::join`], once the thread holds
     /// no COM object, so that its releases are not left to the thread's
     /// thread-local destructors.
     pub fn leave(self) {
-        // SAFETY: balances the successful CoInitializeEx of `join` on this
-        // thread, which `self`, made there and not `Send`, proves.
-        unsafe { CoUninitialize() };
+        calls(self.recorder).leave();
     }
 }
 
@@ -153,33 +211,50 @@ impl Mta {
 /// [Microsoft requires](https://learn.microsoft.com/en-us/windows/win32/com/single-threaded-apartments).
 #[derive(Debug)]
 pub struct Sta {
+    /// What records the thread's COM set-up.
+    recorder: &'static Recorder,
     /// The thread's own.
     _thread: PhantomData<*const ()>,
 }
 
 impl Sta {
-    /// Joins this thread to a single-threaded apartment of its own.
+    /// Joins a test's thread to a single-threaded apartment of its own, with no line
+    /// written of it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Sta::joined`].
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn join() -> std::io::Result<Self> {
+        Self::joined(&UNRECORDED)
+    }
+
+    /// Joins this thread to a single-threaded apartment of its own, each call of its
+    /// COM set-up written by `recorder`.
     ///
     /// # Errors
     ///
     /// The COM error when the joining fails, as on a thread already in the
     /// multithreaded apartment.
-    pub fn join() -> windows::core::Result<Self> {
-        // SAFETY: CoInitializeEx with no reserved pointer is always sound;
-        // the returned HRESULT is inspected rather than assumed successful.
-        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()?;
+    pub fn joined(recorder: &'static Recorder) -> std::io::Result<Self> {
+        calls(recorder).join_sta()?;
         Ok(Self {
+            recorder,
             _thread: PhantomData,
         })
+    }
+
+    /// What records the thread's COM set-up.
+    #[must_use]
+    pub const fn recorder(&self) -> &'static Recorder {
+        self.recorder
     }
 
     /// Leaves the apartment, balancing [`Sta::join`], once the thread holds
     /// no COM object, so that its releases are not left to the thread's
     /// thread-local destructors.
     pub fn leave(self) {
-        // SAFETY: balances the successful CoInitializeEx of `join` on this
-        // thread, which `self`, made there and not `Send`, proves.
-        unsafe { CoUninitialize() };
+        calls(self.recorder).leave();
     }
 }
 

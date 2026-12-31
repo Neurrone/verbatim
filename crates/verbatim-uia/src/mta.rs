@@ -90,12 +90,24 @@ pub trait Opens<T: Apartment>: sealed::Opens<T> {}
 impl<T: Apartment, By: sealed::Opens<T>> Opens<T> for By {}
 
 mod sealed {
+    use verbatim_recording::recorder::Recorder;
     use verbatim_win32::threads::{Mta, Sta};
 
-    pub trait Opens<T> {}
+    pub trait Opens<T> {
+        /// What records the thread's COM set-up.
+        fn recorder(&self) -> &'static Recorder;
+    }
 
-    impl<T: super::Apartment> Opens<T> for Mta {}
-    impl Opens<crate::ById> for Sta {}
+    impl<T: super::Apartment> Opens<T> for Mta {
+        fn recorder(&self) -> &'static Recorder {
+            self.recorder()
+        }
+    }
+    impl Opens<crate::ById> for Sta {
+        fn recorder(&self) -> &'static Recorder {
+            self.recorder()
+        }
+    }
 
     pub trait Sealed {}
 

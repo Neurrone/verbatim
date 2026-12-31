@@ -31,6 +31,7 @@ use verbatim_reader_rules::shell::Item;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Origin};
 use verbatim_recording::memory::Memory;
+use verbatim_recording::threads;
 use verbatim_win32::threads::Sta;
 
 /// A recorder of an outpost's log, in memory, kept for the test binary's
@@ -77,6 +78,8 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
     let memory = memory();
     let recorder = memory.recorder;
     let number = verbatim_protocol::peer::fixtures::request(1);
+    verbatim_uia::start_registering_thread(recorder).expect("the registering thread");
+    let started = lines(memory);
     let (root, answered, strayed) = std::thread::spawn(move || {
         let sta = Sta::join().expect("the apartment");
         let hearing = Hearing::<FollowHeard<Element>>::new(
@@ -160,6 +163,22 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
     })
     .join()
     .expect("the root's thread");
+    // What a reader's main thread waits for as it starts that thread is told by lines
+    // of its own, the first of them its name.
+    let registering = started.iter().find_map(|line| match &line.kind {
+        Kind::Thread(start) if start.name.as_deref() == Some(threads::REGISTRATIONS) => {
+            Some(line.th)
+        }
+        _ => None,
+    });
+    let calls: Vec<String> = (started.iter())
+        .filter(|line| Some(line.th) == registering)
+        .filter_map(|line| match &line.kind {
+            Kind::Typed(typed) => Some(typed.0.kind()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(calls, ["outside apartment join_mta", "outside client make"]);
     assert_eq!(answered.number, number);
     assert!(answered.made.is_ok(), "{:?}", answered.made);
     let lines = lines(memory);

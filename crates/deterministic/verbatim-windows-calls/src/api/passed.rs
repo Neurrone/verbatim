@@ -94,3 +94,40 @@ impl<T: Told, E: Told> Told for Result<T, E> {
         }
     }
 }
+
+api! {
+    /// A thread's place in COM, which it takes and leaves by itself.
+    pub trait ApartmentApi, passed apartment {
+        /// Joins the thread to a single-threaded apartment of its own.
+        ///
+        /// # Errors
+        ///
+        /// COM refuses, as on a thread in the other kind of apartment.
+        fn join_sta() -> Result<(), io::Error>;
+        /// Joins the thread to the process's multithreaded apartment.
+        ///
+        /// # Errors
+        ///
+        /// COM refuses, as on a thread in the other kind of apartment.
+        fn join_mta() -> Result<(), io::Error>;
+        /// Has the thread leave the apartment it joined last.
+        fn leave() -> ();
+    }
+}
+
+api! {
+    /// UI Automation's client of a thread, which has joined an apartment.
+    pub trait ClientApi, passed client, live {
+        /// The client.
+        Client,
+    } {
+        /// Makes the thread's client, once UI Automation is set up in the process.
+        ///
+        /// # Errors
+        ///
+        /// UI Automation cannot be set up, or its client not made.
+        fn make() -> Result<Self::Client, io::Error>;
+        /// Lets go of the client.
+        fn end(client: Self::Client) -> ();
+    }
+}

@@ -46,8 +46,8 @@ use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
-    EventNumbers, Hands, LiveTurns, MsaaCallback, OutsideCall, Over, Recorded, Refusal, Stamped,
-    Turn, UiaSink, UntilDropped, WinEventApi, WinEventSink,
+    EventNumbers, Hands, LiveTurns, MsaaCallback, Over, Recorded, Refusal, Stamped, Turn, UiaSink,
+    UntilDropped, WinEventApi, WinEventSink,
 };
 
 use crate::reader::platform::{Element, WinApis};
@@ -226,8 +226,7 @@ where
             Registration: serde::Serialize + Send + 'static,
         > + 'static,
 {
-    /// Has the registration thread write its first line and make its client, and
-    /// waits until it is made, so that the root's first registration waits for no start;
+    /// Has the registration thread make this reader's client, and waits until it is made, so that the root's first registration waits for no start;
     /// what an item gives the root goes to `tell`, from the thread, in the
     /// item's turn.
     ///
@@ -241,13 +240,10 @@ where
         let recorder = hearing.recorder();
         let (ready, started) = mpsc::channel();
         verbatim_uia::Registration::run_queued(Box::new(move |_: &MayBlock| {
+            // The log of a test process's later reader does not name the thread yet.
             let name = verbatim_recording::threads::REGISTRATIONS;
             let _ = recorder.thread(name, "registration", Apartment::Mta);
-            let outside = Carrier::<carrier::Outside>::of(recorder);
-            let joined = outside.attempt(OutsideCall::JoinMta, Mta::join);
-            let made = joined.and_then(|mta| {
-                outside.attempt(OutsideCall::MakeClient, || Live::new(Charge::Unleased(mta)))
-            });
+            let made = Mta::joined(recorder).and_then(|mta| Live::new(Charge::Unleased(mta)));
             let _ = ready.send(made.map(|live| {
                 let serving = Serving::new(Registrar::default(), Recorded::new(live, recorder));
                 // The thread's table mints the id, one past its last, so
@@ -269,7 +265,7 @@ where
                 tell: Arc::new(tell),
                 recorder,
             }),
-            Ok(Err(error)) => Err(std::io::Error::other(error)),
+            Ok(Err(error)) => Err(error),
             Err(mpsc::RecvError) => Err(std::io::Error::other(
                 "the registration thread ended before its client was made",
             )),
@@ -363,13 +359,7 @@ where
         let work = move |_: &MayBlock| {
             let serving = SERVED.with_borrow_mut(|registrars| registrars.remove(&id));
             match serving.map(Serving::end) {
-                Some(Ok(api)) => {
-                    let outside = Carrier::<carrier::Outside>::of(recorder);
-                    let charge = outside.act(OutsideCall::EndClient, || {
-                        crate::reader::platform::end_api(api)
-                    });
-                    outside.act(OutsideCall::LeaveApartment, || charge.leave());
-                }
+                Some(Ok(api)) => crate::reader::platform::end_api(api).leave(),
                 Some(Err(unwound)) => {
                     log::handled!(
                         Category::Events,

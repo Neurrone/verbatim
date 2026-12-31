@@ -7,8 +7,10 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
+use verbatim_recording::line::Apartment;
+use verbatim_recording::recorder::Recorder;
 use verbatim_win32::held_locks::CheckedLock;
-use verbatim_win32::threads::MayBlock;
+use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::failure::{Api, Call, CallError, failure};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::Accessibility::{
@@ -43,12 +45,18 @@ pub(super) fn send_to_registrar(
     command: Command,
 ) -> Result<mpsc::Sender<Command>, (CallError, Box<Command>)> {
     let mut registrar = REGISTRAR.lock();
-    let commands = match running_registrar(&mut registrar) {
+    // Only a tool or a test starts it here, with nothing to record it: a reader's shell
+    // has started it before.
+    static UNRECORDED: Recorder = Recorder::Off;
+    let commands = match running_registrar(&mut registrar, &UNRECORDED) {
         Ok(commands) => commands,
         Err(error) => {
             // It is decoded here, so what it says is logged here.
             log::handled!(Category::Uia, %error, "the UIA registering thread does not run");
-            return Err((failure(Api::Uia, error.code().0), Box::new(command)));
+            return Err((
+                failure(Api::Uia, error.raw_os_error().unwrap_or(E_FAIL.0)),
+                Box::new(command),
+            ));
         }
     };
     match commands.send(command) {
@@ -60,33 +68,35 @@ pub(super) fn send_to_registrar(
 /// Starts the process's registering thread, if it does not run, and
 /// returns once it has joined the apartment and made its client: for a
 /// reader that has it running before its root asks anything of it, so that
-/// no registration waits for its start.
+/// no registration waits for its start. A thread started here writes its `thread`
+/// line by `recorder` before anything else, then its joining and its client's making,
+/// so that a recording tells what this waits for.
 ///
 /// # Errors
 ///
-/// The COM error when the thread or its client cannot be made.
-pub fn start_registering_thread() -> windows::core::Result<()> {
+/// The error when the thread or its client cannot be made.
+pub fn start_registering_thread(recorder: &'static Recorder) -> std::io::Result<()> {
     let mut registrar = REGISTRAR.lock();
-    running_registrar(&mut registrar).map(drop)
+    running_registrar(&mut registrar, recorder).map(drop)
 }
 
 /// The way to the running registering thread, started now if it does not
 /// run, while its slot is locked.
 fn running_registrar(
     registrar: &mut Option<Registrar>,
-) -> windows::core::Result<mpsc::Sender<Command>> {
+    recorder: &'static Recorder,
+) -> std::io::Result<mpsc::Sender<Command>> {
     let commands = match registrar {
         Some(running) if !running.join.is_finished() => running.commands.clone(),
         None | Some(_) => {
             let (commands, received) = mpsc::channel::<Command>();
-            let (ready_tx, ready) = mpsc::channel::<windows::core::Result<()>>();
+            let (ready_tx, ready) = mpsc::channel::<std::io::Result<()>>();
             let join = MayBlock::spawn(
                 verbatim_recording::threads::REGISTRATIONS,
                 move |may_block| {
-                    serve(&ready_tx, &received, may_block);
+                    serve(recorder, &ready_tx, &received, may_block);
                 },
-            )
-            .map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+            )?;
             match ready.recv() {
                 Ok(Ok(())) => {
                     *registrar = Some(Registrar {
@@ -101,8 +111,7 @@ fn running_registrar(
                 }
                 Err(mpsc::RecvError) => {
                     let _ = join.join();
-                    return Err(windows::core::Error::new(
-                        E_FAIL,
+                    return Err(std::io::Error::other(
                         "the UIA registering thread ended as it started",
                     ));
                 }
@@ -220,16 +229,19 @@ pub(super) struct Client {
     pub(super) client: IUIAutomation6,
 }
 
-/// The registering thread: creates the process's client, says whether it
+/// The registering thread: joins the apartment and creates the process's client, says whether it
 /// could, then makes what it is asked, in order, until the process ends:
 /// [`REGISTRAR`] holds a sender, so the wait never ends by itself. It waits
 /// on its commands and wakes for nothing else.
 fn serve(
-    ready: &mpsc::Sender<windows::core::Result<()>>,
+    recorder: &'static Recorder,
+    ready: &mpsc::Sender<std::io::Result<()>>,
     received: &mpsc::Receiver<Command>,
     may_block: &MayBlock,
 ) {
-    let client = match client() {
+    let name = verbatim_recording::threads::REGISTRATIONS;
+    let _ = recorder.thread(name, "registration", Apartment::Mta);
+    let client = match client(recorder) {
         Ok(client) => client,
         Err(error) => {
             let _ = ready.send(Err(error));
@@ -392,10 +404,10 @@ fn start(
     }
 }
 
-/// The registering thread's client, which joins the thread to the
-/// apartment as it is made, for as long as the thread lives.
-fn client() -> windows::core::Result<Client> {
-    let uia = Uia::new()?;
+/// The registering thread's client, once the thread has joined the apartment, for as
+/// long as it lives.
+fn client(recorder: &'static Recorder) -> std::io::Result<Client> {
+    let uia = Uia::joined(&Mta::joined(recorder)?)?;
     let client = uia.client().cast()?;
     Ok(Client { uia, client })
 }

@@ -42,7 +42,7 @@ use verbatim_recording::line::{Apartment, Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, Stamped, carrier};
 use verbatim_win32::threads::{MayBlock, Sta};
 use verbatim_windows_calls::api::carrier::AfterTurns;
-use verbatim_windows_calls::api::{LiveTurns, OutsideCall, Over, Turn};
+use verbatim_windows_calls::api::{LiveTurns, Over, Turn};
 
 use verbatim_process::panics::catching;
 use verbatim_reader_rules::platform::Runs;
@@ -142,13 +142,8 @@ fn run<R: Served>(
         Some(StartFails::Silently) => return,
         None => {}
     }
-    let outside = Carrier::<carrier::Outside>::of(recorder);
-    let joined = outside.attempt(OutsideCall::JoinSta, Sta::join);
-    let platform = joined.and_then(|sta| {
-        outside.attempt(OutsideCall::MakeClient, || {
-            crate::reader::platform::worker(sta, runs, leased, recorder)
-        })
-    });
+    let platform = Sta::joined(recorder)
+        .and_then(|sta| crate::reader::platform::worker(sta, runs, leased, recorder));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => return never_began((id, error.to_string()), jobs, unstarted, start),
@@ -164,10 +159,7 @@ fn run<R: Served>(
     // The loop is over, and its line written, with every object still held.
     let _after = serve(id, &mut serving, &jobs, done, (recorder, turns));
     // Its objects are let go here, before it leaves the apartment.
-    let charge = outside.act(OutsideCall::EndClient, || {
-        crate::reader::platform::end(serving.end())
-    });
-    outside.act(OutsideCall::LeaveApartment, || charge.leave());
+    crate::reader::platform::end(serving.end()).leave();
 }
 
 /// The end of a worker's thread that took no turn, for `error`: its one word,

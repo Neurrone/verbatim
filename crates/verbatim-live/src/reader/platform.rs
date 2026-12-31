@@ -36,7 +36,7 @@ pub fn worker(
     runs: Runs,
     leased: Leased,
     recorder: &'static Recorder,
-) -> windows::core::Result<WinPlatform> {
+) -> std::io::Result<WinPlatform> {
     verbatim_win32::cancel::enable_call_cancellation()?;
     let live = Live::new(Charge::Worker(sta, leased))?;
     Ok(Platform::new(Recorded::new(live, recorder), runs))

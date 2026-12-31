@@ -274,11 +274,11 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
         .collect();
     let at = |line: &str| calls.iter().position(|call| call == line);
     let order = [
-        at("outside join_sta"),
-        at("outside make_client"),
+        at("outside apartment join_sta"),
+        at("outside client make"),
         at("over"),
-        at("outside end_client"),
-        at("outside leave_apartment"),
+        at("outside client end"),
+        at("outside apartment leave"),
     ];
     assert!(
         order.is_sorted_by(|before, after| before.is_some() && before < after),

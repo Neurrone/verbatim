@@ -85,12 +85,12 @@ impl std::fmt::Debug for Live {
 
 impl Live {
     /// Windows on this thread, whose apartment `charge` proves, with a client
-    /// of its own.
+    /// of its own, its making written by what records the thread's joining.
     ///
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
-    pub fn new(charge: Charge) -> windows::core::Result<Self> {
+    pub fn new(charge: Charge) -> std::io::Result<Self> {
         Ok(Self {
             uia: match &charge {
                 Charge::Worker(sta, _) => Uia::joined(sta),
@@ -102,10 +102,15 @@ impl Live {
         })
     }
 
-    /// Ends it, giving back its thread's proof of the apartment.
+    /// Ends it and its client, giving back its thread's proof of the apartment.
     #[must_use]
     pub fn end(self) -> Charge {
-        self.charge
+        let Self { uia, charge, .. } = self;
+        match &charge {
+            Charge::Worker(sta, _) => uia.end(sta),
+            Charge::Unleased(mta) => uia.end(mta),
+        }
+        charge
     }
 
     /// An element this thread's call answered.

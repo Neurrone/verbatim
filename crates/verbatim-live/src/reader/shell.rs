@@ -53,9 +53,7 @@ use verbatim_reader_rules::shell::{
 };
 use verbatim_reader_rules::win_event::HookRefusals;
 use verbatim_win32::threads::Mta;
-use verbatim_windows_calls::api::{
-    FailedWrite, Frames, Hands, LiveTurns, OutsideCall, Sends, Untaken,
-};
+use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
 use verbatim_windows_calls::json::Body;
 
 use crate::reader::Started;
@@ -297,9 +295,7 @@ impl<S: Served> Shell<S> {
             origin,
             fault,
         } = started;
-        let calls = Carrier::<carrier::Outside>::of(recorder);
-        let joined = calls.attempt(OutsideCall::JoinMta, Mta::join);
-        let mta = joined.map_err(std::io::Error::other)?;
+        let mta = Mta::joined(recorder)?;
         forbid_com();
         let mut port = RootPort::new()?;
         let inbox = Posts(port.inbox());
@@ -314,11 +310,7 @@ impl<S: Served> Shell<S> {
         // responsive dropped (`CallbackApis::blocking`), running with its client
         // made before the root, so that its first registration waits for no
         // start.
-        let registers = calls.attempt(
-            OutsideCall::StartRegistering,
-            verbatim_uia::start_registering_thread,
-        );
-        registers.map_err(std::io::Error::other)?;
+        verbatim_uia::start_registering_thread(recorder)?;
         let telling = inbox.clone();
         let registering = Registering::start(&hearing, move |item, turn| {
             telling.send(item, turn);
