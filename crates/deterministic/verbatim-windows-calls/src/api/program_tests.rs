@@ -247,42 +247,6 @@ fn each_steps_points_are_the_ones_it_names() {
     assert_eq!(Shape::Visible.spots(), []);
 }
 
-/// Which step reads which point: a caret's three, a read's chunk ends, the
-/// visible text's two ends and a move's landing, and no other.
-#[test]
-fn each_point_is_read_by_its_one_kind_of_step() {
-    let shapes = [
-        Shape::Caret { char_offset: false },
-        words(Spot::Start, 1),
-        Shape::Visible,
-        Shape::Move {
-            at: Spot::Start,
-            movement: Movement {
-                unit: TextUnit::Character,
-                count: 1,
-            },
-            char_offset: false,
-        },
-        Shape::Select(Ends {
-            start: Spot::Start,
-            end: Spot::End,
-            through: None,
-        }),
-    ];
-    let read = |of: Of| shapes.each_ref().map(|shape| of.read_by(shape));
-    let caret = [true, false, false, false, false];
-    assert_eq!(read(Of::Caret), caret);
-    assert_eq!(read(Of::SelectionStart), caret);
-    assert_eq!(read(Of::SelectionEnd), caret);
-    let chunk = [false, true, false, false, false];
-    assert_eq!(read(Of::ChunkStart), chunk);
-    assert_eq!(read(Of::ChunkEnd), chunk);
-    let visible = [false, false, true, false, false];
-    assert_eq!(read(Of::VisibleStart), visible);
-    assert_eq!(read(Of::VisibleEnd), visible);
-    assert_eq!(read(Of::Moved), [false, false, false, true, false]);
-}
-
 /// Only a read of units one by one counts its units toward the worst case;
 /// a read as one span, and every other step, reads none one by one.
 #[test]

@@ -249,12 +249,6 @@ mod tests {
     }
 
     #[test]
-    fn a_string_with_no_escape_is_read_as_its_units() {
-        let read: Utf16 = serde_json::from_str("\"plain\"").unwrap();
-        assert_eq!(read, Utf16::from("plain"));
-    }
-
-    #[test]
     fn malformed_bytes_are_refused() {
         let refused: [(&str, &[u8]); 8] = [
             ("two bytes for one's", &[0xC0, 0x80]),

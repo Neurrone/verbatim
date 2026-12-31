@@ -764,6 +764,7 @@ fn the_gate_refuses_once_abandoned_and_the_replay_refuses_there() {
     let mut replayed = Gated::new(Replayed::new(Lines::of(written)), Tally::default());
     let element = replayed.element_of(&1).unwrap().unwrap();
     assert_eq!(replayed.name_of(&element).unwrap(), Ok("LIST".to_owned()));
+    assert_eq!(replayed.gate(), Gate::Open);
     assert_eq!(replayed.name_of(&element).unwrap_err(), Unmade::Refused);
     assert_eq!(replayed.element_of(&1).unwrap_err(), Unmade::Refused);
     assert_eq!(replayed.kids(&element).unwrap().len(), 2);
@@ -772,20 +773,6 @@ fn the_gate_refuses_once_abandoned_and_the_replay_refuses_there() {
         [Counted::UiaConnecting, Counted::Uia]
     );
     assert_eq!(replayed.source_mut().misses, Vec::<String>::new());
-}
-
-/// The replay's gate lets a call through where the recording holds no
-/// `refused` line, so a recording made with the worker live replays live.
-#[test]
-fn the_replay_gate_is_open_where_no_refusal_was_recorded() {
-    ABANDONED.set(false);
-    let written = Written::new();
-    let mut gated = Gated::new(Recorded::new(Fake, written), Tally::default());
-    let element = gated.element_of(&1).unwrap().unwrap();
-    drop(element);
-    let mut replayed = Gated::new(Replayed::new(Lines::of(written)), Tally::default());
-    assert!(replayed.element_of(&1).unwrap().is_ok());
-    assert_eq!(replayed.gate(), Gate::Open);
 }
 
 /// Every call writes a `typed` line before it and a `returned` line after,

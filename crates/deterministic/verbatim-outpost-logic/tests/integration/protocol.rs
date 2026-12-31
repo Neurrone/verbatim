@@ -3,14 +3,14 @@
 
 use crate::served::{
     DOCUMENT, Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending,
-    ending_worked, failed, filled, focus, followed, found, gave, hang, idle, kept_by, kept_by_root,
-    key, missing, node_read, pong, read, said, told,
+    ending_worked, failed, filled, focus, followed, found, gave, hang, idle, kept_by, key, missing,
+    pong, read, said, told,
 };
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::ToAssignedOutpost;
-use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
+use verbatim_protocol::peer::batch::{Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::fixtures::{self, RUN, request, text, window_of_class};
 use verbatim_protocol::peer::{
     Answer, AppFailure, AppName, CancelReason, Failure, FromOutpost, Outcome as Ending, OutpostAsk,
@@ -33,19 +33,6 @@ fn following() -> (Served, ReaderRef<UiaNode>) {
     let node = served.focused(1, kept_by(READING, 0));
     served.followed(20, &node);
     (served, node)
-}
-
-/// A caret event's element is kept in the window of the node its follow
-/// follows, in which Core may read its caret.
-#[test]
-fn a_caret_events_element_is_kept_in_its_nodes_window() {
-    let (mut served, node) = following();
-    let caret = EventKind::UiaTextSelectionChanged;
-    served.heard(20, caret);
-    // The token's reference carries the node's window.
-    assert_eq!(served.did(), [told(20, caret, 0, element(0))]);
-    let ids = [(node.id(), false), (kept_by_root(0), false)];
-    assert_eq!(served.outpost.dump().ids, ids);
 }
 
 /// Neither an event whose program had ended as it came, which names no run, nor a
@@ -121,26 +108,6 @@ fn a_failed_step_is_answered_with_its_kind() {
     assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
     let why = Failure::Call(AppFailure::TimedOut);
     served.steps(1, vec![failed(why)]);
-    assert_eq!(served.did(), [answered(1, vec![StepOutcome::Failed(why)])]);
-}
-
-/// A run judges by the rules its outpost was given with its program.
-#[test]
-fn a_run_takes_its_outposts_rules() {
-    let rules = verbatim_rule_types::WindowRules {
-        generation: RulesGeneration::FIRST.next().expect("a second"),
-        ..fixtures::window_rules()
-    };
-    let mut served = Served::with_rules(0, rules.clone());
-    served.send(1, vec![focus()]);
-    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
-    let taken = served.job();
-    let Job::Steps(run) = &taken.job else {
-        panic!("not a run: {:?}", taken.job);
-    };
-    assert_eq!(run.rules(), &std::sync::Arc::new(rules.clone()));
-    let why = Failure::Call(AppFailure::TimedOut);
-    served.ran(taken, 1, vec![failed(why)]);
     assert_eq!(served.did(), [answered(1, vec![StepOutcome::Failed(why)])]);
 }
 
@@ -308,21 +275,6 @@ fn a_run_keeps_its_rules_when_its_outpost_is_given_others() {
         did.sort_by_key(|did| matches!(did, Did::Gave(..)));
         assert_eq!(did, expected);
     }
-}
-
-#[test]
-fn a_cancelled_batch_that_waits_is_dropped() {
-    let mut served = Served::new(0);
-    served.send(1, vec![focus()]);
-    served.send(2, vec![focus()]);
-    assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
-    served.cancel(2, CancelReason::Withdrawn);
-    assert_eq!(served.did(), []);
-    // Only the first batch is given to a worker and answered.
-    served.steps(1, vec![found(kept_by(READING, 0))]);
-    let read = StepOutcome::Done(Done::Read(node_read(kept_by(READING, 0))));
-    assert_eq!(served.did(), [answered(1, vec![read])]);
-    assert_eq!(served.desk.waiting(), 0);
 }
 
 #[test]

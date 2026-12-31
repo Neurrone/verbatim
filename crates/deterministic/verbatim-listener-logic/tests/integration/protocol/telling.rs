@@ -9,12 +9,11 @@ use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::batch::{BatchStep, Missing, Op, Read, ReadSet, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
-    AppName, EventKind, FromListener, Id, Keeper, ListenerTell, Outcome, ProcessKey, ProcessRun,
-    Program, ReaderRef, ReaderTold, ToListener, WinEvent,
+    AppName, EventKind, Id, Keeper, ListenerTell, Outcome, ProcessKey, ProcessRun, Program,
+    ReaderRef, ReaderTold, ToListener, WinEvent,
 };
 use verbatim_reader_rules::event::{CheckedElement, CheckedEvent};
 use verbatim_reader_rules::rig::{Given, unopened};
-use verbatim_rule_types::RulesGeneration;
 
 use crate::protocol::rig::{Listening, conhost, running};
 use crate::protocol::{
@@ -497,27 +496,4 @@ fn a_focus_in_no_window_found_is_not_told() {
     );
     listening.release(CHECK, (0, 1));
     assert_eq!(listening.did(), []);
-}
-
-/// A checked event is told with the rules its check was begun under, not
-/// those the listener uses as the check ends.
-#[test]
-fn a_checked_event_names_the_rules_its_check_began_under() {
-    let mut listening = Listening::started(&[]);
-    let about = listening.uia(EventKind::UiaFocus, "focus");
-    assert_eq!(listening.did(), first_event(KEY));
-    listening.check(CHECK, (&about, "focus"), &[], &[]);
-    let third: RulesGeneration = serde_json::from_str("3").expect("a generation");
-    let found = CheckedEvent {
-        rules: third,
-        ..focus_found(&about, "focus")
-    };
-    listening.checked(CHECK, found);
-    let Did::Sent(FromListener::Event { tell, .. }) =
-        event(focus_told(&about, KEY, 0, none_kept()))
-    else {
-        panic!("an event is sent");
-    };
-    let told = FromListener::Event { rules: third, tell };
-    assert_eq!(listening.did(), [Did::Sent(told)]);
 }

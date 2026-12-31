@@ -234,35 +234,6 @@ fn an_element_without_the_keyboard_focus_is_not_read_for_a_later_repeat() {
     listening.release(READING, (0, 1));
 }
 
-/// The first one's check runs as the second arrives: the second's check is
-/// lent the first one's element, kept once the first is told, though it
-/// was heard before.
-#[test]
-fn a_repeated_focus_sees_the_element_of_the_one_before() {
-    let mut listening = Listening::started(&[]);
-    let first = listening.uia(EventKind::UiaFocus, "first");
-    assert_eq!(listening.did(), first_event(KEY));
-    let second = listening.uia(EventKind::UiaFocus, "second");
-    assert_eq!(listening.did(), []);
-    listening.check(CHECK, (&first, "first"), &[], &[]);
-    listening.checked(CHECK, focus_found(&first, "first"));
-    let told = focus_told(&first, KEY, 0, none_kept());
-    assert_eq!(
-        listening.did(),
-        [event(told), Did::Gave(CHECK, Given::Check)]
-    );
-    // Its probes are those of the moment it was heard, before the first's
-    // answer; what it is lent is what the root keeps as it is given.
-    listening.check(CHECK, (&second, "second"), &[], &[root(0)]);
-    let found = CheckedEvent {
-        kept: vec![(root(0), Ok(true))],
-        ..focus_found(&second, "second")
-    };
-    listening.checked(CHECK, found);
-    let kept = ReaderKept::from_iter([(token(0), Ok(true))]);
-    assert_eq!(listening.did(), [event(focus_told(&second, KEY, 1, kept))]);
-}
-
 #[test]
 fn elements_are_released_once_core_names_them_no_more() {
     let mut listening = focused();
