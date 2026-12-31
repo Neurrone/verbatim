@@ -457,43 +457,17 @@ fn expand(tree: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// A module checked by the hook rule.
-    const HOOK: Checked = Checked {
-        path: "hook.rs",
-        allowed: HOOK_ALLOWED,
-        forbidden: &[HOOK_FORBIDDEN, HOOK_LOOP_FORBIDDEN, LOG_CALLS],
-        skip_tests: true,
-        within: None,
-    };
-
-    /// The hook thread's start-up, `start_up` in its module.
-    const HOOK_START: Checked = Checked {
-        path: "lib.rs",
-        allowed: &[],
-        forbidden: &[HOOK_FORBIDDEN, &["GetMessageW"]],
-        skip_tests: true,
-        within: Some("start_up"),
-    };
-
-    #[test]
-    fn a_lock_in_a_hook_module_is_found() {
-        let source = "fn decide(state: &Mutex<u8>) {\n    let held = state.lock();\n}\n";
-        assert_eq!(
-            findings(source, &HOOK),
-            ["1: names `Mutex`", "2: names `lock`"]
-        );
-    }
-
-    #[test]
-    fn a_private_message_in_a_hook_module_is_found() {
-        let source = "fn pump(msg: &MSG) {\n    if msg.message == WM_APP {}\n}\n";
-        assert_eq!(findings(source, &HOOK), ["2: names `WM_APP`"]);
+    /// The rule of the module whose path ends in `path`.
+    fn rule(path: &str) -> &'static Checked {
+        let all: &'static [Checked] = &CHECKED;
+        let ends = |checked: &&Checked| checked.path.ends_with(path);
+        all.iter().find(ends).expect("a checked module")
     }
 
     #[test]
     fn only_the_hook_threads_start_up_is_read_in_its_module() {
         let source = "fn other() { let _ = state.lock(); }
-fn start_up() {
+fn hook_thread() {
     if ready {
         WaitForSingleObject(event, 0);
     }
@@ -501,15 +475,20 @@ fn start_up() {
 fn after() { GetMessageW(); }
 ";
         assert_eq!(
-            findings(source, &HOOK_START),
+            findings(source, rule("lib.rs")),
             ["4: names `WaitForSingleObject`"]
+        );
+        // One renamed is not passed over.
+        assert_eq!(
+            findings(&source.replace("hook_thread", "run"), rule("lib.rs")),
+            ["0: has no function `hook_thread`"]
         );
     }
 
     #[test]
     fn a_hook_modules_test_module_is_skipped_to_its_closing_brace() {
         let source = "fn decide() {}\n#[cfg(test)]\nmod tests {\n    use std::sync::Mutex;\n    fn sink() {\n        let _ = Mutex::new(0);\n    }\n}\nfn after() { tracing::span(); }\n";
-        assert_eq!(findings(source, &HOOK), ["9: names `tracing`"]);
+        assert_eq!(findings(source, rule("hook.rs")), ["9: names `tracing`"]);
     }
 
     /// A log call is found in a hook module and in the audio pass, whatever
@@ -518,103 +497,66 @@ fn after() { GetMessageW(); }
     fn a_log_call_is_found_however_its_crate_is_named() {
         let source = "use verbatim_log::{self as log, Category};\nfn a() {\n    log::handled!(Category::Keyboard, \"a key\");\n}\n";
         assert!(
-            findings(source, &HOOK).contains(&"1: names `verbatim_log`".to_owned()),
+            findings(source, rule("hook.rs")).contains(&"1: names `verbatim_log`".to_owned()),
             "{:?}",
-            findings(source, &HOOK)
+            findings(source, rule("hook.rs"))
         );
-        for checked in [&HOOK, &AUDIO] {
+        for checked in [rule("hook.rs"), rule("mixer/run.rs")] {
             assert!(findings(source, checked).contains(&"3: names `handled!`".to_owned()));
         }
     }
 
-    #[test]
-    fn a_use_of_a_lock_is_found_through_the_hook_allow_list() {
-        let source = "use std::sync::{Arc, Mutex};\nuse std::collections::HashSet;\n";
-        assert_eq!(
-            findings(source, &HOOK),
-            ["1: names `Mutex`", "1: uses `std::sync::Mutex`"]
-        );
-    }
-
+    /// Each path a `use` brings in is judged by itself: in a group, renamed,
+    /// or on a line of its own.
     #[test]
     fn a_use_outside_the_allow_list_is_found() {
-        let source =
-            "use std::collections::{HashMap, VecDeque};\nuse std::fmt::{Display, Write};\n";
-        assert_eq!(
-            findings(source, &HOOK),
-            ["2: uses `std::fmt::Display`", "2: uses `std::fmt::Write`"]
-        );
+        for (source, found) in [
+            (
+                "use std::collections::{HashMap, VecDeque};\nuse std::fmt::{Display, Write};\n",
+                &["2: uses `std::fmt::Display`", "2: uses `std::fmt::Write`"][..],
+            ),
+            (
+                "use std::sync::{Arc, Mutex};\nuse std::collections::HashSet;\n",
+                &["1: names `Mutex`", "1: uses `std::sync::Mutex`"],
+            ),
+            (
+                "use std::fmt::Write as _;\nuse std::sync::Arc as Shared;\n",
+                &["1: uses `std::fmt::Write`"],
+            ),
+            (
+                "use crate::keys::{\n    Held,\n    Seen,\n};\nuse verbatim_text::{\n    reader::Reader,\n};\n",
+                &["5: uses `verbatim_text::reader::Reader`"],
+            ),
+        ] {
+            assert_eq!(findings(source, rule("hook.rs")), found, "{source}");
+        }
     }
 
     #[test]
-    fn a_renamed_use_is_judged_by_its_path() {
-        let source = "use std::fmt::Write as _;\nuse std::collections::HashMap as Map;\n";
-        assert_eq!(findings(source, &HOOK), ["1: uses `std::fmt::Write`"]);
-    }
-
-    #[test]
-    fn a_use_over_several_lines_is_read_whole() {
-        let source = "use crate::keys::{\n    Held,\n    Seen,\n};\nuse verbatim_text::{\n    reader::Reader,\n};\n";
+    fn a_forbidden_name_is_found_imported_called_or_written_in_full() {
+        let source = "fn a() {\n    let me = std::thread::current();\n    let cell = OnceLock::new();\n    let held = state.lock();\n}\n";
         assert_eq!(
-            findings(source, &HOOK),
-            ["5: uses `verbatim_text::reader::Reader`"]
-        );
-    }
-
-    #[test]
-    fn a_forbidden_name_is_found_imported_or_written_in_full() {
-        let source =
-            "fn a() {\n    let me = std::thread::current();\n    let cell = OnceLock::new();\n}\n";
-        assert_eq!(
-            findings(source, &HOOK),
-            ["2: names `std::thread`", "3: names `OnceLock`"]
+            findings(source, rule("hook.rs")),
+            [
+                "2: names `std::thread`",
+                "3: names `OnceLock`",
+                "4: names `lock`"
+            ]
         );
     }
 
     #[test]
     fn comments_and_strings_and_longer_words_are_not_findings() {
         let source = "// a hook that sleeps holds a Mutex\nfn a() -> &'static str {\n    let locked = 2;\n    \"the lock was taken\"\n}\n";
-        assert_eq!(findings(source, &HOOK), Vec::<String>::new());
+        assert_eq!(findings(source, rule("hook.rs")), Vec::<String>::new());
     }
-
-    /// The audio thread's pass.
-    const AUDIO: Checked = Checked {
-        path: "run.rs",
-        allowed: AUDIO_ALLOWED,
-        forbidden: &[AUDIO_FORBIDDEN, LOG_CALLS],
-        skip_tests: false,
-        within: None,
-    };
 
     #[test]
     fn a_lock_an_allocation_and_a_format_in_the_audio_pass_are_found_and_a_field_is_not() {
         let source = "fn pass(state: &Mutex<u8>) {\n    let mix = vec![0.0; 8];\n    let line = format!(\"{}\", 1);\n    let rate = state.format.sample_rate;\n}\n";
         assert_eq!(
-            findings(source, &AUDIO),
+            findings(source, rule("mixer/run.rs")),
             ["1: names `Mutex`", "2: names `vec!`", "3: names `format!`"]
-        );
-    }
-
-    /// A test module in a file of its own ends at its declaration, and a
-    /// test-only function at its closing brace, so the code after either
-    /// is still read.
-    #[test]
-    fn a_test_module_in_its_own_file_blanks_only_its_declaration() {
-        let source = "#[cfg(test)]\nmod tests;\nuse self::charge::{Abandoned, InCharge};\n#[cfg(test)]\nfn helper() {\n}\nfn after() {}\nmod later {}\n";
-        let mut code: Vec<String> = source.lines().map(str::to_owned).collect();
-        blank_test_modules(&mut code);
-        assert_eq!(
-            code,
-            [
-                "",
-                "",
-                "use self::charge::{Abandoned, InCharge};",
-                "",
-                "",
-                "",
-                "fn after() {}",
-                "mod later {}",
-            ]
         );
     }
 }

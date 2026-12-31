@@ -216,6 +216,21 @@ impl TempFolder {
         }
     }
 
+    /// Writes the file `path` with `text`, with the folders above it, and gives
+    /// its whole path.
+    ///
+    /// # Panics
+    ///
+    /// When it cannot be written.
+    pub fn write(&self, path: &str, text: impl AsRef<[u8]>) -> PathBuf {
+        let file = self.0.join(path);
+        let folder = file.parent().expect("a file in the folder");
+        fs::create_dir_all(folder)
+            .and_then(|()| fs::write(&file, text))
+            .unwrap_or_else(|error| panic!("write {}: {error}", file.display()));
+        file
+    }
+
     /// The folder's path.
     #[must_use]
     pub fn path(&self) -> &Path {

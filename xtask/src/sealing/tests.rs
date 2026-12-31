@@ -19,64 +19,81 @@ fn found_in(path: &str, focus: &str) -> Vec<String> {
     )
 }
 
+/// Each rule fails on the line that breaks it, in each folder outside the
+/// machinery and in the file that declares it, and in the machinery but for
+/// what a row says it may do.
 #[test]
 fn each_rule_fails_on_the_line_that_breaks_it() {
-    let file = "crates/core/src/features/focus.rs";
-    for (from, to, line, says) in [
-        ("    stage", "    pub stage", 2, "`Focus.stage` is open"),
+    for (from, to, line, says, machinery_may) in [
+        (
+            "    stage",
+            "    pub stage",
+            2,
+            "`Focus.stage` is open",
+            false,
+        ),
         (
             "    stage",
             "    pub(super) stage",
             2,
             "`Focus.stage` is open",
+            true,
         ),
         (
             "enum Stage",
             "pub struct Key(pub u8);\nenum Stage",
             5,
             "`Key.0` is open",
+            false,
         ),
         (
             "enum Stage",
             "const ID: Id = Id::mint(1);\nenum Stage",
             5,
             "Core mints",
+            false,
         ),
         (
             "enum Stage",
             "type Last = Option<RuntimeId>;\nenum Stage",
             5,
             "compare objects with `Identity::is`",
+            true,
         ),
         (
             "enum Stage",
             "fn of(told: &Told) {\n    told.runtime_id;\n}\nenum Stage",
             6,
             "compare objects with `Identity::is`",
+            true,
         ),
         (
             "enum Stage",
             "fn of(one: &NodeRef, other: &NodeRef) {\n    one.id() == other.id();\n}\nenum Stage",
             6,
             "compare objects with `Identity::is`",
+            true,
         ),
         (
             "enum Stage",
             "fn of(token: &CoreRef<Token>) -> Subject<CoreRef<UiaNode>> {\n    Subject::token(token, SubjectSeal::fixture())\n}\nenum Stage",
             6,
             "name the focus through `NodePlan::about`",
+            true,
         ),
         (
             "enum Stage",
             "fn of(cx: &mut Cx, node: &NodeRef) {\n    cx.watch(node, FollowGroup::Base, told);\n}\nenum Stage",
             6,
             "only Core watches",
+            true,
         ),
         (
             "enum Stage",
             "fn of(core: &mut Core, window: NodeWindow) {\n    core.commit_focus_fixture(None, window);\n}\nenum Stage",
             6,
             "only Core commits the focus",
+            true,
         ),
         (
             "enum Stage",
@@ -86,14 +103,49 @@ fn each_rule_fails_on_the_line_that_breaks_it() {
 enum Stage",
             6,
             "only the machinery binds a press",
+            true,
+        ),
+        (
+            "enum Stage",
+            "fn of(node: Option<&NodeRef>) -> Option<Id> {\n    node.map(NodeRef::id)\n}\nenum Stage",
+            6,
+            "compare objects with `Identity::is`",
+            true,
+        ),
+        (
+            "enum Stage",
+            "fn of(ids: MsaaIds) -> Identity {\n    Identity::object(ids)\n}\nenum Stage",
+            6,
+            "an event's object tells its own identity",
+            true,
+        ),
+        (
+            "enum Stage",
+            "fn of(ids: Option<MsaaIds>) -> Option<Identity> {\n    ids.map(Identity::object)\n}\nenum Stage",
+            6,
+            "an event's object tells its own identity",
+            true,
         ),
     ] {
-        let found = found(&FOCUS.replacen(from, to, 1));
-        assert_eq!(found.len(), 1, "{found:#?}");
-        assert!(
-            found[0].starts_with(&format!("{file}:{line}: {says}")),
-            "{found:#?}"
-        );
+        let focus = FOCUS.replacen(from, to, 1);
+        for (path, may) in [
+            ("features.rs", false),
+            ("features/focus.rs", false),
+            ("objects.rs", false),
+            ("objects/iaccessible/focus.rs", false),
+            ("handlers.rs", false),
+            ("handlers/iaccessible_handler/focus.rs", false),
+            ("machinery/focus.rs", machinery_may),
+        ] {
+            let file = format!("crates/core/src/{path}");
+            let found = found_in(&file, &focus);
+            assert_eq!(found.len(), usize::from(!may), "{path}: {found:#?}");
+            let says = format!("{file}:{line}: {says}");
+            assert!(
+                found.iter().all(|found| found.starts_with(&says)),
+                "{found:#?}"
+            );
+        }
     }
 }
 
@@ -145,74 +197,13 @@ fn a_part_of_a_file_opens_no_more_than_the_file() {
     }
 }
 
-/// The rules that let the machinery do what no other folder does hold in
-/// each of the others, in its files and in the one that declares it.
-#[test]
-fn each_folder_outside_the_machinery_keeps_its_rules() {
-    let broken = [
-        ("    stage", "    pub(super) stage", "`Focus.stage` is open"),
-        (
-            "enum Stage",
-            "type Last = Option<RuntimeId>;\nenum Stage",
-            "compare objects with `Identity::is`",
-        ),
-        (
-            "enum Stage",
-            "const S: SubjectSeal = SubjectSeal::fixture();\nenum Stage",
-            "name the focus through `NodePlan::about`",
-        ),
-        (
-            "enum Stage",
-            "fn of(ids: MsaaIds) -> Identity {\n    Identity::object(ids)\n}\nenum Stage",
-            "an event's object tells its own identity",
-        ),
-        (
-            "enum Stage",
-            "fn of(ids: Option<MsaaIds>) -> Option<Identity> {\n    ids.map(Identity::object)\n}\nenum Stage",
-            "an event's object tells its own identity",
-        ),
-        (
-            "enum Stage",
-            "fn of(cx: &mut Cx) { cx.watch(told); }\nenum Stage",
-            "only Core watches",
-        ),
-        (
-            "enum Stage",
-            "fn of(core: &mut Core) { core.commit_focus_fixture(None); }\nenum Stage",
-            "only Core commits the focus",
-        ),
-        (
-            "enum Stage",
-            "fn of() { let _ = Pressed::fixture(); }\nenum Stage",
-            "only the machinery binds a press",
-        ),
-    ];
-    for (from, to, says) in broken {
-        let focus = FOCUS.replacen(from, to, 1);
-        for path in [
-            "features.rs",
-            "features/focus.rs",
-            "objects.rs",
-            "objects/iaccessible/focus.rs",
-            "handlers.rs",
-            "handlers/iaccessible_handler/focus.rs",
-        ] {
-            let found = found_in(&format!("crates/core/src/{path}"), &focus);
-            assert_eq!(found.len(), 1, "{path}: {found:#?}");
-            assert!(found[0].contains(says), "{path}: {found:#?}");
-        }
-        let machinery = found_in("crates/core/src/machinery/focus.rs", &focus);
-        assert_eq!(machinery, Vec::<String>::new(), "{says}");
-    }
-}
-
 #[test]
 fn a_name_like_a_references_passes() {
     let found = found(&FOCUS.replace(
         "enum Stage",
         "fn of(speech: &Speech) {
-    speech.sent_as(NodeRef::id);
-    Speech::at_mark(1);
+    speech.ids();
+    Speech::idle(1);
 }
 enum Stage",
     ));

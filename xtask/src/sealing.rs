@@ -290,7 +290,12 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
         path.contains(&format!("/src/{folder}/")) || path.ends_with(&format!("/src/{folder}.rs"))
     });
     let ids = words(text).any(|word| ["RuntimeId", "runtime_id"].contains(&word));
-    let instead = if ids || text.contains(".id()") {
+    // A reference's `id`, called or given by its path.
+    let mut paths = text.split("::id").skip(1);
+    let id = text.contains(".id()")
+        || paths
+            .any(|after| !after.starts_with(|next: char| next.is_alphanumeric() || next == '_'));
+    let instead = if ids || id {
         "compare objects with `Identity::is`"
     } else if text.contains("SubjectSeal::fixture") {
         "name the focus through `NodePlan::about`, and an event's element through `cx.read_event`"

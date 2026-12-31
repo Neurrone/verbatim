@@ -644,11 +644,7 @@ mod tests {
     #[test]
     fn the_covered_crates_alone_are_in_the_folder_with_the_one_clippy_toml() {
         let root = verbatim_test_temp::TempFolder::new("xtask-determinism");
-        let make = |path: &str| {
-            let path = root.path().join(path);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, "").unwrap();
-        };
+        let make = |path: &str| root.write(path, "");
         make("crates/deterministic/clippy.toml");
         make("crates/deterministic/a/Cargo.toml");
         let covered = BTreeSet::from(["a".to_owned()]);

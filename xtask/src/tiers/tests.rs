@@ -49,34 +49,34 @@ const ALL: &[&str] = &[
     "xtask",
 ];
 
+/// The offences of the features of a package `name`, and of those its
+/// dependencies turn on.
+fn offences_of(name: &str, features: &Value, dependencies: &Value) -> Vec<String> {
+    let metadata = serde_json::json!({ "packages": [{
+        "name": name,
+        "features": features,
+        "dependencies": dependencies,
+    }]});
+    test_feature_offences(&metadata, TEST_TIERS)
+}
+
+/// A product crate's dependency turns no test feature on; one for its tests
+/// may, and so may a tool's. Cargo gives a normal dependency no kind.
 #[test]
 fn a_test_feature_is_turned_on_only_for_tests() {
-    let on = |name: &str, kind: &str, feature: &str, default: &str| {
-        let metadata = serde_json::json!({ "packages": [{
-            "name": name,
-            "features": { "default": [default] },
-            "dependencies": [{ "name": "model", "kind": kind, "features": [feature] }],
-        }]});
-        test_feature_offences(&metadata, TEST_TIERS)
+    let on = |name: &str, kind: Option<&str>, feature: &str| {
+        let model = serde_json::json!([{ "name": "model", "kind": kind, "features": [feature] }]);
+        offences_of(name, &serde_json::json!({}), &model)
     };
-    assert_eq!(on("core", "normal", "serde", "serde"), Vec::<String>::new());
-    for feature in ["fixtures", "replay", "rig", "sim", "test-support"] {
-        assert_eq!(on("core", "dev", feature, "serde"), Vec::<String>::new());
+    for kind in [None, Some("build")] {
         assert_eq!(
-            on("xtask", "normal", feature, feature),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            on("core", "normal", feature, "serde"),
+            on("core", kind, "fixtures"),
             ["core turns a test feature of model on for the product"]
         );
-        assert_eq!(
-            on("core", "dev", feature, feature),
-            [format!(
-                "core turns the test feature {feature} on by its feature default"
-            )]
-        );
     }
+    assert_eq!(on("core", None, "serde"), Vec::<String>::new());
+    assert_eq!(on("core", Some("dev"), "fixtures"), Vec::<String>::new());
+    assert_eq!(on("xtask", None, "fixtures"), Vec::<String>::new());
 }
 
 /// A product feature turns no test feature on, its own crate's or another's,
@@ -85,12 +85,8 @@ fn a_test_feature_is_turned_on_only_for_tests() {
 #[test]
 fn a_product_feature_turns_no_test_feature_on() {
     let lists = |feature: &str, turned_on: &str| {
-        let metadata = serde_json::json!({ "packages": [{
-            "name": "core",
-            "features": { feature: [turned_on] },
-            "dependencies": [],
-        }]});
-        test_feature_offences(&metadata, TEST_TIERS)
+        let features = serde_json::json!({ feature: [turned_on] });
+        offences_of("core", &features, &serde_json::json!([]))
     };
     for turned_on in ["fixtures", "model/fixtures", "model?/fixtures"] {
         for feature in ["default", "serde"] {
@@ -113,12 +109,8 @@ fn a_product_feature_turns_no_test_feature_on() {
 #[test]
 fn a_product_crates_feature_is_classed() {
     let declares = |name: &str, feature: &str| {
-        let metadata = serde_json::json!({ "packages": [{
-            "name": name,
-            "features": { feature: [] },
-            "dependencies": [],
-        }]});
-        test_feature_offences(&metadata, TEST_TIERS)
+        let features = serde_json::json!({ feature: [] });
+        offences_of(name, &features, &serde_json::json!([]))
     };
     assert_eq!(declares("core", "rig"), Vec::<String>::new());
     assert_eq!(declares("core", "serde"), Vec::<String>::new());
@@ -213,12 +205,19 @@ fn a_door_reaches_windows_only_through_its_live_crate() {
 }
 
 #[test]
-fn a_member_in_no_tier_is_an_offence() {
+fn every_member_is_in_one_tier_and_a_tier_names_members_alone() {
     let mut members = ALL.to_vec();
+    members.retain(|name| *name != "win32");
     members.push("gui");
+    let mut tiers = TEST_TIERS.to_vec();
+    tiers.push((Tier::Logic, &["core"]));
     assert_eq!(
-        offences(&graph(&members, &[], &[]), TEST_TIERS, TEST_ROLES),
-        ["gui is in no tier: class it in xtask/src/tiers.rs"]
+        offences(&graph(&members, &[], &[]), &tiers, TEST_ROLES),
+        [
+            "core is classed in more than one tier",
+            "gui is in no tier: class it in xtask/src/tiers.rs",
+            "win32 is classed but is no workspace member",
+        ]
     );
 }
 
@@ -274,10 +273,17 @@ fn no_logic_or_vocabulary_crate_reaches_the_windows_bindings_by_any_path() {
 fn every_raw_windows_binding_is_named_by_its_prefix() {
     let graph = graph(
         ALL,
-        &["windows-link", "windows-targets", "winapi", "windows-core"],
+        &[
+            "windows-link",
+            "windows-targets",
+            "windows_x86_64_msvc",
+            "winapi",
+            "windows-core",
+        ],
         &[
             ("model", "windows-link"),
             ("outpost-logic", "windows-targets"),
+            ("listener-logic", "windows_x86_64_msvc"),
             ("core", "winapi"),
             (WORKSPACE_HACK, "windows-link"),
         ],
@@ -286,6 +292,7 @@ fn every_raw_windows_binding_is_named_by_its_prefix() {
         offences(&graph, TEST_TIERS, TEST_ROLES),
         [
             "core, a vocabulary crate, reaches winapi through core, a workspace crate: core -> winapi",
+            "listener-logic, a logic crate, reaches windows_x86_64_msvc through listener-logic, a workspace crate: listener-logic -> windows_x86_64_msvc",
             "model, a vocabulary crate, reaches windows-link through model, a workspace crate: model -> windows-link",
             "outpost-logic, a logic crate, reaches windows-targets through outpost-logic, a workspace crate: outpost-logic -> windows-targets",
         ]
@@ -398,12 +405,7 @@ fn a_covered_crates_third_party_dependency_must_be_allowed() {
 #[test]
 fn a_crate_outside_the_workspace_is_an_offence() {
     let root = verbatim_test_temp::TempFolder::new("xtask-tiers");
-    let manifest = |folder: &str| {
-        let folder = root.path().join(folder);
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join("Cargo.toml"), "").unwrap();
-        folder.join("Cargo.toml")
-    };
+    let manifest = |folder: &str| root.write(&format!("{folder}/Cargo.toml"), "");
     let packages = ["crates/a", "crates/deterministic/b"]
         .map(|folder| serde_json::json!({ "id": folder, "manifest_path": manifest(folder) }));
     fs::create_dir_all(root.path().join("crates/empty")).unwrap();

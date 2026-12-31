@@ -525,7 +525,11 @@ mod tests {
     }
 
     #[test]
-    fn a_malformed_baseline_line_is_an_error() {
+    fn a_malformed_or_repeated_baseline_line_is_an_error() {
+        assert_eq!(
+            parse_baseline("a.rs: A.one\na.rs: A.two\n"),
+            Err(format!("{BASELINE}:2: `a.rs` is listed twice"))
+        );
         assert_eq!(
             parse_baseline("a.rs 2\n"),
             Err(format!(
@@ -540,30 +544,24 @@ mod tests {
     {
         let temp = verbatim_test_temp::TempFolder::new("xtask-shared-state");
         let root = temp.path();
-        let source = root.join("crates/a/src");
-        fs::create_dir_all(&source).expect("the crate's folder");
-        fs::create_dir_all(root.join("xtask/ownership-baseline")).expect("the baseline's folder");
-        fs::write(root.join(BASELINE), BEFORE).expect("the baseline");
-        fs::write(source.join("two.rs"), TWO).expect("the source");
+        let listed = temp.write(BASELINE, BEFORE);
+        let listed = || fs::read_to_string(&listed).expect("the baseline");
+        temp.write("crates/a/src/two.rs", TWO);
         assert!(check(root, Stale::Refused).is_err_and(|error| error.contains("moved or gone")));
-        assert_eq!(
-            fs::read_to_string(root.join(BASELINE)).expect("the baseline"),
-            BEFORE
-        );
+        assert_eq!(listed(), BEFORE);
         assert!(check(root, Stale::Written).is_ok_and(|report| report.contains("is rewritten")));
         assert_eq!(check(root, Stale::Refused), Ok(String::new()));
         assert_eq!(
-            fs::read_to_string(root.join(BASELINE)).expect("the baseline"),
+            listed(),
             "# The list.\n\ncrates/a/src/two.rs: B.one, B.two\n"
         );
-        fs::write(source.join("one.rs"), ONE).expect("the source");
+        temp.write("crates/a/src/one.rs", ONE);
         assert!(check(root, Stale::Written).is_err_and(|error| error.contains("one.rs:2: A.one")));
         assert!(update(root).is_ok_and(|report| report.contains("`# reason` line: A.one")));
         assert_eq!(check(root, Stale::Refused), Ok(String::new()));
         // `cargo xtask check` fails once it has rewritten the list, and the one
         // line it prints names what took another's place.
-        let renamed = ONE.replace("one", "gate");
-        fs::write(source.join("one.rs"), renamed).expect("the source");
+        temp.write("crates/a/src/one.rs", ONE.replace("one", "gate"));
         let error = check(root, Stale::WrittenAndFailed).expect_err("a list to commit");
         assert!(error.contains("commit it and run this again"), "{error}");
         assert!(

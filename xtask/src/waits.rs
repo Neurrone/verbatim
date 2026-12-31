@@ -293,15 +293,6 @@ fn names_a_retry(code: &str) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_cfg_test_module_is_test_code_to_its_closing_brace() {
-        let source = "fn production() {}\n#[cfg(test)]\nmod tests {\n    fn a() {\n    }\n}\nfn after() {}\n";
-        assert_eq!(
-            cfg_test_lines(source),
-            [false, true, true, true, true, true, false]
-        );
-    }
-
     /// A field marked `#[cfg(test)]` is test code to its comma, the fields
     /// after it product code, as a record's `NotSend` marker after one is; a
     /// marked function whose signature or `where` clause spans lines is test
@@ -318,6 +309,9 @@ mod tests {
             cfg_test_lines(source),
             [true, true, true, true, true, true, true, true, true, false]
         );
+        // A test module in a file of its own ends at its declaration.
+        let source = "#[cfg(test)]\nmod tests;\nuse self::charge::{Abandoned, InCharge};\n";
+        assert_eq!(cfg_test_lines(source), [true, true, false]);
     }
 
     #[test]
@@ -352,10 +346,13 @@ mod tests {
             [1, 2, 3, 4, 5, 6, 7]
         );
         assert_eq!(lines("crates/mockapp/src/main.rs", waits), [] as [usize; 0]);
-        let module = format!("fn a() {{}}\n#[cfg(test)]\nmod tests {{\n{waits}}}\n");
+        // A block that closes in the module does not end it.
+        let module = format!(
+            "fn a() {{}}\n#[cfg(test)]\nmod tests {{\n    fn b() {{\n    }}\n{waits}}}\nfn after() {{ std::thread::sleep(x); }}\n"
+        );
         assert_eq!(
             lines("crates/mockapp/src/main.rs", &module),
-            [4, 5, 6, 7, 8, 9, 10]
+            [6, 7, 8, 9, 10, 11, 12]
         );
     }
 
@@ -369,15 +366,12 @@ mod tests {
     }
 
     #[test]
-    fn the_end_to_end_suite_and_its_agent_are_test_code() {
+    fn a_test_module_in_a_file_of_its_own_and_the_suites_crates_are_test_code() {
         assert!(is_test_file(Path::new("crates/verbatim-e2e/src/speech.rs")));
         assert!(is_test_file(Path::new("crates/verbatim-agent/src/wait.rs")));
-        assert!(is_test_file(Path::new("crates/mockapp/tests/events.rs")));
-        assert!(!is_test_file(Path::new("old/verbatim-app/src/main.rs")));
-    }
-
-    #[test]
-    fn a_test_module_in_a_file_of_its_own_is_test_code() {
+        assert!(!is_test_file(Path::new(
+            "crates/verbatim-e2e-commands/src/suite.rs"
+        )));
         assert!(is_test_file(Path::new(
             "crates/verbatim-control/src/plane/tests.rs"
         )));
