@@ -42,7 +42,7 @@ pub(super) fn under_top(handle: u64) -> Box<WindowFacts> {
 /// The facts of window `handle`, of the MSAA class `Edit`, under the
 /// top-level window `root`, with the top-level window `front` in front and
 /// active.
-fn window(handle: u64, root: u64, front: u64) -> Box<WindowFacts> {
+pub(super) fn window(handle: u64, root: u64, front: u64) -> Box<WindowFacts> {
     let mut facts = fixtures::window_of_class(handle, "Edit");
     let top = fixtures::window_of_class(root, "Edit");
     facts.root = top.window.clone();

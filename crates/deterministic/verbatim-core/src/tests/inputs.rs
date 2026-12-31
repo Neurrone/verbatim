@@ -277,22 +277,32 @@ impl Rig {
     }
 
     /// `app`'s outpost closes its pipe and exits, and its next one is launched,
-    /// all of it logged: what else Core did as the pipe closed. That a watch
-    /// ends with it is `focus/detached.rs`'s to show.
+    /// all of it logged, with the end of the focus's watch where that detached a
+    /// focus whose node was found: what else Core did as the pipe closed.
     #[track_caller]
     pub(super) fn outpost_ends(&mut self, app: AppOutpost) -> Did {
         let outpost = self.generation(app);
+        let found = self.reducer.core().focus().node().is_some();
         let mut did = self.step(Input::PipeEnded(outpost));
+        let unwatched = found && self.reducer.core().focus().detached();
         assert_eq!(did.lines.first().map(String::as_str), Some("close gone"));
         did.lines.remove(0);
         let program = app.run().pid;
         let launched = [format!("open {program}"), "launch Outpost".to_owned()];
         assert_eq!(self.pass(std::time::Duration::ZERO), launched);
         let mut logged = self.decided();
-        logged.retain(|line| !line.starts_with("watch by request"));
         let ended = self
             .lines(&[Decision::Ended(app.peer(), outpost)])
             .remove(0);
+        if unwatched {
+            let watch = logged.remove(1);
+            let of = ended.replacen("ended", "of", 1);
+            let end = format!(" {of} ended Unanswered(ReaderEnded)");
+            assert!(
+                watch.starts_with("watch by request ") && watch.ends_with(&end),
+                "{watch}"
+            );
+        }
         let exited = ended.replacen("ended", "exited", 1);
         assert_eq!(logged, [ended, format!("{exited} Deliberate(PipeClosed)")]);
         let ends = [format!("{program} Deliberate(PipeClosed)")];

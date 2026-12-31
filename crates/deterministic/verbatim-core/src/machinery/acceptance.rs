@@ -545,12 +545,13 @@ mod tests {
 
     #[test]
     fn an_untested_kind_is_accepted_from_a_background_window() {
+        let event = Named::tested(EventKind::UiaNotification, None);
         assert_eq!(
-            accept(None, Some(&background("Button")), false),
+            accept(event, Some(&background("Button")), false),
             Acceptance::Accepted(Why::Untested)
         );
         // Though the window is gone.
-        let gone = accept_from_gone(None);
+        let gone = accept_from_gone(event);
         assert_eq!(gone, Acceptance::Accepted(Why::Untested));
     }
 

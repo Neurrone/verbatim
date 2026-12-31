@@ -89,6 +89,8 @@ fn a_behaviour_brings_all_that_it_needs() {
         needs_by(set(&[Is::EditableText]), needs),
         set(&[Is::EditableText, Is::TreeViewItem, Is::Dialog])
     );
+    assert_eq!(needs_by(Behaviours::NONE, needs), Behaviours::NONE);
+    assert_eq!(super::needs(set(&Is::ALL)), set(&Is::ALL));
 }
 
 /// Of one behaviour the last rule has its way, and the kinds of editable text are one

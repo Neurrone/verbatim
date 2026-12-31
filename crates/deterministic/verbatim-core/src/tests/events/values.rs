@@ -15,6 +15,7 @@ use crate::machinery::events::{Entry, HookAnswer, Hooked};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{self, EntryScript};
 use crate::tests::APP;
+use crate::tests::drain;
 use crate::tests::inputs::{change_read, hears_element};
 use crate::tests::rig::{Did, Rig};
 use crate::{
@@ -195,7 +196,8 @@ fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
 }
 
 /// A UI Automation notification told of an element runs the notification's
-/// list with its text, kind, processing and activity as told.
+/// list with its text, kind, processing and activity as told, though its window is
+/// in the background, as NVDA never tests this kind ([`EventKind::UiaNotification`]).
 #[test]
 fn a_told_notification_carries_what_it_said() {
     use crate::Notification;
@@ -220,8 +222,10 @@ fn a_told_notification_carries_what_it_said() {
         processing: NotificationProcessing::ImportantMostRecent,
         activity: "save".to_owned(),
     };
+    let mut tell = fixtures::uia(event, 1);
+    tell.window = Ok(Some(drain::window(9, 9, drain::TOP)));
     let tell = ListenerTell::Uia {
-        tell: fixtures::uia(event, 1),
+        tell,
         checked: fixtures::checked(),
     };
     assert_eq!(
