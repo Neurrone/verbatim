@@ -30,7 +30,7 @@
 //!
 //! Every step of `ci` runs whichever fails before it, and `ci` fails at the
 //! end naming each step that failed. Each step prints one line, and its whole output goes to
-//! `target/logs` ([`run_steps`](crate::ci::run_steps)). The tier check and the scans, which build nothing, run at
+//! `target/logs` ([`run_steps`](crate::ci::run_steps)). The tier check and the scans, which build nothing but the matrix's, run at
 //! once, each on a thread of its own ([`repository_checks`](crate::ci::repository_checks)).
 //!
 //! `e2e-plan`, on every host, prints how many groups the CI `e2e` job
