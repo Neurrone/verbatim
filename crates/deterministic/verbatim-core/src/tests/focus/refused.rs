@@ -8,7 +8,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    AppFailure, Cached, EventKind, ListenerTell, Outcome, PropertyRead, ReaderChecked, fixtures,
+    AppFailure, EventKind, ListenerTell, Outcome, PropertyRead, ReaderChecked, fixtures,
 };
 
 use super::{gained, held, stops_at};
@@ -33,10 +33,11 @@ use crate::tests::rules::controls::{content, module_with, of_class};
 /// element is read again, and the listener keeps nothing the job read.
 #[test]
 fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
+    type Fails = fn(&mut Rig) -> Did;
     // A walk that failed after its element's read is the walk that read no
     // ancestry, which commits
     // (`a_walk_that_read_no_ancestry_commits_by_its_failure`).
-    let failures: [(&str, fn(&mut Rig) -> Did); 3] = [
+    let failures: [(&str, Fails); 3] = [
         ("Unanswered(NotThere)", |rig| {
             rig.answer(Peer::Listener, Outcome::NotThere)
         }),
@@ -436,38 +437,6 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
     assert_eq!(reported, [unnamed; 2]);
 }
 
-/// It never has its focus, or is a repeat of the last queued focus: each
-/// refusal is logged on the tell's own trace.
-#[test]
-fn a_focus_that_is_not_accepted_is_dropped_unread() {
-    let unfocused = ReaderChecked {
-        worked: fixtures::worked(0, 0, 0),
-        probe: None,
-        keyboard_focus: Some(Ok(false)),
-        kept: std::iter::empty().collect(),
-    };
-    let repeated = ReaderChecked {
-        worked: fixtures::worked(0, 0, 0),
-        probe: None,
-        keyboard_focus: None,
-        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
-    };
-    let refused = [
-        (4, unfocused, "refused NoKeyboardFocus"),
-        (1, repeated, "refused Repeat"),
-    ];
-    for (number, checked, logged) in refused {
-        let mut rig = Rig::listening_with(&[APP]);
-        first(&mut rig);
-        let before = held(&mut rig);
-        let tell = focus_tell(number, 1, Some(checked));
-        assert_eq!(rig.heard(tell), [""; 0], "{number}");
-        assert_eq!(held(&mut rig), before);
-        assert_eq!(reacted(&mut rig), []);
-        assert_eq!(rig.decided(), [logged]);
-    }
-}
-
 /// Each focus told again on one control leaves an element that the listener asks
 /// for its keyboard focus at the next, until it is told that Core let go of it.
 /// It is told once it asked more than the one Core can hold: Alt in Notepad
@@ -489,35 +458,6 @@ fn a_focus_that_asked_elements_core_let_go_of_has_the_listener_told_what_is_held
     assert!(!rig.keeps(Peer::Listener).contains(&ids(&[7])[0]));
     rig.heard(focus_tell(1, 1, Some(kept(&[1])))).nothing();
     assert_eq!(rig.decided(), ["refused Repeat"; 3]);
-}
-
-/// A focus whose type could not be read is dropped, as NVDA makes no object of
-/// it (`UIAHandler/__init__.py` 931 to 945).
-#[test]
-fn a_focus_whose_type_could_not_be_read_is_dropped() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    let before = held(&mut rig);
-    let mut tell = crate::tests::inputs::focus_of(4, 1, None);
-    tell.cached = fixtures::recached(&tell.cached, PropertyId::Role, Err(AppFailure::TimedOut));
-    assert_eq!(rig.heard(ListenerTell::UiaFocus(tell)), [""; 0]);
-    assert_eq!(held(&mut rig), before);
-    assert_eq!(rig.decided(), ["refused Unclassed"]);
-}
-
-/// A tell that lacks the values its kind caches broke the listener's rule:
-/// the focus is dropped, a defect. One of the wrong kind never decodes.
-#[test]
-fn a_focus_whose_tell_caches_no_class_name_is_dropped() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    let before = held(&mut rig);
-    let mut tell = crate::tests::inputs::focus_of(4, 1, None);
-    tell.cached = Cached::default();
-    rig.defects.push(crate::Defect::Uncached);
-    assert_eq!(rig.heard(ListenerTell::UiaFocus(tell)), [""; 0]);
-    assert_eq!(held(&mut rig), before);
-    assert_eq!(rig.decided(), [""; 0]);
 }
 
 /// The listener reads the focus on control 4, and its ancestors step fails

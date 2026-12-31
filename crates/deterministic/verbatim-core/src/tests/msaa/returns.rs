@@ -428,6 +428,7 @@ const TRIES: [(&str, Tried, &str, Return); 33] = [
         "refused NoKeyboardFocus",
         Return::Said,
     ),
+    // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
     (
         "a UI Automation focus whose type was not read",
         |rig| {

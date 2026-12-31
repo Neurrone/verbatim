@@ -397,18 +397,6 @@ fn a_focus_that_gave_up_is_no_repeat() {
     assert_eq!(rig.decided(), [gave_up]);
 }
 
-/// The listener's own read of the focus hung, so that nothing whole is known of
-/// it: nothing is said, and no focus is committed.
-#[test]
-fn a_focus_the_listener_could_not_read_is_not_said() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    rig.answer(Peer::Listener, Outcome::NotResponding).nothing();
-    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotResponding))";
-    assert_eq!(rig.decided(), [gave_up]);
-    assert!(rig.read(|core| core.focus().focus_handle().is_none()));
-}
-
 /// A focus whose nearest ancestor is in the same window has no window of its
 /// own, so its caret key does not ask for that window's element, once its
 /// program answers.

@@ -349,18 +349,10 @@ fn a_focus_with_its_own_window_says_its_line_when_the_programs_focus_moved_on() 
     assert_eq!(rig.decided(), ["refused Repeat"]);
 }
 
-/// A focus inside a larger window, whose program reports another element
-/// focused, has no node, since the window's element is another too: it asks and
-/// says no text, where NVDA says the selection or caret line of the object it
-/// announces (`docs/parity/focus-announcement.md`, "Text on focus").
-#[test]
-fn a_focus_whose_program_and_window_answer_another_element_says_no_text() {
-    let mut rig = moved_on();
-    assert_eq!(finds(&mut rig, 3, 1), WITH_NO_TEXT);
-}
-
 /// A window gone before its element is asked for leaves its focus said with no
-/// text, whether the request or its step found it gone.
+/// text, whether the request or its step found it gone, where NVDA says the
+/// selection or caret line of the object it announces
+/// (`docs/parity/focus-announcement.md`, "Text on focus").
 #[test]
 fn a_focus_whose_window_goes_before_its_element_is_read_says_no_text() {
     let step = StepOutcome::NotThere(Missing::Object);

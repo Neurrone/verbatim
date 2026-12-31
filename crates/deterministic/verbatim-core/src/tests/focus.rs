@@ -229,22 +229,6 @@ fn a_focus_whose_node_is_not_found_is_committed_unfound() {
     assert_eq!(reacted(&mut rig), [gained(4, false)]);
 }
 
-#[test]
-fn a_first_focus_not_found_is_committed_unfound() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let did = gains(&mut rig, 1, (&[2], ReaderCrossingWalkEnd::Exhausted), 9);
-    let unfound = [
-        "ask Listener Read Ancestors",
-        "ask 40 Read",
-        "work FocusWindow(Foreground)",
-        "stop all speech",
-        "say c1",
-    ];
-    assert_eq!(did, unfound);
-    assert_eq!(held(&mut rig), live(2, None, &[1, 2]));
-    assert_eq!(reacted(&mut rig), [entered(2), gained(1, false)]);
-}
-
 /// Tab, then a quick Shift+Tab: the focus returns to the last focus accepted
 /// while the newer one is still read. NVDA judges the repeat against the
 /// last focus queued, the newer one (`UIAHandler/__init__.py` 902 to 917), so

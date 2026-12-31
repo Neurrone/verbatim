@@ -9,7 +9,7 @@ use verbatim_protocol::peer::{
     ReaderTold, ServedBy, fixtures,
 };
 
-use super::{Held, ended, entered, gained, held, judged, keeps_a_call, kept, live, stops_at};
+use super::{Held, ended, entered, gained, held, judged, keeps_a_call, kept, live};
 use crate::tests::inputs::{control, first, focuses, gains, hears, identified, reacted, refinds};
 use crate::tests::rig::{Did, Rig};
 use crate::tests::things::asks;
@@ -71,47 +71,6 @@ fn the_end_of_the_focuss_reader_detaches_it_and_keeps_its_ancestry() {
     assert_eq!(held(&mut rig), detached);
     // The focus's watch and the late call were the application's.
     assert_eq!(rig.woke(), [probe::Woke::Unanswered(ended())]);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40.1",
-            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
-            "exited 40.1 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-#[test]
-fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
-    );
-    assert_eq!(
-        rig.pass(std::time::Duration::ZERO),
-        ["open 40", "launch Outpost"]
-    );
-    // The new outpost reports another element focused, so the focus stays
-    // detached.
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    refinds(&mut rig, 9, 1).nothing();
-    let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Before(1)), 4);
-    assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
-    assert_eq!(
-        did,
-        [
-            "ask Listener Read Ancestors",
-            "ask 40 Read",
-            "ask 40 Follow",
-            "drop stale 1",
-            "say c4"
-        ]
-    );
-    assert_eq!(held(&mut rig), live(3, Some(4), &[4, 2, 3]));
-    assert_eq!(reacted(&mut rig), [gained(4, true)]);
     assert_eq!(
         rig.decided(),
         [

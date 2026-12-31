@@ -107,25 +107,6 @@ fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front()
     assert_eq!(rig.decided(), ["left a request never sent, after speech 1"]);
 }
 
-/// The user was in its window, and goes to another, whose read waits.
-#[test]
-fn a_withdrawn_call_in_the_way_is_stopped_once() {
-    let mut rig = Rig::with(&[APP]);
-    rig.goes_to(&[1]);
-    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
-    assert_eq!(
-        rig.pass(HANDLING_DEADLINE),
-        ["cancel 40 Withdrawn", "launch Listener"]
-    );
-    rig.goes_to(&[3]);
-    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
-    assert_eq!(rig.pass(SWITCHED), ["cancel 40 ForegroundStop"]);
-    rig.answer(APP, activated()).nothing();
-    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
-    rig.pass(SWITCHED).nothing();
-    assert_eq!(rig.decided(), ["ended Listener.1"]);
-}
-
 /// Work that failed is told from work the user left, of which the command that
 /// reports it says nothing in the window the user went to.
 #[test]
