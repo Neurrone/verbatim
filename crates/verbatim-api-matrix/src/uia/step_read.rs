@@ -4,15 +4,16 @@
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::CoreRef;
-use verbatim_protocol::peer::batch::{Missing, StepOutcome, Subject, SubjectSeal};
+use verbatim_protocol::peer::batch::{Missing, StepOutcome, StepPlace, Subject, SubjectSeal};
+use verbatim_protocol::peer::plan::focus_of;
 use verbatim_protocol::peer::reference::UiaNode;
 use verbatim_reader_rules::platform::{Access, CallError, GoneBy, Value, cached};
 use verbatim_reader_rules::values::uia;
 
 use crate::common::control::{self, Controls};
 use crate::common::{
-    Api, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, hung_after, on_platform, read,
-    role, text, values,
+    Api, Child, MockApp, Reached, Reader, Taskbar, after_gone, answer, hung, hung_after,
+    on_platform, read, role, text, values,
 };
 
 use super::event_uia_focus::in_front;
@@ -187,12 +188,12 @@ fn stops_at_the_first_request_of_its_focus() {
     // UI Automation asks mockapp as it tells the listener of that focus, and the
     // call held is the next of any client.
     let _heard = listener.focuses(app.process(), 1);
-    // What `focus_of` asks, the focused element's identity, and its name.
     let asked = || {
-        let focus = Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::fixture());
-        read(focus, &[PropertyId::RuntimeId, PropertyId::Name])
+        let asked = focus_of::<()>().into_batch().0;
+        asked.expect("a batch").into_steps()
     };
-    let (held, outcome) = hung_after(&mut app, Child::Notes, |_, _| vec![asked(), asked()]);
+    let twice = [asked(), asked()].into_iter().flatten().collect();
+    let (held, outcome) = hung_after(&mut app, Child::Notes, |_, _| twice);
     assert_eq!(
         (held.as_str(), outcome.is_none()),
         ("GetObject", true),
@@ -208,13 +209,17 @@ fn stops_at_the_first_request_of_its_focus() {
         ],
     );
     let mut reader = Reader::new();
-    let mut found = reader.keep(vec![asked(), of_a_page]);
-    let read = values(&found[0]);
+    let mut steps = asked();
+    let focus = Reached::Answered(StepPlace(0));
+    steps.push(read(focus, &[PropertyId::RuntimeId, PropertyId::Name]));
+    steps.push(of_a_page);
+    let mut found = reader.keep(steps);
+    let read = values(&found[1]);
     let [name, Some(PropertyValue::RuntimeId(_))] = read.as_slice() else {
         panic!("the focus is not found: {found:?}");
     };
     assert_eq!(name, &text("Level"));
     let nothing = [text(""), text(""), None, None];
-    assert_eq!(values(&found[1]), nothing);
+    assert_eq!(values(&found[2]), nothing);
     reader.release(&mut found);
 }

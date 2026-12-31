@@ -250,6 +250,12 @@ impl MockApp {
         Self::start_over(Api::Msaa, "ia2.json")
     }
 
+    /// A shown window that UI Automation's control view leaves out
+    /// (`fixtures/raw_window.json`).
+    pub fn start_raw_window() -> Self {
+        Self::start_as(Api::Uia, "raw_window.json", &["--show"])
+    }
+
     /// The same, its window shown.
     pub fn start_shown_beside(first: &Self) -> Self {
         Self::launch(first.api, "focus.json", &["--show"], None)

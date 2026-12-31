@@ -27,8 +27,8 @@ use verbatim_reader_rules::platform::{Access, Call, CallError, Condition, Value,
 use verbatim_reader_rules::role::FollowRegistered;
 use verbatim_reader_rules::values::uia;
 use verbatim_uia::{
-    ElementExt as _, InMta, Part, Registration, Scope, Subscription, UIA_CONNECTION_TIMEOUT, Uia,
-    Variant,
+    ElementExt as _, Held, InMta, Part, Registration, Scope, Subscription, UIA_CONNECTION_TIMEOUT,
+    Uia, Variant,
 };
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::uia::{
@@ -40,10 +40,12 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextRange3,
     TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_ControllerForPropertyId,
-    UIA_NamePropertyId, UIA_TextPatternId, UIA_ValueValuePropertyId,
+    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_TextPatternId,
+    UIA_ValueValuePropertyId,
 };
 use windows::core::{AgileReference, BSTR, IUnknown, Interface as _};
 
+use crate::common::control::Controls;
 use crate::common::{
     Api, Child, FOLLOW, MockApp, OwnWindow, Reader, WAIT, bring_to_front, follow, follow_as,
     node_of, on_platform, reached,
@@ -682,34 +684,36 @@ fn an_enclosing_element_answers() {
     assert_eq!(end, Ended::Gone);
 }
 
-/// A search below an element, for one that has gone, below one that has and
-/// from one that has: it finds none each time.
+/// The search down from the desktop's root for a window's element, by its handle: a
+/// child window is found under the window it is in, and one that the control view
+/// leaves out is found. For one that has closed, and for one whose application was
+/// killed, it finds none.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-#[expect(unsafe_code, reason = "a cache request is a raw COM call")]
-fn a_search_answers() {
-    let found = |from: &'static str, gone: &'static str| {
-        let mut app = MockApp::start_page();
+fn a_search_from_the_root_answers() {
+    let handle = UIA_NativeWindowHandlePropertyId.0;
+    let found = |window: WindowHandle| {
         let client = Uia::new().expect("a client");
-        // SAFETY: a live client, asked for a request of its own.
-        let request = unsafe { client.client().CreateCacheRequest() };
-        let request = request.expect("a request");
-        let window = client.window_live(isize::from(app.window()));
-        let window = window.expect("mockapp's window");
-        let id = |id: &str| {
-            let id = VARIANT::from(BSTR::from(id));
-            let named = client.property_condition(UIA_AutomationIdPropertyId, &id);
-            named.expect("a condition")
-        };
-        let below = TreeScope_Descendants;
-        let start = window.find_first(below, &id(from));
-        let start = start.expect("a search").expect("the start");
-        app.apply(&format!("disconnect {gone}"));
-        ended(start.find_first_build_cache(below, &id("pear"), &request))
+        let request = client.id_request(&[handle]).expect("a request");
+        let answer = client.window_element_from_root(isize::from(window), &request);
+        answer.expect("a search").map(|found| {
+            let Ok(Held::Value(handle)) = found.cached(handle) else {
+                panic!("its handle is not cached: {found:?}");
+            };
+            i32::try_from(&handle).expect("a handle")
+        })
     };
-    assert_eq!(found("list", "pear"), Ended::None);
-    assert_eq!(found("list", "inner"), Ended::None);
-    assert_eq!(found("list", "list"), Ended::None);
+    let own = |window: WindowHandle| Some(i32::try_from(isize::from(window)).expect("a handle"));
+    let app = MockApp::start_controls();
+    let [closed, button] = [app.window(), Controls::of(&app).save];
+    assert_eq!([closed, button].map(found), [closed, button].map(own));
+    app.quit();
+    assert_eq!([closed, button].map(found), [None, None]);
+    let app = MockApp::start_raw_window();
+    assert_eq!(found(app.window()), own(app.window()));
+    let killed = app.window();
+    drop(app);
+    assert_eq!(found(killed), None);
 }
 
 /// The element of a window that has closed, and of one whose application was

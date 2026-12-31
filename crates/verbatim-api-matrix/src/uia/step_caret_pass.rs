@@ -22,26 +22,31 @@ fn orders(outcomes: &[StepOutcome]) -> [Order; 2] {
     [*start, *end]
 }
 
-/// The caret where it was compares the same at both ends; moved, it lies
-/// after the held selection, and the pass reads the line it is on.
+/// The selection as it was compares the same at both ends, each end with its
+/// own; grown, it differs at its end alone; the caret moved past it lies after
+/// both, and the pass reads the line it is on.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
     let mut app = MockApp::start(Api::Uia);
+    app.apply("caret notes 1 3");
     let mut reader = Reader::new();
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
     let mut held = reader.keep(vec![caret(subject.clone())]);
     let from = baseline(&held[0]);
     let mut unmoved = reader.keep(caret_pass(subject.element(), &from));
     assert_eq!(orders(&unmoved), [Order::Same, Order::Same], "{unmoved:?}");
-    app.apply("caret notes 3");
+    app.apply("caret notes 1 5");
+    let mut grown = reader.keep(caret_pass(subject.element(), &from));
+    assert_eq!(orders(&grown), [Order::Same, Order::After], "{grown:?}");
+    app.apply("caret notes 5");
     let mut moved = reader.keep(caret_pass(subject.element(), &from));
     assert_eq!(orders(&moved), [Order::After, Order::After], "{moved:?}");
     let StepOutcome::Done(Done::ReadText(line)) = &moved[3] else {
         panic!("{moved:?}");
     };
     assert_eq!(line.chunks.last().text(), "alpha line\n", "{moved:?}");
-    reader.release_all(&mut [&mut unmoved, &mut moved, &mut held, &mut kept]);
+    reader.release_all(&mut [&mut unmoved, &mut grown, &mut moved, &mut held, &mut kept]);
 }
 
 /// UI Automation answers a gone element's text pattern as none, so the
