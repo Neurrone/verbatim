@@ -25,7 +25,7 @@ A folder with a `logs` folder and no `recording.sqlite` was not sealed, as when 
 cargo xtask recording compare F:/projects/verbatim/crates crates
 ```
 
-It compares what Core gave speech to say, and the sounds: text, characters, pauses, pitch and language, and each sound with its loudness. A sound's file is compared by its whole hash and printed by the first 8 digits. It leaves out what differs in every run: times, the numbers of utterances and marks, and the token in a scenario's names, which it writes `{run}` as a snapshot does. How each utterance ended, cut off or whole, is not compared. It replays nothing; `cargo xtask scenario replay` does, and ends with how many recordings were alike.
+It compares what Core gave speech to say, and the sounds: text, characters, pauses, pitch and language, and each sound with its loudness. A sound's file is compared by its whole hash and printed by the first 8 digits. It leaves out what differs in every run: times, the numbers of utterances and marks, and what a snapshot writes as `{run}` and `{stage}`, the token in a scenario's names and the folder of its pages. How each utterance ended, cut off or whole, is not compared. It replays nothing; `cargo xtask scenario replay` does, and ends with how many recordings were alike.
 
 ## The four views
 

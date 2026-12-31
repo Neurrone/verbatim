@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use verbatim_recording::load::Folder;
 use verbatim_recording_db::{DATABASE, load, markers};
-use verbatim_scenario::speech::without_token;
+use verbatim_scenario::speech::{without_stage, without_token};
 
 use crate::debugging::began;
 use crate::heard::{Unheard, token};
@@ -88,7 +88,8 @@ fn speech(path: &Path) -> Result<(Speech, Vec<String>), String> {
 }
 
 /// What the recording `folder` says, each Core's after the one before it, with its
-/// run's `token` written as a snapshot has it; and what it lost, as a replay lists it.
+/// run's `token` and the folder of its pages written as a snapshot has them; and what
+/// it lost, as a replay lists it.
 fn speech_in(folder: Folder, token: Option<&str>) -> Result<(Speech, Vec<String>), String> {
     let start = began(&folder.logs);
     let split = crate::parts::split(folder).map_err(|error| error.to_string())?;
@@ -104,7 +105,7 @@ fn speech_in(folder: Folder, token: Option<&str>) -> Result<(Speech, Vec<String>
     }
     let speech = spoken.iter().filter_map(|(at, spoken)| {
         let text = |digits| {
-            let said = said(spoken, digits)?;
+            let said = without_stage(&said(spoken, digits)?);
             Some(token.map_or_else(|| said.clone(), |token| without_token(&said, token)))
         };
         let at = at.saturating_sub(start) / 1_000;
@@ -174,6 +175,24 @@ mod tests {
 
     use super::*;
     use crate::keep::committed;
+
+    /// Two worktrees' recordings of one page are alike, each page's address being
+    /// its worktree's.
+    #[test]
+    fn a_pages_address_is_the_same_from_every_worktree() {
+        let Some(recording) = committed("editable_text/scenarios/address_bar") else {
+            return;
+        };
+        let (said, _) = speech(&recording).unwrap();
+        let addresses: Vec<_> = said
+            .iter()
+            .filter(|(_, whole, _)| whole.contains("file:///"))
+            .collect();
+        assert_ne!(addresses.len(), 0);
+        for (_, whole, _) in addresses {
+            assert!(whole.contains("file:///{stage}/"), "{whole}");
+        }
+    }
 
     #[test]
     fn a_recording_is_like_itself_alone_and_one_that_is_missing_differs() {

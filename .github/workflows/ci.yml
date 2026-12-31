@@ -777,7 +777,8 @@ jobs:
     needs: [changes, e2e]
     if: "!cancelled() && needs.changes.outputs.code == 'true' && needs.e2e.result != 'skipped' && github.event_name != 'workflow_dispatch'"
     runs-on: windows-latest
-    timeout-minutes: 15
+    # Above the steps' own limits together, so that the one that hangs is named.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       # First, so that the logon it lets go on ends beside the downloads.
