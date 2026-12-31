@@ -2,7 +2,6 @@
 //! exact (ADR 0010, "The guardian").
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::io;
 use std::num::NonZeroU64;
 use std::time::Duration;
@@ -120,20 +119,18 @@ fn a_turn_seen_again_is_counted_from_its_first_read() {
 #[test]
 fn reads_come_a_core_activity_limit_apart() {
     let mut judging = Judging::starting(at(10));
-    assert_eq!(judging.due(), Some(at(10) + CORE_ACTIVITY_LIMIT));
-    // A wake before the read is due reads nothing.
+    let first = at(10) + CORE_ACTIVITY_LIMIT;
+    assert_eq!(judging.due(), Some(first));
     let mut reads = 0;
-    let _ = judging.read_if_due(at(10), || {
-        reads += 1;
-        stamp(5)
-    });
-    assert_eq!(reads, 0);
-    let _ = judging.read_if_due(at(11), || {
-        reads += 1;
-        stamp(5)
-    });
-    assert_eq!(reads, 1);
-    assert_eq!(judging.due(), Some(at(12)));
+    // A wake before the read is due reads nothing.
+    for (now, read) in [(at(10), 0), (first, 1)] {
+        let _ = judging.read_if_due(now, || {
+            reads += 1;
+            stamp(5)
+        });
+        assert_eq!(reads, read);
+    }
+    assert_eq!(judging.due(), Some(first + CORE_ACTIVITY_LIMIT));
 }
 
 #[test]
@@ -152,11 +149,13 @@ fn the_breaker_forgets_an_exit_past_its_window() {
     let mut breaker = Breaker::default();
     assert_eq!(breaker.count(at(0)), Then::Restart);
     assert_eq!(breaker.count(at(10)), Then::Restart);
-    assert_eq!(breaker.count(at(125)), Then::Restart);
-    assert_eq!(breaker.history(), &[at(10), at(125)]);
-    assert_eq!(breaker.extensions(at(129)), Extensions::Off);
-    assert_eq!(breaker.extensions(at(130)), Extensions::On);
-    assert_eq!(breaker.count(at(245)), Then::Restart);
+    let third = at(5) + BREAKER_WINDOW;
+    assert_eq!(breaker.count(third), Then::Restart);
+    assert_eq!(breaker.history(), &[at(10), third]);
+    let forgotten = at(10) + BREAKER_WINDOW;
+    assert_eq!(breaker.extensions(forgotten - at(1)), Extensions::Off);
+    assert_eq!(breaker.extensions(forgotten), Extensions::On);
+    assert_eq!(breaker.count(third + BREAKER_WINDOW), Then::Restart);
 }
 
 #[test]
@@ -270,42 +269,39 @@ fn a_generations_end_exits_while_a_launch_takes_over() {
     );
 }
 
-/// A scripted job: each list read takes the next script entry, and every
-/// call is recorded.
-struct Script {
-    lists: RefCell<VecDeque<Option<Vec<u32>>>>,
-    unopenable: Vec<u32>,
-    calls: RefCell<Vec<String>>,
+/// A dead Core's job, holding processes until a test has them exit, and what the
+/// guardian did of them.
+#[derive(Default)]
+struct Job {
+    /// Its processes; none where they cannot be listed.
+    processes: Option<Vec<u32>>,
+    /// One of them that cannot be opened.
+    unopenable: Option<u32>,
+    told: RefCell<Vec<String>>,
 }
 
-impl Script {
-    fn new(lists: Vec<Option<Vec<u32>>>) -> Self {
+impl Job {
+    fn of(processes: impl Into<Vec<u32>>) -> Self {
         Self {
-            lists: RefCell::new(lists.into()),
-            unopenable: Vec::new(),
-            calls: RefCell::new(Vec::new()),
+            processes: Some(processes.into()),
+            ..Self::default()
         }
     }
 
-    fn calls(&self) -> Vec<String> {
-        std::mem::take(&mut *self.calls.borrow_mut())
+    fn tell(&self, line: String) {
+        self.told.borrow_mut().push(line);
     }
 }
 
-impl Generation for Script {
+impl Generation for Job {
     type Process = u32;
 
     fn list(&self) -> Option<Vec<u32>> {
-        let next = self.lists.borrow_mut().pop_front();
-        let Some(listed) = next else {
-            panic!("the script has a list for every read");
-        };
-        self.calls.borrow_mut().push(format!("list {listed:?}"));
-        listed
+        self.processes.clone()
     }
 
     fn open(&self, pid: u32) -> Opened<u32> {
-        if self.unopenable.contains(&pid) {
+        if self.unopenable == Some(pid) {
             Opened::Passed
         } else {
             Opened::Process(pid)
@@ -313,165 +309,172 @@ impl Generation for Script {
     }
 
     fn terminate(&self) {
-        self.calls.borrow_mut().push("terminate".to_owned());
+        self.tell("terminate".to_owned());
     }
 
     fn exited(&self, pid: u32, _: &u32) {
-        self.calls.borrow_mut().push(format!("exited {pid}"));
+        self.tell(format!("exited {pid}"));
     }
 
     fn left(&self, pid: u32, _: &u32) {
-        self.calls.borrow_mut().push(format!("left {pid}"));
+        self.tell(format!("left {pid}"));
     }
 }
 
-fn waiting(progress: Progress<u32>) -> GenerationWait<u32> {
-    match progress {
-        Progress::Waiting(wait) => wait,
-        Progress::Gone(_) => panic!("the generation is not gone yet"),
+/// The wait for a job's processes, which have [`SHUTDOWN_LIMIT`] to exit cleanly.
+struct Waited {
+    job: Job,
+    /// None once the generation is gone.
+    wait: Option<GenerationWait<u32>>,
+}
+
+impl Waited {
+    /// The wait from Core's own exit, at 0.
+    fn after_exit(job: Job) -> Self {
+        let progress = GenerationWait::after_exit(&job, at(0), SHUTDOWN_LIMIT);
+        let mut waited = Self { job, wait: None };
+        waited.moved(progress);
+        waited
     }
-}
 
-fn gone(progress: &Progress<u32>) {
-    assert!(matches!(progress, Progress::Gone(_)), "gone: {progress:?}");
-}
+    /// The wait from the end of `core`, hung, at 0.
+    fn after_ending(core: u32, job: Job) -> Self {
+        let wait = Some(GenerationWait::after_ending(core, core, at(0)));
+        Self { job, wait }
+    }
 
-fn index_of(wait: &GenerationWait<u32>, pid: u32) -> usize {
-    wait.waited()
-        .iter()
-        .position(|waited| **waited == pid)
-        .expect("waited on")
+    fn moved(&mut self, progress: Progress<u32>) {
+        self.wait = match progress {
+            Progress::Waiting(wait) => Some(wait),
+            Progress::Gone(_) => None,
+        };
+    }
+
+    fn step(&mut self, event: GenerationEvent, now: Duration) {
+        let wait = self.wait.take().expect("the generation is gone already");
+        self.moved(wait.step(&self.job, event, now, SHUTDOWN_LIMIT));
+    }
+
+    /// The guardian wakes at `now` for the time alone.
+    fn wakes(&mut self, now: Duration) {
+        self.step(GenerationEvent::Time, now);
+    }
+
+    /// The process `pid`, waited on, exits at `now`.
+    fn exits(&mut self, pid: u32, now: Duration) {
+        if let Some(processes) = &mut self.job.processes {
+            processes.retain(|process| *process != pid);
+        }
+        let wait = self.wait.as_ref().expect("the generation is gone already");
+        let index = (wait.waited().iter()).position(|waited| **waited == pid);
+        self.step(GenerationEvent::Exited(index.expect("waited on")), now);
+    }
+
+    /// The processes waited on, in their ids' order.
+    fn on(&self) -> Vec<u32> {
+        let waited = self.wait.as_ref().map(GenerationWait::waited);
+        let mut on: Vec<u32> = waited.into_iter().flatten().copied().collect();
+        on.sort_unstable();
+        on
+    }
+
+    /// When the wait must wake; none once the generation is gone.
+    fn due(&self) -> Option<Duration> {
+        self.wait.as_ref().map(GenerationWait::due)
+    }
+
+    /// What the guardian did since this was last asked.
+    fn told(&self) -> Vec<String> {
+        self.job.told.take()
+    }
 }
 
 #[test]
 fn a_job_that_empties_within_the_clean_wait_is_gone() {
-    let script = Script::new(vec![
-        Some(vec![11, 12]),
-        Some(vec![11, 12]),
-        Some(vec![11]),
-        Some(vec![]),
-    ]);
-    let wait = waiting(GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
-    assert_eq!(wait.due(), SHUTDOWN_LIMIT);
-    assert_eq!(wait.waited().len(), 2);
-    let index = index_of(&wait, 12);
-    let wait = waiting(wait.step(
-        &script,
-        GenerationEvent::Exited(index),
-        at(1),
-        SHUTDOWN_LIMIT,
-    ));
-    assert_eq!(wait.waited(), vec![&11]);
-    let index = index_of(&wait, 11);
-    gone(&wait.step(
-        &script,
-        GenerationEvent::Exited(index),
-        at(2),
-        SHUTDOWN_LIMIT,
-    ));
-    assert_eq!(
-        script.calls(),
-        [
-            "list Some([11, 12])",
-            "list Some([11, 12])",
-            "exited 12",
-            "list Some([11])",
-            "exited 11",
-            "list Some([])"
-        ]
-    );
+    let mut waited = Waited::after_exit(Job::of([11, 12]));
+    assert_eq!(waited.due(), Some(SHUTDOWN_LIMIT));
+    assert_eq!(waited.on(), [11, 12]);
+    waited.exits(12, at(1));
+    assert_eq!(waited.on(), [11]);
+    waited.exits(11, at(2));
+    assert_eq!(waited.due(), None);
+    assert_eq!(waited.told(), ["exited 12", "exited 11"]);
 }
 
 #[test]
 fn a_job_still_full_at_the_clean_deadline_is_ended_then_gone() {
-    let script = Script::new(vec![Some(vec![11]), Some(vec![11]), Some(vec![11])]);
-    let wait = waiting(GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
+    let mut waited = Waited::after_exit(Job::of([11]));
     // A wake before the deadline changes nothing.
-    let wait = waiting(wait.step(&script, GenerationEvent::Time, at(5), SHUTDOWN_LIMIT));
-    assert!(matches!(wait, GenerationWait::Clean { .. }));
-    let wait = waiting(wait.step(
-        &script,
-        GenerationEvent::Time,
-        SHUTDOWN_LIMIT,
-        SHUTDOWN_LIMIT,
-    ));
-    assert!(matches!(wait, GenerationWait::Terminated { .. }));
-    assert_eq!(wait.due(), SHUTDOWN_LIMIT + TERMINATED_BOUND);
-    let index = index_of(&wait, 11);
-    let now = SHUTDOWN_LIMIT + at(1);
-    let script_after = Script::new(vec![Some(vec![])]);
-    gone(&wait.step(
-        &script_after,
-        GenerationEvent::Exited(index),
-        now,
-        SHUTDOWN_LIMIT,
-    ));
-    assert_eq!(
-        script.calls(),
-        [
-            "list Some([11])",
-            "list Some([11])",
-            "terminate",
-            "list Some([11])"
-        ]
-    );
-    assert_eq!(script_after.calls(), ["exited 11", "list Some([])"]);
+    waited.wakes(SHUTDOWN_LIMIT / 2);
+    assert_eq!(waited.due(), Some(SHUTDOWN_LIMIT));
+    assert_eq!(waited.told(), Vec::<String>::new());
+    waited.wakes(SHUTDOWN_LIMIT);
+    assert_eq!(waited.due(), Some(SHUTDOWN_LIMIT + TERMINATED_BOUND));
+    waited.exits(11, SHUTDOWN_LIMIT + at(1));
+    assert_eq!(waited.due(), None);
+    assert_eq!(waited.told(), ["terminate", "exited 11"]);
 }
 
-/// After the job is ended, a list that cannot be read once a watched
-/// process exits leaves the bound to decide, rather than the emptied
-/// watch counting as the job gone.
+/// A process that the job gains after its list was first read, as one that a reader was
+/// starting, is waited on too, before and after the job is ended.
 #[test]
-fn an_ended_jobs_unread_list_waits_the_bound() {
-    let script = Script::new(vec![Some(vec![11]), Some(vec![11]), Some(vec![11])]);
-    let wait = waiting(GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
-    let wait = waiting(wait.step(
-        &script,
-        GenerationEvent::Time,
-        SHUTDOWN_LIMIT,
-        SHUTDOWN_LIMIT,
-    ));
-    let index = index_of(&wait, 11);
-    let unread = Script::new(vec![None]);
-    let wait = waiting(wait.step(
-        &unread,
-        GenerationEvent::Exited(index),
-        SHUTDOWN_LIMIT + at(1),
-        SHUTDOWN_LIMIT,
-    ));
-    assert_eq!(wait.due(), SHUTDOWN_LIMIT + TERMINATED_BOUND);
-    gone(&wait.step(
-        &unread,
-        GenerationEvent::Time,
-        SHUTDOWN_LIMIT + TERMINATED_BOUND,
-        SHUTDOWN_LIMIT,
-    ));
-    assert_eq!(unread.calls(), ["exited 11", "list None"]);
+fn a_process_started_after_the_first_list_is_waited_on() {
+    for ended in [false, true] {
+        let mut waited = Waited::after_exit(Job::of([11]));
+        if ended {
+            waited.wakes(SHUTDOWN_LIMIT);
+        }
+        let due = waited.due();
+        waited.job.processes = Some(vec![11, 13]);
+        let now = if ended { SHUTDOWN_LIMIT } else { at(0) } + at(1);
+        waited.exits(11, now);
+        assert_eq!((waited.on(), waited.due()), (vec![13], due), "{ended}");
+        waited.exits(13, now);
+        assert_eq!(waited.due(), None, "{ended}");
+    }
+    // One that starts while the others are waited on is there as the job is ended.
+    let mut waited = Waited::after_exit(Job::of([11]));
+    waited.job.processes = Some(vec![11, 13]);
+    waited.wakes(SHUTDOWN_LIMIT);
+    assert_eq!(waited.on(), [11, 13]);
 }
 
+/// A list that cannot be read is no empty job, whose next Core would start beside
+/// readers that still run. As Core exits, and as a process does in the clean wait, the
+/// job is ended; once it is, the bound is waited, with nothing more to watch.
 #[test]
 fn an_unread_list_ends_the_job_and_waits_the_bound() {
-    let script = Script::new(vec![None]);
-    let wait = waiting(GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
-    assert_eq!(wait.waited().len(), 0);
-    assert_eq!(wait.due(), TERMINATED_BOUND);
-    gone(&wait.step(
-        &script,
-        GenerationEvent::Time,
-        TERMINATED_BOUND,
-        SHUTDOWN_LIMIT,
-    ));
-    assert_eq!(script.calls(), ["list None", "terminate"]);
+    let mut waited = Waited::after_exit(Job::default());
+    assert_eq!(waited.told(), ["terminate"]);
+    assert_eq!(waited.due(), Some(TERMINATED_BOUND));
+    waited.wakes(TERMINATED_BOUND);
+    assert_eq!(waited.due(), None);
+
+    let mut waited = Waited::after_exit(Job::of([11]));
+    waited.job.processes = None;
+    waited.exits(11, at(1));
+    assert_eq!(waited.told(), ["exited 11", "terminate"]);
+    assert_eq!(waited.due(), Some(at(1) + TERMINATED_BOUND));
+
+    let mut waited = Waited::after_exit(Job::of([11]));
+    waited.wakes(SHUTDOWN_LIMIT);
+    waited.job.processes = None;
+    waited.exits(11, SHUTDOWN_LIMIT + at(1));
+    assert_eq!(waited.due(), Some(SHUTDOWN_LIMIT + TERMINATED_BOUND));
+    waited.wakes(SHUTDOWN_LIMIT + TERMINATED_BOUND);
+    assert_eq!(waited.due(), None);
+    assert_eq!(waited.told(), ["terminate", "exited 11"]);
 }
 
 #[test]
 fn a_hung_cores_own_exit_comes_before_its_generations_wait() {
-    let script = Script::new(vec![Some(vec![])]);
-    let wait = GenerationWait::after_ending(3, 30, at(0));
-    assert_eq!(wait.waited(), vec![&3]);
-    assert_eq!(wait.due(), TERMINATED_BOUND);
-    gone(&wait.step(&script, GenerationEvent::Exited(0), at(1), SHUTDOWN_LIMIT));
-    assert_eq!(script.calls(), ["exited 30", "list Some([])"]);
+    let mut waited = Waited::after_ending(30, Job::of([30, 31]));
+    assert_eq!(waited.on(), [30]);
+    assert_eq!(waited.due(), Some(TERMINATED_BOUND));
+    waited.exits(30, at(1));
+    assert_eq!(waited.told(), ["exited 30"]);
+    assert_eq!(waited.on(), [31]);
+    assert_eq!(waited.due(), Some(at(1) + SHUTDOWN_LIMIT));
 }
 
 /// A Core that outlives its termination, as with a write its disk does not
@@ -479,50 +482,38 @@ fn a_hung_cores_own_exit_comes_before_its_generations_wait() {
 /// there at the job's own bound is left, and the next Core starts.
 #[test]
 fn a_core_that_outlives_its_bound_has_its_job_ended_at_once() {
-    let there = || Some(vec![30, 31]);
-    let script = Script::new(vec![there(), there()]);
-    let wait = GenerationWait::after_ending(3, 30, at(0));
-    let early = TERMINATED_BOUND / 2;
-    let wait = waiting(wait.step(&script, GenerationEvent::Time, early, SHUTDOWN_LIMIT));
-    let wait = waiting(wait.step(
-        &script,
-        GenerationEvent::Time,
-        TERMINATED_BOUND,
-        SHUTDOWN_LIMIT,
-    ));
-    let list = "list Some([30, 31])";
-    assert_eq!(script.calls(), ["terminate", list, list]);
+    let mut waited = Waited::after_ending(30, Job::of([30, 31]));
+    waited.wakes(TERMINATED_BOUND / 2);
+    assert_eq!(waited.told(), Vec::<String>::new());
+    waited.wakes(TERMINATED_BOUND);
+    assert_eq!(waited.told(), ["terminate"]);
+    assert_eq!(waited.on(), [30, 31]);
     let left = TERMINATED_BOUND * 2;
-    assert_eq!(wait.due(), left);
-    gone(&wait.step(&script, GenerationEvent::Time, left, SHUTDOWN_LIMIT));
-    assert_eq!(script.calls(), ["left 31", "left 30"]);
+    assert_eq!(waited.due(), Some(left));
+    waited.wakes(left);
+    assert_eq!(waited.due(), None);
+    assert_eq!(waited.told(), ["left 31", "left 30"]);
 }
 
 #[test]
 fn at_most_56_processes_are_waited_and_each_exit_refills_its_place() {
-    let pids: Vec<u32> = (100..160).collect();
-    let script = Script::new(vec![Some(pids.clone()), Some(pids.clone())]);
-    let wait = waiting(GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
-    assert_eq!(wait.waited().len(), MOST_WATCHED);
-    let first: Vec<u32> = wait.waited().into_iter().copied().collect();
-    let wait = waiting(wait.step(&script, GenerationEvent::Exited(0), at(1), SHUTDOWN_LIMIT));
-    assert_eq!(wait.waited().len(), MOST_WATCHED);
-    let second: Vec<u32> = wait.waited().into_iter().copied().collect();
-    assert!(
-        !second.contains(&first[0]),
-        "the exited process left the wait"
-    );
-    assert_eq!(
-        second.iter().filter(|pid| !first.contains(pid)).count(),
-        1,
-        "one place refilled"
-    );
+    let mut waited = Waited::after_exit(Job::of(Vec::from_iter(100..160)));
+    let first = waited.on();
+    assert_eq!(first.len(), MOST_WATCHED);
+    waited.exits(first[0], at(1));
+    let second = waited.on();
+    assert_eq!(second.len(), MOST_WATCHED);
+    assert!(!second.contains(&first[0]), "the exited one left the wait");
+    let refilled = second.iter().filter(|pid| !first.contains(pid));
+    assert_eq!(refilled.count(), 1, "one place refilled");
 }
 
 #[test]
 fn a_process_not_opened_is_not_waited_on() {
-    let mut script = Script::new(vec![Some(vec![11, 12]), Some(vec![11, 12])]);
-    script.unopenable = vec![12];
-    let wait = waiting(GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
-    assert_eq!(wait.waited(), vec![&11]);
+    let mut job = Job::of([11, 12]);
+    job.unopenable = Some(12);
+    let mut waited = Waited::after_exit(job);
+    assert_eq!(waited.on(), [11]);
+    waited.exits(11, at(1));
+    assert_eq!(waited.due(), None);
 }
