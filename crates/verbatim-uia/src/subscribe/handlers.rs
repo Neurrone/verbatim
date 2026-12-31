@@ -2,18 +2,23 @@
 //! module-level allow covers the macro's generated glue without loosening the
 //! lint elsewhere.
 
-#![allow(clippy::inline_always, clippy::ref_as_ptr)]
+#![allow(
+    clippy::inline_always,
+    clippy::ref_as_ptr,
+    clippy::transmute_ptr_to_ptr
+)]
+
+use std::mem::ManuallyDrop;
 
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationActiveTextPositionChangedEventHandler_Impl, IUIAutomationElement,
     IUIAutomationEventHandler_Impl, IUIAutomationNotificationEventHandler_Impl,
-    IUIAutomationPropertyChangedEventHandler_Impl, IUIAutomationStructureChangedEventHandler_Impl,
-    IUIAutomationTextRange, NotificationKind, NotificationProcessing, StructureChangeType,
-    UIA_EVENT_ID, UIA_PROPERTY_ID,
+    IUIAutomationStructureChangedEventHandler_Impl, IUIAutomationTextRange, NotificationKind,
+    NotificationProcessing, StructureChangeType, UIA_EVENT_ID, UIA_PROPERTY_ID,
 };
-use windows_core::implement;
+use windows_core::{IUnknown, IUnknown_Vtbl, Ref, implement, interface};
 
 use super::{
     ActiveTextPositionCallback, EventCallback, NotificationCallback, PropertyCallback,
@@ -57,20 +62,37 @@ impl IUIAutomationActiveTextPositionChangedEventHandler_Impl for ActiveTextPosit
     }
 }
 
+/// `IUIAutomationPropertyChangedEventHandler`, declared here with the new value
+/// lent, as COM lends every parameter that is only passed in: the caller frees
+/// it once the handler returns. The `windows` crate declares it owned, so its
+/// glue frees it as well.
+///
+/// A registration takes this one alone ([`super::handler::Handler`]), so a
+/// handler of the crate's own does not compile there.
+#[interface("40cd37d4-c756-4b0c-8c6f-bddfeeb13b50")]
+pub unsafe trait IPropertyChangedHandler: IUnknown {
+    fn handle_property_changed_event(
+        &self,
+        sender: Ref<'_, IUIAutomationElement>,
+        propertyid: UIA_PROPERTY_ID,
+        newvalue: ManuallyDrop<VARIANT>,
+    ) -> windows_core::Result<()>;
+}
+
 /// The property-change handler.
-#[implement(windows::Win32::UI::Accessibility::IUIAutomationPropertyChangedEventHandler)]
+#[implement(IPropertyChangedHandler)]
 pub struct PropertyHandler {
     pub callback: PropertyCallback,
     /// The registration it was made for, which its `callback` line names.
     pub registration: u64,
 }
 
-impl IUIAutomationPropertyChangedEventHandler_Impl for PropertyHandler_Impl {
-    fn HandlePropertyChangedEvent(
+impl IPropertyChangedHandler_Impl for PropertyHandler_Impl {
+    unsafe fn handle_property_changed_event(
         &self,
-        sender: windows_core::Ref<IUIAutomationElement>,
+        sender: Ref<'_, IUIAutomationElement>,
         propertyid: UIA_PROPERTY_ID,
-        _newvalue: &VARIANT,
+        _newvalue: ManuallyDrop<VARIANT>,
     ) -> windows_core::Result<()> {
         if let Some(element) = sender.as_ref() {
             crate::com::log_arrival(
@@ -94,19 +116,19 @@ impl IUIAutomationPropertyChangedEventHandler_Impl for PropertyHandler_Impl {
 }
 
 /// The property-change handler that passes on the new value.
-#[implement(windows::Win32::UI::Accessibility::IUIAutomationPropertyChangedEventHandler)]
+#[implement(IPropertyChangedHandler)]
 pub struct PropertyValueHandler {
     pub callback: PropertyValueCallback,
     /// The registration it was made for, which its `callback` line names.
     pub registration: u64,
 }
 
-impl IUIAutomationPropertyChangedEventHandler_Impl for PropertyValueHandler_Impl {
-    fn HandlePropertyChangedEvent(
+impl IPropertyChangedHandler_Impl for PropertyValueHandler_Impl {
+    unsafe fn handle_property_changed_event(
         &self,
-        sender: windows_core::Ref<IUIAutomationElement>,
+        sender: Ref<'_, IUIAutomationElement>,
         propertyid: UIA_PROPERTY_ID,
-        newvalue: &VARIANT,
+        newvalue: ManuallyDrop<VARIANT>,
     ) -> windows_core::Result<()> {
         if let Some(element) = sender.as_ref() {
             crate::com::log_arrival(
@@ -118,7 +140,7 @@ impl IUIAutomationPropertyChangedEventHandler_Impl for PropertyValueHandler_Impl
                 element,
             );
             crate::com::guarded("property", || {
-                (self.callback)(element, propertyid.0, newvalue);
+                (self.callback)(element, propertyid.0, &newvalue);
             });
         } else {
             crate::com::log_no_sender(&crate::com::Arrival {

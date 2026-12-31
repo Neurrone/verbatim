@@ -106,8 +106,7 @@ fn delivered() {
             Changed::ItemStatus,
             Some(text("Saved")),
         ),
-        // Its new value is of elements, which mockapp's line cannot name.
-        ("notes", 30104, "", Changed::Suggestions, None),
+        ("notes", 30104, r#"["level"]"#, Changed::Suggestions, None),
         ("bare", 30086, "0", states(StateBy::ToggleState), None),
         ("bare", 30010, "false", states(StateBy::IsEnabled), None),
         ("bare", 30070, "1", states(StateBy::ExpandState), None),

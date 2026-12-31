@@ -201,9 +201,10 @@ pub(crate) enum TreeCommand {
     /// property of that number, with nothing else changed: a notification
     /// (20035) of an added item, `Raised`, with the activity `mockapp`, and
     /// an active text position's change (20036) with no range.
-    /// `raise <id> <property id> <value>`, a JSON string, number or Boolean,
-    /// gives the change that new value whatever the node's own is; without
-    /// one it carries none. On MSAA the number is a `WinEvent`'s, raised for
+    /// `raise <id> <property id> <value>`, a JSON string, number, Boolean or
+    /// array of nodes' ids, for a property whose value is elements, gives the
+    /// change that new value whatever the node's own is; without one it
+    /// carries none. On MSAA the number is a `WinEvent`'s, raised for
     /// the node as `focus` raises its own, and there is no value to give.
     Raise(String, i32, Option<serde_json::Value>),
     /// `disconnect <id>`: node `id` dies where it stands: its parent

@@ -288,11 +288,34 @@ fn raise_property_changed(
     let fragment = props::provider_for(tree.clone(), hwnd, index);
     let provider = simple(&fragment)?;
     let old = props::empty_variant();
-    let new = value.map_or_else(|| Ok(props::empty_variant()), props::json_variant)?;
+    let new = match value {
+        None => props::empty_variant(),
+        Some(serde_json::Value::Array(ids)) => named_elements(tree, hwnd, ids)?,
+        Some(value) => props::json_variant(value)?,
+    };
     // SAFETY: `provider` is a live COM object of this thread's, and the
     // values are locals'.
     unsafe { UiaRaiseAutomationPropertyChangedEvent(&provider, property, &old, &new) }
         .map_err(|error| format!("the property change could not be raised: {error}"))
+}
+
+/// The value of an element-array property: the nodes that `ids` name.
+fn named_elements(
+    tree: &SharedTree,
+    hwnd: HWND,
+    ids: &[serde_json::Value],
+) -> Result<windows::Win32::System::Variant::VARIANT, String> {
+    let element = |id: &serde_json::Value| {
+        let index = id.as_str().and_then(|id| {
+            tree.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .index_of(id)
+        });
+        let index = index.ok_or_else(|| format!("no node has the id {id}"))?;
+        simple(&props::provider_for(tree.clone(), hwnd, index))
+    };
+    let elements: Vec<_> = ids.iter().map(element).collect::<Result<_, _>>()?;
+    Ok(props::elements_variant(&elements))
 }
 
 /// Maps a normalized [`Role`] to the UIA control type mockapp serves for it

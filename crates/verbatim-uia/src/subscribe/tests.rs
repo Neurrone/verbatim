@@ -1,10 +1,19 @@
-//! The plan of a move, the moves that are skipped, and a queued release.
+//! The plan of a move, the moves that are skipped, a queued release, and whose
+//! a property event's value stays.
+
+use std::ffi::c_void;
+use std::mem::ManuallyDrop;
+use std::sync::Arc;
 
 use verbatim_win32::threads::MayBlock;
+use windows::Win32::System::Variant::{VARIANT, VT_BSTR};
+use windows::Win32::UI::Accessibility::{UIA_ControllerForPropertyId, UIA_PROPERTY_ID};
+use windows::core::{BSTR, HRESULT, IUnknown, Interface as _};
 
-use super::Scope;
 use super::follower::plan_move;
+use super::handler::Handler;
 use super::thread::{Command, superseded};
+use super::{Scope, Subscription};
 
 /// An element the registering thread has registered on, by name, with
 /// whether over its subtree, for the plan's tests.
@@ -128,4 +137,87 @@ fn a_queued_release_is_made_on_the_registering_thread() {
         dropped.recv().as_deref(),
         Ok(verbatim_recording::threads::REGISTRATIONS)
     );
+}
+
+/// Both subscriptions to a property's changes.
+fn property_subscriptions() -> [Subscription; 2] {
+    let properties = vec![UIA_ControllerForPropertyId];
+    [
+        Subscription::Properties {
+            properties: properties.clone(),
+            callback: Arc::new(|_, _| {}),
+        },
+        Subscription::PropertyValues {
+            properties,
+            callback: Arc::new(|_, _, _| {}),
+        },
+    ]
+}
+
+/// Calls the handler of `subscription` through its table, as UI Automation
+/// does, with `value` in the place of the caller's own copy.
+#[expect(unsafe_code, reason = "the call goes through the raw table")]
+fn call_as_windows_does(subscription: Subscription, value: &mut VARIANT) {
+    /// The method, its last parameter declared as it is passed on x64 and on
+    /// ARM64: a structure over 16 bytes goes by the address of the caller's
+    /// copy, which the method may change.
+    type Handle = unsafe extern "system" fn(
+        *mut c_void,
+        *mut c_void,
+        UIA_PROPERTY_ID,
+        *mut VARIANT,
+    ) -> HRESULT;
+    let Handler::Properties(handler, _) = Handler::of(subscription, 0) else {
+        panic!("not a property handler");
+    };
+    let this = handler.as_raw();
+    // SAFETY: a live object's first field is its table's address.
+    let table = unsafe { *this.cast::<*const [*const c_void; 4]>() };
+    // SAFETY: the interface's one method follows `IUnknown`'s three.
+    let table = unsafe { *table };
+    // SAFETY: that method, declared as it is called.
+    let handle = unsafe { std::mem::transmute::<*const c_void, Handle>(table[3]) };
+    // SAFETY: the method's own arguments; it takes no sender as no event.
+    let answer = unsafe {
+        handle(
+            this,
+            std::ptr::null_mut(),
+            UIA_ControllerForPropertyId,
+            &raw mut *value,
+        )
+    };
+    assert_eq!(answer, HRESULT(0));
+}
+
+/// The references held to `object`.
+#[expect(unsafe_code, reason = "only the raw calls give the count")]
+fn references(object: &IUnknown) -> u32 {
+    let table = object.vtable();
+    // SAFETY: a live object's own table, and its reference released below.
+    unsafe { (table.AddRef)(object.as_raw()) };
+    // SAFETY: the same; the reference just added.
+    unsafe { (table.Release)(object.as_raw()) }
+}
+
+/// The value of a property's event stays its caller's, which frees it once the
+/// handler returns: an object keeps its references, and a string its text.
+#[test]
+fn a_property_events_value_stays_its_callers() {
+    for subscription in property_subscriptions() {
+        let Handler::Properties(object, _) = Handler::of(subscription.clone(), 0) else {
+            panic!("not a property handler");
+        };
+        let object: IUnknown = object.cast().expect("an object");
+        // Never freed here, since a handler that frees it leaves nothing to free.
+        let mut value = ManuallyDrop::new(VARIANT::from(object.clone()));
+        let before = references(&object);
+        call_as_windows_does(subscription.clone(), &mut value);
+        let after = references(&object);
+        assert_eq!(after, before, "the value's reference was released");
+
+        let mut value = ManuallyDrop::new(VARIANT::from(BSTR::from("Notes")));
+        call_as_windows_does(subscription, &mut value);
+        assert_eq!(value.vt(), VT_BSTR, "the string was freed");
+        assert_eq!(value.to_string(), "Notes");
+    }
 }

@@ -154,12 +154,10 @@ pub(super) unsafe fn filled_vector(
     array
 }
 
-/// A one-element array of `element`, as UIA reads an element-array
-/// property such as `ControllerFor`.
-fn element_array_variant(element: &IRawElementProviderSimple) -> VARIANT {
-    // SAFETY: the provider's interface pointer, for a `VT_UNKNOWN`
-    // vector; `SafeArrayPutElement` takes its own reference to it.
-    let array = unsafe { filled_vector(VT_UNKNOWN, &[element.as_raw().cast_const()]) };
+/// An array of `elements`, as UIA reads an element-array property such as
+/// `ControllerFor`.
+pub(super) fn elements_variant(elements: &[IRawElementProviderSimple]) -> VARIANT {
+    let array = provider_array(elements);
     if array.is_null() {
         return empty_variant();
     }
@@ -429,7 +427,7 @@ pub(super) fn get_property_value(
                     .cast::<IRawElementProviderSimple>()
                     .ok()
             })
-            .map_or_else(empty_variant, |element| element_array_variant(&element))
+            .map_or_else(empty_variant, |element| elements_variant(&[element]))
     } else if id == UIA_IsContentElementPropertyId.0 && !node.content {
         // Left to UIA's default, content, unless the fixture says not.
         bool_variant(false)

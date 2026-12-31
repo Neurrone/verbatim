@@ -9,6 +9,7 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationPropertyChangedEventHandler, IUIAutomationStructureChangedEventHandler, TreeScope,
     UIA_EVENT_ID, UIA_PROPERTY_ID,
 };
+use windows_core::Interface as _;
 
 use verbatim_windows_calls::failure::Call;
 
@@ -19,10 +20,7 @@ use crate::focus::FocusHandler;
 
 /// The handler object for a subscription.
 pub(super) enum Handler {
-    Properties(
-        IUIAutomationPropertyChangedEventHandler,
-        Vec<UIA_PROPERTY_ID>,
-    ),
+    Properties(handlers::IPropertyChangedHandler, Vec<UIA_PROPERTY_ID>),
     Structure(IUIAutomationStructureChangedEventHandler),
     Event(IUIAutomationEventHandler, UIA_EVENT_ID),
     Events(IUIAutomationEventHandler, Vec<UIA_EVENT_ID>),
@@ -114,11 +112,15 @@ impl Handler {
         cache: &IUIAutomationCacheRequest,
     ) -> Call<()> {
         let added = match self {
-            // SAFETY: the group, cache, and handler are live and owned by
-            // this thread; the property slice outlives the call.
-            Self::Properties(handler, properties) => unsafe {
-                group.AddPropertyChangedEventHandler(tree_scope, cache, handler, properties)
-            },
+            Self::Properties(handler, properties) => {
+                // The same interface by its id, under the `windows` crate's name.
+                let handler: IUIAutomationPropertyChangedEventHandler = handler.cast().called()?;
+                // SAFETY: the group, cache, and handler are live and owned by
+                // this thread; the property slice outlives the call.
+                unsafe {
+                    group.AddPropertyChangedEventHandler(tree_scope, cache, &handler, properties)
+                }
+            }
             // SAFETY: as above.
             Self::Structure(handler) => unsafe {
                 group.AddStructureChangedEventHandler(tree_scope, cache, handler)

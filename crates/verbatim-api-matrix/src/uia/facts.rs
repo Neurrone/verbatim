@@ -4,9 +4,9 @@
 //! `verbatim_uia::UIA_TRANSACTION_TIMEOUT`), while mockapp still holds the call;
 //! what the raw calls answer that read a text's controls and the elements a
 //! property names; that a window's element, asked by its handle, is the one its
-//! own focus event names; and that each call Verbatim makes that fills a cache
-//! answers when the element it starts from, or the one it would answer, has gone. None
-//! ends the process, as `GetChildrenBuildCache` does, which Verbatim therefore
+//! own focus event names; that an event's value is UI Automation's to free; and
+//! that each call Verbatim makes that fills a cache answers when the element it
+//! starts from, or the one it would answer, has gone. None ends the process, as `GetChildrenBuildCache` does, which Verbatim therefore
 //! never calls
 //! (`experiments/a-ranges-children-with-a-cache-end-the-process-when-one-has-gone`).
 //! Left out of those is `GetRootElementBuildCache`, whose element, the
@@ -27,8 +27,10 @@ use verbatim_reader_rules::platform::{Access, Call, CallError, Condition, Value,
 use verbatim_reader_rules::role::FollowRegistered;
 use verbatim_reader_rules::values::uia;
 use verbatim_uia::{
-    ElementExt as _, Part, Registration, Scope, Subscription, UIA_CONNECTION_TIMEOUT, Uia,
+    ElementExt as _, InMta, Part, Registration, Scope, Subscription, UIA_CONNECTION_TIMEOUT, Uia,
+    Variant,
 };
+use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::uia::{
     CachedFailure, ConditionValue, TreeStep, UiaAttributeId, UiaPropertyId,
 };
@@ -37,9 +39,10 @@ use verbatim_windows_calls::utf16::Utf16;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation2, IUIAutomationTextPattern, IUIAutomationTextRange3, TreeScope_Descendants,
-    UIA_AutomationIdPropertyId, UIA_NamePropertyId, UIA_TextPatternId,
+    UIA_AutomationIdPropertyId, UIA_ControllerForPropertyId, UIA_NamePropertyId, UIA_TextPatternId,
+    UIA_ValueValuePropertyId,
 };
-use windows::core::{AgileReference, BSTR, Interface as _};
+use windows::core::{AgileReference, BSTR, IUnknown, Interface as _};
 
 use crate::common::{
     Api, Child, FOLLOW, MockApp, OwnWindow, Reader, WAIT, bring_to_front, follow, follow_as,
@@ -837,4 +840,64 @@ fn a_childs_first_runtime_id_asks_nothing_of_the_application() {
         },
     );
     assert_eq!(end, Ended::Gone);
+}
+
+/// An object that an event's value holds loses no reference by the handler's
+/// return: UI Automation alone frees the value, on its queue's one thread, before
+/// it calls the next event's handler. The next here brings a string, read in full.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn an_events_object_keeps_its_references() {
+    /// The references the callback keeps, more than one so that a reference too
+    /// few leaves an object to count.
+    const KEPT: u32 = 4;
+    let mut app = MockApp::start_changes();
+    let client = Uia::new().expect("a client");
+    let window = client.window_live(isize::from(app.window()));
+    let window = AgileReference::new(&window.expect("mockapp's window's element"));
+    let (sent, heard) = mpsc::channel();
+    let values = Subscription::PropertyValues {
+        properties: vec![UIA_ControllerForPropertyId, UIA_ValueValuePropertyId],
+        callback: Arc::new(move |_, _, value| {
+            let mta = Mta::join().expect("the apartment");
+            let value = match Variant::of(value) {
+                Variant::Unknown(object) => {
+                    let object = InMta::new(&mta, object);
+                    Ok((0..KEPT).map(|_| object.clone()).collect::<Vec<_>>())
+                }
+                other => Err(format!("{other:?}")),
+            };
+            // The test may have stopped waiting; a later event goes nowhere.
+            let _ = sent.send(value);
+        }),
+    };
+    let registration = Registration::with_parts(
+        vec![Part::by_ids(values, &[])],
+        Scope::Subtrees(vec![window.expect("an agile reference")]),
+    );
+    let registration = registration.expect("the registration is made");
+    app.apply(r#"raise notes 30104 ["level"]"#);
+    app.apply(r#"raise notes 30045 "Old""#);
+    let kept = heard.recv_timeout(WAIT).expect("the first change arrives");
+    let next = heard.recv_timeout(WAIT).expect("the next change arrives");
+    drop(registration);
+    assert_eq!(next.err().as_deref(), Some(r#"Text("Old")"#));
+    let mta = Mta::join().expect("the apartment");
+    let mut kept = kept.expect("an object");
+    let held = references(kept[0].get(&mta));
+    if held < KEPT {
+        // One was released already, so releasing each would be one too many.
+        std::mem::forget(kept.pop());
+    }
+    assert_eq!(held, KEPT, "the references held after the handler returned");
+}
+
+/// The references held to `object`.
+#[expect(unsafe_code, reason = "only the raw calls give the count")]
+fn references(object: &IUnknown) -> u32 {
+    let table = object.vtable();
+    // SAFETY: a live object's own table, and its reference released below.
+    unsafe { (table.AddRef)(object.as_raw()) };
+    // SAFETY: the same; the reference just added.
+    unsafe { (table.Release)(object.as_raw()) }
 }
