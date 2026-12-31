@@ -6,8 +6,8 @@
 //! property names; that a window's element, asked by its handle, is the one its
 //! own focus event names; that an event's value is UI Automation's to free; and
 //! that each call Verbatim makes that fills a cache answers when the element it
-//! starts from, or the one it would answer, has gone. None ends the process, as `GetChildrenBuildCache` does, which Verbatim therefore
-//! never calls
+//! starts from, or the one it would answer, has gone. None ends the process, as
+//! `GetChildrenBuildCache` does, which Verbatim therefore never calls
 //! (`experiments/a-ranges-children-with-a-cache-end-the-process-when-one-has-gone`).
 //! Left out of those is `GetRootElementBuildCache`, whose element, the
 //! desktop's, does not go.
