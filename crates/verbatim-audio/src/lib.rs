@@ -366,3 +366,15 @@ pub trait AudioDevice {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::PcmFormat;
+
+    /// A format with no rate or no channels is refused where it is read.
+    #[test]
+    fn a_pcm_format_is_parsed_only_with_a_rate_and_channels() {
+        assert!(PcmFormat::parse(0, 1).is_err());
+        assert!(PcmFormat::parse(22_050, 0).is_err());
+    }
+}

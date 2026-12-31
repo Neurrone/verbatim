@@ -272,7 +272,8 @@ fn the_mixer_ends_with_choices_out() {
 }
 
 /// The recording has the old stream's end and the new one's opening, or that none
-/// opened, by lines as of any other.
+/// opened, by lines as of any other, and the device chosen gone, the default one
+/// opened in its place.
 #[test]
 fn the_recording_says_what_became_of_a_choice() {
     let memory = Memory::of_core().unwrap();
@@ -280,6 +281,8 @@ fn the_recording_says_what_became_of_a_choice() {
     harness.is_heard(1);
     choose(&mut harness, false);
     choose(&mut harness, true);
+    harness.device.take_chosen();
+    harness.is_heard(2);
     drop(harness);
     let lines = memory.written().unwrap();
     let lines: Vec<_> = lines
@@ -288,10 +291,12 @@ fn the_recording_says_what_became_of_a_choice() {
         .map(|(_, content)| content.as_str())
         .collect();
     let expected = [
-        "the default device",
+        r#""the default device""#,
         "another output device was chosen",
         "no render device",
-        "the chosen device",
+        r#""the chosen device""#,
+        "the device was unplugged",
+        r#""the default device in place of the chosen one""#,
     ];
     assert_eq!(lines.len(), expected.len(), "{lines:?}");
     for (line, expected) in lines.iter().zip(expected) {
