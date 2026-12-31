@@ -226,12 +226,13 @@ mod tests {
 
     #[test]
     fn another_format_version_is_refused() {
-        let next = FORMAT_VERSION + 1;
-        assert_eq!(
-            sentences(&format!(r#"{{"format_version":{next}}}"#)),
-            Err(format!(
-                "this recording has format version {next}; this program reads version {FORMAT_VERSION}"
-            ))
-        );
+        for other in [FORMAT_VERSION - 1, FORMAT_VERSION + 1] {
+            assert_eq!(
+                sentences(&format!(r#"{{"format_version":{other}}}"#)),
+                Err(format!(
+                    "this recording has format version {other}; this program reads version {FORMAT_VERSION}"
+                ))
+            );
+        }
     }
 }

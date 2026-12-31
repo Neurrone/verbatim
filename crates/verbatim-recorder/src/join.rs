@@ -357,7 +357,8 @@ mod tests {
 
     /// With each encoder, the capture's video is kept as it was, also where there is no
     /// sound, and a tone in a sound file of each form Core may write is in
-    /// the video when it was played and as loud as it was: at a rate Windows'
+    /// the video when it was played and as loud as it was, on each of the two channels
+    /// that Core gives sounds of their own: at a rate Windows'
     /// encoder takes, at two it does not, and with more channels than it is given.
     #[test]
     fn each_encoder_keeps_the_time_and_the_level_of_every_sound() {
@@ -401,16 +402,23 @@ mod tests {
                 if joined.is_empty() {
                     continue;
                 }
-                let first = ["-map", "0:a", "-af", "pan=mono|c0=c0"];
-                let raw = ["-ar", "8000", "-f", "s16le", "-"];
-                let decoded = ffmpeg(&["-i"], &part, &[&first[..], &raw].concat());
-                let decoded: Vec<i16> = decoded
-                    .as_chunks()
-                    .0
+                // Its first two channels, or its one twice.
+                let two = match joined[0].channels {
+                    1 => "pan=stereo|c0=c0|c1=c0",
+                    _ => "pan=stereo|c0=c0|c1=c1",
+                };
+                let raw = ["-map", "0:a", "-af", two, "-ar", "8000", "-f", "s16le", "-"];
+                let decoded = ffmpeg(&["-i"], &part, &raw);
+                let decoded: Vec<[u8; 4]> = decoded.as_chunks().0.to_vec();
+                let channel = |at: usize| -> Vec<i16> {
+                    let sample = |both: &[u8; 4]| i16::from_le_bytes([both[at], both[at + 1]]);
+                    decoded.iter().map(sample).collect()
+                };
+                let channels = [("first", channel(0)), ("second", channel(2))];
+                let all = joined
                     .iter()
-                    .map(|two| i16::from_le_bytes(*two))
-                    .collect();
-                for each in joined {
+                    .flat_map(|sound| channels.iter().map(move |channel| (sound, channel)));
+                for (each, (side, decoded)) in all {
                     let starts = usize::try_from((each.start - 900_000) * 8 / 1_000).unwrap();
                     // From 50 ms before it to 50 ms after its end.
                     let end = decoded.len().min(starts + 2_000);
@@ -418,7 +426,7 @@ mod tests {
                     let loud = |sample: &i16| sample.unsigned_abs() > 2_000;
                     let first = near.iter().position(loud).unwrap();
                     let last = near.iter().rposition(loud).unwrap();
-                    let what = format!("{encoder:?} {each:?} of {}", joined.len());
+                    let what = format!("{encoder:?} {each:?} of {}, {side} channel", joined.len());
                     assert!(first.abs_diff(400) < 80, "{what}: {first}");
                     assert!(last.abs_diff(2_000) < 80, "{what}: {last}");
                     let peak = near[800..1_600].iter().max().unwrap();

@@ -844,12 +844,14 @@ mod tests {
 
     #[test]
     fn a_written_recording_keeps_the_endings_code() {
-        assert_eq!(
-            closing(Ok(()), 1, "a step failed", Path::new("file.jsonl")),
-            (
-                1,
-                "Recording written to file.jsonl: a step failed.".to_owned()
-            )
-        );
+        for code in [0, 1] {
+            assert_eq!(
+                closing(Ok(()), code, "it ended", Path::new("file.jsonl")),
+                (
+                    code,
+                    "Recording written to file.jsonl: it ended.".to_owned()
+                )
+            );
+        }
     }
 }

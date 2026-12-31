@@ -350,7 +350,7 @@ mod tests {
     fn an_msaa_focus_takes_the_oldest_uia_entry_for_its_window_and_keeps_the_later_ones() {
         let mut pairs = Pairs::default();
         pairs.arrive(uia(1), 0);
-        pairs.arrive(uia(2), 10);
+        assert_eq!(pairs.arrive(uia(2), 10), None);
         pairs.arrive(uia(1), 20);
         assert_eq!(pairs.arrive(msaa(1), 900_000), None);
         assert_eq!(waiting(&pairs), Some(("uia", 2)));

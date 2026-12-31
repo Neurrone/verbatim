@@ -271,7 +271,10 @@ mod tests {
     #[test]
     fn a_window_with_no_known_process_says_whether_it_is_gone_or_unread() {
         for (served, says) in [
-            (Serving::UnreadConsole, "console host"),
+            (
+                Serving::UnreadConsole,
+                "name the console host with --process",
+            ),
             (Serving::NoWindow, "has gone"),
         ] {
             let why = served_process(served, 0x1A).unwrap_err();
