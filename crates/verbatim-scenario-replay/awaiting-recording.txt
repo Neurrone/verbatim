@@ -16,12 +16,7 @@ terminal_output: needs the terminals (docs/roadmap/terminals.md)
 #
 # A listener is told its rules as it starts, which no recording made before
 # holds. All are made again once, when the rules' messages are complete:
-explorer_items: its recording was made before a listener was told its rules
-folder_options: its recording was made before a listener was told its rules
-hang_at_focus: its recording was made before a listener was told its rules
 notepad_keys: its recording was made before a listener was told its rules
-readers_crash: its recording was made before a listener was told its rules
 theme_sounds: its recording was made before a listener was told its rules
 vlc_playlist: new, to be recorded with the others
 web_page_lines: its recording was made before a listener was told its rules
-windows_in_turn: its recording was made before a listener was told its rules
