@@ -91,3 +91,9 @@ const WATCHES_OWN: &str = "watch 7 created 1";
 /// The application the tests read, and another, each by its outpost.
 const APP: AppOutpost = AppOutpost::of(fixtures::RUN);
 const OTHER: AppOutpost = AppOutpost::of(run(50));
+
+/// A program that Windows gave [`APP`]'s process number once it exited.
+const NEXT_APP: AppOutpost = AppOutpost::of(ProcessRun {
+    created: 2,
+    ..fixtures::RUN
+});

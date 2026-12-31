@@ -86,6 +86,8 @@ fn an_entered_cells_headers_are_read_from_the_focus() {
         let mut rig = Rig::listening_with(&[APP]);
         let did = focused(&mut rig, cells);
         assert_eq!(did, asks(asked), "{cells:?}");
+        let ends = format!("Container None Some(Steps({most}))");
+        assert_eq!(rig.ends_at, Some(ends), "{cells:?}");
         let read = |number| identified(number, 1, answers::<CellRead>([]));
         let nodes = (2..2 + most).map(read).collect();
         let above = StepOutcome::Done(walk(nodes, ReaderCrossingWalkEnd::Most));

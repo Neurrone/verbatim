@@ -3,13 +3,14 @@
 //! window in front read as the foreground object, then speech cut, and the
 //! foreground object's speech kept as current.
 
-use verbatim_model::WindowHandle;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{NoAnswer, ProcessKey, PropertyReads, fixtures};
 
 use super::APP;
-use super::inputs::{NodeRead, windowed};
+use super::inputs::{NodeRead, answered, control, control_of, has, walk, windowed};
 use super::inputs::{finds, focuses, gains, hears, identified};
 use super::rig::{Did, Rig};
 use crate::Peer;
@@ -32,15 +33,15 @@ fn reads_in_front(rig: &mut Rig, number: u64) -> Did {
     rig.answer(APP, super::inputs::answered(steps))
 }
 
-/// Control 3 focused alone, with window 1 in front, whose focused element
-/// is control 3: the foreground steps read it before they cut speech, and
-/// it is the foreground object, so its speech is kept when a focus in the
-/// same top-level window leaves it off the ancestry.
+/// Control 3 focused inside control 2, with window 1 in front, whose focused
+/// element is control 3: the foreground steps read it before they cut speech,
+/// and it is the foreground object, not the outermost control 2, so its speech
+/// is kept when a focus in the same top-level window leaves it off the ancestry.
 #[test]
 fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.in_front = Some(in_front());
-    let did = gains(&mut rig, 3, (&[], ReaderCrossingWalkEnd::Exhausted), 3);
+    let did = gains(&mut rig, 3, (&[2], ReaderCrossingWalkEnd::Exhausted), 3);
     let read = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
@@ -71,17 +72,32 @@ fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
 }
 
 /// A window in front that cannot be read leaves the outermost entry of
-/// the ancestry as the foreground object, NVDA's fallback, logged.
+/// the ancestry as the foreground object, NVDA's fallback, logged: window 5,
+/// above control 2, so the speech of its entry is kept when a focus in the
+/// same top-level window leaves both off the ancestry, and that of the focus
+/// is not.
 #[test]
 fn a_window_in_front_gone_leaves_the_outermost_entry_the_foreground_object() {
     let mut rig = Rig::listening_with(&[APP]);
-    let did = gains(&mut rig, 3, (&[], ReaderCrossingWalkEnd::Exhausted), 3);
+    let mut did = focuses(&mut rig, 3, 1);
+    let titled = [
+        has(PropertyId::Role, PropertyValue::Role(Role::Window)),
+        has(PropertyId::IsContent, PropertyValue::Flag(true)),
+    ];
+    let above = vec![control(2, 1), identified(5, 1, control_of(5, titled))];
+    let steps = [
+        Done::Read(control(3, 1)),
+        walk(above, ReaderCrossingWalkEnd::Exhausted),
+    ];
+    did.push(rig.answer(Peer::Listener, answered(steps.map(StepOutcome::Done))));
+    did.push(finds(&mut rig, 3, 1));
     let cut = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
         "work FocusWindow(Foreground)",
         "stop all speech",
+        "say c5 Window",
         "say c3",
     ];
     assert_eq!(did, cut);
@@ -98,6 +114,7 @@ fn a_window_in_front_gone_leaves_the_outermost_entry_the_foreground_object() {
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
+        "drop stale 2",
         "say c4",
         "cancel 40 Withdrawn",
     ];

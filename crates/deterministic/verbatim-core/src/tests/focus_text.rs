@@ -238,9 +238,12 @@ fn a_fresh_read_of_the_focus_reads_no_text() {
         let focus = cx.read(|core| core.focus().focus_handle());
         let focus = focus.expect("a focus is committed");
         presented(&mut cx, &On::Focus(focus)).await?;
+        cx.say("presented");
         Ok(())
     });
     assert_eq!(probed, ["ask 40 Read"]);
+    let read = answered([StepOutcome::Done(Done::Read(document()))]);
+    assert_eq!(rig.answer(APP, read), ["say presented"]);
 }
 
 /// A read of the focus that another focus replaced gives up: with the

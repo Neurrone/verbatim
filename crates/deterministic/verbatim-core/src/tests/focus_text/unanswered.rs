@@ -302,6 +302,18 @@ fn any_key_finds_a_check_box_whose_program_hung() {
     space(&mut rig, 3).nothing();
 }
 
+/// A program answers the search of a key that is no command, for its focused
+/// element and then for the window's, that another element is there: the check
+/// box has no node, and the next key searches no more.
+#[test]
+fn a_program_with_no_such_element_ends_the_search_of_any_key() {
+    let mut rig = check_box();
+    assert_eq!(space(&mut rig, 1), ["ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 3, 1), ["ask 40 Read"]);
+    finds(&mut rig, 3, 1).nothing();
+    space(&mut rig, 2).nothing();
+}
+
 /// Ten keys typed at a silent program, and its focus told again, ask for the
 /// check box once. A command runs at once beside that search, and so does the
 /// focus of another control, whose commit ends it: they once waited for ten

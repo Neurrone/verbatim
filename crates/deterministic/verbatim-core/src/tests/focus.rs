@@ -387,12 +387,14 @@ fn the_arrival_chains_checks_run_in_order() {
     }
 }
 
-/// A repeat check with no answer drops nothing, as NVDA's `COMError` drops
-/// nothing (`UIAHandler/__init__.py` 902 to 922): the focus is read.
+/// The last focus told again is no repeat once its element has lost the keyboard
+/// focus, nor where its check has no answer, as NVDA's `COMError` drops nothing
+/// (`UIAHandler/__init__.py` 902 to 922): the focus is read.
 #[test]
-fn a_repeat_check_with_no_answer_drops_nothing() {
+fn a_focus_told_again_is_no_repeat_unless_its_element_still_has_the_focus() {
     use verbatim_protocol::peer::AppFailure;
     for kept in [
+        Ok(false),
         Err(NoAnswer::Gone),
         Err(NoAnswer::Failed(AppFailure::TimedOut)),
         Err(NoAnswer::Defect),

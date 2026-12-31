@@ -28,7 +28,7 @@ use verbatim_settings::gui::ToGui;
 use super::inputs::{reasons, vitals, watched};
 use super::names::Names;
 use super::rig::{Did, Rig, Synthesizer, stray};
-use super::{APP, INTEGRITY, OTHER, OWN, child_of};
+use super::{APP, INTEGRITY, NEXT_APP, OTHER, OWN, child_of};
 use crate::probe::{self, Job};
 use crate::{
     AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, FocusWindow, GaveUp, Input,
@@ -430,7 +430,8 @@ impl Rig {
 
     /// The peer that `generation` serves now, of those the tests launch by name.
     pub(super) fn served(&self, generation: PeerGeneration) -> Option<Peer> {
-        let peers = [Peer::Listener, APP.peer(), OTHER.peer(), Peer::Outpost(OWN)];
+        let apps = [APP, OTHER, NEXT_APP].map(AppOutpost::peer);
+        let peers = [Peer::Listener, Peer::Outpost(OWN)].into_iter().chain(apps);
         let serves = |peer: &Peer| self.reducer.serving(*peer) == Some(generation);
         peers.into_iter().find(serves)
     }

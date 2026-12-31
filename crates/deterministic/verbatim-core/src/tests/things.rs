@@ -15,7 +15,7 @@ use super::effects::{at, just_under, plan};
 use super::inputs::{activated, ask};
 use super::rig::Did;
 use super::rig::Rig;
-use super::{APP, OTHER};
+use super::{APP, NEXT_APP, OTHER};
 use crate::machinery::event::Event;
 use crate::machinery::rules::{Generation, Generations};
 use crate::{Cx, Decision, Input, Peer, Thing};
@@ -268,13 +268,14 @@ fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
     assert_eq!(left[0], left[2]);
 }
 
+/// Windows gives the number of a process that exited to a later one.
 #[test]
 fn a_program_with_a_closed_ones_number_gets_its_own_reader() {
     let mut rig = closes(0);
-    rig.knows(APP);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), RUNS_APP);
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
+    rig.knows(NEXT_APP);
+    assert_eq!(rig.probe(|cx| ask(cx, NEXT_APP, 1)), RUNS_APP);
+    assert_eq!(rig.ready(NEXT_APP), ["assign 40", "ask 40 Activate"]);
+    assert_eq!(rig.answer(NEXT_APP, activated()), ["say Ok(None)"]);
     assert_eq!(
         rig.decided(),
         ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
