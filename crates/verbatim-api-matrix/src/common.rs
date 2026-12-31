@@ -49,7 +49,7 @@ use verbatim_reader_rules::shell::Item;
 use verbatim_reader_rules::worker::{OpenedFollow, Opening, OutpostJob};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
-use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_win32::threads::{MayBlock, Sta};
 
 pub use hang::{until_ghosted, until_hung, until_readable};
 pub use listener::Listener;
@@ -185,10 +185,10 @@ pub fn on_blocking_platform<T: Send + 'static>(
     calls: impl FnOnce(&mut WinPlatform, &MayBlock) -> T + Send + 'static,
 ) -> T {
     let thread = MayBlock::spawn("verbatim-matrix-platform", move |may_block| {
-        let mta = Mta::join().expect("the thread joins the apartment");
+        let sta = Sta::join().expect("the thread joins the apartment");
         let (lease, leased) = Lease::new();
         let mut platform = worker(
-            mta,
+            sta,
             Runs::Outpost(ReadsBy::Calls),
             leased,
             verbatim_recording::recorder::unrecorded(),
@@ -684,7 +684,7 @@ pub fn follow_as(node: &ReaderNodeRef, number: u64) -> Job {
 }
 
 /// The registration of what a follow's job found.
-pub fn registering(outcome: Outcome) -> Following<Element> {
+pub fn registering(outcome: Outcome) -> Following {
     let Outcome::Own(OpenedFollow {
         number,
         opened: Ok(Opened { elements, group }),

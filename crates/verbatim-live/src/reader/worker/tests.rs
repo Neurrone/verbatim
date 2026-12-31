@@ -333,10 +333,10 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
         .expect("written");
     let next = recorder.send(Route::RootToWorker(1), "Next");
     MayBlock::spawn("cached".to_owned(), move |may_block| {
-        let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
+        let sta = verbatim_win32::threads::Sta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
         let platform =
-            crate::reader::platform::worker(mta, runs, leased, recorder).expect("a platform");
+            crate::reader::platform::worker(sta, runs, leased, recorder).expect("a platform");
         let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
         drop(
             worker

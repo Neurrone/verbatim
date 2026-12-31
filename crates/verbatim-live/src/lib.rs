@@ -55,7 +55,7 @@ use verbatim_reader_rules::platform::{Apis, CallbackApis};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::{ById, IdRequest, InMta, Uia};
 use verbatim_win32::process::QueryHandle;
-use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_win32::threads::{MayBlock, Mta, Sta};
 use verbatim_windows_calls::api::{
     Ancestor, ClockApi, GuiThreadOf, LinkApi, Misses, MsaaObjects, ProcessApi, ProcessObjects,
     ProgramApi, Route, ThreadWindows, UiaObjects, WindowOwner, WindowsApi,
@@ -66,11 +66,11 @@ pub use system::System;
 pub use uia::{Focus, Group};
 
 /// Windows, as the readers' workers and registration thread call it, on a
-/// thread in the apartment, with a client of its own.
+/// thread in an apartment, with a client of its own.
 pub struct Live {
-    mta: Mta,
     uia: Uia,
-    /// What the thread's calls are charged to, which its gate reads.
+    /// The thread's apartment, and what its calls are charged to, which its
+    /// gate reads.
     charge: Charge,
     /// The remote programs this thread built.
     programs: program::Programs,
@@ -84,16 +84,18 @@ impl std::fmt::Debug for Live {
 }
 
 impl Live {
-    /// Windows on this thread, which `mta` says is in the apartment, with a
-    /// client of its own.
+    /// Windows on this thread, whose apartment `charge` proves, with a client
+    /// of its own.
     ///
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
-    pub fn new(mta: Mta, charge: Charge) -> windows::core::Result<Self> {
+    pub fn new(charge: Charge) -> windows::core::Result<Self> {
         Ok(Self {
-            mta,
-            uia: Uia::new()?,
+            uia: match &charge {
+                Charge::Worker(sta, _) => Uia::joined(sta),
+                Charge::Unleased(mta) => Uia::joined(mta),
+            }?,
             charge,
             programs: program::Programs::default(),
             header_programs: program::HeaderPrograms::default(),
@@ -102,18 +104,23 @@ impl Live {
 
     /// Ends it, giving back its thread's proof of the apartment.
     #[must_use]
-    pub fn end(self) -> Mta {
-        self.mta
+    pub fn end(self) -> Charge {
+        self.charge
     }
 
-    /// An element this thread received outside a call, in the apartment: an
-    /// event's sender.
+    /// An element this thread's call answered.
     fn element(&self, element: ById) -> Element {
-        Element(InMta::new(&self.mta, element))
+        Element(match &self.charge {
+            Charge::Worker(sta, _) => InMta::new(sta, element),
+            Charge::Unleased(mta) => InMta::new(mta, element),
+        })
     }
 
-    fn opened<'a>(&'a self, element: &'a Element) -> &'a ById {
-        element.0.get(&self.mta)
+    fn opened<'a>(&self, element: &'a Element) -> &'a ById {
+        match &self.charge {
+            Charge::Worker(sta, _) => element.0.get(sta),
+            Charge::Unleased(mta) => element.0.get(mta),
+        }
     }
 }
 
@@ -155,6 +162,10 @@ impl CallbackCalls {
         Self { mta }
     }
 
+    fn opened<'a>(&self, element: &'a Element) -> &'a ById {
+        element.0.get(&self.mta)
+    }
+
     /// Ends it, giving back its thread's proof of the apartment.
     #[must_use]
     pub fn end(self) -> Mta {
@@ -163,8 +174,8 @@ impl CallbackCalls {
 }
 
 /// A UI Automation element, which crosses between the threads of the
-/// apartment. One on its way to a worker or the registration thread is an
-/// `UnopenedElement`, which only a thread where blocking is allowed opens,
+/// apartment. One on its way to a worker, or to its release on the
+/// registration thread, is an `UnopenedElement`, which only a thread where blocking is allowed opens,
 /// with its `MayBlock`, since the element's last release can wait on its
 /// application. A reader's main or hook thread, or a callback thread, has
 /// none, so it cannot open one.
@@ -372,13 +383,26 @@ impl ClockApi for CallbackCalls {
 }
 
 /// What a thread's counted calls are charged to, which its gate asks
-/// before each.
+/// before each, with the proof of the apartment such a thread is in.
 #[derive(Debug)]
 pub enum Charge {
-    /// A worker's lease: its calls are made while the root holds it.
-    Worker(Leased),
-    /// A thread whose calls are always made: the registration thread's.
-    Unleased,
+    /// A worker's lease: its calls are made while the root holds it. A
+    /// worker is in a single-threaded apartment of its own
+    /// (`reader::worker`).
+    Worker(Sta, Leased),
+    /// A thread whose calls are always made, in the multithreaded
+    /// apartment: the registration thread's.
+    Unleased(Mta),
+}
+
+impl Charge {
+    /// Has the thread leave its apartment, once it holds no COM object.
+    pub fn leave(self) {
+        match self {
+            Self::Worker(sta, _) => sta.leave(),
+            Self::Unleased(mta) => mta.leave(),
+        }
+    }
 }
 
 /// The root's hold on a worker: while the root keeps it, the worker's calls
@@ -406,8 +430,8 @@ pub struct Leased(std::sync::Weak<()>);
 impl LinkApi for Live {
     fn abandoned(&mut self) -> Result<bool, Infallible> {
         Ok(match &self.charge {
-            Charge::Worker(Leased(lease)) => lease.strong_count() == 0,
-            Charge::Unleased => false,
+            Charge::Worker(_, Leased(lease)) => lease.strong_count() == 0,
+            Charge::Unleased(_) => false,
         })
     }
 }

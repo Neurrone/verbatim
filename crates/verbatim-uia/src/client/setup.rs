@@ -97,7 +97,7 @@ fn first_client() -> windows::core::Result<()> {
     unsafe { client.CreateCacheRequest() }.map(drop)
 }
 
-/// Creates a UIA client on this thread, in the multithreaded apartment,
+/// Creates a UIA client on this thread, which has joined an apartment,
 /// once UIA's first-time setup has finished ([`ensure_ready`]), which set
 /// the process's timeouts ([`UIA_CONNECTION_TIMEOUT`], [`UIA_TRANSACTION_TIMEOUT`]),
 /// with its proxies told not to
@@ -112,7 +112,6 @@ fn first_client() -> windows::core::Result<()> {
 /// fails.
 pub(crate) fn create_client() -> windows::core::Result<IUIAutomation> {
     ensure_ready()?;
-    init_mta()?;
     // SAFETY: CUIAutomation8 is a registered in-process COM server; the
     // requested interface matches the class. CUIAutomation8 rather than
     // the older CUIAutomation coclass because only the former's objects

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::objects::FollowGroup;
+use verbatim_model::objects::{ElementKey, FollowGroup};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{Batch, Done, Op, PointOf, StepOutcome, StepPlace};
@@ -15,7 +15,6 @@ use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::event::Programs;
 pub use crate::node::AnswerPrograms;
-use crate::platform::UnopenedElement;
 
 /// What a later step may name of a step.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
@@ -26,30 +25,26 @@ pub(crate) struct Found {
     pub(crate) holds: bool,
 }
 
-/// An element an outpost follows, with its nearest window as the worker
+/// An element an outpost follows, by its key, since the registration thread
+/// finds the element itself ([`crate::registration::Registrar::follow`]),
+/// with its nearest window as the worker
 /// read it when it opened the follow. A follow hears only its element's own
 /// events (`TreeScope_Element`), so its callbacks judge each by this window
 /// and make no call into the application to find it.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
-#[serde(bound(
-    serialize = "E: serde::Serialize",
-    deserialize = "E: crate::saved::Element"
-))]
-pub struct FollowedElement<E> {
-    /// The element.
-    #[serde(with = "crate::saved::unopened")]
-    pub element: UnopenedElement<E>,
+pub struct FollowedElement {
+    /// The element's key.
+    pub key: ElementKey,
     /// Its nearest window.
     pub window: WindowHandle,
 }
 
 /// What a follow found to register on.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
-#[serde(bound(deserialize = "E: crate::saved::Element"))]
-pub struct Opened<E> {
-    /// The elements to register on, none for one whose events another
-    /// reader hears.
-    pub elements: Vec<FollowedElement<E>>,
+pub struct Opened {
+    /// The elements to register on, the focus and then the parent followed
+    /// with it, none for one whose events another reader hears.
+    pub elements: Vec<FollowedElement>,
     /// Its group.
     pub group: FollowGroup,
 }

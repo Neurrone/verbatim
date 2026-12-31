@@ -284,7 +284,7 @@ impl<E: Debug> Shown<E> for FromOutpost {
         }
     }
 
-    fn asked(asks: &OutpostAsks<E>) -> Did<Self> {
+    fn asked(asks: &OutpostAsks) -> Did<Self> {
         match asks {
             OutpostAsks::Register(following) => Did::Registers(following.number.0.get()),
             OutpostAsks::Unregister(number) => Did::Unregisters(number.0.get()),

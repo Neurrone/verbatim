@@ -1,19 +1,29 @@
-//! A COM object of the multithreaded apartment carried between the threads
-//! in it ([`InMta`]), made and opened with the proof that a thread is in it
-//! (`verbatim_win32::threads::Mta`).
+//! A COM object carried between the threads of the multithreaded apartment
+//! ([`InMta`]), made and opened with the proof that a thread is in it
+//! (`verbatim_win32::threads::Mta`), or, for UI Automation's elements alone,
+//! in a single-threaded apartment of its own (`verbatim_win32::threads::Sta`),
+//! as a reader's worker is.
 //!
 //! A proxy made in the multithreaded apartment may be called from any
 //! thread in that apartment, with no marshalling: that is what the
-//! apartment is. An `IUIAutomationElement` UI Automation gives a thread in
-//! it is such an object, so the reader's root, its workers and UI
-//! Automation's own callback threads, which are all in it, may pass one
-//! between them as it is, where an agile reference would cost a call into
-//! the global interface table to make and another to resolve.
+//! apartment is. An `IUIAutomationElement` is besides agile, called as it is
+//! from any apartment, so a worker reads one a callback thread heard and
+//! gives back one it made, where an agile reference would cost a call into
+//! the global interface table to make and another to resolve. Another object
+//! is called only from the apartment it was made in, and an `Sta` opens none.
+//!
+//! One kind of element answers its maker alone: one that UI Automation's MSAA
+//! proxy serves in this process, such as a title bar's button, made on a
+//! single-threaded apartment's thread. UI Automation itself carries each call
+//! on it to that thread, so a call from another waits until the maker looks
+//! at its messages, and fails once the maker has ended. That is sound, yet no
+//! answer to wait for: nothing registers for events on an element a worker
+//! made (`verbatim_reader_rules::registration`).
 //!
 //! What this rests on: the apartment lives while any thread is in it, and
 //! UI Automation's first-time setup holds it for the process
 //! (`CoIncrementMTAUsage`, the client's `Setup::Done`), so an object made in
-//! it stays callable from every thread that holds an [`Mta`]: every UI
+//! it stays callable from every thread that holds an `Mta`: every UI
 //! Automation object comes from a client, and making one does the setup
 //! first. The hold is never given back, so the apartment lasts as long as
 //! the process.
@@ -22,14 +32,12 @@ use std::mem::ManuallyDrop;
 
 #[cfg(debug_assertions)]
 use verbatim_log::{self as log, Category};
-use verbatim_win32::threads::Mta;
 
 /// A COM object of the multithreaded apartment, which may cross to another
-/// thread in it. It is made and opened only with an [`Mta`], so no thread
-/// outside the apartment calls it. A clone is an `AddRef`, which COM's
+/// thread in it. It is made and opened only with the proof of an apartment
+/// that may call it ([`Opens`]). A clone is an `AddRef`, which COM's
 /// proxy answers in this process, and a drop a `Release`, made on whichever
-/// thread drops it: the reader's threads that hold one are all in the
-/// apartment.
+/// thread drops it.
 ///
 /// A drop of an application's object on a thread that must stay responsive
 /// (`verbatim_win32::calls::forbid_com`), a reader's main or hook thread,
@@ -53,7 +61,44 @@ pub trait Apartment: sealed::Sealed {}
 
 impl<T: sealed::Sealed> Apartment for T {}
 
+/// A thread's proof of its apartment by which it makes and opens an
+/// [`InMta`] of `T`: an `Mta` any, an `Sta` only UI Automation's
+/// elements, which alone are called from both kinds of apartment (the
+/// module comment):
+///
+/// ```
+/// use verbatim_uia::InMta;
+/// use verbatim_win32::threads::Sta;
+///
+/// fn on_a_worker(sta: &Sta, heard: &InMta<verbatim_uia::ById>) {
+///     let _ = heard.get(sta);
+/// }
+/// ```
+///
+/// Another object is not a worker's to open:
+///
+/// ```compile_fail,E0277
+/// use verbatim_uia::InMta;
+/// use verbatim_win32::threads::Sta;
+///
+/// fn on_a_worker(sta: &Sta, heard: &InMta<windows::core::IUnknown>) {
+///     let _ = heard.get(sta);
+/// }
+/// ```
+pub trait Opens<T: Apartment>: sealed::Opens<T> {}
+
+impl<T: Apartment, By: sealed::Opens<T>> Opens<T> for By {}
+
 mod sealed {
+    use verbatim_win32::threads::{Mta, Sta};
+    use windows::Win32::UI::Accessibility::IUIAutomationElement;
+
+    pub trait Opens<T> {}
+
+    impl<T: super::Apartment> Opens<T> for Mta {}
+    impl Opens<crate::ById> for Sta {}
+    impl Opens<IUIAutomationElement> for Sta {}
+
     pub trait Sealed {}
 
     // Any interface, an application's proxy among them.
@@ -65,27 +110,29 @@ mod sealed {
 // SAFETY: an object made in the multithreaded apartment may be called from
 // any thread in it (the module comment), and a COM interface's reference
 // count is thread-safe: `InMta` holds only such an object or a wrapper of
-// one with thread-safe values (`Apartment`), is made only on a thread in
-// the apartment (`InMta::new` takes its `Mta`), and opened only on one
-// (`InMta::get` takes its `Mta`), and the apartment outlives every value by
-// the setup's hold.
+// one with thread-safe values (`Apartment`), is made and opened only on a
+// thread in the apartment (`Opens` for `Mta`), and the apartment outlives
+// every value by the setup's hold. The exception is UI Automation's element,
+// which a thread of a single-threaded apartment may make and open too
+// (`Opens` for `Sta`): it is agile, so any apartment may call it, and one
+// bound to its maker's thread is carried there by UI Automation or fails.
 unsafe impl<T: Apartment> Send for InMta<T> {}
 
 impl<T: Apartment> InMta<T> {
-    /// `object`, made on this thread, in the apartment.
-    pub const fn new(_: &Mta, object: T) -> Self {
+    /// `object`, made on this thread.
+    pub fn new(_: &impl Opens<T>, object: T) -> Self {
         Self {
             object: ManuallyDrop::new(object),
         }
     }
 
-    /// The object, to call on this thread, in the apartment.
-    pub fn get(&self, _: &Mta) -> &T {
+    /// The object, to call on this thread.
+    pub fn get(&self, _: &impl Opens<T>) -> &T {
         &self.object
     }
 
-    /// The object, to keep on this thread, in the apartment.
-    pub fn into_inner(self, _: &Mta) -> T {
+    /// The object, to keep on this thread.
+    pub fn into_inner(self, _: &impl Opens<T>) -> T {
         let mut this = ManuallyDrop::new(self);
         // SAFETY: `this` is never dropped, so the object is taken once.
         unsafe { ManuallyDrop::take(&mut this.object) }
@@ -124,7 +171,8 @@ fn released_on_a_responsive_thread() -> ! {
 mod tests {
     use windows::Win32::UI::Accessibility::IUIAutomationElement;
 
-    use super::{InMta, Mta};
+    use super::InMta;
+    use verbatim_win32::threads::Mta;
 
     /// An element made on one thread of the apartment is read on another,
     /// as a worker reads an element a callback thread heard.

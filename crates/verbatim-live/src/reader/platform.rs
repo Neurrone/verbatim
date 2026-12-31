@@ -5,7 +5,7 @@
 use crate::{Charge, Leased, Live};
 use verbatim_reader_rules::platform::{Platform, Runs};
 use verbatim_recording::recorder::Recorder;
-use verbatim_win32::threads::Mta;
+use verbatim_win32::threads::Sta;
 use verbatim_windows_calls::api::{Held, Recorded};
 
 /// A UI Automation element as a reader holds it: the live element with its
@@ -21,8 +21,8 @@ pub type WinApis = Recorded<Live>;
 /// The calls a reader makes on Windows, each recorded.
 pub type WinPlatform = Platform<WinApis>;
 
-/// A worker's platform on this thread, which `mta` says is in the
-/// apartment, with a client of its own, running its steps as `runs` says,
+/// A worker's platform on this thread, which `sta` says is in an apartment
+/// of its own, with a client of its own, running its steps as `runs` says,
 /// its counted calls made while `leased`'s lease is held, each recorded to
 /// `recorder`. The thread's outgoing COM calls may be cancelled from
 /// another thread from here on (`crate::reader::worker::cancel`).
@@ -32,25 +32,25 @@ pub type WinPlatform = Platform<WinApis>;
 /// The COM error when cancellation cannot be enabled or the client cannot
 /// be made.
 pub fn worker(
-    mta: Mta,
+    sta: Sta,
     runs: Runs,
     leased: Leased,
     recorder: &'static Recorder,
 ) -> windows::core::Result<WinPlatform> {
     verbatim_win32::cancel::enable_call_cancellation()?;
-    let live = Live::new(mta, Charge::Worker(leased))?;
+    let live = Live::new(Charge::Worker(sta, leased))?;
     Ok(Platform::new(Recorded::new(live, recorder), runs))
 }
 
 /// Ends a platform, giving back its thread's proof of the apartment.
 #[must_use]
-pub fn end(platform: WinPlatform) -> Mta {
+pub fn end(platform: WinPlatform) -> Charge {
     platform.end().into_api().end()
 }
 
 /// Ends an API, giving back its thread's proof of the apartment.
 #[must_use]
-pub fn end_api(api: WinApis) -> Mta {
+pub fn end_api(api: WinApis) -> Charge {
     api.into_api().end()
 }
 #[cfg(test)]

@@ -52,7 +52,15 @@ pub const NODE_WINDOW: u64 = 31;
 
 /// The runtime id of the element every event here names.
 pub fn runtime_id() -> ElementKey {
-    verbatim_protocol::peer::fixtures::element_key(&[42, 31])
+    key(DOCUMENT)
+}
+
+/// The last part of the runtime id of the element every event here names.
+pub const DOCUMENT: i32 = 31;
+
+/// The key of the element whose runtime id ends in `id`.
+pub fn key(id: i32) -> ElementKey {
+    verbatim_protocol::peer::fixtures::element_key(&[42, id])
 }
 
 /// Object `number` that worker `worker` read.
@@ -459,10 +467,10 @@ impl Served {
     }
 
     /// Takes the next job, the opening of follow `number`, and answers it:
-    /// the elements it found, each by its name and nearest window, or why
+    /// the elements it found, each by its id and nearest window, or why
     /// it found nothing.
     #[track_caller]
-    pub fn open(&mut self, number: u64, opened: Result<Vec<(&'static str, u64)>, Unanswered>) {
+    pub fn open(&mut self, number: u64, opened: Result<Vec<(i32, u64)>, Unanswered>) {
         let Taken { worker, job, .. } = self.job();
         let outcome = Self::opened(job, number, opened);
         self.complete(worker, outcome);
@@ -473,15 +481,15 @@ impl Served {
     pub fn opened(
         job: Job<Element, FromOutpost>,
         number: u64,
-        opened: Result<Vec<(&'static str, u64)>, Unanswered>,
+        opened: Result<Vec<(i32, u64)>, Unanswered>,
     ) -> Outcome<Element, FromOutpost> {
         let Job::Own(OutpostJob::Open(opening)) = job else {
             panic!("not an opening: {job:?}");
         };
         assert_eq!(opening.number, request(number));
         let opened = opened.map(|elements| {
-            let elements = elements.into_iter().map(|(name, window)| FollowedElement {
-                element: unopened(name),
+            let elements = elements.into_iter().map(|(id, window)| FollowedElement {
+                key: key(id),
                 window: WindowHandle::try_from(window).expect("a window"),
             });
             Opened {
@@ -513,9 +521,9 @@ impl Served {
     }
 
     /// Takes the registration of follow `number` the outpost asked for: each
-    /// element, by its name, with its nearest window and group.
+    /// element, by its key, with its nearest window and group.
     #[track_caller]
-    pub fn registration(&mut self, number: u64) -> Vec<(&'static str, WindowHandle, FollowGroup)> {
+    pub fn registration(&mut self, number: u64) -> Vec<(ElementKey, WindowHandle, FollowGroup)> {
         self.asks -= 1;
         let asked = self.desk.asked();
         let OutpostAsks::Register(following) = asked else {
@@ -523,14 +531,10 @@ impl Served {
         };
         assert_eq!(following.number, request(number));
         let group = following.group;
-        unstrayed(|| {
-            let elements = following.elements.into_iter();
-            let opened =
-                elements.map(|followed| (followed.element.open(&MayBlock), followed.window));
-            opened
-                .map(|(element, window)| (element.name, window, group))
-                .collect()
-        })
+        let elements = following.elements.into_iter();
+        elements
+            .map(|followed| (followed.key, followed.window, group))
+            .collect()
     }
 
     /// The registration thread answers the registration of follow `number`.
@@ -601,7 +605,7 @@ impl Served {
     pub fn followed(&mut self, number: u64, node: &ReaderRef<UiaNode>) {
         self.follow(number, node);
         assert_eq!(self.did(), [gave(READING, Given::Open(number))]);
-        self.open(number, Ok(vec![("document", NODE_WINDOW)]));
+        self.open(number, Ok(vec![(DOCUMENT, NODE_WINDOW)]));
         assert_eq!(self.did(), [Did::Registers(number)]);
         self.register(number);
         assert_eq!(self.did(), []);

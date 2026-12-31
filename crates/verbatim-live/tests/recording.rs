@@ -12,7 +12,7 @@ use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_reader_rules::platform::{ReadsBy, Runs, Windows as _};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
-use verbatim_win32::threads::Mta;
+use verbatim_win32::threads::Sta;
 use verbatim_windows_calls::api::program::{Shape, Shapes};
 
 /// A window handle no window has: Windows' handles are even.
@@ -29,10 +29,10 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     .expect("the test's recorder");
     let recorder = memory.recorder;
     std::thread::spawn(move || {
-        let mta = Mta::join().expect("the apartment");
+        let sta = Sta::join().expect("the apartment");
         let (lease, leased) = verbatim_live::Lease::new();
         let mut platform =
-            worker(mta, Runs::Outpost(ReadsBy::Programs), leased, recorder).expect("a client");
+            worker(sta, Runs::Outpost(ReadsBy::Programs), leased, recorder).expect("a client");
         let desktop = platform
             .desktop()
             .expect("a live read misses nothing")

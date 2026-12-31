@@ -11,7 +11,7 @@ use verbatim_reader_rules::platform::{Abandoned, ReadsBy, Runs};
 use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::worker::Worker;
 use verbatim_uia_rops::counting;
-use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_win32::threads::{MayBlock, Sta};
 
 use super::{Job, Outcome};
 
@@ -50,11 +50,11 @@ impl OnWorker {
     pub fn start(recorder: &'static verbatim_recording::recorder::Recorder) -> Self {
         let (jobs, received) = mpsc::channel::<Given>();
         let thread = MayBlock::spawn("verbatim-matrix-worker", move |may_block| {
-            let mta = Mta::join().expect("the thread joins the apartment");
+            let sta = Sta::join().expect("the thread joins the apartment");
             // Held for the thread's life, so its calls are always made.
             let (_lease, leased) = Lease::new();
             let platform =
-                worker(mta, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a platform");
+                worker(sta, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a platform");
             let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
             while let Ok(given) = received.recv() {
                 match given {

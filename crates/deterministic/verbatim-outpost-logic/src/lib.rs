@@ -402,17 +402,13 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
 
     /// Registers a follow on what the worker found, or ends it with why it
     /// found nothing.
-    fn opened(&mut self, opened: OpenedFollow<E>, worked: Worked) {
+    fn opened(&mut self, opened: OpenedFollow, worked: Worked) {
         let OpenedFollow {
             number,
             trace,
             opened,
         } = opened;
         let Some(Request::Following(_, follow)) = self.requests.get_mut(&number) else {
-            if let Ok(Opened { elements, .. }) = opened {
-                let elements = elements.into_iter().map(|followed| followed.element);
-                self.reader.crew.release(self.reading, elements.collect());
-            }
             return;
         };
         match opened {

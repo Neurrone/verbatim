@@ -31,7 +31,7 @@ use verbatim_reader_rules::shell::Item;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Origin};
 use verbatim_recording::memory::Memory;
-use verbatim_win32::threads::Mta;
+use verbatim_win32::threads::Sta;
 
 /// A recorder of an outpost's log, in memory, kept for the test binary's
 /// life, so that the test's threads read it.
@@ -78,7 +78,7 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
     let recorder = memory.recorder;
     let number = verbatim_protocol::peer::fixtures::request(1);
     let (root, answered, strayed) = std::thread::spawn(move || {
-        let mta = Mta::join().expect("the apartment");
+        let sta = Sta::join().expect("the apartment");
         let hearing = Hearing::<FollowHeard<Element>>::new(
             Arc::new(|_| {}),
             verbatim_protocol::peer::fixtures::TRACE.origin(),
@@ -100,7 +100,7 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             .expect("the registration thread");
         let (lease, leased) = verbatim_live::Lease::new();
         let mut platform = worker(
-            Mta::join().expect("the apartment"),
+            Sta::join().expect("the apartment"),
             Runs::Outpost(ReadsBy::Calls),
             leased,
             recorder,
@@ -110,18 +110,20 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             .desktop()
             .expect("a live read misses nothing")
             .expect("the desktop's window");
-        let element = platform
+        let focused = platform
             .connecting()
             .expect("an outpost\'s")
-            .window_element(desktop, &[])
-            .expect("the desktop's element");
+            .focused(&[])
+            .expect("the focused element");
+        let key = platform.runtime_id(&focused).expect("its runtime id");
+        drop(focused);
         let root = lines(memory).last().expect("the element's answer").th;
         let by = Carrier::<carrier::Start>::of(recorder);
         registering.ask(
             Asked::register(Following {
                 number,
                 elements: vec![FollowedElement {
-                    element: UnopenedElement::of::<WinApis>(element),
+                    key,
                     window: desktop,
                 }],
                 group: FollowGroup::Base,
@@ -150,7 +152,7 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
         end(platform).leave();
         drop(lease);
         drop(hearing);
-        mta.leave();
+        sta.leave();
         (root, answered, strayed)
     })
     .join()

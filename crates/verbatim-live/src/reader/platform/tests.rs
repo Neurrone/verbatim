@@ -6,7 +6,7 @@ use verbatim_reader_rules::answers::{Api, failure, new_value};
 use verbatim_reader_rules::platform::{
     Ancestor, CallError, GoneBy, ReadsBy, Runs, Value, WindowReads, Windows,
 };
-use verbatim_win32::threads::Mta;
+use verbatim_win32::threads::{Mta, Sta};
 use verbatim_windows_calls::api::Recorded;
 
 use super::{WinPlatform, end, worker};
@@ -26,10 +26,10 @@ fn desktop_client() -> MsaaIds {
 /// Runs `test` with a platform, on a thread of its own in the apartment.
 fn on_a_platform(test: impl FnOnce(&mut WinPlatform) + Send + 'static) {
     std::thread::spawn(move || {
-        let mta = Mta::join().expect("the apartment");
+        let sta = Sta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
         let mut platform = worker(
-            mta,
+            sta,
             Runs::Outpost(ReadsBy::Programs),
             leased,
             verbatim_recording::recorder::unrecorded(),
@@ -109,10 +109,10 @@ fn a_running_process_is_told_by_its_executable() {
 #[test]
 fn a_call_of_an_abandoned_worker_is_refused() {
     std::thread::spawn(|| {
-        let mta = Mta::join().expect("the apartment");
+        let sta = Sta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
         let mut platform = worker(
-            mta,
+            sta,
             Runs::Outpost(ReadsBy::Calls),
             leased,
             verbatim_recording::recorder::unrecorded(),
@@ -370,7 +370,7 @@ fn an_abandoned_worker_refuses_no_other_workers_call() {
         let new = || {
             let (lease, leased) = Lease::new();
             let platform = worker(
-                Mta::join().expect("the apartment"),
+                Sta::join().expect("the apartment"),
                 Runs::Outpost(ReadsBy::Calls),
                 leased,
                 verbatim_recording::recorder::unrecorded(),

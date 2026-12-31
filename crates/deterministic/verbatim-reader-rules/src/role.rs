@@ -107,10 +107,10 @@ pub enum ListenerAnswer {
 
 /// What only an outpost asks of its process.
 #[derive(Debug)]
-pub enum OutpostAsks<E> {
+pub enum OutpostAsks {
     /// Have the registration thread register for a follow's events, after
     /// everything asked of it before, and answer once it has.
-    Register(Following<E>),
+    Register(Following),
     /// Have the registration thread remove a follow's registration, after
     /// everything asked of it before, with no answer.
     Unregister(RequestNumber),
@@ -179,8 +179,8 @@ impl<E: Debug> Role<E> for FromListener {
 
 impl<E: Debug> Role<E> for FromOutpost {
     type Job = OutpostJob;
-    type Done = OpenedFollow<E>;
-    type Asks = OutpostAsks<E>;
+    type Done = OpenedFollow;
+    type Asks = OutpostAsks;
     type Answer = FollowRegistered;
 
     fn request(job: &Self::Job) -> Option<RequestNumber> {
@@ -234,11 +234,6 @@ impl<E: Debug> Role<E> for FromOutpost {
         }
     }
 
-    fn let_go(opened: Self::Done, may_block: &impl Opens<E>) {
-        if let Ok(opened) = opened.opened {
-            for followed in opened.elements {
-                drop(followed.element.open(may_block));
-            }
-        }
-    }
+    /// It gave keys alone.
+    fn let_go(_: Self::Done, _: &impl Opens<E>) {}
 }

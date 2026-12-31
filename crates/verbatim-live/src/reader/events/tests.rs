@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use verbatim_model::objects::{ElementKey, RuntimeId};
 use verbatim_reader_rules::event::Listened;
 use verbatim_reader_rules::platform::UnopenedElement;
 use verbatim_reader_rules::run::FollowedElement;
@@ -21,7 +22,7 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::{Carrier, carrier, unrecorded};
 use verbatim_rule_types::ListenerRules;
 use verbatim_test_log::{Line, logged};
-use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_win32::threads::{MayBlock, Mta, Sta};
 
 use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE};
 
@@ -48,7 +49,7 @@ fn traces(lines: &[Line]) -> Vec<Option<TraceId>> {
 fn a_dropped_events_line_shows_the_events_trace() {
     let lines = MayBlock::spawn("calling back".to_owned(), |_| {
         let mta = Mta::join().expect("the apartment");
-        let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
+        let live = crate::Live::new(crate::Charge::Unleased(mta)).expect("a client");
         let mut api = Recorded::new(live, unrecorded());
         let cache = api.cache_request(&Vec::new()).unwrap().unwrap();
         let sender = api.root_element(&cache).unwrap().expect("the root");
@@ -171,17 +172,18 @@ fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
 fn a_registrations_lines_show_the_trace_that_asked() {
     let lines = MayBlock::spawn("registering".to_owned(), |may_block| {
         let mta = Mta::join().expect("the apartment");
-        let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
+        let live = crate::Live::new(crate::Charge::Unleased(mta)).expect("a client");
         let mut api = Recorded::new(live, unrecorded());
         let cache = api.cache_request(&Vec::new()).unwrap().unwrap();
-        let root = api.root_element(&cache).unwrap();
-        let element = root.expect("the desktop's root");
-        drop(cache);
+        let focused = api.focused(&cache).unwrap().expect("the focused element");
+        let key = api.runtime_id(&focused).unwrap().expect("its runtime id");
+        let key = ElementKey::of(RuntimeId(key)).expect("a key");
+        drop((cache, focused));
         let Ok(window) = WindowsApi::desktop(&mut System);
         let following = Following {
             number: request(1),
             elements: vec![FollowedElement {
-                element: UnopenedElement::of::<WinApis>(element),
+                key,
                 window: window.expect("the desktop window"),
             }],
             group: FollowGroup::Base,
@@ -245,7 +247,7 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             .count()
     };
     let (answered, released, fault) = std::thread::spawn(move || {
-        let mta = Mta::join().expect("the apartment");
+        let sta = Sta::join().expect("the apartment");
         let hearing = Hearing::<FollowHeard<Element>>::new(
             std::sync::Arc::new(|_| {}),
             TRACE.origin(),
@@ -296,7 +298,7 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             &by,
         );
         let (lease, leased) = crate::Lease::new();
-        let joined = Mta::join().expect("the apartment");
+        let joined = Sta::join().expect("the apartment");
         let mut platform =
             worker(joined, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a client");
         let desktop = platform
@@ -318,7 +320,7 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
         end(platform).leave();
         drop(lease);
         drop(hearing);
-        mta.leave();
+        sta.leave();
         (answers.try_recv().ok(), released, fault)
     })
     .join()
@@ -389,7 +391,7 @@ const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
 fn an_element_released_on_a_refusing_thread_ends_the_process() {
     if std::env::var_os(RELEASING).is_some() {
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
-        let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
+        let live = crate::Live::new(crate::Charge::Unleased(mta)).expect("a client");
         let mut api = Recorded::new(live, verbatim_recording::recorder::unrecorded());
         let request = api.cache_request(&Vec::new()).unwrap().unwrap();
         let first = api

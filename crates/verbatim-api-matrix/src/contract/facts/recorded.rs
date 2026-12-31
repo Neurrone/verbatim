@@ -19,7 +19,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_scenario_replay::judge::Judge;
 use verbatim_scenario_replay::recording::Process;
 use verbatim_scenario_replay::world::{Turns, World};
-use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_win32::threads::{MayBlock, Sta};
 use verbatim_windows_calls::api::Replayed;
 
 use crate::common::{MockApp, batch, element, path, run_of, window};
@@ -67,9 +67,9 @@ fn a_recorded_read_is_taken_back_with_its_elements() {
     .expect("a memory recorder");
     let recorder = memory.recorder;
     let live = MayBlock::spawn("recorded".to_owned(), move |may_block| {
-        let mta = Mta::join().expect("the apartment");
+        let sta = Sta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
-        let platform = platform::worker(mta, RUNS, leased, recorder).expect("a platform");
+        let platform = platform::worker(sta, RUNS, leased, recorder).expect("a platform");
         let mut worker = Worker::new(WORKER, platform, may_block.clone());
         let read = read(&mut worker, asked);
         platform::end(worker.end()).leave();

@@ -117,7 +117,6 @@ pub trait Registers<E: Debug>: Hears<E> + sealed::Sealed {
     fn register<A: Apis<Element = E> + UiaEventApi + Witnessed>(
         registrar: &mut Registrar<A>,
         api: &mut A,
-        may_block: &A::MayBlock,
         registration: Self::Registration,
         sink: impl FnMut(Self::Of, EventKind) -> A::Sink,
     ) -> Self::Answer;
@@ -144,7 +143,6 @@ impl<E: Debug> Registers<E> for FromListener {
     fn register<A: Apis<Element = E> + UiaEventApi + Witnessed>(
         registrar: &mut Registrar<A>,
         api: &mut A,
-        _: &A::MayBlock,
         (): (),
         mut sink: impl FnMut(Desktop, EventKind) -> A::Sink,
     ) -> ListenerAnswer {
@@ -153,29 +151,28 @@ impl<E: Debug> Registers<E> for FromListener {
 }
 
 impl<E: Debug> Registers<E> for FromOutpost {
-    type Registration = Following<E>;
+    type Registration = Following;
     type Of = Follow;
     type Refuses = Infallible;
 
-    fn to_ask(asks: OutpostAsks<E>) -> AskedOf<E, Self> {
+    fn to_ask(asks: OutpostAsks) -> AskedOf<E, Self> {
         AskedOf::Registration(match asks {
             OutpostAsks::Register(following) => Asked::register(following),
             OutpostAsks::Unregister(number) => Asked::unregister(number),
         })
     }
 
-    fn asked_for(following: &Following<E>) -> Option<TraceId> {
+    fn asked_for(following: &Following) -> Option<TraceId> {
         Some(following.trace)
     }
 
     fn register<A: Apis<Element = E> + UiaEventApi + Witnessed>(
         registrar: &mut Registrar<A>,
         api: &mut A,
-        may_block: &A::MayBlock,
-        following: Following<E>,
+        following: Following,
         sink: impl FnMut(Follow, EventKind) -> A::Sink,
     ) -> FollowRegistered {
-        registrar.follow(api, may_block, following, sink)
+        registrar.follow(api, following, sink)
     }
 }
 
@@ -237,7 +234,7 @@ impl<A: Apis + UiaEventApi + Witnessed> Serving<A> {
         let made = catch.catch(|| match asked {
             Ask::Register(registration) => {
                 log::under(SpanKind::Job, S::asked_for(&registration), || {
-                    Some(S::register(registrar, api, may_block, registration, sink))
+                    Some(S::register(registrar, api, registration, sink))
                 })
             }
             Ask::Unregister(number) => {

@@ -278,6 +278,9 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         verbatim_protocol::peer::fixtures::TRACE,
         crate::node::AnswerPrograms::default(),
     );
+    let key = verbatim_protocol::peer::fixtures::element_key(&[42, 7]);
+    let script = reader.script();
+    script.runtime_id(el("save"), Ok::<_, CallError>(key.clone()));
     // The crew runs an opening as the outpost's own job.
     let job = Job::<_, FromOutpost>::Own(OutpostJob::Open(opening));
     let Outcome::Own(opened) = reader.worker.run(job, Names::new()) else {
@@ -289,9 +292,8 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         verbatim_protocol::peer::fixtures::request(20)
     );
     let opened_save = format!(
-        "Ok(Opened {{ elements: [FollowedElement {{ element: UnopenedElement({:?}), \
-         window: WindowHandle(34) }}], group: Base }})",
-        el("save")
+        "Ok(Opened {{ elements: [FollowedElement {{ key: {key:?}, \
+         window: WindowHandle(34) }}], group: Base }})"
     );
     assert_eq!(format!("{:?}", opened.opened), opened_save);
 }

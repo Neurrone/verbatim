@@ -61,6 +61,21 @@ impl Uia {
     /// fails.
     pub fn new() -> windows::core::Result<Self> {
         Ok(Self {
+            client: {
+                crate::init_mta()?;
+                create_client()?
+            },
+        })
+    }
+
+    /// A client for this thread, whose apartment `_by` proves, which it does
+    /// not change. Otherwise as [`Uia::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the COM error if client creation fails.
+    pub fn joined(_by: &impl crate::Opens<IUIAutomationElement>) -> windows::core::Result<Self> {
+        Ok(Self {
             client: create_client()?,
         })
     }

@@ -5,15 +5,14 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
-use verbatim_live::reader::platform::{end, worker};
-use verbatim_live::reader::worker::Lease;
+use verbatim_live::reader::platform::end;
 use verbatim_live::{CallbackCalls, Charge, Live};
 use verbatim_model::objects::ElementKey;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{EventKind, UiaEvent};
 use verbatim_reader_rules::event::Said;
-use verbatim_reader_rules::platform::{Access, Call, Runs, Value, cached};
+use verbatim_reader_rules::platform::{Access, Call, Platform, Runs, Value, cached};
 use verbatim_reader_rules::registration::FollowHeard;
 use verbatim_reader_rules::role::FollowRegistered;
 use verbatim_reader_rules::values::uia;
@@ -118,20 +117,19 @@ fn the_senders_runtime_id_is_read_with_no_call() {
             Access::AbsentIfLacking,
         )
         .or_fail();
-        let (lease, leased) = Lease::new();
         let mta = calls.into_api().end();
-        let mut platform = worker(mta, Runs::Listener, leased, unrecorded()).expect("a platform");
+        let live = Live::new(Charge::Unleased(mta)).expect("a client");
+        let mut platform = Platform::new(Recorded::new(live, unrecorded()), Runs::Listener);
         let live = platform.runtime_id(&sender);
         read.send(Sender { cached, live }).expect("the test waits");
         let name = platform.current(&sender, uia::NAME, Access::AbsentIfLacking);
         control.send(name).expect("the test waits");
         end(platform).leave();
-        drop(lease);
         Ok(())
     });
     let registering = MayBlock::spawn("verbatim-matrix-registering", move |_| {
         let mta = Mta::join().expect("the thread joins the apartment");
-        let live = Live::new(mta, Charge::Unleased).expect("a client");
+        let live = Live::new(Charge::Unleased(mta)).expect("a client");
         let mut api = Recorded::new(live, unrecorded());
         let request = api.cache_request(&vec![uia::RUNTIME_ID]);
         let request = request.expect("a live call").expect("a request");

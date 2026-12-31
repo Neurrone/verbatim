@@ -152,14 +152,13 @@ impl<E: Debug, M: Role<E>> Outcome<E, M> {
 /// What a follow found to register on, or how it ended: an outpost's
 /// opening's outcome.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
-#[serde(bound(deserialize = "E: crate::saved::Element"))]
-pub struct OpenedFollow<E> {
+pub struct OpenedFollow {
     /// The follow's request.
     pub number: RequestNumber,
     /// The trace the follow was asked for.
     pub trace: TraceId,
     /// What it found.
-    pub opened: Result<Opened<E>, Unanswered>,
+    pub opened: Result<Opened, Unanswered>,
 }
 
 /// A worker.
@@ -318,11 +317,7 @@ impl<P: Apis> Worker<P> {
     }
 
     /// Finds what a follow registers on.
-    pub(crate) fn open(
-        &mut self,
-        opening: Opening,
-        names: &Names<P::Element>,
-    ) -> OpenedFollow<P::Element> {
+    pub(crate) fn open(&mut self, opening: Opening, names: &Names<P::Element>) -> OpenedFollow {
         self.platform.read_by(opening.reads);
         let opened = execute::open(&mut self.platform, &self.arena, names, &opening.follow);
         OpenedFollow {

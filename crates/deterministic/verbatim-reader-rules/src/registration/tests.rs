@@ -2,12 +2,12 @@
 //! answers each registration call as a test says, and keeps the calls.
 
 use crate::values::uia;
-use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::rc::Rc;
-use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::uia::numbers::event as uia_event;
+use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
@@ -22,7 +22,7 @@ use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 
 use super::{Following, Handler, Registrar, desktop_parts, follow_parts};
-use crate::platform::{CallError, ReplayMayBlock, UnopenedElement};
+use crate::platform::{CallError, GoneBy};
 use crate::run::FollowedElement;
 
 /// A source that answers every registration call made, but adds a group
@@ -31,6 +31,9 @@ use crate::run::FollowedElement;
 #[derive(Debug, Default)]
 struct Plan {
     minted: u32,
+    /// The focused element, and the parent of each element that has one.
+    focused: Cell<Option<ObjectId>>,
+    parents: BTreeMap<ObjectId, ObjectId>,
     refused: BTreeSet<ObjectId>,
     /// Elements whose group's removal it answers `E_FAIL`, and whether it
     /// answers a focus handler's removal so.
@@ -46,6 +49,11 @@ fn id(n: u32) -> ObjectId {
         thread: ThreadNo(NonZeroU32::MIN),
         n: NonZeroU32::new(n).unwrap(),
     }
+}
+
+/// The runtime id every element of `id` has here.
+fn runtime_id(id: ObjectId) -> Vec<i32> {
+    vec![42, i32::try_from(id.n.get()).unwrap()]
 }
 
 const E_FAIL: i32 = 0x8000_4005_u32.cast_signed();
@@ -92,6 +100,19 @@ impl Source for Plan {
                 (format!("cache of {}", properties.len()), self.mint())
             }
             Call::Uia(UiaCall::RootElement { .. }) => ("root".to_owned(), self.mint()),
+            Call::Uia(UiaCall::Focused { .. }) => {
+                let focused = self.focused.get().ok_or(E_FAIL);
+                return Some(Json::of(&focused).unwrap());
+            }
+            Call::Uia(UiaCall::RawViewWalker {}) => return Some(self.mint()),
+            Call::Uia(UiaCall::Walk { from, step, .. }) => {
+                assert_eq!(*step, TreeStep::Parent);
+                let parent = Ok::<_, i32>(self.parents.get(from));
+                return Some(Json::of(&parent).unwrap());
+            }
+            Call::Uia(UiaCall::RuntimeId { element }) => {
+                return Some(Json::of(&Ok::<_, i32>(runtime_id(*element))).unwrap());
+            }
             Call::Uia(UiaCall::RemoveAllEventHandlers {}) => ("remove all".to_owned(), done),
             Call::Registration(Registration::Sink {
                 asked: Asked::UiaFocus { .. },
@@ -388,10 +409,10 @@ fn a_failed_desktop_group_removes_its_focus_handler() {
     assert_eq!(calls.last().map(String::as_str), Some("remove focus o1.3"));
 }
 
-/// A follow's element, on its way to the registration thread.
-fn followed(element: ObjectId, window: isize) -> FollowedElement<ObjectId> {
+/// A follow's element, as its worker read it.
+fn followed(element: ObjectId, window: isize) -> FollowedElement {
     FollowedElement {
-        element: UnopenedElement::of::<Replayed<Plan>>(element),
+        key: verbatim_protocol::peer::fixtures::element_key(&runtime_id(element)),
         window: WindowHandle::new(window).unwrap(),
     }
 }
@@ -402,7 +423,11 @@ fn followed(element: ObjectId, window: isize) -> FollowedElement<ObjectId> {
 #[test]
 fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
     let (first, second, third) = (id(101), id(102), id(103));
-    let mut plan = Plan::default();
+    let mut plan = Plan {
+        focused: Cell::new(Some(first)),
+        parents: BTreeMap::from([(first, second), (second, third)]),
+        ..Plan::default()
+    };
     plan.refused.insert(second);
     let mut api = Replayed::new(plan);
     let mut registrar = Registrar::default();
@@ -414,7 +439,7 @@ fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
         trace: verbatim_protocol::peer::fixtures::TRACE,
     };
     let mut routed = Vec::new();
-    let registered = registrar.follow(&mut api, &ReplayMayBlock, following, |of, kind| {
+    let registered = registrar.follow(&mut api, following, |of, kind| {
         routed.push((of.1, kind));
         sink()
     });
@@ -438,6 +463,28 @@ fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
     registrar.unfollow(&mut api, number);
     registrar.unfollow(&mut api, number);
     assert_eq!(*api.source().calls.borrow(), ["remove o1.1 from o1.101"]);
+}
+
+/// A follow is registered on the element this thread finds focused, never on
+/// one that only has another key: it is answered as gone, with nothing
+/// registered.
+#[test]
+fn a_follow_of_an_element_without_the_focus_registers_nothing() {
+    let mut api = Replayed::new(Plan {
+        focused: Cell::new(Some(id(102))),
+        ..Plan::default()
+    });
+    let mut registrar = Registrar::default();
+    let following = Following {
+        number: RequestNumber(std::num::NonZeroU64::new(9).unwrap()),
+        elements: vec![followed(id(101), 5)],
+        group: FollowGroup::Base,
+        trace: verbatim_protocol::peer::fixtures::TRACE,
+    };
+    let registered = registrar.follow(&mut api, following, |_, _| sink());
+    assert_eq!(registered.made, Err(CallError::Gone(GoneBy::Check)));
+    assert_eq!(*api.source().calls.borrow(), ["cache of 0"]);
+    assert!(registrar.registrations().is_empty());
 }
 
 /// Each follow group holds the followed properties; the caret's changes in
@@ -473,6 +520,7 @@ fn desktop_and_follow(
     element: ObjectId,
 ) -> String {
     assert_eq!(registrar.desktop(api, |_| sink()), Ok(()));
+    api.source().focused.set(Some(element));
     let number = RequestNumber(std::num::NonZeroU64::new(4).unwrap());
     let following = Following {
         number,
@@ -480,7 +528,7 @@ fn desktop_and_follow(
         group: FollowGroup::Base,
         trace: verbatim_protocol::peer::fixtures::TRACE,
     };
-    let registered = registrar.follow(api, &ReplayMayBlock, following, |_, _| sink());
+    let registered = registrar.follow(api, following, |_, _| sink());
     assert_eq!(registered.made, Ok(()));
     let calls = std::mem::take(&mut *api.source().calls.borrow_mut());
     let add = calls.last().expect("the follow's group was added");

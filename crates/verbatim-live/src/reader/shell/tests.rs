@@ -790,14 +790,13 @@ impl Root<Element> for Panicking {
 #[test]
 fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panicked() {
     if std::env::var_os(PANICKING_CHILD).is_some() {
-        use verbatim_reader_rules::platform::{UnopenedElement, Windows as _};
+        use verbatim_reader_rules::platform::{Platform, UnopenedElement, Windows as _};
         verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
         let recorder = stderr_recorder();
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
-        let (lease, leased) = crate::Lease::new();
-        let mut platform =
-            crate::reader::platform::worker(mta, Runs::Outpost(ReadsBy::Calls), leased, recorder)
-                .expect("a client");
+        let live = crate::Live::new(crate::Charge::Unleased(mta)).expect("a client");
+        let api = verbatim_windows_calls::api::Recorded::new(live, recorder);
+        let mut platform = Platform::new(api, Runs::Outpost(ReadsBy::Calls));
         let desktop = platform
             .desktop()
             .expect("a live read misses nothing")
@@ -810,7 +809,6 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
         let in_flight = UnopenedElement::of::<crate::reader::platform::WinApis>(element);
         // The thread stays in the apartment, as the shell's does.
         let _in_apartment = crate::reader::platform::end(platform);
-        std::mem::forget(lease);
         let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
         // Core's ends stay open, so the reader ends by its panic alone.

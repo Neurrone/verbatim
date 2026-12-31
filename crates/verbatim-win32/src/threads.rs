@@ -1,6 +1,7 @@
 //! Proofs of what a thread is, each a value that only the thread it
 //! describes can hold: [`MayBlock`], that work that may block is allowed
-//! on it, and [`Mta`], that the thread is in COM's multithreaded apartment.
+//! on it, [`Mta`], that the thread is in COM's multithreaded apartment, and
+//! [`Sta`], that it is in a single-threaded one of its own.
 //!
 //! Each is not `Send`, since it proves something of the thread that made
 //! it, and has no public constructor but the one that makes the thread
@@ -9,7 +10,9 @@
 use std::marker::PhantomData;
 use std::thread::JoinHandle;
 
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
+};
 
 /// Proof that work that may block is allowed on this thread: a thread
 /// [`MayBlock::spawn`] started, which no one waits on to stay responsive.
@@ -93,6 +96,45 @@ impl Mta {
     }
 
     /// Leaves the apartment, balancing [`Mta::join`], once the thread holds
+    /// no COM object, so that its releases are not left to the thread's
+    /// thread-local destructors.
+    pub fn leave(self) {
+        // SAFETY: balances the successful CoInitializeEx of `join` on this
+        // thread, which `self`, made there and not `Send`, proves.
+        unsafe { CoUninitialize() };
+    }
+}
+
+/// Proof that this thread is in a single-threaded apartment of its own,
+/// which lives until the thread leaves it ([`Sta::leave`]). Not `Send`, as
+/// [`Mta`] is not.
+///
+/// COM makes the thread one hidden window, message-only, for as long. A
+/// thread that joins looks at its messages while it is idle, as
+/// [Microsoft requires](https://learn.microsoft.com/en-us/windows/win32/com/single-threaded-apartments).
+#[derive(Debug)]
+pub struct Sta {
+    /// The thread's own.
+    _thread: PhantomData<*const ()>,
+}
+
+impl Sta {
+    /// Joins this thread to a single-threaded apartment of its own.
+    ///
+    /// # Errors
+    ///
+    /// The COM error when the joining fails, as on a thread already in the
+    /// multithreaded apartment.
+    pub fn join() -> windows::core::Result<Self> {
+        // SAFETY: CoInitializeEx with no reserved pointer is always sound;
+        // the returned HRESULT is inspected rather than assumed successful.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok()?;
+        Ok(Self {
+            _thread: PhantomData,
+        })
+    }
+
+    /// Leaves the apartment, balancing [`Sta::join`], once the thread holds
     /// no COM object, so that its releases are not left to the thread's
     /// thread-local destructors.
     pub fn leave(self) {

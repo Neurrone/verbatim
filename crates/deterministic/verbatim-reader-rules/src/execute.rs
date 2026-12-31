@@ -48,9 +48,7 @@ use crate::arena::{self, Arena, Held, HeldObject, Names, Node, NotHeld, WindowNo
 use crate::event::named_programs;
 use crate::node::{Crossing, Finder, PlainNow, Reached};
 use crate::platform::Apis;
-use crate::platform::{
-    Abandoned, CallError, PlainFacts, PlainRead, Platform, UnopenedElement, Windows as _,
-};
+use crate::platform::{Abandoned, CallError, PlainFacts, PlainRead, Platform, Windows as _};
 use crate::run::{FollowedElement, Found, Of, Opened, Run};
 use verbatim_windows_calls::api::Missed;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
@@ -63,8 +61,8 @@ use crate::values::{self, Object, SaysFocus, Source, WindowSet, cache_for};
 /// window it is, which places it.
 const OWN_WINDOW: [UiaPropertyId; 1] = [values::uia::NATIVE_WINDOW];
 
-/// What a follow of `follow` finds to register on: its element, and the
-/// element followed with it, each with its nearest window. A follow names
+/// What a follow of `follow` finds to register on: its element's key, and
+/// that of the element followed with it, each with its nearest window. A follow names
 /// UI Automation elements alone; the listener hears the events of MSAA
 /// objects.
 ///
@@ -76,7 +74,7 @@ pub fn open<P: Apis>(
     arena: &Arena<P>,
     names: &Names<P::Element>,
     follow: &Follow,
-) -> Result<Opened<P::Element>, Unanswered> {
+) -> Result<Opened, Unanswered> {
     let mut elements = Vec::new();
     for followed in [Some(&follow.node), follow.extra.as_ref()]
         .into_iter()
@@ -93,19 +91,14 @@ pub fn open<P: Apis>(
         if let Reached::Node(node) = reach(&mut finder, held)?
             && let (Object::Uia(element), window) = node.into_object()
         {
-            elements.push((element, window.handle));
+            elements.push(FollowedElement {
+                key: platform.runtime_id(&element)?,
+                window: window.handle,
+            });
         }
     }
-    // Put on their way only once all are found, so that a failure drops
-    // none unopened.
-    let elements = elements
-        .into_iter()
-        .map(|(element, window)| FollowedElement {
-            element: UnopenedElement::of::<P>(element),
-            window,
-        });
     Ok(Opened {
-        elements: elements.collect(),
+        elements,
         group: follow.group,
     })
 }

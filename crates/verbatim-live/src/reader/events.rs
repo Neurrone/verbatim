@@ -241,7 +241,7 @@ where
         let recorder = hearing.recorder();
         let (ready, started) = mpsc::channel();
         verbatim_uia::Registration::run_queued(Box::new(move |_: &MayBlock| {
-            let made = Mta::join().and_then(|mta| Live::new(mta, Charge::Unleased));
+            let made = Mta::join().and_then(|mta| Live::new(Charge::Unleased(mta)));
             let _ = ready.send(made.map(|live| {
                 let serving = Serving::new(Registrar::default(), Recorded::new(live, recorder));
                 // The thread's table mints the id, one past its last, so

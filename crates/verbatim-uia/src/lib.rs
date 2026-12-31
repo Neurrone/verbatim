@@ -94,7 +94,7 @@ pub use com::{
 pub use element::{ElementExt, WalkerExt, children_in_range, elements_read};
 pub use focus::FocusCallback;
 pub use group::{FocusHandle, HandlerGroup};
-pub use mta::{Apartment, InMta};
+pub use mta::{Apartment, InMta, Opens};
 pub use probe::{UIA_RAW_PROBE_TIMEOUT_MS, raw_probe_parts};
 pub use subscribe::{
     ActiveTextPositionCallback, ElementCallback, EventCallback, NotificationCallback, Part,

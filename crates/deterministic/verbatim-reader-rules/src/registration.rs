@@ -18,9 +18,9 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::num::NonZeroU64;
 use verbatim_log::{self as log, Category};
-use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
-use verbatim_model::objects::FollowGroup;
+use verbatim_model::objects::{ElementKey, FollowGroup, RuntimeId};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::window::TellWindow;
@@ -35,7 +35,9 @@ use crate::answers::{self, Api};
 use crate::event::{
     Brought, FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, uia_heard,
 };
-use crate::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, WindowReads};
+use crate::platform::{
+    Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy, WindowReads,
+};
 use crate::role::FollowRegistered;
 use crate::run::FollowedElement;
 use crate::saved::{Saved, Unrestorable, Unsaved};
@@ -43,12 +45,12 @@ use crate::saved::{Saved, Unrestorable, Unsaved};
 /// An outpost's follow to register: the events of each element, judged by
 /// its nearest window, for a group, under the follow's number.
 #[derive(Debug, serde::Serialize)]
-pub struct Following<E> {
+pub struct Following {
     /// The follow's request.
     pub number: RequestNumber,
-    /// The elements, each with its nearest window, which the reading worker
-    /// found and the registration thread takes.
-    pub elements: Vec<FollowedElement<E>>,
+    /// The elements, the focus and then the parent followed with it, as the
+    /// reading worker read them.
+    pub elements: Vec<FollowedElement>,
     /// Their group.
     pub group: FollowGroup,
     /// The trace the follow was asked for.
@@ -613,16 +615,14 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
 
     /// Registers a follow's events on each of its elements, in order,
     /// stopping at the first that fails, whose failure answers it; those
-    /// made before stay, ended with the follow by its number. Each element
-    /// is opened here, on the registration thread, before any call, so one
-    /// that fails leaves none unopened. Each handler's invocations go to
+    /// made before stay, ended with the follow by its number. Each is found
+    /// again here ([`Self::own`]). Each handler's invocations go to
     /// the sink `sink` makes for its element's follow and the kind it
     /// hears.
     pub fn follow(
         &mut self,
         api: &mut A,
-        may_block: &A::MayBlock,
-        following: Following<A::Element>,
+        following: Following,
         mut sink: impl FnMut(Follow, EventKind) -> A::Sink,
     ) -> FollowRegistered {
         let Following {
@@ -631,30 +631,25 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
             group,
             trace: _,
         } = following;
-        let opened: Vec<_> = elements
-            .into_iter()
-            .map(|followed| (followed.element.open(may_block), followed.window))
-            .collect();
         let parts = follow_parts(group);
         let mut answer = Ok(());
-        for (element, window) in opened {
-            let of = Follow(number, window);
-            let registered = Self::group(api, of, &parts, &mut |kind| sink(of, kind)).and_then(
-                |(group, handlers)| {
+        for followed in elements {
+            let of = Follow(number, followed.window);
+            let before = self.follows.get(&number).and_then(|made| made.last());
+            let registered =
+                Self::own(api, &followed.key, before.map(|made| &made.on)).and_then(|element| {
+                    let (group, handlers) =
+                        Self::group(api, of, &parts, &mut |kind| sink(of, kind))?;
                     made(api.add_event_handler_group(&element, &group))?;
-                    Ok((group, handlers))
-                },
-            );
-            match registered {
-                Ok((group, handlers)) => {
-                    let follow = Made {
+                    Ok(Made {
                         on: element,
                         group,
                         route: of.route(),
                         handlers,
-                    };
-                    self.follows.entry(number).or_default().push(follow);
-                }
+                    })
+                });
+            match registered {
+                Ok(follow) => self.follows.entry(number).or_default().push(follow),
                 Err(error) => {
                     answer = Err(error);
                     break;
@@ -664,6 +659,34 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
         FollowRegistered {
             number,
             made: answer,
+        }
+    }
+
+    /// This thread's own element of `key`: the focused element, or the parent
+    /// of the one followed `before` it. One a worker found is never registered
+    /// on, since it may answer on the worker's thread alone
+    /// (`verbatim_uia::InMta`). An element that has another key is gone from
+    /// there, and is not followed, as NVDA registers nothing on an element
+    /// that has lost the focus (`UIAHandler/__init__.py` 701 to 712).
+    fn own(api: &mut A, key: &ElementKey, before: Option<&A::Element>) -> Call<A::Element> {
+        let request = made(api.cache_request(&Vec::new()))?;
+        let found = match before {
+            None => made(api.focused(&request))?,
+            Some(before) => {
+                let walker = made(api.raw_view_walker())?;
+                made(api.walk(&walker, before, &TreeStep::Parent, &request))?
+                    .ok_or(CallError::Gone(GoneBy::Check))?
+            }
+        };
+        let is = made(api.runtime_id(&found))?;
+        if ElementKey::of(RuntimeId(is)).as_ref() == Some(key) {
+            Ok(found)
+        } else {
+            log::debug!(
+                Category::Uia,
+                "a followed element has lost the focus; it is not registered"
+            );
+            Err(CallError::Gone(GoneBy::Check))
         }
     }
 

@@ -2,9 +2,9 @@
 //! its Core, its workers and its registration thread.
 
 use crate::served::{
-    Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending, ending_worked,
-    failed, focus, followed, found, gave, hang, idle, kept_by, kept_by_root, missing, node_read,
-    pong, read, told,
+    DOCUMENT, Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending,
+    ending_worked, failed, focus, followed, found, gave, hang, idle, kept_by, kept_by_root, key,
+    missing, node_read, pong, read, told,
 };
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Backend, WindowHandle};
@@ -57,10 +57,10 @@ fn a_follow_registers_each_element_with_the_window_its_opening_found() {
     let node = served.focused(1, kept_by(READING, 0));
     served.follow(20, &node);
     assert_eq!(served.did(), [gave(READING, Given::Open(20))]);
-    served.open(20, Ok(vec![("save", 34)]));
+    served.open(20, Ok(vec![(7, 34)]));
     assert_eq!(served.did(), [Did::Registers(20)]);
     let registration = served.registration(20);
-    let save = ("save", WindowHandle::of::<34>(), FollowGroup::Base);
+    let save = (key(7), WindowHandle::of::<34>(), FollowGroup::Base);
     assert_eq!(registration, [save]);
     served.registered(20, Ok(()));
     assert_eq!(served.did(), []);
@@ -438,7 +438,7 @@ fn come_to(
     }
     if matches!(stage, Stage::Registers | Stage::Open) {
         let taken = running.take().expect("the opening");
-        let outcome = Served::opened(taken.job, 20, Ok(vec![("document", NODE_WINDOW)]));
+        let outcome = Served::opened(taken.job, 20, Ok(vec![(DOCUMENT, NODE_WINDOW)]));
         served.complete(taken.worker, outcome);
         assert_eq!(served.did(), [Did::Registers(20)], "{stage:?}");
     }
@@ -458,7 +458,7 @@ fn a_follow_goes_on_from_each_stage_until_it_is_open() {
                 let running = running.expect("the call for no one");
                 served.ran(running, 2, vec![found(kept_by(READING, 1))]);
                 assert_eq!(served.did(), [gave(READING, Given::Open(20))]);
-                served.open(20, Ok(vec![("document", NODE_WINDOW)]));
+                served.open(20, Ok(vec![(DOCUMENT, NODE_WINDOW)]));
                 // What the call for no one had read is released next.
                 let release = gave(READING, Given::Release(1, 0));
                 assert_eq!(served.did(), [Did::Registers(20), release]);
@@ -467,7 +467,7 @@ fn a_follow_goes_on_from_each_stage_until_it_is_open() {
             }
             Stage::Finds => {
                 let running = running.expect("the opening");
-                let outcome = Served::opened(running.job, 20, Ok(vec![("document", NODE_WINDOW)]));
+                let outcome = Served::opened(running.job, 20, Ok(vec![(DOCUMENT, NODE_WINDOW)]));
                 served.complete(running.worker, outcome);
                 assert_eq!(served.did(), [Did::Registers(20)]);
                 served.register(20);
@@ -515,19 +515,15 @@ fn a_dropped_follow_sends_nothing_at_any_stage() {
                 }
                 Stage::Finds => {
                     let running = running.expect("the opening");
-                    let found = Ok(vec![("document", NODE_WINDOW)]);
+                    let found = Ok(vec![(DOCUMENT, NODE_WINDOW)]);
                     let outcome = Served::opened(running.job, 20, found);
                     served.complete(running.worker, outcome);
-                    // What it found is released by the worker, or with the
-                    // abandoned worker as it ends.
+                    // It found keys alone, so nothing is released.
                     let then = match reason {
-                        CancelReason::Withdrawn => vec![gave(READING, Given::Release(0, 1))],
+                        CancelReason::Withdrawn => vec![],
                         CancelReason::ForegroundStop => vec![Did::Ended(READING), abandoned()],
                     };
                     assert_eq!(served.did(), then, "{reason:?}");
-                    if reason == CancelReason::Withdrawn {
-                        assert_eq!(served.release(), (vec![], vec!["document"]));
-                    }
                 }
                 Stage::Registers => {
                     let _ = served.registration(20);
@@ -677,7 +673,7 @@ fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     served.ask_for(2, OutpostAsk::Barrier);
     served.ask_for(3, OutpostAsk::Ping);
     assert_eq!(served.did(), [pong(3, 0)]);
-    served.open(20, Ok(vec![("document", NODE_WINDOW)]));
+    served.open(20, Ok(vec![(DOCUMENT, NODE_WINDOW)]));
     assert_eq!(served.did(), [Did::Registers(20)]);
     served.register(20);
     assert_eq!(served.did(), [idle(2)]);
@@ -741,7 +737,7 @@ fn an_ask_never_taken_fails_the_test() {
     let node = served.focused(1, kept_by(READING, 0));
     served.follow(20, &node);
     assert_eq!(served.did(), [gave(READING, Given::Open(20))]);
-    served.open(20, Ok(vec![("document", NODE_WINDOW)]));
+    served.open(20, Ok(vec![(DOCUMENT, NODE_WINDOW)]));
     assert_eq!(served.did(), [Did::Registers(20)]);
 }
 

@@ -89,15 +89,12 @@ impl Live {
     }
 }
 
-/// `element`'s cached `property`, on a thread `mta` says is in the
-/// apartment.
+/// `element`'s cached `property`, on the thread that opened it.
 fn cached(
-    mta: &Mta,
-    element: &Element,
+    element: &ById,
     property: UiaPropertyId,
     ignore_default: bool,
 ) -> Result<Raw, CachedFailure> {
-    let element = element.0.get(mta);
     if ignore_default {
         held(element, property).map(|read| match read {
             Held::Value(value) => verbatim_uia::raw_variant(&value),
@@ -140,7 +137,7 @@ macro_rules! cache_api {
                     property: &UiaPropertyId,
                     ignore_default: &bool,
                 ) -> Result<Result<Raw, CachedFailure>, Infallible> {
-                    Ok(cached(&self.mta, element, *property, *ignore_default))
+                    Ok(cached(self.opened(element), *property, *ignore_default))
                 }
             }
         )*

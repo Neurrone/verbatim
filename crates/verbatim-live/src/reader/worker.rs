@@ -38,7 +38,7 @@ use verbatim_reader_rules::shell::Item;
 use verbatim_reader_rules::worker::Worker;
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, Stamped, carrier};
-use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_win32::threads::{MayBlock, Sta};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{LiveTurns, Over, Turn};
 
@@ -135,7 +135,7 @@ fn run<R: Served>(
         None => {}
     }
     let platform =
-        Mta::join().and_then(|mta| crate::reader::platform::worker(mta, runs, leased, recorder));
+        Sta::join().and_then(|sta| crate::reader::platform::worker(sta, runs, leased, recorder));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => return never_began((id, error.to_string()), jobs, unstarted, start),
@@ -151,8 +151,7 @@ fn run<R: Served>(
     // The loop is over, and its line written, with every object still held.
     let _after = serve(id, &mut serving, &jobs, done, (recorder, turns));
     // Its objects are let go here, before it leaves the apartment.
-    let mta = crate::reader::platform::end(serving.end());
-    mta.leave();
+    crate::reader::platform::end(serving.end()).leave();
 }
 
 /// The end of a worker's thread that took no turn, for `error`: its one word,
