@@ -5,7 +5,7 @@ use std::fs;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
-use verbatim_audio::SoundId;
+use verbatim_audio::{Sound, SoundId};
 use verbatim_config::{Presentation, SoundSource, SoundVolume, Theme};
 use verbatim_model::{Message, Origin, Role, SegmentContent, TextFormat};
 use verbatim_recording::files::Disk;
@@ -334,7 +334,7 @@ fn an_event_the_theme_turns_off_is_told_by_nothing() {
     let mut setting = Indication::Exit.default_setting();
     setting.report = Presentation::Off;
     theme.indications.insert(Indication::Exit, setting);
-    let theme = ActiveTheme::new(theme, |_| None);
+    let theme = ActiveTheme::new(theme, |_| Some(Sound::tone(440, 1)));
     let exit = Renderer::new(theme, None).event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
     assert!(exit.sound.is_none() && exit.words.is_none(), "{exit:?}");
 }
