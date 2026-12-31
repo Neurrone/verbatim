@@ -248,7 +248,7 @@ impl Guardian<'_> {
             .pipe
             .client_pid()
             .map_err(|error| format!("its pid is unread: {error}"))?;
-        let launch = ProcessHandle::open(pid, Access::Watch)
+        let launch = ProcessHandle::open_recorded(pid, Access::Watch, self.options.recording.log())
             .map_err(|error| format!("it cannot be opened: {error}"))?;
         match launch.created() {
             Ok(created) if created < connected_at => Ok(launch),

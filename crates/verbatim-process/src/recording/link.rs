@@ -18,8 +18,9 @@ use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
 use super::args::RecordingLevel;
 use crate::arguments::quote;
-use crate::guardian::job::{ProcessHandle, start_outside_jobs};
+use crate::guardian::job::{ProcessHandle, launch_outside_jobs};
 use crate::signal::Signal;
+use verbatim_recording::recorder::Recorder;
 
 /// The recording process's flag of its folder.
 const FOLDER: &str = "--folder";
@@ -64,7 +65,8 @@ impl RecorderLink {
 
     /// Starts the recording process `exe` over `folder` at `level`, in no
     /// job of its own, inheriting the four handles and this process's
-    /// standard handles: its handle and process id.
+    /// standard handles: its handle and process id. The launch, and the
+    /// process's end where the guardian ends it, are written by `recorder`.
     ///
     /// # Errors
     ///
@@ -74,6 +76,7 @@ impl RecorderLink {
         exe: &Path,
         folder: &Path,
         level: RecordingLevel,
+        recorder: &'static Recorder,
     ) -> std::io::Result<(ProcessHandle, u32)> {
         let inherited = [
             self.guardian.handle().owned(),
@@ -93,7 +96,7 @@ impl RecorderLink {
             level.name(),
             values.join(",")
         ));
-        start_outside_jobs(exe, &line, &inherited)
+        launch_outside_jobs(exe, &line, &inherited, recorder)
     }
 }
 

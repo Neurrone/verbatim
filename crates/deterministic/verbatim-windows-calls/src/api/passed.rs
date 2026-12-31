@@ -422,3 +422,71 @@ api! {
         fn tray_refused() -> Self::ShellState;
     }
 }
+
+api! {
+    /// Windows' screen reader flag, which other programs read.
+    pub trait ReaderFlagApi, passed reader_flag {
+        /// Sets or clears the flag, saves it in the user's profile and tells every
+        /// window.
+        ///
+        /// # Errors
+        ///
+        /// Windows' refusal.
+        fn set(on: bool) -> Result<(), io::Error>;
+    }
+}
+
+api! {
+    /// What the guardian does with processes: a Core's generation, the recording
+    /// process and a launch that asks for something.
+    pub trait GenerationApi, passed generation, live {
+        /// What a process is launched with, and the generation it is of, if any.
+        Launch,
+        /// A process launched.
+        Launched,
+        /// A generation's job.
+        Job,
+        /// The processes in a job.
+        Listed,
+        /// What a process is opened for.
+        Access,
+        /// A process opened.
+        Opened,
+        /// A process held.
+        Process,
+        /// Whether a process is in a job.
+        InJob,
+        /// A process or a generation to end.
+        Ended,
+    } {
+        /// Starts a process, in its generation's job or in none of its own.
+        ///
+        /// # Errors
+        ///
+        /// Windows would not make it.
+        fn launch(launch: Self::Launch) -> Result<Self::Launched, io::Error>;
+        /// Lists the processes in a generation's job.
+        fn processes(job: Self::Job) -> Self::Listed;
+        /// Opens a process by its id.
+        ///
+        /// # Errors
+        ///
+        /// It is gone, or refuses.
+        fn open(pid: u32, access: Self::Access) -> Result<Self::Opened, io::Error>;
+        /// Whether a generation's job holds a process.
+        fn holds(job: Self::Job, process: Self::Process) -> Self::InJob;
+        /// Whether a debugger is attached to a process.
+        ///
+        /// # Errors
+        ///
+        /// Windows could not say.
+        fn debugged(process: Self::Process) -> Result<bool, io::Error>;
+        /// Ends a process, or every one of a generation, with a code, without waiting
+        /// for it to end.
+        ///
+        /// # Errors
+        ///
+        /// Windows' refusal.
+        fn end(ended: Self::Ended, code: u32) -> Result<(), io::Error>;
+    }
+}

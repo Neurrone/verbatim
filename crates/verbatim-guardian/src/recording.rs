@@ -171,7 +171,7 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         None => State::Off,
         Some((level, folder)) => State::Preparing {
             recording: Recording {
-                recorder: start_recorder(&exe, &folder, level),
+                recorder: start_recorder(&exe, &folder, level, log),
                 folder,
                 level,
                 copier,
@@ -188,10 +188,16 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
 }
 
 /// Starts the recording process `exe` over `folder` at `level`; none, logged,
-/// where it cannot be.
-fn start_recorder(exe: &Path, folder: &Path, level: RecordingLevel) -> Option<RecorderProcess> {
+/// where it cannot be. Its launch, and its end where the guardian ends it, are
+/// written by `log`.
+fn start_recorder(
+    exe: &Path,
+    folder: &Path,
+    level: RecordingLevel,
+    log: &'static Recorder,
+) -> Option<RecorderProcess> {
     let started = RecorderLink::new().and_then(|link| {
-        let start = || link.start(exe, folder, level);
+        let start = || link.start(exe, folder, level, log);
         let ((process, pid), due) = start_within(ready_limit(level), start, unbiased_now)?;
         let pid = NonZeroU32::new(pid).ok_or_else(|| io::Error::other("its id reads as 0"))?;
         Ok(RecorderProcess {
@@ -508,7 +514,7 @@ impl GuardianRecording {
                 .map_err(|error| error.to_string())
         });
         let copier = copier.map_err(|why| format!("the guardian's log cannot be copied: {why}"))?;
-        let recorder = start_recorder(&self.exe, &folder, level)
+        let recorder = start_recorder(&self.exe, &folder, level, self.log)
             .ok_or("the recording process could not start")?;
         Ok(Recording {
             folder,

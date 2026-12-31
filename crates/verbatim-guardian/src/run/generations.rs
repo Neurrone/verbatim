@@ -8,9 +8,7 @@ use verbatim_guardian_live::core::{Answered, CoreLink, GENERATION};
 use verbatim_guardian_live::dump::{
     RingOf, Section, SectionValue, Snapshot, Traced, dumps_argument, ring_section,
 };
-use verbatim_guardian_live::process::{
-    Access, ExitRead, GenerationJob, InJob, JobList, ProcessHandle,
-};
+use verbatim_guardian_live::process::{ExitRead, GenerationJob, InJob, JobList, ProcessHandle};
 use verbatim_guardian_live::recording::CoreRecording;
 use verbatim_guardian_live::run::{ProcessName, ended as log_ended};
 use verbatim_guardian_live::window::unbiased_now;
@@ -94,7 +92,7 @@ impl Generation for JobView<'_> {
     }
 
     fn open(&self, pid: u32) -> Opened<Process> {
-        let handle = match ProcessHandle::open(pid, Access::Watch) {
+        let handle = match self.0.open(pid) {
             Ok(handle) => handle,
             Err(error) => {
                 log::warning!(
@@ -510,7 +508,7 @@ impl Guardian<'_> {
         };
         let started = (|| {
             let (link, end) = CoreLink::new(ring)?;
-            let job = GenerationJob::create()?;
+            let job = GenerationJob::recorded(generation, self.options.recording.log())?;
             let mut arguments = std::ffi::OsString::from(link.argument(&end));
             arguments.push(format!(" {GENERATION} {generation}"));
             if extensions == Extensions::Off {

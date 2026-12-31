@@ -182,7 +182,7 @@ fn main() -> ExitCode {
     } else {
         Flag::Raise
     };
-    raise_flag(flag);
+    raise_flag(flag, recording.log());
     if let Err(error) = on_console_close(clear_flag) {
         verbatim_log::warning!(
             Category::Processes,

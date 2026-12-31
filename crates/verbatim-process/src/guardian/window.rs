@@ -38,6 +38,9 @@ use windows::core::{BOOL, HSTRING, w};
 use super::job::ProcessHandle;
 use crate::overlapped::win32_error;
 use crate::signal::Signal;
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::passed::ReaderFlagApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded};
 
 /// A handle the guardian's wait waits on, borrowed for one wait.
 #[derive(Clone, Copy, Debug)]
@@ -268,23 +271,38 @@ unsafe extern "system" fn procedure(
 }
 
 /// Sets or clears Windows' screen reader flag, saving it in the user's
-/// profile and telling every window, as NVDA does.
+/// profile and telling every window, as NVDA does: a line of `recorder`.
 ///
 /// # Errors
 ///
 /// The call's error.
-pub fn set_screen_reader_flag(on: bool) -> io::Result<()> {
-    // SAFETY: `SPI_SETSCREENREADER` takes its value in `uiParam` and no
-    // pointer.
-    unsafe {
-        SystemParametersInfoW(
-            SPI_SETSCREENREADER,
-            u32::from(on),
-            None,
-            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
-        )
+pub fn set_screen_reader_flag(on: bool, recorder: &'static Recorder) -> io::Result<()> {
+    Recorded::new(RawFlag, recorder).set(on)
+}
+
+/// The flag's live call.
+struct RawFlag;
+
+impl Misses for RawFlag {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for RawFlag {}
+
+impl ReaderFlagApi for RawFlag {
+    fn set(&mut self, on: bool) -> io::Result<()> {
+        // SAFETY: `SPI_SETSCREENREADER` takes its value in `uiParam` and no
+        // pointer.
+        unsafe {
+            SystemParametersInfoW(
+                SPI_SETSCREENREADER,
+                u32::from(on),
+                None,
+                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+            )
+        }
+        .map_err(win32_error)
     }
-    .map_err(win32_error)
 }
 
 /// The interrupt time, which leaves out sleep and hibernation, as the

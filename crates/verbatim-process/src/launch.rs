@@ -146,7 +146,7 @@ impl<'a> ChildrenApi for Raw<'a> {
 }
 
 /// The recorder of a child whose calls write no line.
-static UNRECORDED: Recorder = Recorder::Off;
+pub(crate) static UNRECORDED: Recorder = Recorder::Off;
 
 /// Launches a synthesizer's host, or a test's child, as [`launch_host`] does, with no
 /// line written of it or of its end.
