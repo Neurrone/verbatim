@@ -39,7 +39,7 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use verbatim_config::{Loaded, RealDisk};
+use verbatim_config::{Loaded, settings_disk};
 use verbatim_core::{Integrity, Posted};
 use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
@@ -214,7 +214,7 @@ fn main() -> ExitCode {
     // Read here, before Core's thread is, which never reads the disk.
     let Ok(modules) = LoadedModules::read(&mut disk(recorder), &folder).inspect(LoadedModules::log);
     let loader = Loader::new(folder.clone());
-    let saver = match Saver::start(RealDisk, folder, loaded, recorder) {
+    let saver = match Saver::start(settings_disk(recorder), folder, loaded, recorder) {
         Ok(saver) => saver,
         Err(error) => {
             report_error!("Verbatim's Core cannot start its settings' saver: {error}");

@@ -22,7 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-agent.workspace = true
-verbatim-config.workspace = true
+verbatim-config = { workspace = true, features = ["fixtures"] }
 verbatim-control.workspace = true
 # The ids and endings of utterances, and the trace ids a failure's log lines
 # are found by (speech.rs, artifacts.rs).

@@ -305,3 +305,48 @@ api! {
         fn prune(folder: Self::Folder) -> Result<(), io::Error>;
     }
 }
+
+api! {
+    /// The settings' files, and the user's themes, as they are written.
+    pub trait SettingsApi, passed settings, live {
+        /// A file or a folder, by its path.
+        Place,
+        /// A file being written.
+        File,
+        /// What is written to a file.
+        Contents,
+        /// The file to flush.
+        Flushed,
+    } {
+        /// Makes a file, empty, in place of any there.
+        ///
+        /// # Errors
+        ///
+        /// The disk's.
+        fn create(path: Self::Place) -> Result<Self::File, io::Error>;
+        /// Writes to a file.
+        ///
+        /// # Errors
+        ///
+        /// The disk's.
+        fn write(contents: Self::Contents) -> Result<(), io::Error>;
+        /// Has the disk hold what was written to a file.
+        ///
+        /// # Errors
+        ///
+        /// The disk's.
+        fn flush(file: Self::Flushed) -> Result<(), io::Error>;
+        /// Renames a file, in place of any that has its new name.
+        ///
+        /// # Errors
+        ///
+        /// The disk's.
+        fn rename(from: Self::Place, to: Self::Place) -> Result<(), io::Error>;
+        /// Makes a folder and those it is in, and nothing where there is one.
+        ///
+        /// # Errors
+        ///
+        /// The disk's.
+        fn make_folder(path: Self::Place) -> Result<(), io::Error>;
+    }
+}

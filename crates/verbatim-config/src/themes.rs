@@ -46,6 +46,7 @@
 //! not know is reported as a problem and otherwise ignored, so a theme from
 //! a later version still loads.
 
+#[cfg(any(test, feature = "fixtures"))]
 mod edit;
 mod package;
 
@@ -63,6 +64,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_windows_calls::api::FilesApi;
 use verbatim_windows_calls::utf16::under;
 
+#[cfg(any(test, feature = "fixtures"))]
 pub use edit::save_theme;
 pub use package::{export_theme, import_theme};
 

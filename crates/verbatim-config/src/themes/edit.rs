@@ -1,4 +1,5 @@
-//! Writing one of the user's themes.
+//! Writing one of the user's themes, for tests alone while no page of Verbatim's does:
+//! one that does brings a disk that records (`settings_disk`).
 
 use std::fs;
 use std::path::{Path, PathBuf};

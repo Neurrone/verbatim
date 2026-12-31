@@ -43,10 +43,6 @@ outside! {
     LeaveApartment = "leave_apartment";
     /// Something is posted to the GUI.
     TellGui = "tell_gui";
-    /// The settings file is written, or at the start what is missing of it and
-    /// of the folder for themes is made. A `send` line after it holds what it
-    /// came to.
-    WriteSettings = "write_settings";
 }
 
 impl<R: Writes> Carrier<Outside, R> {

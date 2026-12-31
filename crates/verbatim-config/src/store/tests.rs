@@ -299,3 +299,58 @@ fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
     assert_eq!(*read.begins().settings(), changed);
     assert!(root.join(ConfigStore::THEMES_DIR).is_dir());
 }
+
+/// Each call that the start's file work and a save make on the machine's own disk is
+/// a line, with its files, how many bytes and its error.
+#[test]
+fn each_call_on_the_disk_is_a_line() {
+    use std::num::NonZeroU32;
+
+    use verbatim_recording::ids::LogId;
+    use verbatim_recording::line::Kind;
+    use verbatim_recording::memory::Memory;
+    use verbatim_test_temp::TempFolder;
+
+    let root = TempFolder::new("config-lines");
+    // No file can take the place of a folder.
+    std::fs::create_dir(root.join(ConfigStore::SETTINGS_FILE)).unwrap();
+    std::fs::write(root.join(ConfigStore::BACKUP_FILE), "older").unwrap();
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    let mut disk = super::settings_disk(memory.recorder);
+    let (_, first) = first_act(&mut disk, &root, &Loaded::File(Settings::default().into()));
+    first.themes.unwrap();
+    save(&mut disk, &root, &Settings::default()).unwrap_err();
+
+    let lines = memory.log().unwrap().lines;
+    let typed = lines.iter().filter_map(|line| match &line.line.kind {
+        Kind::Typed(typed) => Some(serde_json::to_value(typed).unwrap()),
+        _ => None,
+    });
+    let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+    let (temporary, file) = (path("settings.toml.tmp"), path(ConfigStore::SETTINGS_FILE));
+    assert_eq!(
+        typed.collect::<Vec<_>>(),
+        [
+            serde_json::json!([
+                "outside settings make_folder",
+                path(ConfigStore::THEMES_DIR)
+            ]),
+            serde_json::json!(["outside settings create", temporary]),
+            serde_json::json!(["outside settings write", { "bytes": DEFAULTS.len() }]),
+            serde_json::json!(["outside settings flush", null]),
+            serde_json::json!(["outside settings rename", temporary, file]),
+        ]
+    );
+    let answers = lines.iter().filter_map(|line| match &line.line.kind {
+        Kind::Returned(returned) => Some(serde_json::to_value(&returned.answer).unwrap()),
+        _ => None,
+    });
+    let failed = answers.map(|answer| answer["Err"]["code"].clone());
+    let failed: Vec<_> = failed.collect();
+    assert_eq!(failed[..4], vec![serde_json::Value::Null; 4]);
+    assert!(failed[4].is_number(), "{failed:?}");
+}
