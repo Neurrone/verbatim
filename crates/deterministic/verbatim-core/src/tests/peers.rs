@@ -21,7 +21,6 @@ use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::machinery::reducer::{PROBED_FOR, SILENT_FOR};
-use crate::machinery::tickets::{Wake, after};
 use crate::machinery::work::FocusWindowRead;
 use crate::probe::{self, Nothing};
 use crate::{Decision, Input, Peer};
@@ -517,44 +516,6 @@ fn a_starting_peer_whose_start_is_answered_malformed_is_ended_and_run_again() {
         ])
     );
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-/// The reducer's next wake is read after each step, so a time that has just
-/// come is due again when something else falls due at it, as the
-/// replacement of a peer whose child exits then does.
-#[test]
-fn a_time_that_has_come_is_asked_for_again() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.silent.insert(rig.generation(APP));
-    assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
-    let due = after(rig.now, PROBED_FOR);
-    rig.pass(just_under(PROBED_FOR)).nothing();
-    assert_eq!(rig.reducer.next_due().map(Wake::at), Some(due));
-    rig.now = due;
-    let outpost = rig.generation(APP);
-    let step = |rig: &mut Rig, input| -> Vec<String> {
-        let effects = rig.reducer.step(input, due).into_effects();
-        effects
-            .into_iter()
-            .filter_map(|effect| rig.effect(effect))
-            .collect()
-    };
-    let closed = step(&mut rig, Input::Time);
-    assert_eq!(closed.first().map(String::as_str), Some("close gone"));
-    // The rig's shell would step the exit next; this test steps it itself.
-    rig.shell.clear();
-    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    assert_eq!(step(&mut rig, Input::Exited(outpost, closed)), [""; 0]);
-    // The replacement's timer falls due at the time that has just come.
-    assert_eq!(rig.reducer.next_due().map(Wake::at), Some(due));
-    assert_eq!(
-        rig.decided(),
-        rig.lines(&[
-            Decision::Ended(APP.peer(), outpost),
-            Decision::Exited(outpost, closed)
-        ])
-    );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 

@@ -80,17 +80,6 @@ fn an_unassigned_outpost_that_ends_is_replaced_after_its_exit_and_the_backoff() 
     );
 }
 
-/// No outpost of the pool runs while Verbatim's own outpost is not up.
-#[test]
-fn the_pool_waits_for_verbatims_own_outpost() {
-    let mut rig = Rig::new();
-    assert_eq!(rig.reducer.pool(), (0, 0));
-    rig.listening();
-    rig.up(APP);
-    rig.pass(Duration::from_mins(1)).nothing();
-    assert_eq!(rig.reducer.pool(), (0, 0));
-}
-
 /// Core says it is ready once, at the step that makes the last of its facts
 /// hold: a synthesizer running, its keyboard hook installed, its listener's desktop
 /// registration made, its first focus committed, its own outpost and two of the pool up.

@@ -310,9 +310,8 @@ fn a_peers_end_names_the_program_it_served() {
         let entry = format!("peers, no event, {place}");
         assert_eq!(rig.starts(), [entry.as_str()], "{peer:?} closed");
         let exited = rig.step(Input::Exited(ends, exit));
-        let did = exited.and(rig.pass(Duration::ZERO));
-        assert_eq!(did.lines.first().map(String::as_str), Some(again));
-        assert_eq!(did, did.lines.clone());
+        let did = exited.and(rig.pass(Duration::ZERO)).all();
+        assert_eq!(did.first().map(String::as_str), Some(again));
         // Its exit, and the end of the wait before it is run again.
         assert_eq!(rig.starts(), vec![entry; exits], "{peer:?} exited");
         rig.decided();

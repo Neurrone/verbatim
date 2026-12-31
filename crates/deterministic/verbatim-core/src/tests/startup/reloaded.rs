@@ -538,9 +538,10 @@ fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
     let shown = |answers: &Answers| -> Vec<(String, String)> {
         let (_, modules) = done(answers);
         let shown = |of: Vec<RuleMessage>| -> String {
-            let each = of.into_iter();
-            each.map(|RuleMessage { rule, key, reason }| format!(", {rule:?} {key:?} {reason:?}"))
-                .collect()
+            let each = of
+                .into_iter()
+                .map(|RuleMessage { rule, key, reason }| format!(", {rule:?} {key:?} {reason:?}"));
+            each.collect::<Vec<_>>().concat()
         };
         let each = modules.into_iter().map(|ModuleReload { module, outcome }| {
             let outcome = match outcome {
