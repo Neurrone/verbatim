@@ -35,7 +35,8 @@ impl ScenarioRun {
 
     /// Dumps the processes a failed body calls for, after the machine's
     /// load is read ([`ScenarioRun::record_runner_load`]): Verbatim when
-    /// `speech_waited_out`, a wait for its speech having run out
+    /// `waited_out`, a wait for its speech, for its pause or for it to be idle
+    /// having run out
     /// ([`crate::speech::SpeechFailure::waited_out`]), or when a window
     /// whose wait chain was read after the application-not-responding
     /// sound is its own, then every other process owning a window not
@@ -49,15 +50,15 @@ impl ScenarioRun {
     /// comes with less than [`MIN_DUMP_TIME`] left is not dumped, and a
     /// line names it ([`dump_time_left`]). Returns a note a process for
     /// the failure's message; none in NVDA's reference run, which has no Verbatim.
-    pub fn record_dumps(&mut self, speech_waited_out: bool) -> Vec<String> {
+    pub fn record_dumps(&mut self, waited_out: bool) -> Vec<String> {
         let to_dump = std::mem::take(&mut self.to_dump);
         let mut planned: Vec<(u32, DumpKind)> = Vec::new();
         let mut notes = Vec::new();
         if let Some(pid) = self.verbatim_pid()
             && self.verbatim_dumps.is_empty()
         {
-            let why = if speech_waited_out {
-                Some("a wait for speech ran out")
+            let why = if waited_out {
+                Some("a wait on Verbatim ran out")
             } else if to_dump.verbatim_s {
                 Some("a window not responding, or the foreground window, is Verbatim's own")
             } else {

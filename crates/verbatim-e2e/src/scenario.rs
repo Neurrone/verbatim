@@ -112,7 +112,7 @@ const NOT_RESPONDING_WAIT_CHAINS_FILE_NAME: &str = "not-responding-wait-chains.t
 /// and modules, and `launched-process-<pid>.dmp`, its minidump.
 const LAUNCHED_PROCESS_FILE_STEM: &str = "launched-process";
 
-/// The stem of the files Verbatim's dump is kept in when a wait for speech
+/// The stem of the files Verbatim's dump is kept in when a wait on it
 /// ran out ([`ScenarioRun::record_dumps`]).
 const VERBATIM_DUMP_FILE_STEM: &str = "verbatim";
 
@@ -310,7 +310,7 @@ pub struct ScenarioRun {
     /// scenario's artifacts ([`ScenarioRun::record_not_responding_wait_chains`]).
     not_responding_chains: Option<Vec<String>>,
     /// The process id and dump of each of Verbatim's processes dumped,
-    /// recorded when a wait for speech ran out ([`ScenarioRun::record_dumps`]),
+    /// recorded when a wait on it ran out ([`ScenarioRun::record_dumps`]),
     /// for the scenario's artifacts.
     verbatim_dumps: Vec<(u32, ProcessDump)>,
     /// The dump of each other application with a window not responding

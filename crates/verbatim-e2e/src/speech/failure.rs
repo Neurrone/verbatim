@@ -20,9 +20,10 @@ pub struct SpeechFailure {
     /// assertion failed on, or, when it failed on none (an utterance never
     /// queued), of the newest utterance heard in the step.
     pub point: FailurePoint,
-    /// Whether a wait for speech ran out: an utterance not queued, not
-    /// started or not ended in time, rather than speech that differed. The
-    /// run then dumps Verbatim ([`crate::registry`]).
+    /// Whether a wait on Verbatim ran out: an utterance not queued, not
+    /// started or not ended in time, a pause or a resume not reported in
+    /// time, or Verbatim not idle in time, rather than speech that differed.
+    /// The run then dumps Verbatim ([`crate::registry`]).
     pub waited_out: bool,
 }
 

@@ -53,7 +53,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use verbatim_control::client::{self as control, Client as ControlClient, ok_or_error};
-use verbatim_control::protocol::{Frame, ReplyPayload, Request};
+use verbatim_control::protocol::{Frame, Outstanding, ReplyPayload, Request};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::{Backwards, Time};
 
@@ -178,8 +178,17 @@ struct Arrived {
 /// One frame, as the collector reads it.
 enum Absorbed {
     Utterance(Utterance),
-    Reply { to: u64, error: Option<String> },
+    Reply { to: u64, answer: IdleAnswer },
     Other,
+}
+
+/// Verbatim's answer to `AwaitIdle`, the one request on this connection.
+enum IdleAnswer {
+    Idle,
+    /// Its own deadline passed with this outstanding.
+    NotIdle(Outstanding),
+    /// It refused the request, for this reason.
+    Refused(String),
 }
 
 /// The indication of the sound Verbatim plays when an application does not
@@ -369,19 +378,20 @@ impl SpeechCollector {
                 self.pauses.push_back(paused);
                 Absorbed::Other
             }
-            // Core's deadline passed with work outstanding: what was, from
-            // Core's records.
             Frame::Reply {
                 to,
                 payload: ReplyPayload::NotIdle(outstanding),
             } => Absorbed::Reply {
                 to,
-                error: Some(format!("not idle: {outstanding:?}")),
+                answer: IdleAnswer::NotIdle(outstanding),
             },
-            Frame::Reply { to, .. } => Absorbed::Reply { to, error: None },
+            Frame::Reply { to, .. } => Absorbed::Reply {
+                to,
+                answer: IdleAnswer::Idle,
+            },
             Frame::Error { to, message } => Absorbed::Reply {
                 to,
-                error: Some(message),
+                answer: IdleAnswer::Refused(message),
             },
             Frame::JobStarted { .. } | Frame::OutpostEnded { .. } => Absorbed::Other,
         }
@@ -479,7 +489,7 @@ impl SpeechCollector {
         self.fail_traced(message, None, false)
     }
 
-    /// Fails the assertion with `message` because a wait for speech ran
+    /// Fails the assertion with `message` because a wait on Verbatim ran
     /// out ([`SpeechFailure::waited_out`]).
     fn fail_waited_out(&self, message: &str) -> ! {
         self.fail_traced(message, None, true)

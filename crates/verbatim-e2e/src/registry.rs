@@ -341,9 +341,9 @@ fn run(def: &ScenarioDef) {
     // An application that stopped responding is asked what it waits on
     // at once, before anything else, while it may still hang; then the
     // machine's load is read, for every failure, since a window wait or a
-    // speech wait that ran out on a stalled runner looks like any other;
+    // wait on Verbatim that ran out on a stalled runner looks like any other;
     // then the processes are dumped, within one deadline: Verbatim when a
-    // wait for its speech ran out or a window not responding is its own,
+    // wait on it ran out or a window not responding is its own,
     // and any other application with a window not responding.
     let body_failure = body_failure.map(|(message, point)| {
         let mut message = message;

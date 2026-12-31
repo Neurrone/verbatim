@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::protocol::Request;
 
-use super::{Absorbed, IDLE_ANSWER_MARGIN, SpeechCollector};
+use super::{Absorbed, IDLE_ANSWER_MARGIN, IdleAnswer, SpeechCollector};
 
 impl SpeechCollector {
     /// Asks Verbatim, on this connection, to answer once it has handled
@@ -21,20 +21,28 @@ impl SpeechCollector {
                 "could not ask Verbatim whether it is idle: {error}"
             )),
         };
-        let deadline = Instant::now() + bound + IDLE_ANSWER_MARGIN;
+        self.await_idle_answer(id, Instant::now() + bound + IDLE_ANSWER_MARGIN);
+    }
+
+    /// Reads every frame until the answer to `AwaitIdle` numbered `id`, for
+    /// [`Self::await_idle`], up to `deadline`.
+    pub(super) fn await_idle_answer(&mut self, id: u64, deadline: Instant) {
         loop {
             match self.read_by(deadline) {
-                Ok(Some(Absorbed::Reply { to, error })) if to == id => {
-                    if let Some(error) = error {
-                        self.fail(&format!("Verbatim did not become idle: {error}"));
+                Ok(Some(Absorbed::Reply { to, answer })) if to == id => match answer {
+                    IdleAnswer::Idle => break,
+                    IdleAnswer::NotIdle(outstanding) => self.fail_waited_out(&format!(
+                        "Verbatim did not become idle: not idle: {outstanding:?}"
+                    )),
+                    IdleAnswer::Refused(error) => {
+                        self.fail(&format!("Verbatim did not become idle: {error}"))
                     }
-                    break;
-                }
+                },
                 Ok(_) => {}
                 Err(error) => self.fail(&format!("the speech connection failed: {error}")),
             }
             if Instant::now() >= deadline {
-                self.fail("Verbatim did not answer whether it is idle");
+                self.fail_waited_out("Verbatim did not answer whether it is idle");
             }
         }
     }

@@ -75,7 +75,7 @@ impl SpeechCollector {
                 return;
             }
             if Instant::now() >= deadline {
-                self.fail(&format!(
+                self.fail_waited_out(&format!(
                     "speech was not {} within {:?}",
                     what(paused),
                     self.step_timeout

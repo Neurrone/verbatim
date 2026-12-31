@@ -47,7 +47,7 @@ impl RequestSink for ScriptedSink {
         self.frames
             .send(Some(Frame::Reply {
                 to: self.next_id,
-                payload: verbatim_control::protocol::ReplyPayload::Idle,
+                payload: ReplyPayload::Idle,
             }))
             .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
         Ok(self.next_id)
@@ -70,9 +70,10 @@ struct Script {
 impl Script {
     /// Feeds `frames` and waits until the reader thread has passed
     /// every one on, so each is on the timeline and waiting for the
-    /// collector.
+    /// collector. A reply is not counted, so not waited for.
     fn feed(&mut self, frames: Vec<Frame>) {
-        self.fed += frames.len();
+        let reply = |frame: &&Frame| matches!(frame, Frame::Reply { .. });
+        self.fed += frames.len() - frames.iter().filter(reply).count();
         for frame in frames {
             self.feed.send(Some(frame)).expect("the reader is running");
         }
@@ -191,12 +192,24 @@ fn fails(run: impl FnOnce()) -> String {
     failure(run).message
 }
 
-/// Each wait for speech that runs out marks its failure waited out, so
-/// the run dumps Verbatim; speech that differs, or an utterance that
-/// ended otherwise than expected, does not.
+/// Each wait on Verbatim that runs out marks its failure waited out, so
+/// the run dumps Verbatim; speech that differs, an utterance that ended
+/// otherwise than expected, a resume where a pause was, or a question
+/// refused does not.
 #[test]
 fn every_wait_that_runs_out_is_marked_waited_out() {
     type Wait = Box<dyn FnOnce(&mut SpeechCollector)>;
+    let busy = Outstanding {
+        awaited_input: None,
+        handled_input: None,
+        unanswered: Vec::new(),
+        queue: 1,
+        front: None,
+        requests: 0,
+        unsettled: 0,
+        utterances: 0,
+        dues: 0,
+    };
     let waits: Vec<(&str, Vec<Frame>, Wait)> = vec![
         (
             "expect, not queued",
@@ -231,6 +244,41 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
                 speech.await_started(&heard);
             }),
         ),
+        ("no pause", vec![], Box::new(SpeechCollector::expect_paused)),
+        (
+            "no resume",
+            vec![],
+            Box::new(SpeechCollector::expect_resumed),
+        ),
+        (
+            "a resume for a pause",
+            vec![Frame::SpeechPaused {
+                paused: false,
+                at: Time(0),
+            }],
+            Box::new(SpeechCollector::expect_paused),
+        ),
+        (
+            "idle, never answered",
+            vec![],
+            Box::new(|speech| speech.await_idle_answer(1, Instant::now() + SHORT)),
+        ),
+        (
+            "idle, answered that it is not",
+            vec![Frame::Reply {
+                to: 1,
+                payload: ReplyPayload::NotIdle(busy),
+            }],
+            Box::new(|speech| speech.await_idle_answer(1, Instant::now() + HANG)),
+        ),
+        (
+            "idle, refused",
+            vec![Frame::Error {
+                to: 1,
+                message: "no".to_owned(),
+            }],
+            Box::new(|speech| speech.await_idle_answer(1, Instant::now() + HANG)),
+        ),
         (
             "a mismatch",
             vec![queued(1, "b")],
@@ -257,6 +305,12 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
             ("take_next", true),
             ("await_started, not started", true),
             ("await_started, ended without playing", false),
+            ("no pause", true),
+            ("no resume", true),
+            ("a resume for a pause", false),
+            ("idle, never answered", true),
+            ("idle, answered that it is not", true),
+            ("idle, refused", false),
             ("a mismatch", false),
             ("an ending otherwise than expected", false),
         ]
