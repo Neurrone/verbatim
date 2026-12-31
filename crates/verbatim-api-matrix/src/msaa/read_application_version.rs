@@ -6,7 +6,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::NodeRef;
 use verbatim_protocol::peer::batch::Subject;
 
-use crate::common::{Api, Child, MockApp, Taskbar, after_gone, answer_alone, read, values};
+use crate::common::{Api, Child, MockApp, Taskbar, answer_alone, property_gone, read, values};
 
 /// The version of the program of `window`, asked as Core asks it: of the window by its
 /// handle, whatever interface its controls are read through.
@@ -43,8 +43,6 @@ fn missing() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start(Api::Msaa);
-    let outcome = after_gone(&mut app, Child::Notes, |node| {
-        read(node, &[PropertyId::ApplicationVersion])
-    });
-    assert_eq!(values(&outcome), [None]);
+    let gone = property_gone(&mut app, Child::Notes, PropertyId::ApplicationVersion);
+    assert_eq!(gone, None);
 }

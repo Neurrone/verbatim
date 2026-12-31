@@ -5,7 +5,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::property::{PropertyId, PropertyValue};
 
 use crate::common::control::{self, Controls};
-use crate::common::{Api, Child, MockApp, after_gone, property, read, values};
+use crate::common::{Api, Child, MockApp, property, property_gone};
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -39,8 +39,6 @@ fn value() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start(Api::Msaa);
-    let outcome = after_gone(&mut app, Child::Notes, |node| {
-        read(node, &[PropertyId::NativeWindow])
-    });
-    assert_eq!(values(&outcome), [window(app.window())]);
+    let gone = property_gone(&mut app, Child::Notes, PropertyId::NativeWindow);
+    assert_eq!(gone, window(app.window()));
 }

@@ -5,7 +5,7 @@
 use verbatim_model::property::PropertyId;
 
 use crate::common::{
-    Api, Child, MockApp, OwnWindow, after_gone, answer_alone, bring_to_front, flag, msaa_child,
+    Api, Child, MockApp, OwnWindow, answer_alone, bring_to_front, flag, msaa_child, property_gone,
     read, until_unfocused, values,
 };
 
@@ -38,8 +38,6 @@ fn value() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start(Api::Msaa);
-    let outcome = after_gone(&mut app, Child::Notes, |node| {
-        read(node, &[PropertyId::WindowFocused])
-    });
-    assert_eq!(values(&outcome), [flag(false)]);
+    let gone = property_gone(&mut app, Child::Notes, PropertyId::WindowFocused);
+    assert_eq!(gone, flag(false));
 }

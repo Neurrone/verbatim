@@ -15,8 +15,8 @@ use verbatim_reader_rules::run::Run;
 use verbatim_rule_types::{ForPrograms, ModuleName, Named, Origin};
 
 use crate::common::{
-    Api, Child, Job, MockApp, Outcome, Reader, Taskbar, after_gone, batch, msaa_child, property,
-    property_after, read, values,
+    Api, Child, Job, MockApp, Outcome, Reader, Taskbar, answer_alone, batch, msaa_child, property,
+    property_after, property_gone, read, values, window,
 };
 
 /// What the probe of `subject`'s window comes to by the one rule that a window
@@ -105,9 +105,10 @@ fn missing() {
     let mut app = MockApp::start(Api::Msaa);
     // Past the probe's wait (`UIA_RAW_PROBE_TIMEOUT_MS`).
     app.apply("slow 3200");
-    let probe = property(&app, Child::Notes, PropertyId::UiaProvider);
-    let Some(PropertyValue::Probe(probe)) = probe else {
-        panic!("{probe:?}");
+    // Asked of the window itself, so that only the probe waits.
+    let outcome = answer_alone(read(window(&app), &[PropertyId::UiaProvider]));
+    let [Some(PropertyValue::Probe(probe))] = values(&outcome)[..] else {
+        panic!("{outcome:?}");
     };
     assert_eq!(
         (probe.window, probe.answer),
@@ -122,12 +123,9 @@ fn missing() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start(Api::Msaa);
-    let outcome = after_gone(&mut app, Child::Notes, |node| {
-        read(node, &[PropertyId::UiaProvider])
-    });
-    let read = values(&outcome);
-    let [Some(PropertyValue::Probe(probe))] = read.as_slice() else {
-        panic!("{outcome:?}");
+    let probe = property_gone(&mut app, Child::Notes, PropertyId::UiaProvider);
+    let Some(PropertyValue::Probe(probe)) = probe else {
+        panic!("{probe:?}");
     };
     assert_eq!(
         (probe.window, probe.answer),

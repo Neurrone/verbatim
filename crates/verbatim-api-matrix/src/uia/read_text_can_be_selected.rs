@@ -1,5 +1,5 @@
 //! `read TextCanBeSelected` through UI Automation: one read of the property per
-//! outcome of its own, over mockapp's fixture of texts, and the calls each costs.
+//! outcome of its own, over mockapp's fixture of texts.
 //! Its `gone` is `step_read`'s: UI Automation fills the element's cache in one
 //! call whatever property it names.
 

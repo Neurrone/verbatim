@@ -539,62 +539,20 @@ fn stepped(
     )
 }
 
-/// A step that reaches an element that has gone, and one from such an element.
-#[track_caller]
-fn assert_step(step: TreeStep, from: &'static str, to: &'static str, expected: (Ended, Ended)) {
-    let reached = stepped(from, step, || Condition::Raw, to);
-    let left = stepped(from, step, || Condition::Raw, from);
-    assert_eq!((reached, left), expected);
-}
-
+/// Each step to a node beside another: to an element that has gone, and from one.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_step_to_a_parent_answers() {
-    assert_step(
-        TreeStep::Parent,
-        "apple",
-        "inner",
-        (Ended::Gone, Ended::None),
-    );
-}
-
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_step_to_a_next_sibling_answers() {
-    assert_step(TreeStep::Next, "fruit", "bread", (Ended::Gone, Ended::None));
-}
-
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_step_to_a_previous_sibling_answers() {
-    assert_step(
-        TreeStep::Previous,
-        "bread",
-        "fruit",
-        (Ended::Gone, Ended::None),
-    );
-}
-
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_step_to_a_first_child_answers() {
-    assert_step(
-        TreeStep::FirstChild,
-        "inner",
-        "apple",
-        (Ended::Gone, Ended::None),
-    );
-}
-
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_step_to_a_last_child_answers() {
-    assert_step(
-        TreeStep::LastChild,
-        "inner",
-        "pear",
-        (Ended::Gone, Ended::None),
-    );
+fn a_step_answers() {
+    for (step, from, to) in [
+        (TreeStep::Parent, "apple", "inner"),
+        (TreeStep::Next, "fruit", "bread"),
+        (TreeStep::Previous, "bread", "fruit"),
+        (TreeStep::FirstChild, "inner", "apple"),
+        (TreeStep::LastChild, "inner", "pear"),
+    ] {
+        let ends = [to, from].map(|gone| stepped(from, step, || Condition::Raw, gone));
+        assert_eq!(ends, [Ended::Gone, Ended::None], "{step:?} from {from}");
+    }
 }
 
 /// The ids of the children of the page's inner list, all asked in one call once

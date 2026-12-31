@@ -62,8 +62,9 @@ pub use reached::{Child, Reached};
 pub use reader::{Api, Measured, Reader};
 pub use text_box::TextBox;
 pub use walks::{
-    Nodes, above, ancestors, ancestry, below, controller_for, element, path, path_name, path_of,
-    path_window, paused, walked,
+    above, ancestors, ancestry, below, below_a_gone_node, below_fruit, controller_for, deepest,
+    element, held_going_on, in_parts, past_a_gone_node, path, path_name, path_of, path_window,
+    rows,
 };
 pub use worker::{Driver, OnWorker};
 
@@ -284,6 +285,12 @@ pub fn after_gone(app: &mut MockApp, child: Child, op: impl FnOnce(Reached) -> O
     let mut outcomes = reader.keep(vec![op(subject)]);
     reader.release_all(&mut [&mut kept, &mut outcomes]);
     outcomes.pop().expect("the step's outcome")
+}
+
+/// The property `id` of `child`, read once it has gone where it stands ([`after_gone`]).
+pub fn property_gone(app: &mut MockApp, child: Child, id: PropertyId) -> Option<PropertyValue> {
+    let outcome = after_gone(app, child, |node| read(node, &[id]));
+    values(&outcome).pop().expect("the property's value")
 }
 
 /// What a job of ten steps answers on a worker on a thread of its own when

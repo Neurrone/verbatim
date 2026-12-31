@@ -1,23 +1,10 @@
 //! `step Subtree` through UI Automation: the nodes below a group of mockapp's.
 
-use verbatim_protocol::peer::walk::{Budget, Depth};
+use verbatim_protocol::peer::walk::Budget;
 
-use crate::common::{Api, Child, MockApp, Nodes, after_gone, answer, below, hung, walked};
-
-/// `nodes` as a walk answers them.
-fn rows(nodes: &[(&str, Option<u32>)]) -> Nodes {
-    let nodes = nodes.iter();
-    nodes
-        .map(|(name, under)| ((*name).to_owned(), *under))
-        .collect()
-}
-
-/// What a walk below the group "Fruit" answers.
-fn below_fruit(app: &MockApp) -> (Nodes, String) {
-    walked(&answer(app, Child::Notes, |start| {
-        below(&start, Budget::MAX)
-    }))
-}
+use crate::common::{
+    Api, Child, MockApp, below, below_a_gone_node, below_fruit, deepest, hung, rows,
+};
 
 /// Every node below the group, each before those below it: NVDA's children,
 /// UI Automation's control view, leave out an element that view does not
@@ -32,25 +19,7 @@ fn value() {
     app.apply("loop box box");
     assert_eq!(below_fruit(&app), (nodes, "Repeated".to_owned()));
     drop(app);
-    deep();
-}
-
-/// A tree as deep as a walk goes is read whole; one a level deeper ends the
-/// walk with what it read kept.
-fn deep() {
-    let groups = Depth::MAX.get() - 1;
-    for (deeper, how) in [(false, "Done"), (true, "TooDeep")] {
-        let app = MockApp::start_deep(Api::Uia, deeper);
-        let (nodes, end) = below_fruit(&app);
-        assert_eq!(end, how);
-        let names: Vec<&str> = nodes.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names[..2], ["Apples", "Nest 1"], "what it read is kept");
-        assert_eq!(names.len(), groups + 2, "{names:?}");
-        assert_eq!(
-            names.last(),
-            Some(if deeper { &"Nest 100" } else { &"Pears" })
-        );
-    }
+    deepest(Api::Uia);
 }
 
 /// A walk from an element gone where it stands: UI Automation answers a
@@ -58,9 +27,7 @@ fn deep() {
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
-    let mut app = MockApp::start_tree(Api::Uia);
-    let outcome = after_gone(&mut app, Child::Notes, |start| below(&start, Budget::MAX));
-    assert_eq!(walked(&outcome), (Vec::new(), "Done".to_owned()));
+    below_a_gone_node(Api::Uia);
 }
 
 /// A worker abandoned while the application holds its call answers once

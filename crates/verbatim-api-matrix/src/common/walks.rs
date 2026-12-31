@@ -1,5 +1,5 @@
 //! The steps that walk from a node, and what they answered, for the walk
-//! kinds' cells.
+//! kinds' cells; and what those of a walk down hold through either API.
 
 use verbatim_model::WindowHandle;
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -7,14 +7,17 @@ use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{BatchStep, Done, Op, ReadSet, StepOutcome, Subject};
 use verbatim_protocol::peer::reference::{NodeRef, ReaderNodeRef, ReaderRef, UiaNode};
 use verbatim_protocol::peer::walk::{
-    Ancestors, Budget, DepthAndPause, NodeReads, PathFrom, RawPath, Relation, Resume, ResumeTree,
-    StepMove, Subtree, UiaControllerFor, UpBy, WalkOrder, WalkStop,
+    Ancestors, Budget, Depth, DepthAndPause, NodeReads, PathFrom, RawPath, Relation, Resume,
+    ResumeTree, StepMove, Subtree, UiaControllerFor, UpBy, WalkOrder, WalkStop,
 };
 use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeEnd, SubtreeAnswer,
 };
 
-use super::{Reached, read_value};
+use super::{
+    Api, Child, Job, MockApp, Outcome, Reached, Reader, after_gone, answer, batch, hung_after,
+    reached, read, read_value, run_of,
+};
 
 /// The step to the node `moves` along from `start`, reading `set` of it.
 pub fn path(start: impl Into<Subject<NodeRef>>, moves: &[StepMove], set: &[PropertyId]) -> Op {
@@ -173,7 +176,7 @@ pub type Nodes = Vec<(String, Option<u32>)>;
 /// # Panics
 ///
 /// When the step did not answer a walk down.
-pub fn walked(outcome: &StepOutcome) -> (Nodes, String) {
+fn walked(outcome: &StepOutcome) -> (Nodes, String) {
     let SubtreeAnswer::Tree(tree) = answered(outcome);
     let nodes = tree.nodes.iter();
     let nodes = nodes.map(|at| (name(&at.node.values), at.parent));
@@ -182,7 +185,7 @@ pub fn walked(outcome: &StepOutcome) -> (Nodes, String) {
 
 /// The step that goes on with the walk down `outcome` paused, for `budget`
 /// nodes; none when it did not pause.
-pub fn paused(outcome: &StepOutcome, budget: Budget) -> Option<Op> {
+fn paused(outcome: &StepOutcome, budget: Budget) -> Option<Op> {
     let SubtreeAnswer::Tree(tree) = answered(outcome);
     let step = match &tree.end {
         ReaderTreeEnd::Paused { walk, .. } => {
@@ -222,4 +225,123 @@ fn ended(end: &ReaderTreeEnd) -> String {
         ReaderTreeEnd::Paused { why, .. } => format!("{why:?}"),
         ReaderTreeEnd::Stopped(why) => format!("{why:?}"),
     }
+}
+
+/// `nodes` as a walk answers them.
+pub fn rows(nodes: &[(&str, Option<u32>)]) -> Nodes {
+    let nodes = nodes.iter();
+    nodes
+        .map(|(name, under)| ((*name).to_owned(), *under))
+        .collect()
+}
+
+/// What a walk below the group "Fruit" answers.
+pub fn below_fruit(app: &MockApp) -> (Nodes, String) {
+    walked(&answer(app, Child::Notes, |start| {
+        below(&start, Budget::MAX)
+    }))
+}
+
+/// Holds through `api` that a tree as deep as a walk goes is read whole, and that
+/// one a level deeper ends the walk with what it read kept.
+///
+/// # Panics
+///
+/// When a walk answers otherwise.
+pub fn deepest(api: Api) {
+    let groups = Depth::MAX.get() - 1;
+    for (deeper, how, last) in [(false, "Done", "Pears"), (true, "TooDeep", "Nest 100")] {
+        let (nodes, end) = below_fruit(&MockApp::start_deep(api, deeper));
+        assert_eq!(end, how);
+        let names: Vec<&str> = nodes.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names[..2], ["Apples", "Nest 1"], "what it read is kept");
+        assert_eq!(names.len(), groups + 2, "{names:?}");
+        assert_eq!(names.last(), Some(&last));
+    }
+}
+
+/// Holds through `api` that a walk from a node gone where it stands finds none.
+///
+/// # Panics
+///
+/// When it answers otherwise.
+pub fn below_a_gone_node(api: Api) {
+    let mut app = MockApp::start_tree(api);
+    let outcome = after_gone(&mut app, Child::Notes, |start| below(&start, Budget::MAX));
+    assert_eq!(walked(&outcome), (Vec::new(), "Done".to_owned()));
+}
+
+/// Holds through `api` that a walk read a node at a time gives what it gives read at
+/// once.
+///
+/// # Panics
+///
+/// When it gives something else.
+pub fn in_parts(api: Api) {
+    let app = MockApp::start_tree(api);
+    let mut reader = Reader::new();
+    let (start, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
+    let mut whole = reader.keep(vec![below(&start, Budget::MAX)]);
+    let mut part = reader.keep(vec![below(&start, Budget::of::<1>())]);
+    let (mut nodes, mut end) = walked(&part[0]);
+    let mut parts = 1;
+    while let Some(resume) = paused(&part[0], Budget::of::<1>()) {
+        assert_eq!(end, "Budget");
+        let next = reader.keep(vec![resume]);
+        kept.append(&mut part);
+        part = next;
+        let (more, then) = walked(&part[0]);
+        nodes.extend(more);
+        end = then;
+        parts += 1;
+    }
+    let at_once = walked(&whole[0]);
+    assert!(parts >= at_once.0.len(), "{parts} parts");
+    assert_eq!((nodes, end), at_once);
+    reader.release_all(&mut [&mut kept, &mut whole, &mut part]);
+}
+
+/// Holds through `api` that a walk paused at a node that has gone since has nothing
+/// below it, and goes on to the node after it.
+///
+/// # Panics
+///
+/// When it answers otherwise.
+pub fn past_a_gone_node(api: Api) {
+    let mut app = MockApp::start_tree_after(api);
+    let mut reader = Reader::new();
+    let (start, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
+    let mut first = reader.keep(vec![below(&start, Budget::of::<2>())]);
+    app.apply("disconnect box");
+    let resume = paused(&first[0], Budget::MAX).expect("a pause");
+    let mut rest = reader.keep(vec![resume]);
+    assert_eq!(
+        walked(&rest[0]),
+        (rows(&[("Plums", None)]), "Done".to_owned())
+    );
+    reader.release_all(&mut [&mut kept, &mut first, &mut rest]);
+}
+
+/// The provider method that a paused walk going on through `api` is held in, once a
+/// worker abandoned meanwhile has made no call after it.
+///
+/// # Panics
+///
+/// When it answers the walk, or a step after it.
+pub fn held_going_on(api: Api) -> String {
+    let mut app = MockApp::start_tree(api);
+    let (held, outcome) = hung_after(&mut app, Child::Notes, |run, start| {
+        let first = batch(vec![below(&start, Budget::of::<2>())]);
+        let Outcome::Ran(first) = run(Job::Steps(run_of(1, first))) else {
+            panic!("the first part did not run");
+        };
+        let resume = paused(&first.finish()[0], Budget::MAX).expect("a pause");
+        let reads = (0..8).map(|_| read(start.clone(), &[PropertyId::Name]));
+        std::iter::once(resume).chain(reads).collect()
+    });
+    assert!(
+        outcome.is_none(),
+        "the run stops at the held step: {outcome:?}"
+    );
+    held
 }

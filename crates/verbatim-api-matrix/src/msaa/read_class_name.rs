@@ -4,7 +4,7 @@
 
 use verbatim_model::property::PropertyId;
 
-use crate::common::{Api, Child, MockApp, after_gone, property, read, text, values};
+use crate::common::{Api, Child, MockApp, property, property_gone, text};
 
 /// The class of mockapp's window.
 #[test]
@@ -24,8 +24,6 @@ fn value() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start(Api::Msaa);
-    let outcome = after_gone(&mut app, Child::Notes, |node| {
-        read(node, &[PropertyId::ClassName])
-    });
-    assert_eq!(values(&outcome), [text("VerbatimMockAppWindow")]);
+    let gone = property_gone(&mut app, Child::Notes, PropertyId::ClassName);
+    assert_eq!(gone, text("VerbatimMockAppWindow"));
 }

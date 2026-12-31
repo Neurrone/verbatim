@@ -5,7 +5,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::property::PropertyId;
 
 use crate::common::{
-    Api, Child, MockApp, after_gone, answer_alone, msaa_child, property, read, text, values,
+    Api, Child, MockApp, answer_alone, msaa_child, property, property_gone, read, text, values,
 };
 
 /// The desktop's class for mockapp's window, and that window's for the list view
@@ -31,10 +31,8 @@ fn value() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start(Api::Msaa);
-    let outcome = after_gone(&mut app, Child::Notes, |node| {
-        read(node, &[PropertyId::ParentWindowClass])
-    });
-    assert_eq!(values(&outcome), [text("#32769")]);
+    let gone = property_gone(&mut app, Child::Notes, PropertyId::ParentWindowClass);
+    assert_eq!(gone, text("#32769"));
 }
 
 /// The desktop window, the one window with no parent.
