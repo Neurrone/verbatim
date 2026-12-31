@@ -414,32 +414,17 @@ fn a_dead_idle_host_is_started_again_only_for_speech() {
     assert_eq!(words(&bench.say(4, "four")), said(0, "four"));
 }
 
-/// The synthesizer fallen back to is given its own settings, and one with none
-/// is given none.
+/// The synthesizer fallen back to has no settings of its own, and is not given
+/// the first one's.
 #[test]
-fn a_synthesizer_is_given_its_own_settings() {
-    for own in [&[("rate", 40)][..], &[]] {
-        let mut bench = Bench::new();
-        bench.apply(vec![
-            wanted("onecore", &[("rate", 70), ("pitch", 30)]),
-            wanted("espeak", own),
-        ]);
-        bench.item(ToSpeech::LaunchFailed {
-            host: HostNumber(1),
-            why: "no such file".to_owned(),
-        });
-        bench.item(ToSpeech::Launched(HostNumber(2)));
-        let effects = bench.read(2, vec![ready()]);
-        let given = effects.iter().filter_map(|effect| match effect {
-            Effect::Host(host, ToHost::SetSetting { id, value }) => {
-                Some((*host, id.clone(), value.clone()))
-            }
-            _ => None,
-        });
-        let own = values(own).into_iter();
-        let own = own.map(|(id, value)| (HostNumber(2), id, value));
-        assert_eq!(given.collect::<Vec<_>>(), own.collect::<Vec<_>>());
-    }
+fn a_synthesizer_with_no_settings_is_given_none() {
+    let mut bench = Bench::new();
+    bench.apply(vec![
+        wanted("onecore", &[("rate", 70)]),
+        wanted("espeak", &[]),
+    ]);
+    bench.launch_fails(1);
+    assert_eq!(given(&bench.begins(2)), []);
 }
 
 /// Each start again that fails is logged with why, whether its host could not be

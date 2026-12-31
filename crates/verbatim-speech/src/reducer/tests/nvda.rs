@@ -11,7 +11,8 @@
 //!
 //! - `test_validSpeechSpoken`, `test_simpleSpeech`, `test_invalidSpeechNotSpoken`,
 //!   `test_validSpeechAfterInvalid` and both `test_invalidated_newSpeech` are
-//!   cases of the tests in `queue` and `pieces`, and
+//!   cases of the tests in `queue` and `pieces`, as `test_moreSpeechOnIndexReached`,
+//!   `test_standardSayAll` and `test_speechNotRepeated` are of those in `queue`, and
 //!   `test_redundantSequenceAfterEndUtterance` and `test_1` are held in `pieces`
 //!   by `a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds`.
 //! - `test2` and `test3` carry a pitch change over an utterance's end inside a
@@ -46,40 +47,6 @@ fn speech_that_becomes_stale_as_it_plays_tells_only_its_end() {
     bench.synthesized(1, 0);
     bench.marked(0, 0);
     assert_eq!(to_core(&bench.stale(&[1])), [ended(1)]);
-}
-
-/// `test_moreSpeechOnIndexReached` (355), `test_standardSayAll` (367),
-/// `test_speechNotRepeated` (461): say-all's utterances are each spoken once,
-/// in order, though it says another as a mark is reached.
-#[test]
-fn say_alls_speech_is_not_repeated() {
-    let mut bench = Bench::speaking();
-    let sequence = |id: u64| vec![mark(0), text(&format!("sequence {id}")), mark(1)];
-    let mut heard = Vec::new();
-    for id in 1..=3 {
-        heard.extend(words(&bench.say_items(id, None, sequence(id))));
-    }
-    for generation in 0..5 {
-        heard.extend(words(&bench.synthesized(1, generation)));
-        let id = u64::from(generation) + 1;
-        assert_eq!(
-            to_core(&bench.marked(generation, 0)),
-            [reached(id, 0, bench.now)]
-        );
-        assert_eq!(
-            to_core(&bench.marked(generation, 1)),
-            [reached(id, 1, bench.now)]
-        );
-        if generation < 2 {
-            heard.extend(words(&bench.say_items(id + 3, None, sequence(id + 3))));
-        }
-        bench.finished(generation);
-    }
-    let whole: Vec<_> = (0..5)
-        .map(|at| (at, format!("sequence {}", at + 1)))
-        .collect();
-    assert_eq!(heard, whole);
-    assert_eq!(bench.ends(), [1, 2, 3, 4, 5].map(|id| (id, true)));
 }
 
 /// `test_nonSpokenCharacter` (1234): a character with nothing to say does not

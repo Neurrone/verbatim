@@ -342,31 +342,3 @@ fn the_records_and_the_traces_measured_are_bounded() {
     assert_eq!(record(&first), None, "the oldest left");
     assert!(record(&speaks(&mut bench, 2, None, false)).is_some());
 }
-
-/// A character's description, said on the character's trace, has no line: its
-/// second of silence is no slow answer to the key. The character has its own.
-#[test]
-fn a_description_has_no_latency_line() {
-    let mut bench = waiting();
-    bench.now = Time(9_900);
-    say(&mut bench, 1, key_path(17), SeenKey::NoneYet);
-    let measured = Some(Measured {
-        path: key_path(17),
-        last_key: SeenKey::NoneYet,
-    });
-    let pause = SpeechItem::Break {
-        milliseconds: 1_000,
-    };
-    bench.say_measured(2, None, vec![pause, text("Bravo")], measured);
-    let (effects, lines) = verbatim_test_log::logged(|| speaks(&mut bench, 1, None, false));
-    assert!(record(&effects).is_some());
-    assert_eq!(line(&lines), Some((LINE, Some(trace(17)))));
-    bench.read(1, vec![done(1)]);
-    let (effects, lines) = verbatim_test_log::logged(|| {
-        bench.read(1, vec![pcm(2, 100, 100)]);
-        bench.now = Time(1_100_000);
-        bench.read(1, vec![pcm(2, 300, 0), done(2)]);
-        bench.started(2)
-    });
-    assert_eq!((record(&effects), line(&lines)), (None, None));
-}

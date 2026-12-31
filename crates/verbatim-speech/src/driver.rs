@@ -281,12 +281,6 @@ impl SpeechSequence {
             .find(|item| matches!(item, SpeechItem::Break { .. }) || item.words().is_some())
             .is_some_and(|first| matches!(first, SpeechItem::Break { .. }))
     }
-
-    /// Whether the sequence holds any index mark.
-    #[must_use]
-    pub fn has_marks(&self) -> bool {
-        self.items.iter().any(|item| item.mark().is_some())
-    }
 }
 
 /// Error from a synth driver.

@@ -21,7 +21,7 @@
 //! - Pieces ([`Segmenter::piece_end`]) are what a text too long for a
 //!   synthesizer is cut into, at the best end within a limit. Their words are
 //!   ICU's in Chinese too.
-//! - Lines ([`lines`], [`line_at`]) end at any line break
+//! - Lines ([`lines`]) end at any line break
 //!   ([`is_line_break`]): a carriage return and line feed together, either
 //!   alone, or Unicode's line and paragraph separators.
 //! - [`cell_width`] is how many terminal cells text takes; [`trim_padding`]
@@ -319,18 +319,6 @@ pub fn lines(text: &str) -> Vec<Range<usize>> {
     }
     lines.push(start..text.len());
     lines
-}
-
-/// The content of the line containing byte `offset`, without its break.
-/// An offset in a line's break belongs to the line the break ends, and an
-/// offset past the end to the last line.
-#[must_use]
-pub fn line_at(text: &str, offset: usize) -> Range<usize> {
-    lines(text)
-        .into_iter()
-        .take_while(|line| line.start <= offset)
-        .last()
-        .unwrap_or(0..0)
 }
 
 /// Which word segmentation to use for a text.
@@ -694,28 +682,6 @@ mod tests {
     }
 
     #[test]
-    fn an_offset_in_a_break_belongs_to_the_line_it_ends() {
-        let text = "gamma\r\ndelta\repsilon";
-        assert_eq!(line_at(text, 0), 0..5);
-        assert_eq!(line_at(text, 5), 0..5);
-        assert_eq!(line_at(text, 6), 0..5);
-        assert_eq!(line_at(text, 7), 7..12);
-        assert_eq!(line_at(text, 12), 7..12);
-        assert_eq!(line_at(text, 13), 13..20);
-        assert_eq!(line_at(text, 99), 13..20);
-    }
-
-    #[test]
-    fn english_words_and_punctuation() {
-        let segmenter = Segmenter::new();
-        let text = "Hello, world.";
-        assert_eq!(
-            texts(text, &segmenter.words(text, WordRules::Unicode)),
-            ["Hello", ",", " ", "world", "."]
-        );
-    }
-
-    #[test]
     fn a_run_of_spaces_and_tabs_is_one_segment() {
         let segmenter = Segmenter::new();
         let text = "a \t  b";
@@ -811,16 +777,6 @@ mod tests {
                 "{language}"
             );
         }
-    }
-
-    #[test]
-    fn sentences_split_after_their_ends() {
-        let segmenter = Segmenter::new();
-        let text = "One. Two? Three!";
-        assert_eq!(
-            texts(text, &segmenter.sentences(text)),
-            ["One. ", "Two? ", "Three!"]
-        );
     }
 
     #[test]

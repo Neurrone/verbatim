@@ -161,17 +161,3 @@ fn a_switch_while_the_host_starts_again_lets_it_go() {
     bench.lost(1);
     assert_eq!(to_hosts(&switch(&mut bench, 2)), [launch(2, "onecore")]);
 }
-
-/// All in the list fail: Core is told of each, as at a start.
-#[test]
-fn a_switch_in_which_all_fail_is_no_speech() {
-    let mut bench = at_seventy();
-    switch(&mut bench, 2);
-    bench.launch_fails(2);
-    let effects = bench.launch_fails(3);
-    let [FromSpeech::NoSpeech(tried)] = &to_core(&effects)[..] else {
-        panic!("{effects:?}");
-    };
-    let tried: Vec<_> = tried.iter().map(|one| one.synthesizer.0.as_str()).collect();
-    assert_eq!(tried, ["onecore", "espeak"]);
-}

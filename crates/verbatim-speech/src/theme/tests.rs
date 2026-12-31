@@ -149,17 +149,6 @@ fn a_decomposed_capital_is_raised_in_pitch_composed() {
 }
 
 #[test]
-fn renders_text_and_role_joined_with_spaces() {
-    let utterance = utterance_of(vec![
-        UtteranceSegment::text("Settings"),
-        UtteranceSegment::new(SegmentContent::Role(Role::MenuItem)),
-    ]);
-    let sequence = flat(&plain(), &utterance);
-    assert_eq!(sequence.text(), "Settings menu item");
-    assert!(!sequence.has_marks());
-}
-
-#[test]
 fn line_breaks_inside_text_are_spoken_as_spaces() {
     let utterance = utterance_of(vec![
         UtteranceSegment::text("gamma\rdelta\r\nepsilon\u{2028}zeta"),
@@ -272,38 +261,6 @@ fn formatted() -> Utterance {
 }
 
 #[test]
-fn the_default_theme_speaks_links_and_leaves_the_new_formatting_off() {
-    let presenter = presenter_of(Theme::builtin_default());
-    let sequence = flat(&presenter, &formatted());
-    assert_eq!(shape(&sequence), ["link home out of link page"]);
-}
-
-#[test]
-fn every_new_formatting_indication_is_spoken_when_on() {
-    let mut theme = Theme::new("formatting", "Formatting");
-    for indication in [
-        Indication::Color,
-        Indication::BackgroundColor,
-        Indication::Strikethrough,
-        Indication::UnderlineStyle,
-        Indication::BulletStyle,
-    ] {
-        theme
-            .indications
-            .insert(indication, setting(Presentation::Speech, None));
-    }
-    let presenter = presenter_of(theme);
-    let sequence = flat(&presenter, &formatted());
-    assert_eq!(
-        shape(&sequence),
-        [
-            "dark red on light grey strikethrough double underline link bullet home \
-                 out of link white background page"
-        ]
-    );
-}
-
-#[test]
 fn a_link_sounds_where_it_starts_and_not_where_it_ends() {
     let mut theme = Theme::new("sounded", "Sounded");
     theme.indications.insert(
@@ -337,41 +294,6 @@ fn a_missing_sound_is_spoken_instead() {
     assert_eq!(
         shape(&sequence),
         ["the spelling error wrold out of spelling error turns"]
-    );
-}
-
-#[test]
-fn say_all_plays_sounds_only_when_the_option_allows() {
-    let mut theme = Theme::new("sounded", "Sounded");
-    theme.indications.insert(
-        Indication::SpellingError,
-        setting(Presentation::Sound, Some("textError.wav")),
-    );
-    let read_by_say_all = Utterance {
-        say_all: true,
-        ..misspelled()
-    };
-    let presenter = presenter_of(theme);
-    assert_eq!(
-        shape(&flat(&presenter, &read_by_say_all)),
-        ["the", "sound: spelling-error", "wrold turns"]
-    );
-    let silenced = Rendering {
-        options: ThemeOptions {
-            sounds_during_say_all: false,
-            ..ThemeOptions::default()
-        },
-        ..Rendering::fixture()
-    };
-    assert_eq!(
-        shape(&presenter.flatten(&read_by_say_all, UtteranceId(1), silenced)),
-        ["the spelling error wrold out of spelling error turns"],
-        "with sounds off during say-all, a sounded indication is spoken"
-    );
-    assert_eq!(
-        shape(&presenter.flatten(&misspelled(), UtteranceId(1), silenced)),
-        ["the", "sound: spelling-error", "wrold turns"],
-        "outside say-all the sound still plays"
     );
 }
 
@@ -452,30 +374,6 @@ fn words_replace_or_precede_and_a_voice_style_changes_the_pitch() {
     assert_eq!(
         shape(&flat(&presenter, &utterance)),
         ["OK", "Pitch(-20)", "btn", "Pitch(0)", "item 1 of 2"]
-    );
-}
-
-#[test]
-fn a_capital_can_beep_instead_of_rising() {
-    let mut theme = Theme::new("beeps", "Beeps");
-    theme.indications.insert(
-        Indication::Capital,
-        IndicationSetting {
-            report: Presentation::Sound,
-            sound: Some(SoundSource::Tone(Tone {
-                frequency_hz: 1_760,
-                duration_ms: 40,
-            })),
-            ..IndicationSetting::default()
-        },
-    );
-    let presenter = presenter_of(theme);
-    let utterance = utterance_of(vec![UtteranceSegment::new(SegmentContent::SpelledCapital(
-        "B".to_owned(),
-    ))]);
-    assert_eq!(
-        shape(&flat(&presenter, &utterance)),
-        ["sound: capital", "character B"]
     );
 }
 

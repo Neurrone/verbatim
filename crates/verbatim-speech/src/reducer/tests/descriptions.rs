@@ -27,9 +27,10 @@ fn a_break_after_a_word_keeps_no_silence_before_it() {
         let named = format!("{items:?}");
         let part = bench.reducer.state.next.0;
         bench.say_items(u64::from(part) + 1, None, items);
-        let heard = match kept {
-            true => vec![(0, 0), (1, 0), (2, 0)],
-            false => vec![(1, 440), (2, 0)],
+        let heard = if kept {
+            vec![(0, 0), (1, 0), (2, 0)]
+        } else {
+            vec![(1, 440), (2, 0)]
         };
         assert_eq!(pushed(&mut bench, 1, part), heard, "{named}");
     }

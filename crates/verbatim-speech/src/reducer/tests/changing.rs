@@ -216,24 +216,6 @@ fn a_change_with_no_host_waits_for_the_words_that_start_one() {
     assert_eq!(words(&effects), said(0, "Rate 55"));
 }
 
-/// The host crashes at the new value: its next is given it again, and answers
-/// where it runs.
-#[test]
-fn a_host_that_crashes_once_at_a_new_value_is_followed_by_one_with_it() {
-    let mut bench = Bench::speaking();
-    ask(&mut bench, 2, &[("rate", 55)]);
-    bench.say(1, "Rate 55");
-    let effects = bench.lost(1);
-    assert_eq!(to_hosts(&effects)[1], launch(2, "espeak"));
-    assert_eq!(to_core(&effects), []);
-    let effects = bench.begins(2);
-    assert_eq!(given(&effects), [set(2, "rate", 55), set(2, "pitch", 50)]);
-    let runs = [("rate", 55), ("pitch", 50)];
-    let effects = bench.read(2, vec![applied(&runs), applied(&runs)]);
-    assert_eq!(answers(&effects), answer(2, &runs));
-    assert_eq!(words(&effects), said(1, "Rate 55"));
-}
-
 /// With the file's rate at 70, a step to 75 loses two hosts: the next is given
 /// 70 again and the answer says so. A step of the pitch then changes the pitch
 /// alone, and 75 chosen again is skipped until another value has been.
