@@ -8,7 +8,7 @@
 //! thread in that apartment, with no marshalling: that is what the
 //! apartment is. An `IUIAutomationElement` is besides agile, called as it is
 //! from any apartment, so a worker reads one a callback thread heard and
-//! gives back one it made, where an agile reference would cost a call into
+//! gives it back, where an agile reference would cost a call into
 //! the global interface table to make and another to resolve. Another object
 //! is called only from the apartment it was made in, and an `Sta` opens none.
 //!

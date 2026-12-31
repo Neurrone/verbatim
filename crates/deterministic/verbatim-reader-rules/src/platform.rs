@@ -434,8 +434,8 @@ pub trait Opens<E> {}
 
 /// An element on its way from one of a reader's threads to the thread that
 /// makes its calls: the worker that takes it into its arena, or the
-/// registration thread that registers on it or releases it. A root is
-/// generic over its elements, so it passes one on and makes no call on it.
+/// registration thread that releases it. A root is generic over its
+/// elements, so it passes one on and makes no call on it.
 ///
 /// Its ways out are [`UnopenedElement::open`], on the thread that makes its calls,
 /// and the registration thread's release, which opens it there. A drop

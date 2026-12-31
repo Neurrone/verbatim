@@ -220,7 +220,6 @@ impl<A: Apis + UiaEventApi + Witnessed> Serving<A> {
                 release(elements, may_block);
                 return None;
             }
-            // Its elements stray to this thread's releases.
             (dropped @ (Ask::Register(_) | Ask::Unregister(_)), State::Unwound) => {
                 log::handled!(
                     Category::Events,

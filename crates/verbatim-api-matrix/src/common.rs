@@ -165,7 +165,7 @@ pub fn answer_alone(op: Op) -> StepOutcome {
 }
 
 /// What `calls` answers on a platform of its own, made on a thread of its
-/// own in the apartment where blocking is allowed, as a worker's is: the
+/// own, in a single-threaded apartment, as a worker's is: the
 /// cells that check how one call's error is decoded make the call
 /// directly, with no step between it and the test. Every object `calls`
 /// makes is released on that thread before it ends.

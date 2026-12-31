@@ -173,8 +173,8 @@ impl CallbackCalls {
     }
 }
 
-/// A UI Automation element, which crosses between the threads of the
-/// apartment. One on its way to a worker, or to its release on the
+/// A UI Automation element, which crosses between the reader's threads.
+/// One on its way to a worker, or to its release on the
 /// registration thread, is an `UnopenedElement`, which only a thread where blocking is allowed opens,
 /// with its `MayBlock`, since the element's last release can wait on its
 /// application. A reader's main or hook thread, or a callback thread, has
