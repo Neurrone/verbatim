@@ -33,8 +33,9 @@
 //!   directly on no Windows-tier crate and no Windows binding but
 //!   [`LIVE`] and those it names with a reason, and no other crate depends
 //!   on [`LIVE`].
-//! - A program ([`NEVER`]) reaches none of the crates its row names, by its
-//!   normal dependencies, which are those it is built from.
+//! - A program, or the GUI, which runs in Core's, reaches none of the crates
+//!   its row of [`NEVER`] names, by its normal dependencies, which are those it
+//!   is built from.
 //!
 //! It also derives the crates the determinism rule covers,
 //! from the graph with
@@ -201,11 +202,12 @@ pub struct Door {
     pub named: &'static [(&'static str, &'static str)],
 }
 
-/// What a program must never be built from, by any path of normal
+/// What a program, or the GUI, must never be built from, by any path of normal
 /// dependencies.
 #[derive(Clone, Copy, Debug)]
 pub struct Never {
-    /// The crate that holds the program's binaries.
+    /// The crate that holds the program's binaries, or the GUI's, which is a
+    /// thread of Core's program.
     pub program: &'static str,
     /// The crates it must not reach.
     pub reaches: &'static [&'static str],

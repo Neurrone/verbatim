@@ -256,7 +256,7 @@ macro_rules! resumes {
 
 resumes! {
     /// A paused [`Subtree`], resumed. Its paused reference is used up, so a
-    /// walk is not resumed twice, nor one of another kind resumed as it.
+    /// walk is not resumed twice.
     ResumeTree takes PausedTreeRef as Tree(ResumeTree),
     answers TreeAnswer from Tree: |tree| (tree.nodes, tree.end, tree.probes);
 }
