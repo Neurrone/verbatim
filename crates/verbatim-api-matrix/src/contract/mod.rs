@@ -9,6 +9,7 @@
 //! here.
 
 mod facts;
+mod faults;
 mod step_caret;
 mod step_compare_points;
 mod step_compare_selection;

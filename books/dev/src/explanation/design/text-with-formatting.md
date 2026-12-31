@@ -71,7 +71,7 @@ For the line "Read the news today", where "the news" is a link and "today" is bo
 
 **A program's cache holds a property's default where a call says "not supported".** Taken as it is, every link would be a half-pressed toggle button. So the program also tells what each element lacks, and `ById::cached` in `verbatim-uia` is the one way to read such a cache.
 
-**Calls read the unit instead** where a program cannot run, fails or reads nothing, and the log says why. They start from the unit's beginning; what earlier runs read of it is dropped, since this is rare and joining two kinds of read is not worth its code (Claude, 2026-12-25).
+**Calls read the unit instead** where a program cannot run, fails, reads nothing or is given an answer that it cannot hold, such as a list with a null child, and the log says why. They then have half of the time left. They start from the unit's beginning; what earlier runs read of it is dropped, since this is rare and joining two kinds of read is not worth its code (Claude, 2026-12-25).
 
 **Why runs resume.** Sending long lines to the calls would save about 150 lines of code, by estimate. A line of 130 links takes 3 runs and about 20 ms over mockapp, against about 2,100 calls and 300 ms.
 

@@ -24,9 +24,9 @@ use crate::uia::step_read_text_with_formatting::{lines, lines_asking, lines_with
 /// What one way read: the answer in words that hold no id, whole, how many calls
 /// into the application it took, and how long.
 #[derive(Debug)]
-struct Way {
+pub(super) struct Way {
     read: ReaderFormattedChunks,
-    calls: u32,
+    pub(super) calls: u32,
     took: Duration,
 }
 
@@ -89,7 +89,7 @@ fn both(app: &mut MockApp, count: u16, then: Option<&str>) -> [Way; 2] {
 }
 
 /// The same of the step that `asked` makes of the page.
-fn both_of(
+pub(super) fn both_of(
     app: &mut MockApp,
     then: Option<&str>,
     asked: impl Fn(Subject<FormattedTextNodeRef>) -> Op,
@@ -154,7 +154,7 @@ fn timed(reader: &Reader, step: Op, mut way: Driver) -> Way {
     Way { read, calls, took }
 }
 
-fn in_words(way: &Way) -> Vec<Vec<String>> {
+pub(super) fn in_words(way: &Way) -> Vec<Vec<String>> {
     way.read.chunks.iter().map(said).collect()
 }
 

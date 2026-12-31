@@ -49,6 +49,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 ## Remote programs and plain calls
 
 - A UI Automation remote program is an execution strategy for a run of batch steps, not a form a feature writes: the executor hands a run of fusable steps to the platform, which builds a program where it can. Each kind of program has a case in the contract suite.
+- A program and the calls give the same answer for the same provider, and what a program cannot hold, the calls read. A new read of a provider has a cell that shows both with null, a wrong type and a failure (`crates/verbatim-api-matrix/src/contract/faults.rs`).
 - The listener walks a kept element's ancestors by plain calls, never by a remote program, because two processes running remote operations at once can hang UI Automation.
 
 ## What a reader may decide
