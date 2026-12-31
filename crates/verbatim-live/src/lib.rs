@@ -196,10 +196,10 @@ impl Ends for Live {
 ///
 /// ```
 /// use verbatim_live::{Element, HandlerCalls};
-/// use verbatim_windows_calls::api::UiaCacheApi;
+/// use verbatim_windows_calls::api::{Held, UiaCacheApi};
 /// use verbatim_windows_calls::api::uia::numbers::property;
 ///
-/// fn in_a_handler(calls: &mut HandlerCalls, sender: &Element) {
+/// fn in_a_handler(calls: &mut HandlerCalls, sender: &Held<Element>) {
 ///     let _ = calls.cached(sender, &property::NAME, &true);
 /// }
 /// ```
@@ -209,9 +209,9 @@ impl Ends for Live {
 ///
 /// ```compile_fail,E0599
 /// use verbatim_live::{HandlerCalls, Process};
-/// use verbatim_windows_calls::api::ProgramApi;
+/// use verbatim_windows_calls::api::{Held, ProgramApi};
 ///
-/// fn in_a_handler(calls: &mut HandlerCalls, process: &Process) {
+/// fn in_a_handler(calls: &mut HandlerCalls, process: &Held<Process>) {
 ///     let _ = calls.version(process);
 /// }
 /// ```
