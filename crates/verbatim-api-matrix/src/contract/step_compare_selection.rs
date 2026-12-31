@@ -34,13 +34,18 @@ fn text(text: &str, characters: u32) -> SelectedText {
 
 /// What changes in `was`, with `old` selected, once `changes` are applied:
 /// the caret and the comparison one program, and as the calls read it.
-fn changed(was: &str, old: &str, changes: &[String], whole: bool) -> SelectionDifference {
-    let mut app = MockApp::start(Api::Uia);
+fn changed(
+    app: &mut MockApp,
+    was: &str,
+    old: &str,
+    changes: &[String],
+    whole: bool,
+) -> SelectionDifference {
     let was = serde_json::to_string(was).expect("a JSON string");
     app.apply(&format!("set-text notes {was}"));
     app.apply(&format!("caret notes {old}"));
     let outcomes = check_changed(
-        &mut app,
+        app,
         |node| vec![caret(node())],
         changes,
         |node, before| {
@@ -82,9 +87,10 @@ fn contract() {
             &[(true, "beta"), (false, "alpha")],
         ),
     ];
+    let mut app = MockApp::start(Api::Uia);
     for (old, new, [start, end], parts) in cases {
         for whole in [false, true] {
-            let found = changed(TEXT, old, &[format!("caret notes {new}")], whole);
+            let found = changed(&mut app, TEXT, old, &[format!("caret notes {new}")], whole);
             let (from, to) = new.split_once(' ').expect("two offsets");
             let [from, to] = [from, to].map(|at| at.parse::<usize>().expect("an offset"));
             let now = if from == to {
@@ -111,29 +117,37 @@ fn contract() {
         }
     }
     for at in ["3 3", "6 8"] {
-        let found = changed(TEXT, at, &[], true);
+        let found = changed(&mut app, TEXT, at, &[], true);
         assert_eq!(found, SelectionDifference::Unchanged, "{at}");
     }
     // The held range is empty once its text is deleted, so no part is
     // unselected, as in Notepad and in WPF and XAML text boxes (their ranges
     // seen 2026-12-25).
     let deleted = ["set-text notes \"alpha \"", "caret notes 6"].map(str::to_owned);
-    let found = changed(TEXT, "6 16", &deleted, false);
+    let found = changed(&mut app, TEXT, "6 16", &deleted, false);
     assert_eq!(found, SelectionDifference::Unchanged);
     let emptied = ["set-text notes \"\"", "caret notes 0"].map(str::to_owned);
-    let found = changed(TEXT, "6 16", &emptied, false);
+    let found = changed(&mut app, TEXT, "6 16", &emptied, false);
     assert_eq!(found, SelectionDifference::Unchanged);
-    long_selections();
+    long_selections(&mut app);
+    // A second application waits for the first to end.
+    drop(app);
     two_carets();
     not_compared();
 }
 
 /// A selection past what is spoken is read whole and counted, and one past
 /// 4 KiB cut.
-fn long_selections() {
+fn long_selections(app: &mut MockApp) {
     for length in [600, 5000] {
         let long = "x".repeat(length);
-        let found = changed(&long, "0 0", &[format!("caret notes 0 {length}")], false);
+        let found = changed(
+            app,
+            &long,
+            "0 0",
+            &[format!("caret notes 0 {length}")],
+            false,
+        );
         let SelectionDifference::Changed { parts, .. } = found else {
             panic!("{found:?}");
         };

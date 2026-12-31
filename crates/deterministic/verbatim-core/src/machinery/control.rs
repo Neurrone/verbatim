@@ -171,10 +171,7 @@ impl ControlRef {
     /// A question about it.
     #[must_use]
     pub fn plan(&self) -> NodePlan {
-        NodePlan {
-            node: self.node().clone(),
-            plan: Plan::new(),
-        }
+        NodePlan::of(self.node().clone())
     }
 }
 
@@ -211,6 +208,14 @@ pub struct NodePlan {
 }
 
 impl NodePlan {
+    /// A question about `node`, with no step yet.
+    pub(in crate::machinery) fn of(node: NodeRef) -> Self {
+        Self {
+            node,
+            plan: Plan::new(),
+        }
+    }
+
     /// Adds a step about the node: `step` is given a subject naming
     /// it, a new one for each step. Moving that subject into
     /// another question works against this, and no review allows it.

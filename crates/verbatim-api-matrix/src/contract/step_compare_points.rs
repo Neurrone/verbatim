@@ -4,8 +4,8 @@ use verbatim_protocol::peer::batch::{
     Caret, ComparePoints, Done, Op, Order, Point, PointOf, StepOutcome, StepPlace, StepRefusal,
 };
 
-use super::{check, check_after};
-use crate::common::{Api, MockApp, baseline, caret_pass};
+use super::{check, check_pass};
+use crate::common::{Api, MockApp};
 
 /// The comparisons each outcome of `outcomes` that is one gives.
 fn orders(outcomes: &[StepOutcome]) -> Vec<Order> {
@@ -22,7 +22,7 @@ fn orders(outcomes: &[StepOutcome]) -> Vec<Order> {
 
 /// The program compares the text's end with its start, and the start
 /// with the caret a caret read in the same program found, as the calls
-/// do; and one pass of a caret key's wait runs as one program: the caret,
+/// do; and one pass of a caret key's wait, as Core asks it, runs as one program: the caret,
 /// its selection's ends against the selection a caret read held before the
 /// key, each imported, and its line, as the calls read them, within the
 /// instructions its steps declare (the pass's read cost). Two places that the
@@ -55,21 +55,16 @@ fn contract() {
         [Order::After, Order::Before],
         "{outcomes:?}"
     );
-    let caret = |subject| {
-        Op::from(Caret {
-            subject,
-            char_offset: false,
-        })
-    };
-    let first = |node: &dyn Fn() -> _| vec![caret(node())];
-    let outcomes = check_after(&app, first, |node, before| {
-        caret_pass(node, &baseline(&before[0]))
-    });
+    let outcomes = check_pass(&app);
     assert_eq!(
         orders(&outcomes),
         [Order::Same, Order::Same],
         "{outcomes:?}"
     );
+    let Some(StepOutcome::Done(Done::ReadText(line))) = outcomes.last() else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(line.chunks.last().text(), "alpha line\n");
     drop(app);
     let outcomes = check(&MockApp::start_apart(), |node| {
         vec![Op::from(ComparePoints {

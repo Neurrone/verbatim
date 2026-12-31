@@ -168,15 +168,21 @@ impl ITextProvider_Impl for TextProvider_Impl {
             return Ok(unsafe { super::props::filled_vector(VT_UNKNOWN, &[]) });
         }
         let (start, end) = self.selection();
-        Ok(range_array(&self.range(start, end)))
+        Ok(range_array(&[self.range(start, end)]))
     }
     fn GetVisibleRanges(&self) -> WinResult<*mut SAFEARRAY> {
         hits::hit(Method::TextGetVisibleRanges);
-        if formats_of(&self.tree, self.index).fault == Some(Fault::NullVisibleRanges) {
+        let fault = formats_of(&self.tree, self.index).fault;
+        if fault == Some(Fault::NullVisibleRanges) {
             return Ok(std::ptr::null_mut());
         }
         let length = text_of(&self.tree, self.index).len();
-        Ok(range_array(&self.range(0, length)))
+        if fault == Some(Fault::ShownInPart) {
+            let end = length.saturating_sub(1);
+            let ends = [self.range(1, 2), self.range(end.saturating_sub(1), end)];
+            return Ok(range_array(&ends));
+        }
+        Ok(range_array(&[self.range(0, length)]))
     }
     fn RangeFromChild(
         &self,

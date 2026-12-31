@@ -119,6 +119,9 @@ pub(crate) enum Fault {
     NullSelection,
     /// `GetVisibleRanges` answers null.
     NullVisibleRanges,
+    /// `GetVisibleRanges` answers two ranges of a text that is shown in part: its
+    /// second character, and the last but one.
+    ShownInPart,
     /// The children of a range begin with a null one, which NVDA skips
     /// (`NVDAObjects/UIA/__init__.py` 886 to 892).
     NullChild,

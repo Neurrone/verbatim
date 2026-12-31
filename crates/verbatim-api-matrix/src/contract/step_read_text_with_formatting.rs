@@ -2,20 +2,23 @@
 //! answer, whole, over mockapp's pages; the runs that a line of many links
 //! takes; and a line that no program can read.
 
+use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use verbatim_core::features::TextControl;
 use verbatim_log::LineKind;
 use verbatim_model::property::{HeaderText, PropertyId, PropertyValue};
-use verbatim_model::{FormatAttribute, State};
+use verbatim_model::{FormatAttribute, FormatSet, State, TextUnit};
 use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::{
-    Done, Op, Piece, ReaderFormattedChunks, StepOutcome, Subject,
+    Done, Op, Piece, Point, ReaderFormattedChunks, StepOutcome, Subject,
 };
+use verbatim_protocol::peer::step::{ReadTextWithFormatting, Step as _};
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_reader_rules::programs::run_segment;
-use verbatim_test_log::logged;
+use verbatim_test_log::{Line, logged};
 use verbatim_win32::calls;
 
 use crate::common::{Driver, MockApp, Outcome, Reader, batch, element, path, run_of, window};
@@ -97,30 +100,61 @@ pub(super) fn both_of(
     both_at(app, &[StepMove::LastChild], then, asked)
 }
 
-/// The same of the page that `steps` lead to.
+/// The same of the page that `steps` lead to. Programs read the whole of it: calls
+/// that answer in one's place give the same answer, and say so in the log alone.
 fn both_at(
     app: &mut MockApp,
     steps: &[StepMove],
     then: Option<&str>,
     asked: impl Fn(Subject<FormattedTextNodeRef>) -> Op,
 ) -> [Way; 2] {
+    let (ways, fell) = read_both(app, steps, then, asked);
+    assert_eq!(fell, [], "programs read the whole of it");
+    ways
+}
+
+/// As [`both_of`], of a page `at_fault` as no program can read it, so that the calls
+/// answer in the program's place.
+pub(super) fn both_by_calls(
+    app: &mut MockApp,
+    at_fault: &str,
+    asked: impl Fn(Subject<FormattedTextNodeRef>) -> Op,
+) -> [Way; 2] {
+    let (ways, fell) = read_both(app, &[StepMove::LastChild], Some(at_fault), asked);
+    assert!(!fell.is_empty(), "calls answer in a program's place");
+    ways
+}
+
+/// The same answer by programs and by calls, and the lines of the log that say that
+/// calls answered in a program's place.
+fn read_both(
+    app: &mut MockApp,
+    steps: &[StepMove],
+    then: Option<&str>,
+    asked: impl Fn(Subject<FormattedTextNodeRef>) -> Op,
+) -> ([Way; 2], Vec<Line>) {
     let mut reader = Reader::new();
     let found = reader.keep(vec![path(window(app), steps, &[])]);
     let page = || Subject::from(&element(found.last().expect("the page's outcome")));
     if let Some(command) = then {
         app.apply(command);
     }
-    let programs: fn() -> Driver = || {
-        Box::new(|platform, segment| {
+    let fell = Arc::new(Mutex::new(Vec::new()));
+    let programs = || -> Driver {
+        let fell = Arc::clone(&fell);
+        Box::new(move |platform, segment| {
             platform.run_as(Runs::Outpost(ReadsBy::Programs));
-            let ran = run_segment(platform, segment);
+            let (ran, lines) = logged(|| run_segment(platform, segment));
             platform.run_as(Runs::Outpost(ReadsBy::Calls));
+            let mut fell = fell.lock().expect("held by no other");
+            fell.extend(fallbacks(lines));
             ran
         })
     };
-    let by_calls: fn() -> Driver =
-        || Box::new(|platform, mut segment| segment.run_calls(platform, 0));
-    let ways = [programs, by_calls].map(|way| {
+    let by_calls =
+        || -> Driver { Box::new(|platform, mut segment| segment.run_calls(platform, 0)) };
+    let ways: [&dyn Fn() -> Driver; 2] = [&programs, &by_calls];
+    let ways = ways.map(|way| {
         // Once to warm up what a thread keeps, such as a program built.
         let mut last = None;
         for _ in 0..2 {
@@ -128,9 +162,32 @@ fn both_at(
         }
         last.expect("a read")
     });
-    let [programs, by_calls] = &ways;
-    assert_eq!(whole(&programs.read), whole(&by_calls.read));
-    ways
+    let [by_programs, by_calls] = &ways;
+    assert_eq!(whole(&by_programs.read), whole(&by_calls.read));
+    let fell = std::mem::take(&mut *fell.lock().expect("held by no other"));
+    (ways, fell)
+}
+
+/// The lines of a log that say that calls answer in a program's place.
+fn fallbacks(lines: Vec<Line>) -> Vec<Line> {
+    let mut lines = lines;
+    lines.retain(|line| line.kind == LineKind::UiaClassicFallback);
+    lines
+}
+
+/// What Core asks of `count` lines of `page` that are spoken, by NVDA's settings as
+/// they come.
+fn as_core_asks(page: Subject<FormattedTextNodeRef>, count: u16) -> Op {
+    let step = ReadTextWithFormatting::<TextControl> {
+        subject: page,
+        at: Point::Start,
+        unit: TextUnit::Line,
+        count,
+        formats: FormatSet::BY_DEFAULT,
+        char_offset: false,
+        set: PhantomData,
+    };
+    step.op(None)
 }
 
 fn timed(reader: &Reader, step: Op, mut way: Driver) -> Way {
@@ -170,6 +227,7 @@ fn contract() {
     what_a_control_says_by_others_is_read_as_by_calls();
     a_lines_headers_are_read_by_one_program_more();
     an_annotation_of_a_part_is_found();
+    a_link_of_the_format_is_told();
     joins();
     many();
     gone();
@@ -370,6 +428,28 @@ fn an_annotation_of_a_part_is_found() {
     assert_eq!(runs.collect::<Vec<_>>(), expected);
 }
 
+/// What Core asks of a text tells which part is a link of its format, by programs as
+/// by calls: the word that is one, and none of a text whose provider does not
+/// support the attribute.
+fn a_link_of_the_format_is_told() {
+    let links = |app: &mut MockApp| {
+        let [programs, _] = both_of(app, None, |page| as_core_asks(page, 2));
+        let chunks = programs.read.chunks.iter();
+        let pieces = chunks.flat_map(|chunk| chunk.fields().pieces());
+        let runs = pieces.filter_map(|piece| {
+            let Piece::Run(run) = piece else {
+                return None;
+            };
+            Some(run.format.as_ref().expect("a format").link)
+        });
+        runs.collect::<Vec<_>>()
+    };
+    let told = links(&mut MockApp::start_annotated());
+    assert_eq!(told, [None, None, None, Some(true), None, None]);
+    let told = links(&mut MockApp::start_page());
+    assert!(told.iter().all(Option::is_none), "{told:?}");
+}
+
 /// The lines of `app`'s page by calls, and by programs lent at most the least
 /// from `least` on that reads each of them by programs, then four more such
 /// budgets, `apart` from one to the next: the same answer. Under a budget too
@@ -391,10 +471,7 @@ fn joined(app: &MockApp, count: u16, least: u32, apart: usize) -> u32 {
         let within: Driver = Box::new(move |platform, segment| {
             platform.lend_at_most(budget);
             let (ran, lines) = logged(|| run_segment(platform, segment));
-            let fell = lines
-                .into_iter()
-                .filter(|line| line.kind == LineKind::UiaClassicFallback);
-            *seen.lock().expect("held by no other") = fell.collect();
+            *seen.lock().expect("held by no other") = fallbacks(lines);
             ran
         });
         let way = timed(&reader, page(), within);
@@ -436,17 +513,21 @@ fn joins() {
 
 /// A line of 30 links is one program and one of 130 is three, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
+/// Asked all that Core asks of a line it speaks, the longer ones take one more.
 fn many() {
     let mut app = MockApp::start_links();
-    let runs = [1, 2, 3, 4].map(|lines| {
-        let [programs, by_calls] = both(&mut app, lines, None);
-        println!(
-            "RESULT {lines} lines: {} runs in {:?}, {} calls in {:?}",
-            programs.calls, programs.took, by_calls.calls, by_calls.took
-        );
-        programs.calls
-    });
-    assert_eq!(runs, [1, 2, 5, 7]);
+    let mut runs = |asked: fn(_, u16) -> Op| {
+        [1, 2, 3, 4].map(|lines| {
+            let [programs, by_calls] = both_of(&mut app, None, |page| asked(page, lines));
+            println!(
+                "RESULT {lines} lines: {} runs in {:?}, {} calls in {:?}",
+                programs.calls, programs.took, by_calls.calls, by_calls.took
+            );
+            programs.calls
+        })
+    };
+    assert_eq!(runs(lines), [1, 2, 5, 7]);
+    assert_eq!(runs(as_core_asks), [1, 2, 6, 8]);
 }
 
 /// A link that has gone, which its paragraph still lists, is read as by calls.

@@ -10,7 +10,7 @@ use verbatim_protocol::peer::batch::{
 };
 
 use super::super::check;
-use super::super::step_read_text_with_formatting::{both_of, in_words};
+use super::super::step_read_text_with_formatting::{both_by_calls, both_of, in_words};
 use crate::common::{Api, MockApp};
 use crate::uia::step_read_text_with_formatting::{lines, lines_asking, lines_with, of_uia};
 
@@ -94,8 +94,8 @@ fn a_backward_move_is_negative() {
 fn a_null_child_is_passed_over() {
     let mut app = MockApp::start_page();
     let [usual, _] = both_of(&mut app, None, |page| lines(page, 9));
-    let fault = Some("fault page null_child");
-    let [programs, by_calls] = both_of(&mut app, fault, |page| lines(page, 9));
+    let fault = "fault page null_child";
+    let [programs, by_calls] = both_by_calls(&mut app, fault, |page| lines(page, 9));
     assert_eq!(in_words(&programs), in_words(&usual));
     assert_eq!(in_words(&by_calls), in_words(&usual));
 }
@@ -108,7 +108,7 @@ fn an_attribute_of_another_type_is_no_object() {
     let formats = [FormatAttribute::Links, FormatAttribute::FontSize];
     for fault in ["unsigned_link", "long_link", "single_font_size"] {
         let fault = format!("fault page {fault}");
-        let [programs, _] = both_of(&mut MockApp::start_lacking(), Some(&fault), |page| {
+        let [programs, _] = both_by_calls(&mut MockApp::start_lacking(), &fault, |page| {
             lines_asking(page, 1, &[PropertyId::AutomationId], &formats)
         });
         let first = &in_words(&programs)[0];

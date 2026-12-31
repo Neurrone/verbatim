@@ -8,10 +8,14 @@
 use std::time::Duration;
 
 use verbatim_model::{Compared, TextUnit, had_effect};
+#[cfg(any(test, feature = "sim"))]
+use verbatim_protocol::peer::NodeRef;
+#[cfg(any(test, feature = "sim"))]
+use verbatim_protocol::peer::batch::Batch;
 use verbatim_protocol::peer::batch::Order;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
-use verbatim_protocol::peer::step::ComparePoints;
-use verbatim_protocol::peer::{Answers, Baseline, CoreRef, StepFailed, Unanswered};
+use verbatim_protocol::peer::step::{Caret, ComparePoints, ReadText};
+use verbatim_protocol::peer::{Answers, Baseline, CoreRef, Handle, StepFailed, Unanswered};
 
 use super::control::NodePlan;
 use super::cx::Cx;
@@ -203,6 +207,63 @@ impl Pass {
     };
 }
 
+/// The steps of one pass, each to be read once from its answers.
+struct PassSteps {
+    /// The caret now.
+    caret: Handle<Caret>,
+    /// Its selection's start against that of the read before the key.
+    first: Handle<ComparePoints>,
+    /// Its selection's end against that one's.
+    last: Handle<ComparePoints>,
+    /// The caret's line.
+    line: Handle<ReadText>,
+}
+
+/// Adds to `plan` all that one pass asks, one request, whose comparisons are with
+/// `from`, the selection the read before the key held; `None` for a node with no
+/// text that a step reads.
+///
+/// # Errors
+///
+/// A step that `plan` refuses, a defect.
+fn pass_steps(plan: &mut NodePlan, from: &CoreRef<Baseline>) -> Result<Option<PassSteps>, GaveUp> {
+    let Ok(caret) = plan.caret() else {
+        return Ok(None);
+    };
+    let compare = |plan: &mut NodePlan, of, end| -> Result<_, GaveUp> {
+        let point = plan.point(&caret, of)?;
+        let than = Point::Baseline {
+            baseline: from.into(),
+            end,
+        };
+        Ok(plan.about_text(|subject| ComparePoints {
+            subject,
+            point,
+            than,
+        })?)
+    };
+    let first = compare(plan, PointOf::SelectionStart, SelectionEdge::Start)?;
+    let last = compare(plan, PointOf::SelectionEnd, SelectionEdge::End)?;
+    let line_at = plan.point(&caret, PointOf::Caret)?;
+    let line = plan.unit(line_at, TextUnit::Line)?;
+    Ok(Some(PassSteps {
+        caret,
+        first,
+        last,
+        line,
+    }))
+}
+
+/// What one pass asks about `node`, for the API matrix to run in an application;
+/// `None` for a node with no text that a step reads.
+#[cfg(any(test, feature = "sim"))]
+#[must_use]
+pub fn pass_batch(node: NodeRef, from: &CoreRef<Baseline>) -> Option<Batch> {
+    let mut plan = NodePlan::of(node);
+    pass_steps(&mut plan, from).ok()??;
+    plan.prepare().1.into_batch().0.ok()
+}
+
 /// Reads the caret of `on` and compares it with `start`: the caret's move,
 /// NVDA's bookmark compare (127 to 137), and Verbatim's further evidence,
 /// the selection's far end and the characters beside the caret (`docs/parity/text.md`, "What counts as a caret key's evidence"). A read that finds no caret finds
@@ -215,25 +276,15 @@ async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, G
     let mut plan = on.plan();
     // A focus with no text a step reads has no caret to find, as the
     // reader's refusal of the read finds none.
-    let Ok(caret) = plan.caret() else {
+    let Some(steps) = pass_steps(&mut plan, &start.baseline)? else {
         return Ok(Pass::NOTHING);
     };
-    let compare = |plan: &mut NodePlan, of, end| -> Result<_, GaveUp> {
-        let point = plan.point(&caret, of)?;
-        let than = Point::Baseline {
-            baseline: (&start.baseline).into(),
-            end,
-        };
-        Ok(plan.about_text(|subject| ComparePoints {
-            subject,
-            point,
-            than,
-        })?)
-    };
-    let first = compare(&mut plan, PointOf::SelectionStart, SelectionEdge::Start)?;
-    let last = compare(&mut plan, PointOf::SelectionEnd, SelectionEdge::End)?;
-    let line_at = plan.point(&caret, PointOf::Caret)?;
-    let line = plan.unit(line_at, TextUnit::Line)?;
+    let PassSteps {
+        caret,
+        first,
+        last,
+        line,
+    } = steps;
     // Of a pass that found nothing, the next pass's tests see what came instead.
     let Some(mut got) = passed(cx, plan).await? else {
         return Ok(Pass::NOTHING);

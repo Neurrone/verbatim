@@ -31,12 +31,13 @@ use verbatim_model::window::RawWindow;
 use verbatim_model::{Role, State, StateSet, TextUnit};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
-    Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadSet, ReadText,
-    SelectionEdge, StepOutcome, StepPlace, Subject,
+    Batch, Caret, Done as StepDone, Op, Point, Read, ReadSet, ReadText, StepOutcome, StepPlace,
+    Subject,
 };
 use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::peer::ids::PeerGeneration;
 use verbatim_protocol::peer::reference::{
-    Baseline, NodeRef, ReaderNodeRef, ReaderRef, TextNodeRef,
+    Baseline, HeldObjects, IntoCore as _, NodeRef, ReaderNodeRef, ReaderRef, TextNodeRef, UiaNode,
 };
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::{FromOutpost, PropertyRead};
@@ -421,44 +422,20 @@ fn desktop_client() -> Reached {
     })
 }
 
-/// One pass of a caret key's wait on `subject`'s text, as Core's caret job
-/// asks it (`pass` in `crates/deterministic/verbatim-core/src/machinery/caret.rs`,
-/// which no other crate can call): the caret, without its character offset,
-/// then where the selection's start and end lie against the selection `from`
-/// held before the key, then the caret's line.
-pub fn caret_pass(
-    subject: &dyn Fn() -> Subject<TextNodeRef>,
-    from: &ReaderRef<Baseline>,
-) -> Vec<Op> {
-    let caret_at = |of| Point::Of(StepPlace(0), of);
-    let compared = |of, end| {
-        Op::from(ComparePoints {
-            subject: subject(),
-            point: caret_at(of),
-            than: Point::Baseline {
-                baseline: from.clone(),
-                end,
-            },
-        })
-    };
-    vec![
-        Op::from(Caret {
-            subject: subject(),
-            char_offset: false,
-        }),
-        compared(PointOf::SelectionStart, SelectionEdge::Start),
-        compared(PointOf::SelectionEnd, SelectionEdge::End),
-        Op::from(ReadText {
-            subject: subject(),
-            at: caret_at(PointOf::Caret),
-            movement: None,
-            unit: TextUnit::Line,
-            count: 1,
-            whole: false,
-            trim: false,
-            char_offset: false,
-        }),
-    ]
+/// One pass of a caret key's wait on `node`'s text, as Core's caret job asks it:
+/// the caret, where the selection's start and end lie against the selection `from`
+/// held before the key, and the caret's line.
+///
+/// # Panics
+///
+/// When Core asks nothing of the node.
+pub fn caret_pass(node: &ReaderRef<UiaNode>, from: &ReaderRef<Baseline>) -> Vec<Op> {
+    let mut held = HeldObjects::of(PeerGeneration(request(1)));
+    let mut by = held.holding(None);
+    let node = NodeRef::Uia(node.clone().into_core(&mut by));
+    let from = from.clone().into_core(&mut by);
+    let pass = verbatim_core::pass_batch(node, &from);
+    pass.expect("an element has a text to ask of").into_steps()
 }
 
 /// The baseline a caret step's answer holds.

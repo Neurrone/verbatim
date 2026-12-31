@@ -475,6 +475,8 @@ pub use core::{Core, NotSend};
 pub use features::announcement::{Change, Rewrite};
 #[cfg(any(test, feature = "sim"))]
 pub use features::probe;
+#[cfg(any(test, feature = "sim"))]
+pub use machinery::caret::pass_batch;
 pub use machinery::caret::{CaretAt, CaretStart, Silent, Waited, has_caret_moved, read_caret};
 pub use machinery::commands::{self, Emulated, Pressed};
 pub use machinery::control::{ControlRef, KeptNode, NodePlan};

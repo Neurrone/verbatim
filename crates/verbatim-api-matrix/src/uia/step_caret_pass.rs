@@ -32,10 +32,10 @@ fn value() {
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
     let mut held = reader.keep(vec![caret(subject.clone())]);
     let from = baseline(&held[0]);
-    let mut unmoved = reader.keep(caret_pass(&|| subject.text(), &from));
+    let mut unmoved = reader.keep(caret_pass(subject.element(), &from));
     assert_eq!(orders(&unmoved), [Order::Same, Order::Same], "{unmoved:?}");
     app.apply("caret notes 3");
-    let mut moved = reader.keep(caret_pass(&|| subject.text(), &from));
+    let mut moved = reader.keep(caret_pass(subject.element(), &from));
     assert_eq!(orders(&moved), [Order::After, Order::After], "{moved:?}");
     let StepOutcome::Done(Done::ReadText(line)) = &moved[3] else {
         panic!("{moved:?}");
@@ -55,7 +55,7 @@ fn gone() {
     let mut held = reader.keep(vec![caret(subject.clone())]);
     let from = baseline(&held[0]);
     app.apply("disconnect notes");
-    let mut passed = reader.keep(caret_pass(&|| subject.text(), &from));
+    let mut passed = reader.keep(caret_pass(subject.element(), &from));
     assert!(
         matches!(passed[0], StepOutcome::Refused(StepRefusal::NoText)),
         "{passed:?}"
@@ -77,7 +77,7 @@ fn hang() {
                 panic!("the caret's job gave {other:?}")
             }
         };
-        let pass = batch(caret_pass(&|| subject.text(), &baseline(&at[0])));
+        let pass = batch(caret_pass(subject.element(), &baseline(&at[0])));
         Job::Steps(run_of(2, pass))
     });
     assert_eq!(held, "FragmentRoot");

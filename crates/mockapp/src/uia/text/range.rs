@@ -628,7 +628,11 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
 /// A one-element `VT_UNKNOWN` array of `range`, as `GetSelection` answers,
 /// or null when it cannot be built. `SafeArrayPutElement` takes its own
 /// reference.
-pub(super) fn range_array(range: &ITextRangeProvider) -> *mut SAFEARRAY {
-    // SAFETY: the range's interface pointer, for a `VT_UNKNOWN` vector.
-    unsafe { crate::uia::props::filled_vector(VT_UNKNOWN, &[range.as_raw().cast_const()]) }
+pub(super) fn range_array(ranges: &[ITextRangeProvider]) -> *mut SAFEARRAY {
+    let raw: Vec<_> = ranges
+        .iter()
+        .map(|range| range.as_raw().cast_const())
+        .collect();
+    // SAFETY: the ranges' interface pointers, for a `VT_UNKNOWN` vector.
+    unsafe { crate::uia::props::filled_vector(VT_UNKNOWN, &raw) }
 }

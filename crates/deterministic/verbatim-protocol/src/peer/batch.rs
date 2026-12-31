@@ -584,6 +584,13 @@ impl Batch {
         &self.steps
     }
 
+    /// The steps, for a test that runs them in a batch of its own.
+    #[cfg(any(test, feature = "fixtures"))]
+    #[must_use]
+    pub fn into_steps(self) -> Vec<Op> {
+        self.steps
+    }
+
     /// Core's standing verdicts on the windows its walks may cross.
     #[must_use]
     pub fn verdicts(&self) -> &[Verdict] {

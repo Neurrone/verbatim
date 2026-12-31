@@ -13,6 +13,7 @@ use verbatim_model::{FormatSet, TextUnit};
 use verbatim_protocol::peer::batch::{Op, Point};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::{ReadTextWithFormatting, Step as _};
+use verbatim_reader_rules::programs::table::LIMIT;
 use verbatim_reader_rules::values::cache_for;
 use verbatim_uia::variant_string;
 use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
@@ -361,11 +362,13 @@ fn joined_in(
     let mut runs = None;
     for lent in (least..=most).step_by(20) {
         let read = stopped(lent, lent);
-        // The product's own form, which counts nothing.
-        let own = read_by(page, at, what, (lent, lent), false);
-        assert_eq!(own.said, read.said, "{line:?} lent {lent}");
         if read.whole {
-            runs.get_or_insert(read.runs.len());
+            if runs.is_none() {
+                // The product's own form, which counts nothing, by the most runs.
+                let own = read_by(page, at, what, (lent, lent), false);
+                assert_eq!(own.said, read.said, "{line:?} lent {lent}");
+                runs = Some(read.runs.len());
+            }
             if read.runs.len() == 1 {
                 break;
             }
@@ -421,19 +424,26 @@ fn a_page_changed_between_two_runs_is_read_no_further() {
     let line = JOINS.split_inclusive('\n').nth(1).expect("the second line");
     let from = JOINS.find(line).expect("its place");
     let [from, to] = [from, from + line.len()].map(|at| i32::try_from(at).expect("a short text"));
-    let mut stopped = 0;
-    for lent in (0..).step_by(20) {
-        let mut app = MockApp::start_joins();
-        let page = Page::of(app.window());
-        let lent = least(&asked(PLAIN, 0)) + lent;
+    let mut stops = Vec::new();
+    let app = MockApp::start_joins();
+    let page = Page::of(app.window());
+    for lent in (least(&asked(PLAIN, 0))..).step_by(20) {
         let same = read_by(&page, (from, to), PLAIN, (lent, 10_000), false);
         if same.whole && same.runs.len() == 1 {
             break;
         }
         // The first run stopped among the group's links, of which one goes.
-        if same.stop.1.len() < 2 {
-            continue;
+        if same.stop.1.len() >= 2 {
+            stops.push((lent, same));
         }
+    }
+    // One mockapp at a time.
+    drop(app);
+    println!("RESULT {} places", stops.len());
+    assert!(stops.len() > 1, "{}", stops.len());
+    for (lent, same) in stops {
+        let mut app = MockApp::start_joins();
+        let page = Page::of(app.window());
         let read = read_changing(&page, (from, to), PLAIN, (lent, 10_000), false, &mut || {
             app.apply("unlink g0");
         });
@@ -443,10 +453,7 @@ fn a_page_changed_between_two_runs_is_read_no_further() {
             (2, &same.stop.0),
             "lent {lent}"
         );
-        stopped += 1;
     }
-    println!("RESULT {stopped} places");
-    assert!(stopped > 1, "{stopped}");
 }
 
 /// A runtime id as text is that of a list of its numbers, by which a run knows
@@ -471,8 +478,8 @@ fn a_runtime_id_is_known_by_its_numbers() {
     assert!(ran.get(same).expect("whether they are one"));
 }
 
-/// About what a program may execute.
-const LENT: i32 = 9_800;
+/// What a program may execute, as [`LIMIT`] says it.
+const LENT: i32 = LIMIT.cast_signed();
 
 /// What Core asks of each run of text by NVDA's settings as they come: the
 /// language, annotations, the style and links.

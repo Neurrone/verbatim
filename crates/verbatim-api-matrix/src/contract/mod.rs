@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::common::{Driver, Job, OnWorker, Outcome};
 use verbatim_protocol::peer::batch::{Op, OpKind, StepOutcome, Subject};
 use verbatim_protocol::peer::ids::NamesIds;
-use verbatim_protocol::peer::reference::TextNodeRef;
+use verbatim_protocol::peer::reference::{ReaderRef, TextNodeRef, UiaNode};
 use verbatim_reader_rules::execute::{Raw, Segment, Unit};
 use verbatim_reader_rules::platform::Abandoned;
 use verbatim_reader_rules::programs::{self, Next, Ran};
@@ -33,7 +33,7 @@ use verbatim_windows_calls::api::uia::Endpoint;
 use verbatim_live::reader::platform::{Element, Range, WinApis, WinPlatform};
 use verbatim_recording::recorder::{Recorder, unrecorded};
 
-use crate::common::{Child, MockApp, batch, element, reach, run_of};
+use crate::common::{Child, MockApp, baseline, batch, caret, caret_pass, element, reach, run_of};
 
 /// What the suite saw of one batch.
 #[derive(Debug, Default)]
@@ -85,6 +85,15 @@ fn compare(
         stopped.as_ref().map(|stopped| format!("{stopped:?}")),
     ));
     for (place, program) in (first..).zip(reads) {
+        // The calls would make the selection themselves, so that a program that
+        // makes none would pass.
+        if let Raw::Select(_) = program {
+            seen.compared.push((kind(place), Ok(())));
+            let taken =
+                segment.take_program_reads(platform, &of, (place, place), vec![program], false);
+            assert_eq!(taken, Ok(()), "the program's selection answers its step");
+            continue;
+        }
         match segment.read_by_calls(platform) {
             Ok(calls) => {
                 seen.compared
@@ -164,8 +173,7 @@ fn same_units(
     Ok(())
 }
 
-/// Whether a program's read is the calls' read of the same step. Each
-/// `Select` made the selection, and when is not a read.
+/// Whether a program's read is the calls' read of the same step.
 fn same(
     platform: &mut WinPlatform,
     program: &Raw<Range, Element>,
@@ -173,12 +181,6 @@ fn same(
 ) -> Result<(), String> {
     let differ = || Err(format!("the program read {program:?}, the calls {calls:?}"));
     match program {
-        Raw::Select(_) => {
-            let Raw::Select(_) = calls else {
-                return differ();
-            };
-            Ok(())
-        }
         Raw::Caret(None) => {
             let Raw::Caret(None) = calls else {
                 return differ();
@@ -274,9 +276,9 @@ fn same(
             };
             Ok(())
         }
-        // The calls answer such a step by themselves
-        // ([`step_read_text_with_formatting`]).
-        Raw::Formatted(_) => differ(),
+        // The calls answer the first by themselves
+        // ([`step_read_text_with_formatting`]), and are not asked the second.
+        Raw::Formatted(_) | Raw::Select(_) => differ(),
     }
 }
 
@@ -342,7 +344,7 @@ pub fn check(
     app: &MockApp,
     steps: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
 ) -> Vec<StepOutcome> {
-    check_after(app, |_| Vec::new(), |node, _| steps(node))
+    check_recorded(app, unrecorded(), steps)
 }
 
 /// As [`check`], the worker's calls written to `recorder`, for a case that
@@ -357,26 +359,27 @@ pub fn check_recorded(
     steps: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
 ) -> Vec<StepOutcome> {
     let (reached, _) = reach(app, Child::Notes);
-    checked(reached, recorder, |_| Vec::new(), |node, _| steps(node))
+    let then = |node: &_, _: &_| steps(&|| Subject::from(node));
+    checked(reached, recorder, |_| Vec::new(), then).0
 }
 
-/// As [`check`], the steps of `then` given what an earlier batch, `first`,
-/// run by calls and kept until the end, answered: a caret pass's
-/// comparison with the selection a caret read held before the key.
+/// As [`check`], of one pass of a caret key's wait after a caret read that held
+/// the selection before the key, and that the pass was one program.
 ///
 /// # Panics
 ///
-/// As [`check`].
-pub fn check_after(
-    app: &MockApp,
-    first: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
-    then: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>, &[StepOutcome]) -> Vec<Op>,
-) -> Vec<StepOutcome> {
+/// As [`check`], and when the pass took more programs, or a call.
+pub fn check_pass(app: &MockApp) -> Vec<StepOutcome> {
     let (reached, _) = reach(app, Child::Notes);
-    checked(reached, unrecorded(), first, then)
+    let first = |node: &_| vec![caret(Subject::<TextNodeRef>::from(node))];
+    let then = |node: &_, before: &[_]| caret_pass(node, &baseline(&before[0]));
+    let (outcomes, programs) = checked(reached, unrecorded(), first, then);
+    assert_eq!(programs, [outcomes.len()], "the steps of each program");
+    outcomes
 }
 
-/// As [`check_after`], mockapp told `changes` between the two batches.
+/// As [`check`], the steps of `then` given what an earlier batch, `first`, run by
+/// calls and kept until the end, answered, mockapp told `changes` between them.
 ///
 /// # Panics
 ///
@@ -388,34 +391,36 @@ pub fn check_changed(
     then: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>, &[StepOutcome]) -> Vec<Op>,
 ) -> Vec<StepOutcome> {
     let (reached, _) = reach(app, Child::Notes);
-    checked(reached, unrecorded(), first, |node, before| {
+    let first = |node: &_| first(&|| Subject::from(node));
+    let then = |node: &_, before: &[_]| {
         for change in changes {
             app.apply(change);
         }
-        then(node, before)
-    })
+        then(&|| Subject::from(node), before)
+    };
+    checked(reached, unrecorded(), first, then).0
 }
 
-/// [`check_after`], the text field reached by `reached` and the worker's
-/// calls written to `recorder`.
+/// What the steps of `then` answered, given what those of `first` did, each
+/// about the text field that `reached` reaches, the worker's calls written to
+/// `recorder`; and how many steps each program held.
 fn checked(
     reached: Vec<Op>,
     recorder: &'static Recorder,
-    first: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
-    then: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>, &[StepOutcome]) -> Vec<Op>,
-) -> Vec<StepOutcome> {
+    first: impl FnOnce(&ReaderRef<UiaNode>) -> Vec<Op>,
+    then: impl FnOnce(&ReaderRef<UiaNode>, &[StepOutcome]) -> Vec<Op>,
+) -> (Vec<StepOutcome>, Vec<usize>) {
     let mut reader = Reader::new(recorder);
     let mut kept = reader.keep(reached);
     let node = element(kept.last().expect("the text field's step"));
-    let subject = || Subject::from(&node);
-    let first = first(&subject);
+    let first = first(&node);
     let mut before = if first.is_empty() {
         Vec::new()
     } else {
         reader.keep(first)
     };
     *reader.seen.lock().unwrap_or_else(PoisonError::into_inner) = Seen::default();
-    let steps = then(&subject, &before);
+    let steps = then(&node, &before);
     let count = steps.len();
     let (mut outcomes, executed) = reader.keep_counted(steps);
     let seen = std::mem::take(&mut *reader.seen.lock().unwrap_or_else(PoisonError::into_inner));
@@ -443,10 +448,14 @@ fn checked(
             "the program of {kinds:?} executed {executed} of the {declared} instructions its steps declare"
         );
     }
-    let read: usize = seen.programs.iter().map(|(kinds, _, _)| kinds.len()).sum();
+    let programs: Vec<_> = seen
+        .programs
+        .iter()
+        .map(|(kinds, _, _)| kinds.len())
+        .collect();
     assert_eq!(
         seen.compared.len(),
-        read,
+        programs.iter().sum::<usize>(),
         "each step a program held was compared"
     );
     for (kind, compared) in &seen.compared {
@@ -458,5 +467,5 @@ fn checked(
     }
     assert_eq!(outcomes.len(), count, "an outcome per step");
     reader.release(&mut [&mut kept, &mut before, &mut outcomes]);
-    outcomes
+    (outcomes, programs)
 }

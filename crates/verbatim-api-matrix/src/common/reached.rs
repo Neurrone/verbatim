@@ -35,6 +35,19 @@ impl Reached {
         }
     }
 
+    /// The element the worker keeps.
+    ///
+    /// # Panics
+    ///
+    /// When it was reached in another way.
+    #[must_use]
+    pub fn element(&self) -> &ReaderRef<UiaNode> {
+        match self {
+            Self::Element(node) => node,
+            Self::Answered(_) | Self::Object(_) => panic!("no element is kept: {self:?}"),
+        }
+    }
+
     /// A subject naming it as an element, for a step of UI Automation's own
     /// trees.
     ///
