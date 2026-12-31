@@ -11,6 +11,7 @@ use std::{env, str};
 use serde_json::Value;
 
 use crate::parts::{self, Part};
+use crate::reach::Workspace;
 use crate::{
     cached_reads, copies, coverage, docs, failures, file_length, markers, matrix, not_run,
     ownership, reach, replay, sealing,
@@ -607,7 +608,7 @@ pub(super) fn nextest_step(
 /// checks, rustfmt, and clippy. The workspace-hack crate must match what
 /// cargo-hakari would generate, and every package must depend on it, or
 /// commands that select different packages build dependencies apart again.
-pub(super) fn lint_steps() -> Vec<Step> {
+pub(super) fn lint_steps(workspace: &Workspace) -> Vec<Step> {
     let mut steps = vec![
         ("workspace-hack", args(&["hakari", "generate", "--diff"])),
         (
@@ -616,7 +617,7 @@ pub(super) fn lint_steps() -> Vec<Step> {
         ),
     ];
     steps.extend(rustfmt_and_clippy());
-    steps.push(without_the_test_features(PRODUCT));
+    steps.push(without_the_test_features(&workspace.products()));
     steps
 }
 
@@ -695,7 +696,7 @@ fn other_host_steps() -> Vec<Step> {
     clippy.extend(args(&["--", "-D", "warnings"]));
     vec![
         ("clippy", clippy),
-        without_the_test_features(&["verbatim-core"]),
+        without_the_test_features(&BTreeSet::from(["verbatim-core".to_owned()])),
         (
             "scenario replay",
             replay::command("verbatim-scenario-replay", &args(&["--checks"])),
@@ -703,25 +704,15 @@ fn other_host_steps() -> Vec<Step> {
     ]
 }
 
-/// The crates of Verbatim's programs, and Core, whose library the replay runs.
-pub(super) const PRODUCT: &[&str] = &[
-    "verbatim-core",
-    "verbatim-core-shell",
-    "verbatim-guardian",
-    "verbatim-reader-windows",
-    "verbatim-recorder",
-    "verbatim-synth-host",
-];
-
 /// Clippy of `packages`' libraries and programs as the product builds them: any other
 /// command over the workspace turns the test features on for them, through the tools and
 /// the tests' own dependencies, so it passes product code that asks for what only a
 /// test may have, such as `recorder::unrecorded`. In an invocation of its own, with no
 /// test target, no other package's features join them and no `cfg(test)` code compiles.
-pub(super) fn without_the_test_features(packages: &[&str]) -> Step {
+pub(super) fn without_the_test_features(packages: &BTreeSet<String>) -> Step {
     let mut cargo_args = args(&["clippy"]);
     for package in packages {
-        cargo_args.extend(["-p".to_owned(), (*package).to_owned()]);
+        cargo_args.extend(["-p".to_owned(), package.clone()]);
     }
     cargo_args.extend(args(&["--lib", "--bins", "--", "-D", "warnings"]));
     ("clippy without the test features", cargo_args)
@@ -830,7 +821,7 @@ mod tests {
     /// Both hosts lint Core with `sim` off, which no other step builds.
     #[test]
     fn both_hosts_lint_core_without_the_test_features() {
-        for steps in [lint_steps(), other_host_steps()] {
+        for steps in [lint_steps(&Workspace::default()), other_host_steps()] {
             let names: Vec<&str> = steps.iter().map(|(name, _)| *name).collect();
             assert!(
                 names.contains(&"clippy without the test features"),

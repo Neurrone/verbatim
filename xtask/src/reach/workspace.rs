@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::tiers::Graph;
+use crate::tiers::{Graph, TIERS, Tier, tier_of};
 
 /// The package of the program that replays the scenarios' recordings.
 pub const REPLAY: &str = "verbatim-scenario-replay";
@@ -28,6 +28,18 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    /// The members that Verbatim's programs are, each one with a program that is no
+    /// tool's, and Core, whose library the replay runs.
+    #[must_use]
+    pub fn products(&self) -> BTreeSet<String> {
+        let mut products = BTreeSet::from(["verbatim-core".to_owned()]);
+        products.extend(self.programs.iter().filter_map(|(package, programs)| {
+            let product = !programs.is_empty() && tier_of(TIERS, package) != Some(Tier::Tool);
+            product.then(|| package.clone())
+        }));
+        products
+    }
+
     /// The workspace in `cargo metadata`'s JSON.
     ///
     /// # Errors

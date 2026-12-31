@@ -557,7 +557,7 @@ impl Graph {
 }
 
 /// The tier `name` is classed in, if any.
-fn tier_of(tiers: &[(Tier, &[&str])], name: &str) -> Option<Tier> {
+pub fn tier_of(tiers: &[(Tier, &[&str])], name: &str) -> Option<Tier> {
     tiers
         .iter()
         .find(|(_, names)| names.contains(&name))

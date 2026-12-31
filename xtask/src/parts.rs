@@ -53,7 +53,7 @@ impl Part {
         let runners = runners(workspace);
         let nextest = ["nextest", "run"];
         match self {
-            Self::Lints => lint_steps(),
+            Self::Lints => lint_steps(workspace),
             Self::Units => {
                 let mut others = args(&["--workspace"]);
                 for package in runners {

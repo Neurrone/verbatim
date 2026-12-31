@@ -49,7 +49,7 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use crate::ci::{
-    PRODUCT, SERIAL_TESTS, Step, args, cargo, ci_after_metadata, has_serial_tests, logs_folder,
+    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, has_serial_tests, logs_folder,
     nextest_step, programs_step, repository_checks, run_steps, rustfmt_and_clippy, selection,
     unit_test_filter, without_the_test_features,
 };
@@ -360,8 +360,9 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
         || read.any(|file| Path::new(file).extension() == Some("rs".as_ref()));
     if code_changed {
         steps.extend(rustfmt_and_clippy());
-        if PRODUCT.iter().any(|package| tested.contains(*package)) {
-            steps.push(without_the_test_features(PRODUCT));
+        let products = workspace.products();
+        if !products.is_disjoint(tested) {
+            steps.push(without_the_test_features(&products));
         }
     }
     let programs = workspace.programs_run_by(Some(tested));
