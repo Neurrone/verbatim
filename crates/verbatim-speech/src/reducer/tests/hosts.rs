@@ -29,15 +29,6 @@ fn tried(effects: &[Effect]) -> Option<Vec<(String, String)>> {
     })
 }
 
-/// The settings a host is given in `effects`.
-fn given(effects: &[Effect]) -> Values {
-    let given = effects.iter().filter_map(|effect| match effect {
-        Effect::Host(_, ToHost::SetSetting { id, value }) => Some((id.clone(), value.clone())),
-        _ => None,
-    });
-    given.collect()
-}
-
 /// The step of each start the plane is told failed, with its synthesizer.
 fn unstarted(effects: &[Effect]) -> Vec<(String, String)> {
     let told = effects.iter().filter_map(|effect| match effect {
@@ -67,8 +58,7 @@ fn a_start_gives_the_saved_settings_and_answers_with_what_runs() {
         to_hosts(&bench.apply(vec![wanted("espeak", &settings)])),
         [launch(1, "espeak")]
     );
-    bench.item(ToSpeech::Launched(HostNumber(1)));
-    let (effects, lines) = verbatim_test_log::logged(|| bench.read(1, vec![ready()]));
+    let (effects, lines) = verbatim_test_log::logged(|| bench.begins(1));
     // A refusal is logged with the value that runs.
     let runs = |lines: &[verbatim_test_log::Line]| {
         let fields = lines.iter().flat_map(|line| line.fields.clone());
@@ -76,19 +66,8 @@ fn a_start_gives_the_saved_settings_and_answers_with_what_runs() {
         runs.map(|(_, value)| value).collect::<Vec<_>>()
     };
     assert_eq!(runs(&lines), ["Some(Number(50))"]);
-    let refused = |effects: &[Effect]| {
-        let refused = effects.iter().filter_map(|effect| match effect {
-            Effect::Plane(ToPlane::SettingRefused { setting, .. }) => Some(setting.0.clone()),
-            _ => None,
-        });
-        refused.collect::<Vec<_>>()
-    };
     assert_eq!(refused(&effects), ["pitch"]);
-    let set = effects.iter().filter_map(|effect| match effect {
-        Effect::Host(_, ToHost::SetSetting { id, .. }) => Some(id.0.as_str()),
-        _ => None,
-    });
-    assert_eq!(set.collect::<Vec<_>>(), ["rate"]);
+    assert_eq!(given(&effects), [set(1, "rate", 70)]);
     assert_eq!(running(&effects), None);
     let answer = FromHost::SettingApplied {
         refused: Some("no".to_owned()),
@@ -157,9 +136,7 @@ fn a_synthesizers_time_to_start_does_not_count_the_one_before() {
         wanted("espeak", &[]),
     ]);
     bench.later(4 * SECOND);
-    let (host, why) = (HostNumber(1), "none".to_owned());
-    let effects = bench.item(ToSpeech::LaunchFailed { host, why });
-    assert_eq!(to_hosts(&effects), [launch(2, "onecore")]);
+    assert_eq!(to_hosts(&bench.launch_fails(1)), [launch(2, "onecore")]);
     assert_eq!(bench.reducer.wake(), Some(Time(bench.now.0 + 5 * SECOND)));
 }
 
@@ -186,11 +163,7 @@ fn with_no_synthesizer_left_core_is_told_what_was_tried() {
     let mut bench = Bench::new();
     bench.say(1, "unheard");
     bench.apply(vec![wanted("onecore", &[]), wanted("espeak", &[])]);
-    let why = "no such file".to_owned();
-    bench.item(ToSpeech::LaunchFailed {
-        host: HostNumber(1),
-        why,
-    });
+    bench.launch_fails(1);
     bench.item(ToSpeech::Launched(HostNumber(2)));
     let effects = bench.read(2, vec![FromHost::Unavailable("no data".to_owned())]);
     let starting = |synth: &str| (synth.to_owned(), "starting".to_owned());
@@ -253,9 +226,8 @@ fn a_host_that_ends_is_replaced_for_what_is_said_next() {
     assert_eq!(controls(&effects), []);
     let closed = ToHosts::ClosePipe(HostNumber(1));
     assert_eq!(to_hosts(&effects), [closed, launch(2, "espeak")]);
-    bench.item(ToSpeech::Launched(HostNumber(2)));
-    let ran = values(&[("rate", 70), ("pitch", 50)]);
-    assert_eq!(given(&bench.read(2, vec![ready()])), ran);
+    let ran = [set(2, "rate", 70), set(2, "pitch", 50)];
+    assert_eq!(given(&bench.begins(2)), ran);
     bench.read(2, vec![applied(&[("rate", 70), ("pitch", 50)])]);
     let effects = bench.read(2, vec![applied(&[("rate", 70), ("pitch", 50)])]);
     assert_eq!(running(&effects), None, "it answers no request");
@@ -335,8 +307,7 @@ fn a_host_lost_at_a_setting_as_it_starts_again_is_not_given_it_twice() {
     bench.apply(vec![wanted("espeak", &[("rate", 70), ("pitch", 40)])]);
     let rate = || vec![applied(&[("rate", 70), ("pitch", 50)])];
     for host in [1, 2] {
-        bench.item(ToSpeech::Launched(HostNumber(host)));
-        bench.read(host, vec![ready()]);
+        bench.begins(host);
         bench.read(host, rate());
         if host == 1 {
             bench.lost(1);
@@ -345,19 +316,12 @@ fn a_host_lost_at_a_setting_as_it_starts_again_is_not_given_it_twice() {
     bench.lost(2);
     bench.say(1, "one");
     bench.say(2, "two");
-    bench.item(ToSpeech::Launched(HostNumber(3)));
-    bench.read(3, vec![ready()]);
+    bench.begins(3);
     bench.read(3, rate());
     let effects = bench.lost(3);
     assert_eq!(bench.ends(), [(1, false)]);
     assert_eq!(to_hosts(&effects)[1], launch(4, "espeak"));
-    bench.item(ToSpeech::Launched(HostNumber(4)));
-    let effects = bench.read(4, vec![ready()]);
-    let set = effects.iter().filter_map(|effect| match effect {
-        Effect::Host(_, ToHost::SetSetting { id, .. }) => Some(id.0.as_str()),
-        _ => None,
-    });
-    assert_eq!(set.collect::<Vec<_>>(), ["rate"]);
+    assert_eq!(given(&bench.begins(4)), [set(4, "rate", 70)]);
     assert_eq!(words(&bench.read(4, rate())), said(0, "two"));
 }
 
@@ -366,13 +330,12 @@ fn a_host_lost_at_a_setting_as_it_starts_again_is_not_given_it_twice() {
 #[test]
 fn a_host_too_slow_to_start_again_costs_no_setting() {
     let mut bench = Bench::new();
-    let ran = [("rate", 70), ("pitch", 40)];
-    bench.apply(vec![wanted("espeak", &ran)]);
+    bench.apply(vec![wanted("espeak", &[("rate", 70), ("pitch", 40)])]);
+    let ran = |host| [set(host, "rate", 70), set(host, "pitch", 40)];
     bench.up(1);
     bench.lost(1);
     bench.say(1, "one");
-    bench.item(ToSpeech::Launched(HostNumber(2)));
-    assert_eq!(given(&bench.read(2, vec![ready()])), values(&ran));
+    assert_eq!(given(&bench.begins(2)), ran(2));
     let began = bench.now;
     // The first host's exit is overdue before the start is.
     bench.timer();
@@ -381,8 +344,7 @@ fn a_host_too_slow_to_start_again_costs_no_setting() {
     assert_eq!(bench.ends(), [(1, false)]);
     assert_eq!(unstarted(&effects), []);
     assert_eq!(to_hosts(&bench.say(2, "two")), [launch(3, "espeak")]);
-    bench.item(ToSpeech::Launched(HostNumber(3)));
-    assert_eq!(given(&bench.read(3, vec![ready()])), values(&ran));
+    assert_eq!(given(&bench.begins(3)), ran(3));
 }
 
 /// An engine that dies at every setting costs one setting and one utterance a
@@ -396,13 +358,11 @@ fn a_host_that_dies_at_every_setting_runs_once_none_is_left() {
     for (id, words) in [(1, "one"), (2, "two"), (3, "three")] {
         bench.say(id, words);
     }
-    let left: [(&str, &[(&str, i32)]); 2] = [
-        ("rate", &[("rate", 70), ("pitch", 40)]),
-        ("pitch", &[("pitch", 40)]),
-    ];
-    for (host, (setting, left)) in (2..).zip(left) {
-        bench.item(ToSpeech::Launched(HostNumber(host)));
-        assert_eq!(given(&bench.read(host, vec![ready()])), values(left));
+    for (host, setting, left) in [
+        (2, "rate", vec![set(2, "rate", 70), set(2, "pitch", 40)]),
+        (3, "pitch", vec![set(3, "pitch", 40)]),
+    ] {
+        assert_eq!(given(&bench.begins(host)), left);
         let (effects, lines) = verbatim_test_log::logged(|| bench.lost(host));
         assert_eq!(bench.ends(), [(host - 1, false)]);
         let step = format!("applying the setting {setting}");
@@ -418,8 +378,7 @@ fn a_host_that_dies_at_every_setting_runs_once_none_is_left() {
         );
         assert_eq!(to_hosts(&effects)[1], launch(host + 1, "espeak"));
     }
-    bench.item(ToSpeech::Launched(HostNumber(4)));
-    let effects = bench.read(4, vec![ready()]);
+    let effects = bench.begins(4);
     assert_eq!(given(&effects), []);
     assert_eq!(words(&effects), said(0, "three"));
 }
@@ -438,12 +397,7 @@ fn a_dead_idle_host_is_started_again_only_for_speech() {
     assert_eq!(bench.reducer.wake(), None);
     assert_eq!(to_hosts(&bench.say(1, "one")), [launch(2, "espeak")]);
     bench.say(2, "two");
-    let why = || "no memory".to_owned();
-    let failed = |host| ToSpeech::LaunchFailed {
-        host: HostNumber(host),
-        why: why(),
-    };
-    assert_eq!(to_hosts(&bench.item(failed(2))), [launch(3, "espeak")]);
+    assert_eq!(to_hosts(&bench.launch_fails(2)), [launch(3, "espeak")]);
     assert_eq!(bench.ends(), [(1, false)]);
     let began = bench.now;
     let effects = bench.timer();
@@ -508,13 +462,11 @@ fn a_host_that_does_not_start_again_is_logged_with_why() {
         assert_eq!(lines.iter().filter(of).count(), 1, "{lines:?}");
     };
     bench.say(1, "one");
-    let mut refused = |bench: &mut Bench| {
-        bench.item(ToSpeech::LaunchFailed {
-            host: HostNumber(2),
-            why: "no memory".to_owned(),
-        })
-    };
-    logs(&mut bench, &mut refused, "no memory");
+    logs(
+        &mut bench,
+        &mut |bench| bench.launch_fails(2),
+        "no such file",
+    );
     bench.say(2, "two");
     logs(&mut bench, &mut Bench::timer, "in the time its start has");
     assert_eq!(bench.ends(), [(1, false), (2, false)]);
@@ -663,9 +615,7 @@ fn with_no_synthesizer_left_what_is_said_ends_as_failed() {
     bench.apply(vec![wanted("espeak", &[])]);
     bench.say(1, "waiting");
     assert_eq!(bench.ends(), [], "a host that starts may say it");
-    let why = "no such file".to_owned();
-    let host = HostNumber(1);
-    let effects = bench.item(ToSpeech::LaunchFailed { host, why });
+    let effects = bench.launch_fails(1);
     assert!(tried(&effects).is_some(), "{effects:?}");
     let failed = |id| {
         (

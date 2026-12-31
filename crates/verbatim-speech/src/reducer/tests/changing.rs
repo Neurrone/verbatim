@@ -12,21 +12,6 @@ fn request(number: u64) -> RequestNumber {
     RequestNumber(NonZeroU64::new(number).expect("a number"))
 }
 
-/// The settings hosts are given in `effects`, each with its host.
-pub(super) fn given(effects: &[Effect]) -> Vec<(u64, String, SettingValue)> {
-    let given = effects.iter().filter_map(|effect| match effect {
-        Effect::Host(host, ToHost::SetSetting { id, value }) => {
-            Some((host.0, id.0.clone(), value.clone()))
-        }
-        _ => None,
-    });
-    given.collect()
-}
-
-pub(super) fn set(host: u64, id: &str, value: i32) -> (u64, String, SettingValue) {
-    (host, id.to_owned(), SettingValue::Number(value))
-}
-
 /// Each request answered in `effects`, with the values that run.
 pub(super) fn answers(effects: &[Effect]) -> Vec<(RequestNumber, Values)> {
     let answers = to_core(effects).into_iter().filter_map(|to| match to {
@@ -55,16 +40,8 @@ pub(super) fn loses_two_hosts_at(bench: &mut Bench, value: i32) {
     ask(bench, 2, &[("rate", value)]);
     bench.say(1, "words");
     bench.lost(1);
-    assert_eq!(given(&begins(bench, 2))[0], set(2, "rate", value));
+    assert_eq!(given(&bench.begins(2))[0], set(2, "rate", value));
     assert_eq!(answers(&bench.lost(2)), []);
-}
-
-fn refused(effects: &[Effect]) -> Vec<String> {
-    let refused = effects.iter().filter_map(|effect| match effect {
-        Effect::Plane(ToPlane::SettingRefused { setting, .. }) => Some(setting.0.clone()),
-        _ => None,
-    });
-    refused.collect()
 }
 
 /// The host refuses the value it was given, and runs `settings`.
@@ -73,12 +50,6 @@ fn refuses(settings: &[(&str, i32)]) -> FromHost {
         refused: Some("no".to_owned()),
         values: values(settings),
     }
-}
-
-/// The host is launched, and starts.
-pub(super) fn begins(bench: &mut Bench, host: u64) -> Vec<Effect> {
-    bench.item(ToSpeech::Launched(HostNumber(host)));
-    bench.read(host, vec![ready()])
 }
 
 /// The start of `host` runs out of time, after the exits of hosts before it,
@@ -140,7 +111,7 @@ fn a_value_is_given_before_the_next_words_and_answered_once_it_runs() {
     // The next host is given what ran.
     bench.lost(1);
     bench.say(2, "two");
-    let effects = begins(&mut bench, 2);
+    let effects = bench.begins(2);
     assert_eq!(given(&effects), [set(2, "rate", 55), set(2, "pitch", 50)]);
 }
 
@@ -249,7 +220,7 @@ fn a_host_that_crashes_once_at_a_new_value_is_followed_by_one_with_it() {
     let effects = bench.lost(1);
     assert_eq!(to_hosts(&effects)[1], launch(2, "espeak"));
     assert_eq!(to_core(&effects), []);
-    let effects = begins(&mut bench, 2);
+    let effects = bench.begins(2);
     assert_eq!(given(&effects), [set(2, "rate", 55), set(2, "pitch", 50)]);
     let runs = [("rate", 55), ("pitch", 50)];
     let effects = bench.read(2, vec![applied(&runs), applied(&runs)]);
@@ -266,7 +237,7 @@ fn a_new_value_two_hosts_are_lost_at_gives_way_to_the_last_that_ran() {
     loses_two_hosts_at(&mut bench, 75);
     assert_eq!(bench.ends(), [(1, false)]);
     bench.say(2, "two");
-    let effects = begins(&mut bench, 3);
+    let effects = bench.begins(3);
     assert_eq!(given(&effects), [set(3, "rate", 70), set(3, "pitch", 50)]);
     let runs = [("rate", 70), ("pitch", 50)];
     let effects = bench.read(3, vec![applied(&runs), applied(&runs)]);
@@ -298,10 +269,10 @@ fn the_last_value_a_host_took_is_the_one_held_again() {
     bench.read(1, vec![applied(&[("rate", 72), ("pitch", 50)])]);
     bench.say(1, "words");
     bench.lost(1);
-    begins(&mut bench, 2);
+    bench.begins(2);
     bench.lost(2);
     bench.say(2, "two");
-    assert_eq!(given(&begins(&mut bench, 3))[0], set(3, "rate", 72));
+    assert_eq!(given(&bench.begins(3))[0], set(3, "rate", 72));
 }
 
 /// A host starting again is lost at one value with another asked since: the
@@ -312,11 +283,11 @@ fn a_value_asked_since_is_not_left_out_for_the_one_a_host_was_lost_at() {
     bench.lost(1);
     ask(&mut bench, 2, &[("rate", 55)]);
     bench.say(1, "Rate 55");
-    begins(&mut bench, 2);
+    bench.begins(2);
     ask(&mut bench, 3, &[("rate", 60)]);
     bench.lost(2);
     bench.say(2, "Rate 60");
-    let effects = begins(&mut bench, 3);
+    let effects = bench.begins(3);
     assert_eq!(given(&effects), [set(3, "rate", 60), set(3, "pitch", 50)]);
 }
 
@@ -353,7 +324,7 @@ fn a_new_value_a_starting_host_does_not_take_gives_way_to_the_last_that_ran() {
         bench.lost(1);
         ask(&mut bench, 2, &[("rate", 75)]);
         bench.say(1, "words");
-        begins(&mut bench, 2);
+        bench.begins(2);
         let effects = bench.read(2, vec![not_taken, applied(&own)]);
         assert_eq!(given(&effects), [set(2, "rate", 70)]);
         assert_eq!((words(&effects), answers(&effects)), (vec![], vec![]));
@@ -408,7 +379,7 @@ fn a_host_hung_at_a_new_value_is_replaced() {
     assert_eq!(to_hosts(&bench.timer()), [closed]);
     bench.reading.remove(&HostNumber(1));
     assert_eq!(to_hosts(&bench.say(1, "Rate 55")), [launch(2, "espeak")]);
-    let effects = begins(&mut bench, 2);
+    let effects = bench.begins(2);
     assert_eq!(given(&effects)[0], set(2, "rate", 55));
 }
 
@@ -421,10 +392,10 @@ fn a_new_value_hosts_hang_at_twice_is_left_out() {
     bench.timer();
     bench.reading.remove(&HostNumber(1));
     bench.say(1, "Rate 55");
-    begins(&mut bench, 2);
+    bench.begins(2);
     too_slow(&mut bench, 2);
     assert_eq!(to_hosts(&bench.say(2, "two")), [launch(3, "espeak")]);
-    let effects = begins(&mut bench, 3);
+    let effects = bench.begins(3);
     assert_eq!(given(&effects), [set(3, "rate", 50), set(3, "pitch", 50)]);
     let runs = [("rate", 50), ("pitch", 50)];
     let effects = bench.read(3, vec![applied(&runs), applied(&runs)]);
@@ -441,12 +412,12 @@ fn a_new_value_first_given_to_a_starting_host_has_two_tries() {
     ask(&mut bench, 2, &[("rate", 55)]);
     for host in [2, 3] {
         bench.say(host, "words");
-        let effects = begins(&mut bench, host);
+        let effects = bench.begins(host);
         assert_eq!(given(&effects)[0], set(host, "rate", 55));
         bench.lost(host);
     }
     bench.say(4, "words");
-    let effects = begins(&mut bench, 4);
+    let effects = bench.begins(4);
     assert_eq!(given(&effects), [set(4, "rate", 50), set(4, "pitch", 50)]);
 }
 
@@ -461,7 +432,7 @@ fn a_value_answered_with_another_owed_has_run() {
     bench.lost(1);
     for host in [2, 3, 4] {
         bench.say(host, "words");
-        let effects = begins(&mut bench, host);
+        let effects = bench.begins(host);
         assert_eq!(given(&effects)[0], set(host, "rate", 55));
         too_slow(&mut bench, host);
     }
@@ -475,7 +446,7 @@ fn a_value_dropped_with_no_answer_is_not_given_for_another_settings_change() {
     loses_two_hosts_at(&mut bench, 75);
     ask(&mut bench, 3, &[("rate", 75), ("pitch", 45)]);
     bench.say(2, "Pitch 45");
-    let effects = begins(&mut bench, 3);
+    let effects = bench.begins(3);
     assert_eq!(given(&effects), [set(3, "rate", 70), set(3, "pitch", 45)]);
     let runs = [("rate", 70), ("pitch", 45)];
     let effects = bench.read(3, vec![applied(&runs), applied(&runs)]);
@@ -490,10 +461,10 @@ fn a_value_a_restart_dropped_is_not_given_again() {
     let mut bench = at_seventy();
     bench.lost(1);
     bench.say(1, "one");
-    begins(&mut bench, 2);
+    bench.begins(2);
     bench.lost(2);
     bench.say(2, "two");
-    assert_eq!(given(&begins(&mut bench, 3)), [set(3, "pitch", 50)]);
+    assert_eq!(given(&bench.begins(3)), [set(3, "pitch", 50)]);
     let own = [("rate", 50), ("pitch", 50)];
     bench.read(3, vec![applied(&own)]);
     let effects = ask(&mut bench, 2, &[("rate", 70)]);
@@ -535,9 +506,7 @@ fn a_request_with_no_synthesizer_running_is_a_defect() {
     refused(&mut starting);
     let mut failed = Bench::new();
     failed.apply(vec![wanted("espeak", &[])]);
-    let why = "none".to_owned();
-    let host = HostNumber(1);
-    let effects = failed.item(ToSpeech::LaunchFailed { host, why });
+    let effects = failed.launch_fails(1);
     assert!(matches!(to_core(&effects)[..], [FromSpeech::NoSpeech(_)]));
     refused(&mut failed);
 }

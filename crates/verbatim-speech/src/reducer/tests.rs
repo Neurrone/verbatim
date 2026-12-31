@@ -220,8 +220,7 @@ impl Bench {
 
     /// The host is launched and starts, taking every setting it is given.
     fn up(&mut self, host: u64) -> Vec<Effect> {
-        self.item(ToSpeech::Launched(HostNumber(host)));
-        let mut effects = self.read(host, vec![ready()]);
+        let mut effects = self.begins(host);
         let given = effects.iter().filter_map(|effect| match effect {
             Effect::Host(_, ToHost::SetSetting { id, value }) => Some((id.clone(), value.clone())),
             _ => None,
@@ -240,6 +239,17 @@ impl Bench {
             );
         }
         effects
+    }
+
+    /// The host is launched and tells its settings, and is given its values.
+    fn begins(&mut self, host: u64) -> Vec<Effect> {
+        self.item(ToSpeech::Launched(HostNumber(host)));
+        self.read(host, vec![ready()])
+    }
+
+    fn launch_fails(&mut self, host: u64) -> Vec<Effect> {
+        let (host, why) = (HostNumber(host), "no such file".to_owned());
+        self.item(ToSpeech::LaunchFailed { host, why })
     }
 
     /// The read in flight on `host` brings `frames`.
@@ -398,6 +408,30 @@ fn words(effects: &[Effect]) -> Vec<(u32, String)> {
 
 fn said(generation: u32, words: &str) -> Vec<(u32, String)> {
     vec![(generation, words.to_owned())]
+}
+
+/// The settings hosts are given in `effects`, each with its host.
+fn given(effects: &[Effect]) -> Vec<(u64, String, SettingValue)> {
+    let given = effects.iter().filter_map(|effect| match effect {
+        Effect::Host(host, ToHost::SetSetting { id, value }) => {
+            Some((host.0, id.0.clone(), value.clone()))
+        }
+        _ => None,
+    });
+    given.collect()
+}
+
+fn set(host: u64, id: &str, value: i32) -> (u64, String, SettingValue) {
+    (host, id.to_owned(), SettingValue::Number(value))
+}
+
+/// The settings the plane is told were refused.
+fn refused(effects: &[Effect]) -> Vec<String> {
+    let refused = effects.iter().filter_map(|effect| match effect {
+        Effect::Plane(ToPlane::SettingRefused { setting, .. }) => Some(setting.0.clone()),
+        _ => None,
+    });
+    refused.collect()
 }
 
 fn controls(effects: &[Effect]) -> Vec<Control> {
