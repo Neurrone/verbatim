@@ -48,6 +48,7 @@ pub mod act;
 pub mod checkpoint;
 pub mod child;
 pub mod effects;
+pub mod held;
 pub mod inbox;
 pub mod items;
 pub mod modules;

@@ -24,6 +24,8 @@ pub enum Role {
     Core,
     /// Speech's thread, which runs the speech reducer.
     Speech,
+    /// The thread of a piece of held work.
+    HeldWork,
     /// One of a reader's.
     Reader(ReaderThread),
     /// Any other: the audio side's, a launch's, an exit wait's, the
@@ -419,6 +421,7 @@ fn role(reader: bool, name: Option<&str>, calls_back: bool) -> Role {
         return match name {
             Some(threads::CORE) => Role::Core,
             Some(threads::SPEECH) => Role::Speech,
+            Some(threads::HELD_WORK) => Role::HeldWork,
             Some(_) | None => Role::World,
         };
     }

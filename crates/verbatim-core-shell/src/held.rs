@@ -6,42 +6,44 @@
 //! token is dropped unanswered, as by work that failed or a thread that could not start.
 //! A panic of the thread ends Core, as any does, and answers nothing.
 
-use verbatim_core::{ClipboardText, Held, HeldDone, HeldWork, Posted};
+use std::io::Error;
+
+use verbatim_core::{Held, HeldDone, HeldWork, Posted};
+use verbatim_core_shell_logic::act::Written;
+use verbatim_core_shell_logic::held;
 use verbatim_live::core_shell::door::held::clipboard::clipboard;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_protocol::peer::RequestNumber;
-use verbatim_recording::recorder::Recorder;
-use verbatim_windows_calls::api::ClipboardApi as _;
+use verbatim_recording::recorder::Carrier;
+use verbatim_recording::threads;
+use verbatim_windows_calls::api::LiveTurns;
 
 use crate::shell::{Item, OutsideInbox};
 use crate::short_lived;
 
-/// Does `work`, answering on `inbox`.
-pub(crate) fn start(work: HeldWork, inbox: OutsideInbox) {
+/// Does `work`, which its `line` hands to its thread, answering on `inbox`.
+pub(crate) fn start(work: HeldWork, line: Written, inbox: OutsideInbox) {
     let recorder = inbox.recorder();
-    start_by(move |work| does(work, recorder), work, inbox);
-}
-
-/// Does `work` as Windows does, its calls written by `recorder`.
-fn does(work: Held, recorder: &'static Recorder) -> std::io::Result<HeldDone> {
-    match work {
-        Held::ReadClipboard(read) => {
-            let Ok(text) = clipboard(recorder).text(&read.0);
-            let text = text.map_err(std::io::Error::from_raw_os_error)?;
-            Ok(read.done(ClipboardText::of(text)))
-        }
-    }
+    let does = move |work| {
+        let turns = LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder));
+        let Ok(mut turns) = turns else {
+            return Err(Error::other("the thread has its turns already"));
+        };
+        let Ok(done) = held::does(&mut turns, &mut clipboard(recorder), line.hands(work));
+        done.map_err(Error::from_raw_os_error)
+    };
+    start_by(does, work, inbox);
 }
 
 /// [`start`], by `does`.
 pub(crate) fn start_by(
-    does: impl FnOnce(Held) -> std::io::Result<HeldDone> + Send + 'static,
+    does: impl FnOnce(Held) -> Result<HeldDone, Error> + Send + 'static,
     work: HeldWork,
     inbox: OutsideInbox,
 ) {
     let (request, trace, work) = work.into_parts();
     let reply = Reply::new(inbox, request);
-    short_lived::start("verbatim-held-work", move || {
+    short_lived::start(threads::HELD_WORK, move || {
         log::under(SpanKind::Effect, trace, || match does(work) {
             Ok(done) => reply.done(done),
             Err(error) => {

@@ -8,6 +8,9 @@ pub const MAIN: &str = "main";
 /// Core's thread, which runs its reducer.
 pub const CORE: &str = "verbatim-core";
 
+/// A piece of held work's, one thread for each.
+pub const HELD_WORK: &str = "verbatim-held-work";
+
 /// Speech's thread, which runs the speech reducer.
 pub const SPEECH: &str = "verbatim-speech";
 

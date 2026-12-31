@@ -193,7 +193,10 @@ impl Cursor {
             | Kind::Exit(_) => true,
             // Another thread's than speech's own are its shell's: a host's process, a sound played.
             Kind::Speech(line) => self.role != Role::Speech || is_shells(&line.what),
-            Kind::Send(Sent::Hand { route, .. }) => route.outside(),
+            // Held work's answer is made again, though it is posted as one from outside.
+            Kind::Send(Sent::Hand { route, .. }) => {
+                route.outside() && self.role != Role::HeldWork
+            }
             Kind::Typed(_) | Kind::Returned(_) => self.process.is_outside(kind),
             Kind::Take(_)
             | Kind::Receive(_)

@@ -58,14 +58,15 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn act(&mut self, act: Acted<ShellAct>, by: &impl Hands) {
-        match act.into_parts().0 {
+        let (act, line) = act.into_parts();
+        match act {
             ShellAct::Launch { ticket, kind } => {
                 let recording = self.facts.recording.folder().cloned();
                 (self.launcher).launch(ticket, kind, recording, self.inbox.outside());
             }
             ShellAct::ReadModules(ticket) => self.loader.read(ticket, self.inbox.outside()),
             ShellAct::Work(work) => {
-                crate::held::start(work, self.inbox.outside());
+                crate::held::start(work, line, self.inbox.outside());
             }
             ShellAct::EndChild { generation, why } => self.end_process(generation, why),
             ShellAct::Watch(run) => self.watch_run(run, by),

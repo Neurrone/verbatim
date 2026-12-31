@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core::{Reducer, ToChild};
+use verbatim_core::{HeldWork, Reducer, ToChild};
 use verbatim_core_shell_logic::Composing;
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::FromChild;
@@ -214,6 +214,7 @@ impl Core {
                 },
                 outbox: Vec::new(),
                 to_speech: Vec::new(),
+                held_work: Vec::new(),
                 spoken: Vec::new(),
                 decisions: Vec::new(),
                 finished: Finished::new(),
@@ -276,6 +277,11 @@ impl Core {
     /// `send`'s line.
     pub fn to_speech(&mut self) -> std::vec::Drain<'_, (NonZeroU64, ToSpeech)> {
         self.shell.to_speech.drain(..)
+    }
+
+    /// The held work it asked for since the last call.
+    pub(crate) fn held_work(&mut self) -> std::vec::Drain<'_, (NonZeroU64, HeldWork)> {
+        self.shell.held_work.drain(..)
     }
 
     /// The answers Core gave the control plane since the last call, in

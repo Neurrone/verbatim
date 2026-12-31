@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_core::Exit;
-use verbatim_core::{ActTicket, Decision, ForClient, Reply, ShellAct, Ticketed, ToChild};
+use verbatim_core::{ActTicket, Decision, ForClient, HeldWork, Reply, ShellAct, Ticketed, ToChild};
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::child_log;
@@ -29,7 +29,7 @@ use verbatim_speech::reducer::{FromCore, Say, ToSpeech};
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    Hands, MenuApi as _, Missed, Replayed, Sends, ShellApi as _, TestFault,
+    Hands, MenuApi as _, Missed, Replayed, Sends, ShellApi as _, Stamp, TestFault,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::object::ObjectId;
@@ -80,6 +80,8 @@ pub(super) struct Replaying {
     /// What Core gave speech, each by the number of its `send`'s line, for the
     /// scheduler to give speech's thread at its `take`.
     pub(super) to_speech: Vec<(NonZeroU64, ToSpeech)>,
+    /// The held work Core asked for, each by the number of its `send`'s line.
+    pub(super) held_work: Vec<(NonZeroU64, HeldWork)>,
     /// What Core said, played and asked of speech, in order, each with the
     /// number of the line its turn began at.
     pub(super) spoken: Vec<(u64, Spoken)>,
@@ -271,7 +273,10 @@ impl Outside for Replaying {
             // A call the recording lacks is judged where it is made.
             let _ = watch::<Line, _>(&mut self.ready.1, *run, by);
         }
-        self.tickets.extend(act.ticket());
+        match (act, line.stamp()) {
+            (ShellAct::Work(work), Stamp::Line(number)) => self.held_work.push((number, work)),
+            (act, _) => self.tickets.extend(act.ticket()),
+        }
         Judged::ByItsLine(line)
     }
 

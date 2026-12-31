@@ -12,7 +12,7 @@ use verbatim_core::ShellAct;
 use verbatim_input::ToHook;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{HandOff, Hands};
+use verbatim_windows_calls::api::{HandOff, Hands, Stamp, Stamped};
 
 /// The line of an act with a method of its own in
 /// [`Outside`](crate::outside::Outside).
@@ -73,7 +73,20 @@ pub struct Acted<A> {
 /// That a line of an act's is written, kept once the act is taken out of its
 /// [`Acted`].
 #[derive(Debug)]
-pub struct Written(());
+pub struct Written(Stamped<()>);
+
+impl Written {
+    /// The stamp of its line.
+    #[must_use]
+    pub const fn stamp(&self) -> Stamp {
+        self.0.stamp()
+    }
+
+    /// `item`, the act's own, as what its line hands on, for the thread that takes it.
+    pub fn hands<T>(self, item: T) -> Stamped<T> {
+        self.0.map(|()| item)
+    }
+}
 
 impl<A> Acted<A> {
     /// The act, to be done, and its line.
@@ -85,15 +98,13 @@ impl<A> Acted<A> {
 /// Writes `line` of `act` by `by`, the turn that is to do it.
 fn written<A>(act: A, line: impl HandOff, by: &impl Hands) -> Acted<A> {
     // Its line is all that is made of it: no channel carries it.
-    let _ = by.send(line);
-    let line = Written(());
+    let line = Written(by.send(line).map(drop));
     Acted { act, line }
 }
 
 /// `act`, its line written by `by`.
 pub(crate) fn told(act: ShellAct, by: &impl Hands) -> Acted<ShellAct> {
-    let _ = by.send(ShellActLine(&act));
-    let line = Written(());
+    let line = Written(by.send(ShellActLine(&act)).map(drop));
     Acted { act, line }
 }
 

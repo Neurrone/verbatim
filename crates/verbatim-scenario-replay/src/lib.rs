@@ -62,6 +62,7 @@ pub mod core;
 pub mod debugging;
 pub mod dump;
 pub mod heard;
+mod held;
 pub mod judge;
 pub mod keep;
 pub mod keys;
@@ -88,7 +89,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core::ToChild;
+use verbatim_core::{HeldWork, ToChild};
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
@@ -208,6 +209,9 @@ struct Replay {
     /// What the replayed Core gave speech, by the number of its `send`'s line,
     /// until speech's `take` of it.
     to_speech: BTreeMap<NonZeroU64, ToSpeech>,
+    /// The held work the replayed Core asked for, by the number of its `send`'s
+    /// line, until its thread's `take` of it.
+    held_work: BTreeMap<NonZeroU64, HeldWork>,
     /// What the replayed speech told Core, until Core's `take` of it.
     from_speech: FromSpeech,
     readers: BTreeMap<usize, Reader>,
@@ -313,6 +317,7 @@ impl Replay {
             core,
             speech,
             to_speech: BTreeMap::new(),
+            held_work: BTreeMap::new(),
             from_speech: BTreeMap::new(),
             readers: BTreeMap::new(),
             to_children: BTreeMap::new(),
@@ -442,6 +447,10 @@ impl Replay {
                 };
                 let written = reader.turn((ran, &line.kind), (turn.thread, turn.place));
                 self.written(turn.process, written);
+            }
+            Role::HeldWork => {
+                let at = (turn.thread, turn.place);
+                held::turn(self.core.world(), at, &mut self.held_work);
             }
             Role::World => {}
         }
@@ -617,12 +626,13 @@ impl Replay {
     }
 
     /// Moves Core's messages to its children onto their pipes, and what it gave
-    /// speech to where speech takes it.
+    /// speech, and the held work it asked for, to where each is taken.
     fn deliver_core(&mut self) {
         for (place, message) in self.core.written() {
             self.to_children.insert(place, message);
         }
         self.to_speech.extend(self.core.to_speech());
+        self.held_work.extend(self.core.held_work());
     }
 
     fn world(&self, process: usize) -> std::cell::Ref<'_, World> {
