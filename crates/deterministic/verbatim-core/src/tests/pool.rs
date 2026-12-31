@@ -5,9 +5,9 @@ use std::time::Duration;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{PeerGeneration, fixtures};
 
-use super::APP;
 use super::inputs::ask;
 use super::rig::Rig;
+use super::{APP, OWN};
 use crate::{AppOutpost, Input, Peer, Posted};
 
 /// The pool's outposts that are up, oldest first.
@@ -118,6 +118,16 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     let mut rig = Rig::listening_with(&[]);
     rig.step(Input::Posted(Posted::Hooked)).nothing();
     rig.change(commit).nothing();
+    // Its own outpost has ended, with the pool's two still up.
+    let mut rig = Rig::pooled();
+    rig.listening();
+    let own = rig.generation(Peer::Outpost(OWN));
+    rig.lingering.insert(own);
+    assert_eq!(rig.step(Input::PipeEnded(own)), ["close gone"]);
+    assert_eq!(rig.reducer.pool(), (2, 2));
+    rig.step(Input::Posted(Posted::Hooked)).nothing();
+    rig.change(commit).nothing();
+    assert_eq!(rig.decided(), ["ended 7.1"]);
     // The hook is not installed.
     let mut rig = Rig::pooled();
     rig.listening();

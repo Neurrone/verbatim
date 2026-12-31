@@ -5,8 +5,8 @@
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use verbatim_control_protocol::{ModuleReload, ReloadOutcome, ReplyPayload};
-use verbatim_extension_rules::Refusal;
+use verbatim_control_protocol::{ModuleReload, ReloadOutcome, ReplyPayload, RuleMessage};
+use verbatim_extension_rules::{Refusal, RuleName, Warning};
 use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
@@ -39,6 +39,11 @@ const EXCEL: &str = "say ModuleReloaded(\"Excel\")";
 
 /// The module `folder` with one rule, named `rule`.
 fn good(folder: &str, rule: &str) -> ReadModule {
+    good_with(folder, rule, Vec::new())
+}
+
+/// The same, with what its author should change.
+fn good_with(folder: &str, rule: &str, warnings: Vec<Warning>) -> ReadModule {
     let rule = Rule {
         id: RuleId::new(rule.to_owned()).expect("a rule's name"),
         rule: WindowRule::ReadWith {
@@ -56,14 +61,14 @@ fn good(folder: &str, rule: &str) -> ReadModule {
         control_rules: Vec::new(),
     };
     let name = ModuleName::new(folder).expect("a module's name");
-    let good = GoodModule::new(name, module, Vec::new());
+    let good = GoodModule::new(name, module, warnings);
     ReadModule::new(folder.to_owned(), Ok(good))
 }
 
 /// The module `folder`, whose file has a mistake.
 fn bad(folder: &str) -> ReadModule {
     let refusal = Refusal {
-        rule: None,
+        rule: Some(RuleName::Id("a".to_owned())),
         key: "match".to_owned(),
         reason: "is wrong\nin two lines".to_owned(),
     };
@@ -183,10 +188,7 @@ fn then_said(rig: &mut Rig, did: Did) -> Did {
 fn finds_hung(rig: &mut Rig) {
     let did = answered(rig, FocusWindowRead::Hung(WindowHandle::of::<9>()));
     assert_eq!(then_said(rig, did), [EXCEL]);
-    assert_eq!(
-        rig.decided().last().map(String::as_str),
-        Some("no object Hung")
-    );
+    assert_eq!(rig.decided(), ["no object Hung"]);
 }
 
 /// The ready Core, whose readers were written generation 2 by a reload.
@@ -203,7 +205,8 @@ fn changing(rig: &mut Rig) -> Answers {
 /// A reload writes its generation to each reader, and is answered at the
 /// listener's word, with no outpost's. The focus read then is the one
 /// committed, so only the reload is said. A check under the older rules keeps
-/// them until the listener says it ended, which has the focus read once more.
+/// them until the listener says it ended, which has the focus read once more. That
+/// answers no reload begun since, whose rules the listener has yet to use.
 #[test]
 fn a_reload_is_answered_once_the_listener_uses_it() {
     let mut rig = ready();
@@ -222,11 +225,23 @@ fn a_reload_is_answered_once_the_listener_uses_it() {
     let same = drain::ids(9, objid::CLIENT, 5);
     let did = found(&mut rig, 20, same);
     assert_eq!(then_said(&mut rig, did), [EXCEL]);
+    let answers = asks(&mut rig);
+    let did = reads(&mut rig, listed([good("Excel", "b")]));
+    assert_eq!(
+        did,
+        ["rules 3 7 by b", "rules 3 40 by b", "rules 3 Listener by b"]
+    );
     assert_eq!(uses(&mut rig, 2, 2), [READS]);
+    assert_eq!(given(&answers), None);
     assert!(!holds_first(&rig));
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     found(&mut rig, 20, same).nothing();
-    assert_eq!(rig.decided(), ["repeat", "repeat"]);
+    ends(&mut rig, 3, &[READS]);
+    assert_eq!(done(&answers).0, 3);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let did = found(&mut rig, 20, same);
+    assert_eq!(then_said(&mut rig, did), [EXCEL]);
+    assert_eq!(rig.decided(), ["repeat", "repeat", "repeat"]);
 }
 
 /// A focus that both sides refused, one by each generation, is found by the
@@ -393,7 +408,8 @@ fn a_reload_is_answered_once_whatever_becomes_of_its_listener() {
 }
 
 /// No outpost is waited for: one starting is given the newest rules with its
-/// program, and one ending is written nothing.
+/// program, one ending is written nothing, and one given its program and not yet
+/// up is written them.
 #[test]
 fn a_reload_waits_for_no_outpost() {
     let mut rig = Rig::listening_with(&[]);
@@ -418,6 +434,18 @@ fn a_reload_waits_for_no_outpost() {
     answered(&mut rig, FocusWindowRead::Gone).nothing();
     assert_eq!(done(&answers).0, 2);
     assert_eq!(rig.decided(), ["ended 40.1", "no object Gone"]);
+
+    let mut rig = Rig::listening_with(&[]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
+    rig.silent.insert(rig.generation(APP));
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Ping"]);
+    let answers = asks(&mut rig);
+    let did = reads(&mut rig, listed([good("Excel", "a")]));
+    assert_eq!(did, ["rules 2 40 by a", "rules 2 Listener by a"]);
+    ends(&mut rig, 2, &[READS]);
+    answered(&mut rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(done(&answers).0, 2);
+    assert_eq!(rig.decided(), ["no object Gone"]);
 }
 
 /// A second reload is refused while one is read or waits for the listener, and
@@ -471,7 +499,8 @@ fn a_quit_abandons_a_reload() {
 /// file as it was, every file refused, and a folder that could not be read.
 #[test]
 fn a_reload_that_changes_nothing_begins_no_generation() {
-    let refusal = "say ModuleReloadFailed { module: \"Excel\", reason: \"match: is wrong\" }";
+    let refusal =
+        "say ModuleReloadFailed { module: \"Excel\", reason: \"rule \\\"a\\\": match: is wrong\" }";
     let unread = BuiltInModules::Unlisted("gone\nfor good".to_owned());
     let cases = [
         (
@@ -506,23 +535,24 @@ fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
     let first = ["Bad", "Changed", "Gone", "Same"].map(|name| good(name, "a"));
     let _asserted_by_its_answer = reads(&mut rig, only(first)).all();
 
-    let loaded = || ReloadOutcome::Loaded {
-        rule_count: 1,
-        warnings: Vec::new(),
-    };
     let shown = |answers: &Answers| -> Vec<(String, String)> {
         let (_, modules) = done(answers);
+        let shown = |of: Vec<RuleMessage>| -> String {
+            let each = of.into_iter();
+            each.map(|RuleMessage { rule, key, reason }| format!(", {rule:?} {key:?} {reason:?}"))
+                .collect()
+        };
         let each = modules.into_iter().map(|ModuleReload { module, outcome }| {
             let outcome = match outcome {
                 ReloadOutcome::Refused {
                     refusals,
                     old_still_runs,
-                } => format!("{} refused, runs {old_still_runs}", refusals.len()),
+                } => format!("refused, runs {old_still_runs}{}", shown(refusals)),
                 ReloadOutcome::Removed => "removed".to_owned(),
-                other @ ReloadOutcome::Loaded { .. } => {
-                    assert_eq!(other, loaded());
-                    "loaded".to_owned()
-                }
+                ReloadOutcome::Loaded {
+                    rule_count,
+                    warnings,
+                } => format!("loaded {rule_count}{}", shown(warnings)),
             };
             (module, outcome)
         });
@@ -537,20 +567,27 @@ fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
     drop(owed(&mut rig));
 
     let answers = asks(&mut rig);
-    let second = [
-        good("Added", "a"),
-        bad("Bad"),
-        good("Changed", "b"),
-        good("Same", "a"),
-    ];
+    let warning = Warning {
+        rule: Some(RuleName::Id("b".to_owned())),
+        key: "action".to_owned(),
+        reason: "is old".to_owned(),
+    };
+    let warned = good_with("Changed", "b", vec![warning]);
+    let second = [good("Added", "a"), bad("Bad"), warned, good("Same", "a")];
     let _asserted_by_its_answer = reads(&mut rig, only(second)).all();
     assert_eq!(
         shown(&answers),
         pairs(&[
-            ("Added", "loaded"),
-            ("Bad", "1 refused, runs true"),
-            ("Changed", "loaded"),
-            ("Same", "loaded"),
+            ("Added", "loaded 1"),
+            (
+                "Bad",
+                r#"refused, runs true, Some("rule \"a\"") "match" "is wrong\nin two lines""#
+            ),
+            (
+                "Changed",
+                r#"loaded 1, Some("rule \"b\"") "action" "is old""#
+            ),
+            ("Same", "loaded 1"),
             ("Gone", "removed"),
         ])
     );
@@ -568,13 +605,14 @@ fn each_modules_outcome_is_told_and_those_that_changed_are_said() {
     let answers = asks_named(&mut rig, "same");
     let third = [good("Changed", "c"), good("Same", "a")];
     let _asserted_by_its_answer = reads(&mut rig, only(third)).all();
-    assert_eq!(shown(&answers), pairs(&[("Same", "loaded")]));
+    assert_eq!(shown(&answers), pairs(&[("Same", "loaded 1")]));
     assert!(owed(&mut rig).contains("ModuleReloaded(\"Same\")"));
     assert_eq!(newest(&rig), number(3));
 
     let answers = asks_named(&mut rig, "None");
     let _asserted_by_its_answer = reads(&mut rig, only([])).all();
-    assert_eq!(shown(&answers), pairs(&[("None", "1 refused, runs false")]));
+    let none = r#"refused, runs false, None "" "there is no module of this name""#;
+    assert_eq!(shown(&answers), pairs(&[("None", none)]));
     let answers = asks_named(&mut rig, "Added");
     let _asserted_by_its_answer = reads(&mut rig, only([])).all();
     assert_eq!(shown(&answers), pairs(&[("Added", "removed")]));

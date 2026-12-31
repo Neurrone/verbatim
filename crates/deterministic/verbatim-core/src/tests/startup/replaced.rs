@@ -605,15 +605,17 @@ fn focused_as(rig: &mut Rig, ids: verbatim_model::objects::MsaaIds, role: Role, 
 
 /// A classic menu takes no window's focus, which stays on the control behind it
 /// (`GetGUIThreadInfo`). So while the menu is open the control is not said, with
-/// an item selected and before any is; once it has closed, the control is.
+/// an item selected and before any is; once it has closed, whether its window is
+/// hidden or gone, the control is.
 #[test]
 fn the_control_behind_an_open_menu_is_not_said() {
     let selected = [State::Focused];
     let cases = [
-        (Role::MenuItem, 2, &selected[..], true),
-        (Role::MenuItem, 2, &[], false),
-        (Role::Menu, 0, &[], true),
-        (Role::Menu, 0, &[State::Invisible], false),
+        (Role::MenuItem, 2, Some(&selected[..]), true),
+        (Role::MenuItem, 2, Some(&[]), false),
+        (Role::MenuItem, 2, None, false),
+        (Role::Menu, 0, Some(&[]), true),
+        (Role::Menu, 0, Some(&[State::Invisible]), false),
     ];
     for (role, child, states, open) in cases {
         let mut rig = ready();
@@ -627,7 +629,10 @@ fn the_control_behind_an_open_menu_is_not_said() {
         relaunched(&mut rig);
         rig.listening_asking(["ask 40 Read"]);
         rig.decided();
-        let did = msaa::answers(&mut rig, menu_read(30, menu, role, states));
+        let did = match states {
+            Some(states) => msaa::answers(&mut rig, menu_read(30, menu, role, states)),
+            None => rig.answer(APP, Outcome::NotThere),
+        };
         if open {
             did.nothing();
             assert_eq!(rig.decided(), ["repeat"], "{role:?} {states:?}");

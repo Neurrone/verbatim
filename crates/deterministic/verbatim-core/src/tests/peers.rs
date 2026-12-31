@@ -24,6 +24,7 @@ use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::machinery::reducer::{PROBED_FOR, SILENT_FOR};
 use crate::machinery::tickets::{Wake, after};
+use crate::machinery::work::FocusWindowRead;
 use crate::probe::{self, Nothing};
 use crate::{Decision, Input, Peer};
 
@@ -144,75 +145,54 @@ fn a_peer_served_while_its_replacement_waits_is_run_once_the_wait_ends() {
 }
 
 /// The wait stops doubling at 30 seconds, and a minute's run starts the
-/// count again.
+/// count again: one that ended just short of it does not, though its child
+/// exits after it.
 #[test]
 fn a_peer_run_again_waits_at_most_30_seconds_and_a_minute_up_starts_the_count_again() {
     let mut rig = Rig::listening_with(&[APP, OTHER]);
-    let fail = |rig: &mut Rig, wait| {
-        let outpost = rig.generation(APP);
-        assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
-        rig.pass(just_under(Duration::from_secs(wait))).nothing();
-        assert_eq!(
-            rig.reducer.serving(APP.peer()),
-            None,
-            "waiting {wait} seconds"
-        );
+    let waits = |rig: &mut Rig, wait| {
+        rig.pass(just_under(wait)).nothing();
+        assert_eq!(rig.reducer.serving(APP.peer()), None, "waiting {wait:?}");
         assert_eq!(
             rig.pass(Duration::from_micros(1)),
             ["open 40", "launch Outpost"]
         );
         assert_eq!(rig.ready(APP), ["assign 40"]);
     };
-    let outpost = rig.generation(APP);
-    assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
+    let ends = |rig: &mut Rig| {
+        let outpost = rig.generation(APP);
+        assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
+    };
+    ends(&mut rig);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     assert_eq!(rig.ready(APP), ["assign 40"]);
     for wait in [1, 2, 4, 8, 16, 30, 30] {
-        fail(&mut rig, wait);
+        ends(&mut rig);
+        waits(&mut rig, Duration::from_secs(wait));
     }
-    rig.pass(Duration::from_mins(1)).nothing();
+    rig.pass(just_under(Duration::from_mins(1))).nothing();
     let outpost = rig.generation(APP);
-    assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
+    rig.lingering.insert(outpost);
+    ends(&mut rig);
+    rig.pass(Duration::from_micros(1)).nothing();
+    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
+    rig.step(Input::Exited(outpost, closed)).nothing();
+    waits(&mut rig, Duration::from_secs(30));
+    rig.pass(Duration::from_mins(1)).nothing();
+    ends(&mut rig);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
     // The new generation is the one just run, which is opening its program.
     assert_eq!(rig.reducer.child_pid(APP.peer()), None);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40.1",
-            "exited 40.1 Deliberate(PipeClosed)",
-            "ended 40.2",
-            "exited 40.2 Deliberate(PipeClosed)",
-            "ended 40.3",
-            "exited 40.3 Deliberate(PipeClosed)",
-            "ended 40.4",
-            "exited 40.4 Deliberate(PipeClosed)",
-            "ended 40.5",
-            "exited 40.5 Deliberate(PipeClosed)",
-            "ended 40.6",
-            "exited 40.6 Deliberate(PipeClosed)",
-            "ended 40.7",
-            "exited 40.7 Deliberate(PipeClosed)",
-            "ended 40.8",
-            "exited 40.8 Deliberate(PipeClosed)",
-            "ended 40.9",
-            "exited 40.9 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(
-        rig.ended(),
-        [
-            "40 Deliberate(PipeClosed)",
-            "40 Deliberate(PipeClosed)",
-            "40 Deliberate(PipeClosed)",
-            "40 Deliberate(PipeClosed)",
-            "40 Deliberate(PipeClosed)",
-            "40 Deliberate(PipeClosed)",
-            "40 Deliberate(PipeClosed)",
-            "40 Deliberate(PipeClosed)",
-            "40 Deliberate(PipeClosed)"
-        ]
-    );
+    let logged: Vec<String> = (1..=10)
+        .flat_map(|run| {
+            [
+                format!("ended 40.{run}"),
+                format!("exited 40.{run} Deliberate(PipeClosed)"),
+            ]
+        })
+        .collect();
+    assert_eq!(rig.decided(), logged);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"; 10]);
 }
 
 /// A new generation's messages are counted from its first, and the old
@@ -707,12 +687,12 @@ fn a_watch_of_a_plain_windows_node_is_never_sent() {
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-/// The listener ending under a plain focus detaches it, and nothing re-takes
-/// it: the listener's next start has no reattach, and an outpost starting later
-/// has none either, since its window is served by no program, as NVDA's plain
-/// object has no reader that ended.
+/// The listener ending under a plain focus detaches it. The next listener has
+/// the window with the focus read, as after any, but no outpost that starts
+/// attaches the focus again, since its window is served by no program, as NVDA's
+/// plain object has no reader that ended.
 #[test]
-fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
+fn a_plain_focus_whose_listener_ended_is_attached_by_no_outpost() {
     let mut rig = Rig::listening_with(&[APP]);
     let asked = rig.probe(|mut cx| async move {
         let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
@@ -746,6 +726,9 @@ fn the_listener_ending_under_a_plain_focus_retakes_nothing() {
             "exited Listener.1 Deliberate(PipeClosed)"
         ]
     );
+    rig.listening_asking([super::startup::READS]);
+    super::startup::answered(&mut rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), ["no object Gone"]);
     assert!(super::focus::held(&mut rig).detached);
     assert_eq!(
         rig.step(Input::PipeEnded(rig.generation(APP))),
