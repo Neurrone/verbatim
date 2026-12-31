@@ -261,7 +261,9 @@ pub(super) fn to_io(error: windows::core::Error) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{LinkMiss, listed, take_listed};
+    use std::os::windows::io::{AsRawHandle as _, IntoRawHandle as _};
+
+    use super::{HANDLE, LinkMiss, listed, set_inheritable, take_listed};
     use crate::signal::Signal;
 
     /// A link's argument that does not name as many distinct open handles as the
@@ -289,10 +291,19 @@ mod tests {
     /// argument that names it is refused rather than owning it twice.
     #[test]
     fn a_handle_not_inheritable_is_not_taken() {
-        let owned = Signal::new().expect("an event");
-        let value = listed(&[owned.handle()]);
-        // SAFETY: refused before a handle is owned.
-        let taken = unsafe { take_listed::<1>("--a-link", Some(&value)) };
-        assert!(matches!(taken, Err(LinkMiss::NotOpen(_))), "{taken:?}");
+        let inherited = Signal::new()
+            .expect("an event")
+            .handle()
+            .try_clone()
+            .expect("a handle");
+        let value = listed(&[&inherited]);
+        set_inheritable(&[HANDLE(inherited.as_raw_handle())], true)
+            .expect("made inheritable, as inherited");
+        let _ = inherited.into_raw_handle();
+        // SAFETY: the handle given up above, owned by nothing else.
+        let take = || unsafe { take_listed::<1>("--a-link", Some(&value)) };
+        let _owned = take().expect("taken");
+        let again = take();
+        assert!(matches!(again, Err(LinkMiss::NotOpen(_))), "{again:?}");
     }
 }
