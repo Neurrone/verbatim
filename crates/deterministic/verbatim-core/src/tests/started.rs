@@ -184,25 +184,6 @@ fn a_job_starts_once_through_its_waits_and_pauses() {
     );
 }
 
-/// An entry that runs directly at its time starts as one that waited does.
-#[test]
-fn a_direct_entry_starts_ahead_of_the_waiting_ones() {
-    let mut rig = Rig::new();
-    let wait = Duration::from_millis(10);
-    rig.does(move |cx| cx.run_ahead_after(wait, || says("direct")))
-        .nothing();
-    rig.starts();
-    rig.now = crate::machinery::tickets::after(rig.now, wait);
-    assert_eq!(
-        rig.step(Input::Probe(says("waiting"))),
-        ["say direct", "say waiting"]
-    );
-    assert_eq!(
-        rig.starts(),
-        ["direct, no event, nowhere", "waiting, no event, nowhere"]
-    );
-}
-
 /// Each way a key is taken: a bound one's command after the cut of the
 /// speech it cancels, an unbound one's `forget`, an emulation, whose own
 /// gesture is unbound, and nothing

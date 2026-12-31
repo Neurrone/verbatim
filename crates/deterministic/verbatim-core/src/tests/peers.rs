@@ -8,9 +8,7 @@ use std::time::Duration;
 
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::batch::{
-    MOST_ABANDONED, Malformed, Missing, Results, StepOutcome, Subject,
-};
+use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed, Missing, StepOutcome, Subject};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
@@ -398,35 +396,6 @@ fn a_probed_peer_that_stays_silent_is_ended_and_run_again() {
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
-#[test]
-fn a_probed_peer_whose_answer_is_malformed_is_ended() {
-    // What each pass logs, in order.
-    let mut each_logged = [
-        &[
-            "malformed 40.1 Some(Kind)",
-            "ended 40.1",
-            "exited 40.1 Deliberate(PipeClosed)",
-        ] as &[&str],
-        &["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"] as &[&str],
-    ]
-    .into_iter();
-    let mut each_ended = [
-        &["40 Deliberate(PipeClosed)"] as &[&str],
-        &["40 Deliberate(PipeClosed)"] as &[&str],
-    ]
-    .into_iter();
-    let empty = Results { steps: Vec::new() };
-    let refused = Outcome::Refused;
-    for outcome in [Outcome::Result(empty), refused] {
-        let mut rig = Rig::with(&[APP]);
-        rig.silent.insert(rig.generation(APP));
-        assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
-        assert_eq!(rig.answer(APP, outcome), ["close gone"]);
-        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
-        assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
-    }
-}
-
 /// A probed peer that sends anything is alive, and has as long again.
 #[test]
 fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
@@ -451,38 +420,30 @@ fn a_probed_peer_that_sends_a_message_is_waited_for_again() {
     );
 }
 
+/// A probed peer lives while it has abandoned few enough calls, and is ended at
+/// the most, or when it answers something else or refuses.
 #[test]
-fn a_peer_is_ended_for_its_vitals() {
-    // What each pass logs, in order.
-    let mut each_logged = [
-        &[],
-        &["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"] as &[&str],
-        &[
-            "malformed 40.1 Some(Kind)",
-            "ended 40.1",
-            "exited 40.1 Deliberate(PipeClosed)",
-        ] as &[&str],
-    ]
-    .into_iter();
-    let mut each_ended = [
-        &[],
-        &["40 Deliberate(PipeClosed)"] as &[&str],
-        &["40 Deliberate(PipeClosed)"] as &[&str],
-    ]
-    .into_iter();
-    for (outcome, ended) in [
-        (vitals(MOST_ABANDONED - 1), false),
-        (vitals(MOST_ABANDONED), true),
-        (Reply::from(activated()), true),
+fn a_probed_peer_is_ended_for_its_vitals_or_another_answer() {
+    let ended: &[&str] = &["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
+    let malformed: &[&str] = &["malformed 40.1 Some(Kind)", ended[0], ended[1]];
+    for (outcome, is_ended, logged) in [
+        (vitals(MOST_ABANDONED - 1), false, &[] as &[&str]),
+        (vitals(MOST_ABANDONED), true, ended),
+        (Reply::from(activated()), true, malformed),
+        (Outcome::Refused.into(), true, ended),
     ] {
         let mut rig = Rig::with(&[APP]);
         rig.silent.insert(rig.generation(APP));
         assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
         let label = format!("{outcome:?}");
-        let closed: &[&str] = if ended { &["close gone"] } else { &[] };
+        let (closed, told): (&[&str], &[&str]) = if is_ended {
+            (&["close gone"], &["40 Deliberate(PipeClosed)"])
+        } else {
+            (&[], &[])
+        };
         assert_eq!(rig.answer(APP, outcome), closed, "{label}");
-        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
-        assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
+        assert_eq!(rig.decided(), logged, "{label}");
+        assert_eq!(rig.ended(), told, "{label}");
     }
 }
 

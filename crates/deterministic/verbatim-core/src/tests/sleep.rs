@@ -120,17 +120,22 @@ fn a_jobs_clock_is_its_resuming_steps_stamp() {
 }
 
 /// A direct job due while no job runs runs at its time, ahead of an entry
-/// that joined in the same step.
+/// that joined in the same step, and is told as a start of its own.
 #[test]
 fn a_direct_job_runs_ahead_of_the_waiting_entries() {
     let mut rig = Rig::new();
     rig.does(|cx| cx.run_ahead_after(SLEEP, || says("direct")))
         .nothing();
     rig.pass(BEFORE).nothing();
+    rig.starts();
     rig.now = after(rig.now, TICK);
     assert_eq!(
         rig.step(Input::Probe(says("waiting"))),
         ["say direct", "say waiting"]
+    );
+    assert_eq!(
+        rig.starts(),
+        ["direct, no event, nowhere", "waiting, no event, nowhere"]
     );
 }
 
