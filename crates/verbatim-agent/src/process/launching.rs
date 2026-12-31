@@ -422,31 +422,17 @@ mod tests {
     use super::*;
     use crate::process::ending::kill;
     use crate::process::test_child::write_stdin;
+    use crate::process::test_launch::{TestLaunch, launching};
     use crate::process::tests::{KILLED, WAIT};
     use crate::process::wait_for_exit;
     use crate::protocol::{KillOutcome, KillReach, ProcessState};
 
     #[test]
     fn launch_with_stderr_to_captures_the_childs_stderr() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
         let folder = TempFolder::new("agent-stderr");
         let path = folder.join("capture.txt");
-        let path_str = path.to_str().expect("utf8 temp path").to_owned();
-        let (pid, _) = launch(
-            "cmd",
-            &[
-                "/c".to_owned(),
-                "echo agent stderr capture test 1>&2".to_owned(),
-            ],
-            None,
-            &[],
-            Some(&path_str),
-            None,
-            (false, false, false),
-        )
-        .expect("spawns cmd with a stderr capture path");
+        let echo = ["/c", "echo agent stderr capture test 1>&2"];
+        let (pid, _launching) = TestLaunch::of("cmd", &echo).captured_to(&path).start();
         assert_eq!(
             wait_for_exit(pid, WAIT).expect("waits"),
             ProcessState::Exited { exit_code: Some(0) }
@@ -460,26 +446,13 @@ mod tests {
 
     #[test]
     fn a_child_launched_with_a_stdin_pipe_reads_what_is_written_to_it() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
         let folder = TempFolder::new("agent-stdin");
         let path = folder.join("capture.txt");
-        let path_str = path.to_str().expect("utf8 temp path").to_owned();
-        let (pid, _) = launch(
-            "cmd",
-            &[
-                "/v:on".to_owned(),
-                "/c".to_owned(),
-                "set /p line=& echo got !line!".to_owned(),
-            ],
-            None,
-            &[],
-            Some(&path_str),
-            None,
-            (false, false, true),
-        )
-        .expect("spawns cmd with a stdin pipe");
+        let echo = ["/v:on", "/c", "set /p line=& echo got !line!"];
+        let (pid, _launching) = TestLaunch::of("cmd", &echo)
+            .captured_to(&path)
+            .stdin_piped()
+            .start();
         write_stdin(pid, "piped text\r\n").expect("writes to the child's stdin");
         assert_eq!(
             wait_for_exit(pid, WAIT).expect("waits"),
@@ -501,9 +474,9 @@ mod tests {
         use std::io::Read as _;
         use std::os::windows::io::AsRawSocket as _;
 
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        // Before the socket's handle is inheritable, for the test whose child
+        // inherits every such handle.
+        let launching = launching();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds a port");
         let mut client =
             std::net::TcpStream::connect(listener.local_addr().expect("has an address"))
@@ -518,21 +491,9 @@ mod tests {
             .expect("makes the socket's handle inheritable");
         let folder = TempFolder::new("agent-inherit");
         let path = folder.join("capture.txt");
-        let path_str = path.to_str().expect("utf8 temp path").to_owned();
-        let (pid, _) = launch(
-            "powershell",
-            &[
-                "-NoProfile".to_owned(),
-                "-Command".to_owned(),
-                "Wait-Event".to_owned(),
-            ],
-            None,
-            &[],
-            Some(&path_str),
-            None,
-            (false, false, false),
-        )
-        .expect("spawns powershell with a capture file");
+        let pid = TestLaunch::long_running()
+            .captured_to(&path)
+            .start_holding(&launching);
         drop(accepted);
         client
             .set_read_timeout(Some(WAIT))

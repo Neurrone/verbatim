@@ -347,22 +347,33 @@ pub fn wait_until_job_empty(pid: u32, timeout: Duration) -> io::Result<Vec<Proce
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::process::launching::launch;
     use crate::process::test_child::{self, Role, write_stdin};
-    use crate::process::tests::{KILLED, WAIT, long_running, wait_for_job};
+    use crate::process::test_launch::{Launching, TestLaunch, launching_alone};
+    use crate::process::tests::{KILLED, WAIT, wait_for_job};
     use crate::process::{status, wait_for_exit};
     use crate::protocol::ProcessState;
+
+    /// Launches cmd, which starts a child in the background and exits; the child
+    /// exits once it reads a line of the standard input it shares with cmd.
+    fn started_by_cmd_to_read_a_line() -> (u32, Launching) {
+        // Named alone, in its own folder: `start` takes a quoted path for a
+        // window's title.
+        let arguments = test_child::ARGUMENTS.join(" ");
+        let line = format!("start /b {} {arguments}", test_child::image());
+        TestLaunch::of("cmd", &["/C", &line])
+            .in_folder(test_child::exe().parent().expect("a file's folder"))
+            .variables(test_child::environment(Role::ReadsLine))
+            .stdin_piped()
+            .start()
+    }
 
     /// Killed alone, a launch's process ends and what it started runs on
     /// in its job, which a kill of the job then ends.
     #[test]
     fn a_kill_of_the_process_alone_leaves_its_job_running() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
         // ping has a hidden console of its own, so that its parent's end
         // closes no console it shares.
-        let pid = test_child::started(Role::StartsPing);
+        let (pid, _launching) = test_child::started(Role::StartsPing);
         let ping = crate::jobs::wait_for_joined(pid, "PING.EXE", &[], WAIT)
             .expect("ping starts")
             .0;
@@ -388,23 +399,8 @@ mod tests {
     /// opened, still has its exit code told.
     #[test]
     fn a_process_windows_has_forgotten_has_the_exit_code_its_job_recorded() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
+        let (pid, _launching) = started_by_cmd_to_read_a_line();
         let image = test_child::image();
-        let exe = test_child::exe();
-        let folder = exe.parent().expect("a file's folder");
-        let line = format!("start /b {image} {}", test_child::arguments().join(" "));
-        let (pid, _) = launch(
-            "cmd",
-            &["/C".to_owned(), line],
-            Some(folder.to_str().expect("a UTF-8 path")),
-            &test_child::environment(Role::ReadsLine),
-            None,
-            None,
-            (false, false, true),
-        )
-        .expect("spawns cmd");
         // It reads its line only once the job's record holds it open.
         wait_for_job(pid, |job| {
             job.running.values().any(|(_, running)| *running == image)
@@ -421,22 +417,8 @@ mod tests {
 
     #[test]
     fn killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let (pid, _) = launch(
-            "cmd",
-            &[
-                "/C".to_owned(),
-                "powershell -NoProfile -Command Wait-Event".to_owned(),
-            ],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, false),
-        )
-        .expect("spawns cmd");
+        let line = ["/C", "powershell -NoProfile -Command Wait-Event"];
+        let (pid, _launching) = TestLaunch::of("cmd", &line).start();
         // cmd, the console host of the window-less console it was started
         // with, and PowerShell.
         wait_for_job(pid, |job| job.running.len() == 3);
@@ -465,10 +447,8 @@ mod tests {
 
     #[test]
     fn ending_the_launched_children_ends_one_still_running() {
-        let _launching = crate::process::LAUNCHING
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
-        let pid = long_running();
+        let alone = launching_alone();
+        let pid = TestLaunch::long_running().start_holding(&alone);
         assert!(end_launched(WAIT).expect("ends") >= 1);
         // Read at once: the call returns only once the child has exited.
         assert_eq!(status(pid).expect("reads"), KILLED);
@@ -476,10 +456,7 @@ mod tests {
 
     #[test]
     fn ending_a_launch_still_running_ends_it_through_its_own_handles() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let pid = long_running();
+        let (pid, _launching) = TestLaunch::long_running().start();
         assert_eq!(
             end_launch(pid, Duration::ZERO, WAIT).expect("ends"),
             LaunchEnd::Ended
@@ -489,24 +466,10 @@ mod tests {
 
     #[test]
     fn ending_a_launch_that_exited_ends_what_it_left_in_its_job() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
         // cmd starts PowerShell in the background and exits, as the
         // System32 Notepad starts the packaged one and exits.
-        let (pid, _) = launch(
-            "cmd",
-            &[
-                "/C".to_owned(),
-                "start /b powershell -NoProfile -Command Wait-Event".to_owned(),
-            ],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, false),
-        )
-        .expect("spawns cmd");
+        let line = ["/C", "start /b powershell -NoProfile -Command Wait-Event"];
+        let (pid, _launching) = TestLaunch::of("cmd", &line).start();
         wait_for_job(pid, |job| {
             job.exits.iter().any(|exit| exit.process.image == "cmd.exe")
                 && job
@@ -523,33 +486,12 @@ mod tests {
 
     /// A launch whose program has exited, but whose job still holds what it
     /// started for a moment, as a console program's console host outlives
-    /// it, is waited for at its cleanup and has exited, not been ended. cmd
-    /// starts a child in the background and exits; the child exits once it
-    /// reads a line of the standard input it shares with cmd, which the
-    /// test writes just before the cleanup.
+    /// it, is waited for at its cleanup and has exited, not been ended. The
+    /// line it waits for is written just before the cleanup.
     #[test]
     fn ending_a_launch_waits_for_what_it_left_in_its_job_to_exit() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        // Named alone, in its own folder: `start` takes a quoted path for a
-        // window's title.
+        let (pid, _launching) = started_by_cmd_to_read_a_line();
         let image = test_child::image();
-        let exe = test_child::exe();
-        let folder = exe.parent().expect("a file's folder");
-        let (pid, _) = launch(
-            "cmd",
-            &[
-                "/C".to_owned(),
-                format!("start /b {image} {}", test_child::arguments().join(" ")),
-            ],
-            Some(folder.to_str().expect("a UTF-8 path")),
-            &test_child::environment(Role::ReadsLine),
-            None,
-            None,
-            (false, false, true),
-        )
-        .expect("spawns cmd");
         wait_for_job(pid, |job| {
             job.exits.iter().any(|exit| exit.process.image == "cmd.exe")
                 && job.running.values().any(|(_, running)| *running == image)
@@ -574,13 +516,10 @@ mod tests {
 
     #[test]
     fn a_process_in_a_launched_job_is_ended_alone() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
         // One that starts another and then waits for good itself, so it
         // outlives its child whenever that ends; `cmd /C` would exit
         // with its child, and the check below would race that exit.
-        let pid = test_child::started(Role::StartsAnother);
+        let (pid, _launching) = test_child::started(Role::StartsAnother);
         // The child launched, its console host, and its own child.
         wait_for_job(pid, |job| job.running.len() == 3);
         let grandchild = child_processes(pid)
@@ -610,9 +549,7 @@ mod tests {
         // Alone, since the standard library's spawn passes on every
         // inheritable handle, such as the socket of the test that checks a
         // capture file's child inherits none, which then fails.
-        let _launching = crate::process::LAUNCHING
-            .write()
-            .unwrap_or_else(PoisonError::into_inner);
+        let _alone = launching_alone();
         // Started by the test, outside every job the agent made.
         let mut own = std::process::Command::new("powershell")
             .args(["-NoProfile", "-Command", "Wait-Event"])

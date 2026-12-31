@@ -1885,6 +1885,7 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-recording",
+ "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-uia",
  "verbatim-windows-calls",

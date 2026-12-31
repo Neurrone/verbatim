@@ -375,6 +375,7 @@ fn register_com_callback() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process::test_launch::TestLaunch;
     use windows::Win32::System::Threading::GetCurrentThreadId;
 
     /// This test's own thread, running, has a one-node chain naming it and
@@ -423,21 +424,7 @@ mod tests {
     /// any thread.
     #[test]
     fn an_exited_process_s_chain_says_it_exited() {
-        let _launching = process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        // Launched as the agent launches, inheriting none of another
-        // test's handles, its handle held while its entry is kept.
-        let (pid, _) = process::launch(
-            "cmd",
-            &["/C".to_owned(), "exit 3".to_owned()],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, false),
-        )
-        .expect("spawns cmd");
+        let (pid, _launching) = TestLaunch::of("cmd", &["/C", "exit 3"]).start();
         assert_eq!(
             process::wait_for_exit(pid, Duration::from_secs(10)).expect("waits"),
             ProcessState::Exited { exit_code: Some(3) }

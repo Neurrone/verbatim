@@ -8,6 +8,7 @@ use std::os::windows::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::PoisonError;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use verbatim_model::pids::IGNORE_PIDS_ENV;
 use windows::Win32::Foundation::CloseHandle;
@@ -16,7 +17,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::HSTRING;
 
-use super::launching::launch;
+use super::test_launch::{Launching, TestLaunch};
 use crate::protocol::EventOutcome;
 
 /// Names the child's [`Role`]; unset in the test run.
@@ -55,11 +56,7 @@ pub(crate) fn image() -> String {
 }
 
 /// The arguments that run the child's test alone.
-pub(crate) fn arguments() -> Vec<String> {
-    ["--exact", "process::test_child::child", "--nocapture"]
-        .map(str::to_owned)
-        .to_vec()
-}
+pub(crate) const ARGUMENTS: [&str; 3] = ["--exact", "process::test_child::child", "--nocapture"];
 
 /// The variable that gives a child `role`.
 pub(crate) fn environment(role: Role) -> Vec<(String, String)> {
@@ -81,25 +78,6 @@ pub(crate) fn pids_written(value: Option<&str>) -> String {
 pub(crate) fn pids_lines(output: &str) -> Vec<&str> {
     let lines = output.lines();
     lines.filter(|line| line.starts_with(IGNORES)).collect()
-}
-
-/// Launches a child in `role`, which sets the event `ready` names once it
-/// waits, having started what it starts, and with a piped standard input
-/// when `stdin_piped`.
-pub(crate) fn start(role: Role, ready: Option<&str>, stdin_piped: bool) -> u32 {
-    let mut variables = environment(role);
-    variables.extend(ready.map(|name| (READY.to_owned(), name.to_owned())));
-    launch(
-        exe().to_str().expect("a UTF-8 path"),
-        &arguments(),
-        None,
-        &variables,
-        None,
-        None,
-        (false, false, stdin_piped),
-    )
-    .expect("the child is launched")
-    .0
 }
 
 /// Writes `text` to the pipe the agent holds for `pid`, launched with a piped
@@ -143,18 +121,25 @@ fn outlive(mut started: Child) -> ! {
     wait_for_good()
 }
 
-/// Launches a child in `role` and waits until it waits, having started what
-/// it starts. A job names a process while the call that creates it still
-/// runs, and one whose parent was killed in that call ended too.
-pub(crate) fn started(role: Role) -> u32 {
-    let ready = format!("Local\\verbatim-agent-test-{role:?}-{}", std::process::id());
+/// Launches a child in `role`, its standard input a pipe, and waits until it
+/// waits, having started what it starts. A job names a process while the call
+/// that creates it still runs, and one whose parent was killed in that call
+/// ended too.
+pub(crate) fn started(role: Role) -> (u32, Launching) {
+    static STARTED: AtomicU32 = AtomicU32::new(0);
+    let number = STARTED.fetch_add(1, Ordering::Relaxed);
+    let ready = format!("Local\\verbatim-agent-test-{}-{number}", std::process::id());
     crate::events::create(&ready).expect("creates the event");
-    let pid = start(role, Some(&ready), false);
+    let (pid, launching) = TestLaunch::of(exe().to_str().expect("a UTF-8 path"), &ARGUMENTS)
+        .variables(environment(role))
+        .variables([(READY.to_owned(), ready.clone())])
+        .stdin_piped()
+        .start();
     assert_eq!(
         crate::events::wait(&ready, pid, super::tests::WAIT).expect("waits"),
         EventOutcome::Signalled
     );
-    pid
+    (pid, launching)
 }
 
 /// The child's side, which does nothing in the test run.
@@ -194,7 +179,7 @@ fn child() {
         }
         Role::StartsAnother => {
             let another = Command::new(exe())
-                .args(arguments())
+                .args(ARGUMENTS)
                 .envs(environment(Role::Waits))
                 .env_remove(READY)
                 .spawn()

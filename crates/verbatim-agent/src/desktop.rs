@@ -766,7 +766,6 @@ pub(crate) fn image_name(pid: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
     use std::thread;
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::System::StationsAndDesktops::{
@@ -778,6 +777,8 @@ mod tests {
         WINDOW_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
     };
     use windows::core::{HSTRING, PCWSTR, w};
+
+    use verbatim_test_log::logged;
 
     /// The title of a tab that gained the `*` of unsaved changes is another
     /// title, though it contains the one the tab had.
@@ -930,29 +931,6 @@ mod tests {
     /// the call did not take is left out of the line.
     #[test]
     fn bring_forward_steps_log_milliseconds_and_leave_out_steps_not_taken() {
-        #[derive(Clone, Default)]
-        struct Written(Arc<Mutex<Vec<u8>>>);
-        impl std::io::Write for Written {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0
-                    .lock()
-                    .expect("not poisoned")
-                    .extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        let written = Written::default();
-        let writer = written.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .without_time()
-            .with_level(false)
-            .with_target(false)
-            .finish();
         let steps = SwitchSteps {
             minimize_requested: None,
             minimized: None,
@@ -960,15 +938,21 @@ mod tests {
             restored: Some(Duration::from_micros(85_349)),
             set_foreground: Some(Duration::from_micros(85_350)),
         };
-        tracing::subscriber::with_default(subscriber, || {
+        let ((), lines) = logged(|| {
             steps.log_as("Notepad", Duration::from_micros(152_049), true, true);
         });
-        let line = String::from_utf8(written.0.lock().expect("not poisoned").clone())
-            .expect("the log is UTF-8");
+        let [line] = &lines[..] else {
+            panic!("one line is logged, not {lines:?}");
+        };
+        assert_eq!(line.message, "bring forward steps");
+        let fields = line.fields.iter();
+        let fields: Vec<String> = fields
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
         assert_eq!(
-            line.trim_end(),
-            "bring forward steps title=\"Notepad\" restored_ms=85.3 set_foreground_ms=85.4 \
-             accepted=true in_front=true total_ms=152.0"
+            fields.join(" "),
+            "title=\"Notepad\" restored_ms=85.3 set_foreground_ms=85.4 accepted=true \
+             in_front=true total_ms=152.0"
         );
     }
 }

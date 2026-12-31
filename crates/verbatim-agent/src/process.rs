@@ -30,6 +30,8 @@ mod launching;
 /// The program a test launches: this test binary, in a role.
 #[cfg(test)]
 pub(crate) mod test_child;
+#[cfg(test)]
+pub(crate) mod test_launch;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -391,40 +393,14 @@ pub fn wait_for_exit(pid: u32, timeout: Duration) -> io::Result<ProcessState> {
     status(pid)
 }
 
-/// Held for reading by every test that launches a child, and for writing
-/// by the test that ends every launched child, so that test ends no other
-/// test's child, and by the test that spawns through the standard library,
-/// whose child would inherit another test's inheritable handle.
-#[cfg(test)]
-pub(crate) static LAUNCHING: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process::test_launch::TestLaunch;
     use crate::protocol::{KillOutcome, KillReach};
 
     /// The longest a test waits for a child to start or exit.
     pub(super) const WAIT: Duration = Duration::from_secs(10);
-
-    /// A child that runs until it is ended: PowerShell waiting for an event
-    /// that never comes.
-    pub(super) fn long_running() -> u32 {
-        launch(
-            "powershell",
-            &[
-                "-NoProfile".to_owned(),
-                "-Command".to_owned(),
-                "Wait-Event".to_owned(),
-            ],
-            None,
-            &[],
-            None,
-            None,
-            (false, false, false),
-        )
-        .expect("spawns powershell")
-        .0
-    }
 
     /// Waits, on the job watcher's notifications, until `met` holds for the
     /// job of the launched child `pid`.
@@ -452,10 +428,7 @@ mod tests {
 
     #[test]
     fn launch_status_kill_status_lifecycle() {
-        let _launching = crate::process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let pid = long_running();
+        let (pid, _launching) = TestLaunch::long_running().start();
         assert_eq!(status(pid).expect("queries status"), ProcessState::Running);
         assert_eq!(
             kill(pid, KillReach::Job).expect("kills the process"),

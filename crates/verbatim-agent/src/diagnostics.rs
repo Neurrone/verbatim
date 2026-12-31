@@ -276,13 +276,7 @@ mod tests {
     #[test]
     fn a_running_process_is_read_and_dumped() {
         let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
-        let _launching = process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let ready = format!("Local\\verbatim-agent-test-read-{}", std::process::id());
-        crate::events::create(&ready).expect("creates the event");
-        let pid = test_child::start(Role::Waits, Some(&ready), false);
-        let began = crate::events::wait(&ready, pid, Duration::from_secs(10)).expect("waits");
+        let (pid, _launching) = test_child::started(Role::Waits);
         let dir = TempFolder::new("agent-dump");
         let path = dir.join("running.dmp");
         let read = diagnostics(pid, path.to_str().expect("a UTF-8 temporary path"));
@@ -290,7 +284,6 @@ mod tests {
         let dump = std::fs::read(&path).expect("reads the minidump");
         drop(dir);
         let exe = test_child::exe();
-        assert_eq!(began, crate::protocol::EventOutcome::Signalled);
         assert_eq!(read.state, ProcessState::Running);
         assert!(read.user_us.is_some(), "user time read");
         assert!(read.kernel_us.is_some(), "kernel time read");
@@ -331,13 +324,7 @@ mod tests {
         const THREAD_INFO_LIST: u32 = 17;
         const EXITED_THREAD: u32 = 4;
         let _one = ONE_DUMP.lock().unwrap_or_else(PoisonError::into_inner);
-        let _launching = process::LAUNCHING
-            .read()
-            .unwrap_or_else(PoisonError::into_inner);
-        let ready = format!("Local\\verbatim-agent-test-dump-{}", std::process::id());
-        crate::events::create(&ready).expect("creates the event");
-        let pid = test_child::start(Role::ReadsLine, Some(&ready), true);
-        let began = crate::events::wait(&ready, pid, Duration::from_secs(10)).expect("waits");
+        let (pid, _launching) = test_child::started(Role::ReadsLine);
         let dir = TempFolder::new("agent-blocked-dump");
         let path = dir.join("blocked.dmp");
         let written = write_dump(pid, path.to_str().expect("a UTF-8 temporary path"));
@@ -345,7 +332,6 @@ mod tests {
         process::kill(pid, crate::protocol::KillReach::Job).expect("ends the child");
         let dump = std::fs::read(&path).expect("reads the minidump");
         drop(dir);
-        assert_eq!(began, crate::protocol::EventOutcome::Signalled);
         assert_eq!(written, Ok(()));
         assert_eq!(state, ProcessState::Running, "it still waited when dumped");
 
