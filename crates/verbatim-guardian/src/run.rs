@@ -287,6 +287,8 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
         };
         guardian.options.recording.observe(|| Observed::Leaves(why));
         guardian.options.recording.read_exit();
+        // No Core runs now, and the next step quits the recorder.
+        clear_flag();
         guardian.finish_dumps();
         ended
     })?;
