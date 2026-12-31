@@ -1,11 +1,9 @@
 //! The English wording of the messages, formats and sounds, each against its
 //! line of `i18n/en/verbatim.ftl`.
 
-use verbatim_model::{Earcon, Landmark, Message, Phrase, State, TextFormat, TypingEcho};
+use verbatim_model::{Earcon, Landmark, Message, State, TextFormat, TypingEcho};
 
-use crate::{
-    earcon_text, format_text, loader, message_text, phrase_text, state_name, typing_echo_name,
-};
+use crate::{earcon_text, format_text, loader, message_text, state_name, typing_echo_name};
 
 #[test]
 fn each_navigation_and_review_message_is_worded() {
@@ -68,28 +66,6 @@ fn a_row_with_no_values_has_a_text_with_no_variables() {
         let said = loader().get(text);
         assert!(!values.is_empty() || !said.contains("{$"), "{text}: {said}");
     }
-}
-
-#[test]
-fn a_count_of_one_is_singular() {
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::TableCounts {
-                rows: 0,
-                columns: 1
-            }
-        ),
-        "with 1 column"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SkippedAboutLines(1)),
-        "skipped about 1 line"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SpeakTypedWords(TypingEcho::Always)),
-        "speak typed words always"
-    );
 }
 
 #[test]

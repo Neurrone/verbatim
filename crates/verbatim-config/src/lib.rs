@@ -195,26 +195,6 @@ mod tests {
         }
     }
 
-    /// A file that does not parse is an error, whose text names the place and
-    /// quotes nothing of the file.
-    #[test]
-    fn corrupt_config_is_an_error_not_a_default() {
-        let root = temp_root("corrupt");
-        fs::write(root.join(ConfigStore::SETTINGS_FILE), "not = [valid").expect("write");
-        let loaded = load(&root);
-        assert_eq!(*loaded.begins().settings(), Settings::default());
-        let Loaded::Unreadable(error) = loaded else {
-            panic!("it loaded");
-        };
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "config parse error in {}: TOML parse error at line 1, column 13",
-                root.join(ConfigStore::SETTINGS_FILE).display()
-            )
-        );
-    }
-
     /// A value of the wrong type is told of at its own line, not at its
     /// section's, since that one line of the log is all the user sees.
     #[test]
@@ -427,7 +407,8 @@ mod tests {
     }
 
     /// A settings file that is not UTF-8 is an unreadable file, not the
-    /// defaults, naming the file; a read that failed is too, and one of a
+    /// defaults, naming the file; a read that failed is too, and so is one that does
+    /// not parse, whose text names the place and quotes nothing of the file. A
     /// file not there is the defaults. Each error gives its cause.
     #[test]
     fn a_settings_read_that_failed_is_an_error_naming_the_file() {
@@ -459,7 +440,11 @@ mod tests {
         let missing = Loaded::of(&root, Err(io::ErrorKind::NotFound.into()));
         assert!(matches!(missing, Loaded::Missing), "{missing:?}");
         // The user is told of a file that is there and could not be used, alone.
-        let notice = |read| Loaded::of(&root, read).begins().into_parts().1;
+        let notice = |read| {
+            let (settings, notice) = Loaded::of(&root, read).begins().into_parts();
+            assert_eq!(settings, Settings::default());
+            notice
+        };
         let failed = Some(dialog::Notice::SettingsFileFailed);
         assert_eq!(notice(Ok(vec![0xFF])), failed);
         assert_eq!(notice(Ok(b"not = [valid".to_vec())), failed);
@@ -467,6 +452,13 @@ mod tests {
         assert_eq!(notice(Err(io::ErrorKind::NotFound.into())), None);
         assert_eq!(notice(Ok(Vec::new())), None);
         let error = unreadable(Ok(b"not = [valid".to_vec()));
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "config parse error in {}: TOML parse error at line 1, column 13",
+                path.display()
+            )
+        );
         let parse = "TOML parse error at line 1, column 13\n  |\n1 | not = [valid\n  |             ^\nunclosed array, expected `]`\n";
         assert!(
             matches!(&error, LoadError::Parse(at, cause) if *at == path && cause.to_string() == parse),

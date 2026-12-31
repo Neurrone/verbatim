@@ -41,7 +41,7 @@ pub fn loader() -> &'static FluentLanguageLoader {
 /// sensible recovery.
 #[expect(
     clippy::expect_used,
-    reason = "the embedded English resources are fixed; locale_dir_overrides_language_and_keeps_fallback loads them"
+    reason = "the embedded English resources are fixed; a_language_is_found_by_the_folders_lists_and_loaded_from_its_read loads them"
 )]
 #[must_use]
 pub fn new_loader() -> FluentLanguageLoader {

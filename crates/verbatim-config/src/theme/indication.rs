@@ -371,24 +371,6 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_stable() {
-        assert_eq!(Indication::Role(Role::MenuItem).id(), "role-menu-item");
-        assert_eq!(Indication::State(State::HasPopup).id(), "state-has-popup");
-        assert_eq!(
-            Indication::NegatedState(State::Checked).id(),
-            "state-not-checked"
-        );
-        assert_eq!(Indication::SpellingError.id(), "spelling-error");
-        assert_eq!(Indication::BackgroundColor.id(), "background-color");
-        assert_eq!(Indication::Strikethrough.id(), "strikethrough");
-        assert_eq!(Indication::UnderlineStyle.id(), "underline-style");
-        assert_eq!(Indication::BulletStyle.id(), "bullet-style");
-        assert_eq!(Indication::Link.id(), "link");
-        assert_eq!(Indication::from_id("link"), Some(Indication::Link));
-        assert_eq!(Indication::from_id("state-unheard-of"), None);
-    }
-
-    #[test]
     fn the_catalogue_holds_every_role_and_fixed_indication() {
         let catalogue = Indication::catalogue();
         let roles = Role::ALL.iter().copied().map(Indication::Role);
@@ -524,18 +506,33 @@ mod tests {
         );
     }
 
-    /// An indication is written in a theme as its id, and an id this
-    /// version does not know is refused naming it.
+    /// An indication is written in a theme as its id, a contract with the themes there
+    /// are, and an id this version does not know is refused naming it.
     #[test]
     fn an_indication_is_written_as_its_id() {
-        let negated = Indication::NegatedState(State::Checked);
-        assert_eq!(negated.to_string(), "state-not-checked");
-        let json = serde_json::to_string(&[negated, Indication::SkippedLines]).unwrap();
-        assert_eq!(json, r#"["state-not-checked","skipped-lines"]"#);
-        assert_eq!(
-            serde_json::from_str::<Vec<Indication>>(&json).unwrap(),
-            [negated, Indication::SkippedLines]
-        );
+        for (indication, id) in [
+            (Indication::Role(Role::MenuItem), "role-menu-item"),
+            (Indication::State(State::HasPopup), "state-has-popup"),
+            (
+                Indication::NegatedState(State::Checked),
+                "state-not-checked",
+            ),
+            (Indication::SpellingError, "spelling-error"),
+            (Indication::BackgroundColor, "background-color"),
+            (Indication::Strikethrough, "strikethrough"),
+            (Indication::UnderlineStyle, "underline-style"),
+            (Indication::BulletStyle, "bullet-style"),
+            (Indication::Link, "link"),
+            (Indication::SkippedLines, "skipped-lines"),
+        ] {
+            assert_eq!(indication.to_string(), id);
+            let json = serde_json::to_string(&indication).unwrap();
+            assert_eq!(json, format!("\"{id}\""));
+            assert_eq!(
+                serde_json::from_str::<Indication>(&json).unwrap(),
+                indication
+            );
+        }
         let unknown = serde_json::from_str::<Indication>(r#""state-not-there""#).unwrap_err();
         assert_eq!(unknown.to_string(), "unknown indication `state-not-there`");
     }

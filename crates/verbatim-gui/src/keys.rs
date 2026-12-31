@@ -121,43 +121,27 @@ mod tests {
         }
     }
 
+    /// With Control, Enter is the focused control's own, whatever that is.
     #[test]
-    fn enter_on_a_button_activates_that_button() {
-        for button in [
-            DialogButton::Ok,
-            DialogButton::Cancel,
-            DialogButton::Apply,
-            DialogButton::ChangeSynthesizer,
+    fn enter_presses_the_focused_button_or_ok() {
+        use DialogButton::{Apply, Cancel, ChangeSynthesizer, Ok};
+        use FocusedControl::{Button, Other, OtherButton, SynthesizerName};
+        for (focused, does) in [
+            (Button(Ok), KeyAction::Activate(Ok)),
+            (Button(Cancel), KeyAction::Activate(Cancel)),
+            (Button(Apply), KeyAction::Activate(Apply)),
+            (
+                Button(ChangeSynthesizer),
+                KeyAction::Activate(ChangeSynthesizer),
+            ),
+            (SynthesizerName, KeyAction::Activate(ChangeSynthesizer)),
+            (OtherButton, KeyAction::ActivateFocused),
+            (Other, KeyAction::Activate(Ok)),
         ] {
-            assert_eq!(
-                route_key(press(Key::Enter), FocusedControl::Button(button)),
-                KeyAction::Activate(button)
-            );
+            assert_eq!(route_key(press(Key::Enter), focused), does, "{focused:?}");
+            let with_control = route_key(control(Key::Enter, false), focused);
+            assert_eq!(with_control, KeyAction::PassThrough, "{focused:?}");
         }
-    }
-
-    #[test]
-    fn enter_on_the_synthesizer_name_opens_the_synthesizer_dialog() {
-        assert_eq!(
-            route_key(press(Key::Enter), FocusedControl::SynthesizerName),
-            KeyAction::Activate(DialogButton::ChangeSynthesizer)
-        );
-    }
-
-    #[test]
-    fn enter_on_another_button_activates_that_button() {
-        assert_eq!(
-            route_key(press(Key::Enter), FocusedControl::OtherButton),
-            KeyAction::ActivateFocused
-        );
-    }
-
-    #[test]
-    fn enter_elsewhere_activates_ok() {
-        assert_eq!(
-            route_key(press(Key::Enter), FocusedControl::Other),
-            KeyAction::Activate(DialogButton::Ok)
-        );
     }
 
     #[test]

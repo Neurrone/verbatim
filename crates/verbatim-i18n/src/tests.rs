@@ -9,29 +9,6 @@ use verbatim_model::synth::SynthId;
 use super::*;
 use crate::locale_tests::Folders;
 
-#[test]
-fn locale_dir_overrides_language_and_keeps_fallback() {
-    let dir = Path::new("locale");
-    let mut files = Folders::one_language(dir, "de", "startup-message = Verbatim startet.\n");
-
-    let loader = new_loader();
-    let german: LanguageIdentifier = "de".parse().expect("valid language id");
-    Language::read(&mut files, dir, &german.to_string())
-        .and_then(|(language, _)| language.load_into(&loader))
-        .expect("locale dir loads");
-
-    assert_eq!(
-        loader.get("startup-message"),
-        "Verbatim startet.",
-        "requested language wins for translated messages"
-    );
-    assert_eq!(
-        loader.get("menu-exit"),
-        "E&xit",
-        "embedded English serves what the translation lacks"
-    );
-}
-
 /// How `phrase` is said in English.
 fn said(phrase: &Phrase) -> String {
     phrase_text(loader(), phrase)
@@ -299,9 +276,11 @@ fn count_phrases_are_worded() {
             Phrase::SkippedMoreThanLines(9001),
             "skipped more than 9001 lines",
         ),
+        (Phrase::SkippedAboutLines(1), "skipped about 1 line"),
         (Phrase::SkippedAboutLines(1941), "skipped about 1941 lines"),
         (table(3, 2), "with 3 rows and 2 columns"),
         (table(1, 0), "with 1 row"),
+        (table(0, 1), "with 1 column"),
         (table(0, 4), "with 4 columns"),
         (Phrase::Items(0), "0 items"),
         (Phrase::Items(1), "1 item"),

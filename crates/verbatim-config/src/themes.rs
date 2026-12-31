@@ -484,25 +484,6 @@ mod tests {
         assert_eq!(problems, Vec::new());
     }
 
-    #[test]
-    fn the_documented_manifest_parses() {
-        let text = "id = \"proofreading\"\nname = \"Proofreading\"\n\n\
-            [voice_styles.emphasis]\npitch = 20\n\n\
-            [indications.spelling-error]\nreport = \"sound\"\nsound = \"textError.wav\"\ngain = 80\n\n\
-            [indications.role-link]\nreport = \"speech-and-sound\"\n\
-            sound = { frequency = 880, duration = 40 }\nvoice = \"emphasis\"\n";
-        let (theme, problems) = parse_theme(text).expect("parses");
-        assert_eq!(problems, Vec::new());
-        assert_eq!(theme.gain, DEFAULT_GAIN);
-        assert_eq!(
-            theme.setting(Indication::Role(Role::Link)).sound,
-            Some(SoundSource::Tone(Tone {
-                frequency_hz: 880,
-                duration_ms: 40
-            }))
-        );
-    }
-
     /// However large a gain is, it is a problem, used as the most allowed and
     /// kept as written.
     #[test]
@@ -520,9 +501,12 @@ mod tests {
         assert_eq!(parse_theme(&written).expect("a theme").0, theme);
     }
 
+    /// What a manifest leaves out, its gain and a voice style's rate and volume, is as
+    /// it is by default.
     #[test]
     fn unknown_indications_and_bad_settings_are_problems_not_errors() {
         let text = "id = \"later\"\nname = \"Later\"\n\
+            [voice_styles.emphasis]\npitch = 20\n\
             [indications.role-hologram]\nreport = \"sound\"\n\
             [indications.description]\nreport = \"sound\"\n";
         let (theme, problems) = parse_theme(text).expect("parses");
@@ -538,6 +522,13 @@ mod tests {
             ]
         );
         assert_eq!(theme.indications.len(), 1);
+        assert_eq!(theme.gain, DEFAULT_GAIN);
+        let emphasis = VoiceStyle {
+            pitch: 20,
+            rate: 0,
+            volume: 0,
+        };
+        assert_eq!(theme.voice_styles["emphasis"], emphasis);
         assert!(parse_theme("name = 3").is_err(), "not a manifest at all");
     }
 

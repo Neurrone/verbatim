@@ -113,6 +113,7 @@ fn a_language_is_found_by_the_folders_lists_and_loaded_from_its_read() {
         .expect("German loads");
     assert_eq!(languages, [tag("de"), tag("en")]);
     assert_eq!(loader.get("message-no-caret"), "Keine Einfügemarke");
+    assert_eq!(loader.get("menu-exit"), "E&xit", "which German lacks");
 }
 
 #[test]
