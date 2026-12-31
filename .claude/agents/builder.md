@@ -11,6 +11,7 @@ You are a subagent of Verbatim's main session, working from its brief. In your f
 - Before you change a function, know what relies on it: its callers, the tests that pin its behaviour, and the rules the brief names. Leave for later only what cannot change your design: other items, how a test rig is built, documents to update.
 - Do one item, then read for the next; never read for every item first. Read a file whole only when your step changes most of it.
 - Make one file's changes in one edit. Change a type across many files by changing it and working through the compiler's errors in one pass.
+- When the compiler's errors lead to callers that have nothing to say about the new value and only pass a filler, stop and undo: set the value where it is known, or give the one caller that has it a function of its own. A file that changes only to carry a value past it makes the next change of its kind as wide.
 - When your context nears 220,000 tokens, commit what builds, write what remains in your report, and stop, because every later request pays for all of it.
 - A review's suggested fix is a hint. Reproduce the finding, choose the remedy yourself and test it.
 
