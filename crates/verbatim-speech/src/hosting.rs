@@ -27,10 +27,10 @@ use verbatim_recording::hash::fnv1a;
 use crate::driver::{IndexMark, SpeechSequence};
 use verbatim_model::synth::{Setting, SettingId, SettingValue, Values};
 
-/// The buffer of the pipe a host writes its audio to, and how much a read of
-/// it asks for while a frame's length is unknown: about 90 ms of 22 kHz mono,
-/// so a host cannot run far ahead of what is read. The speech reducer keeps
-/// room for all the messages that one read can bring.
+/// The buffer of the pipe a host writes its audio to: about 90 ms of 22 kHz
+/// mono, so a host cannot run far ahead of what is read. A read asks for more
+/// than this, so what the pipe holds is what bounds the messages one brings,
+/// for all of which the speech reducer keeps room.
 pub const PIPE_BUFFER: u32 = 4_096;
 
 /// A message from Core to a synthesizer host.

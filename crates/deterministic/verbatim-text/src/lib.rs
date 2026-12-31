@@ -22,8 +22,7 @@
 //!   synthesizer is cut into, at the best end within a limit. Their words are
 //!   ICU's in Chinese too.
 //! - Lines ([`lines`]) end at any line break
-//!   ([`is_line_break`]): a carriage return and line feed together, either
-//!   alone, or Unicode's line and paragraph separators.
+//!   ([`is_line_break`]), a carriage return and line feed together being one.
 //! - [`cell_width`] is how many terminal cells text takes; [`trim_padding`]
 //!   removes a terminal line's trailing padding, whatever whitespace it is.
 //! - [`terminal_rows`] is a terminal's memory of its rows and the
