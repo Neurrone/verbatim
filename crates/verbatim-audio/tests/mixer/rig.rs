@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, ClockReading, DeviceAnswer, DeviceEvents, DeviceOpened,
-    Lane, LastOpen, LastTry, Mixer, MixerBuilder, OpenedOn, OutputGeneration, OutputNotices,
-    PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundDevice, SoundEnded,
-    SoundListener, SoundRecorder, Until, Waker,
+    Lane, LastOpen, LastTry, Mixer, MixerBuilder, NoisePlayed, OpenedOn, OutputGeneration,
+    OutputNotices, PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundDevice,
+    SoundEnded, SoundListener, SoundRecorder, Until, Waker,
 };
 use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig};
@@ -467,9 +467,10 @@ impl AudioDevice for ManualDevice {
         condvar.notify_all();
     }
 
-    fn noise(&mut self, on: bool) -> Option<Duration> {
+    fn noise(&mut self, on: bool) -> Option<NoisePlayed> {
         self.state.0.lock().unwrap().noise = if on { Noise::On } else { Noise::Off };
-        self.noise_again.filter(|_| on)
+        let again = self.noise_again.filter(|_| on)?;
+        Some(NoisePlayed { written: 0, again })
     }
 
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {

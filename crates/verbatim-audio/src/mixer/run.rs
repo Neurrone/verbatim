@@ -280,7 +280,11 @@ impl AudioLoop {
         let running = self.queue.device.running();
         // An awake time that runs keeps its end, though none is to follow what plays.
         let noisy = awake || running && !self.awake.is_zero();
-        let more_noise = device.noise(noisy).unwrap_or(IDLE_WAIT);
+        let noise = device.noise(noisy);
+        if let (Some(noise), Some(passes)) = (noise, self.passes.as_mut()) {
+            passes.noise(noise.written);
+        }
+        let more_noise = noise.map_or(IDLE_WAIT, |noise| noise.again);
         if running {
             return Pass::Wait(Until::Played, PLAYING_WAIT.min(more_noise));
         }
@@ -602,8 +606,11 @@ impl AudioLoop {
         let base = self.clock_base;
         let rate = f64::from(self.shared.format.sample_rate.get());
         let has_clock = device.has_clock();
+        let mut asked = None;
         let mut read = || {
-            let reading = running.then(|| device.clock_position()).flatten()?;
+            let reading = running.then(|| device.clock_position())?;
+            asked = Some(reading);
+            let reading = reading?;
             Some(ClockAt {
                 mix: base.saturating_add(reading.frames),
                 at: reading.at,
@@ -618,6 +625,9 @@ impl AudioLoop {
         self.fire(&mut clock, at);
         for (index, run) in self.sources.iter_mut().enumerate() {
             self.sent |= run.store.heard_by_clock(index, &mut clock, &mut self.out);
+        }
+        if let (Some(reading), Some(passes)) = (asked, self.passes.as_mut()) {
+            passes.clock(reading);
         }
     }
 

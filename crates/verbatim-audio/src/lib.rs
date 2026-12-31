@@ -181,6 +181,15 @@ pub struct ClockReading {
     pub at: Instant,
 }
 
+/// What a call of [`AudioDevice::noise`] did for a noise that goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoisePlayed {
+    /// The frames of it given to the device; none where it failed.
+    pub written: u32,
+    /// How soon more is to be given.
+    pub again: Duration,
+}
+
 /// Wakes a device's [`AudioDevice::wait`] early, from any thread.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -300,13 +309,13 @@ pub trait AudioDevice {
     /// Stops playback and discards everything queued.
     fn stop(&mut self);
 
-    /// Plays white noise beside what is written, or none from now on, and returns how
-    /// soon to call this again for the noise to go on, if at all. It is on from the
+    /// Plays white noise beside what is written, or none from now on, and returns what
+    /// it wrote and how soon to call this again for the noise to go on, if at all. It is on from the
     /// first frame written to the awake time's end, through every
     /// [`stop`](Self::stop) between, and what is written neither waits for it nor
     /// counts it. A noise that fails ends by itself. Nothing by default, for a
     /// device whose settings have none.
-    fn noise(&mut self, on: bool) -> Option<Duration> {
+    fn noise(&mut self, on: bool) -> Option<NoisePlayed> {
         let _ = on;
         None
     }

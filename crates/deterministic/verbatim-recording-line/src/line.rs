@@ -49,7 +49,7 @@ pub use text::{Untimed, assemble, header_text};
 /// kept readable (Claude, 2026-12-28). Nor does any change to a call that the replay
 /// passes over, whose line is read back only as it was written
 /// ([`Passed`](verbatim_windows_calls::api::Passed)) (Claude, 2026-12-31).
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -823,7 +823,8 @@ pub struct Pass {
     pub loudest: u32,
     /// Whether the padding read was 0 with sound waiting.
     pub underrun: bool,
-    /// The inputs it decided on.
+    /// The inputs it decided on, the device's clock among them, and the white noise
+    /// written since the line before.
     pub inputs: Json,
 }
 

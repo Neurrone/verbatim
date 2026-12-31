@@ -5,6 +5,7 @@ use windows::Win32::Media::Audio::{
 };
 
 use super::*;
+use verbatim_recording::ids::LogId;
 use verbatim_settings::WhiteNoiseVolume;
 
 /// The device has white noise to play where the settings have a volume of it, and
@@ -23,6 +24,39 @@ fn the_device_has_the_settings_white_noise() {
         white_noise_volume: WhiteNoiseVolume::new(10),
         ..PlayerConfig::default()
     }));
+}
+
+/// Each thing a device let go of was closed by a call that has its line, and the line of
+/// the open names the output device chosen. This machine may have no device to open.
+#[test]
+fn what_a_device_opens_it_closes_by_a_recorded_call() {
+    let memory = verbatim_recording::memory::Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .expect("a recorder");
+    let events = WasapiEvents::new().expect("an event");
+    let player = PlayerConfig {
+        white_noise_volume: WhiteNoiseVolume::new(10),
+        ..PlayerConfig::default()
+    };
+    let mut device = WasapiDevice::new(&events, &player, memory.recorder);
+    let opened = device.open().is_ok();
+    drop(device);
+    let written = memory.written().expect("the lines");
+    let calls: Vec<&str> = (written.iter())
+        .filter(|(kind, _)| *kind == "typed")
+        .map(|(_, text)| text.as_str())
+        .collect();
+    let mut expected = vec![
+        r#"["outside device open","Default"]"#,
+        r#"["outside device close","notices"]"#,
+    ];
+    if opened {
+        expected.push(r#"["outside device close","stream"]"#);
+        expected.push(r#"["outside device close","noise"]"#);
+    }
+    assert_eq!(calls, expected);
 }
 
 /// The default device's change asks for one more open, until that begins, and

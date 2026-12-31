@@ -19,7 +19,7 @@ use super::choice::Tried;
 use super::state::DeviceReport;
 use verbatim_model::OutputDevice;
 
-use crate::{AudioDevice, AudioError, ClockReading, LastTry, OpenedOn, Signal, Until};
+use crate::{AudioDevice, AudioError, ClockReading, LastTry, NoisePlayed, OpenedOn, Signal, Until};
 
 /// How long a call into the device may take before it is told: less than the
 /// device's queue lasts ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)), so a call
@@ -114,7 +114,7 @@ impl AudioDevice for Timed {
         self.timed("stop", |device| device.stop());
     }
 
-    fn noise(&mut self, on: bool) -> Option<Duration> {
+    fn noise(&mut self, on: bool) -> Option<NoisePlayed> {
         self.timed("play noise", |device| device.noise(on))
     }
 
@@ -188,7 +188,7 @@ mod tests {
         fn stop(&mut self) {
             hold();
         }
-        fn noise(&mut self, _: bool) -> Option<Duration> {
+        fn noise(&mut self, _: bool) -> Option<NoisePlayed> {
             hold();
             None
         }

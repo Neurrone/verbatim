@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use verbatim_audio::{AudioError, MIX};
+use verbatim_audio::{AudioError, MIX, NoisePlayed};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::api::passed::DeviceApi as _;
@@ -17,7 +17,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::CLSCTX_ALL;
 
-use super::{Asked, UNITS_PER_MS, calls, device_error};
+use super::{Asked, Closing, UNITS_PER_MS, calls, device_error};
 
 /// How much noise the stream is asked to hold, in milliseconds: NVDA's `BUFFER_MS`.
 const HELD_MS: i64 = 400;
@@ -33,7 +33,7 @@ pub(crate) struct Noise {
     stream: Option<NoiseStream>,
 }
 
-struct NoiseStream {
+pub(crate) struct NoiseStream {
     client: IAudioClient,
     render: IAudioRenderClient,
     /// The frames its buffer holds.
@@ -63,26 +63,37 @@ impl Noise {
         self.stream = NoiseStream::open(device).inspect_err(failed).ok();
     }
 
-    /// Lets go of the stream.
-    pub(crate) fn close(&mut self) {
-        self.stream = None;
+    /// Closes the stream, if one is open.
+    pub(crate) fn close(&mut self, recorder: &'static Recorder) {
+        if let Some(stream) = self.stream.take() {
+            let _ = calls(recorder).close(Closing::Noise(stream, None));
+        }
     }
 
-    /// Keeps the noise playing, or stops it; and how soon to do so again. At once
-    /// where it has just failed, since the device has then most likely gone, which
-    /// the mixer finds as it looks. `recorder` writes its start and its stop.
-    pub(crate) fn play(&mut self, on: bool, recorder: &'static Recorder) -> Option<Duration> {
+    /// Keeps the noise playing, or stops it: what was written of it, and how soon to do
+    /// so again. At once where it has just failed, since the device has then most likely
+    /// gone, which the mixer finds as it looks. `recorder` writes its start, its stop
+    /// and its close.
+    pub(crate) fn play(&mut self, on: bool, recorder: &'static Recorder) -> Option<NoisePlayed> {
         let stream = self.stream.as_mut()?;
         if !on {
             stream.stop(recorder);
             return None;
         }
         match stream.fill(&self.stretch, recorder) {
-            Ok(()) => Some(AGAIN),
+            Ok(written) => Some(NoisePlayed {
+                written,
+                again: AGAIN,
+            }),
             Err(error) => {
                 failed(&error);
-                self.stream = None;
-                Some(Duration::ZERO)
+                if let Some(stream) = self.stream.take() {
+                    let _ = calls(recorder).close(Closing::Noise(stream, Some(&error)));
+                }
+                Some(NoisePlayed {
+                    written: 0,
+                    again: Duration::ZERO,
+                })
             }
         }
     }
@@ -134,9 +145,9 @@ impl NoiseStream {
     }
 
     /// Writes as much of `stretch`, over and over, as there is room for, and starts
-    /// the stream if it is stopped.
-    fn fill(&mut self, stretch: &[i16], recorder: &'static Recorder) -> Result<(), AudioError> {
-        let next = self
+    /// the stream if it is stopped: the frames written.
+    fn fill(&mut self, stretch: &[i16], recorder: &'static Recorder) -> Result<u32, AudioError> {
+        let (written, next) = self
             .write(stretch)
             .map_err(|error| device_error("write the white noise", &error))?;
         if let Playing::Stopped = self.playing {
@@ -144,12 +155,12 @@ impl NoiseStream {
             started.map_err(|refused| refused.0)?;
         }
         self.playing = Playing::From(next);
-        Ok(())
+        Ok(written)
     }
 
-    /// Writes as much of `stretch` as there is room for, and gives the sample of it
-    /// that comes next.
-    fn write(&self, stretch: &[i16]) -> windows::core::Result<usize> {
+    /// Writes as much of `stretch` as there is room for, and gives the frames written
+    /// and the sample of it that comes next.
+    fn write(&self, stretch: &[i16]) -> windows::core::Result<(u32, usize)> {
         let mut next = match self.playing {
             Playing::Stopped => 0,
             Playing::From(next) => next,
@@ -184,7 +195,7 @@ impl NoiseStream {
             // SAFETY: as above.
             unsafe { self.render.ReleaseBuffer(room, 0) }?;
         }
-        Ok(next)
+        Ok((room, next))
     }
 
     /// Stops the stream, if it is started, and discards what it holds.

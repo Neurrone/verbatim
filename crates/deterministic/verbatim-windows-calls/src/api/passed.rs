@@ -200,6 +200,8 @@ api! {
         Opened,
         /// An open stream.
         Stream,
+        /// What is let go of.
+        Closing,
         /// Why a device did not do as asked.
         Refused,
     } {
@@ -229,6 +231,13 @@ api! {
         ///
         /// The device refuses the start.
         fn noise(stream: Self::Stream, on: bool) -> Result<(), Self::Refused>;
+        /// Closes a stream or the white noise's, or has Windows tell no more of its
+        /// devices.
+        ///
+        /// # Errors
+        ///
+        /// Windows refuses.
+        fn close(closing: Self::Closing) -> Result<(), Self::Refused>;
     }
 }
 

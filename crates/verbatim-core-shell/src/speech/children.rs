@@ -212,7 +212,10 @@ impl HostChildren {
         match waited {
             Ok(wait) => held.exit = Some(wait),
             Err(error) => {
-                log::warning!(Category::Processes, ?host, %error, "a host's exit cannot be awaited; it is ended");
+                log::warning!(Category::Processes, ?host, %error, "a host's exit cannot be awaited");
+                // Ended by a call that has its line, before its job is let go of, which
+                // would end it with none.
+                self.end(host, "its exit cannot be awaited");
                 self.let_go(host, None);
             }
         }

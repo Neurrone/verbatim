@@ -69,12 +69,12 @@ use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
 
 pub use listing::list_outputs;
-use noise::Noise;
+use noise::{Noise, NoiseStream};
 use notices::Notices;
 use verbatim_audio::{
     AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen, LastTry,
-    ListedOutput, MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, SoundDevice, Until, Waker,
-    white_noise,
+    ListedOutput, MIX, MixerBuilder, NoisePlayed, OpenedOn, OutputNotices, Signal, SoundDevice,
+    Until, Waker, white_noise,
 };
 use verbatim_model::OutputDevice;
 use verbatim_settings::PlayerConfig;
@@ -348,14 +348,38 @@ impl Told for Outputs {
     }
 }
 
-/// A device about to open a stream.
-struct Opening<'a>(&'a mut WasapiDevice);
+/// A device about to open a stream on the output device chosen, `output`, read once, so
+/// that its line names the one opened.
+struct Opening<'a> {
+    device: &'a mut WasapiDevice,
+    output: Arc<OutputNotices>,
+}
 
 /// The device that its settings name.
 impl Told for Opening<'_> {
     fn told(&self) -> serde_json::Value {
-        let output = self.0.notices.followed();
-        format!("{:?}", output.output()).told()
+        format!("{:?}", self.output.output()).told()
+    }
+}
+
+/// What is let go of.
+enum Closing<'a> {
+    /// The mixer's stream, or the sounds'.
+    Stream(Stream),
+    /// The white noise's stream, and why, where it failed.
+    Noise(NoiseStream, Option<&'a AudioError>),
+    /// Windows' notices of its devices, to the client registered.
+    Notices(&'a IMMDeviceEnumerator, &'a IMMNotificationClient),
+}
+
+impl Told for Closing<'_> {
+    fn told(&self) -> serde_json::Value {
+        match self {
+            Self::Stream(_) => "stream".to_owned().told(),
+            Self::Noise(_, None) => "noise".to_owned().told(),
+            Self::Noise(_, Some(why)) => serde_json::json!({ "noise": why.to_string() }),
+            Self::Notices(..) => "notices".to_owned().told(),
+        }
     }
 }
 
@@ -392,14 +416,15 @@ impl<'a> DeviceApi for Raw<'a> {
     type Opening = Opening<'a>;
     type Opened = Opened;
     type Stream = Asked<'a>;
+    type Closing = Closing<'a>;
     type Refused = Refused;
 
     fn list(&mut self) -> Result<Outputs, Refused> {
         listing::outputs().map(Outputs).map_err(Refused)
     }
 
-    fn open(&mut self, Opening(device): Opening<'a>) -> Result<Opened, Refused> {
-        device.open_now().map(Opened).map_err(Refused)
+    fn open(&mut self, Opening { device, output }: Opening<'a>) -> Result<Opened, Refused> {
+        device.open_now(output).map(Opened).map_err(Refused)
     }
 
     fn start(&mut self, Asked(client): Asked<'a>) -> Result<(), Refused> {
@@ -423,6 +448,19 @@ impl<'a> DeviceApi for Raw<'a> {
             self.stop(stream);
             Ok(())
         }
+    }
+
+    fn close(&mut self, closing: Closing<'a>) -> Result<(), Refused> {
+        match closing {
+            Closing::Stream(stream) => drop(stream),
+            Closing::Noise(stream, _) => drop(stream),
+            Closing::Notices(enumerator, client) => {
+                // SAFETY: the client registered with this enumerator.
+                unsafe { enumerator.UnregisterEndpointNotificationCallback(client) }
+                    .map_err(|error| Refused(device_error("stop the notices", &error)))?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -558,10 +596,10 @@ impl WasapiDevice {
         Ok(enumerator)
     }
 
-    /// Opens a stream in place of the one closed.
-    fn open_now(&mut self) -> Result<NonZeroU32, AudioError> {
+    /// Opens a stream on `output` in place of the one closed.
+    fn open_now(&mut self, output: Arc<OutputNotices>) -> Result<NonZeroU32, AudioError> {
         let enumerator = self.enumerator()?;
-        self.output = self.notices.followed();
+        self.output = output;
         let (last_open, chosen) = self.output.choose(|id| there(&enumerator, id).ok());
         // Whether or not it opens, or a notice from before a failure would ask for
         // another at every pass.
@@ -672,14 +710,24 @@ impl WasapiDevice {
     }
 }
 
+impl WasapiDevice {
+    /// Closes the stream that is open, if one is, and the noise's.
+    fn close(&mut self) {
+        if let Some(stream) = self.stream.take() {
+            let _ = calls(self.recorder).close(Closing::Stream(stream));
+        }
+        if let Some(noise) = &mut self.noise {
+            noise.close(self.recorder);
+        }
+    }
+}
+
 impl Drop for WasapiDevice {
     fn drop(&mut self) {
         if let (Some(enumerator), Some(watcher)) = (&self.enumerator, &self.watcher) {
-            // SAFETY: unregistering the callback registered in `enumerator`.
-            unsafe {
-                let _ = enumerator.UnregisterEndpointNotificationCallback(watcher);
-            }
+            let _ = calls(self.recorder).close(Closing::Notices(enumerator, watcher));
         }
+        self.close();
     }
 }
 
@@ -762,11 +810,12 @@ fn timeout_ms(timeout: Duration) -> u32 {
 impl AudioDevice for WasapiDevice {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.stop();
-        self.stream = None;
-        if let Some(noise) = &mut self.noise {
-            noise.close();
-        }
-        let opened = calls(self.recorder).open(Opening(self));
+        self.close();
+        let output = self.notices.followed();
+        let opened = calls(self.recorder).open(Opening {
+            device: self,
+            output,
+        });
         opened.map(|frames| frames.0).map_err(|refused| refused.0)
     }
 
@@ -865,7 +914,7 @@ impl AudioDevice for WasapiDevice {
         })
     }
 
-    fn noise(&mut self, on: bool) -> Option<Duration> {
+    fn noise(&mut self, on: bool) -> Option<NoisePlayed> {
         self.noise.as_mut()?.play(on, self.recorder)
     }
 
