@@ -204,6 +204,7 @@ fn a_name_like_a_references_passes() {
         "fn of(speech: &Speech) {
     speech.ids();
     Speech::idle(1);
+    Speech::id_of(1);
 }
 enum Stage",
     ));
