@@ -2,11 +2,13 @@
 //! with one line broken at a time: each break fails the check for its own reason,
 //! so that what judges every recording is seen to fail where none is committed.
 //!
-//! The lines are written by the recorder, each message and key as the product's own
-//! code makes it over the lines before it. That the logs hold what Core and its
-//! listener do is what the whole replay shows. Not here, since no line of a log can be changed to
-//! make it: an object that Core's records hold as the replay ends and its reader let
-//! go of ([`crate::leaks`]), which only other code of Verbatim's makes.
+//! The lines are written by the recorder. Each message between the two is the one its
+//! sender's replay makes over the lines before it. What reaches Core from elsewhere, its
+//! start, its keys and its inbox's items, the tests put together, and so they do what
+//! Core's first step hands on, which the whole replay holds against Core. Not here: an
+//! event's sound that was never played, which the tests of [`crate::commands`] hold
+//! over a written log; and, since no line changed was found to make it, an object that
+//! Core's records hold as the replay ends and its reader let go of ([`crate::leaks`]).
 
 use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
