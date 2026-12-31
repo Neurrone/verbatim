@@ -232,6 +232,10 @@ Verbatim fetches the attributes the theme's indications ask for, among those the
 
 **Approved**.
 
+Where a provider gives an attribute as a type of number that Windows does not pass on, such as a single-precision or 64-bit one, `GetAttributeValues` fails for all the attributes asked. By NVDA's code nothing catches that (`BulkUIATextRangeAttributeValueFetcher`, `UIAHandler/utils.py` 259 to 266; `getTextWithFields`, `NVDAObjects/UIA/__init__.py` 1037 to 1041; `speech/speech.py` 1602), so its read of the text ends there. Verbatim says the text without its formatting. Verbatim's side was run against mockapp (`contract/facts/faults.rs`); NVDA's was read from its source, not run.
+
+**Approved** (Dickson, 2026-12-31).
+
 ### The pause of a delayed description a character has none of
 
 With "Delayed descriptions for characters on cursor movement" on, NVDA follows a character the caret moved to by an utterance that is a break of a second and the description, and by the break alone where the character has none, such as a comma (`getSingleCharDescription`, `speech/speech.py` 558 to 594). So speech that no key caused, such as a focus change, waits out that second. Where there is a description, such speech waits until it is said: NVDA's user guide says that other text cancels the description, but in a live run (2026-12-27) "Fine button", queued in the pause after "b", was said after "Bravo".
