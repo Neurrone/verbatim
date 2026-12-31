@@ -319,7 +319,8 @@ fn a_walk_probes_a_window_only_when_core_sent_no_verdict_on_it() {
 /// 578). A window object reached by `accParent` takes its event ids from its
 /// identity, as NVDA's object built with no event ids does (`__init__.py`
 /// 803 to 808): its window's `OBJID_WINDOW` at child 0, so the box's and the
-/// form's window objects are at (51, 0, 0) and (50, 0, 0), not unaddressed.
+/// form's window objects are at (51, 0, 0) and (50, 0, 0), not unaddressed. A
+/// walk by parent looks for no group box: no window beside the box's is asked for.
 #[test]
 fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
     let mut reader = Reader::new();

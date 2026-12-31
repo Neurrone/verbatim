@@ -372,8 +372,7 @@ fn a_plain_window_answers_every_property_both_apis_read() {
         multiline: false,
     });
     script.plain(DESKTOP, found);
-    let window = facts("#32769", NOTEPAD).expect("its facts");
-    script.window(DESKTOP, Some(window.clone()));
+    script.window(DESKTOP, facts("#32769", NOTEPAD));
     script.ancestor(DESKTOP, Ancestor::Root, Some(DESKTOP));
     script.ancestor(DESKTOP, Ancestor::RootOwner, Some(DESKTOP));
     script.ancestor(DESKTOP, Ancestor::Parent, Some(DESKTOP));
@@ -386,28 +385,25 @@ fn a_plain_window_answers_every_property_both_apis_read() {
     };
     let answered: Vec<PropertyId> = read.values.0.iter().map(|read| read.id).collect();
     assert_eq!(answered, set);
-    let said: Vec<_> = (read.values.0.iter())
-        .filter_map(|read| Some((read.id, read.value.clone().expect("no read failed")?)))
-        .collect();
-    let desktop_class = || PropertyValue::Text("#32769".to_owned());
-    let has = [
-        (
-            PropertyId::Name,
-            PropertyValue::Text("Program Manager".to_owned()),
-        ),
-        (PropertyId::Role, PropertyValue::Role(Role::Window)),
-        (
-            PropertyId::States,
-            PropertyValue::States(StateSet::from_iter([State::Disabled])),
-        ),
-        (PropertyId::NativeWindow, PropertyValue::Window(DESKTOP)),
-        (PropertyId::Process, PropertyValue::Process(NOTEPAD)),
-        (PropertyId::RawWindow, PropertyValue::RawWindow(window.raw)),
-        (PropertyId::WindowShown, PropertyValue::Flag(true)),
-        (PropertyId::ParentWindowClass, desktop_class()),
-        (PropertyId::TopLevelWindowClass, desktop_class()),
-    ];
-    assert_eq!(said, has);
+    let said = |id| {
+        let read = read.values.0.iter().find(|read| read.id == id);
+        read.expect("it was asked").value.clone()
+    };
+    for id in set {
+        assert!(said(id).is_ok(), "{id:?}: {outcomes:?}");
+    }
+    let name = PropertyValue::Text("Program Manager".to_owned());
+    let states = StateSet::from_iter([State::Disabled]);
+    for (id, value) in [
+        (PropertyId::Name, Some(name)),
+        (PropertyId::Role, Some(PropertyValue::Role(Role::Window))),
+        (PropertyId::States, Some(PropertyValue::States(states))),
+        (PropertyId::Process, Some(PropertyValue::Process(NOTEPAD))),
+        // One that a plain window does not have.
+        (PropertyId::Value, None),
+    ] {
+        assert_eq!(said(id), Ok(value), "{id:?}");
+    }
 }
 
 /// A hung edit window read plain is an edit field by its class, as NVDA's

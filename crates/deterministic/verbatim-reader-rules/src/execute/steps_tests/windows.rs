@@ -256,18 +256,11 @@ fn listeners_path(
     to
 }
 
-/// The listener, which reads nothing through MSAA, answers which window the
-/// relation reached and at which place of the path, with no call into it.
-#[test]
-fn the_listeners_path_says_the_msaa_window_it_ends_at() {
-    let mut worker = Worker::new(WorkerId::mint(1), scripted_listener(), MayBlock);
-    let to = listeners_path(&mut worker, "Edit", (rules(), true));
-    assert_eq!(to, To::Msaa(0, INNER));
-}
-
 /// A worker judges the windows of each run by the rules the run brings, not by
 /// those it judged the run before by: only they say that the window of each is
-/// read through MSAA, and it is asked for no provider.
+/// read through MSAA, and it is asked for no provider. The listener, which reads
+/// nothing through MSAA, answers which window the relation reached and at which
+/// place of the path, with no call into it.
 #[test]
 fn each_run_is_judged_by_the_rules_it_brings() {
     const PEAR: &str = r#"

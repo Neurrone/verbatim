@@ -236,23 +236,9 @@ fn named(name: &str) -> Matcher {
 /// and they before its next sibling, with its parent's place, the start
 /// itself not among them: the order of NVDA's recursion over `children`
 /// (`getDialogText`, `nvda/source/NVDAObjects/behaviors.py` 89 to 194).
-#[test]
-fn a_walk_down_answers_every_node_in_order_with_its_parent() {
-    let walk = Down::whole();
-    let mut reader = Reader::new();
-    scripts_a_group(reader.script(), &walk);
-    let answered = part(&reader.ask(vec![walk.step()]));
-    let whole = Part {
-        nodes: rows(&GROUP),
-        end: "Done".to_owned(),
-        resume: None,
-    };
-    assert_eq!(answered, whole);
-}
-
 /// A walk whose budget runs out pauses, kept by its reader, and goes on
 /// from there when it is resumed: its parts together are the one walk's
-/// answer, whatever the budget, each parent's place counted over them all.
+/// answer, whatever the budget, a budget past its nodes one part, each parent's place counted over them all.
 /// A paused walk is resumed once: a second resume of it finds nothing.
 #[test]
 fn a_walk_down_in_parts_answers_what_one_part_does() {

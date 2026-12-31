@@ -286,23 +286,6 @@ fn a_place_that_cannot_be_read_gives_up_the_search() {
     }
 }
 
-/// A walk by parent looks for no group box: the parent of the box's window
-/// is the form, with no sibling read.
-#[test]
-fn a_walk_by_parent_looks_for_no_group_box() {
-    let mut reader = Reader::new();
-    let script = reader.script();
-    walks_to_box_window(script, msaa_ids(51, objid::WINDOW, 0));
-    is_in_none(script);
-    let outcomes = reader.ask_judged(vec![two_above(UpBy::Parent)], vec![msaa_verdict(50)]);
-    let handles: Vec<_> = walked(&outcomes)
-        .nodes
-        .iter()
-        .map(|it| at(it).handle)
-        .collect();
-    assert_eq!(handles, [BOX.0, super::FORM.0]);
-}
-
 /// The walk's step from the near group box to its window object.
 fn goes_to_window_of_near(script: &mut Script) {
     script.object_ids(el("near"), WHOLE);
