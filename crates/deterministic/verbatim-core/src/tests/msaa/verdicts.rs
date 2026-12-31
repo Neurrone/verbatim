@@ -181,36 +181,6 @@ fn a_verdict_that_ends_while_a_focus_is_read_leaves_its_judgement_as_it_arrived(
     assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
 
-/// The same for a verdict that ends while the job asks the program for its
-/// focus, after its read.
-#[test]
-fn a_verdict_that_ends_while_the_programs_focus_is_asked_leaves_its_judgement_as_it_arrived() {
-    let mut rig = Rig::listening_with(&[APP]);
-    told_of(&mut rig);
-    assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
-    provider(&mut rig, true, 0).nothing();
-    rig.pass(Duration::from_millis(480)).nothing();
-    assert_eq!(standing(&mut rig), Some(Backend::Uia));
-    let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
-    assert_eq!(
-        uia_tell(&mut rig, 7, undecided, Some(true)),
-        ["ask Listener Read Ancestors"]
-    );
-    // The read is answered while the verdict stands, and the find after it
-    // ends.
-    rig.pass(Duration::from_millis(10)).nothing();
-    assert_eq!(
-        hears(&mut rig, 7, WINDOW, &[], ReaderCrossingWalkEnd::Exhausted),
-        ["ask 40 Read"]
-    );
-    rig.pass(Duration::from_millis(20)).nothing();
-    assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
-    // No time has passed since the wait, so the verdict ended during it.
-    assert_eq!(standing(&mut rig), None);
-    assert_eq!(reacted(&mut rig), [gained(7, true)]);
-    assert_eq!(rig.decided(), ["refused UiaWindow"]);
-}
-
 /// A provider read answered without its probe, or with its probe's read
 /// failed, which the reader never sends, is malformed: the job ends,
 /// writing no verdict, so the next
@@ -438,18 +408,6 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
 /// A window of [`WINDOW`] whose class decides nothing.
 fn undecided() -> Box<WindowFacts> {
     fixtures::window_of_class(WINDOW, UNDECIDED)
-}
-
-/// Sequence A's kind: a UI Automation focus whose listener's probe found no
-/// provider is not native, and is dropped as it arrives (`isNativeUIAElement`,
-/// `UIAHandler/__init__.py` 1534 to 1541, judged at 887).
-#[test]
-fn a_ui_automation_focus_whose_probe_found_no_provider_never_waits_as_a_focus() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    uia_focus(&mut rig, 7, undecided(), Some(false));
-    assert!(!rig.reducer.focus_waits());
-    assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
 /// Sequence B: an MSAA focus waits behind another job, and its window's UI

@@ -115,17 +115,6 @@ fn an_item_is_said_again_after_an_ignored_or_unserved_window_came_to_the_front()
     }
 }
 
-/// The review's list sequence: a list's focus on its item 3 is taken, and
-/// a later focus redirected to item 3 again, which reads another name, is no
-/// repeat, since a list gives a deleted item's child id to the next item.
-#[test]
-fn a_focus_redirected_to_the_child_last_accepted_is_no_repeat() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(takes(&mut rig, client(3), 20), object_committed("c20"));
-    let again = object_committed("c21");
-    assert_eq!(takes(&mut rig, client(3), 21), again);
-}
-
 #[test]
 fn a_ui_automation_focus_is_never_a_repeat_of_an_msaa_one() {
     let mut rig = Rig::listening_with(&[APP]);

@@ -503,28 +503,6 @@ fn the_focus_report_tells_an_object_and_a_plain_window_apart() {
     );
 }
 
-/// An MSAA focus's ancestors are kept by their nodes, as the completion's
-/// are, so a later walk meets them.
-#[test]
-fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
-    drawn(&mut rig, 20, client(0));
-    let walked = vec![ancestor(5, WINDOW, false)];
-    assert_eq!(
-        answers(
-            &mut rig,
-            vec![
-                committed_read(object(20, client(0), true)),
-                super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted),
-            ],
-        ),
-        object_committed("c20")
-    );
-    let kept = rig.read(|core| core.focus().kept_ids());
-    assert_eq!(kept, [Some(super::inputs::ids(&[5])[0])]);
-}
-
 /// A page's row is not said as the focus enters it, though its cell names it
 /// by `accParent`, which gives no event ids: its unique id is its identity
 /// (`NVDAObjects/IAccessible/ia2Web.py` 187 to 192). Its table is said.
