@@ -215,17 +215,21 @@ fn a_schedule_keeps_the_switches_and_readyings_in_its_window() {
     let at = |clock: &str| day + parse_clock(clock).unwrap();
     // Processor 3 leaves idle state C1 for thread 9, priority 15; the
     // idle thread had priority 0. Thread 9 then readies thread 8 with
-    // an unwait boost of 2, and blocks on a queue at priority 15.
+    // an unwait boost of 2, and blocks on a queue at priority 15. Thread 8,
+    // priority 13, leaves deferred ready.
     let mut switch_in = [9_u32.to_le_bytes(), 0_u32.to_le_bytes()].concat();
     switch_in.extend([15, 0, 1, 0, 0, 0, 0, 0]);
     let mut ready = 8_u32.to_le_bytes().to_vec();
     ready.extend([1, 2, 0, 0]);
     let mut switch_out = [0_u32.to_le_bytes(), 9_u32.to_le_bytes()].concat();
     switch_out.extend([0, 15, 0, 0, 15, 1, 5, 0]);
+    let mut left_ready = [0_u32.to_le_bytes(), 8_u32.to_le_bytes()].concat();
+    left_ready.extend([0, 13, 0, 0, 0, 0, 7, 0]);
     waits.thread_event(READY_THREAD, &ready, at("10:00:00.0009"), 3);
     waits.thread_event(CSWITCH, &switch_in, at("10:00:00.0010"), 3);
     waits.thread_event(READY_THREAD, &ready, at("10:00:00.0012"), 3);
     waits.thread_event(CSWITCH, &switch_out, at("10:00:00.0014"), 3);
+    waits.thread_event(CSWITCH, &left_ready, at("10:00:00.0016"), 3);
     waits.thread_event(READY_THREAD, &ready, at("10:00:00.0030"), 3);
 
     let kept: Vec<String> = waits
@@ -239,6 +243,7 @@ fn a_schedule_keeps_the_switches_and_readyings_in_its_window() {
             r#"10:00:00.001000 cpu  3 switch from idle (priority 0) to ? 0 thread 9 "" (priority 15), processor leaving idle state C1"#,
             r#"10:00:00.001200 cpu  3 ready ? 0 thread 8 "" by ? 0 thread 9 "", unwait boost of 2"#,
             r#"10:00:00.001400 cpu  3 switch from ? 0 thread 9 "" (priority 15, waiting, WrQueue) to idle (priority 0)"#,
+            r#"10:00:00.001600 cpu  3 switch from ? 0 thread 8 "" (priority 13, DeferredReady) to idle (priority 0)"#,
         ]
     );
 }

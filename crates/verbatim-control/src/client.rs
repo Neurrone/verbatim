@@ -493,20 +493,24 @@ mod tests {
     const LIMIT: Duration = Duration::from_secs(10);
 
     /// A control plane of the test's own at the address returned: it writes
-    /// `frames` of each request of one connection, in order, until that ends.
+    /// `frames` of each request of one connection, in order, until that ends,
+    /// and gives how many it was asked.
     fn plane(
         frames: impl Fn(RequestEnvelope) -> Vec<Frame> + Send + 'static,
-    ) -> (SocketAddr, thread::JoinHandle<()>) {
+    ) -> (SocketAddr, thread::JoinHandle<usize>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("binds an ephemeral port");
         let addr = listener.local_addr().expect("has a local address");
         let serving = thread::spawn(move || {
             let (mut writer, _) = listener.accept().expect("accepts one connection");
             let mut reader = BufReader::new(writer.try_clone().expect("clones the stream"));
+            let mut asked = 0;
             while let Some(request) = read_message(&mut reader).expect("reads") {
+                asked += 1;
                 for frame in frames(request) {
                     write_message(&mut writer, &frame).expect("writes a frame");
                 }
             }
+            asked
         });
         (addr, serving)
     }
@@ -573,7 +577,8 @@ mod tests {
     /// A split client's halves work from two threads: the receiver reads,
     /// on a thread of its own, the reply to a request the sender sends,
     /// and a read left pending, which the plane never answers, ends with
-    /// an error once the sender shuts the connection down.
+    /// an error once the sender shuts the connection down. The request
+    /// reaches the plane once.
     #[test]
     fn a_split_client_sends_while_its_receiver_reads_and_shuts_down() {
         let (addr, serving) = plane(|asked| vec![reply(&asked, PROTOCOL_VERSION)]);
@@ -602,6 +607,7 @@ mod tests {
         let after = read.recv_timeout(LIMIT).expect("the pending read ends");
         assert!(after.is_err(), "{after:?}");
         reading.join().expect("the reading thread does not panic");
-        serving.join().expect("the plane does not panic");
+        let asked = serving.join().expect("the plane does not panic");
+        assert_eq!(asked, 2, "Hello and the one request sent");
     }
 }
