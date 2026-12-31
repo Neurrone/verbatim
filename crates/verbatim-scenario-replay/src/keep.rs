@@ -386,6 +386,14 @@ mod tests {
         scenario_folder("focus/scenarios/no_such_scenario");
     }
 
+    /// A folder with no sealed recording is refused.
+    #[test]
+    fn a_folder_with_no_sealed_recording_is_not_kept() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let refused = Candidate::load(folder).expect_err("it holds none");
+        assert!(matches!(refused, Refusal::Unsealed(_)), "{refused}");
+    }
+
     /// Keeping a scenario's recording takes its own line from the awaiting
     /// list, and no other.
     #[test]

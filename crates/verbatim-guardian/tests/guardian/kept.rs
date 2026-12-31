@@ -519,11 +519,3 @@ fn speech_cases(made: &Made) {
         &|made| speech(made, "sound", |speech| "start".clone_into(&mut speech.what)),
     );
 }
-
-/// A folder with no sealed recording is refused.
-#[test]
-fn a_folder_with_no_sealed_recording_is_not_kept() {
-    let names = Names::new("unsealed");
-    let refused = Candidate::load(&names.folder).expect_err("it holds none");
-    assert!(matches!(refused, Refusal::Unsealed(_)), "{refused}");
-}

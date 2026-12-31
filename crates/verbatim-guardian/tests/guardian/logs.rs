@@ -18,7 +18,7 @@ use super::copies::{self, copied_alone, copied_without_readers, synthesizer_host
 use super::held::{self, Held};
 use super::recorded::recording;
 use super::{
-    GUARDIAN, Guardian, Names, bound, core, end, find_window, given_to, judged, pid_of, quit,
+    GUARDIAN, Guardian, Names, bound, end, find_window, given_to, judged, message, pid_of, quit,
     started, window_of,
 };
 
@@ -71,23 +71,21 @@ fn a_launch_s_folder_holds_every_log() {
 /// error it was given, and makes no folder.
 #[test]
 fn a_refused_launch_says_why_on_its_own_standard_error() {
+    let names = Names::new("refused-arguments");
     let mut command = Command::new(GUARDIAN);
     command
         .args(["--record", "loud", "--record-folder", r"C:\verbatim-none"])
+        .env("VERBATIM_GUARDIAN_TEST_LOGS", &*names.folder)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     let mut child = started("the guardian", command);
     let process = ProcessHandle::open(child.id(), Access::Watch).expect("it opens");
-    let logs = Path::new(GUARDIAN)
-        .with_file_name("logs")
-        .join(child.id().to_string());
-    let _ = std::fs::remove_dir_all(&logs);
     let given = given_to(&mut child);
     held::exits("the launch", &process);
     assert!(!child.wait().expect("its exit").success());
     assert!(given.contains("Verbatim cannot start"), "{given}");
-    assert!(!logs.exists(), "{}", logs.display());
+    assert!(!names.folder.join("logs").exists(), "it made its folder");
 }
 
 /// A launch that shows a message box, ended at the test's end whatever the
@@ -195,10 +193,7 @@ fn a_launch_the_running_verbatim_declines_shows_why() {
     drop(guardian);
     let (shown, given) = launch.told();
     let (plain, detail) = shown.split_once('\n').expect("two lines");
-    assert_eq!(
-        plain,
-        "Couldn't replace the running Verbatim, which is still running. Abandoning start."
-    );
+    assert_eq!(plain, message("replace-declined"));
     assert_eq!(given.trim_end(), format!("{plain} {detail}"));
     assert!(matches!(launch.1.exit(), ExitRead::Exited(1)));
     old.expect("the replacing launch could not be checked; declined");
@@ -272,10 +267,7 @@ fn a_launch_refused_by_the_running_verbatim_shows_why() {
     // SAFETY: the pipe made above, closed once.
     unsafe { windows::Win32::Foundation::CloseHandle(pipe) }.expect("it closes");
     let (plain, detail) = shown.split_once('\n').expect("two lines");
-    assert!(
-        plain.starts_with("Couldn't replace the running Verbatim"),
-        "{shown}"
-    );
+    assert_eq!(plain, message("replace-refused"));
     assert!(detail.contains("(os error 5)"), "{shown}");
     assert_eq!(given.trim_end(), format!("{plain} {detail}"));
 }
@@ -299,7 +291,7 @@ fn a_launch_that_fails_prunes_no_older_launch() {
     assert!(!launch.0.wait().expect("its exit").success());
     for told in [shown, given] {
         assert!(
-            told.starts_with("Couldn't start Verbatim.") && told.contains("could not be created"),
+            told.starts_with(&message("start-failed")) && told.contains("could not be created"),
             "{told}"
         );
     }
@@ -398,8 +390,9 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
 
 /// A guardian that cannot make its launch's folder, here as a file has the
 /// name of the folder it goes in, warns on the standard error it was given
-/// and writes its whole log there. It is a copy with no Core beside it, so
-/// it ends once it fails to start one, which its recording says, with why.
+/// and writes its whole log there, with one warning that its malformed `RUST_LOG`
+/// is passed over. It is a copy with no Core beside it, so that warning is its own,
+/// and it ends once it fails to start one, which its recording says, with why.
 #[test]
 fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
     on_own_desktop!();
@@ -413,7 +406,7 @@ fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
         .arg(&recording)
         .env("VERBATIM_GUARDIAN_LEAVE_FLAG", "1")
         .env("VERBATIM_GUARDIAN_TEST_INSTANCE", &names.instance)
-        .env("RUST_LOG", "info")
+        .env("RUST_LOG", "verbatim=loud")
         .stdin(Stdio::null())
         .output()
         .expect("the guardian runs");
@@ -424,6 +417,12 @@ fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
     ] {
         assert!(given.contains(wanted), "{wanted}: {given}");
     }
+    let filter = "RUST_LOG is no log filter";
+    let warned: Vec<&str> = given.lines().filter(|line| line.contains(filter)).collect();
+    assert!(
+        matches!(warned[..], [once] if once.contains("verbatim=loud")),
+        "{given}"
+    );
     let logs = recording.join(verbatim_recording::copying::LOGS);
     let (recorded, _) = load_recorded(&logs, LogId::Guardian)
         .unwrap_or_else(|error| panic!("its recording: {error}: {given}"));
@@ -440,20 +439,4 @@ fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
         "{leaves}"
     );
     assert_eq!(stopped, "stopped");
-}
-
-/// A malformed `RUST_LOG` is passed over and warned of once, in the
-/// guardian's log as in Core's.
-#[test]
-fn a_malformed_filter_is_warned_of() {
-    on_own_desktop!();
-    let names = Names::new("filter");
-    let _ = core();
-    let exe = Path::new(GUARDIAN);
-    let mut guardian = Guardian::filtered(exe, &names, (&[], None), "verbatim=loud");
-    let warned = guardian.expect("RUST_LOG is no log filter");
-    assert!(warned.contains("verbatim=loud"), "{warned}");
-    guardian.core_started();
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
 }

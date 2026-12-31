@@ -152,9 +152,9 @@ fn the_breaker_forgets_an_exit_past_its_window() {
     let third = at(5) + BREAKER_WINDOW;
     assert_eq!(breaker.count(third), Then::Restart);
     assert_eq!(breaker.history(), &[at(10), third]);
-    let forgotten = at(10) + BREAKER_WINDOW;
-    assert_eq!(breaker.extensions(forgotten - at(1)), Extensions::Off);
-    assert_eq!(breaker.extensions(forgotten), Extensions::On);
+    let inside = at(9) + BREAKER_WINDOW;
+    assert_eq!(breaker.extensions(inside), Extensions::Off);
+    assert_eq!(breaker.extensions(inside + at(1)), Extensions::On);
     assert_eq!(breaker.count(third + BREAKER_WINDOW), Then::Restart);
 }
 

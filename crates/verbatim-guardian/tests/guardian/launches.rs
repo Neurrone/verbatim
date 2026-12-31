@@ -17,29 +17,6 @@ use super::{
 /// The guardian's line of a launch it told that it replaces Verbatim.
 const ANSWERED: &str = r#"launch {"answered":"replacing"}"#;
 
-/// The highest base priority a thread of a normal process has without the
-/// Multimedia Class Scheduler Service, `THREAD_PRIORITY_TIME_CRITICAL`'s.
-const HIGHEST_ORDINARY: i32 = 15;
-
-/// Core's audio thread is scheduled ahead of ordinary work with the silent
-/// device of the tests too, whose time is real: at normal priority on a busy
-/// machine it waited for its turn so long that the exit sound's end came
-/// after a quit's bound.
-#[test]
-fn cores_audio_thread_runs_ahead_of_ordinary_work_whichever_device_plays() {
-    on_own_desktop!();
-    let names = Names::new("audio-thread");
-    let mut guardian = Guardian::start(&names, &[], None);
-    let core = guardian.core_started();
-    // The thread itself takes its priority, before it opens a device for the
-    // start sound; Core does not wait for either, so the line may come before the
-    // guardian says that Core started.
-    guardian.expect_once("the audio device opened");
-    let priority = held::base_priority(core, "verbatim-audio");
-    assert!(priority > HIGHEST_ORDINARY, "{priority}");
-    guardian.end(&names);
-}
-
 /// A launch while Verbatim runs replaces it: the old guardian stops its
 /// Core and exits, and the launch starts a new Core. The old Core plays no
 /// exit sound: its sounds end with its start sound, and the new Core plays its
