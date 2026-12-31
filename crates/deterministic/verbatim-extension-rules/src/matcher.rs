@@ -673,18 +673,16 @@ impl MatchParser<'_, '_> {
         if let Some(missing) = missing_of_window(fact) {
             return Ok(missing.into());
         }
-        match SpokenText::named(name) {
-            Some(text) => Ok(ObjectFact::Missing(text).into()),
+        let Some(text) = SpokenText::named(name) else {
             // It may be missing in MSAA, which no rule can test of it.
-            None => {
-                let reason = format!(
-                    "`{name}` has no such test; write `{}blank = {is}`, which counts a missing \
-                     text as blank",
-                    outside(&here, "missing")
-                );
-                Err(self.report.refuse(&here, reason))
-            }
-        }
+            let reason = format!(
+                "`{name}` has no such test; write `{}blank = {is}`, which counts a missing text \
+                 as blank",
+                outside(&here, "missing")
+            );
+            return Err(self.report.refuse(&here, reason));
+        };
+        Ok(ObjectFact::Missing(text).into())
     }
 
     /// `missing` of a relative, if that is what the table asks.
