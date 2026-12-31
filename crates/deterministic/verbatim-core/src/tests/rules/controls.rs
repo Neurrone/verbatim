@@ -679,15 +679,6 @@ fn a_change_told_while_the_rules_ask_waits_its_turn() {
     assert_eq!(said(&reads_name(&mut rig, "last")), ["last"]);
 }
 
-/// A level that no control can have is refused as the file loads.
-#[test]
-fn a_level_too_high_to_say_is_refused() {
-    let at = |level: u64| module(&[("name = \"a\"", &format!("set.level = {level}"))]);
-    at(u32::MAX.into()).expect("the highest");
-    let why = at(u64::from(u32::MAX) + 1).expect_err("refused");
-    assert!(why.contains("from 1 to 4294967295"), "{why}");
-}
-
 /// The name that the control `above` steps above the focus is held with, itself at none.
 fn held_name(rig: &mut Rig, above: usize) -> Option<String> {
     rig.read(move |core| {

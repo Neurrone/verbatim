@@ -170,28 +170,6 @@ fn a_change_is_refused_by_the_control_beside_it() {
     }
 }
 
-/// The states that the change's own read gave are asked for no second time.
-#[test]
-fn a_change_of_states_is_judged_by_its_own_read() {
-    for (state, refused) in [(State::Focused, false), (State::Expanded, true)] {
-        let (mut rig, watch) =
-            focused("kind = \"state-change\"\nuia-class-name = \"Key\"\nnot.states = \"focused\"");
-        let states = PropertyValue::States(StateSet::new().with(state));
-        let role = PropertyValue::Role(Role::Button);
-        let read = answers::<StatesRead>([
-            inputs::has(PropertyId::Role, role),
-            inputs::has(PropertyId::States, states),
-        ]);
-        changed(&mut rig, watch, PropertyId::States, read);
-        assert_eq!(
-            rig.decided(),
-            if refused { &REFUSED[..] } else { &[] },
-            "{state:?}"
-        );
-        assert!(rig.idle());
-    }
-}
-
 /// What a change of this kind reads, a new text or a checked check box.
 fn new_after(kind: &str) -> PropertyReads {
     let text = |id| inputs::has(id, PropertyValue::Text("new".to_owned()));

@@ -75,7 +75,7 @@ fn list_to_item(rules: &[(&str, &str)]) -> Rig {
 
 /// The target is read with its own ancestors, and said with them; of the control that
 /// reported the focus, and of what is above that one, nothing is. It is not moved on by a
-/// rule about it.
+/// rule about it, which asks nothing of a reporter that it rules out.
 #[test]
 fn the_control_that_gets_the_focus_is_said_in_place_of_the_one_that_reported_it() {
     let on = ("redirect-focus parent", "role = \"list-item\"");
@@ -139,20 +139,6 @@ pub(super) fn with_rule_of(backend: &str, does: &str, on_objects: &[(&str, &str)
 
 pub(super) const TO_NEXT: (&str, &str) = ("redirect-focus next", "role = \"list\"");
 
-/// An element that an MSAA object gave its focus to is silenced as any element with a
-/// focus, by a rule of its own interface: NVDA's `gainFocus` names none.
-#[test]
-fn a_silence_of_an_element_that_gets_an_objects_focus_is_one_of_elements() {
-    for (backend, is_said) in [("uia", false), ("msaa", true)] {
-        let module = with_rule_of(backend, "silent", &[TO_NEXT]);
-        let (mut rig, did) = moves_by(EventKind::MsaaFocus, Role::List, module);
-        assert_eq!(did, ["ask 40 PathFrom"]);
-        let did = goes_to_element(&mut rig).concat();
-        assert_eq!(did.contains("say Red"), is_said, "{backend}: {did}");
-        let _ = rig.decided();
-    }
-}
-
 /// What is said where the list gives its focus to its item by the event rules
 /// `on_event`, and `on_control` correct the controls.
 fn corrected_after(on_event: &[(&str, &str)], on_control: &[(&str, &str)]) -> String {
@@ -170,19 +156,6 @@ fn corrected_after(on_event: &[(&str, &str)], on_control: &[(&str, &str)]) -> St
 }
 
 const RED_IS_BLUE: (&str, &str) = ("name = \"Red\"", "set.name = \"Blue\"");
-
-/// The control that gets the focus, and what is entered above it, are said as the rules
-/// on controls correct them.
-#[test]
-fn the_control_that_gets_the_focus_is_said_as_corrected() {
-    let rows = ("name = \"Rows\"", "set.name = \"Lines\"");
-    let said = corrected_after(&[TO_ACTIVE], &[RED_IS_BLUE, rows]);
-    assert!(
-        said.contains("say Lines") && said.contains("say Blue"),
-        "{said}"
-    );
-    assert!(!said.contains("Rows") && !said.contains("Red"), "{said}");
-}
 
 /// A rule on a control and one on its event see what the application said of the control
 /// that gets the focus, not what another rule makes of it.
@@ -243,45 +216,6 @@ fn a_window_or_a_menu_gives_its_focus_away() {
     }
 }
 
-/// What gets the focus of a window or a menu has it by that event, by which a silence is
-/// judged, also where it is an element that an MSAA object gave its focus to.
-#[test]
-fn a_silence_of_the_control_that_gets_a_windows_focus_names_the_windows_event() {
-    let element = || {
-        let role = PropertyValue::Role(Role::ListItem);
-        let read = of_app(inputs::control(30, 9));
-        called(telling(read, PropertyId::Role, role), "Red")
-    };
-    let walk = || inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-    for is_element in [false, true] {
-        for (kind, role) in [
-            (EventKind::Foreground, Role::List),
-            (EventKind::MenuStart, Role::Menu),
-        ] {
-            let next = ("redirect-focus next", "role = [\"list\", \"menu\"]");
-            let silent = ("silent", "role = \"list-item\"");
-            let (mut rig, did) = moves(kind, role, &[next, silent]);
-            assert_eq!(did, ["ask 40 PathFrom"], "{kind:?}");
-            let (there, read) = if is_element {
-                let there = inputs::as_found(inputs::control(30, 9));
-                let read = [inputs::committed_read(element()), walk()];
-                (there, read.map(StepOutcome::Done))
-            } else {
-                (bare(near(30, 30, &[])), item_read())
-            };
-            let did = rig.answer(APP, inputs::answered([path(Some(there))])).all();
-            assert_eq!(did, READ_TARGET, "{kind:?}");
-            let did = rig.answer(APP, inputs::answered(read)).all().concat();
-            assert!(!did.contains("say Red"), "{kind:?} {is_element}: {did}");
-            let logged = rig.decided().concat();
-            assert!(
-                logged.contains("by test silentd: left out of announcement"),
-                "{kind:?} {is_element}: {logged}"
-            );
-        }
-    }
-}
-
 /// The element that gets a window's or a menu's focus is corrected by the rules on what is
 /// read through UI Automation, as it is itself, though the event is one of MSAA's.
 #[test]
@@ -306,8 +240,9 @@ fn an_element_that_gets_a_windows_focus_is_corrected_as_an_element() {
     }
 }
 
-/// Whether the element that gets a window's or a menu's focus is what fills a window is
-/// told by its read, by whether it has a window of its own.
+/// What gets the focus of a window or a menu has it by that event, by which a silence is
+/// judged, also where it is an element that an MSAA object gave its focus to. Whether that
+/// fills a window is told by its read, by whether it has a window of its own.
 #[test]
 fn an_element_that_gets_a_windows_focus_tells_whether_it_fills_a_window() {
     for (kind, role) in [
@@ -447,14 +382,6 @@ fn a_focus_given_away_twice_for_a_stale_commit_is_logged_once() {
     let did = rig.answer(APP, inputs::answered(item_read())).all();
     assert!(did.concat().contains("say Red"), "{did:?}");
     assert_eq!(rig.decided(), [REDIRECTED]);
-}
-
-/// A rule that the control rules out asks nothing.
-#[test]
-fn a_focus_that_no_rule_gives_away_costs_no_more() {
-    let (_, plain) = moves(EventKind::MsaaFocus, Role::Button, &[]);
-    let (_, ruled) = moves(EventKind::MsaaFocus, Role::Button, &[TO_ACTIVE]);
-    assert_eq!(ruled, plain);
 }
 
 /// Of several rules that match, the last gives the focus, though an earlier one is

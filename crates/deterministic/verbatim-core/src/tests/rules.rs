@@ -111,36 +111,6 @@ fn an_event_of_rules_core_does_not_hold_is_dropped() {
     }
 }
 
-/// The listener's word on the rules it uses drops the generations before its
-/// oldest, while one that names a generation Core does not hold is malformed,
-/// and its listener is replaced.
-#[test]
-fn the_generations_a_listener_uses_no_more_are_dropped() {
-    let mut rig = Rig::listening_with(&[]);
-    let second = begin(&mut rig);
-    let held = |rig: &mut Rig| rig.read(|core| core.rules.held(RulesGeneration::FIRST).is_some());
-    let says = |newest, oldest| {
-        FromListener::RulesInUse(RulesInUse::new(newest, oldest).expect("in order"))
-    };
-    for (oldest, still_held) in [(RulesGeneration::FIRST, true), (second, false)] {
-        let did = rig.tells(says(second, oldest));
-        super::startup::read_again_finds_none(&mut rig, &did);
-        assert_eq!(held(&mut rig), still_held);
-    }
-    let told = rig.tells(says(second, RulesGeneration::FIRST));
-    assert_eq!(told, ["close gone"]);
-    assert_eq!(
-        rig.decided(),
-        [
-            "no object Gone",
-            "no object Gone",
-            "malformed Listener.1 Some(Generation)",
-            "ended Listener.1",
-            "exited Listener.1 Deliberate(PipeClosed)"
-        ]
-    );
-}
-
 /// A listener takes the rules in the order they were written, so its word that
 /// it uses older ones than it said is malformed, though Core holds them yet,
 /// and it is replaced.

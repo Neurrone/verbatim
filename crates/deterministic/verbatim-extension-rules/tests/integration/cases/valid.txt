@@ -58,6 +58,9 @@ both | role = "pane" | set.name = "a" ; set.value = { from = "first-child.value"
 # set, a level from a text
 both | role = "pane" | set.level = { from = "value" } ; clear = "value"
 
+# set, the highest level
+both | role = "pane" | set.level = 4294967295
+
 # set, a level beside a cleared position
 both | role = "pane" | set.level = 2 ; clear = "position"
 
