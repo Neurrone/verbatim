@@ -1,6 +1,9 @@
 //! Each thread's lines held to its spans (`books/dev/src/explanation/design/replay.md`,
 //! "Spans"): an opener begins each and one line closes it, callbacks lie
 //! inside their calls, and nothing but its thread's end follows an `over`.
+//! A call holds no other, but one that no replayed code makes
+//! ([`OutsideCall`](verbatim_windows_calls::api::OutsideCall)) may: nothing keeps
+//! what it runs from making one, and a recording is not to be lost for that.
 //! A log may end inside a span, or a release: a release is no part of one, and its
 //! end is held only to have begun on its thread. A span begun before the lines the log holds,
 //! at a thread's first held line or after lines lost, is taken as it is
@@ -15,8 +18,10 @@ use crate::line::{Delivered, Kind, Line, Over, Released, Sent, Typed};
 /// Something a thread is inside, the innermost last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Frame {
-    /// The typed call of this line, not yet answered.
+    /// The typed call of this line, not yet answered, which a replay makes.
     Call(NonZeroU64),
+    /// The typed call of this line, not yet answered, which no replayed code makes.
+    Outside(NonZeroU64),
     /// The callback of this `delivered` line, inside a call or run by a loop
     /// of Verbatim's: the next callback, or the call's answer, closes it.
     Closed(NonZeroU64),
@@ -29,9 +34,20 @@ impl Frame {
     /// Its line.
     const fn at(self) -> NonZeroU64 {
         match self {
-            Self::Call(at) | Self::Closed(at) | Self::Windows(at) => at,
+            Self::Call(at) | Self::Outside(at) | Self::Closed(at) | Self::Windows(at) => at,
         }
     }
+}
+
+/// The part of what a thread is inside that a panic left, or did not: no line says
+/// whether it was caught inside an [`Outside`](Frame::Outside) call, whose answer
+/// then still comes. What is past it began after the panic.
+#[derive(Clone, Copy)]
+struct Unwound {
+    /// The place of the first frame it may have left.
+    from: usize,
+    /// The place past the last, which is an `Outside` one.
+    to: usize,
 }
 
 /// One thread's spans so far.
@@ -40,6 +56,7 @@ struct Thread {
     /// Whether its span began before a line the log holds.
     before: bool,
     inside: Vec<Frame>,
+    unwound: Option<Unwound>,
     /// The `release` lines of the releases it is in, the innermost last: releasing
     /// a registration drops its sink, which may hold objects itself.
     releasing: Vec<NonZeroU64>,
@@ -58,14 +75,20 @@ impl Thread {
     /// began before a line the log holds.
     fn outside(&mut self, what: &str) -> Result<(), String> {
         self.settle();
-        let open = self.inside.last().copied();
         if self.before {
             self.inside.clear();
+            self.unwound = None;
             return Ok(());
         }
-        match open {
+        if let Some(Unwound { from, to }) = self.unwound
+            && self.inside.len() <= to
+        {
+            self.inside.truncate(from);
+            self.unwound = None;
+        }
+        match self.inside.last() {
             None => Ok(()),
-            Some(Frame::Call(call)) => Err(format!(
+            Some(Frame::Call(call) | Frame::Outside(call)) => Err(format!(
                 "{what} on a thread whose call at line {call} has no answer"
             )),
             Some(Frame::Windows(at) | Frame::Closed(at)) => Err(format!(
@@ -81,18 +104,44 @@ impl Thread {
         Ok(())
     }
 
+    /// Whether the frame at `place` can be the thread's innermost: it is the last,
+    /// or a panic may have left all that is past it.
+    fn is_innermost(&self, place: usize) -> bool {
+        let past = place.saturating_add(1);
+        past == self.inside.len()
+            || self.unwound.is_some_and(|Unwound { from, to }| {
+                let caught = matches!(self.inside.get(place), Some(Frame::Outside(_)));
+                self.inside.len() <= to && (past == from || past > from && caught)
+            })
+    }
+
+    /// Takes a panic that left what is at `from` and past it, unless it was caught
+    /// inside an `Outside` call there.
+    fn panicked(&mut self, from: usize) {
+        let from = (self.unwound).map_or(from, |unwound| unwound.from.min(from));
+        let outside = |frame: &Frame| matches!(frame, Frame::Outside(_));
+        let to = (self.inside.iter().rposition(outside)).map_or(0, |last| last.saturating_add(1));
+        self.inside.truncate(to.max(from));
+        self.unwound = (from < to).then_some(Unwound { from, to });
+    }
+
     /// Whether the thread is inside `frame`, which is then its innermost. Past
     /// lines lost it may be where another is: `frame`'s line was `lost`, or what
     /// closed those inside it was. What began before `frame` stays open.
     fn is_inside(&mut self, frame: Frame, lost: Lost) -> bool {
         self.settle();
-        if self.inside.last() == Some(&frame) {
+        let place = self.inside.iter().rposition(|open| *open == frame);
+        if let Some(place) = place.filter(|place| self.is_innermost(*place)) {
+            self.inside.truncate(place.saturating_add(1));
+            // The thread is in it, so the panic left nothing up to it.
+            self.unwound = self.unwound.filter(|unwound| unwound.to <= place);
             return true;
         }
         let may = self.before && (is_lost(lost, frame.at()) || self.inside.contains(&frame));
         if may {
             self.inside.retain(|open| open.at() < frame.at());
             self.inside.push(frame);
+            self.unwound = None;
         }
         may
     }
@@ -119,7 +168,13 @@ impl Thread {
 
     /// Holds that the thread is inside the call at `call`, as `what` says.
     fn inside_call(&mut self, call: NonZeroU64, what: &str, lost: Lost) -> Result<(), String> {
-        if self.is_inside(Frame::Call(call), lost) {
+        let outside = Frame::Outside(call);
+        let frame = if self.inside.contains(&outside) {
+            outside
+        } else {
+            Frame::Call(call)
+        };
+        if self.is_inside(frame, lost) {
             Ok(())
         } else {
             Err(format!(
@@ -183,7 +238,10 @@ impl Thread {
     /// Takes line `n`, `line`.
     fn line(&mut self, n: NonZeroU64, line: &Line, lost: Lost) -> Result<(), String> {
         let kind = &line.kind;
+        let nested =
+            matches!(kind, Kind::Typed(_)) && matches!(self.inside.last(), Some(Frame::Outside(_)));
         if let Some(over) = &self.over
+            && !nested
             && !Self::after(over, kind)
         {
             return Err(format!(
@@ -196,7 +254,7 @@ impl Thread {
         }
         match kind {
             Kind::Delivered(delivered) => self.delivered(n, delivered, lost)?,
-            Kind::Typed(_) => {
+            Kind::Typed(Typed(call)) => {
                 if let Some(Frame::Call(open)) = self.inside.last()
                     && !self.before
                 {
@@ -204,7 +262,11 @@ impl Thread {
                         "a call inside the call at line {open}, and in no callback of its"
                     ));
                 }
-                self.inside.push(Frame::Call(n));
+                self.inside.push(if call.is_outside() {
+                    Frame::Outside(n)
+                } else {
+                    Frame::Call(n)
+                });
             }
             Kind::Returned(returned) => {
                 self.inside_call(returned.call, "an answer to", lost)?;
@@ -227,7 +289,7 @@ impl Thread {
                 // It leaves the callback its input line is, whose catch goes on
                 // in what that ran inside, or the turn, where it is that one's.
                 let left = self.inside.iter().position(|frame| match frame {
-                    Frame::Call(_) => false,
+                    Frame::Call(_) | Frame::Outside(_) => false,
                     Frame::Closed(at) | Frame::Windows(at) => Some(*at) == panic.input,
                 });
                 // Past lines lost, that callback's may be among them: what began
@@ -237,7 +299,7 @@ impl Thread {
                     let before = |frame: &Frame| Some(frame.at()) < lost;
                     lost.map(|_| self.inside.partition_point(before))
                 });
-                self.inside.truncate(left.unwrap_or(0));
+                self.panicked(left.unwrap_or(0));
             }
             Kind::Release(_) => self.releasing.push(n),
             Kind::Released(Released(release)) => self.released(*release, lost)?,

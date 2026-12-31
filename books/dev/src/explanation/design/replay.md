@@ -52,6 +52,7 @@ A thread's lines fall into spans: one line opens a span, its steps follow in ord
 - **`over` ends the thread's loop, with why.** Every loop that Verbatim owns writes it, after its last removal of a handler or hook, so that a removal too many or too few is noticed. Core goes on after its own `over`, until the log's `stopped` line: it plays its farewell and takes what is still in its inbox.
 - **`ended` closes a callback on a thread that Windows owns**, which has no loop. A callback on the event thread has no such line, so a flood of events adds none.
 - **A callback inside a call** names that call. The next callback inside the same call, or the call's answer, closes it.
+- **A call holds no other**, but an `outside` one may, since nothing keeps what it runs from making a call, and the recording is not to be lost for that. For the same reason its answer may follow a panic, which was then caught inside it.
 - **A release is no part of a span.** Its `released` line names its `release` line, on the same thread; a release may hold others inside it, and needs no end.
 - **An event that nothing read** has a `refused` line after it, with why.
 - **A panic closes its span** by its `panic` line. Where the panic was inside the recorder's lock there is none, and the line that its catch writes closes it. A callback's catch writes none, so a later callback on that thread has the log refused: the recorder has a defect, which is not to be hidden.

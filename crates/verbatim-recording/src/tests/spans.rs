@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use verbatim_model::Pid;
 use verbatim_windows_calls::api::{
-    self, Handled, Held, LiveTurns, Opened, ProcessApi as _, Recorded, Refusal, Turn, UiaCallback,
-    UiaEventApi, UiaSink, Untaken,
+    self, Call, Handled, Held, LiveTurns, Opened, OutsideCall, ProcessApi as _, Recorded, Refusal,
+    Turn, UiaCallback, UiaEventApi, UiaSink, Untaken, WindowsCall,
 };
 
 use super::*;
@@ -350,7 +350,6 @@ fn the_loader_holds_a_loop_to_its_end() {
 /// loop, calls that no replayed code makes; any other call is refused there.
 #[test]
 fn only_what_no_replayed_code_calls_follows_a_loops_end() {
-    use verbatim_windows_calls::api::{Call, OutsideCall, WindowsCall};
     let log = |call| {
         let typed = own(Kind::Typed(crate::line::Typed(call)));
         opened_with(READER, vec![reader_over(), typed])
@@ -358,6 +357,92 @@ fn only_what_no_replayed_code_calls_follows_a_loops_end() {
     loads(&log(Call::Outside(OutsideCall::LeaveApartment)));
     let refused = refused(READER, &log(Call::Windows(WindowsCall::Desktop {})));
     assert!(refused.contains("whose loop is over"), "{refused}");
+}
+
+/// A call inside one that no replayed code makes loads, a replayed one or another
+/// such, in a turn, in a callback or after the loop's end.
+#[test]
+fn a_call_inside_one_that_no_replayed_code_makes_loads() {
+    fn nested(recorder: &'static Recorder) {
+        let outside = Carrier::<carrier::Outside>::of(recorder);
+        outside.act(OutsideCall::EndClient, || {
+            drop(Recorded::new(Fake, recorder).open(&Pid::of::<1>()));
+            outside.act(OutsideCall::LeaveApartment, || ());
+        });
+    }
+    let memory = Memory::start(READER).unwrap();
+    memory.recorder.input();
+    nested(memory.recorder);
+    let _registered = heard_by(&memory, |recorder| {
+        nested(recorder);
+        Ok(())
+    });
+    focused();
+    drop(Carrier::<carrier::Start>::of(memory.recorder).until_dropped());
+    nested(memory.recorder);
+    memory.log().unwrap();
+}
+
+/// One inside a replayed call is refused, whichever it is, and so is the answer of
+/// a call that holds an unanswered one.
+#[test]
+fn a_call_inside_a_replayed_one_is_refused() {
+    let typed = |call| own(Kind::Typed(crate::line::Typed(call)));
+    let outside = || typed(Call::Outside(OutsideCall::JoinSta));
+    let replayed = || typed(Call::Windows(WindowsCall::Desktop {}));
+    for inner in [outside(), replayed()] {
+        let refused = refused(READER, &opened_with(READER, vec![replayed(), inner]));
+        assert!(refused.contains("a call inside the call"), "{refused}");
+    }
+    let first = opened_with(READER, vec![outside(), replayed()]);
+    let answer = own(Kind::Returned(crate::line::Returned {
+        // The header has no number.
+        call: NonZeroU64::new(u64::try_from(first.len()).unwrap() - 1).unwrap(),
+        answer: Json::of(&Ok::<(), String>(())).unwrap(),
+    }));
+    let refused = refused(READER, &[first, vec![answer]].concat());
+    assert!(
+        refused.contains("not the call its thread is in"),
+        "{refused}"
+    );
+}
+
+/// A panic caught inside a call that no replayed code makes leaves the thread in
+/// that call and what it runs inside, each closed as ever; one that unwound it
+/// leaves nothing to answer.
+#[test]
+fn a_panic_caught_inside_a_call_that_no_replayed_code_makes_loads() {
+    fn catches(recorder: &'static Recorder) {
+        let outside = Carrier::<carrier::Outside>::of(recorder);
+        let open = || drop(Recorded::new(Fake, recorder).open(&Pid::of::<2>()));
+        outside.act(OutsideCall::EndClient, || {
+            for _ in 0..2 {
+                let unwound = catch_unwind(AssertUnwindSafe(|| {
+                    outside.act(OutsideCall::LeaveApartment, || panics(recorder));
+                }));
+                assert!(unwound.is_err());
+                open();
+            }
+        });
+        open();
+    }
+    let memory = Memory::start(READER).unwrap();
+    memory.recorder.input();
+    catches(memory.recorder);
+    // In a callback inside a call, then in one of Windows'.
+    let _registered = heard_by(&memory, |recorder| {
+        catches(recorder);
+        Ok(())
+    });
+    focused();
+    memory.recorder.input();
+    let outside = Carrier::<carrier::Outside>::of(memory.recorder);
+    let unwound = catch_unwind(AssertUnwindSafe(|| {
+        outside.act(OutsideCall::EndClient, || panics(memory.recorder));
+    }));
+    assert!(unwound.is_err());
+    memory.recorder.input();
+    memory.log().unwrap();
 }
 
 /// A panic of a turn once the callback inside its call returned ends that call,
