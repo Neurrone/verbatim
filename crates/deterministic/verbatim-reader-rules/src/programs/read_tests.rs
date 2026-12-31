@@ -215,6 +215,24 @@ fn a_text_read_takes_units_until_one_has_no_next() {
     ));
 }
 
+/// A text read stops once 32 KiB are read, as the calls do, and does not say
+/// that the last unit read is the text's.
+#[test]
+fn a_text_read_stops_once_enough_is_read() {
+    let counts = [1, 0].map(|less| {
+        let long = "a".repeat(32 * 1024 - less);
+        let read = read_units(TextAnswer {
+            first: unit("first", &long),
+            ..units([true, true], [false, true])
+        });
+        read.unwrap()
+            .iter()
+            .map(|(_, last)| *last)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(counts, [vec![false, false], vec![false]]);
+}
+
 /// A span whose end could not move as far as asked is the text's last.
 #[test]
 fn a_span_cut_short_is_the_texts_last() {

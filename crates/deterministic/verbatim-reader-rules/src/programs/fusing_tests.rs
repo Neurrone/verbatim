@@ -124,19 +124,18 @@ fn a_text_read_runs_in_a_program_by_units_it_has() {
 
 #[test]
 fn a_move_runs_in_a_program_by_a_unit_it_has_or_the_document() {
-    let step = moved(TextUnit::Document, -1);
-    let fused = fusable(&step).expect("a move to the start is fused");
-    assert_eq!(fused.row().kind, OpKind::Move);
-    let Fused::Move { movement, .. } = fused else {
-        panic!("a move is fused as one");
-    };
-    assert_eq!(
-        movement,
-        Movement {
-            unit: RangeUnit::Document,
-            count: -1
-        }
-    );
+    for (unit, count, by) in [
+        (TextUnit::Document, -1, RangeUnit::Document),
+        (TextUnit::Paragraph, 3, RangeUnit::Paragraph),
+    ] {
+        let step = moved(unit, count);
+        let fused = fusable(&step).expect("a move is fused");
+        assert_eq!(fused.row().kind, OpKind::Move);
+        let Fused::Move { movement, .. } = fused else {
+            panic!("a move is fused as one");
+        };
+        assert_eq!(movement, Movement { unit: by, count });
+    }
     assert!(fusable(&moved(TextUnit::Sentence, 1)).is_none());
 }
 
