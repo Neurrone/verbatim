@@ -48,7 +48,7 @@ Where the edge lies (Claude, 2026-12-31):
 | Writes no line | Why | Who writes it |
 |---|---|---|
 | The keyboard hook's thread | A key waits for it | Core's thread: the `key` line, and the hook's start and stop |
-| The audio thread, for each pass | It has a deadline | The `pass` line, through its ring, with what the stream's clock answered and the white noise written, those of a pass with no line in the next one's, and those after the last in a `device` line as Core ends or a recording stops; opening, starting, stopping and closing a stream are calls of their own |
+| The audio thread, for each pass | It has a deadline | The `pass` line, through its ring, with what the stream's clock answered and the white noise written, those of a pass with no line in the next one's, and those after the last in a `device` line as Core ends or a recording stops; opening, starting, stopping and closing a stream are calls of their own. A sound tied to no utterance, the exit sound among them, has no `pass` line: another thread plays it, on a stream of its own, and writes those calls and a `device` line where the sound began and where it ended |
 | The synthesizers' hosts | They have no recorder, since synthesizers as extensions replace them (Dickson, 2026-12-31) | Core's `speech` lines |
 | A crashing process | The recorder's lock may be held | Its parent: the exit, the snapshot and the dump |
 | A process before its recorder exists | There is nowhere to write | Its `process` line; the guardian's start is in the text log alone |
@@ -69,6 +69,7 @@ These ways stay open:
 - **`recorder::install_off`**, in a process that has installed no recorder: it is how a process that does not record starts, and one that has its recorder is given that one back.
 - **What the GUI does inside wxWidgets' handling of a message**, where no call but `run_event_loop` is open: a slider's `NotifyWinEvent`, which tells of its new value and asks nothing; the hidden frame closed by another program; the tray icon added again as Explorer restarts, which wxWidgets does itself; and an event loop ended by a `WM_QUIT` from outside, which the end of `run_event_loop` shows.
 - **What Core never closes**: a Core that quits ends its process with its audio streams open and Windows' notices of its devices asked for, so no `device close` stands at the end of its log, because no such call is made. The process's exit is the end of them.
+- **A fault that a test asks Core for**, the call `shell fault`: one that crashes Core or parks its thread has a start and no end, because the call never returns.
 - **A synthesizer's host**: that OneCore refused a rate, a pitch, a volume or its ending silence, or that a voice was left out since its files are missing, is in the host's text log alone, because a host has no recorder.
 - **A new public function that calls Windows and asks for no recorder**, and what wxWidgets does inside a call: the compiler sees neither.
 

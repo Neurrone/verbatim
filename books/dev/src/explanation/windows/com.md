@@ -74,6 +74,13 @@ STA thread, which waits for its next job and for messages at once
 ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "Who holds
 what").
 
+Another such window is UI Automation's own. A client's first focus handler
+starts a thread of `uiautomationcore.dll` that takes WinEvents
+(`WinEventManager::ThreadProc`, seen in the stack of the window's making on
+Windows build 26300). It is an STA thread, whose one window stays after the
+handler is removed. So the listener, which holds the focus handler, has one
+window more than it has workers.
+
 The apartment decision is per thread, sticky until `CoUninitialize`, and
 wrong choices fail late and weirdly (marshaling errors, missing events,
 deadlocks) rather than at the call site. When a pointer crosses an apartment
