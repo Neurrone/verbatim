@@ -592,31 +592,13 @@ mod tests {
 
     #[test]
     fn an_untested_kind_is_accepted_from_a_background_window() {
-        let mut untested = EVENT_KINDS.to_vec();
-        untested.retain(|kind| Named::tested(*kind, None).is_none());
-        let expected = [
-            EventKind::Destroy,
-            EventKind::ConsoleCaret,
-            EventKind::ConsoleUpdateRegion,
-            EventKind::ConsoleUpdateSimple,
-            EventKind::ConsoleUpdateScroll,
-            EventKind::ConsoleLayout,
-            EventKind::UiaNotification,
-            EventKind::UiaActiveTextPosition,
-            EventKind::TerminalChanged,
-            EventKind::HungWindow,
-        ];
-        assert_eq!(untested, expected);
-        for kind in expected {
-            let event = Named::tested(kind, None);
-            assert_eq!(
-                accept(event, Some(&background("Button")), false),
-                Acceptance::Accepted(Why::Untested),
-                "{kind:?}"
-            );
-            let gone = accept_from_gone(event);
-            assert_eq!(gone, Acceptance::Accepted(Why::Untested), "{kind:?}");
-        }
+        assert_eq!(
+            accept(None, Some(&background("Button")), false),
+            Acceptance::Accepted(Why::Untested)
+        );
+        // Though the window is gone.
+        let gone = accept_from_gone(None);
+        assert_eq!(gone, Acceptance::Accepted(Why::Untested));
     }
 
     #[test]

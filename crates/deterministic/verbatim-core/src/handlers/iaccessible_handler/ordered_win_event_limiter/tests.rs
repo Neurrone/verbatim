@@ -13,13 +13,16 @@ use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{EventThread, Time, WinEvent, WinEventTell, fixtures};
 
-use super::{Heard, Limiter, MAX_FOCUS_ITEMS, MAX_PER_THREAD};
+use super::{Heard, Limiter};
 use crate::machinery::rules::Generations;
 
+/// The thread of an event that names none of its own.
+const THREAD: EventThread = EventThread::of(41);
+
 /// The event of `kind` on window `window`'s object `object`, child `child`,
-/// on thread 41, heard on trace `trace`.
+/// on [`THREAD`], heard on trace `trace`.
 fn heard(kind: EventKind, place: (u64, i32, i32), trace: u64) -> Heard {
-    heard_on(EventThread::of(41), kind, place, trace)
+    heard_on(THREAD, kind, place, trace)
 }
 
 /// The event of `kind` on window `window`'s object `object`, child `child`,
@@ -42,6 +45,20 @@ fn heard_on(
     };
     let rules = Generations::first(BTreeMap::new());
     Heard::new(tell, Arc::clone(rules.newest()), cause(trace))
+}
+
+/// Adds an event of `kind` on `thread` for each of `children` of window 9's client
+/// object, in their order, heard on the trace of the child's number.
+fn flood(
+    limiter: &mut Limiter,
+    thread: EventThread,
+    kind: EventKind,
+    children: std::ops::RangeInclusive<i32>,
+) {
+    for child in children {
+        let trace = u64::try_from(child).expect("small");
+        limiter.add(heard_on(thread, kind, (9, objid::CLIENT, child), trace));
+    }
 }
 
 /// Trace `trace`'s cause.
@@ -116,13 +133,7 @@ fn the_menu_slot_keeps_the_newest_menu_event_of_any_window() {
     limiter.add(heard(EventKind::MenuStart, CLIENT, 1));
     let added = limiter.add(heard(EventKind::PopupStart, (10, objid::CLIENT, 0), 2));
     assert_eq!(added.replaced, [cause(1)]);
-    for trace in 3..20 {
-        limiter.add(heard(
-            EventKind::NameChange,
-            (9, objid::CLIENT, i32::try_from(trace).expect("small")),
-            trace,
-        ));
-    }
+    flood(&mut limiter, THREAD, EventKind::NameChange, 3..=19);
     let flushed = limiter.flush(None);
     assert!(flushed.events.iter().any(|heard| heard.cause == cause(2)));
 }
@@ -153,15 +164,8 @@ fn a_focus_on_a_menu_bar_is_refused() {
 #[test]
 fn the_newest_four_focus_events_are_kept() {
     let mut limiter = Limiter::default();
-    for child in 1..=6 {
-        limiter.add(heard(
-            EventKind::MsaaFocus,
-            (9, objid::CLIENT, child),
-            u64::try_from(child).expect("small"),
-        ));
-    }
+    flood(&mut limiter, THREAD, EventKind::MsaaFocus, 1..=6);
     let flushed = limiter.flush(None);
-    assert_eq!(MAX_FOCUS_ITEMS, 4);
     assert_eq!(
         traces(&flushed.events),
         [cause(3), cause(4), cause(5), cause(6)]
@@ -173,20 +177,9 @@ fn the_newest_four_focus_events_are_kept() {
 /// focus's object, whose events always are (99 to 116).
 #[test]
 fn the_newest_ten_generic_events_of_a_thread_are_kept_but_for_the_focuss() {
-    let names = |limiter: &mut Limiter| {
-        for child in 1..=12 {
-            let trace = u64::try_from(child).expect("small");
-            limiter.add(heard(
-                EventKind::NameChange,
-                (9, objid::CLIENT, child),
-                trace,
-            ));
-        }
-    };
     let mut limiter = Limiter::default();
-    names(&mut limiter);
+    flood(&mut limiter, THREAD, EventKind::NameChange, 1..=12);
     let flushed = limiter.flush(None);
-    assert_eq!(MAX_PER_THREAD, 10);
     assert_eq!(
         traces(&flushed.events),
         (3..=12).map(cause).collect::<Vec<_>>()
@@ -194,7 +187,7 @@ fn the_newest_ten_generic_events_of_a_thread_are_kept_but_for_the_focuss() {
     assert_eq!(flushed.capped, [cause(2), cause(1)]);
     // The focus is child 1: its event is kept, past the cap.
     let mut limiter = Limiter::default();
-    names(&mut limiter);
+    flood(&mut limiter, THREAD, EventKind::NameChange, 1..=12);
     let flushed = limiter.flush(Some(
         MsaaIds {
             window: verbatim_model::WindowHandle::of::<9>(),
@@ -214,14 +207,7 @@ fn focus_and_menu_events_do_not_count_against_the_cap() {
     let mut limiter = Limiter::default();
     limiter.add(heard(EventKind::MsaaFocus, (9, objid::CLIENT, 20), 20));
     limiter.add(heard(EventKind::MenuStart, (9, objid::CLIENT, 21), 21));
-    for child in 1..=10 {
-        let trace = u64::try_from(child).expect("small");
-        limiter.add(heard(
-            EventKind::NameChange,
-            (9, objid::CLIENT, child),
-            trace,
-        ));
-    }
+    flood(&mut limiter, THREAD, EventKind::NameChange, 1..=10);
     let flushed = limiter.flush(None);
     assert_eq!(flushed.events.len(), 12);
     assert_eq!(flushed.capped, Vec::<Cause>::new());
@@ -232,24 +218,13 @@ fn focus_and_menu_events_do_not_count_against_the_cap() {
 #[test]
 fn events_of_no_reported_thread_are_capped_as_their_own_thread() {
     let mut limiter = Limiter::default();
-    for child in 1..=12 {
-        let trace = u64::try_from(child).expect("small");
-        let place = (9, objid::CLIENT, child);
-        limiter.add(heard_on(
-            EventThread::NotReported,
-            EventKind::NameChange,
-            place,
-            trace,
-        ));
-    }
-    for child in 13..=22 {
-        let trace = u64::try_from(child).expect("small");
-        limiter.add(heard(
-            EventKind::NameChange,
-            (9, objid::CLIENT, child),
-            trace,
-        ));
-    }
+    flood(
+        &mut limiter,
+        EventThread::NotReported,
+        EventKind::NameChange,
+        1..=12,
+    );
+    flood(&mut limiter, THREAD, EventKind::NameChange, 13..=22);
     let flushed = limiter.flush(None);
     assert_eq!(flushed.events.len(), 20);
     assert_eq!(flushed.capped, [cause(2), cause(1)]);
@@ -262,14 +237,7 @@ fn events_of_no_reported_thread_are_capped_as_their_own_thread() {
 fn a_foreground_is_capped_only_when_both_copies_are() {
     let mut limiter = Limiter::default();
     limiter.add(heard(EventKind::Foreground, CLIENT, 1));
-    for child in 1..=4 {
-        let trace = u64::try_from(child).expect("small").saturating_add(1);
-        limiter.add(heard(
-            EventKind::MsaaFocus,
-            (9, objid::CLIENT, child),
-            trace,
-        ));
-    }
+    flood(&mut limiter, THREAD, EventKind::MsaaFocus, 2..=5);
     let flushed = limiter.flush(None);
     assert_eq!(
         traces(&flushed.events),
@@ -279,22 +247,8 @@ fn a_foreground_is_capped_only_when_both_copies_are() {
     // Ten newer generic events of its thread cap its generic copy too.
     let mut limiter = Limiter::default();
     limiter.add(heard(EventKind::Foreground, CLIENT, 1));
-    for child in 1..=4 {
-        let trace = u64::try_from(child).expect("small").saturating_add(1);
-        limiter.add(heard(
-            EventKind::MsaaFocus,
-            (9, objid::CLIENT, child),
-            trace,
-        ));
-    }
-    for child in 1..=10 {
-        let trace = u64::try_from(child).expect("small").saturating_add(5);
-        limiter.add(heard(
-            EventKind::NameChange,
-            (9, objid::CLIENT, child),
-            trace,
-        ));
-    }
+    flood(&mut limiter, THREAD, EventKind::MsaaFocus, 2..=5);
+    flood(&mut limiter, THREAD, EventKind::NameChange, 6..=15);
     let flushed = limiter.flush(None);
     assert_eq!(flushed.events.len(), 14);
     assert_eq!(flushed.capped, [cause(1)]);

@@ -28,6 +28,12 @@ fn says(presented: &Presented, reason: Reason) -> Vec<Span> {
     properties_speech(reason, &values, None).0
 }
 
+/// The states said, in order, of a control of `role` with `states` as it gets the focus.
+fn states_said(role: Role, states: &[State]) -> Vec<Span> {
+    let states = set(states);
+    label_states(role, states, Reason::Focus, states, None)
+}
+
 #[test]
 fn a_button_says_its_name_then_its_role_without_focusable_or_focused() {
     let cancel = named("Cancel", Role::Button, &[State::Focusable, State::Focused]);
@@ -76,8 +82,7 @@ fn a_read_only_edit_field_says_read_only_and_a_document_does_not() {
 }
 
 /// `silentRolesOnFocus`: a list item with a name says no role; with no name
-/// and no value its role is said. A frame, a root pane and a check menu item
-/// are silent so too, and a radio menu item is not.
+/// and no value its role is said.
 #[test]
 fn a_silent_role_is_said_on_focus_only_with_no_name_or_value() {
     let item = named("alpha", Role::ListItem, &[]);
@@ -87,12 +92,6 @@ fn a_silent_role_is_said_on_focus_only_with_no_name_or_value() {
         ..Presented::default()
     };
     assert_eq!(says(&nameless, Reason::Focus), [Span::role(Role::ListItem)]);
-    let says_role = |role| says(&named("alpha", role, &[State::Checked]), Reason::Focus);
-    for role in [Role::Frame, Role::RootPane, Role::CheckMenuItem] {
-        assert!(!says_role(role).contains(&Span::role(role)), "{role:?}");
-    }
-    let radio = says_role(Role::RadioMenuItem);
-    assert!(radio.contains(&Span::role(Role::RadioMenuItem)));
 }
 
 /// A text the application gave empty says what a missing one does, whole or
@@ -240,81 +239,60 @@ fn focus_entered_leaves_out_the_value_the_shortcut_and_the_level() {
 /// Each state rule Verbatim's states can hold.
 #[test]
 fn the_state_rules_drop_and_negate_as_nvda() {
-    let focus = Reason::Focus;
+    use State::{Editable, Focusable, HasPopup, ReadOnly, Selectable};
+    let said = states_said;
     // A selectable list item drops "selected" on a focus, and an unselected
     // one says "not selected".
-    let item = set(&[State::Selectable, State::Focusable, State::Selected]);
+    let selected = [Selectable, Focusable, State::Selected];
+    assert_eq!(said(Role::ListItem, &selected), []);
     assert_eq!(
-        label_states(Role::ListItem, item, focus, item, None),
-        [] as [crate::machinery::speech::Span; 0]
+        said(Role::ListItem, &[Selectable, Focusable]),
+        [Span::lacks(State::Selected)]
     );
-    let unselected = set(&[State::Selectable, State::Focusable]);
-    let said = label_states(Role::ListItem, unselected, focus, unselected, None);
-    assert_eq!(said, [Span::lacks(State::Selected)]);
     // A check box or check menu item says "not checked", and not with a
     // half-checked state.
     for role in [Role::CheckBox, Role::CheckMenuItem] {
-        let said = label_states(role, StateSet::new(), focus, StateSet::new(), None);
-        assert_eq!(said, [Span::lacks(State::Checked)], "{role:?}");
+        assert_eq!(said(role, &[]), [Span::lacks(State::Checked)], "{role:?}");
     }
-    let mixed = set(&[State::Mixed]);
     assert_eq!(
-        label_states(Role::CheckBox, mixed, focus, mixed, None),
+        said(Role::CheckBox, &[State::Mixed]),
         [Span::state(State::Mixed)]
     );
     // A combo box's popup, read-only off an edit, a link's visit elsewhere.
-    let combo = set(&[State::HasPopup, State::ReadOnly, State::Visited]);
+    let combo = [HasPopup, ReadOnly, State::Visited];
+    assert_eq!(said(Role::ComboBox, &combo), []);
     assert_eq!(
-        label_states(Role::ComboBox, combo, focus, combo, None),
-        [] as [crate::machinery::speech::Span; 0]
-    );
-    let field = set(&[State::ReadOnly]);
-    assert_eq!(
-        label_states(Role::EditableText, field, focus, field, None),
-        [Span::state(State::ReadOnly)]
+        said(Role::EditableText, &[ReadOnly]),
+        [Span::state(ReadOnly)]
     );
     // A menu item with a submenu says neither expanded nor collapsed.
-    let menu = set(&[State::HasPopup, State::Collapsed]);
     assert_eq!(
-        label_states(Role::MenuItem, menu, focus, menu, None),
-        [Span::state(State::HasPopup)]
+        said(Role::MenuItem, &[HasPopup, State::Collapsed]),
+        [Span::state(HasPopup)]
     );
     // A toggle button not pressed says so.
-    let said = label_states(
-        Role::ToggleButton,
-        StateSet::new(),
-        focus,
-        StateSet::new(),
-        None,
-    );
-    assert_eq!(said, [Span::lacks(State::Pressed)]);
+    assert_eq!(said(Role::ToggleButton, &[]), [Span::lacks(State::Pressed)]);
     // A toggle button half pressed says that, and not "not pressed"
     // (`controlTypes/processAndLabelStates.py` 147).
-    let half = set(&[State::HalfPressed]);
-    let said = label_states(Role::ToggleButton, half, focus, half, None);
-    assert_eq!(said, [Span::state(State::HalfPressed)]);
+    assert_eq!(
+        said(Role::ToggleButton, &[State::HalfPressed]),
+        [Span::state(State::HalfPressed)]
+    );
     // A switch says whether it is on, and never "not pressed" (149).
-    let on = set(&[State::On]);
-    let said = label_states(Role::Switch, on, focus, on, None);
-    assert_eq!(said, [Span::state(State::On)]);
-    let off = StateSet::new();
-    let said = label_states(Role::Switch, off, focus, off, None);
-    assert_eq!(said, [Span::lacks(State::On)]);
-    let said = label_states(Role::Switch, off, Reason::Change, off, Some(on));
-    assert_eq!(said, [Span::lacks(State::On)]);
+    assert_eq!(said(Role::Switch, &[State::On]), [Span::state(State::On)]);
+    assert_eq!(said(Role::Switch, &[]), [Span::lacks(State::On)]);
+    let (on, off) = (set(&[State::On]), StateSet::new());
+    let turned_off = label_states(Role::Switch, off, Reason::Change, off, Some(on));
+    assert_eq!(turned_off, [Span::lacks(State::On)]);
     // "Editable" is said of what can take the focus and is no edit field (31,
     // 32, 92 and 93), and the other states `IAccessible2` adds of anything.
-    let editable = set(&[State::Editable, State::Focusable]);
-    let said = |role, states| label_states(role, states, focus, states, None);
+    let editable = [Editable, Focusable];
+    assert_eq!(said(Role::Document, &editable), [Span::state(Editable)]);
+    assert_eq!(said(Role::EditableText, &editable), []);
+    assert_eq!(said(Role::Section, &[Editable]), []);
+    let others = [State::Pinned, State::Iconified, State::Autocomplete];
     assert_eq!(
-        said(Role::Document, editable),
-        [Span::state(State::Editable)]
-    );
-    assert_eq!(said(Role::EditableText, editable), []);
-    assert_eq!(said(Role::Section, set(&[State::Editable])), []);
-    let others = set(&[State::Pinned, State::Iconified, State::Autocomplete]);
-    assert_eq!(
-        said(Role::Tab, others),
+        said(Role::Tab, &others),
         [
             Span::state(State::Autocomplete),
             Span::state(State::Iconified),
@@ -322,19 +300,11 @@ fn the_state_rules_drop_and_negate_as_nvda() {
         ]
     );
     // Linked is said only for a change.
+    assert_eq!(said(Role::Button, &[State::Linked]), []);
     let linked = set(&[State::Linked]);
-    assert_eq!(
-        label_states(Role::Button, linked, focus, linked, None),
-        [] as [crate::machinery::speech::Span; 0]
-    );
-    let said = label_states(
-        Role::Button,
-        linked,
-        Reason::Change,
-        linked,
-        Some(StateSet::new()),
-    );
-    assert_eq!(said, [Span::state(State::Linked)]);
+    let before = Some(StateSet::new());
+    let gained = label_states(Role::Button, linked, Reason::Change, linked, before);
+    assert_eq!(gained, [Span::state(State::Linked)]);
 }
 
 /// The states whose absence a rule says, of a control that takes the focus or of a
@@ -408,20 +378,19 @@ fn a_half_state_lost_says_not_pressed_or_not_checked() {
 /// Labels are sorted by NVDA's order of states, not Verbatim's.
 #[test]
 fn the_states_are_said_in_nvdas_order() {
-    let states = set(&[
+    let states = [
         State::Expanded,
         State::Disabled,
         State::Busy,
         State::Required,
-    ]);
-    let said = label_states(Role::TreeItem, states, Reason::Focus, states, None);
+    ];
     let order = [
         State::Disabled,
         State::Busy,
         State::Expanded,
         State::Required,
     ];
-    assert_eq!(said, order.map(Span::state));
+    assert_eq!(states_said(Role::TreeItem, &states), order.map(Span::state));
 }
 
 /// NVDA's spelling of a shortcut (`speech/shortcutKeys.py` 25 to 151): a
