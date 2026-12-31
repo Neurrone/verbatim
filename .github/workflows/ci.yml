@@ -768,7 +768,7 @@ jobs:
               core.setFailed(`no artifact for: ${failed.join(', ')}`);
             }
 
-  # The scenarios that open an application Windows does not have, today VLC
+  # The scenarios that open an application, today VLC or Edge
   # (books/dev/src/how-to/e2e.md): apart from the e2e job, which waits for
   # nothing here and whose build this runs, so it starts once that job has
   # ended, passed or failed. A run started by hand has no such job: the e2e
@@ -806,6 +806,10 @@ jobs:
         with:
           path: target/e2e-stage/vlc-*
           key: ${{ steps.vlc-cache.outputs.cache-primary-key }}
+      - name: Find Edge, or install it
+        timeout-minutes: 7
+        shell: pwsh
+        run: ./.github/scripts/ensure-edge.ps1
       - uses: ./.github/actions/quiet-runner
       - name: Run the applications' scenarios against a local agent
         timeout-minutes: 8

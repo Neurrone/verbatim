@@ -1,0 +1,27 @@
+# Edge's address bar: the page's address is selected as it gets the focus, two
+# letters take its place, Backspace erases the second, which is typed again, the
+# caret moves back over them, one is selected, and Escape closes the list, which
+# holds the search for the letters alone since the profile's suggestions are off.
+# As Backspace shortens the text, Edge refuses to compare the selection held with
+# the one now.
+fixture web-page browser=edge page=words-and-links.html focus=Measured lines
+
+body
+press alt+d
+  until focus Address and search bar
+type z
+  until caret 1
+type q
+  until caret 2
+press backspace
+  until caret 1
+type q
+  until caret 2
+press leftarrow
+  until caret 1
+press home
+  until caret 0
+press shift+rightarrow
+  until caret 0
+press escape
+  until handled

@@ -108,3 +108,14 @@ NVDA reads the focus's states by the role it already holds, so a control whose c
 Seen in no application; found by reading the code.
 
 **Approved** (Dickson, 2026-12-26).
+
+### The address bar in Edge
+
+Both readers read it through UI Automation. What each says of it (`address_bar`), with the profile's suggestions off, so that the list which Edge opens under the bar holds the search for what was typed and nothing else:
+
+- Alt+D. NVDA: the window's title with "region", "App bar navigation landmark", then "Address and search bar search landmark collapsed" with the placeholder, the shortcut and the selected address, since an element of Edge's that is a landmark says so in place of its role (`NVDAObjects/UIA/web.py` 420, `NVDAObjects/__init__.py` 502). Verbatim: "App bar tool bar", then "Address and search bar edit collapsed" with the same rest.
+- "z" typed over the address, as the list opens. NVDA: "z", "z unselected" and "expanded" are cut off by the list's selected row, "z, Bing search 1 of 1" (`event_selection`, `NVDAObjects/__init__.py` 1314), with the sound of suggestions opening. Verbatim: "z unselected" and "expanded" to their end, with neither the row, the sound nor the letter ([input](input.md), "Typed-character echo").
+- Backspace over the "q" typed next. NVDA: "q". Verbatim: nothing. Edge then refuses to compare the selection held with the one now: NVDA logs an error, whose sound a test version of NVDA plays, and Verbatim takes the two for no selection of one text, which is silent.
+- Escape. NVDA: the sound of suggestions closing, then "collapsed" (`InputFieldWithSuggestions`, `NVDAObjects/behaviors.py` 205). Verbatim: "collapsed".
+
+**Pending** (Claude, 2027-01-01): temporary, until `ChromiumUIA` ([browse mode](../roadmap/browse.md)), `NVDAObject.event_selection` and `InputFieldWithSuggestions` ([the focus phase](../roadmap/focus.md)) and `EditableText.caret_backspaceCharacter` ([text](../roadmap/text.md)) are built.

@@ -42,6 +42,8 @@ Every run writes its settings file afresh as it starts.
 
 No run of the whole suite has such a scenario, and `cargo xtask e2e-group` names each that it leaves out. Run it by its name here; on GitHub the `applications` job runs each that is not local-only. Where VLC cannot be downloaded, the run fails and says that the scenario did not run.
 
+`fixture web-page browser=edge page=<file> focus=<name>` opens the page in the machine's own Edge, whatever its version, and is left out of the whole suite in the same way. It has a profile of the run's own, which reaches no network and whose address bar suggests nothing, so your Edge and its settings are never touched; the list under the bar still opens, with the search for what was typed. A page's address holds the folder of the machine, which the speech files write as `{stage}`.
+
 ### Sending keys to a window that no fixture opened
 
 A step's keys go only to a fixture's window, its dialogs and the reader's own windows. `await-front <program>.exe <title>` adds a window that the scenario's keys open, such as Start's search or the list Alt+Tab shows: it waits up to 20 seconds, as other steps do for a window, for one of that program whose title holds the text to be in front, and from then on keys may go to that window until it goes. When another program or title is in front at the end, the run fails and sends nothing more.

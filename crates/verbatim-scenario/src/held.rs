@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 use verbatim_model::UtteranceEnding;
 
 use crate::scenario::{Action, Evidence, Fault, Scenario, Step};
-use crate::speech::{Both, Expected, Line, Steps, listed, without_token};
+use crate::speech::{Both, Expected, Line, Steps, listed, without_stage, without_token};
 
 /// What a run was recorded at, whose announcement each of its Cores said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,11 +69,12 @@ pub enum Said {
 }
 
 /// `said`, a reader's words, as the speech files hold them: with `{run}` in
-/// place of the run's `token`, and with no white space around it, which is not
+/// place of the run's `token`, `{stage}` in place of the machine's folder in the
+/// address of a file of the harness's, and with no white space around it, which is not
 /// heard (NVDA removes it, `speech/speech.py`, `processText`).
 #[must_use]
 pub fn spoken(said: &str, token: &str) -> String {
-    without_token(said.trim(), token)
+    without_token(&without_stage(said.trim()), token)
 }
 
 /// A run's speech held to its scenario's snapshot, step by step in order.

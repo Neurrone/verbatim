@@ -37,6 +37,9 @@ fn the_suite_has_no_local_only_scenario_and_none_of_an_application() {
         "local-only a reason\nfixture text-box text=a.txt"
     ));
     assert!(!in_suite("fixture application vlc playlist=a.wav"));
+    assert!(!in_suite(
+        "fixture web-page browser=edge page=a.html focus=a"
+    ));
 }
 
 #[test]

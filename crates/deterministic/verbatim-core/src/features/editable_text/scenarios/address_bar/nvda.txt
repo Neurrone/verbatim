@@ -1,0 +1,36 @@
+# NVDA's speech for address_bar.
+
+step 1: press alt+d
+say verbatim-e2e-address_bar-web-page-{run} - Microsoft Edge region
+say App bar navigation landmark
+say Address and search bar search landmark collapsed Search or enter web address Ctrl+ L selected file:///{stage}/verbatim-e2e-web-{run}/page.html
+
+step 2: type z
+cut z
+cut z unselected
+cut expanded
+say z, Bing search 1 of 1
+sound suggestionsOpened
+
+step 3: type q
+say q
+
+step 4: press backspace
+say q
+sound error
+
+step 5: type q
+say q
+
+step 6: press leftarrow
+say q
+
+step 7: press home
+say z
+
+step 8: press shift+rightarrow
+say z selected
+
+step 9: press escape
+sound suggestionsClosed
+say collapsed

@@ -4,7 +4,7 @@
 //! (`xtask/src/plan.rs`), which the job passes as its matrix's size.
 //!
 //! `cargo xtask e2e-group applications` prints those of the `applications` job
-//! instead: the scenarios that open an application Windows does not have.
+//! instead: the scenarios that open an application, a browser included.
 //!
 //! The scenarios of a group are the e2e test binary's own listing (`cargo test -p
 //! verbatim-e2e --test e2e -- --ignored --list`) less those that no
@@ -162,10 +162,11 @@ fn in_suite(name: &str) -> bool {
 }
 
 /// The names of the scenarios that the `applications` job runs: those that open
-/// an application, less the local-only.
+/// an application, less the local-only
+/// ([`Scenario::in_applications`](verbatim_scenario::scenario::Scenario::in_applications)).
 fn of_applications() -> impl Iterator<Item = &'static str> {
     registry::every()
-        .filter(|def| def.local_only.is_none() && def.found.scenario.application().is_some())
+        .filter(|def| def.found.scenario.in_applications())
         .map(|def| def.name)
 }
 

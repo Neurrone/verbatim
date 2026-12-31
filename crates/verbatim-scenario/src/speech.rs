@@ -250,6 +250,26 @@ pub fn without_token(said: &str, token: &str) -> String {
     out
 }
 
+/// `said` with [`crate::scenario::STAGE`] in the address of each file of the
+/// harness's, in place of the folder its own folders are in, which is another on
+/// each machine.
+#[must_use]
+pub fn without_stage(said: &str) -> String {
+    const FILE: &str = "file:///";
+    let folder = format!("/{}", crate::scenario::MARKER);
+    let mut addresses = said.split(FILE);
+    let mut out = addresses.next().unwrap_or_default().to_owned();
+    for address in addresses {
+        out.push_str(FILE);
+        if let Some((_, own)) = address.split_once(&folder) {
+            let _ = write!(out, "{}{folder}{own}", crate::scenario::STAGE);
+        } else {
+            out.push_str(address);
+        }
+    }
+    out
+}
+
 /// What follows `token` at the start of `said`, with white space allowed
 /// between its characters, or `None` where it does not start there.
 fn after_token<'a>(said: &'a [char], token: &str) -> Option<&'a [char]> {
@@ -343,6 +363,16 @@ nothing
         ] {
             assert_eq!(parse_nvda(text), Err(error.to_owned()), "{text}");
         }
+    }
+
+    #[test]
+    fn a_harness_files_address_is_the_same_on_every_machine() {
+        let here = "selected file:///F:/a b/e2e-stage/verbatim-e2e-web-x/page.html";
+        let there = "selected file:///D:/a/verbatim/verbatim-e2e-web-x/page.html";
+        let said = "selected file:///{stage}/verbatim-e2e-web-x/page.html";
+        assert_eq!([here, there].map(without_stage), [said, said]);
+        let other = "file:///C:/notes.txt and verbatim-e2e-web-x";
+        assert_eq!(without_stage(other), other);
     }
 
     #[test]

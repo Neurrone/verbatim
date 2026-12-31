@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// its window can be told from the user's own windows of the same
 /// application and found by title (a Notepad harness tab closed as a tab),
 /// as NVDA's system tests name their Notepad documents.
-pub const DOCUMENT_MARKER: &str = "verbatim-e2e-";
+pub const DOCUMENT_MARKER: &str = verbatim_scenario::scenario::MARKER;
 
 /// The text naming a harness document, folder, or window `name` in this
 /// run: the shared [`DOCUMENT_MARKER`], `name`, and a token unique to this

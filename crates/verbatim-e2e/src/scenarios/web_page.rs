@@ -14,6 +14,11 @@ const EDGE: &str = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.ex
 /// because Edge nests a profile's files deep, and a path has 260 characters.
 const FOLDER: &str = "web";
 
+/// The profile's settings before its first start: the address bar suggests
+/// nothing, neither from a search engine nor from what Edge finds on the
+/// machine, which would be the names of its user's own files.
+const SETTINGS: &str = r#"{"search":{"suggest_enabled":false},"localsuggest":{"enabled":false}}"#;
+
 /// Opens `page`, a page's HTML, in Edge and brings its window forward, titled
 /// with [`harness_marker`] of `name`, once the page has loaded ([`marked`]).
 /// The window closes at cleanup, its Edge exits then, and the folder with the
@@ -30,6 +35,8 @@ pub(crate) fn open(scenario: &mut ScenarioRun, name: &str, page: &str) -> io::Re
     // not hold the marker.
     let file = format!(r"{folder}\page.html");
     scenario.write_agent_file(&file, marked(page, &title).as_bytes())?;
+    let settings = format!(r"{folder}\profile\Default\Preferences");
+    scenario.write_agent_file(&settings, SETTINGS.as_bytes())?;
     let launch = Launch {
         // Opened minimized and then brought forward, Edge 159 left the focus
         // on its window, and nothing in the page had it.
