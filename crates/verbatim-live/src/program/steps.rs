@@ -11,6 +11,7 @@ use verbatim_windows_calls::api::program::{
     TextAnswer, VisibleAnswer,
 };
 use verbatim_windows_calls::api::uia::Endpoint;
+use verbatim_windows_calls::failure::FailureCode;
 
 use super::emit::{
     Cx, Flag, Number, Range, Step, Text, at, at_spot, before, between_ends, edge, most, moved,
@@ -37,8 +38,9 @@ pub enum Gathered {
     Visible(VisibleRegisters),
     /// A `Move`'s.
     Move(MoveRegisters),
-    /// A `ComparePoints`'s: how the first point's start compares.
-    ComparePoints(Number),
+    /// A `ComparePoints`'s: how the first point's start compares, and the code of
+    /// a comparison that failed, zero for none.
+    ComparePoints(Number, Number),
     /// A `CompareSelection`'s.
     CompareSelection(SelectionRegisters),
     /// A `Fields`'s.
@@ -140,6 +142,9 @@ pub struct MoveRegisters {
 /// describes them.
 #[derive(Clone, Debug)]
 pub struct SelectionRegisters {
+    /// The code that the comparison of the starts or of the ends failed with, zero
+    /// for none: the rest are read only when it is.
+    pub failed: Number,
     pub start: Number,
     pub end: Number,
     pub new_length: Number,
@@ -164,7 +169,7 @@ impl Gathered {
             | Self::Select
             | Self::Visible(_)
             | Self::Move(_)
-            | Self::ComparePoints(_)
+            | Self::ComparePoints(..)
             | Self::CompareSelection(_)
             | Self::Fields(_)
             | Self::ReadOnly(_)
@@ -205,7 +210,7 @@ impl Gathered {
             },
             Self::ReadRange(_)
             | Self::Select
-            | Self::ComparePoints(_)
+            | Self::ComparePoints(..)
             | Self::CompareSelection(_)
             | Self::Fields(_)
             | Self::ReadOnly(_)
@@ -291,8 +296,15 @@ pub(super) fn emit(
         Shape::ComparePoints { point: one, than } => {
             let one = point(b, one);
             let than = point(b, than);
-            let order = order(b, cx, one, than);
-            Gathered::ComparePoints(b.add_to_results(order))
+            let [compared, failed] = [(); 2].map(|()| b.new_int(0));
+            b.try_catch(
+                |b| {
+                    let order = order(b, cx, one, than);
+                    b.set(compared, order);
+                },
+                |b, status| b.set(failed, status),
+            );
+            Gathered::ComparePoints(b.add_to_results(compared), b.add_to_results(failed))
         }
         Shape::CompareSelection {
             before,
@@ -304,6 +316,13 @@ pub(super) fn emit(
             Gathered::CompareSelection(compare_selection(b, cx, (new, old), whole))
         }
     }
+}
+
+/// Two places that the provider did not compare, from the code it `failed` with;
+/// none where it compared them.
+fn uncompared<R, E>(outcome: &Outcome, failed: Number) -> Option<StepRead<R, E>> {
+    let code = got(outcome, failed).map(|code| FailureCode::try_from(code).ok());
+    code.transpose().map(StepRead::Uncompared)
 }
 
 /// Each register of one step's program, read raw.
@@ -377,8 +396,10 @@ pub(super) fn read(
             moved: got(outcome, *moved),
             before: texts(outcome, *before),
         }),
-        Gathered::ComparePoints(order) => StepRead::ComparePoints(got(outcome, *order)),
+        Gathered::ComparePoints(order, failed) => uncompared(outcome, *failed)
+            .unwrap_or_else(|| StepRead::ComparePoints(got(outcome, *order))),
         Gathered::CompareSelection(SelectionRegisters {
+            failed,
             start,
             end,
             new_length,
@@ -390,18 +411,20 @@ pub(super) fn read(
             start_part,
             end_part,
             whole,
-        }) => StepRead::CompareSelection(SelectionAnswer {
-            start: got(outcome, *start),
-            end: got(outcome, *end),
-            new_length: got(outcome, *new_length),
-            old_length: got(outcome, *old_length),
-            start_to_end: got(outcome, *start_to_end),
-            end_to_start: got(outcome, *end_to_start),
-            new: text(outcome, *new),
-            old: text(outcome, *old),
-            start_part: text(outcome, *start_part),
-            end_part: text(outcome, *end_part),
-            whole: *whole,
+        }) => uncompared(outcome, *failed).unwrap_or_else(|| {
+            StepRead::CompareSelection(SelectionAnswer {
+                start: got(outcome, *start),
+                end: got(outcome, *end),
+                new_length: got(outcome, *new_length),
+                old_length: got(outcome, *old_length),
+                start_to_end: got(outcome, *start_to_end),
+                end_to_start: got(outcome, *end_to_start),
+                new: text(outcome, *new),
+                old: text(outcome, *old),
+                start_part: text(outcome, *start_part),
+                end_part: text(outcome, *end_part),
+                whole: *whole,
+            })
         }),
         Gathered::Fields(registers) => StepRead::Fields(fields_of(outcome, registers, held)),
         Gathered::ReadOnly(told) => {
@@ -532,15 +555,24 @@ fn visible(b: &mut Builder, cx: Cx) -> VisibleRegisters {
 
 /// `Text::difference`: how the selection `new` differs from `old`, with the
 /// text of each part of them that changed, chosen as
-/// [`parts`](verbatim_reader_rules::selection::parts) chooses them.
+/// [`parts`](verbatim_reader_rules::selection::parts) chooses them. A failure to
+/// compare the two at all is its answer.
 fn compare_selection(
     b: &mut Builder,
     cx: Cx,
     (new, old): (Range, Range),
     whole: bool,
 ) -> SelectionRegisters {
-    let start = b.text_range_compare_endpoints(new, cx.start, old, cx.start);
-    let end = b.text_range_compare_endpoints(new, cx.end, old, cx.end);
+    let [failed, start, end] = [(); 3].map(|()| b.new_int(0));
+    b.try_catch(
+        |b| {
+            let order = b.text_range_compare_endpoints(new, cx.start, old, cx.start);
+            b.set(start, order);
+            let order = b.text_range_compare_endpoints(new, cx.end, old, cx.end);
+            b.set(end, order);
+        },
+        |b, status| b.set(failed, status),
+    );
     let numbers = [(); 4].map(|()| b.new_int(0));
     let texts = [(); 4].map(|()| b.new_null().assume::<kind::Str>());
     let [new_length, old_length, start_to_end, end_to_start] = numbers;
@@ -632,6 +664,7 @@ fn compare_selection(
         );
     });
     SelectionRegisters {
+        failed: b.add_to_results(failed),
         start: b.add_to_results(start),
         end: b.add_to_results(end),
         new_length: b.add_to_results(new_length),

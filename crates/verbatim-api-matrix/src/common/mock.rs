@@ -82,6 +82,12 @@ impl MockApp {
         Self::start_over(Api::Uia, "text_selection.json")
     }
 
+    /// The same over a text that cannot compare a place in its first word with one
+    /// after it (`fixtures/apart.json`).
+    pub fn start_apart() -> Self {
+        Self::start_over(Api::Uia, "apart.json")
+    }
+
     /// The same over a host whose client area answers MSAA's client role and
     /// has no children (`fixtures/client.json`), as a generic client such as a
     /// hidden frame does.

@@ -28,6 +28,9 @@ use verbatim_protocol::peer::{AppFailure, Failure};
 /// control's, or an element with no text pattern.
 const NO_TEXT: Unanswered = Unanswered::Refused(StepRefusal::NoText);
 
+/// A comparison's places are not of one text.
+pub(super) const OUTSIDE_TEXT: Unanswered = Unanswered::Refused(StepRefusal::OutsideText);
+
 /// A node's UI Automation text. An edit control's is read apart
 /// ([`crate::edit::answers`]).
 pub(crate) fn text_of<'a, P: Apis>(
@@ -86,6 +89,8 @@ pub(super) enum Unassembled {
     /// A text read found no unit, or a read was of another step's kind, a defect
     /// logged where it was found.
     Failed(Failure),
+    /// A comparison's places are not of one text.
+    OutsideText,
 }
 
 impl Unassembled {
@@ -94,6 +99,7 @@ impl Unassembled {
         match self {
             Self::NotThere(missing) => StepOutcome::NotThere(missing),
             Self::Failed(why) => StepOutcome::Failed(why),
+            Self::OutsideText => StepOutcome::Refused(StepRefusal::OutsideText),
         }
     }
 }
@@ -103,6 +109,7 @@ impl From<Unassembled> for Unanswered {
         match unassembled {
             Unassembled::NotThere(missing) => Self::NotThere(missing),
             Unassembled::Failed(why) => Self::Failed(why),
+            Unassembled::OutsideText => OUTSIDE_TEXT,
         }
     }
 }
@@ -376,14 +383,16 @@ impl<P: Apis> Segment<'_, P> {
 /// for places of two texts, and any other failure keeps its name, so that a
 /// call never made, or one that timed out, is no fact about the text.
 fn uncompared(error: CallError) -> Unanswered {
-    match error {
-        CallError::Failed(AppFailure::Code(_)) => Unanswered::Refused(StepRefusal::OutsideText),
-        other @ (CallError::Gone(_)
-        | CallError::Failed(_)
-        | CallError::Refused
-        | CallError::Defect
-        | CallError::Missed(_)) => other.into(),
+    if outside(error) {
+        OUTSIDE_TEXT
+    } else {
+        error.into()
     }
+}
+
+/// Whether a comparison's failure says that its places are not of one text.
+pub(super) const fn outside(error: CallError) -> bool {
+    matches!(error, CallError::Failed(AppFailure::Code(_)))
 }
 
 pub(crate) const fn order_of(order: Ordering) -> Order {

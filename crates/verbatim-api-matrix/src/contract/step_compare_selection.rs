@@ -2,7 +2,7 @@
 
 use verbatim_model::{NewSelection, Order, SelectedText, SelectionChange, SelectionDifference};
 use verbatim_protocol::peer::batch::{
-    Before, CompareSelection, Done, Op, StepOutcome, StepPlace, Subject,
+    Before, Caret, CompareSelection, Done, Op, StepOutcome, StepPlace, StepRefusal, Subject,
 };
 use verbatim_protocol::peer::reference::TextNodeRef;
 
@@ -125,6 +125,7 @@ fn contract() {
     assert_eq!(found, SelectionDifference::Unchanged);
     long_selections();
     two_carets();
+    not_compared();
 }
 
 /// A selection past what is spoken is read whole and counted, and one past
@@ -142,6 +143,36 @@ fn long_selections() {
         assert_eq!(part.text.characters, u32::try_from(length).expect("few"));
         assert_eq!(part.text.text.len(), length.min(4096));
     }
+}
+
+/// A held selection that the provider does not compare with the one now is an
+/// answer of the program, as of the calls. Each caret is asked alone, since its
+/// place in the text is a comparison with the text's start.
+fn not_compared() {
+    let alone = |subject| {
+        Op::from(Caret {
+            subject,
+            char_offset: false,
+        })
+    };
+    let mut app = MockApp::start_apart();
+    app.apply("caret notes 2 2");
+    let outcomes = check_changed(
+        &mut app,
+        |node| vec![alone(node())],
+        &["caret notes 7 7".to_owned()],
+        |node, before| {
+            let held = Before::Baseline(baseline(&before[0]));
+            vec![alone(node()), compare(node(), held, false)]
+        },
+    );
+    assert!(
+        matches!(
+            outcomes.last(),
+            Some(StepOutcome::Refused(StepRefusal::OutsideText))
+        ),
+        "{outcomes:?}"
+    );
 }
 
 /// Two carets read in one program are compared too.

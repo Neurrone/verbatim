@@ -286,6 +286,8 @@ struct RawNode {
     #[serde(default)]
     find_misses_answer_a_range: bool,
     #[serde(default)]
+    no_order_across: Option<usize>,
+    #[serde(default)]
     lines_clamp: bool,
     #[serde(default)]
     cultures: Vec<(usize, usize, i32)>,
@@ -472,6 +474,10 @@ pub(crate) struct FixtureNode {
     /// Whether a `FindText` that finds nothing answers a range rather
     /// than null, as Windows Terminal's does (`crate::uia::text`).
     pub(crate) find_misses_answer_a_range: bool,
+    /// The offset that a comparison of a place before it with one at or after it
+    /// fails across, as Microsoft Edge's does of two places that it cannot order
+    /// (`crate::uia::text`).
+    pub(crate) no_order_across: Option<usize>,
     /// Whether expanding to a line below the last line with text gives
     /// that line instead, as the console host's provider does.
     pub(crate) lines_clamp: bool,
@@ -705,6 +711,7 @@ fn convert(
         empty_text_fails: raw.empty_text_fails,
         find_backward_fails: raw.find_backward_fails,
         find_misses_answer_a_range: raw.find_misses_answer_a_range,
+        no_order_across: raw.no_order_across,
         lines_clamp: raw.lines_clamp,
         cultures: raw.cultures,
         styles: raw.styles,

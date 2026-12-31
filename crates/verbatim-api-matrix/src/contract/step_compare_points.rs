@@ -1,7 +1,7 @@
 //! `step ComparePoints` as a remote program.
 
 use verbatim_protocol::peer::batch::{
-    Caret, ComparePoints, Done, Op, Order, Point, PointOf, StepOutcome, StepPlace,
+    Caret, ComparePoints, Done, Op, Order, Point, PointOf, StepOutcome, StepPlace, StepRefusal,
 };
 
 use super::{check, check_after};
@@ -25,7 +25,8 @@ fn orders(outcomes: &[StepOutcome]) -> Vec<Order> {
 /// do; and one pass of a caret key's wait runs as one program: the caret,
 /// its selection's ends against the selection a caret read held before the
 /// key, each imported, and its line, as the calls read them, within the
-/// instructions its steps declare (the pass's read cost).
+/// instructions its steps declare (the pass's read cost). Two places that the
+/// provider does not compare are an answer of the program, as of the calls.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn contract() {
@@ -67,6 +68,21 @@ fn contract() {
     assert_eq!(
         orders(&outcomes),
         [Order::Same, Order::Same],
+        "{outcomes:?}"
+    );
+    drop(app);
+    let outcomes = check(&MockApp::start_apart(), |node| {
+        vec![Op::from(ComparePoints {
+            subject: node(),
+            point: Point::End,
+            than: Point::Start,
+        })]
+    });
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [StepOutcome::Refused(StepRefusal::OutsideText)]
+        ),
         "{outcomes:?}"
     );
 }

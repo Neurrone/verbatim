@@ -12,7 +12,7 @@ use verbatim_windows_calls::api::program::{
 };
 
 use crate::execute::{CaretRead, FormattedRead, Raw, TextRead};
-use crate::platform::Apis;
+use crate::platform::{Apis, CallError};
 use crate::selection::{Ends, Part, difference};
 use crate::text::{Unit, char_count, reads_ahead};
 use verbatim_windows_calls::api::Missed;
@@ -35,6 +35,9 @@ pub enum Unread {
     NoRuntimeId,
     /// A run had no room for the controls around a text.
     TooDeep,
+    /// Two places could not be compared, for a reason that says nothing of the
+    /// text ([`Raw::OutsideText`]).
+    Uncompared(CallError),
     /// A read the replay's recording does not answer, a miss its source
     /// listed; never live.
     Missed(Missed),
@@ -52,6 +55,7 @@ impl fmt::Display for Unread {
             Self::NoProgress => f.write_str(
                 "a run left nothing to go on from, or the page changed since the run before",
             ),
+            Self::Uncompared(error) => write!(f, "a comparison failed: {error}"),
             Self::Missed(_) => f.write_str("the recording does not answer a read"),
         }
     }

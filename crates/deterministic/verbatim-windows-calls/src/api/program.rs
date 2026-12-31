@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::uia::{TextUnit, UiaObjects};
 use super::{Recorded, Records, Replays, Shape as ApiShape, ShapeIn, Wire, Writes};
 use crate::blob::Hash;
+use crate::failure::FailureCode;
 use crate::object::ObjectId;
 use crate::raw::Raw;
 use crate::utf16::Utf16;
@@ -401,6 +402,9 @@ pub enum StepRead<R, E = R> {
     ComparePoints(Got<i32>),
     /// A `CompareSelection`'s.
     CompareSelection(SelectionAnswer),
+    /// Either comparison's, where the provider did not compare the two places: the
+    /// code it failed with.
+    Uncompared(Got<FailureCode>),
     /// A `Fields`'s.
     Fields(FieldsAnswer<R, E>),
     /// A `ReadOnly`'s.
@@ -647,6 +651,7 @@ impl<'a, F, G> Through<'_, F, G> {
             }),
             StepRead::ComparePoints(order) => StepRead::ComparePoints(*order),
             StepRead::CompareSelection(read) => StepRead::CompareSelection(read.clone()),
+            StepRead::Uncompared(code) => StepRead::Uncompared(*code),
             StepRead::Fields(fields) => StepRead::Fields(self.fields(fields)?),
             StepRead::ReadOnly(told) => StepRead::ReadOnly(*told),
             StepRead::Selected(told) => StepRead::Selected(told.clone()),

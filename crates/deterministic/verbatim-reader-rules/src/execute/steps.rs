@@ -23,7 +23,9 @@ use verbatim_windows_calls::api::uia::{Endpoint, TextUnit};
 
 use super::edit_text::{EditPlaces, edit_difference, unit_offsets};
 use super::formatted::fields;
-use super::text::{Places, UiaPlaces, Unassembled, order_of, place, text_of, trim};
+use super::text::{
+    OUTSIDE_TEXT, Places, UiaPlaces, Unassembled, order_of, outside, place, text_of, trim,
+};
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::Node;
 use crate::edit::EditText;
@@ -59,6 +61,9 @@ pub enum Raw<R, E = Infallible, S = R> {
     ComparePoints(Ordering),
     /// A `CompareSelection`'s.
     CompareSelection(SelectionDifference),
+    /// Either comparison's, of two places that the provider does not compare, as
+    /// those of two texts.
+    OutsideText,
     /// A text's with its controls and formatting, as a program reads them
     /// ([`TextThenFields`]); the calls answer such a step themselves.
     Formatted(Box<FormattedRead<R, E>>),
@@ -74,8 +79,12 @@ impl<R, E, S> Raw<R, E, S> {
             TextOp::Select(_) => matches!(self, Self::Select(_)),
             TextOp::Visible(_) => matches!(self, Self::Visible(_)),
             TextOp::Move(_) => matches!(self, Self::Move(_)),
-            TextOp::ComparePoints(_) => matches!(self, Self::ComparePoints(_)),
-            TextOp::CompareSelection(_) => matches!(self, Self::CompareSelection(_)),
+            TextOp::ComparePoints(_) => {
+                matches!(self, Self::ComparePoints(_) | Self::OutsideText)
+            }
+            TextOp::CompareSelection(_) => {
+                matches!(self, Self::CompareSelection(_) | Self::OutsideText)
+            }
             TextOp::ReadTextWithFormatting(_) => matches!(self, Self::Formatted(_)),
             TextOp::Locate(_)
             | TextOp::MoveBySentence(_)
@@ -273,8 +282,8 @@ table! {
     Select => Bound::always_fits(44, 0, 0),
     Visible => Bound::always_fits(35, 0, 0),
     Move => Bound::always_fits(37, 0, 0),
-    ComparePoints => Bound::always_fits(16, 0, 0),
-    CompareSelection => Bound::always_fits(76, 0, 0),
+    ComparePoints => Bound::always_fits(25, 0, 0),
+    CompareSelection => Bound::always_fits(87, 0, 0),
 }
 
 impl Fused<'_> {
@@ -413,12 +422,32 @@ pub(crate) fn parse<A: Apis>(
         }),
         StepRead::ComparePoints(order) => Raw::ComparePoints(order?.cmp(&0)),
         StepRead::CompareSelection(compared) => Raw::CompareSelection(read_difference(compared)?),
+        StepRead::Uncompared(code) => {
+            let error = Platform::<A>::failed(code?.get());
+            if !outside(error) {
+                return Err(Unread::Uncompared(error));
+            }
+            Raw::OutsideText
+        }
         // The plan has it after its text, which takes it ([`read::with_fields`]).
         StepRead::Fields(_)
         // Of a program of their own, which answers no step.
         | StepRead::ReadOnly(_)
         | StepRead::Selected(_) => return Err(Unread::NoList),
     })
+}
+
+/// What calls read of a comparison, `raw` of it: a refusal of its places is read
+/// as a program reads it.
+fn of_one_text<T, R, E, S>(
+    read: Answered<T>,
+    raw: impl FnOnce(T) -> Raw<R, E, S>,
+) -> Answered<Raw<R, E, S>> {
+    match read {
+        Ok(read) => Ok(raw(read)),
+        Err(OUTSIDE_TEXT) => Ok(Raw::OutsideText),
+        Err(why) => Err(why),
+    }
 }
 
 /// A read is of another step's kind, a defect: the calls read each step's own kind,
@@ -556,13 +585,17 @@ impl<P: Apis> Segment<'_, P> {
                     char_offset,
                 })
             }
-            TextOp::ComparePoints(step) => {
-                Raw::ComparePoints(self.compare(platform, node, (&step.point, &step.than))?)
-            }
+            TextOp::ComparePoints(step) => of_one_text(
+                self.compare(platform, node, (&step.point, &step.than)),
+                Raw::ComparePoints,
+            )?,
             TextOp::CompareSelection(step) => {
                 let new = self.range_after(step.after)?;
                 let old = self.range_before(&step.before)?;
-                Raw::CompareSelection(Self::compared(platform, node, (&new, &old), step.whole)?)
+                of_one_text(
+                    Self::compared(platform, node, (&new, &old), step.whole),
+                    Raw::CompareSelection,
+                )?
             }
             // [`has`] refused the rest, but for a text read with its controls, which
             // answers by itself.
@@ -758,12 +791,18 @@ impl<P: Apis> Segment<'_, P> {
                 })
             }
             TextOp::ComparePoints(_) => {
+                if let Raw::OutsideText = raw {
+                    return Err(Unassembled::OutsideText);
+                }
                 let Raw::ComparePoints(order) = raw else {
                     return Err(of_another_kind(op));
                 };
                 Done::ComparePoints(order_of(order))
             }
             TextOp::CompareSelection(_) => {
+                if let Raw::OutsideText = raw {
+                    return Err(Unassembled::OutsideText);
+                }
                 let Raw::CompareSelection(difference) = raw else {
                     return Err(of_another_kind(op));
                 };

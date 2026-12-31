@@ -9,6 +9,7 @@ use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::program::{
     CaretAnswer, MoveAnswer, ProgramFailure, StepRead, TextAnswer, UnitAnswer, VisibleAnswer,
 };
+use verbatim_windows_calls::failure::FailureCode;
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -113,6 +114,21 @@ fn a_range_text_selection_and_comparison_are_read() {
         order
     });
     assert_eq!(orders, [Ordering::Less, Ordering::Equal, Ordering::Greater]);
+}
+
+/// Two places that the provider refuses to compare are not of one text; one gone,
+/// or a provider that said nothing in time, says nothing of the text.
+#[test]
+fn a_failed_comparison_is_of_two_texts_only_by_the_applications_code() {
+    let read = |code: u32| {
+        let code = FailureCode::try_from(code.cast_signed()).expect("a failure");
+        read(StepRead::Uncompared(Ok(code)))
+    };
+    // `UIA_E_INVALIDOPERATION`, `UIA_E_ELEMENTNOTAVAILABLE` and `UIA_E_TIMEOUT`.
+    assert!(matches!(read(0x8013_1509), Ok(Raw::OutsideText)));
+    for code in [0x8004_0201, 0x8013_1505] {
+        assert!(matches!(read(code), Err(Unread::Uncompared(_))));
+    }
 }
 
 /// What is visible, and whether it begins at the text's start; a move,

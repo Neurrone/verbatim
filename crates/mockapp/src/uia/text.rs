@@ -80,7 +80,10 @@
 //! first of its own children (`lists_itself`), as NVDA allows for. A text can
 //! answer null for the children of a range with none (`no_children_is_null`), as
 //! WPF's does (dotnet/wpf, `TextRangeAdaptor.cs`, `TextRangeGetChildren`), where
-//! Microsoft documents an empty array.
+//! Microsoft documents an empty array. One can fail to compare a place before an
+//! offset with one at or after it (`no_order_across`), with
+//! `UIA_E_INVALIDOPERATION`, as Microsoft Edge does of a selection held of its
+//! address bar while the text there changes (seen in Edge 159, 2026-12-31).
 //!
 //! Every provider method that does anything begins with a hit ([`crate::hits`]),
 //! so a test can slow or hold it.

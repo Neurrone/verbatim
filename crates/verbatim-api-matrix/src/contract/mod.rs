@@ -268,6 +268,12 @@ fn same(
             };
             same_values("the difference", one, other)
         }
+        Raw::OutsideText => {
+            let Raw::OutsideText = calls else {
+                return differ();
+            };
+            Ok(())
+        }
         // The calls answer such a step by themselves
         // ([`step_read_text_with_formatting`]).
         Raw::Formatted(_) => differ(),

@@ -1,0 +1,14 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "notes",
+      "role": "editable_text",
+      "name": "Notes",
+      "text": "alpha beta",
+      "no_order_across": 5
+    }
+  ]
+}

@@ -16,7 +16,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsItalicAttributeId, UIA_TEXTATTRIBUTE_ID, UiaGetReservedMixedAttributeValue,
     UiaGetReservedNotSupportedValue,
 };
-use windows::core::{BSTR, Interface, Result as WinResult};
+use windows::core::{BSTR, HRESULT, Interface, Result as WinResult};
 use windows_core::{AsImpl, Error, implement};
 
 use super::attributes::{
@@ -27,6 +27,9 @@ use super::{
 };
 use crate::hits::{self, Method};
 use crate::tree::SharedTree;
+
+/// `uiautomationcoreapi.h`: the operation is not valid.
+const UIA_E_INVALIDOPERATION: HRESULT = HRESULT(0x8013_1509_u32.cast_signed());
 
 /// A range of the node's text, two UTF-16 offsets.
 #[implement(ITextRangeProvider, Agile = false)]
@@ -207,7 +210,15 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         } else {
             other.1
         };
-        Ok(match self.endpoint(endpoint).cmp(&target) {
+        let own = self.endpoint(endpoint);
+        let across = |at| (own < at) != (target < at);
+        if formats_of(&self.tree, self.index)
+            .no_order_across
+            .is_some_and(across)
+        {
+            return Err(Error::from(UIA_E_INVALIDOPERATION));
+        }
+        Ok(match own.cmp(&target) {
             std::cmp::Ordering::Less => -1,
             std::cmp::Ordering::Equal => 0,
             std::cmp::Ordering::Greater => 1,
