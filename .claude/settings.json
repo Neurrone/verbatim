@@ -12,6 +12,18 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/remind_watch.py\"",
+            "statusMessage": "Checking that stuck work is watched for"
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "matcher": "compact",

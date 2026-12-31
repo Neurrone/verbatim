@@ -7,6 +7,10 @@
 - The main session rules on every gap a builder reports before accepting its step.
 - Builders reuse one build worktree, fast-forwarded onto main before each build and kept locked (`git worktree lock`), so its `target` stays warm. Small single-crate work may run beside the one whole build `CLAUDE.md` allows. Keep the C: and F: drives above 15 GB free.
 
+## While subagents work
+
+Run `python -I tools/watch-builds.py <session folder>` in the background from the first subagent's start, and again each time it ends, until the last has reported; a hook gives the command where none runs. When it wakes the session, or a subagent says that it waits, look first at the build's age and processor time and the subagent's last step. Time alone is no proof, since a long build uses the processor. A command that is stuck is ended by its own process id once its cause is known, and the subagent told; one that is well is passed over with `--ignore`.
+
 ## Review and land
 
 A batch is the changes that land together, such as one extension's commands or a design's steps: two or three related steps, not one, because the closing checks, the review and GitHub's run cost about the same for a batch as for a step (Dickson, 2026-12-30). The main session names each batch's steps before its first build. A step lands alone when nothing related follows it, or when the next step cannot be trusted until it is on main. An item's time is the batch's over its items.
