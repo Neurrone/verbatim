@@ -33,8 +33,8 @@ The replay runs none of these:
 - **On Core's thread**: writing checkpoints and the hook's records between turns, and what the thread that starts Core hands it.
 - **On the keyboard hook's thread**: everything but the decision of a key.
 - **The threads that only bring something in**: Core's pipe reads, control requests and waits for exits, the synthesizers' hosts, the threads that play audio, and Windows' delivery of a callback.
-- **On a reader's main thread**: cancelling an abandoned worker's calls, whose answers are recorded, and reading Core's pipe to its end once the root steps no more.
-- **A worker's failure to start**, which is Windows' and is recorded as its one word, and its end as a reader ends cleanly. Nothing asks it to end there, since its channel only closes, so only its `over` line tells of it.
+- **On a reader's main thread**: joining the apartment, which has no line, cancelling an abandoned worker's calls, whose answers are recorded, and reading Core's pipe to its end once the root steps no more.
+- **A worker's failure to start**, which is Windows' and is recorded as its one word, and its end as a reader ends cleanly. Nothing asks it to end there, since the drop of its jobs posts only the channel's own end, which has no line, so only its `over` line tells of it.
 - **On a worker's thread and the registration thread**: joining the apartment, making the UI Automation client and letting go of both, each an [`outside` call](recording.md#what-is-recorded-and-where), and the calls into its own apartment that a waiting worker answers, which have no line.
 - **On a callback's thread**: copying a property event's value before its `delivered` line, an `outside` call, and joining and leaving the apartment, which exists already. UI Automation owns the value and frees it.
 - **The guardian**, which takes no recorded input.

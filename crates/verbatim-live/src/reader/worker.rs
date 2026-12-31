@@ -210,7 +210,7 @@ impl Catch for Contained {
 }
 
 /// Has the worker take each message `jobs` sends ([`Serving::take`]), giving
-/// `done` what it tells the root, until its end or its channel's close, when
+/// `done` what it tells the root, until its end or the end of its jobs, when
 /// its turns are over.
 fn serve<R: Served>(
     id: WorkerId,

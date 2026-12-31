@@ -443,8 +443,9 @@ pub struct ProcessStart<C = verbatim_windows_calls::blob::Hash> {
 }
 
 /// The COM apartment a thread is in as it writes its first line, or, of a
-/// [`ThreadRole::Named`] one, the one it joins next, whose `outside join_sta` or
-/// `outside join_mta` call says whether it did.
+/// [`ThreadRole::Named`] one, the one its code says it is in or joins next. Of a
+/// worker and the registration thread, an `outside join_sta` or `outside join_mta`
+/// call says whether it did; of a reader's main thread, nothing does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Apartment {
