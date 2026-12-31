@@ -148,6 +148,8 @@ mod tests {
             texts(r"src:http\://a\;b;id:"),
             pairs(&[("id", ""), ("src", "http://a;b")])
         );
+        // A comma where no part was begun ends nothing: what is before it stays.
+        assert_eq!(texts("tag:a,b;"), pairs(&[("tag", "ab")]));
         assert_eq!(texts("noname;"), []);
         assert_eq!(texts(":value;"), []);
     }
@@ -174,6 +176,14 @@ mod tests {
         ]);
         assert_eq!(texts(&written), expected);
         assert_eq!(texts(&format!("id:{data};")), pairs(&[("id", &data)]));
+        // A text is long from the 4,096th character on, as it is written.
+        let before = r"tag:img;src:data\:image/png\;base64\,";
+        for (length, cut) in [(4095, None), (4096, Some("<truncated>"))] {
+            let data = "A".repeat(length - before.len());
+            let source = format!("data:image/png;base64,{}", cut.unwrap_or(&data));
+            let expected = pairs(&[("src", &source), ("tag", "img")]);
+            assert_eq!(texts(&format!("{before}{data}")), expected, "{length}");
+        }
     }
 }
 

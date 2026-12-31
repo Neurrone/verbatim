@@ -39,23 +39,22 @@ fn what_an_element_controls_is_its_runtime_ids() {
 /// one log line, and no call is made for the rest.
 #[test]
 fn an_element_that_controls_very_many_is_told_with_the_first() {
-    let key = |last| verbatim_protocol::peer::fixtures::element_key(&[42, last]);
-    let named = |count: usize| {
+    const NAMED: [&str; 17] = [
+        "a", "b", "c", "d", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r",
+    ];
+    let keys = || (1..).map(|last| verbatim_protocol::peer::fixtures::element_key(&[42, last]));
+    for (count, logged) in [(16, 0), (17, 1)] {
         let mut script = element(&[]);
         let world = script.world();
-        world.runtime_id(el("item"), Ok(key(4)));
-        world.cached_elements(
-            el("e"),
-            uia::CONTROLLER_FOR,
-            Ok(Some(vec![el("item"); count])),
-        );
+        for (name, key) in NAMED.into_iter().zip(keys()).take(16) {
+            world.runtime_id(el(name), Ok(key));
+        }
+        let named = NAMED[..count].iter().map(|name| el(name)).collect();
+        world.cached_elements(el("e"), uia::CONTROLLER_FOR, Ok(Some(named)));
         let (read, lines) =
             verbatim_test_log::logged(|| readings(&mut script, &[PropertyId::ControllerFor]));
-        let Some(Ok(Some(PropertyValue::RuntimeIds(ids)))) = read.into_iter().next() else {
-            panic!("the ids are read");
-        };
-        (ids.len(), lines.len())
-    };
-    assert_eq!(named(16), (16, 0));
-    assert_eq!(named(17), (16, 1));
+        let first = keys().take(16).map(Into::into).collect();
+        assert_eq!(read, [Ok(Some(PropertyValue::RuntimeIds(first)))]);
+        assert_eq!(lines.len(), logged, "{lines:?}");
+    }
 }

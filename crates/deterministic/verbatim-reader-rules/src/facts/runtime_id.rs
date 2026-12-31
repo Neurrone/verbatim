@@ -20,6 +20,3 @@ impl OfElement for props::RuntimeId {
         Ok(answered(id, "a runtime id read, taken as no identity")?.map(Into::into))
     }
 }
-
-#[cfg(test)]
-mod tests;

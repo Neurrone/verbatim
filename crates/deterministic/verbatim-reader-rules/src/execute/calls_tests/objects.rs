@@ -6,7 +6,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
-use verbatim_protocol::peer::fixtures::focus_subject;
+use verbatim_protocol::peer::fixtures::{element_key, focus_subject};
 use verbatim_protocol::peer::{AppFailure, MsaaNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, Time};
 use verbatim_windows_calls::api::msaa::numbers::role;
 
@@ -130,15 +130,21 @@ fn a_windows_provider_and_identity_are_read_with_no_object() {
 }
 
 /// A runtime id is read by a call of its own, which UI Automation answers
-/// live: one that failed, or whose element has gone, is no identity, the
-/// rest of the read as read, and a failure is logged once, as handled.
+/// live, told as the element gives it: one that failed, or whose element has
+/// gone, is no identity, the rest of the read as read, and a failure is logged
+/// once, as handled.
 #[test]
 fn a_runtime_id_whose_call_failed_is_no_identity() {
     let cases = [
-        (CallError::Failed(AppFailure::TimedOut), 1),
-        (CallError::Gone(GoneBy::Check), 0),
+        (
+            Ok(element_key(&[42, 7])),
+            "Some(RuntimeId(RuntimeId([42, 7])))",
+            0,
+        ),
+        (Err(CallError::Failed(AppFailure::TimedOut)), "None", 1),
+        (Err(CallError::Gone(GoneBy::Check)), "None", 0),
     ];
-    for (error, lines_logged) in cases {
+    for (answer, told, lines_logged) in cases {
         let mut reader = Reader::new();
         let script = reader.script();
         script.focused(&[uia::NATIVE_WINDOW], Ok::<_, CallError>(el("document")));
@@ -154,10 +160,7 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         let script = reader.script();
         let refreshed = Ok::<_, CallError>(el("document"));
         script.refresh(el("document"), &cache, refreshed);
-        script.runtime_id(
-            el("document"),
-            Err::<verbatim_model::objects::ElementKey, _>(error),
-        );
+        script.runtime_id(el("document"), answer);
         script.caches("document", uia::NAME, &Value::Text("fruit".to_owned()));
         let (outcomes, lines) = logged(|| reader.ask(vec![read(Subject::from(&document), set)]));
         let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
@@ -165,10 +168,11 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         };
         assert_eq!(
             format!("{:?}", read.values),
-            r#"PropertyReads([PropertyRead { id: Name, value: Ok(Some(Text("fruit"))) }, PropertyRead { id: RuntimeId, value: Ok(None) }])"#,
-            "{error:?}"
+            format!(
+                r#"PropertyReads([PropertyRead {{ id: Name, value: Ok(Some(Text("fruit"))) }}, PropertyRead {{ id: RuntimeId, value: Ok({told}) }}])"#
+            )
         );
-        assert_eq!(lines.len(), lines_logged, "{error:?}: {lines:?}");
+        assert_eq!(lines.len(), lines_logged, "{told}: {lines:?}");
     }
 }
 

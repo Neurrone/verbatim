@@ -3,10 +3,10 @@
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el, scripted};
 use crate::values::tests::msaa_values::msaa;
-use crate::values::tests::{WINDOW, element, facts, readings};
+use crate::values::tests::{O, WINDOW, element, facts, readings};
 use crate::values::{Object, Source, read, uia};
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds, objid};
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::{AppFailure, FailureCode, NodeRef, ReadSet};
 
@@ -71,19 +71,11 @@ fn only_an_element_that_is_a_window_is_asked_the_lines_at_the_caret() {
 fn a_client_whose_caret_blinks_in_it_is_asked_its_lines() {
     use verbatim_windows_calls::api::msaa::IntegerMessage::LineCount;
     let thread = facts("", true).thread;
-    let read = |ids: i32, class: &str, script: &dyn Fn(&mut Script)| {
-        let event = MsaaIds {
-            window: WINDOW,
-            object: ids,
-            child: 0,
-        };
-        let ids = HeldIds {
-            event: Some(event.event_ids()),
-            held_child: 0,
-        };
+    let read = |object: i32, class: &str, script: &dyn Fn(&mut Script)| {
         let mut platform = scripted();
+        let ids = MsaaIds { object, ..O }.held_at(0);
         platform.world().object_ids(el("o"), ids);
-        if ids.event.is_some_and(|ids| ids.object == objid::CLIENT) {
+        if object == objid::CLIENT {
             (platform.world()).window(WINDOW, Some(facts(class, true)));
         }
         script(platform.world());
@@ -126,16 +118,7 @@ fn a_client_whose_window_goes_as_its_lines_are_asked_is_gone() {
     let drawn = || Some(facts("Drawn", true));
     for window in [None, drawn()] {
         let mut platform = scripted();
-        let client = MsaaIds {
-            window: WINDOW,
-            object: objid::CLIENT,
-            child: 0,
-        };
-        let ids = HeldIds {
-            event: Some(client.event_ids()),
-            held_child: 0,
-        };
-        platform.world().object_ids(el("o"), ids);
+        platform.world().object_ids(el("o"), O.held_at(0));
         platform.world().window(WINDOW, window.clone());
         if window.is_some() {
             let gone = Err::<i64, _>(CallError::Gone(GoneBy::Check));

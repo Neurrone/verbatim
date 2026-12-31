@@ -3,9 +3,8 @@
 use crate::platform::{Call, CallError, Field, TextField, Value};
 use crate::scripted::{el, scripted};
 use crate::values::tests::msaa_values::msaa;
-use crate::values::tests::{WINDOW, document, facts, text, values};
-use verbatim_model::WindowHandle;
-use verbatim_model::objects::{HeldIds, MsaaIds, objid};
+use crate::values::tests::{O, WINDOW, document, facts, text, values};
+use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::numbers::role;
@@ -77,22 +76,7 @@ fn the_place_is_the_group_position() {
 /// id itself; anything else, a list view's scroll bar included, has none.
 #[test]
 fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
-    const PLACE: [PropertyId; 3] = [
-        PropertyId::PositionInSet,
-        PropertyId::SetSize,
-        PropertyId::Level,
-    ];
-    let at = |child| HeldIds {
-        event: Some(
-            MsaaIds {
-                window: WINDOW,
-                object: objid::CLIENT,
-                child,
-            }
-            .event_ids(),
-        ),
-        held_child: child,
-    };
+    let at = |child| MsaaIds { child, ..O }.held_at(child);
     let count = |n: u32| Ok(Some(PropertyValue::Count(n)));
     // The desktop's third icon of five.
     let mut script = scripted();
@@ -103,13 +87,10 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
             Field::Role,
             Ok::<_, CallError>(Value::I4(role::LISTITEM)),
         )
-        .window(
-            WindowHandle::of::<256>(),
-            Some(facts("SysListView32", true)),
-        )
+        .window(WINDOW, Some(facts("SysListView32", true)))
         .object_ids(el("o"), at(3))
         .message(
-            WindowHandle::of::<256>(),
+            WINDOW,
             IntegerMessage::ListViewItemCount,
             0,
             0,
@@ -117,7 +98,7 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
         );
     assert_eq!(msaa(&mut script, &PLACE), [count(3), count(5), Ok(None)]);
     assert!(script.world().done(), "{script:?}");
-    // The second of three items at level 2, its item mapped.
+    // The second of four items at level 2, its item mapped.
     let tree = |mapped: i64| {
         let item = if mapped == 0 { 7 } else { mapped };
         let mut script = scripted();
@@ -128,70 +109,69 @@ fn a_list_views_and_a_tree_views_item_have_their_place_and_nothing_else_does() {
                 Field::Role,
                 Ok::<_, CallError>(Value::I4(role::OUTLINEITEM)),
             )
-            .window(
-                WindowHandle::of::<256>(),
-                Some(facts("SysTreeView32", true)),
-            )
-            .window(
-                WindowHandle::of::<256>(),
-                Some(facts("SysTreeView32", true)),
-            )
+            .window(WINDOW, Some(facts("SysTreeView32", true)))
             .object_ids(el("o"), at(7))
             .field(
                 el("o"),
                 Field::Text(TextField::Value),
                 Ok::<_, CallError>(text("2")),
             )
-            .object_ids(el("o"), at(7))
             .message(
-                WindowHandle::of::<256>(),
+                WINDOW,
                 IntegerMessage::TreeViewItemOfChild,
                 7,
                 0,
                 Ok::<_, CallError>(mapped),
             )
             .message(
-                WindowHandle::of::<256>(),
+                WINDOW,
                 IntegerMessage::TreeViewNextItem,
                 2,
                 item,
                 Ok::<_, CallError>(90_i64),
             )
             .message(
-                WindowHandle::of::<256>(),
+                WINDOW,
                 IntegerMessage::TreeViewNextItem,
                 2,
                 90,
                 Ok::<_, CallError>(0_i64),
             )
             .message(
-                WindowHandle::of::<256>(),
+                WINDOW,
                 IntegerMessage::TreeViewNextItem,
                 1,
                 item,
                 Ok::<_, CallError>(110_i64),
             )
             .message(
-                WindowHandle::of::<256>(),
+                WINDOW,
                 IntegerMessage::TreeViewNextItem,
                 1,
                 110,
+                Ok::<_, CallError>(120_i64),
+            )
+            .message(
+                WINDOW,
+                IntegerMessage::TreeViewNextItem,
+                1,
+                120,
                 Ok::<_, CallError>(0_i64),
             );
         let place = msaa(&mut script, &PLACE);
         assert!(script.world().done(), "{script:?}");
         place
     };
-    assert_eq!(tree(100), [count(2), count(3), count(2)]);
+    assert_eq!(tree(100), [count(2), count(4), count(2)]);
     // A tree view before comctl 6 maps nothing: the child id is its item.
-    assert_eq!(tree(0), [count(2), count(3), count(2)]);
+    assert_eq!(tree(0), [count(2), count(4), count(2)]);
     // A list view's scroll bar, and a plain list box's item, have none.
     for (class, role) in [("SysListView32", 3), ("ListBox", role::LISTITEM)] {
         let mut script = scripted();
         script
             .world()
             .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
-            .window(WindowHandle::of::<256>(), Some(facts(class, true)));
+            .window(WINDOW, Some(facts(class, true)));
         assert_eq!(msaa(&mut script, &PLACE), [Ok(None), Ok(None), Ok(None)]);
         assert!(script.world().done(), "{script:?}");
     }

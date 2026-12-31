@@ -20,7 +20,7 @@ use crate::platform::{
 };
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
-use verbatim_model::objects::{CHILDID_SELF, ElementKey, HeldIds};
+use verbatim_model::objects::{CHILDID_SELF, ElementKey};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Rect, ThreadId, WindowHandle};
@@ -488,10 +488,7 @@ enum WindowAnswer {
 /// itself, not its parent (Microsoft's documentation of the function,
 /// `ppacc`), so it is held as itself, child 0.
 fn client_address(window: WindowHandle) -> PropertyValue {
-    PropertyValue::MsaaAddress(HeldIds {
-        event: Some(crate::node::client_ids(window).event_ids()),
-        held_child: CHILDID_SELF,
-    })
+    PropertyValue::MsaaAddress(crate::node::client_ids(window).held_at(CHILDID_SELF))
 }
 
 impl WindowSet {

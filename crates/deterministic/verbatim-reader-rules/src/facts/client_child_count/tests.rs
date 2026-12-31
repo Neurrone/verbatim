@@ -2,7 +2,7 @@
 
 use crate::platform::{CallError, Field, Value};
 use crate::scripted::{el, scripted};
-use crate::values::tests::WINDOW;
+use crate::values::tests::O;
 use crate::values::tests::msaa_values::msaa;
 use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -15,25 +15,12 @@ use verbatim_windows_calls::api::msaa::numbers::role;
 /// none, as NVDA's `max(accChildCount, 0)` (1191).
 #[test]
 fn a_generic_clients_child_count_is_read_only_of_a_client() {
-    let at = |object: i32| HeldIds {
-        event: Some(
-            MsaaIds {
-                window: WINDOW,
-                object,
-                child: 0,
-            }
-            .event_ids(),
-        ),
-        held_child: 0,
-    };
-    let count = |ids: Option<HeldIds>, role: i32, count: Option<i32>| {
+    let count = |ids: HeldIds, role: i32, count: Option<i32>| {
         let mut script = scripted();
         script
             .world()
-            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)));
-        if let Some(ids) = ids {
-            script.world().object_ids(el("o"), ids);
-        }
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
+            .object_ids(el("o"), ids);
         if let Some(count) = count {
             script
                 .world()
@@ -46,8 +33,7 @@ fn a_generic_clients_child_count_is_read_only_of_a_client() {
         );
         read
     };
-    // And a dialog, whose ids are not read.
-    let client = Some(at(objid::CLIENT));
+    let client = O.held_at(0);
     assert_eq!(
         count(client, role::CLIENT, Some(0)),
         [Ok(Some(PropertyValue::Count(0)))]
@@ -60,10 +46,11 @@ fn a_generic_clients_child_count_is_read_only_of_a_client() {
         count(client, role::CLIENT, Some(-1)),
         [Ok(Some(PropertyValue::Count(0)))]
     );
-    assert_eq!(count(None, role::DIALOG, None), [Ok(None)]);
-    // The window's own object is no client.
-    assert_eq!(
-        count(Some(at(objid::WINDOW)), role::CLIENT, None),
-        [Ok(None)]
-    );
+    // A client object of another role, and the window's own object, are no such client.
+    assert_eq!(count(client, role::DIALOG, None), [Ok(None)]);
+    let window = MsaaIds {
+        object: objid::WINDOW,
+        ..O
+    };
+    assert_eq!(count(window.held_at(0), role::CLIENT, None), [Ok(None)]);
 }

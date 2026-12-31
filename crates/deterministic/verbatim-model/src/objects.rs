@@ -31,6 +31,15 @@ impl MsaaIds {
             child: self.child,
         }
     }
+
+    /// These ids as those of an object held by the child id `held_child`.
+    #[must_use]
+    pub const fn held_at(self, held_child: i32) -> HeldIds {
+        HeldIds {
+            event: Some(self.event_ids()),
+            held_child,
+        }
+    }
 }
 
 /// The event ids an MSAA object holds, NVDA's `event_windowHandle`,

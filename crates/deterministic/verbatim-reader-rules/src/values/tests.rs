@@ -42,7 +42,7 @@ pub(crate) fn of_uia(ids: &[PropertyId]) -> Vec<UiaProperty> {
 pub(crate) const WINDOW: WindowHandle = WindowHandle::of::<0x100>();
 
 pub(crate) use crate::values::uia::control_type::{
-    BUTTON, CHECK_BOX, COMBO_BOX, LIST, LIST_ITEM, RADIO_BUTTON, SEPARATOR,
+    BUTTON, CHECK_BOX, COMBO_BOX, LIST, LIST_ITEM, RADIO_BUTTON,
 };
 pub(crate) use crate::values::uia::{
     ACCELERATOR_KEY, ACCESS_KEY, BOUNDING_RECTANGLE, FULL_DESCRIPTION, GRID_COLUMN_COUNT,

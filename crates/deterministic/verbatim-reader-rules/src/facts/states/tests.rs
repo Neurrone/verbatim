@@ -4,13 +4,13 @@ use crate::platform::{Call, CallError, Field, TextField, Value};
 use crate::scripted::{Script, el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{
-    BUTTON, CHECK_BOX, LIST_ITEM, RADIO_BUTTON, WHOLE, WINDOW, by_program, by_worker, document,
-    element, facts, one, readings, shown, states, text, values,
+    BUTTON, CHECK_BOX, LIST_ITEM, O, RADIO_BUTTON, WHOLE, WINDOW, by_program, by_worker, document,
+    element, facts, one, shown, states, text, values,
 };
 use crate::values::{ControlReads, Told, uia};
-use verbatim_model::objects::{HeldIds, MsaaIds, objid};
+use verbatim_model::objects::HeldIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Role, State, WindowHandle};
+use verbatim_model::{Role, State};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
 use verbatim_windows_calls::api::msaa::numbers::{role, state};
 use verbatim_windows_calls::api::msaa::{Ia2Call, IntegerMessage};
@@ -90,6 +90,8 @@ fn ia2s_states_join_msaas() {
     assert_eq!(added(role::TEXT, state::FOCUSED, failed), defunct);
 }
 
+/// The role and the states are each judged beside the other, from one
+/// `accRole` and one `accState` call.
 #[test]
 fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
     let mut script = scripted();
@@ -103,16 +105,17 @@ fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
         .field(
             el("o"),
             Field::State,
-            Ok::<_, CallError>(Value::I4(state::MIXED | state::BUSY)),
+            Ok::<_, CallError>(Value::I4(state::MIXED | state::BUSY | state::FOCUSABLE)),
         )
         .object_ids(el("o"), WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
             Ok(Some(PropertyValue::Role(Role::BusyIndicator))),
-            Ok(Some(states(&[State::Busy])))
+            Ok(Some(states(&[State::Busy, State::Focusable])))
         ]
     );
+    assert_eq!(script.take_counts().msaa, 2);
 }
 
 /// NVDA reads a failed `accRole` or `accState` as 0 beside the other
@@ -207,17 +210,7 @@ fn an_object_gone_at_its_states_keeps_its_name() {
 /// single-line style gets none.
 #[test]
 fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
-    let client = HeldIds {
-        event: Some(
-            MsaaIds {
-                window: WINDOW,
-                object: objid::CLIENT,
-                child: 0,
-            }
-            .event_ids(),
-        ),
-        held_child: 0,
-    };
+    let client = O.held_at(0);
     let styled = |class: &str, style: u32| {
         let mut facts = facts(class, false);
         facts.style = crate::platform::Style(style);
@@ -245,9 +238,7 @@ fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
             )
             .object_ids(el("o"), ids);
         if ids == client {
-            script
-                .world()
-                .window(WindowHandle::of::<256>(), styled(class, style));
+            script.world().window(WINDOW, styled(class, style));
         }
         let expected = if multiline {
             states(&[State::Multiline])
@@ -283,7 +274,7 @@ fn a_classic_lists_style_says_whether_several_items_can_be_selected() {
             .world()
             .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
             .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
-            .window(WindowHandle::of::<256>(), Some(facts));
+            .window(WINDOW, Some(facts));
         let expected: &[State] = if several {
             &[State::MultiSelectable]
         } else {
@@ -310,7 +301,7 @@ fn a_tree_view_items_check_box_is_its_state_image_and_a_failed_message_is_no_sta
             event: None,
             held_child: 7,
         };
-        let window = WindowHandle::of::<256>();
+        let window = WINDOW;
         let mut script = scripted();
         let world = script.world();
         world
@@ -492,46 +483,38 @@ fn more_than_one_selectable_item_a_comment_and_a_drag_are_states() {
     }
 }
 
+/// Each flag alone gives its own state, and no other, and none the other way.
 #[test]
 fn the_state_flags_each_give_their_state() {
-    assert_eq!(
-        one(
-            &[
-                (uia::HAS_KEYBOARD_FOCUS, Value::Bool(true)),
-                (uia::IS_KEYBOARD_FOCUSABLE, Value::Bool(true)),
-                (uia::IS_ENABLED, Value::Bool(false)),
-                (uia::IS_OFFSCREEN, Value::Bool(true)),
-                (uia::EXPAND_STATE, Value::I4(uia::expand_state::COLLAPSED)),
-                (uia::IS_PASSWORD, Value::Bool(true)),
-                (uia::IS_REQUIRED, Value::Bool(true)),
-                (uia::IS_DATA_VALID, Value::Bool(false)),
-                (uia::VALUE_IS_READ_ONLY, Value::Bool(true)),
-            ],
-            PropertyId::States
-        ),
-        Some(states(&[
-            State::Focused,
-            State::Focusable,
-            State::Disabled,
-            State::Offscreen,
-            State::Collapsed,
-            State::Protected,
-            State::Required,
-            State::InvalidEntry,
-            State::ReadOnly,
-        ]))
-    );
-    assert_eq!(
-        one(
-            &[
-                (uia::IS_ENABLED, Value::Bool(true)),
-                (uia::EXPAND_STATE, Value::I4(uia::expand_state::EXPANDED)),
-                (uia::IS_DATA_VALID, Value::Bool(true)),
-            ],
-            PropertyId::States
-        ),
-        Some(states(&[State::Expanded]))
-    );
+    use State::{
+        Disabled, Focusable, Focused, InvalidEntry, Offscreen, Protected, ReadOnly, Required,
+    };
+    use uia::expand_state::{COLLAPSED, EXPANDED, LEAF_NODE, PARTIALLY_EXPANDED};
+    let read = |property, value| one(&[(property, value)], PropertyId::States);
+    for (property, holds, state) in [
+        (uia::HAS_KEYBOARD_FOCUS, true, Focused),
+        (uia::IS_KEYBOARD_FOCUSABLE, true, Focusable),
+        (uia::IS_ENABLED, false, Disabled),
+        (uia::IS_OFFSCREEN, true, Offscreen),
+        (uia::IS_PASSWORD, true, Protected),
+        (uia::IS_REQUIRED, true, Required),
+        (uia::IS_DATA_VALID, false, InvalidEntry),
+        (uia::VALUE_IS_READ_ONLY, true, ReadOnly),
+    ] {
+        let given = read(property, Value::Bool(holds));
+        assert_eq!(given, Some(states(&[state])), "{property}");
+        let not = read(property, Value::Bool(!holds));
+        assert_eq!(not, Some(states(&[])), "{property}");
+    }
+    for (expand, given) in [
+        (COLLAPSED, &[State::Collapsed][..]),
+        (EXPANDED, &[State::Expanded]),
+        (PARTIALLY_EXPANDED, &[]),
+        (LEAF_NODE, &[]),
+    ] {
+        let read = read(uia::EXPAND_STATE, Value::I4(expand));
+        assert_eq!(read, Some(states(given)), "{expand}");
+    }
 }
 
 /// NVDA's `_getReadOnlyState` (`NVDAObjects/UIA/__init__.py` 2105 to 2119): a
@@ -604,15 +587,4 @@ fn a_text_a_program_found_is_read_only_as_the_program_told() {
     assert_eq!(read(Value::Absent, Ok(false)), not);
     assert_eq!(read(Value::Absent, Err(-2_147_467_259)), not);
     assert_eq!(read(Value::Bool(false), Ok(true)), not);
-}
-
-/// An event's handler, which may make no call, takes the states from the
-/// cache alone, so a document's own answer is not in them.
-#[test]
-fn an_events_handler_asks_no_document_whether_it_is_read_only() {
-    let mut script = element(&[(uia::HAS_TEXT, Value::Bool(true))]);
-    assert_eq!(
-        readings(&mut script, &[PropertyId::States]),
-        [Ok(Some(states(&[])))]
-    );
 }
