@@ -201,6 +201,13 @@ pub struct EditSelection {
     pub end: u32,
 }
 
+/// Python's `str.isspace` of one character: Unicode's white space, and the four
+/// information separators, which Python counts as space by their bidirectional class.
+#[must_use]
+pub fn is_python_space(c: char) -> bool {
+    c.is_whitespace() || ('\u{1C}'..='\u{1F}').contains(&c)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

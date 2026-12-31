@@ -85,7 +85,7 @@ impl ClipboardRead {
             short if short < limit => Self::Whole(text),
             characters => Self::Long {
                 characters,
-                blank: text.chars().all(verbatim_text::is_python_space),
+                blank: text.chars().all(verbatim_model::is_python_space),
             },
         }
     }

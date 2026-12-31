@@ -166,7 +166,7 @@ pub(super) fn find_start_of_word(text: &CodePoints, offset: usize) -> usize {
     }
     let mut offset = offset;
     while let Some(before) = offset.checked_sub(1)
-        && text.at(offset).is_some_and(verbatim_text::is_python_space)
+        && text.at(offset).is_some_and(verbatim_model::is_python_space)
     {
         offset = before;
     }
@@ -197,7 +197,7 @@ pub(super) fn find_end_of_word(text: &CodePoints, offset: usize) -> usize {
     } else if !first.is_some_and(|c| is_lmn(c) || verbatim_text::is_separator(c)) {
         offset = offset.saturating_add(1);
     }
-    while text.at(offset).is_some_and(verbatim_text::is_python_space) {
+    while text.at(offset).is_some_and(verbatim_model::is_python_space) {
         offset = offset.saturating_add(1);
     }
     offset

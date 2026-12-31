@@ -8,7 +8,7 @@
 //! what only makes calls. It holds no Windows code: the wrapper crates
 //! implement its traits.
 //!
-//! Tier: vocabulary; among the workspace's crates it depends on `verbatim-model`, and on `verbatim-text` for Python's rule of what is white space. It has no thread of its own. `verbatim-live`'s `Live` implements its traits over the wrapper crates, and `verbatim-recording-line`'s `line` frames its calls and values in a recording's lines. Start reading at `api.rs`: each API is declared once by the `api!` list there.
+//! Tier: vocabulary; among the workspace's crates it depends on `verbatim-model` alone. It has no thread of its own. `verbatim-live`'s `Live` implements its traits over the wrapper crates, and `verbatim-recording-line`'s `line` frames its calls and values in a recording's lines. Start reading at `api.rs`: each API is declared once by the `api!` list there.
 //!
 //! - `api!` writes each trait, its call enum and its `Recorded` and `Replayed` implementations from one list, so no method can exist unrecorded or unreplayed. A list marked `passed` ([`api::passed`]) has the trait and its `Recorded` implementation alone, so replayed code that asks for it does not compile.
 //! - A body that the live process and the replay share takes its API as `Witnessed`, which only `Recorded`, `Replayed` and the gate over one of them are, so Windows' own API does not compile there. Only the rule for a process's end ([`ended`]) is also asked with no recording (`verbatim_process::run`).

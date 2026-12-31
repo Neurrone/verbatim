@@ -197,7 +197,7 @@ impl ClipboardText {
     pub fn of(read: ClipboardRead) -> Self {
         match read {
             ClipboardRead::NoText | ClipboardRead::Long { blank: true, .. } => Self::Blank,
-            ClipboardRead::Whole(text) if text.chars().all(verbatim_text::is_python_space) => {
+            ClipboardRead::Whole(text) if text.chars().all(verbatim_model::is_python_space) => {
                 Self::Blank
             }
             ClipboardRead::Whole(text) => Self::Whole(text),

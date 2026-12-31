@@ -284,13 +284,6 @@ pub fn is_space(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{200B}' | '\u{FEFF}')
 }
 
-/// Python's `str.isspace` of one character: Unicode's white space, and the four
-/// information separators, which Python counts as space by their bidirectional class.
-#[must_use]
-pub fn is_python_space(c: char) -> bool {
-    c.is_whitespace() || ('\u{1C}'..='\u{1F}').contains(&c)
-}
-
 /// Whether `c` ends a line: a carriage return, a line feed, the vertical
 /// tab, the form feed, the next-line control, or Unicode's line or
 /// paragraph separator. A carriage return on its own is a line break, as
