@@ -155,10 +155,7 @@ fn recorder(log: LogId, script: Vec<Step>, from: u64) -> Recorded {
         &header(),
         process_start(),
         main_thread(),
-        (
-            Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
-            || Apartment::None,
-        ),
+        Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
     )
     .unwrap();
     Recorded {

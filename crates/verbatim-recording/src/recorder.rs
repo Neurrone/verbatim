@@ -89,8 +89,7 @@ fn put(store: &dyn Store, bytes: &[u8]) -> Result<(Hash, u64), String> {
 /// The run's shared clock, read under the recorder's lock.
 pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 
-/// Reads the calling thread's apartment, called under the recorder's lock for
-/// the first line of a thread that did not say its own.
+/// Reads the calling thread's apartment ([`Recorder::reads_apartments`]).
 pub type ApartmentFn = fn() -> Apartment;
 
 pub use verbatim_windows_calls::api::{
@@ -374,7 +373,7 @@ impl Recorder {
         header: &Header,
         process: ProcessStart<Vec<u8>>,
         starting: ThreadStart,
-        (clock, apartment): (ClockFn, ApartmentFn),
+        clock: ClockFn,
     ) -> Result<Self, String> {
         let ProcessStart {
             pid,
@@ -422,7 +421,7 @@ impl Recorder {
         }
         let log = Log::new(
             (SERIALS.fetch_add(1, Ordering::Relaxed), id),
-            (clock, apartment),
+            clock,
             store,
             State::Recording(Writing {
                 sink,
@@ -442,6 +441,15 @@ impl Recorder {
                 }
                 Err(why)
             }
+        }
+    }
+
+    /// Has the `thread` line of a thread that did not say its apartment hold what
+    /// `read` gives, called under the recorder's lock; it holds none until then.
+    /// The first `read` given stands.
+    pub fn reads_apartments(&self, read: ApartmentFn) {
+        if let Self::On(log) = self {
+            let _ = log.apartment.set(read);
         }
     }
 

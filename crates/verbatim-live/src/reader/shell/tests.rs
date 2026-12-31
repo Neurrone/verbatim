@@ -628,7 +628,7 @@ fn stderr_recorder() -> &'static verbatim_recording::recorder::Recorder {
             role: ThreadRole::Named("test".to_owned()),
             apartment: Apartment::None,
         },
-        (Box::new(|| 1), || Apartment::None),
+        Box::new(|| 1),
     )
     .expect("the child's recorder starts");
     Box::leak(Box::new(started))

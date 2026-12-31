@@ -161,10 +161,7 @@ fn recorder_over(section: &Section) -> Recorder {
             role: ThreadRole::Named("measure".to_owned()),
             apartment: Apartment::None,
         },
-        (
-            Box::new(move || clock.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
-            || Apartment::None,
-        ),
+        Box::new(move || clock.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
     )
     .unwrap()
 }

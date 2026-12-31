@@ -7,8 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{MsaaCallback, UiaCallback};
-use crate::api::outside::act;
-use crate::api::{OutsideCall, Refusal, Writes};
+use crate::api::Refusal;
 use crate::object::ObjectId;
 
 /// The numbers a reader's events are given: one count for every callback
@@ -35,9 +34,6 @@ pub struct UiaSink<E> {
     numbers: Arc<EventNumbers>,
     /// Where each numbered invocation goes.
     deliver: Arc<dyn Fn(UiaCallback<E>, NonZeroU64) -> Result<(), Refusal> + Send + Sync>,
-    /// Where the platform's reading of an event's value is written; none for a
-    /// sink no recorder wraps.
-    recorder: Option<&'static dyn Writes>,
 }
 
 impl<E> UiaSink<E> {
@@ -50,24 +46,6 @@ impl<E> UiaSink<E> {
         Self {
             numbers,
             deliver: Arc::new(deliver),
-            recorder: None,
-        }
-    }
-
-    /// The sink, whose [`UiaSink::reading`] is written to `recorder`.
-    pub(super) fn recorded(self, recorder: &'static dyn Writes) -> Self {
-        Self {
-            recorder: Some(recorder),
-            ..self
-        }
-    }
-
-    /// Reads the value of an event about to be delivered, by `read`: the
-    /// platform's, before the event has a line.
-    pub fn reading<T>(&self, read: impl FnOnce() -> T) -> T {
-        match self.recorder {
-            Some(recorder) => act(recorder, OutsideCall::EventValue, read),
-            None => read(),
         }
     }
 
@@ -101,7 +79,6 @@ impl<E> Clone for UiaSink<E> {
         Self {
             numbers: Arc::clone(&self.numbers),
             deliver: Arc::clone(&self.deliver),
-            recorder: self.recorder,
         }
     }
 }

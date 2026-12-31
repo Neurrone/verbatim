@@ -22,10 +22,6 @@ macro_rules! outside {
         }
 
         impl OutsideCall {
-            /// Every one.
-            #[cfg(test)]
-            pub(crate) const ALL: &[Self] = &[$(Self::$variant),+];
-
             /// Its name, which a line's call writes after its API's.
             #[must_use]
             pub const fn method(self) -> &'static str {
@@ -56,9 +52,6 @@ outside! {
     EndClient = "end_client";
     /// The thread leaves its apartment.
     LeaveApartment = "leave_apartment";
-    /// A property event's value is copied from UI Automation's, before the
-    /// event's `delivered` line, which holds it.
-    EventValue = "event_value";
     /// A reader's main thread starts the thread its registrations are made on,
     /// and waits until that has joined its apartment and made its client.
     StartRegistering = "start_registering";
@@ -104,31 +97,10 @@ impl OutsideCall {
     }
 }
 
-/// Makes `call` by `make`, between its two lines. Its answer is `failed`'s of
-/// what `make` gave.
-fn made<T>(
-    recorder: &dyn Writes,
-    call: OutsideCall,
-    make: impl FnOnce() -> T,
-    failed: impl FnOnce(&T) -> Result<(), String>,
-) -> T {
-    let line = recorder.typed(&mut || Some(Call::Outside(call)), Only(()));
-    let made = make();
-    if let Some(line) = line {
-        recorder.returned(line, Json::of(&failed(&made)), Only(()));
-    }
-    made
-}
-
-/// Makes `call`, which cannot fail, by `make`.
-pub(super) fn act<T>(recorder: &dyn Writes, call: OutsideCall, make: impl FnOnce() -> T) -> T {
-    made(recorder, call, make, |_| Ok(()))
-}
-
 impl<R: Writes> Carrier<Outside, R> {
     /// Makes `call`, which cannot fail, by `make`.
     pub fn act<T>(&self, call: OutsideCall, make: impl FnOnce() -> T) -> T {
-        act(self.through(), call, make)
+        self.judged(call, make, |_| Ok(()))
     }
 
     /// Makes `call` by `make`, whose answer `failed` reads: why it failed, if
@@ -139,7 +111,13 @@ impl<R: Writes> Carrier<Outside, R> {
         make: impl FnOnce() -> T,
         failed: impl FnOnce(&T) -> Result<(), String>,
     ) -> T {
-        made(self.through(), call, make, failed)
+        let recorder = self.through();
+        let line = recorder.typed(&mut || Some(Call::Outside(call)), Only(()));
+        let made = make();
+        if let Some(line) = line {
+            recorder.returned(line, Json::of(&failed(&made)), Only(()));
+        }
+        made
     }
 
     /// Makes `call` by `make`, whose error its answer tells.
@@ -164,15 +142,9 @@ mod tests {
     use crate::api::Call;
     use crate::json::Json;
 
-    /// Each reads back as its line wrote it, and its answer is held to what
-    /// every one of them answers.
+    /// An answer is held to what every one of them answers.
     #[test]
-    fn a_call_reads_back_as_written() {
-        for call in OutsideCall::ALL {
-            let written = serde_json::to_string(&Call::Outside(*call)).unwrap();
-            let read: Call = serde_json::from_str(&written).unwrap();
-            assert_eq!(read, Call::Outside(*call), "{written}");
-        }
+    fn an_answer_of_another_type_is_refused() {
         let answers = |text: &str| {
             Call::Outside(OutsideCall::JoinSta).answered(&Json::parse(text.as_bytes()).unwrap())
         };

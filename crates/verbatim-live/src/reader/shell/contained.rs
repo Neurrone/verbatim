@@ -324,7 +324,7 @@ fn install_recorder(folder: &Path) -> &'static Recorder {
             role: ThreadRole::Named("reader main".to_owned()),
             apartment: Apartment::Mta,
         },
-        (Box::new(|| 1), || Apartment::None),
+        Box::new(|| 1),
     )
     .expect("the child's recorder starts");
     let Ok(installed) = verbatim_recording::recorder::install(started) else {

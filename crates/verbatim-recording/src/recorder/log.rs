@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::thread::AccessError;
 
 use verbatim_windows_calls::blob::BlobRef;
@@ -15,8 +15,8 @@ use super::{
 };
 use crate::ids::{LogId, ThreadNo};
 use crate::line::{
-    Delivered, Gap, Kind, Origin, StopWhy, Stopped, Take, ThreadRole, ThreadStart, Untimed,
-    assemble,
+    Apartment, Delivered, Gap, Kind, Origin, StopWhy, Stopped, Take, ThreadRole, ThreadStart,
+    Untimed, assemble,
 };
 
 mod checkpoint;
@@ -32,8 +32,8 @@ pub struct Log {
     pub(super) id: LogId,
     /// The run's shared clock.
     pub(super) clock: ClockFn,
-    /// The apartment a thread that did not say its own is in.
-    apartment: ApartmentFn,
+    /// What reads the apartment of a thread that did not say its own.
+    pub(super) apartment: OnceLock<ApartmentFn>,
     /// Where its blobs go, outside the lock.
     pub(super) store: Box<dyn Store>,
     /// Where its checkpoints' count is, the one value of their lifecycle
@@ -267,7 +267,7 @@ impl Log {
     /// blobs in `store`, in `state`.
     pub(super) fn new(
         (serial, id): (u64, LogId),
-        (clock, apartment): (ClockFn, ApartmentFn),
+        clock: ClockFn,
         store: Box<dyn Store>,
         state: State,
     ) -> Self {
@@ -275,7 +275,7 @@ impl Log {
             serial,
             id,
             clock,
-            apartment,
+            apartment: OnceLock::new(),
             store,
             left: AtomicU64::new(checkpoint::NEVER),
             broken: AtomicU64::new(0),
@@ -511,7 +511,7 @@ impl Log {
             Naming::Unnamed => ThreadStart {
                 name: std::thread::current().name().map(str::to_owned),
                 role: ThreadRole::Unnamed,
-                apartment: (self.apartment)(),
+                apartment: (self.apartment.get()).map_or(Apartment::None, |read| read()),
             },
         };
         let content = Kind::Thread(start.clone()).content().map_err(unwritable)?;

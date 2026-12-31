@@ -29,14 +29,14 @@ A thread's inputs are opened one at a time through its one `Turns` value. Openin
 The replay runs none of these:
 
 - **Every wait**, which is the source of wake-ups, and what became of Core's writes. A reader's write that failed is an input, with its line.
-- **The carrying out of an effect**: writing to a pipe, starting or ending a process, giving the keyboard hook its view, playing a sound. That it was asked for is a line, and is compared.
-- **On Core's thread**: writing checkpoints and the hook's records between turns, and what the thread that starts Core hands it.
+- **The carrying out of an effect**: writing to a pipe, starting or ending a process, giving the keyboard hook its view, playing a sound. That it was asked for is a line, and is compared. Starting and ending a process, opening a run, handing an event's sound to the audio thread, telling the GUI and ending the hook are each an `outside` call beside that line, which is not.
+- **On Core's thread**: writing checkpoints and the hook's records between turns, and what the thread that starts Core hands it. The parts of both threads' start are `outside` calls.
 - **On the keyboard hook's thread**: everything but the decision of a key.
 - **The threads that only bring something in**: Core's pipe reads, control requests and waits for exits, the synthesizers' hosts, the threads that play audio, and Windows' delivery of a callback.
-- **On a reader's main thread**: joining the apartment, which has no line, cancelling an abandoned worker's calls, whose answers are recorded, and reading Core's pipe to its end once the root steps no more.
+- **On a reader's main thread**: joining the apartment and starting the registration thread, each an `outside` call, cancelling an abandoned worker's calls, whose answers are recorded, and reading Core's pipe to its end once the root steps no more.
 - **A worker's failure to start**, which is Windows' and is recorded as its one word, and its end as a reader ends cleanly. Nothing asks it to end there, since the drop of its jobs posts only the channel's own end, which has no line, so only its `over` line tells of it.
 - **On a worker's thread and the registration thread**: joining the apartment, making the UI Automation client and letting go of both, each an [`outside` call](recording.md#what-is-recorded-and-where), and the calls into its own apartment that a waiting worker answers, which have no line.
-- **On a callback's thread**: copying a property event's value before its `delivered` line, an `outside` call, and joining and leaving the apartment, which exists already. UI Automation owns the value and frees it.
+- **On a callback's thread**: copying a property event's value before its `delivered` line, and joining and leaving the apartment, which exists already. UI Automation owns the value and frees it.
 - **The guardian**, which takes no recorded input.
 
 **A new live-only write does not compile.** The recorder's own writes are private. Inside a turn, code writes by the `Turn` it is lent; outside one, only by a `Carrier` of a closed list or, once its thread's loop is over, by what the end of its turns gives. Each kind on the list writes its own lines only, and its docs say who holds it and how the replay treats those lines ([`carrier.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-windows-calls/src/api/carrier.rs)). So whoever adds a kind has to answer that question.

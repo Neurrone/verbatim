@@ -165,11 +165,14 @@ fn begin(
                 &header,
                 process,
                 thread_start(role, apartment),
-                (Box::new(crate::clock::now_us), apartment_now),
+                Box::new(crate::clock::now_us),
             )
         });
     match started {
-        Ok(recording) => installed(recording),
+        Ok(recording) => {
+            recording.reads_apartments(apartment_now);
+            installed(recording)
+        }
         Err(why) => unrecorded(&why),
     }
 }

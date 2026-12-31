@@ -338,7 +338,7 @@ impl Memory {
                 role: ThreadRole::Named("test".to_owned()),
                 apartment: Apartment::None,
             },
-            (clock, || Apartment::None),
+            clock,
         )
     }
 

@@ -121,7 +121,7 @@ fn copied_writing(
             role: ThreadRole::Named("main".to_owned()),
             apartment: Apartment::None,
         },
-        (Box::new(|| 1), || Apartment::None),
+        Box::new(|| 1),
     )
     .unwrap();
     let reader = || RingReader::of(Arc::clone(&words)).unwrap();

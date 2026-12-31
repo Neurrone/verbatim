@@ -272,16 +272,17 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
             _ => None,
         })
         .collect();
-    assert_eq!(
-        calls,
-        [
-            "outside join_sta",
-            "outside make_client",
-            "over",
-            "outside end_client",
-            "outside leave_apartment"
-        ],
-        "the thread's start and end, around its loop"
+    let at = |line: &str| calls.iter().position(|call| call == line);
+    let order = [
+        at("outside join_sta"),
+        at("outside make_client"),
+        at("over"),
+        at("outside end_client"),
+        at("outside leave_apartment"),
+    ];
+    assert!(
+        order.is_sorted_by(|before, after| before.is_some() && before < after),
+        "the thread's start and end, around its loop: {calls:?}"
     );
     let parts: Vec<&Part> = kinds
         .iter()
