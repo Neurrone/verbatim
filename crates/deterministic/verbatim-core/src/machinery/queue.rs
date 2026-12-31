@@ -577,7 +577,7 @@ impl Jobs {
 
     /// Whether a focus waits: one queued, or the focus job paused while it
     /// runs its watch's items, as NVDA's queue holds the focus behind those
-    /// changes.
+    /// changes. A desktop switch counts, since it is queued as a focus.
     pub(crate) fn focus_waits(&self) -> bool {
         let queued = self
             .waiting

@@ -140,8 +140,8 @@ fn a_focus_handed_on_to_the_item_that_has_it_repeats_by_a_rule() {
     }
 }
 
-/// The same of an element, which a rule of its own interface alone lets repeat, as one
-/// alone silences it: NVDA's `gainFocus` names no interface.
+/// The same of an element, which a rule of its own interface alone lets repeat: NVDA's
+/// `gainFocus` names no interface. A silence is judged by the same `Rounds::of_focus`.
 #[test]
 fn an_element_that_two_objects_give_the_focus_to_repeats_by_a_rule_on_elements() {
     for (backend, is_said) in [("uia", true), ("msaa", false)] {
