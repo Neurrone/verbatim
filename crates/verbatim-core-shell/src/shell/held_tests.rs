@@ -36,10 +36,7 @@ fn answered(shell: &mut CoreShell<System, Detached>) -> (RequestNumber, Option<H
 /// What the read of `work` gives, holding `text`.
 fn gives(work: Held, text: &str) -> HeldDone {
     match work {
-        Held::ReadClipboard(read) => {
-            let text = ClipboardText::of(Some(text.to_owned()), read.0);
-            read.done(text)
-        }
+        Held::ReadClipboard(read) => read.done(ClipboardText::Whole(text.to_owned())),
     }
 }
 
@@ -61,7 +58,8 @@ fn the_shell_does_held_work_and_answers_its_number() {
     assert!(inline.is_empty(), "nothing is answered inline: {inline:?}");
     assert_eq!(answered(&mut shell).0, request(1));
     let lines = memory.log().unwrap().lines;
-    let reads = |kind: &Kind| matches!(kind, Kind::Typed(typed) if typed.0.kind() == "outside read_clipboard");
+    let reads =
+        |kind: &Kind| matches!(kind, Kind::Typed(typed) if typed.0.kind() == "clipboard text");
     let read = lines.iter().find(|line| reads(&line.line.kind));
     let read = read.expect("the read's start").n;
     let ends = |kind: &Kind| matches!(kind, Kind::Returned(returned) if returned.call == read);

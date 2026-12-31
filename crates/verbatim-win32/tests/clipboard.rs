@@ -17,7 +17,9 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use verbatim_win32::clipboard::text;
+use verbatim_recording::recorder::unrecorded;
+use verbatim_win32::clipboard::clipboard;
+use verbatim_windows_calls::api::{ClipboardApi as _, ClipboardRead};
 use windows::Win32::Foundation::{
     E_ACCESSDENIED, GENERIC_ALL, HANDLE, HWND, LPARAM, LRESULT, WPARAM,
 };
@@ -25,7 +27,7 @@ use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT, CLIPBOARD_FORMAT};
 use windows::Win32::System::StationsAndDesktops::{
     CreateDesktopW, CreateWindowStationW, DESKTOP_CONTROL_FLAGS, HDESK, SetProcessWindowStation,
     SetThreadDesktop,
@@ -38,6 +40,12 @@ use windows::core::{PCWSTR, w};
 
 /// Bounds each wait; nothing waits this long.
 const BOUND: Duration = Duration::from_secs(10);
+
+/// The clipboard's text as the product reads it, given under 100 characters.
+fn text() -> Result<ClipboardRead, i32> {
+    let Ok(text) = clipboard(unrecorded()).text(&100);
+    text
+}
 
 /// What the program whose text is read is told to do as it is asked for the text.
 struct Program {
@@ -53,15 +61,59 @@ thread_local! {
 /// Gives the open clipboard `text`.
 fn give(text: &str) {
     let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    give_as(CF_UNICODETEXT, &units);
+}
+
+/// Gives the open clipboard `units` in `format`.
+fn give_as(format: CLIPBOARD_FORMAT, units: &[u16]) {
     // SAFETY: a movable allocation of the units' size, locked while they are copied,
     // which the clipboard then owns.
     unsafe {
-        let memory = GlobalAlloc(GMEM_MOVEABLE, size_of_val(units.as_slice())).expect("memory");
+        let memory = GlobalAlloc(GMEM_MOVEABLE, size_of_val(units)).expect("memory");
         let to = GlobalLock(memory).cast::<u16>();
         assert!(!to.is_null(), "locked");
         to.copy_from_nonoverlapping(units.as_ptr(), units.len());
         let _ = GlobalUnlock(memory);
-        SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(memory.0))).expect("set");
+        SetClipboardData(u32::from(format.0), Some(HANDLE(memory.0))).expect("set");
+    }
+}
+
+/// A message-only window of this thread's, of `class`.
+fn window(class: PCWSTR) -> HWND {
+    // SAFETY: a class of Windows' or of this process, the message-only parent, and no
+    // menu or creation data.
+    let window = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            class,
+            None,
+            WS_OVERLAPPED,
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            None,
+            None,
+        )
+    };
+    window.expect("a window")
+}
+
+/// Copies one file, as Explorer does, and no text.
+fn copies_a_file() {
+    // `DROPFILES`: where the paths begin, no point, and that they are wide; then one
+    // path, and the end of the list.
+    let header = [20, 0, 0, 0, 0, 0, 0, 0, 1, 0];
+    let path = r"C:\Windows\win.ini".encode_utf16();
+    let units: Vec<u16> = header.into_iter().chain(path).chain([0, 0]).collect();
+    // SAFETY: opens the clipboard for this thread's window, empties it and closes it.
+    unsafe {
+        OpenClipboard(Some(window(w!("STATIC")))).expect("open");
+        EmptyClipboard().expect("empty");
+        give_as(CF_HDROP, &units);
+        CloseClipboard().expect("close");
     }
 }
 
@@ -96,21 +148,7 @@ fn copies_and_pumps(copied: &Sender<()>) {
             ..WNDCLASSW::default()
         };
         assert_ne!(RegisterClassW(&raw const class), 0, "a class");
-        let window = CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            class.lpszClassName,
-            None,
-            WS_OVERLAPPED,
-            0,
-            0,
-            0,
-            0,
-            Some(HWND_MESSAGE),
-            None,
-            None,
-            None,
-        )
-        .expect("a window");
+        let window = window(class.lpszClassName);
         OpenClipboard(Some(window)).expect("open");
         EmptyClipboard().expect("empty");
         // A null handle is a text rendered on demand, which the call answers with null.
@@ -167,14 +205,14 @@ impl Own {
     }
 
     /// A read of the text on a thread of its own.
-    fn reads(self) -> Receiver<windows::core::Result<Option<String>>> {
+    fn reads(self) -> Receiver<Result<ClipboardRead, i32>> {
         let (tells, told) = channel();
         self.runs(move || drop(tells.send(text())));
         told
     }
 }
 
-/// An empty clipboard has no text. A program that renders its text on demand holds the
+/// An empty clipboard has no text, nor has one that holds only files. A program that renders its text on demand holds the
 /// read; another read is meanwhile refused at once, though both are of one process; and
 /// the first gives the text once the program does, after which the clipboard is free.
 #[test]
@@ -192,7 +230,14 @@ fn a_second_read_is_refused_at_once_while_a_program_hangs_the_first() {
     });
     emptied.recv_timeout(BOUND).expect("it empties");
     let read = |told: Receiver<_>| told.recv_timeout(BOUND).expect("it returns");
-    assert_eq!(read(own.reads()), Ok(None));
+    assert_eq!(read(own.reads()), Ok(ClipboardRead::NoText));
+    let (copies, copied) = channel();
+    own.runs(move || {
+        copies_a_file();
+        copies.send(()).expect("the test waits");
+    });
+    copied.recv_timeout(BOUND).expect("it copies");
+    assert_eq!(read(own.reads()), Ok(ClipboardRead::NoText));
 
     let (asked, was_asked) = channel();
     let (renders, render) = channel();
@@ -210,12 +255,12 @@ fn a_second_read_is_refused_at_once_while_a_program_hangs_the_first() {
     was_asked.recv_timeout(BOUND).expect("the program is asked");
     for _ in 0..2 {
         let refused = read(own.reads()).expect_err("the clipboard is in use");
-        assert_eq!(refused.code(), E_ACCESSDENIED);
+        assert_eq!(refused, E_ACCESSDENIED.0);
     }
     assert!(hung.try_recv().is_err(), "the first hangs still");
 
     let copy = "caf\u{e9} \u{1f600}\r\nline";
     renders.send(copy).expect("the program waits");
-    assert_eq!(read(hung), Ok(Some(copy.to_owned())));
-    assert_eq!(read(own.reads()), Ok(Some(copy.to_owned())));
+    assert_eq!(read(hung), Ok(ClipboardRead::Whole(copy.to_owned())));
+    assert_eq!(read(own.reads()), Ok(ClipboardRead::Whole(copy.to_owned())));
 }

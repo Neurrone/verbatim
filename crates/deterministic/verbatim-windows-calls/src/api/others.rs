@@ -59,6 +59,70 @@ api! {
     }
 }
 
+/// What the clipboard holds, as a read with a limit says it: a text that is not shorter
+/// is measured and never given, so that no line holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardRead {
+    /// No text, whatever else it holds, such as files.
+    NoText,
+    /// The whole of a text of fewer characters than the limit.
+    Whole(String),
+    /// A text of no fewer.
+    Long {
+        /// How many it is of, one for each code point.
+        characters: usize,
+        /// Whether each is white space, as Python judges it.
+        blank: bool,
+    },
+}
+
+impl ClipboardRead {
+    /// What a read with a limit of `limit` characters says of `text`.
+    #[must_use]
+    pub fn of(text: String, limit: usize) -> Self {
+        match text.chars().count() {
+            short if short < limit => Self::Whole(text),
+            characters => Self::Long {
+                characters,
+                blank: text.chars().all(verbatim_text::is_python_space),
+            },
+        }
+    }
+}
+
+api! {
+    /// The clipboard, whose read the program that holds it can delay, so only a thread
+    /// that may wait for ever has it.
+    pub trait ClipboardApi, calls ClipboardCall, kinds ClipboardKind, in Clipboard, open, over Misses {
+        /// Its text, given whole where it is of fewer than `limit` characters.
+        Text => fn text(limit: P<usize>) -> Result<P<ClipboardRead>, P<i32>>, reads;
+    }
+}
+
+#[cfg(test)]
+mod clipboard_tests {
+    use super::ClipboardRead::{self, Long, Whole};
+
+    /// A text is given under the limit alone, counted by code points; one at the limit
+    /// or over it is counted, and judged blank on the whole of it.
+    #[test]
+    fn only_a_text_under_the_limit_is_given() {
+        let of = |text: &str| ClipboardRead::of(text.to_owned(), 4);
+        let whole = |text: &str| Whole(text.to_owned());
+        let long = |characters, blank| Long { characters, blank };
+        assert_eq!(of("abc"), whole("abc"));
+        assert_eq!(of("abcd"), long(4, false));
+        assert_eq!(of("abcde"), long(5, false));
+        assert_eq!(of("     a"), long(6, false));
+        assert_eq!(of(" \r\n\t\u{a0}\u{1f}     "), long(11, true));
+        assert_eq!(of(""), whole(""));
+        // Each is two of Windows' units and one character.
+        let three = "\u{1f600}\u{1f600}\u{1f600}";
+        assert_eq!(of(three), whole(three));
+    }
+}
+
 /// The clock: a read written as the `clock` line every read of the time
 /// writes, which the replay answers from the turn it replays.
 /// A loop's own reads go through its [`Turn`](super::Turn); these are the

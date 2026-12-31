@@ -7,27 +7,28 @@
 //! A panic of the thread ends Core, as any does, and answers nothing.
 
 use verbatim_core::{ClipboardText, Held, HeldDone, HeldWork, Posted};
-use verbatim_live::core_shell::door::held::clipboard;
+use verbatim_live::core_shell::door::held::clipboard::clipboard;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_protocol::peer::RequestNumber;
-use verbatim_recording::recorder::{Carrier, carrier};
-use verbatim_windows_calls::api::OutsideCall;
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::ClipboardApi as _;
 
 use crate::shell::{Item, OutsideInbox};
 use crate::short_lived;
 
-/// Does `work`, answering on `inbox`, each call that can wait written by `outside`.
-pub(crate) fn start(work: HeldWork, inbox: OutsideInbox, outside: Carrier<carrier::Outside>) {
-    start_by(move |work| does(work, outside), work, inbox);
+/// Does `work`, answering on `inbox`.
+pub(crate) fn start(work: HeldWork, inbox: OutsideInbox) {
+    let recorder = inbox.recorder();
+    start_by(move |work| does(work, recorder), work, inbox);
 }
 
-/// Does `work` as Windows does.
-fn does(work: Held, outside: Carrier<carrier::Outside>) -> std::io::Result<HeldDone> {
+/// Does `work` as Windows does, its calls written by `recorder`.
+fn does(work: Held, recorder: &'static Recorder) -> std::io::Result<HeldDone> {
     match work {
         Held::ReadClipboard(read) => {
-            let text = outside.attempt(OutsideCall::ReadClipboard, clipboard::text)?;
-            let text = ClipboardText::of(text, read.0);
-            Ok(read.done(text))
+            let Ok(text) = clipboard(recorder).text(&read.0);
+            let text = text.map_err(std::io::Error::from_raw_os_error)?;
+            Ok(read.done(ClipboardText::of(text)))
         }
     }
 }

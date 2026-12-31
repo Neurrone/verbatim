@@ -2023,6 +2023,7 @@ dependencies = [
  "verbatim-rule-types",
  "verbatim-settings",
  "verbatim-text",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 
@@ -2784,6 +2785,7 @@ dependencies = [
  "serde",
  "serde_json",
  "verbatim-model",
+ "verbatim-text",
  "workspace-hack",
 ]
 

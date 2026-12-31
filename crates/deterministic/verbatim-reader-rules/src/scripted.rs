@@ -641,7 +641,9 @@ impl Source for Script {
             Call::Registration(_) => panic!("the test scripted no hook"),
             Call::Files(_) => panic!("a reader reads no file while it runs"),
             Call::Menu(_) => panic!("a reader pops no menu"),
-            Call::Shell(_) => panic!("a reader makes no call of Core's shell"),
+            Call::Shell(_) | Call::Clipboard(_) => {
+                panic!("a reader makes no call of Core's shell")
+            }
             Call::Outside(_) => panic!("no replayed code makes an outside call"),
         }
         let found = key(&self.canonical(call));

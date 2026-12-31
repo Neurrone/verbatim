@@ -70,8 +70,6 @@ outside! {
     StartSound = "start_sound";
     /// Something is posted to the GUI.
     TellGui = "tell_gui";
-    /// The clipboard's text is read, which the program that holds it can delay.
-    ReadClipboard = "read_clipboard";
     /// Windows' audio devices are listed for the settings dialog.
     ListOutputs = "list_outputs";
     /// The settings file is written, or at the start what is missing of it and

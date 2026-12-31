@@ -7,6 +7,10 @@
 //! two threads in that give it no window, or the same one. While one hangs, no program
 //! can use the clipboard.
 
+use std::convert::Infallible;
+
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::{ClipboardApi, ClipboardRead, Live, Misses, Recorded};
 use windows::Win32::Foundation::{HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
@@ -17,6 +21,32 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WS_OVERLAPPED,
 };
 use windows::core::w;
+
+/// The clipboard, each call of it written by `recorder`.
+#[must_use]
+pub fn clipboard(recorder: &'static Recorder) -> impl ClipboardApi<Miss = Infallible> {
+    Recorded::new(Raw, recorder)
+}
+
+/// The live calls.
+struct Raw;
+
+impl Misses for Raw {
+    type Miss = Infallible;
+}
+
+impl Live for Raw {}
+
+impl ClipboardApi for Raw {
+    fn text(&mut self, limit: &usize) -> Result<Result<ClipboardRead, i32>, Infallible> {
+        let text = text().map_err(|error| error.code().0);
+        Ok(text.map(|text| {
+            text.map_or(ClipboardRead::NoText, |text| {
+                ClipboardRead::of(text, *limit)
+            })
+        }))
+    }
+}
 
 /// A message-only window of this thread's, on no desktop, destroyed as it is dropped.
 /// It is not `Send`, as the thread that made a window destroys it.
@@ -74,14 +104,15 @@ impl Drop for Open {
     }
 }
 
-/// The clipboard's text, none where it holds none (NVDA's `getClipData`, `api.py` 427
+/// The clipboard's text, none where it holds none, whatever else it holds: files are
+/// never read (NVDA's `getClipData`, `api.py` 427
 /// to 435). A surrogate with no other half is U+FFFD here, where NVDA keeps it.
 ///
 /// # Errors
 ///
 /// Windows' error where the clipboard is in use, by a program or by another call of
 /// this one, or its text was not given.
-pub fn text() -> windows::core::Result<Option<String>> {
+fn text() -> windows::core::Result<Option<String>> {
     let _open = Open::new()?;
     let format = u32::from(CF_UNICODETEXT.0);
     // SAFETY: takes a format alone.

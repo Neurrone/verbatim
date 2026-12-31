@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::WindowsCall;
 use super::callback::Registration;
 use super::msaa::{Ia2Call, MsaaCall};
-use super::others::{FilesCall, MenuCall, ProcessCall, ProgramCall, ShellCall};
+use super::others::{ClipboardCall, FilesCall, MenuCall, ProcessCall, ProgramCall, ShellCall};
 use super::passed::Passed;
 #[cfg(test)]
 use super::tests;
@@ -46,6 +46,8 @@ pub enum Call {
     Menu(MenuCall),
     /// A call of [`ShellApi`](super::ShellApi).
     Shell(ShellCall),
+    /// A call of [`ClipboardApi`](super::ClipboardApi).
+    Clipboard(ClipboardCall),
     /// A registration, which takes a sink for its callbacks.
     Registration(Registration),
     /// A call that no replayed code makes, of whatever list.
@@ -70,6 +72,7 @@ impl Call {
             Self::Files(call) => ("files", call.method()),
             Self::Menu(call) => ("menu", call.method()),
             Self::Shell(call) => ("shell", call.method()),
+            Self::Clipboard(call) => ("clipboard", call.method()),
             Self::Registration(call) => ("registration", call.method()),
             Self::Outside(call) => (OUTSIDE, call.name()),
             #[cfg(test)]
@@ -94,6 +97,7 @@ impl Call {
             Self::Files(call) => call.acts(),
             Self::Menu(call) => call.acts(),
             Self::Shell(call) => call.acts(),
+            Self::Clipboard(call) => call.acts(),
             Self::Registration(call) => call.acts(),
             Self::Outside(_) => false,
             #[cfg(test)]
@@ -121,6 +125,7 @@ impl Call {
             Self::Files(call) => call.objects(),
             Self::Menu(call) => call.objects(),
             Self::Shell(call) => call.objects(),
+            Self::Clipboard(call) => call.objects(),
             Self::Registration(registration) => registration.objects(),
             Self::Outside(_) => Vec::new(),
             #[cfg(test)]
@@ -144,6 +149,7 @@ impl Call {
             | Self::Files(_)
             | Self::Menu(_)
             | Self::Shell(_)
+            | Self::Clipboard(_)
             | Self::Outside(_) => None,
             #[cfg(test)]
             Self::Test(_) => None,
@@ -163,6 +169,7 @@ impl Call {
             Self::Files(call) => call.objects_mut(change),
             Self::Menu(call) => call.objects_mut(change),
             Self::Shell(call) => call.objects_mut(change),
+            Self::Clipboard(call) => call.objects_mut(change),
             Self::Registration(registration) => registration.objects_mut(change),
             Self::Outside(_) => {}
             #[cfg(test)]
@@ -187,6 +194,7 @@ impl Call {
             Self::Files(call) => call.answered(answer),
             Self::Menu(call) => call.answered(answer),
             Self::Shell(call) => call.answered(answer),
+            Self::Clipboard(call) => call.answered(answer),
             Self::Registration(registration) => registration.answered(answer),
             Self::Outside(_) => Ok(Vec::new()),
             #[cfg(test)]
@@ -212,6 +220,7 @@ impl Call {
             Self::Files(call) => call.answered_blobs(answer),
             Self::Menu(call) => call.answered_blobs(answer),
             Self::Shell(call) => call.answered_blobs(answer),
+            Self::Clipboard(call) => call.answered_blobs(answer),
             Self::Registration(_) | Self::Outside(_) => Ok(Vec::new()),
             #[cfg(test)]
             Self::Test(call) => call.answered_blobs(answer),
@@ -234,6 +243,7 @@ impl Serialize for Call {
             Self::Files(call) => call.write_args(&mut seq)?,
             Self::Menu(call) => call.write_args(&mut seq)?,
             Self::Shell(call) => call.write_args(&mut seq)?,
+            Self::Clipboard(call) => call.write_args(&mut seq)?,
             Self::Registration(call) => call.write_args(&mut seq)?,
             Self::Outside(call) => {
                 for arg in call.args() {
@@ -283,6 +293,7 @@ impl<'de> Visitor<'de> for CallVisitor {
             "files" => FilesCall::read_args(method, &mut seq)?.map(Call::Files),
             "menu" => MenuCall::read_args(method, &mut seq)?.map(Call::Menu),
             "shell" => ShellCall::read_args(method, &mut seq)?.map(Call::Shell),
+            "clipboard" => ClipboardCall::read_args(method, &mut seq)?.map(Call::Clipboard),
             "registration" => Registration::read_args(method, &mut seq)?.map(Call::Registration),
             OUTSIDE => {
                 let mut args = Vec::new();

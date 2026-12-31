@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Program, ProgramOf, RequestNumber};
+use verbatim_windows_calls::api::ClipboardRead;
 
 use super::failure::WorkFailed;
 use super::reducer::{Effect, ShellAct};
@@ -190,17 +191,20 @@ pub enum ClipboardText {
 }
 
 impl ClipboardText {
-    /// What is said of `text`, none where the clipboard holds none, by a read whose
-    /// limit is `limit` characters: Python's, one for each code point.
+    /// What is said of what `read` gave. Its characters are Python's, one for each code
+    /// point.
     #[must_use]
-    pub fn of(text: Option<String>, limit: usize) -> Self {
-        let blank = |text: &String| text.chars().all(verbatim_text::is_python_space);
-        let Some(text) = text.filter(|text| !blank(text)) else {
-            return Self::Blank;
-        };
-        match text.chars().count() {
-            short if short < limit => Self::Whole(text),
-            long => Self::Long(long),
+    pub fn of(read: ClipboardRead) -> Self {
+        match read {
+            ClipboardRead::NoText | ClipboardRead::Long { blank: true, .. } => Self::Blank,
+            ClipboardRead::Whole(text) if text.chars().all(verbatim_text::is_python_space) => {
+                Self::Blank
+            }
+            ClipboardRead::Whole(text) => Self::Whole(text),
+            ClipboardRead::Long {
+                characters,
+                blank: false,
+            } => Self::Long(characters),
         }
     }
 }
@@ -454,7 +458,7 @@ mod tests {
 
     use verbatim_protocol::peer::{RequestNumber, fixtures};
 
-    use super::{Asked, Blocking as _, ClipboardText, ForegroundWindow};
+    use super::{Asked, Blocking as _, ClipboardRead, ClipboardText, ForegroundWindow};
     use crate::{Effect, WorkFailed};
 
     /// A work that failed is answered so, under its number.
@@ -472,22 +476,19 @@ mod tests {
         assert_eq!((answered, why), (number, WorkFailed::Failed));
     }
 
-    /// Whether the clipboard's text is blank is judged as Python's `isspace` does, on
-    /// the whole of it, and it is counted by code points, as Python counts it.
+    /// A text is blank as Python's `isspace` judges it, however long it is.
     #[test]
-    fn the_clipboards_text_is_judged_whole_and_counted_as_python_counts_it() {
-        let of = |text: &str| ClipboardText::of(Some(text.to_owned()), 4);
-        let whole = |text: &str| ClipboardText::Whole(text.to_owned());
-        assert_eq!(ClipboardText::of(None, 4), ClipboardText::Blank);
-        assert_eq!(of(""), ClipboardText::Blank);
-        assert_eq!(of(" \r\n\t\u{a0}\u{1f}     "), ClipboardText::Blank);
-        assert_eq!(of("     a"), ClipboardText::Long(6));
-        assert_eq!(of("abc"), whole("abc"));
-        assert_eq!(of("abcd"), ClipboardText::Long(4));
-        // Each is two of Windows' units and one of Python's characters.
+    fn the_clipboards_text_is_blank_however_long_it_is() {
+        let whole = |text: &str| ClipboardText::of(ClipboardRead::Whole(text.to_owned()));
+        let long = |characters, blank| ClipboardText::of(ClipboardRead::Long { characters, blank });
         assert_eq!(
-            of("\u{1f600}\u{1f600}\u{1f600}"),
-            whole("\u{1f600}\u{1f600}\u{1f600}")
+            ClipboardText::of(ClipboardRead::NoText),
+            ClipboardText::Blank
         );
+        assert_eq!(whole(""), ClipboardText::Blank);
+        assert_eq!(whole(" \r\n\t\u{a0}\u{1f}"), ClipboardText::Blank);
+        assert_eq!(whole(" a"), ClipboardText::Whole(" a".to_owned()));
+        assert_eq!(long(4, false), ClipboardText::Long(4));
+        assert_eq!(long(4, true), ClipboardText::Blank);
     }
 }
