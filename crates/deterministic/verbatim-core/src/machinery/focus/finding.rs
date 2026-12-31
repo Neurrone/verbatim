@@ -122,12 +122,6 @@ impl CaretFocus {
         caret.then_some(Self(focus))
     }
 
-    /// Of a focus whose node is found.
-    #[cfg(test)]
-    pub(crate) fn found(node: &FocusNode) -> Self {
-        Self(node.handle())
-    }
-
     /// Whether its node is still looked for.
     pub(crate) fn is_sought(&self) -> bool {
         self.0.sought().is_some()

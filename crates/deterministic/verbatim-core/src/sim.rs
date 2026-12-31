@@ -93,7 +93,6 @@ impl Key {
         Self { goes, ..self }
     }
 
-    #[cfg(test)]
     pub(crate) fn speech(self, speech: KeySpeech) -> Self {
         Self { speech, ..self }
     }
@@ -114,7 +113,8 @@ impl Key {
     }
 }
 
-/// The press of the key `key` at `at`, which the hook held.
+/// The press of the key `key` at `at`, which the hook held: a caret key, which
+/// cuts speech.
 pub(crate) fn held(key: u16, at: Time) -> Press {
     let held = HeldStroke {
         stroke: stroke(key),
@@ -123,6 +123,7 @@ pub(crate) fn held(key: u16, at: Time) -> Press {
     Key::at(at)
         .number(u64::from(key))
         .goes(Goes::held(held))
+        .speech(KeySpeech::Cancels)
         .press()
 }
 

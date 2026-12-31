@@ -297,8 +297,9 @@ fn each_count_of_what_was_outstanding_is_its_own() {
     })
     .nothing();
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    // Which queues its cut of speech too.
     super::keys::press(&mut rig, 1, says("key")).nothing();
-    for _ in 0..3 {
+    for _ in 0..2 {
         rig.probe(|cx| ask(cx, APP, 1)).nothing();
     }
     let (input, answers) = await_idle(Some(7), Duration::from_millis(1));

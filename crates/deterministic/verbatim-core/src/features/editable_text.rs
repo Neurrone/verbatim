@@ -150,17 +150,6 @@ enum Does {
 }
 
 impl Job {
-    /// The caret job of `press` moving by `unit` in the focus `on`, for a
-    /// test that stamps the press itself.
-    #[cfg(test)]
-    pub(crate) fn of(on: &FocusNode, unit: TextUnit, press: Pressed) -> Self {
-        Self {
-            on: CaretFocus::found(on),
-            does: Does::MovesBy(unit),
-            press,
-        }
-    }
-
     /// The press it was bound to.
     pub(crate) const fn pressed(&self) -> &Pressed {
         &self.press

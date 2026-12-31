@@ -14,10 +14,8 @@ use verbatim_protocol::peer::{
 
 use super::APP;
 use super::inputs::{activated, ask, first, says};
-use super::keys::held;
 use super::rig::Rig;
 use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
-use crate::features::editable_text;
 use crate::machinery::commands::Job as Machinery;
 use crate::machinery::started::{place_of_node, place_of_window};
 use crate::probe::Job;
@@ -257,18 +255,16 @@ fn a_keys_entries_are_its_cut_and_its_command() {
     }
 }
 
-/// A caret key's entry names the focus's window.
+/// A caret key's entry names the focus's window, and its cut of speech, ahead of
+/// it, names nothing.
 #[test]
 fn a_caret_keys_entry_names_the_focuss_window() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.focus_app();
+    let mut rig = super::caret::edit_field();
     rig.starts();
-    let focus = rig.reducer.core().focus().node().expect("a focus");
-    let job = editable_text::Job::of(&focus, TextUnit::Line, Pressed::fixture());
-    let key = held(1, rig.now);
-    let did = rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
+    let did = super::caret::caret_key(&mut rig, 1, TextUnit::Line);
     assert_eq!(did, ["ask 40 Caret ReadText"]);
-    assert_eq!(rig.starts(), ["caret, no event, window 1 of 40"]);
+    let cut = "cut, no event, nowhere";
+    assert_eq!(rig.starts(), [cut, "caret, no event, window 1 of 40"]);
 }
 
 /// An outpost's end names the program it served, at its pipe's end and at
