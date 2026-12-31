@@ -330,20 +330,14 @@ fn replay_cut(folder: &Path, whole: &Replayed, cuts: Vec<Cut>) -> Broken {
     broken
 }
 
-/// Core, cut in the middle of its turns, one with an answer owed among them,
-/// replays ([`replay_cut`]).
-#[test]
-fn a_dump_cut_in_a_turn_of_cores_replays() {
-    on_own_desktop!();
-    let names = Names::new("cut-turns");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
+/// Holds that Core, cut in the middle of its turns, one with an answer owed among
+/// them, replays ([`replay_cut`]), and that one could be broken.
+fn cut_turns_replay(dumped: Dumped) {
     let Dumped {
         folder,
         whole,
         cuts,
-    } = dumped(&mut guardian, &names);
-    assert_eq!(guardian.exited(), 0);
+    } = dumped;
     assert_eq!(whole.judge.misses, Vec::<String>::new());
     let owing = cuts.iter().filter(|cut| cut.owing).count();
     eprintln!("{} cuts, {owing} with an answer owed", cuts.len());
@@ -659,16 +653,18 @@ fn assert_each_cut_lists_nothing(loaded: &Loaded, wanted: impl Fn(u64) -> bool) 
 /// among the cuts, replays: what a thread's replay asks for past its last line is
 /// a note, and nothing is a miss or a departure. The replayed thread stops where
 /// the cut took a line, no end of its reader's is made up, and what its threads do
-/// past the cut is not held against it.
+/// past the cut is not held against it. Core's cut turns are held to more, what its
+/// stop drops among it ([`cut_turns_replay`]).
 #[test]
 fn a_run_cut_at_every_line_replays() {
     let made = made_on_own_desktop!(|made: &Path| {
         let names = Names::new("cut-at-every-line");
         let mut guardian = Guardian::start(&names, &[], None);
         guardian.core_started();
-        let Dumped { folder, .. } = dumped(&mut guardian, &names);
+        let dumped = dumped(&mut guardian, &names);
         assert_eq!(guardian.exited(), 0);
-        copy_folder(&folder, &made.join("dump"));
+        copy_folder(&dumped.folder, &made.join("dump"));
+        cut_turns_replay(dumped);
     });
     replaying(move || each_cut_replays(&load(&made.join("dump"))));
 }
