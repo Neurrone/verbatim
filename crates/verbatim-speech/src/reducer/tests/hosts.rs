@@ -179,29 +179,30 @@ fn with_no_synthesizer_left_core_is_told_what_was_tried() {
 }
 
 /// The last synthesizer left, lost at a setting, is started again without
-/// that one and those after it.
+/// that one and those after it: it answered none, or the rate alone.
 #[test]
 fn the_last_synthesizer_is_started_again_without_the_setting_it_was_lost_at() {
-    let mut bench = Bench::new();
-    let settings = [("rate", 70), ("pitch", 40)];
-    bench.apply(vec![
-        wanted("onecore", &settings),
-        wanted("espeak", &settings),
-    ]);
-    bench.item(ToSpeech::Launched(HostNumber(1)));
-    bench.read(1, vec![ready()]);
-    assert_eq!(to_hosts(&bench.lost(1))[1], launch(2, "espeak"));
-    bench.item(ToSpeech::Launched(HostNumber(2)));
-    bench.read(2, vec![ready()]);
-    bench.read(2, vec![applied(&[("rate", 70), ("pitch", 50)])]);
-    let effects = bench.lost(2);
-    assert_eq!(to_hosts(&effects)[1], launch(3, "espeak"));
-    bench.item(ToSpeech::Launched(HostNumber(3)));
-    let effects = bench.read(3, vec![ready()]);
-    let set = |effect: &&Effect| matches!(effect, Effect::Host(_, ToHost::SetSetting { .. }));
-    assert_eq!(effects.iter().filter(set).count(), 1, "the rate alone");
-    let effects = bench.read(3, vec![applied(&[("rate", 70), ("pitch", 50)])]);
-    assert!(running(&effects).is_some());
+    let rate = || vec![applied(&[("rate", 70), ("pitch", 50)])];
+    for (answered, kept) in [(vec![], vec![]), (rate(), vec![set(3, "rate", 70)])] {
+        let mut bench = Bench::new();
+        let settings = [("rate", 70), ("pitch", 40)];
+        bench.apply(vec![
+            wanted("onecore", &settings),
+            wanted("espeak", &settings),
+        ]);
+        bench.begins(1);
+        assert_eq!(to_hosts(&bench.lost(1))[1], launch(2, "espeak"));
+        bench.begins(2);
+        bench.read(2, answered);
+        assert_eq!(to_hosts(&bench.lost(2))[1], launch(3, "espeak"));
+        let mut effects = bench.begins(3);
+        assert_eq!(given(&effects), kept);
+        if !kept.is_empty() {
+            assert_eq!(running(&effects), None);
+            effects = bench.read(3, rate());
+        }
+        assert!(running(&effects).is_some());
+    }
 }
 
 /// A crash as "Line 3" is synthesized, while speech is paused: nothing is cut,

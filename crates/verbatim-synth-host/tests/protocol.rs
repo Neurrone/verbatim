@@ -60,7 +60,9 @@ use verbatim_process::log::ProcessName;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
-use verbatim_speech::hosting::{FromHost, Samples, ToHost, decode_from_host, encode_to_host};
+use verbatim_speech::hosting::{
+    FromHost, PIPE_BUFFER, Samples, ToHost, decode_from_host, encode_to_host,
+};
 use verbatim_speech::{
     IndexMark, Setting, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
     SynthError, SynthId, SynthSink, quiet_frames,
@@ -84,10 +86,6 @@ const FORMAT: PcmFormat = PcmFormat::mono(NonZeroU32::new(22_050).unwrap());
 const WAIT_LIMIT_MS: u32 = 10_000;
 /// The same, for a wait on an [`Event`].
 const LIMIT: Duration = Duration::from_secs(10);
-
-/// The buffer of the pipe a host writes to, as Core makes it, and how much a
-/// read of it asks for.
-const PIPE_BUFFER: u32 = 4_096;
 
 /// The gate's name for the script named `script`.
 fn gate_name(script: &str) -> HSTRING {

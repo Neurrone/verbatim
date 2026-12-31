@@ -115,29 +115,21 @@ fn a_spelled_capital_is_raised_in_pitch_and_the_pitch_restored() {
 }
 
 #[test]
-fn characters_are_spoken_by_name_description_or_raised_pitch() {
+fn a_mark_stands_after_the_words_before_it() {
     use verbatim_model::SpeechMark;
     let utterance = utterance_of(vec![
         UtteranceSegment::new(SegmentContent::Character(",".to_owned())),
-        UtteranceSegment::new(SegmentContent::Character("x".to_owned())),
         UtteranceSegment::new(SpeechMark(4)),
-        UtteranceSegment::new(SegmentContent::CharacterDescription("b".to_owned())),
-        UtteranceSegment::new(SegmentContent::Character("Q".to_owned())),
+        UtteranceSegment::text("next"),
     ]);
-    let sequence = flat(&plain(), &utterance);
     assert_eq!(
-        sequence.items,
+        flat(&plain(), &utterance).items,
         vec![
-            SpeechItem::Text("comma ".to_owned()),
-            SpeechItem::Character('x'),
+            SpeechItem::Text("comma".to_owned()),
             SpeechItem::Mark(IndexMark::Speech(SpeechMark(4))),
-            SpeechItem::Text("Bravo".to_owned()),
-            SpeechItem::Pitch(30),
-            SpeechItem::Character('Q'),
-            SpeechItem::Pitch(0),
+            SpeechItem::Text("next".to_owned()),
         ]
     );
-    assert!(sequence.has_marks());
 }
 
 /// A lone capital selected is raised as a spelled one, and the message's own
@@ -277,9 +269,10 @@ fn level_renders_its_localized_phrase() {
 
 #[test]
 fn language_override_flows_from_first_tagged_segment() {
-    let mut segment = UtteranceSegment::text("hola");
-    segment.language = Some("es".to_owned());
-    let utterance = utterance_of(vec![segment]);
+    let [plain_text, mut first, mut second] = ["one", "hola", "salut"].map(UtteranceSegment::text);
+    first.language = Some("es".to_owned());
+    second.language = Some("fr".to_owned());
+    let utterance = utterance_of(vec![plain_text, first, second]);
     let sequence = flat(&plain(), &utterance);
     assert_eq!(sequence.language.as_deref(), Some("es"));
 }

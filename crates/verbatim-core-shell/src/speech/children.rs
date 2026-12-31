@@ -30,15 +30,11 @@ use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{
     Carrier, Hands as _, Observed, Recorder, SpeechLines as _, carrier,
 };
+use verbatim_speech::hosting::PIPE_BUFFER;
 use verbatim_speech::reducer::{HostNumber, ToHosts, ToSpeech};
 
 use super::links::HostEnds;
 use super::reducing::{ForSpeech, post};
-
-/// The buffer of the pipe a host writes its audio to, and how much a read of
-/// it asks for while a frame's length is unknown: about 90 ms of 22 kHz mono,
-/// so a host cannot run far ahead of what is read.
-const PIPE_BUFFER: u32 = 4_096;
 
 /// What Core's thread takes about a host, for [`HostChildren::take`].
 #[derive(Debug)]

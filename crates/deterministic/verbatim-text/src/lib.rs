@@ -674,6 +674,9 @@ mod tests {
             "alpha\r\nbeta",
             "alpha\rbeta",
             "alpha\nbeta",
+            "alpha\u{B}beta",
+            "alpha\u{C}beta",
+            "alpha\u{85}beta",
             "alpha\u{2028}beta",
             "alpha\u{2029}beta",
         ] {

@@ -92,9 +92,8 @@ pub(super) fn pushed(bench: &mut Bench, host: u64, of: u32) -> Vec<(usize, u32)>
 }
 
 /// A read of marks alone, of the smallest a host can send, brings fewer records
-/// than are kept free for one: a pipe to a host holds this many bytes
-/// (`PIPE_BUFFER`, `crates/verbatim-core-shell/src/speech/children.rs`), and a frame starts
-/// with a line of its length and an empty one.
+/// than are kept free for one: a frame starts with a line of its length and an
+/// empty one.
 #[test]
 fn a_read_of_marks_alone_fits_what_is_kept_free() {
     use std::io;
@@ -121,13 +120,15 @@ fn a_read_of_marks_alone_fits_what_is_kept_free() {
         }
     }
 
-    const PIPE_BUFFER: usize = 4_096;
-    let mark = hosting::FromHost::Mark(OutputGeneration(0), IndexMark::Speech(SpeechMark(0)));
-    let mut bodies = Bodies(Vec::new());
-    hosting::put_from_host(&mark, &mut bodies).unwrap();
-    let frame = "Content-Length: 1\r\n\r\n".len() + bodies.0.len();
-    let marks = u32::try_from(PIPE_BUFFER.div_ceil(frame)).unwrap();
-    assert!(marks < LARGEST_READ, "{marks} marks in a read");
+    for mark in [IndexMark::Speech(SpeechMark(0)), IndexMark::Sound(0)] {
+        let mark = hosting::FromHost::Mark(OutputGeneration(0), mark);
+        let mut bodies = Bodies(Vec::new());
+        hosting::put_from_host(&mark, &mut bodies).unwrap();
+        let frame = "Content-Length: 1\r\n\r\n".len() + bodies.0.len();
+        let frame = u32::try_from(frame).unwrap();
+        let marks = hosting::PIPE_BUFFER.div_ceil(frame);
+        assert!(marks < LARGEST_READ, "{marks} of {mark:?} in a read");
+    }
 }
 
 /// What is handed on is bounded by what has come back, which a cut does not
