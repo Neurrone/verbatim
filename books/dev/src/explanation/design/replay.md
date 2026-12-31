@@ -29,7 +29,7 @@ A thread's inputs are opened one at a time through its one `Turns` value. Openin
 The replay runs none of these:
 
 - **Every wait**, which is the source of wake-ups, and what became of Core's writes. A reader's write that failed is an input, with its line.
-- **The carrying out of an effect**: writing to a pipe, starting or ending a process, giving the keyboard hook its view, playing a sound. That it was asked for is a line, and is compared. Starting and ending a process, opening a run, handing an event's sound to the audio thread, telling the GUI and ending the hook are each an `outside` call beside that line, which is not.
+- **The carrying out of an effect**: writing to a pipe, starting or ending a process, giving the keyboard hook its view, playing a sound. That it was asked for is a line, and is compared. Starting a process, ending one that is not hung, opening a run, starting an event's sound, telling the GUI and ending the hook are each an `outside` call too, which is not compared.
 - **On Core's thread**: writing checkpoints and the hook's records between turns, and what the thread that starts Core hands it. The parts of both threads' start are `outside` calls.
 - **On the keyboard hook's thread**: everything but the decision of a key.
 - **The threads that only bring something in**: Core's pipe reads, control requests and waits for exits, the synthesizers' hosts, the threads that play audio, and Windows' delivery of a callback.
