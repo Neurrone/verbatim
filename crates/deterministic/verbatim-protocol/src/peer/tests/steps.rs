@@ -29,6 +29,7 @@ const VISIBLE: StepPlace = StepPlace(2);
 const TEXT: StepPlace = StepPlace(3);
 const MOVE: StepPlace = StepPlace(4);
 const BARRIER: StepPlace = StepPlace(5);
+const TEST: StepPlace = StepPlace(6);
 
 /// A window's element, a subject any step takes.
 fn element<R: Slot>() -> Subject<R>
@@ -100,8 +101,8 @@ fn find(subject: Subject<TextNodeRef>, at: Point, read: u8, limit: u8, calls: u8
     }
 }
 
-/// One step of each kind that answers something a later step may name, and
-/// a barrier, which answers nothing one may.
+/// One step of each kind that answers something a later step may name, a
+/// barrier, which answers nothing one may, and a test, whose match a condition may.
 fn earlier() -> Vec<Op> {
     vec![
         Read {
@@ -114,6 +115,11 @@ fn earlier() -> Vec<Op> {
         read_text(element(), Point::Start, 1, false).into(),
         moved(element(), Point::Start).into(),
         TakeFocus { subject: element() }.into(),
+        Test {
+            subject: element(),
+            matcher: Matcher::is::<props::Role>(Role::Button),
+        }
+        .into(),
     ]
 }
 
@@ -339,6 +345,8 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
         (MOVE, Check::Found, None),
         (BARRIER, Check::Found, refused),
         (READ, Check::Matched, refused),
+        (BARRIER, Check::Matched, refused),
+        (TEST, Check::Matched, None),
     ] {
         let found = when(Holds::Step(StepHolds { on, check }));
         assert_eq!(found, expected, "{on:?} {check:?}");

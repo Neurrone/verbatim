@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn serde_round_trips_through_normalization() {
-        let gesture: GestureId = serde_json::from_str("\"kb:V+Verbatim\"").expect("deserializes");
+        let gesture: GestureId = serde_json::from_str("\"KB:V+Verbatim\"").expect("deserializes");
         assert_eq!(gesture.as_str(), "kb:v+verbatim");
         assert_eq!(
             serde_json::to_string(&gesture).expect("serializes"),

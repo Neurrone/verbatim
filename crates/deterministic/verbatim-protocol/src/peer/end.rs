@@ -317,7 +317,10 @@ mod tests {
             CoreExit::parse(ENDED_BY_GUARDIAN),
             CoreExit::EndedByGuardian
         );
-        assert_eq!(CoreExit::parse(0xC000_0409), CoreExit::Crashed(0xC000_0409));
+        // A status of warning severity, as a breakpoint's, and one of error.
+        for code in [0x8000_0003, 0xC000_0409] {
+            assert_eq!(CoreExit::parse(code), CoreExit::Crashed(code));
+        }
         assert_eq!(CoreExit::parse(1), CoreExit::Unknown(1));
         assert_ne!(ENDED_BY_GUARDIAN, ENDED_BY_CORE);
     }

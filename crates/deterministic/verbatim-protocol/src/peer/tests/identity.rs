@@ -271,6 +271,7 @@ fn a_node_read_has_the_identity_of_its_objects_events() {
     .identity();
     let read = identity_read(&[42, 1], None).unwrap();
     assert!(read.is(&element));
+    assert!(!read.is(&identity_read(&[42, 2], None).unwrap()));
     assert!(!read.is(&event));
 }
 
@@ -292,6 +293,10 @@ fn a_node_reads_its_identity_by_its_references_api() {
         event: Some(msaa(3).event_ids()),
         held_child: 0,
     });
+    let wrong = |id| PropertyRead {
+        id,
+        value: Ok(Some(PropertyValue::Flag(true))),
+    };
     let plain = || ReaderNodeRef::Window(sent(7, 1));
     let ia2 = || ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent(7, 1)));
     let element = parsed(node(7, 1), &[runtime(Some(&[42, 1]))]);
@@ -316,6 +321,7 @@ fn a_node_reads_its_identity_by_its_references_api() {
         (node(7, 1), vec![runtime(None), unique(-3)]),
         (plain(), vec![runtime(None)]),
         (plain(), vec![address(None)]),
+        (ia2(), vec![address(held), wrong(PropertyId::Ia2UniqueId)]),
     ] {
         let malformed = parsed(node.clone(), &identity).err();
         assert_eq!(

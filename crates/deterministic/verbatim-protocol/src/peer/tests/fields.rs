@@ -251,9 +251,12 @@ fn an_invalid_text_does_not_decode() {
     invalid(&[run(8), run(END)], false, not_text);
     invalid(&[run(5)], false, not_text);
     invalid(&[run(END + 1)], false, not_text);
-    let long = "a".repeat(MAX_CHUNK_BYTES + 1);
-    let end = u32::try_from(long.len()).unwrap();
-    let refused = decoded(&long, &[run(end)], false).unwrap_err();
+    let long = |bytes: usize| {
+        let end = u32::try_from(bytes).unwrap();
+        decoded(&"a".repeat(bytes), &[run(end)], false)
+    };
+    assert!(long(MAX_CHUNK_BYTES).is_ok());
+    let refused = long(MAX_CHUNK_BYTES + 1).unwrap_err();
     assert!(
         refused.starts_with("a chunk is longer than the most one carries"),
         "{refused}"
@@ -335,13 +338,45 @@ fn a_list_that_cannot_be_answered_leaves_the_plain_text() {
     }
 }
 
+/// A list whose text is the longest a chunk carries is kept, as a reader cuts a
+/// long unit to exactly that; one over it leaves the plain text, cut to the
+/// most by a whole character and said to be cut.
+#[test]
+fn a_text_over_the_most_a_chunk_carries_leaves_the_plain_text_cut() {
+    let of = |bytes: usize| {
+        let long = format!("{}é", "b".repeat(MAX_CHUNK_BYTES - 1));
+        let plain = PlainText {
+            text: &long,
+            offset: 0,
+            truncated: false,
+        };
+        let pieces = vec![run(u32::try_from(bytes).unwrap())];
+        let (chunk, broken) = made(&vec![0x61; bytes], pieces, plain);
+        let first = chunk.text().chars().next();
+        (
+            first,
+            chunk.text().len(),
+            chunk.truncated(),
+            broken.is_some(),
+        )
+    };
+    assert_eq!(
+        of(MAX_CHUNK_BYTES),
+        (Some('a'), MAX_CHUNK_BYTES, false, false)
+    );
+    assert_eq!(
+        of(MAX_CHUNK_BYTES + 1),
+        (Some('b'), MAX_CHUNK_BYTES - 1, true, true)
+    );
+}
+
 /// Core holds each control as the set it asked and its references, and the
-/// list as it came.
+/// list as it came, with that outer controls were left out.
 #[test]
 fn a_formatted_text_is_held_as_the_set_it_asked() {
     let pieces = [run(5), within(3), formatted(9), ends(), stand_in(4, END)];
     let read = answered(Done::ReadTextWithFormatting(
-        decoded(TEXT, &pieces, false).unwrap(),
+        decoded(TEXT, &pieces, true).unwrap(),
     ));
     let read = read.unwrap();
     let [chunk] = read.chunks.iter().collect::<Vec<_>>()[..] else {
@@ -349,7 +384,7 @@ fn a_formatted_text_is_held_as_the_set_it_asked() {
     };
     assert_eq!(
         (chunk.text.as_str(), chunk.fields.outer_missing()),
-        (TEXT, false)
+        (TEXT, true)
     );
     let controls = chunk.fields.pieces().iter().filter_map(Piece::control);
     let controls: Vec<_> = controls
