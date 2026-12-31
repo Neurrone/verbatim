@@ -545,10 +545,10 @@ fn a_control_left_while_its_rules_ask_is_not_said() {
 #[test]
 fn a_control_that_cannot_be_asked_is_said_as_it_is() {
     let failed = || StepOutcome::Failed(Failure::Call(AppFailure::TimedOut));
-    for (walked, test) in [
-        (found_above(5..8), "parent.missing = false"),
-        (failed(), "parent.missing = false"),
-        (found_above(2..3), "parent.missing = true"),
+    for (walked, test, asks) in [
+        (found_above(5..8), "parent.missing = false", false),
+        (failed(), "parent.missing = false", false),
+        (found_above(2..3), "parent.missing = true", true),
     ] {
         let case = format!("{walked:?}");
         let mut rig = Rig::listening_with(&[APP]);
@@ -557,7 +557,8 @@ fn a_control_that_cannot_be_asked_is_said_as_it_is() {
         let above = vec![rows().remove(0)];
         assert_eq!(focused(&mut rig, above), ["ask 40 Ancestors"]);
         let mut did = answers_with(&mut rig, vec![walked]);
-        if did == ["ask 40 PathFrom"] {
+        assert_eq!(did == ["ask 40 PathFrom"], asks, "{case}: {did:?}");
+        if asks {
             did = answers_with(&mut rig, vec![failed()]);
         }
         assert_eq!(did.get(..3), Some(&COMMITTED.map(str::to_owned)[..]));
