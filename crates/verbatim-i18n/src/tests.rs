@@ -144,6 +144,7 @@ fn a_format_is_worded_by_its_style() {
         (underline(LineStyle::Double), "double underline"),
         (TextFormat::Bullet(BulletStyle::FilledRound), "bullet"),
         (TextFormat::Bullet(BulletStyle::Other), "bullet"),
+        (TextFormat::Color(grey()), "grey"),
         (TextFormat::BackgroundColor(grey()), "grey background"),
         (TextFormat::OnBackgroundColor(grey()), "on grey"),
     ] {

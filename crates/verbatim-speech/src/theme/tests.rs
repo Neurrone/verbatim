@@ -149,13 +149,13 @@ fn a_decomposed_capital_is_raised_in_pitch_composed() {
 }
 
 #[test]
-fn line_breaks_inside_text_are_spoken_as_spaces() {
+fn line_breaks_and_nulls_inside_text_are_spoken_as_spaces() {
     let utterance = utterance_of(vec![
-        UtteranceSegment::text("gamma\rdelta\r\nepsilon\u{2028}zeta"),
+        UtteranceSegment::text("gamma\rdelta\r\nepsilon\u{2028}zeta\0eta"),
         UtteranceSegment::value("one\ntwo"),
     ]);
     let sequence = flat(&plain(), &utterance);
-    assert_eq!(sequence.text(), "gamma delta  epsilon zeta one two");
+    assert_eq!(sequence.text(), "gamma delta  epsilon zeta eta one two");
 }
 
 #[test]

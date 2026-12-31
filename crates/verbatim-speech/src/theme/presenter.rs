@@ -12,7 +12,7 @@ use verbatim_i18n::{
 use verbatim_model::{
     Phrase, Piece, SegmentContent, SelectionText, TextFormat, Utterance, UtteranceId,
 };
-use verbatim_text::{composed, is_capital, is_letter_or_digit};
+use verbatim_text::{composed, is_capital, is_letter_or_digit, is_line_break};
 
 use super::ActiveTheme;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
@@ -435,10 +435,7 @@ fn spoken_form(
 /// A character spoken as a space inside text: a line break of any kind, or
 /// a null character.
 fn is_break(c: char) -> bool {
-    matches!(
-        c,
-        '\0' | '\r' | '\n' | '\u{000B}' | '\u{000C}' | '\u{0085}' | '\u{2028}' | '\u{2029}'
-    )
+    c == '\0' || is_line_break(c)
 }
 
 /// The words for one span, as [`spoken_form`] describes, before line breaks
