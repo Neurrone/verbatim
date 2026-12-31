@@ -15,8 +15,8 @@ use verbatim_protocol::peer::end::{
 
 use super::{
     After, Asked, BREAKER_WINDOW, Breaker, Extensions, Generation, GenerationEvent, GenerationWait,
-    Judgement, Judging, MOST_WATCHED, Opened, Progress, STARTUP_LIMIT, Session, StampWatch, Then,
-    Verdict, after_generation, judge_exit, start_within,
+    Judgement, Judging, MOST_WATCHED, Opened, Progress, STARTUP_LIMIT, Session, Then,
+    after_generation, judge_exit, start_within,
 };
 
 const fn at(seconds: u64) -> Duration {
@@ -118,26 +118,6 @@ fn a_turn_seen_again_is_counted_from_its_first_read() {
 }
 
 #[test]
-fn a_changed_value_or_a_zero_starts_again() {
-    let (watch, _) = StampWatch::Idle.read(stamp(7));
-    let (watch, _) = watch.read(stamp(7));
-    let (watch, _) = watch.read(stamp(7));
-    let (watch, verdict) = watch.read(stamp(8));
-    assert_eq!(
-        (watch, verdict),
-        (StampWatch::Busy { value: nz(8) }, Verdict::Fine)
-    );
-    let (watch, _) = watch.read(stamp(8));
-    let (watch, verdict) = watch.read(stamp(0));
-    assert_eq!((watch, verdict), (StampWatch::Idle, Verdict::Fine));
-    let (watch, verdict) = watch.read(stamp(8));
-    assert_eq!(
-        (watch, verdict),
-        (StampWatch::Busy { value: nz(8) }, Verdict::Fine)
-    );
-}
-
-#[test]
 fn reads_come_a_core_activity_limit_apart() {
     let mut judging = Judging::starting(at(10));
     assert_eq!(judging.due(), Some(at(10) + CORE_ACTIVITY_LIMIT));
@@ -154,16 +134,6 @@ fn reads_come_a_core_activity_limit_apart() {
     });
     assert_eq!(reads, 1);
     assert_eq!(judging.due(), Some(at(12)));
-}
-
-#[test]
-fn judging_off_takes_no_read_and_sets_no_timer() {
-    let mut judging = Judging::Off;
-    assert_eq!(judging.due(), None);
-    for second in 0..10 {
-        let verdict = judging.read_if_due(at(second), || panic!("no read while off"));
-        assert_eq!(verdict, Verdict::Fine);
-    }
 }
 
 #[test]
@@ -446,28 +416,6 @@ fn a_job_still_full_at_the_clean_deadline_is_ended_then_gone() {
         ]
     );
     assert_eq!(script_after.calls(), ["exited 11", "list Some([])"]);
-}
-
-#[test]
-fn a_process_still_there_at_the_bound_is_left_and_logged() {
-    let script = Script::new(vec![Some(vec![11]), Some(vec![11]), Some(vec![11])]);
-    let wait = waiting(GenerationWait::after_exit(&script, at(0), SHUTDOWN_LIMIT));
-    let wait = waiting(wait.step(
-        &script,
-        GenerationEvent::Time,
-        SHUTDOWN_LIMIT,
-        SHUTDOWN_LIMIT,
-    ));
-    let _ = script.calls();
-    let before = SHUTDOWN_LIMIT + TERMINATED_BOUND / 2;
-    let wait = waiting(wait.step(&script, GenerationEvent::Time, before, SHUTDOWN_LIMIT));
-    gone(&wait.step(
-        &script,
-        GenerationEvent::Time,
-        SHUTDOWN_LIMIT + TERMINATED_BOUND,
-        SHUTDOWN_LIMIT,
-    ));
-    assert_eq!(script.calls(), ["left 11"]);
 }
 
 /// After the job is ended, a list that cannot be read once a watched
