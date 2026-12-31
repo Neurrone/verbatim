@@ -79,10 +79,9 @@ For the line "Read the news today", where "the news" is a link and "today" is bo
 
 Each of these facts about Windows is pinned by a test under [`contract/facts`](https://github.com/Neurrone/verbatim/tree/main/crates/verbatim-api-matrix/src/contract) of the API matrix, over a page that answers as Edge was seen to:
 
-- `RangeFromChild` runs in a program and gives the range that a call gives; a failure can be caught, inside a loop too (`a_childs_range_is_read_in_a_program`, `a_caught_failure_lets_the_run_go_on`).
+- `RangeFromChild` runs in a program and gives the range that a call gives (`contract/step_read_text_with_formatting.rs`, over every line of the pages); a failure can be caught, inside a loop too (`a_caught_failure_lets_the_run_go_on`).
 - A runtime id's text tells its numbers, so it is a key for the control (`a_runtime_id_is_known_by_its_numbers`). Each program checks this first.
-- An array kept inside another is the same array, not a copy (`an_array_of_children_is_kept_inside_another`).
-- An element answered in an array keeps the cache that the program filled (`elements_answered_in_an_array_keep_the_cache_the_program_filled`), a cell's grid and headers among it (`a_cells_grid_and_headers_are_kept_in_a_runs_answer`).
+- An element answered in an array keeps the cache that the program filled, a cell's grid and headers among it (`a_cells_grid_and_headers_are_kept_in_a_runs_answer`).
 - The children of a range that starts inside a link and goes past it include that link; a range wholly inside the link has the link around it and no child (`a_range_that_starts_inside_a_link_returns_the_link`).
 - A mixed value, a single one and one not supported are told apart (`a_mixed_value_is_told_from_a_single_one`).
 - No message of the application's own window is handled during a run, so nothing it does there takes an element away in the middle of one (`a_run_is_not_interrupted_by_the_windows_messages`). Nothing more guards against it: a cell's header that went then all the same would fail the run, and the calls would answer (Claude, 2026-12-25).

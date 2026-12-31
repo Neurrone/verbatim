@@ -17,8 +17,8 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{TextUnit, WindowHandle};
 use verbatim_protocol::peer::PropertyRead;
 use verbatim_protocol::peer::batch::{
-    BatchStep, ComparePoints, Done, Earlier, Move, Op, Point, PointOf, ReadText, Redirect,
-    SelectionEdge, StepOutcome, StepPlace, Subject,
+    BatchStep, Before, Caret, ComparePoints, CompareSelection, Done, Earlier, Move, Op, Point,
+    PointOf, ReadText, Redirect, SelectionEdge, StepOutcome, StepPlace, Subject,
 };
 use verbatim_protocol::peer::{AppFailure, FailureCode};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, TextNodeRef};
@@ -289,6 +289,33 @@ fn a_classic_edit_gone_is_not_there() {
     script.edit_selection(EDIT, Err(CallError::Gone(GoneBy::Check)));
     let outcomes = reader.ask(vec![object(CLIENT), caret(first())]);
     assert_eq!(format!("{:?}", outcomes.get(1)), "Some(NotThere(Object))");
+}
+
+/// A selection that changed is not there where the control goes after its caret
+/// was read: its text is never taken for an empty one.
+#[test]
+fn a_classic_edit_gone_after_its_caret_has_no_changed_selection() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    fetches(script, CLIENT, "Edit");
+    script.edit_selection(EDIT, Ok((0, 3)));
+    // The first read of the text, in place of the control's own.
+    script.window_text(EDIT, 13, Err(CallError::Gone(GoneBy::Check)));
+    script.edit(EDIT, &three());
+    let at = || {
+        Op::from(Caret {
+            subject: first(),
+            char_offset: false,
+        })
+    };
+    let compare = Op::from(CompareSelection {
+        subject: first(),
+        before: Before::SelectionOf(StepPlace(1)),
+        after: StepPlace(2),
+        whole: true,
+    });
+    let outcomes = reader.ask(vec![object(CLIENT), at(), at(), compare]);
+    assert_eq!(format!("{:?}", outcomes.get(3)), "Some(NotThere(Object))");
 }
 
 /// An `IAccessible2` client object takes none of its window class's

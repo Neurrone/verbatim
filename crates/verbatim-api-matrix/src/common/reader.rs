@@ -1,6 +1,7 @@
 //! The reader a test registers, reads and answers with.
 
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use verbatim_live::reader::events::{Hearing, Registering};
 use verbatim_live::reader::platform::Element;
@@ -14,11 +15,12 @@ use verbatim_reader_rules::registration::FollowHeard;
 use verbatim_reader_rules::role::FollowRegistered;
 use verbatim_reader_rules::shell::Item;
 use verbatim_recording::recorder::testing::by;
+use verbatim_win32::calls;
 use verbatim_win32::threads::Mta;
 
 use super::worker::OnWorker;
 use super::{
-    Child, Deliver, Job, MockApp, Outcome, WAIT, batch, follow_as, node_of, quiet, reached,
+    Child, Deliver, Driver, Job, MockApp, Outcome, WAIT, batch, follow_as, node_of, quiet, reached,
     registering, run_of,
 };
 
@@ -139,6 +141,30 @@ impl Reader {
         }
     }
 
+    /// What `step` answers, run by `way`. No instruction is counted, which doubles
+    /// what a program executes.
+    pub fn measured(&self, step: Op, mut way: Driver) -> Measured {
+        let (tell, told) = mpsc::channel();
+        let drive: Driver = Box::new(move |platform, segment| {
+            let (before, began) = (calls::peek(), Instant::now());
+            let ran = way(platform, segment);
+            let spent = (calls::peek().uia - before.uia, began.elapsed());
+            tell.send(spent).expect("the test's thread waits");
+            ran
+        });
+        let run = run_of(1, batch(vec![step]));
+        let Outcome::Ran(run) = self.worker.run_uncounted(run, drive) else {
+            panic!("the step did not run");
+        };
+        let outcome = run.finish().pop().expect("the step's outcome");
+        let (calls, took) = told.recv().expect("the step ran");
+        Measured {
+            outcome,
+            calls,
+            took,
+        }
+    }
+
     /// Releases what `outcomes` name, and checks that the worker keeps
     /// nothing after.
     pub fn release(&mut self, outcomes: &mut Vec<StepOutcome>) {
@@ -167,6 +193,13 @@ impl Drop for Reader {
             mta.leave();
         }
     }
+}
+
+/// What a step answered, the calls into the application it made, and its time.
+pub struct Measured {
+    pub outcome: StepOutcome,
+    pub calls: u32,
+    pub took: Duration,
 }
 
 /// The provider API a test calls through.

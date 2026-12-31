@@ -6,16 +6,13 @@ use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{
     Before, Caret, CompareSelection, Done, Op, StepOutcome, StepPlace, Subject,
 };
-use verbatim_protocol::peer::reference::ReaderRef;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
 
 use super::{TEXT, classic_edit, client, first, object};
-use crate::common::{
-    Child, Job, Outcome, Reader, TextBox, abandoned, baseline, batch, caret, run_of,
-};
+use crate::common::{Child, Job, Outcome, Reader, abandoned, baseline, batch, caret, run_of};
 
 fn compare(subject: Subject<TextNodeRef>, before: Before, after: u8) -> Op {
     Op::from(CompareSelection {
@@ -88,27 +85,6 @@ fn value() {
         assert_eq!(found, &expected);
         reader.release_all(&mut [&mut before, &mut read]);
     }
-}
-
-/// An edit control whose window has gone, its process ended, is not there.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p verbatim-e2e`"]
-fn gone() {
-    let mut reader = Reader::new();
-    let form = TextBox::start(TEXT);
-    let mut kept = reader.keep(vec![client(form.edit()), caret(first())]);
-    let edit = object(kept.first().expect("the read's outcome"));
-    let held: ReaderRef<_> = baseline(&kept[1]);
-    drop(form);
-    let mut outcomes = reader.keep(vec![
-        caret(Subject::<TextNodeRef>::from(&edit)),
-        compare(Subject::from(&edit), Before::Baseline(held), 0),
-    ]);
-    assert!(
-        matches!(outcomes[1], StepOutcome::NotThere(_)),
-        "{outcomes:?}"
-    );
-    reader.release_all(&mut [&mut kept, &mut outcomes]);
 }
 
 /// A worker abandoned while the control holds the caret's `EM_GETSEL`

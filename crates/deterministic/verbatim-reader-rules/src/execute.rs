@@ -18,6 +18,8 @@ mod steps_tests;
 mod text;
 mod walks;
 
+#[cfg(feature = "rig")]
+pub(crate) use self::formatted::attributes;
 pub use self::program_reads::Misread;
 use self::program_reads::ProgramReads;
 pub use self::steps::{CaretRead, FormattedRead, MoveRead, Raw, TABLE, TextRead, VisibleRead};

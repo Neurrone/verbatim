@@ -14,6 +14,7 @@ use verbatim_protocol::peer::batch::{Op, Point};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::{ReadTextWithFormatting, Step as _};
 use verbatim_reader_rules::programs::table::LIMIT;
+use verbatim_reader_rules::rig::attributes_of;
 use verbatim_reader_rules::values::cache_for;
 use verbatim_uia::variant_string;
 use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
@@ -481,28 +482,27 @@ fn a_runtime_id_is_known_by_its_numbers() {
 /// What a program may execute, as [`LIMIT`] says it.
 const LENT: i32 = LIMIT.cast_signed();
 
-/// What Core asks of each run of text by NVDA's settings as they come: the
-/// language, annotations, the style and links.
-const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
-
-/// What the cache of a text's control holds as Core asks for it.
-fn of_a_control() -> Vec<i32> {
+/// What Core asks of a text by NVDA's settings as they come: what the cache of each
+/// control in it holds, and the attributes of each run.
+fn as_core_asks() -> (Vec<i32>, Vec<i32>) {
     let step = ReadTextWithFormatting::<TextControl> {
         subject: focus_subject(),
         at: Point::Start,
         unit: TextUnit::Line,
         count: 1,
-        formats: FormatSet::NONE,
+        formats: FormatSet::BY_DEFAULT,
         char_offset: false,
         set: PhantomData,
     };
     let Op::ReadTextWithFormatting(asked) = step.op(None) else {
         panic!("a step of another kind");
     };
-    cache_for(&asked.step.controls.of_uia())
-        .into_iter()
-        .map(|id| id.0)
-        .collect()
+    let cache = cache_for(&asked.step.controls.of_uia());
+    let attributes = attributes_of(asked.step.formats);
+    (
+        cache.into_iter().map(|id| id.0).collect(),
+        attributes.into_iter().map(|id| id.0).collect(),
+    )
 }
 
 /// What reading a combo box's selected item executes is
@@ -512,9 +512,15 @@ fn of_a_control() -> Vec<i32> {
 fn what_is_read_by_others_is_charged() {
     let app = MockApp::start_cells();
     let page = Page::of(app.window());
-    let properties = of_a_control();
+    let (properties, attributes) = as_core_asks();
     for lent in [LENT, 4_000, 3_000] {
-        let read = read_by(&page, (0, 18), (&properties, &SPOKEN), (lent, lent), true);
+        let read = read_by(
+            &page,
+            (0, 18),
+            (&properties, &attributes),
+            (lent, lent),
+            true,
+        );
         println!("RESULT combo boxes lent {lent}: {:?}", read.runs);
         assert!(read.whole, "lent {lent}");
         within(&read, (lent, lent));
@@ -526,13 +532,14 @@ fn what_is_read_by_others_is_charged() {
 /// property of a pattern asked of its element, where the pattern tells that it lacks
 /// them, 30 links execute 9,574 for 7,804 and 130 take five runs for four. With those
 /// whose default is none (`AS_NONE`) asked, 30 links lent 4,500 take three for two.
+/// Formats that Core comes to ask add little: a line of one format is asked them once.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_line_of_many_links_is_read_in_few_runs() {
     let app = MockApp::start_links();
     let page = Page::of(app.window());
-    let properties = of_a_control();
-    println!("RESULT {} properties", properties.len());
+    let (properties, attributes) = as_core_asks();
+    println!("RESULT {} properties, {attributes:?}", properties.len());
     let mut at = 0;
     for links in [1_usize, 30, 130] {
         let words = (1..=links).map(|link| format!("link{link}"));
@@ -543,7 +550,7 @@ fn a_line_of_many_links_is_read_in_few_runs() {
             let read = read_by(
                 &page,
                 place,
-                (&properties, &SPOKEN),
+                (&properties, &attributes),
                 (lent, lent),
                 lent < LENT,
             );

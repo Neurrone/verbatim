@@ -3,7 +3,7 @@
 //! workers and what it asks of its process, for the test to answer with the
 //! messages a worker or the registration thread would send.
 //! No call is made: a reducer test feeds the root its
-//! messages.
+//! messages. Beside it, what the readers' programs ask, for the API matrix.
 
 // The one module-level exemption: this module is a test's side of a reader,
 // and a failed expectation fails the test by panicking.
@@ -16,12 +16,16 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Debug;
 
+use verbatim_model::FormatSet;
 use verbatim_protocol::peer::fixtures::text;
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
+use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
+use crate::execute::attributes;
+use crate::facts::header_text;
 use crate::platform::{Opens, UnopenedElement};
 use crate::reader::Effect;
 use crate::role::{ListenerAsks, OutpostAsks, Role};
@@ -473,4 +477,17 @@ impl<M: Shown<Element>> Desk<M> {
         };
         asks
     }
+}
+
+/// The attributes that a program is asked of each run of a text whose `formats` are
+/// read, for the API matrix's counts of what a program executes.
+#[must_use]
+pub fn attributes_of(formats: FormatSet) -> Vec<UiaAttributeId> {
+    attributes::ids(formats)
+}
+
+/// What a program caches of each header of a cell, for the same.
+#[must_use]
+pub fn header_cache() -> Vec<UiaPropertyId> {
+    header_text::header_cache()
 }

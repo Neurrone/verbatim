@@ -22,7 +22,7 @@ use verbatim_windows_calls::api::uia::numbers::{alignment, annotation, bullet_st
 /// The attributes `asked` is read from, with the language's, which is always
 /// asked, in one order for one set, as they are a recorded call's argument.
 /// What UI Automation has no attribute for adds none.
-pub(super) fn ids(asked: FormatSet) -> Vec<UiaAttributeId> {
+pub(crate) fn ids(asked: FormatSet) -> Vec<UiaAttributeId> {
     let mut ids = vec![CULTURE];
     for attribute in FormatAttribute::ALL {
         if asked.contains(attribute) {

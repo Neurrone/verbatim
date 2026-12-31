@@ -1,63 +1,21 @@
-//! What a run does with an element that has gone: one that goes in its middle,
-//! one in its answer, one among a range's children, and one gone before it
-//! starts.
+//! What a run does with an element that has gone: one in its answer, and one
+//! among a range's children. One gone before it starts is
+//! `a_header_gone_between_two_programs_fails_the_second`'s.
 
-use verbatim_uia_rops::{Builder, Error, Reg, Status, Value, kind};
+use verbatim_live::elements::Elements;
+use verbatim_uia::variant_string;
+use verbatim_uia_rops::{Builder, Error, Status, Value};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 use windows::Win32::UI::Accessibility::UIA_NamePropertyId;
 use windows::core::HRESULT;
 
-use super::{GONE, Page, Text, all_text, go, link, range, run, span, text};
+use super::{GONE, Page, all_text, answer, cached, go, link, range, run, span, text};
 use crate::common::MockApp;
-use crate::contract::is;
-
-/// A read of an element that goes in the middle of a run, and how the run
-/// goes on.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn an_element_gone_in_a_run_fails_its_next_read_alone() {
-    let mut app = MockApp::start_page();
-    let page = Page::of(app.window());
-    app.apply("disconnect news RangeGetText");
-    let mut b = Builder::new();
-    let text = text(&mut b, &page.document);
-    let link = link(&mut b, &text);
-    let before = b.property_or_default(link, UIA_NamePropertyId.0);
-    let before = b.add_to_results(before);
-    go(&mut b, &text);
-    let after = b.new_int(0);
-    let after = b.add_to_results(after);
-    b.try_catch(
-        |b| {
-            let _ = b.property_or_default(link, UIA_NamePropertyId.0);
-        },
-        |b, status| b.set(after, status),
-    );
-    let end = b.property_or_default(text.element, UIA_NamePropertyId.0);
-    let end = b.add_to_results(end);
-    let ran = run(b);
-    assert!(matches!(ran.get(before), Ok(Value::String(name)) if is(&name, "the news")));
-    assert_eq!(HRESULT(ran.get(after).expect("a status")), GONE);
-    assert!(matches!(ran.get(end), Ok(Value::String(name)) if is(&name, "Probe page")));
-}
-
-/// Emits a run's answer of the link "the news", its cache filled before it
-/// goes in the middle of the run.
-fn answered_then_gone(b: &mut Builder, text: &Text) -> Reg<kind::Array> {
-    let link = link(b, text);
-    let request = b.new_cache_request();
-    b.cache_request_add_property(request, UIA_NamePropertyId.0);
-    b.populate_cache(link, request);
-    let found = b.new_array();
-    let found = b.add_to_results(found);
-    b.array_append(found, link);
-    go(b, text);
-    found
-}
 
 /// A run whose answer holds an element that is gone when the run ends fails
-/// whole, though its cache was filled before, and answers nothing. One that
-/// reads each element it answers again at its end, and puts null in the
-/// place of one gone, answers.
+/// whole, though its cache was filled before, and answers nothing. The product's
+/// last read of each element it answers ([`answer`]) puts null in the place of the
+/// one that has gone, and the run answers, with the element after it.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_gone_element_in_a_runs_answer_fails_the_run_unless_replaced() {
@@ -67,31 +25,33 @@ fn a_gone_element_in_a_runs_answer_fails_the_run_unless_replaced() {
         app.apply("disconnect news RangeGetText");
         let mut b = Builder::new();
         let text = text(&mut b, &page.document);
-        let name = b.property_or_default(text.element, UIA_NamePropertyId.0);
-        let name = b.add_to_results(name);
-        let found = answered_then_gone(&mut b, &text);
+        let link = link(&mut b, &text);
+        let name = [UiaPropertyId(UIA_NamePropertyId.0)];
         if replaced {
-            let first = b.uint(0);
-            let link = b.array_get_at(found, first).assume::<kind::Element>();
-            b.try_catch(
-                |b| {
-                    let _ = b.property_or_default(link, UIA_NamePropertyId.0);
-                },
-                |b, _| {
-                    let none = b.new_null();
-                    b.array_set_at(found, first, none);
-                },
-            );
+            let both = [link, text.element];
+            let [found, _] = answer(&mut b, &both, &name, |b| go(b, &text));
             let found = run(b).get(found).expect("the answer");
-            assert!(matches!(found.as_slice(), [Value::Null]), "{found:?}");
+            let [Value::Null, Value::Element(page)] = found.as_slice() else {
+                panic!("{found:?}");
+            };
+            let name = cached(page.with_defaults(), UIA_NamePropertyId).expect("its name");
+            assert_eq!(variant_string(&name).as_deref(), Some("Probe page"));
         } else {
+            let elements = Elements::new(&mut b, &name);
+            let found = b.new_array();
+            let found = b.add_to_results(found);
+            elements.fill(&mut b, link);
+            b.array_append(found, link);
+            let length = b.array_size(found);
+            let length = b.add_to_results(length);
+            go(&mut b, &text);
             let Err(Error::Failed(failure)) = b.finish().execute() else {
                 panic!("the run did not fail");
             };
             assert_eq!(failure.status, Status::ExecutionFailure);
             assert_eq!(failure.extended_error, GONE);
             assert_eq!(failure.opcode, None, "no instruction failed");
-            assert!(failure.partial.get(name).is_err(), "nothing is answered");
+            assert!(failure.partial.get(length).is_err(), "nothing is answered");
         }
     }
 }
@@ -137,41 +97,4 @@ fn a_gone_child_fails_the_read_of_a_ranges_children() {
     let ran = run(b);
     assert_eq!(HRESULT(ran.get(caught).expect("a status")), GONE);
     assert_eq!(ran.get(words).expect("its text"), "the news and \n\u{fffc}");
-}
-
-/// An element already gone when a program takes it is imported, and the run
-/// then fails before its first instruction, with nothing answered, so no
-/// `try_catch` in the program catches it, whether the program reads the
-/// element or not.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn an_element_gone_before_a_run_fails_it_at_its_start() {
-    let mut app = MockApp::start_page();
-    let page = Page::of(app.window());
-    let news = page.element("news");
-    app.apply("disconnect news");
-    for reads in [false, true] {
-        let mut b = Builder::new();
-        let document = b.import_element(&page.document);
-        let element = b.import_element(&news);
-        let name = b.property_or_default(document, UIA_NamePropertyId.0);
-        let name = b.add_to_results(name);
-        if reads {
-            b.try_catch(
-                |b| {
-                    let _ = b.property_or_default(element, UIA_NamePropertyId.0);
-                },
-                |_, _| {},
-            );
-        }
-        let result = b.finish().execute();
-        println!("RESULT reads {reads}: {result:?}");
-        let Err(Error::Failed(failure)) = result else {
-            panic!("the run did not fail");
-        };
-        assert_eq!(failure.status, Status::ExecutionFailure);
-        assert_eq!(failure.extended_error, GONE);
-        assert_eq!(failure.opcode, None, "no instruction failed");
-        assert!(failure.partial.get(name).is_err(), "nothing is answered");
-    }
 }

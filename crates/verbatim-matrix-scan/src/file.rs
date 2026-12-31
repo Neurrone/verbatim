@@ -142,12 +142,20 @@ pub struct Row {
 impl Row {
     /// The outcomes the test module of its cell in column `column`, an
     /// index into [`COLUMNS`], holds one test of each: its kind's, but for
-    /// a read. A read that cannot miss through that column's API has no
+    /// a read and for the comparison of an edit control's selection, which takes
+    /// what its batch's caret read: a control that has gone is that step's `gone`.
+    /// A read that cannot miss through that column's API has no
     /// `missing` ([`api_reads::UiaRead::can_miss`],
     /// [`MsaaRead::can_miss`]), and one whose `gone` is
     /// its column's `step Read`'s has no `gone` ([`Row::gone_is_step_reads`]).
     #[must_use]
     pub fn outcomes(&self, column: usize) -> &'static [&'static str] {
+        if self.kind == RowKind::Step
+            && self.name == "CompareSelection"
+            && COLUMNS.get(column) == Some(&"messages")
+        {
+            return &["value", "hang"];
+        }
         if self.kind != RowKind::Read {
             return self.kind.outcomes();
         }

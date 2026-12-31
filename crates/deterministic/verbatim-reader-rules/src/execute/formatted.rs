@@ -7,7 +7,7 @@
 //! time gone, leaves the rest of the unit as the plain text already read
 //! (`books/dev/src/explanation/design/text-with-formatting.md`).
 
-mod attributes;
+pub(crate) mod attributes;
 mod list;
 mod runs;
 mod stretch;

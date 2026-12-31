@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use verbatim_live::elements::{Elements, answered};
+use verbatim_live::elements::answered;
 use verbatim_reader_rules::values::uia::PROPERTIES;
 use verbatim_recording::raw::Raw;
 use verbatim_uia::{ById, Held, LackTold, Uia, lack_told, raw_variant};
@@ -17,6 +17,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_NativeWindowHandlePropertyId, UIA_ProcessIdPropertyId, UIA_ProviderDescriptionPropertyId,
 };
 
+use super::answer;
 use crate::common::{Api, MockApp};
 
 /// Every element of `app`'s window, in the raw view.
@@ -44,14 +45,7 @@ fn all(client: &Uia, app: &MockApp) -> Vec<IUIAutomationElement> {
 fn by_program(element: &IUIAutomationElement, ids: &[UiaPropertyId]) -> Option<ById> {
     let mut b = Builder::new();
     let imported = b.import_element(element);
-    let elements = Elements::new(&mut b, ids);
-    elements.fill(&mut b, imported);
-    let [found, lacks, read_only] = [(); 3].map(|()| {
-        let list = b.new_array();
-        b.add_to_results(list)
-    });
-    b.array_append(found, imported);
-    elements.read_again(&mut b, found, lacks, read_only);
+    let [found, lacks] = answer(&mut b, &[imported], ids, |_| {});
     let ran = match b.finish().execute() {
         Ok(ran) => ran,
         Err(Error::Import(_)) => return None,

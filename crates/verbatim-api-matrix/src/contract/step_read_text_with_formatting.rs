@@ -4,7 +4,7 @@
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use verbatim_core::features::TextControl;
 use verbatim_log::LineKind;
@@ -19,9 +19,8 @@ use verbatim_protocol::peer::walk::StepMove;
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_reader_rules::programs::run_segment;
 use verbatim_test_log::{Line, logged};
-use verbatim_win32::calls;
 
-use crate::common::{Driver, MockApp, Outcome, Reader, batch, element, path, run_of, window};
+use crate::common::{Driver, Measured, MockApp, Reader, element, path, window};
 use crate::uia::step_read_text_with_formatting::{lines, lines_asking, lines_with, of_uia, said};
 
 /// What one way read: the answer in words that hold no id, whole, how many calls
@@ -190,24 +189,15 @@ fn as_core_asks(page: Subject<FormattedTextNodeRef>, count: u16) -> Op {
     step.op(None)
 }
 
-fn timed(reader: &Reader, step: Op, mut way: Driver) -> Way {
-    let spent = Arc::new(Mutex::new((0, Duration::ZERO)));
-    let seen = Arc::clone(&spent);
-    let drive: Driver = Box::new(move |platform, segment| {
-        let (before, began) = (calls::peek(), Instant::now());
-        let ran = way(platform, segment);
-        *seen.lock().expect("held by no other") = (calls::peek().uia - before.uia, began.elapsed());
-        ran
-    });
-    let run = run_of(1, batch(vec![step]));
-    let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
-        panic!("the step did not run");
-    };
-    let outcome = run.finish().pop();
-    let Some(StepOutcome::Done(Done::ReadTextWithFormatting(read))) = outcome else {
+fn timed(reader: &Reader, step: Op, way: Driver) -> Way {
+    let Measured {
+        outcome,
+        calls,
+        took,
+    } = reader.measured(step, way);
+    let StepOutcome::Done(Done::ReadTextWithFormatting(read)) = outcome else {
         panic!("{outcome:?}");
     };
-    let (calls, took) = *spent.lock().expect("held by no other");
     Way { read, calls, took }
 }
 

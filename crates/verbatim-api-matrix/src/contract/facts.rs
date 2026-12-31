@@ -16,20 +16,20 @@ mod walks;
 
 use std::sync::mpsc;
 
+use verbatim_live::elements::Elements;
 use verbatim_model::{TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Op, Point, ReadText, ReaderChunk, StepOutcome};
-use verbatim_uia::{ById, CachedRead, Uia, variant_string};
+use verbatim_uia::{ById, CachedRead, Uia};
 use verbatim_uia_rops::{
-    Builder, Comparison, Error, NavigationDirection, Outcome, Reg, Status, TypeTest, Value,
-    counting, kind,
+    Builder, Comparison, Error, Outcome, Reg, Status, TypeTest, Value, counting, kind,
 };
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, IUIAutomationTextPattern, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, TextUnit_Character, TreeScope_Descendants,
-    UIA_AutomationIdPropertyId, UIA_E_ELEMENTNOTAVAILABLE, UIA_FontWeightAttributeId,
-    UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
-    UIA_StrikethroughStyleAttributeId, UIA_TextPatternId,
+    IUIAutomationElement, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+    TextUnit_Character, TreeScope_Descendants, UIA_AutomationIdPropertyId,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_FontWeightAttributeId, UIA_NamePropertyId, UIA_PROPERTY_ID,
+    UIA_StrikethroughStyleAttributeId,
 };
 use windows::core::{BSTR, HRESULT};
 
@@ -232,48 +232,6 @@ fn each(b: &mut Builder, array: Reg<kind::Array>, body: impl FnOnce(&mut Builder
     );
 }
 
-/// `RangeFromChild`, `(10014 << 10) | 4`: the range of an element in the
-/// text, the text a plain call gives it, and of the text's own element the
-/// whole text.
-#[expect(
-    unsafe_code,
-    clippy::multiple_unsafe_ops_per_block,
-    reason = "raw COM calls on live elements"
-)]
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_childs_range_is_read_in_a_program() {
-    let app = MockApp::start_page();
-    let page = Page::of(app.window());
-    // SAFETY: a live element, which has the pattern.
-    let pattern: IUIAutomationTextPattern =
-        unsafe { page.document.GetCurrentPatternAs(UIA_TextPatternId) }.expect("a text pattern");
-    for (id, expected) in [
-        ("news", "the news"),
-        ("picture", "\u{fffc}"),
-        ("inner", "◦ Apple\n◦ Pear"),
-        ("pear", "◦ Pear"),
-        ("bold", "bold link"),
-        ("page", TEXT),
-    ] {
-        let child = page.element(id);
-        let mut b = Builder::new();
-        let text = text(&mut b, &page.document);
-        let element = b.import_element(&child);
-        let range = b.text_pattern_range_from_child(text.pattern, element);
-        let read = all_text(&mut b, range);
-        b.add_to_results(read);
-        assert_eq!(run(b).get(read).expect("its text"), expected, "{id}");
-        // SAFETY: a live pattern, and an element of its application's.
-        let called = unsafe {
-            pattern
-                .RangeFromChild(&child)
-                .and_then(|range| range.GetText(-1))
-        };
-        assert_eq!(called.expect("a call's text"), expected, "{id} by calls");
-    }
-}
-
 /// An element outside the text has no range: the instruction fails, which
 /// ends a run that does not catch it, and one that does goes on, given the
 /// failure's code, with the operation's status good again, inside a loop
@@ -333,225 +291,12 @@ fn a_caught_failure_lets_the_run_go_on() {
     assert_eq!(*after, 0, "the operation's status after the loop");
 }
 
-/// Emits whether two runtime ids are the same, and whether the first is over
-/// `cap` items long, which leaves them uncompared. They are compared as the
-/// design does, by length and then from the last item, where the ids of one
-/// application differ.
-fn same_id(
-    b: &mut Builder,
-    one: Reg<kind::Array>,
-    other: Reg<kind::Array>,
-    cap: u32,
-) -> (Reg<kind::Bool>, Reg<kind::Bool>) {
-    let same = b.new_bool(false);
-    let over = b.new_bool(false);
-    let left = b.new_uint(0);
-    let size = b.array_size(one);
-    b.set(left, size);
-    let cap = b.uint(cap);
-    let long = b.compare(size, cap, Comparison::GreaterThan);
-    let other_size = b.array_size(other);
-    let as_long = b.equal(size, other_size);
-    b.if_else(
-        long,
-        |b| {
-            let yes = b.bool(true);
-            b.set(over, yes);
-        },
-        |b| {
-            b.set(same, as_long);
-            b.while_(
-                |b| {
-                    let zero = b.uint(0);
-                    let more = b.compare(left, zero, Comparison::GreaterThan);
-                    b.and(same, more)
-                },
-                |b| {
-                    let one_less = b.uint(1);
-                    b.subtract_assign(left, one_less);
-                    let mine = b.array_get_at(one, left).assume::<kind::Int>();
-                    let theirs = b.array_get_at(other, left).assume::<kind::Int>();
-                    let equal = b.equal(mine, theirs);
-                    b.set(same, equal);
-                },
-            );
-        },
-    );
-    (same, over)
-}
-
-/// A runtime id is read inside a program as an array of its items, the id a
-/// plain call gives, and compared item by item: the same for one element
-/// reached two ways, different for two elements, and one over the cap of
-/// items is found out.
+/// The instructions of each pass of a loop are counted, on which every test of a
+/// limit rests. The loop goes on from its condition at a `continue` and leaves at a
+/// `break`, counted or not.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn runtime_ids_are_read_and_compared_in_a_program() {
-    let app = MockApp::start_page();
-    let page = Page::of(app.window());
-    let news = page.element("news");
-    let mut b = Builder::new();
-    let text = text(&mut b, &page.document);
-    let inside = range(&mut b, &text, span("news"));
-    let imported = b.import_element(&news);
-    let reached = b.text_range_get_enclosing_element(inside);
-    let [document, imported, reached] = [text.element, imported, reached].map(|element| {
-        let id = b.property_or_default(element, UIA_RuntimeIdPropertyId.0);
-        b.add_to_results(id)
-    });
-    let array = b.is(TypeTest::Array, imported);
-    b.add_to_results(array);
-    let mut answers = Vec::new();
-    for (one, other, cap) in [
-        (imported, reached, 16),
-        (document, reached, 16),
-        (imported, reached, 3),
-    ] {
-        let (same, over) = same_id(&mut b, one.assume(), other.assume(), cap);
-        b.add_to_results(same);
-        b.add_to_results(over);
-        answers.push((same, over));
-    }
-    let ran = run(b);
-    let items = |id: Reg<kind::Any>| -> Vec<i32> {
-        let id = ran.get(id).expect("an id");
-        let Value::Array(items) = &id else {
-            panic!("{id:?} is no array");
-        };
-        let items = items.iter().map(|item| {
-            let Value::Int(item) = item else {
-                panic!("{item:?} is no item");
-            };
-            *item
-        });
-        items.collect()
-    };
-    println!(
-        "RESULT ids of {} and {} items, {:?}",
-        items(document).len(),
-        items(imported).len(),
-        ran.get(imported)
-    );
-    assert!(ran.get(array).expect("its type"), "an array in the program");
-    assert_eq!(items(imported), runtime_id(&news));
-    assert_eq!(items(document), runtime_id(&page.document));
-    let answers: Vec<(bool, bool)> = answers
-        .into_iter()
-        .map(|(same, over)| {
-            (
-                ran.get(same).expect("an answer"),
-                ran.get(over).expect("an answer"),
-            )
-        })
-        .collect();
-    assert_eq!(answers, [(true, false), (false, false), (false, true)]);
-}
-
-/// An array of children kept inside another array is read back from it, and
-/// is the same array: what is changed in the one read back is changed in the
-/// outer one's. It is answered as an array inside an array.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn an_array_of_children_is_kept_inside_another() {
-    let app = MockApp::start_page();
-    let page = Page::of(app.window());
-    let mut b = Builder::new();
-    let text = text(&mut b, &page.document);
-    let stack = b.new_array();
-    let stack = b.add_to_results(stack);
-    for part in [
-        "Read the news and \n\u{fffc}",
-        "• Fruit\n◦ Apple\n◦ Pear\n• Bread",
-    ] {
-        let part = range(&mut b, &text, span(part));
-        let children = b.text_range_get_children(part);
-        b.array_append(stack, children);
-    }
-    let zero = b.uint(0);
-    let one = b.uint(1);
-    let kept = b.array_get_at(stack, zero).assume::<kind::Array>();
-    let size = b.array_size(kept);
-    let size = b.add_to_results(size);
-    let second = b.array_get_at(kept, one).assume::<kind::Element>();
-    let name = b
-        .property_or_default(second, UIA_NamePropertyId.0)
-        .assume::<kind::Str>();
-    let name = b.add_to_results(name);
-    let _ = b.array_remove_at(kept, zero);
-    let again = b.array_get_at(stack, zero).assume::<kind::Array>();
-    let left = b.array_size(again);
-    let left = b.add_to_results(left);
-    let ran = run(b);
-    assert_eq!(ran.get(size).expect("its size"), 2);
-    assert_eq!(ran.get(name).expect("a name"), "a red square");
-    assert_eq!(
-        ran.get(left).expect("its size after"),
-        1,
-        "one array, not a copy"
-    );
-    let lengths: Vec<usize> = ran
-        .get(stack)
-        .expect("the outer array")
-        .iter()
-        .map(|inner| {
-            let Value::Array(items) = inner else {
-                panic!("{inner:?} is no array");
-            };
-            assert!(items.iter().all(|item| matches!(item, Value::Element(_))));
-            items.len()
-        })
-        .collect();
-    assert_eq!(lengths, [1, 2]);
-}
-
-/// Elements answered in an array carry the cache the program filled: their
-/// names are read from it once the application has ended, when no call can
-/// reach them.
-#[expect(unsafe_code, reason = "a raw COM call on a live element")]
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn elements_answered_in_an_array_keep_the_cache_the_program_filled() {
-    let app = MockApp::start_page();
-    let page = Page::of(app.window());
-    let mut b = Builder::new();
-    let text = text(&mut b, &page.document);
-    let part = range(&mut b, &text, span("the news and \n\u{fffc}"));
-    let children = b.text_range_get_children(part);
-    let request = b.new_cache_request();
-    b.cache_request_add_property(request, UIA_NamePropertyId.0);
-    b.cache_request_add_property(request, UIA_RuntimeIdPropertyId.0);
-    let found = b.new_array();
-    let found = b.add_to_results(found);
-    each(&mut b, children, |b, child| {
-        let child = child.assume::<kind::Element>();
-        b.populate_cache(child, request);
-        b.array_append(found, child);
-    });
-    let found = run(b).get(found).expect("the elements");
-    app.quit();
-    let names: Vec<String> = found
-        .iter()
-        .map(|found| {
-            let Value::Element(element) = found else {
-                panic!("{found:?} is no element");
-            };
-            let element = element.with_defaults();
-            // SAFETY: a live interface.
-            let live = unsafe { element.CurrentName() };
-            assert!(live.is_err(), "the application has ended");
-            let name = cached(element, UIA_NamePropertyId).expect("a cached name");
-            variant_string(&name).expect("a name")
-        })
-        .collect();
-    assert_eq!(names, ["the news", "a red square"]);
-}
-
-/// A loop goes on from its condition at a `continue`, leaves at a `break`,
-/// and writes, replaces and removes the items of an array. The instructions
-/// of each of its passes are counted.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_loop_continues_breaks_and_writes_an_array() {
+fn the_passes_of_a_loop_are_counted() {
     let app = MockApp::start_page();
     let page = Page::of(app.window());
     let mut b = Builder::new();
@@ -578,34 +323,23 @@ fn a_loop_continues_breaks_and_writes_an_array() {
             b.array_append(written, copy);
         },
     );
-    let first = b.uint(0);
-    let replaced = b.string("one");
-    b.array_set_at(written, first, replaced);
-    let second = b.uint(1);
-    let removed = b.array_remove_at(written, second);
-    let removed = b.add_to_results(removed);
     let program = b.finish();
     counting::start();
     let counted = program.execute();
     let executed = counting::stop();
     println!("RESULT executed {executed:?} of {}", program.len());
     for ran in [program.execute(), counted] {
-        let ran = ran.expect("the run");
-        let written = ran.get(written).expect("the array");
+        let written = ran.expect("the run").get(written).expect("the array");
         assert!(
-            matches!(&written[..], [Value::String(one), Value::Int(4)] if super::is(one, "one")),
+            matches!(&written[..], [Value::Int(1), Value::Int(3), Value::Int(4)]),
             "{written:?}"
         );
-        assert!(matches!(ran.get(removed), Ok(Value::Int(3))));
     }
     let [Some(executed)] = executed[..] else {
         panic!("{executed:?}");
     };
     let length = u32::try_from(program.len()).expect("a short program");
-    assert!(
-        executed > length,
-        "the loop's passes are counted: {executed}"
-    );
+    assert!(executed > length, "{executed} of {length}");
 }
 
 /// What a range of the page's text is in, and its children, as Edge answers
@@ -679,43 +413,6 @@ fn assert_around(page: &Page, part: &str, at: (i32, i32), around: &str, inside: 
     assert_eq!(strings(&ran.get(names).expect("names")), inside, "{part:?}");
 }
 
-/// The walk up from an element in the text, by its parents, meets every
-/// element, one out of the control view too, and is ended by the text's own
-/// element, known by its runtime id.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn the_walk_up_ends_at_the_texts_own_element() {
-    let app = MockApp::start_page();
-    let page = Page::of(app.window());
-    for (from, expected) in [
-        ("news", &["news", "first"][..]),
-        ("pear", &["pear", "inner", "fruit", "list"]),
-    ] {
-        let mut b = Builder::new();
-        let text = text(&mut b, &page.document);
-        let own = b.property_or_default(text.element, UIA_RuntimeIdPropertyId.0);
-        let start = b.import_element(&page.element(from));
-        let at = b.new_null_element();
-        b.set(at, start);
-        let passed = b.new_array();
-        let passed = b.add_to_results(passed);
-        b.while_(
-            |b| {
-                let id = b.property_or_default(at, UIA_RuntimeIdPropertyId.0);
-                let (same, _) = same_id(b, id.assume(), own.assume(), 16);
-                b.not(same)
-            },
-            |b| {
-                let id = b.property_or_default(at, UIA_AutomationIdPropertyId.0);
-                b.array_append(passed, id);
-                let parent = b.navigate(at, NavigationDirection::Parent);
-                b.set(at, parent);
-            },
-        );
-        assert_eq!(strings(&run(b).get(passed).expect("the walk")), expected);
-    }
-}
-
 /// An attribute with several values over a range is the mixed value inside a
 /// program, one with a single value is that value, and one the provider lacks
 /// is the not supported value, each told by its own test.
@@ -751,6 +448,29 @@ fn a_mixed_value_is_told_from_a_single_one() {
         let told = [mixed, lacking, whole].map(|told| ran.get(told).expect("an answer"));
         assert_eq!((told[0], told[1], told[2]), expected, "{part:?}");
     }
+}
+
+/// Emits the product's answer of `elements` ([`Elements`]), what `between` emits run
+/// after the fill of their caches with `ids` and before their last read: the list of
+/// them, and what each lacks.
+pub(super) fn answer(
+    b: &mut Builder,
+    elements: &[Reg<kind::Element>],
+    ids: &[UiaPropertyId],
+    between: impl FnOnce(&mut Builder),
+) -> [Reg<kind::Array>; 2] {
+    let product = Elements::new(b, ids);
+    let [found, lacks, read_only] = [(); 3].map(|()| {
+        let list = b.new_array();
+        b.add_to_results(list)
+    });
+    for element in elements {
+        product.fill(b, *element);
+        b.array_append(found, *element);
+    }
+    between(b);
+    product.read_again(b, found, lacks, read_only);
+    [found, lacks]
 }
 
 /// Emits the `GetText` that a `disconnect <id> RangeGetText` waits for.

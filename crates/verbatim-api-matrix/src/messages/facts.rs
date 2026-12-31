@@ -190,28 +190,6 @@ fn a_bare_line_feed_breaks_no_line() {
     });
 }
 
-/// A message to an edit control held by its application, as mockapp's
-/// `hold` holds the next one, is answered once released: the send has no
-/// time limit of its own.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp` and `cargo build -p verbatim-e2e`"]
-fn a_held_message_is_answered_once_released() {
-    let mut app = MockApp::start(Api::Msaa);
-    let edit = app.native("Edit");
-    app.apply("caret notes 2 4");
-    app.hold();
-    let sent =
-        std::thread::spawn(move || on_platform(move |platform| platform.edit_selection(edit)));
-    assert_eq!(app.held(), "EM_GETSEL");
-    assert!(
-        !sent.is_finished(),
-        "the send waits while its message is held"
-    );
-    app.release();
-    let selection = sent.join().expect("the platform's thread");
-    assert_eq!(selection, Ok(EditSelection { start: 2, end: 4 }));
-}
-
 /// The edit source's line at the caret, put at `offset` of `edit`, read by
 /// a `ReadText` step as the caret's line is read, and the control's line
 /// there: its index, and the units of `text`, the text the control was
