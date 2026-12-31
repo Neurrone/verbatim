@@ -152,3 +152,10 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - How: both starts of `verbatim-synth-host.exe`, 2 ms apart, failed with "The file or directory is corrupted and unreadable (0x80070570)", so Core had no synthesizer and ended. Seen so far for that program alone, though Core, the recorder and the guardian started from the same folder in the same second. The runner may name the failure only as "(exited before it could be opened)": Core's log holds the error, and `target/e2e-stage/logs` keeps it after a rerun empties `target/e2e-runs`.
 - Cause: not known. The staged file was byte for byte the built one and launched in the next runs; the F: drive is a ReFS developer volume, reported healthy; copying a program and starting it at once, 20 times, never failed.
 - Fix: none yet. A recurrence is matched by the error's number, and the failed run's folder is kept before a rerun empties it.
+
+## The guardian's cut run cannot ask Core to quit
+
+- Test: `verbatim-guardian`'s `cut_turns::a_run_cut_at_every_line_replays`, locally, under load, once in about 1,770 runs (2027-01-01).
+- How: it panics in `quit`, which connects to Core's control pipe (`crates/verbatim-guardian/tests/guardian.rs` 551). "did not end within 10s" beside it only means that the scoped `AwaitIdle` held the child.
+- Cause: not known; the panic's message was not kept.
+- Fix: none yet. A recurrence is matched to this entry by the panic's place, and the text after "panicked at" with that place says why the connection failed.
