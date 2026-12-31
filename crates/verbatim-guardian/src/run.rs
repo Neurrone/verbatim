@@ -16,20 +16,18 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use serde::Serialize;
-use verbatim_log::{self as log, Category};
-use verbatim_process::ExitRead;
-use verbatim_process::child::end_without_detach;
-use verbatim_process::crash::{DumpWriter, Minidump};
-use verbatim_process::guardian::job::ProcessHandle;
-use verbatim_process::guardian::pipe::{InstancePipe, Pending};
-use verbatim_process::guardian::requests::Request;
-use verbatim_process::guardian::window::{
+use verbatim_guardian_live::core::Request;
+use verbatim_guardian_live::dump::{DumpWriter, Minidump};
+use verbatim_guardian_live::instance::{InstancePipe, Pending};
+use verbatim_guardian_live::process::{ExitRead, ProcessHandle, end_without_detach};
+use verbatim_guardian_live::run::{MayBlock, finish as finish_log};
+use verbatim_guardian_live::window::{
     GuardianWindow, SessionMessage, Waitable, Woken, unbiased_now,
 };
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::recording::Stopped;
 use verbatim_recording::extra::DumpReason;
 use verbatim_recording::line::Apartment;
-use verbatim_win32::threads::MayBlock;
 
 use crate::lines::{FromWindows, Leaves, Observed, OtherLaunch, Turn};
 use crate::recording::GuardianRecording;
@@ -62,7 +60,7 @@ pub struct Options {
 fn session_ended() -> ! {
     log::info!(Category::Processes, "the session is ending; Verbatim exits");
     clear_flag();
-    verbatim_process::log::finish(verbatim_recording::recorder::quit());
+    finish_log(verbatim_recording::recorder::quit());
     end_without_detach(0)
 }
 

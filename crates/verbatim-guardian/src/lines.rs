@@ -6,7 +6,7 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::Serialize;
-use verbatim_process::clock;
+use verbatim_guardian_live::clock;
 use verbatim_protocol::peer::end::CoreExit;
 use verbatim_recording::line::{Recorded, placed};
 

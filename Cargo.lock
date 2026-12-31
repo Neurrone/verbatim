@@ -2175,6 +2175,7 @@ dependencies = [
  "verbatim-config",
  "verbatim-control",
  "verbatim-core-shell-logic",
+ "verbatim-guardian-live",
  "verbatim-i18n",
  "verbatim-log",
  "verbatim-model",
@@ -2188,6 +2189,15 @@ dependencies = [
  "verbatim-win32",
  "verbatim-windows-calls",
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-guardian-live"
+version = "0.1.0"
+dependencies = [
+ "verbatim-process",
+ "verbatim-win32",
  "workspace-hack",
 ]
 

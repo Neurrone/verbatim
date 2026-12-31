@@ -12,19 +12,16 @@ use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use verbatim_log::{self as log, Category};
-use verbatim_process::ExitRead;
-use verbatim_process::crash::DumpWriter;
-use verbatim_process::guardian::job::ProcessHandle;
-use verbatim_process::guardian::requests::Asked;
-use verbatim_process::guardian::window::unbiased_now;
-use verbatim_process::recording::args::{
-    GenerationRecording, Record, Recorded, RecordingLevel, check_folder,
+use verbatim_guardian_live::core::Asked;
+use verbatim_guardian_live::dump::DumpWriter;
+use verbatim_guardian_live::process::{ExitRead, ProcessHandle};
+use verbatim_guardian_live::recording::{
+    Build, Copier, GenerationRecording, Record, Recorded, RecorderLink, RecordingLevel, Signal,
+    Starting, check_folder, start_over,
 };
-use verbatim_process::recording::copier::Copier;
-use verbatim_process::recording::link::RecorderLink;
-use verbatim_process::recording::start::{Build, Starting, start_over};
-use verbatim_process::signal::Signal;
+use verbatim_guardian_live::run::MayBlock;
+use verbatim_guardian_live::window::unbiased_now;
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 use verbatim_protocol::peer::recording::{Named, ShortLog, Started, Stopped, VideoOf};
 use verbatim_recording::account::{ACCOUNT, Account, LogOutcome, Logs, Skipped};
@@ -33,7 +30,6 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Apartment, ExitLine, Got};
 use verbatim_recording::recorder::{Carrier, GuardianLines as _, Recorder, carrier};
 use verbatim_recording::ring::RingReader;
-use verbatim_win32::threads::MayBlock;
 
 use crate::lines::Observed;
 use crate::logic::start_within;

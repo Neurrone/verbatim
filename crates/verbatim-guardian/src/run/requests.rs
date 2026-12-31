@@ -3,10 +3,10 @@
 use std::io;
 use std::time::Duration;
 
+use verbatim_guardian_live::instance::{Begun, Finished};
+use verbatim_guardian_live::process::{Access, ProcessHandle, system_time};
+use verbatim_guardian_live::window::unbiased_now;
 use verbatim_log::{self as log, Category};
-use verbatim_process::guardian::job::{Access, ProcessHandle, system_time};
-use verbatim_process::guardian::pipe::{Begun, Finished};
-use verbatim_process::guardian::window::unbiased_now;
 
 use super::{End, Guardian, Instance, Phase, stop};
 use crate::launch::{DECLINED, REPLACE, REPLACING};

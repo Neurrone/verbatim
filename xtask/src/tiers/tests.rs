@@ -131,20 +131,39 @@ fn a_product_crates_feature_is_classed() {
     );
 }
 
-/// A door depends on Windows only through the live crate and what it
-/// names, and no other crate depends on the live crate.
+/// A door depends on Windows only through its live crate and what it
+/// names, and no other crate depends on that live crate, another's door
+/// among them.
 #[test]
-fn a_door_reaches_windows_only_through_the_live_crate() {
-    const DOOR: &[Door] = &[Door {
-        name: "listener",
-        named: &[("outpost", "a reason")],
-    }];
+fn a_door_reaches_windows_only_through_its_live_crate() {
+    const DOOR: &[Door] = &[
+        Door {
+            name: "listener",
+            through: LIVE,
+            named: &[("outpost", "a reason")],
+        },
+        Door {
+            name: "guardian",
+            through: GUARDIAN_LIVE,
+            named: &[],
+        },
+    ];
     let mut members = ALL.to_vec();
-    members.push(LIVE);
+    members.extend([LIVE, "guardian", GUARDIAN_LIVE]);
     let tiers: &[(Tier, &[&str])] = &[
         (Tier::Vocabulary, &["model", "core", WORKSPACE_HACK]),
         (Tier::Logic, &["outpost-logic", "listener-logic"]),
-        (Tier::Windows, &["outpost", "listener", "win32", LIVE]),
+        (
+            Tier::Windows,
+            &[
+                "outpost",
+                "listener",
+                "win32",
+                LIVE,
+                "guardian",
+                GUARDIAN_LIVE,
+            ],
+        ),
         (Tier::Tool, &["xtask"]),
     ];
     let tested_by = &[("outpost", "a test tool")];
@@ -158,6 +177,9 @@ fn a_door_reaches_windows_only_through_the_live_crate() {
             ("listener", "model"),
             (LIVE, "win32"),
             (LIVE, "windows"),
+            ("guardian", GUARDIAN_LIVE),
+            ("guardian", "model"),
+            (GUARDIAN_LIVE, "win32"),
         ],
     );
     assert_eq!(
@@ -172,13 +194,19 @@ fn a_door_reaches_windows_only_through_the_live_crate() {
             ("listener", "win32"),
             ("listener", "windows"),
             ("outpost", LIVE),
+            ("outpost", GUARDIAN_LIVE),
+            ("guardian", LIVE),
+            ("guardian", "win32"),
         ],
     );
     assert_eq!(
         door_offences(&broken, tiers, DOOR, &[]),
         [
+            "guardian depends on verbatim-live, which only listener may",
+            "guardian depends on win32: its calls into Windows go through verbatim-guardian-live",
             "listener depends on win32: its calls into Windows go through verbatim-live",
             "listener depends on windows: its calls into Windows go through verbatim-live",
+            "outpost depends on verbatim-guardian-live, which only guardian may",
             "outpost depends on verbatim-live, which only listener may",
         ]
     );

@@ -15,13 +15,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use verbatim_log::{self as log, Category};
-use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children, system_time};
-use verbatim_process::guardian::pipe::{
-    self, Client, Created, InstancePipe, InstanceWait, Opened, Reply,
+use verbatim_guardian_live::before::{
+    self, Child, Client, Created, InstanceWait, Opened, Reply, children, show_message,
 };
-use verbatim_process::guardian::window::show_message;
-use verbatim_process::report_error;
+use verbatim_guardian_live::instance::InstancePipe;
+use verbatim_guardian_live::process::{Access, ProcessHandle, system_time};
+use verbatim_guardian_live::run::report_error;
+use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ENDED_BY_GUARDIAN, TERMINATED_BOUND};
 
 /// A launch's request: replace the running Verbatim.
@@ -321,7 +321,7 @@ pub fn launch(name: &str, own: &Path, met: Met) -> Launch {
 /// The launch's steps, until one ends it.
 fn take_instance(name: &str, own: &Path, mut met: Met) -> Result<Launch, Failure> {
     loop {
-        match pipe::create(name) {
+        match before::create(name) {
             Created::Instance(instance) => return Ok(Launch::Guardian(instance, met)),
             Created::Failed(error) => {
                 let name = name.to_owned();
@@ -330,10 +330,10 @@ fn take_instance(name: &str, own: &Path, mut met: Met) -> Result<Launch, Failure
             Created::Held => {}
         }
         let opened_at = system_time();
-        let client = match pipe::open(name) {
+        let client = match before::open(name) {
             Opened::Connected(client) => client,
             Opened::HeldHigher(error) => return Err(Failure::HeldHigher(error)),
-            Opened::Busy => match pipe::wait_free(name, REPLACING_LIMIT) {
+            Opened::Busy => match before::wait_free(name, REPLACING_LIMIT) {
                 InstanceWait::Free | InstanceWait::Gone => continue,
                 InstanceWait::TimedOut => return Err(Failure::Busy),
                 InstanceWait::Failed(error) => return Err(Failure::PipeUnwaited(error)),

@@ -4,22 +4,22 @@ use std::io;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use verbatim_guardian_live::core::{Answered, CoreLink, GENERATION};
+use verbatim_guardian_live::dump::{
+    RingOf, Section, SectionValue, Snapshot, Traced, dumps_argument, ring_section,
+};
+use verbatim_guardian_live::process::{
+    Access, ExitRead, GenerationJob, InJob, JobList, ProcessHandle,
+};
+use verbatim_guardian_live::recording::CoreRecording;
+use verbatim_guardian_live::run::{ProcessName, ended as log_ended};
+use verbatim_guardian_live::window::unbiased_now;
 use verbatim_log::{self as log, Category};
-use verbatim_process::ExitRead;
-use verbatim_process::arguments::GENERATION;
-use verbatim_process::crash::{Answered, Snapshot};
-use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, ProcessHandle};
-use verbatim_process::guardian::page::CoreLink;
-use verbatim_process::guardian::window::unbiased_now;
-use verbatim_process::log::ProcessName;
-use verbatim_process::recording::args::CoreRecording;
-use verbatim_process::recording::trace::{self, RingOf, Traced};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::extra::DumpReason;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{GenerationLine, Json};
 use verbatim_recording::recorder::{Carrier, GuardianLines as _, carrier};
-use verbatim_win32::section::Section;
 
 use super::dumps::{Saves, exit_reason, minidump};
 use super::{Crash, End, Guardian, Instance, Next, Phase, Process};
@@ -209,7 +209,7 @@ impl Guardian<'_> {
         let then = judged.then;
         if exit == CoreExit::Ended(CoreEnd::Stopped) {
             log::info!(Category::Processes, pid = core.pid, ?then, "Core exited");
-            verbatim_process::log::ended(&ProcessName::core(core.generation));
+            log_ended(&ProcessName::core(core.generation));
         } else {
             log::defect!(
                 Category::Processes,
@@ -503,10 +503,10 @@ impl Guardian<'_> {
         self.generations = generation.get();
         // Its ring's section, which its link owns
         // (`books/dev/src/explanation/design/dumps.md`, "The ring").
-        let ring = trace::section(RingOf::Core);
+        let ring = ring_section(RingOf::Core);
         let recording = CoreRecording {
             generation: self.options.recording.for_next_core(),
-            section: ring.as_ref().map(trace::SectionValue::of),
+            section: ring.as_ref().map(SectionValue::of),
         };
         let started = (|| {
             let (link, end) = CoreLink::new(ring)?;
@@ -517,7 +517,7 @@ impl Guardian<'_> {
                 arguments.push(" --extensions-off");
             }
             arguments.push(recording.arguments());
-            arguments.push(trace::dumps_argument(&self.options.dumps));
+            arguments.push(dumps_argument(&self.options.dumps));
             let start = || job.start(&self.options.core, &arguments, &link.inherited(&end));
             let ((process, pid), deadline) = start_within(STARTUP_LIMIT, start, unbiased_now)?;
             let pid = NonZeroU32::new(pid)

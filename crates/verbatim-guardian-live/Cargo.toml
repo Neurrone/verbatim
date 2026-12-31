@@ -1,0 +1,15 @@
+[package]
+name = "verbatim-guardian-live"
+description = "The guardian's one door to Windows: the list of what it takes of the crates that call Windows"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+verbatim-process.workspace = true
+verbatim-win32.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

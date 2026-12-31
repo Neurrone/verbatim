@@ -14,9 +14,9 @@
 //! (`docs/roadmap/resilience.md`); its image check compares the
 //! launch's own path, so the name changes nothing in its rules.
 //!
-//! Tier: Windows-specific; it depends on `verbatim-log`, `verbatim-process`, `verbatim-win32` and `verbatim-i18n`, and holds no COM, UI Automation or third-party native code. It is the session's first process; Core is its child. Start reading at `run.rs`, with the judging in `logic.rs`, which has no Windows call and is tested over scripted events.
+//! Tier: Windows-specific; it depends on Windows only through its door, `verbatim-guardian-live`, and holds no COM, UI Automation or third-party native code. It is the session's first process; Core is its child. Start reading at `run.rs`, with the judging in `logic.rs`, which has no Windows call and is tested over scripted events.
 //!
-//! - Every Windows call it makes is in `verbatim_process::guardian`, and the only unsafe code here is the clock's hand-on at the start of `main`.
+//! - Every Windows call it makes is one its door names, `before` for what runs before it has a recorder, and the only unsafe code here is the clock's hand-on at the start of `main`.
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 #![deny(unsafe_code)]
@@ -30,14 +30,12 @@ mod run;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use verbatim_guardian_live::before::{self, ProcessLabel, Station, instance_name, start_fault};
+use verbatim_guardian_live::process;
+use verbatim_guardian_live::recording::{Record, check_folder};
+use verbatim_guardian_live::run::{self as log, LogFolder, report_error};
+use verbatim_guardian_live::window::on_console_close;
 use verbatim_log::Category;
-use verbatim_process::guardian::pipe::instance_name;
-use verbatim_process::guardian::window::on_console_close;
-use verbatim_process::log::{self, LogFolder};
-use verbatim_process::recording::args::{Record, check_folder};
-use verbatim_process::report_error;
-use verbatim_process::session::Station;
-use verbatim_process::start_fault;
 use verbatim_recording::recorder;
 
 use crate::launch::{Failure, Launch, Met};
@@ -81,8 +79,7 @@ fn main() -> ExitCode {
     // labelled as they are created (`verbatim_process::launch`). A
     // failure is a warning: the guardian runs on with its default label
     // (Claude, 2026-12-20).
-    let labelled = verbatim_win32::integrity::ProcessLabel::own()
-        .and_then(|label| label.set_on_this_process());
+    let labelled = ProcessLabel::own().and_then(|label| label.set_on_this_process());
     let loaded = since_created();
     log::write_panics();
     #[expect(
@@ -91,7 +88,7 @@ fn main() -> ExitCode {
     )]
     // SAFETY: first thing in `main`, before any thread starts: the
     // guardian, Core and every child share one clock offset.
-    let handed = unsafe { verbatim_process::clock::hand_on() };
+    let handed = unsafe { before::hand_on() };
     if let Err(error) = handed {
         report_error!("Verbatim cannot start: {error}");
         return ExitCode::FAILURE;
@@ -179,7 +176,7 @@ fn main() -> ExitCode {
     );
     assert!(fault.is_none(), "the guardian's fault: a panic on purpose");
     let recording = recording::start(record, &folder);
-    verbatim_process::error_reporting::keep_away();
+    process::keep_away();
     let flag = if std::env::var_os(LEAVE_FLAG).is_some() {
         Flag::Leave
     } else {
@@ -219,9 +216,10 @@ fn main() -> ExitCode {
 /// a Verbatim it replaces has exited. A start held for seconds so says whether
 /// it was held before `main` or after.
 fn since_created() -> Option<std::time::Duration> {
-    use verbatim_process::guardian::job::{ProcessHandle, system_time};
-    let created = ProcessHandle::own().and_then(|own| own.created()).ok()?;
-    let ago = system_time().checked_sub(created)?;
+    let created = process::ProcessHandle::own()
+        .and_then(|own| own.created())
+        .ok()?;
+    let ago = process::system_time().checked_sub(created)?;
     Some(std::time::Duration::from_nanos(ago.saturating_mul(100)))
 }
 
@@ -231,12 +229,12 @@ fn since_created() -> Option<std::time::Duration> {
 /// `verbatim.log`, which Core and the recording process inherit, or still
 /// the one it was given when the folder or the file could not be made.
 fn start_log(parent: &Path) {
-    let (logs, unmade) = match verbatim_process::make_launch_logs(parent) {
+    let (logs, unmade) = match before::make_launch_logs(parent) {
         Ok(path) => (LogFolder::Folder(path), None),
         Err(error) => (LogFolder::Unmade, Some(error)),
     };
     let unsaved = match &logs {
-        LogFolder::Folder(path) => verbatim_process::write_errors_to(path).err(),
+        LogFolder::Folder(path) => before::write_errors_to(path).err(),
         LogFolder::Unmade => None,
     };
     #[expect(
@@ -267,7 +265,7 @@ fn start_log(parent: &Path) {
 /// is not interactive. A station that cannot be read is not known to be a
 /// service's, so the start goes on, and the error is given to be logged.
 fn check_interactive_session() -> Result<Option<String>, String> {
-    let session = verbatim_process::session::current()
+    let session = before::current_session()
         .map_err(|error| format!("could not read this process's session: {error}"))?;
     match session.station {
         Station::Interactive => Ok(None),

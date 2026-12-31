@@ -2,19 +2,20 @@
 //! and where. Its minidump and a dump of its trace's section are one dump,
 //! `core-<UTC time>-<pid>-<n>-<reason>` in the dumps folder; in a recorded
 //! run the minidump alone goes into the recording's folder
-//! ([`verbatim_process::recording::dump`]), and after every end of a Core the
+//! ([`verbatim_guardian_live::dump`]), and after every end of a Core the
 //! rest of its ring. The guardian's one dump thread
-//! writes each ([`DumpWriter`](verbatim_process::crash::DumpWriter)).
+//! writes each ([`DumpWriter`](verbatim_guardian_live::dump::DumpWriter)).
 
 use std::convert::Infallible;
 use std::num::NonZeroU32;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
+use verbatim_guardian_live::dump::{
+    CrashRecord, Destination, Dump, Kind, Minidump, Named, Snapshot, Stacks, ToCopy, Traced,
+    WriterEnd,
+};
 use verbatim_log::{self as log, Category};
-use verbatim_process::crash::{CrashRecord, Minidump, Snapshot, Stacks, WriterEnd};
-use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
-use verbatim_process::recording::trace::Traced;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, FAST_FAIL};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 use verbatim_recording::ids::LogId;

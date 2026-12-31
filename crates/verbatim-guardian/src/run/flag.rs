@@ -2,8 +2,8 @@
 
 use std::sync::Mutex;
 
+use verbatim_guardian_live::window::set_screen_reader_flag;
 use verbatim_log::{self as log, Category};
-use verbatim_process::guardian::window::set_screen_reader_flag;
 
 /// The screen reader flag as the guardian left it, so that its every way
 /// out clears it once, a second clearer waiting for the first.
