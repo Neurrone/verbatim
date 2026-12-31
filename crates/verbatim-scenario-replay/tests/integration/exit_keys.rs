@@ -21,6 +21,7 @@ fn put(lines: &mut Vec<Line>, at: usize, new: Vec<Line>) {
             Kind::Take(Take::Line(number)) => number,
             Kind::Returned(returned) => &mut returned.call,
             Kind::Ended(ended) => &mut ended.delivered,
+            Kind::Released(released) => &mut released.0,
             _ => continue,
         };
         if named.get() > before {
