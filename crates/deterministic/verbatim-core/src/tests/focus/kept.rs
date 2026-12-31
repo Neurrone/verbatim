@@ -123,7 +123,9 @@ fn the_listener_keeps_the_last_focus_accepteds_element_alone() {
 }
 
 /// Its node is the program's focus only when both have an identity and they
-/// are the same object.
+/// are the same object. One with no node is said without its text, where NVDA
+/// reads the selection or caret line from the event's own element, which it
+/// never looks for.
 #[test]
 fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
     let unnamed = |number| fixtures::node_read(number, 1, crate::sim::no_properties());

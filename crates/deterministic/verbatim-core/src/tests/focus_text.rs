@@ -350,9 +350,7 @@ fn a_focus_with_its_own_window_says_its_line_when_the_programs_focus_moved_on() 
 }
 
 /// A window gone before its element is asked for leaves its focus said with no
-/// text, whether the request or its step found it gone, where NVDA says the
-/// selection or caret line of the object it announces
-/// (`docs/parity/focus-announcement.md`, "Text on focus").
+/// text, whether the request or its step found it gone.
 #[test]
 fn a_focus_whose_window_goes_before_its_element_is_read_says_no_text() {
     let step = StepOutcome::NotThere(Missing::Object);
