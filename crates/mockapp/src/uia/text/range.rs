@@ -12,9 +12,9 @@ use windows::Win32::UI::Accessibility::{
     IRawElementProviderSimple, ITextRangeProvider, ITextRangeProvider_Impl,
     TextPatternRangeEndpoint, TextPatternRangeEndpoint_Start, TextUnit, TextUnit_Character,
     TextUnit_Line, TextUnit_Paragraph, TextUnit_Word, UIA_AnnotationTypesAttributeId,
-    UIA_CultureAttributeId, UIA_FontNameAttributeId, UIA_FontWeightAttributeId,
-    UIA_IsItalicAttributeId, UIA_TEXTATTRIBUTE_ID, UiaGetReservedMixedAttributeValue,
-    UiaGetReservedNotSupportedValue,
+    UIA_CultureAttributeId, UIA_FontNameAttributeId, UIA_FontSizeAttributeId,
+    UIA_FontWeightAttributeId, UIA_IsItalicAttributeId, UIA_LinkAttributeId, UIA_TEXTATTRIBUTE_ID,
+    UiaGetReservedMixedAttributeValue, UiaGetReservedNotSupportedValue,
 };
 use windows::core::{BSTR, HRESULT, Interface, Result as WinResult};
 use windows_core::{AsImpl, Error, implement};
@@ -26,7 +26,7 @@ use super::{
     Miss, children, enclosing, formats_of, server_fault, spans_of, text_of, touches, within,
 };
 use crate::hits::{self, Method};
-use crate::tree::SharedTree;
+use crate::tree::{Fault, SharedTree};
 
 /// `uiautomationcoreapi.h`: the operation is not valid.
 const UIA_E_INVALIDOPERATION: HRESULT = HRESULT(0x8013_1509_u32.cast_signed());
@@ -137,7 +137,7 @@ impl TextRange {
 /// for a fixture whose backward moves answer with a positive count, as
 /// some providers do, without its sign.
 fn signed(tree: &SharedTree, index: usize, moved: i32) -> i32 {
-    if formats_of(tree, index).backward_moves_positive {
+    if formats_of(tree, index).fault == Some(Fault::PositiveMoves) {
         moved.abs()
     } else {
         moved
@@ -340,6 +340,15 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
             // variant.
             unsafe { UiaGetReservedNotSupportedValue() }.map(sentinel_variant)
         };
+        #[allow(non_upper_case_globals)]
+        match (attributeid, formats.fault) {
+            (UIA_LinkAttributeId, Some(Fault::UnsignedLink)) => return Ok(VARIANT::from(7_u32)),
+            (UIA_LinkAttributeId, Some(Fault::LongLink)) => return Ok(VARIANT::from(7_i64)),
+            (UIA_FontSizeAttributeId, Some(Fault::SingleFontSize)) => {
+                return Ok(VARIANT::from(11_f32));
+            }
+            _ => {}
+        }
         if let Some(value) = styled(&self.tree, self.hwnd, self.index, attributeid, (start, end)) {
             return value;
         }
@@ -594,7 +603,7 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
     fn GetChildren(&self) -> WinResult<*mut SAFEARRAY> {
         hits::hit(Method::RangeGetChildren);
         self.usable()?;
-        let found = {
+        let (found, null_first) = {
             let tree = self
                 .tree
                 .lock()
@@ -603,11 +612,15 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
             if found.is_empty() && tree.nodes[self.index].formats.no_children_is_null {
                 return Ok(std::ptr::null_mut());
             }
-            found
+            let fault = tree.nodes[self.index].formats.fault;
+            (found, fault == Some(Fault::NullChild))
         };
-        Ok(crate::uia::props::children_array(
-            &self.tree, self.hwnd, &found,
-        ))
+        let array = if null_first {
+            crate::uia::props::children_after_null
+        } else {
+            crate::uia::props::children_array
+        };
+        Ok(array(&self.tree, self.hwnd, &found))
     }
 }
 

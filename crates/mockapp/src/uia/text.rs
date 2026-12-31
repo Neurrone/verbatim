@@ -49,9 +49,7 @@
 //! to every other such range, every other call on or given it failing with
 //! `RPC_E_SERVERFAULT` (seen in Windows Terminal 1.24.12741, 2026-11-21),
 //! its expansion to a line below the last line with text
-//! give that line (`lines_clamp`), as the console host's does, its
-//! backward moves answer with a positive count
-//! (`backward_moves_positive`), as some providers do, and a point moved
+//! give that line (`lines_clamp`), as the console host's does, and a point moved
 //! forward from its last unit go to its end and answer that it moved
 //! (`moves_to_the_end`), as Microsoft Edge's and Notepad's do.
 //!
@@ -83,7 +81,8 @@
 //! Microsoft documents an empty array. One can fail to compare a place before an
 //! offset with one at or after it (`no_order_across`), with
 //! `UIA_E_INVALIDOPERATION`, as Microsoft Edge does of a selection held of its
-//! address bar while the text there changes (seen in Edge 159, 2026-12-31).
+//! address bar while the text there changes (seen in Edge 159, 2026-12-31). A test
+//! can have a text give one answer at fault ([`crate::tree::Fault`]).
 //!
 //! Every provider method that does anything begins with a hit ([`crate::hits`]),
 //! so a test can slow or hold it.
@@ -113,7 +112,7 @@ use windows::core::Result as WinResult;
 use windows_core::{Error, IUnknown, implement};
 
 use crate::hits::{self, Method};
-use crate::tree::{Formats, SharedTree, Tree};
+use crate::tree::{Fault, Formats, SharedTree, Tree};
 
 use range::{TextRange, range_array, units};
 
@@ -160,14 +159,11 @@ impl TextProvider {
 impl ITextProvider_Impl for TextProvider_Impl {
     fn GetSelection(&self) -> WinResult<*mut SAFEARRAY> {
         hits::hit(Method::TextGetSelection);
-        let none = self
-            .tree
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .nodes[self.index]
-            .formats
-            .no_selection;
-        if none {
+        let formats = formats_of(&self.tree, self.index);
+        if formats.fault == Some(Fault::NullSelection) {
+            return Ok(std::ptr::null_mut());
+        }
+        if formats.no_selection {
             // SAFETY: an empty `VT_UNKNOWN` vector.
             return Ok(unsafe { super::props::filled_vector(VT_UNKNOWN, &[]) });
         }
@@ -176,6 +172,9 @@ impl ITextProvider_Impl for TextProvider_Impl {
     }
     fn GetVisibleRanges(&self) -> WinResult<*mut SAFEARRAY> {
         hits::hit(Method::TextGetVisibleRanges);
+        if formats_of(&self.tree, self.index).fault == Some(Fault::NullVisibleRanges) {
+            return Ok(std::ptr::null_mut());
+        }
         let length = text_of(&self.tree, self.index).len();
         Ok(range_array(&self.range(0, length)))
     }

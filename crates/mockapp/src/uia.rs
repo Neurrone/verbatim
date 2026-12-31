@@ -135,6 +135,13 @@ pub(crate) fn apply_command(
                 node.children.retain(|child| *child != index);
             }
         }
+        TreeCommand::Fault(id, fault) => {
+            let mut tree = tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let index = tree.index_of(&id).ok_or_else(|| unknown(&id))?;
+            tree.nodes[index].formats.fault = Some(fault);
+        }
         TreeCommand::Caret(id, start, end, at_end) => {
             set_selection(tree, &id, (start, end), at_end)?;
         }

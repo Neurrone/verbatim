@@ -174,7 +174,7 @@ pub(crate) fn apply_command(
                 .focus(&id)?;
             notify(hwnd, EVENT_OBJECT_FOCUS, index);
         }
-        TreeCommand::Unlink(..) => {
+        TreeCommand::Unlink(..) | TreeCommand::Fault(..) => {
             return Err("unlink is not supported on the msaa backend".into());
         }
         TreeCommand::Raise(_, _, Some(_)) => {

@@ -296,8 +296,6 @@ struct RawNode {
     #[serde(default)]
     styles: Box<Styles>,
     #[serde(default)]
-    backward_moves_positive: bool,
-    #[serde(default)]
     moves_to_the_end: bool,
     #[serde(default)]
     page_lines: Option<usize>,
@@ -487,9 +485,6 @@ pub(crate) struct FixtureNode {
     pub(crate) cultures: Vec<(usize, usize, i32)>,
     /// The text's other formatting ([`Styles`]), boxed as in the JSON.
     pub(crate) styles: Box<Styles>,
-    /// Whether a backward `Move` or `MoveEndpointByUnit` answers with a
-    /// positive count, as some providers do.
-    pub(crate) backward_moves_positive: bool,
     /// Whether a collapsed range moved forward from the last unit goes to the
     /// text's end and answers that it moved, as Microsoft Edge's and
     /// Notepad's do (seen 2026-12-25), where the console hosts' stays.
@@ -715,7 +710,6 @@ fn convert(
         lines_clamp: raw.lines_clamp,
         cultures: raw.cultures,
         styles: raw.styles,
-        backward_moves_positive: raw.backward_moves_positive,
         moves_to_the_end: raw.moves_to_the_end,
         page_lines: raw.page_lines,
         native: raw.native,

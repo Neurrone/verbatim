@@ -26,6 +26,7 @@ use std::io::BufRead;
 use std::sync::mpsc::Sender;
 
 use crate::hits::Method;
+use crate::tree::Fault;
 
 /// How every UIA provider answers `GetPropertyValue` for the property
 /// `answer-property` names.
@@ -220,6 +221,9 @@ pub(crate) enum TreeCommand {
     /// a link that a page takes away while its text stays. Raises no event.
     /// UIA-only.
     Unlink(String),
+    /// `fault <id> <fault>`: node `id` gives that one answer at fault from now on
+    /// ([`Fault`], such as `null_selection`). Raises no event. UIA-only.
+    Fault(String, Fault),
     /// `loop <id> <to>`: node `id` gives node `to` as its last child too,
     /// so that with a node above it, or itself, the tree loops, as a broken
     /// application's does. Raises no event.
@@ -384,6 +388,11 @@ fn command(line: &str) -> Option<Line> {
             tree(TreeCommand::Disconnect(id.to_owned(), method))
         }
         "unlink" if !rest.is_empty() => tree(TreeCommand::Unlink(rest.to_owned())),
+        "fault" => {
+            let (id, fault) = rest.split_once(' ')?;
+            let fault = serde_json::from_value(fault.into()).ok()?;
+            tree(TreeCommand::Fault(id.to_owned(), fault))
+        }
         "loop" => {
             let (id, to) = rest.split_once(' ')?;
             let to = to.trim();

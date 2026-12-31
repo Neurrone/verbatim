@@ -109,12 +109,35 @@ pub(crate) struct NodeData {
     pub(crate) ia2: Option<Box<crate::fixture::FixtureIa2>>,
 }
 
+/// One answer that a node's provider gives as few applications do (`fault <id>
+/// <fault>`), whose place in a client is its reading of just that answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Fault {
+    /// `GetSelection` answers null, as Microsoft documents it of a text with no
+    /// caret.
+    NullSelection,
+    /// `GetVisibleRanges` answers null.
+    NullVisibleRanges,
+    /// The children of a range begin with a null one, which NVDA skips
+    /// (`NVDAObjects/UIA/__init__.py` 886 to 892).
+    NullChild,
+    /// The link attribute is an unsigned number (`VT_UI4`).
+    UnsignedLink,
+    /// The link attribute is a 64-bit number (`VT_I8`).
+    LongLink,
+    /// The font size is a single-precision number, 11 (`VT_R4`).
+    SingleFontSize,
+    /// A backward `Move` or `MoveEndpointByUnit` answers with a positive count, as
+    /// some providers do, which NVDA turns (the same, 1089 to 1091).
+    PositiveMoves,
+}
+
 /// A text's formatting: stretches that are spelling errors, that are bold,
 /// and that are italic, each a start and an end UTF-16 offset, whether its
 /// `IsItalic` attribute fails to read, whether `FindText` fails, whether
 /// lines below the last with text clamp back to it, stretches in another
-/// language, each with its locale id, its other formatting, and whether a
-/// backward move answers with a positive count.
+/// language, each with its locale id, and its other formatting.
 #[derive(Clone, Debug, Default)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -130,6 +153,8 @@ pub(crate) struct Formats {
     pub(crate) lists_itself: bool,
     /// A range of the text with no child answers null for its children.
     pub(crate) no_children_is_null: bool,
+    /// What it answers at fault from now on, none in every fixture.
+    pub(crate) fault: Option<Fault>,
     pub(crate) bold: Vec<(usize, usize)>,
     pub(crate) italic: Vec<(usize, usize)>,
     pub(crate) italic_fails: bool,
@@ -144,7 +169,6 @@ pub(crate) struct Formats {
     pub(crate) lines_clamp: bool,
     pub(crate) cultures: Vec<(usize, usize, i32)>,
     pub(crate) styles: crate::fixture::Styles,
-    pub(crate) backward_moves_positive: bool,
     pub(crate) moves_to_the_end: bool,
     pub(crate) page_lines: Option<usize>,
 }
@@ -327,6 +351,7 @@ fn insert(
             range_fails: node.range_fails,
             lists_itself: node.lists_itself,
             no_children_is_null: node.no_children_is_null,
+            fault: None,
             bold: node.bold,
             italic: node.italic,
             italic_fails: node.italic_fails,
@@ -340,7 +365,6 @@ fn insert(
             lines_clamp: node.lines_clamp,
             cultures: node.cultures,
             styles: *node.styles,
-            backward_moves_positive: node.backward_moves_positive,
             moves_to_the_end: node.moves_to_the_end,
             page_lines: node.page_lines,
         },
@@ -425,7 +449,6 @@ mod tests {
             lines_clamp: false,
             cultures: Vec::new(),
             styles: Box::default(),
-            backward_moves_positive: false,
             moves_to_the_end: false,
             page_lines: None,
             native: None,

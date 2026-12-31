@@ -274,6 +274,23 @@ pub(super) fn children_array(tree: &SharedTree, hwnd: HWND, nodes: &[usize]) -> 
     provider_array(&providers)
 }
 
+/// The same, after a null one ([`crate::tree::Fault::NullChild`]).
+pub(super) fn children_after_null(
+    tree: &SharedTree,
+    hwnd: HWND,
+    nodes: &[usize],
+) -> *mut SAFEARRAY {
+    let children = nodes.iter();
+    let children: Vec<_> = children
+        .filter_map(|&child| child_provider(tree, hwnd, child))
+        .collect();
+    let raw = children.iter().map(|child| child.as_raw().cast_const());
+    let all: Vec<_> = std::iter::once(std::ptr::null()).chain(raw).collect();
+    // SAFETY: null or the providers' interface pointers, for a `VT_UNKNOWN`
+    // vector; they stay alive across the call.
+    unsafe { filled_vector(VT_UNKNOWN, &all) }
+}
+
 /// The tree indices of the children of `index` in the `selected` state,
 /// in order.
 pub(super) fn selected_indices(tree: &SharedTree, index: usize) -> Vec<usize> {
