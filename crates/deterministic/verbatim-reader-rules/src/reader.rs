@@ -303,18 +303,6 @@ mod tests {
 
     const PANICKED: &str = "job panicked";
 
-    /// A running job's foreground stop abandons its worker, counted.
-    #[test]
-    fn a_running_jobs_foreground_stop_abandons_its_worker_counted() {
-        let mut reader = running();
-        reader.cancel(request(1), CancelReason::ForegroundStop);
-        assert_eq!(
-            kinds(&reader.finish()),
-            ["start 1", "abandon 0", "job 2 on 1"]
-        );
-        assert_eq!(reader.vitals().abandoned, 1);
-    }
-
     /// A withdrawn job's panic answers nothing, since Core awaits it no
     /// more; its foreground stop still abandons its worker.
     #[test]

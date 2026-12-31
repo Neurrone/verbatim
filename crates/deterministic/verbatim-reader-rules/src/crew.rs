@@ -507,7 +507,7 @@ impl<E: Debug> Crew<E, FromListener> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
+    use verbatim_protocol::peer::batch::{Batch, BatchStep, MOST_ABANDONED, Op, Read, ReadSet};
     use verbatim_protocol::peer::fixtures::focus_subject;
     use verbatim_protocol::peer::fixtures::{TRACE, request, text};
     use verbatim_protocol::peer::{CancelReason, FromOutpost};
@@ -623,59 +623,65 @@ mod tests {
     }
 
     /// A closing slot whose running worker a foreground stop abandons keeps
-    /// its closing: its new worker, idle with no job, ends, and the
-    /// abandoned worker's late answer goes to no one, the worker ending
-    /// with it.
+    /// its closing: its new worker, idle with no job, ends, and what the
+    /// abandoned worker gives late goes to no one, the worker ending with it:
+    /// its answer, or its run stopped at a refused call, which no step
+    /// answers.
     #[test]
     fn a_closing_slots_new_worker_after_an_abandon_ends_when_idle() {
-        let mut crew = Outposts::default();
-        let slot = opened(&mut crew);
-        crew.give(slot, steps(3));
-        assert_eq!(dispatched(&mut crew), given(steps(3)));
-        crew.close(slot);
-        let abandoned = crew.withdraw(request(3), CancelReason::ForegroundStop);
-        assert_eq!(abandoned, Some(FIRST));
-        let retired = crew.retire(FIRST, Retired::Stuck);
-        assert_eq!(retired, Retirement::AtPost { answered: None });
-        let next = WorkerId::mint(1);
-        let replaced: &Effects = &[
-            Effect::Start(next),
-            Effect::Abandon(FIRST),
-            Effect::End(next, Outcome::Done),
-        ];
-        assert_eq!(dispatched(&mut crew), text(&replaced));
-        let ran = crew.completed(FIRST, Outcome::Ran(run(3).returned()));
-        assert_eq!(format!("{ran:?}"), "None");
-        // The abandoned worker ends, its outcome let go with it.
-        let late: &Effects = &[
-            Effect::End(FIRST, Outcome::Ran(run(3).returned())),
-            Effect::Log(Some(TRACE), "an abandoned worker's answer"),
-        ];
-        assert_eq!(dispatched(&mut crew), text(&late));
+        for late in [Outcome::Ran, Outcome::Abandoned] {
+            let mut crew = Outposts::default();
+            let slot = opened(&mut crew);
+            crew.give(slot, steps(3));
+            assert_eq!(dispatched(&mut crew), given(steps(3)));
+            crew.close(slot);
+            let abandoned = crew.withdraw(request(3), CancelReason::ForegroundStop);
+            assert_eq!(abandoned, Some(FIRST));
+            let retired = crew.retire(FIRST, Retired::Stuck);
+            assert_eq!(retired, Retirement::AtPost { answered: None });
+            let next = WorkerId::mint(1);
+            let replaced: &Effects = &[
+                Effect::Start(next),
+                Effect::Abandon(FIRST),
+                Effect::End(next, Outcome::Done),
+            ];
+            assert_eq!(dispatched(&mut crew), text(&replaced));
+            let ran = crew.completed(FIRST, late(run(3).returned()));
+            assert_eq!(format!("{ran:?}"), "None");
+            // The abandoned worker ends, its outcome let go with it.
+            let ends: &Effects = &[
+                Effect::End(FIRST, late(run(3).returned())),
+                Effect::Log(Some(TRACE), "an abandoned worker's answer"),
+            ];
+            assert_eq!(dispatched(&mut crew), text(&ends));
+        }
     }
 
-    /// An abandoned worker's run, stopped at a refused call, is dropped as
-    /// any answer of an abandoned worker is: no step answers the refusal.
+    /// A reader with a limit for each slot, the listener, abandons one worker
+    /// fewer over all its slots than the number at which Core replaces it; the
+    /// one past that goes on.
     #[test]
-    fn an_abandoned_workers_refused_run_is_dropped() {
-        let mut crew = Outposts::default();
-        let slot = opened(&mut crew);
-        crew.give(slot, steps(3));
-        assert_eq!(dispatched(&mut crew), given(steps(3)));
-        let abandoned = crew.withdraw(request(3), CancelReason::ForegroundStop);
-        assert_eq!(abandoned, Some(FIRST));
-        let retired = crew.retire(FIRST, Retired::Stuck);
-        assert_eq!(retired, Retirement::AtPost { answered: None });
-        let next = WorkerId::mint(1);
-        let replaced: &Effects = &[Effect::Start(next), Effect::Abandon(FIRST)];
-        assert_eq!(dispatched(&mut crew), text(&replaced));
-        let ran = crew.completed(FIRST, Outcome::Abandoned(run(3).returned()));
-        assert_eq!(format!("{ran:?}"), "None");
-        let late: &Effects = &[
-            Effect::End(FIRST, Outcome::Abandoned(run(3).returned())),
-            Effect::Log(Some(TRACE), "an abandoned worker's answer"),
-        ];
-        assert_eq!(dispatched(&mut crew), text(&late));
+    fn a_reader_with_a_limit_abandons_one_fewer_than_core_replaces_it_at() {
+        let mut crew = Outposts {
+            most_abandoned: Some(2),
+            ..Outposts::default()
+        };
+        let each = 1..=u64::from(MOST_ABANDONED);
+        for number in each.clone() {
+            let slot = crew.open();
+            crew.give(slot, steps(number));
+        }
+        dispatched(&mut crew);
+        let abandoned = each.map(|number| {
+            let worker = crew.withdraw(request(number), CancelReason::ForegroundStop)?;
+            crew.retire(worker, Retired::Stuck);
+            Some(worker)
+        });
+        let abandoned: Vec<_> = abandoned.map(|worker| worker.is_some()).collect();
+        let mut expected = vec![true; abandoned.len()];
+        expected[abandoned.len() - 1] = false;
+        assert_eq!(abandoned, expected);
+        assert_eq!(crew.abandoned(), MOST_ABANDONED - 1);
     }
 
     /// A live worker's gate is never dead, so a refused run from one is a

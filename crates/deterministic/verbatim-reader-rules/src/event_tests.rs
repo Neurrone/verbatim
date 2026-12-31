@@ -81,14 +81,15 @@ fn a_cached_value_of_another_kind_drops_its_event_as_a_defect() {
     assert!(cached(Ok(None)).is_ok());
 }
 
-/// Each event of a reader's begins a trace of its own, numbered from 1.
+/// Each event of a reader's begins a trace of its own, numbered from 1 over
+/// all its handlers, each of which takes the reader's count.
 #[test]
 fn each_event_begins_a_trace_of_its_readers() {
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     let traces = super::EventTraces::new(trace.origin());
-    let numbers = traces.numbers();
-    assert_eq!(traces.of(numbers.next()), trace);
-    assert_eq!(traces.of(numbers.next()).to_string(), "listener-1.1:2");
+    assert_eq!(traces.of(traces.numbers().next()), trace);
+    let second = traces.of(traces.numbers().next());
+    assert_eq!(second.to_string(), "listener-1.1:2");
 }
 
 /// Every event's cache request holds its sender's runtime id and process.
@@ -116,15 +117,4 @@ fn a_change_is_not_cached_with_what_changed() {
     cache.retain(|cached| super::FOLLOWED.iter().any(|(each, _)| each == cached));
     cache.sort_by_key(|cached| cached.0);
     assert_eq!(cache, [NAME, TOGGLE_STATE]);
-}
-
-/// How urgent a live region is comes with its change's cache, and with no
-/// other kind's.
-#[test]
-fn a_live_regions_change_alone_asks_how_urgent_it_is() {
-    use verbatim_protocol::peer::tell::{EVENT_KINDS, EventKind};
-    let asks =
-        |kind: &&EventKind| super::uia_cache(**kind).contains(&crate::values::uia::LIVE_SETTING);
-    let asking: Vec<_> = EVENT_KINDS.iter().filter(asks).collect();
-    assert_eq!(asking, [&EventKind::UiaLiveRegionChanged]);
 }

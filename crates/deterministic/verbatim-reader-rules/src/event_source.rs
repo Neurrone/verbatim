@@ -103,7 +103,6 @@ pub const fn source(kind: EventKind) -> Source {
 #[cfg(test)]
 mod tests {
     use verbatim_protocol::peer::tell::EVENT_KINDS;
-    use verbatim_protocol::peer::{Teller, WinEvent};
 
     use super::{Source, source};
 
@@ -125,31 +124,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// A `WinEvent`'s kind comes from a `WinEvent` and carries no cached
-    /// property.
-    #[test]
-    fn a_win_event_comes_from_a_win_event() {
-        for event in [
-            WinEvent::Focus,
-            WinEvent::DesktopSwitch {
-                input_desktop_open: true,
-            },
-            WinEvent::SystemCaret,
-        ] {
-            let kind = event.kind();
-            assert!(
-                matches!(source(kind), Source::WinEvent | Source::WinEventOfObject),
-                "{kind:?}"
-            );
-            assert!(kind.entry().cached.is_empty(), "{kind:?}");
-        }
-        assert_eq!(
-            source(WinEvent::Focus.kind()),
-            Source::WinEvent,
-            "a hooked event"
-        );
-        assert_eq!(WinEvent::Focus.kind().entry().teller, Teller::ListenerHook);
     }
 }

@@ -1,7 +1,7 @@
 //! The decisions a walk or a focus event's read makes from facts already
 //! read, with no call of their own.
 
-use verbatim_model::objects::{CHILDID_SELF, MsaaIds, ProviderAnswer, objid};
+use verbatim_model::objects::{CHILDID_SELF, MsaaIds, objid};
 use verbatim_model::window::Same;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
@@ -52,11 +52,6 @@ pub(crate) fn api_of(
     }
     let verdict = verdicts.iter().find(|verdict| verdict.window == window);
     verdict.map_or(ApiChoice::Probe, |verdict| ApiChoice::Of(verdict.backend))
-}
-
-/// The API a probe decides.
-pub(crate) fn probed(answer: ProviderAnswer) -> Backend {
-    answer.backend()
 }
 
 /// What a step into another window reaches ([`into_window`]), from an

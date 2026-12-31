@@ -11,7 +11,7 @@ use verbatim_protocol::peer::{AppFailure, NoAnswer, ProcessKey, ProcessRun, Serv
 
 use super::choice::{
     Above, Api, ApiChoice, Focused, Into, WalkStep, after_failed_parent, api_of, into_window,
-    names_a_list, probed, redirected, walk_step,
+    names_a_list, redirected, walk_step,
 };
 use crate::answers::windows::AskedProvider;
 use crate::platform::Value;
@@ -151,26 +151,6 @@ fn a_verdict_on_the_window_decides_before_a_probe() {
     let elsewhere = [verdict(OTHER, Backend::Uia)];
     assert_eq!(api_of(WINDOW, false, None, &elsewhere), ApiChoice::Probe);
     assert_eq!(api_of(WINDOW, false, None, &[]), ApiChoice::Probe);
-}
-
-/// A probe that found a provider reads the window through UI
-/// Automation; one that found none, timed out or failed reads it
-/// through MSAA, as NVDA's helper answers "no provider" on a cancelled
-/// or failed call (`docs/parity/backends.md`, "The UIA provider
-/// probe").
-#[test]
-fn a_probe_decides_ui_automation_only_for_a_provider() {
-    assert_eq!(probed(ProviderAnswer::Provider), Backend::Uia);
-    for answer in [
-        ProviderAnswer::NoProvider,
-        ProviderAnswer::TimedOut,
-        ProviderAnswer::Failed,
-    ] {
-        assert_eq!(probed(answer), Backend::Msaa, "{answer:?}");
-    }
-    for backend in [Backend::Uia, Backend::Msaa] {
-        assert_eq!(probed(ProviderAnswer::ByRule(backend)), backend);
-    }
 }
 
 /// A step into a window keeps the object it reached when that is in the

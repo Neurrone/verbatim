@@ -12,7 +12,7 @@ use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
 use super::choice::{
     Above, Api, ApiChoice, Into, WalkStep, after_failed_parent, api_of, crosses, into_window,
-    probed, walk_step,
+    walk_step,
 };
 use super::windows::{Own, given, navigation};
 use super::{Asks, Crossing, Finder, Inside, Parent, Relative, Taken, WayUp, judged, probe};
@@ -555,7 +555,7 @@ impl<P: Apis> Finder<'_, P> {
                     crossing.probes.push(probe);
                     probe.answer
                 };
-                Api::Of(probed(answer))
+                Api::Of(answer.backend())
             }
         })
     }

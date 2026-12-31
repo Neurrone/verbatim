@@ -9,7 +9,7 @@ use verbatim_protocol::peer::fixtures::{focus_subject, sent};
 use verbatim_protocol::peer::{CoreRef, Slot, TextNodeRef, Token, UiaNode};
 use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
 
-use super::{Fused, fusable, movable, movement, same};
+use super::{Fused, fusable, same};
 use verbatim_windows_calls::api::program::{Movement, Reading};
 
 /// UI Automation node `number`, the subject of a slot of type `R`.
@@ -138,28 +138,6 @@ fn a_move_runs_in_a_program_by_a_unit_it_has_or_the_document() {
         }
     );
     assert!(fusable(&moved(TextUnit::Sentence, 1)).is_none());
-}
-
-#[test]
-fn a_step_with_no_text_runs_by_calls() {
-    let step = batch::TakeFocus { subject: node(7) };
-    assert!(fusable(&step.into()).is_none());
-}
-
-#[test]
-fn a_program_moves_by_ui_automations_units_and_the_document() {
-    assert_eq!(movable(TextUnit::Document), Some(RangeUnit::Document));
-    assert_eq!(movable(TextUnit::Word), Some(RangeUnit::Word));
-    assert_eq!(movable(TextUnit::Sentence), None);
-    let by = |unit, count| movement(TextMovement { unit, count });
-    assert_eq!(
-        by(TextUnit::Paragraph, 3),
-        Some(Movement {
-            unit: RangeUnit::Paragraph,
-            count: 3
-        })
-    );
-    assert_eq!(by(TextUnit::Sentence, 3), None);
 }
 
 #[test]

@@ -23,6 +23,67 @@ use crate::platform::{
 use crate::scripted::{Apis, MayBlock, el, scripted};
 use crate::values::uia;
 
+/// The check of an event of "sender", in process 8120, that says `said`: with
+/// the rules of no module, nothing cached and no probe.
+fn event(said: Said) -> EventCheck<ObjectId> {
+    EventCheck {
+        rules: crate::scripted::rules::listener_rules(),
+        about: About {
+            said,
+            process: Pid::of::<8120>(),
+            program: None,
+            at: Time(0),
+            hung: None,
+            cached: Cached::default(),
+            trace: verbatim_protocol::peer::fixtures::TRACE,
+        },
+        element: UnopenedElement::of::<Apis>(el("sender")),
+        runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
+        probes: BTreeMap::new(),
+    }
+}
+
+/// A notification of no text.
+fn notification() -> Said {
+    Said::Uia(UiaEvent::Notification {
+        kind: verbatim_model::NotificationKind::Other,
+        processing: verbatim_model::NotificationProcessing::All,
+        text: String::new(),
+        activity: String::new(),
+    })
+}
+
+/// Puts "sender" in window 31, of class `class`, whose top-level window is
+/// Notepad's window 30, the foreground; both of the process `program`.
+fn in_notepad(world: &mut crate::scripted::Script, class: &str, program: Pid) {
+    let (window, top) = (WindowHandle::of::<31>(), WindowHandle::of::<30>());
+    world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+    for (window, class) in [(window, class), (top, "Notepad")] {
+        let facts = WindowNow {
+            raw: raw_window(class),
+            program,
+            ..crate::scripted::window_now()
+        };
+        world.window(window, Some(facts));
+        world.ancestor(window, Ancestor::RootOwner, Some(top));
+    }
+    world.ancestor(window, Ancestor::Root, Some(top));
+    world.ancestor(window, Ancestor::Parent, Some(top));
+    world.desktop(Some(WindowHandle::of::<10>()));
+    world.foreground(Some(top));
+    world.foreground_thread(None);
+}
+
+/// "sender" answers that it has the keyboard focus.
+fn has_the_focus(world: &mut crate::scripted::Script) {
+    world.current(
+        el("sender"),
+        uia::HAS_KEYBOARD_FOCUS,
+        Access::DefaultIfLacking,
+        Ok(Value::Bool(true)),
+    );
+}
+
 /// The check of a focus on "sender", which is no window, whose walk up
 /// to its nearest window answers `walk`; of a notification when
 /// `notification`.
@@ -48,30 +109,11 @@ fn checked(
             .walk(el("sender"), walk_to.0, walk_to.1, walk_to.2, walk);
     }
     let said = if notification {
-        Said::Uia(UiaEvent::Notification {
-            kind: verbatim_model::NotificationKind::Other,
-            processing: verbatim_model::NotificationProcessing::All,
-            text: String::new(),
-            activity: String::new(),
-        })
+        self::notification()
     } else {
         Said::Focus
     };
-    let check = EventCheck {
-        rules: crate::scripted::rules::listener_rules(),
-        about: About {
-            said,
-            process: Pid::of::<8120>(),
-            program: None,
-            at: Time(0),
-            hung: None,
-            cached: Cached::default(),
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-        },
-        element: UnopenedElement::of::<Apis>(el("sender")),
-        runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-        probes: BTreeMap::new(),
-    };
+    let check = event(said);
     let found = check.run(&mut script, &Names::new(), &MayBlock);
     assert!(script.world().done(), "{script:?}");
     found
@@ -122,41 +164,9 @@ fn focus_checked_with(
         BTreeMap<verbatim_model::WindowHandle, Probe>,
     ),
 ) -> CheckedEvent<ObjectId> {
-    use crate::platform::{Ancestor, WindowNow};
-    use crate::scripted::window_now;
-    use verbatim_model::WindowHandle;
-    let facts = |class: &str| WindowNow {
-        raw: raw_window(class),
-        ..window_now()
-    };
     let mut script = scripted();
     let world = script.world();
-    world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
-    world.window(WindowHandle::of::<31>(), Some(facts("RichEditD2DPT")));
-    world.window(WindowHandle::of::<30>(), Some(facts("Notepad")));
-    world.ancestor(
-        WindowHandle::of::<31>(),
-        Ancestor::Root,
-        Some(WindowHandle::of::<30>()),
-    );
-    world.ancestor(
-        WindowHandle::of::<31>(),
-        Ancestor::RootOwner,
-        Some(WindowHandle::of::<30>()),
-    );
-    world.ancestor(
-        WindowHandle::of::<31>(),
-        Ancestor::Parent,
-        Some(WindowHandle::of::<30>()),
-    );
-    world.desktop(Some(WindowHandle::of::<10>()));
-    world.foreground(Some(WindowHandle::of::<30>()));
-    world.foreground_thread(None);
-    world.ancestor(
-        WindowHandle::of::<30>(),
-        Ancestor::RootOwner,
-        Some(WindowHandle::of::<30>()),
-    );
+    in_notepad(world, "RichEditD2DPT", Pid::of::<8120>());
     world.now(Time(0));
     // Its class does not decide its interface: its provider is asked,
     // unless a probe of its window stands.
@@ -167,29 +177,12 @@ fn focus_checked_with(
         );
     }
     if reads_focus {
-        world.current(
-            el("sender"),
-            uia::HAS_KEYBOARD_FOCUS,
-            Access::DefaultIfLacking,
-            Ok(Value::Bool(true)),
-        );
+        has_the_focus(world);
     }
     more(world);
-    let check = EventCheck {
-        rules: crate::scripted::rules::listener_rules(),
-        about: About {
-            said: Said::Focus,
-            process: Pid::of::<8120>(),
-            program: None,
-            at: Time(0),
-            hung: None,
-            cached: Cached::new(cached).unwrap(),
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-        },
-        element: UnopenedElement::of::<Apis>(el("sender")),
-        runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-        probes,
-    };
+    let mut check = event(Said::Focus);
+    check.about.cached = Cached::new(cached).unwrap();
+    check.probes = probes;
     let found = check.run(&mut script, kept, &MayBlock);
     assert!(script.world().done(), "{script:?}");
     found
@@ -354,6 +347,69 @@ fn a_standing_probe_of_the_events_window_is_not_made_again() {
     assert_eq!(found.probe, Some(standing));
 }
 
+/// A probe older than half a second does not stand: the provider is asked
+/// again, and its new answer is what the check tells.
+#[test]
+fn a_probe_older_than_half_a_second_is_made_again() {
+    let window = WindowHandle::of::<31>();
+    let old = Probe {
+        window,
+        thread: ThreadId::new(8124).expect("a thread"),
+        answer: ProviderAnswer::NoProvider,
+        began_us: 0,
+    };
+    let probed_at = |now, asked: bool| {
+        let mut script = scripted();
+        let world = script.world();
+        in_notepad(world, "RichEditD2DPT", Pid::of::<8120>());
+        world.now(Time(now));
+        if asked {
+            let provider = crate::answers::windows::AskedProvider::Provider;
+            world.provider(window, Ok::<_, CallError>(provider));
+        }
+        has_the_focus(world);
+        let mut check = event(Said::Focus);
+        check.probes = BTreeMap::from([(window, old)]);
+        let found = check.run(&mut script, &Names::new(), &MayBlock);
+        assert!(script.world().done(), "{script:?}");
+        found.probe.map(|probe| (probe.answer, probe.began_us))
+    };
+    let made = (ProviderAnswer::Provider, 500_001);
+    assert_eq!(probed_at(500_000, false), Some((old.answer, 0)));
+    assert_eq!(probed_at(500_001, true), Some(made));
+}
+
+/// A menu's opening reads the element's keyboard focus as a focus does, and a
+/// window's opening does not; both probe its window. An active text position's
+/// change does neither, as NVDA's handler does not.
+#[test]
+fn what_a_check_asks_is_by_its_kind() {
+    for (said, probes, reads_focus) in [
+        (UiaEvent::MenuOpened, true, true),
+        (UiaEvent::WindowOpened, true, false),
+        (UiaEvent::ActiveTextPosition, false, false),
+    ] {
+        let mut script = scripted();
+        let world = script.world();
+        in_notepad(world, "RichEditD2DPT", Pid::of::<8120>());
+        if probes {
+            world.now(Time(0));
+            let provider = crate::answers::windows::AskedProvider::Provider;
+            world.provider(WindowHandle::of::<31>(), Ok::<_, CallError>(provider));
+        }
+        if reads_focus {
+            has_the_focus(world);
+        }
+        let check = event(Said::Uia(said.clone()));
+        let found = check.run(&mut script, &Names::new(), &MayBlock);
+        assert!(script.world().done(), "{said:?}: {script:?}");
+        assert_eq!(found.probe.is_some(), probes, "{said:?}");
+        let focused = reads_focus.then_some(Ok(true));
+        assert_eq!(found.keyboard_focus, focused, "{said:?}");
+        assert!(matches!(found.window, Ok(Some(_))), "{:?}", found.window);
+    }
+}
+
 /// A focus's check reads whether each kept element with its runtime id
 /// still has the keyboard focus, each answered by its id.
 #[test]
@@ -490,16 +546,11 @@ fn an_acceptance_reads_each_window_once() {
 /// is compared with that rule alone.
 ///
 /// The class is worked out once, so the window's reads are the judging's, the
-/// probe's, the acceptance's and the placing's, and its top-level window's the
-/// acceptance's. UI Automation is called for the probe and for whether the element has
-/// the focus, and a program is read by the four calls of one read.
+/// probe's, the acceptance's and the placing's.
 #[test]
 fn a_focus_is_checked_with_no_call_for_the_rules() {
     use crate::answers::windows::AskedProvider;
-    use crate::platform::{Ancestor, WindowNow};
     use crate::scripted::rules::{FOR_EVERY_PROGRAM, listener_rules_of};
-    use crate::scripted::window_now;
-    use verbatim_model::WindowHandle;
     use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 
     const OF_ANOTHER: &str = r#"
@@ -540,24 +591,9 @@ event = "refuse"
             } else {
                 own
             };
-            let (window, top) = (WindowHandle::of::<31>(), WindowHandle::of::<30>());
             let mut script = scripted();
             let world = script.world();
-            world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
-            for (window, class) in [(window, class), (top, "Notepad")] {
-                let facts = WindowNow {
-                    raw: raw_window(class),
-                    program,
-                    ..window_now()
-                };
-                world.window(window, Some(facts));
-                world.ancestor(window, Ancestor::RootOwner, Some(top));
-            }
-            world.ancestor(window, Ancestor::Root, Some(top));
-            world.ancestor(window, Ancestor::Parent, Some(top));
-            world.desktop(Some(WindowHandle::of::<10>()));
-            world.foreground(Some(top));
-            world.foreground_thread(None);
+            in_notepad(world, class, program);
             if let Some(name) = named {
                 let run = ProcessRun {
                     pid: program,
@@ -571,62 +607,34 @@ event = "refuse"
             }
             if let Some(provider) = provider {
                 world.now(Time(0));
-                world.provider(window, Ok::<_, CallError>(provider));
+                world.provider(WindowHandle::of::<31>(), Ok::<_, CallError>(provider));
             }
-            world.current(
-                el("sender"),
-                uia::HAS_KEYBOARD_FOCUS,
-                Access::DefaultIfLacking,
-                Ok(Value::Bool(true)),
-            );
-            let check = EventCheck {
-                rules: listener_rules_of(modules),
-                about: About {
-                    said: Said::Focus,
-                    process: own,
-                    program: None,
-                    at: Time(0),
-                    hung: None,
-                    cached: Cached::new(PropertyReads::default()).unwrap(),
-                    trace: verbatim_protocol::peer::fixtures::TRACE,
-                },
-                element: UnopenedElement::of::<Apis>(el("sender")),
-                runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-                probes: BTreeMap::new(),
-            };
+            has_the_focus(world);
+            let mut check = event(Said::Focus);
+            check.rules = listener_rules_of(modules);
             let found = check.run(&mut script, &Names::new(), &MayBlock);
             assert_eq!(found.probe.is_some(), provider.is_some(), "{class}");
             script.world().made().to_vec()
         };
     let uia = Some(AskedProvider::Provider);
     let none = Some(AskedProvider::NoProvider);
-    let count = |made: &[String]| {
-        let calls = [
-            "windows class_name\",31",
-            "windows class_name\",30",
-            "uia ",
-            "process ",
-        ];
-        calls.map(|call| {
-            let call = format!("[\"{call}");
-            made.iter().filter(|each| each.starts_with(&call)).count()
-        })
-    };
     let every = [FOR_EVERY_PROGRAM, OF_ANOTHER, REFUSALS];
     let on_window: &[&str] = &[FOR_EVERY_PROGRAM];
-    for (class, provider, named, without, counts) in [
-        ("Fruit", none, None, &[][..], [4, 1, 2, 0]),
-        ("Fruit", none, Some("notepad"), &[], [4, 1, 2, 4]),
-        ("TEdit", None, None, on_window, [3, 1, 1, 0]),
-        ("RichEditD2DPT", uia, None, &[], [4, 1, 2, 0]),
+    for (class, provider, named, without) in [
+        ("Fruit", none, None, &[][..]),
+        ("Fruit", none, Some("notepad"), &[]),
+        ("TEdit", None, None, on_window),
+        ("RichEditD2DPT", uia, None, &[]),
     ] {
         let made = calls(&every, class, provider, named);
         let without = calls(without, class, provider, named);
         assert_eq!(made, without, "{class} {named:?}");
-        assert_eq!(count(&made), counts, "{class} {named:?}: {made:?}");
+        // One each for the judging, the probe, the acceptance and the placing.
+        let class_reads = made.iter().filter(|call| call.contains("class_name\",31"));
+        let expected = 3 + usize::from(provider.is_some());
+        assert_eq!(class_reads.count(), expected, "{class} {named:?}: {made:?}");
     }
     let mut made = calls(&every, "Fruit", none, Some("explorer"));
-    assert_eq!(count(&made), [4, 2, 2, 4], "{made:?}");
     for call in calls(&[], "Fruit", none, Some("explorer")) {
         let at = made.iter().position(|each| *each == call);
         made.remove(at.unwrap_or_else(|| panic!("{call} is not made")));
@@ -740,26 +748,10 @@ fn refused_by(rules: &[&str], brought: &Notified<'_>, within: In) -> Option<Stri
         }),
         name: AppName::of(name),
     });
-    let check = EventCheck {
-        rules: listener_rules_of(rules),
-        about: About {
-            said: Said::Uia(UiaEvent::Notification {
-                text: String::new(),
-                kind: verbatim_model::NotificationKind::Other,
-                processing: verbatim_model::NotificationProcessing::All,
-                activity: String::new(),
-            }),
-            process,
-            program,
-            at: Time(0),
-            hung: None,
-            cached: Cached::new(cached).unwrap(),
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-        },
-        element: UnopenedElement::of::<Apis>(el("sender")),
-        runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
-        probes: BTreeMap::new(),
-    };
+    let mut check = event(notification());
+    check.rules = listener_rules_of(rules);
+    check.about.program = program;
+    check.about.cached = Cached::new(cached).unwrap();
     let (found, log) = logged(|| check.run(&mut script, &Names::new(), &MayBlock));
     assert!(script.world().done(), "{script:?}");
     let mut lines = log

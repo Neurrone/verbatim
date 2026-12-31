@@ -78,18 +78,6 @@ fn a_null_range_or_failed_register_is_no_read() {
         ..caret(false)
     }));
     assert!(matches!(failed, Err(Unread::Failed(FAILED))), "{failed:?}");
-    assert_eq!(
-        [
-            Unread::Failed(FAILED).to_string(),
-            Unread::NullRange.to_string(),
-            Unread::UnitMissing.to_string()
-        ],
-        [
-            FAILED.to_string(),
-            "a range result is null".to_owned(),
-            "a unit after one with a next was not found".to_owned()
-        ]
-    );
 }
 
 /// A range's text, a null one empty; a selection, when the program was

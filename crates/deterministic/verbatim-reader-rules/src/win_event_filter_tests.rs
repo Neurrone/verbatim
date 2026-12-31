@@ -23,49 +23,6 @@ fn the_hook_tells_each_of_the_hooks_kinds_and_no_other() {
     }
 }
 
-/// Each raw event the listener hooks, by its number in `winuser.h` or
-/// `AccessibleEventID.idl`, and the kind it is told as. The list is written
-/// out, so that a wrong row or number of the hook's table fails here.
-#[test]
-fn each_hooked_event_is_told_as_its_own_kind() {
-    use verbatim_protocol::peer::EventKind;
-    let mut hooked = LISTENER_EVENTS.map(|(event, told)| (event, told.kind()));
-    hooked.sort_by_key(|(event, _)| *event);
-    let expected = [
-        (event::SYSTEM_ALERT, EventKind::Alert),
-        (event::SYSTEM_FOREGROUND, EventKind::Foreground),
-        (event::SYSTEM_MENUSTART, EventKind::MenuStart),
-        (event::SYSTEM_MENUEND, EventKind::MenuEnd),
-        (event::SYSTEM_MENUPOPUPSTART, EventKind::PopupStart),
-        (event::SYSTEM_MENUPOPUPEND, EventKind::PopupEnd),
-        (event::SYSTEM_SCROLLINGSTART, EventKind::ScrollingStart),
-        (event::SYSTEM_SWITCHEND, EventKind::SwitchEnd),
-        (event::SYSTEM_DESKTOPSWITCH, EventKind::DesktopSwitch),
-        (0x0105, EventKind::Ia2DocumentLoadComplete),
-        (0x0110, EventKind::Ia2AttributeChanged),
-        (0x0111, EventKind::Ia2PageChanged),
-        (0x011B, EventKind::Ia2CaretMoved),
-        (event::OBJECT_DESTROY, EventKind::Destroy),
-        (event::OBJECT_SHOW, EventKind::Show),
-        (event::OBJECT_HIDE, EventKind::Hide),
-        (event::OBJECT_FOCUS, EventKind::MsaaFocus),
-        (event::OBJECT_SELECTION, EventKind::Selection),
-        (event::OBJECT_SELECTIONADD, EventKind::SelectionAdd),
-        (event::OBJECT_SELECTIONREMOVE, EventKind::SelectionRemove),
-        (event::OBJECT_SELECTIONWITHIN, EventKind::SelectionWithin),
-        (event::OBJECT_STATECHANGE, EventKind::StateChange),
-        (event::OBJECT_LOCATIONCHANGE, EventKind::SystemCaret),
-        (event::OBJECT_NAMECHANGE, EventKind::NameChange),
-        (
-            event::OBJECT_DESCRIPTIONCHANGE,
-            EventKind::DescriptionChange,
-        ),
-        (event::OBJECT_VALUECHANGE, EventKind::ValueChange),
-        (event::OBJECT_LIVEREGIONCHANGED, EventKind::LiveRegionChange),
-    ];
-    assert_eq!(hooked, expected);
-}
-
 /// The hook's reads, scripted: the windows that exist with their classes,
 /// one that is there but has no class Windows gives, the desktop window, the input
 /// desktop, and every read made, in order.

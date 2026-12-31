@@ -266,10 +266,18 @@ pub const fn plain_row(id: PropertyId) -> Option<WindowRead> {
     }
 }
 
+/// Whether two kinds are one, as a constant asks it, where `==` cannot be.
+#[expect(clippy::as_conversions, reason = "each kind's own number")]
+const fn is_kind(one: ValueKind, other: ValueKind) -> bool {
+    one as u8 == other as u8
+}
+
 // Each API's reads agree with the table's `apis`: an API reads a property
 // exactly when its entry names it. A property that stops the build here has an
 // API in its entry and no read of it above, or a read and not the API. Nor has a
-// property a rule and a row for one API, whose row would never be read.
+// property a rule and a row for one API, whose row would never be read. Each read
+// gives the kind of value its entry declares, and caches an id, but for the
+// runtime id's, which is a call of its own.
 const _: () = {
     let mut rest = PROPERTIES;
     while let [entry, after @ ..] = rest {
@@ -279,6 +287,17 @@ const _: () = {
         assert!(matches!(uia(entry.id), Some(UiaRead::Cached(..))) == of_cache);
         assert!(msaa(entry.id).is_some() == entry.apis.msaa);
         assert!(ia2(entry.id).is_some() == entry.apis.ia2);
+        if let Some(read) = uia(entry.id) {
+            assert!(is_kind(read.gives(), entry.kind));
+            let live = matches!(read, UiaRead::Rule(ElementRule::RuntimeId));
+            assert!(read.ids().is_empty() == live);
+        }
+        if let Some(read) = msaa(entry.id) {
+            assert!(is_kind(read.gives(), entry.kind));
+        }
+        if let Some(read) = ia2(entry.id) {
+            assert!(is_kind(read.gives(), entry.kind));
+        }
         assert!(
             CacheRule::of(entry.id).is_none() || cached_row(entry.id).is_none(),
             "a property has a rule and a row for the cache"
@@ -341,47 +360,4 @@ pub fn ia2_read(property: Ia2Property) -> Option<Ia2Read> {
             "an IAccessible2 property has no IAccessible2 read");
     }
     read
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Each entry's kind is the kind each of its reads gives, so that no
-    /// answer for it is malformed by the table itself.
-    #[test]
-    fn every_entry_is_of_the_kind_its_reads_give() {
-        let mismatched: Vec<_> = PROPERTIES
-            .iter()
-            .filter(|entry| {
-                let of_uia = uia(entry.id).is_some_and(|read| read.gives() != entry.kind);
-                let of_msaa = msaa(entry.id).is_some_and(|read| read.gives() != entry.kind);
-                let of_ia2 = ia2(entry.id).is_some_and(|read| read.gives() != entry.kind);
-                of_uia || of_msaa || of_ia2
-            })
-            .map(|entry| entry.name)
-            .collect();
-        assert_eq!(mismatched, [""; 0]);
-    }
-
-    /// Each property read from the cache is read as its own.
-    #[test]
-    fn a_cached_property_is_read_as_itself() {
-        for entry in PROPERTIES {
-            if let Some(UiaRead::Cached(id, _)) = uia(entry.id) {
-                assert_eq!(id.id(), entry.id);
-            }
-        }
-    }
-
-    /// Only the runtime id, a call of its own, caches nothing.
-    #[test]
-    fn only_the_runtime_id_caches_nothing() {
-        for entry in PROPERTIES {
-            if let Some(read) = uia(entry.id) {
-                let live = read == UiaRead::Rule(ElementRule::RuntimeId);
-                assert_eq!(read.ids().is_empty(), live, "{}", entry.name);
-            }
-        }
-    }
 }

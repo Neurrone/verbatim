@@ -112,6 +112,11 @@ mod tests {
         assert!(events_agree(held(None), held(Some(event(3)))));
         assert!(events_agree(held(Some(event(3))), held(Some(event(3)))));
         assert!(!events_agree(held(Some(event(3))), held(Some(event(4)))));
+        let of_window = EventIds {
+            object: objid::WINDOW,
+            ..event(3)
+        };
+        assert!(!events_agree(held(Some(event(3))), held(Some(of_window))));
         // NVDA compares a window of 0 as any other, 0 with 0.
         let at_window_0 = |child| EventIds {
             window: None,
