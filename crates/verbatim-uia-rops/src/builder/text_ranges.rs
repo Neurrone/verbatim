@@ -17,7 +17,7 @@ impl Builder {
     ///
     /// A new read of a provider has cells in the matrix that show a program and the
     /// calls answer alike where the provider gives null, a wrong type and a failure
-    /// (`crates/verbatim-api-matrix/src/contract/faults.rs`).
+    /// (`crates/verbatim-api-matrix/src/contract/facts/faults.rs`).
     #[track_caller]
     pub(super) fn list(&mut self, read: impl FnOnce(OperandId) -> Instruction) -> Reg<Array> {
         let list: Reg<Array> = self.produce(read);

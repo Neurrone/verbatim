@@ -8,6 +8,7 @@
 mod alone;
 mod defaults;
 mod element_properties;
+mod faults;
 mod fields;
 mod gone;
 mod recorded;

@@ -9,8 +9,8 @@ use verbatim_protocol::peer::batch::{
     Caret, Done, Move, Op, Point, ReadText, StepOutcome, Visible,
 };
 
-use super::check;
-use super::step_read_text_with_formatting::{both_of, in_words};
+use super::super::check;
+use super::super::step_read_text_with_formatting::{both_of, in_words};
 use crate::common::{Api, MockApp};
 use crate::uia::step_read_text_with_formatting::{lines, lines_asking, lines_with, of_uia};
 
