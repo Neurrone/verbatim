@@ -61,6 +61,22 @@ const NEXT: u64 = FOLLOW + 1;
 /// timeout, so that the two are told apart.
 const SHORT: Duration = Duration::from_secs(1);
 
+/// A tick of the system clock, rounded up. Windows counts a wait in ticks, one of them
+/// begun already as the wait starts, so a wait may end up to one short of its limit
+/// ("Wait Functions",
+/// <https://learn.microsoft.com/en-us/windows/win32/sync/wait-functions>).
+const TICK: Duration = Duration::from_millis(16);
+
+/// Checks that what took `took` ended at `limit`: at most a [`TICK`] before it, and
+/// before twice it.
+#[track_caller]
+fn ended_at(limit: Duration, took: Duration) {
+    assert!(
+        took + TICK >= limit && took < limit * 2,
+        "ended after {took:?}, its limit {limit:?}"
+    );
+}
+
 /// How an application ends.
 #[derive(Clone, Copy)]
 enum Ends {
@@ -235,7 +251,7 @@ fn a_held_read_ends_at_the_transaction_timeout() {
     println!("RESULT the held read ended after {took:?}");
     assert_eq!(call, "GetPropertyValue", "the call held is the read");
     assert_eq!(read, Err(CallError::Failed(AppFailure::TimedOut)));
-    assert!(took >= SHORT && took < SHORT * 2, "ended after {took:?}");
+    ended_at(SHORT, took);
 }
 
 /// Sets the process's transaction timeout to [`SHORT`], as verbatim-uia's
@@ -267,10 +283,7 @@ fn a_held_registration_ends_at_the_connection_timeout() {
     app.release();
     assert_eq!(call, "FragmentRoot", "the call held is the registration's");
     assert_eq!(made.map(drop), Ok(()));
-    assert!(
-        took >= UIA_CONNECTION_TIMEOUT && took < UIA_CONNECTION_TIMEOUT * 2,
-        "ended after {took:?}"
-    );
+    ended_at(UIA_CONNECTION_TIMEOUT, took);
 }
 
 /// A follow whose first call, the registration thread's lookup of the focused
@@ -326,11 +339,8 @@ fn a_held_follow_ends_at_the_connection_timeout_and_the_next_is_made() {
     assert_eq!((second.number, second.made), (request(NEXT), Ok(())));
     assert_eq!(event.number, request(NEXT));
     assert_eq!(event.heard.about.kind(), EventKind::UiaPropertyChanged);
-    let twice = UIA_CONNECTION_TIMEOUT * 2;
-    assert!(
-        first_took >= UIA_CONNECTION_TIMEOUT && second_took < twice,
-        "the held one answered after {first_took:?}, the next after {second_took:?}"
-    );
+    ended_at(UIA_CONNECTION_TIMEOUT, first_took);
+    ended_at(UIA_CONNECTION_TIMEOUT, second_took);
 }
 
 /// The element of mockapp's window whose automation id is `id`, `cache`
