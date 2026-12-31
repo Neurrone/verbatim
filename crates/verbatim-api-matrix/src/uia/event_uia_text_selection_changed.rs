@@ -8,9 +8,7 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{EventKind, RequestNumber};
 use verbatim_reader_rules::registration::FollowHeard;
 
-use crate::common::{
-    Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, follow_as, node_of, reached,
-};
+use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT};
 
 /// A second follow's number.
 const OTHER: u64 = FOLLOW + 1;
@@ -37,14 +35,10 @@ fn next(heard: &mpsc::Receiver<FollowHeard<Element>>) -> (RequestNumber, EventKi
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn delivered() {
-    let mut app = MockApp::start(Api::Uia);
+    let mut app = MockApp::start_shown(Api::Uia);
+    let _own = app.in_front();
     let (mut reader, heard) = reader();
-    let (notes, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
-    let (level, mut kept_too) = reached(&app, Child::Level, |steps| reader.keep(steps));
-    let (notes, _) = node_of(&mut |steps| reader.keep(steps), &notes);
-    let (level, _) = node_of(&mut |steps| reader.keep(steps), &level);
-    let opened = reader.run(follow(&notes));
-    assert_eq!(reader.register(opened).made, Ok(()));
+    let mut kept = reader.follow_focus(&mut app, Child::Notes, FOLLOW);
     app.apply("select notes 3");
     let selection = EventKind::UiaTextSelectionChanged;
     assert_eq!(next(&heard), (request(FOLLOW), selection));
@@ -52,8 +46,7 @@ fn delivered() {
     reader.unregister(request(FOLLOW));
     // The registration thread takes what it is asked in order, so its answer
     // comes after the follow's end.
-    let opened = reader.run(follow_as(&level, OTHER));
-    assert_eq!(reader.register(opened).made, Ok(()));
+    let mut kept_too = reader.follow_focus(&mut app, Child::Level, OTHER);
     app.apply("select notes 7");
     app.apply("set-name level Renamed");
     let property = EventKind::UiaPropertyChanged;
@@ -68,12 +61,10 @@ fn delivered() {
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn order() {
-    let mut app = MockApp::start(Api::Uia);
+    let mut app = MockApp::start_shown(Api::Uia);
+    let _own = app.in_front();
     let (mut reader, heard) = reader();
-    let (notes, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
-    let (notes, _) = node_of(&mut |steps| reader.keep(steps), &notes);
-    let opened = reader.run(follow(&notes));
-    assert_eq!(reader.register(opened).made, Ok(()));
+    let mut kept = reader.follow_focus(&mut app, Child::Notes, FOLLOW);
     for command in [
         "select notes 3",
         "set-name notes One",

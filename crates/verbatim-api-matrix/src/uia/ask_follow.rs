@@ -5,25 +5,34 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
+use verbatim_live::core_shell::Shell;
 use verbatim_live::reader::platform::end;
 use verbatim_live::{CallbackCalls, Charge, Live};
 use verbatim_model::objects::ElementKey;
 use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::{EventKind, UiaEvent};
+use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_protocol::peer::batch::{Done, StepOutcome, StepPlace};
+use verbatim_protocol::peer::fixtures::{focus_subject, request};
+use verbatim_protocol::peer::walk::StepMove;
+use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
 use verbatim_reader_rules::event::Said;
-use verbatim_reader_rules::platform::{Access, Call, Platform, Runs, Value, cached};
+use verbatim_reader_rules::platform::{
+    Access, Call, CallError, GoneBy, Platform, Runs, Value, cached,
+};
 use verbatim_reader_rules::registration::FollowHeard;
 use verbatim_reader_rules::role::FollowRegistered;
 use verbatim_reader_rules::values::uia;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_windows_calls::api::others::ShellApi as _;
 use verbatim_windows_calls::api::{
-    Handled, Recorded, Route, TreeScope, UiaApi as _, UiaCallback, UiaEventApi as _, UiaSink,
+    Handled, Injected, Recorded, Route, TreeScope, UiaApi as _, UiaCallback, UiaEventApi as _,
+    UiaSink,
 };
 
 use crate::common::{
-    Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, node_of, property, reached, text,
+    Api, Child, FOLLOW, Listener, MockApp, Reached, Reader, WAIT, follow, menu, node_of, path,
+    property, reached, read, text, window,
 };
 
 /// The follow's registration is made, and a change of the node's name
@@ -32,7 +41,9 @@ use crate::common::{
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
-    let mut app = MockApp::start(Api::Uia);
+    let mut app = MockApp::start_shown(Api::Uia);
+    let _own = app.in_front();
+    app.focus_child(Child::Notes);
     let (sent, heard) = mpsc::channel();
     let mut reader = Reader::delivering(Arc::new(move |delivered| {
         // The test may have stopped waiting; a later event goes nowhere.
@@ -170,12 +181,82 @@ fn the_senders_runtime_id_is_read_with_no_call() {
     assert_eq!(call, "FragmentRoot", "the call held is the control's");
 }
 
-/// A node gone where it stands is followed with no call into its
-/// application, and UI Automation registers on it as on any other.
+/// `VK_MENU`, Alt.
+const ALT: u16 = 0x12;
+/// `OBJID_SYSMENU`, a window's system menu.
+const SYSTEM_MENU: i32 = -1;
+
+/// Alt in a window with no menu bar highlights its system menu in the title
+/// bar. UI Automation's proxies of Windows' menus make those elements in the
+/// client's own process, for the thread that asks. The focused element it
+/// then gives, a menu bar with no items, is followed on the registration
+/// thread, which is in another apartment than the worker that read it. The
+/// "System" item, which its focus event names, is not that element, so its
+/// follow is answered as gone, as NVDA registers nothing on it either
+/// (`UIAHandler/__init__.py` 701 to 712).
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn system_menu() {
+    let app = MockApp::start_events();
+    let _own = app.in_front();
+    let mut reader = Reader::new();
+    let hooks = Listener::hooks();
+    let alt = |pressed, sequence| SentTransition::Deferred {
+        stroke: Stroke {
+            vk: ALT,
+            scan_code: 0,
+            extended: false,
+            sequence,
+        },
+        pressed,
+    };
+    let sent = Shell.send_keys(&vec![alt(true, 1), alt(false, 2)]);
+    assert_eq!(sent.expect("a live call"), Injected::All(2));
+    // The window's own focus may come first.
+    while hooks.thread_events(app.window(), &[EventKind::MsaaFocus], 1)[0]
+        .ids
+        .object
+        != SYSTEM_MENU
+    {}
+    let title_bar = StepMove::FirstChild;
+    let item = [title_bar, StepMove::FirstChild, StepMove::FirstChild];
+    let mut kept = reader.keep(vec![
+        read(focus_subject::<NodeRef>(), &[PropertyId::Name]),
+        path(window(&app), &item, &[]),
+        read(Reached::Answered(StepPlace(1)), &[PropertyId::Name]),
+    ]);
+    let [
+        StepOutcome::Done(Done::Read(focus)),
+        _,
+        StepOutcome::Done(Done::Read(item)),
+    ] = kept.as_slice()
+    else {
+        panic!("not read: {kept:?}");
+    };
+    let [(bar, followed), (item, not_followed)] = [focus, item].map(|read| {
+        let name = read.values.answer(PropertyId::Name);
+        let name = name.expect("asked").value.clone();
+        let opened = reader.run(follow(&read.node));
+        let registered = reader.register(opened);
+        reader.unregister(request(FOLLOW));
+        (name, registered.made)
+    });
+    menu::close(&app);
+    reader.release_all(&mut [&mut kept]);
+    assert_eq!((bar, followed), (Ok(text("Application")), Ok(())));
+    let gone = Err(CallError::Gone(GoneBy::Check));
+    assert_eq!((item, not_followed), (Ok(text("System")), gone));
+}
+
+/// A focus gone where it stands is not followed: the registration thread
+/// asks for the focused element itself, which UI Automation answers as gone,
+/// and the follow is answered so.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
-    let mut app = MockApp::start(Api::Uia);
+    let mut app = MockApp::start_shown(Api::Uia);
+    let _own = app.in_front();
+    app.focus_child(Child::Notes);
     let mut reader = Reader::new();
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
     let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
@@ -184,13 +265,9 @@ fn gone() {
     let registered = reader.register(opened);
     reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
-    assert_eq!(
-        registered,
-        FollowRegistered {
-            number: request(FOLLOW),
-            made: Ok(())
-        }
-    );
+    assert_eq!(registered.number, request(FOLLOW));
+    let gone = matches!(registered.made, Err(CallError::Gone(GoneBy::Answer(_))));
+    assert!(gone, "{registered:?}");
 }
 
 /// The follow's registration is made on the registration thread, so the
@@ -200,7 +277,9 @@ fn gone() {
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn hang() {
-    let mut app = MockApp::start(Api::Uia);
+    let mut app = MockApp::start_shown(Api::Uia);
+    let _own = app.in_front();
+    app.focus_child(Child::Notes);
     let mut reader = Reader::new();
     let (subject, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
     let (node, _) = node_of(&mut |steps| reader.keep(steps), &subject);
@@ -216,7 +295,8 @@ fn hang() {
         .expect("the registration answers");
     reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
-    assert_eq!(held, "FragmentRoot");
+    // Its first call, by which it finds the focused element.
+    assert_eq!(held, "GetObject");
     assert_eq!(unanswered, Err(mpsc::TryRecvError::Empty));
     assert_eq!(
         registered,

@@ -38,9 +38,9 @@ use verbatim_windows_calls::failure::AppFailure;
 use verbatim_windows_calls::utf16::Utf16;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation2, IUIAutomationTextPattern, IUIAutomationTextRange3, TreeScope_Descendants,
-    UIA_AutomationIdPropertyId, UIA_ControllerForPropertyId, UIA_NamePropertyId, UIA_TextPatternId,
-    UIA_ValueValuePropertyId,
+    IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextRange3,
+    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_ControllerForPropertyId,
+    UIA_NamePropertyId, UIA_TextPatternId, UIA_ValueValuePropertyId,
 };
 use windows::core::{AgileReference, BSTR, IUnknown, Interface as _};
 
@@ -109,8 +109,10 @@ fn answered_made_then_gone(before: Instant, mut register: impl FnMut() -> Call<(
 /// answered at once by the registration thread, which then makes the next, in
 /// another application: [`answered_made_then_gone`] says with what.
 fn a_follow_on_an_ended_application_is_answered(ends: Ends) {
-    let next = MockApp::start(Api::Uia);
-    let app = MockApp::start_beside(&next);
+    let mut next = MockApp::start_shown(Api::Uia);
+    let mut app = MockApp::start_shown_beside(&next);
+    let _own = app.in_front();
+    app.focus_child(Child::Notes);
     let mut reader = Reader::new();
     let (other, mut kept_too) = reached(&next, Child::Notes, |steps| reader.keep(steps));
     let (other, _) = node_of(&mut |steps| reader.keep(steps), &other);
@@ -127,6 +129,8 @@ fn a_follow_on_an_ended_application_is_answered(ends: Ends) {
         assert_eq!(answer.number, request(FOLLOW));
         answer.made
     });
+    let _own = next.in_front();
+    next.focus_child(Child::Notes);
     let made = reader.register(opened_next);
     reader.unregister(request(NEXT));
     reader.release_all(&mut [&mut kept, &mut kept_too]);
@@ -161,18 +165,20 @@ fn a_registration_over_an_ended_applications_window_is_answered(ends: Ends) {
     let window = client.window_live(isize::from(app.window()));
     let window = window.expect("mockapp's window's element");
     ends.end(app);
-    answered_made_then_gone(before, || {
-        let window = AgileReference::new(&window).expect("an agile reference");
-        let names = Subscription::Properties {
-            properties: vec![UIA_NamePropertyId],
-            callback: Arc::new(|_, _| {}),
-        };
-        Registration::with_parts(
-            vec![Part::by_ids(names, &[UIA_NamePropertyId.0])],
-            Scope::Subtrees(vec![window]),
-        )
-        .map(drop)
-    });
+    answered_made_then_gone(before, || renamed_over(&window).map(drop));
+}
+
+/// A registration for the name changes in `window`'s subtree, by verbatim-uia.
+fn renamed_over(window: &IUIAutomationElement) -> Call<Registration> {
+    let window = AgileReference::new(window).expect("an agile reference");
+    let names = Subscription::Properties {
+        properties: vec![UIA_NamePropertyId],
+        callback: Arc::new(|_, _| {}),
+    };
+    Registration::with_parts(
+        vec![Part::by_ids(names, &[UIA_NamePropertyId.0])],
+        Scope::Subtrees(vec![window]),
+    )
 }
 
 #[test]
@@ -239,17 +245,44 @@ fn shorten_the_transaction_timeout() {
     unsafe { client.SetTransactionTimeout(short) }.expect("the timeout is set");
 }
 
-/// A follow's registration, whose call mockapp holds and never answers, is
-/// answered once UI Automation's connection timeout has passed, not twice it,
-/// so no other call of it waited; and while the call is still held, the
-/// follow's removal and the next follow, asked for behind it on the one
-/// registration thread as when the user leaves a hung application, wait no
-/// timeout again: the next is made in another application, and hears its event.
+/// A registration of verbatim-uia's own whose call mockapp holds and never
+/// answers ends once UI Automation's connection timeout has passed, not twice
+/// it, and UI Automation reports it as made.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_held_registration_ends_at_the_connection_timeout_and_the_next_is_made() {
+fn a_held_registration_ends_at_the_connection_timeout() {
     let mut app = MockApp::start(Api::Uia);
-    let mut next = MockApp::start_beside(&app);
+    let client = Uia::new().expect("a client");
+    let window = client.window_live(isize::from(app.window()));
+    let window = window.expect("mockapp's window's element");
+    app.hold();
+    let started = Instant::now();
+    let made = renamed_over(&window);
+    let took = started.elapsed();
+    let call = app.held();
+    app.release();
+    assert_eq!(call, "FragmentRoot", "the call held is the registration's");
+    assert_eq!(made.map(drop), Ok(()));
+    assert!(
+        took >= UIA_CONNECTION_TIMEOUT && took < UIA_CONNECTION_TIMEOUT * 2,
+        "ended after {took:?}"
+    );
+}
+
+/// A follow whose first call, the registration thread's lookup of the focused
+/// element, mockapp holds and never answers is answered as timed out once UI
+/// Automation's connection timeout has passed, not twice it, so no other call
+/// of it waited; and while the call is still held, the follow's removal and
+/// the next follow, asked for behind it on the one registration thread as when
+/// the user leaves a hung application, wait no timeout again: the next is made
+/// in another application, and hears its event.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_held_follow_ends_at_the_connection_timeout_and_the_next_is_made() {
+    let mut app = MockApp::start_shown(Api::Uia);
+    let mut next = MockApp::start_shown_beside(&app);
+    let _own = app.in_front();
+    app.focus_child(Child::Notes);
     let (sent, heard) = mpsc::channel();
     let mut reader = Reader::delivering(Arc::new(move |delivered| {
         // The test may have stopped waiting; a later event goes nowhere.
@@ -266,8 +299,10 @@ fn a_held_registration_ends_at_the_connection_timeout_and_the_next_is_made() {
     let started = Instant::now();
     reader.registers(opened);
     reader.unregister(request(FOLLOW));
-    reader.registers(opened_next);
     let call = app.held();
+    let _own = next.in_front();
+    next.focus_child(Child::Notes);
+    reader.registers(opened_next);
     let answer = || {
         let answer = reader.answers().recv_timeout(WAIT);
         (answer.expect("an answer"), started.elapsed())
@@ -281,9 +316,9 @@ fn a_held_registration_ends_at_the_connection_timeout_and_the_next_is_made() {
     reader.unregister(request(NEXT));
     reader.release_all(&mut [&mut kept, &mut kept_too]);
 
-    assert_eq!(call, "FragmentRoot", "the call held is the registration's");
-    // UI Automation reports a call its timeout ended as made.
-    assert_eq!((first.number, first.made), (request(FOLLOW), Ok(())));
+    assert_eq!(call, "GetObject", "the call held is the lookup's");
+    let timed_out = Err(CallError::Failed(AppFailure::TimedOut));
+    assert_eq!((first.number, first.made), (request(FOLLOW), timed_out));
     assert_eq!((second.number, second.made), (request(NEXT), Ok(())));
     assert_eq!(event.number, request(NEXT));
     assert_eq!(event.heard.about.kind(), EventKind::UiaPropertyChanged);

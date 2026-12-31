@@ -1,6 +1,7 @@
 //! A platform run on a thread of its own, as an outpost runs it.
 
-use std::sync::mpsc;
+use std::sync::mpsc::TryRecvError;
+use std::sync::{Arc, mpsc};
 
 use verbatim_live::reader::platform::{WinApis, WinPlatform, end, worker};
 use verbatim_live::reader::worker::Lease;
@@ -12,6 +13,7 @@ use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::worker::Worker;
 use verbatim_uia_rops::counting;
 use verbatim_win32::threads::{MayBlock, Sta};
+use verbatim_win32::wake::Wake;
 
 use super::{Job, Outcome};
 
@@ -30,12 +32,16 @@ enum Given {
 pub type Driver =
     Box<dyn for<'a> FnMut(&mut WinPlatform, Segment<'a, WinApis>) -> Result<(), Abandoned> + Send>;
 
-/// A worker on a thread of its own where blocking is allowed, in the
-/// multithreaded apartment, as a reader's are: the test's thread hands it
+/// A worker on a thread of its own where blocking is allowed, in a
+/// single-threaded apartment, which answers its thread's messages while it
+/// waits for a job, as a reader's does: the test's thread hands it
 /// each job and waits for what it gave, and how many objects it keeps
 /// after.
 pub struct OnWorker {
     jobs: Option<mpsc::Sender<Given>>,
+    /// Set after each job is sent and after `jobs` is dropped, as the
+    /// product's channel is (`verbatim_live::reader::worker::jobs`).
+    wake: Arc<Wake>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -49,6 +55,8 @@ impl OnWorker {
     /// When its thread cannot start or join the apartment.
     pub fn start(recorder: &'static verbatim_recording::recorder::Recorder) -> Self {
         let (jobs, received) = mpsc::channel::<Given>();
+        let wake = Arc::new(Wake::new().expect("an event"));
+        let woken = Arc::clone(&wake);
         let thread = MayBlock::spawn("verbatim-matrix-worker", move |may_block| {
             let sta = Sta::join().expect("the thread joins the apartment");
             // Held for the thread's life, so its calls are always made.
@@ -56,7 +64,15 @@ impl OnWorker {
             let platform =
                 worker(sta, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a platform");
             let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
-            while let Ok(given) = received.recv() {
+            loop {
+                let given = match received.try_recv() {
+                    Ok(given) => given,
+                    Err(TryRecvError::Disconnected) => break,
+                    Err(TryRecvError::Empty) => {
+                        woken.wait_answering_messages().expect("a wait");
+                        continue;
+                    }
+                };
                 match given {
                     Given::Kept(job, answer) => {
                         let outcome = worker.run(job, Names::new());
@@ -77,6 +93,7 @@ impl OnWorker {
         });
         Self {
             jobs: Some(jobs),
+            wake,
             thread: Some(thread.expect("the worker's thread")),
         }
     }
@@ -89,9 +106,7 @@ impl OnWorker {
     /// When the worker's thread has ended.
     pub fn run(&self, job: Job) -> (Outcome, usize) {
         let (answer, answered) = mpsc::channel();
-        let jobs = self.jobs.as_ref().expect("held until dropped");
-        jobs.send(Given::Kept(job, answer))
-            .expect("the worker runs");
+        self.give(Given::Kept(job, answer));
         answered.recv().expect("the worker answers")
     }
 
@@ -119,16 +134,21 @@ impl OnWorker {
 
     fn drive(&self, run: Run, drive: Driver, counted: bool) -> (Outcome, Vec<Option<u32>>) {
         let (answer, answered) = mpsc::channel();
-        let jobs = self.jobs.as_ref().expect("held until dropped");
-        jobs.send(Given::Driven(run, drive, counted, answer))
-            .expect("the worker runs");
+        self.give(Given::Driven(run, drive, counted, answer));
         answered.recv().expect("the worker answers")
+    }
+
+    fn give(&self, given: Given) {
+        let jobs = self.jobs.as_ref().expect("held until dropped");
+        jobs.send(given).expect("the worker runs");
+        self.wake.set();
     }
 }
 
 impl Drop for OnWorker {
     fn drop(&mut self) {
         drop(self.jobs.take());
+        self.wake.set();
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
             && !std::thread::panicking()

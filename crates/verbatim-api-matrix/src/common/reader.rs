@@ -17,7 +17,10 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_win32::threads::Mta;
 
 use super::worker::OnWorker;
-use super::{Deliver, Job, Outcome, WAIT, batch, quiet, registering, run_of};
+use super::{
+    Child, Deliver, Job, MockApp, Outcome, WAIT, batch, follow_as, node_of, quiet, reached,
+    registering, run_of,
+};
 
 /// A worker on a thread of its own ([`OnWorker`]), which runs each batch
 /// as one job and then releases everything its answer named, so that each
@@ -90,6 +93,23 @@ impl Reader {
         self.answers
             .recv_timeout(WAIT)
             .expect("the registration thread answers")
+    }
+
+    /// Moves the focus of `app`, whose window is in front, to `child` and
+    /// follows it under `number`; the follow stays when the focus moves on.
+    /// Gives what names the element kept, to be released.
+    pub fn follow_focus(
+        &mut self,
+        app: &mut MockApp,
+        child: Child,
+        number: u64,
+    ) -> Vec<StepOutcome> {
+        app.focus_child(child);
+        let (node, kept) = reached(app, child, |steps| self.keep(steps));
+        let (node, _) = node_of(&mut |steps| self.keep(steps), &node);
+        let opened = self.run(follow_as(&node, number));
+        assert_eq!(self.register(opened).made, Ok(()), "{child:?}'s follow");
+        kept
     }
 
     /// Has the registration thread remove the follow `number`'s

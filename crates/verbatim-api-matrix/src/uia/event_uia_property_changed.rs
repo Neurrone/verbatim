@@ -13,37 +13,35 @@ use verbatim_protocol::peer::{Changed, StateBy, UiaEvent};
 use verbatim_reader_rules::event::{FOLLOWED, Said};
 use verbatim_reader_rules::registration::FollowHeard;
 
-use crate::common::{
-    Child, FOLLOW, MockApp, Reader, WAIT, follow_as, node_of, property, reached, text,
-};
+use crate::common::{Child, FOLLOW, MockApp, OwnWindow, Reader, WAIT, property, text};
 
 /// Follows of controls of a fixture, and what they hear.
 struct Follows {
     reader: Reader,
     heard: mpsc::Receiver<FollowHeard<Element>>,
     kept: Vec<Vec<StepOutcome>>,
+    _own: OwnWindow,
 }
 
 impl Follows {
-    /// Of each of `children`, whose follows are numbered in their order.
-    fn of(app: &MockApp, children: &[Child]) -> Self {
+    /// Of each of `children`, made as each has the focus in turn, and numbered
+    /// in their order.
+    fn of(app: &mut MockApp, children: &[Child]) -> Self {
         let (sent, heard) = mpsc::channel();
         let mut reader = Reader::delivering(Arc::new(move |delivered| {
             // The test may have stopped waiting; a later event goes nowhere.
             let _ = sent.send(delivered);
         }));
+        let own = app.in_front();
         let mut all = Vec::new();
         for (number, child) in (FOLLOW..).zip(children.iter().copied()) {
-            let (node, kept) = reached(app, child, |steps| reader.keep(steps));
-            all.push(kept);
-            let (node, _) = node_of(&mut |steps| reader.keep(steps), &node);
-            let opened = reader.run(follow_as(&node, number));
-            assert_eq!(reader.register(opened).made, Ok(()));
+            all.push(reader.follow_focus(app, child, number));
         }
         Self {
             reader,
             heard,
             kept: all,
+            _own: own,
         }
     }
 
@@ -75,7 +73,7 @@ impl Follows {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn delivered() {
     let mut app = MockApp::start_changes();
-    let follows = Follows::of(&app, &[Child::Notes, Child::Level, Child::Bare]);
+    let follows = Follows::of(&mut app, &[Child::Notes, Child::Level, Child::Bare]);
     let milk = || Some(text("Milk"));
     let mut wrong = Vec::new();
     let mut raised = BTreeSet::new();
@@ -153,7 +151,7 @@ fn delivered() {
 /// the part of the whole the bar says it is at, not the event's number.
 fn a_progress_bars_new_value() {
     let mut app = MockApp::start_events();
-    let follows = Follows::of(&app, &[Child::Level]);
+    let follows = Follows::of(&mut app, &[Child::Level]);
     let read = |app: &MockApp| property(app, Child::Level, PropertyId::Value);
     assert_eq!(read(&app), text("43%"));
     app.apply("set-value level 50");
@@ -173,7 +171,7 @@ fn a_progress_bars_new_value() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn order() {
     let mut app = MockApp::start_changes();
-    let follows = Follows::of(&app, &[Child::Notes]);
+    let follows = Follows::of(&mut app, &[Child::Notes]);
     app.apply("set-name notes One");
     app.apply("raise notes 30045");
     app.apply("raise notes 30013");

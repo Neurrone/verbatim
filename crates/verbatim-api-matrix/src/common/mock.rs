@@ -8,7 +8,7 @@ use std::sync::{MutexGuard, mpsc};
 use verbatim_model::WindowHandle;
 
 use super::reader::Api;
-use super::{HOST_CLASS, WAIT, turn};
+use super::{Child, HOST_CLASS, OwnWindow, WAIT, bring_to_front, turn, until_active};
 
 /// A mockapp over the matrix's fixture (`fixtures/focus.json`), its window
 /// hidden: ended when dropped, so a failed test leaves no window behind.
@@ -220,9 +220,10 @@ impl MockApp {
     /// The same over controls with each property a follow hears change
     /// (`fixtures/changes.json`): in `Notes`'s place a text field with a value, a
     /// description, an item status and a list it controls, in `Level`'s a slider
-    /// with a range value and no other, and in `Bare`'s a checked box.
+    /// with a range value and no other, and in `Bare`'s a checked box. Its window
+    /// is shown, since a follow is of the focus.
     pub fn start_changes() -> Self {
-        Self::start_over(Api::Uia, "changes.json")
+        Self::start_as(Api::Uia, "changes.json", &["--show"])
     }
 
     /// The matrix's fixture through MSAA, its window shown, in a process that
@@ -241,6 +242,11 @@ impl MockApp {
     /// `IAccessible2` (`fixtures/ia2.json`).
     pub fn start_ia2() -> Self {
         Self::start_over(Api::Msaa, "ia2.json")
+    }
+
+    /// The same, its window shown.
+    pub fn start_shown_beside(first: &Self) -> Self {
+        Self::launch(first.api, "focus.json", &["--show"], None)
     }
 
     fn start_over(api: Api, fixture: &str) -> Self {
@@ -359,6 +365,21 @@ impl MockApp {
     /// focus, as its user does.
     pub fn focus(&mut self, control: WindowHandle) {
         self.apply(&format!("focus-control {}", isize::from(control)));
+    }
+
+    /// Brings its window, one shown, to the front, where UI Automation finds
+    /// the focused element, by a window of the test's own, which the test
+    /// keeps.
+    pub fn in_front(&self) -> OwnWindow {
+        let own = OwnWindow::show_in_front();
+        bring_to_front(self.window);
+        until_active(self.window);
+        own
+    }
+
+    /// Moves its focus to `child`.
+    pub fn focus_child(&mut self, child: Child) {
+        self.apply(&format!("focus {}", child.id()));
     }
 
     /// Has its window's thread handle no message until [`Self::release`].
