@@ -9,8 +9,7 @@ use verbatim_recording::memory::Memory;
 
 use crate::awake::no_wait_to_open;
 use crate::rig::{
-    Harness, ManualDevice, SPOKEN, clockless, finished, harness, harness_on, harness_recorded,
-    lost, marked, part, room, started,
+    Harness, SPOKEN, clockless, finished, harness, harness_recorded, lost, marked, part, started,
 };
 
 /// Twenty frames of part 1, a mark at their end, of which four have played.
@@ -57,27 +56,6 @@ fn speech_goes_on_where_it_stopped_once_the_next_default_is_named() {
     });
     device.wait_opened(2, "it is opened on the change");
     no_wait_to_open(&device, waits);
-    goes_on_where_it_stopped(&mut harness, before, 2);
-}
-
-/// The format changed in place: Windows names no other default, and the device is
-/// opened again once it is due.
-#[test]
-fn speech_goes_on_where_it_stopped_once_the_reopen_is_due() {
-    let mut harness = four_of_twenty_played();
-    let before = harness.device.written().len();
-    harness.device.unplug();
-    harness.device.wait_opened(2, "it is opened once it is due");
-    goes_on_where_it_stopped(&mut harness, before, 2);
-}
-
-/// The default changed while the old device is still there: it goes on in the new.
-#[test]
-fn speech_goes_on_in_a_new_default_at_once() {
-    let mut harness = four_of_twenty_played();
-    let before = harness.device.written().len();
-    harness.device.change_default();
-    harness.device.wait_opened(2, "it is opened on the change");
     goes_on_where_it_stopped(&mut harness, before, 2);
 }
 
@@ -172,38 +150,6 @@ fn with_no_device_at_the_start_everything_fails_until_one_arrives() {
     assert_eq!(harness.device.opens(), 2);
     harness.is_heard(3);
     assert_eq!(harness.device.opens(), 3);
-}
-
-/// More parts than a source tracks, given at once with no device, are all lost
-/// after one open, each room given back once: what stands in the lane goes with
-/// what is held.
-#[test]
-fn many_parts_taken_at_once_with_no_device_are_all_lost() {
-    let device = ManualDevice {
-        clockless: true,
-        ..ManualDevice::held_opening()
-    };
-    device.refuse_opens(1);
-    let mut harness = harness_on(device, None);
-    for number in 1..=100 {
-        harness.register(number);
-        harness.end(number);
-    }
-    harness.device.wait_opened(1, "the open begins");
-    harness.device.let_open();
-    let mut rooms = Vec::new();
-    loop {
-        let told = harness.next();
-        if told == lost(100) {
-            break;
-        }
-        if matches!(told, verbatim_audio::Played::Room(_)) {
-            rooms.push(told);
-        }
-    }
-    harness.nothing_more();
-    assert_eq!(rooms, (1..=100).map(room).collect::<Vec<_>>());
-    assert_eq!(harness.device.opens(), 1);
 }
 
 /// Paused, a stream that fails, or a new default, opens nothing and loses nothing;

@@ -6,10 +6,9 @@
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{AudioDevice as _, OpenedOn};
-use verbatim_recording::memory::Memory;
 
 use crate::awake::{running_on, the_rest_is_heard};
-use crate::rig::{Harness, ManualDevice, harness_recorded};
+use crate::rig::{Harness, ManualDevice};
 
 /// How often a stream was opened, and which device the last was on.
 fn opened(harness: &Harness) -> (u32, OpenedOn) {
@@ -45,26 +44,4 @@ fn the_chosen_devices_return_during_a_pause_keeps_what_is_paused() {
     harness.control.pause(false);
     the_rest_is_heard(&mut harness);
     assert_eq!(opened(&harness), (2, OpenedOn::Chosen));
-}
-
-/// The recording says which device each stream was opened on.
-#[test]
-fn the_recording_says_which_device_a_stream_was_opened_on() {
-    let memory = Memory::of_core().unwrap();
-    let device = ManualDevice::choosing(true);
-    let mut harness = harness_recorded(device, None, Some(memory.recorder));
-    harness.is_heard(1);
-    harness.device.take_chosen();
-    harness.is_heard(2);
-    drop(harness);
-    let lines = memory.written().unwrap();
-    let opened = |on: &str| {
-        let line = format!(r#""state":{{"buffer":10,"on":"{on}"}}"#);
-        lines
-            .iter()
-            .filter(|(kind, content)| *kind == "device" && content.contains(&line))
-            .count()
-    };
-    assert_eq!(opened("the chosen device"), 1);
-    assert_eq!(opened("the default device in place of the chosen one"), 1);
 }

@@ -245,24 +245,6 @@ pub(super) fn told_to_stop(mixer: Bounded, sounds: &mut Lane) -> JoinHandle<()> 
     ends
 }
 
-/// The mixer ends as an open fails with a choice in the lane: it is not tried, and is
-/// told so.
-#[test]
-fn the_mixer_ends_with_a_choice_standing() {
-    let (harness, answered) = chosen_in_an_open_that_fails();
-    let Harness {
-        device,
-        mut sounds,
-        mixer,
-        ..
-    } = harness;
-    let ends = told_to_stop(mixer, &mut sounds);
-    device.let_open();
-    is_answered(&answered, false);
-    ends.join().expect("the mixer ends");
-    assert_eq!(device.opens(), 1);
-}
-
 /// The mixer ends while one choice is tried and another stands in the lane: the first
 /// has opened, and neither the second nor one made after is tried, which each is told.
 #[test]

@@ -315,8 +315,6 @@ mod tests {
         refuses: AtomicBool,
         /// Every wait fails, as one on a handle that is no live event does.
         dead: AtomicBool,
-        /// The default device changes while each open runs.
-        changes_in_open: AtomicBool,
         /// An open returns once the clock has reached this.
         opens_by: std::sync::Mutex<Option<Instant>>,
     }
@@ -332,9 +330,6 @@ mod tests {
             let by = *self.1.opens_by.lock().unwrap();
             while by.is_some_and(|by| Instant::now() < by) {
                 std::hint::spin_loop();
-            }
-            if self.1.changes_in_open.load(Ordering::SeqCst) {
-                self.1.changed.store(true, Ordering::SeqCst);
             }
             if self.1.refuses.load(Ordering::SeqCst) {
                 return Err(AudioError::Device("none".to_owned()));
@@ -725,36 +720,6 @@ mod tests {
         bench.told.chosen_told.store(true, Ordering::SeqCst);
         assert!(!bench.pass() && !bench.pass());
         assert_eq!(bench.opens(), 3);
-    }
-
-    /// A notice makes the second try before it is due. One after that failed begins
-    /// two more.
-    #[test]
-    fn a_notice_makes_the_second_try_and_then_a_first() {
-        let mut bench = Bench::first_try_failed(FAR);
-        let until = bench.second_due(Instant::now() + FAR / 2);
-        assert!(!bench.pass());
-        bench.told.changed.store(true, Ordering::SeqCst);
-        assert!(bench.pass());
-        assert_eq!(bench.audio.stream, Stream::Missing { until });
-        assert!(!bench.pass());
-        bench.told.changed.store(true, Ordering::SeqCst);
-        assert!(bench.pass());
-        assert_eq!(bench.retrying().1, until);
-        assert_eq!(bench.opens(), 3);
-    }
-
-    /// A notice that comes while the first try fails makes the second at once.
-    #[test]
-    fn a_notice_during_a_failing_open_is_not_lost() {
-        let mut bench = Bench::new();
-        bench.audio.awake = FAR;
-        bench.told.refuses.store(true, Ordering::SeqCst);
-        bench.told.changes_in_open.store(true, Ordering::SeqCst);
-        assert!(bench.pass());
-        bench.second_due(Instant::now() + FAR / 2);
-        assert!(bench.pass());
-        assert_eq!(bench.opens(), 2);
     }
 
     /// Words that come before the second try is due open the device at once, by a

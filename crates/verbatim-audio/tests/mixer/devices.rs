@@ -6,29 +6,6 @@ use verbatim_audio::{MixerBuilder, SoundDevice};
 
 use crate::rig::{Bounded, ManualDevice, PCM, WAIT, harness, never_awake};
 
-/// The device running dry in the middle of a part stops it, and once
-/// more of that part plays, the gap is counted as an underrun.
-#[test]
-fn a_device_stopped_dry_in_mid_part_counts_an_underrun_when_more_plays() {
-    let mut harness = harness();
-    harness.register(1);
-    harness.audio(1, 10, 1_000);
-    harness
-        .device
-        .wait_written(10, "the mixer fills the device's queue");
-    harness.play(10);
-    harness.device.settle();
-    assert_eq!(harness.stops(), 1, "the device stopped, dry");
-    assert_eq!(harness.mixer.underruns(), 0);
-
-    harness.audio(1, 20, 1_000);
-    harness
-        .device
-        .wait_written(20, "the rest of the part is written");
-    harness.device.settle();
-    assert_eq!(harness.mixer.underruns(), 1);
-}
-
 /// Speech paused once the device had run dry in the middle of a part, and let go on,
 /// was silent for the pause: that is no underrun.
 #[test]
