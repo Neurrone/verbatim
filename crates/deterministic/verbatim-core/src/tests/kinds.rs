@@ -92,7 +92,7 @@ fn a_caret_watch_is_the_one_wait_a_newer_job_ends() {
             assert_eq!(wait(&mut rig), waited, "{name}");
             let kind = &kinds(Teller::Listener(rig.generation(Peer::Listener)))[kind];
             // Only a command ends a caret pass's ask: a focus waits for the
-            // next pass.
+            // next pass, which sees it (`editableText.py` 97).
             let withdraws = match kind {
                 Kind::Command => true,
                 Kind::Focus | Kind::Event(..) | Kind::Other => false,

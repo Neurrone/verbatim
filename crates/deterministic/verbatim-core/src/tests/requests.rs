@@ -353,11 +353,9 @@ fn a_full_window_is_acknowledged() {
         rig.tell(EventKind::UiaElementSelected, WINDOW),
         ["held view Listener"]
     );
-    let side = &rig.peers[&rig.generation(Peer::Listener)];
-    let kept = format!("{:?}", side.kept);
     assert_eq!(
-        kept,
-        "{Id { keeper: Root, number: 62 }: Position(63), Id { keeper: Root, number: 63 }: Position(64), Id { keeper: Root, number: 64 }: Position(65)}",
+        rig.keeps(Peer::Listener),
+        ids(&[62, 63, 64]),
         "the record names the probe's last two, and the last, whose job waits for its pump"
     );
 }
@@ -375,13 +373,14 @@ fn a_full_window_is_acknowledged_after_an_ask_refused_as_hung() {
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
-            let _ = cx.ask(&elements[0].0, plan().0).await;
+            let got = cx.ask(&elements[0].0, plan().0).await;
+            cx.say(format!("{:?}", got.map(|_| ())));
             Ok(())
         }),
         ["ask Listener Activate"]
     );
-    let refused = rig.last(Peer::Listener);
-    rig.step(Input::RefusedHung(refused)).nothing();
+    let refused = Input::RefusedHung(rig.last(Peer::Listener));
+    assert_eq!(rig.step(refused), ["say Err(NotResponding)"]);
     assert_eq!(
         rig.tell(EventKind::UiaElementSelected, WINDOW),
         ["held view Listener"]

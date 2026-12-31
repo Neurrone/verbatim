@@ -265,11 +265,18 @@ pub fn answered(outcome: Result<Answers, Unanswered>) -> Job {
     woken("answered", woke, |probe| probe.call = None)
 }
 
-/// The probe of the outcome of the read that [`Probe::keep_read`] keeps.
+/// The probe of the outcome of the read that [`Probe::keep_read`] keeps,
+/// which has what was found until it ends.
 #[must_use]
 pub fn found(outcome: Result<Found<Nothing>, NotRead>) -> Job {
-    let woke = outcome.map_or_else(Woke::Unanswered, |_found| Woke::Answered);
-    woken("found", woke, |probe| probe.read = None)
+    let (woke, found) = match outcome {
+        Ok(found) => (Woke::Answered, Some(found)),
+        Err(why) => (Woke::Unanswered(why), None),
+    };
+    woken("found", woke, move |probe| {
+        drop(found);
+        probe.read = None;
+    })
 }
 
 /// The probe of the time that [`Probe::keep_due`] keeps.

@@ -11,11 +11,10 @@ use verbatim_protocol::peer::{EventKind, Outcome, Plan, RequestNumber, Unanswere
 use super::{act, call, found, node, unanswered};
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Nothing, Woke};
-use crate::tests::APP;
 use crate::tests::effects::at;
-use crate::tests::inputs::{activated, ids};
-use crate::tests::inputs::{mark_reached, utterance_ended};
+use crate::tests::inputs::{activated, ask, ids, mark_reached, utterance_ended};
 use crate::tests::rig::Rig;
+use crate::tests::{APP, OTHER};
 use crate::{Cx, Decision, Input, Speech, WatchEnd};
 
 #[test]
@@ -169,24 +168,61 @@ fn a_watch_that_cannot_be_opened_ends_and_is_logged() {
     }
 }
 
+/// A record's request waits for its reader to start as a job's does, and
+/// one that ended before then is never sent.
 #[test]
-fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_dropped() {
-    for dropped in [false, true] {
+fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_it_ended() {
+    #[derive(Debug)]
+    enum Until {
+        Ready,
+        Dropped,
+        OutOfTime,
+        GivenUp,
+    }
+    for until in [
+        Until::Ready,
+        Until::Dropped,
+        Until::OutOfTime,
+        Until::GivenUp,
+    ] {
         let mut rig = Rig::new();
         rig.knows(APP);
         let serves = ["open 40", "launch Outpost"];
-        assert_eq!(call(&mut rig), serves, "{dropped}");
-        assert_eq!(rig.woke(), []);
-        if dropped {
-            rig.change(|core| core.features.probe.keep_call(None))
-                .nothing();
-        }
-        let sent: &[&str] = if dropped {
-            &["assign 40"]
+        if matches!(until, Until::GivenUp) {
+            // The outpost's own time to start then ends first.
+            assert_eq!(rig.serve(APP), serves);
+            call(&mut rig).nothing();
         } else {
-            &["assign 40", "ask 40 Activate"]
-        };
-        assert_eq!(rig.ready(APP), sent, "{dropped}");
+            assert_eq!(call(&mut rig), serves, "{until:?}");
+        }
+        assert_eq!(rig.woke(), []);
+        match until {
+            Until::Ready => {
+                assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
+                rig.answer(APP, activated()).nothing();
+                assert_eq!(rig.woke(), [Woke::Answered]);
+            }
+            Until::Dropped => {
+                rig.change(|core| core.features.probe.keep_call(None))
+                    .nothing();
+                assert_eq!(rig.ready(APP), ["assign 40"]);
+                assert_eq!(rig.woke(), []);
+            }
+            Until::OutOfTime | Until::GivenUp => {
+                // The outpost, not launched by then, is given up and run
+                // again.
+                let again = ["launch Listener", "open 40", "launch Outpost"];
+                assert_eq!(rig.pass(HANDLING_DEADLINE), again);
+                let why = if matches!(until, Until::GivenUp) {
+                    Unanswered::ReaderEnded
+                } else {
+                    Unanswered::NotResponding
+                };
+                assert_eq!(rig.woke(), [unanswered(why)]);
+                assert_eq!(rig.ready(APP), ["assign 40"]);
+                assert_eq!(rig.decided(), ["ended Listener.1", "ended 40.1"]);
+            }
+        }
     }
 }
 
@@ -207,11 +243,11 @@ fn a_dropped_marks_ticket_removes_its_record() {
     assert_eq!(rig.reducer.dump().utterances(), 0);
 }
 
-/// The node a record's read finds is its record's from the job that brings the
-/// answer.
+/// The node a record's read finds is kept while the job that brings the
+/// answer waits behind another, and let go of as that job ends.
 #[test]
 fn a_records_answer_brings_its_ids() {
-    let mut rig = Rig::with(&[APP]);
+    let mut rig = Rig::with(&[APP, OTHER]);
     assert_eq!(
         rig.does(|cx| {
             let read =
@@ -223,8 +259,10 @@ fn a_records_answer_brings_its_ids() {
         ["ask 40 Read"]
     );
     assert_eq!(rig.keeps(APP), ids(&[]));
+    assert_eq!(rig.probe(|cx| ask(cx, OTHER, 1)), ["ask 50 Activate"]);
     rig.answer(APP, found(1)).nothing();
-    assert_eq!(rig.keeps(APP), ids(&[1]), "until its job lets it go");
+    assert_eq!(rig.kept(APP), ids(&[1]));
+    assert_eq!(rig.answer(OTHER, activated()), ["say Ok(None)"]);
     assert_eq!(rig.woke(), [Woke::Answered]);
     assert_eq!(rig.kept(APP), ids(&[]));
 }

@@ -248,6 +248,8 @@ fn a_ticket_put_in_anothers_place_cancels_the_older_result() {
     }
 }
 
+/// An utterance whose marks' ticket is dropped leaves Core's records at
+/// once, so no `Ended` of it is awaited.
 #[test]
 fn a_result_that_no_record_keeps_is_cancelled() {
     // What each pass logs, in order.
@@ -264,6 +266,7 @@ fn a_result_that_no_record_keeps_is_cancelled() {
         let did: Vec<_> = asked(of).iter().copied().chain(cancelled).collect();
         let unkept = rig.does(move |cx| drop(unkept(cx, of, first)));
         assert_eq!(unkept, did, "{of:?}");
+        assert_eq!(rig.reducer.dump().utterances(), 0, "{of:?}");
         let asked = rig.last(APP);
         assert_eq!(comes_cancelled(&mut rig, of, asked, 1), [""; 0], "{of:?}");
         assert_eq!(rig.decided(), each_logged.next().expect("a pass"));

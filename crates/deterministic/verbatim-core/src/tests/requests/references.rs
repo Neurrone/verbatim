@@ -121,6 +121,7 @@ fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
         ["ask 40 Read"]
     );
     assert_eq!(rig.answer(APP, found(1)), ["ask 40 Follow"]);
+    assert_eq!(rig.named, ids(&[1]));
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let first = cx.read(|core| core.focus().node());
@@ -220,26 +221,29 @@ fn a_question_can_mention_another_readers_object() {
     assert_eq!(rig.named, [vec![elsewhere()], ids(&[1])].concat());
 }
 
-/// An application's node is named first, in a window of its own.
+/// An application's node is named first, in a window of its own, and then
+/// the elements of two events, each by its own id.
 #[test]
 fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.tell(EventKind::UiaElementSelected, 7).nothing();
+    rig.tell(EventKind::UiaElementSelected, 8).nothing();
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
             let node = node(&mut cx).await;
             let elements = cx.read(|core| core.features.probe.elements().to_vec());
             let mut plan = Plan::new();
             plan.add(act(&node));
-            plan.add(step::Activate {
-                subject: Subject::<
-                    verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
-                >::token(
-                    &elements[0].0,
-                    verbatim_protocol::peer::SubjectSeal::fixture(),
-                )
-                .into(),
-            });
+            for element in &elements {
+                plan.add(step::Activate {
+                    subject: Subject::<
+                        verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
+                    >::token(
+                        &element.0, verbatim_protocol::peer::SubjectSeal::fixture()
+                    )
+                    .into(),
+                });
+            }
             let _ = cx.ask(crate::machinery::thing::Thing::plain(), plan).await;
             Ok(())
         }),
@@ -249,9 +253,9 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
     let steps = vec![StepOutcome::Done(Done::Read(read))];
     assert_eq!(
         rig.answer(APP, crate::tests::inputs::answered(steps)),
-        ["ask Listener Activate Activate"]
+        ["ask Listener Activate Activate Activate"]
     );
-    assert_eq!(rig.named, [vec![elsewhere()], ids(&[7])].concat());
+    assert_eq!(rig.named, [vec![elsewhere()], ids(&[7, 8])].concat());
     assert_eq!(rig.judged, Some(fixtures::window(1).handle));
 }
 
@@ -280,9 +284,9 @@ fn an_id_that_arrives_twice_is_held_until_both_its_references_go() {
 }
 
 /// A job's question keeps its objects when the job has no other copy, and so
-/// does a watch, until each ends.
+/// do a record's watch and its call, until each ends.
 #[test]
-fn a_question_and_a_watch_keep_what_they_name() {
+fn a_question_a_watch_and_a_call_keep_what_they_name() {
     let mut rig = Rig::with(&[APP]);
     assert_eq!(
         rig.probe(|mut cx: Cx| async move {
@@ -291,6 +295,10 @@ fn a_question_and_a_watch_keep_what_they_name() {
             let watched = node(&mut cx).await;
             cx.watch(&watched, FollowGroup::Base, probe::watched)
                 .keep(|core, watch| core.features.probe.keep_follow(Some(watch)));
+            let (mut plan, acts) = (Plan::new(), act(&node(&mut cx).await));
+            plan.add(acts);
+            cx.call(&at(APP, 1), plan, probe::answered)
+                .keep(|core, call| core.features.probe.keep_call(Some(call)));
             Ok(())
         }),
         ["ask 40 Read"]
@@ -300,13 +308,20 @@ fn a_question_and_a_watch_keep_what_they_name() {
     assert_eq!(rig.kept(APP), ids(&[1]));
     assert_eq!(rig.answer(APP, activated()), ["ask 40 Read"]);
     assert_eq!(rig.keeps(APP), ids(&[]));
-    assert_eq!(rig.answer(APP, found(2)), ["ask 40 Follow"]);
-    assert_eq!(rig.kept(APP), ids(&[2]));
+    let watches = ["ask 40 Follow", "ask 40 Read"];
+    assert_eq!(rig.answer(APP, found(2)), watches);
+    assert_eq!(rig.answer(APP, found(3)), ["ask 40 Activate"]);
+    assert_eq!(rig.kept(APP), ids(&[2, 3]));
+    assert_eq!(
+        rig.change(|core| core.features.probe.keep_call(None)),
+        ["cancel 40 Withdrawn"]
+    );
+    assert_eq!(rig.keeps(APP), ids(&[2]));
     assert_eq!(
         rig.change(|core| core.features.probe.keep_follow(None)),
         ["cancel 40 Withdrawn"]
     );
-    assert_eq!(rig.kept(APP), ids(&[]));
+    assert_eq!(rig.keeps(APP), ids(&[]));
 }
 
 /// One full read replaces another unlogged, and so does a third beside them.

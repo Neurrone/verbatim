@@ -83,7 +83,10 @@ fn what_no_reader_of_a_tell_takes_is_let_go_of() {
     );
 }
 
-/// A focus the arrival refuses becomes no job.
+/// A focus the arrival refuses becomes no job, so it ends no caret wait:
+/// NVDA drops one whose element has no keyboard focus before it is queued
+/// (`UIAHandler/__init__.py` 902 to 917), and `isPendingEvents("gainFocus")`
+/// (`editableText.py` 97) never counts it.
 #[test]
 fn a_refused_events_elements_are_let_go_of() {
     let mut rig = Rig::listening_with(&[APP]);
