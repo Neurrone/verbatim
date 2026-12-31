@@ -1,7 +1,8 @@
 //! The shared body of Core's effects over an outside that notes what it is
 //! asked, in order.
 
-use verbatim_core::{Acceptance, Effect, Input, LaunchTicket, Reducer, ToChild, probe};
+use verbatim_core::{Acceptance, Effect, Input, LaunchTicket, Reducer, ToChild, probe, sim};
+use verbatim_model::stroke::Stroke;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Cancel, CancelReason, Handled, HeldView, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, Time};
@@ -120,17 +121,27 @@ fn readiness_sets_the_event_its_harness_names() {
     assert!(seen[2].starts_with("ReadySet("), "{seen:?}");
 }
 
-/// What Windows took of the keys sent and released is told.
+/// The keys of an effect reach Windows, each of them, and what Windows took of them
+/// is told: a caret key lost here leaves the caret where it was, and a stroke lost at
+/// the exit leaves its key down.
 #[test]
 fn keys_are_sent_and_released_and_told() {
     let mut outside = noting();
+    let (_, [key, ..]) = sim::unsent_keys(Time(1));
     assert_eq!(
-        applied(&mut outside, Effect::SendKeys(Vec::new())).1,
-        ["send 0", "KeysSent(All(1))"]
+        applied(&mut outside, Effect::SendKeys(vec![key])).1,
+        ["send 1", "KeysSent(All(1))"]
     );
+    let stroke = |vk| Stroke {
+        vk,
+        scan_code: 0,
+        extended: false,
+        sequence: 1,
+    };
+    let strokes = vec![stroke(0x10), stroke(0x11)];
     assert_eq!(
-        applied(&mut outside, Effect::ReleaseAtExit(Vec::new())).1,
-        ["release 0", "KeysReleased { named: 0, released: All(1) }"]
+        applied(&mut outside, Effect::ReleaseAtExit(strokes)).1,
+        ["release 2", "KeysReleased { named: 2, released: All(1) }"]
     );
 }
 

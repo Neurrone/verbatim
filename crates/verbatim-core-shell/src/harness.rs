@@ -131,12 +131,13 @@ pub const CONTROL_PIPE: &str = "VERBATIM_CONTROL_PIPE";
 ///
 /// # Errors
 ///
-/// A value that is not Unicode, a harness's mistake that ends the start,
-/// as [`Audio::parse`]'s does, rather than serve the user's pipe.
+/// A value that is empty or not Unicode, a harness's mistake that ends the
+/// start, as [`Audio::parse`]'s does, rather than serve the user's pipe.
 pub fn control_pipe(value: Option<OsString>) -> Result<String, String> {
     match value.map(OsString::into_string) {
-        Some(Ok(name)) if !name.is_empty() => Ok(name),
-        Some(Ok(_)) | None => Ok(verbatim_control::protocol::PIPE_NAME.to_owned()),
+        None => Ok(verbatim_control::protocol::PIPE_NAME.to_owned()),
+        Some(Ok(name)) if name.is_empty() => Err(format!("{CONTROL_PIPE} is empty")),
+        Some(Ok(name)) => Ok(name),
         Some(Err(value)) => Err(format!(
             "{CONTROL_PIPE} is not Unicode: {}",
             value.display()
@@ -229,7 +230,7 @@ fn act(acts: &mut Acts, fault: TestFault) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Audio, Fault, Keyboard, ReadyEvent, keyboard_in};
+    use super::{Audio, Fault, Keyboard, ReadyEvent, control_pipe, keyboard_in};
 
     /// Core takes its own start faults, none of another process's, and
     /// refuses a fault under `core:` it has not, such as one now raised
@@ -268,6 +269,19 @@ mod tests {
             Audio::parse(Some("quiet".into())),
             Err("VERBATIM_TEST_AUDIO is \"quiet\"; only \"null\" is understood".to_owned())
         );
+    }
+
+    /// The user's own pipe is served only where no value was given: a harness's
+    /// mistake never has a test's Core serve it.
+    #[test]
+    fn a_control_pipe_is_named_or_refused() {
+        use std::os::windows::ffi::OsStringExt as _;
+        let users = verbatim_control::protocol::PIPE_NAME.to_owned();
+        assert_eq!(control_pipe(None), Ok(users));
+        assert_eq!(control_pipe(Some("own".into())), Ok("own".to_owned()));
+        assert!(control_pipe(Some("".into())).is_err());
+        let not_unicode = std::ffi::OsString::from_wide(&[0x72, 0xD800]);
+        assert!(control_pipe(Some(not_unicode)).is_err());
     }
 
     #[test]

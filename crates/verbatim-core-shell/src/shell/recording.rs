@@ -410,3 +410,30 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Asked, Started, Stopped, ToGuardian};
+    use crate::shell::{ShellStart, tests::detached};
+
+    /// The guardian answers what it was asked: an answer to the other request is
+    /// refused, which ends its pipe.
+    #[test]
+    fn an_answer_to_the_other_request_is_refused() {
+        let shell = detached(ShellStart::of_test());
+        let stop = Asked::new(
+            &ToGuardian::StopRecording,
+            shell.inbox.outside(),
+            "why".to_owned(),
+        );
+        let started = Started::Refused("no".to_owned());
+        assert!(stop.answered(started.into()).is_err());
+        let stop = Asked::new(
+            &ToGuardian::StopRecording,
+            shell.inbox.outside(),
+            "why".to_owned(),
+        );
+        let stopped = Stopped::Unsealed("no".to_owned());
+        assert!(stop.answered(stopped.into()).is_ok());
+    }
+}

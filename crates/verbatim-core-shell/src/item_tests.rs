@@ -1,81 +1,68 @@
 //! What Core's inbox writes of each item, read back as the replay reads it.
 
 use super::control_tests::unstarted;
+use super::to_core::Exit;
 use super::{Item, Stop};
-use verbatim_core::Posted;
+use crate::launch::Resources;
+use verbatim_core::{ChildKind, LaunchTicket, Posted};
+use verbatim_core_shell_logic::inbox::LaunchedChild;
 use verbatim_core_shell_logic::recording::ToRecording;
+use verbatim_core_shell_logic::serve::{Lost, ThreadName};
 use verbatim_model::{CallerUtteranceId, SpeechMark};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 
-/// What the replay reads of an item's live parts, as its own `Parts` says
-/// (`verbatim-scenario-replay`'s `core/read_back.rs`).
-#[derive(Debug)]
-enum Line {}
+/// An item as the replay reads it.
+type Read = verbatim_core_shell_logic::inbox::Item<verbatim_scenario_replay::core::Line>;
 
-impl verbatim_core_shell_logic::inbox::Parts for Line {
-    type Ticket<T: verbatim_core::Ticketed> = T::Name;
-    type Launched = verbatim_core_shell_logic::inbox::LaunchedChild;
-    type Exit = verbatim_protocol::peer::PeerGeneration;
-    type Lost = verbatim_core_shell_logic::serve::Lost;
-    type Reply = ();
-}
-
-/// Sorts every kind of item: those no test makes by itself, since their live parts
-/// come from a real child or thread, and those the test below makes one of.
+/// Every kind of item, each of which the tests below make one of.
 /// Each kind of [`FromSpeech`] and [`ToRecording`] stands by its name, since one that
 /// an item or the other has too could be read back as that one. An example shows it
 /// only where its content fits both.
 macro_rules! kinds {
-    (in a run { $($run:pat),+ $(,)? } made here { $($here:pat),+ $(,)? }) => {
-        /// The kinds made here.
-        const MADE_HERE: &[&str] = &[$(stringify!($here)),+];
+    ($($kind:pat),+ $(,)?) => {
+        /// The kinds.
+        const KINDS: &[&str] = &[$(stringify!($kind)),+];
 
-        /// The kind of [`MADE_HERE`] that `item` is; none for one left to the runs.
-        const fn made_here(item: &Item) -> Option<&'static str> {
+        /// The kind of [`KINDS`] that `item` is.
+        const fn kind(item: &Item) -> &'static str {
             match item {
-                $($run)|+ => None,
-                $($here => Some(stringify!($here)),)+
+                $($kind => stringify!($kind),)+
             }
         }
     };
 }
 
 kinds! {
-    in a run {
-        Item::Launched(..),
-        Item::LaunchFailed(_),
-        Item::Exited(_),
-        Item::ReleaseHeldKeys(_),
-    }
-    made here {
-        Item::Ended(_),
-        Item::ModulesRead { .. },
-        Item::Strayed(_),
-        Item::ProgramExited(_),
-        Item::ProgramGone(_),
-        Item::Unwaited(_),
-        Item::Unjoined(_),
-        Item::Posted(_),
-        Item::Speech(FromSpeech::NoSpeech(_)),
-        Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark { .. }))),
-        Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended { .. }))),
-        Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied { .. })),
-        Item::Control(_),
-        Item::Stop(_),
-        Item::Quit,
-        Item::BlockedByBox,
-        Item::Recording(ToRecording::Guardian(_)),
-        Item::Recording(ToRecording::RestsSaved(_)),
-        Item::Recording(ToRecording::RecordingBegun),
-        Item::Recording(ToRecording::CopyingEnded),
-    }
+    Item::Launched(..),
+    Item::LaunchFailed(_),
+    Item::Exited(_),
+    Item::ReleaseHeldKeys(_),
+    Item::Ended(_),
+    Item::ModulesRead { .. },
+    Item::Strayed(_),
+    Item::ProgramExited(_),
+    Item::ProgramGone(_),
+    Item::Unwaited(_),
+    Item::Unjoined(_),
+    Item::Posted(_),
+    Item::Speech(FromSpeech::NoSpeech(_)),
+    Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark { .. }))),
+    Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended { .. }))),
+    Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied { .. })),
+    Item::Control(_),
+    Item::Stop(_),
+    Item::Quit,
+    Item::BlockedByBox,
+    Item::Recording(ToRecording::Guardian(_)),
+    Item::Recording(ToRecording::RestsSaved(_)),
+    Item::Recording(ToRecording::RecordingBegun),
+    Item::Recording(ToRecording::CopyingEnded),
 }
 
 /// Each item Core writes reads back as the replay's item of the same form:
 /// Core's and the replay's are one type, differing only in the parts a
-/// line does not hold. The items left out are read back by the runs whose recordings
-/// the replay reads.
+/// line does not hold.
 #[test]
 fn an_item_core_writes_is_read_back_in_the_same_form() {
     let generation = verbatim_protocol::peer::PeerGeneration(
@@ -86,7 +73,40 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         ticket: verbatim_core::ModulesTicket::fixture(),
         modules: verbatim_core_shell_logic::modules::LoadedModules::Code(3),
     };
-    let items = [
+    let named = |thread| Item::ReleaseHeldKeys(Lost::Panicked { thread });
+    let read_named = |shown: &str| {
+        let thread = ThreadName::Named(shown.to_owned());
+        Read::ReleaseHeldKeys(Lost::Panicked { thread })
+    };
+    let (commands, messages, child) = super::tests::pinging();
+    let launched = LaunchedChild {
+        pid: child.pid,
+        kind: ChildKind::Outpost,
+        recording: None,
+    };
+    let resources = Resources::of_parts(commands, messages, child, ChildKind::Outpost);
+    // Those whose live part is read back as less than it is.
+    let live = [
+        (
+            Item::Launched(LaunchTicket::fixture(generation), resources),
+            Read::Launched(generation, launched),
+        ),
+        (
+            Item::LaunchFailed(LaunchTicket::fixture(generation)),
+            Read::LaunchFailed(generation),
+        ),
+        (Item::Exited(Exit(generation)), Read::Exited(generation)),
+        (
+            named(ThreadName::Named("speech".to_owned())),
+            read_named("speech"),
+        ),
+        (
+            named(ThreadName::Unnamed("ThreadId(7)".to_owned())),
+            read_named("an unnamed thread, ThreadId(7)"),
+        ),
+    ]
+    .map(|(item, read)| (item, format!("{read:?}")));
+    let whole = [
         unread,
         Item::Ended(generation),
         Item::Strayed(generation),
@@ -143,17 +163,18 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Recording(ToRecording::RecordingBegun),
         Item::Recording(ToRecording::CopyingEnded),
     ];
-    let mut lacks = MADE_HERE.to_vec();
-    for item in items {
-        let kind = made_here(&item).expect("a kind made here");
-        lacks.retain(|lacked| *lacked != kind);
-        let written = serde_json::to_string(&item).unwrap();
-        let read: verbatim_core_shell_logic::inbox::Item<Line> =
-            serde_json::from_str(&written).unwrap();
-        // Its line holds nothing of this ticket.
-        let ticket = format!("{:?}", verbatim_core::ModulesTicket::fixture());
+    // Its line holds nothing of this ticket.
+    let ticket = format!("{:?}", verbatim_core::ModulesTicket::fixture());
+    let whole = whole.map(|item| {
         let shown = format!("{item:?}").replace(&ticket, "()");
-        assert_eq!(format!("{read:?}"), shown, "{written}");
+        (item, shown)
+    });
+    let mut lacks = KINDS.to_vec();
+    for (item, expected) in live.into_iter().chain(whole) {
+        lacks.retain(|lacked| *lacked != kind(&item));
+        let written = serde_json::to_string(&item).unwrap();
+        let read: Read = serde_json::from_str(&written).unwrap();
+        assert_eq!(format!("{read:?}"), expected, "{written}");
     }
     assert_eq!(lacks, Vec::<&str>::new(), "kinds with no example above");
 }

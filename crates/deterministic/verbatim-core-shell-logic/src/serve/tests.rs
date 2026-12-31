@@ -15,7 +15,7 @@ use verbatim_core::{
     Status, Tell, Wake, probe, sim,
 };
 use verbatim_input::HookedKey;
-use verbatim_model::{HookForeground, Pid};
+use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::batch::Vitals;
 use verbatim_protocol::peer::message::OutpostResult;
 use verbatim_protocol::peer::step::Activate;
@@ -91,6 +91,8 @@ struct Recording {
     seen: Vec<Seen>,
     /// When each wait was to end by itself, the first first.
     dues: Vec<Option<Wake>>,
+    /// Each view published, with how many effects were applied before it.
+    views: Vec<(Option<HookForeground>, usize)>,
 }
 
 impl super::sealed::Sealed for Recording {}
@@ -99,7 +101,9 @@ impl Shell for Recording {
     type Woken = Woke;
     type Exited = Exit;
 
-    fn publish(&mut self, _: Option<HookForeground>, _: &impl Hands) {}
+    fn publish(&mut self, view: Option<HookForeground>, _: &impl Hands) {
+        self.views.push((view, self.seen.len()));
+    }
 
     fn apply(
         &mut self,
@@ -152,6 +156,8 @@ impl Waits for Recording {
 /// A real reducer, noting each input it steps with the step's time.
 struct Noted {
     reducer: Reducer,
+    /// The hook's view once a first input is stepped, in place of the reducer's.
+    view: Option<HookForeground>,
     steps: Vec<(String, u64)>,
 }
 
@@ -159,6 +165,7 @@ impl Noted {
     fn new(reducer: Reducer) -> Self {
         Self {
             reducer,
+            view: None,
             steps: Vec::new(),
         }
     }
@@ -182,7 +189,10 @@ impl Steps for Noted {
     }
 
     fn after(&self) -> After<'_> {
-        self.reducer.after()
+        After {
+            hook: self.view.filter(|_| !self.steps.is_empty()),
+            ..self.reducer.after()
+        }
     }
 
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
@@ -230,6 +240,27 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
         "{:?}",
         shell.seen
     );
+}
+
+/// The hook's view that a step leaves is published before the step's effects are
+/// applied, so that a key pressed at the sound of one is decided by that view, and
+/// not by the one before.
+#[test]
+fn a_steps_view_is_published_before_its_effects() {
+    let view = HookForeground {
+        window: WindowHandle::of::<7>(),
+        holds_keys: true,
+        focus_text: FocusTextKind::None,
+        keyboard_thread: None,
+        desktop_switches: 0,
+    };
+    let mut noted = Noted::new(a_reducer());
+    noted.view = Some(view);
+    let mut shell = Recording::default();
+    let inputs = vec![Input::Time];
+    started(|mut turn| steps(&mut noted, &mut shell, &mut turn, inputs)).expect("Core goes on");
+    assert!(!shell.seen.is_empty(), "the step has effects");
+    assert_eq!(shell.views, [(Some(view), 0)]);
 }
 
 /// Core's first wait ends by itself when the reducer it started is first due,

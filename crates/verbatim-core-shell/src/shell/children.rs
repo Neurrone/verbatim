@@ -607,7 +607,22 @@ fn end_at_quit(_dumped: DumpsFinished, _passes: PassesWritten) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use super::ToGuardian;
+    use super::{ToGuardian, Watched};
+
+    /// The report of a turn that ran too long shows the first trace the turn made an
+    /// effect for, and never one of the turn before.
+    #[test]
+    fn a_turn_is_known_by_its_first_trace() {
+        use verbatim_model::TraceId;
+        let trace = |text: &str| Some(text.parse::<TraceId>().expect("a trace id"));
+        let (mut watched, _reader) = Watched::unwatched();
+        for effect in [None, trace("core-1:7"), trace("core-1:8")] {
+            watched.traced(effect);
+        }
+        assert_eq!(watched.turn, trace("core-1:7"));
+        watched.idle();
+        assert_eq!(watched.turn, None);
+    }
 
     /// What Core told its guardian as it quit says whether that failed, with
     /// Windows' code where it gave one.
