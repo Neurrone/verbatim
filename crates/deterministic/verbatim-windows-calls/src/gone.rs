@@ -25,22 +25,20 @@ pub const RPC_S_CALL_FAILED_DNE: i32 = 0x8007_06BF_u32.cast_signed();
 
 /// Whether a failed UI Automation call's `code` says the element itself is
 /// gone: UI Automation reports it no longer available, or the provider's
-/// process or proxy has disconnected or become unreachable. Any other
+/// process or proxy has disconnected or become unreachable: MSAA's codes and
+/// four more. Any other
 /// failure, a timeout from a busy provider above all, says nothing about
 /// whether the element is still alive.
 #[must_use]
 pub fn uia_gone(code: i32) -> bool {
-    [
-        UIA_E_ELEMENTNOTAVAILABLE,
-        RPC_E_DISCONNECTED,
-        CO_E_OBJNOTCONNECTED,
-        RPC_E_SERVER_DIED,
-        RPC_E_SERVER_DIED_DNE,
-        RPC_S_SERVER_UNAVAILABLE,
-        RPC_S_CALL_FAILED,
-        RPC_S_CALL_FAILED_DNE,
-    ]
-    .contains(&code)
+    msaa_gone(code)
+        || [
+            UIA_E_ELEMENTNOTAVAILABLE,
+            RPC_S_SERVER_UNAVAILABLE,
+            RPC_S_CALL_FAILED,
+            RPC_S_CALL_FAILED_DNE,
+        ]
+        .contains(&code)
 }
 
 /// Whether a failed MSAA call's `code` says the object's process or the
