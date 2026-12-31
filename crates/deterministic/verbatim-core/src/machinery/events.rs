@@ -75,7 +75,7 @@ type Hooks<E> = fn(&Core, &On, &E) -> Vec<(HookId, Hooked)>;
 impl<E: Carried> Entry<E> {
     /// The hooks that match the event, global modules first, then the
     /// program's, the highest layer first in each.
-    pub const HOOKS: Self = Self {
+    const HOOKS: Self = Self {
         who: Who::Program,
         run: Run::Hooks(no_hooks::<E>),
         name: "hooks",
@@ -512,8 +512,9 @@ impl Start {
 }
 
 /// Runs an event of `data` about `on`, a control with `behaviours`, from
-/// `start`: the one way into a list, each kind's [`Carried::LIST`].
-/// `event` is its number in the job.
+/// `start`: the one way into a list, each kind's [`Carried::LIST`], after the
+/// extensions' hooks. A caret's event is on the hot path, so no hook is called for
+/// it. `event` is its number in the job.
 pub(in crate::machinery) fn run<'a, E: Carried>(
     cx: &'a mut Cx,
     on: &'a On,
@@ -523,7 +524,11 @@ pub(in crate::machinery) fn run<'a, E: Carried>(
     event: u32,
 ) -> Pin<Box<dyn Future<Output = Result<(), Ended>> + 'a>> {
     let on = EventControl::new(on, behaviours);
-    Box::pin(async move { run_list(cx, E::LIST, &on, data, start, event).await })
+    Box::pin(async move {
+        let hooks = (E::KIND != Named::Caret).then_some(Entry::HOOKS);
+        let entries = hooks.iter().chain(E::LIST);
+        run_list(cx, entries, &on, data, start, event).await
+    })
 }
 
 /// The control an event is about, with its behaviours as the event starts:
@@ -546,7 +551,7 @@ impl<'a> EventControl<'a> {
 /// entry it runs and skipping a behaviour's that the control lacks.
 pub(crate) async fn run_list<E: Carried>(
     cx: &mut Cx,
-    list: &[Entry<E>],
+    list: impl IntoIterator<Item = &Entry<E>>,
     control: &EventControl<'_>,
     mut data: E,
     start: Start,
