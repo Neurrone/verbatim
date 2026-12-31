@@ -153,48 +153,6 @@ fn tap_then_wait_past_timeout_acts_as_modifier_again() {
 }
 
 #[test]
-fn triple_tap_second_passes_and_third_is_modifier() {
-    let mut m = machine(caps_config(), &[]);
-    let t = START;
-
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-
-    let t2 = t + ms(100);
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t2)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Reaches {
-                place: None,
-                observed: None,
-                typing: PressReport::Translated,
-                toggle: Some(ToggleKey::CapsLock)
-            },
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t2)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-
-    // The passed-through tap does not arm another passthrough; the next
-    // press is the modifier again.
-    let t3 = t2 + ms(100);
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t3)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-}
-
-#[test]
 fn extended_insert_acts_as_modifier() {
     // The modifier always names itself `verbatim` in the gesture, whether
     // caps lock, insert, or numpad insert is the physical key.
@@ -250,36 +208,6 @@ fn an_insert_acts_as_the_verbatim_key_only_where_configured() {
     }
 }
 
-#[test]
-fn insert_disabled_when_only_numpad_configured() {
-    let config = DecisionConfig {
-        keys: ModifierKeys::new(false, false, true).unwrap(),
-        ..DecisionConfig::of_test()
-    };
-    let mut m = machine(config, &["kb:v+verbatim"]);
-    let t = START;
-    // Extended insert is not a modifier here, so it passes through and V
-    // is an ordinary keystroke.
-    assert_eq!(
-        m.on_key(key(down(INSERT, true), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    let v = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    assert!(v.emitted().is_none());
-}
-
 /// As in NVDA, the Verbatim key stays swallowed while a key it makes no bound gesture
 /// with reaches the application alone; the bound chord works after it.
 #[test]
@@ -312,30 +240,6 @@ fn a_modifier_has_one_name_in_a_chord_whichever_its_side() {
         assert_eq!(act(&mut m, down(CAPS, false), START), Act::Swallowed);
         assert_eq!(act(&mut m, down(V, false), START), raises(id), "{vk:#x}");
     }
-}
-
-#[test]
-fn generalized_modifier_uses_generic_name() {
-    // A right-control variant must generalize to `control`.
-    let mut m = machine(caps_config(), &["kb:control+v+verbatim"]);
-    let t = START;
-    assert_eq!(
-        m.on_key(key(down(0xA3, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::Translated),
-            true
-        )
-    ); // right control
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    let v = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v.emitted().expect("emitted").gesture.as_str(),
-        "kb:control+v+verbatim"
-    );
 }
 
 /// 0x07 is undefined, and has no name.

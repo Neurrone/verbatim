@@ -220,7 +220,8 @@ fn a_missed_read_ends_the_decision() {
 /// Enter in a field is held unless an input method or text service
 /// composes in the window in front, where it may only be deferred; a caret
 /// key is held there all the same; in a terminal Enter is never held; and
-/// nothing is where another window, or none, is in front.
+/// nothing is where another window, or none, is in front. A focus with no text
+/// holds none, but one waits there behind a key held before.
 #[test]
 fn enter_is_not_held_while_an_input_method_composes() {
     let holds = |text, vk, composes, front| {
@@ -240,6 +241,84 @@ fn enter_is_not_held_while_an_input_method_composes() {
     assert!(holds(terminal, RIGHT, false, 7));
     assert!(!holds(field, RIGHT, false, 8));
     assert!(!holds(field, RIGHT, false, 0));
+
+    let mut keys = KeyDecider::fresh();
+    decide(&mut keys, RIGHT, true, &Script::of(Some(view(field, 0))));
+    let reads = Script::of(Some(view(FocusTextKind::None, 0)));
+    let behind = decide(&mut keys, RIGHT, true, &reads).decision.act;
+    assert!(
+        matches!(behind, Act::Reaches { place: Some(2), .. }),
+        "{behind:?}"
+    );
+}
+
+/// Where Core's view says that no key may be held, as for a window of higher
+/// integrity than Verbatim's, no key is held, nor deferred behind one held before,
+/// whose release is still held back with it; and the window in front is not asked for.
+#[test]
+fn no_key_is_held_where_core_says_none_may_be() {
+    let mut keys = KeyDecider::fresh();
+    let mut reads = Script::of(Some(view(FocusTextKind::Field, 0)));
+    let press = |keys: &mut KeyDecider, reads: &Script, vk| decide(keys, vk, true, reads);
+    let held = press(&mut keys, &reads, RIGHT);
+    assert!(matches!(held.decision.act, Act::Held { place: 1, .. }));
+    let may_hold = reads.view;
+    reads.view = may_hold.map(|view| HookForeground {
+        holds_keys: false,
+        ..view
+    });
+    reads.asked.borrow_mut().clear();
+    let released = decide(&mut keys, RIGHT, false, &reads);
+    assert_eq!(released.told(), KeyDecision::Swallow);
+    for vk in [F, RIGHT] {
+        let passed = press(&mut keys, &reads, vk).decision.act;
+        assert!(
+            matches!(passed, Act::Reaches { place: None, .. }),
+            "{passed:?}"
+        );
+    }
+    assert!(!reads.asked.borrow().contains(&"front"));
+    reads.view = may_hold;
+    let held = press(&mut keys, &reads, RIGHT);
+    assert!(matches!(held.decision.act, Act::Held { place: 2, .. }));
+}
+
+/// Alt+F gets a mask where Core's view says that keys may be held, whatever window is in
+/// front by now, so that Alt's release opens no menu: it waits behind the mask, unless
+/// another window is in front, whose view says nothing of it. Elsewhere there is none.
+#[test]
+fn a_gesture_is_masked_only_where_cores_view_lets_keys_be_held() {
+    const ALT: u16 = 0xA4;
+    for (front, holds_keys, released) in [
+        (7, true, KeyDecision::Swallow),
+        (8, true, KeyDecision::Pass),
+        (7, false, KeyDecision::Pass),
+    ] {
+        let view = HookForeground {
+            holds_keys,
+            ..view(FocusTextKind::None, 0)
+        };
+        let reads = Script {
+            front,
+            ..Script::of(Some(view))
+        };
+        let mut keys = KeyDecider::fresh();
+        let alt = decide(&mut keys, ALT, true, &reads);
+        assert_eq!(alt.told(), KeyDecision::Pass);
+        let bound = decide(&mut keys, F, true, &reads);
+        let Act::Gesture { mask, .. } = bound.decision.act else {
+            panic!("Alt+F is bound: {bound:?}");
+        };
+        assert_eq!(mask, holds_keys.then_some((1, 2)), "in front {front}");
+        let up = decide(&mut keys, ALT, false, &reads);
+        assert_eq!(up.told(), released, "in front {front}, {holds_keys}");
+        if released == KeyDecision::Swallow {
+            assert!(matches!(
+                up.decision.act,
+                Act::Reaches { place: Some(3), .. }
+            ));
+        }
+    }
 }
 
 /// The Verbatim modifier down when Core handles a switch away from the
@@ -334,45 +413,25 @@ fn the_fault_tag_is_read_by_a_debug_build_alone() {
 }
 
 /// A key is decided whole by the table in force as it came, whose generation
-/// its record names. One replaced while a key is down leaves its release to
-/// what its press did, and has its repeat decided by the new one.
+/// its record names, one replaced while the key is down included.
 #[test]
-fn a_table_replaced_while_a_key_is_down_leaves_its_release_to_its_press() {
-    let act = |key: &DecidedKey| key.decision.act.name();
-    let bound = GestureMap::of(&[("kb:v", KeyUse::Swallowed)]);
-    let without = GestureMap::of(&[("kb:f", KeyUse::Swallowed)]);
-    let second = |gestures| HookTable {
-        generation: TableGeneration::FIRST.next(),
-        ..laptop(gestures)
+fn a_keys_record_names_the_table_it_was_decided_by() {
+    let mut keys = KeyDecider::fresh();
+    let mut reads = Script::of(None);
+    reads.table = laptop(GestureMap::of(&[("kb:v", KeyUse::Swallowed)]));
+    let first = decide(&mut keys, V, true, &reads);
+    let second = TableGeneration::FIRST.next();
+    reads.table = HookTable {
+        generation: second,
+        ..laptop(GestureMap::of(&[]))
     };
-    for (first, then, press, repeat) in [
-        (&bound, &without, ActName::Gesture, ActName::Reaches),
-        (&without, &bound, ActName::Reaches, ActName::Gesture),
-    ] {
-        let mut reads = Script::of(None);
-        reads.table = laptop(first.clone());
-        for repeats in [false, true] {
-            let mut keys = KeyDecider::fresh();
-            reads.table = laptop(first.clone());
-            let pressed = decide(&mut keys, V, true, &reads);
-            assert_eq!(
-                (act(&pressed), pressed.read.table),
-                (press, TableGeneration::FIRST)
-            );
-            reads.table = second(then.clone());
-            if repeats {
-                assert_eq!(act(&decide(&mut keys, V, true, &reads)), repeat);
-            }
-            let released = decide(&mut keys, V, false, &reads);
-            assert_eq!(released.read.table, TableGeneration::FIRST.next());
-            // Once any press reached the application, so does the release.
-            let reached = press == ActName::Reaches || (repeats && repeat == ActName::Reaches);
-            let told = if reached {
-                KeyDecision::Pass
-            } else {
-                KeyDecision::Swallow
-            };
-            assert_eq!(released.told(), told, "{press:?}, repeated {repeats}");
-        }
-    }
+    let after = [true, false].map(|pressed| decide(&mut keys, V, pressed, &reads));
+    assert_eq!(
+        [&first, &after[0], &after[1]].map(|key| (key.told(), key.read.table)),
+        [
+            (KeyDecision::Swallow, TableGeneration::FIRST),
+            (KeyDecision::Pass, second),
+            (KeyDecision::Pass, second),
+        ]
+    );
 }

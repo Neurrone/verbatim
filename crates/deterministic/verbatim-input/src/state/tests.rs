@@ -7,7 +7,7 @@ mod masking;
 mod modifiers;
 mod speech;
 
-use verbatim_model::{FocusTextKind, KeyboardLayout, ModifierKeys};
+use verbatim_model::{KeyboardLayout, ModifierKeys};
 
 use super::*;
 
@@ -106,25 +106,6 @@ const START: u64 = 1_000_000_000;
 /// `n` milliseconds, in microseconds.
 const fn ms(n: u64) -> u64 {
     n * 1_000
-}
-
-/// A caret key is held in a field and a terminal, Enter only in a field
-/// where no input method composes, and a focus with no text holds
-/// nothing.
-#[test]
-fn a_field_holds_caret_keys_and_enter_and_a_terminal_all_but_enter() {
-    const RIGHT: u16 = 0x27;
-    let permits = |text, composes: bool| {
-        [RIGHT, VK_RETURN].map(|vk| {
-            HoldPermit::in_front(text, vk, || Ok::<_, std::convert::Infallible>(composes)).unwrap()
-        })
-    };
-    let (defer, hold) = (HoldPermit::Defer, HoldPermit::HoldAndDefer);
-    assert_eq!(permits(FocusTextKind::None, false), [defer, defer]);
-    assert_eq!(permits(FocusTextKind::Field, false), [hold, hold]);
-    assert_eq!(permits(FocusTextKind::Field, true), [hold, defer]);
-    assert_eq!(permits(FocusTextKind::Terminal, false), [hold, defer]);
-    assert_eq!(permits(FocusTextKind::Terminal, true), [hold, defer]);
 }
 
 fn machine(config: DecisionConfig, ids: &[&str]) -> TestMachine {

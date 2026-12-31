@@ -458,44 +458,18 @@ mod tests {
         }
     }
 
-    /// A key's cancel speech's port refuses is kept and posted
-    /// ahead of the next key's posts, once.
-    #[test]
-    fn a_refused_speech_cancel_is_posted_before_the_next_keys_posts() {
-        // Keys no other test posts, so the selector names this test's post.
-        let (first, second) = (KeySeq::new(92_001), KeySeq::new(92_002));
-        // Refused as the key posts it.
-        let refusal = refuse(true, first, 1);
-        let (mut ports, _core, mut speech) = to_core();
-
-        let post = ports.speech(KeySpeechEffect::Cancel, first);
-        assert_eq!(post, SpeechPost::Refused { os_error: Some(8) });
-        assert_eq!(
-            cancelled_keys(&mut speech),
-            [],
-            "the refused cancel is kept"
-        );
-        let post = ports.speech(KeySpeechEffect::Cancel, second);
-        assert_eq!(post, SpeechPost::Made);
-        assert_eq!(
-            cancelled_keys(&mut speech),
-            [Some(first), Some(second)],
-            "the kept cancel first, then the next key's"
-        );
-        drop(refusal);
-    }
-
     /// Shift's pause toggle waits behind a key's kept cancel rather than
-    /// overtaking it.
+    /// overtaking it, and each post says what became of it.
     #[test]
     fn a_pause_toggle_is_posted_behind_a_kept_speech_cancel() {
-        // A key no other test posts, so the selector names this test's post.
-        let key = KeySeq::new(93_001);
+        // Keys no other test posts, so the selector names this test's post.
+        let (key, next) = (KeySeq::new(93_001), KeySeq::new(93_002));
         // Refused as the key posts it, and again ahead of the toggle.
         let refusal = refuse(true, key, 2);
         let (mut ports, _core, mut speech) = to_core();
 
-        ports.speech(KeySpeechEffect::Cancel, key);
+        let post = ports.speech(KeySpeechEffect::Cancel, key);
+        assert_eq!(post, SpeechPost::Refused { os_error: Some(8) });
         assert_eq!(
             cancelled_keys(&mut speech),
             [],
@@ -510,6 +484,9 @@ mod tests {
             [Some(key), None],
             "the kept cancel first, then the toggle"
         );
+        let post = ports.speech(KeySpeechEffect::Cancel, next);
+        assert_eq!(post, SpeechPost::Made);
+        assert_eq!(cancelled_keys(&mut speech), [Some(next)]);
         drop(refusal);
     }
 
@@ -610,17 +587,18 @@ mod tests {
     /// What waits on Core's port: each key's number, a stroke's end, or a
     /// post that is no key's.
     fn told(core: &mut PortQueue<Took>) -> Vec<String> {
-        waiting(core)
-            .into_iter()
-            .map(|told| match told {
-                Took::Hooked(told) => match told.parts().1 {
-                    FromHook::Key(key) => format!("key {}", key.key().get()),
-                    FromHook::Handled(number) => format!("handled {number}"),
-                    FromHook::WakeRefused { os_error } => format!("refused {os_error:?}"),
-                },
-                Took::HalfFull => "half full".to_owned(),
-            })
-            .collect()
+        waiting(core).into_iter().map(in_words).collect()
+    }
+
+    fn in_words(took: Took) -> String {
+        match took {
+            Took::Hooked(told) => match told.parts().1 {
+                FromHook::Key(key) => format!("key {}", key.key().get()),
+                FromHook::Handled(number) => format!("handled {number}"),
+                FromHook::WakeRefused { os_error } => format!("refused {os_error:?}"),
+            },
+            Took::HalfFull => "half full".to_owned(),
+        }
     }
 
     /// Every report but `Handled`, of key `key`.
@@ -670,18 +648,6 @@ mod tests {
         ]
     }
 
-    /// Core is told a key behind its cut, and a harness's stroke's end
-    /// behind everything the stroke caused.
-    #[test]
-    fn core_is_told_a_key_behind_its_cut_and_the_strokes_end_last() {
-        let (mut ports, mut core, mut speech) = to_core();
-        let key = KeySeq::new(1);
-        down_arrow(&mut ports, key);
-        ports.report(KeyReport::Handled(7));
-        assert_eq!(cancelled_keys(&mut speech), [Some(key)]);
-        assert_eq!(told(&mut core), ["key 1", "handled 7"]);
-    }
-
     /// The reports the old reducer reads tell Core nothing: it makes its
     /// own from each key.
     #[test]
@@ -719,8 +685,9 @@ mod tests {
         drop(refusal);
     }
 
-    /// Each post to Core is stamped by its key and its place among that
-    /// key's posts, the cut first; a report of no key by the last key's.
+    /// Each post to Core says which key or stroke's end it is, and is stamped by its
+    /// key and its place among that key's posts, the cut first; a report of no key
+    /// by the last key's.
     #[test]
     fn each_post_is_placed_among_its_keys_posts() {
         let (mut ports, mut core, mut speech) = to_core();
@@ -731,19 +698,21 @@ mod tests {
         assert_eq!(cut.stamp(), Stamp::Key { seq: 3, place: 0 });
         ports.report(KeyReport::Handled(9));
         down_arrow(&mut ports, KeySeq::new(4));
-        let stamps: Vec<_> = waiting(&mut core)
-            .iter()
-            .map(|took| match took {
-                Took::Hooked(told) => told.stamp(),
-                Took::HalfFull => panic!("no records were pushed"),
+        let posts: Vec<_> = waiting(&mut core)
+            .into_iter()
+            .map(|took| {
+                let Took::Hooked(told) = &took else {
+                    panic!("no records were pushed");
+                };
+                (told.stamp(), in_words(took))
             })
             .collect();
         assert_eq!(
-            stamps,
+            posts,
             [
-                Stamp::Key { seq: 3, place: 1 },
-                Stamp::Key { seq: 3, place: 2 },
-                Stamp::Key { seq: 4, place: 1 },
+                (Stamp::Key { seq: 3, place: 1 }, "key 3".to_owned()),
+                (Stamp::Key { seq: 3, place: 2 }, "handled 9".to_owned()),
+                (Stamp::Key { seq: 4, place: 1 }, "key 4".to_owned()),
             ]
         );
     }

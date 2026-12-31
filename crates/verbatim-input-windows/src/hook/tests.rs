@@ -419,41 +419,6 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     assert_eq!(said, ["typed x", "typed \r"]);
 }
 
-/// While Core's view of the window in front says keys may not be held
-/// for it, as for a window of higher integrity than Verbatim's, a caret
-/// key passes unheld and is reported observed, and no key is deferred
-/// behind a key held before the window came to the front, whose
-/// release is still held back with it.
-#[test]
-fn no_key_is_held_where_core_says_none_may_be() {
-    let reports = Arc::new(Mutex::new(Vec::new()));
-    let (mut state, publisher) = holding_state(&reports);
-    assert_eq!(
-        decide(&mut state, right_arrow(true), 0),
-        KeyDecision::Swallow
-    );
-    publisher.set(Some(HookForeground {
-        holds_keys: false,
-        ..in_front()
-    }));
-    assert_eq!(
-        decide(&mut state, right_arrow(false), 0),
-        KeyDecision::Swallow
-    );
-    assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Pass);
-    assert_eq!(decide(&mut state, right_arrow(true), 0), KeyDecision::Pass);
-    assert_eq!(
-        described(&reports.lock().unwrap()),
-        ["held kb:rightarrow #1", "typed x", "observed kb:rightarrow"]
-    );
-    // Back at a window where keys may be held, they are held again.
-    publisher.set(Some(in_front()));
-    assert_eq!(
-        decide(&mut state, right_arrow(true), 0),
-        KeyDecision::Swallow
-    );
-}
-
 /// Core's view is applied only to the window it was decided for: while
 /// another window is in front, before Core has caught up with it, or
 /// before Core has any view, no key is held; nor while the focus has
@@ -520,81 +485,6 @@ fn a_key_passed_on_passes_untouched_and_a_harness_key_is_held() {
     }
     assert_eq!(described(&reports.lock().unwrap()), held);
     assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Pass);
-}
-
-/// Verbatim+Alt+Home in the order the end-to-end agent sends it in one
-/// batch (Insert, Alt and Home down, then up in reverse), with Core's
-/// view letting keys be held and the focus without text: the gesture
-/// is reported, then its mask, the unknown key pressed and released,
-/// and Alt's release, which reaches the hook before anything is sent
-/// back, is deferred behind the mask. Once the three come back passed
-/// on, a second round is the same, its gesture counted as a double
-/// press.
-#[test]
-fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
-    let reports = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&reports);
-    let (publisher, foreground) = ForegroundView::new();
-    publisher.set(Some(HookForeground {
-        focus_text: FocusTextKind::None,
-        ..in_front()
-    }));
-    let map = [("kb:verbatim+alt+home", KeyUse::Swallowed)];
-    let mut state = hook_state((
-        Recorded::ports(&sink),
-        in_force(&map),
-        foreground,
-        waiting(),
-    ));
-    let key = |vk, scan_code, extended, pressed| {
-        KeyEvent::new(vk, extended, pressed)
-            .scanned(scan_code)
-            .injected()
-    };
-    let insert = |pressed| key(0x2D, 0x52, true, pressed);
-    let alt = |pressed| key(0xA4, 0x38, false, pressed);
-    let home = |pressed| key(0x24, 0x47, true, pressed);
-    let (swallow, pass) = (KeyDecision::Swallow, KeyDecision::Pass);
-    for first in [1, 4] {
-        let mut decided = Vec::new();
-        for (event, extra_info) in [
-            (insert(true), 0),
-            (alt(true), 0),
-            (home(true), 0),
-            (home(false), 0),
-            (alt(false), 0),
-            (insert(false), 0),
-            (key(0xFF, 0, false, true), passed_on_info(first)),
-            (key(0xFF, 0, false, false), passed_on_info(first + 1)),
-            (alt(false), passed_on_info(first + 2)),
-        ] {
-            decided.push(decide(&mut state, event, extra_info));
-        }
-        assert_eq!(
-            decided,
-            [
-                swallow, pass, swallow, swallow, swallow, swallow, pass, pass, pass
-            ]
-        );
-    }
-    let reports = reports.lock().unwrap();
-    assert_eq!(
-        described(&reports),
-        [
-            "alt down",
-            "gesture kb:alt+home+verbatim",
-            "deferred 0xff down #1",
-            "deferred 0xff up #2",
-            "alt up",
-            "deferred 0xa4 up #3",
-            "alt down",
-            "gesture kb:alt+home+verbatim",
-            "deferred 0xff down #4",
-            "deferred 0xff up #5",
-            "alt up",
-            "deferred 0xa4 up #6",
-        ]
-    );
 }
 
 /// Each lock key passes and is reported by its gesture, whose identifier is parsed on

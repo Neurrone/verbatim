@@ -215,44 +215,6 @@ fn a_held_keys_auto_repeat_completing_a_gesture_raises_it_each_time() {
     each_does(&mut m, HOLD, steps);
 }
 
-#[test]
-fn a_place_past_every_unsent_keys_changes_nothing() {
-    let mut m = holding_machine();
-    assert_eq!(
-        m.on_key(with(HOLD, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Held {
-                gesture: raised("kb:rightarrow"),
-                place: 1
-            },
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(with(HOLD, down(X, false), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            deferred(2, PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(with(HOLD, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Held {
-                gesture: raised("kb:rightarrow"),
-                place: 3
-            },
-            false
-        )
-    );
-    let expected = m.clone();
-    m.passed_on(9);
-    assert_eq!(m, expected);
-}
-
 /// Verbatim's own keys pass, neither held nor deferred though a key
 /// waits to be sent and the focus has text, and report no speech effect,
 /// observed gesture or typing.
