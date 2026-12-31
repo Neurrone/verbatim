@@ -165,14 +165,20 @@ fn a_request_for_what_runs_is_answered_at_once() {
     assert_eq!(answers(&effects), answer(2, &[("rate", 50), ("pitch", 50)]));
 }
 
-/// A change with speech under way: the part ends first, on the old value.
+/// A change with speech under way: the part ends first, on the old value, and
+/// the words that wait behind it are said with the new one, given to the host
+/// ahead of them.
 #[test]
 fn a_change_behind_a_part_is_answered_after_it() {
     let mut bench = Bench::speaking();
-    bench.say(1, "words");
+    assert_eq!(words(&bench.say(1, "one")), said(0, "one"));
+    assert_eq!(words(&bench.say(2, "two")), []);
     let effects = ask(&mut bench, 2, &[("rate", 55)]);
     assert_eq!(given(&effects), [set(1, "rate", 55)]);
-    assert_eq!(answers(&bench.synthesized(1, 0)), []);
+    assert_eq!(words(&effects), []);
+    let effects = bench.synthesized(1, 0);
+    assert_eq!(answers(&effects), []);
+    assert_eq!(words(&effects), said(1, "two"));
     let runs = [("rate", 55), ("pitch", 50)];
     let effects = bench.read(1, vec![applied(&runs)]);
     assert_eq!(answers(&effects), answer(2, &runs));
@@ -369,30 +375,18 @@ fn trimming_changed_is_used_by_the_next_part() {
     assert!(heard(&mut bench, 2, 1), "silence is heard");
 }
 
-/// A host that sends nothing with a setting owed is hung: the next is given
-/// the value.
+/// A host that sends nothing with a setting owed is hung, and the next is given
+/// the value. Once that hangs too, no host has answered for the value, so it is
+/// left out as one a host died at is, and what is said next is heard.
 #[test]
-fn a_host_hung_at_a_new_value_is_replaced() {
+fn a_new_value_hosts_hang_at_twice_is_left_out() {
     let mut bench = Bench::speaking();
     ask(&mut bench, 2, &[("rate", 55)]);
     let closed = ToHosts::ClosePipe(HostNumber(1));
     assert_eq!(to_hosts(&bench.timer()), [closed]);
     bench.reading.remove(&HostNumber(1));
     assert_eq!(to_hosts(&bench.say(1, "Rate 55")), [launch(2, "espeak")]);
-    let effects = bench.begins(2);
-    assert_eq!(given(&effects)[0], set(2, "rate", 55));
-}
-
-/// The same again: no host has answered for the value, so it is left out as one
-/// a host died at is, and what is said next is heard.
-#[test]
-fn a_new_value_hosts_hang_at_twice_is_left_out() {
-    let mut bench = Bench::speaking();
-    ask(&mut bench, 2, &[("rate", 55)]);
-    bench.timer();
-    bench.reading.remove(&HostNumber(1));
-    bench.say(1, "Rate 55");
-    bench.begins(2);
+    assert_eq!(given(&bench.begins(2))[0], set(2, "rate", 55));
     too_slow(&mut bench, 2);
     assert_eq!(to_hosts(&bench.say(2, "two")), [launch(3, "espeak")]);
     let effects = bench.begins(3);
@@ -474,19 +468,6 @@ fn a_value_a_restart_dropped_is_not_given_again() {
         let effects = ask(&mut bench, number, &[("rate", rate)]);
         assert_eq!(given(&effects), [set(3, "rate", rate)]);
     }
-}
-
-/// Words that wait behind a part when a change comes are heard with the new
-/// value, given to the host ahead of them.
-#[test]
-fn words_not_yet_given_to_the_host_are_said_with_the_new_value() {
-    let mut bench = Bench::speaking();
-    assert_eq!(words(&bench.say(1, "one")), said(0, "one"));
-    assert_eq!(words(&bench.say(2, "two")), []);
-    let effects = ask(&mut bench, 2, &[("rate", 55)]);
-    assert_eq!(given(&effects), [set(1, "rate", 55)]);
-    assert_eq!(words(&effects), []);
-    assert_eq!(words(&bench.synthesized(1, 0)), said(1, "two"));
 }
 
 /// Core asks nothing while a synthesizer is being started or once none could:

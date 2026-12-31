@@ -132,46 +132,6 @@ fn a_mark_stands_after_the_words_before_it() {
     );
 }
 
-/// A lone capital selected is raised as a spelled one, and the message's own
-/// words are not; any other character is named.
-#[test]
-fn a_selected_capital_is_raised_in_pitch_alone() {
-    use verbatim_model::{Phrase, SelectionText};
-    let said = |phrase| {
-        let content = SegmentContent::Phrase(phrase);
-        let utterance = utterance_of(vec![UtteranceSegment::new(content)]);
-        flat(&plain(), &utterance).items
-    };
-    let character = |text: &str| SelectionText::Character(text.to_owned());
-    let raised = |after: &str| {
-        vec![
-            SpeechItem::Pitch(30),
-            SpeechItem::Text("A".to_owned()),
-            SpeechItem::Pitch(0),
-            SpeechItem::Text(after.to_owned()),
-        ]
-    };
-    assert_eq!(said(Phrase::Selected(character("A"))), raised("selected"));
-    assert_eq!(
-        said(Phrase::Unselected(character("A"))),
-        raised("unselected")
-    );
-    assert_eq!(
-        said(Phrase::SelectedInstead(character("A"))),
-        raised("selected instead")
-    );
-    for (text, words) in [
-        (character(" "), "space selected"),
-        (character("a"), "a selected"),
-        (SelectionText::Text("A".to_owned()), "A selected"),
-    ] {
-        assert_eq!(
-            said(Phrase::Selected(text)),
-            [SpeechItem::Text(words.to_owned())]
-        );
-    }
-}
-
 #[test]
 fn a_decomposed_capital_is_raised_in_pitch_composed() {
     let utterance = utterance_of(vec![UtteranceSegment::new(SegmentContent::Character(
@@ -210,15 +170,20 @@ fn line_breaks_inside_text_are_spoken_as_spaces() {
 }
 
 #[test]
-fn labels_values_and_descriptions_render_as_their_text() {
+fn each_content_is_said_in_its_own_words_joined_by_spaces() {
     let utterance = utterance_of(vec![
         UtteranceSegment::label("Rate"),
         UtteranceSegment::new(SegmentContent::Role(Role::Slider)),
         UtteranceSegment::value("50"),
         UtteranceSegment::new(SegmentContent::Description("Speech rate".to_owned())),
+        UtteranceSegment::new(SegmentContent::Row(1)),
+        UtteranceSegment::new(SegmentContent::Column(2)),
+        UtteranceSegment::new(SegmentContent::Level(3)),
     ]);
-    let sequence = flat(&plain(), &utterance);
-    assert_eq!(sequence.text(), "Rate slider 50 Speech rate");
+    assert_eq!(
+        flat(&plain(), &utterance).text(),
+        "Rate slider 50 Speech rate row 1 column 2 level 3"
+    );
 }
 
 #[test]
@@ -246,25 +211,6 @@ fn position_renders_with_a_set_size_and_not_without() {
         set_size: None,
     })]);
     assert_eq!(flat(&plain(), &without_size).text(), "");
-}
-
-#[test]
-fn a_cells_row_and_column_render_their_localized_phrases() {
-    let utterance = utterance_of(vec![
-        UtteranceSegment::label("Nvda Sw B"),
-        UtteranceSegment::new(SegmentContent::Row(1)),
-        UtteranceSegment::new(SegmentContent::Column(2)),
-    ]);
-    assert_eq!(
-        flat(&plain(), &utterance).text(),
-        "Nvda Sw B row 1 column 2"
-    );
-}
-
-#[test]
-fn level_renders_its_localized_phrase() {
-    let utterance = utterance_of(vec![UtteranceSegment::new(SegmentContent::Level(3))]);
-    assert_eq!(flat(&plain(), &utterance).text(), "level 3");
 }
 
 #[test]

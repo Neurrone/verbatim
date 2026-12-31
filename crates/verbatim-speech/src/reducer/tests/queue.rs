@@ -133,22 +133,6 @@ fn speech_of_an_earlier_key_ends_unspoken_after_a_later_keys_cut() {
     assert_eq!(words(&bench.say(4, "a focus")), said(1, "a focus"));
 }
 
-/// "Name edit" plays as the focus moves on.
-#[test]
-fn stale_speech_alone_is_cut() {
-    let mut bench = Bench::speaking();
-    bench.say(1, "Name edit");
-    bench.synthesized(1, 0);
-    bench.started(0);
-    let effects = bench.stale(&[1, 99]);
-    assert_eq!(controls(&effects), [lowest(1)]);
-    assert_eq!(bench.ends(), [(1, false)]);
-    assert_eq!(
-        words(&bench.say(2, "Password edit")),
-        said(1, "Password edit")
-    );
-}
-
 /// The title plays with "File name edit" behind it, which becomes stale: the
 /// title is not touched. A second stale one behind a valid one, the title
 /// still playing, widens the range over the valid one, which has not begun
@@ -201,7 +185,8 @@ fn a_range_below_what_is_held_is_covered_before_it_is_replaced() {
     assert_eq!(controls(&effects), [lowest(4), dropped(5..6)]);
 }
 
-/// "Saved" is stale and plays, "Chapter two" is valid behind it.
+/// "Saved" is stale and plays, "Chapter two" is valid behind it. A stale one no
+/// longer held changes nothing.
 #[test]
 fn valid_speech_behind_stale_speech_is_said_once_and_whole() {
     let mut bench = Bench::speaking();
@@ -209,7 +194,7 @@ fn valid_speech_behind_stale_speech_is_said_once_and_whole() {
     bench.say(2, "Chapter two");
     bench.synthesized(1, 0);
     bench.read(1, vec![pcm(1, 100, 0)]);
-    let effects = bench.stale(&[1]);
+    let effects = bench.stale(&[1, 99]);
     assert_eq!(controls(&effects), [lowest(2)]);
     assert_eq!(words(&effects), said(2, "Chapter two"));
     bench.read(1, vec![done(1), pcm(2, 100, 0), done(2)]);
@@ -245,11 +230,13 @@ fn a_pause_holds_speech_until_resumed_and_new_speech_ends_it() {
     };
     let on = bench.item(ToSpeech::TogglePause);
     assert_eq!(paused(&on), (Some(true), vec![Control::Pause(true)]));
-    // Speech is still made and handed on.
-    bench.synthesized(1, 0);
+    // Speech is still made and handed on, and nothing is asked for again.
+    bench.read(1, vec![pcm(0, 100, 0)]);
     let off = bench.item(ToSpeech::TogglePause);
     assert_eq!(paused(&off), (Some(false), vec![Control::Pause(false)]));
+    assert_eq!((spoken(&on), spoken(&off)), (vec![], vec![]));
     bench.item(ToSpeech::TogglePause);
+    assert_eq!(spoken(&bench.synthesized(1, 0)), []);
     let effects = bench.say(2, "next");
     assert_eq!(controls(&effects), [lowest(1), Control::Pause(false)]);
     assert_eq!(words(&effects), said(1, "next"));

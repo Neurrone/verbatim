@@ -185,20 +185,31 @@ fn without_the_spelling_functionality_a_character_is_text() {
 }
 
 /// A character selected is told of as a capital, and is text (`useCharMode`,
-/// `nvda/source/speech/speech.py` 1390 to 1412).
+/// `nvda/source/speech/speech.py` 1390 to 1412). The message's own words are not
+/// raised with it, and any other character is named.
 #[test]
 fn a_selected_character_is_text_and_a_capital_among_them_is_told_of() {
-    let selected = |text: &str, spelling| {
-        let text = SelectionText::Character(text.to_owned());
-        let content = SegmentContent::Phrase(Phrase::Selected(text));
-        said(&plain(), spelling, [content])
-    };
-    assert_eq!(
-        selected("A", told(30, true)),
-        ["Pitch(30)", "cap A", "Pitch(0)", "selected"]
-    );
-    assert_eq!(selected("A", told(0, false)), ["A selected"]);
-    assert_eq!(selected("a", told(30, true)), ["a selected"]);
+    let says = |phrase, spelling| said(&plain(), spelling, [SegmentContent::Phrase(phrase)]);
+    let character = |text: &str| SelectionText::Character(text.to_owned());
+    for (phrase, after) in [
+        (Phrase::Selected(character("A")), "selected"),
+        (Phrase::Unselected(character("A")), "unselected"),
+        (Phrase::SelectedInstead(character("A")), "selected instead"),
+    ] {
+        assert_eq!(
+            says(phrase, told(30, true)),
+            ["Pitch(30)", "cap A", "Pitch(0)", after]
+        );
+    }
+    let unraised = says(Phrase::Selected(character("A")), told(0, false));
+    assert_eq!(unraised, ["A selected"]);
+    for (text, words) in [
+        (character(" "), "space selected"),
+        (character("a"), "a selected"),
+        (SelectionText::Text("A".to_owned()), "A selected"),
+    ] {
+        assert_eq!(says(Phrase::Selected(text), told(30, true)), [words]);
+    }
 }
 
 /// A shortcut's key is a character to the synthesizer, and its capital is told

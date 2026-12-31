@@ -437,22 +437,21 @@ mod tests {
     }
 
     #[test]
-    fn a_pcm_frames_body_names_its_samples_place_and_they_follow_as_little_endian() {
-        let mut frame = Parts::default();
-        let format = PcmFormat::parse(22_050, 1).expect("a usable format");
-        put_pcm(OutputGeneration(7), format, &[1, -2], &mut frame).unwrap();
-        assert_eq!(
-            String::from_utf8(frame.body).unwrap(),
-            r#"{"Pcm":[7,{"sample_rate":22050,"channels":1,"samples":[0,4]}]}"#
-        );
-        assert_eq!(frame.raw, Some(vec![1, 0, 0xFE, 0xFF]));
-    }
-
-    #[test]
     fn a_malformed_pcm_frame_is_refused() {
         let pcm = |samples: &str| {
             format!(r#"{{"Pcm":[1,{{"sample_rate":22050,"channels":1,"samples":{samples}}}]}}"#)
         };
+        // The form each of them is a fault of.
+        assert_eq!(
+            decode_from_host(pcm("[0,4]").as_bytes(), Some(&[1, 0, 0xFE, 0xFF])).unwrap(),
+            FromHost::Pcm(
+                OutputGeneration(1),
+                Samples {
+                    format: PcmFormat::parse(22_050, 1).expect("a usable format"),
+                    samples: vec![1, -2],
+                }
+            )
+        );
         let done = br#"{"Done":1}"#;
         for (body, raw) in [
             // Samples cut short: the raw section shorter than the body says.

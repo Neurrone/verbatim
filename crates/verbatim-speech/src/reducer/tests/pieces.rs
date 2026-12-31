@@ -11,6 +11,10 @@ fn pitch(offset: i32) -> SpeechItem {
 #[test]
 fn a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds() {
     let mut bench = Bench::speaking();
+    let second = SoundCue {
+        indication: "link".to_owned(),
+        ..sound()
+    };
     let items = vec![
         mark(0),
         text("one "),
@@ -19,11 +23,13 @@ fn a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds() {
         text("cap "),
         SpeechItem::Character('A'),
         pitch(0),
+        SpeechItem::Sound(second.clone()),
         mark(1),
     ];
     let effects = bench.say_items(1, None, items.clone());
     let mut given = items;
     given[2] = SpeechItem::Mark(IndexMark::Sound(0));
+    given[7] = SpeechItem::Mark(IndexMark::Sound(1));
     assert_eq!(spoken(&effects), [(0, given)]);
     let effects = bench.read(
         1,
@@ -31,6 +37,7 @@ fn a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds() {
             pcm(0, 50, 0),
             FromHost::Mark(part(0), IndexMark::Sound(0)),
             pcm(0, 50, 0),
+            FromHost::Mark(part(0), IndexMark::Sound(1)),
             done(0),
         ],
     );
@@ -48,17 +55,18 @@ fn a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds() {
         skip: 0,
         utterance: Some(UtteranceId(1)),
     };
-    let cue = sound();
+    let placed = |cue| Record::Sound {
+        generation,
+        utterance: UtteranceId(1),
+        cue,
+    };
     assert_eq!(
         lane,
         [
             frames(0),
-            Record::Sound {
-                generation,
-                utterance: UtteranceId(1),
-                cue
-            },
+            placed(sound()),
             frames(2),
+            placed(second),
             Record::Finish { generation },
             Record::Room(RoomNumber(1)),
         ]
@@ -230,6 +238,14 @@ fn a_cut_falls_beside_what_is_no_text_and_keeps_the_pitch() {
                 text(&long),
             ],
             vec![pitch(30), pitch(0), text("c")],
+        ]
+    );
+    let text_after = vec![pitch(30), text(&"b".repeat(1_500))];
+    assert_eq!(
+        whole(text_after),
+        [
+            vec![pitch(30), text(&long)],
+            vec![pitch(30), text(&long[..500])],
         ]
     );
     let sentence = "This has a mark in it, here and there. ";
