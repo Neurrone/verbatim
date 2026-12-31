@@ -12,8 +12,8 @@ use std::time::Instant;
 use verbatim_core_shell_logic::speech::is_shells;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
-    End, Exit, Kind, Line, Origin, Over, Part as Saved, Returned, Sent, StopWhy, Take, Typed,
-    Unwritten, WrittenBy,
+    End, Exit, Kind, Line, Origin, Over, Part as Saved, Released, Returned, Sent, StopWhy, Take,
+    Typed, Unwritten, WrittenBy,
 };
 use verbatim_recording::load::{Ending, Folder, Log, Numbered, load_sealed_log, start_points};
 use verbatim_scenario_replay::parts::{Part, split};
@@ -254,7 +254,9 @@ fn renumber(number: &mut NonZeroU64, gone: NonZeroU64) {
 }
 
 /// `log`'s lines without the one at `place`, each number that names a line
-/// moved with it.
+/// moved with it. Every kind is named, so that a new one says here whether it holds
+/// such a number: one left as it was would be noticed by its number alone, whatever
+/// the lack of the line does.
 fn without(log: &Log, place: usize) -> Vec<Line> {
     let gone = log.lines[place].n;
     let mut lines: Vec<Line> = log.lines.iter().map(|line| line.line.clone()).collect();
@@ -263,6 +265,7 @@ fn without(log: &Log, place: usize) -> Vec<Line> {
         let named = match &mut line.kind {
             Kind::Take(Take::Line(sent)) => Some(sent),
             Kind::Returned(returned) => Some(&mut returned.call),
+            Kind::Released(Released(release)) => Some(release),
             Kind::Ended(ended) => Some(&mut ended.delivered),
             Kind::Delivered(delivered) => delivered.inside.as_mut(),
             Kind::Panic(panic) => panic.input.as_mut(),
@@ -272,7 +275,31 @@ fn without(log: &Log, place: usize) -> Vec<Line> {
                 | Saved::Speech { root, .. } => Some(root),
                 Saved::Root { .. } => None,
             },
-            _ => None,
+            Kind::Take(Take::Timer { .. } | Take::Key { .. } | Take::Off { .. })
+            | Kind::Process(_)
+            | Kind::Thread(_)
+            | Kind::Release(_)
+            | Kind::Send(_)
+            | Kind::Receive(_)
+            | Kind::Clock(_)
+            | Kind::Gap(_)
+            | Kind::Stopped(_)
+            | Kind::Cut(_)
+            | Kind::End(_)
+            | Kind::Key(_)
+            | Kind::Speech(_)
+            | Kind::Device(_)
+            | Kind::Pass(_)
+            | Kind::Generation(_)
+            | Kind::Guardian(_)
+            | Kind::Exit(_)
+            | Kind::Typed(_)
+            | Kind::Copy(_)
+            | Kind::Refused(_)
+            | Kind::Unwritten(_)
+            | Kind::Halt(_)
+            | Kind::Due(_)
+            | Kind::Over(_) => None,
         };
         if let Some(named) = named {
             renumber(named, gone);
