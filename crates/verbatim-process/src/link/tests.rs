@@ -429,8 +429,8 @@ fn write(writer: &mut BlockingWriter, bytes: &[u8]) {
 }
 
 /// While Core records, each frame read is written as a `receive` line at
-/// its place, an undecodable one's body as text, and each message handed
-/// on is stamped by its line.
+/// its place, an undecodable one's body as text, and all that is handed
+/// on is stamped by its line, the pipe's end by its `send`.
 #[test]
 fn each_frame_read_is_received_at_its_place() {
     use verbatim_recording::ids::{Dir, LogId, PipeId, ReaderRole};
@@ -462,32 +462,36 @@ fn each_frame_read_is_received_at_its_place() {
     let arrived = end.until_ended(peer_one);
     let stamps: Vec<_> = arrived
         .iter()
-        .filter_map(|arrived| match arrived {
-            Arrived::Message(_, message) => Some(message.stamp()),
-            Arrived::Undecoded(frame) => Some(frame.stamp()),
-            Arrived::Ended(_) => None,
+        .map(|arrived| match arrived {
+            Arrived::Message(_, message) => message.stamp(),
+            Arrived::Undecoded(frame) => frame.stamp(),
+            Arrived::Ended(end) => end.stamp(),
         })
         .collect();
     let log = memory.log().expect("loads");
+    let handed_on = |name| ["receive", "send"].contains(&name);
+    let lines: Vec<_> = (log.lines.iter())
+        .filter(|numbered| handed_on(numbered.line.kind.name()))
+        .map(|numbered| Stamp::Line(numbered.n))
+        .collect();
+    assert_eq!((stamps.len(), stamps), (4, lines));
     let received: Vec<_> = log
         .lines
         .iter()
         .filter_map(|numbered| match &numbered.line.kind {
-            Kind::Receive(receive) => Some((Stamp::Line(numbered.n), receive)),
+            Kind::Receive(receive) => Some(receive),
             _ => None,
         })
         .collect();
-    let lines: Vec<_> = received.iter().map(|(stamp, _)| *stamp).collect();
-    assert_eq!(stamps, lines);
     let places = received
         .iter()
-        .map(|(_, receive)| (receive.at.pipe, receive.at.place.get()));
+        .map(|receive| (receive.at.pipe, receive.at.place.get()));
     assert_eq!(
         places.collect::<Vec<_>>(),
         [(pipe, 1), (pipe, 2), (pipe, 3)]
     );
     // The undecoded frame is kept as text.
-    let undecoded = received[1].1.item.text();
+    let undecoded = received[1].item.text();
     assert!(
         undecoded.contains(r#""undecoded":"\"not a note\"""#),
         "{undecoded}"
