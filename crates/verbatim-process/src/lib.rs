@@ -333,37 +333,11 @@ mod tests {
         flags & HANDLE_FLAG_INHERIT.0 != 0
     }
 
-    /// A child's inherited pipe ends arrive inheritable; taking them makes
-    /// them not, so no process the child creates can hold its pipes open
-    /// after it exits.
-    #[test]
-    fn a_childs_inherited_ends_are_not_inheritable_once_taken() {
-        let (_core_in, child_in) =
-            overlapped::pipe(overlapped::Flow::Outbound, 0, overlapped::End::Overlapped)
-                .expect("a pipe");
-        let (_core_out, child_out) =
-            overlapped::pipe(overlapped::Flow::Inbound, 0, overlapped::End::Overlapped)
-                .expect("a pipe");
-        let raw = [
-            HANDLE(child_in.as_raw_handle()),
-            HANDLE(child_out.as_raw_handle()),
-        ];
-        set_inheritable(&raw, true).expect("made inheritable, as inherited");
-        assert!(is_inheritable(&child_in) && is_inheritable(&child_out));
-        let (pipe_in, pipe_out) = (
-            child_in.into_raw_handle() as usize,
-            child_out.into_raw_handle() as usize,
-        );
-        // SAFETY: both values are pipe handles this test owns, given up
-        // above and owned by nothing else.
-        let (reader, writer) = unsafe { inherited_pipe_handles(pipe_in, pipe_out) }.expect("taken");
-        assert!(!is_inheritable(&reader));
-        assert!(!is_inheritable(&writer));
-    }
-
     /// A reader's line, parsed, names its pipes once: the safe take of
     /// what it names wraps two open pipes, and refuses values that name
-    /// the same handle or no pipe, before wrapping either.
+    /// the same handle or no pipe, before wrapping either. The ends arrive
+    /// inheritable and are not once taken, so no process the child creates can
+    /// hold its pipes open after it exits.
     #[test]
     fn a_readers_line_takes_only_the_open_pipes_it_names() {
         use arguments::rewrite::OutpostLine;
@@ -398,6 +372,9 @@ mod tests {
             not_a_pipe.to_string().contains("not an open pipe"),
             "{not_a_pipe}"
         );
+        let inherited = [&child_in, &child_out].map(|end| HANDLE(end.as_raw_handle()));
+        set_inheritable(&inherited, true).expect("made inheritable, as inherited");
+        assert!(is_inheritable(&child_in) && is_inheritable(&child_out));
         let given = line(format!(
             "--pipe-in {} --pipe-out {} --generation 1.2",
             child_in.into_raw_handle() as usize,

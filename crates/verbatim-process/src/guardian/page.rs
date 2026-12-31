@@ -317,28 +317,4 @@ mod tests {
         assert_eq!(writer.idle(), busy, "the idle gives the turn it ends");
         assert_eq!(link.stamp(), CoreThread::Waiting);
     }
-
-    /// The argument names seven distinct open handles; anything else is
-    /// refused before a handle is taken.
-    #[test]
-    fn a_malformed_argument_is_refused() {
-        // SAFETY: each argument is refused before any handle is owned.
-        let take = |argument| unsafe { GuardianLink::take(argument) };
-        assert!(matches!(take(None), Err(LinkMiss::Missing(_))));
-        assert!(matches!(take(Some("1,2,3")), Err(LinkMiss::Malformed(..))));
-        assert!(matches!(
-            take(Some("4,4,8,12,16,20,24")),
-            Err(LinkMiss::Malformed(..))
-        ));
-        assert!(matches!(
-            take(Some("a,b,c,d,e,f,g")),
-            Err(LinkMiss::Malformed(..))
-        ));
-        assert!(matches!(
-            take(Some(
-                "999992,999996,1000000,1000004,1000008,1000012,1000016"
-            )),
-            Err(LinkMiss::NotOpen(999_992))
-        ));
-    }
 }

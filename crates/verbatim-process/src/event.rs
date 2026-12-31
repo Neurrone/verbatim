@@ -201,20 +201,6 @@ mod tests {
         assert!(second.is_set());
     }
 
-    /// A timeout is waited in whole milliseconds rounded up, so a wait for
-    /// a deadline less than a millisecond away waits rather than returning
-    /// at once, and a caller looping to a deadline never spins.
-    #[test]
-    fn a_timeout_is_rounded_up_to_whole_milliseconds() {
-        use crate::overlapped::wait_milliseconds;
-        assert_eq!(wait_milliseconds(Duration::ZERO), 0);
-        assert_eq!(wait_milliseconds(Duration::from_micros(1)), 1);
-        assert_eq!(wait_milliseconds(Duration::from_micros(999)), 1);
-        assert_eq!(wait_milliseconds(Duration::from_millis(1)), 1);
-        assert_eq!(wait_milliseconds(Duration::from_micros(1_001)), 2);
-        assert_eq!(wait_milliseconds(Duration::MAX), u32::MAX - 1);
-    }
-
     /// A named event another process made is set by its name, and a name
     /// no event has is an error, not a silent miss.
     #[test]

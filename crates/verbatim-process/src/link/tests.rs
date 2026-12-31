@@ -226,21 +226,6 @@ fn a_failed_write_ends_the_pipe_for_a_reader_still_reading() {
     assert_eq!(writer.state(), WriterState::Failed);
 }
 
-#[test]
-fn an_idle_writer_closes_at_once_and_its_reader_sees_the_end() {
-    let (mut port, mut writer, theirs) = writer();
-    let reading = read_all(theirs);
-    writer.send(framed(b"only")).expect("sent");
-    finish(&mut port, &mut writer).expect("written");
-    assert_eq!(writer.state(), WriterState::Idle);
-    writer.close();
-    assert_eq!(writer.state(), WriterState::Closed);
-    assert_eq!(
-        reading.join().expect("the reader ends").expect("read"),
-        [b"only".to_vec()]
-    );
-}
-
 /// The next `count` items `port` gives, failing at anything else.
 fn items<T: Send + std::fmt::Debug>(port: &mut RootPort<T>, count: usize) -> Vec<T> {
     (0..count)
@@ -308,21 +293,6 @@ fn a_late_sleep_wake_is_passed_over() {
     }
     port.inbox().send(7).expect("sent");
     assert_eq!(items(&mut port, 1), [7]);
-}
-
-#[test]
-fn no_item_is_lost_when_sends_race_the_waits() {
-    const ITEMS: u32 = 20_000;
-    let mut port = RootPort::<u32>::new().expect("a port");
-    let inbox = port.inbox();
-    let sender = thread::spawn(move || {
-        for item in 0..ITEMS {
-            inbox.send(item).expect("sent");
-        }
-    });
-    let taken = items(&mut port, ITEMS as usize);
-    sender.join().expect("the sender ends");
-    assert!(taken.into_iter().eq(0..ITEMS), "every item, in order");
 }
 
 #[test]
@@ -723,6 +693,7 @@ fn a_completion_with_no_write_in_flight_is_refused_and_the_writer_goes_on() {
     writer.send(framed(b"after")).expect("sent");
     finish(&mut port, &mut writer).expect("written");
     writer.close();
+    assert_eq!(writer.state(), WriterState::Closed, "an idle one, at once");
     assert_eq!(
         reading.join().expect("joined").expect("read"),
         vec![b"after".to_vec()]
@@ -746,30 +717,4 @@ fn a_writer_counts_the_frames_behind_its_write_in_flight() {
     writer.close();
     let read = reading.join().expect("the reader ends").expect("read");
     assert_eq!(read.len(), 3);
-}
-
-/// A duplicate of an associated file completes its operations through the
-/// same port under the same key, and a read the duplicate started is
-/// cancelled through the other handle.
-#[test]
-fn a_duplicates_read_completes_on_the_port_and_is_cancelled_through_the_other_handle() {
-    use crate::overlapped::{PipeIo, Started};
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (ours, _theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-    let file = port.associate(ours).expect("associated");
-    let duplicate = file.duplicate().expect("duplicated");
-    assert_eq!(duplicate.key(), file.key());
-    let Started::Pending(read) = PipeIo::new(64).read(&duplicate) else {
-        panic!("nothing was written, so the read waits");
-    };
-    read.cancel(&file);
-    let Woke::Io(completion) = port.wait(Some(BOUND)).expect("waited") else {
-        panic!("the cancelled read's completion comes");
-    };
-    assert_eq!(completion.key, file.key());
-    let Ok((_, ended)) = read.complete(&duplicate, &completion) else {
-        panic!("the completion is the read's");
-    };
-    let error = ended.expect_err("the read was cancelled");
-    assert_eq!(error.raw_os_error(), Some(995), "ERROR_OPERATION_ABORTED");
 }

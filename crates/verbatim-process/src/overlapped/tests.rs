@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use windows::Wdk::Storage::FileSystem::{
     FILE_MODE_INFORMATION, FILE_SYNCHRONOUS_IO_ALERT, FILE_SYNCHRONOUS_IO_NONALERT,
@@ -166,4 +167,43 @@ fn a_write_on_an_events_file_ends_when_polled_after_it_finishes() {
     assert_eq!(read, bytes);
     let (_, written) = writing.wait(&file).expect("the wait");
     assert_eq!(written.expect("written"), LARGE);
+}
+
+/// A timeout is waited in whole milliseconds rounded up, so a wait for
+/// a deadline less than a millisecond away waits rather than returning
+/// at once, and a caller looping to a deadline never spins.
+#[test]
+fn a_timeout_is_rounded_up_to_whole_milliseconds() {
+    assert_eq!(wait_milliseconds(Duration::ZERO), 0);
+    assert_eq!(wait_milliseconds(Duration::from_micros(1)), 1);
+    assert_eq!(wait_milliseconds(Duration::from_micros(999)), 1);
+    assert_eq!(wait_milliseconds(Duration::from_millis(1)), 1);
+    assert_eq!(wait_milliseconds(Duration::from_micros(1_001)), 2);
+    assert_eq!(wait_milliseconds(Duration::MAX), u32::MAX - 1);
+}
+
+/// A duplicate of an associated file completes its operations through the
+/// same port under the same key, and a read the duplicate started is
+/// cancelled through the other handle.
+#[test]
+fn a_duplicates_read_completes_on_the_port_and_is_cancelled_through_the_other_handle() {
+    let port = Port::new().expect("a port");
+    let (ours, _theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+    let file = port.associate(ours, 4).expect("associated");
+    let duplicate = file.duplicate().expect("duplicated");
+    assert_eq!(duplicate.key(), file.key());
+    let Started::Pending(read) = PipeIo::new(64).read(&duplicate) else {
+        panic!("nothing was written, so the read waits");
+    };
+    read.cancel(&file);
+    let mut completions = Completions::with_capacity(4);
+    let bound = Some(Duration::from_secs(10));
+    assert_eq!(port.wait(&mut completions, bound).expect("waited"), 1);
+    let completion = completions.iter().next().expect("one completion");
+    assert_eq!(completion.key, file.key());
+    let Ok((_, ended)) = read.complete(&duplicate, &completion) else {
+        panic!("the completion is the read's");
+    };
+    let error = ended.expect_err("the read was cancelled");
+    assert_eq!(error.raw_os_error(), Some(995), "ERROR_OPERATION_ABORTED");
 }

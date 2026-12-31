@@ -264,6 +264,27 @@ mod tests {
     use super::{LinkMiss, listed, take_listed};
     use crate::signal::Signal;
 
+    /// A link's argument that does not name as many distinct open handles as the
+    /// link has is refused before a handle is owned, and says which it is.
+    #[test]
+    fn a_malformed_link_or_one_not_open_is_refused() {
+        // SAFETY: each argument is refused before any handle is owned.
+        let take = |argument| unsafe { take_listed::<4>("--a-link", argument) };
+        assert!(matches!(take(None), Err(LinkMiss::Missing(_))));
+        for value in ["", "1,2,3", "1,2,3,4,5", "8,12,16,x", "8,8,12,16"] {
+            let taken = take(Some(value));
+            assert!(
+                matches!(taken, Err(LinkMiss::Malformed(..))),
+                "{value:?}: {taken:?}"
+            );
+        }
+        let taken = take(Some("999992,999996,1000000,1000004"));
+        assert!(
+            matches!(taken, Err(LinkMiss::NotOpen(999_992))),
+            "{taken:?}"
+        );
+    }
+
     /// A handle a take has owned is no longer inheritable, so a second
     /// argument that names it is refused rather than owning it twice.
     #[test]

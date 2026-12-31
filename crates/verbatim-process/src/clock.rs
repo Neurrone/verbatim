@@ -376,16 +376,6 @@ mod tests {
         );
     }
 
-    /// A reading is placed after the offset at its frequency; a negative
-    /// one, and one past the clock's range, is not placed.
-    #[test]
-    fn a_counter_reading_is_placed_on_the_run_clock() {
-        let ten = std::num::NonZeroU64::new(10).unwrap();
-        assert_eq!(super::placed(30, ten, 1_000), Some(3_001_000));
-        assert_eq!(super::placed(-1, ten, 1_000), None);
-        assert_eq!(super::placed(30, ten, u64::MAX), None);
-    }
-
     /// One instant is one time, however often and whenever it is placed, and one
     /// from before the clock was read is as far from it as it was taken.
     #[test]

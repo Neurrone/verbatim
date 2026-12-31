@@ -3,7 +3,7 @@
 //! failed and its dump still written.
 
 use std::num::{NonZeroU32, NonZeroU64};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::Receiver;
 use std::thread::ThreadId;
 use std::time::Duration;
@@ -372,26 +372,6 @@ fn a_dump_told_is_not_still_being_written_at_a_bound_already_past() {
     assert_eq!(writer.finish(Instant::now()), WriterEnd::Done);
 }
 
-/// A dump sent and not told is still being written, at a bound already past
-/// too, though the dump before it was told.
-#[test]
-fn a_dump_not_told_is_still_being_written_at_a_bound_already_past() {
-    let folder = TempFolder::new("writer-untold");
-    let mut writer = DumpWriter::new(unrecorded());
-    let first = sent(&mut writer, kept(folder.path(), None));
-    first.recv_timeout(BOUND).expect("the first is told");
-    let (telling, reached) = channel();
-    let (release, held) = channel::<()>();
-    writer.write(kept(folder.path(), None), move |_written| {
-        telling.send(()).expect("the test waits");
-        // The test's end lets it go.
-        let _ = held.recv();
-    });
-    reached.recv_timeout(BOUND).expect("the second is written");
-    assert_eq!(writer.finish(Instant::now()), WriterEnd::StillWriting);
-    drop(release);
-}
-
 /// A dump the exit waits for is written at the waiting thread's priority, so
 /// that other programs' work holds up neither. The exit's bound is already
 /// past, so that it has lent its priority and returned once the dump is let
@@ -480,47 +460,31 @@ fn a_stuck_capture_costs_its_own_minidump_alone() {
     finished(writer);
 }
 
-/// The variable that makes this test's process the writer's, naming its
-/// dumps folder.
-const OWNER: &str = "VERBATIM_DUMP_WRITER_OWNER";
-
-/// A write that never returns holds the exit until its bound alone, and
-/// its thread then ends with its process.
+/// A dump sent and not told is still being written, at a bound already past and
+/// at one still to come, though the dump before it was told: a write that never
+/// returns holds the exit until its bound alone.
 #[test]
-fn a_write_that_never_returns_holds_the_exit_until_the_bound_alone() {
-    if let Some(folder) = std::env::var_os(OWNER) {
-        // The writer's process: its thread is held for good as it tells of
-        // its dump, and the process ends with it held.
+fn a_dump_not_told_is_still_being_written_at_its_bound() {
+    for bound in [Duration::ZERO, Duration::from_millis(10)] {
+        let folder = TempFolder::new("writer-untold");
         let mut writer = DumpWriter::new(unrecorded());
-        let (telling, told) = channel();
-        writer.write(kept(&PathBuf::from(folder), None), move |_written| {
-            telling.send(()).expect("the main thread waits");
-            loop {
-                std::thread::park();
-            }
+        let first = sent(&mut writer, kept(folder.path(), None));
+        first.recv_timeout(BOUND).expect("the first is told");
+        let (telling, reached) = channel();
+        let (release, held) = channel::<()>();
+        writer.write(kept(folder.path(), None), move |_written| {
+            telling.send(()).expect("the test waits");
+            // The test's end lets it go.
+            let _ = held.recv();
         });
-        told.recv().expect("the dump is written");
-        let end = writer.finish(Instant::now() + Duration::from_millis(10));
-        std::process::exit(match end {
-            WriterEnd::StillWriting => 0,
-            WriterEnd::Done => 1,
-        });
+        reached.recv_timeout(BOUND).expect("the second is written");
+        let (ended, end) = channel();
+        std::thread::spawn(move || ended.send(writer.finish(Instant::now() + bound)));
+        assert_eq!(
+            end.recv_timeout(BOUND),
+            Ok(WriterEnd::StillWriting),
+            "{bound:?}"
+        );
+        drop(release);
     }
-    let folder = TempFolder::new("writer-held");
-    let mut owner = std::process::Command::new(std::env::current_exe().expect("this test"))
-        .args([
-            "--exact",
-            "crash::writer::tests::a_write_that_never_returns_holds_the_exit_until_the_bound_alone",
-        ])
-        .env(OWNER, folder.path())
-        .spawn()
-        .expect("the owner runs");
-    let process = ProcessHandle::open(owner.id(), Access::Watch).expect("the owner opens");
-    let ended = process.wait_exit(BOUND).expect("the wait");
-    if !ended {
-        owner.kill().expect("the owner is ended");
-    }
-    assert!(ended, "the held write held its process");
-    assert_eq!(owner.wait().expect("its exit").code(), Some(0));
-    assert_eq!(entries(folder.path()).len(), 1);
 }

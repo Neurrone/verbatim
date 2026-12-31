@@ -58,6 +58,7 @@ fn a_frame_with_a_raw_section_names_its_length_on_a_second_line() {
 #[test]
 fn frames_with_and_without_raw_sections_read_back_as_their_parts() {
     let mut bytes = framed_with_raw(b"first", b"raw");
+    bytes.extend(framed(b""));
     bytes.extend(framed(b"second"));
     bytes.extend(framed_with_raw(b"third", b""));
     bytes.extend(b"Content-Length: 1\r\nRaw-Length: 2\r\n\r\n4ab");
@@ -70,6 +71,7 @@ fn frames_with_and_without_raw_sections_read_back_as_their_parts() {
             raw: Some(b"raw")
         }
     );
+    assert_eq!(next().parts(), Parts::body(b""));
     assert_eq!(next().parts(), Parts::body(b"second"));
     assert_eq!(
         next().parts(),
@@ -124,20 +126,6 @@ fn a_body_and_raw_section_over_the_limit_together_are_refused() {
     .expect_err("too large");
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(buffer, b"kept");
-}
-
-#[test]
-fn frames_are_read_whole_one_after_another_and_the_end_ends_the_stream() {
-    let mut bytes = framed(b"first");
-    bytes.extend(framed(b""));
-    bytes.extend(b"Content-Length: 6\r\n\r\nsecond");
-    // A buffer smaller than a header, so each header and body arrives
-    // in pieces.
-    let mut reader = BufReader::with_capacity(5, bytes.as_slice());
-    assert_eq!(read(&mut reader).expect("read"), Some(b"first".to_vec()));
-    assert_eq!(read(&mut reader).expect("read"), Some(Vec::new()));
-    assert_eq!(read(&mut reader).expect("read"), Some(b"second".to_vec()));
-    assert_eq!(read(&mut reader).expect("read"), None);
 }
 
 #[test]

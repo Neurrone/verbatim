@@ -495,20 +495,34 @@ mod tests {
         drop(poster);
         assert!(matches!(queue.recv_timeout(BOUND), Received::Item(7)));
         assert!(matches!(queue.recv_timeout(BOUND), Received::Closed));
-    }
 
-    #[test]
-    fn a_wait_that_runs_out_is_told_from_the_queue_ending() {
+        // The end comes alone in its wait, which has not run out.
         let (poster, mut queue) = port_queue::<u32>().expect("a queue");
-        assert!(matches!(
-            queue.recv_timeout(Duration::ZERO),
-            Received::TimedOut
-        ));
         drop(poster);
         assert!(matches!(
             queue.recv_timeout(Duration::ZERO),
             Received::Closed
         ));
+    }
+
+    /// More items than one wait takes, posted while the taker waits.
+    #[test]
+    fn no_item_is_lost_when_sends_race_the_waits() {
+        const ITEMS: u32 = 20_000;
+        let (poster, mut queue) = port_queue::<u32>().expect("a queue");
+        let sender = std::thread::spawn(move || {
+            for item in 0..ITEMS {
+                poster.send(item).expect("sent");
+            }
+        });
+        for item in 0..ITEMS {
+            let received = queue.recv_timeout(BOUND);
+            assert!(
+                matches!(received, Received::Item(taken) if taken == item),
+                "{item}"
+            );
+        }
+        sender.join().expect("the sender ends");
     }
 
     #[test]

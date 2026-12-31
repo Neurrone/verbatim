@@ -17,11 +17,10 @@ use windows::Win32::System::Threading::{GetCurrentProcess, PROCESS_SYNCHRONIZE};
 use windows::Win32::System::WindowsProgramming::PUBLIC_OBJECT_BASIC_INFORMATION;
 
 use super::super::record::{CrashPage, CrashReason};
-use super::super::take;
 use super::{CRASH, CrashLink};
 use crate::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
 use crate::arguments::{OutpostOptions, Pipes};
-use crate::inherited::{LinkMiss, set_inheritable, take_listed};
+use crate::inherited::{set_inheritable, take_listed};
 use crate::launch::{ChildEnds, Kept, ReaderGiven, launch_kept};
 use crate::log::ProcessName;
 use crate::overlapped::{End, Flow, pipe};
@@ -94,27 +93,6 @@ fn a_links_argument_on_each_readers_line_is_taken_back_handle_for_handle() {
         assert!(link.taken().is_set());
         assert!(same_object(&parent, &own_process()));
     }
-}
-
-/// A value that is not four distinct handles this process inherited is
-/// refused, and says which it is.
-#[test]
-fn a_malformed_link_or_one_not_open_is_refused() {
-    let malformed = ["", "1,2,3", "1,2,3,4,5", "8,12,16,x", "8,8,12,16"];
-    for value in malformed {
-        // SAFETY: refused before a handle is owned.
-        let taken = unsafe { take(Some(value)) };
-        assert!(
-            matches!(taken, Err(LinkMiss::Malformed(CRASH, _))),
-            "{value:?}: {taken:?}"
-        );
-    }
-    // SAFETY: as above.
-    let taken = unsafe { take(Some("999992,999996,1000000,1000004")) };
-    assert!(
-        matches!(taken, Err(LinkMiss::NotOpen(999_992))),
-        "{taken:?}"
-    );
 }
 
 /// This process, by a handle of its own.

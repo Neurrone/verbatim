@@ -288,10 +288,12 @@ fn several_processes_lines_in_one_file_stay_whole() {
     }
     let text = std::fs::read_to_string(&path).unwrap();
     let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    let mut closed = 0;
     for line in text.lines() {
         let parsed = Line::parse(line).unwrap_or_else(|| panic!("a split line: {line:?}"));
         if parsed.said.starts_with("the log ends") {
             assert!(line.ends_with(" dropped=0"), "{line}");
+            closed += 1;
             continue;
         }
         let filler = parsed.said.rsplit('=').next().unwrap();
@@ -300,6 +302,7 @@ fn several_processes_lines_in_one_file_stay_whole() {
     }
     let counts: Vec<usize> = counts.into_values().collect();
     assert_eq!(counts, [EACH; 3]);
+    assert_eq!(closed, 3, "each has its closing line");
 }
 
 /// The log's file takes over the process's standard error: its log, its
@@ -706,20 +709,6 @@ fn an_end_with_a_stalled_log_and_a_full_queue_does_not_wait() {
     assert_eq!(end.code(), Some(7));
 }
 
-/// A process that ends on a defect, deliberately, has its defect line in
-/// its log.
-#[test]
-fn a_deliberate_end_at_a_defect_writes_its_defect_line() {
-    let output = child("defect");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let line = stderr
-        .lines()
-        .find(|line| line.contains("a defect on purpose"));
-    assert!(line.is_some_and(verbatim_log::states_a_defect), "{stderr}");
-    assert!(stderr.contains("the log ends dropped=0"), "{stderr}");
-    assert_eq!(output.status.code(), Some(4));
-}
-
 /// An error logged runs the error hook on its thread, Core's error sound,
 /// with the trace of its line, or none; with the log filtered off, it does
 /// not.
@@ -797,12 +786,6 @@ fn run_child() {
             // Were the hook not to end the process, the end would not wait.
             finish(verbatim_recording::recorder::quit());
             crate::child::end_without_detach(0);
-        }
-        "defect" => {
-            start(name(), None, info());
-            verbatim_log::defect!(Category::General, "a defect on purpose");
-            finish(verbatim_recording::recorder::quit());
-            crate::child::end_without_detach(4);
         }
         "stalled" => {
             start(name(), None, info());

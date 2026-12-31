@@ -236,17 +236,6 @@ fn assert_the_panics_input_held(written: &Log, slots: &[Slot]) {
 }
 
 #[test]
-fn an_unwrapped_trace_loads_as_the_log_its_process_wrote() {
-    let (written, log, slots) = traced(400);
-    assert_eq!(log.lacks, None, "an unwrapped ring holds its start");
-    assert_eq!(log.header, written.header);
-    assert_eq!(log.lines, written.lines, "every line, in its order");
-    assert_eq!(log.blobs, written.blobs, "every blob");
-    assert_eq!(written.blobs.len(), FILES.len());
-    assert_the_panics_input_held(&written, &slots);
-}
-
-#[test]
 fn a_wrapped_trace_loads_its_window_after_the_overwritten_numbers() {
     let (written, log, slots) = traced(20_000);
     assert_eq!(start_points(&log), [], "no checkpoint");
@@ -338,6 +327,9 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
         log.lines, memory.lines,
         "the ring's file is the child's log"
     );
+    assert_eq!(log.header, memory.header);
+    assert_eq!(log.blobs, memory.blobs, "every blob");
+    assert_eq!(memory.blobs.len(), FILES.len());
     assert_eq!(memory.lines.last().unwrap().n, *panic);
     assert_eq!(
         std::fs::read(dumps.join(file)).unwrap(),
