@@ -282,12 +282,13 @@ mod tests {
         assert_eq!(names_in(&root.join("themes")), [longest]);
     }
 
-    /// A sound whose name Windows refuses fails the import once the manifest is
-    /// written.
+    /// A sound whose name is too long for a file fails the import once the manifest
+    /// is written.
     #[test]
     fn an_import_that_fails_part_way_leaves_nothing() {
         let root = temp_root("import-part-way");
-        let imported = import(&root, &[(MANIFEST, CALM), ("so?ft.wav", b"soft")]);
+        let long = format!("{}.wav", "s".repeat(300));
+        let imported = import(&root, &[(MANIFEST, CALM), (&long, b"soft")]);
         assert!(matches!(imported, Err(ThemeError::Io(..))), "{imported:?}");
         assert_eq!(names_in(&root.join("themes")), NOTHING);
     }
