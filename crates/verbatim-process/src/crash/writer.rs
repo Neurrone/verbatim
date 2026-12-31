@@ -159,11 +159,16 @@ impl DumpWriter {
         }
     }
 
-    /// Waits until `until` for every dump sent to be written and told. A
+    /// [`Self::written`], as the last thing asked: nothing is sent after it.
+    pub fn finish(self, until: Instant) -> WriterEnd {
+        self.written(until)
+    }
+
+    /// Waits until `until` for everything sent to be written and told. A
     /// bound already past asks only whether each has been. It is bounded
     /// because a write that never returned would hold the process's exit.
     /// The thread is hurried first ([`Self::hurry`]).
-    pub fn finish(self, until: Instant) -> WriterEnd {
+    pub fn written(&self, until: Instant) -> WriterEnd {
         self.hurry();
         let State::Running { last, .. } = &self.state else {
             return WriterEnd::Done;

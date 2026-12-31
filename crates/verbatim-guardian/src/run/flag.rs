@@ -5,7 +5,7 @@
 //! what it is told. So no lock is held across either call. NVDA, which has the same
 //! broadcast, clears the flag once `core.main` has destroyed its window and returned
 //! (`nvda/source/core.py` 1162, `nvda/source/nvda.pyw` 299 to 304); the guardian's window
-//! has to outlive the clear, since it keeps Windows waiting while dumps are written.
+//! is there still, since the clear is a recorded call, made before the guardian ends its log.
 
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};

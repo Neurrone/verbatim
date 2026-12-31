@@ -18,6 +18,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Json, Kind, Line};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Checkpoints, Recorder, Window};
+use verbatim_recording::start::{CoreStart, FileRead, Start};
 use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::program::{Ends, Shape as Step, Shapes, Spot};
@@ -536,6 +537,52 @@ fn a_hand_off_on_another_route_than_its_recorded_one_is_a_miss() {
         drop(world);
         let misses = judge.borrow().misses.clone();
         assert_eq!(misses.len(), missed, "{route:?}: {misses:?}");
+    }
+}
+
+/// What Core tells the settings dialog and asks of speech may hold a setting that the
+/// recording was made without, with the value its settings file gives; what goes to
+/// another thread may not.
+#[test]
+fn a_setting_added_is_no_departure_to_the_dialog_or_to_speech() {
+    let told = crate::judge::told_by_file(&verbatim_config::Settings::default()).unwrap();
+    let dialog = "/Gui/Dialog/Show/shown/values";
+    let speech = "/ApplySpeech/asked";
+    for (route, holder, departs) in [
+        (Route::CoreToGui, dialog, 0),
+        (Route::ToSpeech, speech, 0),
+        (Route::CoreToAudio, speech, 1),
+    ] {
+        let mut without = told.clone();
+        let removed = match without.pointer_mut(holder).unwrap() {
+            serde_json::Value::Array(settings) => settings.pop(),
+            asked => (asked.as_object_mut().unwrap()).remove("trim_leading_silence"),
+        };
+        assert!(removed.is_some(), "{holder} holds a setting");
+        let memory = Memory::start(LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        })
+        .unwrap();
+        let _ = memory.recorder.send(route, without);
+        let mut process = Process::of(memory.log().unwrap());
+        for line in &mut process.lines {
+            if let Kind::Process(process) = &mut line.kind {
+                process.start = Start::Core(CoreStart {
+                    arguments: Vec::new(),
+                    folder: Utf16::from("C:\\verbatim"),
+                    settings: FileRead::Code(2),
+                    variables: Vec::new(),
+                });
+            }
+        }
+        let thread = *process.threads.keys().next().unwrap();
+        let (world, judge) = world_over(process);
+        let mut world = world.borrow_mut();
+        world.from_start(thread);
+        assert!(world.match_send(route, &told.to_string()).is_some());
+        let departures = &judge.borrow().departures;
+        assert_eq!(departures.len(), departs, "{route:?}: {departures:?}");
     }
 }
 

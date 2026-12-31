@@ -8,6 +8,8 @@ use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -16,6 +18,7 @@ use verbatim_process::crash::DumpWriter;
 use verbatim_process::guardian::pipe::{self, Created, InstancePipe};
 use verbatim_process::guardian::window::{GuardianWindow, SessionMessage, unbiased_now};
 use verbatim_process::recording::args::Record;
+use verbatim_recording::ids::LogId;
 use verbatim_recording::line::StopWhy;
 use verbatim_test_temp::TempFolder;
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
@@ -203,6 +206,28 @@ fn the_flag_is_cleared_while_the_recorder_runs() {
     guardian.leave(Leaves::CoreEnded, || stopped = Some(recorder.stopped()));
     assert_eq!(stopped, Some(None), "cleared, with no stop before it");
     assert_eq!(recorder.stopped(), Some(StopWhy::Quit));
+}
+
+/// Clearing the screen reader flag runs the window's procedure, where a session's end
+/// ends the process: what was sent to the dump thread is written before that.
+#[test]
+fn the_dumps_are_written_before_the_flag_is_cleared() {
+    let pipe = instance_pipe("dumps-first");
+    let folder = TempFolder::new("dumps-first");
+    let mut guardian = guardian(&pipe, folder.path(), &short_program());
+    let written = Arc::new(AtomicBool::new(false));
+    let saved = Arc::clone(&written);
+    let (_never, slow) = channel::<()>();
+    guardian.dumps.save_rest(LogId::Guardian, move || {
+        let _ = slow.recv_timeout(Duration::from_millis(100));
+        saved.store(true, Ordering::Release);
+        Ok(())
+    });
+    let mut before = None;
+    guardian.leave(Leaves::CoreEnded, || {
+        before = Some(written.load(Ordering::Acquire));
+    });
+    assert_eq!(before, Some(true));
 }
 
 /// A Core that has exited by the time its limit to start or to stop is found

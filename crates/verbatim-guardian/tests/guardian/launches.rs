@@ -11,7 +11,7 @@ use super::copies::{copied_without_readers, synthesizer_host};
 use super::recorded::recording;
 use super::{
     Guardian, Names, bound, given_to, held, judged, never_ends, next_sound, quit, sounds,
-    sounds_to_the_end, traces,
+    sounds_to_the_end, traces, window_of,
 };
 
 /// The guardian's line of a launch it told that it replaces Verbatim.
@@ -176,6 +176,37 @@ fn a_launch_that_never_asks_does_not_hold_the_instance() {
     new.core_started();
     quit(&names);
     assert_eq!(new.exited(), 0);
+}
+
+/// A launch that has connected and asked for nothing as the guardian exits is recorded as
+/// let go of. Core is held and then ended, so that the guardian exits well before the
+/// launch's deadline, and only once it has read that the launch connected.
+#[test]
+fn a_launch_unanswered_as_the_guardian_exits_is_recorded() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        ENDSESSION_CLOSEAPP, SendMessageW, WM_ENDSESSION,
+    };
+    on_own_desktop!();
+    let names = Names::new("unanswered");
+    let (mut guardian, recorder, folder) = recording(&names, None);
+    let core = guardian.core_started();
+    let process = ProcessHandle::open(core, Access::WatchAndEnd).expect("Core opens");
+    let _held = held::Held::hold(core);
+    let window = window_of(guardian.child.id(), "Verbatim guardian");
+    let closes = LPARAM(isize::try_from(ENDSESSION_CLOSEAPP).expect("it fits"));
+    // SAFETY: a message with no pointers, sent to the guardian's window.
+    unsafe { SendMessageW(window, WM_ENDSESSION, Some(WPARAM(1)), Some(closes)) };
+    guardian.expect("Restart Manager closes Verbatim");
+    let Opened::Connected(_silent) = pipe::open(&names.instance_pipe()) else {
+        panic!("the instance pipe opens");
+    };
+    process.terminate(ENDED_BY_GUARDIAN).expect("Core ends");
+    assert_eq!(guardian.exited(), 0);
+    let lines = judged::sealed(&guardian, &recorder, &folder);
+    let launches = lines.iter().filter(|line| line.starts_with("launch "));
+    let left = r#"launch {"let_go":"guardian_left"}"#;
+    assert_eq!(launches.collect::<Vec<_>>(), [left], "{lines:#?}");
 }
 
 /// A launch killed after it was answered `Replacing` leaves the old

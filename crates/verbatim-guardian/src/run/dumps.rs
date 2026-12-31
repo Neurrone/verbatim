@@ -29,7 +29,7 @@ use super::Guardian;
 /// the guardian has ended.
 const DUMPS_LIMIT: Duration = Duration::from_secs(30);
 
-/// How long it waits where only rests are still to be written.
+/// How long it waits where only rests are still to be written, and for its own log's.
 const RESTS_LIMIT: Duration = Duration::from_secs(1);
 
 /// What to write of a dead Core once the next has started.
@@ -112,27 +112,45 @@ impl Guardian<'_> {
         }
     }
 
-    /// At the guardian's exit: ends its own log and saves its rest, and waits
-    /// for what was sent ([`limit`]). One still being written then ends with
-    /// the process.
-    /// It takes the guardian, so that none is sent after it.
-    pub(super) fn finish_dumps(mut self) {
-        // The process's end asks again, and its log has stopped by then.
-        let _quit = verbatim_recording::recorder::quit();
-        if let Some(save) = self.options.recording.own_rest() {
-            self.dumps.save_rest(LogId::Guardian, save);
-        }
+    /// As the guardian leaves, waits for the dumps and rests sent ([`limit`]). One still
+    /// being written then has what is left of the exit.
+    pub(super) fn await_dumps(&self) {
         let limit = limit(self.dumping.as_ref());
         #[expect(
             clippy::arithmetic_side_effects,
             reason = "a clock reading plus at most thirty seconds stays in the clock's range"
         )]
         let until = Instant::now() + limit;
-        match self.dumps.finish(until) {
+        match self.dumps.written(until) {
             WriterEnd::Done => {}
             WriterEnd::StillWriting => log::defect!(
                 Category::Processes,
                 ?limit,
+                "a dump or a log's rest was still being written at the limit"
+            ),
+        }
+    }
+
+    /// The guardian's last step, after [`Self::await_dumps`]: ends its own log and saves
+    /// its rest, for which it waits [`RESTS_LIMIT`]. What is still being written then
+    /// ends with the process.
+    /// It takes the guardian, so that none is sent after it.
+    pub(super) fn finish_own_log(mut self) {
+        // The process's end asks again, and its log has stopped by then.
+        let _quit = verbatim_recording::recorder::quit();
+        if let Some(save) = self.options.recording.own_rest() {
+            self.dumps.save_rest(LogId::Guardian, save);
+        }
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "a clock reading plus a second stays in the clock's range"
+        )]
+        let until = Instant::now() + RESTS_LIMIT;
+        match self.dumps.finish(until) {
+            WriterEnd::Done => {}
+            WriterEnd::StillWriting => log::defect!(
+                Category::Processes,
+                limit = ?RESTS_LIMIT,
                 "a dump or a log's rest was still being written at the limit; it is left unfinished"
             ),
         }

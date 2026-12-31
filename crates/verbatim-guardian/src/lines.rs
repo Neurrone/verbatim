@@ -170,6 +170,8 @@ pub enum NoRequest {
     Unread(String),
     /// It wrote nothing in time.
     OutOfTime,
+    /// The guardian exited first.
+    GuardianLeft,
 }
 
 /// The guardian's answer to a launch.

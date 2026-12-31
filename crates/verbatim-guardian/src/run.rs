@@ -294,14 +294,18 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
 }
 
 impl Guardian<'_> {
-    /// The guardian's last steps, no Core running, as it leaves for `why`. `clear_flag`
-    /// comes before the recorder quits, so that the call has its line, and while the
-    /// window still has Windows wait for the dumps.
+    /// The guardian's last steps, no Core running, as it leaves for `why`. The dumps come
+    /// first, while this thread takes no message: a session's end meanwhile waits, for as
+    /// long as Windows lets it, 5 seconds where a dump takes milliseconds. `clear_flag` runs
+    /// the window's procedure, where such an end ends the process
+    /// ([`session_ended`]), so only the guardian's own rest is then left out, as at any
+    /// session's end. It comes before the recorder quits, so that the call has its line.
     fn leave(mut self, why: Leaves, clear_flag: impl FnOnce()) {
         self.options.recording.observe(|| Observed::Leaves(why));
         self.options.recording.read_exit();
+        self.await_dumps();
         clear_flag();
-        self.finish_dumps();
+        self.finish_own_log();
     }
 
     /// The guardian's loop, until it exits: why it does. A step can take seconds,
@@ -315,7 +319,10 @@ impl Guardian<'_> {
             instance = passed;
             phase = match checked {
                 Next::Go(phase) => phase,
-                Next::Exit(_gone, why) => return Ok(why),
+                Next::Exit(_gone, why) => {
+                    self.leave_unanswered(instance);
+                    return Ok(why);
+                }
             };
             let (wakes, woken) = {
                 let (wakes, waitables, due) = self.wait_set(&instance, &phase);
@@ -339,7 +346,10 @@ impl Guardian<'_> {
             };
             phase = match next {
                 Next::Go(phase) => phase,
-                Next::Exit(_gone, why) => return Ok(why),
+                Next::Exit(_gone, why) => {
+                    self.leave_unanswered(instance);
+                    return Ok(why);
+                }
             };
         }
     }

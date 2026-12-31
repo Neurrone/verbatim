@@ -104,6 +104,19 @@ impl Guardian<'_> {
         self.options.recording.observe(told);
     }
 
+    /// As the guardian exits, records a launch that has connected and is unanswered, its
+    /// request not read, or not even its connection.
+    pub(super) fn leave_unanswered(&self, instance: Instance) {
+        let connected = match instance {
+            Instance::Asked { .. } => true,
+            Instance::Listening(pending) => matches!(pending.poll(), Ok(Finished::Connected)),
+            Instance::Declined { .. } | Instance::HandingOver { .. } => false,
+        };
+        if connected {
+            self.let_go(|| NoRequest::GuardianLeft);
+        }
+    }
+
     /// The instance pipe's event: its operation ended.
     pub(super) fn pipe_event(
         &mut self,
