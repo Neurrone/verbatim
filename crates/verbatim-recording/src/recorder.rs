@@ -824,7 +824,10 @@ static NOT_INSTALLED: Recorder = Recorder::Off;
 pub fn install(recorder: Recorder) -> Result<&'static Recorder, &'static Recorder> {
     match INSTALLED.set(recorder) {
         Ok(()) => Ok(get()),
-        Err(_) => Err(get()),
+        Err(second) => {
+            drop(second);
+            Err(get())
+        }
     }
 }
 
