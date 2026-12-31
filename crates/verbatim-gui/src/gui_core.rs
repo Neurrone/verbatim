@@ -38,7 +38,7 @@ pub(crate) struct GuiCore {
 
 /// Where a native modal box is in its life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ModalPhase {
+enum ModalPhase {
     /// About to show.
     Shown,
     /// Returned after so many microseconds.
@@ -50,7 +50,7 @@ pub(super) enum ModalPhase {
 /// listener's log shares, so that a stall of the GUI thread can be timed
 /// against the box. The box's own modal loop runs inside Windows, out of
 /// wxWidgets' sight.
-pub(super) fn log_native_modal(title: &str, phase: ModalPhase) {
+fn log_native_modal(title: &str, phase: ModalPhase) {
     match phase {
         ModalPhase::Shown => log::io!(
             Category::Gui,

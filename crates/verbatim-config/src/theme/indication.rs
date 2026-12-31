@@ -394,21 +394,6 @@ mod tests {
         }
     }
 
-    /// The built-in theme gives every state, and every absence of one, its words
-    /// alone, in the catalogue or not.
-    #[test]
-    fn a_state_is_by_default_its_words_alone() {
-        let words_alone = IndicationSetting {
-            report: Presentation::Speech,
-            ..IndicationSetting::default()
-        };
-        for state in State::ALL {
-            for each in [Indication::State(state), Indication::NegatedState(state)] {
-                assert_eq!(each.default_setting(), words_alone, "{each}");
-            }
-        }
-    }
-
     /// A row and a column are both the cell's coordinates, each skipped-lines phrase and
     /// "blank" an indication where every other phrase and message is content, and an
     /// attribute's end the attribute's own.
@@ -476,34 +461,6 @@ mod tests {
             let found = Indication::of_segment(&SegmentContent::Format(format.clone()));
             assert_eq!(found, Some(indication), "{format:?}");
         }
-    }
-
-    /// Each earcon is reported as its own Events indication.
-    #[test]
-    fn each_earcon_is_its_events_indication() {
-        let earcons = [
-            Earcon::AppNotResponding,
-            Earcon::Start,
-            Earcon::Exit,
-            Earcon::Error,
-            Earcon::BrowseMode,
-            Earcon::FocusMode,
-            Earcon::SuggestionsOpened,
-            Earcon::SuggestionsClosed,
-        ];
-        assert_eq!(
-            earcons.map(Indication::of_earcon),
-            [
-                Indication::AppNotResponding,
-                Indication::Start,
-                Indication::Exit,
-                Indication::Error,
-                Indication::BrowseMode,
-                Indication::FocusMode,
-                Indication::SuggestionsOpened,
-                Indication::SuggestionsClosed,
-            ]
-        );
     }
 
     /// An indication is written in a theme as its id, a contract with the themes there

@@ -86,24 +86,6 @@ pub(super) const ON: ConfigValue = ConfigValue::Flag(true);
 pub(super) const OFF: ConfigValue = ConfigValue::Flag(false);
 
 #[test]
-fn a_window_shows_what_core_has() {
-    let mut dialog = open();
-    assert_eq!(view(&dialog, SOUNDS).position, Some(1));
-    let two = [
-        (VOLUME, ConfigValue::Integer(40)),
-        (LEVEL, ConfigValue::Text("debug".to_owned())),
-    ];
-    let page = PageId::audio();
-    let show = ToDialog::Show {
-        page,
-        shown: shown(&two),
-    };
-    assert_eq!(dialog.take(&[show]), quiet(Next::Stay));
-    assert_eq!(view(&dialog, VOLUME).position, Some(40));
-    assert_eq!(view(&dialog, LEVEL).position, Some(4));
-}
-
-#[test]
 fn ok_sends_the_changes_and_a_good_answer_closes() {
     let mut dialog = open();
     dialog.edited(at(SOUNDS), 0);

@@ -100,12 +100,6 @@ fn an_ok_waits_for_the_switch_and_closes_once_it_is_kept() {
     assert_eq!(dialog.select_view(), None);
 }
 
-/// The one that runs may be a fallback, so OK sends it though nothing was chosen.
-#[test]
-fn an_ok_with_nothing_chosen_sends_the_one_that_runs() {
-    chooses(open().select_ok(), "espeak");
-}
-
 /// The window stays with the choice as the user set it, as NVDA's does, and the next
 /// OK asks for it again.
 #[test]

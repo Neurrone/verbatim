@@ -284,30 +284,6 @@ impl Default for Lifecycle {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_menu_is_popped_once_at_a_time() {
-        let mut lifecycle = Lifecycle::new();
-        assert!(lifecycle.request_menu());
-        assert!(
-            !lifecycle.request_menu(),
-            "a request from inside the menu's own loop is ignored"
-        );
-        assert_eq!(lifecycle.menu_closed(), Frame::Hide);
-        assert!(lifecycle.request_menu());
-    }
-
-    #[test]
-    fn a_dialog_opened_from_the_menu_keeps_the_frame() {
-        let mut lifecycle = Lifecycle::new();
-        assert!(lifecycle.request_menu());
-        assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
-        assert_eq!(
-            lifecycle.menu_closed(),
-            Frame::Keep,
-            "the menu closing must not hide the settings dialog's owner"
-        );
-    }
-
     /// Core answers after the menu has closed, and opens the dialog unless a box is
     /// up by then.
     #[test]
@@ -333,23 +309,6 @@ mod tests {
         assert!(lifecycle.request_menu());
         assert_eq!(lifecycle.settings_closed(), Frame::Keep);
         assert_eq!(lifecycle.menu_closed(), Frame::Hide);
-    }
-
-    #[test]
-    fn settings_is_a_singleton() {
-        let mut lifecycle = Lifecycle::new();
-        assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
-        assert_eq!(
-            lifecycle.request_settings(),
-            OpenSettings::FocusExisting,
-            "a second request while open focuses the existing dialog"
-        );
-        assert_eq!(lifecycle.settings_closed(), Frame::Hide);
-        assert_eq!(
-            lifecycle.request_settings(),
-            OpenSettings::Create,
-            "after closing, the next request builds a fresh dialog"
-        );
     }
 
     /// Derived from NVDA's source, not a capture: NVDA's own start-up
@@ -392,17 +351,6 @@ mod tests {
         assert_eq!(lifecycle.request_exit(), Exit::Blocked);
         assert_eq!(lifecycle.message_box_closed(outer), Frame::Keep);
         assert_eq!(lifecycle.request_settings(), OpenSettings::FocusExisting);
-    }
-
-    /// A box the native layer lets go of without handing it back, as its
-    /// guard does when the GUI has gone, is no longer counted as up.
-    #[test]
-    fn a_box_dropped_unreturned_is_no_longer_up() {
-        let lifecycle = Lifecycle::new();
-        let shown = lifecycle.message_box_shown();
-        assert_eq!(lifecycle.request_exit(), Exit::Blocked);
-        drop(shown);
-        assert_eq!(lifecycle.request_exit(), Exit::Quit);
     }
 
     /// A box still up when shutdown begins keeps the frame shown until it

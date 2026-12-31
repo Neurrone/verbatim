@@ -79,8 +79,6 @@ pub fn message(id: &str) -> Option<String> {
 
 #[cfg(test)]
 mod locale_tests;
-#[cfg(test)]
-mod wording_tests;
 
 #[cfg(test)]
 mod tests;

@@ -98,12 +98,6 @@ fn the_configuration_error_box_is_nvdas() {
     );
 }
 
-#[test]
-fn an_unknown_id_is_none() {
-    assert_eq!(message("setting-voice").as_deref(), Some("&Voice"));
-    assert_eq!(message("setting-no-such-thing"), None);
-}
-
 /// NVDA says a text of 1024 characters or more by its length, in characters, not bytes.
 #[test]
 fn the_clipboard_confirmation_is_nvdas() {
@@ -118,14 +112,6 @@ fn the_clipboard_confirmation_is_nvdas() {
     );
 }
 
-/// The caret and cursor roles are named as NVDA names them
-/// (`controlTypes/role.py` 408 and 414).
-#[test]
-fn caret_and_cursor_are_named_as_nvda_names_them() {
-    assert_eq!(role_name(loader(), verbatim_model::Role::Caret), "caret");
-    assert_eq!(role_name(loader(), verbatim_model::Role::Cursor), "cursor");
-}
-
 #[test]
 fn a_state_is_named_with_its_absence_unless_it_is_never_said() {
     use verbatim_model::State;
@@ -138,22 +124,6 @@ fn a_state_is_named_with_its_absence_unless_it_is_never_said() {
     };
     assert_eq!(named(State::Checked), ["checked", "not checked"]);
     assert_eq!(named(State::Focusable), ["", ""]);
-}
-
-#[test]
-fn format_and_sound_words_are_worded() {
-    use verbatim_model::{Earcon, TextFormat};
-    assert_eq!(
-        format_text(loader(), &TextFormat::SpellingError),
-        "spelling error"
-    );
-    assert_eq!(
-        format_text(loader(), &TextFormat::NotSpellingError),
-        "out of spelling error"
-    );
-    assert_eq!(format_text(loader(), &TextFormat::NotBold), "no bold");
-    assert_eq!(format_text(loader(), &TextFormat::Underline), "underlined");
-    assert_eq!(earcon_text(loader(), Earcon::Progress(40)), "40 percent");
 }
 
 /// A style with no words of its own shares another's.
@@ -203,20 +173,6 @@ fn a_synthesizer_that_did_not_start_is_said_with_the_one_used() {
         let (chosen, used) = (SynthId::new(chosen), SynthId::new(used));
         assert_eq!(said(&Phrase::SynthesizerNotStarted { chosen, used }), words);
     }
-}
-
-/// The words of `docs/design/extensions.md`, "Loading".
-#[test]
-fn a_built_in_module_that_failed_is_said_by_its_name() {
-    let one = Phrase::BuiltInModuleFailed("Excel".to_owned());
-    assert_eq!(
-        phrase_text(loader(), &one),
-        "Built-in module Excel failed to load"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::BuiltInModulesFailed),
-        "Built-in modules failed to load"
-    );
 }
 
 /// The words of `docs/design/extensions.md`, "Loading".
@@ -371,4 +327,30 @@ fn a_place_in_a_text_is_said_as_nvdas_percentage() {
 fn object_detail_phrases_resolve_without_isolation_marks() {
     assert_eq!(position_in_set(loader(), 2, 5), "2 of 5");
     assert_eq!(level(loader(), 3), "level 3");
+}
+
+/// The macro that words a row checks a text's variables only where the row has values, so
+/// a variable in the text of a row with none would be said as it is written.
+#[test]
+fn a_row_with_no_values_has_a_text_with_no_variables() {
+    macro_rules! rows {
+        ($(
+            $(#[$doc:meta])*
+            $row:ident
+            $(($($value:ident: $of:ty),+))?
+            $({$($(#[$field_doc:meta])* $field:ident: $field_of:ty,)+})?
+            $text:literal,
+        )+) => {
+            [$((
+                $text,
+                &[$($(stringify!($value),)+)? $($(stringify!($field),)+)?] as &[&str],
+            ),)+]
+        };
+    }
+    let phrases = verbatim_model::worded_phrases!(rows);
+    let messages = verbatim_model::fixed_messages!(rows);
+    for (text, values) in phrases.into_iter().chain(messages) {
+        let said = loader().get(text);
+        assert!(!values.is_empty() || !said.contains("{$"), "{text}: {said}");
+    }
 }

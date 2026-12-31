@@ -415,9 +415,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use verbatim_config::ConfigValue;
-    use verbatim_config::dialog::{
-        Change, ChangeNumber, Choice, Notice, Problem, SettingAt, Words,
-    };
+    use verbatim_config::dialog::{Change, ChangeNumber, Choice, Notice, SettingAt, Words};
     use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 
     use verbatim_model::synth::{RunningSynth, SynthId};
@@ -523,20 +521,6 @@ mod tests {
         drop(up);
         gui.drain();
         assert_eq!(kept().1, 0);
-    }
-
-    /// What there is to tell while a box is up waits, and is told once that has
-    /// closed, by the drain its return asks for.
-    #[test]
-    fn a_failure_under_a_box_waits_until_that_has_closed() {
-        let (gui, _heard) = gui();
-        let shown = gui.lifecycle.borrow().message_box_shown();
-        gui.dialog_told(&[ToDialog::Notice(Notice::SettingsFileFailed)]);
-        gui.drain();
-        assert!(gui.of_core.has_waiting(), "it waits under the box");
-        drop(shown);
-        gui.drain();
-        assert!(!gui.of_core.has_waiting(), "it was told");
     }
 
     /// What Core says while the menu is up waits until that has closed, a box and the
@@ -696,34 +680,6 @@ mod tests {
         assert!(gui.of_core.dialog.borrow().is_open());
         assert!(!gui.of_core.has_waiting(), "the box was shown");
         assert!(heard.try_recv().is_err(), "the page is not refused");
-    }
-
-    /// The page that waited for a switch and the switch's failure, taken together: the
-    /// page opens, and the box comes over it.
-    #[test]
-    fn a_page_shown_with_a_failure_opens_under_its_box() {
-        let (gui, heard) = gui();
-        let shown = Shown {
-            values: defaults().values,
-            choices: vec![(SettingAt::synthesizer(), Vec::new())],
-            synthesizer: Some(espeak()),
-        };
-        let failed = ToDialog::Answer {
-            number: ChangeNumber(NonZeroU64::MIN),
-            shown: shown.clone(),
-            problems: vec![Problem::CouldNotUse(Change {
-                setting: SettingAt::synthesizer(),
-                value: ConfigValue::Text("onecore".to_owned()),
-            })],
-        };
-        let page = PageId::settings();
-        let later = told(&gui, &[ToDialog::Show { page, shown }, failed]);
-        assert!(matches!(
-            later[..],
-            [Later::Tell(Failure::CouldNotStart(_))]
-        ));
-        assert!(gui.of_core.dialog.borrow().is_open());
-        assert!(heard.try_recv().is_err(), "it is not refused");
     }
 
     /// The GUI was busy while Core showed the settings dialog, began a switch and

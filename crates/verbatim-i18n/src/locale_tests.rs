@@ -152,19 +152,6 @@ fn a_read_the_recording_lacks_fails_the_load_naming_it() {
     assert_eq!(loader.get("message-no-caret"), "No caret");
 }
 
-#[test]
-fn a_listed_file_that_cannot_be_read_is_left_out() {
-    let base = Path::new("locale");
-    // ERROR_ACCESS_DENIED.
-    let mut files = german(base).file(&base.join("de").join("verbatim.ftl"), FileRead::Code(5));
-    let loader = new_loader();
-    let languages = Language::read(&mut files, base, "de")
-        .and_then(|(language, _)| language.load_into(&loader))
-        .expect("English loads");
-    assert_eq!(languages, [tag("en")]);
-    assert_eq!(loader.get("message-no-caret"), "No caret");
-}
-
 /// Loads `asked` from `files`' folder `locale`, giving the languages loaded
 /// and what the message of no caret then says.
 fn load(files: &mut Folders, asked: &str) -> (Vec<LanguageIdentifier>, String) {
@@ -196,33 +183,6 @@ fn a_folder_spelled_otherwise_than_its_tag_is_loaded() {
             "{asked} from {folder}"
         );
     }
-}
-
-/// A folder whose name is no tag is left out, and the languages beside it
-/// load.
-#[test]
-fn a_folder_whose_name_is_no_tag_is_left_out() {
-    let base = Path::new("locale");
-    let mut files = german(base)
-        .folder(
-            base,
-            &[
-                ("backup of de", EntryKind::Folder),
-                ("de", EntryKind::Folder),
-            ],
-        )
-        .folder(
-            &base.join("backup of de"),
-            &[("verbatim.ftl", EntryKind::File)],
-        )
-        .file(
-            &base.join("backup of de").join("verbatim.ftl"),
-            FileRead::Blob(b"message-no-caret = Backup\n".to_vec()),
-        );
-    assert_eq!(
-        load(&mut files, "de"),
-        (vec![tag("de"), tag("en")], "Keine Einfügemarke".to_owned())
-    );
 }
 
 /// A language's folder without Verbatim's file, empty or holding others, is

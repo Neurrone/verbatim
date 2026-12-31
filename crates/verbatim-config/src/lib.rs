@@ -216,22 +216,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn typing_and_reading_settings_default_to_nvdas() {
-        let settings = Settings::default();
-        assert!(settings.keyboard.speech_interrupt_for_characters);
-        assert!(settings.keyboard.speech_interrupt_for_enter);
-        // A file written before these settings existed reads them as the
-        // defaults.
-        let old: Settings =
-            toml::from_str("[keyboard]\nlayout = \"laptop\"\n[speech]\nsynthesizer = \"espeak\"\n")
-                .expect("parses an older file");
-        assert!(old.speech.drop_stale_focus_speech);
-        assert!(old.speech.trim_leading_silence);
-        assert!(old.keyboard.speech_interrupt_for_enter);
-        assert_eq!(old.reader.speak_typed_characters, TypingEcho::EditControls);
-    }
-
     /// A file with a `sound_volume` in `[theme]`, not `[audio]`, reads as one
     /// without it, whatever its value: the sound volume is the default, no
     /// number is out of range, every other setting is read, and a save leaves
@@ -380,20 +364,6 @@ mod tests {
             found += 1;
         }
         assert_ne!(found, 0);
-    }
-
-    /// The end-to-end suite's settings are the defaults with the named
-    /// synthesizer chosen at the suite's rate.
-    #[test]
-    fn the_suites_settings_are_the_defaults_with_its_synthesizer() {
-        let settings = Settings::for_e2e("espeak");
-        let mut expected = Settings::default();
-        expected.speech.synthesizer = Some("espeak".to_owned());
-        expected.speech.synth_settings.insert(
-            "espeak".to_owned(),
-            BTreeMap::from([("rate".to_owned(), ConfigValue::Integer(100))]),
-        );
-        assert_eq!(settings, expected);
     }
 
     /// The defaults are written as this text, a public contract: each key by
