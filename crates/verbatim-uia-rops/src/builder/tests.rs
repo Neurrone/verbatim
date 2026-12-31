@@ -206,3 +206,10 @@ fn break_outside_a_loop_is_a_mistake() {
     let mut b = Builder::new();
     b.break_loop();
 }
+
+#[test]
+#[should_panic(expected = "continue_loop outside a loop")]
+fn continue_outside_a_loop_is_a_mistake() {
+    let mut b = Builder::new();
+    b.continue_loop();
+}

@@ -226,6 +226,10 @@ match.states: "ticked" is not one of the names for `states`; did you mean "linke
 both | kind = ["focus", "focused"] | event = "refuse"
 match.kind: "focused" is not one of the names for `kind`; did you mean "focus"?
 
+# the beginning of several kinds, of which the first is meant
+both | kind = "select" | event = "refuse"
+match.kind: "select" is not one of the names for `kind`; did you mean "selection"?
+
 # a caret event
 both | kind = ["focus", "caret-move"] | event = "refuse"
 match.kind: "caret-move" is not one of the names for `kind`; caret, terminal and console events are not offered
