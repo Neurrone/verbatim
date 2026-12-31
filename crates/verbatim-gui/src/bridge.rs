@@ -428,7 +428,8 @@ pub(crate) mod ffi {
         );
 
         /// Runs `act`, which may move the focus for the reason `why`, to or from the
-        /// category or the control at `place` among those the reason names, as a recorded call: a handler's own.
+        /// category or the control at `place` among those the reason names, as a
+        /// recorded call: a handler's own.
         fn move_focus(self: &GuiCore, why: FocusMove, place: usize, act: &FocusAct);
 
         /// What a key does in the settings dialog.

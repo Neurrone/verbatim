@@ -237,9 +237,9 @@ fn the_mixers_end_ends_each_sound() {
     }
 }
 
-/// The recording says when a sound began, once, and by what each ended, and its sound file has what was heard of
-/// it by the time its end is told: not what was queued as it was cut, which
-/// its end's line holds. One whose device opened again ended by that.
+/// The recording says when a sound began, once, and by what each ended, and its sound
+/// file has what was heard of it by the time its end is told: not what was queued as it
+/// was cut, which its end's line holds. One that never began has an end's line alone.
 #[test]
 fn a_sound_is_recorded_as_it_was_heard() {
     let folder = verbatim_test_temp::TempFolder::new("audio-mixer-lone");

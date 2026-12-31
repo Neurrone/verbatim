@@ -1,8 +1,6 @@
-//! The audio thread's records for a run's recording:
-//! each pass that wrote frames
-//! or found an underrun, what the device was asked beside its queue, and what became of
-//! each stream. The audio thread
-//! may neither wait, nor allocate, nor take a lock, and its outbound ring is
+//! The audio thread's records for a run's recording: each pass that wrote frames or found
+//! an underrun, what the device was asked beside its queue, and what became of each
+//! stream. The audio thread may neither wait, nor allocate, nor take a lock, and its outbound ring is
 //! not to be shared, so with recording on it pushes these into a ring of
 //! their own, which the delivery thread drains each time it wakes for its
 //! reports, and writes. The audio thread does not wake it for a record, so one
