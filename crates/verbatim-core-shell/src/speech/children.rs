@@ -16,7 +16,9 @@ use std::sync::Arc;
 use serde::Serialize;
 use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 use verbatim_core_shell_logic::speech::{self, HostEnded, HostStarted};
-use verbatim_live::core_shell::door::hosts::{ChildEnds, ChildSpec, Contained, ExitRead, launch};
+use verbatim_live::core_shell::door::hosts::{
+    ChildEnds, ChildSpec, Contained, ExitRead, launch_host,
+};
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
@@ -29,7 +31,6 @@ use verbatim_recording::recorder::{
     Carrier, Hands as _, Observed, Recorder, SpeechLines as _, carrier,
 };
 use verbatim_speech::reducer::{HostNumber, ToHosts, ToSpeech};
-use verbatim_windows_calls::api::OutsideCall;
 
 use super::links::HostEnds;
 use super::reducing::{ForSpeech, post};
@@ -85,7 +86,7 @@ pub struct HostChildren {
     speech: Poster<ForSpeech>,
     lines: Carrier<carrier::Speech>,
     by: Carrier<carrier::Inbox>,
-    outside: Carrier<carrier::Outside>,
+    recorder: &'static Recorder,
     held: BTreeMap<HostNumber, Held>,
 }
 
@@ -131,7 +132,7 @@ impl HostChildren {
             speech,
             lines: Carrier::of(recorder),
             by: Carrier::of(recorder),
-            outside: Carrier::of(recorder),
+            recorder,
             held: BTreeMap::new(),
         }
     }
@@ -156,9 +157,9 @@ impl HostChildren {
             by: self.by,
             unanswered: Some("its launch ended with no answer".to_owned()),
         };
-        let (exe, inbox, outside) = (self.exe.clone(), Arc::clone(&self.inbox), self.outside);
+        let (exe, inbox, recorder) = (self.exe.clone(), Arc::clone(&self.inbox), self.recorder);
         let name = format!("verbatim-launch-host-{}", host.0);
-        crate::short_lived::start(&name, move || match start(&exe, synthesizer, outside) {
+        crate::short_lived::start(&name, move || match start(&exe, synthesizer, recorder) {
             Ok(launched) => {
                 reply.answered();
                 inbox(HostItem(About::Launched(host, launched)));
@@ -223,8 +224,7 @@ impl HostChildren {
         };
         log::warning!(Category::Processes, ?host, why, "ending a synthesizer host");
         held.ended = Some(why);
-        let ended = (self.outside).attempt(OutsideCall::EndChild, || held.contained.terminate());
-        if let Err(error) = ended {
+        if let Err(error) = held.contained.terminate() {
             log::defect!(Category::Processes, ?host, %error, "a host could not be ended");
             if let Some(pid) = Pid::known(held.contained.pid) {
                 let _ = self.by.send(NotEnded {
@@ -319,13 +319,10 @@ impl Drop for Reply {
 fn start(
     exe: &Path,
     synthesizer: SynthId,
-    outside: Carrier<carrier::Outside>,
+    recorder: &'static Recorder,
 ) -> io::Result<LaunchedHost> {
-    let made = outside.attempt(OutsideCall::MakeEnds, || {
-        let commands = pipe(Flow::Outbound, 0, End::Overlapped)?;
-        Ok::<_, io::Error>((commands, pipe(Flow::Inbound, PIPE_BUFFER, End::Overlapped)?))
-    });
-    let ((commands, commands_end), (messages, messages_end)) = made?;
+    let (commands, commands_end) = pipe(Flow::Outbound, 0, End::Overlapped)?;
+    let (messages, messages_end) = pipe(Flow::Inbound, PIPE_BUFFER, End::Overlapped)?;
     let arguments = |pipe_in: usize, pipe_out: usize| {
         OsString::from(format!(
             "--pipe-in {pipe_in} --pipe-out {pipe_out} --synth {synthesizer}"
@@ -341,7 +338,7 @@ fn start(
         commands: commands_end,
         messages: messages_end,
     };
-    let contained = outside.attempt(OutsideCall::LaunchChild, || launch(&spec, ends))?;
+    let contained = launch_host(&spec, ends, recorder)?;
     Ok(LaunchedHost {
         contained,
         ends: HostEnds::new(commands, messages),
@@ -356,7 +353,7 @@ mod tests {
     use super::*;
 
     /// A host Windows will not end is told with its number and Windows' code, and one
-    /// it ends is not. A pipe stands for its job, which Windows refuses as no job.
+    /// it ends is not: the launch and the end of each are lines. A pipe stands for its job, which Windows refuses as no job.
     #[test]
     fn a_host_windows_will_not_end_is_told() {
         let core = verbatim_recording::ids::LogId::Core {
@@ -381,7 +378,7 @@ mod tests {
                 commands: theirs_in,
                 messages: theirs_out,
             };
-            let mut contained = launch(&spec, ends).unwrap();
+            let mut contained = launch_host(&spec, ends, memory.recorder).unwrap();
             pids.push(contained.pid);
             if refuses {
                 // Its own job closes here, which ends it.
@@ -401,6 +398,13 @@ mod tests {
             pids[1]
         );
         let mut written = memory.written().unwrap();
+        let named = |line: &str| line.split('"').nth(1).map(str::to_owned);
+        let calls: Vec<_> = (written.iter())
+            .filter(|(kind, _)| *kind == "typed")
+            .map(|(_, line)| named(line).unwrap())
+            .collect();
+        let each = ["outside children launch_host", "outside children end"];
+        assert_eq!(calls, [each, each].concat());
         written.retain(|(kind, _)| *kind == "send");
         assert_eq!(written, [("send", told)]);
     }

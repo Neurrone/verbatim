@@ -5,6 +5,10 @@
 use std::io;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::passed::ControlPipeApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
+
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -138,6 +142,47 @@ pub(super) fn build_owner_only_security_descriptor() -> io::Result<SecurityDescr
     }
     .map_err(io::Error::other)?;
     Ok(SecurityDescriptor(descriptor))
+}
+
+/// The first instance of the pipe `name` ([`pipe_handle`]), its making written by
+/// `recorder`.
+///
+/// # Errors
+///
+/// Another process holds the name, or the pipe could not be made.
+pub(super) fn first_instance(
+    name: &str,
+    security: &SecurityDescriptor,
+    recorder: &'static Recorder,
+) -> io::Result<OwnedHandle> {
+    let first = Recorded::new(Raw(security), recorder).create(name.to_owned())?;
+    Ok(first.0)
+}
+
+/// The live call, which makes the pipe with a security descriptor.
+struct Raw<'a>(&'a SecurityDescriptor);
+
+impl Misses for Raw<'_> {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for Raw<'_> {}
+
+/// The pipe's first instance, which its name alone tells from another.
+struct First(OwnedHandle);
+
+impl Told for First {
+    fn told(&self) -> serde_json::Value {
+        ().told()
+    }
+}
+
+impl ControlPipeApi for Raw<'_> {
+    type Pipe = First;
+
+    fn create(&mut self, name: String) -> io::Result<First> {
+        pipe_handle(&name, self.0, true).map(First)
+    }
 }
 
 /// One overlapped, duplex, byte-mode instance of the pipe `pipe_name`,

@@ -131,3 +131,54 @@ api! {
         fn end(client: Self::Client) -> ();
     }
 }
+
+api! {
+    /// Verbatim's children: the readers and the synthesizers' hosts.
+    pub trait ChildrenApi, passed children, live {
+        /// What a reader is launched with, the pipes it inherits among it.
+        ReaderLaunch,
+        /// What a synthesizer's host is launched with.
+        HostLaunch,
+        /// A reader that runs.
+        Reader,
+        /// A synthesizer's host that runs.
+        Host,
+        /// The job that a child runs in.
+        Job,
+    } {
+        /// Starts a reader's process in a job of its own.
+        ///
+        /// # Errors
+        ///
+        /// The job or the process that Windows would not make.
+        fn launch_reader(launch: Self::ReaderLaunch) -> Result<Self::Reader, io::Error>;
+        /// Starts a host's process in a job that ends it with Core.
+        ///
+        /// # Errors
+        ///
+        /// As [`ChildrenApi::launch_reader`].
+        fn launch_host(launch: Self::HostLaunch) -> Result<Self::Host, io::Error>;
+        /// Ends every process of a job with a code, without waiting for them to end.
+        ///
+        /// # Errors
+        ///
+        /// Windows' refusal.
+        fn end(job: Self::Job, code: u32) -> Result<(), io::Error>;
+    }
+}
+
+api! {
+    /// The named pipe that Verbatim's clients open.
+    pub trait ControlPipeApi, passed control_pipe, live {
+        /// The pipe's first instance.
+        Pipe,
+    } {
+        /// Makes the first instance of the pipe of a name, which another process may
+        /// hold.
+        ///
+        /// # Errors
+        ///
+        /// The pipe is held, or could not be made.
+        fn create(name: String) -> Result<Self::Pipe, io::Error>;
+    }
+}

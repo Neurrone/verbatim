@@ -4,7 +4,7 @@
 //! A child is created inside a job object
 //! (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so it is contained from its first
 //! instruction. A synthesizer host's dies with Core's job handle, whatever
-//! ends Core; a reader's ([`launch_kept`]) does not kill on close, so that
+//! ends Core; a reader's ([`launch_reader`]) does not kill on close, so that
 //! the reader shuts down cleanly after Core's death, and the guardian's job
 //! ends what is left. In a build instrumented for coverage every child ends
 //! instead when its pipes close, so it writes its profile.
@@ -104,18 +104,20 @@ use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::Path;
 
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+#[cfg(coverage)]
 use windows::Win32::System::JobObjects::TerminateJobObject;
 use windows::Win32::System::Threading::WaitForSingleObject;
 
 use log::ProcessName;
 use run::Exit;
+use verbatim_recording::recorder::Recorder;
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::MayBlock;
 
 pub use inherited::{InheritedLink, InheritedPipes, inherited_pipe_handles, take_inherited_pipes};
 pub use launch::{
-    ChildEnds, EndRefused, Kept, KillOnClose, ReaderGiven, ReaderJob, command_line, launch_kept,
-    launch_with_ends,
+    ChildEnds, EndRefused, Kept, KillOnClose, ReaderGiven, ReaderJob, command_line, launch_host,
+    launch_kept, launch_reader, launch_with_ends,
 };
 pub use launch_logs::{launch_log_dir, make_launch_logs, write_errors_to};
 
@@ -172,6 +174,8 @@ pub struct Contained {
     pub process: QueryHandle,
     /// The process's own id, for logs.
     pub pid: u32,
+    /// What its launch was written by, and its end is.
+    recorder: &'static Recorder,
     /// Whether dropping this value terminates the job, in a build
     /// instrumented for coverage: cleared by
     /// [`Contained::end_when_pipes_close`].
@@ -258,9 +262,7 @@ impl Contained {
     ///
     /// Returns the error if the job cannot be terminated.
     pub fn kill(&self, _: &MayBlock) -> io::Result<()> {
-        // SAFETY: the job handle this value owns, open for its life.
-        unsafe { TerminateJobObject(HANDLE(self.job.as_raw_handle()), KILLED_EXIT_CODE) }
-            .map_err(io::Error::other)?;
+        self.terminate()?;
         // SAFETY: as in `wait_for_exit`; the process ends promptly once
         // its job is terminated.
         let _ = unsafe { WaitForSingleObject(HANDLE(self.process.as_raw_handle()), u32::MAX) };
@@ -274,7 +276,7 @@ impl Contained {
     ///
     /// Returns the error if the job cannot be terminated.
     pub fn terminate(&self) -> io::Result<()> {
-        launch::end_job(&self.job, KILLED_EXIT_CODE)
+        launch::end_job((&self.job, self.pid), KILLED_EXIT_CODE, self.recorder)
     }
 
     /// Lets the child go as its pipes close, for a child that exits by

@@ -41,9 +41,6 @@ outside! {
     EndClient = "end_client";
     /// The thread leaves its apartment.
     LeaveApartment = "leave_apartment";
-    /// Core's port, the thread that reads its children's pipes and the control
-    /// plane are started.
-    StartPorts = "start_ports";
     /// The mixer, its threads and speech's thread are started.
     StartSpeech = "start_speech";
     /// The keyboard hook's thread is started, and has installed its hook.
@@ -51,13 +48,6 @@ outside! {
     /// The keyboard hook's thread is told to end by a posted message, and has
     /// ended.
     StopHook = "stop_hook";
-    /// What a child is handed is made: its pipes, and a reader's ring and crash
-    /// link. The thread's name says which child it is.
-    MakeEnds = "make_ends";
-    /// A child's process is started, on the same thread.
-    LaunchChild = "launch_child";
-    /// A child's process is ended, or a hung one's snapshot begun.
-    EndChild = "end_child";
     /// An event's sound is converted to the mixer's format, the first time it is
     /// played, and handed to the thread that plays it.
     StartSound = "start_sound";

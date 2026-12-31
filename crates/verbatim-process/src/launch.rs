@@ -15,9 +15,12 @@ use verbatim_model::{Pid, ReaderGeneration};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_recording::extra::DumpedProcess;
 use verbatim_recording::ids::ReaderRole;
+use verbatim_recording::recorder::Recorder;
 use verbatim_win32::integrity::ProcessLabel;
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::section::Section;
+use verbatim_windows_calls::api::passed::ChildrenApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
@@ -36,10 +39,10 @@ use crate::inherited::{set_inheritable, to_io};
 use crate::launch_logs::child_log_handle;
 use crate::log::ProcessName;
 use crate::overlapped::win32_error;
-use crate::{ChildSpec, Contained, arguments, usize_from};
+use crate::{ChildSpec, Contained, arguments, raw, usize_from};
 
 /// The child's ends of two pipes the caller made, for
-/// [`launch_with_ends`]: typically the other ends of
+/// [`launch_host`] and [`launch_reader`]: typically the other ends of
 /// [`overlapped::pipe`](crate::overlapped::pipe)s, whose Verbatim ends the caller keeps.
 pub struct ChildEnds {
     /// The end the child reads commands from.
@@ -48,29 +51,134 @@ pub struct ChildEnds {
     pub messages: OwnedHandle,
 }
 
+/// What a child is launched with, by its process: what it runs, the pipes it
+/// inherits and, for a reader, `given`.
+struct Launch<'a, Given> {
+    spec: &'a ChildSpec<'a>,
+    ends: ChildEnds,
+    given: Given,
+}
+
+/// Its command line, as the child is given it.
+impl<Given> Told for Launch<'_, Given> {
+    fn told(&self) -> serde_json::Value {
+        let at = |end: &OwnedHandle| end.as_raw_handle().expose_provenance();
+        let arguments = (self.spec.arguments)(at(&self.ends.commands), at(&self.ends.messages));
+        let line = command_line(self.spec.exe, &arguments);
+        line.to_string_lossy().into_owned().told()
+    }
+}
+
+impl Told for Kept {
+    fn told(&self) -> serde_json::Value {
+        serde_json::json!({ "pid": self.pid.get() })
+    }
+}
+
+impl Told for Contained {
+    fn told(&self) -> serde_json::Value {
+        serde_json::json!({ "pid": self.pid })
+    }
+}
+
+/// A child's job, named by the process launched in it.
+struct Job<'a> {
+    job: &'a OwnedHandle,
+    pid: u32,
+}
+
+impl Told for Job<'_> {
+    fn told(&self) -> serde_json::Value {
+        serde_json::json!({ "pid": self.pid })
+    }
+}
+
+/// The calls on Verbatim's children, each written by `recorder`, which a child that is
+/// launched by them keeps for its end.
+const fn calls<'a>(recorder: &'static Recorder) -> Recorded<Raw<'a>> {
+    let raw = Raw {
+        recorder,
+        given: std::marker::PhantomData,
+    };
+    Recorded::new(raw, recorder)
+}
+
+/// The live calls, whose arguments are borrowed for `'a`.
+struct Raw<'a> {
+    recorder: &'static Recorder,
+    given: std::marker::PhantomData<&'a ()>,
+}
+
+impl Misses for Raw<'_> {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for Raw<'_> {}
+
+impl<'a> ChildrenApi for Raw<'a> {
+    type ReaderLaunch = Launch<'a, ReaderGiven>;
+    type HostLaunch = Launch<'a, ()>;
+    type Reader = Kept;
+    type Host = Contained;
+    type Job = Job<'a>;
+
+    fn launch_reader(&mut self, launch: Launch<'a, ReaderGiven>) -> io::Result<Kept> {
+        kept(launch, self.recorder)
+    }
+
+    fn launch_host(&mut self, launch: Launch<'a, ()>) -> io::Result<Contained> {
+        let (job, process, pid) =
+            launch_in_job(launch.spec, launch.ends, &[], JobEnd::KillOnClose)?;
+        Ok(Contained {
+            job,
+            process,
+            pid,
+            recorder: self.recorder,
+            #[cfg(coverage)]
+            kill_on_drop: true,
+        })
+    }
+
+    fn end(&mut self, Job { job, .. }: Job<'a>, code: u32) -> io::Result<()> {
+        // SAFETY: the job's handle, borrowed and so open for the call.
+        unsafe { TerminateJobObject(raw(job), code) }.map_err(win32_error)
+    }
+}
+
+/// The recorder of a child whose calls write no line.
+static UNRECORDED: Recorder = Recorder::Off;
+
+/// Launches a synthesizer's host, or a test's child, as [`launch_host`] does, with no
+/// line written of it or of its end.
+///
+/// # Errors
+///
+/// As [`launch_host`].
+pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Contained> {
+    launch_host(spec, ends, &UNRECORDED)
+}
+
 /// Launches a contained child as `spec` describes, over pipes the caller
 /// made: the child inherits `ends`, and the caller keeps its own ends of
 /// those pipes, overlapped or synchronous as it made them. The ends are
 /// closed here once the child has inherited them, whether or not the spawn
 /// succeeded, so the child's exit is seen as the end of the stream on the
-/// caller's end.
+/// caller's end. The launch and the child's end are written by `recorder`.
 ///
 /// # Errors
 ///
 /// Returns the error of whichever step failed: creating the job or
 /// spawning the process.
-pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Contained> {
-    let (job, process, pid) = launch_in_job(spec, ends, &[], JobEnd::KillOnClose)?;
-    Ok(Contained {
-        job,
-        process,
-        pid,
-        #[cfg(coverage)]
-        kill_on_drop: true,
-    })
+pub fn launch_host(
+    spec: &ChildSpec<'_>,
+    ends: ChildEnds,
+    recorder: &'static Recorder,
+) -> io::Result<Contained> {
+    let given = ();
+    calls(recorder).launch_host(Launch { spec, ends, given })
 }
 
-/// A child launched by [`launch_kept`]: its job, which does not kill on
+/// A child launched by [`launch_reader`]: its job, which does not kill on
 /// close, its process, and the section of its trace. Dropping it lets the
 /// child run; its owner ends it with [`Kept::end`].
 #[derive(Debug)]
@@ -118,6 +226,8 @@ pub struct ReaderJob {
     job: OwnedHandle,
     pid: Pid,
     refused: EndRefused,
+    /// What its launch was written by, and each end is.
+    recorder: &'static Recorder,
 }
 
 impl std::fmt::Debug for ReaderJob {
@@ -128,10 +238,25 @@ impl std::fmt::Debug for ReaderJob {
 
 impl ReaderJob {
     /// The job `job` of the reader whose process is `pid`, a refusal to end it told
-    /// to `refused`.
+    /// to `refused`, with no line written of its ends.
     #[must_use]
     pub const fn new(job: OwnedHandle, pid: Pid, refused: EndRefused) -> Self {
-        Self { job, pid, refused }
+        Self::recorded(job, pid, refused, &UNRECORDED)
+    }
+
+    /// As [`ReaderJob::new`], each end written by `recorder`.
+    const fn recorded(
+        job: OwnedHandle,
+        pid: Pid,
+        refused: EndRefused,
+        recorder: &'static Recorder,
+    ) -> Self {
+        Self {
+            job,
+            pid,
+            refused,
+            recorder,
+        }
     }
 
     /// The same job, by a second handle.
@@ -141,7 +266,8 @@ impl ReaderJob {
     /// The error of a handle that could not be made.
     pub fn try_clone(&self) -> io::Result<Self> {
         let refused = Arc::clone(&self.refused);
-        Ok(Self::new(self.job.try_clone()?, self.pid, refused))
+        let job = self.job.try_clone()?;
+        Ok(Self::recorded(job, self.pid, refused, self.recorder))
     }
 
     /// Ends every process in it with `code`, without waiting for them to end.
@@ -150,7 +276,8 @@ impl ReaderJob {
     ///
     /// Windows' refusal, which is told too.
     pub(crate) fn end(&self, code: u32) -> io::Result<()> {
-        end_job(&self.job, code).inspect_err(|error| (self.refused)(self.pid, error))
+        let ended = end_job((&self.job, self.pid.get()), code, self.recorder);
+        ended.inspect_err(|error| (self.refused)(self.pid, error))
     }
 }
 
@@ -187,13 +314,27 @@ impl Kept {
     }
 }
 
-/// Ends every process in `job` with `code`, without waiting for them to end.
-pub(crate) fn end_job(job: &OwnedHandle, code: u32) -> io::Result<()> {
-    // SAFETY: the job's handle, borrowed and so open for the call.
-    unsafe { TerminateJobObject(HANDLE(job.as_raw_handle()), code) }.map_err(win32_error)
+/// Ends every process in `job`, which the process `pid` was launched in, with `code`,
+/// without waiting for them to end: a line of `recorder`.
+pub(crate) fn end_job(
+    (job, pid): (&OwnedHandle, u32),
+    code: u32,
+    recorder: &'static Recorder,
+) -> io::Result<()> {
+    calls(recorder).end(Job { job, pid }, code)
 }
 
-/// Launches a child as [`launch_with_ends`] does, but in a job that does
+/// Launches a test's reader as [`launch_reader`] does, with no line written of it or
+/// of its end.
+///
+/// # Errors
+///
+/// As [`launch_reader`].
+pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds, given: ReaderGiven) -> io::Result<Kept> {
+    launch_reader(spec, ends, given, &UNRECORDED)
+}
+
+/// Launches a child as [`launch_host`] does, but in a job that does
 /// not kill on close, so that the child outlives the handles its launcher
 /// holds: Core's shell ends a child by closing its pipe, or by
 /// [`Kept::end`]. The child inherits what `given` holds too: its trace's
@@ -206,7 +347,18 @@ pub(crate) fn end_job(job: &OwnedHandle, code: u32) -> io::Result<()> {
 ///
 /// Returns the error of whichever step failed: creating the job or
 /// spawning the process; or says that Windows gave the process no id.
-pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds, given: ReaderGiven) -> io::Result<Kept> {
+pub fn launch_reader(
+    spec: &ChildSpec<'_>,
+    ends: ChildEnds,
+    given: ReaderGiven,
+    recorder: &'static Recorder,
+) -> io::Result<Kept> {
+    calls(recorder).launch_reader(Launch { spec, ends, given })
+}
+
+/// The launch of a reader, whose ends are written by `recorder`.
+fn kept(launch: Launch<'_, ReaderGiven>, recorder: &'static Recorder) -> io::Result<Kept> {
+    let Launch { spec, ends, given } = launch;
     let ReaderGiven {
         role,
         generation,
@@ -223,7 +375,7 @@ pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds, given: ReaderGiven) ->
     let (job, process, pid) = launch_in_job(spec, ends, &inherited, JobEnd::Kept)?;
     let pid = Pid::known(pid)
         .ok_or_else(|| io::Error::other("Windows gave the launched process no id"))?;
-    let job = ReaderJob::new(job, pid, refused);
+    let job = ReaderJob::recorded(job, pid, refused, recorder);
     let watch = crash.and_then(|link| {
         process
             .try_clone()

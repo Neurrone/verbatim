@@ -39,7 +39,7 @@ use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 use verbatim_core_shell_logic::inbox;
 use verbatim_log::Category;
-use verbatim_windows_calls::api::{LiveTurns, OutsideCall, Stamped, Turn, Untaken};
+use verbatim_windows_calls::api::{LiveTurns, Stamped, Turn, Untaken};
 
 use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
@@ -78,7 +78,7 @@ pub(crate) use start::test_pipe;
 pub use start::{RunStart, ShellStart, Unstarted};
 use to_core::{Aside, Writer, WritingEnd};
 pub use to_core::{CoreInbox, Exit, Inboxes, Item, Live, OutsideInbox, ToCore, Woken};
-use verbatim_recording::recorder::{Carrier, Recorder, carrier};
+use verbatim_recording::recorder::Recorder;
 use waiting::{Came, Waiting};
 
 /// The priority of the threads that move messages: Core's thread and the
@@ -321,16 +321,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             saver,
             recorder,
         } = start;
-        let outside = Carrier::<carrier::Outside>::of(recorder);
-        let started = outside.attempt(OutsideCall::StartPorts, || {
-            let port = RootPort::<ToCore>::new()?;
-            let inbox = CoreInbox::new(port.inbox(), recorder);
-            let io = start_io(inbox.outside())?;
-            let plane = ControlPlane::start_on(&pipe, keyboard, forward_to(inbox.outside()))
-                .map_err(Unstarted::ControlPipe)?;
-            Ok::<_, Unstarted>((port, inbox, io, plane))
-        });
-        let (mut port, inbox, io, plane) = started?;
+        let mut port = RootPort::<ToCore>::new()?;
+        let inbox = CoreInbox::new(port.inbox(), recorder);
+        let io = start_io(inbox.outside())?;
+        let requests = forward_to(inbox.outside());
+        let plane = ControlPlane::start(&pipe, keyboard, requests, recorder)
+            .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
         let guardian = recording::Guardian::on(watched.requests.take(), &mut port)?;
         let devices = attach(Inboxes {

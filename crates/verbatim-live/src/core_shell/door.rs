@@ -54,15 +54,15 @@ pub mod launch {
     pub use verbatim_process::recording::start::{Build, Own, Starting};
     pub use verbatim_process::recording::trace::{self, DUMPS, InheritedSection, SectionValue};
     pub use verbatim_process::transport::EVENT_PIPE_BUFFER;
-    pub use verbatim_process::{ChildEnds, ChildSpec, EndRefused, Kept, ReaderGiven, launch_kept};
+    pub use verbatim_process::{
+        ChildEnds, ChildSpec, EndRefused, Kept, ReaderGiven, launch_reader,
+    };
 }
 
 /// A synthesizer host's launch, its process and its pipes' frames.
 pub mod hosts {
     pub use verbatim_process::transport::{Took, put_frame};
-    pub use verbatim_process::{
-        ChildEnds, ChildSpec, Contained, ExitRead, launch_with_ends as launch,
-    };
+    pub use verbatim_process::{ChildEnds, ChildSpec, Contained, ExitRead, launch_host};
 }
 
 /// Core's shell's dumps (`books/dev/src/explanation/design/dumps.md`, "Dumps"):

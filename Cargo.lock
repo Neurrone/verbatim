@@ -1990,7 +1990,9 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
+ "verbatim-recording",
  "verbatim-rule-types",
+ "verbatim-windows-calls",
  "windows",
  "workspace-hack",
 ]

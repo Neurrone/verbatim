@@ -126,7 +126,7 @@ pub(super) fn pinging() -> (
     verbatim_live::core_shell::door::launch::Kept,
 ) {
     use verbatim_live::core_shell::door::launch::{
-        ChildEnds, ChildSpec, EVENT_PIPE_BUFFER, End, Flow, ReaderGiven, launch_kept, pipe,
+        ChildEnds, ChildSpec, EVENT_PIPE_BUFFER, End, Flow, ReaderGiven, pipe,
     };
     let (commands, theirs_in) =
         pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped).expect("a pipe");
@@ -152,7 +152,7 @@ pub(super) fn pinging() -> (
         crash: None,
         refused: std::sync::Arc::new(|_, _| {}),
     };
-    let child = launch_kept(&spec, ends, given).expect("ping starts");
+    let child = verbatim_process::launch_kept(&spec, ends, given).expect("ping starts");
     (commands, messages, child)
 }
 

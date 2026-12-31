@@ -33,13 +33,14 @@ use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::link::RootPort;
+use verbatim_recording::recorder::Recorder;
 
 use crate::protocol::{Asked, OutpostStatus};
 use verbatim_model::Pid;
 use verbatim_rule_types::ModuleName;
 
 pub use faults::{FAULTS_REFUSED, Keyboard, NO_HOOK};
-use pipe::{build_owner_only_security_descriptor, pipe_handle};
+use pipe::{build_owner_only_security_descriptor, first_instance};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
 use serving::{Accepting, History, Life, Plane, Synthesizer};
@@ -127,19 +128,35 @@ enum Never {}
 pub const DROP_BOUND: Duration = Duration::from_secs(1);
 
 impl ControlPlane {
+    /// Starts a test's plane as [`ControlPlane::start`] does, with no line written of
+    /// its pipe's making.
+    ///
+    /// # Errors
+    ///
+    /// As [`ControlPlane::start`].
+    pub fn start_on(name: &str, keyboard: Keyboard, core: CoreSink) -> io::Result<Self> {
+        static UNRECORDED: Recorder = Recorder::Off;
+        Self::start(name, keyboard, core, &UNRECORDED)
+    }
+
     /// Starts the plane on the pipe `name`: makes its first instance on the
     /// calling thread, so a pipe another process holds fails the call, then
     /// starts the plane's thread, which hands Core each request through
     /// `core`. `keyboard` is whether Core installs its keyboard hook, which
-    /// the hook's injected panic needs.
+    /// the hook's injected panic needs. `recorder` writes the pipe's making.
     ///
     /// # Errors
     ///
     /// Returns the error if the pipe is held or cannot be made, or the
     /// thread or its port cannot start.
-    pub fn start_on(name: &str, keyboard: Keyboard, core: CoreSink) -> io::Result<Self> {
+    pub fn start(
+        name: &str,
+        keyboard: Keyboard,
+        core: CoreSink,
+        recorder: &'static Recorder,
+    ) -> io::Result<Self> {
         let security = build_owner_only_security_descriptor()?;
-        let first = pipe_handle(name, &security, true)?;
+        let first = first_instance(name, &security, recorder)?;
         let (started, start) = mpsc::channel();
         let (ending, ended) = mpsc::channel::<Never>();
         log::info!(Category::Control, pipe = name, "control plane listening");

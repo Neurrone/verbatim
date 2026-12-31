@@ -23,7 +23,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::{Carrier, Hands, Sends, carrier};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{HandOff, OutsideCall, Recorded, Signalled};
+use verbatim_windows_calls::api::{HandOff, Recorded, Signalled};
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -376,7 +376,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         by: &impl Hands,
     ) -> Result<(), NotOpen> {
         let inbox = self.inbox.outside();
-        let outside = self.carried_out();
         let mut unwaited = None;
         let closed = self.table.close(generation, |child| {
             let exit = Exit(generation);
@@ -391,9 +390,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 Err(error) => {
                     log::warning!(Category::Processes, ?generation, %error,
                         "a child's exit cannot be awaited; it is ended");
-                    let ended =
-                        outside.attempt(OutsideCall::EndChild, || child.terminate(ENDED_BY_CORE));
-                    if let Err(error) = ended {
+                    if let Err(error) = child.terminate(ENDED_BY_CORE) {
                         log::defect!(
                             Category::Processes,
                             ?generation, %error, "a child could not be ended"
@@ -425,10 +422,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Ends a child's process with the code of `why`, a hung one's once it is
     /// snapshotted ([`Kept::end`]).
     pub(super) fn end_process(&self, generation: PeerGeneration, why: EndWhy) {
-        let outside = self.carried_out();
-        let ended = (self.table.child(generation))
-            .map(|child| outside.attempt(OutsideCall::EndChild, || child.end(why)));
-        match ended {
+        match self.table.child(generation).map(|child| child.end(why)) {
             Some(Ok(())) => {}
             Some(Err(error)) => {
                 log::defect!(

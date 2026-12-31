@@ -17,7 +17,7 @@ use std::sync::Arc;
 use verbatim_core::{ChildKind, LaunchTicket};
 use verbatim_live::core_shell::door::launch::EVENT_PIPE_BUFFER;
 use verbatim_live::core_shell::door::launch::{
-    ChildEnds, ChildSpec, CrashLink, EndRefused, Kept, ReaderGiven, launch_kept,
+    ChildEnds, ChildSpec, CrashLink, EndRefused, Kept, ReaderGiven, launch_reader,
 };
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::launch::{
@@ -31,7 +31,6 @@ use verbatim_model::{Message, Pid, ReaderGeneration};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::ReaderRole;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier};
-use verbatim_windows_calls::api::OutsideCall;
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::shell::{Item, OutsideInbox};
@@ -232,8 +231,6 @@ type Line = dyn Fn(Pipes, Option<&str>, &Recording<SectionValue>) -> OsString + 
 /// leaves the child neither traced nor recorded
 /// (`books/dev/src/explanation/design/dumps.md`, "The ring"), and a link that
 /// cannot be made leaves it unlinked, each with a warning.
-///
-/// Making them and starting the child are each an [`OutsideCall`].
 fn start(
     exe: &std::path::Path,
     (line, records): (&Line, Option<Utf16>),
@@ -241,22 +238,17 @@ fn start(
     (kind, role, generation): (ChildKind, ReaderRole, ReaderGeneration),
     recorder: &'static Recorder,
 ) -> std::io::Result<Resources> {
-    let outside = Carrier::<carrier::Outside>::of(recorder);
-    let made = outside.attempt(OutsideCall::MakeEnds, || {
-        let commands = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
-        let messages = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
-        let section = trace::section(trace::RingOf::Reader);
-        let crash = CrashLink::new()
-            .map_err(|error| {
-                log::warning!(
-                    Category::Processes,
-                    %error, "a child's crash link could not be made; a crash leaves no call stacks"
-                );
-            })
-            .ok();
-        Ok::<_, std::io::Error>((commands, messages, section, crash))
-    });
-    let ((commands, theirs_in), (messages, theirs_out), section, crash) = made?;
+    let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
+    let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
+    let section = trace::section(trace::RingOf::Reader);
+    let crash = CrashLink::new()
+        .map_err(|error| {
+            log::warning!(
+                Category::Processes,
+                %error, "a child's crash link could not be made; a crash leaves no call stacks"
+            );
+        })
+        .ok();
     let value = section.as_ref().map(SectionValue::of);
     let folder = records.as_ref().and_then(Utf16::path);
     let recording = Recording::of(value, folder.as_deref());
@@ -279,7 +271,7 @@ fn start(
         crash,
         refused: refused(generation.peer, recorder),
     };
-    let child = outside.attempt(OutsideCall::LaunchChild, || launch_kept(&spec, ends, given))?;
+    let child = launch_reader(&spec, ends, given, recorder)?;
     log::info!(
         Category::Processes,
         pid = child.pid.get(), exe = %exe.display(), "a child was launched"
