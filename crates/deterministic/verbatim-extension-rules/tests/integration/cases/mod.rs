@@ -9,7 +9,8 @@
 //!   ends a line of any of them;
 //! - for a broken file, its one refusal, without the rule's name. `<names>` in it
 //!   stands for a list that the refusal takes from the declarations, so that a new
-//!   name changes no case that is not about it.
+//!   name changes no case that is not about it. What is refused is not in a list of
+//!   what there is, and is in a list of what is not read yet.
 //!
 //! `advice.txt` holds broken files with what they are told to write: a piece
 //! of the refusal, the same file with that done, and in some a third with the
@@ -31,10 +32,23 @@ impl Case {
             Some((before, after)) => found
                 .strip_prefix(before)
                 .and_then(|rest| rest.strip_suffix(after))
-                .is_some_and(|names| !names.is_empty()),
+                .is_some_and(|names| !names.is_empty() && lists_rightly(before, names)),
             None => found == self.refusal,
         }
     }
+}
+
+/// Whether `names`, which follow `before` in a refusal, lack what it refuses if they
+/// are what there is instead, and have it if they are what is not read yet.
+fn lists_rightly(before: &str, names: &str) -> bool {
+    let (path, reason) = before.split_once(": ").unwrap();
+    let refused = match reason.strip_prefix('"') {
+        Some(value) => value.split('"').next().unwrap(),
+        None => path.rsplit('.').next().unwrap(),
+    };
+    let mut names = names.split(", ").flat_map(|names| names.split(" and "));
+    let is_offer = before.ends_with("there are ");
+    names.any(|name| name == refused) != is_offer
 }
 
 const NOTEPAD: &str = "applications = [\"notepad\"]";

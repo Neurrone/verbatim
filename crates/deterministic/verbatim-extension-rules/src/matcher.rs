@@ -787,7 +787,8 @@ impl MatchParser<'_, '_> {
             return Ok(());
         }
         let name = text.name();
-        let or = if text.of() == FactOf::Control {
+        // Of the texts, MSAA has the test for the spoken ones alone.
+        let or = if text.of() == FactOf::Control && SpokenText::named(name).is_some() {
             ", or `backend = \"msaa\"`"
         } else {
             ""
