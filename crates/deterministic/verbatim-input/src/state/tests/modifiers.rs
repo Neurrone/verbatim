@@ -5,44 +5,49 @@ use std::convert::Infallible;
 use verbatim_model::ModifierKeys;
 
 use super::{
-    ALT, CAPS, CONTROL, INSERT, START, V, Z, caps_config, decided, down, key, machine, ms, passes,
-    raised, up,
+    ALT, BARE, CAPS, CONTROL, INSERT, RELEASED, RIGHT_ALT, RIGHT_CONTROL, RIGHT_SHIFT,
+    RIGHT_WINDOWS, START, V, Z, act, caps_config, decided, down, key, machine, ms, passes, raised,
+    raises, up,
 };
 use crate::state::TestMachine;
 use crate::state::decision::{Act, DecisionConfig, KeySpeechEffect, PressReport};
 use crate::{AltsDown, KeyEvent, ToggleKey};
 
-/// The machine told of a desktop switch, with the left Alt physically down
-/// or not.
-fn switched(m: &mut TestMachine, switches: u32, left: bool) {
-    let alts = || Ok::<_, Infallible>(AltsDown { left, right: false });
-    m.desktop(switches, alts).unwrap();
+/// The machine told of a desktop switch, with `alts` physically down.
+fn switched(m: &mut TestMachine, switches: u32, alts: AltsDown) {
+    m.desktop(switches, || Ok::<_, Infallible>(alts)).unwrap();
 }
 
-/// An Alt the keyboard has physically down at a switch stays down,
-/// as NVDA reads Alt from the keyboard's state, and its release
-/// reaches the application and lets it go.
+/// An Alt the keyboard has physically down at a switch stays down, as NVDA reads
+/// Alt from the keyboard's state, until its release, which reaches the application;
+/// one that is up is let go, though its release comes late.
 #[test]
 fn a_switch_keeps_the_alt_physically_down() {
-    let mut m = machine(DecisionConfig::of_test(), &[]);
-    let t = START;
-    assert_eq!(
-        m.on_key(key(down(ALT, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::Translated),
-            true
-        )
-    );
-    switched(&mut m, 1, true);
-    assert!(m.alt_down());
-    assert_eq!(
-        m.on_key(key(up(ALT, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    assert!(!m.alt_down());
-    switched(&mut m, 2, false);
-    assert!(!m.alt_down());
+    for alt in [(ALT, false), (RIGHT_ALT, true)] {
+        let mut m = machine(DecisionConfig::of_test(), &["kb:alt+z"]);
+        let z = |m: &mut TestMachine| {
+            let pressed = act(m, down(Z, false), START);
+            act(m, up(Z, false), START);
+            pressed
+        };
+        let alts = AltsDown {
+            left: alt.0 == ALT,
+            right: alt.0 == RIGHT_ALT,
+        };
+        switched(&mut m, 1, alts);
+        assert_eq!(z(&mut m), raises("kb:alt+z"), "{alt:?}");
+        assert_eq!(act(&mut m, up(alt.0, alt.1), START), RELEASED);
+        assert_eq!(z(&mut m), BARE, "{alt:?} let go");
+
+        act(&mut m, down(alt.0, alt.1), START);
+        let neither = AltsDown {
+            left: false,
+            right: false,
+        };
+        switched(&mut m, 2, neither);
+        assert_eq!(z(&mut m), BARE, "{alt:?} up at the switch");
+        assert_eq!(act(&mut m, up(alt.0, alt.1), START), RELEASED);
+    }
 }
 
 /// An injected key is decided as a physical one.
@@ -402,39 +407,22 @@ fn verbatim_plus_unbound_key_passes_through_bare() {
     );
 }
 
+/// A modifier reaches the application, and has one name in a chord whichever its side,
+/// or with none, as a program may send it.
 #[test]
-fn control_verbatim_key_builds_normalized_chord() {
-    let mut m = machine(caps_config(), &["kb:control+v+verbatim"]);
-    let t = START;
-    // Control alone passes through and is tracked as a held modifier.
-    assert_eq!(
-        m.on_key(key(down(CONTROL, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::Translated),
-            true
-        )
-    );
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    let v = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:control+v+verbatim"),
-                mask: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        v.emitted().expect("emitted").gesture.as_str(),
-        "kb:control+v+verbatim"
-    );
+fn a_modifier_has_one_name_in_a_chord_whichever_its_side() {
+    for (vk, extended, id) in [
+        (CONTROL, false, "kb:control+v+verbatim"),
+        (RIGHT_CONTROL, true, "kb:control+v+verbatim"),
+        (RIGHT_SHIFT, true, "kb:shift+v+verbatim"),
+        (RIGHT_WINDOWS, true, "kb:leftwindows+v+verbatim"),
+    ] {
+        let mut m = machine(caps_config(), &[id]);
+        let modifier = act(&mut m, down(vk, extended), START);
+        assert_eq!(modifier, passes(PressReport::Translated), "{vk:#x}");
+        assert_eq!(act(&mut m, down(CAPS, false), START), Act::Swallowed);
+        assert_eq!(act(&mut m, down(V, false), START), raises(id), "{vk:#x}");
+    }
 }
 
 #[test]
@@ -503,74 +491,26 @@ fn modifier_only_gesture_can_be_bound() {
     );
 }
 
+/// In share mode the Verbatim key goes down the hook chain, for a screen reader hooked
+/// behind Verbatim, and so does a key it makes no bound chord with; a bound chord is
+/// raised and swallowed all the same.
 #[test]
 fn share_mode_passes_modifier_transitions_but_chords_still_fire() {
-    // With share_modifier on, the modifier's own down and up pass down
-    // the hook chain (for a screen reader hooked behind Verbatim), an
-    // unbound companion key passes so that reader can form the chord,
-    // and bound Verbatim chords still fire and are swallowed.
     let config = DecisionConfig {
         share_modifier: true,
         ..caps_config()
     };
     let mut m = machine(config, &["kb:v+verbatim"]);
-    let t = START;
-
-    let caps = m.on_key(key(down(CAPS, false), t));
-    assert_eq!(
-        caps,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Shared { place: None },
-            true
-        )
-    );
-    assert_eq!(
-        caps.act,
-        Act::Shared { place: None },
-        "passed as the shared modifier"
-    );
-    let z = m.on_key(key(down(Z, false), t));
-    assert!(!matches!(z.act, Act::Shared { .. }));
-    assert_eq!(
-        z,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    assert!(z.emitted().is_none());
-    assert_eq!(
-        m.on_key(key(up(Z, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-
-    let v = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:v+verbatim"),
-                mask: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        v.emitted().expect("emitted").gesture.as_str(),
-        "kb:v+verbatim"
-    );
-    assert_eq!(
-        m.on_key(key(up(V, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
+    for (event, does) in [
+        (down(CAPS, false), Act::Shared { place: None }),
+        (down(Z, false), BARE),
+        (up(Z, false), RELEASED),
+        (down(V, false), raises("kb:v+verbatim")),
+        (up(V, false), Act::Swallowed),
+        (up(CAPS, false), RELEASED),
+    ] {
+        assert_eq!(act(&mut m, event, START), does, "{event:?}");
+    }
 }
 
 #[test]

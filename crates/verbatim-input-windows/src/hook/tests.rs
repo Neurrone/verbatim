@@ -559,34 +559,27 @@ pub(super) fn right_arrow(pressed: bool) -> KeyEvent {
     KeyEvent::new(0x27, true, pressed).scanned(0x4D)
 }
 
-/// A key carrying [`PASSED_ON_TAG`], a held key Verbatim passes on,
-/// passes straight through, reported to nobody, though holding is on;
-/// a key the end-to-end harness injects, with its stroke number, is the
-/// user's and is held, and its stroke's end reported behind it.
+/// A key the end-to-end harness injects, with its stroke's number, is the
+/// user's and is held, and its stroke's end is told once, behind it all. The
+/// key sent on ([`PASSED_ON_TAG`]) passes, reported to nobody, and nothing
+/// waits behind it.
 #[test]
 fn a_key_passed_on_passes_untouched_and_a_harness_key_is_held() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let (mut state, _publisher) = holding_state(&reports);
-    assert_eq!(
-        decide(&mut state, right_arrow(true), PASSED_ON_TAG),
-        KeyDecision::Pass
-    );
-    assert_eq!(
-        decide(&mut state, right_arrow(false), PASSED_ON_TAG),
-        KeyDecision::Pass
-    );
-    assert!(reports.lock().unwrap().is_empty());
-    let numbered = usize::try_from(verbatim_input::harness::encode(7, true)).unwrap();
-    let injected = |pressed| right_arrow(pressed).injected();
-    assert_eq!(decide(&mut state, injected(true), 0), KeyDecision::Swallow);
-    assert_eq!(
-        decide(&mut state, injected(false), numbered),
-        KeyDecision::Swallow
-    );
-    assert_eq!(
-        described(&reports.lock().unwrap()),
-        ["held kb:rightarrow #1", "handled 7"]
-    );
+    for (pressed, last) in [(true, false), (false, true)] {
+        let numbered = usize::try_from(verbatim_input::harness::encode(7, last)).unwrap();
+        let event = right_arrow(pressed).injected();
+        assert_eq!(decide(&mut state, event, numbered), KeyDecision::Swallow);
+    }
+    let held = ["held kb:rightarrow #1", "handled 7"];
+    assert_eq!(described(&reports.lock().unwrap()), held);
+    for (pressed, sent) in [(true, passed_on_info(1)), (false, PASSED_ON_TAG)] {
+        let event = right_arrow(pressed);
+        assert_eq!(decide(&mut state, event, sent), KeyDecision::Pass);
+    }
+    assert_eq!(described(&reports.lock().unwrap()), held);
+    assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Pass);
 }
 
 /// Verbatim+Alt+Home in the order the end-to-end agent sends it in one

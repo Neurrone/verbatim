@@ -362,6 +362,7 @@ mod tests {
     /// A record that finds the ring full is counted in a `gap` before the next
     /// record that fits; and one dropped after the last that fitted is told at
     /// the hook's end, and counted before the log's next line. A warning says so.
+    /// Each is counted once.
     #[test]
     fn a_full_ring_leaves_a_gap() {
         let full = |end: bool| {
@@ -371,7 +372,7 @@ mod tests {
             })
             .unwrap();
             let (mut ring, mut records) = ends(memory.recorder).unwrap();
-            for _ in 0..=RECORDS {
+            for _ in 0..RECORDS + 2 {
                 let _ = ring.push(raw(0x26), Decided::PassedOn(9));
             }
             records.drain();
@@ -383,10 +384,15 @@ mod tests {
                 let _ = ring.push(raw(0x26), Decided::PassedOn(9));
                 let ((), lines) = logged(|| records.drain());
                 assert_eq!(kinds(&lines), [LineKind::Warning]);
+                assert_eq!(memory.written().unwrap().len(), RECORDS + 2);
+                let _ = ring.push(raw(0x26), Decided::PassedOn(9));
+                records.end(&ring);
             }
             let written = memory.written().unwrap();
-            assert_eq!(written.len(), RECORDS + 2);
-            assert_eq!(written[RECORDS], ("gap", r#"{"lost":1}"#.to_owned()));
+            assert_eq!(written[RECORDS], ("gap", r#"{"lost":2}"#.to_owned()));
+            let after = written[RECORDS + 1..].iter().map(|(kind, _)| *kind);
+            let keys = if end { 1 } else { 2 };
+            assert_eq!(after.collect::<Vec<_>>(), vec!["key"; keys]);
         };
         full(false);
         full(true);

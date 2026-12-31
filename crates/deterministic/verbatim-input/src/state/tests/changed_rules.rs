@@ -3,35 +3,6 @@
 
 use super::*;
 
-/// What the machine does with the user's `event` at `now`.
-fn act(m: &mut TestMachine, event: KeyEvent, now: u64) -> Act {
-    m.on_key(key(event, now)).act
-}
-
-/// Caps Lock passed to the application, which toggles it.
-fn toggles() -> Act {
-    Act::Reaches {
-        place: None,
-        observed: None,
-        typing: PressReport::Translated,
-        toggle: Some(ToggleKey::CapsLock),
-    }
-}
-
-/// A release that reaches the application.
-const RELEASED: Act = passes(PressReport::Nothing);
-
-/// A key that reaches the application and may have edited the text.
-const BARE: Act = passes(PressReport::TranslatedOrPassed);
-
-/// The bound gesture `id`, raised with no mask.
-fn raises(id: &str) -> Act {
-    Act::Gesture {
-        gesture: raised(id),
-        mask: None,
-    }
-}
-
 /// Caps Lock held as the Verbatim key as it stops being one is swallowed till it is
 /// up, so it does not toggle and Windows is not left with it down. It is then an
 /// ordinary key, however soon it is pressed: its tap hands nothing over, so the

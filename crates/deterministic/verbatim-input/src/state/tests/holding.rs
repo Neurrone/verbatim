@@ -3,7 +3,7 @@
 use verbatim_model::GestureId;
 
 use super::{
-    CAPS, CONTROL, ESCAPE, HOLD, INSERT, RIGHT, START, V, X, decided, deferred, down,
+    CAPS, CONTROL, ESCAPE, HOLD, INSERT, RIGHT, START, V, X, decided, deferred, down, held,
     holding_machine, ms, passes, raised, raised_once, up, with,
 };
 use crate::ToggleKey;
@@ -200,6 +200,21 @@ fn a_lock_key_passes_at_once_behind_a_held_key() {
             false
         )
     );
+}
+
+/// A shared Verbatim key waits its turn behind a held key, so that the screen reader
+/// behind Verbatim has the keys in the order pressed.
+#[test]
+fn a_shared_verbatim_key_waits_behind_a_held_key() {
+    let mut m = holding_machine();
+    m.rules.config.share_modifier = true;
+    for (event, does) in [
+        (down(RIGHT, true), held("kb:rightarrow", 1)),
+        (down(INSERT, true), Act::Shared { place: Some(2) }),
+        (up(INSERT, true), deferred(3, PressReport::Nothing)),
+    ] {
+        assert_eq!(m.on_key(with(HOLD, event, START)).act, does, "{event:?}");
+    }
 }
 
 /// While Core's view lets keys be held and the focus has text, a caret
