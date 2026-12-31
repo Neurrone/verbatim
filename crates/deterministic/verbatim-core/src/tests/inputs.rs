@@ -10,7 +10,7 @@ use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, Results, StepOutcome, 
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderPathAnswer};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeWindow, Outcome,
+    Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NoAnswer, NodeWindow, Outcome,
     PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, ReaderChecked,
     ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTold, Reading,
     RequestNumber, Time, fixtures, step,
@@ -24,7 +24,7 @@ use super::{APP, child_of, keys};
 use crate::features::{CandidateRead, DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
-use crate::{AppOutpost, Cx, GaveUp, InUse, Input, Peer};
+use crate::{AppOutpost, Cx, Decision, GaveUp, InUse, Input, Peer};
 
 /// Speech's end of Core's utterance `utterance`.
 pub(super) fn utterance_ended(utterance: u64) -> Input {
@@ -276,6 +276,41 @@ impl Rig {
         self.reducer.knows(&program);
     }
 
+    /// `app`'s outpost closes its pipe and exits, and its next one is launched,
+    /// all of it logged: what else Core did as the pipe closed. That a watch
+    /// ends with it is `focus/detached.rs`'s to show.
+    #[track_caller]
+    pub(super) fn outpost_ends(&mut self, app: AppOutpost) -> Did {
+        let outpost = self.generation(app);
+        let mut did = self.step(Input::PipeEnded(outpost));
+        assert_eq!(did.lines.first().map(String::as_str), Some("close gone"));
+        did.lines.remove(0);
+        let program = app.run().pid;
+        let launched = [format!("open {program}"), "launch Outpost".to_owned()];
+        assert_eq!(self.pass(std::time::Duration::ZERO), launched);
+        let mut logged = self.decided();
+        logged.retain(|line| !line.starts_with("watch by request"));
+        let ended = self
+            .lines(&[Decision::Ended(app.peer(), outpost)])
+            .remove(0);
+        let exited = ended.replacen("ended", "exited", 1);
+        assert_eq!(logged, [ended, format!("{exited} Deliberate(PipeClosed)")]);
+        let ends = [format!("{program} Deliberate(PipeClosed)")];
+        assert_eq!(self.ended(), ends);
+        did
+    }
+
+    /// The outpost launched after [`Self::outpost_ends`] is up and serves `app`:
+    /// what else Core did.
+    #[track_caller]
+    pub(super) fn outpost_runs_again(&mut self, app: AppOutpost) -> Did {
+        let mut did = self.ready(app);
+        let assigned = format!("assign {}", app.run().pid);
+        assert_eq!(did.lines.first(), Some(&assigned));
+        did.lines.remove(0);
+        did
+    }
+
     /// Core's shell says `peer`'s process runs, and it answers its first
     /// `Ping` at once.
     #[track_caller]
@@ -525,6 +560,22 @@ pub(super) fn change_named(item: &crate::probe::Watched) -> EventKind {
 pub(super) fn focuses(rig: &mut Rig, number: u64, window: u64) -> Did {
     let tell = focus_tell(number, window, None);
     rig.heard(tell)
+}
+
+/// What the listener's check found of a focus: the element of `kept`
+/// still focused or not, and the keyboard focus `keyboard_focus`.
+pub(super) fn checked_with(
+    kept: Vec<(u64, Result<bool, NoAnswer>)>,
+    keyboard_focus: Option<Result<bool, NoAnswer>>,
+) -> ReaderChecked {
+    let kept = kept.into_iter();
+    ReaderChecked {
+        keyboard_focus,
+        kept: kept
+            .map(|(number, kept)| (fixtures::sent(number, 1), kept))
+            .collect(),
+        ..fixtures::checked()
+    }
 }
 
 /// The listener answers the read of an event's element, control `number` in

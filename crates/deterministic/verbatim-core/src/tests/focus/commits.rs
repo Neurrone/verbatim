@@ -186,9 +186,8 @@ fn a_drawn_focus_whose_reader_ends_during_its_read_commits_nothing() {
 fn a_drawn_focus_meets_an_ancestry_whose_reader_ended() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
-    reader_ends(&mut rig);
-    launches(&mut rig);
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    rig.outpost_ends(APP).nothing();
+    assert_eq!(rig.outpost_runs_again(APP), ["ask 40 Read"]);
     crate::tests::inputs::refinds(&mut rig, 9, 1).nothing();
     draws(&mut rig);
     assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
@@ -196,8 +195,6 @@ fn a_drawn_focus_meets_an_ancestry_whose_reader_ended() {
     assert_eq!(drawn_read(&mut rig, met), ["drop stale 1", "say c21"]);
     let ancestry = held(&mut rig).ancestry;
     assert_eq!(ancestry[1..], live(3, None, &[4, 2, 3]).ancestry[1..]);
-    assert_eq!(rig.decided(), ENDED);
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// As the event's (`refused.rs`): a parent not found commits the focus alone,

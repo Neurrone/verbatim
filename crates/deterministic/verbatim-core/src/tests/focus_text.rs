@@ -7,17 +7,19 @@ use verbatim_model::{FocusTextKind, Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, RangeText, StepOutcome};
 use verbatim_protocol::peer::batch::{ReaderCaretAt, ReaderHeldSelection};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{Outcome, ReaderChecked, fixtures};
+use verbatim_protocol::peer::{Outcome, fixtures};
 
 mod unanswered;
 
 use super::APP;
-use super::inputs::{NodeRead, answered, finds, focus_tell, focuses, has, identified, walk};
+use super::inputs::{
+    NodeRead, answered, checked_with, finds, focus_tell, focuses, has, identified, walk,
+};
 use super::msaa::{answers, client, drawn, msaa_focus};
 use super::rig::{Did, Rig};
 use super::settings::{caret, line, spoken};
 use crate::sim::{classed, found, in_window_of};
-use crate::{Decision, Input, Peer};
+use crate::{Decision, Peer};
 
 use super::inputs::{CLASSIC_TEXT, FOCUS_TEXT as TEXT};
 
@@ -342,10 +344,7 @@ fn a_focus_with_its_own_window_says_its_line_when_the_programs_focus_moved_on() 
     let kind = rig.read(|core| crate::features::focus_text(core));
     assert_eq!(kind, FocusTextKind::Field);
     rig.decided();
-    let still = ReaderChecked {
-        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
-        ..fixtures::checked()
-    };
+    let still = checked_with(vec![(1, Ok(true))], None);
     rig.heard(focus_tell(1, 1, Some(still))).nothing();
     assert_eq!(rig.decided(), ["refused Repeat"]);
 }
@@ -376,14 +375,8 @@ fn a_focus_whose_window_goes_before_its_element_is_read_says_no_text() {
 #[test]
 fn a_reader_that_ends_as_the_windows_element_is_read_detaches_the_focus() {
     let mut rig = moved_on();
-    let did = rig.step(Input::PipeEnded(rig.generation(APP)));
-    let [work, stop, say] = WITH_NO_TEXT;
-    assert_eq!(did, ["close gone", work, stop, say]);
-    let did = rig.pass(std::time::Duration::ZERO);
-    assert_eq!(did, ["open 40", "launch Outpost"]);
+    assert_eq!(rig.outpost_ends(APP), WITH_NO_TEXT);
     assert!(rig.read(|core| core.focus().detached()));
-    rig.decided();
-    rig.ended();
 }
 
 /// Focus moves to another control while the window's element is asked for: the

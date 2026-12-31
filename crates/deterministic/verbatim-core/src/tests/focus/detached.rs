@@ -123,18 +123,6 @@ fn after_a_detach_a_focus_in_the_same_window_meets_the_kept_ancestors() {
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
-/// The focus's outpost ends and is run again, and the new outpost is up.
-fn rerun(rig: &mut Rig) {
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
-    );
-    assert_eq!(
-        rig.pass(std::time::Duration::ZERO),
-        ["open 40", "launch Outpost"]
-    );
-}
-
 /// The user stays in one field across its outpost's end: the new outpost
 /// reports it focused, and the focus is live again under a new commit's
 /// number, watched, with nothing said.
@@ -142,21 +130,16 @@ fn rerun(rig: &mut Rig) {
 fn a_detached_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
-    rerun(&mut rig);
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    let one = kept(&mut rig);
+    rig.outpost_ends(APP).nothing();
+    // The detach is no commit, and attaching it is one.
+    assert_eq!(judged(&mut rig, &one), (true, true));
+    assert_eq!(rig.outpost_runs_again(APP), ["ask 40 Read"]);
     assert_eq!(refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(judged(&mut rig, &one), (true, false));
     assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(rig.read(|core| core.focus().kept_ids()), [None, None]);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40.1",
-            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
-            "exited 40.1 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// The focus's outpost ends while the focus job asks it for its focus: the
@@ -171,19 +154,8 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let walked = hears(&mut rig, 1, 1, &[2, 3], ReaderCrossingWalkEnd::Exhausted);
     assert_eq!(walked, ["ask 40 Read"]);
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        [
-            "close gone",
-            "work FocusWindow(Foreground)",
-            "stop all speech",
-            "say c1"
-        ]
-    );
-    assert_eq!(
-        rig.pass(std::time::Duration::ZERO),
-        ["open 40", "launch Outpost"]
-    );
+    let said = ["work FocusWindow(Foreground)", "stop all speech", "say c1"];
+    assert_eq!(rig.outpost_ends(APP), said);
     let detached = Held {
         detached: true,
         node: None,
@@ -195,16 +167,11 @@ fn a_focus_committed_as_its_outpost_ends_is_attached_at_the_new_outpost() {
         reacted(&mut rig),
         [entered(3), entered(2), gained(1, false)]
     );
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    assert_eq!(rig.outpost_runs_again(APP), ["ask 40 Read"]);
     assert_eq!(refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
     assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
     // Attached silently.
     assert_eq!(reacted(&mut rig), []);
-    assert_eq!(
-        rig.decided(),
-        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A restart's likelier sequence: Core starts with no outpost, so the
@@ -249,25 +216,6 @@ fn a_first_focus_whose_outpost_ends_before_it_is_ready_is_attached_at_the_next()
 /// Another element focused, or a read that fails, leaves the focus detached.
 #[test]
 fn a_detached_focus_another_element_replaced_stays_detached() {
-    // What each pass logs, in order.
-    let mut each_logged = [
-        &[
-            "ended 40.1",
-            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
-            "exited 40.1 Deliberate(PipeClosed)",
-        ] as &[&str],
-        &[
-            "ended 40.1",
-            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
-            "exited 40.1 Deliberate(PipeClosed)",
-        ] as &[&str],
-    ]
-    .into_iter();
-    let mut each_ended = [
-        &["40 Deliberate(PipeClosed)"] as &[&str],
-        &["40 Deliberate(PipeClosed)"] as &[&str],
-    ]
-    .into_iter();
     let detached = Held {
         detached: true,
         node: None,
@@ -276,16 +224,14 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
     for answered in [Some(4), None] {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
-        rerun(&mut rig);
-        assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+        rig.outpost_ends(APP).nothing();
+        assert_eq!(rig.outpost_runs_again(APP), ["ask 40 Read"]);
         match answered {
             Some(other) => refinds(&mut rig, other, 1).nothing(),
             None => rig.answer(APP, Outcome::NotThere).nothing(),
         }
         assert_eq!(held(&mut rig), detached, "{answered:?}");
         assert_eq!(reacted(&mut rig), [], "{answered:?}");
-        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
-        assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
     }
 }
 
@@ -354,8 +300,8 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.up(OTHER);
     first(&mut rig);
-    rerun(&mut rig);
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    rig.outpost_ends(APP).nothing();
+    assert_eq!(rig.outpost_runs_again(APP), ["ask 40 Read"]);
     let committed = [
         "ask Listener Read Ancestors",
         "cancel 40 Withdrawn",
@@ -366,53 +312,28 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
         "say c1",
     ];
     assert_eq!(focuses_the_other(&mut rig), committed);
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(OTHER))),
-        ["close gone"]
-    );
-    let reruns = ["open 50", "launch Outpost"];
-    assert_eq!(rig.pass(std::time::Duration::ZERO), reruns);
+    rig.outpost_ends(OTHER).nothing();
     let detached = held(&mut rig);
     assert!(detached.detached);
     rig.late();
     refinds(&mut rig, 1, 1).nothing();
     assert_eq!(held(&mut rig), detached);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40.1",
-            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
-            "exited 40.1 Deliberate(PipeClosed)",
-            "ended 50.1",
-            "watch by request 2 of 50.1 ended Unanswered(ReaderEnded)",
-            "exited 50.1 Deliberate(PipeClosed)",
-            "late request 1 of 40.2"
-        ]
-    );
-    assert_eq!(
-        rig.ended(),
-        ["40 Deliberate(PipeClosed)", "50 Deliberate(PipeClosed)"]
-    );
+    assert_eq!(rig.decided(), ["late request 1 of 40.2"]);
 }
 
 #[test]
 fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
-    // What each pass logs, in order.
-    let mut each_logged = [
-        &[
-            "ended Listener.1",
-            "exited Listener.1 Deliberate(PipeClosed)",
-        ] as &[&str],
-        &["ended 50.1", "exited 50.1 Deliberate(PipeClosed)"] as &[&str],
-    ]
-    .into_iter();
-    let mut each_ended = [&[], &["50 Deliberate(PipeClosed)"] as &[&str]].into_iter();
-    // The reader that ends, and how it is run again.
-    let readers: [(Peer, &[&str]); 2] = [
-        (Peer::Listener, &["launch Listener"]),
-        (OTHER.peer(), &["open 50", "launch Outpost"]),
+    // The reader that ends, how it is run again, and what is logged of it.
+    let readers: [(Peer, &[&str], &str, &[&str]); 2] = [
+        (Peer::Listener, &["launch Listener"], "Listener.1", &[]),
+        (
+            OTHER.peer(),
+            &["open 50", "launch Outpost"],
+            "50.1",
+            &["50 Deliberate(PipeClosed)"],
+        ),
     ];
-    for (ends, serves) in readers {
+    for (ends, serves, name, ending) in readers {
         let mut rig = Rig::listening_with(&[APP]);
         rig.up(OTHER);
         first(&mut rig);
@@ -430,8 +351,11 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
             before.queued = None;
         }
         assert_eq!(held(&mut rig), before, "{ends:?}");
-        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
-        assert_eq!(rig.ended(), each_ended.next().expect("a pass"));
+        let logged = ["ended", "exited"].map(|line| format!("{line} {name}"));
+        let [ended, exited] = logged;
+        let logged = [ended, format!("{exited} Deliberate(PipeClosed)")];
+        assert_eq!(rig.decided(), logged, "{ends:?}");
+        assert_eq!(rig.ended(), ending, "{ends:?}");
     }
 }
 
@@ -450,41 +374,6 @@ fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
         ]
     );
     let before = held(&mut rig);
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
-    );
-    assert_eq!(
-        rig.pass(std::time::Duration::ZERO),
-        ["open 40", "launch Outpost"]
-    );
+    rig.outpost_ends(APP).nothing();
     assert_eq!(held(&mut rig), before);
-    assert_eq!(
-        rig.decided(),
-        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-/// A detach writes no new commit, so what was kept of it is still of it;
-/// attaching it again at the new outpost is a commit.
-#[test]
-fn a_detach_keeps_the_generation_and_a_reattach_bumps_it() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    let one = kept(&mut rig);
-    rerun(&mut rig);
-    assert!(rig.read(|core| core.focus().detached()));
-    assert_eq!(judged(&mut rig, &one), (true, true));
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
-    assert_eq!(refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
-    assert!(!rig.read(|core| core.focus().detached()));
-    assert_eq!(judged(&mut rig, &one), (true, false));
-    let ended = [
-        "ended 40.1",
-        "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
-        "exited 40.1 Deliberate(PipeClosed)",
-    ];
-    assert_eq!(rig.decided(), ended);
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }

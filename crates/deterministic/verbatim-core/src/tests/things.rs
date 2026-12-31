@@ -145,9 +145,8 @@ fn an_events_window_is_the_one_it_was_found_in() {
 fn a_question_about_what_no_reader_has_is_never_sent() {
     let mut rig = Rig::with(&[APP]);
     let app = rig.generation(APP);
-    assert_eq!(rig.step(Input::PipeEnded(app)), ["close gone"]);
-    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
-    assert_eq!(rig.ready(APP), ["assign 40"]);
+    rig.outpost_ends(APP).nothing();
+    rig.outpost_runs_again(APP).nothing();
     let unserved = NodeWindow {
         process: ServedBy::Unreadable,
         ..fixtures::window(1)
@@ -157,11 +156,6 @@ fn a_question_about_what_no_reader_has_is_never_sent() {
     for about in [Thing::from(&gone), Thing::from(&unserved)] {
         assert_eq!(asks(&mut rig, about), ["say Err(NotThere)"]);
     }
-    assert_eq!(
-        rig.decided(),
-        ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 #[test]

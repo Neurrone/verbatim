@@ -3,13 +3,11 @@
 //! said at once without its text, and read by its caret keys once the program
 //! answers.
 
-use std::time::Duration;
-
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{FocusTextKind, GestureId, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{Outcome, ReaderChecked, UiaEvent, fixtures};
+use verbatim_protocol::peer::{Outcome, UiaEvent, fixtures};
 
 use super::{WITH_NO_TEXT, document, moved_on};
 use crate::commands::Resolved;
@@ -22,8 +20,8 @@ use crate::tests::APP;
 use crate::tests::caret::{PASS, moved};
 use crate::tests::events::states_now;
 use crate::tests::inputs::{
-    answered, answers as read_of, control, control_of, finds, focus_tell, focuses, has, identified,
-    says, walk,
+    answered, answers as read_of, checked_with, control, control_of, finds, focus_tell, focuses,
+    has, identified, says, walk,
 };
 use crate::tests::rig::{Did, Rig};
 use crate::tests::settings::{caret, line, spoken};
@@ -85,10 +83,7 @@ fn text_kind(rig: &mut Rig) -> FocusTextKind {
 fn a_program_that_stops_answering_keeps_the_focus_and_its_caret_keys() {
     for mut rig in stopped() {
         assert_eq!(text_kind(&mut rig), FocusTextKind::Field);
-        let still = ReaderChecked {
-            kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
-            ..fixtures::checked()
-        };
+        let still = checked_with(vec![(1, Ok(true))], None);
         // Told again, it is no new focus, and its control is looked for.
         assert_eq!(rig.heard(focus_tell(1, 1, Some(still))), ["ask 40 Read"]);
         assert_eq!(rig.decided(), ["refused Repeat"]);
@@ -204,13 +199,8 @@ fn a_key_on_a_focus_with_no_node_goes_and_asks_nothing() {
     };
     let detached = || {
         let mut rig = told(ReaderCrossingWalkEnd::Exhausted, "ask 40 Read");
-        let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
-        assert_eq!(ended, [&["close gone"], &WITH_NO_TEXT[..]].concat());
-        assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
+        assert_eq!(rig.outpost_ends(APP), WITH_NO_TEXT);
         assert!(rig.read(|core| core.focus().detached()));
-        let ends = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
-        assert_eq!(rig.decided(), ends);
-        assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
         rig
     };
     for (no_node, mut rig) in [("unfound", unfound()), ("detached", detached())] {
@@ -325,10 +315,7 @@ fn keys_at_a_silent_program_make_one_search_that_nothing_waits_for() {
     for key in 2..=10 {
         space(&mut rig, key).nothing();
     }
-    let still = ReaderChecked {
-        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
-        ..fixtures::checked()
-    };
+    let still = checked_with(vec![(1, Ok(true))], None);
     rig.heard(focus_tell(1, 1, Some(still))).nothing();
     assert_eq!(rig.decided(), ["refused Repeat"]);
     let press = Key::at(rig.now).number(11).goes(Goes::NOW).press();
@@ -403,10 +390,7 @@ fn a_focus_that_gave_up_is_no_repeat() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     rig.answer(Peer::Listener, Outcome::NotResponding).nothing();
-    let still = ReaderChecked {
-        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
-        ..fixtures::checked()
-    };
+    let still = checked_with(vec![(1, Ok(true))], None);
     let again = rig.heard(focus_tell(1, 1, Some(still)));
     assert_eq!(again, ["ask Listener Read Ancestors"]);
     let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotResponding))";

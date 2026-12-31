@@ -19,8 +19,8 @@ use crate::machinery::reducer::CHECK;
 use crate::tests::APP;
 use crate::tests::drain::{front_is, holding, reads, win};
 use crate::tests::inputs::{
-    TIMED_OUT, activated, answered, ask, control, control_of, finds, first, focus_of, focus_tell,
-    focuses, has, hears, identified, ids, reacted, walk,
+    TIMED_OUT, activated, answered, ask, checked_with, control, control_of, finds, first, focus_of,
+    focus_tell, focuses, has, hears, identified, ids, reacted, walk,
 };
 use crate::tests::msaa::candidate;
 use crate::tests::rig::{Did, Rig};
@@ -33,26 +33,21 @@ use crate::tests::rules::controls::{content, module_with, of_class};
 /// element is read again, and the listener keeps nothing the job read.
 #[test]
 fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
-    // What each pass logs, in order.
-    let mut each_logged = [
-        &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
-        &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
-        &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
-    ]
-    .into_iter();
     // A walk that failed after its element's read is the walk that read no
     // ancestry, which commits
     // (`a_walk_that_read_no_ancestry_commits_by_its_failure`).
-    let failures: [fn(&mut Rig) -> Did; 3] = [
-        |rig| rig.answer(Peer::Listener, Outcome::NotThere),
-        |rig| {
+    let failures: [(&str, fn(&mut Rig) -> Did); 3] = [
+        ("Unanswered(NotThere)", |rig| {
+            rig.answer(Peer::Listener, Outcome::NotThere)
+        }),
+        ("Step(Failed(Call(TimedOut)))", |rig| {
             let steps = vec![
                 StepOutcome::Failed(TIMED_OUT),
                 StepOutcome::Failed(TIMED_OUT),
             ];
             rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
-        },
-        |rig| {
+        }),
+        ("Step(Failed(Call(TimedOut)))", |rig| {
             let failed = PropertyRead {
                 id: PropertyId::TextCanBeSelected,
                 value: Err(AppFailure::TimedOut),
@@ -61,9 +56,9 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
             let walked = walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
             let steps = [Done::Read(read), walked].map(StepOutcome::Done);
             rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
-        },
+        }),
     ];
-    for fails in failures {
+    for (why, fails) in failures {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
         let mut before = held(&mut rig);
@@ -78,7 +73,8 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
         assert_eq!(rig.kept(Peer::Listener), ids(&[]));
         assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
         assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
-        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
+        let gave_up = format!("gave up focus after waiting: GaveUp({why})");
+        assert_eq!(rig.decided(), [gave_up]);
     }
 }
 
@@ -400,12 +396,7 @@ fn a_focus_whose_keyboard_focus_read_failed_is_read() {
     for why in whys {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
-        let checked = ReaderChecked {
-            worked: fixtures::worked(0, 0, 0),
-            probe: None,
-            keyboard_focus: Some(Err(why)),
-            kept: std::iter::empty().collect(),
-        };
+        let checked = checked_with(Vec::new(), Some(Err(why)));
         let tell = focus_tell(4, 1, Some(checked));
         assert_eq!(rig.heard(tell), ["ask Listener Read Ancestors"], "{why:?}");
     }

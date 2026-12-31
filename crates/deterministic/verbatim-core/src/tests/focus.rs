@@ -10,11 +10,12 @@ mod refused;
 use verbatim_model::objects::RuntimeId;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Id, fixtures, step};
-use verbatim_protocol::peer::{ListenerTell, NoAnswer, ReaderChecked, ReaderUiaFocusTell};
+use verbatim_protocol::peer::{ListenerTell, NoAnswer, ReaderUiaFocusTell};
 
 use super::APP;
 use super::inputs::{
-    FOUND, finds, first, focus_tell, focuses, gains, hears, ids, joined, reacted, runtime,
+    FOUND, checked_with, finds, first, focus_tell, focuses, gains, hears, ids, joined, reacted,
+    runtime,
 };
 use super::rig::Rig;
 use crate::features::{FocusRead, FocusReadFields, FocusSlot};
@@ -254,12 +255,7 @@ fn a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
-    let still = ReaderChecked {
-        worked: fixtures::worked(0, 0, 0),
-        probe: None,
-        keyboard_focus: None,
-        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
-    };
+    let still = checked_with(vec![(1, Ok(true))], None);
     let back = focus_tell(1, 1, Some(still));
     rig.heard(back).nothing();
     assert_eq!(
@@ -317,23 +313,6 @@ fn judged(rig: &mut Rig, kept: &crate::FocusHandle) -> (bool, bool) {
 fn kept(rig: &mut Rig) -> crate::FocusHandle {
     rig.read(|core| core.focus().focus_handle())
         .expect("a focus is committed")
-}
-
-/// What the listener's check found of a focus: the element of `kept`
-/// still focused or not, and the keyboard focus `keyboard_focus`.
-fn checked_with(
-    kept: Vec<(u64, Result<bool, NoAnswer>)>,
-    keyboard_focus: Option<Result<bool, NoAnswer>>,
-) -> ReaderChecked {
-    ReaderChecked {
-        worked: fixtures::worked(0, 0, 0),
-        probe: None,
-        keyboard_focus,
-        kept: kept
-            .into_iter()
-            .map(|(number, kept)| (fixtures::sent(number, 1), kept))
-            .collect(),
-    }
 }
 
 /// The tell's window, with another top-level window in front and active.
