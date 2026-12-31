@@ -116,7 +116,7 @@ Corrections in code today that have a rule. The code goes in the change that shi
 
 ### Recordings
 
-- [ ] Every committed recording made again, in one round, as the last work of the phase (Dickson, 2026-12-29): the rules' messages, the matcher's reads and the rule files of the corrections moved out of the code each change what a recording holds. The change that first stops the old recordings replaying deletes them and lists their scenarios in `crates/verbatim-scenario-replay/awaiting-recording.txt`; until the round, those scenarios are judged by their live runs. Each one's speech is then compared with its old recording's, from git, and any difference is reported.
+- [x] Every committed recording made again, in one round, as the last work of the phase (Dickson, 2026-12-29): the rules' messages, the matcher's reads and the rule files of the corrections moved out of the code each change what a recording holds. The change that first stops the old recordings replaying deletes them and lists their scenarios in `crates/verbatim-scenario-replay/awaiting-recording.txt`; until the round, those scenarios are judged by their live runs. Each one's speech is then compared with its old recording's, from git, and any difference is reported.
 
 ## Verification
 

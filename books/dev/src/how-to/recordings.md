@@ -38,21 +38,21 @@ Ask the views, not the tables, but for a scenario's steps, which only the table 
 What Verbatim said between 2 and 5 seconds after the recording's start, each with the trace of what caused it, such as a key or an event:
 
 ```sql
-SELECT t, content ->> '$.hand.item.Say.sequence.trace_id' AS trace, (
-    SELECT group_concat(COALESCE(value ->> '$.Text', value ->> '$.Character'), '')
-    FROM json_each(content, '$.hand.item.Say.sequence.items')
+SELECT t, content ->> '$.hand.item.Say.utterance.trace_id' AS trace, (
+    SELECT group_concat(value ->> '$.content', ' ')
+    FROM json_each(content, '$.hand.item.Say.utterance.segments')
 ) AS said
 FROM lines
 WHERE kind = 'send' AND content -> '$.hand.item.Say' IS NOT NULL
     AND t - (SELECT MIN(t) FROM line) BETWEEN 2000000 AND 5000000;
 ```
 
-Every line that names a trace, which is how a wrong utterance is followed back: the event, the messages and questions it led to with their answers, and what was said. The quotation marks keep out a longer number. A Windows call names no trace, so look for those made on the way in `calls`, by the process and the time of the lines around them:
+Every line that names a trace, which is how a wrong utterance is followed back: the event, the messages and questions it led to with their answers, and what was said. The quotation marks keep out a longer number. The one here, in the recording of the scenario `text_box_keys`, is the focus event that had the text box said. A Windows call names no trace, so look for those made on the way in `calls`, by the process and the time of the lines around them:
 
 ```sql
 SELECT t, process, n, kind, content
 FROM lines
-WHERE instr(content, '"listener-1.2:285"') > 0;
+WHERE instr(content, '"listener-1.2:44"') > 0;
 ```
 
 When each step of a scenario began and ended, as `t`, to give either query above a step's time. The last row, with no name, is the end of the last step; a scenario that ends with Verbatim's exit has no such row, and its last step no end:

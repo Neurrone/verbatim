@@ -13,10 +13,3 @@ say_all_in_notepad: needs say-all's commands (docs/roadmap/review.md)
 say_all_stopped: needs say-all's commands (docs/roadmap/review.md)
 terminal_in_use: needs the terminals (docs/roadmap/terminals.md)
 terminal_output: needs the terminals (docs/roadmap/terminals.md)
-#
-# A listener is told its rules as it starts, which no recording made before
-# holds. All are made again once, when the rules' messages are complete:
-notepad_keys: its recording was made before a listener was told its rules
-theme_sounds: its recording was made before a listener was told its rules
-vlc_playlist: new, to be recorded with the others
-web_page_lines: its recording was made before a listener was told its rules
