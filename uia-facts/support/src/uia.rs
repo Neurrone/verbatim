@@ -405,15 +405,33 @@ pub fn description(element: &IUIAutomationElement) -> Result<String> {
     BSTR::try_from(&value).map(|b| b.to_string())
 }
 
-/// Whether a provider description names providers and every one comes
-/// from `UIAutomationCore.dll`: the answer of UIA's own proxies alone, by
-/// Verbatim's own proxy rule.
-pub use verbatim_uia::served_only_by_uia_proxies;
+/// The proxy rule: whether `description`, a provider description as UIA
+/// reports it, names providers and every one comes from
+/// `UIAutomationCore.dll`, whatever its role (main, override, nested): the
+/// answer of UIA's own proxies alone, as a new connection gets it while
+/// another process's remote operation waits in the application. So File
+/// Explorer's child windows, whose main provider is the MSAA proxy under an
+/// override from `DUI70.dll`, count as served by their own, and so does an
+/// empty description: an element is judged a proxy's only on positive
+/// evidence. No reader applies it.
+#[must_use]
+pub fn served_only_by_uia_proxies(description: &str) -> bool {
+    let mut modules = description
+        .split('(')
+        .filter_map(|part| {
+            part.strip_prefix("unmanaged:")
+                .or_else(|| part.strip_prefix("managed:"))
+        })
+        .map(|rest| rest.split(')').next().unwrap_or(rest).trim())
+        .peekable();
+    modules.peek().is_some()
+        && modules.all(|module| module.eq_ignore_ascii_case("UIAutomationCore.dll"))
+}
 
 /// What an element fetched with its provider description cached is
 /// served by: `own` when the description names a provider outside UIA's
-/// own proxies, `proxy` when UIA's proxies alone serve it (by Verbatim's
-/// proxy rule), or the error.
+/// own proxies, `proxy` when UIA's proxies alone serve it (by
+/// [`served_only_by_uia_proxies`]), or the error.
 #[must_use]
 pub fn served_by(result: &Result<IUIAutomationElement>) -> String {
     match result {

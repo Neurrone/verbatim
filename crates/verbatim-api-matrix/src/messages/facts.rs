@@ -8,21 +8,20 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use verbatim_model::{EditSelection, WindowHandle};
-use verbatim_reader_rules::answers::windows::Readability;
 use verbatim_reader_rules::platform::{
     LineCount, LineStart, PlainFacts, PlainRead, WindowNow, Windows as _,
 };
 use verbatim_win32::window::{
-    ghost_of, hung_window_from_ghost, input_desktop_opens, thread_and_process, window_class_name,
-    window_text,
+    ghost_of, hung_app, hung_window_from_ghost, input_desktop_opens, thread_and_process,
+    window_class_name, window_text,
 };
 use verbatim_windows_calls::api::Ancestor;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::common::{
-    Api, MockApp, OwnWindow, TextBox, WAIT, bring_to_front, on_platform, readability,
-    until_ghosted, until_hung, until_readable,
+    Api, MockApp, OwnWindow, TextBox, WAIT, bring_to_front, on_platform, until_ghosted, until_hung,
+    until_readable,
 };
 
 /// Which real edit control a fact is pinned on.
@@ -416,7 +415,7 @@ fn a_hung_window_is_read_without_its_application() {
     app.hang();
     for window in windows {
         until_hung(window);
-        assert_eq!(readability(window), Readability::Hung);
+        assert!(hung_app(window.into()), "Windows calls it hung");
     }
     assert_eq!(ghost_of(isize::from(windows[0])), None);
     let (reading, started) = mpsc::channel();
@@ -435,11 +434,11 @@ fn a_hung_window_is_read_without_its_application() {
     });
     started.recv_timeout(WAIT).expect("the platform is made");
     let read = answered.recv_timeout(READ_WITHIN);
-    let after = windows.map(readability);
+    let after = windows.map(|window| hung_app(window.into()));
     app.release();
     reader.join().expect("the reads end");
     let [host, edit] = read.expect("the reads return while the application handles no message");
-    assert_eq!(after, [Readability::Hung; 2], "hung throughout the reads");
+    assert_eq!(after, [true; 2], "hung throughout the reads");
     assert_window(host, "VerbatimMockAppWindow", "Matrix Window", false);
     assert_window(edit, "Edit", "alpha line\r\nbeta line\r\n", true);
 }
@@ -473,7 +472,7 @@ fn a_ghost_and_the_hung_window_it_stands_for_name_each_other() {
     assert!(title.starts_with("Matrix Window"), "{title}");
     let (_, process) = thread_and_process(ghost).expect("the ghost has a process");
     assert_ne!(process.get(), app.process());
-    assert_eq!(readability(ghosted), Readability::Hung);
+    assert!(hung_app(ghost), "Windows calls the ghost hung");
     app.release();
     // Answered by the window's thread, which handles messages again.
     app.apply("set-name level Again");

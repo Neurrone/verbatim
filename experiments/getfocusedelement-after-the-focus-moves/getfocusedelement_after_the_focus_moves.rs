@@ -330,7 +330,7 @@ impl Counts {
 /// Every process id a provider description names, each `[pid:<n>,`: a
 /// fragment's names its provider's process alone, and an element hosted by
 /// a window also names, first, the process whose UIA serves the window's
-/// own proxies, as `answered.rs`'s test descriptions show.
+/// own proxies.
 fn described_pids(description: &str) -> Vec<u32> {
     description
         .split("[pid:")

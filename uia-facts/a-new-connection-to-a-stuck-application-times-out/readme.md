@@ -6,7 +6,7 @@ When an application's UI thread is stuck with a UIA call queued on it, a new con
 
 ## What Verbatim relies on
 
-Nothing in the readers: they take a proxy's answer as the window's own, as NVDA does. The program classifies descriptions with the proxy rule, which `uia_facts_support::uia::served_only_by_uia_proxies` re-exports from `verbatim-uia`.
+Nothing in the readers: they take a proxy's answer as the window's own, as NVDA does. The program classifies descriptions with the proxy rule, `uia_facts_support::uia::served_only_by_uia_proxies`.
 
 ## Method
 
