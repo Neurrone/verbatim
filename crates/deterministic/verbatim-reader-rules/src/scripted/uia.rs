@@ -148,6 +148,17 @@ impl Script {
         self
     }
 
+    /// How many times `window`'s element was read with `cache` cached.
+    #[track_caller]
+    pub(crate) fn element_fetches(
+        &mut self,
+        window: WindowHandle,
+        cache: &[UiaPropertyId],
+    ) -> usize {
+        let request = self.request(cache);
+        self.count(&Call::Uia(UiaCall::ElementFromHandle { window, request }))
+    }
+
     /// `element` read again with `cache` cached.
     #[track_caller]
     pub(crate) fn refresh(

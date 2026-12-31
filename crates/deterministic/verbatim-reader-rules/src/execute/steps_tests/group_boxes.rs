@@ -16,6 +16,7 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{BatchStep, Op, Redirect, Subject};
 use verbatim_protocol::peer::walk::{Ancestors, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef};
+use verbatim_windows_calls::api::msaa::MsaaCall;
 use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// A static text before the edit box.
@@ -69,6 +70,11 @@ fn above<const MOST: u8>(start: MsaaIds, up: UpBy) -> Op {
 /// The window of the box's container, its siblings as `siblings` scripts
 /// them after the walk reached its window object.
 fn container(siblings: impl FnOnce(&mut Script)) -> WindowHandle {
+    searched(siblings).0
+}
+
+/// The same, and how often the search read the place of the box's window.
+fn searched(siblings: impl FnOnce(&mut Script)) -> (WindowHandle, usize) {
     let mut reader = Reader::new();
     walks_to_box_window(reader.script(), msaa_ids(51, objid::WINDOW, 0));
     siblings(reader.script());
@@ -77,7 +83,9 @@ fn container(siblings: impl FnOnce(&mut Script)) -> WindowHandle {
         panic!("{outcomes:?}");
     };
     assert_eq!(at(window).handle, BOX.0);
-    at(above).handle
+    let object = el("box_window");
+    let places = reader.script().times(MsaaCall::Location { object });
+    (at(above).handle, places)
 }
 
 /// The box's container is its parent, the form's client object.
@@ -183,7 +191,8 @@ fn a_windows_container_is_the_nearest_group_box_that_holds_it() {
 
 /// A button that is no group box by its role, as a check box shares a bit
 /// of `BS_GROUPBOX`, and a group box that does not hold the box by any one
-/// edge, are passed over for the one before.
+/// edge, are passed over for the one before. The box's own place is read once for
+/// them all.
 #[test]
 fn a_button_that_is_no_group_box_or_does_not_hold_the_window_is_passed_over() {
     let [left, top, width, height] = PLACE;
@@ -201,13 +210,13 @@ fn a_button_that_is_no_group_box_or_does_not_hold_the_window_is_passed_over() {
             place,
             ..NEAR_BOX
         };
-        let found = container(|script| {
+        let found = searched(|script| {
             after_a_label(script, &near);
             script.previous(NEAR, Some(FAR));
             may_be(script, &FAR_BOX);
             is_in(script, &FAR_BOX);
         });
-        assert_eq!(found, FAR, "{role} {place:?}");
+        assert_eq!(found, (FAR, 1), "{role} {place:?}");
     }
 }
 

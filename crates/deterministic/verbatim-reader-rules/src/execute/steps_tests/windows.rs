@@ -735,23 +735,43 @@ fn an_acc_parent_that_skips_no_window_object_is_kept() {
         ..msaa_verdict(50)
     };
     let cases: [(&str, Scripts<'_>, _, _); 6] = [
-        // Then how often the box's role, the parent's client and the box's
-        // window object are asked for.
+        // Then how often the box's role, the parent's client, a comparison of that
+        // client, the box's window object and the parent's element are asked for.
         (
             "another parent window",
             &other_parent,
             msaa_verdict(50),
-            [0, 0, 0],
+            [0, 0, 0, 0, 0],
         ),
-        ("a window itself", &a_window, msaa_verdict(50), [1, 0, 0]),
-        ("a parent window of UI Automation", &of_uia, uia, [1, 0, 0]),
-        ("another object", &of_another, msaa_verdict(50), [1, 1, 0]),
-        ("a client not read", &no_client, msaa_verdict(50), [1, 1, 0]),
+        (
+            "a window itself",
+            &a_window,
+            msaa_verdict(50),
+            [1, 0, 0, 0, 0],
+        ),
+        (
+            "a parent window of UI Automation",
+            &of_uia,
+            uia,
+            [1, 0, 0, 0, 1],
+        ),
+        (
+            "another object",
+            &of_another,
+            msaa_verdict(50),
+            [1, 1, 1, 0, 0],
+        ),
+        (
+            "a client not read",
+            &no_client,
+            msaa_verdict(50),
+            [1, 1, 0, 0, 0],
+        ),
         (
             "a window object not read",
             &no_root,
             msaa_verdict(50),
-            [1, 1, 1],
+            [1, 1, 1, 1, 0],
         ),
     ];
     for (case, scripts, verdict, asked) in cases {
@@ -770,7 +790,9 @@ fn an_acc_parent_that_skips_no_window_object_is_kept() {
         let calls = [
             script.times(MsaaCall::Role { object: el("box") }),
             script.fetches(FORM.0, objid::CLIENT),
+            script.times(MsaaCall::Canonical { object: el("form") }),
             script.fetches(BOX.0, objid::WINDOW),
+            script.element_fetches(FORM.0, OWN),
         ];
         assert_eq!(calls, asked, "{case}");
     }

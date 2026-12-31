@@ -356,7 +356,12 @@ impl Script {
     /// How many times it answered `call`.
     #[track_caller]
     pub(crate) fn times(&self, call: MsaaCall) -> usize {
-        let call = key(&Call::Msaa(call));
+        self.count(&Call::Msaa(call))
+    }
+
+    #[track_caller]
+    fn count(&self, call: &Call) -> usize {
+        let call = key(call);
         self.made.iter().filter(|made| **made == call).count()
     }
 
