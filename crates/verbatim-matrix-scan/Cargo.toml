@@ -1,0 +1,21 @@
+[package]
+name = "verbatim-matrix-scan"
+description = "The scan of the real-API matrix's file and tests, which cargo xtask's repository checks start"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+verbatim-model.workspace = true
+# The readers' property reads, by which the read rows judge what can miss.
+verbatim-reader-rules.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+# The folders that hold the workspace's crates.
+xtask.workspace = true
+
+[dev-dependencies]
+verbatim-protocol.workspace = true
+
+[lints]
+workspace = true

@@ -10,10 +10,10 @@ use verbatim_e2e::scenario_file;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::{Fixture, Reference};
 use verbatim_scenario::{accept, speech};
+use xtask::workspace_root;
 
 use crate::agent::{self, Agent};
 use crate::notepads;
-use crate::workspace_root;
 
 const USAGE: &str =
     "usage: cargo xtask scenario nvda <name>... | cargo xtask scenario accept <name>";

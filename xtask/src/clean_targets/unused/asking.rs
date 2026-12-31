@@ -3,8 +3,8 @@
 //! unit it needs, built now or before.
 //!
 //! The commands are read from what defines them ([`commands`]): `ci`'s parts
-//! ([`Part::steps`]), the command that `cargo xtask` replays with
-//! ([`replay::command`]), and the aliases in `.cargo/config.toml`, which are
+//! ([`Part::steps`]), the programs that `cargo xtask` starts
+//! ([`replay::command`], [`MATRIX_SCAN`]), and the aliases in `.cargo/config.toml`, which are
 //! `cargo xtask` and `cargo verbatim-build`. What another command built, such
 //! as a test or Clippy of one package, an end-to-end scenario's own choice of
 //! packages or a coverage run, is not asked about, and goes unless a usual
@@ -17,6 +17,7 @@ use std::process::{Command, Stdio};
 use serde_json::Value;
 
 use super::{Used, entries, holds};
+use crate::ci::MATRIX_SCAN;
 use crate::parts::Part;
 use crate::reach::{REPLAY, Workspace};
 use crate::{replay, tiers};
@@ -66,7 +67,11 @@ fn commands(workspace: &Workspace, config: &str) -> Result<Vec<Vec<String>>, Str
         .map(|(_, command)| command);
     let mut commands: Vec<Vec<String>> = Vec::new();
     for command in steps
-        .chain([replay::command(REPLAY, &[])])
+        .chain([
+            replay::command(REPLAY, &[]),
+            replay::command(replay::E2E_COMMANDS, &[]),
+            MATRIX_SCAN.map(str::to_owned).to_vec(),
+        ])
         .chain(aliases(config)?)
     {
         if let Some(asked) = asked(&command)?

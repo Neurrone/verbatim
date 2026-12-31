@@ -246,9 +246,9 @@ The source is under `nvda-addon/src`: `manifest.ini` and the global
 plugin `globalPlugins/verbatimTranscript.py`, whose module comment
 specifies the wire protocol. After changing it, raise the version in the
 manifest, run `cargo xtask nvda build` to rewrite the package, and commit
-both. The package (`xtask/src/nvda.rs` packs it) is a stored zip with
+both. The package (`crates/verbatim-e2e-commands/src/nvda.rs` packs it) is a stored zip with
 fixed dates and LF line endings, so the same source always produces the
-same bytes, and a unit test in `xtask` fails when the committed package does
+same bytes, and a unit test there fails when the committed package does
 not match the source, so `cargo xtask ci` catches a forgotten rebuild.
 When a new NVDA release breaks add-on compatibility, raise
 `lastTestedNVDAVersion` in the manifest.

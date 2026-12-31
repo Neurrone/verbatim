@@ -43,7 +43,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Must match START_TASK, STOP_TASK and TRACE_DIR in xtask/src/trace.rs.
+# Must match START_TASK, STOP_TASK and TRACE_DIR in crates/verbatim-e2e-commands/src/trace.rs.
 $startName = 'Verbatim trace start'
 $stopName = 'Verbatim trace stop'
 $traceDir = 'C:\ProgramData\Verbatim\Traces'

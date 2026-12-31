@@ -14,7 +14,7 @@
 //! scripted provider and `cargo build -p verbatim-e2e` the text box. The
 //! profile, in `.config/nextest.toml`, names the one test it leaves out.
 //!
-//! Tier: Windows-specific, a test crate with no thread of its own beyond each test's workers. Each test holds one lock for its whole run, so the tests run one at a time. `cargo xtask ci` holds the modules and the cells to each other (`xtask/src/matrix.rs`; the file's format is read by `xtask/src/matrix/file.rs`):
+//! Tier: Windows-specific, a test crate with no thread of its own beyond each test's workers. Each test holds one lock for its whole run, so the tests run one at a time. `cargo xtask ci` holds the modules and the cells to each other (`crates/verbatim-matrix-scan/src/main.rs`; the file's format is read by `crates/verbatim-matrix-scan/src/file.rs`):
 //!
 //! - A cell `supported a::b` names the module at `src/a/b.rs` or `src/a/b/mod.rs`, or a row `b` of `src/a/mod.rs`, which holds a test function named after each outcome its row's kind requires (`Row::outcomes`).
 //! - Every test is in a module a cell names, but for a column's `facts` module, whose tests are named by what they pin; the `uia-remote` column's is `contract::facts`.

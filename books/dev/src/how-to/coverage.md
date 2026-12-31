@@ -159,7 +159,7 @@ The run's jobs are the ordinary ones, run differently (the comments in
   for those ended from outside (above). After the suite, passing or
   failing, `cargo xtask coverage report e2e-<group>
   target/coverage-profiles` reports them, leaving out the harness's own
-  crates (`verbatim-e2e`, `verbatim-agent` and xtask), and the group
+  crates (`verbatim-e2e`, `verbatim-e2e-commands`, `verbatim-agent` and xtask), and the group
   uploads the report as `coverage-e2e-<group>` and the profiles as
   `profiles-e2e-<group>`.
 - The `coverage` job, on Linux, runs once every group has finished, failed

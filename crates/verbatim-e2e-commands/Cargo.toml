@@ -1,0 +1,35 @@
+[package]
+name = "verbatim-e2e-commands"
+description = "The commands of cargo xtask that need the end-to-end suite or a running Verbatim, which xtask starts"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# The workspace programs this package's code starts, which no cargo
+# edge records: they are built before this package's tests run
+# (`xtask/src/reach.rs`).
+[package.metadata.verbatim]
+runs = ["verbatim-agent", "verbatim-guardian", "verbatim-trace-waits"]
+
+[dependencies]
+serde_json.workspace = true
+verbatim-agent.workspace = true
+verbatim-control.workspace = true
+# The scenario registry and its artifact paths, read rather than copied.
+verbatim-e2e.workspace = true
+# The folder of the Verbatim that runs, and the module `reload-rules` names.
+verbatim-process.workspace = true
+verbatim-rule-types.workspace = true
+verbatim-scenario.workspace = true
+# The Notepads alive before a run with NVDA.
+windows.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+# The groups' planner, and how a program is run through cargo.
+xtask.workspace = true
+
+[dev-dependencies]
+verbatim-test-temp.workspace = true
+
+[lints]
+workspace = true

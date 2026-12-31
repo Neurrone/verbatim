@@ -9,7 +9,7 @@ fn words(command: &str) -> Vec<String> {
     command.split_whitespace().map(str::to_owned).collect()
 }
 
-/// Every step of `ci`, the replay alone and both aliases of this repository are
+/// Every step of `ci`, the programs that xtask starts and both aliases of this repository are
 /// asked about, each once.
 #[test]
 fn the_usual_commands_are_asked_about() {
@@ -25,7 +25,11 @@ fn the_usual_commands_are_asked_about() {
     let config = include_str!("../../../../../.cargo/config.toml");
     let steps = Part::ALL.map(|part| part.steps(&workspace)).concat();
     let usual = steps.into_iter().map(|(_, command)| command);
-    let usual = usual.chain([replay::command(REPLAY, &[])]);
+    let usual = usual.chain([
+        replay::command(REPLAY, &[]),
+        replay::command(replay::E2E_COMMANDS, &[]),
+        MATRIX_SCAN.map(str::to_owned).to_vec(),
+    ]);
     let usual = usual.chain(aliases(config).expect("the aliases"));
     let builds = usual.filter_map(|command| asked(&command).expect("a known command"));
     let found = commands(&workspace, config).expect("every command is known");

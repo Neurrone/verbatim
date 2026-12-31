@@ -8,7 +8,7 @@
 //! each neither local-only nor of an application, and the agent's session check
 //! ([`SESSION_CHECK`]), the one test the binary adds outside them. Each
 //! Windows group checks this reading against the test binary's own listing
-//! and the real registry (`xtask/src/group.rs`), so a scenario is never
+//! and the real registry (`crates/verbatim-e2e-commands/src/group.rs`), so a scenario is never
 //! dropped silently.
 //!
 //! Each scenario's estimate is its median in `xtask/e2e-durations.txt`,
@@ -30,35 +30,36 @@
 //! changes: the split for a count is the same, so `cargo xtask e2e-group`
 //! needs no flag.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
 use std::process::ExitCode;
+
+use crate::workspace_root;
 
 /// The checked-in table of median durations.
 const DURATIONS: &str = include_str!("../e2e-durations.txt");
 
 /// The estimate for a scenario the table lacks: longer than most
 /// scenarios take, so a new one is not packed in as if it were free.
-pub const DEFAULT_SECONDS: f64 = 60.0;
+const DEFAULT_SECONDS: f64 = 60.0;
 
 /// The most a group of several scenarios is estimated to take. Each group also
 /// pays for a build and a set-up of its own, so a lower target would add
 /// runners for less gain.
-pub const TARGET_SECONDS: f64 = 160.0;
+const TARGET_SECONDS: f64 = 160.0;
 
 /// The most a single scenario may be estimated to take: the 11-minute timeout
 /// of the step running its group, less a minute's margin and a minute for a
 /// failure's evidence, such as a minidump the agent may wait a minute for.
-pub const LIMIT_SECONDS: f64 = 540.0;
+const LIMIT_SECONDS: f64 = 540.0;
 
 /// How much longer a scenario takes against the instrumented build of a
 /// coverage run than the table says: the instrumented unit tests'
 /// measured slowdown, at most 1.17, with a margin.
-pub const COVERAGE_SLOWDOWN: f64 = 1.25;
+const COVERAGE_SLOWDOWN: f64 = 1.25;
 
 /// The test the binary adds outside the registry: the agent's session
 /// check, which is in the suite.
-pub const SESSION_CHECK: &str = "agent_reports_an_interactive_window_station";
+const SESSION_CHECK: &str = "agent_reports_an_interactive_window_station";
 
 /// The session check's estimate: it asks the running agent one question, and
 /// the table, made from the scenarios' summary, never has it.
@@ -102,20 +103,12 @@ pub fn run(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The workspace's root.
-fn workspace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask sits in the workspace")
-        .to_path_buf()
-}
-
 /// The checked-in table, parsed.
 ///
 /// # Errors
 ///
 /// Returns the first malformed line.
-pub fn table() -> Result<HashMap<String, f64>, String> {
+pub fn table() -> Result<BTreeMap<String, f64>, String> {
     parse_durations(DURATIONS).map_err(|error| format!("xtask/e2e-durations.txt: {error}"))
 }
 
@@ -128,7 +121,7 @@ pub fn table() -> Result<HashMap<String, f64>, String> {
 /// Returns an error when the scenario files cannot be read.
 pub fn read_suite() -> Result<Vec<String>, String> {
     let files =
-        verbatim_scenario::files::walk(&workspace()).map_err(|problems| problems.join("\n"))?;
+        verbatim_scenario::files::walk(workspace_root()).map_err(|problems| problems.join("\n"))?;
     let mut suite: Vec<String> = files
         .into_iter()
         .map(|found| found.scenario)
@@ -146,8 +139,8 @@ pub fn read_suite() -> Result<Vec<String>, String> {
 ///
 /// Returns the first line that is not seconds then a name, or that names
 /// a scenario named before.
-pub fn parse_durations(text: &str) -> Result<HashMap<String, f64>, String> {
-    let mut table = HashMap::new();
+pub fn parse_durations(text: &str) -> Result<BTreeMap<String, f64>, String> {
+    let mut table = BTreeMap::new();
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -172,7 +165,7 @@ pub fn parse_durations(text: &str) -> Result<HashMap<String, f64>, String> {
 
 /// The table's estimate for `name`, or [`DEFAULT_SECONDS`];
 /// [`SESSION_CHECK_SECONDS`] for the session check.
-pub fn estimate(table: &HashMap<String, f64>, name: &str) -> f64 {
+fn estimate(table: &BTreeMap<String, f64>, name: &str) -> f64 {
     if name == SESSION_CHECK {
         return SESSION_CHECK_SECONDS;
     }
@@ -180,7 +173,8 @@ pub fn estimate(table: &HashMap<String, f64>, name: &str) -> f64 {
 }
 
 /// The table's estimate for some scenarios together.
-pub fn total(table: &HashMap<String, f64>, names: &[String]) -> f64 {
+#[must_use]
+pub fn total(table: &BTreeMap<String, f64>, names: &[String]) -> f64 {
     names.iter().map(|name| estimate(table, name)).sum()
 }
 
@@ -192,9 +186,9 @@ pub fn total(table: &HashMap<String, f64>, names: &[String]) -> f64 {
 ///
 /// Returns an error naming each scenario estimated over [`LIMIT_SECONDS`],
 /// since no count gives one the time.
-pub fn group_count(
+fn group_count(
     suite: &[String],
-    table: &HashMap<String, f64>,
+    table: &BTreeMap<String, f64>,
     slowdown: f64,
 ) -> Result<usize, String> {
     let over: Vec<String> = suite
@@ -228,9 +222,14 @@ pub fn group_count(
 /// Splits `scenarios` into `count` groups, greedily: the longest first,
 /// each to the group with the least time so far (the lowest index on a
 /// tie), with names breaking ties of time. Each group is in name order.
+///
+/// # Panics
+///
+/// When `count` is 0 and there is a scenario.
+#[must_use]
 pub fn assign(
     scenarios: &[String],
-    table: &HashMap<String, f64>,
+    table: &BTreeMap<String, f64>,
     count: usize,
 ) -> Vec<Vec<String>> {
     let mut order: Vec<(f64, &String)> = scenarios

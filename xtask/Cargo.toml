@@ -6,27 +6,14 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# The workspace programs this package's code starts, which no cargo
-# edge records: they are built before this package's tests run
-# (`xtask/src/reach.rs`).
-[package.metadata.verbatim]
-runs = ["mockapp", "verbatim-agent", "verbatim-core", "verbatim-guardian", "verbatim-listener", "verbatim-outpost", "verbatim-synth-host", "verbatim-trace-waits"]
-
 [dependencies]
 # Every package depends on the generated workspace-hack crate
 # (`cargo hakari manage-deps` requires it), so it stays unconditional.
 workspace-hack = { version = "0.1", path = "../crates/workspace-hack" }
 # The tier check reads `cargo metadata`'s JSON on every host.
 serde_json.workspace = true
-# The check of the world server's recorded worlds, on every host.
 # The scenario files' check, and the suite the groups are planned from.
 verbatim-scenario.workspace = true
-# The real-API matrix's file, parsed for its scan.
-verbatim-model.workspace = true
-verbatim-protocol.workspace = true
-# The readers' property reads, by which the matrix's read rows judge what
-# can miss.
-verbatim-reader-rules.workspace = true
 # A folder of its own for each test and each recording's log.
 verbatim-test-temp.workspace = true
 # uia-facts' comparison of its copied settings, read on every host.
@@ -36,16 +23,7 @@ toml.workspace = true
 # `src/main.rs` gates on `cfg(windows)`; on any other host xtask builds only
 # its portable part (`ci`, `docs` and `replay`).
 [target.'cfg(windows)'.dependencies]
-# verbatim-e2e is a direct dependency so that the commands that run,
-# measure and group scenarios read the scenario registry and its artifact
-# paths rather than a copy of them.
 serde.workspace = true
-verbatim-agent.workspace = true
-verbatim-control.workspace = true
-verbatim-e2e.workspace = true
-# The module `reload-rules` names, and the folder of the Verbatim that runs.
-verbatim-rule-types.workspace = true
-verbatim-process.workspace = true
 # The simulated terminal's recipes and streams, which
 # `cargo xtask record-terminal-streams` records.
 verbatim-term-sim.workspace = true

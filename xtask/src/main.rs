@@ -53,7 +53,9 @@
 //! `map` prints each module of the crates with its line count and its doc's
 //! first line. See `xtask/src/map.rs`.
 //!
-//! The commands below exist on Windows only.
+//! The commands below exist on Windows only. Those that need the end-to-end suite
+//! or speak to a Verbatim that runs are the program `verbatim-e2e-commands`,
+//! which xtask starts with the same arguments ([`replay`]).
 //!
 //! `check` is the quick local check: the repository checks, Clippy, and the
 //! tests of only the packages a branch changed, or the whole of `ci` when a
@@ -74,17 +76,17 @@
 //!
 //! `nvda` builds the NVDA transcript add-on, captures what NVDA speaks, and
 //! compares an end-to-end scenario with NVDA.
-//! See `xtask/src/nvda.rs`.
+//! See `crates/verbatim-e2e-commands/src/nvda.rs`.
 //!
 //! `scenario nvda` records NVDA's two runs of a scenario file, and `scenario
 //! accept` writes a scenario's snapshot.
-//! See `xtask/src/scenario.rs`. `scenario replay` replays the recordings
+//! See `crates/verbatim-e2e-commands/src/scenario.rs`. `scenario replay` replays the recordings
 //! headless, and compares what Verbatim says with NVDA's speech
 //! (`xtask/src/replay.rs`).
 //!
 //! `e2e-group` prints the end-to-end scenarios of one of the CI `e2e`
 //! job's groups, and `e2e-durations` rewrites the table of scenario
-//! durations the groups are sized by. See `xtask/src/group.rs` and
+//! durations the groups are sized by. See `crates/verbatim-e2e-commands/src/group.rs` and
 //! `xtask/src/durations.rs`. `e2e-cut-short` finalizes the recording a
 //! scenario's run cut short left on the stage and copies it to the
 //! scenario's artifacts (`verbatim_e2e::cut_short`).
@@ -104,14 +106,14 @@
 //!
 //! `reload-rules [module]` copies the rules in `extensions/builtin` beside the
 //! Verbatim that runs and has it read them again. See
-//! `xtask/src/reload_rules.rs`.
+//! `crates/verbatim-e2e-commands/src/reload_rules.rs`.
 //!
 //! `record-terminal-streams` records what real programs write to a
 //! terminal, from the recipes beside that corpus, as streams of it. See
 //! `xtask/src/record.rs`.
 //!
 //! `trace start` and `trace stop` record a WPR trace of the CPU's
-//! scheduling through two elevated tasks. See `xtask/src/trace.rs`.
+//! scheduling through two elevated tasks. See `crates/verbatim-e2e-commands/src/trace.rs`.
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // Its commands poll external processes and pace measurements.
@@ -152,12 +154,10 @@ mod file_length;
 mod items;
 mod map;
 mod markers;
-mod matrix;
 mod not_run;
 mod ownership;
 mod parity;
 mod parts;
-mod plan;
 mod port_list;
 // Every host checks the `runs` declarations; only `check`, on Windows,
 // plans a run from them.
@@ -166,7 +166,6 @@ mod port_list;
     expect(dead_code, reason = "the plan is `check`'s, which is Windows-only")
 )]
 mod reach;
-mod replay;
 mod sealing;
 mod shared_state;
 mod test_features;
@@ -178,8 +177,6 @@ mod waits;
 // functions inside it, so a Windows module never keeps a branch for
 // another host compiling.
 #[cfg(windows)]
-mod agent;
-#[cfg(windows)]
 mod check;
 #[cfg(windows)]
 mod clean_targets;
@@ -190,27 +187,11 @@ mod durations;
 #[cfg(windows)]
 mod flaky;
 #[cfg(windows)]
-mod group;
-#[cfg(windows)]
-mod local_e2e;
-#[cfg(windows)]
-mod notepads;
-#[cfg(windows)]
-mod nvda;
-#[cfg(windows)]
 mod park;
-#[cfg(windows)]
-mod perf;
 #[cfg(windows)]
 mod record;
 #[cfg(windows)]
-mod reload_rules;
-#[cfg(windows)]
-mod scenario;
-#[cfg(windows)]
 mod selfcheck;
-#[cfg(windows)]
-mod trace;
 
 use std::env;
 use std::process::ExitCode;
@@ -225,6 +206,7 @@ use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use ci::ci;
+use xtask::{plan, replay, workspace_root};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -277,27 +259,14 @@ fn main() -> ExitCode {
         #[cfg(windows)]
         Some("park") => park::run(),
         #[cfg(windows)]
-        Some("trace") => trace::run(&args[1..]),
-        #[cfg(windows)]
-        Some("nvda") => nvda::run(&args[1..]),
-        #[cfg(windows)]
-        Some("scenario") => scenario::run(&args[1..]),
-        #[cfg(windows)]
-        Some("e2e") => local_e2e::run(&args[1..]),
-        #[cfg(windows)]
-        Some("e2e-group") => group::run(&args[1..]),
-        #[cfg(windows)]
         Some("e2e-durations") => durations::run(&args[1..]),
-        #[cfg(windows)]
-        Some("e2e-cut-short") => cut_short(),
-        #[cfg(windows)]
-        Some("windows-terminal") => unpack(&verbatim_e2e::windows_terminal::RELEASE),
-        #[cfg(windows)]
-        Some("vlc") => unpack(&verbatim_e2e::vlc::RELEASE),
         #[cfg(windows)]
         Some("warm-speech") => warm_speech(),
         #[cfg(windows)]
-        Some("reload-rules") => reload_rules::run(&args[1..]),
+        Some(
+            "trace" | "nvda" | "scenario" | "e2e" | "e2e-group" | "e2e-cut-short"
+            | "windows-terminal" | "vlc" | "reload-rules",
+        ) => replay::run(replay::E2E_COMMANDS, &args),
         #[cfg(windows)]
         Some("record-terminal-streams") => record::run(&args[1..]),
         _ => {
@@ -488,58 +457,6 @@ fn activate_speech() -> Result<(String, Duration, u64), String> {
         .Size()
         .map_err(|error| format!("read the first utterance's size: {error}"))?;
     Ok((voice.to_string(), activated, bytes))
-}
-
-/// Keeps the recording of the scenario's run that was cut short, if one was.
-#[cfg(windows)]
-fn cut_short() -> ExitCode {
-    match verbatim_e2e::cut_short::keep_left() {
-        Ok(Some(scenario)) => {
-            println!("{scenario} was cut short; its recording is with its artifacts");
-            ExitCode::SUCCESS
-        }
-        Ok(None) => {
-            println!("no scenario's run was cut short");
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("could not keep the recording of a run cut short: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-/// Downloads, checks, and unpacks a program's pinned release into the
-/// runner-direct stage, as the first run that needs it would: CI runs it as a
-/// step of its own, so a failed download is reported before a scenario starts.
-#[cfg(windows)]
-fn unpack(release: &verbatim_e2e::portable::Release) -> ExitCode {
-    let stage = verbatim_e2e::scenario::stage_directory();
-    match verbatim_e2e::portable::prepare(release, &stage) {
-        Ok(folder) => {
-            println!(
-                "{} {} is ready, in portable mode, in {}",
-                release.name,
-                release.version,
-                folder.display()
-            );
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!(
-                "could not prepare {} {}: {error}",
-                release.name, release.version
-            );
-            ExitCode::FAILURE
-        }
-    }
-}
-
-/// The workspace root, the folder above xtask's.
-fn workspace_root() -> &'static std::path::Path {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask lives in the workspace root")
 }
 
 /// `cargo xtask ownership`: the shared-state ratchet, as `ci` runs it

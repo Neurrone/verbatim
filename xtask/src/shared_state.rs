@@ -37,10 +37,12 @@ pub(crate) const BASELINE: &str = "xtask/ownership-baseline/shared-state.txt";
 /// fault points compiled only into tests, the developer tools (the
 /// inspection CLI, the event recorder, the trace reader), and the
 /// generated workspace-hack crate. `uia-facts` is a workspace of its own.
-pub(crate) const EXCLUDED: [&str; 10] = [
+pub(crate) const EXCLUDED: [&str; 12] = [
     "mockapp",
     "verbatim-agent",
     "verbatim-e2e",
+    "verbatim-e2e-commands",
+    "verbatim-matrix-scan",
     "verbatim-term-sim",
     "verbatim-test-console",
     "verbatim-faults",

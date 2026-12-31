@@ -50,7 +50,7 @@ fn files(folder: &str, modules: &[&str]) -> Vec<String> {
 fn ignored(package: &str, path: &str, read: &dyn Fn(&str) -> Option<String>) -> Option<bool> {
     let mut modules: Vec<&str> = path.split("::").collect();
     let name = modules.pop()?;
-    crate::waits::CRATE_FOLDERS
+    xtask::CRATE_FOLDERS
         .iter()
         .flat_map(|folder| files(&format!("{folder}/{package}"), &modules))
         .collect::<Vec<_>>()

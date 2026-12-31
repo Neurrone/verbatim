@@ -66,7 +66,7 @@ pub const LLVM_COV_VERSION: &str = "0.9.1";
 /// The files of the end-to-end harness, its agent and xtask, left out of
 /// an end-to-end group's report: they drive Verbatim rather than being
 /// Verbatim, and their own tests are in the unit level.
-const HARNESS_FILES: &str = r"(crates[\\/]verbatim-(e2e|agent)|xtask)[\\/]";
+const HARNESS_FILES: &str = r"(crates[\\/]verbatim-(e2e|e2e-commands|agent)|xtask)[\\/]";
 
 /// The levels `coverage merge` reads, in their order in the summary.
 const LEVELS: [&str; 2] = ["unit", "e2e"];

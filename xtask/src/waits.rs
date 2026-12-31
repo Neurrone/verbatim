@@ -12,6 +12,8 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub(crate) use xtask::{CRATE_FOLDERS, DETERMINISTIC};
+
 /// What a fixed sleep looks like.
 const SLEEPS: [&str; 5] = [
     "thread::sleep",
@@ -90,13 +92,6 @@ pub(crate) fn is_test_file(relative: &Path) -> bool {
             .map(|part| part.strip_suffix(".rs").unwrap_or(part))
             .any(|part| part == "tests" || part.ends_with("_tests"))
 }
-
-/// The folder of the crates on a reducer's path, within `crates`, whose one
-/// `clippy.toml` holds the determinism rule.
-pub(crate) const DETERMINISTIC: &str = "crates/deterministic";
-
-/// The folders that hold the workspace's crates; the first holds the others.
-pub(crate) const CRATE_FOLDERS: [&str; 2] = ["crates", DETERMINISTIC];
 
 /// Every `.rs` file of every crate under `root`.
 pub(crate) fn collect_crate_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {

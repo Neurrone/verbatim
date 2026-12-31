@@ -17,17 +17,11 @@ use std::thread;
 use crate::agent::{Agent, ENDPOINT, PORT};
 use std::time::Duration;
 use verbatim_e2e::scenario::{EXTENSIONS, REQUIRED_FOLDERS, REWRITE};
-
-fn workspace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask sits in the workspace")
-        .to_path_buf()
-}
+use xtask::workspace_root;
 
 /// `target\perf\<label>`, made fresh.
 fn output_folder(label: &str) -> Result<PathBuf, String> {
-    let folder = workspace().join("target").join("perf").join(label);
+    let folder = workspace_root().join("target").join("perf").join(label);
     if folder.exists() {
         fs::remove_dir_all(&folder)
             .map_err(|error| format!("could not clear {}: {error}", folder.display()))?;
@@ -67,7 +61,7 @@ fn scenario(name: &str, options: &RunOptions, folder: &Path) -> Result<Child, St
         .map_err(|error| format!("could not share the scenario's log: {error}"))?;
     let mut command = Command::new(env!("CARGO"));
     command
-        .current_dir(workspace())
+        .current_dir(workspace_root())
         .args(["test", "-p", "verbatim-e2e", "--test", "e2e", "--"])
         .args(["--ignored", "--exact", name, "--test-threads=1"])
         .env("VERBATIM_E2E_ENDPOINT", ENDPOINT)
@@ -84,7 +78,9 @@ fn scenario(name: &str, options: &RunOptions, folder: &Path) -> Result<Child, St
     } else if options.release {
         command.env(
             "VERBATIM_E2E_VERBATIM_EXE",
-            workspace().join(r"target\release").join(REWRITE.launched),
+            workspace_root()
+                .join(r"target\release")
+                .join(REWRITE.launched),
         );
     }
     command
@@ -166,7 +162,7 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
     let folder = output_folder(&label)?;
     let reader = build_reader()?;
 
-    let agent = Agent::start(&workspace(), &folder, PORT)?;
+    let agent = Agent::start(workspace_root(), &folder, PORT)?;
     let mut test = scenario(name, &options, &folder)?;
     // The window is time inside the scenario, chosen by the caller: a
     // trace that covers a scenario's start or end can leave File Explorer
@@ -187,7 +183,7 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
 
     let symbols = match &options.verbatim_exe {
         Some(exe) => exe.parent().unwrap_or(Path::new("")).to_path_buf(),
-        None => workspace().join(if options.release {
+        None => workspace_root().join(if options.release {
             r"target\release"
         } else {
             r"target\debug"
@@ -309,14 +305,14 @@ fn reader_reports(args: &[String], symbols: &Path) -> Vec<(String, Vec<String>)>
 /// Builds `verbatim-trace-waits` in release, before anything is traced.
 fn build_reader() -> Result<PathBuf, String> {
     let status = Command::new(env!("CARGO"))
-        .current_dir(workspace())
+        .current_dir(workspace_root())
         .args(["build", "--release", "-p", "verbatim-trace-waits"])
         .status()
         .map_err(|error| format!("could not run cargo: {error}"))?;
     if !status.success() {
         return Err("building verbatim-trace-waits failed".to_owned());
     }
-    Ok(workspace().join(r"target\release\verbatim-trace-waits.exe"))
+    Ok(workspace_root().join(r"target\release\verbatim-trace-waits.exe"))
 }
 
 #[cfg(test)]

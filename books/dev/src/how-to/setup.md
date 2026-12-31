@@ -71,7 +71,7 @@ A package whose code starts another package's program declares that program in i
 - `units`: the unit tests of the packages that declare no programs under `runs`.
 - `programs`: the build of the declared programs, the unit tests of the packages that declare them, the replay of every scenario's recording, and every package's doctests.
 
-The repository checks read the sources and documents, build nothing and run at once:
+The repository checks read the sources and documents and run at once. They build nothing but the scan of the real-API matrix, `crates/verbatim-matrix-scan`, which reads the readers' tables:
 
 - the crate tiers (`xtask/src/tiers.rs`), in which every new crate is classed, and what each program must never reach, beside them;
 - no fixed sleep or retry counter in test code (`waits.rs`);
@@ -89,6 +89,8 @@ The repository checks read the sources and documents, build nothing and run at o
 The unit tests run under cargo-nextest, each in a process of its own, many at once, with no retry and a limit that ends one that hangs. A few that use the desktop, the real speech platform or real audio run before the rest, one at a time; `.config/nextest.toml` names them and says why.
 
 On Linux `ci` runs the repository checks, then Clippy and the unit tests of the crates that build there (`linux_crates` in `xtask/src/ci.rs`), as [the unit level's coverage gate](coverage.md#the-unit-levels-gate), and the replay. xtask has only some of its commands there (`xtask/src/main.rs`).
+
+xtask builds neither the end-to-end suite nor the readers, so that a change to them does not hold up `check`. Its commands that need the suite or a Verbatim that runs, such as `e2e`, `nvda` and `trace`, are the program `crates/verbatim-e2e-commands`, which it builds and starts when one is asked for.
 
 #### Checking xtask's Linux build from Windows
 

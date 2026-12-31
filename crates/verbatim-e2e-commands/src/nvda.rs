@@ -30,7 +30,6 @@ mod steps;
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -39,6 +38,7 @@ use serde_json::{Value, json};
 use crate::agent::{self, Agent};
 use verbatim_e2e::agent_client::AgentClient;
 use verbatim_e2e::nvda::{Transcript, TranscriptEvent, session_port};
+use xtask::workspace_root;
 
 use capture::capture;
 use package::PACKAGE;
@@ -84,13 +84,6 @@ pub fn run(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask sits one level below the workspace root")
-        .to_path_buf()
 }
 
 /// Where `capture` reads speech from: NVDA's transcript add-on, the last
@@ -153,10 +146,10 @@ fn agent_for(given: Option<&str>) -> io::Result<(String, Option<Agent>)> {
         return Ok((address.to_owned(), None));
     }
     let root = workspace_root();
-    agent::build(&root).map_err(io::Error::other)?;
+    agent::build(root).map_err(io::Error::other)?;
     let logs = root.join("target").join("nvda-agent");
     fs::create_dir_all(&logs)?;
-    let started = Agent::start(&root, &logs, agent::PORT).map_err(io::Error::other)?;
+    let started = Agent::start(root, &logs, agent::PORT).map_err(io::Error::other)?;
     Ok((agent::ENDPOINT.to_owned(), Some(started)))
 }
 
@@ -165,7 +158,7 @@ fn agent_for(given: Option<&str>) -> io::Result<(String, Option<Agent>)> {
 /// since expectations come from captures and ported code from the pinned
 /// source, and both must describe one NVDA.
 fn require_pinned_nvda(version: &str) -> io::Result<()> {
-    match verbatim_e2e::nvda_pin::submodule_pin(&workspace_root(), version) {
+    match verbatim_e2e::nvda_pin::submodule_pin(workspace_root(), version) {
         (_, Some(true)) => Ok(()),
         (pin, Some(false)) => Err(io::Error::other(format!(
             "the running NVDA is {version}, not the pinned build {pin}; install the pinned build first"

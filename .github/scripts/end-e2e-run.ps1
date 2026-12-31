@@ -19,8 +19,8 @@ Get-Process verbatim-recorder -ErrorAction SilentlyContinue | Wait-Process -Time
 
 # Finalizes the recording a run cut short left, and copies it to the
 # scenario's folder with a note. The job has built this program, or has it from
-# the job that did.
-target\debug\xtask.exe e2e-cut-short
+# the job that did, and starts it by its path, since cargo could build it again.
+target\debug\verbatim-e2e-commands.exe e2e-cut-short
 $status = $LASTEXITCODE
 
 # A repeated scenario's folder is cleared by its next run, so each run's gets

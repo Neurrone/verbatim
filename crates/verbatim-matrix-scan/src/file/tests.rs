@@ -73,7 +73,7 @@ fn with_line(text: &str, from: &str, to: &str) -> String {
 #[test]
 fn the_file_holds_each_member_of_the_lists_once_each_well_formed() {
     let index = include_str!("../../../../docs/roadmap.md");
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/roadmap");
+    let folder = xtask::workspace_root().join("docs/roadmap");
     let links = index.split("](roadmap/").skip(1);
     let phases: std::collections::BTreeMap<&str, String> = links
         .filter_map(|rest| rest.split_once(".md"))

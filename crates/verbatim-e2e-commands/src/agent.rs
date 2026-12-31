@@ -3,14 +3,15 @@
 //! `cargo xtask trace scenario` run their scenarios and captures
 //! through one, so no agent started by hand or by a script is left
 //! listening. The agent is the command's child, inside its job
-//! (`crate::contain`), so ending the command by any means ends it.
+//! (`xtask/src/contain.rs`), so ending the command by any means ends it.
 
-use std::ffi::OsStr;
 use std::fs;
 use std::net::TcpStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+use xtask::target_dir;
 
 /// Where the agent listens: the endpoint the end-to-end suite connects to.
 pub const ENDPOINT: &str = "127.0.0.1:44001";
@@ -85,27 +86,9 @@ impl Drop for Agent {
     }
 }
 
-/// The directory cargo builds into: `target_env`, the `CARGO_TARGET_DIR`
-/// value, when set, resolved against the workspace root as cargo resolves
-/// a relative one from the root it runs in, else `target` under the root.
-pub fn target_dir(root: &Path, target_env: Option<&OsStr>) -> PathBuf {
-    target_env.map_or_else(|| root.join("target"), |dir| root.join(dir))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_agent_comes_from_cargo_target_dir_when_set() {
-        let root = Path::new(r"C:\repo");
-        assert_eq!(target_dir(root, None), root.join("target"));
-        assert_eq!(
-            target_dir(root, Some(OsStr::new(r"D:\builds"))),
-            Path::new(r"D:\builds")
-        );
-        assert_eq!(target_dir(root, Some(OsStr::new("out"))), root.join("out"));
-    }
 
     /// Every path out of a command that started the agent, a failed run
     /// and a panic included, drops it, and the drop ends that process.

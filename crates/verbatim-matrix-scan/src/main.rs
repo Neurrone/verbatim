@@ -1,5 +1,8 @@
-//! The `cargo xtask ci` scan of the real-API matrix,
-//! on every host:
+//! The scan of the real-API matrix, which `cargo xtask`'s repository checks run
+//! through cargo (`matrix_scan` in `xtask/src/ci.rs`), on every host. It is a
+//! program of its own since it reads the readers' tables, so that a change to a
+//! reader builds this and not xtask. It prints a line for each problem on the
+//! standard error, and fails where there is one:
 //!
 //! - Each `supported <module>` cell names a module of the matrix crate
 //!   holding a test for each outcome its row's kind requires
@@ -38,9 +41,32 @@
 //!
 //! The rows themselves, against the lists they mirror and the phase files,
 //! are [`file`]'s unit test's.
+//!
+//! Tier: tool. One thread, which reads files and nothing else.
+
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
+// A developer's tool, never shipped or run by Verbatim, held to the
+// test code's rules.
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::disallowed_methods,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::map_err_ignore,
+    clippy::panic,
+    clippy::panic_in_result_fn,
+    clippy::string_slice,
+    clippy::unreachable,
+    clippy::unwrap_in_result,
+    clippy::unwrap_used
+)]
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::process::ExitCode;
 
 mod file;
 mod system;
@@ -58,8 +84,18 @@ const TABLE: &str = "crates/deterministic/verbatim-reader-rules/src/execute/step
 /// The one test of a contract case.
 const CASE: &str = "contract";
 
+fn main() -> ExitCode {
+    match check(xtask::workspace_root()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problems) => {
+            eprintln!("{problems}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Runs the scan over the workspace at `root`.
-pub fn check(root: &Path) -> Result<(), String> {
+fn check(root: &Path) -> Result<(), String> {
     let read = |path: &Path| {
         std::fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))
     };
@@ -486,8 +522,7 @@ mod tests {
     /// no test of its read fails here too.
     #[test]
     fn the_workspaces_matrix_has_no_problem() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        assert_eq!(check(&root), Ok(()));
+        assert_eq!(check(xtask::workspace_root()), Ok(()));
     }
 
     /// A row of plain reads is a module with a test for each outcome it names; the

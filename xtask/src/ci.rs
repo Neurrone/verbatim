@@ -13,8 +13,8 @@ use serde_json::Value;
 use crate::parts::{self, Part};
 use crate::reach::Workspace;
 use crate::{
-    cached_reads, copies, coverage, docs, failures, file_length, markers, matrix, not_run,
-    ownership, reach, replay, sealing,
+    cached_reads, copies, coverage, docs, failures, file_length, markers, not_run, ownership,
+    reach, replay, sealing,
     shared_state::{self, Stale},
     test_features, tiers, uia_facts_trigger, waits, workspace_root,
 };
@@ -22,7 +22,18 @@ use crate::{
 /// The tools `ci` lints and tests on a host other than Windows beside the
 /// crates of the two tiers, so that the unit tests of the documentation check
 /// and the scans, and the scenario files' checks and replay, run there too.
-const LINUX_TOOLS: [&str; 3] = ["verbatim-scenario", "verbatim-scenario-replay", "xtask"];
+const LINUX_TOOLS: [&str; 4] = [
+    "verbatim-matrix-scan",
+    "verbatim-scenario",
+    "verbatim-scenario-replay",
+    "xtask",
+];
+
+/// Cargo's arguments that run the real-API matrix's scan, a program of its own
+/// since it reads the readers' tables, so that a change to a reader does not
+/// build xtask again before its commands start. It names no package, as
+/// [`parts::replay_step`] does, so that the tests use what it builds.
+pub(crate) const MATRIX_SCAN: [&str; 4] = ["run", "--quiet", "--bin", "verbatim-matrix-scan"];
 
 /// The crates `ci` lints and tests on a host other than Windows, each
 /// passed to cargo as `-p`: those of the vocabulary and logic tiers
@@ -117,8 +128,23 @@ pub(super) type Finding = (&'static str, Result<String, String>);
 /// A repository check's finding, with how long the check took.
 type Timed = (Finding, Duration);
 
+/// Runs [`MATRIX_SCAN`] over the workspace at `root`; its findings, or why it does
+/// not build, are the error.
+fn matrix_scan(root: &Path) -> Result<(), String> {
+    let scan = Command::new(env!("CARGO"))
+        .args(MATRIX_SCAN)
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("could not run cargo {}: {error}", MATRIX_SCAN.join(" ")))?;
+    if scan.status.success() {
+        return Ok(());
+    }
+    let findings = String::from_utf8_lossy(&scan.stderr);
+    Err(format!("{}\n{}", findings.trim_end(), scan.status))
+}
+
 /// The repository checks, which read the sources and documents and build
-/// nothing, each on a thread of its own, for `command_name` (`ci`,
+/// nothing but the matrix's scan, each on a thread of its own, for `command_name` (`ci`,
 /// `check` or `selfcheck`) on the workspace at `root` with its `cargo metadata`: the
 /// crate tiers, then the determinism rule over the crates they cover, on
 /// one thread, since the rule needs them, and every other scan on its own.
@@ -177,7 +203,7 @@ pub(super) fn repository_checks(
         }),
         one("sealed records", sealing::check),
         one("the length of Rust files", file_length::check),
-        one("the real-API matrix's test modules", matrix::check),
+        one("the real-API matrix's test modules", matrix_scan),
         Box::new(move || vec![timed("port markers", || markers::check(root))]),
         one(
             "uia-facts' copies of the main workspace's settings",
@@ -473,7 +499,7 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         let target =
-            crate::agent::target_dir(workspace_root(), env::var_os("CARGO_TARGET_DIR").as_deref());
+            xtask::target_dir(workspace_root(), env::var_os("CARGO_TARGET_DIR").as_deref());
         let lines = first_starts(cargo_args, &target)?;
         File::options()
             .append(true)

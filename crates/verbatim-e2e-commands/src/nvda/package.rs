@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::{fs, io};
 
-use super::workspace_root;
+use xtask::workspace_root;
 
 /// The add-on's source directory, relative to the workspace root.
 pub(super) const SOURCE_DIR: &str = "nvda-addon/src";

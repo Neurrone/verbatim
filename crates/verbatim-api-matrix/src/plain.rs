@@ -5,7 +5,7 @@
 /// is read, one of `MockApp`'s starts; then each outcome's test, with the children
 /// read and what each answers.
 ///
-/// The outcomes are those of any read's module (`xtask/src/matrix.rs`): there is no
+/// The outcomes are those of any read's module (`crates/verbatim-matrix-scan/src/main.rs`): there is no
 /// `missing` where a read cannot miss, no `value` where `step_read` reads and
 /// asserts the property, and `gone` is `step_read`'s, since every read of an element
 /// first fills its cache in one call, and one through MSAA that calls the object fails

@@ -182,7 +182,7 @@ jobs:
           foreach ($crate in 'verbatim-recording', 'verbatim-recording-line', 'verbatim-recording-db') {
             Add-Content -Path "$env:USERPROFILE\.cargo\config.toml" -Value "[profile.dev.package.$crate]`nopt-level = 0"
           }
-      # The parts with tests need every library, and xtask half of them, so
+      # The parts with tests need every library, and xtask some of them, so
       # they are built together: xtask alone would leave processors idle.
       # Naming no package, here and where xtask is run, turns on the whole
       # workspace's features, so the tests' own build uses these libraries
@@ -456,7 +456,8 @@ jobs:
         run: cargo build -p verbatim-agent -p verbatim-guardian -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder -p verbatim-synth-host
       # Every scenario is recorded by Verbatim's own recording process,
       # whose video ffmpeg encodes (crates/verbatim-recorder/src/ffmpeg.rs).
-      # The test binary and xtask are compiled here, before the timed step,
+      # The test binary, xtask and the program of its commands that need the
+      # suite (crates/verbatim-e2e-commands) are compiled here, before the timed step,
       # so the group's 11 minutes hold only the agent's start and the
       # scenarios the table measures. So is the program a `check dump`
       # scenario replays its dump by, which the scenario builds with this same
@@ -465,11 +466,13 @@ jobs:
       # others its features would change crates they share. PowerShell fails a
       # step on its last command's exit code alone, so each is checked.
       - id: build
-        name: Build the end-to-end test binary and xtask
+        name: Build the end-to-end test binary, xtask and its commands
         run: |
           cargo test -p verbatim-e2e --test e2e --no-run
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build -p xtask
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build -p verbatim-e2e-commands
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build -p verbatim-scenario-replay
       # The scenarios' video.
@@ -797,7 +800,7 @@ jobs:
           path: target/e2e-stage/vlc-*
           key: vlc-${{ runner.os }}-${{ hashFiles('crates/verbatim-e2e/src/vlc.rs') }}
       - name: Download the pinned VLC
-        run: target\debug\xtask.exe vlc
+        run: target\debug\verbatim-e2e-commands.exe vlc
       - if: steps.vlc-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
@@ -815,7 +818,7 @@ jobs:
           ./.github/scripts/start-agent.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # No filter would run every test, so an empty list fails the step.
-          $names = @(target\debug\xtask.exe e2e-group applications)
+          $names = @(target\debug\verbatim-e2e-commands.exe e2e-group applications)
           if ($LASTEXITCODE -ne 0 -or $names.Count -eq 0) { throw "no scenario opens an application" }
           target\debug\e2e-tests.exe --ignored --exact @names --test-threads=1 2>&1 | Tee-Object -FilePath verbatim-e2e-test-output.log
           $status = $LASTEXITCODE

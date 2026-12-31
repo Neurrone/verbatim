@@ -1,7 +1,7 @@
 //! `cargo xtask e2e <scenario>... [--local-only] [--runs <n>] [--keep-recording [--failing-replay] [--into <folder>]]`: runs end-to-end scenarios
 //! against this machine, each `n` times, with an agent this command starts
 //! and ends. The
-//! agent is this command's child, inside its job (`crate::contain`), so
+//! agent is this command's child, inside its job (`xtask/src/contain.rs`), so
 //! stopping the command, by any means, ends the agent, and the agent's
 //! launches end with it; no agent is left listening for the next run.
 //!
@@ -46,6 +46,7 @@ use std::time::Instant;
 
 use verbatim_e2e::artifacts::RunResult;
 use verbatim_e2e::scenario::{REWRITE, SHARED_PACKAGES};
+use xtask::workspace_root;
 
 use crate::agent::{Agent, ENDPOINT, PORT};
 
@@ -79,13 +80,6 @@ enum Kept {
 
 /// The level a kept recording is made at.
 const KEPT_LEVEL: &str = "detailed";
-
-fn workspace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask sits in the workspace")
-        .to_path_buf()
-}
 
 /// Runs the scenarios.
 pub fn run(args: &[String]) -> ExitCode {
@@ -244,19 +238,19 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
         failing,
     } = asked;
     let (runs, remote) = (*runs, remote.as_ref());
-    let root = workspace();
+    let root = workspace_root();
     if remote.is_none() {
-        crate::agent::build(&root)?;
+        crate::agent::build(root)?;
         // The images the suite builds for a scenario run on this machine
         // (`verbatim_e2e`'s `build_default_source_binaries`), with the same
         // arguments, so its build inside the first timed run is a no-op.
         let mut build = vec!["build"];
         let packages = REWRITE.packages.iter().chain(&SHARED_PACKAGES);
         build.extend(packages.flat_map(|package| ["-p", package]));
-        cargo(&root, &build)?;
+        cargo(root, &build)?;
     }
     cargo(
-        &root,
+        root,
         &["test", "-p", "verbatim-e2e", "--test", "e2e", "--no-run"],
     )?;
     let logs = root.join(r"target\e2e-runs");
@@ -267,7 +261,7 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
     }
     let mut scenarios = scenarios.clone();
     if *failing {
-        for name in failing_replay(&root)? {
+        for name in failing_replay(root)? {
             if !scenarios.contains(&name) {
                 scenarios.push(name);
             }
@@ -279,7 +273,7 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
     let artifacts = verbatim_e2e::artifacts::artifacts_root();
     let _agent = remote
         .is_none()
-        .then(|| Agent::start(&root, &logs, PORT))
+        .then(|| Agent::start(root, &logs, PORT))
         .transpose()?;
     let mut all_passed = true;
     let mut not_kept = Vec::new();
@@ -287,7 +281,7 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
         for scenario in &scenarios {
             let log = logs.join(format!("{scenario}-{run}.log"));
             let started = Instant::now();
-            let passed = run_one(&root, scenario, &log, remote, keep.is_some())?;
+            let passed = run_one(root, scenario, &log, remote, keep.is_some())?;
             let seconds = started.elapsed().as_secs();
             all_passed &= passed;
             // Every run's artifacts are kept, its timeline with them, so a
@@ -305,7 +299,7 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
             if let Some(kept_as) = keep {
                 // A run with no snapshot has nothing to hold its speech to.
                 let held = passed && result == Some(RunResult::Pass);
-                if !held || !keep_recording(&root, scenario, &kept, kept_as)? {
+                if !held || !keep_recording(root, scenario, &kept, kept_as)? {
                     not_kept.push(scenario.as_str());
                 }
             }
@@ -327,7 +321,7 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
 /// Each scenario whose recording fails its replay by this build, by name. What
 /// the replays said is on standard error.
 fn failing_replay(root: &Path) -> Result<Vec<String>, String> {
-    let command = crate::replay::command("verbatim-scenario-replay", &["--failing".to_owned()]);
+    let command = xtask::replay::command("verbatim-scenario-replay", &["--failing".to_owned()]);
     let output = Command::new(env!("CARGO"))
         .args(&command)
         .current_dir(root)

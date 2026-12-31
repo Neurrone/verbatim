@@ -13,12 +13,10 @@
 //! planner read from the source, so a scenario is never dropped silently;
 //! it then assigns the list as the planner does.
 
-use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
 use verbatim_e2e::registry;
-
-use crate::plan;
+use xtask::{plan, workspace_root};
 
 /// Runs the command with its arguments after `e2e-group`.
 pub fn run(args: &[String]) -> ExitCode {
@@ -125,9 +123,6 @@ fn compare(suite: &[String], planned: &[String]) -> Result<(), String> {
 /// tests, from its own `--list`. Cargo's build output goes to standard
 /// error as it happens.
 fn list_tests() -> Result<Vec<String>, String> {
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("xtask sits in the workspace");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let output = Command::new(cargo)
         .args([
@@ -140,7 +135,7 @@ fn list_tests() -> Result<Vec<String>, String> {
             "--ignored",
             "--list",
         ])
-        .current_dir(workspace)
+        .current_dir(workspace_root())
         .stderr(Stdio::inherit())
         .output()
         .map_err(|error| format!("could not run cargo test --list: {error}"))?;

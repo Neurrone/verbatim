@@ -20,7 +20,7 @@ use verbatim_control::protocol::{
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_rule_types::ModuleName;
 
-#[path = "../../build-support/copied_folder.rs"]
+#[path = "../../../build-support/copied_folder.rs"]
 mod copied_folder;
 
 /// How long Verbatim is given to answer, its status and the reload together: a
@@ -111,9 +111,7 @@ fn unexpected(request: &str, reply: &Frame) -> io::Error {
 
 /// This repository's built-in modules.
 fn builtin() -> PathBuf {
-    let xtask = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let repository = xtask.parent().unwrap_or(xtask);
-    repository.join("extensions").join("builtin")
+    xtask::workspace_root().join("extensions").join("builtin")
 }
 
 /// Makes `builtin` in the folder `extensions` hold what `source` does, or, for
