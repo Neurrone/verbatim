@@ -323,11 +323,13 @@ fn a_focus_told_after_the_fake_focus_joined_is_said_after_it() {
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-/// The application answers the read of the object with the focus, the UI
-/// Automation element [`TOLD`]: what Core then did.
+/// The application answers the read of the object with the focus, asked of its
+/// focused element and not of its window's own, with the UI Automation element
+/// [`TOLD`]: what Core then did.
 #[track_caller]
 pub(super) fn told_read(rig: &mut Rig) -> Did {
-    rig.read.take().expect("a read was asked");
+    let asked = rig.read.take().expect("a read was asked");
+    assert!(asked.contains("subject: Focus"), "{asked}");
     let role = PropertyValue::Role(Role::Button);
     let given = [inputs::has(PropertyId::Role, role)];
     let read = inputs::answers::<crate::features::CandidateRead>(given);
