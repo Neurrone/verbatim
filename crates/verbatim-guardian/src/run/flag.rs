@@ -80,8 +80,9 @@ impl ClearedOnce {
 
     /// Clears the flag with `call` if it is raised, once even where Windows refuses.
     /// Where another thread is clearing it, waits until it has, for `limit` at most.
-    /// Where this thread is, `call` has run what asks again: Windows tells the windows "after updating the user profile"
-    /// (`SystemParametersInfo`), so the flag is cleared by then.
+    /// Where this thread is, `call` has run what asks again: Windows tells the windows
+    /// "after updating the user profile" (`SystemParametersInfo`), so the flag is cleared
+    /// by then.
     fn clear(&self, limit: Duration, call: impl FnOnce(&'static Recorder) -> io::Result<()>) {
         let own = thread::current().id();
         let mut state = self.state();

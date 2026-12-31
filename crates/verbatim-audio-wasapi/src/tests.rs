@@ -101,8 +101,8 @@ fn noise_whose_start_fails_is_told_as_written() {
 
 /// The default output device's change asks for one more open, until that begins, and
 /// ends the audio thread's wait. That of the microphone, and of the device for calls or
-/// for media, which nothing here plays on, does neither. The open here is only counted, as `open`
-/// counts it: whether this machine has a device does not matter.
+/// for media, which nothing here plays on, does neither. The open here is only counted,
+/// as `open` counts it: whether this machine has a device does not matter.
 #[test]
 fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
     let (events, mut device) = device(&PlayerConfig::default());
