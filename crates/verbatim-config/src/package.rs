@@ -142,8 +142,7 @@ mod tests {
     use super::*;
     use verbatim_test_temp::TempFolder;
 
-    /// Each limit takes what is exactly at it and refuses one more, so a package can
-    /// not fill the disk.
+    /// Each limit takes what is exactly at it and refuses one more.
     #[test]
     fn a_package_over_a_limit_is_refused() {
         let root = TempFolder::new("config-package-limits");

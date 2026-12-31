@@ -380,7 +380,8 @@ mod tests {
         }
     }
 
-    /// A state is in the catalogue when it has words, and so is its absence; but one said only when asked for is not.
+    /// A state is in the catalogue when it has words, and so is its absence; but one
+    /// said only when asked for is not.
     #[test]
     fn the_catalogue_holds_the_states_a_theme_can_report() {
         let catalogue = Indication::catalogue();
