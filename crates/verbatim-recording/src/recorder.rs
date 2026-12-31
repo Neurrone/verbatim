@@ -89,7 +89,8 @@ fn put(store: &dyn Store, bytes: &[u8]) -> Result<(Hash, u64), String> {
 /// The run's shared clock, read under the recorder's lock.
 pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 
-/// Reads the calling thread's apartment ([`Recorder::reads_apartments`]).
+/// Reads the calling thread's apartment, called under the recorder's lock for
+/// the first line of a thread that did not say its own.
 pub type ApartmentFn = fn() -> Apartment;
 
 pub use verbatim_windows_calls::api::{
@@ -367,13 +368,32 @@ impl Recorder {
     /// could not keep, or the calling thread's thread-local values being
     /// destroyed.
     pub fn start(
-        mut sink: Box<dyn Sink>,
+        sink: Box<dyn Sink>,
         store: Box<dyn Store>,
         id: LogId,
         header: &Header,
         process: ProcessStart<Vec<u8>>,
         starting: ThreadStart,
         clock: ClockFn,
+    ) -> Result<Self, String> {
+        let reads: (ClockFn, ApartmentFn) = (clock, || Apartment::None);
+        Self::start_reading(sink, store, id, header, process, starting, reads)
+    }
+
+    /// [`Recorder::start`], where `apartment` reads the apartment of a thread that
+    /// did not say its own, which is otherwise written as in none.
+    ///
+    /// # Errors
+    ///
+    /// As [`Recorder::start`].
+    pub fn start_reading(
+        mut sink: Box<dyn Sink>,
+        store: Box<dyn Store>,
+        id: LogId,
+        header: &Header,
+        process: ProcessStart<Vec<u8>>,
+        starting: ThreadStart,
+        (clock, apartment): (ClockFn, ApartmentFn),
     ) -> Result<Self, String> {
         let ProcessStart {
             pid,
@@ -421,7 +441,7 @@ impl Recorder {
         }
         let log = Log::new(
             (SERIALS.fetch_add(1, Ordering::Relaxed), id),
-            clock,
+            (clock, apartment),
             store,
             State::Recording(Writing {
                 sink,
@@ -441,15 +461,6 @@ impl Recorder {
                 }
                 Err(why)
             }
-        }
-    }
-
-    /// Has the `thread` line of a thread that did not say its apartment hold what
-    /// `read` gives, called under the recorder's lock; it holds none until then.
-    /// The first `read` given stands.
-    pub fn reads_apartments(&self, read: ApartmentFn) {
-        if let Self::On(log) = self {
-            let _ = log.apartment.set(read);
         }
     }
 

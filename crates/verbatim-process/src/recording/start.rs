@@ -158,21 +158,18 @@ fn begin(
     let started = header(build)
         .and_then(|header| Ok((header, process_start(start)?)))
         .and_then(|(header, process)| {
-            Recorder::start(
+            Recorder::start_reading(
                 sink,
                 store,
                 id,
                 &header,
                 process,
                 thread_start(role, apartment),
-                Box::new(crate::clock::now_us),
+                (Box::new(crate::clock::now_us), apartment_now),
             )
         });
     match started {
-        Ok(recording) => {
-            recording.reads_apartments(apartment_now);
-            installed(recording)
-        }
+        Ok(recording) => installed(recording),
         Err(why) => unrecorded(&why),
     }
 }
