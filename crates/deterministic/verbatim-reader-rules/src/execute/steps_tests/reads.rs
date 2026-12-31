@@ -272,15 +272,21 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     let ReaderNodeRef::Uia(save_node) = &save.node else {
         panic!("an element is a UI Automation node: {save:?}");
     };
+    // Followed with a parent, for which the same element stands.
+    let mut follow = Follow::fixture(save_node, FollowGroup::Base);
+    follow.extra = Some(save_node.clone());
     let opening = Opening::new(
         verbatim_protocol::peer::fixtures::request(20),
-        Follow::fixture(save_node, FollowGroup::Base),
+        follow,
         verbatim_protocol::peer::fixtures::TRACE,
         crate::node::AnswerPrograms::default(),
     );
-    let key = verbatim_protocol::peer::fixtures::element_key(&[42, 7]);
-    let script = reader.script();
-    script.runtime_id(el("save"), Ok::<_, CallError>(key.clone()));
+    let [key, parent] = [[42, 7], [42, 8]].map(|id| {
+        let key = verbatim_protocol::peer::fixtures::element_key(&id);
+        let script = reader.script();
+        script.runtime_id(el("save"), Ok::<_, CallError>(key.clone()));
+        key
+    });
     // The crew runs an opening as the outpost's own job.
     let job = Job::<_, FromOutpost>::Own(OutpostJob::Open(opening));
     let Outcome::Own(opened) = reader.worker.run(job, Names::new()) else {
@@ -293,7 +299,8 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
     );
     let opened_save = format!(
         "Ok(Opened {{ followed: Some(Followed {{ focus: FollowedElement {{ key: {key:?}, \
-         window: WindowHandle(34) }}, parent: None }}), group: Base }})"
+         window: WindowHandle(34) }}, parent: Some(FollowedElement {{ key: {parent:?}, \
+         window: WindowHandle(34) }}) }}), group: Base }})"
     );
     assert_eq!(format!("{:?}", opened.opened), opened_save);
 }
