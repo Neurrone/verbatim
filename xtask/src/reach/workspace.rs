@@ -187,7 +187,25 @@ fn slashes(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::Workspace;
     use crate::reach::tests::{set, workspace};
+
+    /// A crate with a program is a product's, one in no tier yet among them; a tool's
+    /// and a library are not.
+    #[test]
+    fn a_new_program_is_a_products_and_a_tools_is_not() {
+        let owns = |package: &str, programs: &[&str]| (package.to_owned(), set(programs));
+        let workspace = Workspace {
+            programs: [
+                owns("new", &["new"]),
+                owns("mockapp", &["mockapp"]),
+                owns("verbatim-uia", &[]),
+            ]
+            .into(),
+            ..Workspace::default()
+        };
+        assert_eq!(workspace.products(), set(&["new", "verbatim-core"]));
+    }
 
     /// A file belongs to the member whose folder holds it, not to one whose
     /// name merely begins its folder's, and a file in no member's folder

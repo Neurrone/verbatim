@@ -429,6 +429,7 @@ mod tests {
             libraries: set(&["verbatim-core", "verbatim-guardian", "verbatim-uia"]),
             programs: BTreeMap::from([
                 owns("verbatim-core-shell", "verbatim-core"),
+                owns("verbatim-guardian", "verbatim-guardian"),
                 owns("verbatim-recorder", "verbatim-recorder"),
                 owns("xtask", "xtask"),
             ]),
@@ -481,7 +482,7 @@ mod tests {
         assert_eq!(
             lines(&steps_for(&["verbatim-guardian"], false))[3..],
             [
-                "programs the tests run: build -p verbatim-core-shell -p verbatim-recorder -p verbatim-test-features --bin verbatim-core --bin verbatim-recorder".to_owned(),
+                "programs the tests run: build -p verbatim-core-shell -p verbatim-guardian -p verbatim-recorder -p verbatim-test-features --bin verbatim-core --bin verbatim-guardian --bin verbatim-recorder".to_owned(),
                 format!(
                     "unit tests that run one at a time: nextest run --no-tests=pass -p verbatim-guardian -p verbatim-test-features --test-threads 1 -E {SERIAL_TESTS}"
                 ),

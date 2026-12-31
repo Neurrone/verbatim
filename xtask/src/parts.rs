@@ -175,7 +175,7 @@ mod tests {
             (
                 Part::Lints,
                 "clippy without the test features",
-                &["clippy -p verbatim-core -p ", "--lib --bins -- -D warnings"],
+                &["clippy -p app -p verbatim-core --lib --bins -- -D warnings"],
             ),
             (Part::Units, serial, &["nextest run", "--test-threads 1"]),
             (Part::Units, "unit tests", &["nextest run", "-E not ("]),
