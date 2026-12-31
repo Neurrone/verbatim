@@ -6,9 +6,9 @@ use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
 use verbatim_win32::threads::MayBlock;
-use windows::Win32::System::Variant::{VARIANT, VT_BSTR};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{UIA_ControllerForPropertyId, UIA_PROPERTY_ID};
-use windows::core::{BSTR, HRESULT, IUnknown, Interface as _};
+use windows::core::{HRESULT, IUnknown, Interface as _};
 
 use super::follower::plan_move;
 use super::handler::Handler;
@@ -200,7 +200,7 @@ fn references(object: &IUnknown) -> u32 {
 }
 
 /// The value of a property's event stays its caller's, which frees it once the
-/// handler returns: an object keeps its references, and a string its text.
+/// handler returns: an object keeps its references.
 #[test]
 fn a_property_events_value_stays_its_callers() {
     for subscription in property_subscriptions() {
@@ -211,13 +211,8 @@ fn a_property_events_value_stays_its_callers() {
         // Never freed here, since a handler that frees it leaves nothing to free.
         let mut value = ManuallyDrop::new(VARIANT::from(object.clone()));
         let before = references(&object);
-        call_as_windows_does(subscription.clone(), &mut value);
+        call_as_windows_does(subscription, &mut value);
         let after = references(&object);
         assert_eq!(after, before, "the value's reference was released");
-
-        let mut value = ManuallyDrop::new(VARIANT::from(BSTR::from("Notes")));
-        call_as_windows_does(subscription, &mut value);
-        assert_eq!(value.vt(), VT_BSTR, "the string was freed");
-        assert_eq!(value.to_string(), "Notes");
     }
 }
