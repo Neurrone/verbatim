@@ -8,7 +8,8 @@
 //!
 //! Tier: vocabulary. It has no thread, no I/O and nothing Windows-specific.
 //! Start reading at [`Rule`], and for what a reader is sent at
-//! [`ListenerRules`] and [`WindowRules`].
+//! [`ListenerRules`] and [`WindowRules`]. To add a fact or an action, start at
+//! `books/dev/src/how-to/adding-to-rules.md`.
 //!
 //! - A rule is about a window, an event or a control, and each kind is a type
 //!   of its own. So a window rule has no place for a control's fact, only an

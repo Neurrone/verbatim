@@ -27,7 +27,7 @@ The guide and the documents beside it cite the old product's code two ways. `leg
 
 - [Tracing NVDA and crossing a boundary](research.md): what research into an NVDA behaviour establishes and how it classes what carries over, and what a design states for work across a process or thread boundary.
 - [Where NVDA's code goes](map.md): the map from NVDA's modules to Verbatim's homes, the folder layout, and how names and order follow NVDA's.
-- [What each kind of change touches](changes.md): for a property, an event, a command, a setting and the other kinds, the files an author opens, in order.
+- [What each kind of change touches](changes.md): for a property, an event, a command, a setting and the other kinds, the files an author opens, in order. To give the extensions' rules a new fact or action, start at [its guide](../../books/dev/src/how-to/adding-to-rules.md), which says first whether it is allowed.
 - [The state plan](state.md): every planned record, process by process, with its Rust shape, the shared shapes, and the invariants no type holds.
 - [Mappings](mappings.md): tables from NVDA's roles, states, events and API calls to Verbatim's.
 - The control-flow idioms, NVDA's recurring patterns, each with NVDA's shape, Verbatim's one expression and the trap it avoids:

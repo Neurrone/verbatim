@@ -13,7 +13,8 @@
 //! Tier: logic, since Core reads the modules' files and its replay reads them
 //! again from the recorded text. It has no thread, no I/O and nothing
 //! Windows-specific. Start reading at [`load`], and for when a rule is judged at
-//! [`Judged`].
+//! [`Judged`]. To add a fact or an action, start at
+//! `books/dev/src/how-to/adding-to-rules.md`.
 //!
 //! - Another control is a path of dotted words everywhere: a match nests its
 //!   steps, and an action has a `ControlPath`, which `path.rs` reads and

@@ -51,6 +51,8 @@ A correction in an app module, or in a class NVDA chooses by a raw fact such as 
 
 A file with a word that Verbatim cannot act on yet is refused whole, naming the word. What Verbatim can act on is said in code: [`source.rs`](../../crates/deterministic/verbatim-core/src/machinery/rules/source.rs) for each fact, action and event at each moment, `Core::supported` in `rules.rs` above it for windows and the listener, and `Is::named` in [`behaviours.rs`](../../crates/deterministic/verbatim-core/src/objects/behaviours.rs) for behaviours.
 
+A row that needs a fact or an action the rules lack starts at [Adding a fact or an action](../../books/dev/src/how-to/adding-to-rules.md).
+
 ### When it is code
 
 - **A behaviour of its own kind:** handlers or state that Core does not have. Core gets a variant of `Is` under a neutral name ([A behaviour of the focus](changes.md#a-behaviour-of-the-focus)), and a rule adds it to the controls NVDA names.
