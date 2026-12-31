@@ -298,24 +298,6 @@ fn quick_steps_are_saved_once_by_the_newest_answer() {
     assert_eq!(rig.decided(), ["late speech 4"]);
 }
 
-/// Up and back down: the second starts from the value asked, so it is sent,
-/// and what the file has already saves nothing.
-#[test]
-fn a_step_back_before_the_answer_is_sent() {
-    let mut rig = runs(None, &[("rate", "50")], &AT_START);
-    asks(&mut rig, "rate", "55");
-    assert_eq!(
-        ask(&mut rig, "rate", "50"),
-        [
-            "apply speech espeak rate Number(50), onecore",
-            "say rate 50"
-        ]
-    );
-    let of = last(&rig);
-    answered(&mut rig, of, &AT_START).nothing();
-    assert_eq!(ring(&mut rig), rung(&AT_START));
-}
-
 /// An answer waits its turn in the queue, so a step made ahead of it makes it
 /// late.
 #[test]

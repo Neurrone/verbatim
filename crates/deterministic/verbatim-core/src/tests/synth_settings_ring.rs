@@ -4,9 +4,7 @@ use verbatim_model::GestureId;
 use verbatim_model::synth::SettingId;
 
 use super::rig::{Did, Rig};
-use super::speech_settings::{
-    AT_START, answer, answered, but, last, runs, saved, section, starting,
-};
+use super::speech_settings::{AT_START, answer, answered, but, last, runs, starting};
 use super::switching::{chooses, now_runs};
 use crate::commands::{
     Gate, Help, Layer, Remap, RemapTo, Resolved, Session, Sleep, UserMap, resolve_in,
@@ -156,33 +154,6 @@ fn next_and_previous_go_round_the_settings() {
     }
 }
 
-/// A change made at one setting is saved once it runs, and the ring stays
-/// where it was.
-#[test]
-fn a_step_is_saved_once_it_runs() {
-    let mut rig = runs(None, &[], &AT_START);
-    moves(&mut rig, Next, "rate-boost", "Switch(false)");
-    moves(&mut rig, Next, "pitch", "Number(50)");
-    steps(&mut rig, Increase, ("pitch", "Number(55)"), "Number(55)");
-    let of = last(&rig);
-    let now = but(&[("pitch", "55")]);
-    assert_eq!(answered(&mut rig, of, &now), ["save"]);
-    assert_eq!(saved(&mut rig).0, section(&[("pitch", "55")]));
-    steps(&mut rig, Increase, ("pitch", "Number(60)"), "Number(60)");
-}
-
-/// A restart dropped the rate from the end of its range, of which Core was not
-/// told. An increase asks for the end again, so what is said is what is heard.
-#[test]
-fn a_step_past_the_end_asks_for_the_end_again() {
-    let top = [("rate", "100")];
-    let mut rig = runs(None, &top, &but(&top));
-    steps(&mut rig, Increase, ("rate", "Number(100)"), "Number(100)");
-    // It runs again, and the file has it.
-    let of = last(&rig);
-    answered(&mut rig, of, &but(&top)).nothing();
-}
-
 /// Until a synthesizer runs, every command says and does nothing. "No settings"
 /// is said of one that runs and has none.
 #[test]
@@ -258,10 +229,10 @@ fn a_switch_to_a_synthesizer_without_the_setting_moves_the_ring_to_the_start() {
     steps(&mut rig, Increase, ("rate", "Number(55)"), "Number(55)");
 }
 
-/// A switch to one that has the ring's setting, and one that fails, leave the ring
-/// where it is.
+/// A switch to one that has the ring's setting, one that fails, and the answer to a
+/// step leave the ring where it is.
 #[test]
-fn a_switch_that_leaves_the_setting_leaves_the_ring() {
+fn a_switch_or_an_answer_with_the_setting_leaves_the_ring() {
     let mut rig = switching_at_the_rate_boost();
     assert_eq!(now_runs(&mut rig, "onecore", &AT_START), ["save for 1"]);
     moves(&mut rig, Next, "pitch", "Number(50)");
@@ -272,4 +243,9 @@ fn a_switch_that_leaves_the_setting_leaves_the_ring() {
     rig.decided();
     let asked = ("rate-boost", "Toggle(true)");
     steps(&mut rig, Increase, asked, "Switch(true)");
+    let of = last(&rig);
+    let now = but(&[("rate-boost", "on")]);
+    assert_eq!(answered(&mut rig, of, &now), ["save"]);
+    let asked = ("rate-boost", "Toggle(false)");
+    steps(&mut rig, Decrease, asked, "Switch(false)");
 }

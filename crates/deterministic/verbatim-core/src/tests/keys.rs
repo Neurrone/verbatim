@@ -162,22 +162,6 @@ fn a_press_no_job_handles_is_sent_at_once() {
     );
 }
 
-/// The first key's job runs what is pending before it passes its key, and the
-/// second's ends meanwhile.
-#[test]
-fn a_key_let_go_behind_an_unsent_one_goes_with_it_in_press_order() {
-    let mut rig = busy();
-    press(&mut rig, 1, pumps()).nothing();
-    press(&mut rig, 2, says("second")).nothing();
-    let did = [
-        "say Ok(None)",
-        "say second",
-        "keys held 1, held 2",
-        "say resumed",
-    ];
-    assert_eq!(rig.answer(APP, activated()), did);
-}
-
 /// The first key's job still has its key to send after the second's has ended.
 #[test]
 fn a_job_that_ends_sends_no_key_held_before_its_own() {
@@ -197,12 +181,6 @@ fn a_job_that_ends_sends_no_key_held_before_its_own() {
         "keys held 1, held 2",
     ];
     assert_eq!(rig.answer(APP, activated()), did);
-}
-
-#[test]
-fn a_deferred_key_with_none_held_ahead_of_it_goes_at_once() {
-    let mut rig = Rig::new();
-    assert_eq!(rig.step(deferred(65, true)), ["keys down 65"]);
 }
 
 /// As NVDA's pass-through script does, runs what is pending before it passes

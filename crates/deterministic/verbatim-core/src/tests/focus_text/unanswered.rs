@@ -10,7 +10,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Outcome, UiaEvent, fixtures};
 
 use super::{WITH_NO_TEXT, document, moved_on};
-use crate::commands::Resolved;
+use crate::commands::{Refused, Resolved};
 use crate::features::StatesRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
@@ -99,11 +99,16 @@ fn a_program_that_stops_answering_keeps_the_focus_and_its_caret_keys() {
     }
 }
 
+/// What Shift+Right runs now.
+fn selecting(rig: &Rig) -> Resolved {
+    let gesture = GestureId::parse("kb:shift+rightarrow").expect("a gesture");
+    crate::commands::resolve(&rig.reducer.core(), &gesture)
+}
+
 /// Shift+Right is pressed, key `key`, which the hook passes on.
 #[track_caller]
 fn selects(rig: &mut Rig, key: u64) -> Did {
-    let gesture = GestureId::parse("kb:shift+rightarrow").expect("a gesture");
-    let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
+    let resolved = selecting(rig);
     let press = Key::at(rig.now).number(key).goes(Goes::NOW).press();
     rig.step(Input::Pressed(press, resolved))
 }
@@ -123,6 +128,10 @@ fn a_selecting_key_ends_the_search_too() {
         assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "ask 40 Caret"]);
         let watch = rig.asked[rig.asked.len() - 2].1;
         rig.answer(APP, answered(vec![caret()])).nothing();
+        assert!(matches!(
+            selecting(&rig),
+            Resolved::Refused(Refused::Unbound)
+        ));
         selects(&mut rig, 4).nothing();
         let tell = fixtures::followed(UiaEvent::TextSelectionChanged, 1);
         let read = rig.followed_pumped(APP, watch, tell);

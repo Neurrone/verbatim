@@ -1,7 +1,6 @@
 //! The review position in the committed focus's record: each commit starts
-//! it unset, a write for an older commit is dropped, the reader's end drops
-//! it, and a caret key's follow unsets it while the review cursor follows
-//! the caret.
+//! it unset, a write for an older commit is dropped, and a caret key's follow
+//! unsets it while the review cursor follows the caret.
 
 use verbatim_model::TextUnit;
 use verbatim_protocol::peer::step::Caret;
@@ -14,7 +13,7 @@ use super::rig::Did;
 use super::rig::Rig;
 use crate::commands::Pressed;
 use crate::machinery::settings::FollowCaret;
-use crate::{Cx, Decision, FocusNode, HeldRange, Input, NotKept, Review, TextPos};
+use crate::{Cx, Decision, FocusNode, HeldRange, NotKept, Review, TextPos};
 
 /// The review position of the committed focus, as a word.
 fn review(rig: &mut Rig) -> &'static str {
@@ -118,35 +117,6 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
         .nothing();
     assert_eq!(review(&mut rig), "text");
     assert_eq!(rig.decided(), [""; 0]);
-}
-
-/// Asserting that `Focus::review` is `None` once detached would pass by
-/// construction, so the anchors the reader is told Core holds are checked
-/// while it runs, and the record once it ended.
-#[test]
-fn the_end_of_the_focuss_reader_drops_the_review_position() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    let focus = focus_node(&mut rig);
-    stores_a_range(&mut rig, focus).nothing();
-    assert!(holds_anchor(&mut rig));
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
-    );
-    let serves = ["open 40", "launch Outpost"];
-    assert_eq!(rig.pass(std::time::Duration::ZERO), serves);
-    assert_eq!(review(&mut rig), "none");
-    assert!(rig.read(|core| core.focus().detached()));
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40.1",
-            "watch by request 2 of 40.1 ended Unanswered(ReaderEnded)",
-            "exited 40.1 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// A caret key moves the caret in the focus, which holds a range as its

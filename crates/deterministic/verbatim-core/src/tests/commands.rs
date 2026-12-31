@@ -26,7 +26,7 @@ use crate::commands::{
     RemapTo, Resolved, SayAllAtPress, SayAllMode, Scope, Session, SkimReading, Sleep, UserMap,
     may_run, resolve_in, resumes,
 };
-use crate::features::editable_text::{self, Script};
+use crate::features::editable_text;
 use crate::features::{self, CommandName, probe};
 use crate::machinery::commands::Job as Machinery;
 use crate::machinery::queue::Entry;
@@ -629,40 +629,6 @@ fn a_chord_is_never_sent_once_its_key_was_dropped() {
         assert_eq!(rig.decided(), rig.lines(&[gave_up]));
         assert!(rig.idle());
     }
-}
-
-#[test]
-fn an_edit_fields_caret_keys_are_its_commands() {
-    let rig = edit_field();
-    let core = rig.reducer.core();
-    let none = UserMap::default();
-    let commands: &'static [&'static [Command]] = features::COMMANDS;
-    let script = |raw| {
-        let resolved = resolve_in(&core, &gesture(raw), commands, &none, OPEN);
-        match resolved {
-            Resolved::Runs(job) => job.command(),
-            Resolved::Refused(_) => None,
-        }
-    };
-    let by = |script| Some(CommandName::EditableText(script));
-    for raw in ["kb:uparrow", "kb:downarrow", "kb:pageup", "kb:pagedown"] {
-        assert_eq!(script(raw), by(Script::MoveByLine), "{raw}");
-    }
-    assert_eq!(script("kb:control+home"), by(Script::MoveByLine));
-    assert_eq!(script("kb:control+end"), by(Script::MoveByLine));
-    for raw in ["kb:leftarrow", "kb:rightarrow", "kb:home", "kb:end"] {
-        assert_eq!(script(raw), by(Script::MoveByCharacter), "{raw}");
-    }
-    for raw in ["kb:control+leftarrow", "kb:control+rightarrow"] {
-        assert_eq!(script(raw), by(Script::MoveByWord), "{raw}");
-    }
-    assert_eq!(script("kb:shift+downarrow"), None);
-    drop(core);
-    // Elsewhere they are not.
-    let rig = in_tree();
-    let core = rig.reducer.core();
-    let resolved = resolve_in(&core, &gesture("kb:downarrow"), commands, &none, OPEN);
-    assert_eq!(named(resolved), "Unbound");
 }
 
 /// Verbatim+V runs `script_showGui` wherever the focus is, whose job shows

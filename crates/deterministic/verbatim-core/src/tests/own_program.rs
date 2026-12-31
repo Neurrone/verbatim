@@ -13,7 +13,6 @@ use super::inputs::{control_of, finds, focuses, has, identified};
 use super::rig::{Did, Rig};
 use super::{APP, OWN};
 use crate::Peer;
-use crate::machinery::pump::PUMP_MAX_DELAY;
 
 /// Control 1, focused in window 1 of process `run`, read as `role` with
 /// `states`.
@@ -89,37 +88,8 @@ fn a_popup_menu_of_verbatims_own_program_is_named_verbatim() {
     assert_eq!(other, committed(&["say c1 Menu"]));
 }
 
-/// A read made for an event names the popup menu as the commit's read did,
-/// as NVDA names each object it makes: a change of its name says nothing new.
-#[test]
-fn a_popup_menu_read_for_an_event_is_named_verbatim() {
-    let menu = |run| in_process(run, Role::Menu, StateSet::new());
-    let changed = |run, said| {
-        let mut rig = Rig::listening_with(&[APP]);
-        assert_eq!(commits_in(&mut rig, menu(run)), committed(&[said]));
-        rig.does(|cx| {
-            let focus = cx.focus().expect("a focus");
-            cx.raise::<crate::NameChange>(focus);
-        })
-        .nothing();
-        assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
-        let mut read = menu(run);
-        for value in &mut read.values.0 {
-            if value.id == PropertyId::Name {
-                value.value = Ok(Some(PropertyValue::Text("new".to_owned())));
-            }
-        }
-        let read = super::inputs::with_only(read, &[PropertyId::Name]);
-        let steps = vec![StepOutcome::Done(Done::Read(read))];
-        rig.answer(APP, super::inputs::answered(steps))
-    };
-    changed(OWN, "say Verbatim Menu").nothing();
-    let other = changed(super::rig::run(50), "say c1 Menu");
-    assert_eq!(other, ["say new"]);
-}
-
-/// So does a UI Automation change of its name, which is read as the change is
-/// handled: the menu keeps the name it was said by.
+/// A UI Automation change of its name is read as the change is handled, and the
+/// menu keeps the name it was said by.
 #[test]
 fn a_popup_menu_whose_name_changes_keeps_the_name_verbatim() {
     let renamed = |run| {

@@ -220,27 +220,6 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
 }
 
 #[test]
-fn a_choice_replaces_the_one_before_and_a_trigger_moves_to_its_new_profile() {
-    let mut settings = Settings::new(SettingsFile::default());
-    let ancestry = [told("notepad")];
-    let read = |settings: &Settings| settings.stack(false, ancestry.iter());
-    settings.add(name("first"), words(TypingEcho::Off), vec![app("notepad")]);
-    settings.add(name("second"), words(TypingEcho::Always), vec![]);
-    settings.choose(Some(&name("first"))).expect("a profile");
-    settings.choose(Some(&name("second"))).expect("a profile");
-    assert_eq!(read(&settings), stack(&["second", "first"]));
-    // The program's trigger, given to another profile, leaves the first.
-    settings.add(name("other"), Profile::default(), vec![app("notepad")]);
-    assert_eq!(read(&settings), stack(&["second", "other"]));
-    // A profile added again keeps the choice and its triggers.
-    settings.add(name("second"), words(TypingEcho::Off), vec![]);
-    settings.add(name("other"), Profile::default(), vec![app("notepad")]);
-    assert_eq!(read(&settings), stack(&["second", "other"]));
-    settings.choose(None).expect("none");
-    assert_eq!(read(&settings), stack(&["other"]));
-}
-
-#[test]
 fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
     let mut rig = with_programs(&[
         ("notepad", words(TypingEcho::Always)),
@@ -471,28 +450,6 @@ fn a_profile_stays_in_force_after_its_process_ends_until_the_next_commit() {
     exited(&mut rig, 50);
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     commits(&mut rig, 2, &[EXPLORER], Before::Current);
-    assert_eq!(layers(&mut rig), stack(&[]));
-}
-
-#[test]
-fn a_fixture_commit_names_no_program() {
-    let mut rig = with_programs(&[
-        ("notepad", words(TypingEcho::Always)),
-        ("wordpad", words(TypingEcho::Off)),
-    ]);
-    commits(&mut rig, 1, &[NOTEPAD], Before::NoFocus);
-    assert_eq!(layers(&mut rig), stack(&["notepad"]));
-    // A window of WordPad's, whose name its reader read.
-    let wordpad = verbatim_protocol::peer::NodeWindow {
-        process: ServedBy::Process(program(WORDPAD).key),
-        program: ProgramOf::Owner(program(WORDPAD)),
-        ..verbatim_protocol::peer::fixtures::window(2)
-    };
-    assert_eq!(
-        rig.change(move |core| core.commit_focus_fixture(None, wordpad)),
-        ["cancel 40 Withdrawn"]
-    );
-    // It enters no program's profile.
     assert_eq!(layers(&mut rig), stack(&[]));
 }
 

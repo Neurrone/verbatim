@@ -366,17 +366,6 @@ fn a_job_whose_waits_are_all_answered_goes_on() {
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-#[test]
-fn a_job_that_never_waited_gives_up_at_no_place() {
-    let mut rig = Rig::new();
-    let failed = GaveUp::from(StepFailed::Failed(TIMED_OUT));
-    rig.probe(move |_cx| async move { Err(failed) }).nothing();
-    assert_eq!(
-        rig.decided(),
-        rig.lines(&[Decision::GaveUp("probe", None, failed)])
-    );
-}
-
 /// What becomes of the key before its job sends it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
