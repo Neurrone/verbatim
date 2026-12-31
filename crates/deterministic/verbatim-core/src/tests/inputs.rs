@@ -24,7 +24,7 @@ use super::{APP, child_of, keys};
 use crate::features::{CandidateRead, DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
-use crate::{AppOutpost, Cx, Decision, GaveUp, InUse, Input, Peer};
+use crate::{AppOutpost, Cx, Decision, GaveUp, InUse, Input, LaunchTicket, Peer};
 
 /// Speech's end of Core's utterance `utterance`.
 pub(super) fn utterance_ended(utterance: u64) -> Input {
@@ -339,8 +339,17 @@ impl Rig {
     #[track_caller]
     pub(super) fn launched(&mut self, generation: PeerGeneration) -> Input {
         let ticket = self.launches.remove(&generation);
-        let child = child_of(self.served(generation).unwrap_or(Peer::UnassignedOutpost));
-        Input::Launched(ticket.expect("its launch is held").launched(stray), child)
+        self.child_runs(ticket.expect("its launch is held"))
+    }
+
+    /// Core's shell says the child of `ticket` runs: the one place that gives
+    /// a launch's pipe the rig's [`stray`].
+    pub(super) fn child_runs(&self, ticket: LaunchTicket) -> Input {
+        let child = child_of(
+            self.served(ticket.generation())
+                .unwrap_or(Peer::UnassignedOutpost),
+        );
+        Input::Launched(ticket.launched(stray), child)
     }
 
     /// Core's shell says the launch of `generation`, which it holds,

@@ -27,8 +27,8 @@ use verbatim_settings::gui::ToGui;
 
 use super::inputs::{reasons, vitals, watched};
 use super::names::Names;
-use super::rig::{Did, Rig, Synthesizer, stray};
-use super::{APP, INTEGRITY, NEXT_APP, OTHER, OWN, child_of};
+use super::rig::{Did, Rig, Synthesizer};
+use super::{APP, INTEGRITY, NEXT_APP, OTHER, OWN};
 use crate::probe::{self, Job};
 use crate::{
     AppOutpost, ChildKind, Core, Cx, Decision, Defect, Effect, FocusWindow, GaveUp, Input,
@@ -207,7 +207,11 @@ impl Rig {
                 if let Decision::Defect(defect) = decision {
                     match self.carried.checked_sub(1) {
                         Some(left) if matches!(defect, Defect::Carried(..)) => self.carried = left,
-                        _ => assert_eq!(self.defects.pop(), Some(defect)),
+                        _ => assert_eq!(
+                            self.defects.pop(),
+                            Some(defect),
+                            "a defect the test did not expect"
+                        ),
                     }
                 } else if let Decision::NoForeground(why) = decision {
                     self.no_foreground.push(why);
@@ -472,9 +476,8 @@ impl Rig {
             self.names.serves(generation, Peer::Listener);
         }
         if own || (pooled && !self.hold_pool) {
-            let child = child_of(self.served(generation).unwrap_or(Peer::UnassignedOutpost));
-            self.shell
-                .push_back(Input::Launched(ticket.launched(stray), child));
+            let runs = self.child_runs(ticket);
+            self.shell.push_back(runs);
         } else {
             self.launches.insert(generation, ticket);
         }

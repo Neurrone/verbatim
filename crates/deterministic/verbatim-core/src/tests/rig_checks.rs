@@ -72,9 +72,21 @@ fn an_expected_report_of_a_carried_fact_that_never_came_fails_at_the_rigs_end() 
 #[test]
 #[should_panic(expected = "Core dropped a launched child's open pipe undischarged")]
 fn a_step_that_drops_an_open_pipe_fails() {
-    let mut rig = Rig::with(&[APP]);
-    let outpost = rig.generation(APP);
-    rig.does(move |_cx| super::rig::stray(outpost)).nothing();
+    let mut rig = Rig::new();
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
+    let Input::Launched(open, _) = rig.launched(rig.generation(APP)) else {
+        panic!("a launch that succeeded gives its pipe");
+    };
+    rig.does(move |_cx| drop(open)).nothing();
+}
+
+/// A defect the test did not expect fails it: here, of a job that waits for
+/// nothing of Core's.
+#[test]
+#[should_panic(expected = "a defect the test did not expect")]
+fn a_defect_the_test_did_not_expect_fails() {
+    let mut rig = Rig::new();
+    rig.probe(|_cx| std::future::pending()).nothing();
 }
 
 /// A wake Core asked for at a time already past fails.
