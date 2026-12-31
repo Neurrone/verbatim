@@ -256,6 +256,7 @@ fn placed_in(element: &Told) -> Option<&ProgramName> {
 }
 
 /// The rules that matched, the first for each thing one does to an event as it arrives.
+/// [`rules`] takes it apart by name, so that what a new one does is acted on.
 #[derive(Debug, Default)]
 pub(in crate::machinery) struct Matched<'a> {
     /// The one that refuses it.
@@ -292,7 +293,10 @@ pub(in crate::machinery) struct RuleOn<'a> {
 pub(in crate::machinery) struct Passed<'a> {
     event: Arrived<'a>,
     by: &'a Generation,
-    matched: Matched<'a>,
+    /// As in [`Matched`].
+    allows_any_source: Option<RuleOn<'a>>,
+    /// As in [`Matched`].
+    allows_repeat: Option<RuleOn<'a>>,
 }
 
 /// Tries on `event` the rules of `by`, those its reader judged it by. A rule
@@ -301,12 +305,21 @@ pub(in crate::machinery) fn rules<'a>(
     event: Arrived<'a>,
     by: &'a Generation,
 ) -> Result<Passed<'a>, Decision> {
-    let matched = by.on_arrival(&event);
-    if let Some(rule) = matched.refuses {
+    let Matched {
+        refuses,
+        allows_any_source,
+        allows_repeat,
+    } = by.on_arrival(&event);
+    if let Some(rule) = refuses {
         let rule = by.rule_on(rule, &event);
         return Err(Decision::ByRule(rule, Ruled::Refused(RuleSaw::Event)));
     }
-    Ok(Passed { event, by, matched })
+    Ok(Passed {
+        event,
+        by,
+        allows_any_source,
+        allows_repeat,
+    })
 }
 
 impl Passed<'_> {
@@ -337,7 +350,7 @@ impl Passed<'_> {
         match judged {
             Acceptance::Accepted(_) => Ok(None),
             Acceptance::Refused(WhyNot::WindowGone) => Err(Decision::Dropped(Dropped::WindowGone)),
-            Acceptance::Refused(why) => match self.matched.allows_any_source {
+            Acceptance::Refused(why) => match self.allows_any_source {
                 Some(rule) => Ok(Some(self.did(rule, Ruled::AnySource))),
                 None => Err(Decision::Refused(Refusal::Acceptance(why))),
             },
@@ -346,7 +359,7 @@ impl Passed<'_> {
 
     /// What a rule that lets it repeat the last focus did, if one does.
     pub(in crate::machinery) fn repeats(&self) -> Option<Decision> {
-        let rule = self.matched.allows_repeat?;
+        let rule = self.allows_repeat?;
         Some(self.did(rule, Ruled::Repeats))
     }
 
