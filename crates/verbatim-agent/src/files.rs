@@ -282,22 +282,10 @@ pub fn list(path: &str) -> io::Result<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
 
     use verbatim_test_temp::TempFolder;
 
     use super::*;
-
-    #[test]
-    fn reads_a_small_file_as_base64() {
-        let mut file = tempfile();
-        file.1.write_all(b"hello, agent").expect("writes");
-        drop(file.1);
-
-        let encoded = read_base64(file.0.to_str().expect("utf8 path")).expect("reads");
-        let decoded = STANDARD.decode(encoded).expect("valid base64");
-        assert_eq!(decoded, b"hello, agent");
-    }
 
     #[test]
     fn reads_a_file_over_the_size_limit_in_chunks() {

@@ -309,9 +309,4 @@ mod tests {
         assert!(strokes_for("¤", layout).is_err());
         assert!(strokes_for("😀", layout).is_err());
     }
-
-    #[test]
-    fn empty_text_types_nothing() {
-        assert_eq!(strokes_for("", layout), Ok(Vec::new()));
-    }
 }

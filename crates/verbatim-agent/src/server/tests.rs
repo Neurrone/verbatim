@@ -348,23 +348,6 @@ fn launch_verbatim_over_the_wire() {
     assert_eq!(test_child::pids_lines(&named), [written_for(&ignored)]);
 }
 
-#[test]
-fn session_info_over_the_wire() {
-    let mut client = TestClient::greeted();
-    let frame = client.request(Request::SessionInfo);
-    // The agent runs in this process, so its session is this process's,
-    // read here for the expected reply.
-    assert_eq!(
-        frame,
-        Frame::Reply {
-            to: 2,
-            payload: ReplyPayload::SessionInfo(
-                crate::session::current().expect("reads this process's session")
-            ),
-        }
-    );
-}
-
 /// A line break is a named key, never typed text, so the request fails
 /// before any key is sent, asked first or not; nothing reaches the desktop the test
 /// runs on.

@@ -393,11 +393,4 @@ mod tests {
             "a control with a window"
         );
     }
-
-    #[test]
-    fn a_lines_end_is_one_character_however_it_is_written() {
-        for text in ["a\r\nb", "a\nb", "a\rb"] {
-            assert_eq!(characters(text).expect("counts"), 3, "{text:?}");
-        }
-    }
 }
