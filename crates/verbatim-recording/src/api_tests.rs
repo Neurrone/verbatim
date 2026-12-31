@@ -279,50 +279,6 @@ impl WinEventApi for Fake {
     }
 }
 
-/// A hook's delivery is a `delivered` line naming the hook's id and the
-/// event's number, the sink's first, which the loader takes after the registration's call gave it, and refuses
-/// naming an id no line gave.
-#[test]
-fn the_loader_takes_a_delivery_only_to_a_registration_made() {
-    let memory = memory();
-    let mut recorded = Recorded::new(Fake, memory.recorder);
-    let hook = recorded
-        .set_win_event_hook(
-            0x8005,
-            verbatim_windows_calls::api::HookScope::AllProcesses,
-            WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(())),
-        )
-        .unwrap()
-        .unwrap();
-    let event = MsaaCallback::WinEvent {
-        event: 0x8005,
-        window: 1,
-        object: objid::CLIENT,
-        child: 0,
-        thread: 2,
-        time: 3,
-    };
-    SINK.with(|slot| slot.borrow().as_ref().unwrap().deliver(event));
-    drop(hook);
-    let written = memory.written().unwrap();
-    let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
-    assert_eq!(
-        kinds,
-        ["typed", "returned", "delivered", "release", "released"]
-    );
-    assert_eq!(
-        written[2].1,
-        r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}},"inside":null,"trace":1}"#
-    );
-    let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
-    let good = text(&memory);
-    assert!(memory.log().is_ok());
-    let unknown = good.replace(r#"{"to":"o1.1""#, r#"{"to":"o1.9""#);
-    assert_ne!(unknown, good);
-    let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
-    assert!(error.contains("no registration's call gave"), "{error}");
-}
-
 /// A UI Automation handler's `delivered` line gives its sender, minted for
 /// the invocation, so that a later line on it, such as its release, loads;
 /// one on an object no line gave is refused still.
@@ -368,10 +324,11 @@ fn a_delivered_line_gives_its_callbacks_sender() {
     assert!(error.contains("which no line gave"), "{error}");
 }
 
-/// A registration's call holds the id of what it registers, since Windows may
-/// call it back before the call returns: the loader takes a delivery written
-/// before the registration's answer, or with none, and refuses one whose id no
-/// line before it gave.
+/// A hook's delivery is a `delivered` line naming the hook's id and the event's
+/// number, the sink's first. A registration's call holds the id of what it
+/// registers, since Windows may call it back before the call returns: the loader
+/// takes a delivery written before the registration's answer, or with none, and
+/// refuses one whose id no line before it gave.
 #[test]
 fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     let memory = memory();
@@ -394,6 +351,15 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     };
     SINK.with(|slot| slot.borrow().as_ref().unwrap().deliver(event));
     drop(hook);
+    assert_eq!(
+        memory.written().unwrap()[2],
+        (
+            "delivered",
+            r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}},"inside":null,"trace":1}"#
+                .to_owned()
+        )
+    );
+    assert!(memory.log().is_ok());
     let good = String::from_utf8(memory.bytes()).unwrap();
     let mut lines: Vec<&str> = good.lines().collect();
     let returned = lines

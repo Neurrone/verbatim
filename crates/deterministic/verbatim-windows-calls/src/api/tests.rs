@@ -6,6 +6,7 @@
 mod callbacks;
 mod objects;
 mod passed;
+mod turns;
 
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -69,6 +70,8 @@ enum Kind {
     Clock(Clock),
     Delivered(Delivered),
     Refused(Refused),
+    Take(Stamp),
+    Over,
 }
 
 impl Kind {
@@ -83,6 +86,8 @@ impl Kind {
             Self::Clock(_) => "clock",
             Self::Delivered(_) => "delivered",
             Self::Refused(_) => "refused",
+            Self::Take(_) => "take",
+            Self::Over => "over",
         }
     }
 
@@ -97,6 +102,7 @@ impl Kind {
             Self::Clock(content) => serde_json::to_string(content),
             Self::Delivered(content) => serde_json::to_string(content),
             Self::Refused(content) => serde_json::to_string(content),
+            Self::Take(_) | Self::Over => Ok(self.name().to_owned()),
         }
     }
 }
@@ -270,7 +276,8 @@ impl Writes for Written {
         _: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
         _: Only,
     ) -> Option<u64> {
-        panic!("the API's tests take no hand-off: {stamp:?}")
+        self.push(Kind::Take(stamp));
+        None
     }
 
     fn timer(&self, _: u64, _: Only) -> Option<u64> {
@@ -285,8 +292,8 @@ impl Writes for Written {
         panic!("the API's tests end no root: {halt:?}")
     }
 
-    fn over(&self, why: &super::Over, _: Only) {
-        panic!("the API's tests end no loop: {why:?}")
+    fn over(&self, _: &super::Over, _: Only) {
+        self.push(Kind::Over);
     }
 
     fn frame(&self, _: std::num::NonZeroU32, _: &[u8], _: Only) -> Option<u64> {
@@ -668,7 +675,9 @@ fn a_blob_is_stored_once_and_replayed_from_the_store() {
             | Kind::Typed(_)
             | Kind::Copy(_)
             | Kind::Delivered(_)
-            | Kind::Refused(_) => None,
+            | Kind::Refused(_)
+            | Kind::Take(_)
+            | Kind::Over => None,
         })
         .collect();
     assert_eq!(

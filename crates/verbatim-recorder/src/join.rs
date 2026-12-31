@@ -322,53 +322,6 @@ mod tests {
         );
     }
 
-    /// The join's arguments: the video alone with no sound, one sound
-    /// delayed to its start and mapped, and several mixed after their delays, each
-    /// made what Windows' encoder takes when it is the one.
-    #[test]
-    fn the_joins_arguments_for_none_one_and_several_sounds() {
-        use std::path::PathBuf;
-        let sound = |name: &str, start: u64, channels: u16| super::Sound {
-            path: PathBuf::from(name),
-            start,
-            channels,
-        };
-        let text = |encoder: super::Encoder, sounds: &[super::Sound]| {
-            super::join_arguments(
-                encoder,
-                std::path::Path::new("v.mp4"),
-                1_000_000,
-                sounds,
-                std::path::Path::new("out.part"),
-            )
-            .iter()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-            .join(" ")
-        };
-        let head = "-hide_banner -nostats -loglevel level+info -y -i v.mp4";
-        let tail = "-c:v copy -movflags +faststart -f mp4 out.part";
-        assert_eq!(
-            text(super::Encoder::Ffmpeg, &[]),
-            format!("{head} -map 0:v {tail}")
-        );
-        assert_eq!(
-            text(super::Encoder::Ffmpeg, &[sound("a.wav", 1_500_000, 8)]),
-            format!(
-                "{head} -i a.wav -map 0:v -filter_complex [1:a]adelay=delays=500.000:all=1[a0] -map [a0] -c:a aac -b:a 128k {tail}"
-            )
-        );
-        assert_eq!(
-            text(
-                super::Encoder::Windows,
-                &[sound("a.wav", 1_000_000, 2), sound("b.wav", 3_000_000, 8)]
-            ),
-            format!(
-                "{head} -i a.wav -i b.wav -map 0:v -filter_complex [1:a]adelay=delays=0.000:all=1,aresample=48000[a0];[2:a]adelay=delays=2000.000:all=1,pan=stereo|c0=c0|c1=c1,aresample=48000[a1];[a0][a1]amix=inputs=2:normalize=0:duration=longest[mixed] -map [mixed] -c:a aac_mf -b:a 128k {tail}"
-            )
-        );
-    }
-
     use super::*;
 
     /// A sound file's header, as Core writes it, for sound that starts at `start`.
@@ -402,15 +355,23 @@ mod tests {
         ran.stdout
     }
 
-    /// With each encoder, a tone in a sound file of each form Core may write is in
+    /// With each encoder, the capture's video is kept as it was, also where there is no
+    /// sound, and a tone in a sound file of each form Core may write is in
     /// the video when it was played and as loud as it was: at a rate Windows'
     /// encoder takes, at two it does not, and with more channels than it is given.
     #[test]
     fn each_encoder_keeps_the_time_and_the_level_of_every_sound() {
         let folder = verbatim_test_temp::TempFolder::new("recorder-join");
         let folder = folder.path();
-        let black = ["-f", "lavfi", "-i", "color=s=64x64:r=15:d=2"];
-        ffmpeg(&black, &folder.join("video-capture.mp4"), &[]);
+        let moving = ["-f", "lavfi", "-i", "testsrc=s=64x64:r=15:d=2"];
+        let capture = folder.join("video-capture.mp4");
+        ffmpeg(&moving, &capture, &[]);
+        // The video's packets, as they lie in the file.
+        let packets = |file: &Path| {
+            let copied = ["-map", "0:v", "-c", "copy", "-f", "md5", "-"];
+            String::from_utf8(ffmpeg(&["-i"], file, &copied)).unwrap()
+        };
+        let captured = packets(&capture);
         // Each has 0.2 s of a tone at a quarter of full scale, one after another.
         let forms = [(48_000, 2), (22_050, 2), (96_000, 8), (8_000, 1)];
         let sounds: Vec<Sound> = (0..)
@@ -427,12 +388,19 @@ mod tests {
             })
             .collect();
         for encoder in [Encoder::Windows, Encoder::Ffmpeg] {
-            // Each alone, and two mixed.
-            for joined in sounds.chunks(1).chain([&sounds[..2]]) {
+            // None, each alone, and two mixed.
+            for joined in [&sounds[..0], &sounds[..2]]
+                .into_iter()
+                .chain(sounds.chunks(1))
+            {
                 let part = folder.join("video.mp4.part");
                 let made = join_with(encoder, folder, 900_000, joined, &part);
                 let said = std::fs::read_to_string(folder.join(LOG)).unwrap();
                 assert_eq!(made, Ok(()), "{encoder:?} {joined:?}: {said}");
+                assert_eq!(packets(&part), captured, "{encoder:?} {joined:?}");
+                if joined.is_empty() {
+                    continue;
+                }
                 let first = ["-map", "0:a", "-af", "pan=mono|c0=c0"];
                 let raw = ["-ar", "8000", "-f", "s16le", "-"];
                 let decoded = ffmpeg(&["-i"], &part, &[&first[..], &raw].concat());

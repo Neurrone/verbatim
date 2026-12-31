@@ -314,42 +314,6 @@ impl verbatim_windows_calls::api::ClockApi for At {
     }
 }
 
-/// A thread's turns are opened by one value at a time, which a second ask
-/// leaves in place, and are free again once it goes.
-#[test]
-fn a_thread_has_one_turns_at_a_time() {
-    use verbatim_windows_calls::api::LiveTurns;
-    let turns = || LiveTurns::of_thread(At(0), Carrier::of(unrecorded()));
-    let first = turns().expect("the thread's first");
-    assert!(turns().is_err(), "a second beside it");
-    assert!(turns().is_err(), "a third, the second's ask over");
-    std::thread::scope(|scope| {
-        let other = scope.spawn(|| turns().is_ok());
-        assert!(other.join().unwrap(), "another thread's own");
-    });
-    drop(first);
-    assert!(turns().is_ok(), "free again");
-}
-
-/// A thread whose turns are over still writes what it takes, and opens no turn
-/// again; one whose turns were only let go may.
-#[test]
-fn a_thread_whose_turns_are_over_opens_none_again() {
-    use crate::line::Take;
-    use verbatim_windows_calls::api::{LiveTurns, Over, Stamp, Stamped};
-    let memory = crate::memory::Memory::of_core().unwrap();
-    let opened = || LiveTurns::of_thread(At(0), Carrier::of(memory.recorder));
-    drop(opened().expect("the one"));
-    let after = opened().expect("the one, let go before").over(&Over::Exit);
-    let posted = Stamped::made(Stamp::Key { seq: 7, place: 0 }, "an item");
-    assert_eq!(after.take(posted), "an item");
-    assert!(opened().is_err());
-    let log = memory.log().unwrap();
-    let kinds = log.lines.iter().map(|numbered| &numbered.line.kind);
-    let takes = kinds.filter(|kind| matches!(kind, Kind::Take(Take::Key { seq: 7, .. })));
-    assert_eq!(takes.count(), 1);
-}
-
 /// A thread's timer is taken by one `take` line, whose time is the turn's,
 /// and only once its due has come: a wake that came early reads the clock
 /// and writes nothing.

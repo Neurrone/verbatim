@@ -12,10 +12,10 @@ use super::{
     Buffer, Recorded, Step, WRITTEN, core_id, header, json, kinds, load, main_thread, opened,
     outpost_id, pipe, process_start, recorder, typed,
 };
-use crate::ids::{Dir, LogId, ThreadNo};
+use crate::ids::{Dir, ThreadNo};
 use crate::line::{
-    Apartment, Backtrace, Gap, Kind, Origin, Over, PanicCatch, Returned, Sent, StopWhy, Stopped,
-    Take, ThreadRole,
+    Apartment, Backtrace, Clock, Gap, Kind, Origin, Over, PanicCatch, Returned, Sent, StopWhy,
+    Stopped, Take, ThreadRole,
 };
 use crate::load::Ending;
 use crate::memory::MemoryStore;
@@ -87,6 +87,7 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
         line(9).kind,
         Kind::Take(Take::Line(NonZeroU64::new(6).unwrap()))
     );
+    assert_eq!(line(12).kind, Kind::Clock(Clock { us: 5 }));
     assert_eq!(
         line(13).kind,
         Kind::Take(Take::Line(NonZeroU64::new(11).unwrap()))
@@ -125,21 +126,6 @@ fn a_recorder_that_is_off_writes_nothing_and_stamps_off() {
     let process = typed(&recorder).open(&Pid::of::<1>()).unwrap().unwrap();
     assert_eq!(process.id(), None);
     assert_eq!(recorder.take(item), 1);
-}
-
-#[test]
-fn a_lost_line_is_counted_in_a_gap_and_its_take_is_accepted() {
-    let core = core_id(11);
-    // The send is lost; the gap and the take are written.
-    let Recorded { recorder, bytes } = recorder(core, opened(vec![Appended::Lost]), 0);
-    let item = recorder.send(Route::CoreInbox, 1_u8);
-    assert_eq!(item.stamp(), Stamp::Line(NonZeroU64::new(3).unwrap()));
-    recorder.take(item);
-    let log = load(core, &bytes).unwrap();
-    assert_eq!(
-        kinds(&log),
-        [(1, "process"), (2, "thread"), (4, "gap"), (5, "take")]
-    );
 }
 
 #[test]
@@ -197,6 +183,7 @@ fn a_lost_gap_line_counts_the_line_after_it_lost() {
     let Recorded { recorder, bytes } =
         recorder(core, opened(vec![Appended::Lost, Appended::Lost]), 0);
     let item = recorder.send(Route::CoreInbox, 1_u8);
+    assert_eq!(item.stamp(), Stamp::Line(NonZeroU64::new(3).unwrap()));
     recorder.clock(7);
     recorder.take(item);
     let log = load(core, &bytes).unwrap();
@@ -281,19 +268,6 @@ fn a_failure_while_numbering_a_thread_is_stopped_under_its_number() {
     assert_eq!(log.lines[2].line.th, worker);
 }
 
-#[test]
-fn an_item_that_cannot_be_written_stops_recording_with_a_stopped_line() {
-    let core = core_id(45);
-    let Recorded { recorder, bytes } = recorder(core, Vec::new(), 0);
-    let mut keyed = BTreeMap::new();
-    keyed.insert((1_u8, 2_u8), 3_u8);
-    let item = recorder.send(Route::CoreInbox, keyed);
-    assert_eq!(item.stamp(), Stamp::Off);
-    assert!(matches!(recorder.stopped(), Some(StopWhy::Failed(_))));
-    let log = load(core, &bytes).unwrap();
-    assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
-}
-
 /// An item the keyboard hook posted or the audio thread gave writes no line
 /// of its own, so its take writes it whole, with the key's number and its
 /// place, or the pass's number; the item is given back as it was.
@@ -322,11 +296,11 @@ fn a_take_of_a_hooks_item_writes_the_item() {
     );
 }
 
-/// A taken item, or a pipe's message, that cannot be written as JSON stops
-/// recording with a `stopped` line; the item is still given to its
-/// reducer, and a message read is stamped off.
+/// An item handed on or taken, or a pipe's message, that cannot be written as JSON
+/// stops recording with a `stopped` line; the item is still given to its
+/// reducer, and one handed on or a message read is stamped off.
 #[test]
-fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
+fn an_item_that_cannot_be_written_stops_recording() {
     let unwritable = || BTreeMap::from([((1_u8, 2_u8), 3_u8)]);
     let core = core_id(47);
     let Recorded {
@@ -343,6 +317,15 @@ fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
         );
     };
     stopped_as(&taking, "a taken item cannot be written as JSON: ");
+    let log = load(core, &bytes).unwrap();
+    assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
+    let Recorded {
+        recorder: sending,
+        bytes,
+    } = recorder(core, Vec::new(), 0);
+    let item = sending.send(Route::CoreInbox, unwritable());
+    assert_eq!(item.stamp(), Stamp::Off);
+    stopped_as(&sending, "a hand-off's item cannot be written as JSON: ");
     let log = load(core, &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
     let outpost = outpost_id(48);
@@ -548,32 +531,6 @@ fn a_start_that_fails_after_writing_abandons_its_sink() {
         assert_eq!(started.is_err(), abandons);
         assert_eq!(abandoned.load(Ordering::Relaxed), abandons);
     }
-}
-
-/// A reducer's clock read is written as a `clock` line;
-/// a call writes its arguments before it and its answer after.
-#[test]
-fn a_clock_read_and_a_call_are_written() {
-    let memory = crate::memory::Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
-    memory.recorder.clock(42);
-    typed(memory.recorder)
-        .open(&Pid::of::<2>())
-        .unwrap()
-        .unwrap_err();
-    let written = memory.written().unwrap();
-    assert_eq!(written[0], ("clock", r#"{"us":42}"#.to_owned()));
-    assert_eq!(
-        written[1..]
-            .iter()
-            .map(|(kind, _)| *kind)
-            .collect::<Vec<_>>(),
-        ["typed", "returned"]
-    );
-    assert_eq!(written[2].1, r#"[4,{"Err":-1}]"#);
 }
 
 /// Lines lost before they reached the recorder are counted in a `gap` before
