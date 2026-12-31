@@ -356,7 +356,7 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
 /// The restore waits for `left` because the window that Windows activates
 /// takes the foreground in more than one step. With every other window minimized
 /// it is the taskbar, which gives the focus to its own window, then to the
-/// ones in it and then to its Start button: brought back meanwhile, an Edge
+/// ones in it and then to a button in those: brought back meanwhile, an Edge
 /// window was in front for 17 ms and lost it to the taskbar again (GitHub,
 /// 2026-12-31). It is not switched to another window and back at once either: a
 /// page in Edge then lost its focus while its window was in front, in 3 of 5 runs
@@ -519,9 +519,12 @@ impl SwitchSteps {
     }
 }
 
-/// How long [`set_foreground`] and [`switch_away_and_back`] wait for a window
-/// they minimized to be minimized, for the switch away to end, for one they
-/// restored to be restored, and for the window to be in front: together well within the client's read timeout.
+/// How long each wait of [`set_foreground`] and [`switch_away_and_back`] may
+/// last: for a window minimized to be minimized, for the switch away to end,
+/// for one restored to be restored, and for the window to be in front. One that
+/// ends unmet ends the call. [`set_foreground`]'s two are well within the
+/// client's read timeout of 20 seconds; the four of a switch away and back reach
+/// it only if each takes nearly its whole limit.
 const MINIMIZE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Whether `window` has a minimize box, so Show Desktop minimizes it.
