@@ -825,6 +825,7 @@ pub struct Pass {
     pub underrun: bool,
     /// The inputs it decided on; and, since the line before, what the device's clock
     /// answered last, to this pass or to one with no line, and the white noise written.
+    /// What follows the last pass has a `device` line.
     pub inputs: Json,
 }
 

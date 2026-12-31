@@ -283,9 +283,10 @@ impl Sounds {
     /// Records that `sound` begins now, and logs it where that is late.
     fn began(&self, sound: &NewSound) -> Instant {
         let at = Instant::now();
-        self.record("sound began", |clock| {
-            json!({ "at": clock(at), "sound": sound.sound })
-        });
+        self.record(
+            "sound began",
+            |clock| json!({ "at": clock(at), "sound": sound.sound }),
+        );
         let took = at.saturating_duration_since(sound.given);
         if took > STALLED {
             log::warning!(

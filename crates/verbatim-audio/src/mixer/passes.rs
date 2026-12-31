@@ -31,8 +31,9 @@ use crate::{ClockReading, Signal};
 
 /// How many records the ring holds. While one utterance with no mark plays,
 /// nothing wakes the delivery thread, so they are all the ring takes: the
-/// passes of about two minutes, at some 70 a second on a device in shared mode.
-const RECORDS: usize = 8192;
+/// passes of about two minutes, at some 70 a second on a device in shared mode, each of
+/// which writes white noise too where the settings have it.
+const RECORDS: usize = 16_384;
 
 /// What the audio thread records.
 #[derive(Debug)]
