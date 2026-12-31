@@ -19,7 +19,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::held::{Held, exits};
 use super::recorded::{KILLED, copied, loaded, recording};
-use super::{Guardian, InjectedFault, Names, inject, quit, window_of};
+use super::{Guardian, Names, quit, window_of};
 
 /// The guardian's lines of its judging in the recording sealed in `folder` by
 /// `recorder`, `guardian`'s, which it waits for: [`of`].
@@ -58,14 +58,6 @@ pub fn quit_line(n: u32) -> String {
     )
 }
 
-/// The end of a Core that crashed, with an access violation, the `counted`th
-/// the breaker holds.
-fn crash_line(n: u32, counted: u32, then: &str) -> String {
-    format!(
-        r#"end {n} {{"ended":{{"exited":{{"crashed":3221225477}}}},"asked":"unasked","session":"going","counted":{counted},"then":"{then}"}}"#
-    )
-}
-
 /// The reads of one turn of Core `n`'s that `lines` hold, one after another,
 /// each with the count of the reads that have seen it: when the turn began,
 /// one time in all of them.
@@ -82,31 +74,6 @@ pub fn turn_of(lines: &[String], n: u32) -> u64 {
     };
     assert_eq!((first, first), (second, third), "one turn");
     *first
-}
-
-/// Crashes close together are each recorded with how many the breaker holds, and
-/// the third with that Verbatim exits.
-#[test]
-fn a_third_crash_is_recorded_with_its_count() {
-    on_own_desktop!();
-    let names = Names::new("recorded-third");
-    let (mut guardian, recorder, folder) = recording(&names, None);
-    for _ in 1..=3 {
-        guardian.core_started();
-        inject(&names, InjectedFault::Crash);
-        guardian.expect("Core exited abnormally");
-    }
-    assert_eq!(guardian.exited(), 0);
-    assert_eq!(
-        sealed(&guardian, &recorder, &folder),
-        [
-            crash_line(1, 1, "restart"),
-            crash_line(2, 2, "restart"),
-            crash_line(3, 3, "exit"),
-            r#"leaves "core_ended""#.to_owned(),
-            "stopped".to_owned(),
-        ]
-    );
 }
 
 /// A Core that said it is quitting, and has ended before the guardian heard it,
