@@ -13,7 +13,6 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::step::Caret;
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
 use verbatim_rule_types::ProgramName;
-use verbatim_settings::SpeechConfig;
 
 use super::{alike, ends_alike, restore_into, restoring};
 use crate::commands::{Refused, Resolved, SayAllAtPress, SayAllMode};
@@ -375,13 +374,13 @@ fn the_messages_owed() {
     ends_alike(&mut kept, &mut restored);
 }
 
-/// Core is ready once the synthesizer first asked for answers.
+/// Core is ready once the synthesizer first asked for answers, and what waits for
+/// one to run shows then.
 #[test]
 fn a_synthesizer_yet_to_answer() {
     let unanswered = || {
-        let mut rig = Rig::starting_pooled(SpeechConfig::default());
-        rig.synthesizer = crate::tests::rig::Synthesizer::Awaited;
-        let mut rig = rig.pool_up("apply speech espeak, onecore");
+        let mut rig = settings_dialog::started_without_its_file();
+        settings_dialog::opens(&mut rig, "audio").nothing();
         rig.listening();
         assert_eq!(
             rig.step(Input::Posted(Posted::Hooked)),
@@ -394,7 +393,12 @@ fn a_synthesizer_yet_to_answer() {
     let (mut kept, mut restored) = twins(unanswered, &[r#""speech_settings":{"Starting":"#]);
     let answer = || crate::tests::effects::runs(fixtures::request(1), "espeak");
     let did = alike(kept.step(answer()), restored.step(answer()));
-    assert_eq!(did, ["ready"]);
+    let shown = [
+        "dialog show audio",
+        "dialog notice SettingsFileFailed",
+        "ready",
+    ];
+    assert_eq!(did, shown);
     ends_alike(&mut kept, &mut restored);
 }
 

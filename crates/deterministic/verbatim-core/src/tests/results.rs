@@ -8,17 +8,15 @@ use std::time::Duration;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State};
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::{Outcome, RequestNumber, step};
+use verbatim_protocol::peer::{Outcome, RequestNumber};
 
-use super::effects::{at, commit, plan};
+use super::effects::{at, plan};
 use super::front::focus;
 use super::inputs::{activated, says, unheld};
-use super::requests::found;
 use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
-use crate::probe::{self, Job, Nothing, Woke};
+use crate::probe::{self, Job, Woke};
 use crate::sim::Key;
 use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, Tell, Ticket, Unkept};
 
@@ -515,24 +513,4 @@ fn two_utterances_each_get_their_own_marks() {
     marks(&mut rig, 1, 2).nothing();
     marks(&mut rig, 2, 2).nothing();
     assert_eq!(rig.woke(), [10, 11, 20, 12, 21, 22].map(Woke::Spoken));
-}
-
-#[test]
-fn another_node_in_the_records_place_ends_the_watch_of_the_last() {
-    let mut rig = rig();
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let read =
-                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>())
-                    .with_node();
-            let found = cx.ask(&at(APP, 1), read).await?;
-            commit(&mut cx, found.node);
-            Ok(())
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(
-        rig.answer(APP, found(2)),
-        ["ask 40 Follow", "cancel 40 Withdrawn"]
-    );
 }

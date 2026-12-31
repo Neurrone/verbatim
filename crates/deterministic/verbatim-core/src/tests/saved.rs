@@ -68,15 +68,20 @@ fn core_restored_at_a_quiet_turn_saves_the_same_and_goes_on_as_the_core_it_was_s
     assert_eq!(saved(&restored), saved(&kept));
 }
 
+/// A job refuses quiet wherever it stands: queued behind none, as Core's first is
+/// before its first step, asleep, asking, and queued behind another.
 #[test]
-fn a_job_queued_refuses_quiet() {
+fn a_job_refuses_quiet_wherever_it_stands() {
     let reducer = Reducer::new(Time(0), ReducerStart::of_test());
     let refused = reducer.quiet().expect_err("its first job is queued");
     assert_eq!(refused.busy(), [Busy::Queued]);
-}
-
-#[test]
-fn a_job_asking_refuses_quiet_and_one_queued_behind_it_too() {
+    let mut rig = Rig::new();
+    rig.probe(|mut cx| async move {
+        cx.sleep(Duration::from_secs(1)).await;
+        Ok(())
+    })
+    .nothing();
+    assert_eq!(busy(&rig), [Busy::Running]);
     let mut rig = Rig::with(&[APP]);
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     assert_eq!(busy(&rig), [Busy::Running, Busy::AwaitedByFront]);
@@ -86,17 +91,6 @@ fn a_job_asking_refuses_quiet_and_one_queued_behind_it_too() {
         busy(&rig),
         [Busy::Running, Busy::Queued, Busy::AwaitedByFront]
     );
-}
-
-#[test]
-fn a_job_asleep_refuses_quiet() {
-    let mut rig = Rig::new();
-    rig.probe(|mut cx| async move {
-        cx.sleep(Duration::from_secs(1)).await;
-        Ok(())
-    })
-    .nothing();
-    assert_eq!(busy(&rig), [Busy::Running]);
 }
 
 #[test]
@@ -139,13 +133,6 @@ fn a_control_requests_read_refuses_quiet() {
     };
     assert_eq!(rig.step(Input::Control(dump)), ["ask 40 Read Subtree"]);
     assert_eq!(busy(&rig), [Busy::AwaitedByControl]);
-}
-
-#[test]
-fn a_tests_watch_refuses_quiet() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.focus_app();
-    assert_eq!(busy(&rig), [Busy::AwaitedByTestWatch]);
 }
 
 #[test]

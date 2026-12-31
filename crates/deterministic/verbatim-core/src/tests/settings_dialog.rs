@@ -375,7 +375,7 @@ fn a_try_of_any_other_setting_is_refused_and_a_cancel_does_nothing() {
 }
 
 /// Core whose settings file could not be used, before speech has answered.
-fn started_without_its_file() -> Rig {
+pub(super) fn started_without_its_file() -> Rig {
     let mut rig = Rig::starting(ReducerStart {
         notice: Some(Notice::SettingsFileFailed),
         ..ReducerStart::of_test()

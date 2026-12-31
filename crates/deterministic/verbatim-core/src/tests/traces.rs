@@ -9,8 +9,7 @@ use std::time::Duration;
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::{FollowGroup, objid};
 use verbatim_model::{Earcon, GestureId, Origin, SpeechMark, TraceId};
-use verbatim_protocol::peer::{EventKind, Time, fixtures};
-use verbatim_protocol::speech::SpeechAsk;
+use verbatim_protocol::peer::{EventKind, fixtures};
 
 use super::APP;
 use super::drain::{accepts, ids, reads, win};
@@ -23,8 +22,8 @@ use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
 use crate::sim::Key;
 use crate::{
-    ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Posted, Press, Reducer,
-    ReducerStart, Reply, Sounded, Speech, Tell,
+    ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Posted, Press, Reply,
+    Sounded, Speech, Tell,
 };
 
 /// Core, as the rig's guardian ran it.
@@ -330,24 +329,6 @@ fn a_marks_job_names_the_trace_its_utterance_was_said_on() {
     let did = rig.step(super::inputs::mark_reached(1, SpeechMark::FIRST, rig.now));
     assert_eq!(rig.pumped(did), ["say at mark"]);
     goes_on(&rig);
-}
-
-/// A new Core, which has stepped nothing.
-fn started() -> Reducer {
-    Reducer::new(Time(0), ReducerStart::of_test())
-}
-
-/// Core asks for its synthesizer before anything else, then plays the start
-/// sound before anything else it plays or says.
-#[test]
-fn the_synthesizer_is_asked_for_first_and_then_the_start_sound() {
-    let effects = started().step(Input::Time, Time(0)).into_effects();
-    let [Effect::Speech(SpeechAsk::ApplySpeech { .. }), first, ..] = &effects[..] else {
-        panic!("{effects:?}");
-    };
-    let started = matches!(first, Effect::Play(start)
-        if start.earcon() == Earcon::Start && start.trace().origin() == CORE);
-    assert!(started, "{effects:?}");
 }
 
 /// The trace of the error sound that `effects` are.

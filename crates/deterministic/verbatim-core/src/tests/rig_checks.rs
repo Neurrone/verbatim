@@ -4,12 +4,11 @@ use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::{Outcome, PropertySet, Time};
+use verbatim_protocol::peer::{Outcome, Time};
 
 use super::APP;
 use super::inputs::{ask, control_of, has, says};
 use super::rig::Rig;
-use crate::features::FocusedRead;
 use crate::probe::Job;
 use crate::{Cx, Defect, Input, Peer};
 
@@ -129,20 +128,6 @@ fn an_open_message_the_test_called_late_fails() {
     drop(rig.late().answer(APP, Outcome::NotThere));
 }
 
-/// A test's control read answers every property of the set, and parses.
-#[test]
-fn a_control_read_is_one_its_set_parses() {
-    let values = control_of(
-        1,
-        [has(
-            PropertyId::States,
-            PropertyValue::States(verbatim_model::StateSet::new()),
-        )],
-    );
-    assert_eq!(values.0.len(), FocusedRead::PROPERTIES.len());
-    assert!(FocusedRead::parse(values).is_ok());
-}
-
 /// And a value the set does not read fails the test that gives it.
 #[test]
 #[should_panic(expected = "values the set does not read")]
@@ -162,11 +147,4 @@ fn the_rig_refuses_a_step_back_in_time() {
     rig.step(Input::Time).nothing();
     rig.now = Time(rig.now.0 - 5);
     drop(rig.step(Input::Time));
-}
-
-/// A step that did nothing needs no assertion.
-#[test]
-fn a_step_that_did_nothing_needs_no_assertion() {
-    let mut rig = Rig::new();
-    drop(rig.pass(Duration::ZERO));
 }

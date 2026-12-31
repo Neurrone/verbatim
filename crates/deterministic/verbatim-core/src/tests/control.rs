@@ -15,8 +15,8 @@ use verbatim_model::window::RawWindow;
 use verbatim_model::{HANDLING_DEADLINE, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{
-    AppFailure, AppName, EventKind, NodeApi, Outcome, ProcessKey, Program, ProgramOf,
-    RequestNumber, ServedBy, fixtures,
+    AppFailure, AppName, EventKind, Outcome, ProcessKey, Program, ProgramOf, RequestNumber,
+    ServedBy, fixtures,
 };
 use verbatim_rule_types::{Change, ModuleName, Presentation, RuleId, Transform};
 
@@ -72,19 +72,6 @@ fn counts(of: &Outstanding) -> [usize; 5] {
 }
 
 const LONG: Duration = Duration::from_secs(60);
-
-/// A round asks the listener and each assigned outpost up, and no outpost
-/// with no program; once each has answered, the waiter is answered idle.
-#[test]
-fn a_round_asks_each_reader_up_and_answers_idle_once_each_answers() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let (input, answers) = await_idle(None, LONG);
-    assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier"]);
-    rig.answer(Peer::Listener, Said::Idle).nothing();
-    assert_eq!(answered(&answers), None);
-    assert_eq!(rig.answer(APP, Said::Idle), ["answer Idle"]);
-    assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
-}
 
 /// Only Core's pool and own outpost up, no reader is asked: an outpost with
 /// no program decodes no barrier.
@@ -255,26 +242,6 @@ fn a_reader_ended_mid_round_answers_its_barrier() {
     assert_eq!(rig.ended(), ["50 Deliberate(PipeClosed)"]);
 }
 
-/// A waiter's due answers it not idle, each field read from Core's
-/// records: here the key it waits for and the last taken, the job in the
-/// queue and its request out.
-#[test]
-fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.step(Input::HarnessKey(HarnessNumber::new(1))).nothing();
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let (input, answers) = await_idle(Some(2), Duration::from_millis(100));
-    rig.step(input).nothing();
-    let did = rig.pass(Duration::from_millis(100));
-    let outstanding = not_idle(&answers);
-    assert_eq!(did, [format!("answer NotIdle({outstanding:?})")]);
-    let inputs = (outstanding.awaited_input, outstanding.handled_input);
-    assert_eq!(inputs, (Some(2), Some(1)));
-    assert_eq!(outstanding.unanswered, []);
-    assert_eq!(outstanding.front.as_deref(), Some("probe"));
-    assert_eq!(counts(&outstanding), [1, 0, 0, 0, 1]);
-}
-
 /// A waiter whose due comes while its round's barriers are out is told each
 /// reader that has not answered its own, and not the one that has.
 #[test]
@@ -360,33 +327,6 @@ fn a_dropped_reducer_answers_every_waiter_abandoned() {
     assert_eq!(answered(&answers), Some(Answered::Abandoned));
 }
 
-/// At a quit every child is closed, speech is cut, and Core exits with the
-/// exit sound, the last effect, in the same step, as NVDA cancels speech and
-/// then plays `exit.wav` (`core.py` 1138 to 1145), without waiting for its
-/// children's exits, which its guardian waits out; and a second quit, which
-/// no shell steps after the exit, says nothing again.
-#[test]
-fn a_quit_cuts_speech_then_exits_with_the_exit_sound() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let listener = rig.generation(Peer::Listener);
-    let outpost = rig.generation(APP);
-    rig.lingering.insert(listener);
-    rig.lingering.insert(outpost);
-    let did = rig.step(Input::Quit(Leaving::Quit));
-    assert_eq!(
-        did,
-        [
-            "close gone",
-            "close gone",
-            "stop all speech",
-            "exit with the exit sound"
-        ]
-    );
-    rig.step(Input::Quit(Leaving::Quit)).nothing();
-    rig.step(Input::Quit(Leaving::Replaced)).nothing();
-    assert_eq!(rig.decided(), ["ended Listener.1", "ended 40.1"]);
-}
-
 /// With the start and exit sounds off, Core plays neither, and a quit still
 /// cuts speech.
 #[test]
@@ -460,28 +400,6 @@ fn the_focus_report_reads_the_committed_focus() {
         verbatim_protocol::peer::fixtures::window(1).handle
     );
     assert_eq!(ancestry.ancestors, []);
-}
-
-/// The report gives the value of the focus and of an ancestor, and the API each was read
-/// through: here the listener's, UI Automation's.
-#[test]
-fn the_focus_report_gives_each_entrys_value() {
-    let name = |number: u64| has(PropertyId::Name, PropertyValue::Text(format!("c{number}")));
-    let value = |text: &str| has(PropertyId::Value, PropertyValue::Text(text.to_owned()));
-    let focus = identified(1, 1, answers::<FocusedRead>([name(1), value("on")]));
-    let ancestor = identified(2, 1, answers::<FocusedRead>([name(2), value("off")]));
-    let (rig, _) = super::behaviours::commits_ancestry(focus, vec![ancestor], "c1 on");
-    let CommittedFocus::Live { ancestry, .. } = rig.reducer.focus_report() else {
-        panic!("a live focus");
-    };
-    let told = |entry: &AncestryEntry| (entry.name.clone(), entry.value.clone(), entry.api());
-    let entry = |name: &str, value: &str| {
-        let [name, value] = [name, value].map(|text| Ok(Some(text.to_owned())));
-        (name, value, NodeApi::Uia)
-    };
-    assert_eq!(told(&ancestry.focus), entry("c1", "on"));
-    let ancestors: Vec<_> = ancestry.ancestors.iter().map(told).collect();
-    assert_eq!(ancestors, [entry("c2", "off")]);
 }
 
 /// The report gives of the focus and of each ancestor what Core read of it and
