@@ -18,6 +18,10 @@ Verbatim says such a field's name and role alone (`focus_text`, `crates/determin
 
 **Approved** (Dickson, 2026-12-30).
 
+A text that answers null for its selection, which Microsoft documents for one with no caret (`ITextProvider::GetSelection`), is said with its first line, as one that answers an empty list is by both. By NVDA's code a null fails with a `ValueError` that nothing there catches (`NVDAObjects/UIA/__init__.py` 493, `speech/speech.py` 905 to 908), so it would not say the focus at all. Verbatim's reading of null was run against mockapp (`contract/faults.rs`); what NVDA says was read from its source, not run.
+
+**Approved** (Dickson, 2026-12-31).
+
 A UI Automation focus inside a larger window, such as one of Start's search results, whose element Verbatim cannot find is said without its text, and its caret keys say nothing: [backends](backends.md), "Focus elements an outpost cannot find".
 
 ### Table cell coordinates

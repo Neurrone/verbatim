@@ -200,7 +200,7 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
             properties: vec![NATIVE_WINDOW],
             // The language, which is asked whatever is.
             attributes: vec![uia::attribute::CULTURE],
-            lent: 9_564,
+            lent: 9_556,
         }),
         // The steps after it are named by their own shapes, though it has two.
         Shape::Caret { char_offset: false },

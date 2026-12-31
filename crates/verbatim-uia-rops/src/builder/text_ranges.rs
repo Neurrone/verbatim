@@ -7,9 +7,28 @@
 
 use super::kind::{Any, Array, Bool, Element, Int, Str, TextRange};
 use super::{Builder, Reg};
-use crate::instruction::Instruction;
+use crate::instruction::{Instruction, OperandId};
 
 impl Builder {
+    /// Emits an instruction whose answer is a provider's list, and a null one made
+    /// an empty one, as the calls read it (`verbatim-uia`'s `found`). Every list
+    /// that a provider gives is read by this, and no caller asks whether one is
+    /// null; a value of another type still fails where it is used.
+    ///
+    /// A new read of a provider has cells in the matrix that show a program and the
+    /// calls answer alike where the provider gives null, a wrong type and a failure
+    /// (`crates/verbatim-api-matrix/src/contract/faults.rs`).
+    #[track_caller]
+    pub(super) fn list(&mut self, read: impl FnOnce(OperandId) -> Instruction) -> Reg<Array> {
+        let list: Reg<Array> = self.produce(read);
+        let none = self.is_null(list);
+        self.if_(none, |b| {
+            let empty = b.new_array();
+            b.set(list, empty);
+        });
+        list
+    }
+
     // Text ranges.
 
     /// A copy of the range.
@@ -115,7 +134,7 @@ impl Builder {
     /// The range's bounding rectangles.
     #[track_caller]
     pub fn text_range_get_bounding_rectangles(&mut self, range: Reg<TextRange>) -> Reg<Array> {
-        self.produce(|result| Instruction::TextRangeGetBoundingRectangles {
+        self.list(|result| Instruction::TextRangeGetBoundingRectangles {
             result,
             target: range.id,
         })
@@ -218,10 +237,11 @@ impl Builder {
         });
     }
 
-    /// The elements embedded in the range.
+    /// The elements embedded in the range. WPF answers null for none
+    /// (dotnet/wpf, `TextRangeAdaptor.cs`, `TextRangeGetChildren`).
     #[track_caller]
     pub fn text_range_get_children(&mut self, range: Reg<TextRange>) -> Reg<Array> {
-        self.produce(|result| Instruction::TextRangeGetChildren {
+        self.list(|result| Instruction::TextRangeGetChildren {
             result,
             target: range.id,
         })

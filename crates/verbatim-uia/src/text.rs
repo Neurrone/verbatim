@@ -49,8 +49,11 @@ pub fn text_pattern(element: &IUIAutomationElement) -> Call<Option<IUIAutomation
     element.current_pattern::<IUIAutomationTextPattern>(UIA_TextPatternId)
 }
 
-/// The ranges of a range array, in order. Local.
-fn ranges_of(array: &IUIAutomationTextRangeArray) -> Call<Vec<IUIAutomationTextRange>> {
+/// The ranges of a range array, in order, none for a null one. Local.
+fn ranges_of(array: Option<IUIAutomationTextRangeArray>) -> Call<Vec<IUIAutomationTextRange>> {
+    let Some(array) = array else {
+        return Ok(Vec::new());
+    };
     // SAFETY: `array` is a live range array; reading it stays in this
     // process.
     let length = unsafe { array.Length() }.called()?;
@@ -109,8 +112,7 @@ impl TextPatternExt for IUIAutomationTextPattern {
         count(CallKind::Uia);
         // SAFETY: `self` is a live pattern object; a gone provider fails the
         // call.
-        let array = unsafe { self.GetSelection() }.called()?;
-        ranges_of(&array)
+        ranges_of(unsafe { self.GetSelection() }.found()?)
     }
 
     fn supported_selection(&self) -> Call<i32> {
@@ -129,8 +131,7 @@ impl TextPatternExt for IUIAutomationTextPattern {
     fn visible_ranges(&self) -> Call<Vec<IUIAutomationTextRange>> {
         count(CallKind::Uia);
         // SAFETY: as in `selection`.
-        let array = unsafe { self.GetVisibleRanges() }.called()?;
-        ranges_of(&array)
+        ranges_of(unsafe { self.GetVisibleRanges() }.found()?)
     }
 
     fn range_from_child(
@@ -173,8 +174,8 @@ pub trait TextRangeExt {
     fn expand(&self, unit: TextUnit) -> Call<()>;
 
     /// Moves the range by `count` units, collapsing it to a unit's start;
-    /// returns how many it moved, negative for a backward move whatever
-    /// sign the provider gave ([`signed_move`]).
+    /// returns how many it moved, as the provider says it: some give a
+    /// backward move a positive count.
     ///
     /// # Errors
     ///
@@ -193,9 +194,8 @@ pub trait TextRangeExt {
         other_endpoint: Endpoint,
     ) -> Call<()>;
 
-    /// Moves `endpoint` by `count` units; returns how many it moved,
-    /// negative for a backward move whatever sign the provider gave
-    /// ([`signed_move`]).
+    /// Moves `endpoint` by `count` units; returns how many it moved, as
+    /// [`Self::move_by`] does.
     ///
     /// # Errors
     ///
@@ -303,8 +303,7 @@ impl TextRangeExt for IUIAutomationTextRange {
     fn move_by(&self, unit: TextUnit, count_by: i32) -> Call<i32> {
         count(CallKind::Uia);
         // SAFETY: as in `expand`.
-        let moved = unsafe { self.Move(unit, count_by) }.called()?;
-        Ok(signed_move(count_by, moved))
+        unsafe { self.Move(unit, count_by) }.called()
     }
 
     fn move_endpoint_to(
@@ -329,9 +328,7 @@ impl TextRangeExt for IUIAutomationTextRange {
     ) -> Call<i32> {
         count(CallKind::Uia);
         // SAFETY: as in `expand`.
-        let moved =
-            unsafe { self.MoveEndpointByUnit(uia_endpoint(endpoint), unit, count_by) }.called()?;
-        Ok(signed_move(count_by, moved))
+        unsafe { self.MoveEndpointByUnit(uia_endpoint(endpoint), unit, count_by) }.called()
     }
 
     fn text(&self, max: i32) -> Call<Vec<u16>> {
@@ -408,20 +405,6 @@ impl TextRangeExt for IUIAutomationTextRange {
         Ok(variant_i32(&value)
             .and_then(|lcid| locale_name(u32::try_from(lcid).unwrap_or(0)))
             .map_or(Language::Unknown, Language::Tag))
-    }
-}
-
-/// How far a move asked to go `count_by` units went, signed as the move
-/// was asked: some providers answer a backward move with a positive count,
-/// which NVDA corrects (NVDA's `UIATextInfo.move`, `NVDAObjects/UIA/__init__.py` 1068 to 1092), and so does
-/// this.
-#[must_use]
-fn signed_move(count_by: i32, moved: i32) -> i32 {
-    if count_by < 0 && moved > 0 {
-        // Never saturates: `moved` is positive.
-        moved.saturating_neg()
-    } else {
-        moved
     }
 }
 

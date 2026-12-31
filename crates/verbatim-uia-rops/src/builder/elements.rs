@@ -190,10 +190,11 @@ impl Builder {
     }
 
     /// The selected ranges, an array of text ranges: one collapsed at the
-    /// caret when nothing is selected, none when the text has no caret.
+    /// caret when nothing is selected, none when the text has no caret, for which
+    /// Microsoft documents null.
     #[track_caller]
     pub fn text_pattern_get_selection(&mut self, pattern: Reg<TextPattern>) -> Reg<Array> {
-        self.produce(|result| Instruction::TextPatternGetSelection {
+        self.list(|result| Instruction::TextPatternGetSelection {
             result,
             target: pattern.id,
         })
@@ -202,7 +203,7 @@ impl Builder {
     /// The ranges of the text now on screen.
     #[track_caller]
     pub fn text_pattern_get_visible_ranges(&mut self, pattern: Reg<TextPattern>) -> Reg<Array> {
-        self.produce(|result| Instruction::TextPatternGetVisibleRanges {
+        self.list(|result| Instruction::TextPatternGetVisibleRanges {
             result,
             target: pattern.id,
         })

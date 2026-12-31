@@ -5,7 +5,7 @@
 /// A control around the range, found and started.
 pub(super) const ABOVE: i32 = 63;
 /// The parts outside the loops, but for a property each in the request.
-pub(super) const ONCE: i32 = 127;
+pub(super) const ONCE: i32 = 129;
 /// A child met.
 pub(super) const CHILD: i32 = 25;
 /// One that is in none of those open.
@@ -13,7 +13,7 @@ pub(super) const NEW: i32 = 10;
 /// One in the range, cut to it, with the text before it.
 pub(super) const PLACED: i32 = 35;
 /// A child gone into, left again, and read again at the end.
-pub(super) const ENTER: i32 = 54;
+pub(super) const ENTER: i32 = 56;
 /// The read of its one child's id.
 pub(super) const ALONE: i32 = 13;
 /// A child with children of its own, whose end comes later.

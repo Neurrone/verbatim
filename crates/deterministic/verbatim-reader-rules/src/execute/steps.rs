@@ -274,13 +274,13 @@ pub(crate) fn fusable(step: &Op) -> Option<Fused<'_>> {
 
 // PERF(port): the walk kinds run by calls until they gain rows, as the old builder's walks did.
 table! {
-    Caret => Bound::always_fits(54, 0, 0),
+    Caret => Bound::always_fits(58, 0, 0),
     ReadText => Bound::always_fits(70, 28, MAX_UNITS),
     // Its text, as `ReadText`'s, and then its controls and formatting.
     ReadTextWithFormatting => Bound::goes_on::<TextThenFields>(70, 28, MAX_UNITS),
     ReadRange => Bound::always_fits(45, 0, 0),
     Select => Bound::always_fits(44, 0, 0),
-    Visible => Bound::always_fits(35, 0, 0),
+    Visible => Bound::always_fits(39, 0, 0),
     Move => Bound::always_fits(37, 0, 0),
     ComparePoints => Bound::always_fits(25, 0, 0),
     CompareSelection => Bound::always_fits(87, 0, 0),
@@ -717,8 +717,11 @@ impl<P: Apis> Segment<'_, P> {
                 }
                 let chunks =
                     units.try_map(|unit| self.chunk::<K>(window.clone(), step.unit, unit))?;
+                let moved = step.movement.map_or(read.moved, |movement| {
+                    signed_move(movement.count, read.moved)
+                });
                 Done::ReadText(ReaderChunks {
-                    moved: read.moved,
+                    moved,
                     chunks,
                     padded,
                     char_offset: read.char_offset,
@@ -775,7 +778,7 @@ impl<P: Apis> Segment<'_, P> {
                     padded: shown.lengths,
                 })
             }
-            TextOp::Move(_) => {
+            TextOp::Move(step) => {
                 let Raw::Move(read) = raw else {
                     return Err(of_another_kind(op));
                 };
@@ -784,7 +787,7 @@ impl<P: Apis> Segment<'_, P> {
                 found.points.push((PointOf::Moved, id));
                 found.holds = read.moved != 0;
                 Done::Move(ReaderMoved {
-                    moved: read.moved,
+                    moved: signed_move(step.movement.count, read.moved),
                     from,
                     to,
                     char_offset: read.char_offset,
@@ -816,5 +819,16 @@ impl<P: Apis> Segment<'_, P> {
             | TextOp::FindText(_)
             | TextOp::ReadColours(_) => return Err(of_another_kind(op)),
         })
+    }
+}
+
+/// How far a move asked to go `count` units went, signed as it was asked: some
+/// providers answer a backward move with a positive count, which NVDA corrects
+/// (`UIATextInfo.move`, `NVDAObjects/UIA/__init__.py` 1068 to 1092).
+const fn signed_move(count: i32, moved: i32) -> i32 {
+    if count < 0 && moved > 0 {
+        moved.saturating_neg()
+    } else {
+        moved
     }
 }
