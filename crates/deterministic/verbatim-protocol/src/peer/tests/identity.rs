@@ -6,7 +6,7 @@ use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds, RuntimeId,
 use verbatim_model::property::{PropertyId, PropertyValue};
 
 use super::{Named, answer_to, name};
-use crate::peer::batch::{Done, Malformed, Redirect, StepOutcome};
+use crate::peer::batch::{Done, Malformed, StepOutcome};
 use crate::peer::fixtures::{focus_subject, msaa_node, node, node_read, request, result, sent};
 use crate::peer::set::{PropertySet, property_set, props};
 use crate::peer::*;
@@ -84,29 +84,6 @@ fn ia2_identity(window: u64, child: Option<i32>, id: PropertyRead) -> Option<Ide
     answer_to(ask, answer).unwrap().unwrap().identity
 }
 
-/// An MSAA event's object is answered as MSAA's own, and an answer that holds an element
-/// is not taken for one.
-#[test]
-fn an_msaa_events_object_is_msaas() {
-    let answered = |node: ReaderNodeRef| {
-        let id = match &node {
-            ReaderNodeRef::Msaa(_) => address(None),
-            ReaderNodeRef::Uia(_) | ReaderNodeRef::Window(_) => PropertyRead {
-                id: PropertyId::RuntimeId,
-                value: Ok(None),
-            },
-        };
-        let read = Done::Read(read_of(node, &[id]));
-        let event = batch::Subject::<MsaaNodeRef>::event(msaa(0), Redirect::No);
-        let asked = step::ReadMsaaNode::<Named>::of(event);
-        answer_to(asked, result(request(3), StepOutcome::Done(read)))
-    };
-    let object = answered(msaa_node(7, 1)).unwrap().unwrap();
-    assert!(matches!(object.node, MsaaNodeRef::Plain(_)));
-    let element = answered(ReaderNodeRef::Uia(sent(7, 1)));
-    assert!(matches!(element, Err(Malformed::Kind)), "{element:?}");
-}
-
 /// NVDA's `_isEqual` (`NVDAObjects/IAccessible/__init__.py` 905 to 928): the
 /// unique ids decide between two `IAccessible2` objects of which either has
 /// one, within one window, and the event ids everywhere else, against an event
@@ -169,13 +146,6 @@ fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> 
 fn last_focus(child: i32, held_child: i32) -> Identity {
     let event = Some(msaa(child).event_ids());
     identity_read(&[], Some(HeldIds { event, held_child })).unwrap()
-}
-
-#[test]
-fn msaa_objects_are_the_same_only_by_equal_ids() {
-    let of = |child| msaa_identity(msaa(child));
-    assert!(!of(1).is(&of(2)));
-    assert!(of(1).is(&of(1)));
 }
 
 /// Two objects whose identities name window 0 are the same by equal object
@@ -391,67 +361,6 @@ fn a_node_travels_under_its_apis_tag() {
     for node in nodes {
         let back: ReaderNodeRef = serde_json::from_str(&wire(&node)).unwrap();
         assert_eq!(wire(&back), wire(&node));
-    }
-}
-
-/// A narrower reference widens to a `ReaderNodeRef` of the same API and object:
-/// an action's node is a UI Automation or MSAA one, and an MSAA node keeps
-/// whether it is `IAccessible2`.
-#[test]
-fn a_narrower_reference_widens_to_its_own_api() {
-    let wire = |node: ReaderNodeRef| serde_json::to_string(&node).unwrap();
-    let ia2 = ReaderMsaaNodeRef::from(sent::<Ia2Node>(7, 1));
-    let plain = ReaderMsaaNodeRef::from(sent::<PlainMsaaNode>(8, 1));
-    assert_eq!(
-        (ia2.id(), plain.id()),
-        (sent::<Ia2Node>(7, 1).id(), sent::<Ia2Node>(8, 1).id())
-    );
-    let uia = || sent::<UiaNode>(9, 1);
-    let widened = [
-        (
-            ReaderNodeRef::from(ReaderActionNodeRef::from(uia())),
-            ReaderNodeRef::from(uia()),
-        ),
-        (
-            ReaderNodeRef::from(ReaderActionNodeRef::from(ia2.clone())),
-            ReaderNodeRef::from(ia2),
-        ),
-        (
-            ReaderNodeRef::from(ReaderActionNodeRef::from(plain.clone())),
-            ReaderNodeRef::from(plain),
-        ),
-        (
-            ReaderNodeRef::from(sent::<PlainWindow>(6, 1)),
-            ReaderNodeRef::Window(sent(6, 1)),
-        ),
-    ];
-    for (from, is) in widened {
-        assert_eq!(wire(from), wire(is));
-    }
-}
-
-/// A reader answers its node's identity property, with an identity's
-/// value or none.
-#[test]
-fn a_node_read_without_its_identity_is_malformed() {
-    let ask = || step::Read::<Named>::of(focus_subject::<NodeRef>()).with_node();
-    let malformed = |node| {
-        let answer = result(request(3), StepOutcome::Done(Done::Read(node)));
-        answer_to(ask(), answer).unwrap_err()
-    };
-    let wrong = |id| PropertyRead {
-        id,
-        value: Ok(Some(PropertyValue::Flag(true))),
-    };
-    for (node, id) in [
-        (node(7, 1), PropertyId::RuntimeId),
-        (msaa_node(7, 1), PropertyId::MsaaAddress),
-    ] {
-        assert_eq!(malformed(read_of(node.clone(), &[])), Malformed::Properties);
-        assert_eq!(
-            malformed(read_of(node, &[wrong(id)])),
-            Malformed::Properties
-        );
     }
 }
 

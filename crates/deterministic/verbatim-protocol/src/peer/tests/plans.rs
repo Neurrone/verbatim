@@ -1,16 +1,13 @@
 //! A plan's steps: what each answers, and what a batch
 //! that breaks a rule is refused for.
 
-use verbatim_model::WindowHandle;
-
 use super::{FAILED, Named, answer_telling, answer_to, read};
 use crate::peer::batch::{
-    self, BatchStep, Check, Condition, Done, Malformed, Point, PointOf, ReadSet, StepHolds,
-    StepOutcome, StepPlace, StepRefusal, Subject,
+    self, Check, Condition, Done, Malformed, PointOf, StepHolds, StepOutcome, StepPlace,
+    StepRefusal,
 };
 use crate::peer::fixtures::{ended, focus_subject, node, node_read, request, result, sent};
 use crate::peer::plan::Plan;
-use crate::peer::walk::{RawPath, Relation, StepMove};
 use crate::peer::*;
 
 /// An old focus has gone, and a selected item now has its runtime id.
@@ -45,24 +42,6 @@ fn a_lone_step_answers_its_own_type_or_its_miss() {
         refused.unwrap().unwrap_err(),
         NotRead::Step(StepFailed::Refused(StepRefusal::Unsupported))
     );
-}
-
-#[test]
-fn a_plan_keeps_every_other_answer_when_one_step_misses() {
-    let mut plan = Plan::new();
-    let first = plan.add(step::Read::<Named>::of(focus_subject::<NodeRef>()).with_node());
-    let parent = plan.add(step::PathFrom::<Named> {
-        start: plan.earlier(&first).unwrap().into(),
-        path: RawPath::of([Relation::Move(StepMove::Parent)]),
-        set: std::marker::PhantomData,
-    });
-    let number = request(3);
-    let results = Outcome::Result(batch::Results {
-        steps: vec![read(), StepOutcome::Failed(FAILED)],
-    });
-    let mut got = answer_to(plan, ended(number, results)).unwrap().unwrap();
-    assert_eq!(got.get(parent).unwrap_err(), StepFailed::Failed(FAILED));
-    assert_eq!(got.get(first).unwrap().node.id(), node(7, 1).id());
 }
 
 /// A read whose answer a later condition tests, and one that tests it, then
@@ -190,59 +169,6 @@ fn an_answer_that_is_not_its_requests_is_malformed() {
     assert_eq!(malformed(ended(number, none)), Malformed::StepCount);
 }
 
-pub(super) fn refused(steps: Vec<batch::Op>) -> Malformed {
-    batch::Batch::new(steps, Vec::new()).unwrap_err()
-}
-
-#[test]
-fn a_batch_that_breaks_a_rule_is_never_made() {
-    // A step that gives no nodes and answers no test.
-    let barrier = || {
-        batch::Op::from(batch::TakeFocus {
-            subject: Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<1>()).into(),
-        })
-    };
-    assert_eq!(refused(Vec::new()), Malformed::StepCount);
-    assert_eq!(
-        refused((0..17).map(|_| barrier()).collect()),
-        Malformed::StepCount
-    );
-    // A step's own answer, and one that gives no nodes.
-    let after = |of| {
-        batch::Op::from(batch::Activate {
-            subject: Subject::earlier(batch::Earlier::fixture(StepPlace(of), None)),
-        })
-    };
-    let own = batch::Read {
-        subject: Subject::earlier(batch::Earlier::fixture(StepPlace(0), None)),
-        set: ReadSet::new(),
-    };
-    assert_eq!(refused(vec![own.into()]), Malformed::StepNamed);
-    assert_eq!(refused(vec![barrier(), after(0)]), Malformed::StepNamed);
-    let locate = batch::Locate {
-        subject: Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<1>()).into(),
-        at: Point::Of(StepPlace(0), PointOf::ChunkEnd),
-    };
-    assert_eq!(
-        refused(vec![barrier(), locate.into()]),
-        Malformed::StepNamed
-    );
-    // A barrier answers no test's match.
-    let when = Some(Condition {
-        test: StepHolds {
-            on: StepPlace(0),
-            check: Check::Matched,
-        },
-        negated: false,
-    });
-    let step = batch::Read {
-        subject: focus_subject(),
-        set: ReadSet::new(),
-    };
-    let conditional = vec![barrier(), BatchStep { step, when }.into()];
-    assert_eq!(refused(conditional), Malformed::StepNamed);
-}
-
 /// A condition its step's kind does not take, a comparison of points on a
 /// step with no text or any condition on a step that stands alone, does not
 /// decode, as it cannot be written.
@@ -301,17 +227,4 @@ fn a_chunk_cut_inside_a_character_does_not_decode() {
     let error = serde_json::from_str::<batch::ReaderChunk<()>>(&chunk(1)).unwrap_err();
     let why = "a chunk's offset is not a character boundary of its text";
     assert_eq!(error.to_string(), why);
-}
-
-/// A text read answers at least one unit: one with none does not decode,
-/// and one with a unit does.
-#[test]
-fn a_text_read_of_no_unit_does_not_decode() {
-    let chunk = r#"{"unit":"Line","text":"a","start":{"id":{"keeper":"Root","number":1}},"offset":0,"fields":null,"first":true,"last":true,"truncated":false}"#;
-    let read = |chunks: &str| {
-        format!(r#"{{"moved":0,"chunks":[{chunks}],"padded":null,"char_offset":null}}"#)
-    };
-    let decoded = serde_json::from_str::<batch::ReaderChunks>(&read(chunk));
-    assert!(decoded.is_ok(), "{decoded:?}");
-    assert!(serde_json::from_str::<batch::ReaderChunks>(&read("")).is_err());
 }

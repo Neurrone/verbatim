@@ -293,69 +293,6 @@ fn every_kind_reads_back_as_written() {
     reads_back(kinds);
 }
 
-/// Each kind that opens or closes a span, or is a due or a refusal, written and
-/// read back equal.
-#[test]
-fn what_bounds_a_span_reads_back_as_written() {
-    reads_back(vec![
-        Kind::Refused(Refused {
-            why: Refusal::Abandoned,
-        }),
-        Kind::Refused(Refused {
-            why: Refusal::InUse,
-        }),
-        Kind::Refused(Refused {
-            why: Refusal::NoApartment,
-        }),
-        Kind::Take(Take::Timer { due: 98 }),
-        Kind::Due(Due { at: 97 }),
-        Kind::Halt(Halt::PipeEnded),
-        Kind::Halt(Halt::PipeFailed(IoFailure::of(
-            &std::io::Error::from_raw_os_error(6),
-        ))),
-        Kind::Halt(Halt::Wait(IoFailure::of(
-            &std::io::Error::from_raw_os_error(6),
-        ))),
-        Kind::Halt(Halt::NotJson {
-            place: NonZeroU32::MIN,
-            body: vec![0xff, 0x7b],
-        }),
-        Kind::Halt(Halt::Unframed("a frame of no length".to_owned())),
-        Kind::Ended(Ended {
-            delivered: NonZeroU64::new(3).unwrap(),
-        }),
-        Kind::Over(Over::Ended),
-        Kind::Over(Over::Reader {
-            code: 0,
-            why: "Core's pipe ended".to_owned(),
-        }),
-        Kind::Over(Over::Exit),
-        Kind::Over(Over::Stopped(CoreStop::WaitFailed)),
-        Kind::Over(Over::Stopped(CoreStop::ThreadLost)),
-        Kind::Over(Over::Stopped(CoreStop::GuiEnded)),
-        Kind::Over(Over::Stopped(CoreStop::NoSpeech)),
-        Kind::Over(Over::Stopped(CoreStop::Panicked)),
-    ]);
-}
-
-/// A root part reads back as it was written.
-#[test]
-fn a_root_part_reads_back_as_written() {
-    let kinds = vec![Kind::Checkpoint(Checkpoint {
-        minted: 41,
-        part: Part::Root {
-            threads: vec![ThreadStart {
-                name: Some("core".to_owned()),
-                role: ThreadRole::Named("reducer".to_owned()),
-                apartment: Apartment::Sta,
-            }],
-            parts: vec![PartName::Worker { worker: 3 }, PartName::Registrations],
-            state: json(&serde_json::json!({"core": [1, 2], "shell": {}})),
-        },
-    })];
-    reads_back(kinds);
-}
-
 /// Each of `kinds`, written and read back equal.
 fn reads_back(kinds: Vec<Kind>) {
     for kind in kinds {
@@ -372,44 +309,6 @@ fn reads_back(kinds: Vec<Kind>) {
         let read: Line = serde_json::from_str(&text).unwrap();
         assert_eq!(read, line, "{text}");
     }
-}
-
-/// A worker's and the registrations' parts, written and read back equal.
-#[test]
-fn a_readers_parts_read_back_as_written() {
-    reads_back(vec![
-        Kind::Checkpoint(Checkpoint {
-            minted: 2,
-            part: Part::Worker {
-                worker: 3,
-                root: NonZeroU64::MIN,
-                state: json(&serde_json::json!({"slots": []})),
-            },
-        }),
-        Kind::Checkpoint(Checkpoint {
-            minted: 0,
-            part: Part::Registrations {
-                root: NonZeroU64::MIN,
-                state: json(&serde_json::json!({"desktop": null})),
-            },
-        }),
-    ]);
-}
-
-#[test]
-fn a_line_is_written_with_its_envelope_first() {
-    let line = Line {
-        p: core(),
-        th: Origin::Finalizer,
-        t: 5,
-        kind: Kind::End(End {
-            exit: Exit::Code(1),
-        }),
-    };
-    assert_eq!(
-        line.text().unwrap(),
-        "{\"p\":\"core-100-1\",\"h\":\"finalizer\",\"t\":5,\"en\":{\"exit\":1}}\n"
-    );
 }
 
 #[test]

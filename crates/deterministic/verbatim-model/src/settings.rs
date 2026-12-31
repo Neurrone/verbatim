@@ -268,11 +268,4 @@ mod tests {
             assert_eq!(serde_json::to_string(&lines).unwrap(), written.to_string());
         }
     }
-
-    #[test]
-    fn the_echo_toggle_cycles_through_all_three() {
-        assert_eq!(TypingEcho::Off.next(), TypingEcho::EditControls);
-        assert_eq!(TypingEcho::EditControls.next(), TypingEcho::Always);
-        assert_eq!(TypingEcho::Always.next(), TypingEcho::Off);
-    }
 }

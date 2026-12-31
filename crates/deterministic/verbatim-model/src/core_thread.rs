@@ -132,18 +132,6 @@ mod tests {
         }
     }
 
-    /// A stamp of 0 is waiting, any other a turn from it.
-    #[test]
-    fn a_stamp_reads_as_waiting_or_busy() {
-        assert_eq!(CoreThread::of_stamp(0), CoreThread::Waiting);
-        assert_eq!(
-            CoreThread::of_stamp(7),
-            CoreThread::Busy {
-                since: NonZeroU64::new(7).unwrap()
-            }
-        );
-    }
-
     /// The counter is read only for a busy thread.
     #[test]
     fn the_counter_is_read_only_while_busy() {

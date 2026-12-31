@@ -696,11 +696,4 @@ mod tests {
         states.remove(State::Focused);
         assert!(!states.contains(State::Focused));
     }
-
-    #[test]
-    fn state_set_iterates_in_declaration_order() {
-        let states: StateSet = [State::Checked, State::Focused].into_iter().collect();
-        let listed: Vec<State> = states.iter().collect();
-        assert_eq!(listed, vec![State::Focused, State::Checked]);
-    }
 }

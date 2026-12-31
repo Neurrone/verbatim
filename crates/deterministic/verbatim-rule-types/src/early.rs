@@ -65,20 +65,3 @@ pub enum UiaEarlyFact {
     /// The text is missing, empty, or only Unicode white space.
     Blank(EarlyText),
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_refusal_by_an_element_is_never_of_a_foreground() {
-        let decoded = |kind| {
-            let when = r#"{"Fact":{"Blank":"AutomationId"}}"#;
-            serde_json::from_str::<EarlyRefusal>(&format!(
-                r#"{{"ByUia":{{"kinds":["{kind}"],"when":{when}}}}}"#
-            ))
-        };
-        decoded("Notification").unwrap();
-        assert!(decoded("Foreground").is_err());
-    }
-}

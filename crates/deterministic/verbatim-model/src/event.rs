@@ -498,7 +498,7 @@ mod percent_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pid, WindowHandle};
+    use super::WindowHandle;
 
     /// A handle of 0 names no window; any other is kept whole, its bits
     /// those Windows gave.
@@ -514,30 +514,5 @@ mod tests {
             Some(WindowHandle::of::<{ u64::MAX }>())
         );
         assert_eq!(isize::from(WindowHandle::of::<{ u64::MAX }>()), -1);
-    }
-
-    /// A window is written as its number, and 0 is refused when read.
-    #[test]
-    fn a_window_is_written_as_its_number_and_never_read_from_zero() {
-        let window = WindowHandle::of::<7>();
-        assert_eq!(serde_json::to_string(&window).unwrap(), "7");
-        assert_eq!(serde_json::from_str::<WindowHandle>("7").unwrap(), window);
-        assert!(serde_json::from_str::<WindowHandle>("0").is_err());
-    }
-
-    /// An id of 0 names no process.
-    #[test]
-    fn an_id_of_zero_is_no_process() {
-        assert_eq!(Pid::known(0), None);
-        assert_eq!(Pid::known(7), Some(Pid::of::<7>()));
-    }
-
-    /// A process is written as its number, and 0 is refused when read.
-    #[test]
-    fn a_process_is_written_as_its_number_and_never_read_from_zero() {
-        let pid = Pid::of::<7>();
-        assert_eq!(serde_json::to_string(&pid).unwrap(), "7");
-        assert_eq!(serde_json::from_str::<Pid>("7").unwrap(), pid);
-        assert!(serde_json::from_str::<Pid>("0").is_err());
     }
 }

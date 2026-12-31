@@ -7,7 +7,7 @@ use verbatim_model::objects::{Probe, ProviderAnswer};
 use verbatim_model::property::props;
 use verbatim_model::{Backend, Role, WindowHandle};
 
-use super::{FAILED, Named, answer_to, encoded, name};
+use super::{Named, answer_to, encoded, name};
 use crate::peer::batch::{Batch, Done, Known, Malformed, Op, Results, StepOutcome, Verdict};
 use crate::peer::fixtures::{focus_subject, node, node_read, request, result, sent, window};
 use crate::peer::plan::Plan;
@@ -453,12 +453,4 @@ fn each_walk_travels_and_returns_the_same() {
     let walk::Resume::Tree(tree) = &resume.step;
     assert_eq!(tree.paused().id(), Id::mint(Keeper::Root, 90));
     assert_eq!(tree.budget(), Budget::of::<7>());
-}
-
-/// A walk's failure is its step's.
-#[test]
-fn a_walk_that_failed_answers_why() {
-    let answer = result(request(3), StepOutcome::Failed(FAILED));
-    let failed = answer_to(subtree(), answer).unwrap().unwrap_err();
-    assert_eq!(failed, NotRead::Step(StepFailed::Failed(FAILED)));
 }

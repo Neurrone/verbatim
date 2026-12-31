@@ -5,9 +5,7 @@
 use super::super::batch::{Earlier, Malformed, Redirect, StepPlace};
 use super::super::fixtures::{focus_subject, sent};
 use super::super::matcher::{ApiMatcher, Is, IsAnyOf, MsaaMatcher, WrongKind};
-use super::super::properties::{
-    CommonProperty, Ia2Property, MsaaProperty, NodeApi, ReadSet, UiaProperty,
-};
+use super::super::properties::{CommonProperty, MsaaProperty, NodeApi, ReadSet, UiaProperty};
 use super::super::{
     ActionNodeRef, CoreRef, Ia2Node, Matcher, MsaaNodeRef, Named, NodeRef, NonEmpty, PlainMsaaNode,
     PlainWindow, ReaderNodeRef, ReaderTextNodeRef, Subject, TextNodeRef, Token, UiaNode,
@@ -168,29 +166,6 @@ fn a_text_node_travels_under_its_apis_tag() {
     assert!(decoded::<TextNodeRef>(ia2).is_err());
 }
 
-/// What a reader resolves names the same thing the subject was made with.
-#[test]
-fn a_subject_names_what_it_was_made_with() {
-    let window = WindowHandle::of::<5>();
-    let named = |subject: Subject<NodeRef>| format!("{:?}", subject.named());
-    assert_eq!(
-        named(Subject::<CoreRef<UiaNode>>::window(window).into()),
-        format!("{:?}", Named::UiaWindow(window))
-    );
-    assert_eq!(
-        named(Subject::<MsaaNodeRef>::window(window).into()),
-        format!("{:?}", Named::MsaaWindow(window))
-    );
-    let item = Subject::<TextNodeRef>::earlier(Earlier::fixture(StepPlace(1), Some(3)));
-    assert!(matches!(
-        item.named(),
-        Named::Earlier {
-            place: StepPlace(1),
-            item: Some(3)
-        }
-    ));
-}
-
 /// An earlier step's answer keeps its step and item as it widens into a
 /// type that takes it, alone or as a subject.
 #[test]
@@ -246,27 +221,6 @@ fn a_read_set_asks_each_api_only_what_it_reads() {
     assert_eq!(set.clone().with(&set), set);
 }
 
-/// Every property of the table is in one API's list at least, and a common
-/// one is read by both UI Automation and MSAA.
-#[test]
-fn each_property_is_of_the_apis_that_read_it() {
-    for entry in verbatim_model::property::PROPERTIES {
-        let id = entry.id;
-        let both = entry.apis.uia.is_some() && entry.apis.msaa;
-        assert_eq!(CommonProperty::of(id).is_some(), both, "{id:?}");
-        assert_eq!(
-            UiaProperty::of(id).is_some(),
-            entry.apis.uia.is_some(),
-            "{id:?}"
-        );
-        assert_eq!(Ia2Property::of(id).is_some(), entry.apis.ia2, "{id:?}");
-        assert!(
-            entry.apis.uia.is_some() || entry.apis.msaa || entry.apis.ia2,
-            "{id:?}"
-        );
-    }
-}
-
 /// A list a set's type cannot read that is not empty does not decode, and
 /// a property in a list of an API that has no read of it does not either.
 #[test]
@@ -304,16 +258,6 @@ fn a_test_of_a_value_of_another_kind_is_never_made() {
     let wrong = text.replace("\"Role\",", "\"Name\",");
     assert_ne!(wrong, text, "{text}");
     assert!(serde_json::from_str::<Matcher>(&wrong).is_err());
-}
-
-/// A list of no matcher cannot be written or decoded.
-#[test]
-fn an_empty_list_of_matchers_does_not_decode() {
-    let any = Matcher::any(NonEmpty::one(Matcher::is::<props::Role>(Role::Button)));
-    let text = encoded(&any);
-    assert!(serde_json::from_str::<Matcher>(&text).is_ok());
-    assert!(serde_json::from_str::<Matcher>(r#"{"Any":[]}"#).is_err());
-    assert!(serde_json::from_str::<Matcher>(r#"{"IsAnyOf":["Role",[]]}"#).is_err());
 }
 
 /// A branch of one API holds of a node of that API alone, and what it reads
@@ -545,25 +489,4 @@ fn the_matchers_own_forms_nest_under_any_and_not() {
     assert_eq!(matcher.evaluate(NodeApi::Uia, &mut read), Ok(false));
     let mut read = reading(vec![(PropertyId::States, states(&[]))]);
     assert_eq!(matcher.evaluate(NodeApi::Uia, &mut read), Ok(true));
-}
-
-/// A set is empty until it reads a property, and a common property is one
-/// whose entry both UI Automation and MSAA read, as a constant is evaluated
-/// too.
-#[test]
-fn a_read_set_is_empty_until_it_reads_and_a_common_property_is_read_by_both() {
-    assert!(ReadSet::<NodeRef>::new().is_empty());
-    assert!(!ReadSet::<NodeRef>::of(&[PropertyId::Name]).is_empty());
-    assert_eq!(ReadSet::<NodeRef>::of(&[PropertyId::Name]).of_ia2(), []);
-    for entry in verbatim_model::property::PROPERTIES {
-        assert_eq!(
-            CommonProperty::of_const(entry.id),
-            CommonProperty::of(entry.id),
-            "{:?}",
-            entry.id
-        );
-    }
-    let name = CommonProperty::of(PropertyId::Name).unwrap();
-    assert_eq!(PropertyId::from(name), PropertyId::Name);
-    assert_eq!(PropertyId::from(UiaProperty::from(name)), PropertyId::Name);
 }

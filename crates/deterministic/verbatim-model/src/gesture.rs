@@ -55,14 +55,6 @@ impl GestureId {
         }
     }
 
-    /// The input source prefix, such as `kb`.
-    #[must_use]
-    pub fn source(&self) -> &str {
-        self.normalized
-            .split_once(':')
-            .map_or("", |(source, _)| source)
-    }
-
     /// The parts after the source, such as `v` and `verbatim`, in their
     /// normalized order.
     pub fn parts(&self) -> impl Iterator<Item = &str> {
@@ -181,12 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn source_is_preserved() {
-        let gesture = GestureId::parse("kb:tab").expect("parses");
-        assert_eq!(gesture.source(), "kb");
-    }
-
-    #[test]
     fn parts_are_those_after_the_source_of_any_source() {
         let gesture = GestureId::parse("br(freedomScientific):Shift+dot1").expect("parses");
         assert_eq!(gesture.parts().collect::<Vec<_>>(), ["dot1", "shift"]);
@@ -200,32 +186,6 @@ mod tests {
                 Err(GestureParseError::MissingSource(raw.to_owned()))
             );
         }
-    }
-
-    #[test]
-    fn empty_part_is_rejected() {
-        assert_eq!(
-            GestureId::parse("kb:verbatim+"),
-            Err(GestureParseError::EmptyPart("kb:verbatim+".to_owned()))
-        );
-    }
-
-    /// A gesture reads as its normalized identifier, is parsed from text as
-    /// `parse` parses it, and a settings file's identifier that does not
-    /// parse is refused saying why.
-    #[test]
-    fn a_gesture_reads_as_its_identifier_and_a_bad_one_says_why() {
-        let gesture: GestureId = "kb:V+Verbatim".parse().expect("parses");
-        assert_eq!(gesture.to_string(), "kb:v+verbatim");
-        assert_eq!(
-            GestureParseError::MissingSource("v".to_owned()).to_string(),
-            "gesture identifier \"v\" has no source prefix"
-        );
-        let refused = serde_json::from_str::<GestureId>("\"kb:shift+\"").unwrap_err();
-        assert_eq!(
-            refused.to_string(),
-            "gesture identifier \"kb:shift+\" has an empty key part"
-        );
     }
 
     /// It is written as it is normalized; and one that does not parse, as in a

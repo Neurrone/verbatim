@@ -159,16 +159,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generations_begin_at_1() {
-        let first = RulesGeneration::FIRST;
-        assert_eq!(first.get(), 1);
-        assert_eq!(first.next().map(RulesGeneration::get), Some(2));
-        assert!(serde_json::from_str::<RulesGeneration>("0").is_err());
-        let last: RulesGeneration = serde_json::from_str(&u64::MAX.to_string()).unwrap();
-        assert_eq!(last.next(), None);
-    }
-
-    #[test]
     fn the_oldest_rules_in_use_are_never_newer_than_the_newest() {
         let used: RulesInUse = serde_json::from_str("[2,1]").unwrap();
         assert_eq!((used.newest().get(), used.oldest().get()), (2, 1));

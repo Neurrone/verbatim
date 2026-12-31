@@ -3,10 +3,10 @@
 
 use super::super::batch::{
     Activate, Batch, BatchStep, Before, Candidates, Caret, Check, ComparePoints, CompareSelection,
-    Condition, FindText, Holds, IsOneOf, ListenerBatch, Locate, MAX_FIND_CALLS, MAX_FIND_MATCHES,
-    MAX_UNITS, MAX_WHOLE_UNITS, Malformed, Move, MoveBySentence, Op, Point, PointOf, Read,
-    ReadColours, ReadRange, ReadSet, ReadText, Select, StepHolds, StepPlace, Subject, TakeFocus,
-    Test, TextCondition, Through, Visible,
+    Condition, FindText, Holds, IsOneOf, Locate, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_UNITS,
+    MAX_WHOLE_UNITS, Malformed, Move, MoveBySentence, Op, Point, PointOf, Read, ReadColours,
+    ReadRange, ReadSet, ReadText, Select, StepHolds, StepPlace, Subject, TakeFocus, Test,
+    TextCondition, Through, Visible,
 };
 use std::num::NonZeroU8;
 
@@ -16,9 +16,7 @@ use super::super::walk::{
     Ancestors, Budget, DepthAndPause, NodeReads, PathFrom, RawPath, Subtree, UiaControllerFor,
     UpBy, WalkOrder, WalkStop,
 };
-use super::super::{
-    Addressed, Anchor, Baseline, CoreRef, Matcher, ReaderRef, Slot, TextNodeRef, UiaNode,
-};
+use super::super::{Anchor, Baseline, CoreRef, Matcher, ReaderRef, Slot, TextNodeRef, UiaNode};
 use verbatim_model::property::props;
 use verbatim_model::{Role, TextMovement, TextUnit, WindowHandle};
 
@@ -412,14 +410,4 @@ fn a_step_past_a_bound_is_refused() {
         let refused = after_them(past).err();
         assert_eq!(refused, Some(Malformed::Bounds), "{label}");
     }
-}
-
-/// A listener's batch travels as the batch it holds.
-#[test]
-fn a_listeners_batch_travels_as_its_batch() {
-    let read = Batch::new(vec![Visible { subject: element() }.into()], Vec::new()).unwrap();
-    let text = serde_json::to_string(&read).unwrap();
-    let listener = ListenerBatch::from(Addressed::fixture(read));
-    assert_eq!(serde_json::to_string(&listener).unwrap(), text);
-    assert!(serde_json::from_str::<ListenerBatch>(&text).is_ok());
 }

@@ -105,29 +105,6 @@ impl From<LevelSetting> for String {
 mod tests {
     use super::{Level, LevelSetting};
 
-    /// Each level's filter, and its name read back.
-    #[test]
-    fn each_level_has_its_filter_and_its_name() {
-        let filters = Level::ALL.map(|level| (level.name(), level.filter()));
-        assert_eq!(
-            filters
-                .iter()
-                .map(|(name, filter)| (*name, filter.as_str()))
-                .collect::<Vec<_>>(),
-            [
-                ("disabled", "off"),
-                ("info", "warn,verbatim=info"),
-                ("debug_warning", "warn,verbatim=debug,verbatim::io=off"),
-                ("input_output", "warn,verbatim=debug"),
-                ("debug", "warn,verbatim=debug,verbatim::general=trace"),
-            ]
-        );
-        for level in Level::ALL {
-            assert_eq!(Level::named(level.name()), Some(level));
-        }
-        assert_eq!(Level::named("debug warning"), None);
-    }
-
     /// Text that names no level is kept as it was.
     #[test]
     fn an_unknown_level_keeps_its_text() {

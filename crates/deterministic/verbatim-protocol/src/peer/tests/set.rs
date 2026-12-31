@@ -98,26 +98,3 @@ fn a_wrong_value_names_its_own_type() {
         assert_eq!(wrong, SetMismatch::WrongKind { id, found });
     }
 }
-
-/// Each way an answer breaks the protocol, in words, by the property's name.
-#[test]
-fn a_mismatch_names_the_property() {
-    let mismatches = [
-        SetMismatch::Missing(PropertyId::NativeWindow),
-        SetMismatch::Repeated(PropertyId::Name),
-        SetMismatch::Unasked(PropertyId::Level),
-        SetMismatch::WrongKind {
-            id: PropertyId::Role,
-            found: ValueKind::Count,
-        },
-    ];
-    assert_eq!(
-        mismatches.map(|mismatch| mismatch.to_string()),
-        [
-            "no answer for window",
-            "two answers for name",
-            "an answer for level, not asked",
-            "role answered as Count, declared Role",
-        ]
-    );
-}

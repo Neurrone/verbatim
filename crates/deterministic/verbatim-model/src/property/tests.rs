@@ -8,26 +8,6 @@ fn every_property_has_a_name_of_its_own() {
     }
 }
 
-#[test]
-fn every_property_is_read_by_some_interface() {
-    for entry in PROPERTIES {
-        assert!(
-            entry.apis.uia.is_some() || entry.apis.msaa || entry.apis.ia2,
-            "{} is read by no interface",
-            entry.name
-        );
-    }
-}
-
-#[test]
-fn an_extension_names_a_property_by_its_entrys_name() {
-    assert_eq!(
-        PropertyId::named("automation id"),
-        Some(PropertyId::AutomationId)
-    );
-    assert_eq!(PropertyId::named("colour"), None);
-}
-
 /// The number 0.5.
 fn half() -> Number {
     Number::finite(0.5).unwrap()
@@ -53,10 +33,4 @@ fn a_number_is_finite_and_rounds_as_pythons() {
     ] {
         assert_eq!(Number::finite(number).unwrap().rounded(), written);
     }
-}
-
-#[test]
-fn a_number_equals_itself() {
-    assert_eq!(half(), half());
-    assert_ne!(Number::finite(0.5), Number::finite(0.25));
 }

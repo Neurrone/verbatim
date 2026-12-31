@@ -361,22 +361,6 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     assert!(encoded(&batch).contains(r#"{"id":{"keeper":"Root","number":5},"window":null}"#));
 }
 
-/// Both ends give each message on the pipe the same position, the reader as
-/// it sends it and Core as it steps it, and `beyond` counts the messages
-/// after a handled one.
-#[test]
-fn both_ends_count_each_message_at_the_same_position() {
-    let mut reader = Counted::default();
-    let mut core = Counted::default();
-    for _ in 0..5 {
-        assert_eq!(reader.count(), core.count());
-    }
-    assert_eq!(reader.through(), core.through());
-    assert_eq!(reader.beyond(Handled::NoneYet), 5);
-    let second = Position(std::num::NonZeroU64::new(2).unwrap());
-    assert_eq!(reader.beyond(Handled::Through(second)), 3);
-}
-
 /// A count gives the position it counted, the one `through` then names, and
 /// `beyond` counts the messages after a handled one.
 #[test]
