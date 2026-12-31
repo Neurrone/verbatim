@@ -161,9 +161,10 @@ impl ScenarioRun {
         self.show_in_front(marker, false)
     }
 
-    /// Minimizes the window whose title contains `marker` and restores it, to
+    /// Minimizes the window whose title contains `marker` and restores it once
+    /// the window then in front has given a control of its own the focus, to
     /// be in front as at [`Self::bring_window_forward`]: a user switching away
-    /// from it and back.
+    /// from it and back. The focus waited for next is then one it took since.
     ///
     /// The taskbar's Minimize All is not used where a window is to come back:
     /// it answers before Explorer has minimized, so a window restored at once

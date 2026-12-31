@@ -17,6 +17,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::c_void;
+use std::io;
 use std::mem::size_of;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -336,44 +337,86 @@ fn allowed_to(ask: impl Fn() -> bool) -> bool {
 /// thread after the call returns (`conhost_leave_flood` on 2026-10-26:
 /// accepted, and not yet in front as the call returned).
 ///
-/// With `from_minimized` the window is minimized and restored even when it is in
-/// front, activating the next window meanwhile, so that it is switched away from
-/// and back to. It is not switched to another window and back at once: a page in
-/// Edge then lost its focus while its window was in front, in 3 of 5 runs of a
-/// scenario (2026-12-25).
-///
 /// Each call logs, at info, how long each step took from the call's
 /// start: the minimize requested, the minimize observed, the restore
 /// observed, and `SetForegroundWindow`'s answer, and whether the window
 /// was then in front, so a slow switch can be explained from the agent's
 /// log.
 #[must_use]
-pub fn set_foreground(window: u64, from_minimized: bool) -> ForegroundOutcome {
+pub fn set_foreground(window: u64) -> ForegroundOutcome {
+    restore_in_front(handle(window), Instant::now(), SwitchSteps::default())
+}
+
+/// Switches away from `window` and back to it, as a person does who minimizes
+/// it and then clicks its taskbar button: minimizes it, activating the next
+/// window, waits for `left`, given a limit, to answer that the switch away has
+/// ended, and brings it to the front as [`set_foreground`] does.
+///
+/// The restore waits for `left` because the window that Windows activates
+/// takes the foreground in more than one step. With every other window minimized
+/// it is the taskbar, which gives the focus to its own window, then to the
+/// ones in it and then to its Start button: brought back meanwhile, an Edge
+/// window was in front for 17 ms and lost it to the taskbar again (GitHub,
+/// 2026-12-31). A window already minimized is only brought to the front.
+///
+/// # Errors
+///
+/// Returns `left`'s error.
+pub(crate) fn switch_away_and_back(
+    window: u64,
+    left: impl FnOnce(Duration) -> io::Result<bool>,
+) -> io::Result<ForegroundOutcome> {
     let limit_us = microseconds(MINIMIZE_LIMIT);
     let started = Instant::now();
     let mut steps = SwitchSteps::default();
-    let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
-    if from_minimized && !is_minimized(window) {
-        // SAFETY: tolerates any handle; the minimize is posted to the
-        // window's thread, and false means it was not posted.
-        let posted = unsafe { ShowWindowAsync(window, SW_MINIMIZE) }.as_bool();
-        steps.minimize_requested = Some(started.elapsed());
-        if !posted {
-            tracing::info!("the minimize was not posted to the window");
-            steps.log(window, started, false, false);
-            return ForegroundOutcome::MinimizeNotPosted;
-        }
-        let minimized = wait::until(|| is_minimized(window), MINIMIZE_LIMIT);
-        steps.minimized = minimized.then(|| started.elapsed());
-        if !minimized {
-            tracing::warn!(
-                "the window was not minimized in time; the posted minimize stays queued and \
-                 minimizes it whenever the window answers"
-            );
-            steps.log(window, started, false, false);
-            return ForegroundOutcome::NotMinimized { limit_us };
-        }
+    let window = handle(window);
+    if is_minimized(window) {
+        return Ok(restore_in_front(window, started, steps));
     }
+    // SAFETY: tolerates any handle; the minimize is posted to the
+    // window's thread, and false means it was not posted.
+    let posted = unsafe { ShowWindowAsync(window, SW_MINIMIZE) }.as_bool();
+    steps.minimize_requested = Some(started.elapsed());
+    if !posted {
+        tracing::info!("the minimize was not posted to the window");
+        steps.log(window, started, false, false);
+        return Ok(ForegroundOutcome::MinimizeNotPosted);
+    }
+    let minimized = wait::until(|| is_minimized(window), MINIMIZE_LIMIT);
+    steps.minimized = minimized.then(|| started.elapsed());
+    if !minimized {
+        tracing::warn!(
+            "the window was not minimized in time; the posted minimize stays queued and \
+             minimizes it whenever the window answers"
+        );
+        steps.log(window, started, false, false);
+        return Ok(ForegroundOutcome::NotMinimized { limit_us });
+    }
+    let has_left = left(MINIMIZE_LIMIT)?;
+    steps.left = has_left.then(|| started.elapsed());
+    if !has_left {
+        steps.log(window, started, false, false);
+        return Ok(ForegroundOutcome::NotLeft { limit_us });
+    }
+    Ok(restore_in_front(window, started, steps))
+}
+
+/// The window that a request names.
+fn handle(window: u64) -> HWND {
+    HWND(usize::try_from(window).unwrap_or(0) as *mut c_void)
+}
+
+/// The window in front and the process that owns it, `None` while that is
+/// `left` or there is none.
+pub(crate) fn front_other_than(left: u64) -> Option<(HWND, u32)> {
+    // SAFETY: GetForegroundWindow has no preconditions.
+    let front = unsafe { GetForegroundWindow() };
+    (!front.is_invalid() && front != handle(left)).then(|| (front, window_pid(front)))
+}
+
+/// Restores `window` if it is minimized, then brings it forward: the steps
+/// that every switch to a window ends with, after those in `steps`.
+fn restore_in_front(window: HWND, started: Instant, mut steps: SwitchSteps) -> ForegroundOutcome {
     if is_minimized(window) {
         // SAFETY: tolerates any handle; the restore is posted to the
         // window's thread, and false means it was not posted.
@@ -391,7 +434,9 @@ pub fn set_foreground(window: u64, from_minimized: bool) -> ForegroundOutcome {
                  restores it whenever the window answers"
             );
             steps.log(window, started, false, false);
-            return ForegroundOutcome::NotRestored { limit_us };
+            return ForegroundOutcome::NotRestored {
+                limit_us: microseconds(MINIMIZE_LIMIT),
+            };
         }
     }
     let tried = bring_forward(window, started, &mut steps);
@@ -431,12 +476,13 @@ fn answer(
     }
 }
 
-/// When each step of one [`set_foreground`] call finished, measured from
-/// the call's start; `None` for a step the call did not take.
+/// When each step of one [`set_foreground`] or [`switch_away_and_back`] call
+/// finished, measured from the call's start; `None` for a step the call did not take.
 #[derive(Default)]
 struct SwitchSteps {
     minimize_requested: Option<Duration>,
     minimized: Option<Duration>,
+    left: Option<Duration>,
     restored: Option<Duration>,
     set_foreground: Option<Duration>,
 }
@@ -458,6 +504,7 @@ impl SwitchSteps {
             title,
             minimize_requested_ms = shown(self.minimize_requested),
             minimized_ms = shown(self.minimized),
+            left_ms = shown(self.left),
             restored_ms = shown(self.restored),
             set_foreground_ms = shown(self.set_foreground),
             accepted,
@@ -468,9 +515,9 @@ impl SwitchSteps {
     }
 }
 
-/// How long [`set_foreground`] waits for a window it minimized to be
-/// minimized, for one it restored to be restored, and for the window to
-/// be in front: well within the client's read timeout.
+/// How long [`set_foreground`] and [`switch_away_and_back`] wait for a window
+/// they minimized to be minimized, for the switch away to end, for one they
+/// restored to be restored, and for the window to be in front: together well within the client's read timeout.
 const MINIMIZE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Whether `window` has a minimize box, so Show Desktop minimizes it.
@@ -902,6 +949,7 @@ mod tests {
         let steps = SwitchSteps {
             minimize_requested: None,
             minimized: None,
+            left: None,
             restored: Some(Duration::from_micros(85_349)),
             set_foreground: Some(Duration::from_micros(85_350)),
         };

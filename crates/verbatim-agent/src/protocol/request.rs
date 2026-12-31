@@ -11,7 +11,7 @@ use super::window::WindowCondition;
 /// fail at the start instead of at the first message one of them cannot read.
 /// Raise it by one with any change to a message: one added, removed or
 /// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 57;
+pub const AGENT_PROTOCOL_VERSION: u32 = 58;
 
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -196,8 +196,9 @@ pub enum Request {
     SetForeground {
         /// The window's handle, as [`WindowInfo::window`](super::window::WindowInfo::window) reports it.
         window: u64,
-        /// Whether it is minimized and restored even when it is in front, so
-        /// that it is switched away from and back to.
+        /// Whether it is minimized first even when it is in front, and restored
+        /// once a control of the window then in front has the focus, so that it
+        /// is switched away from and back to.
         #[serde(default)]
         from_minimized: bool,
     },

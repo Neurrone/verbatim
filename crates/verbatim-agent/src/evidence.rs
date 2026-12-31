@@ -23,6 +23,7 @@ use windows::core::{BSTR, HRESULT};
 
 pub(crate) use follower::Follower;
 
+use crate::desktop;
 use crate::focus::{
     ElementFacts, await_focused_window, focused_edit, found, last_shown_line, through_uia,
 };
@@ -215,6 +216,41 @@ pub(crate) fn focus_named(
     })
 }
 
+/// Waits up to `timeout` for the switch away from `left` to have ended: another
+/// window is in front, and the latest focus event is of a control in it
+/// ([`is_control_of`]). A wait for the focus after the switch back
+/// ([`focus_named`]) then finds only an event that came since, never the one from
+/// before the switch.
+///
+/// # Errors
+///
+/// Returns an error if the event handlers are gone.
+pub(crate) fn focus_left(
+    follower: &mut Follower,
+    left: u64,
+    timeout: Duration,
+) -> io::Result<bool> {
+    through_uia("FocusLeft", || {
+        let met = follower.until(timeout, |follower| {
+            Ok(follower.focus().and_then(|focus| {
+                let front = desktop::front_other_than(left)?;
+                let process = focus.cached_or_default(UIA_ProcessIdPropertyId.0).ok();
+                let process = process.and_then(|id| variant_i32(&id))?.cast_unsigned();
+                is_control_of(process, own_window(focus), front).then_some(())
+            }))
+        })?;
+        Ok(met.is_some())
+    })
+}
+
+/// Whether the focus of `process`, on an element whose own window is `window`,
+/// is on a control of the window in `front`, given with its process, and not on
+/// that window itself: a window takes the focus first and gives it to
+/// a control then, which may have a window of its own or none.
+fn is_control_of(process: u32, window: Option<HWND>, (front, owner): (HWND, u32)) -> bool {
+    process == owner && window != Some(front)
+}
+
 /// What was read, `None` of an element that went while it was read: the
 /// focus has moved on, and its next event brings the next read. File Explorer
 /// gives the focus for a moment to a placeholder while it loads a folder.
@@ -337,6 +373,25 @@ mod tests {
         assert_eq!(cut(timeout, early, false), Some(CutShort::Early));
         assert_eq!(cut(timeout, LEAST, false), None);
         assert_eq!(cut(E_FAIL, Duration::ZERO, true), None);
+    }
+
+    /// The taskbar's focus events as GitHub's runner recorded them: a page in
+    /// Edge had the focus, then the taskbar, and then its Start button.
+    #[test]
+    fn a_switch_away_has_ended_once_a_control_of_the_window_in_front_has_the_focus() {
+        let window = |handle| HWND(std::ptr::with_exposed_provenance_mut(handle));
+        let taskbar = (window(196_738), 1904);
+        assert!(!is_control_of(9008, None, taskbar), "the page");
+        assert!(
+            !is_control_of(1904, Some(taskbar.0), taskbar),
+            "the taskbar"
+        );
+        assert!(is_control_of(1904, None, taskbar), "its Start button");
+        let list = Some(window(65_700));
+        assert!(
+            is_control_of(1904, list, taskbar),
+            "a control with a window"
+        );
     }
 
     #[test]

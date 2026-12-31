@@ -19,6 +19,12 @@ pub enum ForegroundOutcome {
         /// How long the minimize was waited for, in microseconds.
         limit_us: u64,
     },
+    /// It was minimized, and within `limit_us` no control of the window that
+    /// then came to the front had the focus, so it was not restored.
+    NotLeft {
+        /// How long that was waited for, in microseconds.
+        limit_us: u64,
+    },
     /// The restore of the minimized window could not be posted to it.
     RestoreNotPosted,
     /// The window did not handle the posted restore within `limit_us`:
@@ -54,6 +60,10 @@ impl ForegroundOutcome {
             }
             Self::NotMinimized { limit_us } => format!(
                 "it did not handle the minimize before its restore within {limit} ms, so it was not answering messages",
+                limit = Tenths(limit_us)
+            ),
+            Self::NotLeft { limit_us } => format!(
+                "it was minimized, but no control of the window then in front had the focus within {limit} ms, so it was not restored",
                 limit = Tenths(limit_us)
             ),
             Self::RestoreNotPosted => "its restore could not be posted to it".to_owned(),

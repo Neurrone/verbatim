@@ -85,7 +85,7 @@ impl Front {
             thread: Some(thread),
             _alone: alone,
         };
-        let outcome = set_foreground(window, false);
+        let outcome = set_foreground(window);
         assert_eq!(
             outcome,
             ForegroundOutcome::InFront,

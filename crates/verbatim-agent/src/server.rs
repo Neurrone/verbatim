@@ -111,10 +111,15 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
         Request::SetForeground {
             window,
             from_minimized,
-        } => Ok(ReplyPayload::Foreground(desktop::set_foreground(
-            window,
-            from_minimized,
-        ))),
+        } => if from_minimized {
+            connection.follower().and_then(|follower| {
+                let left = |limit| evidence::focus_left(follower, window, limit);
+                desktop::switch_away_and_back(window, left)
+            })
+        } else {
+            Ok(desktop::set_foreground(window))
+        }
+        .map(ReplyPayload::Foreground),
         Request::WaitForWindow {
             condition,
             timeout_us,

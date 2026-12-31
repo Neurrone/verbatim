@@ -95,9 +95,13 @@ the right from it only until it next asks. The rules:
   window never handles the restore, which failed such a scenario in four
   runs of five once it ran after Verbatim's menu, whose injected Control
   tap (`crates/verbatim-gui/src/foreground.rs`) takes the right.
+- A window that a scenario switches away from and back to is restored only
+  once a control of the window then in front, as the taskbar's Start button,
+  has the focus. Restored before that, it was in front for a moment, and the
+  taskbar, still giving its own controls the focus, took it again.
 - Every `SetForeground` logs a "bring forward steps" line at info, with
   the window's title and when each step finished since the call began
-  (`minimize_requested_ms`, `minimized_ms`, `restored_ms`,
+  (`minimize_requested_ms`, `minimized_ms`, `left_ms`, `restored_ms`,
   `set_foreground_ms`, and `total_ms` for the whole call), in milliseconds
   to a tenth; a step the call did not take is left out of the line. So a
   slow switch can be explained. A switch takes about 150 to 300 ms and has taken 1.4 s, so a
