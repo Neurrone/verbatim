@@ -38,9 +38,9 @@ Ask the views, not the tables, but for a scenario's steps, which only the table 
 What Verbatim said between 2 and 5 seconds after the recording's start, each with the trace of what caused it, such as a key or an event:
 
 ```sql
-SELECT t, content ->> '$.hand.item.Say.utterance.trace_id' AS trace, (
-    SELECT group_concat(value ->> '$.content', ' ')
-    FROM json_each(content, '$.hand.item.Say.utterance.segments')
+SELECT t, content ->> '$.hand.item.Say.sequence.trace_id' AS trace, (
+    SELECT group_concat(COALESCE(value ->> '$.Text', value ->> '$.Character'), '')
+    FROM json_each(content, '$.hand.item.Say.sequence.items')
 ) AS said
 FROM lines
 WHERE kind = 'send' AND content -> '$.hand.item.Say' IS NOT NULL
