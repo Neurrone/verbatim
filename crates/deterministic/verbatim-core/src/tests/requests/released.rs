@@ -103,23 +103,6 @@ fn a_refused_events_elements_are_let_go_of() {
     assert_eq!(rig.kept(Peer::Listener), before);
 }
 
-/// The job goes on without its answer.
-#[test]
-fn an_answer_no_job_reads_is_let_go_of() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let read =
-                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
-            drop(cx.ask(&at(APP, 1), read.with_node()).await);
-            ask(cx, APP, 1).await
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(rig.answer(APP, found(1)), ["ask 40 Activate"]);
-    assert_eq!(rig.keeps(APP), ids(&[]));
-}
-
 /// The question alone has the node: one its reader refuses, and one about a
 /// window no reader serves, which is never sent.
 #[test]

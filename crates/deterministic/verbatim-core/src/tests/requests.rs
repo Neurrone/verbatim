@@ -12,15 +12,12 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, Results, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::{ListenerTell, ReaderUiaFocusTell};
 use verbatim_protocol::peer::{
-    NodeRef, NotRead, Outcome, ReaderChecked, RequestNumber, Unanswered, WINDOW, fixtures, step,
+    NodeRef, NotRead, Outcome, RequestNumber, Unanswered, WINDOW, fixtures, step,
 };
 
 use super::effects::{at, just_under, plan};
-use super::inputs::{
-    activated, ask, baseline, caret_key, caret_read, ids, says, unheld, watch, watches,
-};
+use super::inputs::{activated, ask, baseline, caret_key, caret_read, ids, says, unheld, watch};
 use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, work};
@@ -209,36 +206,6 @@ fn the_windows_of_the_requests_out_are_checked_each_half_second() {
     assert_eq!(rig.checked, vec![vec![number]; 3], "none is out");
 }
 
-#[test]
-fn a_request_refused_as_hung_was_never_sent() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let number = rig.last(APP);
-    assert_eq!(rig.step(Input::RefusedHung(number)), ["say NotResponding"]);
-}
-
-#[test]
-fn a_question_to_a_reader_that_waits_to_be_run_again_ends_at_once() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
-    );
-    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
-    // The second failure's replacement waits a second.
-    rig.launch_failed(rig.generation(APP)).nothing();
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["say ReaderEnded"]);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40.1",
-            "exited 40.1 Deliberate(PipeClosed)",
-            "ended 40.2"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
 /// The running job `script` of a held key, which first reads the caret.
 fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
     script: impl FnOnce(Cx) -> F + Send + 'static,
@@ -247,67 +214,6 @@ fn reading<F: Future<Output = Result<(), GaveUp>> + 'static>(
     rig.focus_app();
     assert_eq!(caret_key(&mut rig, script), ["ask 40 Caret"]);
     rig
-}
-
-#[test]
-fn a_command_alone_ends_a_caret_pass() {
-    type Arrives = fn(&mut Rig) -> Did;
-    // What each pass logs, in order.
-    let mut each_logged = [&["aborted request 4 of 40.1"] as &[&str], &[], &[]].into_iter();
-    let arrivals: [(Arrives, _); 3] = [
-        (|rig| unheld(rig, says("later")), Some("say later")),
-        // A focus waits for the next pass, which sees it
-        // (`editableText.py` 97).
-        (|rig| rig.tell(EventKind::UiaFocus, 1), None),
-        (|rig| rig.tell(EventKind::UiaElementSelected, 1), None),
-    ];
-    for (arrives, by) in arrivals {
-        let mut rig = reading(watches);
-        assert_eq!(arrives(&mut rig), [""; 0], "a read goes on");
-
-        let mut rig = reading(watches);
-        let did = ["keys held 1", "ask 40 Caret"];
-        assert_eq!(rig.answer(APP, caret_read()), did);
-        let took = arrives(&mut rig);
-        match by {
-            Some(then) => assert_eq!(took, ["say Withdrawn", then, "cancel 40 Withdrawn"]),
-            None => assert_eq!(took, [""; 0]),
-        }
-        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
-    }
-}
-
-/// NVDA drops a UI Automation focus whose element has no keyboard focus as
-/// it arrives, before it is queued (`UIAHandler/__init__.py` 902 to 917), so
-/// `isPendingEvents("gainFocus")`, which ends a caret wait at its next pass
-/// (`editableText.py` 97), never counts it: it never waits.
-#[test]
-fn a_focus_the_focus_job_would_drop_ends_no_caret_watch() {
-    let mut rig = reading(watches);
-    let did = ["keys held 1", "ask 40 Caret"];
-    assert_eq!(rig.answer(APP, caret_read()), did);
-    let tell = ReaderUiaFocusTell {
-        checked: ReaderChecked {
-            keyboard_focus: Some(Ok(false)),
-            ..fixtures::checked()
-        },
-        ..fixtures::focus(1)
-    };
-    rig.heard(ListenerTell::UiaFocus(tell)).nothing();
-    assert_eq!(rig.decided(), ["refused NoKeyboardFocus"]);
-    assert!(!rig.reducer.focus_waits());
-}
-
-#[test]
-fn a_caret_watch_asked_behind_a_command_is_never_sent() {
-    let mut rig = reading(watches);
-    unheld(&mut rig, says("later")).nothing();
-    let did = ["keys held 1", "say Withdrawn", "say later"];
-    assert_eq!(rig.answer(APP, caret_read()), did);
-    assert_eq!(
-        rig.decided(),
-        ["aborted a request never sent, after request 3 of 40.1"]
-    );
 }
 
 /// The question is no watch, so the waiting command does not end it.

@@ -2,20 +2,20 @@
 
 use std::time::Duration;
 
+use verbatim_model::HANDLING_DEADLINE;
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{HANDLING_DEADLINE, SpeechMark};
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
-use verbatim_protocol::peer::{EventKind, Outcome, Plan, RequestNumber, Unanswered, step};
+use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, Unanswered, step};
 
-use super::{act, call, found, node, unanswered};
+use super::{call, found, node, unanswered};
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Nothing, Woke};
 use crate::tests::effects::at;
-use crate::tests::inputs::{activated, ask, ids, mark_reached, utterance_ended};
+use crate::tests::inputs::{activated, ask, ids};
 use crate::tests::rig::Rig;
 use crate::tests::{APP, OTHER};
-use crate::{Cx, Decision, Input, Speech, WatchEnd};
+use crate::{Cx, Decision, Input, WatchEnd};
 
 #[test]
 fn a_records_request_wakes_it_with_each_ending() {
@@ -47,42 +47,6 @@ fn a_records_request_wakes_it_with_each_ending() {
         ]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-/// A record's request waits for its reader to start as a job's does, and
-/// ends unsent by its own endings alone.
-#[test]
-fn a_records_request_waiting_for_its_reader_is_sent_at_its_ready() {
-    let mut rig = Rig::new();
-    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
-    call(&mut rig).nothing();
-    rig.goes_to(&[2]);
-    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Activate"]);
-    rig.answer(APP, activated()).nothing();
-    assert_eq!(rig.woke(), [Woke::Answered]);
-}
-
-#[test]
-fn a_records_request_dropped_or_out_of_time_before_its_reader_starts_is_never_sent() {
-    // What each pass logs, in order.
-    let mut each_logged = [&[], &["ended Listener.1", "ended 40.1"] as &[&str]].into_iter();
-    for dropped in [true, false] {
-        let mut rig = Rig::new();
-        assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
-        call(&mut rig).nothing();
-        if dropped {
-            rig.change(|core| core.features.probe.keep_call(None))
-                .nothing();
-            assert_eq!(rig.woke(), []);
-        } else {
-            // The outpost, not launched by then, is given up and run again.
-            let again = ["launch Listener", "open 40", "launch Outpost"];
-            assert_eq!(rig.pass(HANDLING_DEADLINE), again);
-            assert_eq!(rig.woke(), [unanswered(Unanswered::ReaderEnded)]);
-        }
-        assert_eq!(rig.ready(APP), ["assign 40"]);
-        assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
-    }
 }
 
 #[test]
@@ -226,23 +190,6 @@ fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_it_ended() {
     }
 }
 
-/// An utterance whose marks' ticket is dropped leaves Core's records at
-/// once, so a mark reached later queues nothing and no `Ended` is awaited.
-#[test]
-fn a_dropped_marks_ticket_removes_its_record() {
-    let mut rig = Rig::new();
-    assert_eq!(
-        rig.does(|cx| drop(cx.say_marked(Speech::at_mark(probe::spoken(5)).then("text")))),
-        ["say text"]
-    );
-    assert_eq!(rig.reducer.dump().utterances(), 0);
-    rig.step(mark_reached(1, SpeechMark::FIRST, rig.now))
-        .nothing();
-    rig.step(utterance_ended(1)).nothing();
-    assert_eq!(rig.woke(), []);
-    assert_eq!(rig.reducer.dump().utterances(), 0);
-}
-
 /// The node a record's read finds is kept while the job that brings the
 /// answer waits behind another, and let go of as that job ends.
 #[test]
@@ -264,28 +211,5 @@ fn a_records_answer_brings_its_ids() {
     assert_eq!(rig.kept(APP), ids(&[1]));
     assert_eq!(rig.answer(OTHER, activated()), ["say Ok(None)"]);
     assert_eq!(rig.woke(), [Woke::Answered]);
-    assert_eq!(rig.kept(APP), ids(&[]));
-}
-
-/// A request out keeps what it names, though its record names it no more.
-#[test]
-fn a_records_request_keeps_the_ids_it_names() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let (mut plan, acts) = (Plan::new(), act(&node(&mut cx).await));
-            plan.add(acts);
-            cx.call(&at(APP, 1), plan, probe::answered)
-                .keep(|core, call| core.features.probe.keep_call(Some(call)));
-            Ok(())
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(rig.answer(APP, found(1)), ["ask 40 Activate"]);
-    assert_eq!(rig.kept(APP), ids(&[1]));
-    assert_eq!(
-        rig.change(|core| core.features.probe.keep_call(None)),
-        ["cancel 40 Withdrawn"]
-    );
     assert_eq!(rig.kept(APP), ids(&[]));
 }

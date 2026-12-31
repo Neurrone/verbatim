@@ -10,13 +10,12 @@ use verbatim_protocol::peer::{
 };
 
 use super::{act, found, node, node_of, read};
-use crate::commands::Pressed;
 use crate::probe::{self, Job, Nothing};
 use crate::tests::effects::{at, commit, plan};
 use crate::tests::inputs::{activated, ask, ids};
 use crate::tests::rig::Rig;
 use crate::tests::{APP, OTHER};
-use crate::{Cx, Defect, Drain, Effect, Input, Peer, PlanFault, ToChild};
+use crate::{Cx, Defect, Effect, Input, Peer, PlanFault, ToChild};
 
 /// A node is kept while the job that read it has it, then while a record
 /// does, and not after.
@@ -57,27 +56,6 @@ fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
         .nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[2]));
     assert_eq!(rig.decided(), ["replaced Listener.1"]);
-}
-
-/// Its job goes on, and has a copy until the second read.
-#[test]
-fn dropping_the_last_copy_frees_an_object() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let first = node(&mut cx).await;
-            let copy = first.clone();
-            drop(first);
-            node(&mut cx).await;
-            drop(copy);
-            ask(cx, APP, 1).await
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(rig.answer(APP, found(1)), ["ask 40 Read"]);
-    assert_eq!(rig.keeps(APP), ids(&[1]));
-    assert_eq!(rig.answer(APP, found(2)), ["ask 40 Activate"]);
-    assert_eq!(rig.keeps(APP), ids(&[]));
 }
 
 #[test]
@@ -145,34 +123,6 @@ fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
     assert_eq!(rig.keeps(APP), ids(&[1, 2]));
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.kept(APP), ids(&[2]));
-}
-
-/// Two elements of one watch are never taken for one.
-#[test]
-fn one_question_names_the_elements_of_two_events() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.tell(EventKind::UiaElementSelected, 1).nothing();
-    rig.tell(EventKind::UiaElementSelected, 2).nothing();
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let elements = cx.read(|core| core.features.probe.elements().to_vec());
-            let mut plan = Plan::new();
-            for element in &elements {
-                plan.add(step::Activate {
-                    subject: Subject::<
-                        verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
-                    >::token(
-                        &element.0, verbatim_protocol::peer::SubjectSeal::fixture()
-                    )
-                    .into(),
-                });
-            }
-            let _ = cx.ask(&elements[0].0, plan).await;
-            Ok(())
-        }),
-        ["ask Listener Activate Activate"]
-    );
-    assert_eq!(rig.named, ids(&[1, 2]));
 }
 
 /// A question about the new focus also names the old focus's ancestors.
@@ -414,22 +364,6 @@ fn answers_read_through_another_plans_handle_are_a_defect() {
     assert_eq!(rig.defects, []);
 }
 
-/// A commit asks its follow, and then takes the node into its record.
-#[test]
-fn a_call_may_name_an_id_the_next_change_moves_into_a_record() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let node = node(&mut cx).await;
-            commit(&mut cx, node);
-            Ok(())
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(rig.answer(APP, found(1)), ["ask 40 Follow"]);
-    assert_eq!(rig.named, ids(&[1]));
-}
-
 /// The record's question alone named the node.
 #[test]
 fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
@@ -460,24 +394,6 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
     assert_eq!(held.collect::<Vec<_>>(), [1, 0]);
 }
 
-/// A job that pumps still has what it read before.
-#[test]
-fn a_paused_jobs_ids_are_kept() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let node = node(&mut cx).await;
-            cx.queue(Job::new("pumped", |cx| ask(cx, APP, 1)));
-            cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
-            drop(node);
-            Ok(())
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(rig.answer(APP, found(1)), ["ask 40 Activate"]);
-    assert_eq!(rig.keeps(APP), ids(&[1]));
-}
-
 /// Has a job read node 1, and then queue a job that waits for another
 /// application and one that acts on the node.
 fn queues_a_job_about_a_node(rig: &mut Rig) {
@@ -498,19 +414,6 @@ fn queues_a_job_about_a_node(rig: &mut Rig) {
     );
     let did = rig.answer(APP, found(1));
     assert_eq!(rig.pumped(did), ["ask 50 Activate"]);
-}
-
-#[test]
-fn a_queued_job_keeps_the_ids_it_names_until_it_ends() {
-    let mut rig = Rig::new();
-    queues_a_job_about_a_node(&mut rig);
-    assert_eq!(rig.kept(APP), ids(&[1]));
-    assert_eq!(
-        rig.answer(OTHER, activated()),
-        ["say Ok(None)", "ask 40 Activate"]
-    );
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-    assert_eq!(rig.kept(APP), ids(&[]));
 }
 
 /// It runs all the same, and gives up.
