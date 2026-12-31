@@ -184,9 +184,11 @@ window of a few milliseconds, on every processor, with priorities, boosts
 and idle states: use it when a thread was readied in time but ran late, to
 see what held its processor. A processor with no lines in the window
 stayed idle or kept one thread throughout; where most have none while
-threads queue on the others, Windows may have parked them. The trace does
-not say so: the performance counter
-`\Processor Information(*)\Parking Status`, read during the run, does. From
+threads queue on the others, Windows may have parked them. A switch to the
+idle thread at priority 63 marks a processor that is parked, though Microsoft
+does not document it, and one parked while already idle keeps 0. The
+performance counter `\Processor Information(*)\Parking Status`, read during
+the run, covers those too. From
 Git Bash, set `MSYS_NO_PATHCONV=1`, or the times are rewritten as paths.
 
 ### From a key to what is heard: the key_to_sound example

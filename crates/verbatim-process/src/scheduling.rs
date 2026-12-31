@@ -37,8 +37,8 @@ use windows::core::{PCWSTR, w};
 /// A thread's priority within its process's normal priority class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThreadPriority {
-    /// Base priority 10: above the foreground application's boosted
-    /// threads.
+    /// Base priority 10: above other programs' normal threads, and below
+    /// those Windows has boosted further, the window manager's among them.
     Highest,
     /// Registered with the Multimedia Class Scheduler Service as its
     /// "Pro Audio" task, for the thread that renders audio, which the
