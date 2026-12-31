@@ -83,33 +83,38 @@ fn a_process_that_cannot_be_judged_is_ended() {
     );
 }
 
-/// A turn a read saw again is told with its stamp and the reads that have seen
-/// it, and starts from the first after an idle read, another turn or a resume.
+/// A turn a read saw again is told with its stamp and the reads that have seen it,
+/// and a turn is counted from the first read that finds it: after an idle read, at
+/// whatever read of another turn it comes, and after a resume. A Core that goes from
+/// turn to turn is so never told of, nor ended at the fourth read.
 #[test]
 fn a_turn_seen_again_is_counted_from_its_first_read() {
     let mut judging = Judging::starting(at(0));
-    let mut second = 0;
-    let mut read = |judging: &mut Judging, value| {
-        second += 1;
-        judging
-            .read_if_due(at(second), || stamp(value))
-            .seen_again()
+    let mut now = at(0);
+    let mut read = |judging: &mut Judging, (value, seen): (u64, Option<u8>), after: &str| {
+        now += CORE_ACTIVITY_LIMIT;
+        let told = judging.read_if_due(now, || stamp(value)).seen_again();
+        assert_eq!(told, seen.map(|seen| (nz(value), seen)), "{value}, {after}");
     };
-    assert_eq!(read(&mut judging, 7), None);
-    assert_eq!(read(&mut judging, 7), Some((nz(7), 2)));
-    assert_eq!(read(&mut judging, 7), Some((nz(7), 3)));
-    assert_eq!(read(&mut judging, 7), Some((nz(7), 4)));
-    // One not ended, under a debugger, is counted anew.
-    assert_eq!(read(&mut judging, 7), None);
-    assert_eq!(read(&mut judging, 7), Some((nz(7), 2)));
-    assert_eq!(read(&mut judging, 8), None);
-    assert_eq!(read(&mut judging, 8), Some((nz(8), 2)));
-    assert_eq!(read(&mut judging, 0), None);
-    assert_eq!(read(&mut judging, 8), None);
-    assert_eq!(read(&mut judging, 8), Some((nz(8), 2)));
+    for (reads, after) in [
+        (&[(0, None), (7, None)][..], "an idle read"),
+        (
+            &[(8, None), (8, Some(2)), (8, Some(3)), (8, Some(4))],
+            "one read of another",
+        ),
+        (&[(8, None), (8, Some(2))], "its fourth, under a debugger"),
+        (&[(9, None), (9, Some(2)), (9, Some(3))], "two of another"),
+        (&[(10, None), (10, Some(2))], "three of another"),
+        (&[(0, None), (10, None), (10, Some(2))], "an idle read"),
+    ] {
+        for told in reads {
+            read(&mut judging, *told, after);
+        }
+    }
     judging.resume();
-    assert_eq!(read(&mut judging, 8), None);
-    assert_eq!(read(&mut judging, 8), Some((nz(8), 2)));
+    for told in [(10, None), (10, Some(2))] {
+        read(&mut judging, told, "a resume");
+    }
 }
 
 #[test]
