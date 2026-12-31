@@ -74,7 +74,7 @@ impl Uia {
     /// # Errors
     ///
     /// Returns the COM error if client creation fails.
-    pub fn joined(_by: &impl crate::Opens<IUIAutomationElement>) -> windows::core::Result<Self> {
+    pub fn joined(_by: &impl crate::Opens<crate::ById>) -> windows::core::Result<Self> {
         Ok(Self {
             client: create_client()?,
         })

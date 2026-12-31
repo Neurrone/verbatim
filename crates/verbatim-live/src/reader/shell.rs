@@ -25,7 +25,6 @@
 use std::convert::Infallible;
 use std::num::NonZeroU32;
 use std::sync::Arc;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use verbatim_log::{Category, SpanKind, under};
@@ -62,7 +61,7 @@ use crate::reader::begin::StartFault;
 use crate::reader::events::{Hearing, Hooks, Registering, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
-use crate::reader::worker::jobs::Jobs;
+use crate::reader::worker::jobs::{self, Jobs};
 use crate::reader::worker::{self, InTurn, Lease, Posted, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, PipePlace};
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
@@ -274,7 +273,7 @@ struct Shell<S: Served> {
     ended: Vec<Ended>,
     /// What a worker's channel refused, which only a defect does, kept
     /// unreleased until the process ends.
-    unsent: Vec<Posted<S>>,
+    unsent: Vec<jobs::Unsent<S>>,
     /// The process's recorder, handed out by its start.
     recorder: &'static Recorder,
     /// What it keeps of its ring, where it is traced: its copier among it, while
@@ -539,7 +538,7 @@ fn finish_copying(own: Option<&Own>) {
 }
 
 impl<S: Served> Works<Element, S> for Live<S> {
-    type Unsent = Box<mpsc::SendError<Posted<S>>>;
+    type Unsent = jobs::Unsent<S>;
 
     fn post(&mut self, message: ToWorker<S>, by: &impl Sends) -> Result<(), Self::Unsent> {
         #[cfg(test)]
@@ -633,8 +632,8 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         self.join_finished();
     }
 
-    fn keep(&mut self, unsent: Box<mpsc::SendError<Posted<S>>>) {
-        self.unsent.push(unsent.0);
+    fn keep(&mut self, unsent: jobs::Unsent<S>) {
+        self.unsent.push(unsent);
     }
 
     fn ask(&mut self, asks: S::Asks, by: &impl Sends) {

@@ -666,8 +666,8 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
     /// This thread's own element of `key`: the focused element, or the parent
     /// of the one followed `before` it. One a worker found is never registered
     /// on, since it may answer on the worker's thread alone
-    /// (`verbatim_uia::InMta`). An element that has another key is gone from
-    /// there, and is not followed, as NVDA registers nothing on an element
+    /// (`verbatim_uia::InMta`). One with another key is another element, and
+    /// is not followed, as NVDA registers nothing on an element
     /// that has lost the focus (`UIAHandler/__init__.py` 701 to 712).
     fn own(api: &mut A, key: &ElementKey, before: Option<&A::Element>) -> Call<A::Element> {
         let request = made(api.cache_request(&Vec::new()))?;
@@ -685,7 +685,7 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
         } else {
             log::debug!(
                 Category::Uia,
-                "a followed element has lost the focus; it is not registered"
+                "the focused element, or its parent, is not the one followed; it is not registered"
             );
             Err(CallError::Gone(GoneBy::Check))
         }

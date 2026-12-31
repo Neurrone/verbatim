@@ -85,7 +85,7 @@ impl<S: Served> Shell<S> {
                     worker = id.get(),
                     "a worker's checkpoint item found its thread ended"
                 );
-                self.unsent.push(unsent.0);
+                self.unsent.push(unsent);
             }
         }
         self.process.registering.checkpoint(root);

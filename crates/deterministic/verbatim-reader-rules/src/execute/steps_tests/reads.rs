@@ -226,12 +226,12 @@ fn a_step_no_reader_has_is_refused_before_its_subject_is_found() {
 
 /// A follow of an element with no window of its own, the pane's "Save"
 /// button, opens on the window its read found nearest, the pane's, with no
-/// call into its application: so a follow of an element gone since is
+/// call to find it, only one for each element's runtime id: so a follow of an element gone since is
 /// opened as any other, as UI Automation registers on a gone element with
 /// no error (the API matrix's `ask_follow::gone`), and its events are
-/// judged by that window with no call to find it.
+/// judged by that window.
 #[test]
-fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
+fn a_follow_opens_on_the_nearest_window_its_read_found() {
     let mut reader = Reader::new();
     let script = reader.script();
     let pane = (WindowHandle::of::<34>(), "Fruit", NOTEPAD);

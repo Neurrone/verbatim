@@ -91,13 +91,11 @@ impl<T: Apartment, By: sealed::Opens<T>> Opens<T> for By {}
 
 mod sealed {
     use verbatim_win32::threads::{Mta, Sta};
-    use windows::Win32::UI::Accessibility::IUIAutomationElement;
 
     pub trait Opens<T> {}
 
     impl<T: super::Apartment> Opens<T> for Mta {}
     impl Opens<crate::ById> for Sta {}
-    impl Opens<IUIAutomationElement> for Sta {}
 
     pub trait Sealed {}
 

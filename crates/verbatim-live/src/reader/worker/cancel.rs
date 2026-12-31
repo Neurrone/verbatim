@@ -35,6 +35,7 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::Time;
 use verbatim_win32::cancel::{CallThread, Cancel};
+use windows::core::HRESULT;
 
 /// How long after a cancel the call is cancelled again while its thread
 /// has not ended: NVDA's `RECOVER_ATTEMPT_INTERVAL`
@@ -49,36 +50,47 @@ pub const RECANCEL: Duration = Duration::from_millis(50);
 #[derive(Debug)]
 pub struct WorkerThread {
     thread: CallThread<()>,
-    unended: Unended,
+    said: Said,
 }
 
-/// Whether the log says that a cancel of a thread's did not end its call. It
-/// says so once for the thread, since a stuck one is cancelled 20 times a
-/// second.
-#[derive(Debug)]
+/// Why a cancel did not end a thread's call, as the log says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Unended {
-    Unsaid,
-    Said,
+    /// No cancel ends the call.
+    Unending,
+    /// The cancel failed, with its code.
+    Failed(HRESULT),
 }
 
-impl Unended {
-    /// Says what `cancel` came to, when it did not end a call and none
-    /// before it is said.
+/// What the log says of a thread's calls that a cancel did not end: each
+/// once for the thread, since a stuck one is cancelled 20 times a second.
+#[derive(Debug, Default)]
+struct Said(Vec<Unended>);
+
+impl Said {
+    /// Says what `cancel` came to, when it did not end a call and the same
+    /// is not said yet.
     fn say(&mut self, cancel: Cancel) {
-        match (&self, cancel) {
-            (Self::Said, _)
-            | (Self::Unsaid, Cancel::Cancelled | Cancel::NoCall | Cancel::Disabled) => return,
-            (Self::Unsaid, Cancel::Unending) => log::handled!(
+        let unended = match cancel {
+            Cancel::Cancelled | Cancel::NoCall | Cancel::Disabled => return,
+            Cancel::Unending => Unended::Unending,
+            Cancel::Failed(code) => Unended::Failed(code),
+        };
+        if self.0.contains(&unended) {
+            return;
+        }
+        self.0.push(unended);
+        match unended {
+            Unended::Unending => log::handled!(
                 Category::Processes,
                 "a worker is in a call no cancel ends; it keeps its thread until the program answers"
             ),
-            (Self::Unsaid, Cancel::Failed(code)) => log::warning!(
+            Unended::Failed(code) => log::warning!(
                 Category::Processes,
                 code = code.0,
                 "a worker's call could not be cancelled"
             ),
         }
-        *self = Self::Said;
     }
 }
 
@@ -93,7 +105,7 @@ impl WorkerThread {
         CallThread::new(join)
             .map(|thread| Self {
                 thread,
-                unended: Unended::Unsaid,
+                said: Said::default(),
             })
             .ok_or_else(|| std::io::Error::other("a worker's thread id cannot be read"))
     }
@@ -122,7 +134,7 @@ impl WorkerThread {
     /// Cancels the COM call its thread is in, if any, with no wait.
     fn cancel(&mut self) -> Cancel {
         let cancel = self.thread.cancel();
-        self.unended.say(cancel);
+        self.said.say(cancel);
         cancel
     }
 }
@@ -198,7 +210,7 @@ fn after(now: Time) -> Time {
 }
 
 /// The reader's clean end of its workers, each with its lease dropped and
-/// its channel closed, or sent its end by the root before: cancels the call of each worker whose thread has not
+/// the end of its jobs posted, or sent its end by the root before: cancels the call of each worker whose thread has not
 /// ended, then waits up to [`RECANCEL`] for the first of them, until all
 /// have ended, and joins them. A worker stuck in a call no cancel ends,
 /// such as a window message, holds this until Core's shutdown limit ends
@@ -228,20 +240,25 @@ mod tests {
     use verbatim_protocol::peer::Time;
     use verbatim_win32::cancel::Cancel;
 
-    use super::{CancelWake, Cancelling, RECANCEL, Unended, after};
+    use windows::core::HRESULT;
+
+    use super::{CancelWake, Cancelling, RECANCEL, Said, after};
 
     /// A thread stuck in a call no cancel ends is named once in the log,
-    /// though a call before it was ended, and not at each of its cancels.
+    /// though a call before it was ended, and not at each of its cancels;
+    /// so is each failure of a cancel, whatever was said before it.
     #[test]
-    fn a_call_no_cancel_ends_is_said_once() {
-        let mut unended = Unended::Unsaid;
+    fn each_reason_a_call_is_not_ended_is_said_once() {
+        let mut said = Said::default();
         let ((), lines) = verbatim_test_log::logged(|| {
-            unended.say(Cancel::Cancelled);
+            said.say(Cancel::Cancelled);
             for _ in 0..20 {
-                unended.say(Cancel::Unending);
+                said.say(Cancel::Unending);
+                said.say(Cancel::Failed(HRESULT(-1)));
+                said.say(Cancel::Failed(HRESULT(-2)));
             }
         });
-        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines.len(), 3, "{lines:?}");
     }
 
     /// Abandoned workers stuck in calls no cancel ends, abandoned at
