@@ -39,12 +39,22 @@ pub struct FollowedElement {
     pub window: WindowHandle,
 }
 
+/// What a follow registers on: the focus, and the parent followed with it,
+/// which the registration thread finds from the focus.
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+pub struct Followed {
+    /// The focus.
+    pub focus: FollowedElement,
+    /// Its parent, where the follow names one and it is still there.
+    pub parent: Option<FollowedElement>,
+}
+
 /// What a follow found to register on.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct Opened {
-    /// The elements to register on, the focus and then the parent followed
-    /// with it, none for one whose events another reader hears.
-    pub elements: Vec<FollowedElement>,
+    /// What to register on, none for a focus whose events another reader
+    /// hears.
+    pub followed: Option<Followed>,
     /// Its group.
     pub group: FollowGroup,
 }

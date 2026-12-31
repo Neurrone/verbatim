@@ -7,7 +7,7 @@ use std::rc::Rc;
 use verbatim_model::objects::{ElementKey, RuntimeId};
 use verbatim_reader_rules::event::Listened;
 use verbatim_reader_rules::platform::UnopenedElement;
-use verbatim_reader_rules::run::FollowedElement;
+use verbatim_reader_rules::run::{Followed, FollowedElement};
 
 use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, UiaCallback, WindowsApi};
 
@@ -182,10 +182,13 @@ fn a_registrations_lines_show_the_trace_that_asked() {
         let Ok(window) = WindowsApi::desktop(&mut System);
         let following = Following {
             number: request(1),
-            elements: vec![FollowedElement {
-                key,
-                window: window.expect("the desktop window"),
-            }],
+            followed: Some(Followed {
+                focus: FollowedElement {
+                    key,
+                    window: window.expect("the desktop window"),
+                },
+                parent: None,
+            }),
             group: FollowGroup::Base,
             trace: TRACE,
         };
@@ -291,7 +294,7 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
         registering.ask(
             Asked::register(Following {
                 number: request(2),
-                elements: Vec::new(),
+                followed: None,
                 group: FollowGroup::Base,
                 trace: TRACE,
             }),

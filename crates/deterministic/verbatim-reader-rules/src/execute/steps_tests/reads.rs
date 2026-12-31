@@ -292,8 +292,8 @@ fn a_follow_opens_on_the_nearest_window_its_read_found_with_no_call() {
         verbatim_protocol::peer::fixtures::request(20)
     );
     let opened_save = format!(
-        "Ok(Opened {{ elements: [FollowedElement {{ key: {key:?}, \
-         window: WindowHandle(34) }}], group: Base }})"
+        "Ok(Opened {{ followed: Some(Followed {{ focus: FollowedElement {{ key: {key:?}, \
+         window: WindowHandle(34) }}, parent: None }}), group: Base }})"
     );
     assert_eq!(format!("{:?}", opened.opened), opened_save);
 }

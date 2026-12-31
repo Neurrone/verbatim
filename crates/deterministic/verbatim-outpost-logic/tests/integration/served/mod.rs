@@ -40,7 +40,7 @@ use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::rig::{Desk, Element, MayBlock, Taken, stepping, unopened, unstrayed};
 pub use verbatim_reader_rules::rig::{Did, Given};
 use verbatim_reader_rules::role::{FollowRegistered, OutpostAsks};
-use verbatim_reader_rules::run::{FollowedElement, Opened};
+use verbatim_reader_rules::run::{Followed, FollowedElement, Opened};
 use verbatim_reader_rules::worker::{Job, OpenedFollow, Outcome, OutpostJob};
 
 /// The reading worker, and the first to replace it.
@@ -467,10 +467,10 @@ impl Served {
     }
 
     /// Takes the next job, the opening of follow `number`, and answers it:
-    /// the elements it found, each by its id and nearest window, or why
-    /// it found nothing.
+    /// the focus it found, by its id and nearest window, or why it found
+    /// nothing.
     #[track_caller]
-    pub fn open(&mut self, number: u64, opened: Result<Vec<(i32, u64)>, Unanswered>) {
+    pub fn open(&mut self, number: u64, opened: Result<Option<(i32, u64)>, Unanswered>) {
         let Taken { worker, job, .. } = self.job();
         let outcome = Self::opened(job, number, opened);
         self.complete(worker, outcome);
@@ -481,21 +481,21 @@ impl Served {
     pub fn opened(
         job: Job<Element, FromOutpost>,
         number: u64,
-        opened: Result<Vec<(i32, u64)>, Unanswered>,
+        opened: Result<Option<(i32, u64)>, Unanswered>,
     ) -> Outcome<Element, FromOutpost> {
         let Job::Own(OutpostJob::Open(opening)) = job else {
             panic!("not an opening: {job:?}");
         };
         assert_eq!(opening.number, request(number));
-        let opened = opened.map(|elements| {
-            let elements = elements.into_iter().map(|(id, window)| FollowedElement {
-                key: key(id),
-                window: WindowHandle::try_from(window).expect("a window"),
-            });
-            Opened {
-                elements: elements.collect(),
-                group: opening.follow.group,
-            }
+        let opened = opened.map(|focus| Opened {
+            followed: focus.map(|(id, window)| Followed {
+                focus: FollowedElement {
+                    key: key(id),
+                    window: WindowHandle::try_from(window).expect("a window"),
+                },
+                parent: None,
+            }),
+            group: opening.follow.group,
         });
         Outcome::Own(OpenedFollow {
             trace: verbatim_protocol::peer::fixtures::TRACE,
@@ -520,10 +520,10 @@ impl Served {
         (ids, names)
     }
 
-    /// Takes the registration of follow `number` the outpost asked for: each
-    /// element, by its key, with its nearest window and group.
+    /// Takes the registration of follow `number` the outpost asked for: its
+    /// focus, by its key, with its nearest window and group.
     #[track_caller]
-    pub fn registration(&mut self, number: u64) -> Vec<(ElementKey, WindowHandle, FollowGroup)> {
+    pub fn registration(&mut self, number: u64) -> Option<(ElementKey, WindowHandle, FollowGroup)> {
         self.asks -= 1;
         let asked = self.desk.asked();
         let OutpostAsks::Register(following) = asked else {
@@ -531,10 +531,7 @@ impl Served {
         };
         assert_eq!(following.number, request(number));
         let group = following.group;
-        let elements = following.elements.into_iter();
-        elements
-            .map(|followed| (followed.key, followed.window, group))
-            .collect()
+        (following.followed).map(|Followed { focus, .. }| (focus.key, focus.window, group))
     }
 
     /// The registration thread answers the registration of follow `number`.
@@ -605,7 +602,7 @@ impl Served {
     pub fn followed(&mut self, number: u64, node: &ReaderRef<UiaNode>) {
         self.follow(number, node);
         assert_eq!(self.did(), [gave(READING, Given::Open(number))]);
-        self.open(number, Ok(vec![(DOCUMENT, NODE_WINDOW)]));
+        self.open(number, Ok(Some((DOCUMENT, NODE_WINDOW))));
         assert_eq!(self.did(), [Did::Registers(number)]);
         self.register(number);
         assert_eq!(self.did(), []);

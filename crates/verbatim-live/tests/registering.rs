@@ -26,7 +26,7 @@ use verbatim_reader_rules::platform::{
     CallbackApis as _, ReadsBy, Runs, UnopenedElement, Windows as _,
 };
 use verbatim_reader_rules::registration::{Asked, FollowHeard, Following};
-use verbatim_reader_rules::run::FollowedElement;
+use verbatim_reader_rules::run::{Followed, FollowedElement};
 use verbatim_reader_rules::shell::Item;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Origin};
@@ -122,10 +122,13 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
         registering.ask(
             Asked::register(Following {
                 number,
-                elements: vec![FollowedElement {
-                    key,
-                    window: desktop,
-                }],
+                followed: Some(Followed {
+                    focus: FollowedElement {
+                        key,
+                        window: desktop,
+                    },
+                    parent: None,
+                }),
                 group: FollowGroup::Base,
                 trace: verbatim_protocol::peer::fixtures::TRACE,
             }),

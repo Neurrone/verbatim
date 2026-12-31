@@ -23,7 +23,7 @@ use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 
 use super::{Following, Handler, Registrar, desktop_parts, follow_parts};
 use crate::platform::{CallError, GoneBy};
-use crate::run::FollowedElement;
+use crate::run::{Followed, FollowedElement};
 
 /// A source that answers every registration call made, but adds a group
 /// to an element of `refused`, which it answers `E_FAIL`, and keeps each
@@ -417,15 +417,23 @@ fn followed(element: ObjectId, window: isize) -> FollowedElement {
     }
 }
 
-/// A follow registers each element's group in order and stops at the first
-/// that fails, answering its failure; the elements before stay registered
-/// until the follow is removed, which removes each once.
+/// A focus followed with no parent.
+fn alone(focus: FollowedElement) -> Followed {
+    Followed {
+        focus,
+        parent: None,
+    }
+}
+
+/// A follow registers its focus's group and then the parent's, and answers
+/// the parent's failure; the focus stays registered until the follow is
+/// removed, which removes it once.
 #[test]
-fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
-    let (first, second, third) = (id(101), id(102), id(103));
+fn a_follow_whose_parent_fails_keeps_its_focus() {
+    let (first, second) = (id(101), id(102));
     let mut plan = Plan {
         focused: Cell::new(Some(first)),
-        parents: BTreeMap::from([(first, second), (second, third)]),
+        parents: BTreeMap::from([(first, second)]),
         ..Plan::default()
     };
     plan.refused.insert(second);
@@ -434,7 +442,10 @@ fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
     let number = RequestNumber(std::num::NonZeroU64::new(9).unwrap());
     let following = Following {
         number,
-        elements: vec![followed(first, 5), followed(second, 6), followed(third, 7)],
+        followed: Some(Followed {
+            focus: followed(first, 5),
+            parent: Some(followed(second, 6)),
+        }),
         group: FollowGroup::Base,
         trace: verbatim_protocol::peer::fixtures::TRACE,
     };
@@ -450,9 +461,8 @@ fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
         .iter()
         .filter(|call| call.starts_with("add "))
         .collect();
-    assert_eq!(adds, ["add o1.1 to o1.101", "add o1.6 to o1.102"]);
+    assert_eq!(adds, ["add o1.2 to o1.101", "add o1.9 to o1.102"]);
     assert!(calls.iter().any(|call| call.ends_with("for follow 9 in 6")));
-    assert!(!calls.iter().any(|call| call.ends_with("for follow 9 in 7")));
     let kinds = [
         EventKind::UiaPropertyChanged,
         EventKind::UiaTextSelectionChanged,
@@ -462,7 +472,7 @@ fn a_follow_stops_at_its_first_failed_element_and_keeps_those_before() {
     assert_eq!(routed, expected);
     registrar.unfollow(&mut api, number);
     registrar.unfollow(&mut api, number);
-    assert_eq!(*api.source().calls.borrow(), ["remove o1.1 from o1.101"]);
+    assert_eq!(*api.source().calls.borrow(), ["remove o1.2 from o1.101"]);
 }
 
 /// A follow is registered on the element this thread finds focused, never on
@@ -477,7 +487,7 @@ fn a_follow_of_an_element_without_the_focus_registers_nothing() {
     let mut registrar = Registrar::default();
     let following = Following {
         number: RequestNumber(std::num::NonZeroU64::new(9).unwrap()),
-        elements: vec![followed(id(101), 5)],
+        followed: Some(alone(followed(id(101), 5))),
         group: FollowGroup::Base,
         trace: verbatim_protocol::peer::fixtures::TRACE,
     };
@@ -524,7 +534,7 @@ fn desktop_and_follow(
     let number = RequestNumber(std::num::NonZeroU64::new(4).unwrap());
     let following = Following {
         number,
-        elements: vec![followed(element, 5)],
+        followed: Some(alone(followed(element, 5))),
         group: FollowGroup::Base,
         trace: verbatim_protocol::peer::fixtures::TRACE,
     };

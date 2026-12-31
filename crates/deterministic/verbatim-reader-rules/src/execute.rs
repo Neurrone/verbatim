@@ -41,7 +41,7 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderTested};
 use verbatim_protocol::peer::{
     Failure, Follow, Id, Matcher, Named, NamesIds, NodeApi, NodeRef, PropertyReads, ReadSet,
-    ReaderNodeRef,
+    ReaderNodeRef, ReaderRef, UiaNode,
 };
 
 use crate::arena::{self, Arena, Held, HeldObject, Names, Node, NotHeld, WindowNode};
@@ -49,7 +49,7 @@ use crate::event::named_programs;
 use crate::node::{Crossing, Finder, PlainNow, Reached};
 use crate::platform::Apis;
 use crate::platform::{Abandoned, CallError, PlainFacts, PlainRead, Platform, Windows as _};
-use crate::run::{FollowedElement, Found, Of, Opened, Run};
+use crate::run::{Followed, FollowedElement, Found, Of, Opened, Run};
 use verbatim_windows_calls::api::Missed;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -75,30 +75,36 @@ pub fn open<P: Apis>(
     names: &Names<P::Element>,
     follow: &Follow,
 ) -> Result<Opened, Unanswered> {
-    let mut elements = Vec::new();
-    for followed in [Some(&follow.node), follow.extra.as_ref()]
-        .into_iter()
-        .flatten()
-    {
+    let mut found = |named: &ReaderRef<UiaNode>| -> Result<Option<FollowedElement>, Unanswered> {
         let mut finder = Finder {
             platform: &mut *platform,
             arena,
             names,
         };
-        let held = finder
-            .arena
-            .node(&ReaderNodeRef::Uia(followed.clone()), names);
+        let held = finder.arena.node(&ReaderNodeRef::Uia(named.clone()), names);
         if let Reached::Node(node) = reach(&mut finder, held)?
             && let (Object::Uia(element), window) = node.into_object()
         {
-            elements.push(FollowedElement {
+            Ok(Some(FollowedElement {
                 key: platform.runtime_id(&element)?,
                 window: window.handle,
-            });
+            }))
+        } else {
+            Ok(None)
         }
-    }
+    };
+    let followed = match found(&follow.node)? {
+        Some(focus) => Some(Followed {
+            focus,
+            parent: match &follow.extra {
+                Some(parent) => found(parent)?,
+                None => None,
+            },
+        }),
+        None => None,
+    };
     Ok(Opened {
-        elements,
+        followed,
         group: follow.group,
     })
 }

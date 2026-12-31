@@ -686,7 +686,7 @@ pub fn follow_as(node: &ReaderNodeRef, number: u64) -> Job {
 pub fn registering(outcome: Outcome) -> Following {
     let Outcome::Own(OpenedFollow {
         number,
-        opened: Ok(Opened { elements, group }),
+        opened: Ok(Opened { followed, group }),
         trace,
     }) = outcome
     else {
@@ -694,7 +694,7 @@ pub fn registering(outcome: Outcome) -> Following {
     };
     Following {
         number,
-        elements,
+        followed,
         group,
         trace,
     }

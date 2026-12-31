@@ -412,11 +412,11 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
             return;
         };
         match opened {
-            Ok(Opened { elements, group }) => {
+            Ok(Opened { followed, group }) => {
                 *follow = Follow::Registering;
                 let following = Following {
                     number,
-                    elements,
+                    followed,
                     group,
                     trace,
                 };

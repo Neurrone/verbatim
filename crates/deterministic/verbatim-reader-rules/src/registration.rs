@@ -39,18 +39,18 @@ use crate::platform::{
     Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy, WindowReads,
 };
 use crate::role::FollowRegistered;
-use crate::run::FollowedElement;
+use crate::run::Followed;
 use crate::saved::{Saved, Unrestorable, Unsaved};
 
-/// An outpost's follow to register: the events of each element, judged by
+/// An outpost's follow to register: the events of each of its elements, judged by
 /// its nearest window, for a group, under the follow's number.
 #[derive(Debug, serde::Serialize)]
 pub struct Following {
     /// The follow's request.
     pub number: RequestNumber,
-    /// The elements, the focus and then the parent followed with it, as the
-    /// reading worker read them.
-    pub elements: Vec<FollowedElement>,
+    /// The focus and the parent followed with it, as the reading worker read
+    /// them, or none, which registers nothing.
+    pub followed: Option<Followed>,
     /// Their group.
     pub group: FollowGroup,
     /// The trace the follow was asked for.
@@ -613,7 +613,7 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
         }
     }
 
-    /// Registers a follow's events on each of its elements, in order,
+    /// Registers a follow's events on its focus and then on the parent,
     /// stopping at the first that fails, whose failure answers it; those
     /// made before stay, ended with the follow by its number. Each is found
     /// again here ([`Self::own`]). Each handler's invocations go to
@@ -627,13 +627,14 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
     ) -> FollowRegistered {
         let Following {
             number,
-            elements,
+            followed,
             group,
             trace: _,
         } = following;
         let parts = follow_parts(group);
         let mut answer = Ok(());
-        for followed in elements {
+        let elements = followed.map(|Followed { focus, parent }| [Some(focus), parent]);
+        for followed in elements.into_iter().flatten().flatten() {
             let of = Follow(number, followed.window);
             let before = self.follows.get(&number).and_then(|made| made.last());
             let registered =
