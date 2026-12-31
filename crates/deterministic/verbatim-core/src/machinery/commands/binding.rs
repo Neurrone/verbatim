@@ -90,8 +90,10 @@ impl Emulated {
     }
 }
 
-/// A key with its modifiers, which Core sends the program through its
-/// unsent keys ([`Cx::press`](crate::machinery::cx::Cx::press)).
+/// A key with its modifiers, which Core sends the program after the keys held
+/// ahead of it: behind its job's own key
+/// ([`Cx::press`](crate::machinery::cx::Cx::press)), or in that key's place, for
+/// a user's map entry's emulation.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Chord {
     /// The modifiers, pressed first and released after, in the order Shift,

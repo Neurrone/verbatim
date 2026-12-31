@@ -572,7 +572,8 @@ fn an_emulation_with_no_command_sends_its_chord_and_forgets_the_last() {
 
 /// Down emulated in an edit field runs the caret command there, which asks where
 /// the caret is, and sends no chord. Emulated while a job ahead of it is still to
-/// commit a focus on a control with no such command, it sends its chord.
+/// commit a focus whose node is not found, which has no such command, it sends its
+/// chord.
 #[test]
 fn an_emulation_runs_the_command_its_gesture_resolves_to_at_its_turn() {
     let down = Chord::new(Vec::new(), 0x28, 0x50, true);
@@ -580,7 +581,7 @@ fn an_emulation_runs_the_command_its_gesture_resolves_to_at_its_turn() {
     let mut rig = edit_field();
     assert_eq!(emulates(&mut rig, emulated()), ["ask 40 Caret ReadText"]);
 
-    // The focus is an edit field as the key is pressed, and none at its turn.
+    // The focus is an edit field as the key is pressed, and not at its turn.
     let mut rig = edit_field();
     let commits = rig.probe(|mut cx: Cx| async move {
         let _ = cx
