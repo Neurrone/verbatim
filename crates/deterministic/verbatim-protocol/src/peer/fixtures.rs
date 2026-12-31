@@ -280,18 +280,24 @@ pub fn listener(answer: Answer<Results>) -> FromListener {
     })
 }
 
-/// The element the reader keeps as token `token`, of runtime id 42, 1.
+/// The element the reader keeps as token `token`, of runtime id 42, `token`:
+/// another token is another element.
 #[must_use]
 pub fn told(token: u64) -> ReaderTold {
     told_in(token, window(1))
 }
 
 /// The same, whose nearest window is `window`.
+///
+/// # Panics
+///
+/// For a token over the greatest number a runtime id holds.
 #[must_use]
+#[expect(clippy::expect_used, reason = "a test's tokens are small")]
 pub fn told_in(token: u64, window: NodeWindow) -> ReaderTold {
     ReaderTold::Element {
         token: ReaderRef::sent(Id::mint(Keeper::Root, token), Some(window)),
-        runtime_id: element_key(&[42, 1]),
+        runtime_id: element_key(&[42, i32::try_from(token).expect("a small token")]),
     }
 }
 

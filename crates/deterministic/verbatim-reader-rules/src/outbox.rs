@@ -194,12 +194,12 @@ mod tests {
         }
     }
 
-    /// A name change of the element with runtime id 42, 1, kept as `token`.
-    fn name_change(token: &ReaderRef<Token>) -> FromOutpost {
+    /// A name change of the element with runtime id 42, `id`, kept as `token`.
+    fn name_change(token: &ReaderRef<Token>, id: i32) -> FromOutpost {
         let mut told = uia(UiaEvent::PropertyChanged(Changed::Name), 1);
         told.element = ReaderTold::Element {
             token: token.clone(),
-            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, 1]),
+            runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, id]),
         };
         FromOutpost::Event {
             follow: request(1),
@@ -289,11 +289,11 @@ mod tests {
         };
         let older = keep("older");
         let newer = keep("newer");
-        reader.send(name_change(&older));
-        reader.send(name_change(&newer));
+        reader.send(name_change(&older, 1));
+        reader.send(name_change(&newer, 1));
         let release = Job::Release(Vec::new(), vec![transit("older")]);
         let effects = [
-            Effect::Send(name_change(&newer)),
+            Effect::Send(name_change(&newer, 1)),
             Effect::Job(Posted::at(WorkerId::mint(0)), release, Names::new()),
         ];
         assert_eq!(text(&reader.finish()), text(&effects));
@@ -302,29 +302,23 @@ mod tests {
     }
 
     /// An event of a follow is never merged across an answer, which says
-    /// that all before it is sent, nor with another follow's.
+    /// that all before it is sent, nor with another element's or follow's.
     #[test]
-    fn an_event_is_merged_only_with_its_follows_since_the_last_answer() {
+    fn an_event_is_merged_only_with_its_elements_and_follows_since_the_last_answer() {
         let mut reader = Reader::<String, FromOutpost>::default();
         let slot = reader.crew.open();
         drop(reader.finish());
-        let lent = |element: &str| Lent::new(transit(element), window(1));
-        let first = {
-            let kept = reader.ids.keep(slot, lent("first"), None);
+        let mut keep = |element: &str| {
+            let lent = Lent::new(transit(element), window(1));
+            let kept = reader.ids.keep(slot, lent, None);
             reader.ids.hold(kept)
         };
-        let second = {
-            let kept = reader.ids.keep(slot, lent("second"), None);
-            reader.ids.hold(kept)
-        };
-        let third = {
-            let kept = reader.ids.keep(slot, lent("third"), None);
-            reader.ids.hold(kept)
-        };
-        reader.send(name_change(&first));
+        let [first, second, third, fourth] = ["first", "second", "third", "fourth"].map(&mut keep);
+        reader.send(name_change(&first, 1));
         reader.end(request(2), Outcome::NotThere, Spent::NoWorker);
-        reader.send(name_change(&second));
-        let FromOutpost::Event { tell, .. } = name_change(&third) else {
+        reader.send(name_change(&second, 1));
+        reader.send(name_change(&third, 2));
+        let FromOutpost::Event { tell, .. } = name_change(&fourth, 1) else {
             unreachable!()
         };
         let other = FromOutpost::Event {
@@ -336,6 +330,6 @@ mod tests {
         let sent = effects
             .iter()
             .filter(|effect| matches!(effect, Effect::Send(_)));
-        assert_eq!(sent.count(), 4, "{}", text(&effects));
+        assert_eq!(sent.count(), 5, "{}", text(&effects));
     }
 }

@@ -56,7 +56,8 @@ fn a_waiting_entrys_ids_are_kept_and_a_replaced_ones_are_not() {
     assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
     rig.tell(EventKind::UiaElementSelected, 1).nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[1]));
-    rig.tell(EventKind::UiaElementSelected, 2).nothing();
+    rig.tell_again(EventKind::UiaElementSelected, 2, 1)
+        .nothing();
     assert_eq!(rig.kept(Peer::Listener), ids(&[2]));
     assert_eq!(rig.decided(), ["replaced Listener.1"]);
 }

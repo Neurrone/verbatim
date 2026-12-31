@@ -675,29 +675,52 @@ mod tests {
         );
     }
 
-    /// A `WinEvent` of an object merges with one of the same object and
-    /// kind; a hung window's merges by its window.
+    /// Events merge only when their kind and what they are about are the same:
+    /// for a `WinEvent` its window, object and child, for an element its
+    /// runtime id whatever its token, and for a hung window that window.
     #[test]
     fn merge_keys_come_from_the_kind_and_the_object() {
+        use super::super::fixtures::{changed, tell, told, uia, win, window_of_class};
         let ids = MsaaIds {
             window: WindowHandle::of::<5>(),
             object: objid::CLIENT,
             child: 2,
         };
-        let tell = |event| WinEventTell {
-            event,
-            ids,
-            thread: EventThread::NotReported,
-            stamp: super::super::fixtures::STAMP,
+        let named = |ids| win(WinEvent::NameChange, ids);
+        let key = named(ids).merge_key();
+        assert!(key.is_some());
+        assert_eq!(key, named(ids).merge_key());
+        let window = WindowHandle::of::<6>();
+        let object = objid::WINDOW;
+        for other in [
+            win(WinEvent::StateChange, ids),
+            named(MsaaIds { window, ..ids }),
+            named(MsaaIds { object, ..ids }),
+            named(MsaaIds { child: 3, ..ids }),
+        ] {
+            assert_ne!(key, other.merge_key(), "{other:?}");
+        }
+        assert_eq!(win(WinEvent::Focus, ids).merge_key(), None);
+
+        let name = |token| uia(changed(PropertyId::Name), token);
+        let (first, second) = (name(1), name(2));
+        assert_ne!(first.merge_key(), second.merge_key());
+        let again = ReaderUiaTell {
+            element: ReaderTold::Followed {
+                runtime_id: told(1).runtime_id().clone(),
+            },
+            ..second
         };
-        assert_eq!(
-            tell(WinEvent::NameChange).merge_key(),
-            tell(WinEvent::NameChange).merge_key()
-        );
-        assert_ne!(
-            tell(WinEvent::NameChange).merge_key(),
-            tell(WinEvent::StateChange).merge_key()
-        );
-        assert_eq!(tell(WinEvent::Focus).merge_key(), None);
+        assert_eq!(first.merge_key(), again.merge_key());
+
+        let hung = |handle| {
+            let ListenerTell::Hung(mut tell) = tell(EventKind::HungWindow, 1) else {
+                unreachable!()
+            };
+            tell.window = window_of_class(handle, "Window");
+            tell
+        };
+        assert_eq!(hung(1).merge_key(), hung(1).merge_key());
+        assert_ne!(hung(1).merge_key(), hung(2).merge_key());
     }
 }

@@ -3,8 +3,8 @@
 //! protocol crate's, each variant, with the model's [`UtteranceEnding`]. A
 //! client may be of another build, so a change here is a change of the
 //! protocol, which [`PROTOCOL_VERSION`] records. The model's other enums,
-//! [`Role`] and the states of a [`StateSet`], are pinned only in the variants
-//! the values here hold.
+//! [`Role`] and the states of a [`StateSet`], and the rules' own lists, such as
+//! [`Behaviour`], are pinned only in the variants the values here hold.
 //!
 //! [`pinned!`] matches each enum by its rows' patterns, so a variant without
 //! a row does not compile. Each struct and variant is built with every field
@@ -504,6 +504,11 @@ fn every_reply_is_pinned() {
                 }],
             } => r#"{"RulesReloaded":{"generation":2,"modules":[{"module":"Excel","outcome":"Removed"}]}}"#,
         ],
+    );
+    pinned!(VideoOf:
+        VideoOf::NotAsked => [VideoOf::NotAsked => r#""NotAsked""#],
+        VideoOf::Running => [VideoOf::Running => r#""Running""#],
+        VideoOf::Failed => [VideoOf::Failed => r#""Failed""#],
     );
     pinned!(AskedRequest:
         AskedRequest::Out { .. } => [

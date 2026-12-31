@@ -486,10 +486,13 @@ mod percent_tests {
         assert_eq!(Percent::parse("nearly"), None);
     }
 
-    /// A value past 100 percent cannot be deserialized into one.
+    /// 100 percent is read, as a finished progress bar tells it, and a value
+    /// past it is not.
     #[test]
     fn a_percentage_past_100_is_refused_at_the_boundary() {
-        assert!(Percent::try_from(10_001).is_err());
+        let full = serde_json::from_str::<Percent>("10000").unwrap();
+        assert_eq!(u16::from(full), 10_000);
+        assert!(serde_json::from_str::<Percent>("10001").is_err());
     }
 }
 

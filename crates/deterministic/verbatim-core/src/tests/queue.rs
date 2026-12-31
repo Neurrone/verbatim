@@ -44,10 +44,12 @@ fn names(rig: &Rig, tokens: &[u64]) -> Vec<Happened> {
     names.collect()
 }
 
+/// It replaces the one of its own element alone.
 #[test]
 fn a_newer_event_takes_the_last_place() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.tell(EventKind::UiaElementSelected, 3).nothing();
     rig.tell(EventKind::UiaElementSelected, 1).nothing();
     let between = Job::new("between", |mut cx| async move {
         let told = cx.read(|core| core.features.probe.told().len());
@@ -55,9 +57,10 @@ fn a_newer_event_takes_the_last_place() {
         Ok(())
     });
     rig.step(Input::Probe(between)).nothing();
-    rig.tell(EventKind::UiaElementSelected, 2).nothing();
-    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say 0 told"]);
-    assert_eq!(told(&rig), names(&rig, &[2]));
+    rig.tell_again(EventKind::UiaElementSelected, 2, 1)
+        .nothing();
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say 1 told"]);
+    assert_eq!(told(&rig), names(&rig, &[3, 2]));
     assert_eq!(rig.decided(), ["replaced Listener.1"]);
 }
 
@@ -72,7 +75,8 @@ fn an_event_of_the_current_round_is_not_replaced() {
         rig.answer(APP, activated()),
         ["say Ok(None)", "ask 40 Activate"]
     );
-    rig.tell(EventKind::UiaElementSelected, 2).nothing();
+    rig.tell_again(EventKind::UiaElementSelected, 2, 1)
+        .nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(told(&rig), names(&rig, &[1]));
     // The newer joined during the round, so it waits for the pump its
@@ -127,7 +131,8 @@ fn a_pump_runs_an_entry_whose_successor_arrives_meanwhile() {
         rig.answer(APP, activated()),
         ["say Ok(None)", "ask 40 Activate"]
     );
-    rig.tell(EventKind::UiaElementSelected, 2).nothing();
+    rig.tell_again(EventKind::UiaElementSelected, 2, 1)
+        .nothing();
     assert_eq!(
         rig.answer(APP, activated()),
         ["say Ok(None)", "say resumed"]

@@ -12,8 +12,8 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeWindow, Outcome,
     PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, ReaderChecked,
-    ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, Reading, RequestNumber, Time,
-    fixtures, step,
+    ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTold, Reading,
+    RequestNumber, Time, fixtures, step,
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
 use verbatim_rule_types::RulesGeneration;
@@ -73,6 +73,21 @@ impl Rig {
     #[track_caller]
     pub(super) fn tell(&mut self, kind: EventKind, token: u64) -> Did {
         self.heard(fixtures::tell(kind, token))
+    }
+
+    /// The same, which the listener told before as `first`: a newer event of
+    /// that element, kept as another token.
+    #[track_caller]
+    pub(super) fn tell_again(&mut self, kind: EventKind, token: u64, first: u64) -> Did {
+        let mut told = fixtures::tell(kind, token);
+        let ListenerTell::Uia { tell, .. } = &mut told else {
+            panic!("{kind:?} is of no element that merges")
+        };
+        let ReaderTold::Element { runtime_id, .. } = &mut tell.element else {
+            unreachable!("the fixture keeps its element")
+        };
+        *runtime_id = fixtures::told(first).runtime_id().clone();
+        self.heard(told)
     }
 
     /// The shell answers the acceptance work last begun with the facts of
