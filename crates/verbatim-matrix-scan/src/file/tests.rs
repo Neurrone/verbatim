@@ -91,11 +91,6 @@ fn the_file_holds_each_member_of_the_lists_once_each_well_formed() {
 }
 
 #[test]
-fn a_well_formed_file_has_no_problem() {
-    assert_eq!(problems_of(TEXT), Vec::<String>::new());
-}
-
-#[test]
 fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
     let cell = "  uia: supported uia::step_read";
     let at = line_of(TEXT, cell);
@@ -134,6 +129,18 @@ fn a_row_that_is_no_member_fails_the_check() {
             "matrix.txt: no row `act MovePointer`".to_owned(),
             format!("matrix.txt:{at}: `act MovePointers` is no member of its list"),
         ]
+    );
+}
+
+#[test]
+fn a_second_row_of_a_member_fails_the_check() {
+    let row = "act MovePointer\n  messages: planned later\n";
+    let at = TEXT.lines().count() + 2;
+    assert_eq!(
+        problems_of(&format!("{TEXT}\n{row}")),
+        [format!(
+            "matrix.txt:{at}: `act MovePointer` is a second row of one member"
+        )]
     );
 }
 

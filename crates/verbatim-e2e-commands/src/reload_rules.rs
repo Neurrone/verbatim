@@ -232,10 +232,8 @@ mod tests {
         held
     }
 
-    fn put(folder: &Path, module: &str, text: &str) {
-        let folder = folder.join(module);
-        fs::create_dir_all(&folder).expect("make the folder");
-        fs::write(folder.join("module.toml"), text).expect("write the rules");
+    fn put(temp: &TempFolder, folder: &str, module: &str, text: &str) {
+        temp.write(&format!("{folder}/{module}/module.toml"), text);
     }
 
     /// One module's reload touches that module alone, by any case of its name;
@@ -247,12 +245,12 @@ mod tests {
         let source = temp.path().join("source");
         let extensions = temp.path().join("extensions");
         let copies = extensions.join("builtin");
-        put(&extensions, "other", "kept");
+        put(&temp, "extensions", "other", "kept");
         for (name, text) in [("Edited", "new"), ("Also edited", "new")] {
-            put(&source, name, text);
-            put(&copies, name, "old");
+            put(&temp, "source", name, text);
+            put(&temp, "extensions/builtin", name, "old");
         }
-        put(&copies, "Deleted", "old");
+        put(&temp, "extensions/builtin", "Deleted", "old");
         let expect = |expected: &[(&str, &str)]| {
             let expected: Vec<_> = expected
                 .iter()
@@ -269,7 +267,7 @@ mod tests {
         copy(&source, &extensions, &module("deleted")).expect("deleted");
         expect(&[("Also edited", "old"), ("Edited", "new")]);
         copy(&source, &extensions, &module("nowhere")).expect("nothing to do");
-        put(&copies, "Deleted", "old");
+        put(&temp, "extensions/builtin", "Deleted", "old");
         copy(&source, &extensions, &ReloadOf::All).expect("copied");
         expect(&[("Also edited", "new"), ("Edited", "new")]);
         let other = extensions.join("other").join("module.toml");
@@ -283,8 +281,8 @@ mod tests {
         let temp = TempFolder::new("reload-rules-case");
         let (source, extensions) = (temp.join("source"), temp.join("extensions"));
         let copies = extensions.join("builtin");
-        put(&source, "excel", "new");
-        put(&copies, "Excel", "old");
+        put(&temp, "source", "excel", "new");
+        put(&temp, "extensions/builtin", "Excel", "old");
         copy(&source, &extensions, &module("Excel")).expect("copied");
         assert_eq!(held(&copies), [("excel".to_owned(), "new".to_owned())]);
     }
@@ -296,8 +294,8 @@ mod tests {
         let temp = TempFolder::new("reload-rules-link");
         let (source, extensions) = (temp.join("source"), temp.join("extensions"));
         let copies = extensions.join("builtin");
-        put(&copies, "Edited", "old");
-        put(temp.path(), "elsewhere", "new");
+        put(&temp, "extensions/builtin", "Edited", "old");
+        temp.write("elsewhere/module.toml", "new");
         copy(&source, &extensions, &module("Edited")).expect_err("no source");
         fs::create_dir_all(&source).expect("make the source");
         junction(&source.join("Edited"), &temp.join("elsewhere"));

@@ -264,65 +264,53 @@ mod tests {
         }
     }
 
+    /// `--json` is no step, wherever it stands.
     #[test]
-    fn json_is_an_option_anywhere_among_the_steps() {
-        let args = ["tab", "--json", "--type", "hi"].map(str::to_owned);
-        let options = parse_capture_args(&args).unwrap();
-        assert!(options.json);
-        assert_eq!(
-            options.steps,
-            [Step::Key("tab".to_owned()), Step::Type("hi".to_owned())]
-        );
-    }
-
-    #[test]
-    fn a_key_is_held_across_the_steps_between_hold_and_release() {
-        let args = ["--hold", "control", "shift+tab", "--release", "control"].map(str::to_owned);
-        let options = parse_capture_args(&args).unwrap();
-        assert_eq!(
-            options.steps,
-            [
-                Step::Hold("control".to_owned()),
-                Step::Key("shift+tab".to_owned()),
-                Step::Release("control".to_owned()),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_batch_is_one_step() {
-        let args = ["--batch", "f6,end", "tab"].map(str::to_owned);
-        assert_eq!(
-            parse_capture_args(&args).unwrap().steps,
-            [
-                Step::Batch(vec!["f6".to_owned(), "end".to_owned()]),
-                Step::Key("tab".to_owned()),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_minimized_launch_takes_its_args_and_a_file_is_waited_for() {
-        let args = [
-            "--launch-minimized",
-            "wt.exe",
-            "--arg",
-            "-w",
-            "--wait-file",
-            r"C:\run\pid",
-        ]
-        .map(str::to_owned);
-        let options = parse_capture_args(&args).unwrap();
-        assert_eq!(
-            options.steps,
-            [
-                Step::Launch {
-                    program: "wt.exe".to_owned(),
-                    args: vec!["-w".to_owned()],
-                    how: LaunchKind::Minimized,
-                },
-                Step::WaitFile(r"C:\run\pid".to_owned()),
-            ]
-        );
+    fn each_option_makes_its_step_in_order() {
+        let key = |name: &str| Step::Key(name.to_owned());
+        for (args, steps) in [
+            (
+                &["tab", "--json", "--type", "hi"][..],
+                vec![key("tab"), Step::Type("hi".to_owned())],
+            ),
+            (
+                &["--hold", "control", "shift+tab", "--release", "control"],
+                vec![
+                    Step::Hold("control".to_owned()),
+                    key("shift+tab"),
+                    Step::Release("control".to_owned()),
+                ],
+            ),
+            (
+                &["--batch", "f6,end", "tab"],
+                vec![
+                    Step::Batch(vec!["f6".to_owned(), "end".to_owned()]),
+                    key("tab"),
+                ],
+            ),
+            (
+                &[
+                    "--launch-minimized",
+                    "wt.exe",
+                    "--arg",
+                    "-w",
+                    "--wait-file",
+                    r"C:\run\pid",
+                ],
+                vec![
+                    Step::Launch {
+                        program: "wt.exe".to_owned(),
+                        args: vec!["-w".to_owned()],
+                        how: LaunchKind::Minimized,
+                    },
+                    Step::WaitFile(r"C:\run\pid".to_owned()),
+                ],
+            ),
+        ] {
+            let given: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+            let options = parse_capture_args(&given).unwrap();
+            assert_eq!(options.steps, steps);
+            assert_eq!(options.json, args.contains(&"--json"), "{args:?}");
+        }
     }
 }

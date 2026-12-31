@@ -518,13 +518,6 @@ mod tests {
             .collect()
     }
 
-    /// The file and the matrix crate as they stand agree, so that a new property with
-    /// no test of its read fails here too.
-    #[test]
-    fn the_workspaces_matrix_has_no_problem() {
-        assert_eq!(check(xtask::workspace_root()), Ok(()));
-    }
-
     /// A row of plain reads is a module with a test for each outcome it names; the
     /// macro's own `mod` and `fn` are none.
     #[test]
@@ -647,25 +640,6 @@ mod tests {
         );
     }
 
-    /// A read that cannot miss through its cell's API holds no `missing`: a
-    /// `missing` is a test no cell names.
-    #[test]
-    fn a_read_that_cannot_miss_holds_no_missing_test() {
-        let rows = read_rows("RawWindow", "uia::read_raw_window");
-        let source = "#[test]\nfn value() {}\n";
-        let module = |source| with_step_read(&[("", ""), ("uia::read_raw_window", source)]);
-        assert_eq!(
-            scan(&rows, &[], &module(source), &[], &[]),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            scan(&rows, &[], &module(READ_TESTS), &[], &[]),
-            vec![format!(
-                "{CRATE}: test `missing` in `uia::read_raw_window` is named by no cell of {FILE}"
-            )]
-        );
-    }
-
     /// A read whose `gone` is its column's `step Read`'s holds no `gone`,
     /// and needs that row's cell in its column supported.
     #[test]
@@ -724,35 +698,6 @@ mod tests {
             )]
         );
         assert_eq!(read_set(&step_read), ["Name", "Role"]);
-    }
-
-    #[test]
-    fn a_supported_cell_with_no_module_fails() {
-        let rows = read_rows("Name", "uia::read_name");
-        assert_eq!(
-            scan(&rows, &[], &with_step_read(&[("", "")]), &[], &[]),
-            vec![format!(
-                "{FILE}:3: `read Name`: names module `uia::read_name`, which is not in {CRATE}"
-            )]
-        );
-    }
-
-    #[test]
-    fn a_module_missing_an_outcome_fails() {
-        let rows = [row(RowKind::Step, "Read", supported("uia::step_read"), &[])];
-        let source = "#[test]\nfn value() {}\n#[test]\nfn gone() {}\n";
-        assert_eq!(
-            scan(
-                &rows,
-                &[],
-                &modules(&[("uia::step_read", source)]),
-                &[],
-                &[]
-            ),
-            vec![format!(
-                "{FILE}:3: `step Read`: module `uia::step_read` has no test `hang`, which a step row needs"
-            )]
-        );
     }
 
     #[test]

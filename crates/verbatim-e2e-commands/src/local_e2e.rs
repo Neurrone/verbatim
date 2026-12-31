@@ -507,8 +507,7 @@ mod tests {
     use std::fs;
 
     use super::{
-        Asked, KEPT_LEVEL, Kept, RunResult, first_panic_line, keep_artifacts, kept_at, outcome,
-        parse, recordings,
+        Asked, KEPT_LEVEL, Kept, RunResult, keep_artifacts, kept_at, outcome, parse, recordings,
     };
 
     fn args(values: &[&str]) -> Vec<String> {
@@ -679,7 +678,8 @@ mod tests {
 
     #[test]
     fn a_batch_line_gives_the_result_and_a_failures_first_line() {
-        let log = std::path::Path::new("no such log");
+        let folder = verbatim_test_temp::TempFolder::new("local-e2e-log");
+        let log = &folder.join("run.log");
         assert_eq!(
             outcome(true, Some(&RunResult::NoSnapshot), log),
             "no snapshot"
@@ -691,16 +691,13 @@ mod tests {
             "fail: step 1: until caret 3"
         );
         // A failed test process is never a pass, whatever its summary says.
-        assert_eq!(
-            outcome(false, Some(&RunResult::Pass), log),
-            "fail: its log could not be read: The system cannot find the file specified. (os error 2)"
+        let failed = || outcome(false, Some(&RunResult::Pass), log);
+        assert!(failed().starts_with("fail: its log could not be read: "));
+        folder.write(
+            "run.log",
+            "ok\nthread 'x' panicked at a.rs:1:2:\n\nscenario \"a\": starting the run failed\nmore",
         );
-        assert_eq!(
-            first_panic_line(
-                "ok\nthread 'x' panicked at a.rs:1:2:\n\nscenario \"a\": starting the run failed\nmore"
-            ),
-            "scenario \"a\": starting the run failed"
-        );
+        assert_eq!(failed(), "fail: scenario \"a\": starting the run failed");
     }
 
     #[test]
