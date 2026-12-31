@@ -76,8 +76,6 @@ outside! {
     LaunchChild = "launch_child";
     /// A child's process is ended, or a hung one's snapshot begun.
     EndChild = "end_child";
-    /// A program is opened, to be told of its exit.
-    OpenRun = "open_run";
     /// An event's sound is converted to the mixer's format, the first time it is
     /// played, and handed to the thread that plays it.
     StartSound = "start_sound";

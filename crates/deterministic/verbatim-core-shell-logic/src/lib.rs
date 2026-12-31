@@ -25,6 +25,7 @@
 //! - `serve` steps `Input::Time` at the start and, for each wait, when the reducer's due has passed; after each step it hands the reducer's view for the keyboard hook to the shell, which publishes one the hook does not have, then applies the step's effects in order, so a key sent or released by an effect is decided by the view of the step that made it. An effect's inline result is stepped after the whole list.
 //! - `speech` is what speech's thread does with each input, by the same split: one step of the speech reducer, then what it gives, each written before `speech::Outside` carries it out. The replay's carries out nothing.
 //! - `table` is each launched child's lifecycle, its pipe open, closed or its exit taken, kept by one type live and replayed, so that an exit is taken only of a closing child on both sides.
+//! - `watch` opens a program whose exit Core is to be told of and says whether it is waited for, so that the replay runs the opening too and holds what it posts for one already gone against its line.
 //! - `Windows` is the reads Core's thread makes of windows inline, at the moment the reducer asks; each is a local call that sends no application a message. Its `Miss` is `Infallible` for the live shell and the replay's `Missed`, which stops the replayed Core there, never a default that looks valid.
 //! - `work` names each kind of inline work, so a new kind fails to compile until the shell answers it.
 //! - `RunOpened` and `ExitRead` give what opening a run, with its integrity level, and reading a child's exit code came to, over the recorded process calls by the one rule for "ended", live and in the replay alike.
@@ -57,6 +58,7 @@ pub mod serve;
 pub mod speech;
 pub mod start;
 pub mod table;
+pub mod watch;
 
 use std::convert::Infallible;
 use std::fmt::Debug;

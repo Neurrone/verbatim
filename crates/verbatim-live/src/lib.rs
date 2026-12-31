@@ -198,6 +198,17 @@ pub struct Ia2(verbatim_ia2::Ia2);
 #[derive(Debug)]
 pub struct Process(QueryHandle);
 
+impl Process {
+    /// A handle of its own to wait for its exit on.
+    ///
+    /// # Errors
+    ///
+    /// The duplication's.
+    pub fn exiting(&self) -> std::io::Result<verbatim_win32::process::Exiting> {
+        self.0.try_clone().map(Into::into)
+    }
+}
+
 /// A UI Automation cache request.
 #[derive(Clone, Debug)]
 pub struct Request(IdRequest);

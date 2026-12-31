@@ -17,6 +17,7 @@ use verbatim_core_shell_logic::recording::{Recording, RecordingAct};
 use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
+use verbatim_core_shell_logic::watch::watch;
 use verbatim_core_shell_logic::{Composing, ExitRead};
 use verbatim_input::{TableGeneration, ToHook};
 use verbatim_model::{HookForeground, Pid, TraceId};
@@ -260,9 +261,16 @@ impl Outside for Replaying {
     }
 
     /// Each act is held against its own line. What does it is not replayed: what comes
-    /// of it comes as recorded, and gives back the ticket the act carried.
-    fn act(&mut self, act: Acted<ShellAct>, _: &impl Hands) -> Judged {
+    /// of it comes as recorded, and gives back the ticket the act carried. A program
+    /// to watch is opened, answered from the recording, and what is posted for one
+    /// already gone is held against its line; the wait for one that runs is not
+    /// replayed.
+    fn act(&mut self, act: Acted<ShellAct>, by: &impl Hands) -> Judged {
         let (act, line) = act.into_parts();
+        if let ShellAct::Watch(run) = &act {
+            // A call the recording lacks is judged where it is made.
+            let _ = watch::<Line, _>(&mut self.ready.1, *run, by);
+        }
         self.tickets.extend(act.ticket());
         Judged::ByItsLine(line)
     }

@@ -70,7 +70,6 @@ use verbatim_core_shell_logic::table::Table;
 
 pub use inbox::Stop;
 
-use children::ProgramWatch;
 pub use children::Watched;
 pub use devices::{Attached, AttachedStart, Detached, Devices, MenuEnding};
 pub use dumping::{Dumps, NOTHING_TRACED};
@@ -102,8 +101,9 @@ pub struct CoreShell<W, D> {
     /// The I/O thread's inbox.
     io: Poster<ReadControl<FromChild>>,
     table: Table<Writer, Kept, ExitWait>,
-    /// The runs Core has the shell watch, each until its exit is taken.
-    programs: std::collections::BTreeMap<ProcessRun, ProgramWatch>,
+    /// The runs Core has the shell watch, each by the wait that holds its process
+    /// open and posts its exit, until that exit is taken.
+    programs: std::collections::BTreeMap<ProcessRun, ExitWait>,
     /// The waits of the exits taken since Core's thread last waited, each
     /// holding its process open until its step is made, so that no other process
     /// takes the id while Core still holds a record of the run.

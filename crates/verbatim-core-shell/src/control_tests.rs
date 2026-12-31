@@ -543,11 +543,12 @@ fn did(memory: &Memory) -> Vec<String> {
         let hand = &line["hand"];
         let sound = &hand["item"]["Sound"];
         match (kind, hand["route"].as_str()) {
-            // What no replayed code makes only times what the lines around it say.
+            // What no replayed code makes only times what the lines around it say, and a
+            // process's calls are of a program that Core opens to watch.
             ("typed", _)
-                if line[0]
-                    .as_str()
-                    .is_some_and(|call| call.starts_with("outside ")) => {}
+                if line[0].as_str().is_some_and(|call| {
+                    call.starts_with("outside ") || call.starts_with("process ")
+                }) => {}
             ("typed", _) => did.push(text),
             ("send", Some("core_sound")) => {
                 let (earcon, trace) = (&sound["earcon"], &sound["trace"]);

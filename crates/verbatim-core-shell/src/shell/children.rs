@@ -9,12 +9,11 @@ use verbatim_config::gui::MenuEnded;
 use verbatim_control::plane::Finished;
 use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::outside::NotOpen;
-use verbatim_core_shell_logic::{ExitRead, items};
+use verbatim_core_shell_logic::watch::{Watch, watch};
+use verbatim_core_shell_logic::{ExitRead, items, live};
 use verbatim_live::core_shell::door::guardian::{ExitingSignal, StampReader, StampWriter};
 use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke};
-use verbatim_live::core_shell::door::process::{
-    ExitWait, Exiting, RunState, end_without_detach, run_state,
-};
+use verbatim_live::core_shell::door::process::{ExitWait, Exiting, end_without_detach};
 use verbatim_live::core_shell::door::recording;
 use verbatim_live::core_shell::door::run::{counter, frequency};
 use verbatim_log::{self as log, Category};
@@ -24,7 +23,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::{Carrier, Hands, Sends, carrier};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{HandOff, OutsideCall, Signalled};
+use verbatim_windows_calls::api::{HandOff, OutsideCall, Recorded, Signalled};
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -146,15 +145,6 @@ impl Watched {
             reader,
         )
     }
-}
-
-/// A program's run Core had the shell watch for its exit.
-pub(super) enum ProgramWatch {
-    /// It runs: the wait on Windows' thread pool, which holds the process
-    /// open and posts its exit.
-    Waiting(ExitWait),
-    /// Its exit is posted, and not yet stepped.
-    Told,
 }
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
@@ -503,33 +493,20 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         (pid, recording)
     }
 
-    /// Watches `run` for its exit, posted as [`Item::ProgramExited`]: at
-    /// once for a run that has ended by the one rule for "ended", or whose
-    /// id names a later process; otherwise by a wait on Windows' thread
-    /// pool. A run watched already is not watched again; one that cannot be
-    /// opened is not watched, and its exit is never told, as an
-    /// `Unopenable` program's is not.
+    /// Watches `run` for its exit, posted as [`Item::ProgramExited`] by a wait
+    /// on Windows' thread pool, or, for one already gone, as
+    /// [`Item::ProgramGone`] at once ([`watch`]). One that cannot be opened is
+    /// not watched, and its exit is never told, as an `Unopenable` program's is
+    /// not. Core asks for each run once while it holds its record.
     pub(super) fn watch_run(&mut self, run: ProcessRun, by: &impl Hands) {
-        if self.programs.contains_key(&run) {
-            return;
-        }
-        let state = (self.carried_out()).judged(
-            OutsideCall::OpenRun,
-            || run_state(run),
-            |state| match state {
-                RunState::Runs(_) | RunState::Ended => Ok(()),
-                RunState::Refused => Err("refused".to_owned()),
-                RunState::Failed(code) => Err(format!("os error {code}")),
-            },
-        );
-        let exiting = match state {
-            RunState::Runs(process) => Exiting::from(process),
-            RunState::Ended => {
-                self.programs.insert(run, ProgramWatch::Told);
-                self.inbox.send(Item::ProgramExited(run), by);
+        let mut system = Recorded::new(verbatim_live::System, self.recorder);
+        let process = match live(watch(&mut system, run, by)) {
+            Watch::Runs(process) => process,
+            Watch::Gone(told) => {
+                self.inbox.outside().post(ToCore::Item(told));
                 return;
             }
-            RunState::Refused => {
+            Watch::Refused => {
                 log::handled!(
                     Category::Processes,
                     pid = run.pid.get(),
@@ -537,7 +514,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 );
                 return;
             }
-            RunState::Failed(code) => {
+            Watch::Failed(code) => {
                 log::handled!(
                     Category::Processes,
                     pid = run.pid.get(),
@@ -548,13 +525,15 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
         };
         let inbox = self.inbox.outside();
-        match ExitWait::start(exiting, move || {
+        let told = move || {
             inbox.send(Item::ProgramExited(run));
-        }) {
+        };
+        let exiting = process.given_up(verbatim_live::Process::exiting);
+        match exiting.and_then(|exiting| ExitWait::start(exiting, told)) {
             Ok(wait) => {
-                self.programs.insert(run, ProgramWatch::Waiting(wait));
+                self.programs.insert(run, wait);
             }
-            // A failure of Windows' pool, such as no memory, outside
+            // A failure of Windows', such as no memory, outside
             // Verbatim's code: the run is not watched, and Core runs on.
             Err(error) => {
                 log::defect!(Category::Processes, pid = run.pid.get(), %error,
@@ -567,14 +546,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// the process open, kept until the exit is stepped. The exit of a run
     /// not watched is a defect of the shell's, logged.
     pub(super) fn end_watch(&mut self, run: ProcessRun) {
-        match self.programs.remove(&run) {
-            Some(ProgramWatch::Waiting(wait)) => self.stepped_exits.push(wait),
-            Some(ProgramWatch::Told) => {}
-            None => log::defect!(
+        if let Some(wait) = self.programs.remove(&run) {
+            self.stepped_exits.push(wait);
+        } else {
+            log::defect!(
                 Category::Processes,
                 pid = run.pid.get(),
                 "an exit of a program not watched"
-            ),
+            );
         }
     }
 

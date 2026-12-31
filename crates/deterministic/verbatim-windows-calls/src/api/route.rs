@@ -22,6 +22,9 @@ pub enum Route {
     /// What any other thread posts Core's inbox from outside a turn: a
     /// launch's answer, an exit, a control request, a pipe's end, a defect.
     CoreInbox,
+    /// What a turn of Core's posts to Core's own inbox, by what its recorded calls
+    /// answered: that a program to watch was gone.
+    CoreToItself,
     /// Speech's word to Core of its progress, and Core's shell's own in its
     /// place where speech's port refused what Core asked.
     SpeechToCore,
@@ -128,7 +131,8 @@ impl Route {
             | Self::KeysUnrecorded
             | Self::ReaderRecording
             | Self::CoreToGuardian => true,
-            Self::SpeechToCore
+            Self::CoreToItself
+            | Self::SpeechToCore
             | Self::CoreToReader
             | Self::ReaderToCore
             | Self::CoreToLauncher

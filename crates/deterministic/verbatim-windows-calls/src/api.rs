@@ -335,6 +335,12 @@ impl<T> Held<T> {
             ObjectRef::Off => None,
         }
     }
+
+    /// Lets go of the object, once `take` has taken from it what outlives it: a
+    /// handle of a process's own to wait on, which no recorded call is made with.
+    pub fn given_up<U>(self, take: impl FnOnce(&T) -> U) -> U {
+        take(&self.inner)
+    }
 }
 
 impl<T: Clone> Clone for Held<T> {

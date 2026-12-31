@@ -53,6 +53,7 @@ kinds! {
         Item::ModulesRead { .. },
         Item::Strayed(_),
         Item::ProgramExited(_),
+        Item::ProgramGone(_),
         Item::Unwaited(_),
         Item::Unjoined(_),
         Item::Posted(_),
@@ -92,6 +93,10 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::ProgramExited(verbatim_protocol::peer::ProcessRun {
             pid: verbatim_model::Pid::of::<40>(),
             created: 7,
+        }),
+        Item::ProgramGone(verbatim_protocol::peer::ProcessRun {
+            pid: verbatim_model::Pid::of::<41>(),
+            created: 8,
         }),
         Item::Unwaited(generation),
         Item::Unjoined(generation),

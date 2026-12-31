@@ -82,6 +82,8 @@ fn item_taken<O: Outside, D: Steps>(
             outside.unwatch(act::unwatching(run, by));
             vec![Input::ProgramExited(run)]
         }
+        // No wait was begun for it.
+        Item::ProgramGone(run) => vec![Input::ProgramExited(run)],
         // Core's shell ended it as its pipe closed.
         Item::Unwaited(generation) => vec![Input::Exited(generation, ChildEnd::EndedByCore)],
         Item::Ended(generation) | Item::Unjoined(generation) => vec![Input::PipeEnded(generation)],

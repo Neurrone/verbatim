@@ -84,8 +84,11 @@ pub enum Item<P: Parts> {
     /// A closing child's process exited, told by its wait.
     Exited(P::Exit),
     /// A program's run that Core had its shell watch exited, told by its
-    /// wait, or was gone as its watch opened, told by the shell at once.
+    /// wait.
     ProgramExited(ProcessRun),
+    /// A program's run was gone as it was opened to be watched
+    /// ([`watch`](crate::watch::watch)): posted by Core's thread to itself.
+    ProgramGone(ProcessRun),
     /// A closing child whose exit could not be waited for, so Core's
     /// thread ended it: posted by Core's thread to itself, so that the
     /// failed start of the wait reaches the reducer as a stamped hand-off,
@@ -125,6 +128,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
     fn route(&self) -> verbatim_windows_calls::api::route::Route {
         match self {
             Self::Speech(_) => verbatim_windows_calls::api::route::Route::SpeechToCore,
+            Self::ProgramGone(_) => verbatim_windows_calls::api::route::Route::CoreToItself,
             Self::Posted(Posted::Hooked) => verbatim_windows_calls::api::route::Route::CoreStart,
             Self::Posted(
                 Posted::Dialog(_)

@@ -24,15 +24,20 @@ use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::line::Kind;
-use verbatim_recording::recorder::Recorder;
 use verbatim_recording::recorder::testing::TestLines as _;
-use verbatim_windows_calls::api::HandOff as _;
+use verbatim_recording::recorder::{Carrier, Recorder, carrier};
+use verbatim_windows_calls::api::desk::{Desk, NO_PROCESS, Process};
 use verbatim_windows_calls::api::route::Route;
+use verbatim_windows_calls::api::{HandOff as _, ProcessApi as _, Recorded};
+use verbatim_windows_calls::ended::run_state;
 
 use super::read_back::Line;
 use super::stop_tests::{CHILD, GENERATION, running_to};
 use super::{Core, State, Stopped};
 use std::sync::Arc;
+
+/// `E_ACCESSDENIED`.
+const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();
 
 const OTHER: PeerGeneration = PeerGeneration(RequestNumber(NonZeroU64::MAX));
 
@@ -57,9 +62,13 @@ impl std::fmt::Debug for Act {
 }
 
 impl Act {
-    /// Writes its line.
-    fn recorded(&self, recorder: &Recorder) {
+    /// Writes its line, and for a program to watch what opening one that refuses
+    /// it does.
+    fn recorded(&self, recorder: &'static Recorder) {
         match (self.0)() {
+            Made::Shell(ShellAct::Watch(run)) => {
+                watched(recorder, run, Process::refused(ACCESS_DENIED));
+            }
             Made::Shell(act) => {
                 let line = ShellActLine(&act);
                 let _ = recorder.send(line.route(), line);
@@ -67,6 +76,21 @@ impl Act {
             Made::Own(act) => drop(recorder.send(act.route(), act)),
         }
     }
+}
+
+/// Writes what Core's thread does to have the exit of `run` watched for, where
+/// Windows says `process` of the process of its id.
+fn watched(recorder: &'static Recorder, run: ProcessRun, process: Process) {
+    let act = ShellAct::Watch(run);
+    let line = ShellActLine(&act);
+    let _ = recorder.send(line.route(), line);
+    let desk = Desk::new().running(run.pid, process);
+    let by = Carrier::<carrier::Start>::of(recorder);
+    let _ = verbatim_core_shell_logic::watch::watch::<Line, _>(
+        &mut Recorded::new(desk, recorder),
+        run,
+        &by,
+    );
 }
 
 fn act(make: impl Fn() -> ShellAct + Send + Sync + 'static) -> Act {
@@ -170,7 +194,7 @@ fn takes(core: &mut Core, item: Item<Line>) {
 /// turn left.
 fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
     let recorded = recorded.to_vec();
-    let records = move |recorder: &Recorder| {
+    let records = move |recorder: &'static Recorder| {
         for act in recorded {
             act.recorded(recorder);
         }
@@ -185,7 +209,7 @@ fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
 /// [`listed`], of a turn whose own lines `records` writes and whose Core does
 /// what `does` has it do.
 fn listed_of(
-    records: impl FnOnce(&Recorder) + Send + 'static,
+    records: impl FnOnce(&'static Recorder) + Send + 'static,
     does: impl FnOnce(&mut Core),
 ) -> (usize, usize, bool) {
     let (misses, departures, unused) = missed(records, does);
@@ -194,7 +218,7 @@ fn listed_of(
 
 /// [`listed_of`], its misses as they are written.
 fn missed(
-    records: impl FnOnce(&Recorder) + Send + 'static,
+    records: impl FnOnce(&'static Recorder) + Send + 'static,
     does: impl FnOnce(&mut Core),
 ) -> (Vec<String>, usize, bool) {
     let (mut core, judge) = running_to(false, move |recorder| {
@@ -278,7 +302,6 @@ fn an_act_that_differs_departs() {
         (view(FocusTextKind::Field), stop_keys()),
         (watch(1), watch(2)),
         (unwatch(1), unwatch(2)),
-        (watch(1), unwatch(1)),
         (awake(5), awake(6)),
         (device(1, "one"), device(1, "two")),
         (device(1, "one"), device(2, "one")),
@@ -299,6 +322,78 @@ fn an_act_that_differs_departs() {
         let listed = listed(&[recorded], std::slice::from_ref(&done));
         assert_eq!(listed, (0, 1, false), "{done:?}");
     }
+}
+
+/// What Windows says of the program of [`run`] 70 as it is opened to be watched:
+/// one that runs, one that has exited, one whose id a later run holds or no process
+/// does, and one that cannot be opened.
+fn found() -> [(&'static str, Process); 5] {
+    let exited = Process {
+        exit: Some(Ok(0)),
+        ..Process::runs(70)
+    };
+    [
+        ("runs", Process::runs(70)),
+        ("exited", exited),
+        ("another run", Process::runs(71)),
+        ("no process", Process::refused(NO_PROCESS)),
+        ("refused", Process::refused(ACCESS_DENIED)),
+    ]
+}
+
+/// A program is opened to be watched as it was live, whatever Windows said of it,
+/// and what is posted for one already gone is the recording's.
+#[test]
+fn a_program_to_watch_is_opened_from_the_recording() {
+    for (name, process) in found() {
+        let missed = missed(
+            move |recorder| watched(recorder, run(70), process),
+            |core| does(core, &watch(70)),
+        );
+        assert_eq!(missed, (Vec::new(), 0, false), "{name}");
+    }
+}
+
+/// A recording that lacks the opening, or holds one that the replay does not make,
+/// fails the replay.
+#[test]
+fn an_opening_the_replay_lacks_or_leaves_is_a_miss() {
+    let lacks = |recorder: &'static Recorder| {
+        let _ = recorder.send(Route::CoreWatches, ShellAct::Watch(run(70)));
+    };
+    let (misses, departures, _) = listed_of(lacks, |core| does(core, &watch(70)));
+    assert_eq!((misses, departures), (1, 0));
+    let twice = |recorder: &'static Recorder| {
+        watched(recorder, run(70), Process::runs(70));
+        let mut windows = Recorded::new(
+            Desk::new().running(run(70).pid, Process::runs(70)),
+            recorder,
+        );
+        let _ = windows.open(&run(70).pid);
+    };
+    let left = listed_of(twice, |core| does(core, &watch(70)));
+    assert_eq!(left, (0, 0, true));
+}
+
+/// An answer altered in the recording, so that a program live found running reads
+/// as gone, or one gone as running, is found by what Core posts itself.
+#[test]
+fn an_altered_answer_of_an_opening_is_found() {
+    let [(_, runs), (_, exited), ..] = found();
+    let opens = |recorder: &'static Recorder, altered| {
+        let _ = recorder.send(Route::CoreWatches, ShellAct::Watch(run(70)));
+        let desk = Desk::new().running(run(70).pid, altered);
+        let _ = run_state(&mut Recorded::new(desk, recorder), run(70).pid, 70);
+    };
+    let ran = move |recorder: &'static Recorder| opens(recorder, exited);
+    let (misses, departures, _) = listed_of(ran, |core| does(core, &watch(70)));
+    assert_eq!((misses, departures), (1, 0), "it ran");
+    let gone = move |recorder: &'static Recorder| {
+        opens(recorder, runs);
+        let _ = recorder.send(Route::CoreToItself, Item::<Line>::ProgramGone(run(70)));
+    };
+    let listed = listed_of(gone, |core| does(core, &watch(70)));
+    assert_eq!(listed, (0, 0, true), "it was gone");
 }
 
 /// An act the log lacks is listed, and one that only the log has is left
@@ -371,7 +466,7 @@ fn reads_clipboard(request: u64, limit: usize) -> Act {
 fn held_works_answers_reach_core_under_their_own_numbers() {
     let asks = [reads_clipboard(1, 8), reads_clipboard(2, 8)];
     let recorded = asks.clone();
-    let records = move |recorder: &Recorder| {
+    let records = move |recorder: &'static Recorder| {
         for ask in &recorded {
             ask.recorded(recorder);
         }
@@ -431,7 +526,7 @@ fn saves_for(
     recorded: Vec<serde_json::Value>,
     saves: usize,
 ) -> (usize, usize, bool) {
-    let records = move |recorder: &Recorder| {
+    let records = move |recorder: &'static Recorder| {
         for saved in recorded {
             let _ = recorder.send(Route::CoreToSaver, saved);
         }
@@ -551,7 +646,7 @@ fn an_answer_gives_back_its_own_acts_ticket_once() {
             })
         })
     };
-    let records = move |recorder: &Recorder| {
+    let records = move |recorder: &'static Recorder| {
         for launch in launches() {
             launch.recorded(recorder);
         }

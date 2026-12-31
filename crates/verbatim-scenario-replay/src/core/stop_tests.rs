@@ -11,6 +11,7 @@ use verbatim_windows_calls::api::route::Route;
 use verbatim_config::{Loaded, Settings};
 use verbatim_core::{Input, Posted, Reducer, ReducerStart, sim};
 use verbatim_core_shell_logic::outside::Outside as _;
+use verbatim_core_shell_logic::watch::watch;
 use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
@@ -426,10 +427,14 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
     }
 }
 
-/// Writes that Core has the exit of `run` watched for.
+/// Writes that Core has the exit of `run` watched for, and what opening it does.
 pub(crate) fn watches(recorder: &'static Recorder, run: ProcessRun) {
     let act = verbatim_core::ShellAct::Watch(run);
     let _ = recorder.send(Route::CoreWatches, act);
+    let fake = crate::world::tests::Fake::default();
+    let mut windows = verbatim_windows_calls::api::Recorded::new(fake, recorder);
+    let by = Carrier::<carrier::Start>::of(recorder);
+    let _ = watch::<super::read_back::Line, _>(&mut windows, run, &by);
 }
 
 /// Writes what Core's first step does: it asks speech for a synthesizer, reports
