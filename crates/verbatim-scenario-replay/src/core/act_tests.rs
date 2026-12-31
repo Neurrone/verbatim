@@ -467,7 +467,7 @@ fn a_save_is_held_against_its_line_as_settings() {
     let (same, departs) = ((0, 0, false), (0, 1, false));
     assert_eq!(line(&|_| {}), same);
     assert_eq!(drop("", "windows_crash_dumps"), same);
-    assert_eq!(drop("/reader", "keep_display_on"), same);
+    assert_eq!(drop("/general", "keep_display_on"), same);
     assert_eq!(drop("/reader", "follow_caret"), departs);
     assert_eq!(line(&|line| line["locale"] = "fr".into()), departs);
     assert_eq!(line(&|line| line["locale"] = 1.into()), departs);

@@ -33,10 +33,12 @@ whole file one that fails to load, but for a `log_level` that is other text.
 
 ### `[general]`
 
-`play_start_and_exit_sounds`
-plays a sound as Verbatim starts and as it exits. A change
-holds from the next start or exit. NVDA's "Play sounds when starting or
-exiting NVDA".
+- `play_start_and_exit_sounds`: play a sound as Verbatim starts and as it exits. A
+  change holds from the next start or exit. NVDA's "Play sounds when starting or
+  exiting NVDA".
+- `keep_display_on`: keep the display on while say-all reads. NVDA's "Prevent
+  display from turning off during say all". One in `[reader]` is ignored without a
+  warning, like any key no field names, and the next save leaves it out.
 
 ### `[verbatim_keys]`
 
@@ -155,8 +157,6 @@ or with `awake_seconds` 0, there is none. It is read as Verbatim starts.
 - `say_all_unit`: `"sentence"` (by sentence where the text can be split
   into sentences, by line otherwise), `"paragraph"`, or
   `"line"`. NVDA's "Say all reads by".
-- `keep_display_on`: keep the display on while say-all reads.
-  NVDA's "Prevent display from turning off during say all".
 - `speak_terminal_passwords`: echo characters typed into a terminal at
   once rather than when the terminal shows them.
   NVDA's "Speak passwords in all enhanced terminals".

@@ -71,6 +71,10 @@ section! {
         /// Verbatim plays a sound as it starts and as it exits.
         play_start_and_exit_sounds: bool = true,
             same("general.playStartAndExitSounds");
+        /// Keep the display on while say-all reads (NVDA's "Prevent display from
+        /// turning off during say all").
+        keep_display_on: bool = true,
+            same("general.preventDisplayTurningOff");
     }
 }
 
@@ -486,10 +490,6 @@ macro_rules! reader_settings {
                         ("line", "LINE"),
                     ]),
                 ));
-            /// Keep the display on while say-all reads (NVDA's "Prevent display from
-            /// turning off during say all").
-            KeepDisplayOn, keep_display_on: bool = true,
-                same("general.preventDisplayTurningOff");
             /// Speak characters typed into a terminal at once, before the terminal
             /// shows them (NVDA's "Speak passwords in all enhanced terminals"): when
             /// off, they wait until the terminal's text changes, so a password prompt

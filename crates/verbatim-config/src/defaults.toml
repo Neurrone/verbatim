@@ -3,6 +3,7 @@ windows_crash_dumps = false
 
 [general]
 play_start_and_exit_sounds = true
+keep_display_on = true
 
 [verbatim_keys]
 share_modifier = false
@@ -37,7 +38,6 @@ speak_typed_words = "off"
 follow_caret = true
 delayed_character_descriptions = false
 say_all_unit = "sentence"
-keep_display_on = true
 speak_terminal_passwords = false
 report_terminal_output = true
 terminal_full_lines = 30

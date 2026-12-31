@@ -553,6 +553,7 @@ pub const NO_CONTROL: &[(&str, Without)] = {
     &[
         ("locale", Until("localization")),
         ("windows_crash_dumps", DEVELOPERS),
+        ("general.keep_display_on", SAY_ALL),
         ("uia.remote_operations", DEVELOPERS),
         ("speech.drop_stale_focus_speech", EVERYDAY),
         ("speech.trim_leading_silence", EVERYDAY),
@@ -568,7 +569,6 @@ pub const NO_CONTROL: &[(&str, Without)] = {
         ("reader.speak_typed_words", TYPING),
         ("reader.follow_caret", EVERYDAY),
         ("reader.say_all_unit", SAY_ALL),
-        ("reader.keep_display_on", SAY_ALL),
         ("reader.speak_terminal_passwords", TERMINALS),
         ("reader.report_terminal_output", TERMINALS),
         ("reader.terminal_full_lines", TERMINALS),
