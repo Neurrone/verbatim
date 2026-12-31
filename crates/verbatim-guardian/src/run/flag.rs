@@ -7,6 +7,7 @@
 //! (`nvda/source/core.py` 1162, `nvda/source/nvda.pyw` 299 to 304); the guardian's window
 //! is there still, since the clear is a recorded call, made before the guardian ends its log.
 
+use std::io;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
@@ -58,23 +59,42 @@ impl ClearedOnce {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Has the flag, raised, be cleared by a call that `recorder` writes.
-    fn raised(&self, recorder: &'static Recorder) {
-        *self.state() = FlagState::Raised(recorder);
+    /// Raises the flag with `call`, where `flag` says to; one that Windows refuses to
+    /// raise is not cleared either.
+    fn raise(
+        &self,
+        flag: Flag,
+        recorder: &'static Recorder,
+        call: impl FnOnce(&'static Recorder) -> io::Result<()>,
+    ) {
+        if flag == Flag::Raise {
+            match call(recorder) {
+                Ok(()) => *self.state() = FlagState::Raised(recorder),
+                Err(error) => log::warning!(
+                    Category::Processes,
+                    %error, "the screen reader flag could not be raised"
+                ),
+            }
+        }
     }
 
-    /// Clears the flag with `call` if it is raised. Where another thread is clearing it,
-    /// waits until it has, for `limit` at most. Where this thread is, `call` has run
-    /// what asks again: Windows tells the windows "after updating the user profile"
+    /// Clears the flag with `call` if it is raised, once even where Windows refuses.
+    /// Where another thread is clearing it, waits until it has, for `limit` at most.
+    /// Where this thread is, `call` has run what asks again: Windows tells the windows "after updating the user profile"
     /// (`SystemParametersInfo`), so the flag is cleared by then.
-    fn clear(&self, limit: Duration, call: impl FnOnce(&'static Recorder)) {
+    fn clear(&self, limit: Duration, call: impl FnOnce(&'static Recorder) -> io::Result<()>) {
         let own = thread::current().id();
         let mut state = self.state();
         match *state {
             FlagState::Raised(recorder) => {
                 *state = FlagState::Clearing(own);
                 drop(state);
-                call(recorder);
+                if let Err(error) = call(recorder) {
+                    log::warning!(
+                        Category::Processes,
+                        %error, "the screen reader flag could not be cleared"
+                    );
+                }
                 *self.state() = FlagState::Cleared;
                 self.cleared.notify_all();
             }
@@ -111,15 +131,9 @@ pub enum Flag {
 /// clear. It comes before the console's handler and the guardian's window, which clear
 /// the flag, so nothing clears it meanwhile.
 pub fn raise_flag(flag: Flag, recorder: &'static Recorder) {
-    if flag == Flag::Raise {
-        match set_screen_reader_flag(true, recorder) {
-            Ok(()) => FLAG.raised(recorder),
-            Err(error) => log::warning!(
-                Category::Processes,
-                %error, "the screen reader flag could not be raised"
-            ),
-        }
-    }
+    FLAG.raise(flag, recorder, |recorder| {
+        set_screen_reader_flag(true, recorder)
+    });
 }
 
 /// Clears the screen reader flag if the guardian raised it; any thread
@@ -130,12 +144,7 @@ pub fn raise_flag(flag: Flag, recorder: &'static Recorder) {
 /// clear it at any other time, and its line is lost where the recorder has quit.
 pub fn clear_flag() {
     FLAG.clear(CLEARED_WITHIN, |recorder| {
-        if let Err(error) = set_screen_reader_flag(false, recorder) {
-            log::warning!(
-                Category::Processes,
-                %error, "the screen reader flag could not be cleared"
-            );
-        }
+        set_screen_reader_flag(false, recorder)
     });
 }
 
@@ -154,8 +163,39 @@ mod tests {
     /// A raised flag that nothing of Windows' stands behind.
     fn raised() -> &'static ClearedOnce {
         let flag: &'static ClearedOnce = Box::leak(Box::new(ClearedOnce::new()));
-        flag.raised(unrecorded());
+        flag.raise(Flag::Raise, unrecorded(), |_| Ok(()));
         flag
+    }
+
+    /// The flag is the user's, whom another screen reader may serve: the guardian clears
+    /// only one that it raised, and once. One that Windows refuses to clear is not asked
+    /// for again, so that no later way out waits for Windows a second time.
+    #[test]
+    fn only_a_flag_the_guardian_raised_is_cleared_and_once() {
+        let refused = || io::Error::other("Windows refuses");
+        for (flag, raises, clears, raised, cleared) in [
+            (Flag::Raise, true, true, 1, 1),
+            (Flag::Raise, true, false, 1, 1),
+            (Flag::Raise, false, true, 1, 0),
+            (Flag::Leave, true, true, 0, 0),
+        ] {
+            let left = ClearedOnce::new();
+            let asked = [AtomicUsize::new(0), AtomicUsize::new(0)];
+            let call = |of: usize, taken: bool| {
+                asked[of].fetch_add(1, Ordering::Relaxed);
+                assert!(left.state.try_lock().is_ok(), "no lock is held in the call");
+                taken.then_some(()).ok_or_else(refused)
+            };
+            left.raise(flag, unrecorded(), |_| call(0, raises));
+            for _ in 0..2 {
+                left.clear(BOUND, |_| call(1, clears));
+            }
+            assert_eq!(
+                asked.map(AtomicUsize::into_inner),
+                [raised, cleared],
+                "{flag:?}, raised: {raises}, cleared: {clears}"
+            );
+        }
     }
 
     /// The clear's broadcast may bring the guardian's window the session's end, which
@@ -168,10 +208,11 @@ mod tests {
             let calls = AtomicUsize::new(0);
             let call = |_: &'static Recorder| {
                 calls.fetch_add(1, Ordering::Relaxed);
+                Ok(())
             };
             flag.clear(BOUND, |recorder| {
-                call(recorder);
                 flag.clear(BOUND, call);
+                call(recorder)
             });
             flag.clear(BOUND, call);
             let _ = ended.send(calls.into_inner());
@@ -194,6 +235,7 @@ mod tests {
             flag.clear(BOUND, |_| {
                 begun.send(()).expect("the test waits");
                 goes_on.recv_timeout(BOUND).expect("it is let go on");
+                Ok(())
             });
         });
         begins.recv_timeout(BOUND).expect("the first clears");
