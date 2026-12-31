@@ -315,8 +315,9 @@ fn allowed_to(ask: impl Fn() -> bool) -> bool {
 /// and returns whether it is the foreground window afterwards.
 ///
 /// A minimized window is restored and then set as the foreground with
-/// `SetForegroundWindow`; both the minimize and the restore are posted to
-/// the window's thread (`ShowWindowAsync`), so a hung window cannot block
+/// `SetForegroundWindow`; the restore, as the minimize of
+/// [`switch_away_and_back`], is posted to the window's thread
+/// (`ShowWindowAsync`), so a hung window cannot block
 /// the agent, and each is waited for on its evidence, the window's
 /// minimized state, up to [`MINIMIZE_LIMIT`]. A request that is not
 /// posted, as for a destroyed window, fails the call at once. A request
@@ -357,7 +358,10 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
 /// it is the taskbar, which gives the focus to its own window, then to the
 /// ones in it and then to its Start button: brought back meanwhile, an Edge
 /// window was in front for 17 ms and lost it to the taskbar again (GitHub,
-/// 2026-12-31). A window already minimized is only brought to the front.
+/// 2026-12-31). It is not switched to another window and back at once either: a
+/// page in Edge then lost its focus while its window was in front, in 3 of 5 runs
+/// of a scenario (2026-12-25). A window already minimized is only brought to the
+/// front.
 ///
 /// # Errors
 ///
