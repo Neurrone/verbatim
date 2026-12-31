@@ -121,7 +121,7 @@ A scenario with no recording is listed in `awaiting-recording.txt` with why. The
 
 - **New reads.** A recording answers only the calls its run made. A fix that reads something new needs a scenario, not a user's recording.
 - **What came before.** A cause that built up before a recording began, at a launch or a request, is in it only if it happens again.
-- **Windows' side.** Applications, COM and Windows-only code are seen only from the recorded calls. A call's thread and apartment are recorded, but no check finds one made on the wrong thread.
+- **Windows' side.** Applications, COM and Windows-only code are seen only from the recorded calls. A call's thread is recorded, and the apartment of a reader's workers and registration thread, but no check finds a call made on the wrong thread.
 - **Remote programs.** A program is recorded as its steps, so one built or read differently from the same steps is not noticed.
 - **Shared memory.** Threads that meet through it are seen only by the values each decision read.
 - **Sound.** The mixer is not run again, and what was heard is known only from its reports.

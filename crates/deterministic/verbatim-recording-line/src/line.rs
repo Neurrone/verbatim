@@ -442,11 +442,11 @@ pub struct ProcessStart<C = verbatim_windows_calls::blob::Hash> {
     pub start: verbatim_windows_calls::start::Start<C>,
 }
 
-/// The COM apartment a thread is in.
+/// The COM apartment a thread says it is in, or joins as it starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Apartment {
-    /// COM is not initialized on it.
+    /// None, or one the thread did not say, as every [`ThreadRole::Unnamed`]'s.
     None,
     /// A single-threaded apartment.
     Sta,

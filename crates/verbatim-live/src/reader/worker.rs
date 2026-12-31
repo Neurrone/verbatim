@@ -38,7 +38,7 @@ use verbatim_reader_rules::job::{self, Catch, Serving, Taken, Unwound};
 use verbatim_reader_rules::saved::{Saved, Unsaved};
 use verbatim_reader_rules::shell::Item;
 use verbatim_reader_rules::worker::Worker;
-use verbatim_recording::line::{Json, PartName};
+use verbatim_recording::line::{Apartment, Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, Stamped, carrier};
 use verbatim_win32::threads::{MayBlock, Sta};
 use verbatim_windows_calls::api::carrier::AfterTurns;
@@ -115,7 +115,9 @@ pub fn spawn<R: Served>(
     Ok((jobs, WorkerThread::new(join)?))
 }
 
-/// The worker's thread. One that cannot join UI Automation tells the root
+/// The worker's thread. Its first line is written before it joins its apartment
+/// and makes its client, which can take milliseconds with a job waiting, so that a
+/// recording tells that time from the start of a thread. One that cannot join UI Automation tells the root
 /// so as its first word, and the shell ends the reader with `StartFailed`.
 fn run<R: Served>(
     id: WorkerId,
@@ -128,6 +130,8 @@ fn run<R: Served>(
     may_block: &MayBlock,
     recorder: &'static Recorder,
 ) {
+    let name = verbatim_recording::threads::worker(id.get());
+    let _ = recorder.thread(&name, "worker", Apartment::Sta);
     let start = Carrier::of(recorder);
     #[cfg(test)]
     match crate::reader::shell::contained::start_fails(id) {

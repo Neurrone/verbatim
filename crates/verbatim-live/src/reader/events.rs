@@ -41,7 +41,7 @@ use verbatim_reader_rules::registration::{Asked, Of, Registers, Registrar, Servi
 use verbatim_reader_rules::saved::{Saved, Unsaved};
 use verbatim_reader_rules::shell::Item;
 use verbatim_reader_rules::win_event::{HookRefusals, set_hooks};
-use verbatim_recording::line::{Json, PartName};
+use verbatim_recording::line::{Apartment, Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
@@ -226,8 +226,8 @@ where
             Registration: serde::Serialize + Send + 'static,
         > + 'static,
 {
-    /// Has the registration thread make its client, and waits until it is
-    /// made, so that the root's first registration waits for no start;
+    /// Has the registration thread write its first line and make its client, and
+    /// waits until it is made, so that the root's first registration waits for no start;
     /// what an item gives the root goes to `tell`, from the thread, in the
     /// item's turn.
     ///
@@ -241,6 +241,8 @@ where
         let recorder = hearing.recorder();
         let (ready, started) = mpsc::channel();
         verbatim_uia::Registration::run_queued(Box::new(move |_: &MayBlock| {
+            let name = verbatim_recording::threads::REGISTRATIONS;
+            let _ = recorder.thread(name, "registration", Apartment::Mta);
             let made = Mta::join().and_then(|mta| Live::new(Charge::Unleased(mta)));
             let _ = ready.send(made.map(|live| {
                 let serving = Serving::new(Registrar::default(), Recorded::new(live, recorder));
