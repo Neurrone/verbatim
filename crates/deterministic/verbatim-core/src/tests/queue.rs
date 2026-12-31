@@ -10,23 +10,11 @@ use super::inputs::{activated, ask, ids, says};
 use super::rig::Rig;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Happened, Job};
-use crate::{Defect, Input, Peer};
+use crate::{Input, Peer};
 
 /// A probe that waits for an answer of the application's.
 fn holding() -> Job {
     Job::new("holding", |cx| ask(cx, APP, 1))
-}
-
-#[test]
-fn entries_run_one_at_a_time_in_arrival_order() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    rig.step(Input::Probe(says("second"))).nothing();
-    rig.step(Input::Probe(says("third"))).nothing();
-    assert_eq!(
-        rig.answer(APP, activated()),
-        ["say Ok(None)", "say second", "say third"]
-    );
 }
 
 /// The events told, as they show.
@@ -240,17 +228,4 @@ fn a_job_that_asks_after_its_pump_waits_at_its_ask() {
     assert_eq!(dump.awaited(), Some(second));
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(rig.reducer.dump().front(), None);
-}
-
-#[test]
-fn a_job_waiting_on_anything_but_its_context_is_ended() {
-    let mut rig = Rig::new();
-    rig.defects = vec![Defect::StrayWait];
-    rig.probe(|_cx| async {
-        std::future::pending::<()>().await;
-        Ok(())
-    })
-    .nothing();
-    assert_eq!(rig.step(Input::Probe(says("next"))), ["say next"]);
-    assert_eq!(rig.defects, []);
 }

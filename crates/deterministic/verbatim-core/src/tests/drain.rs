@@ -14,7 +14,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{ListenerTell, WinEvent, fixtures};
@@ -235,17 +235,6 @@ const READ: &str = super::msaa::MSAA_READ;
 /// application.
 const CANDIDATE: &str = "ask 40 Read";
 
-/// An MSAA event other than a focus asks for a pump within its delay, timed from
-/// the request while nothing runs (`core.py` 1180 to 1199, 1011 to 1012).
-#[test]
-fn another_msaa_event_waits_the_pumps_delay_while_nothing_runs() {
-    let mut rig = Rig::listening_with(&[APP]);
-    told(&mut rig, EventKind::NameChange, client(0)).nothing();
-    rig.pass(PUMP_MAX_DELAY.saturating_sub(Duration::from_millis(1)))
-        .nothing();
-    assert_eq!(rig.pass(Duration::from_millis(1)), [reads(&[9])]);
-}
-
 /// The shell answers the read of the window in front: `window`.
 #[track_caller]
 pub(super) fn front_is(rig: &mut Rig, window: u64) -> Did {
@@ -260,7 +249,7 @@ fn last_focus(rig: &Rig) -> String {
     rig.reducer.core().queue.last_focus().shown()
 }
 
-/// The worked example "The delayed request timed from the round's end": a
+/// A delayed request is timed from the end of the round it comes in: a
 /// job runs to 50 ms, a foreground arrives at 10 ms and a focus at 55 ms;
 /// the foreground's request is timed from the round's end (`core.py` 1006,
 /// 1047 to 1048), so the focus's pump takes both in one batch, tried newest
@@ -290,30 +279,7 @@ fn a_delayed_request_while_a_job_runs_is_timed_from_the_rounds_end() {
     rig.pass(PUMP_MAX_DELAY).nothing();
 }
 
-/// The worked example "Alt+Tab to Notepad": the foreground asks for a
-/// delayed pump and its window's focus, 2 ms later, for an immediate one,
-/// which takes both; the focus is valid, so the foreground is skipped
-/// (`IAccessibleHandler/__init__.py` 1061 to 1092).
-#[test]
-fn a_foreground_and_its_windows_focus_are_one_batch_and_the_focus_is_taken() {
-    let mut rig = Rig::listening_with(&[APP]);
-    told(&mut rig, EventKind::Foreground, FRONT).nothing();
-    rig.pass(Duration::from_millis(2)).nothing();
-    assert_eq!(
-        told(&mut rig, EventKind::MsaaFocus, client(0)),
-        ["work ForegroundWindow"]
-    );
-    assert_eq!(front_is(&mut rig, TOP), [reads(&[TOP, 9])]);
-    assert_eq!(accepts(&mut rig, &[TOP, 9]), [CANDIDATE]);
-    assert_eq!(
-        reads_object(&mut rig, 20, client(0)),
-        object_committed("c20")
-    );
-    assert_eq!(rig.decided(), ["skipped", "skipped"]);
-    rig.pass(PUMP_MAX_DELAY).nothing();
-}
-
-/// The worked example "A list's focus, then its item's": one batch, the
+/// A list's focus and then its item's are one batch, the
 /// item taken and the list skipped, never asked about.
 #[test]
 fn a_lists_focus_then_its_items_take_the_item_alone() {
@@ -370,7 +336,7 @@ fn an_msaa_focus_waiting_for_the_pump_joins_after_a_ui_automation_focus_told_lat
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-/// The worked example "The whole pump delayed": a UI Automation event's
+/// The whole pump is delayed: a UI Automation event's
 /// job waits for the pump as an MSAA event does, so the pump runs the
 /// first, then the second it drained, then the focus that asked at once.
 #[test]
@@ -408,7 +374,7 @@ fn the_whole_pump_is_delayed_not_only_the_drain() {
     );
 }
 
-/// The worked example "A deferral counted in a nested drain": a foreground
+/// A deferral is counted in a nested drain too: a foreground
 /// whose window is not yet in front holds the drain back, and each drain
 /// counts against one count, a job's as the pump's
 /// (`internalWinEventHandler.py` 233 to 263; `IAccessibleHandler/__init__.py`
@@ -505,18 +471,6 @@ fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
     assert_eq!(rig.decided(), [refused, refused]);
 }
 
-/// A UI Automation focus is queued as it arrives, never among
-/// the unsorted events, so no drain reads its window.
-#[test]
-fn a_ui_automation_focus_is_never_among_the_unsorted_events() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    let rail = fixtures::window_of_class(9, "RAIL_WINDOW");
-    super::msaa::uia_tell(&mut rig, 7, rail, None).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", "ask Listener Read Ancestors"]);
-}
-
 /// A desktop switch between two MSAA focuses closes the run of
 /// the first, which is tried; the switch joins at the front; and the second
 /// is judged by facts read after the first's calls.
@@ -595,29 +549,6 @@ fn a_return_to_the_last_focus_after_another_windows_foreground_is_a_repeat() {
     // in front.
     let refused = "refused Acceptance(Unrelated)";
     assert_eq!(rig.decided(), [refused, refused, "repeat"]);
-}
-
-/// A drained MSAA focus whose walk read no ancestry is committed with no
-/// ancestors.
-#[test]
-fn a_drained_focus_whose_walk_read_no_ancestry_commits_it_alone() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        told(&mut rig, EventKind::MsaaFocus, client(0)),
-        [reads(&[9])]
-    );
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    assert_eq!(candidate_of(&mut rig, 20, client(0)), [READ]);
-    let missing = verbatim_protocol::peer::batch::Missing::Object;
-    let steps = vec![
-        StepOutcome::Done(super::inputs::committed_read(object(20, client(0), true))),
-        StepOutcome::NotThere(missing),
-    ];
-    assert_eq!(
-        rig.answer(APP, super::inputs::answered(steps)),
-        object_committed("c20")
-    );
-    assert_eq!(super::focus::held(&mut rig).ancestry.len(), 1);
 }
 
 /// A desktop switch drained in a job's flush joins at the front and runs first

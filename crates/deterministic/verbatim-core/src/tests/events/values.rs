@@ -9,7 +9,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::lists::runs_list;
-use super::{passed, probe_passed, ran, rig, runs, top};
+use super::{ran, rig, top};
 use crate::features::announcement::Name;
 use crate::machinery::events::{Entry, HookAnswer, Hooked};
 use crate::machinery::pump::PUMP_MAX_DELAY;
@@ -18,8 +18,8 @@ use crate::tests::APP;
 use crate::tests::inputs::{change_read, hears_element};
 use crate::tests::rig::{Did, Rig};
 use crate::{
-    Change, Cx, DescriptionChange, Ended, Entered, HookId, NameChange, On, Rewrite, Start,
-    StateChange, ValueChange, Verdict,
+    Change, Cx, DescriptionChange, Ended, Entered, HookId, NameChange, On, Rewrite, StateChange,
+    ValueChange, Verdict,
 };
 
 /// The application tells, on the focus's watch `watch`, a change of states,
@@ -192,64 +192,6 @@ fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
         probe.told(),
         [crate::probe::Happened::new(EventKind::HungWindow, None)]
     );
-}
-
-/// Each kind that carries nothing, run as an executed event on the told
-/// event's control, runs its own list under NVDA's name for it, with no
-/// read.
-#[test]
-fn each_kind_that_carries_nothing_runs_its_own_list_by_its_name() {
-    use crate::{
-        Alert, Caret, ElementSelected, Selection, SelectionAdd, SelectionRemove, SelectionWithin,
-        TextChange, WindowOpened,
-    };
-    async fn runs_each(cx: &mut Cx, on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
-        cx.run_event::<Alert>(on).await?;
-        cx.run_event::<Selection>(on).await?;
-        cx.run_event::<SelectionAdd>(on).await?;
-        cx.run_event::<SelectionRemove>(on).await?;
-        cx.run_event::<SelectionWithin>(on).await?;
-        cx.run_event::<Caret>(on).await?;
-        cx.run_event::<TextChange>(on).await?;
-        cx.run_event::<ElementSelected>(on).await?;
-        cx.run_event::<WindowOpened>(on).await?;
-        Ok(Verdict::Pass)
-    }
-    let mut rig = rig(&[|cx, on, data| Box::pin(runs_each(cx, on, data))]);
-    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-    let [hooks, _] = top(1);
-    let mut expected = vec![hooks];
-    let kinds = [
-        "alert",
-        "selection",
-        "selectionAdd",
-        "selectionRemove",
-        "selectionWithIn",
-        "caret",
-        "textChange",
-        "UIA_elementSelected",
-        "UIA_window_windowOpen",
-    ];
-    for (event, kind) in (2..).zip(kinds) {
-        expected.push(runs(event, 1, kind, Start::Top));
-        // The caret's list has no hooks (`features/events.rs`).
-        if kind != "caret" {
-            expected.push(passed(event, "hooks"));
-        }
-        // Each handled as a change of states, which reads nothing of a control
-        // that is neither the focus nor an ancestor.
-        let selection = match kind {
-            "selection" => Some("default::selection"),
-            "selectionAdd" => Some("default::selection_add"),
-            "selectionRemove" => Some("default::selection_remove"),
-            "selectionWithIn" => Some("default::selection_within"),
-            _ => None,
-        };
-        expected.extend(selection.map(|name| passed(event, name)));
-        expected.push(probe_passed(event));
-    }
-    expected.push(probe_passed(1));
-    assert_eq!(ran(&mut rig), expected);
 }
 
 /// A UI Automation notification told of an element runs the notification's

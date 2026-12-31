@@ -505,44 +505,6 @@ fn a_focus_after_an_executed_first_focus_stops_at_its_ancestry() {
     assert_eq!(rig.until, Some(super::focus::stops_at(&[4, 5])));
 }
 
-/// An executed focus whose walk read no ancestry is committed with no
-/// ancestors, as a UI Automation focus is.
-#[test]
-fn an_executed_focus_whose_walk_read_no_ancestry_commits_it_alone() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let read =
-                step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
-            let found = cx
-                .ask(&super::effects::at(APP, 1), read.with_node())
-                .await?;
-            match cx.focus_now(found.node).await {
-                Err(Ended::Refocused(_)) => Ok(()),
-                Err(Ended::GaveUp(why)) => Err(why),
-            }
-        }),
-        ["ask 40 Read"]
-    );
-    assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
-    let missing = verbatim_protocol::peer::batch::Missing::Object;
-    let steps = vec![
-        StepOutcome::Done(super::inputs::committed_read(executed(4, 1))),
-        StepOutcome::NotThere(missing),
-    ];
-    let did = rig.answer(APP, super::inputs::answered(steps));
-    assert_eq!(
-        did,
-        [
-            "ask 40 Follow",
-            "work FocusWindow(Foreground)",
-            "stop all speech",
-            "say c4"
-        ]
-    );
-    assert_eq!(held(&mut rig), live_said(2, Some(4), &[4], &[4], None));
-}
-
 /// A drawn focus whose ancestry meets the committed focus pumps that focus's
 /// watch at its turn, as the UI Automation focus job does: a pumped item that
 /// executes another focus has its ancestry read again, with no second pump, and

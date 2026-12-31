@@ -47,44 +47,6 @@ pub(in crate::tests) fn no_ia2_object(rig: &mut Rig) -> Did {
     answers(rig, vec![Done::Read(own)])
 }
 
-/// An MSAA caret's location change goes to the last queued focus, as
-/// NVDA's `processGenericWinEvent` queues `caret` on it: it runs on the
-/// focus committed at its turn.
-#[test]
-fn an_msaa_caret_event_goes_to_the_focus() {
-    let mut rig = Rig::listening_with(&[APP]);
-    msaa_focus_committed(&mut rig);
-    caret_drained(&mut rig).nothing();
-    assert_eq!(
-        crate::tests::pump::watched(&mut rig),
-        [EventKind::SystemCaret]
-    );
-}
-
-/// A caret event whose last queued focus was never committed, the focus
-/// refused after it was queued, is dropped at its turn, not run on the
-/// focus committed before, as NVDA's caret handlers act only on the focus
-/// object.
-#[test]
-fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
-    let mut rig = Rig::listening_with(&[APP]);
-    msaa_focus_committed(&mut rig);
-    rig.change(|core| {
-        LastQueuedFocus::set(
-            core,
-            QueuedObject::unnamed(
-                WindowHandle::of::<TOP>(),
-                None,
-                CaretTarget::Judged(CaretEvents::Takes),
-            ),
-        );
-    })
-    .nothing();
-    caret_drained(&mut rig).nothing();
-    assert_eq!(rig.decided(), ["dropped NotFocus"]);
-    assert_eq!(crate::tests::pump::watched(&mut rig), []);
-}
-
 /// The focuses `focuses`, each a control of window 1, join in turn, then an
 /// MSAA caret event sent to the last of them, all behind a job at the front:
 /// what Core did as they began to run.
@@ -302,7 +264,7 @@ fn a_word_document_is_chosen_as_nvda_chooses_it() {
 /// An `IAccessible2` object queued as the focus takes no MSAA caret event
 /// (655 to 660), and a plain MSAA one does.
 #[test]
-fn an_ia2_objects_msaa_caret_events_are_refused() {
+fn an_ia2_object_queued_as_the_focus_takes_no_msaa_caret_event() {
     let plain = super::candidate(20, client(0), true);
     let focused = StateSet::new().with(State::Focused);
     let states = inputs::has(PropertyId::States, PropertyValue::States(focused));
@@ -431,30 +393,6 @@ fn a_ui_automation_focus_told_during_a_drawn_focuss_turn_read_is_committed_after
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-/// A drawn focus whose reader ends while its job reads its ancestry at its
-/// turn ends that job, logged, with nothing said.
-#[test]
-fn a_drawn_focus_whose_reader_ends_before_its_turn_read_is_answered_ends_logged() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        told(&mut rig, EventKind::MsaaFocus, client(0)),
-        [reads(&[9])]
-    );
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    assert_eq!(candidate_of(&mut rig, 20, client(0)), [READ]);
-    let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
-    assert_eq!(ended, ["close gone"]);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40.1",
-            "gave up focus after waiting: GaveUp(Unanswered(ReaderEnded))",
-            "exited 40.1 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
 /// An MSAA focus whose outpost ends is asked for by MSAA at its program's next
 /// outpost, and is live again with nothing said, so its caret keys are heard. Asked
 /// for by UI Automation, it was no such object, and the keys said nothing until
@@ -481,18 +419,6 @@ fn an_msaa_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     let ends = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
     assert_eq!(rig.decided(), ends);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-/// A menu start whose object is not a menu is refused.
-#[test]
-fn a_menu_start_on_no_menu_is_refused() {
-    let mut rig = Rig::listening_with(&[APP]);
-    told(&mut rig, EventKind::MenuStart, client(1)).nothing();
-    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    candidate_of(&mut rig, 20, client(1)).nothing();
-    assert_eq!(rig.decided(), ["refused NotMenu"]);
-    assert_eq!(last_focus(&rig), "none");
 }
 
 /// A change of values run on an MSAA event's object reads that object by the

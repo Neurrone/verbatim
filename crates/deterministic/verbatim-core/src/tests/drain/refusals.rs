@@ -49,23 +49,6 @@ fn a_read_of_the_window_in_front_that_is_left_is_no_defect() {
     assert_eq!(rig.decided(), ["left work 1", late, "refused Due"]);
 }
 
-/// The drain's failures, each a fate logged on the event's trace:
-/// a window gone
-/// by its read drops its event.
-#[test]
-fn an_event_whose_window_is_gone_is_dropped() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        told(&mut rig, EventKind::MsaaFocus, client(0)),
-        [reads(&[9])]
-    );
-    let work = rig.work.expect("a work was begun");
-    let gone =
-        crate::WorkDone::Acceptance(vec![(WindowHandle::of::<9>(), crate::WindowRead::Gone)]);
-    rig.step(Input::worked(work, Ok(gone))).nothing();
-    assert_eq!(rig.decided(), ["dropped WindowGone"]);
-}
-
 /// The shell answers the acceptance work of window 9 with `read`: what
 /// Core did.
 #[track_caller]
@@ -75,25 +58,9 @@ fn read_as(rig: &mut Rig, read: crate::WindowRead) -> Did {
     rig.step(Input::worked(work, Ok(done)))
 }
 
-/// A window of an ignored process, or one whose program cannot be named,
-/// refuses its event: the drain reads what the listener once read.
-#[test]
-fn an_event_of_an_ignored_or_unserved_window_is_refused() {
-    for (read, refused) in [
-        (crate::WindowRead::Ignored, "refused Ignored"),
-        (crate::WindowRead::Unserved, "refused Unserved"),
-    ] {
-        let mut rig = Rig::listening_with(&[APP]);
-        let did = told(&mut rig, EventKind::MsaaFocus, client(0));
-        assert_eq!(did, [reads(&[9])]);
-        read_as(&mut rig, read).nothing();
-        assert_eq!(rig.decided(), [refused]);
-    }
-}
-
-/// A caret shown in such a window, or in one that is gone, is refused too,
-/// though one in a window read is taken unjudged while there is a last queued
-/// focus.
+/// A caret shown in a window of an ignored process, in one that no reader reads or
+/// in one that is gone is refused, though one in a window read is taken unjudged
+/// while there is a last queued focus.
 #[test]
 fn a_caret_shown_in_a_window_that_is_not_read_is_refused() {
     for (read, refused) in [

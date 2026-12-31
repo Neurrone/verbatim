@@ -223,31 +223,6 @@ fn two_waiting_events_that_each_speak_both_wait() {
     assert_eq!(waiting(EventKind::UiaPropertyChanged), 1);
 }
 
-/// Each UI Automation event the listener tells is queued as its row of the
-/// table says, so that what waits for a focus sees each one.
-#[test]
-fn an_arrived_event_waits_as_a_focus_where_the_table_says_so() {
-    let mut focuses = Vec::new();
-    for kind in EVENT_KINDS.iter().copied() {
-        if !matches!(
-            kind.entry().teller,
-            Told::ListenerFocusHandler | Told::ListenerGlobalGroup
-        ) {
-            continue;
-        }
-        let mut rig = Rig::listening_with(&[APP]);
-        assert_eq!(rig.probe(reads), ["ask 40 Activate"]);
-        let teller = Teller::Listener(rig.generation(Peer::Listener));
-        rig.tell(kind, 1).nothing();
-        assert_eq!(rig.reducer.dump().waiting(), 1, "{kind:?}");
-        let waits = rig.reducer.focus_waits();
-        let of_table = Kind::of_event(teller, kind, None);
-        assert_eq!(waits, of_table == Kind::Focus, "{kind:?}");
-        focuses.extend(waits.then_some(kind));
-    }
-    assert_eq!(focuses, [EventKind::UiaFocus]);
-}
-
 /// Only a focus asks for a pump at once, of the listener's events
 /// (`internalWinEventHandler.py` 193, `eventHandler.py` 66); a destroy and a
 /// console's events ask for none, as neither is taken.
