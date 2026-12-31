@@ -3,8 +3,9 @@
 //! (`books/dev/src/explanation/design/replay.md`, "What only the live run has").
 //!
 //! None is an input: its answer says only that it was done, or why not, for
-//! whoever reads the recording. The replay passes over its lines. Like any
-//! call, one holds no other but what a callback inside it makes.
+//! whoever reads the recording. The replay passes over its lines. Each is written
+//! to hold no other call but what a callback inside it makes; a recording where
+//! one does hold another still loads.
 
 use std::fmt::Display;
 
@@ -55,15 +56,9 @@ outside! {
     /// A reader's main thread starts the thread its registrations are made on,
     /// and waits until that has joined its apartment and made its client.
     StartRegistering = "start_registering";
-    /// Core's main thread reads its own process and integrity level.
-    ReadOwn = "read_own";
-    /// The configured language's words are loaded for the GUI.
-    LoadWords = "load_words";
     /// The built-in modules are read, parsed and logged, at Core's start or
     /// again.
     ReadModules = "read_modules";
-    /// The thread that writes the settings file is started.
-    StartSaver = "start_saver";
     /// Core's port, the thread that reads its children's pipes and the control
     /// plane are started.
     StartPorts = "start_ports";
@@ -88,6 +83,14 @@ outside! {
     StartSound = "start_sound";
     /// Something is posted to the GUI.
     TellGui = "tell_gui";
+    /// The clipboard's text is read, which the program that holds it can delay.
+    ReadClipboard = "read_clipboard";
+    /// Windows' audio devices are listed for the settings dialog.
+    ListOutputs = "list_outputs";
+    /// The settings file is written, or at the start what is missing of it and
+    /// of the folder for themes is made. A `send` line after it holds what it
+    /// came to.
+    WriteSettings = "write_settings";
 }
 
 impl OutsideCall {

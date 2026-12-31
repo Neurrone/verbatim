@@ -20,12 +20,13 @@ use std::time::Duration;
 
 use crate::shell::{Item, OutsideInbox};
 use verbatim_config::dialog::{SaveOutcome, WaitingKeep};
-use verbatim_config::{Disk, FirstAct, Loaded, Settings, Write, first_act};
+use verbatim_config::{Disk, FirstAct, Loaded, Settings, Write, Written, first_act};
 use verbatim_core::Posted;
 use verbatim_log::Category;
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::{Carrier, HandOff, Hands as _, Recorder, carrier};
+use verbatim_windows_calls::api::OutsideCall;
 
 /// The saver's thread, by name.
 const THREAD: &str = "verbatim-settings-saver";
@@ -73,6 +74,24 @@ impl HandOff for FileAct {
     }
 }
 
+/// Why `write` did not leave the file holding its settings, if it did not.
+fn unwritten(write: &Write) -> Result<(), String> {
+    match &write.came_to {
+        Written::Whole { .. } => Ok(()),
+        Written::Failed { error, .. } => Err(error.to_string()),
+        Written::Unkept(error) => Err(error.to_string()),
+    }
+}
+
+/// What of the start's file work failed first, if any did.
+fn undone(first: &FirstAct) -> Result<(), String> {
+    first.defaults.as_ref().map_or(Ok(()), unwritten)?;
+    first
+        .themes
+        .as_ref()
+        .map_or_else(|error| Err(error.to_string()), |()| Ok(()))
+}
+
 /// The saver's port, which Core's shell holds until the process ends.
 #[derive(Debug)]
 pub struct Saver(Sender<Message>);
@@ -96,11 +115,10 @@ impl Saver {
         loaded: Loaded,
         recorder: &'static Recorder,
     ) -> std::io::Result<Self> {
-        let lines = Carrier::of(recorder);
         let (posts, posted) = channel();
         std::thread::Builder::new()
             .name(THREAD.to_owned())
-            .spawn(move || run(disk, &root, loaded, &posted, lines))?;
+            .spawn(move || run(disk, &root, loaded, &posted, recorder))?;
         Ok(Self(posts))
     }
 
@@ -141,9 +159,15 @@ fn run<D: Disk>(
     root: &Path,
     loaded: Loaded,
     posted: &Receiver<Message>,
-    lines: Carrier<carrier::Inbox>,
+    recorder: &'static Recorder,
 ) {
-    let (mut standing, first) = first_act(&mut disk, root, &loaded);
+    let lines = Carrier::<carrier::Inbox>::of(recorder);
+    let outside = Carrier::<carrier::Outside>::of(recorder);
+    let (mut standing, first) = outside.judged(
+        OutsideCall::WriteSettings,
+        || first_act(&mut disk, root, &loaded),
+        |(_, first)| undone(first),
+    );
     // No thread takes a line of these.
     let _ = lines.send(FileAct::First(first));
     // The whole file's settings, which nothing here reads again.
@@ -163,7 +187,11 @@ fn run<D: Disk>(
         }
         // Not tried again: the next change writes the whole file.
         if let Some(settings) = newest {
-            let write = standing.write(&mut disk, root, *settings);
+            let write = outside.judged(
+                OutsideCall::WriteSettings,
+                || standing.write(&mut disk, root, *settings),
+                unwritten,
+            );
             let written = write.outcome();
             let _ = lines.send(FileAct::Save(write));
             tell(waiting, written);
@@ -287,7 +315,7 @@ pub(crate) mod tests {
         let thread = {
             let disk = disk.clone();
             std::thread::spawn(move || {
-                run(disk, &root(), file(), &posted, Carrier::of(unrecorded()));
+                run(disk, &root(), file(), &posted, unrecorded());
             })
         };
         assert!(disk.came(RENAME, 1));
@@ -311,7 +339,7 @@ pub(crate) mod tests {
             let disk = disk.clone();
             std::thread::spawn(move || {
                 verbatim_test_log::logged(|| {
-                    run(disk, &root(), file(), &posted, Carrier::of(unrecorded()));
+                    run(disk, &root(), file(), &posted, unrecorded());
                 })
                 .1
             })

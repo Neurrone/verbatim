@@ -10,20 +10,23 @@ use verbatim_core::{ClipboardText, Held, HeldDone, HeldWork, Posted};
 use verbatim_live::core_shell::door::held::clipboard;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_protocol::peer::RequestNumber;
+use verbatim_recording::recorder::{Carrier, carrier};
+use verbatim_windows_calls::api::OutsideCall;
 
 use crate::shell::{Item, OutsideInbox};
 use crate::short_lived;
 
-/// Does `work`, answering on `inbox`.
-pub(crate) fn start(work: HeldWork, inbox: OutsideInbox) {
-    start_by(does, work, inbox);
+/// Does `work`, answering on `inbox`, each call that can wait written by `outside`.
+pub(crate) fn start(work: HeldWork, inbox: OutsideInbox, outside: Carrier<carrier::Outside>) {
+    start_by(move |work| does(work, outside), work, inbox);
 }
 
 /// Does `work` as Windows does.
-fn does(work: Held) -> std::io::Result<HeldDone> {
+fn does(work: Held, outside: Carrier<carrier::Outside>) -> std::io::Result<HeldDone> {
     match work {
         Held::ReadClipboard(read) => {
-            let text = ClipboardText::of(clipboard::text()?, read.0);
+            let text = outside.attempt(OutsideCall::ReadClipboard, clipboard::text)?;
+            let text = ClipboardText::of(text, read.0);
             Ok(read.done(text))
         }
     }

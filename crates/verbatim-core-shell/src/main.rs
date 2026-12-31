@@ -152,17 +152,7 @@ fn main() -> ExitCode {
         );
     }
     let outside = Carrier::<carrier::Outside>::of(recorder);
-    let (process, level) = outside.judged(
-        OutsideCall::ReadOwn,
-        || (read_process(this_process()), own_integrity()),
-        |(process, _)| match process {
-            ProcessRead::Running { .. } => Ok(()),
-            unread @ (ProcessRead::Refused | ProcessRead::Ended | ProcessRead::Failed(_)) => {
-                Err(format!("{unread:?}"))
-            }
-        },
-    );
-    let ProcessRead::Running { created, .. } = process else {
+    let ProcessRead::Running { created, .. } = read_process(this_process()) else {
         report_error!("Verbatim's Core cannot read its own process");
         end_without_detach(CoreEnd::StartFailed.code());
     };
@@ -170,7 +160,7 @@ fn main() -> ExitCode {
         pid: this_process(),
         created,
     };
-    let own_integrity = level.map_or_else(
+    let own_integrity = own_integrity().map_or_else(
         || {
             verbatim_log::warning!(
                 Category::Processes,
@@ -229,10 +219,7 @@ fn main() -> ExitCode {
         LoadedModules::read(&mut Disk, &folder).inspect(LoadedModules::log)
     });
     let loader = Loader::new(folder.clone());
-    let saver = outside.attempt(OutsideCall::StartSaver, || {
-        Saver::start(RealDisk, folder, loaded, recorder)
-    });
-    let saver = match saver {
+    let saver = match Saver::start(RealDisk, folder, loaded, recorder) {
         Ok(saver) => saver,
         Err(error) => {
             report_error!("Verbatim's Core cannot start its settings' saver: {error}");
@@ -299,7 +286,12 @@ fn main() -> ExitCode {
     });
     // Silent speech goes to none of the machine's devices, so none of them is offered.
     let list_outputs: ListOutputs = match audio {
-        Audio::Device => Box::new(verbatim_audio_wasapi::list_outputs),
+        Audio::Device => Box::new(move || {
+            outside.attempt(
+                OutsideCall::ListOutputs,
+                verbatim_audio_wasapi::list_outputs,
+            )
+        }),
         Audio::Silent => Box::new(|| Ok(Vec::new())),
     };
     match menu_loop.run(GuiOutside { tell, list_outputs }) {
@@ -329,11 +321,8 @@ fn renderer(
 ) -> Renderer {
     let mut files = Recorded::new(Disk, recorder);
     let renderer = Renderer::read(&mut files, folder, settings);
-    let outside = Carrier::<carrier::Outside>::of(recorder);
     if let Some(language) = renderer.language()
-        && let Err(error) = outside.attempt(OutsideCall::LoadWords, || {
-            language.load_into(verbatim_i18n::loader())
-        })
+        && let Err(error) = language.load_into(verbatim_i18n::loader())
     {
         verbatim_log::warning!(
             Category::General,
