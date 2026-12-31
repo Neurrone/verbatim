@@ -2,11 +2,36 @@
 
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_DISABLED, DEVICE_STATE_NOTPRESENT, DEVICE_STATE_UNPLUGGED, eCapture,
+    eCommunications, eMultimedia,
 };
 
 use super::*;
 use verbatim_recording::ids::LogId;
 use verbatim_settings::WhiteNoiseVolume;
+
+/// Whether this machine has an output device; a test that needs one says that it did not
+/// run where there is none, as on GitHub.
+fn has_an_output() -> bool {
+    let recorder = verbatim_recording::recorder::unrecorded();
+    let has = !list_outputs(recorder).expect("a list").is_empty();
+    if !has {
+        verbatim_test_temp::not_run::not_run("it needs a sound device");
+    }
+    has
+}
+
+/// What Windows tells of its devices, for `device`.
+fn watcher(device: &WasapiDevice) -> IMMNotificationClient {
+    let notices = Arc::clone(&device.notices);
+    DeviceWatcher { notices }.into()
+}
+
+/// Whether the audio thread was woken since it was last asked.
+fn woken(events: &WasapiEvents) -> bool {
+    // SAFETY: waiting on an event this test owns.
+    let result = unsafe { WaitForSingleObject(events.wake.raw(), 0) };
+    result == windows::Win32::Foundation::WAIT_OBJECT_0
+}
 
 /// The device has white noise to play where the settings have a volume of it, and
 /// none by default.
@@ -60,20 +85,18 @@ fn what_a_device_opens_it_closes_by_a_recorded_call() {
 }
 
 /// Noise written to a stream that then does not start was given to the device, and is
-/// told as such. This machine may have no device to open.
+/// told as such. The noise here is silence, which nobody hears.
 #[test]
 fn noise_whose_start_fails_is_told_as_written() {
-    let events = WasapiEvents::new().expect("an event");
-    let recorder = verbatim_recording::recorder::unrecorded();
-    let player = PlayerConfig {
-        white_noise_volume: WhiteNoiseVolume::new(10),
-        ..PlayerConfig::default()
-    };
-    let mut device = WasapiDevice::new(&events, &player, recorder);
-    if device.open().is_err() {
+    if !has_an_output() {
         return;
     }
-    let noise = device.noise.as_mut().expect("the settings have some");
+    let events = WasapiEvents::new().expect("an event");
+    let recorder = verbatim_recording::recorder::unrecorded();
+    let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
+    device.noise = Some(Noise::new(vec![0; 480]));
+    device.open().expect("the output device");
+    let noise = device.noise.as_mut().expect("the one given");
     // Windows refuses to start a stream that is started.
     noise.start_unseen();
     let told = noise.play(true, recorder).expect("a stream");
@@ -81,27 +104,39 @@ fn noise_whose_start_fails_is_told_as_written() {
     assert_eq!(told.again, Duration::ZERO, "it failed: {told:?}");
 }
 
-/// The default device's change asks for one more open, until that begins, and
-/// ends the audio thread's wait. The open here is only counted, as `open`
+/// The default output device's change asks for one more open, until that begins, and
+/// ends the audio thread's wait. That of the microphone, and of the device for calls or
+/// for media, which nothing here plays on, does neither. The open here is only counted, as `open`
 /// counts it: whether this machine has a device does not matter.
 #[test]
 fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
     let events = WasapiEvents::new().expect("an event");
     let recorder = verbatim_recording::recorder::unrecorded();
     let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
-    assert!(!device.needs_reopen(LastTry::Opened));
-    device.notices.default_changed();
-    device.notices.default_changed();
+    let watcher = watcher(&device);
+    let changed = |flow, role| {
+        // SAFETY: a call on the test's own object, which reads no device.
+        unsafe { watcher.OnDefaultDeviceChanged(flow, role, PCWSTR::null()) }.expect("told");
+    };
+    for (flow, role) in [
+        (eCapture, eConsole),
+        (eRender, eCommunications),
+        (eRender, eMultimedia),
+    ] {
+        changed(flow, role);
+        assert!(!device.needs_reopen(LastTry::Opened), "{flow:?} {role:?}");
+        assert!(!woken(&events), "{flow:?} {role:?}");
+    }
+    changed(eRender, eConsole);
+    changed(eRender, eConsole);
     assert!(device.needs_reopen(LastTry::Opened));
-    // SAFETY: waiting on an event this test owns.
-    let woken = unsafe { WaitForSingleObject(events.wake.raw(), 0) };
-    assert_eq!(woken, windows::Win32::Foundation::WAIT_OBJECT_0);
+    assert!(woken(&events));
     let _ = device.open();
     assert!(
         !device.needs_reopen(LastTry::Opened),
         "answered, whether or not it opened"
     );
-    device.notices.default_changed();
+    changed(eRender, eConsole);
     assert!(device.needs_reopen(LastTry::Opened));
 }
 
@@ -122,28 +157,23 @@ fn only_the_chosen_devices_return_asks_for_one_open_and_wakes() {
     assert_eq!(device.choose(chosen), OutputDevice::Default);
     let _ = device.open();
     assert_eq!(device.opened_on(), OpenedOn::InPlaceOfChosen);
-    let watcher: IMMNotificationClient = DeviceWatcher {
-        notices: Arc::clone(&device.notices),
-    }
-    .into();
-    let woken = |id: &str, state| {
+    let watcher = watcher(&device);
+    let wakes = |id: &str, state| {
         // SAFETY: a call on the test's own object, whose text outlives it.
         unsafe { watcher.OnDeviceStateChanged(&HSTRING::from(id), state) }.expect("told");
-        // SAFETY: waiting on an event this test owns.
-        let result = unsafe { WaitForSingleObject(events.wake.raw(), 0) };
-        result == windows::Win32::Foundation::WAIT_OBJECT_0
+        woken(&events)
     };
-    for (id, state, wakes) in [
+    for (id, state, expected) in [
         (OTHER, DEVICE_STATE_ACTIVE, false),
         (OTHER, DEVICE_STATE_UNPLUGGED, false),
         (CHOSEN, DEVICE_STATE_UNPLUGGED, true),
         (CHOSEN, DEVICE_STATE_NOTPRESENT, true),
         (CHOSEN, DEVICE_STATE_DISABLED, true),
     ] {
-        assert_eq!(woken(id, state), wakes, "{id} {state:?}");
+        assert_eq!(wakes(id, state), expected, "{id} {state:?}");
         assert!(!device.needs_reopen(LastTry::Opened), "{id} {state:?}");
     }
-    assert!(woken(CHOSEN, DEVICE_STATE_ACTIVE));
+    assert!(wakes(CHOSEN, DEVICE_STATE_ACTIVE));
     assert!(device.needs_reopen(LastTry::Opened));
     let _ = device.open();
     assert!(
@@ -180,8 +210,10 @@ fn a_choice_by_one_device_has_the_other_reopen_once() {
 /// one this machine has had and has no more, is not one to play on. Nothing is
 /// played.
 #[test]
-#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
 fn only_an_output_device_that_is_there_is_found_by_its_id() {
+    if !has_an_output() {
+        return;
+    }
     let events = WasapiEvents::new().expect("an event");
     let recorder = verbatim_recording::recorder::unrecorded();
     let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
@@ -239,8 +271,10 @@ fn only_the_first_write_after_a_stop_begins_with_silence() {
 /// which Windows accepts, and the mixer is told of the queue it asked for.
 /// Windows gives no way to read the preference back.
 #[test]
-#[ignore = "needs a sound device (Claude, 2026-12-25): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
 fn opening_a_stream_opts_out_of_being_lowered_in_a_call() {
+    if !has_an_output() {
+        return;
+    }
     let events = WasapiEvents::new().expect("an event");
     let recorder = verbatim_recording::recorder::unrecorded();
     let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);

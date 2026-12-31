@@ -133,8 +133,8 @@ pub(super) struct ManualDevice {
     /// Every wait fails at once, as one on a handle that is no live event
     /// does.
     pub(super) fail_wait: Arc<AtomicBool>,
-    /// The frames the device's clock has counted, if it can be read.
-    pub(super) clock: Arc<Mutex<Option<u64>>>,
+    /// The device's clock, if it can be read ([`set_clock`](Self::set_clock)).
+    pub(super) clock: Arc<Mutex<Option<ClockReading>>>,
     /// How soon more white noise is due while it plays, where the settings have it.
     pub(super) noise_again: Option<Duration>,
     /// The device has no clock, as the silent device has none.
@@ -163,6 +163,11 @@ impl ManualDevice {
     pub(super) fn refuse_opens(&self, opens: usize) {
         let refused = std::iter::repeat_n("no render device", opens);
         self.open_failures.lock().unwrap().extend(refused);
+    }
+
+    /// The device's clock counted `frames` at `at`.
+    pub(super) fn set_clock(&self, frames: u64, at: Instant) {
+        *self.clock.lock().unwrap() = Some(ClockReading { frames, at });
     }
 
     /// The default device changes, and the mixer is woken, as Windows' callback
@@ -510,9 +515,7 @@ impl AudioDevice for ManualDevice {
     }
 
     fn clock_position(&mut self) -> Option<ClockReading> {
-        let frames = (*self.clock.lock().unwrap())?;
-        let at = Instant::now();
-        Some(ClockReading { frames, at })
+        *self.clock.lock().unwrap()
     }
 
     fn has_clock(&self) -> bool {

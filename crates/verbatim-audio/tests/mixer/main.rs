@@ -31,7 +31,7 @@ mod rig;
 mod sounds;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use verbatim_audio::AudioTap;
@@ -42,9 +42,8 @@ use rig::{
 };
 use sounds::{assert_frames, level, sound};
 
-/// Collects what the tap is given, and wakes whoever waits on the
-/// condition variable each time it is given more, while its flag is on.
-struct Collected(Arc<(Mutex<Vec<f32>>, Condvar)>, Arc<AtomicBool>);
+/// Collects what the tap is given while its flag is on.
+struct Collected(Arc<Mutex<Vec<f32>>>, Arc<AtomicBool>);
 
 impl AudioTap for Collected {
     fn on(&self) -> bool {
@@ -52,15 +51,15 @@ impl AudioTap for Collected {
     }
 
     fn played(&mut self, samples: &[f32]) {
-        let (frames, fed) = &*self.0;
-        frames.lock().unwrap().extend_from_slice(samples);
-        fed.notify_all();
+        self.0.lock().unwrap().extend_from_slice(samples);
     }
 }
 
+/// Of the ten frames written as five have played, a cut takes back the other five, and
+/// they do not come with what plays next.
 #[test]
 fn the_tap_gets_exactly_what_played_and_never_what_was_cut_off() {
-    let tapped = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
+    let tapped = Arc::default();
     let mut harness = harness_on(
         clockless(),
         Some(Box::new(Collected(
@@ -72,18 +71,13 @@ fn the_tap_gets_exactly_what_played_and_never_what_was_cut_off() {
     harness.play(5);
     assert_eq!(harness.next(), started(1));
     harness.control.lowest(part(2));
-
-    // Ten frames had been written to the device; only the five played are
-    // recorded.
-    let (frames, fed) = &*tapped;
-    let frames = frames.lock().unwrap();
-    let (frames, wait) = fed
-        .wait_timeout_while(frames, WAIT, |frames| frames.len() < 5)
-        .unwrap();
-    assert!(!wait.timed_out(), "the tap is given what played");
-    drop(frames);
     harness.device.settle();
-    assert_eq!(tapped.0.lock().unwrap().len(), 5);
+    assert_eq!(tapped.lock().unwrap().len(), 5);
+    harness.speak(2, 10, 2_000);
+    harness.play(10);
+    harness.device.settle();
+    let expected = [&[level(1_000); 5][..], &[level(2_000); 10]].concat();
+    assert_frames(&tapped.lock().unwrap(), &expected);
 }
 
 /// A tap turned on gets what is written to the device from then on, and all of it
@@ -91,7 +85,7 @@ fn the_tap_gets_exactly_what_played_and_never_what_was_cut_off() {
 /// it was off, which a cut may take back from the device before it plays.
 #[test]
 fn a_tap_turned_on_gets_what_is_written_from_then_on() {
-    let tapped = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
+    let tapped = Arc::default();
     let on = Arc::new(AtomicBool::new(false));
     let tap = Collected(Arc::clone(&tapped), Arc::clone(&on));
     let mut harness = harness_on(clockless(), Some(Box::new(tap)));
@@ -114,11 +108,11 @@ fn a_tap_turned_on_gets_what_is_written_from_then_on() {
         harness.play(5);
         harness.device.settle();
     }
-    let early = tapped.0.lock().unwrap().len();
+    let early = tapped.lock().unwrap().len();
     assert_eq!(early, 0, "what was written since has yet to play");
     harness.play(10);
     harness.device.settle();
-    assert_frames(&tapped.0.lock().unwrap(), &[level(2_000); 10]);
+    assert_frames(&tapped.lock().unwrap(), &[level(2_000); 10]);
 
     on.store(false, Ordering::SeqCst);
     speak(&mut harness, 2, &[3_000, 3_000], 30);
@@ -132,7 +126,7 @@ fn a_tap_turned_on_gets_what_is_written_from_then_on() {
     harness.play(10);
     harness.device.settle();
     let expected = [[level(2_000); 10], [level(4_000); 10]].concat();
-    assert_frames(&tapped.0.lock().unwrap(), &expected);
+    assert_frames(&tapped.lock().unwrap(), &expected);
 }
 
 /// Plays speech with a mark and a sound in it as an earcon is told of, then

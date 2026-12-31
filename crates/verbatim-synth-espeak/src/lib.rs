@@ -757,16 +757,7 @@ impl EspeakSynth {
         let markup = items.iter().any(is_tag);
         let pitch = self.pitch;
         let (text, mut flags) = if markup {
-            // The new pitch as a percentage of the configured one (0 to
-            // 100), as NVDA's driver gives it, so 50 raised by 30 is 160%.
-            // The divisor is at least 1, so the division cannot fail.
-            let percent = |offset: i32| {
-                pitch
-                    .saturating_add(offset)
-                    .clamp(0, 100)
-                    .saturating_mul(100)
-                    .div_euclid(pitch.max(1))
-            };
+            let percent = |offset| pitch_percent(pitch, offset);
             (
                 ssml(items, Controls::Keep, Characters::Spelled, percent),
                 ESPEAK_CHARS_UTF8 | ESPEAK_SSML,
@@ -890,11 +881,35 @@ fn is_space(character: char) -> bool {
     unsafe { ucd_isspace(u32::from(character)) != 0 }
 }
 
+/// The configured `pitch` (0 to 100) raised by `offset`, as a percentage of it, as
+/// NVDA's driver gives it, so 50 raised by 30 is 160%.
+fn pitch_percent(pitch: i32, offset: i32) -> i32 {
+    // The divisor is at least 1, so the division cannot fail.
+    pitch
+        .saturating_add(offset)
+        .clamp(0, 100)
+        .saturating_mul(100)
+        .div_euclid(pitch.max(1))
+}
+
 #[cfg(test)]
 mod tests {
     use verbatim_model::SpeechMark;
 
     use super::*;
+
+    #[test]
+    fn a_raised_pitch_is_a_percentage_of_the_configured_one() {
+        for (pitch, offset, percent) in [
+            (50, 30, 160),
+            (50, -30, 40),
+            (50, 0, 100),
+            (90, 5, 105),
+            (0, 30, 3_000),
+        ] {
+            assert_eq!(pitch_percent(pitch, offset), percent, "{pitch} {offset}");
+        }
+    }
 
     /// A mark within a sentence stays in its synthesis, as does one at a full
     /// stop that a lower-case letter, a break or nothing follows. One after a

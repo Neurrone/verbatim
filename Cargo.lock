@@ -1956,6 +1956,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-settings",
  "verbatim-test-log",
+ "verbatim-test-temp",
  "verbatim-windows-calls",
  "windows",
  "windows-core",

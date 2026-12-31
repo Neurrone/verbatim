@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_audio::{MIX, OutputGeneration, RING, RoomNumber, records_of};
+use verbatim_audio::{OutputGeneration, RING, RoomNumber, records_of};
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
@@ -153,17 +153,12 @@ impl State {
     }
 }
 
-/// How many records `chunk`'s `frames` frames are once converted to
-/// [`MIX`], one more than they fill, and how long they play. A converter
-/// holds some frames back until a later chunk or the part's end, so a chunk
-/// can bring a few records more than its own count. Over a part the count is
-/// never too low, and [`LARGEST_READ`] leaves room for the few.
+/// How many records `chunk`'s `frames` frames are once converted to the mixer's
+/// format ([`records_of`]), and how long they play. [`LARGEST_READ`] leaves room for
+/// the few that one chunk can bring beyond its count.
 fn measure(chunk: Chunk, frames: u32) -> (u32, Duration) {
+    let records = records_of(frames, chunk.sample_rate);
     let rate = NonZeroU64::from(chunk.sample_rate);
-    let converted = u64::from(frames)
-        .saturating_mul(u64::from(MIX.sample_rate.get()))
-        .div_ceil(rate.get());
-    let records = records_of(converted).saturating_add(1);
     let audio = u64::from(frames).saturating_mul(1_000_000) / rate;
     (
         u32::try_from(records).unwrap_or(u32::MAX),

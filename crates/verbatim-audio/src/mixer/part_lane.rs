@@ -16,7 +16,7 @@
 //! taken only after the stream closed, wants to play still, and is lost if the
 //! next open fails.
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -42,10 +42,17 @@ pub const RING: u32 = 1_024;
 const RECORD_FRAMES: NonZeroU64 =
     NonZeroU64::new(BLOCK as u64 / MIX.channels.get() as u64).unwrap();
 
-/// How many records `frames` frames of [`MIX`] fill.
+/// How many records `frames` frames at `rate` are once converted to [`MIX`], one more
+/// than they fill. A converter holds some frames back until a later push or the part's
+/// end, so a push can bring a few records more than its own count. Over a part the
+/// count is never too low.
 #[must_use]
-pub fn records_of(frames: u64) -> u64 {
-    frames.div_ceil(RECORD_FRAMES.get())
+pub fn records_of(frames: u32, rate: NonZeroU32) -> u64 {
+    u64::from(frames)
+        .saturating_mul(u64::from(MIX.sample_rate.get()))
+        .div_ceil(u64::from(rate.get()))
+        .div_ceil(RECORD_FRAMES.get())
+        .saturating_add(1)
 }
 
 /// The number each part of an utterance gets as it is handed on, never
@@ -414,12 +421,49 @@ mod tests {
             assert_eq!(controls.read().dropped, range);
         }
     }
-
-    /// A record holds 5 ms of the mixer's format, and a partial one counts.
+    /// The lane never pushes more records than are counted, by which the reducer keeps
+    /// from overfilling the ring. Of the mixer's own format, of which no frame is held
+    /// back, it pushes one fewer, and all that it was given.
     #[test]
-    fn a_second_is_two_hundred_records() {
-        let second = u64::from(MIX.sample_rate.get());
-        assert_eq!(records_of(second), 200);
-        assert_eq!((records_of(0), records_of(1)), (0, 1));
+    fn the_lane_pushes_no_more_records_than_are_counted() {
+        let resampled = [22_050, 16_000].map(|rate| PcmFormat::parse(rate, 1).unwrap());
+        for format in [MIX].into_iter().chain(resampled) {
+            let (records, mut ring) = RingBuffer::new(1_024);
+            let waker: Waker = Arc::new(|| {});
+            let mut lane = PartLane {
+                lane: Ring {
+                    shared: shared(waker.clone()),
+                    waker,
+                    records,
+                },
+                converter: None,
+                converted: Vec::new(),
+            };
+            let mut taken = || {
+                let blocks = std::iter::from_fn(|| ring.pop().ok());
+                blocks.fold((0, 0), |(records, samples), record| match record {
+                    Record::Frames { block, .. } => (records + 1, samples + block.samples().len()),
+                    _ => (records, samples),
+                })
+            };
+            let part = OutputGeneration(1);
+            let (mut counted, mut pushed) = (0, 0);
+            for frames in [0, 1, 239, 240, 241, 480, 48_000] {
+                let channels = u32::from(format.channels.get());
+                let samples = usize::try_from(frames * channels).unwrap();
+                lane.frames(part, format, &vec![1_000; samples]).unwrap();
+                let (records, taken) = taken();
+                let count = records_of(frames, format.sample_rate);
+                if format == MIX {
+                    assert_eq!((records + 1, taken), (count, samples), "{frames} frames");
+                }
+                counted += count;
+                pushed += records;
+                assert!(pushed <= counted, "{format:?}, {frames} frames: {pushed}");
+            }
+            lane.finish(part).unwrap();
+            pushed += taken().0;
+            assert!(pushed <= counted, "{format:?}: {pushed} of {counted}");
+        }
     }
 }

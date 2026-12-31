@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
+use crate::awake::no_wait_to_open;
 use crate::rig::{
     Harness, ManualDevice, SPOKEN, clockless, finished, harness, harness_on, harness_recorded,
     lost, marked, part, room, started,
@@ -42,19 +43,21 @@ fn goes_on_where_it_stopped(harness: &mut Harness, before: usize, opens: u32) {
 }
 
 /// Headphones unplugged as a line is read, Windows having named the speakers by the
-/// time the mixer finds the failure: it goes on in them from where it stopped. A
-/// default named later, while the mixer waits, is `mixer/recover.rs`'s, since here
+/// time the mixer finds the failure: it goes on in them at once, from where it stopped.
+/// A default named later, while the mixer waits, is `mixer/recover.rs`'s, since here
 /// the wait could end first.
 #[test]
 fn speech_goes_on_where_it_stopped_once_the_next_default_is_named() {
     let mut harness = four_of_twenty_played();
     let before = harness.device.written().len();
     let device = harness.device.clone();
+    let waits = device.waits();
     device.between_passes(|_| {
         device.fail.store(true, Ordering::SeqCst);
         device.in_use().default_changed();
     });
     device.wait_opened(2, "it is opened on the change");
+    no_wait_to_open(&device, waits);
     goes_on_where_it_stopped(&mut harness, before, 2);
 }
 

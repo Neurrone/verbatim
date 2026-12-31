@@ -2,7 +2,6 @@
 //! with nothing given to it. What ends or changes what plays is tried on a device
 //! in each of its states: running, awake, and stopped once the awake time is over.
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -209,7 +208,7 @@ fn an_awake_device_that_ran_dry_within_a_part_counts_an_underrun() {
 #[test]
 fn an_awake_devices_clock_does_not_count_its_silence() {
     let clock_at = |device: &ManualDevice, frames| {
-        *device.clock.lock().unwrap() = Some(frames);
+        device.set_clock(frames, Instant::now());
     };
     let clocked = |number| Played::Started {
         generation: part(number),
@@ -254,12 +253,12 @@ fn an_awake_devices_clock_does_not_count_its_silence() {
 }
 
 /// A pass that comes once the device has run dry finds the whole of what it was given
-/// played, and its clock standing at the end of it. The part's start is told no later
-/// than the clock passed it, the time of its last frame's end less what was given.
+/// played, and its clock standing at the end of it. The part's start is told at the time
+/// the clock passed it, that of its last frame's end less what was given.
 #[test]
 fn a_start_learned_after_a_gap_is_no_later_than_it_was_heard() {
     let device = ManualDevice::default();
-    *device.clock.lock().unwrap() = Some(0);
+    device.set_clock(0, Instant::now());
     let mut harness = harness_awake(device, LONG);
     harness.register(1);
     harness.audio(1, 10, 1_000);
@@ -268,8 +267,8 @@ fn a_start_learned_after_a_gap_is_no_later_than_it_was_heard() {
         .wait_written(10, "the part's first frames are written");
     harness.hold();
     harness.play(10);
-    *harness.device.clock.lock().unwrap() = Some(10);
     let late = Instant::now();
+    harness.device.set_clock(10, late);
     harness.device.release();
     harness.nothing_after(2);
     let told = harness.timed.lock().unwrap().clone();
@@ -282,13 +281,8 @@ fn a_start_learned_after_a_gap_is_no_later_than_it_was_heard() {
     else {
         panic!("a start, and when it was heard: {told:?}");
     };
-    assert_eq!(started, heard);
-    assert!(heard + Duration::from_millis(10) >= late);
-
-    harness.audio(1, 10, 1_000);
-    harness.device.wait_written(20, "the rest is written");
-    harness.device.settle();
-    assert_eq!(harness.mixer.underruns(), 1);
+    let passed = late.checked_sub(Duration::from_millis(10)).unwrap();
+    assert_eq!((started, heard), (passed, passed));
 }
 
 /// A cut takes back what a running device holds, which is then awake; one that is
@@ -379,14 +373,20 @@ pub(super) fn is_awake_on_another(harness: &mut Harness, opens: u32) {
 /// Part 2 is heard whole, and the audio thread has not waited for a time to open a
 /// stream for it.
 pub(super) fn is_heard_with_no_wait_to_open(harness: &mut Harness) {
-    let waits = usize::try_from(harness.device.waits()).unwrap();
+    let waits = harness.device.waits();
     harness.is_heard(2);
-    let state = harness.device.state.0.lock().unwrap();
+    no_wait_to_open(&harness.device, waits);
+}
+
+/// Since its wait `from`, the audio thread has not waited for a time to open a stream.
+pub(super) fn no_wait_to_open(device: &ManualDevice, from: u64) {
+    let state = device.state.0.lock().unwrap();
     let reopening = |(until, limit): &&(Until, Duration)| {
         *until == Until::Woken && !limit.is_zero() && *limit <= Duration::from_millis(200)
     };
     // One that sleeps again at once has waits as short as its time.
-    let waited = state.wait_limits[waits..].iter().filter(reopening);
+    let since = &state.wait_limits[usize::try_from(from).unwrap()..];
+    let waited = since.iter().filter(reopening);
     let waited: Vec<_> = waited.filter(|(_, limit)| *limit > SHORT).collect();
     assert_eq!(waited, Vec::<&(Until, Duration)>::new());
 }
@@ -664,10 +664,9 @@ fn the_noise_and_the_clock_are_recorded_to_the_last() {
         noise_again: Some(LONG),
         ..ManualDevice::default()
     };
-    let clock = Arc::clone(&device.clock);
     let mut harness = harness_of(device, None, Some(memory.recorder), LONG);
     for (number, frames) in [(1, 1), (2, 12)] {
-        *clock.lock().unwrap() = Some(frames);
+        harness.device.set_clock(frames, Instant::now());
         // Given whole: a part played out before its end is given is an underrun, which has a
         // line of its own.
         harness.hold();

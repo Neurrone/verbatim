@@ -950,7 +950,8 @@ mod tests {
         }
         let (closed, told) = mpsc::channel();
         recorder.stop(Box::new(move |why| closed.send(why).unwrap()));
-        assert_eq!(told.recv(), Err(mpsc::RecvError));
+        let told = told.recv_timeout(WAIT);
+        assert_eq!(told, Err(mpsc::RecvTimeoutError::Disconnected));
         assert_eq!(stopped(&recorder), Ok(()));
     }
 
@@ -982,6 +983,7 @@ mod tests {
         assert!(samples(&path).starts_with(&[HALF; 5]));
         let (closed, told) = mpsc::channel();
         recorder.stop(Box::new(move |why| closed.send(why).unwrap()));
-        assert_eq!(told.recv(), Err(mpsc::RecvError));
+        let told = told.recv_timeout(WAIT);
+        assert_eq!(told, Err(mpsc::RecvTimeoutError::Disconnected));
     }
 }

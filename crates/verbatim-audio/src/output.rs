@@ -287,14 +287,24 @@ mod tests {
         }
     }
 
-    /// A notice that comes as the chosen device is looked for asks for another.
+    /// A notice that comes as the chosen device is looked for is not missed: a return
+    /// and a new default ask for another stream, and a loss has the one opened fail.
     #[test]
-    fn a_return_while_it_is_looked_for_is_not_missed() {
-        let notices = chosen();
-        let (last, _) = notices.choose(|id| {
-            notices.available(id);
-            None::<()>
-        });
-        assert!(opened_asks(&notices, last));
+    fn a_notice_while_it_is_looked_for_is_not_missed() {
+        let during = |notice: fn(&OutputNotices), found: Option<()>| {
+            let notices = chosen();
+            let (last, _) = notices.choose(|_| {
+                notice(&notices);
+                found
+            });
+            (notices, last)
+        };
+        let returned: fn(&OutputNotices) = |notices| assert!(notices.available(ID));
+        for notice in [returned, OutputNotices::default_changed] {
+            let (notices, last) = during(notice, None);
+            assert!(opened_asks(&notices, last));
+        }
+        let (notices, last) = during(|notices| assert!(notices.unavailable(ID)), Some(()));
+        assert!(notices.lost(last));
     }
 }

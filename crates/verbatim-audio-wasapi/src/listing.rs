@@ -133,6 +133,10 @@ mod tests {
         let typed = written.iter().filter(|(kind, _)| *kind == "typed");
         let typed: Vec<_> = typed.map(|(_, line)| line.as_str()).collect();
         assert_eq!(typed, [r#"["outside device list"]"#]);
+        if listed.is_empty() {
+            verbatim_test_temp::not_run::not_run("it needs a sound device");
+            return;
+        }
         // SAFETY: this thread has left COM, and is a test's own.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
             .ok()
