@@ -29,7 +29,7 @@ mod front;
 use front::Front;
 
 /// What Core says as a recording with a video starts.
-const WITH_VIDEO: &str = "Recording with screen and audio capture enabled";
+const WITH_VIDEO: &str = "recording-video-enabled";
 
 /// Why no video can be made of a desktop that is not shown, as
 /// `verbatim-win32`'s `duplicate` words it.
@@ -262,7 +262,7 @@ fn a_video_has_the_sound_of_its_recording() {
     let said = frames(&names);
 
     let first = asker.runs_video(&mut guardian, "first", |_| {});
-    says(&said, WITH_VIDEO);
+    says(&said, &message(WITH_VIDEO));
     asker.works(20);
     let short = asker.stops();
     assert_eq!(of_video(&short), Vec::<&str>::new(), "{short:?}");
@@ -311,7 +311,7 @@ fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
     let (mut asker, first) = Asker::of(&mut guardian, &names, 1);
     let said = frames(&names);
     let folder = asker.runs_video(&mut guardian, "recording", |_| {});
-    says(&said, WITH_VIDEO);
+    says(&said, &message(WITH_VIDEO));
     kill(first);
     let (mut asker, second) = Asker::of(&mut guardian, &names, 2);
     // Its start sound begins no later than any speech of its own, so it has been
@@ -356,8 +356,7 @@ fn a_video_that_cannot_start_leaves_the_recording() {
     asker.works(5);
     let (folder, video) = asker.starts_video(&mut guardian, "recording", |_| {});
     assert_eq!(video, VideoOf::Failed);
-    let words = "Screen and audio capture failed; recording without video";
-    assert_eq!(heard(&said), words);
+    assert_eq!(heard(&said), message("recording-video-failed"));
     asker.works(20);
     let short = asker.stops();
     assert_eq!(of_video(&short), ["video.mp4"], "{short:?}");

@@ -26,7 +26,9 @@ use super::dumps::ask;
 use super::low::launched_after;
 use super::removed::each_line_is_missed;
 use super::traces::dumps_all;
-use super::{BOUND, Guardian, InjectedFault, Names, bound, connected, inject, pid_of, quit};
+use super::{
+    BOUND, Guardian, InjectedFault, Names, bound, connected, inject, message, pid_of, quit,
+};
 
 /// The executable of a listener.
 pub const LISTENER: &str = "verbatim-listener.exe";
@@ -406,9 +408,11 @@ fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
     });
     let queued: Vec<String> = said.collect();
     let absent = "absent could not be started. Using eSpeak NG.";
-    let first: Vec<&str> = queued.iter().take(2).map(String::as_str).collect();
-    assert_eq!(first, ["Verbatim started", "Recording enabled"]);
-    assert_eq!(queued.last().map(String::as_str), Some("Exiting Verbatim"));
+    assert_eq!(
+        queued[..2],
+        ["earcon-start", "recording-enabled"].map(message)
+    );
+    assert_eq!(queued.last(), Some(&message("earcon-exit")));
     assert_eq!(queued.iter().filter(|text| *text == absent).count(), 1);
     replays(&names, whole, &[1]);
 }

@@ -21,9 +21,9 @@ use verbatim_scenario_replay::checks::{Base, Side, breaks};
 use verbatim_scenario_replay::whole::{Checks, check_dump};
 use verbatim_scenario_replay::{Options, dump as replay_dump, replay_with};
 
-use super::dumps::{Loaded, RING, ask, dump, load, mixed, spoil, until_whole};
+use super::dumps::{Loaded, RING, ask, assert_exact, dump, load, mixed, spoil, until_whole};
 use super::removed::each_form_is_missed;
-use super::{Guardian, Names, bound, connected, subscribe};
+use super::{Names, bound, ready, subscribe};
 
 /// How many times Core is asked whether it is idle before the first dump,
 /// which wraps its ring.
@@ -69,10 +69,7 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     on_own_desktop!();
     let mut names = Names::new("checkpoints");
     names.ring = RING;
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = connected(&names.control);
+    let (guardian, mut client) = ready(&names);
     // Root parts fall due half a window apart and are written at a later
     // quiet turn, so how many a window holds depends on where the dump
     // falls.
@@ -98,8 +95,7 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
         },
     )
     .expect("the dump replays");
-    assert_eq!(replayed.judge.misses, Vec::<String>::new());
-    assert_eq!(replayed.judge.departures, Vec::<String>::new());
+    assert_exact(&replayed.judge, "the dump");
     // The checks start from the oldest root part the window holds, and
     // replay from each later one.
     let from_base = Base::of(&part, base).expect("the dump replays from the oldest root part");
@@ -133,11 +129,8 @@ fn the_rules_a_checkpoint_holds_judge_what_comes_after_it() {
     on_own_desktop!();
     let mut names = Names::new("restored-rules");
     names.ring = RING;
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
+    let (mut guardian, mut client) = ready(&names);
     guardian.gui_up(1);
-    let mut client = connected(&names.control);
     ask(&mut client, ASKS, Instant::now() + bound());
     let said = subscribe(&names, |line| line.contains(SAID_BY_RULES));
     client
@@ -151,8 +144,7 @@ fn the_rules_a_checkpoint_holds_judge_what_comes_after_it() {
     assert!(start.is_some(), "a root part of Core's to start at");
     let from_start = Base::of(&loaded.part, start).expect("the dump replays");
     let replayed = from_start.replayed();
-    assert_eq!(replayed.judge.misses, Vec::<String>::new());
-    assert_eq!(replayed.judge.departures, Vec::<String>::new());
+    assert_exact(&replayed.judge, "the dump");
     let spoken = format!("{:?}", replayed.spoken);
     assert!(spoken.contains(SAID_BY_RULES), "{spoken}");
 }
@@ -177,10 +169,7 @@ const DUES: usize = 3;
 fn the_steps_of_cores_timer_replay() {
     on_own_desktop!();
     let names = Names::new("silences");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = connected(&names.control);
+    let (guardian, mut client) = ready(&names);
     let answer = client.request(Request::AwaitIdle {
         after_input: Some(NEVER),
         timeout_us: u64::try_from(SILENCE.as_micros()).expect("the silence"),
@@ -207,8 +196,7 @@ fn the_steps_of_cores_timer_replay() {
     assert_eq!(loaded.core_from, None, "the ring holds Core's start");
     each_form_is_missed(&loaded.part, None);
     let replayed = replay_with(loaded.part, Options::default()).expect("the dump replays");
-    assert_eq!(replayed.judge.misses, Vec::<String>::new());
-    assert_eq!(replayed.judge.departures, Vec::<String>::new());
+    assert_exact(&replayed.judge, "the dump");
 }
 
 /// The messages `loaded`'s logs hold sent and those they hold read, in a dump
@@ -236,10 +224,7 @@ fn messages(loaded: &Loaded) -> (BTreeSet<PipePlace>, BTreeSet<PipePlace>) {
 fn a_dump_with_messages_across_its_copies_replays() {
     on_own_desktop!();
     let names = Names::new("crossed-dumps");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = connected(&names.control);
+    let (guardian, mut client) = ready(&names);
     let until = Instant::now() + bound();
     ask(&mut client, 1, until);
     let first = dump(&mut client);
@@ -268,8 +253,7 @@ fn a_dump_with_messages_across_its_copies_replays() {
         let judge = replay_with(loaded.part, Options::default())
             .expect("the dump replays")
             .judge;
-        assert_eq!(judge.misses, Vec::<String>::new(), "{name}");
-        assert_eq!(judge.departures, Vec::<String>::new(), "{name}");
+        assert_exact(&judge, name);
         eprintln!(
             "{name}: {crossed} messages across the copies, noted {:#?}",
             judge
@@ -289,10 +273,7 @@ fn a_dump_with_messages_across_its_copies_replays() {
 fn a_dump_with_two_readers_sections_unusable_replays_the_rest() {
     on_own_desktop!();
     let names = Names::new("unusable-readers");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = connected(&names.control);
+    let (guardian, mut client) = ready(&names);
     // Until Core has taken a message of two readers; the next dump's ring,
     // which has not wrapped, holds all that one's did.
     let found = until_whole(&mut client, (1, 1), |loaded| {

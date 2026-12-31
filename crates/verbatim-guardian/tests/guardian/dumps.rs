@@ -12,7 +12,20 @@ use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::load::Folder;
 use verbatim_scenario_replay::dump::{self, Dump, WhyNotRun};
+use verbatim_scenario_replay::judge::Judge;
 use verbatim_scenario_replay::parts::{Part, split};
+
+/// Holds that the replay `judge` judged, of `what`, missed nothing and made nothing
+/// otherwise than recorded.
+#[track_caller]
+pub fn assert_exact(judge: &Judge, what: &str) {
+    assert_eq!(judge.misses, Vec::<String>::new(), "{what}'s misses");
+    assert_eq!(
+        judge.departures,
+        Vec::<String>::new(),
+        "{what}'s departures"
+    );
+}
 
 /// The section's size, 512 KiB of it the panic slots', which leaves a ring
 /// of 256 KiB. A checkpoint falls due each half of the ring, so the smaller

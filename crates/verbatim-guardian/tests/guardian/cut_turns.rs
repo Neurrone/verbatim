@@ -23,7 +23,7 @@ use verbatim_windows_calls::api::{Asked, Call, ProcessCall, Registration};
 use super::at_once::each;
 use super::copies::copy_folder;
 use super::desktop::replaying;
-use super::dumps::{Loaded, ask, cut, dump, load};
+use super::dumps::{Loaded, ask, assert_exact, cut, dump, load};
 use super::low::launched_after;
 use super::recorded::loaded;
 use super::{Guardian, Names, quit};
@@ -394,8 +394,7 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
         let whole = replayed(whole, Options::default());
         // The ended listener is a child closed before the dump, which holds no
         // section of its.
-        assert_eq!(whole.judge.misses, Vec::<String>::new());
-        assert_eq!(whole.judge.departures, Vec::<String>::new());
+        assert_exact(&whole.judge, "the dump");
         let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
         let cuts = cuts(&processes, &answered);
         let unstepped =

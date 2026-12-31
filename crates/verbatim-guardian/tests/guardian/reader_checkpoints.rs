@@ -28,9 +28,9 @@ use verbatim_scenario_replay::checks::{Base, Side, breaks, items_read_back, read
 use verbatim_scenario_replay::parts;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
-use super::dumps::{Loaded, READERS_RINGS, until_whole};
+use super::dumps::{Loaded, READERS_RINGS, assert_exact, until_whole};
 use super::removed::each_form_is_missed;
-use super::{Guardian, Names, connected};
+use super::{Names, ready};
 
 /// How many times Core is asked whether it is idle before the first dump: few,
 /// since the listener's ring must hold its start still once it has a checkpoint
@@ -206,8 +206,7 @@ fn replays(part: &parts::Part, core_from: Option<NonZeroU64>) -> usize {
         ..Options::default()
     };
     let replayed = replay_with(part.clone(), options).expect("the dump replays");
-    assert_eq!(replayed.judge.misses, Vec::<String>::new());
-    assert_eq!(replayed.judge.departures, Vec::<String>::new());
+    assert_exact(&replayed.judge, "the dump");
     replayed.readers_from_recorded
 }
 
@@ -308,10 +307,7 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     on_own_desktop!();
     let mut names = Names::new("reader-checkpoints");
     names.ring = READERS_RINGS;
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = connected(&names.control);
+    let (guardian, mut client) = ready(&names);
     let kept = RefCell::new(Kept::default());
     let lacks = |loaded: &Loaded| kept.borrow_mut().takes(loaded);
     let last = until_whole(&mut client, (ASKS, ROUND), lacks);

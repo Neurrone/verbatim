@@ -22,7 +22,7 @@ use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
 use windows::Win32::System::Threading::THREAD_PRIORITY_HIGHEST;
 
-use super::{Guardian, Names, connected, quit};
+use super::{Guardian, Names, connected, pid_of, quit, ready};
 
 impl Names {
     /// The minidumps written so far.
@@ -344,13 +344,9 @@ fn assert_holds_all(names: &Names, folder: &Path, pid: u32) {
 fn two_dumps_asked_at_once_each_hold_core_and_its_readers() {
     on_own_desktop!();
     let names = Names::new("dump-two");
-    let mut guardian = Guardian::start(&names, &[], None);
-    let pid = guardian.core_started();
-    // Readiness: the listener and the spare outposts run, so that each
-    // reader's ring has begun; a launch alone left the listener's section
-    // unbegun at the copy.
-    guardian.expect_once("Core is ready");
-    let mut clients = [(); 2].map(|()| connected(&names.control));
+    let (mut guardian, client) = ready(&names);
+    let pid = pid_of(&guardian.expect_once("Core started"));
+    let mut clients = [client, connected(&names.control)];
     for client in &mut clients {
         client
             .send(Request::DumpRecorder)

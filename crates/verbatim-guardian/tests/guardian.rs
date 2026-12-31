@@ -31,6 +31,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
+use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, InjectedFault, Request};
 use verbatim_log::VERBATIM_LOG;
 use verbatim_process::ExitRead;
@@ -518,6 +519,16 @@ impl Drop for Guardian {
 /// The end of the session, which no test's window is told.
 fn never_ends() -> ! {
     panic!("a test's window was told the session ends")
+}
+
+/// A Verbatim of `names` that is ready, and a connection to it: its listener and its
+/// spare outposts run, so that each reader's ring has begun, where one only launched may
+/// have an empty one.
+fn ready(names: &Names) -> (Guardian, Client) {
+    let mut guardian = Guardian::start(names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    (guardian, connected(&names.control))
 }
 
 /// The message `id` in Verbatim's embedded English.

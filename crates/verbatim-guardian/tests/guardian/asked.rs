@@ -20,7 +20,7 @@ use super::low::launched_after;
 use super::mid_run::{COPIED_RING, passes};
 use super::recorded::{LISTENER, copied, cuts, loaded, readers_copied, waits};
 use super::removed::each_form_is_missed_after_its_start;
-use super::{Guardian, Names, bound, connected, pid_of, quit, subscribe, within};
+use super::{Guardian, Names, bound, connected, message, pid_of, quit, subscribe, within};
 
 /// Recordings asked for with a video.
 #[path = "asked_video.rs"]
@@ -242,14 +242,14 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     let refused = asker.refused(Asker::start_of(&denied));
     assert!(refused.contains("could not be made"), "{refused}");
     assert!(!denied.exists());
-    assert_eq!(heard(&said), "Recording failed to start");
-    assert_eq!(heard(&said), "Recording failed to start");
+    assert_eq!(heard(&said), message("recording-failed"));
+    assert_eq!(heard(&said), message("recording-failed"));
 
     // Whole, with a listener's end and the next one's whole life in it.
     let first = asker.starts("first");
     let second = asker.folder("second");
     assert_eq!(asker.refused(Asker::start_of(&second)), RECORDING_ALREADY);
-    assert_eq!(heard(&said), "Recording enabled");
+    assert_eq!(heard(&said), message("recording-enabled"));
     asker.works(5);
     copied(&first, &format!("listener-{listener}-1"));
     kill(listener);
@@ -257,8 +257,8 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     asker.works(20);
     readers_copied(&first, core_pid);
     let short = asker.stops();
-    assert_eq!(heard(&said), "Saving recording");
-    assert_eq!(heard(&said), "Recording saved");
+    assert_eq!(heard(&said), message("recording-saving"));
+    assert_eq!(heard(&said), message("recording-saved"));
     let whole = loaded(&first);
     assert!(!startless(of(&whole, &core)));
     assert_eq!(of(&whole, &core).ending, RAN_ON);
@@ -304,8 +304,8 @@ fn a_quit_saves_a_recording_first() {
     asker.works(20);
     readers_copied(&folder, core);
     quit(&names);
-    for words in ["Recording enabled", "Saving recording", "Recording saved"] {
-        assert_eq!(heard(&said), words);
+    for words in ["recording-enabled", "recording-saving", "recording-saved"] {
+        assert_eq!(heard(&said), message(words));
     }
     let saved = folder.join(DATABASE).exists();
     assert!(saved, "it was said before it was so");
@@ -335,11 +335,11 @@ fn a_stop_says_what_is_not_whole() {
     let listener = launched_after(&mut guardian, LISTENER, 0);
     let said = recordings_said(&names);
     let says = |came| {
-        for words in ["Recording enabled", "Saving recording", came] {
-            assert_eq!(heard(&said), words);
+        for words in ["recording-enabled", "recording-saving", came] {
+            assert_eq!(heard(&said), message(words));
         }
     };
-    let partly = "Recording saved, but part of it is missing";
+    let partly = "recording-partly-saved";
 
     // One reader ends before it reads that there is a recording.
     // Once it serves: one that starts may be about to have a thread not held.
@@ -376,7 +376,7 @@ fn a_stop_says_what_is_not_whole() {
     std::fs::write(file, [7; 64]).expect("the file");
     let unsealed = asker.refused(Request::StopRecording);
     assert!(unsealed.contains("is not its file's mark"), "{unsealed}");
-    says("Recording could not be saved");
+    says("recording-not-saved");
     guardian.end(&names);
 }
 
@@ -446,12 +446,11 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
     let mut ends_early =
         |asker: &mut Asker, name: &str, end: &mut dyn FnMut(&mut Asker) -> String| {
             let folder = asker.starts(name);
-            assert_eq!(heard(&said), "Recording enabled");
-            assert_eq!(end(asker), "Recording stopped");
+            assert_eq!(heard(&said), message("recording-enabled"));
+            assert_eq!(end(asker), message("recording-stopped"));
             let sealed = guardian.expect("a recording that no client stopped");
             assert!(sealed.contains("is sealed"), "{sealed}");
-            let partly = "Recording saved, but part of it is missing";
-            assert_eq!(heard(&said), partly);
+            assert_eq!(heard(&said), message("recording-partly-saved"));
             assert!(sealed.contains(&format!("core-{core}-1")), "{sealed}");
             of(&loaded(&folder), &format!("core-{core}-1"));
             assert_eq!(asker.refused(Request::StopRecording), NOT_RECORDING);
@@ -478,11 +477,11 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
         heard(&said)
     });
     let last = asker.starts("last");
-    assert_eq!(heard(&said), "Recording enabled");
+    assert_eq!(heard(&said), message("recording-enabled"));
     readers_copied(&last, core);
     let faults = asker.stops();
-    assert_eq!(heard(&said), "Saving recording");
-    assert_eq!(heard(&said), "Recording saved", "{faults:?}");
+    assert_eq!(heard(&said), message("recording-saving"));
+    assert_eq!(heard(&said), message("recording-saved"), "{faults:?}");
     guardian.end(&names);
 }
 
@@ -539,8 +538,8 @@ fn a_second_exit_quits_while_the_recording_is_saved() {
     asker.works(5);
     let held = Held::hold(sealing.pid().expect("its id"));
     quit(&names);
-    assert_eq!(heard(&said), "Recording enabled");
-    assert_eq!(heard(&said), "Saving recording");
+    assert_eq!(heard(&said), message("recording-enabled"));
+    assert_eq!(heard(&said), message("recording-saving"));
     asker.works(1);
     let refused = asker.refused(Asker::start_of(&asker.folder("other")));
     assert_eq!(refused, "Verbatim is already stopping a recording");
