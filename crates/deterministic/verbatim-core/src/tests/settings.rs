@@ -645,7 +645,7 @@ pub(super) fn caret() -> StepOutcome {
 }
 
 #[test]
-fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
+fn a_caret_command_during_say_all_says_no_line_when_the_profile_lets_it_skim() {
     for (skim, said) in [
         (SkimReading::On, None),
         (SkimReading::Off, Some("say beta")),
