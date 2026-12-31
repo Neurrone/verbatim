@@ -466,13 +466,18 @@ mod tests {
         let same =
             |made: &str, recorded: &str| same_but_for_added(made, recorded, |of| Some(by_file(of)));
         for (in_use, other) in [(ids::ESPEAK, ids::ONECORE), (ids::ONECORE, ids::ESPEAK)] {
-            let told = told(in_use);
+            let mut told = told(in_use);
+            let others = own(other);
+            let entries = told.pointer_mut(values).and_then(Value::as_array_mut);
+            entries
+                .expect("values")
+                .retain(|entry| entry[0] != others[0]);
             let named = own(in_use)[0]["name"].as_str().expect("a name").to_owned();
             let without = with(&told, (values, &named), |_| None);
             assert!(same(&told.to_string(), &without), "{named} added");
             let mut more = told.clone();
             let entries = more.pointer_mut(values).and_then(Value::as_array_mut);
-            entries.expect("values").push(own(other));
+            entries.expect("values").push(others);
             assert!(
                 !same(&more.to_string(), &told.to_string()),
                 "{in_use}: {other}'s"

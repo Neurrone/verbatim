@@ -111,15 +111,8 @@ fn shown(settings: &Settings, in_use: &SynthId, synthesizer: Option<RunningSynth
 pub fn told_by(file: &SettingsFile, in_use: Option<SynthId>) -> (Shown, SynthRequest) {
     let settings = Settings::new(file.clone());
     let in_use = in_use.unwrap_or_else(|| settings.first_synthesizer());
-    let mut told = shown(&settings, &in_use, None);
-    for synthesizer in ids::ALL {
-        for (setting, value) in file.shown(synthesizer) {
-            if told.values.iter().all(|(at, _)| *at != setting) {
-                told.values.push((setting, value));
-            }
-        }
-    }
-    (told, settings.speech_wanted(&[&in_use], &[]))
+    let shown = shown(&settings, &in_use, None);
+    (shown, settings.speech_wanted(&[&in_use], &[]))
 }
 
 /// A synthesizer in the list of them, by the name it is told of by elsewhere too.
