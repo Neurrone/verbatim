@@ -171,4 +171,38 @@ mod tests {
         let tone = described(&sound(json!({"tone": {"frequency_hz": 440}})));
         assert!(tone.contains(r#"{"tone":{"frequency_hz":440}}"#), "{tone}");
     }
+
+    /// Two utterances of the same words that differ in nothing heard, as in their trace
+    /// ids, still differ, and each is shown whole, so that what differs is seen.
+    #[test]
+    fn an_utterance_that_differs_in_nothing_heard_is_shown_whole() {
+        let say = |trace: &str| {
+            let sequence = json!({"items": [{"Text": "a"}], "trace_id": trace});
+            Spoken::Say(1, json!({"Say": {"sequence": sequence}}))
+        };
+        let of = |spoken, recorded| {
+            verdict(&Replayed {
+                spoken: vec![spoken],
+                spoken_at: vec![1],
+                recorded: vec![recorded],
+                judge: crate::judge::Judge::default(),
+                answered: Vec::new(),
+                start_ended: true,
+                restored: 0,
+                speech_restored: 0,
+                readers_restored: 0,
+                readers_from_recorded: 0,
+            })
+        };
+        assert_eq!(of(say("core-1:1"), say("core-1:1")), Verdict::Same);
+        let Verdict::Differs(shown) = of(say("core-1:1"), say("core-1:2")) else {
+            panic!("they differ");
+        };
+        let sides = [("recorded", "core-1:2"), ("replayed", "core-1:1")];
+        for (line, (side, trace)) in shown.lines().skip(1).zip(sides) {
+            let words = format!(r#"  {side} the utterance "a""#);
+            assert!(line.starts_with(&words) && line.contains(trace), "{shown}");
+        }
+        assert_eq!(shown.lines().count(), 3, "{shown}");
+    }
 }

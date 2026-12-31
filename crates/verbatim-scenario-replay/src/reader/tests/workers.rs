@@ -1,5 +1,5 @@
 //! A reader's workers in the replay: the one that could not start, and
-//! what the root says of one its shell does not hold.
+//! what the root says of one it had not started.
 
 use super::*;
 use verbatim_windows_calls::api::route::Route;
@@ -8,7 +8,6 @@ use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
 use verbatim_reader_rules::bench::Uncaught;
 use verbatim_reader_rules::job::{Taken, ToWorker};
 use verbatim_reader_rules::run::Run;
-use verbatim_reader_rules::shell::Ending;
 use verbatim_reader_rules::worker::Outcome;
 
 /// A worker the reader could not start tells the root so before its first
@@ -69,29 +68,6 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
         let judge = judge.borrow();
         assert_eq!(judge.misses.len(), listed, "{:?}", judge.misses);
         assert!(judge.departures.is_empty(), "{:?}", judge.departures);
-    }
-}
-
-/// A job, the end or the abandonment of a worker the shell does not hold is
-/// a defect that ends the reader, in the replay as live.
-#[test]
-fn a_worker_the_shell_does_not_hold_ends_the_reader_at_a_defect() {
-    let Logged { world, .. } = world_of(|memory| memory.recorder.input());
-    let Some(job @ Effect::Job(..)) = super::starts::plain_read(2).pop() else {
-        panic!("the plain worker is given the read");
-    };
-    for effect in [
-        job,
-        Effect::End(WorkerId::mint(9), Outcome::Done),
-        Effect::Abandon(WorkerId::mint(9)),
-    ] {
-        let mut bench = bench(&world);
-        let start = bench.before();
-        let made = shell::make(&mut bench, vec![effect], &start, &mut Left::default());
-        assert!(
-            matches!(made, Err(Stopped::Ends(Ending::Defect(_)))),
-            "{made:?}"
-        );
     }
 }
 

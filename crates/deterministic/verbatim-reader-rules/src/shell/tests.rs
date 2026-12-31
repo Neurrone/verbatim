@@ -17,11 +17,13 @@ use super::{
     Ending, Item, Left, Link, Reading, Root, SentPlaces, ShellInput, Stepped, Stop, Stopped,
     Undecoded, Unsent, Woke, exit_code, message_time, timed, turn,
 };
-use crate::crew::WorkerId;
+use crate::arena::Names;
+use crate::crew::{Posted, WorkerId};
 use crate::job::ToWorker;
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::{ListenerAnswer, ListenerAsks};
+use crate::worker::{Job, Outcome};
 
 /// The elements of these tests, which hold nothing.
 type E = ();
@@ -457,33 +459,48 @@ fn a_worker_that_could_not_start_ends_the_reader_as_start_failed() {
     assert_eq!(exit_code(&ending), ReaderEnd::StartFailed);
 }
 
-/// The effects of a step are made in order through the link; at a defect
-/// the reader ends, the effects after it kept unmade.
+/// The effects of a step are made in order through the link; at a defect, as a job for a
+/// worker the shell does not hold is, its end or its abandonment, the reader ends, the
+/// effects after it kept unmade.
 #[test]
 fn effects_are_made_in_order_until_a_defect() {
-    let mut root = Writing {
-        effects: vec![vec![
-            Effect::Log(None, "first"),
-            Effect::Abandon(WorkerId::mint(1)),
-            Effect::Defect(None, "after"),
-        ]],
-        ..Writing::default()
-    };
-    let mut link = Scripted::default();
-    let mut left = Left::default();
-    let ending = woken(&mut root, &mut link, posted(vec![registered()]), &mut left)
-        .map_err(ended)
-        .expect_err("its end");
-    assert!(
-        matches!(
-            ending,
-            Ending::Defect("the abandonment of a worker the shell has no channel for")
+    let worker = WorkerId::mint(1);
+    let release = Job::Release(Vec::new(), Vec::new());
+    for (effect, defect) in [
+        (
+            Effect::Job(Posted::at(worker), release, Names::new()),
+            "a job for a worker the shell has no channel for",
         ),
-        "{ending:?}"
-    );
-    assert_eq!(link.made, ["logged"]);
-    assert_eq!(left.effects.len(), 1);
-    assert_eq!(exit_code(&ending), ReaderEnd::Defect);
+        (
+            Effect::End(worker, Outcome::Done),
+            "the end of a worker the shell has no channel for",
+        ),
+        (
+            Effect::Abandon(worker),
+            "the abandonment of a worker the shell has no channel for",
+        ),
+    ] {
+        let mut root = Writing {
+            effects: vec![vec![
+                Effect::Log(None, "first"),
+                effect,
+                Effect::Defect(None, "after"),
+            ]],
+            ..Writing::default()
+        };
+        let mut link = Scripted::default();
+        let mut left = Left::default();
+        let ending = woken(&mut root, &mut link, posted(vec![registered()]), &mut left)
+            .map_err(ended)
+            .expect_err("its end");
+        assert!(
+            matches!(ending, Ending::Defect(why) if why == defect),
+            "{ending:?}"
+        );
+        assert_eq!(link.made, ["logged"]);
+        assert_eq!(left.effects.len(), 1);
+        assert_eq!(exit_code(&ending), ReaderEnd::Defect);
+    }
 }
 
 /// The shell counts each message's place on the pipe to Core as it sends it,

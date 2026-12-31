@@ -70,6 +70,13 @@ fn closed(core: &mut Core) {
     let _ = core.shell.children.close(GENERATION, |_| Some(()));
 }
 
+/// Has `core`'s reducer take its first step, as an earlier turn did.
+fn begun(core: &mut Core) {
+    if let State::Running(reducer) = &mut core.state {
+        drop(reducer.step(Input::Time, Time(0)));
+    }
+}
+
 /// [`running`], its thread going on to another turn only where it `went_on`.
 pub(super) fn running_to(
     went_on: bool,
@@ -356,8 +363,9 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
                 acts.send_keys(sent).unwrap();
             }
         });
+        begun(&mut core);
         if let State::Running(reducer) = &mut core.state {
-            for input in std::iter::once(Input::Time).chain(keys().0) {
+            for input in keys().0 {
                 drop(reducer.step(input, Time(0)));
             }
         }
@@ -407,16 +415,11 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
             if item == "Exited" {
                 windows.exit_code(Pid::of::<1>()).unwrap();
             }
-            // What the reducer's first step has the shell play and read.
-            starts(recorder);
-            let own = ReducerStart::of_test().own;
-            windows.open_run(own).unwrap();
-            watches(recorder, own);
-            recorder.clock(5);
             if item == "Unwaited" {
                 launches(recorder, 3, verbatim_core::ChildKind::Outpost);
             }
         });
+        begun(&mut core);
         if closes {
             closed(&mut core);
         }
@@ -595,15 +598,6 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
                     Stamp::Key { seq, place: 1 },
                     FromHook::Key(key),
                 ));
-                if seq == 1 {
-                    // What the reducer's first step has the shell read.
-                    starts(recorder);
-                    let own = ReducerStart::of_test().own;
-                    windows.open_run(own).unwrap();
-                    watches(recorder, own);
-                    recorder.clock(5);
-                    launches(recorder, 3, verbatim_core::ChildKind::Outpost);
-                }
             }
             // Handed on by another thread, as the one that waits for it is.
             let exited = || recorder.send(Route::CoreInbox, serde_json::json!({ "Exited": 1 }));
@@ -611,6 +605,7 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
             recorder.take(exited);
             windows.exit_code(Pid::of::<1>()).unwrap();
         });
+        begun(&mut core);
         closed(&mut core);
         let turns: Vec<usize> = {
             let world = core.world().borrow();

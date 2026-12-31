@@ -82,45 +82,10 @@ fn a_registration_item_never_asked_is_a_miss_though_it_panicked() {
     }
 }
 
-/// The registration thread's panic ends the reader as it did the live one,
-/// with nothing listed, though the main thread quit after it, which proves
-/// that the turn ran to its end.
-#[test]
-fn a_registration_threads_panic_ends_the_reader_unlisted() {
-    let told = || -> Item<Element, FromListener> { Item::RegistrationPanicked };
-    let (mut reader, logged) = started(|memory| {
-        let recorder = memory.recorder;
-        recorder.input();
-        let told = recorder.send(Route::RegistrationToRoot, told());
-        recorder.take(told);
-        let ending = Ending::Panicked(PanickedOn::Registration);
-        recorder.line(&Kind::Over(shell::over(&ending, ReaderEnd::Panicked)));
-        recorder.quits();
-    });
-    let world = &logged.world;
-    let place = |is: fn(&Kind) -> bool| {
-        let world = world.borrow();
-        let lines = &world.process().lines;
-        lines.iter().rposition(|line| is(&line.kind)).unwrap()
-    };
-    let take = place(|kind| matches!(kind, Kind::Take(_)));
-    let Reader::Listener(reading, _) = &mut reader else {
-        unreachable!("a listener");
-    };
-    *logged.judge.borrow_mut() = Judge::default();
-    // The turn that told the root it.
-    let input = place(|kind| matches!(kind, Kind::Take(Take::Key { .. })));
-    world.borrow_mut().enter(logged.thread, input);
-    reading.hand(told());
-    let kind = world.borrow().process().lines[take].kind.clone();
-    let written = reader.main((logged.thread, take), &kind);
-    assert!(written.is_empty() && reader.ended(), "{written:?}");
-    assert_eq!(*logged.judge.borrow(), Judge::default());
-}
-
 /// An ask the root made before it took the registration thread's panic is
 /// taken after that panic, live and replayed: the recording loads whole though
-/// that thread's loop has no end, and the reader ends as it did live.
+/// that thread's loop has no end, and the reader ends as it did live, with
+/// nothing listed.
 #[test]
 fn an_ask_behind_the_registration_threads_panic_is_taken_in_the_replay() {
     use verbatim_recording::line::{Backtrace, PanicCatch};
@@ -182,13 +147,15 @@ fn an_ask_behind_the_registration_threads_panic_is_taken_in_the_replay() {
     for (thread, place, _) in [first, second] {
         reader.register((*thread, *place));
     }
-    let written = reader.main((told.0, told.1), &told.2);
-    assert!(written.is_empty() && reader.ended(), "{written:?}");
-    let judge = logged.judge.borrow();
+    let judge = logged.judge.borrow().clone();
     assert_eq!(
         (judge.misses.as_slice(), judge.departures.as_slice()),
         ([].as_slice(), [].as_slice())
     );
+    let written = reader.main((told.0, told.1), &told.2);
+    assert!(written.is_empty() && reader.ended(), "{written:?}");
+    // Its end is asked of the log once: again would be past the last line, a note.
+    assert_eq!(*logged.judge.borrow(), judge);
 }
 
 /// A hook Windows refused, as the recording holds, ends the replayed

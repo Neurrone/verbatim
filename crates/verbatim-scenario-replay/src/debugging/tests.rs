@@ -178,8 +178,10 @@ Windows took only 1 of the 3 key presses and releases Core sent: Windows' error 
 /// read twice.
 #[test]
 fn each_cores_exit_is_told_once() {
+    let ends = [CoreEnd::Stopped, CoreEnd::Panicked, CoreEnd::NoSpeech];
+    let [stopped, panicked, no_speech] = ends.map(CoreEnd::code);
     let lines = told_of(LogId::Guardian, |recorder| {
-        for (n, code) in (1..).zip([CoreEnd::NoSpeech.code(), 0xC000_0005, 99]) {
+        for (n, code) in (1..).zip([stopped, panicked, no_speech, 0xC000_0005, 99]) {
             let n = NonZeroU32::new(n).unwrap();
             let (pid, created) = (n, 1);
             let start = GenerationLine::Start { n, pid, created };
@@ -194,11 +196,12 @@ fn each_cores_exit_is_told_once() {
             }
         }
     });
-    let no_speech = CoreEnd::NoSpeech.code();
     let expected = [
-        format!("Core 1 ended with exit code {no_speech}: no synthesizer could speak."),
-        "Core 2 ended with exit code 0xC0000005: it crashed.".to_owned(),
-        "Core 3 ended with exit code 99: not a code of Verbatim's.".to_owned(),
+        format!("Core 1 ended with exit code {stopped}: it stopped as it was asked to."),
+        format!("Core 2 ended with exit code {panicked}: one of its threads panicked."),
+        format!("Core 3 ended with exit code {no_speech}: no synthesizer could speak."),
+        "Core 4 ended with exit code 0xC0000005: it crashed.".to_owned(),
+        "Core 5 ended with exit code 99: not a code of Verbatim's.".to_owned(),
     ];
     assert_eq!(lines, expected);
 }

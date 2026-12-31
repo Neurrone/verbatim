@@ -314,4 +314,44 @@ mod tests {
         assert_eq!(sequence.text(), "Alt+ F B sound: spelling-error");
         assert_eq!(recorded.text(), sequence.text());
     }
+
+    /// Every Core of a recording recorded at one level, whose announcement the first
+    /// step says: a second level is refused, whichever came first.
+    #[test]
+    fn cores_that_recorded_at_two_levels_are_refused() {
+        use std::num::NonZeroU32;
+        use verbatim_recording::memory::Memory;
+        use verbatim_recording::start::{CoreStart, FileRead};
+        use verbatim_recording::utf16::Utf16;
+        let core = |(generation, level): (u32, RecordingLevel)| {
+            let id = LogId::Core {
+                pid: NonZeroU32::MIN,
+                generation: NonZeroU32::new(generation).unwrap(),
+            };
+            let mut log = Memory::start(id).unwrap().log().unwrap();
+            for line in &mut log.lines {
+                if let Kind::Process(process) = &mut line.line.kind {
+                    process.start = Start::Core(CoreStart {
+                        arguments: [RecordingLevel::FLAG, level.name()].map(Utf16::from).into(),
+                        folder: Utf16::from(""),
+                        settings: FileRead::Code(2),
+                        variables: Vec::new(),
+                    });
+                }
+            }
+            log
+        };
+        let of = |one, other| {
+            let logs = [(1, one), (2, other)].map(core).into();
+            level(&Folder { logs })
+        };
+        let (detailed, video) = (RecordingLevel::Detailed, RecordingLevel::Video);
+        assert_eq!(of(video, video), Ok(Level::Video));
+        for (one, other, first, second) in [
+            (detailed, video, Level::Detailed, Level::Video),
+            (video, detailed, Level::Video, Level::Detailed),
+        ] {
+            assert_eq!(of(one, other), Err(Unheard::TwoLevels(first, second)));
+        }
+    }
 }

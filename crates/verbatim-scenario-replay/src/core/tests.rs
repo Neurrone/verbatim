@@ -20,7 +20,7 @@ use verbatim_recording::recorder::Registered;
 use verbatim_recording::threads;
 
 use super::read_back::Waking;
-use super::stop_tests::{core_over, first_table, with_no_file};
+use super::stop_tests::{CORE, core_over, first_table, with_no_file};
 use super::{Core, Started, State, Stopped};
 use crate::judge::Judge;
 use crate::recording::Process;
@@ -31,11 +31,7 @@ use crate::testing::world_over;
 /// would have started it steps nothing and lists nothing more.
 #[test]
 fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
-    let memory = Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = Memory::start(CORE).unwrap();
     // Core's main thread, which holds the ignored processes at its start.
     std::thread::scope(|scope| {
         scope.spawn(|| {
@@ -64,12 +60,8 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         ignored: vec![Pid::of::<7>()],
         ..with_no_file()
     };
-    let log = LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    };
     let from = (super::From::Start, false);
-    let mut core = Core::new((log, thread), world, started, from);
+    let mut core = Core::new((CORE, thread), world, started, from);
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     let misses = judge.borrow().misses.clone();
     assert!(
@@ -93,10 +85,6 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
 #[test]
 fn a_frame_that_did_not_decode_is_taken_as_recorded() {
     let one = NonZeroU32::MIN;
-    let id = LogId::Core {
-        pid: one,
-        generation: one,
-    };
     let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::new(5).unwrap()));
     let child = LogId::Reader {
         role: ReaderRole::Outpost,
@@ -111,7 +99,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         },
         place: one,
     };
-    let memory = Memory::start(id).unwrap();
+    let memory = Memory::start(CORE).unwrap();
     first_table(memory.recorder);
     let received = memory.recorder.receive(
         at,
@@ -146,7 +134,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         ))
     };
     for written in [None, Some(message())] {
-        let (mut core, judge) = core_over((id, thread), Rc::clone(&process), with_no_file());
+        let (mut core, judge) = core_over((CORE, thread), Rc::clone(&process), with_no_file());
         let taken = core.shell.read_back(&take, written);
         assert!(
             matches!(&taken, Some(Waking::Undecoded(frame)) if frame.generation == generation),
@@ -164,10 +152,6 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
 #[test]
 fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
     let one = NonZeroU32::MIN;
-    let id = LogId::Core {
-        pid: one,
-        generation: one,
-    };
     let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
     let child = LogId::Reader {
         role: ReaderRole::Listener,
@@ -190,7 +174,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
             }),
         ))
     };
-    let memory = Memory::start(id).unwrap();
+    let memory = Memory::start(CORE).unwrap();
     first_table(memory.recorder);
     let received = memory.recorder.receive(at, message(1));
     memory.recorder.take(received);
@@ -202,7 +186,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
         .find_map(|line| crate::recording::taken(&line.kind));
     let take = take.unwrap().clone();
     for (written, expected) in [(None, 1), (Some(message(2)), 2)] {
-        let (mut core, judge) = core_over((id, thread), Rc::clone(&process), with_no_file());
+        let (mut core, judge) = core_over((CORE, thread), Rc::clone(&process), with_no_file());
         core.shell.launched(generation, child);
         let taken = core.shell.read_back(&take, written);
         let Some(Waking::Message(of, taken)) = taken else {
@@ -234,16 +218,11 @@ fn listener_pipe(core: &Core) -> Open {
 /// a miss, since the step finished; one the stop itself drops is not.
 #[test]
 fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
-    let one = NonZeroU32::MIN;
-    let id = LogId::Core {
-        pid: one,
-        generation: one,
-    };
-    let memory = Memory::start(id).unwrap();
+    let memory = Memory::start(CORE).unwrap();
     first_table(memory.recorder);
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
-    let (mut core, judge) = core_over((id, thread), process, with_no_file());
+    let (mut core, judge) = core_over((CORE, thread), process, with_no_file());
     let (stepped, unfinished) = (listener_pipe(&core), listener_pipe(&core));
 
     // As `serve::steps` makes a step: its view is published, then its
