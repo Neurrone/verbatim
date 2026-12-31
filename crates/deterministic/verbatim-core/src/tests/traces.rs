@@ -92,10 +92,13 @@ fn a_jobs_asks_and_lines_carry_its_trace() {
 }
 
 /// What Core asks for itself, a child's ping, its listener's first `Barrier`
-/// and a tree dump, begins a trace of Core's each time.
+/// and a tree dump, begins a trace of Core's each time, and so does the start
+/// sound it plays.
 #[test]
 fn cores_own_asks_each_begin_a_trace_of_cores() {
     let mut rig = Rig::pooled();
+    let origins: Vec<_> = rig.played.iter().map(|trace| trace.origin()).collect();
+    assert_eq!(origins, [CORE], "the start sound's");
     rig.listening();
     rig.up(APP);
     let window = fixtures::window(3);

@@ -202,6 +202,27 @@ fn a_barrier_given_up_answers_not_idle_naming_its_reader() {
     assert_eq!(counts(&outstanding), [0; 5]);
 }
 
+/// A waiter that arrived during a round is not failed with it by a barrier
+/// unanswered: the round was asked before it, and a new one answers it.
+#[test]
+fn a_barrier_given_up_fails_no_waiter_that_arrived_mid_round() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let round = ["ask Listener Barrier", "ask 40 Barrier"];
+    let (first, first_answers) = await_idle(None, LONG);
+    assert_eq!(rig.step(first), round);
+    let (second, second_answers) = await_idle(None, LONG);
+    rig.step(second).nothing();
+    rig.answer(Peer::Listener, Said::Idle).nothing();
+    let did = rig.pass(HANDLING_DEADLINE);
+    let answer = format!("answer NotIdle({:?})", not_idle(&first_answers));
+    assert_eq!(did, [&answer, round[0], round[1], "cancel 40 Withdrawn"]);
+    assert_eq!(answered(&second_answers), None);
+    rig.answer(Peer::Listener, Said::Idle).nothing();
+    assert_eq!(rig.answer(APP, Said::Idle), ["answer Idle"]);
+    let idle = Some(Answered::Given(Idleness::Idle));
+    assert_eq!(answered(&second_answers), idle);
+}
+
 /// A reader that ends mid-round answers its barrier by its end, but its
 /// child's ending is work: the waiter is not answered, and the reader's
 /// end is decided and told once.
@@ -309,6 +330,8 @@ fn each_count_of_what_was_outstanding_is_its_own() {
     assert_eq!(did, [format!("answer NotIdle({outstanding:?})")]);
     let inputs = (outstanding.awaited_input, outstanding.handled_input);
     assert_eq!(inputs, (Some(7), Some(6)));
+    // A job's request out is no reader's barrier.
+    assert_eq!(outstanding.unanswered, []);
     assert_eq!(outstanding.front.as_deref(), Some("probe"));
     assert_eq!(counts(&outstanding), [1, 2, 3, 4, 5]);
 }
@@ -750,9 +773,13 @@ fn the_queue_report_names_the_listener_the_front_awaits() {
     );
 }
 
-/// At a quit, the keys the unsent keys end with released are named for
-/// release where Windows still has them down, before the exit, in the same
-/// step: here a key held behind a job that waits on the shell's work.
+/// At a quit every child is closed, speech is cut, and Core exits with the
+/// exit sound, the last effect, in the same step, as NVDA cancels speech and
+/// then plays `exit.wav` (`core.py` 1138 to 1145), without waiting for its
+/// children's exits, which its guardian waits out. The keys the unsent keys end
+/// with released are named for release before that, where Windows still has them
+/// down: here a key held behind a job that waits on the shell's work. A second
+/// quit, which no shell steps after the exit, says nothing again.
 #[test]
 fn a_quit_releases_the_keys_held_before_it_exits() {
     let (mut rig, _work) = working();
@@ -773,6 +800,8 @@ fn a_quit_releases_the_keys_held_before_it_exits() {
             "exit with the exit sound"
         ]
     );
+    rig.step(Input::Quit(Leaving::Quit)).nothing();
+    rig.step(Input::Quit(Leaving::Replaced)).nothing();
     assert_eq!(rig.decided(), ["ended Listener.1", "ended 40.1"]);
 }
 

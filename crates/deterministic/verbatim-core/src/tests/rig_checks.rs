@@ -7,10 +7,11 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{Outcome, PropertySet, Time};
 
 use super::APP;
-use super::inputs::{ask, control_of, has};
+use super::inputs::{ask, control_of, has, says};
 use super::rig::Rig;
 use crate::features::FocusedRead;
-use crate::{Defect, Input, Peer};
+use crate::probe::Job;
+use crate::{Cx, Defect, Input, Peer};
 
 /// The rig's own check: a step whose effects no assertion read fails the
 /// test when the rig ends.
@@ -57,6 +58,55 @@ fn an_expected_defect_that_never_came_fails_at_the_rigs_end() {
         .push(Defect::WroteMalformed(rig.generation(APP)));
     assert_eq!(rig.decided(), [""; 0]);
     assert_eq!(rig.ended(), [""; 0]);
+}
+
+/// And a report a test expected, of a fact carried across a commit, that never
+/// came.
+#[test]
+#[should_panic(expected = "reports of facts carried across a commit")]
+fn an_expected_report_of_a_carried_fact_that_never_came_fails_at_the_rigs_end() {
+    let mut rig = Rig::new();
+    rig.carried = 1;
+}
+
+/// A step that drops a launched child's open pipe with nothing done to it fails.
+#[test]
+#[should_panic(expected = "Core dropped a launched child's open pipe undischarged")]
+fn a_step_that_drops_an_open_pipe_fails() {
+    let mut rig = Rig::with(&[APP]);
+    let outpost = rig.generation(APP);
+    rig.does(move |_cx| super::rig::stray(outpost)).nothing();
+}
+
+/// A wake Core asked for at a time already past fails.
+#[test]
+#[should_panic(expected = "a wake in the past")]
+fn a_wake_in_the_past_fails() {
+    const SOON: Duration = Duration::from_micros(10);
+    let mut rig = Rig::new();
+    rig.does(|cx| cx.run_ahead_after(SOON, || says("late")))
+        .nothing();
+    rig.now = Time(rig.now.0 + 20);
+    assert_eq!(rig.pass(Duration::ZERO), ["say late"]);
+}
+
+/// And a wake that leaves another at its own time fails, but for the first at a
+/// time: a job that has itself run again at once wakes Core for ever.
+#[test]
+#[should_panic(expected = "a needless wake")]
+fn a_wake_that_leaves_another_at_its_time_fails() {
+    /// Runs `next` at its own time.
+    fn before(next: fn() -> Job) -> Job {
+        Job::new("before", move |mut cx: Cx| async move {
+            cx.run_ahead_after(Duration::ZERO, next);
+            Ok(())
+        })
+    }
+    let mut rig = Rig::new();
+    let first = || before(|| before(|| says("last")));
+    rig.does(move |cx| cx.run_ahead_after(Duration::ZERO, first))
+        .nothing();
+    assert_eq!(rig.pass(Duration::ZERO), ["say last"]);
 }
 
 /// A message of a request no longer open fails unless the test calls it

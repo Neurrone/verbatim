@@ -121,16 +121,24 @@ fn a_ticket_dropped_in_a_change_ends_its_request_once() {
 /// The world-change and decide checks.
 #[cfg(feature = "sim")]
 mod sim {
+    use std::pin::Pin;
     use std::time::Duration;
 
-    use verbatim_protocol::peer::EventKind;
+    use verbatim_model::objects::FollowGroup;
     use verbatim_protocol::peer::batch::{Done, StepOutcome};
+    use verbatim_protocol::peer::step::{Activate, Found};
     use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+    use verbatim_protocol::peer::{EventKind, PropertySet};
     use verbatim_protocol::peer::{PropertyReads, fixtures};
+    use verbatim_settings::gui::{MenuAt, ToGui};
 
     use super::*;
+    use crate::commands::Chord;
+    use crate::features::CandidateRead;
+    use crate::machinery::queue::last_focus::ReadObject;
     use crate::machinery::what;
-    use crate::{Decision, Effect, FocusHandle, Input, On, Speech, probe};
+    use crate::tests::inputs::answers;
+    use crate::{Decision, Effect, FocusHandle, FocusNode, Input, NodePlan, On, Speech, probe};
 
     fn told(core: &Core) -> usize {
         core.features.probe.told().len()
@@ -146,31 +154,125 @@ mod sim {
         told(core) + more
     }
 
-    /// How many calls [`act`] has.
-    const ACTS: usize = 10;
+    /// A call that waits.
+    type Waits = for<'a> fn(&'a mut Cx, &'a FocusHandle) -> Pin<Box<dyn Future<Output = ()> + 'a>>;
 
-    /// Makes one of the calls that act, or after them runs what is pending.
-    async fn act(cx: &mut Cx, which: usize) {
-        match which {
-            0 => cx.change(|_core| ()),
-            1 => cx.say("it"),
-            2 => drop(cx.say_marked(Speech::at_mark(says("it")))),
-            3 => cx.queue(says("it")),
-            4 => drop(cx.send_key()),
-            5 => cx.serve(APP.peer()),
-            6 => drop(cx.call(&at(APP, 1), plan().0, probe::answered)),
-            7 => drop(cx.queue_after(Duration::ZERO, || says("it"))),
-            8 => drop(cx.ask(&at(APP, 1), plan().0).await),
-            9 => drop(cx.blocking(crate::tests::work::SOME).await),
-            _ => cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await,
-        }
+    /// A call of a job that has kept the focus.
+    #[derive(Clone, Copy)]
+    enum Act {
+        Now(fn(&mut Cx, &FocusHandle)),
+        Waits(Waits),
+    }
+
+    const SAYS: Act = Act::Now(|cx, _kept| cx.say("it"));
+
+    /// Runs what is pending, and does no more.
+    const PENDING: Act =
+        Act::Waits(|cx, _kept| Box::pin(cx.drain(Drain::Flush(Pressed::fixture().may_flush()))));
+
+    /// The calls that act and that a job can make first after a wait. The
+    /// `keep` of what is to come follows another that acts, and only the
+    /// machinery makes `log`, `emulate`, `queue_after_focus` and `queued_event`.
+    const ACTS: [(&str, Act); 22] = [
+        ("change", Act::Now(|cx, _kept| cx.change(|_core| ()))),
+        ("say", SAYS),
+        (
+            "say_marked",
+            Act::Now(|cx, _kept| drop(cx.say_marked(Speech::at_mark(says("it"))))),
+        ),
+        ("queue", Act::Now(|cx, _kept| cx.queue(says("it")))),
+        ("send_key", Act::Now(|cx, _kept| _ = cx.send_key())),
+        ("serve", Act::Now(|cx, _kept| cx.serve(APP.peer()))),
+        (
+            "call",
+            Act::Now(|cx, _kept| drop(cx.call(&at(APP, 1), plan().0, probe::answered))),
+        ),
+        (
+            "queue_after",
+            Act::Now(|cx, _kept| drop(cx.queue_after(Duration::ZERO, || says("it")))),
+        ),
+        (
+            "ask",
+            Act::Waits(|cx, _kept| Box::pin(async { drop(cx.ask(&at(APP, 1), plan().0).await) })),
+        ),
+        (
+            "blocking",
+            Act::Waits(|cx, _kept| {
+                Box::pin(async { _ = cx.blocking(crate::tests::work::SOME).await })
+            }),
+        ),
+        ("saw_later_keys", Act::Now(|cx, _kept| cx.saw_later_keys())),
+        (
+            "tell_gui",
+            Act::Now(|cx, _kept| cx.tell_gui(ToGui::Menu(MenuAt::CentreOfDesktop))),
+        ),
+        ("say_about", Act::Now(|cx, kept| cx.say_about(kept, "it"))),
+        (
+            "say_about_ancestor",
+            Act::Now(|cx, kept| cx.say_about_ancestor(&kept.at(), "it")),
+        ),
+        (
+            "stop_all_speech",
+            Act::Now(|cx, _kept| cx.stop_all_speech()),
+        ),
+        (
+            "press",
+            Act::Now(|cx, _kept| {
+                let _ = cx.press(Chord::new(Vec::new(), 0x46, 0x21, false));
+            }),
+        ),
+        (
+            "send_caret_key",
+            Act::Now(|cx, _kept| _ = cx.send_caret_key()),
+        ),
+        (
+            "caret_pass",
+            Act::Waits(|cx, kept| {
+                Box::pin(async { drop(cx.caret_pass(focus(kept).plan()).await) })
+            }),
+        ),
+        (
+            "call_focus",
+            Act::Now(|cx, kept| {
+                let ask = |asked: &mut NodePlan| asked.about_action(|subject| Activate { subject });
+                drop(cx.call_focus(&focus(kept), ask, |_act, got| probe::answered(got)));
+            }),
+        ),
+        (
+            "watch",
+            Act::Now(|cx, kept| {
+                drop(cx.watch(focus(kept).test_node(), FollowGroup::Base, probe::watched));
+            }),
+        ),
+        (
+            "run_ahead_after",
+            Act::Now(|cx, _kept| cx.run_ahead_after(Duration::ZERO, || says("it"))),
+        ),
+        (
+            "queue_focus",
+            Act::Now(|cx, kept| {
+                let found = Found {
+                    node: focus(kept).test_node().clone(),
+                    window: at(APP, 1),
+                    identity: None,
+                    read: CandidateRead::parse(answers::<CandidateRead>([])).expect("a candidate"),
+                };
+                let rules = cx.read(|core| std::sync::Arc::clone(core.rules.newest()));
+                cx.queue_focus(ReadObject::of(&found, &rules));
+            }),
+        ),
+    ];
+
+    /// The node of the focus `kept`, whose reader is up.
+    fn focus(kept: &FocusHandle) -> FocusNode {
+        kept.node().expect("its reader is up")
     }
 
     /// How many old values a job is found to carry that reads with `before`,
     /// runs what is pending, reads with `after` and then acts. What is pending
     /// tells an event if it `changes` anything.
-    fn carried(before: fn(&Cx), changes: bool, after: fn(&Cx), which: usize) -> usize {
-        let found = defects(before, changes, after, which).into_iter();
+    fn carried(before: fn(&Cx), changes: bool, after: fn(&Cx), act: Act) -> usize {
+        let found = defects(before, changes, after, act).into_iter();
         found
             .filter(|defect| matches!(defect, Defect::Carried(_, Some(_))))
             .count()
@@ -178,14 +280,20 @@ mod sim {
 
     /// The defects found of a job that reads with `before`, runs what is
     /// pending, reads with `after` and then acts, as [`carried`] runs it.
-    fn defects(before: fn(&Cx), changes: bool, after: fn(&Cx), which: usize) -> Vec<Defect> {
+    fn defects(before: fn(&Cx), changes: bool, after: fn(&Cx), act: Act) -> Vec<Defect> {
         let mut rig = Rig::listening_with(&[APP]);
+        crate::tests::inputs::first(&mut rig);
         assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
         rig.probe(move |mut cx| async move {
+            let kept = cx.read(|core| core.focus().focus_handle());
+            let kept = kept.expect("a focus is committed");
             before(&cx);
             cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
             after(&cx);
-            act(&mut cx, which).await;
+            match act {
+                Act::Now(act) => act(&mut cx, &kept),
+                Act::Waits(act) => act(&mut cx, &kept).await,
+            }
             Ok(())
         })
         .nothing();
@@ -218,8 +326,8 @@ mod sim {
         let decide: fn(&Cx) = |cx| {
             let _ = cx.decide(told_and, &0);
         };
-        assert_eq!(defects(decide, true, nothing, 1), []);
-        let late = defects(nothing, true, decide, 1);
+        assert_eq!(defects(decide, true, nothing, SAYS), []);
+        let late = defects(nothing, true, decide, SAYS);
         assert!(
             matches!(late.as_slice(), [Defect::DecidedLate(_, Some(_))]),
             "{late:?}"
@@ -293,15 +401,14 @@ mod sim {
 
     #[test]
     fn each_call_that_acts_finds_an_old_value() {
-        for which in 0..ACTS {
-            let read: fn(&Cx) = |cx| {
-                let _ = cx.read(told);
-            };
-            let other: fn(&Cx) = |cx| {
-                let _ = cx.read(elements);
-            };
-            assert_eq!(carried(read, true, other, which), 1, "{which}");
-        }
+        let read: fn(&Cx) = |cx| {
+            let _ = cx.read(told);
+        };
+        let other: fn(&Cx) = |cx| {
+            let _ = cx.read(elements);
+        };
+        let found = ACTS.map(|(call, act)| (call, carried(read, true, other, act)));
+        assert_eq!(found, ACTS.map(|(call, _)| (call, 1)));
     }
 
     #[test]
@@ -309,7 +416,7 @@ mod sim {
         let read: fn(&Cx) = |cx| {
             let _ = cx.read(told);
         };
-        assert_eq!(carried(read, true, |_cx| (), ACTS), 0);
+        assert_eq!(carried(read, true, |_cx| (), PENDING), 0);
     }
 
     #[test]
@@ -336,18 +443,23 @@ mod sim {
         .into_iter()
         .enumerate()
         {
-            assert_eq!(carried(before, changes, after, 1), found, "case {case}");
+            assert_eq!(carried(before, changes, after, SAYS), found, "case {case}");
         }
     }
+
+    /// More calls than a step may make, and not endless, so that a test whose
+    /// check is gone ends.
+    const ENOUGH_CALLS: u32 = 20_000;
 
     #[test]
     #[should_panic(expected = "a step never ends")]
     fn a_job_that_only_reads_fails_its_test() {
         Rig::new()
             .probe(|cx| async move {
-                loop {
+                for _ in 0..ENOUGH_CALLS {
                     let _ = cx.read(Core::now);
                 }
+                Ok(())
             })
             .nothing();
     }
@@ -357,9 +469,10 @@ mod sim {
     fn a_job_that_only_changes_records_fails_its_test() {
         Rig::new()
             .probe(|mut cx| async move {
-                loop {
+                for _ in 0..ENOUGH_CALLS {
                     cx.change(|_core| ());
                 }
+                Ok(())
             })
             .nothing();
     }

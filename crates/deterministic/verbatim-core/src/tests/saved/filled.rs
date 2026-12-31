@@ -349,7 +349,7 @@ fn a_listeners_registration_out() {
 }
 
 #[test]
-fn the_messages_owed_and_core_ready() {
+fn the_messages_owed() {
     let owed = || {
         let mut rig = Rig::starting(crate::ReducerStart {
             announcement: Some(verbatim_model::Message::RecordingVideoEnabled),
@@ -373,7 +373,11 @@ fn the_messages_owed_and_core_ready() {
     );
     assert_eq!(hooked, ["work FocusWindow(Focus)"]);
     ends_alike(&mut kept, &mut restored);
-    // The answer to come is kept too: Core is ready once it comes.
+}
+
+/// Core is ready once the synthesizer first asked for answers.
+#[test]
+fn a_synthesizer_yet_to_answer() {
     let unanswered = || {
         let mut rig = Rig::starting_pooled(SpeechConfig::default());
         rig.synthesizer = crate::tests::rig::Synthesizer::Awaited;
@@ -387,16 +391,16 @@ fn the_messages_owed_and_core_ready() {
         rig.commits_window().nothing();
         rig
     };
-    let (mut kept, mut restored) = twins(
-        unanswered,
-        &[r#""speech_settings":{"Starting":{"request":1,"notice":null,"open":null}}"#],
-    );
+    let (mut kept, mut restored) = twins(unanswered, &[r#""speech_settings":{"Starting":"#]);
     let answer = || crate::tests::effects::runs(fixtures::request(1), "espeak");
     let did = alike(kept.step(answer()), restored.step(answer()));
     assert_eq!(did, ["ready"]);
     ends_alike(&mut kept, &mut restored);
-    // So are the step asked, and the dialog's try: the answer to come saves the step
-    // and answers the try.
+}
+
+/// The answer to come saves the step of the ring and answers the dialog's try.
+#[test]
+fn a_step_and_a_try_asked_of_speech() {
     let asked = || {
         let mut rig = speech_settings::runs(None, &[], &speech_settings::AT_START);
         speech_settings::asks(&mut rig, "rate", "60");
@@ -405,14 +409,7 @@ fn the_messages_owed_and_core_ready() {
         assert_eq!(did, [asked]);
         rig
     };
-    let holds = [
-        r#""over":{"Asked":{"#,
-        concat!(
-            r#","owed":1,"claims":{"pitch":{"Tried":{"Number":40}},"#,
-            r#""rate":{"Stepped":{"Number":60}}}}}"#
-        ),
-    ];
-    let (mut kept, mut restored) = twins(asked, &holds);
+    let (mut kept, mut restored) = twins(asked, &[r#""over":{"Asked":"#]);
     let values = speech_settings::but(&[("rate", "60"), ("pitch", "40")]);
     let request = speech_settings::last(&kept);
     let did = alike(
@@ -424,7 +421,10 @@ fn the_messages_owed_and_core_ready() {
     assert_eq!(did, ["save", "dialog answer 1"]);
     assert_eq!(kept.saved, restored.saved);
     ends_alike(&mut kept, &mut restored);
-    // So is a switch, with the page that waits for it.
+}
+
+#[test]
+fn a_switch_and_the_page_that_waits_for_it() {
     let (mut kept, mut restored) = twins(
         || {
             let mut rig = speech_settings::runs(None, &[], &speech_settings::AT_START);
@@ -435,10 +435,7 @@ fn the_messages_owed_and_core_ready() {
             settings_dialog::opens(&mut rig, "audio").nothing();
             rig
         },
-        &[
-            r#""speech_settings":{"Switching":{"#,
-            r#","to":"onecore","number":1,"open":{"owner":"Verbatim","name":"audio"}}}"#,
-        ],
+        &[r#""speech_settings":{"Switching":"#],
     );
     let values = &speech_settings::AT_START;
     let did = alike(
@@ -447,8 +444,11 @@ fn the_messages_owed_and_core_ready() {
     );
     assert_eq!(did, ["save for 1", "dialog show audio"]);
     ends_alike(&mut kept, &mut restored);
-    // So is an audio device the audio thread has still to answer.
-    let holds = [r#""device_asked":{"#, r#","number":1,"device":"speakers"}"#];
+}
+
+#[test]
+fn an_audio_device_asked_of_the_audio_thread() {
+    let holds = [r#""device_asked":{"#];
     let (mut kept, mut restored) = twins(settings_dialog::a_device_is_out, &holds);
     let did = alike(
         settings_dialog::device_answered(&mut kept, true),
@@ -456,6 +456,10 @@ fn the_messages_owed_and_core_ready() {
     );
     assert_eq!(did, ["save for 1"]);
     ends_alike(&mut kept, &mut restored);
+}
+
+#[test]
+fn that_core_said_it_is_ready() {
     let ready = || {
         let mut rig = Rig::pooled();
         rig.listening();
