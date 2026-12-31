@@ -45,15 +45,19 @@ pub struct Started {
 impl Started {
     /// The link of a reader that did not start as one, over `pipes`, the
     /// end it reads commands from and the end it writes messages to, both
-    /// opened for overlapped I/O, unrecorded and with no start fault, its
-    /// traces beginning with `origin`: for a test that serves a root of its
+    /// opened for overlapped I/O, writing by `recorder` and with no start fault,
+    /// its traces beginning with `origin`: for a test that serves a root of its
     /// own through the real shell in a child process, whose other ends it
     /// holds as Core (`verbatim-api-matrix`'s `msaa::facts`).
     #[must_use]
-    pub fn unrecorded(pipes: (OwnedHandle, OwnedHandle), origin: Origin) -> Self {
+    pub fn over(
+        pipes: (OwnedHandle, OwnedHandle),
+        recorder: &'static Recorder,
+        origin: Origin,
+    ) -> Self {
         Self {
             pipes,
-            recorder: verbatim_recording::recorder::unrecorded(),
+            recorder,
             own: None,
             origin,
             fault: StartFault::None,

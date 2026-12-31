@@ -1,6 +1,6 @@
 //! The files a process reads while it runs, read from its disk with `std`:
-//! the live [`FilesApi`], which Core's shell wraps in `Recorded` so that
-//! each read is an input line.
+//! [`disk`], the only way to them, since the live [`FilesApi`] under it is this
+//! module's own, so that each read is an input line.
 
 use std::convert::Infallible;
 use std::path::PathBuf;
@@ -8,12 +8,30 @@ use std::path::PathBuf;
 use crate::start::FileRead;
 use crate::utf16::Utf16;
 use verbatim_windows_calls::api::{
-    EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, Misses,
+    EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, Misses, Recorded,
 };
 
-/// The process's disk.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Disk;
+use crate::recorder::Recorder;
+#[cfg(not(any(test, feature = "test-support")))]
+use raw::Disk;
+
+/// The live API, for a test or a tool that reads files with no recorder.
+#[cfg(any(test, feature = "test-support"))]
+pub use raw::Disk;
+
+mod raw {
+    /// The process's disk.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct Disk;
+}
+
+/// The process's disk, each read of it written by `recorder`.
+#[must_use]
+pub fn disk(
+    recorder: &'static Recorder,
+) -> impl FilesApi<Miss = Infallible, Blob: AsRef<[u8]>> + Send + 'static {
+    Recorded::new(Disk, recorder)
+}
 
 impl Misses for Disk {
     type Miss = Infallible;

@@ -834,8 +834,8 @@ pub fn install(recorder: Recorder) -> Result<&'static Recorder, (&'static Record
     }
 }
 
-/// The recorder of a process or a test that does not record, which writes
-/// nothing: the old crates', a tool's or a test's.
+/// The recorder of a test or a tool, which writes nothing.
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn unrecorded() -> &'static Recorder {
     &NOT_INSTALLED

@@ -90,6 +90,12 @@ fn what_is_read_is_written_and_reads_back_as_the_same() {
         .collect();
     assert_eq!(loaded, [("Bad", false), ("Good", true)]);
     let lines = memory.log().expect("the log loads").lines;
+    let calls = lines.iter().filter_map(|line| match &line.line.kind {
+        Kind::Typed(call) => Some(call.0.kind()),
+        _ => None,
+    });
+    let calls: Vec<_> = calls.filter(|call| call.starts_with("files")).collect();
+    assert_eq!(calls, ["files list", "files read", "files read"]);
     let mut written = lines.into_iter().filter_map(|line| match line.line.kind {
         Kind::Send(Sent::Hand { item, .. }) => {
             let item: serde_json::Value = serde_json::from_str(item.text()).expect("JSON");

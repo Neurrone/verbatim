@@ -40,7 +40,7 @@ pub(super) fn shell_over(
     let origin = verbatim_protocol::peer::fixtures::TRACE.origin();
     let started = Started {
         recorder,
-        ..Started::unrecorded(pipes, origin)
+        ..Started::over(pipes, unrecorded(), origin)
     };
     Shell::new(started, Runs::Listener).expect("a shell")
 }
@@ -527,7 +527,7 @@ fn a_roots_lines_show_the_trace_it_names() {
         let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
         let mut shell = Shell::<FromListener>::new(
-            Started::unrecorded((commands, messages), trace.origin()),
+            Started::over((commands, messages), unrecorded(), trace.origin()),
             Runs::Listener,
         )
         .expect("a shell");

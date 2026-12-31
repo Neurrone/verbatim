@@ -48,9 +48,6 @@ outside! {
     /// A reader's main thread starts the thread its registrations are made on,
     /// and waits until that has joined its apartment and made its client.
     StartRegistering = "start_registering";
-    /// The built-in modules are read, parsed and logged, at Core's start or
-    /// again.
-    ReadModules = "read_modules";
     /// Core's port, the thread that reads its children's pipes and the control
     /// plane are started.
     StartPorts = "start_ports";

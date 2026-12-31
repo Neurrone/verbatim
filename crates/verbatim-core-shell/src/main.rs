@@ -68,11 +68,11 @@ use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_log::Category;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
-use verbatim_recording::files::Disk;
+use verbatim_recording::files::disk;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier};
 use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_speech::Renderer;
-use verbatim_windows_calls::api::{OutsideCall, Recorded};
+use verbatim_windows_calls::api::OutsideCall;
 
 /// The guardian's executable, which a user runs (ADR 0010, "The guardian"), `verbatim-guardian.exe` until it is renamed
 /// `verbatim.exe` (`docs/roadmap/resilience.md`).
@@ -213,11 +213,8 @@ fn main() -> ExitCode {
     }
     let speech = SpeechStart::new(&folder, &settings.audio.player(), (audio, record));
     let renderer = renderer(settings, &folder, recorder);
-    // Read here, before Core's thread is, which never reads the disk. The read
-    // is recorded as what it gave, in the hand-off below.
-    let Ok(modules) = outside.act(OutsideCall::ReadModules, || {
-        LoadedModules::read(&mut Disk, &folder).inspect(LoadedModules::log)
-    });
+    // Read here, before Core's thread is, which never reads the disk.
+    let Ok(modules) = LoadedModules::read(&mut disk(recorder), &folder).inspect(LoadedModules::log);
     let loader = Loader::new(folder.clone());
     let saver = match Saver::start(RealDisk, folder, loaded, recorder) {
         Ok(saver) => saver,
@@ -319,8 +316,7 @@ fn renderer(
     folder: &Path,
     recorder: &'static Recorder,
 ) -> Renderer {
-    let mut files = Recorded::new(Disk, recorder);
-    let renderer = Renderer::read(&mut files, folder, settings);
+    let renderer = Renderer::read(&mut disk(recorder), folder, settings);
     if let Some(language) = renderer.language()
         && let Err(error) = language.load_into(verbatim_i18n::loader())
     {

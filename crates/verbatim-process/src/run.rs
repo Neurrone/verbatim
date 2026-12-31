@@ -1,14 +1,13 @@
 //! What Windows says of a process by its id, and whether a run has ended,
 //! by the one rule for "ended" (`verbatim_windows_calls::ended`) over
 //! `verbatim_win32::process::Live`'s local calls, unrecorded:
-//! for the guardian's held processes, the recording process, Core's shell and the readers' exit
+//! for the guardian's held processes, a process's own start and the readers' exit
 //! waits.
 
 use verbatim_model::Pid;
-use verbatim_protocol::peer::ProcessRun;
 use verbatim_win32::process::{Live, QueryHandle};
 use verbatim_windows_calls::ended as rule;
-pub use verbatim_windows_calls::ended::{Exit, RunState};
+pub use verbatim_windows_calls::ended::Exit;
 
 /// What Windows says of a process.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,16 +27,6 @@ pub enum ProcessRead {
     /// A call failed that says nothing of whether it runs: the process may
     /// still run, so this is no end.
     Failed(windows::core::Error),
-}
-
-/// What the run `run` is, by the one rule for "ended" over `Live`'s
-/// calls, unrecorded: the process, opened, while it runs.
-#[must_use]
-pub fn run_state(run: ProcessRun) -> RunState<QueryHandle> {
-    match rule::run_state(&mut Live, run.pid, run.created) {
-        Ok(state) => state,
-        Err(never) => match never {},
-    }
 }
 
 /// What `process`, held open, says of its exit, by the one rule for
@@ -84,13 +73,14 @@ pub fn read_process(pid: Pid) -> ProcessRead {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProcessRead, RunState, read_process, run_state, this_process};
+    use super::{Live, ProcessRead, QueryHandle, read_process, rule, this_process};
     use verbatim_model::Pid;
-    use verbatim_protocol::peer::ProcessRun;
+    use verbatim_windows_calls::ended::RunState;
 
-    /// The run of process `pid` created at `created`.
-    fn run(pid: Pid, created: u64) -> ProcessRun {
-        ProcessRun { pid, created }
+    /// What the process `pid`, created at `created`, is by the one rule.
+    fn run_state(pid: Pid, created: u64) -> RunState<QueryHandle> {
+        let Ok(state) = rule::run_state(&mut Live, pid, created);
+        state
     }
 
     /// This process runs, and its executable is the test binary's.
@@ -135,7 +125,7 @@ mod tests {
         let ProcessRead::Running { created, .. } = read_process(this_process()) else {
             panic!("this process does not run");
         };
-        let RunState::Runs(process) = run_state(run(this_process(), created)) else {
+        let RunState::Runs(process) = run_state(this_process(), created) else {
             panic!("this process's run does not read as running");
         };
         assert_eq!(
@@ -143,11 +133,11 @@ mod tests {
             verbatim_win32::integrity::own_integrity()
         );
         assert!(matches!(
-            run_state(run(Pid::of::<3>(), created)),
+            run_state(Pid::of::<3>(), created),
             RunState::Ended
         ));
         assert!(matches!(
-            run_state(run(this_process(), created + 1)),
+            run_state(this_process(), created + 1),
             RunState::Ended
         ));
     }
@@ -161,7 +151,7 @@ mod tests {
         drop(child.stdin.take());
         child.wait().expect("the child ends");
         assert!(matches!(
-            run_state(run(Pid::known(child.id()).expect("a child"), created)),
+            run_state(Pid::known(child.id()).expect("a child"), created),
             RunState::Ended
         ));
         drop(child);

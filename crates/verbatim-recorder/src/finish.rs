@@ -17,8 +17,6 @@ use std::time::{Duration, Instant};
 use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::ProcessHandle;
-use verbatim_process::run::{RunState, run_state};
-use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::account::{
     ACCOUNT, Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed,
 };
@@ -29,7 +27,9 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Exit;
 use verbatim_recording::load::{FramesLog, LogReader, Piece, frames_logs, process_of};
 use verbatim_recording_db::{FolderState, SealFolderError, SealedFolder, Sealing, Unsealed};
+use verbatim_win32::process::Live;
 use verbatim_win32::token::Token;
+use verbatim_windows_calls::ended::{RunState, run_state};
 
 /// A log's process, as an open by its id finds it.
 #[derive(Debug)]
@@ -45,10 +45,12 @@ enum ProcessState {
 }
 
 /// Parses the state of the process `pid`, created at `created`, by the one
-/// rule for "ended" ([`run_state`]).
+/// rule for "ended" ([`run_state`]). Its calls write no line, as this process has no
+/// recorder.
 fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
     let pid = pid.into();
-    match run_state(ProcessRun { pid, created }) {
+    let Ok(state) = run_state(&mut Live, pid, created);
+    match state {
         RunState::Runs(process) => ProcessState::Running(process.into()),
         RunState::Ended => ProcessState::Ended,
         RunState::Refused => {

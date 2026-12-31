@@ -593,7 +593,7 @@ fn serve_as_child() {
     let pipes = verbatim_process::take_inherited_pipes(inherited.pipes).expect("the pipes");
     let window = verbatim_model::WindowHandle::new(window.parse().expect("a window's handle"))
         .expect("a window");
-    let started = verbatim_live::reader::Started::unrecorded(pipes, TRACE.origin());
+    let started = verbatim_live::reader::Started::over(pipes, unrecorded(), TRACE.origin());
     verbatim_live::reader::shell::run(
         |_| HeldByShell::new(window),
         started,
