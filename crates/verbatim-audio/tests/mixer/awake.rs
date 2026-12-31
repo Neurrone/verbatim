@@ -668,7 +668,11 @@ fn the_noise_and_the_clock_are_recorded_to_the_last() {
     let mut harness = harness_of(device, None, Some(memory.recorder), LONG);
     for (number, frames) in [(1, 1), (2, 12)] {
         *clock.lock().unwrap() = Some(frames);
+        // Given whole: a part played out before its end is given is an underrun, which has a
+        // line of its own.
+        harness.hold();
         harness.say(number, 10);
+        harness.device.release();
         harness.play(10);
         harness.nothing_after(3);
     }
