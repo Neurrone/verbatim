@@ -373,6 +373,24 @@ fn a_condition_tests_an_earlier_answer_that_can_hold() {
     }
 }
 
+/// A batch has at least one step and at most sixteen, and none names itself.
+#[test]
+fn a_batch_is_of_one_to_sixteen_steps_none_naming_itself() {
+    let batch = |steps: Vec<Op>| Batch::new(steps, Vec::new()).err();
+    let of = |count| batch((0..count).map(|_| caret(element()).into()).collect());
+    assert_eq!(
+        (of(0), of(17)),
+        (Some(Malformed::StepCount), Some(Malformed::StepCount))
+    );
+    assert_eq!((of(1), of(16)), (None, None));
+    // Of a kind that answers nodes, so that a later step may name it.
+    let own = Read {
+        subject: result(StepPlace(0)),
+        set: ReadSet::new(),
+    };
+    assert_eq!(batch(vec![own.into()]), Some(Malformed::StepNamed));
+}
+
 /// Each step at a bound is taken, and past it refused.
 #[test]
 fn a_step_past_a_bound_is_refused() {

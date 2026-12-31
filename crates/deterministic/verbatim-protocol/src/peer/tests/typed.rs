@@ -1,6 +1,6 @@
-//! The typed subjects, read sets and matcher: each of today's forms maps to one constructor
-//! and travels as itself, and a form or a property a type cannot take does
-//! not decode.
+//! The typed subjects, read sets and matcher: each form a subject is made in
+//! names what it was made with and travels as itself, and a form or a property
+//! a type cannot take does not decode.
 
 use super::super::batch::{Earlier, Malformed, Redirect, StepPlace};
 use super::super::fixtures::{focus_subject, sent};
@@ -38,59 +38,74 @@ fn decoded<R: super::super::Slot>(text: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
-/// Each of the old subject's forms is one constructor of the new, and
-/// travels under its own tag and comes back the same: a node; an earlier
-/// step's answer, all of it or one item; an event's token; an MSAA event's
-/// object; a window's element or MSAA object, its backend now its type; a
-/// plain window; and the focus.
+/// Each form a subject is made in names what it was made with, and travels under
+/// its own tag and comes back the same: a node; an earlier step's answer, all of
+/// it or one item; an event's token; an MSAA event's object; a window's element
+/// or MSAA object; a plain window; and the focus.
 #[test]
-fn each_old_form_is_one_constructor_that_travels_as_itself() {
+fn each_form_names_what_it_was_made_with_and_travels_as_itself() {
     let window = WindowHandle::of::<5>();
     let ids = msaa(3);
-    let forms: Vec<(Subject<NodeRef>, &str)> = vec![
+    let node = ReaderNodeRef::Uia(sent(7, 1));
+    let token = sent::<Token>(7, 1);
+    let earlier = |item| Named::Earlier {
+        place: StepPlace(2),
+        item,
+    };
+    let forms: Vec<(Subject<NodeRef>, Named<'_>, &str)> = vec![
         (
-            Subject::from(&ReaderNodeRef::Uia(sent(7, 1))),
+            Subject::from(&node),
+            Named::Node(node.clone()),
             r#"{"Node":{"Uia":"#,
         ),
         (
             Subject::earlier(Earlier::fixture(StepPlace(2), None)),
+            earlier(None),
             r#"{"Earlier":{"place":2,"item":null}}"#,
         ),
         (
             Subject::earlier(Earlier::fixture(StepPlace(2), Some(4))),
+            earlier(Some(4)),
             r#"{"Earlier":{"place":2,"item":4}}"#,
         ),
         (
-            Subject::<CoreRef<UiaNode>>::from(sent::<Token>(7, 1)).into(),
+            Subject::<CoreRef<UiaNode>>::from(token.clone()).into(),
+            Named::Token(&token),
             r#"{"Token":"#,
         ),
         (
             Subject::<MsaaNodeRef>::event(ids, Redirect::ListChild).into(),
+            Named::MsaaEvent {
+                ids,
+                redirect: Redirect::ListChild,
+            },
             r#"{"MsaaEvent":{"ids":"#,
         ),
         (
             Subject::<CoreRef<UiaNode>>::window(window).into(),
+            Named::UiaWindow(window),
             r#"{"UiaWindow":5}"#,
         ),
         (
             Subject::<MsaaNodeRef>::window(window).into(),
+            Named::MsaaWindow(window),
             r#"{"MsaaWindow":5}"#,
         ),
         (
             Subject::<CoreRef<PlainWindow>>::plain(window).into(),
+            Named::Plain(window),
             r#"{"Plain":5}"#,
         ),
-        (focus_subject(), r#""Focus""#),
+        (focus_subject(), Named::Focus, r#""Focus""#),
     ];
-    for (subject, tag) in forms {
+    for (subject, named, tag) in forms {
         let text = encoded(&subject);
         assert!(text.starts_with(tag), "{text}");
         let back: Subject<NodeRef> = serde_json::from_str(&text).unwrap();
         assert_eq!(encoded(&back), text);
-        assert_eq!(
-            format!("{:?}", back.named()),
-            format!("{:?}", subject.named())
-        );
+        let named = format!("{named:?}");
+        assert_eq!(format!("{:?}", subject.named()), named);
+        assert_eq!(format!("{:?}", back.named()), named);
     }
 }
 

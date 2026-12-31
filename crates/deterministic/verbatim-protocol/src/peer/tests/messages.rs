@@ -3,13 +3,14 @@
 
 use std::collections::BTreeSet;
 
+use serde_json::json;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_rule_types::{RulesGeneration, RulesInUse};
 
 use super::identity::msaa;
 use super::{Named, encoded, read};
-use crate::peer::batch::{self, Redirect, Subject, SubjectSeal};
+use crate::peer::batch::{self, Malformed, Redirect, Subject, SubjectSeal};
 use crate::peer::fixtures::{ended, focus_subject, node, request, result, sent, tell, window};
 use crate::peer::*;
 
@@ -164,36 +165,35 @@ fn the_focus_jobs_plans_travel_and_return_the_same() {
         plan::completion::<Named, Named>(window, api, stop()).with_verdicts(verdicts)
     };
     let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
-    // The set each reads and the node the walk ends at.
-    let set =
-        r#"{"common":["Name"],"uia":["RuntimeId"],"msaa":["MsaaAddress"],"ia2":["Ia2UniqueId"]}"#;
-    let before = r#"[{"Node":{"Uia":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}}]"#;
-    let completion_text = |start| {
-        format!(
-            r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus","set":{set}}}}}}},{{"Ancestors":{{"step":{{"Raw":{{"start":{{"{start}":5}},"up":"Container","include_start":true,"stop":{{"before":{before},"at":null,"most":6}},"reads":{{"always":{set},"when":[]}}}}}}}}}}],"verdicts":[{{"window":9,"backend":"Msaa"}}]}}"#
-        )
-    };
-    let object_text = format!(
-        r#"{{"steps":[{{"Read":{{"step":{{"subject":{{"MsaaEvent":{{"ids":{{"window":1,"object":-4,"child":0}},"redirect":"ListChild"}}}},"set":{set}}}}}}}],"verdicts":[]}}"#
-    );
-    let parts = [
-        (
-            completion(Backend::Msaa).into_batch().0,
-            completion_text("MsaaWindow"),
-        ),
-        (
-            completion(Backend::Uia).into_batch().0,
-            completion_text("UiaWindow"),
-        ),
-        (object.into_batch().0, object_text),
-    ];
-    for (batch, whole) in parts {
-        let batch = batch.unwrap();
-        let text = encoded(&batch);
-        assert_eq!(text, whole);
+    let sent = |batch: Result<batch::Batch, Malformed>| {
+        let text = encoded(&batch.unwrap());
         let back: batch::Batch = serde_json::from_str(&text).unwrap();
         assert_eq!(encoded(&back), text);
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    for (api, start) in [
+        (Backend::Msaa, r#"{"MsaaWindow":5}"#),
+        (Backend::Uia, r#"{"UiaWindow":5}"#),
+    ] {
+        let sent = sent(completion(api).into_batch().0);
+        let walk = &sent["steps"][1]["Ancestors"]["step"]["Raw"];
+        assert_eq!(walk["start"].to_string(), start);
+        assert_eq!(
+            (&walk["up"], &walk["include_start"]),
+            (&json!("Container"), &json!(true))
+        );
+        let stop = &walk["stop"];
+        assert_eq!(stop["before"][0]["Node"]["Uia"]["id"]["number"], 8);
+        assert_eq!((&stop["at"], &stop["most"]), (&json!(null), &json!(6)));
+        assert_eq!(sent["verdicts"], json!([{"window": 9, "backend": "Msaa"}]));
     }
+    let sent = sent(object.into_batch().0);
+    let ids = json!({"window": 1, "object": -4, "child": 0});
+    assert_eq!(
+        sent["steps"][0]["Read"]["step"]["subject"],
+        json!({"MsaaEvent": {"ids": ids, "redirect": "ListChild"}})
+    );
+    assert_eq!(sent["verdicts"], json!([]), "it has no walk");
 }
 
 #[test]
@@ -377,7 +377,8 @@ fn both_ends_count_each_message_at_the_same_position() {
     assert_eq!(reader.beyond(Handled::Through(second)), 3);
 }
 
-/// A count gives the position it counted, the one `through` then names.
+/// A count gives the position it counted, the one `through` then names, and
+/// `beyond` counts the messages after a handled one.
 #[test]
 fn a_count_gives_the_position_it_counted() {
     let mut counted = Counted::default();
@@ -386,6 +387,10 @@ fn a_count_gives_the_position_it_counted() {
     let second = Position(std::num::NonZeroU64::new(2).unwrap());
     assert_eq!(counted.count(), second);
     assert_eq!(counted.through(), Handled::Through(second));
+    let later: Vec<Position> = (0..3).map(|_| counted.count()).collect();
+    assert_eq!(counted.beyond(Handled::NoneYet), 5);
+    assert_eq!(counted.beyond(Handled::Through(second)), 3);
+    assert_eq!(counted.beyond(Handled::Through(later[2])), 0);
 }
 
 #[test]

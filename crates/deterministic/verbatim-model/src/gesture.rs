@@ -228,6 +228,8 @@ mod tests {
         );
     }
 
+    /// It is written as it is normalized; and one that does not parse, as in a
+    /// settings file, is refused.
     #[test]
     fn serde_round_trips_through_normalization() {
         let gesture: GestureId = serde_json::from_str("\"KB:V+Verbatim\"").expect("deserializes");
@@ -236,5 +238,11 @@ mod tests {
             serde_json::to_string(&gesture).expect("serializes"),
             "\"kb:v+verbatim\""
         );
+        for refused in ["\"kb:shift+\"", "\"kb:verbatim+\"", "\"v\""] {
+            assert!(
+                serde_json::from_str::<GestureId>(refused).is_err(),
+                "{refused}"
+            );
+        }
     }
 }

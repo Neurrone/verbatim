@@ -64,3 +64,23 @@ pub enum Same {
     /// One or both could not be read, so it is not known.
     Unknown,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Same, ServingProcess};
+    use crate::Pid;
+
+    /// An unread console host is never the same process as another, not even
+    /// as another unread one: the one rule both the model and win32 use.
+    #[test]
+    fn an_unread_console_host_is_no_process_the_same_as_another() {
+        let four = ServingProcess::Process(Pid::of::<4>());
+        let eight = ServingProcess::Process(Pid::of::<8>());
+        assert_eq!(four.same_process(four), Same::Yes);
+        assert_eq!(four.same_process(eight), Same::No);
+        let unread = ServingProcess::UnreadConsole;
+        for (one, other) in [(unread, unread), (unread, four), (four, unread)] {
+            assert_eq!(one.same_process(other), Same::Unknown);
+        }
+    }
+}

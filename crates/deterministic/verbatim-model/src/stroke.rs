@@ -112,6 +112,8 @@ pub enum SentTransition {
 mod tests {
     use super::*;
 
+    /// In the order they are pressed, Shift, Control then Alt, whatever the
+    /// gesture's own order, which sorts its parts by name.
     #[test]
     fn a_gestures_modifiers_are_its_shift_control_and_alt() {
         let of = |name: &str| modifiers_of(&GestureId::parse(name).expect("a gesture"));
@@ -121,6 +123,10 @@ mod tests {
             [Modifier::Shift, Modifier::Control]
         );
         assert_eq!(of("kb:control+backspace"), [Modifier::Control]);
+        assert_eq!(
+            of("kb:alt+shift+leftarrow"),
+            [Modifier::Shift, Modifier::Alt]
+        );
     }
 
     /// A held caret key carries its stroke and its gesture's modifiers in

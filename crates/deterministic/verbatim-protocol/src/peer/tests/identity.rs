@@ -34,9 +34,6 @@ const fn msaa_identity(ids: MsaaIds) -> Identity {
     Identity::object(ids)
 }
 
-/// The identity of a node a read answers with these two answers: an MSAA
-/// object's when it is held by ids, which answers no runtime id, and an
-/// element's otherwise.
 /// The read of `node`, named "Save", with `identity` its answers of the
 /// identity's properties.
 fn read_of(
@@ -154,6 +151,9 @@ fn ia2_objects_are_told_apart_by_their_unique_ids() {
     assert!(!msaa_identity(msaa(1)).repeats(&at(1, None, -5)));
 }
 
+/// The identity of a node a read answers with these two answers: an MSAA
+/// object's when it is held by ids, which answers no runtime id, and an
+/// element's otherwise.
 fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> {
     let node = match held {
         Some(held) => read_of(msaa_node(7, 1), &[address(Some(held))]),
@@ -277,8 +277,9 @@ fn a_node_read_has_the_identity_of_its_objects_events() {
 
 /// A node's identity is read from the property of its reference's API
 /// alone: an element's runtime id, an MSAA object's address, with its unique id
-/// if it is an `IAccessible2` one, and none of a plain window's. The other's is not asked, so an answer of it, or a
-/// missing answer of its own, is malformed.
+/// if it is an `IAccessible2` one, and none of a plain window's. The other's is
+/// not asked, so an answer of it, a missing answer of its own, or one of another
+/// type, is malformed.
 #[test]
 fn a_node_reads_its_identity_by_its_references_api() {
     let ask = || step::Read::<Named>::of(focus_subject::<NodeRef>()).with_node();
@@ -321,6 +322,8 @@ fn a_node_reads_its_identity_by_its_references_api() {
         (node(7, 1), vec![runtime(None), unique(-3)]),
         (plain(), vec![runtime(None)]),
         (plain(), vec![address(None)]),
+        (node(7, 1), vec![wrong(PropertyId::RuntimeId)]),
+        (msaa_node(7, 1), vec![wrong(PropertyId::MsaaAddress)]),
         (ia2(), vec![address(held), wrong(PropertyId::Ia2UniqueId)]),
     ] {
         let malformed = parsed(node.clone(), &identity).err();
@@ -476,24 +479,6 @@ fn a_failed_property_read_is_kept_as_it_came() {
     let answer = result(request(3), StepOutcome::Done(Done::Read(node)));
     let found = answer_to(ask, answer).unwrap().unwrap();
     assert!(found.identity.is_none());
-}
-
-/// An unread console host is never the same process as another, not even
-/// as another unread one: the one rule both the model and win32 use.
-#[test]
-fn an_unread_console_host_is_no_process_the_same_as_another() {
-    use verbatim_model::window::{Same, ServingProcess};
-    let process =
-        |pid| ServingProcess::Process(verbatim_model::Pid::try_from(pid).expect("a process"));
-    assert_eq!(process(4).same_process(process(4)), Same::Yes);
-    assert_eq!(process(4).same_process(process(8)), Same::No);
-    for (one, other) in [
-        (ServingProcess::UnreadConsole, ServingProcess::UnreadConsole),
-        (ServingProcess::UnreadConsole, process(4)),
-        (process(4), ServingProcess::UnreadConsole),
-    ] {
-        assert_eq!(one.same_process(other), Same::Unknown);
-    }
 }
 
 /// Two plain windows of one handle are the same, as `Window._isEqual` finds them

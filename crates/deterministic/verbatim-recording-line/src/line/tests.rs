@@ -74,7 +74,8 @@ fn an_exit_is_a_code_or_unknown_and_nothing_else() {
     }
 }
 
-/// Every other kind, written and read back equal.
+/// Each kind of line but a call's, its return's and a callback's, with each of
+/// its variants, written and read back equal.
 #[test]
 fn every_kind_reads_back_as_written() {
     let pipe = PipePlace {
@@ -223,6 +224,70 @@ fn every_kind_reads_back_as_written() {
             pid: NonZeroU32::new(812).unwrap(),
             created: Got::Read(5),
             code: Got::Failed { os_error: Some(6) },
+        }),
+        Kind::Refused(Refused {
+            why: Refusal::Abandoned,
+        }),
+        Kind::Refused(Refused {
+            why: Refusal::InUse,
+        }),
+        Kind::Refused(Refused {
+            why: Refusal::NoApartment,
+        }),
+        Kind::Take(Take::Timer { due: 98 }),
+        Kind::Due(Due { at: 97 }),
+        Kind::Halt(Halt::PipeEnded),
+        Kind::Halt(Halt::PipeFailed(IoFailure::of(
+            &std::io::Error::from_raw_os_error(6),
+        ))),
+        Kind::Halt(Halt::Wait(IoFailure::of(
+            &std::io::Error::from_raw_os_error(6),
+        ))),
+        Kind::Halt(Halt::NotJson {
+            place: NonZeroU32::MIN,
+            body: vec![0xff, 0x7b],
+        }),
+        Kind::Halt(Halt::Unframed("a frame of no length".to_owned())),
+        Kind::Ended(Ended {
+            delivered: NonZeroU64::new(3).unwrap(),
+        }),
+        Kind::Over(Over::Ended),
+        Kind::Over(Over::Reader {
+            code: 0,
+            why: "Core's pipe ended".to_owned(),
+        }),
+        Kind::Over(Over::Exit),
+        Kind::Over(Over::Stopped(CoreStop::WaitFailed)),
+        Kind::Over(Over::Stopped(CoreStop::ThreadLost)),
+        Kind::Over(Over::Stopped(CoreStop::GuiEnded)),
+        Kind::Over(Over::Stopped(CoreStop::NoSpeech)),
+        Kind::Over(Over::Stopped(CoreStop::Panicked)),
+        Kind::Checkpoint(Checkpoint {
+            minted: 41,
+            part: Part::Root {
+                threads: vec![ThreadStart {
+                    name: Some("core".to_owned()),
+                    role: ThreadRole::Named("reducer".to_owned()),
+                    apartment: Apartment::Sta,
+                }],
+                parts: vec![PartName::Worker { worker: 3 }, PartName::Registrations],
+                state: json(&serde_json::json!({"core": [1, 2], "shell": {}})),
+            },
+        }),
+        Kind::Checkpoint(Checkpoint {
+            minted: 2,
+            part: Part::Worker {
+                worker: 3,
+                root: NonZeroU64::MIN,
+                state: json(&serde_json::json!({"slots": []})),
+            },
+        }),
+        Kind::Checkpoint(Checkpoint {
+            minted: 0,
+            part: Part::Registrations {
+                root: NonZeroU64::MIN,
+                state: json(&serde_json::json!({"desktop": null})),
+            },
         }),
     ];
     reads_back(kinds);

@@ -682,8 +682,14 @@ mod tests {
     fn state_set_insert_contains_remove() {
         let mut states = StateSet::new();
         assert!(states.is_empty());
-        states.insert(State::Focused);
         states.insert(State::Checked);
+        states.insert(State::Focused);
+        let listed: Vec<State> = states.iter().collect();
+        assert_eq!(
+            listed,
+            [State::Focused, State::Checked],
+            "in the order declared"
+        );
         assert!(states.contains(State::Focused));
         assert!(states.contains(State::Checked));
         assert!(!states.contains(State::Disabled));

@@ -34,7 +34,7 @@ fn half() -> Number {
 }
 
 /// A number that is not finite is refused, as a value and as the `null`
-/// JSON writes for it; and a whole number is written as Python writes it.
+/// JSON writes for it; another number is not equal to it; and a whole number is written as Python writes it.
 #[test]
 fn a_number_is_finite_and_rounds_as_pythons() {
     for refused in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
@@ -42,6 +42,7 @@ fn a_number_is_finite_and_rounds_as_pythons() {
     }
     assert!(serde_json::from_str::<Number>("null").is_err());
     assert_eq!(serde_json::to_string(&half()).unwrap(), "0.5");
+    assert_ne!(Number::finite(0.25), Some(half()));
     assert_eq!(serde_json::from_str::<Number>("0.5").unwrap(), half());
     for (number, written) in [
         (-0.4, "0"),
