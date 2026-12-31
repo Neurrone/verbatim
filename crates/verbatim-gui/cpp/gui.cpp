@@ -342,12 +342,13 @@ void MoveFocus(FocusMove why, std::size_t place, std::function<void()> act) {
     g_shell->core.move_focus(why, place, FocusAct(std::move(act)));
 }
 
-// Enables or disables `window`, the control at `place`. One disabled while it has the
-// focus hands the focus to `fallback` first, so the focus never rests on a control
-// that cannot be used.
-void EnableKeepingFocus(wxWindow* window, std::size_t place, bool enabled, wxWindow* fallback) {
+// Enables or disables `window`, the control at `place` among those `why` names. One
+// disabled while it has the focus hands the focus to `fallback` first, so the focus
+// never rests on a control that cannot be used.
+void EnableKeepingFocus(wxWindow* window, FocusMove why, std::size_t place, bool enabled,
+                        wxWindow* fallback) {
     if (!enabled && wxWindow::FindFocus() == window) {
-        MoveFocus(FocusMove::Disabled, place, [&] {
+        MoveFocus(why, place, [&] {
             fallback->SetFocus();
             window->Enable(false);
         });
@@ -789,12 +790,12 @@ public:
     // differs, so that a focused one is not announced again.
     void Refresh() {
         const rust::Vec<ControlView> views = g_shell->core.dialog_views();
-        ShowViews(widgets_, views);
+        ShowViews(widgets_, FocusMove::Disabled, views);
         for (const CheckList& list : check_lists_) {
             ShowChecks(list, views);
         }
         if (own_ != nullptr) {
-            ShowViews(own_widgets_, g_shell->core.own_views());
+            ShowViews(own_widgets_, FocusMove::OwnDisabled, g_shell->core.own_views());
         }
     }
 
@@ -865,12 +866,15 @@ private:
             available = available || view.available;
         }
         if (list.box->IsThisEnabled() != available) {
-            EnableKeepingFocus(list.box, list.first, available, this->list());
+            EnableKeepingFocus(list.box, FocusMove::Disabled, list.first, available,
+                               this->list());
         }
     }
 
-    // Has each of `widgets` that is built show its view.
-    void ShowViews(const std::vector<wxWindow*>& widgets, const rust::Vec<ControlView>& views) {
+    // Has each of `widgets` that is built show its view. One that is disabled gives up the
+    // focus for the reason `disabled`, which says whose controls they are.
+    void ShowViews(const std::vector<wxWindow*>& widgets, FocusMove disabled,
+                   const rust::Vec<ControlView>& views) {
         // No views once the dialog's state has ended.
         for (std::size_t index = 0; index < views.size() && index < widgets.size(); ++index) {
             wxWindow* widget = widgets[index];
@@ -882,7 +886,7 @@ private:
                 ShowPosition(widget, view.position);
             }
             if (widget->IsThisEnabled() != view.available) {
-                EnableKeepingFocus(widget, index, view.available, list());
+                EnableKeepingFocus(widget, disabled, index, view.available, list());
             }
         }
     }

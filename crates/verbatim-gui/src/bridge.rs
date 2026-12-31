@@ -105,8 +105,12 @@ pub(crate) mod ffi {
     enum FocusMove {
         /// Another category of the settings dialog is shown.
         Category,
-        /// A control that has the focus can no longer be used.
+        /// A control of a page that has the focus can no longer be used: its place is
+        /// among all the pages' own.
         Disabled,
+        /// As that, but one of the synthesizer's own controls, whose places start again
+        /// from 0.
+        OwnDisabled,
     }
 
     /// Where the GUI thread's fault point throws a C++ exception
@@ -424,7 +428,7 @@ pub(crate) mod ffi {
         );
 
         /// Runs `act`, which may move the focus for the reason `why`, to or from the
-        /// category or the control at `place`, as a recorded call: a handler's own.
+        /// category or the control at `place` among those the reason names, as a recorded call: a handler's own.
         fn move_focus(self: &GuiCore, why: FocusMove, place: usize, act: &FocusAct);
 
         /// What a key does in the settings dialog.
