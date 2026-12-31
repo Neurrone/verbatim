@@ -466,6 +466,8 @@ fn an_unread_list_ends_the_job_and_waits_the_bound() {
     assert_eq!(waited.told(), ["terminate", "exited 11"]);
 }
 
+/// Core's exit is waited for before its readers' clean end; a job with nothing left in
+/// it as Core exits is waited for no longer.
 #[test]
 fn a_hung_cores_own_exit_comes_before_its_generations_wait() {
     let mut waited = Waited::after_ending(30, Job::of([30, 31]));
@@ -475,6 +477,8 @@ fn a_hung_cores_own_exit_comes_before_its_generations_wait() {
     assert_eq!(waited.told(), ["exited 30"]);
     assert_eq!(waited.on(), [31]);
     assert_eq!(waited.due(), Some(at(1) + SHUTDOWN_LIMIT));
+
+    assert_eq!(Waited::after_exit(Job::of([])).due(), None);
 }
 
 /// A Core that outlives its termination, as with a write its disk does not

@@ -28,7 +28,7 @@ use super::low::launched_after;
 use super::recorded::loaded;
 use super::{Guardian, Names, quit};
 
-/// How many times Core is asked whether it is idle before each dump.
+/// How many times Core is asked whether it is idle before it is dumped.
 const ASKS: usize = 20;
 
 /// How long dumps are taken for, until one holds what a test cuts: about
@@ -218,14 +218,14 @@ fn broken_in(loaded: Loaded, turn: NonZeroU64) -> Option<Vec<String>> {
     (!misses.iter().any(refused)).then_some(misses)
 }
 
-/// A dump of Core as it owes an answer to an `AwaitIdle` for a harness's key
-/// that never comes, with what the whole dump replays to and its cuts: among
-/// them one with that answer owed, and one after a step of a turn that can
-/// be broken ([`broken_in`]).
-struct Dumped {
-    folder: PathBuf,
-    whole: Replayed,
-    cuts: Vec<Cut>,
+/// What the whole dump in `folder` replays to, and its [`cuts`].
+fn whole_and_cuts(folder: &Path) -> (Replayed, Vec<Cut>) {
+    let whole = load(folder);
+    let processes = processes(&whole);
+    let whole = replayed(whole, Options::default());
+    let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
+    let cuts = cuts(&processes, &answered);
+    (whole, cuts)
 }
 
 /// A client of Core's control pipe, connected as soon as Core serves it,
@@ -244,12 +244,10 @@ fn earliest(names: &Names) -> Client {
     }
 }
 
-/// Takes dumps of a Core asked, on another client, to answer once a key
-/// never sent was handled, until one holds the cuts [`Dumped`] names, or the
-/// bound passes: asked as Core starts, the answer is owed over the turns that
-/// read the first focus. Whether a turn can be broken depends only on what
-/// came before it, so the whole dump says it of each cut.
-fn dumped(guardian: &mut Guardian, names: &Names) -> Dumped {
+/// The folder of a dump of a Core asked, on another client, to answer once a key
+/// never sent was handled, and then quit: asked as Core starts, the answer is owed
+/// over the turns that read the first focus, which the dump's ring still holds.
+fn dumped_owing(guardian: &mut Guardian, names: &Names) -> PathBuf {
     let mut owed = earliest(names);
     let until = Instant::now() + DUMPS_FOR;
     std::thread::scope(|scope| {
@@ -262,26 +260,10 @@ fn dumped(guardian: &mut Guardian, names: &Names) -> Dumped {
         });
         guardian.expect_once("Core is ready");
         let mut client = earliest(names);
-        let dumped = loop {
-            ask(&mut client, ASKS, until);
-            let folder = dump(&mut client);
-            let whole = load(&folder);
-            let processes = processes(&whole);
-            let whole = replayed(whole, Options::default());
-            let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
-            let cuts = cuts(&processes, &answered);
-            let breaks = |cut: &Cut| cut.stepped && broken_in(load(&folder), cut.turn).is_some();
-            let enough = cuts.iter().any(|cut| cut.owing) && cuts.iter().any(breaks);
-            if enough || Instant::now() >= until {
-                break Dumped {
-                    folder,
-                    whole,
-                    cuts,
-                };
-            }
-        };
+        ask(&mut client, ASKS, until);
+        let folder = dump(&mut client);
         quit(names);
-        dumped
+        folder
     })
 }
 
@@ -330,25 +312,21 @@ fn replay_cut(folder: &Path, whole: &Replayed, cuts: Vec<Cut>) -> Broken {
     broken
 }
 
-/// Holds that Core, cut in the middle of its turns, one with an answer owed among
-/// them, replays ([`replay_cut`]), and that one could be broken.
-fn cut_turns_replay(dumped: Dumped) {
-    let Dumped {
-        folder,
-        whole,
-        cuts,
-    } = dumped;
+/// Holds that Core, cut in the middle of its turns in the dump in `folder`, one with
+/// an answer owed among them, replays ([`replay_cut`]), and that one could be broken.
+fn cut_turns_replay(folder: &Path) {
+    let (whole, cuts) = whole_and_cuts(folder);
     assert_eq!(whole.judge.misses, Vec::<String>::new());
     let owing = cuts.iter().filter(|cut| cut.owing).count();
     eprintln!("{} cuts, {owing} with an answer owed", cuts.len());
     assert!(
         owing > 0,
-        "in {DUMPS_FOR:?} of dumps, no turn of Core's read its clock or called Windows with an answer owed"
+        "no turn of Core's read its clock or called Windows with an answer owed"
     );
-    let broken = replay_cut(&folder, &whole, cuts);
+    let broken = replay_cut(folder, &whole, cuts);
     assert!(
         broken.stepped > 0,
-        "in {DUMPS_FOR:?} of dumps, each turn cut after a step began with work of Core's under way, so none could be broken"
+        "each turn cut after a step began with work of Core's under way, so none could be broken"
     );
 }
 
@@ -383,14 +361,10 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
         // the last.
         let folder = dump(&mut client);
         dumps += 1;
-        let whole = load(&folder);
-        let processes = processes(&whole);
-        let whole = replayed(whole, Options::default());
+        let (whole, cuts) = whole_and_cuts(&folder);
         // The ended listener is a child closed before the dump, which holds no
         // section of its.
         assert_exact(&whole.judge, "the dump");
-        let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
-        let cuts = cuts(&processes, &answered);
         let unstepped =
             |cut: &Cut| cut.exit && !cut.stepped && broken_in(load(&folder), cut.turn).is_some();
         if cuts.iter().any(unstepped) || Instant::now() >= until {
@@ -661,12 +635,15 @@ fn a_run_cut_at_every_line_replays() {
         let names = Names::new("cut-at-every-line");
         let mut guardian = Guardian::start(&names, &[], None);
         guardian.core_started();
-        let dumped = dumped(&mut guardian, &names);
+        let folder = dumped_owing(&mut guardian, &names);
         assert_eq!(guardian.exited(), 0);
-        copy_folder(&dumped.folder, &made.join("dump"));
-        cut_turns_replay(dumped);
+        copy_folder(&folder, &made.join("dump"));
     });
-    replaying(move || each_cut_replays(&load(&made.join("dump"))));
+    replaying(move || {
+        let folder = made.join("dump");
+        cut_turns_replay(&folder);
+        each_cut_replays(&load(&folder));
+    });
 }
 
 /// Holds that `loaded` replays cut at every line.

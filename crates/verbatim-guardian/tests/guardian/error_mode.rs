@@ -17,7 +17,7 @@ use windows::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX;
 use super::asked::{recorder, seals};
 use super::copies::copied;
 use super::low::launched;
-use super::{Guardian, Names, held, pid_of, quit};
+use super::{Guardian, Names, held, quit};
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
@@ -103,14 +103,10 @@ pub fn assert_ended_unreported(process: &ProcessHandle) {
     );
 }
 
-/// The next reader of `image` launched after what was read of the log.
-pub fn next_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
-    loop {
-        let line = guardian.expect("a child was launched");
-        if line.contains(image) {
-            return watched(pid_of(&line));
-        }
-    }
+/// The first reader of `image` launched, opened as the log says so: well before it
+/// can have ended, for a reader that crashes does so at its first turn.
+pub fn first_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
+    watched(launched(guardian, image))
 }
 
 const LISTENER: &str = "verbatim-listener.exe";
