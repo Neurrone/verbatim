@@ -48,7 +48,7 @@ A window read through MSAA that is a child of a UI Automation element is entered
 
 A text read through UI Automation that goes after its parent's children were listed and before the walk reaches it is left out by Verbatim, which reads each child as it reaches it, and the dialog is said with its other texts. NVDA has the text's name and role from the call that lists the children (`NVDAObjects/UIA/__init__.py` 2211 to 2231) and takes the states it can no longer read as unset (1984 to 2028), but then asks the element for its value (`NVDAObjects/__init__.py` 1450 to 1458, from `NVDAObjects/behaviors.py` 177). That read fails with an error nothing catches (`NVDAObjects/UIA/__init__.py` 2358 to 2362 and 2370 to 2375) before `executeEvent` logs it (`eventHandler.py` 358 to 359), so NVDA says nothing of the dialog. By the code of both; no recording holds such a dialog.
 
-**Pending** (Claude, 2026-12-31).
+**Approved** (Dickson, 2026-12-31): Verbatim goes on saying the dialog without the text that went.
 
 ### A value that is not a finite number
 
