@@ -2,10 +2,10 @@
 //! figures of `crates/verbatim-core-shell/src/latency_tests.rs`, whose
 //! ledger this replaces.
 
-use verbatim_core::{Path, Unsaid};
 use verbatim_log::LineKind;
 use verbatim_protocol::cause::{Began, Cause, Check, SeenKey};
 use verbatim_protocol::latency::{LatencyRecord, LatencyStageKind as Kind};
+use verbatim_protocol::path::{Path, Unsaid};
 use verbatim_protocol::peer::Worked;
 use verbatim_test_log::Line;
 

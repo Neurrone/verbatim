@@ -165,7 +165,7 @@ pub(super) struct Rig {
     /// last.
     pub(super) renderings: Vec<verbatim_settings::Rendering>,
     /// What each utterance's saying job handed speech, in order.
-    pub(super) unsaid: Vec<crate::Unsaid>,
+    pub(super) unsaid: Vec<verbatim_protocol::path::Unsaid>,
     /// Each decision logged with its trace, in order.
     pub(super) logged: Vec<(Option<TraceId>, Decision)>,
     /// The trace of each sound played, in order.

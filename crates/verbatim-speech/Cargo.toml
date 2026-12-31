@@ -12,7 +12,6 @@ serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-audio.workspace = true
 verbatim-config.workspace = true
-verbatim-core.workspace = true
 verbatim-i18n.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true
@@ -29,7 +28,7 @@ test-support = ["verbatim-config/fixtures"]
 
 [dev-dependencies]
 verbatim-config = { workspace = true, features = ["fixtures"] }
-verbatim-core = { workspace = true, features = ["sim"] }
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true

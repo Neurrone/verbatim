@@ -154,7 +154,7 @@
 //! let _ = job as fn(&mut Cx, Sender<String>);
 //! ```
 //!
-//! A job says text, or parts that the speech process puts into words:
+//! A job says text, or parts that speech puts into words:
 //!
 //! ```
 //! use verbatim_core::{Cx, Span, Speech};
@@ -499,7 +499,7 @@ pub use machinery::links::{
     ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
 pub use machinery::named::ChangedProperty;
-pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
+pub use machinery::queue::{Entry, WaitPoint};
 pub use machinery::reducer::{
     ActTicket, Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept,
     NotQuiet, PlanFault, Posted, Quiet, Reducer, ReducerStart, Restored, Save, Saying, Severity,

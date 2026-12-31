@@ -102,7 +102,7 @@ Verbatim reads the attributes of a focus and its ancestors and makes no states o
 
 ### Keyboard shortcuts
 
-NVDA spells each key of a shortcut it says, a single character as a character and a longer key as text, joining the keys and the shortcuts as it found them (`speech/shortcutKeys.py` 25 to 151): "Alt+n" is "Alt+" then the character "n". Verbatim splits it the same way, each one-character key a character segment, which the speech process says by its name in the character table and as itself otherwise.
+NVDA spells each key of a shortcut it says, a single character as a character and a longer key as text, joining the keys and the shortcuts as it found them (`speech/shortcutKeys.py` 25 to 151): "Alt+n" is "Alt+" then the character "n". Verbatim splits it the same way, each one-character key a character segment, which speech says by its name in the character table and as itself otherwise.
 
 ### The name of the field in an Office dialog
 

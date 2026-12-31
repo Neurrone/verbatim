@@ -32,7 +32,6 @@ pub(crate) use run::{Arrival, Awaiting, EntryId, Placed, Task, Waiting};
 pub use run::{Entry, Running, WaitPoint};
 pub(super) use run::{Pause, Waits};
 pub(in crate::machinery) use turn::ReadsTold;
-pub use turn::{Asks, Path, Unsaid};
 pub(crate) use turn::{Front, SharedTurn, Turn};
 
 /// A job paused while what was pending runs, since the step of
@@ -708,11 +707,7 @@ impl Jobs {
         }
         let spoiled = {
             let mut turn = paused.front.turn.borrow_mut();
-            let counted = turn.count(|asks| {
-                let ran = now.since(paused.since)?;
-                asks.running_others_us = asks.running_others_us.saturating_add(ran);
-                Ok(())
-            });
+            let counted = turn.count(|asks| asks.ran_others(paused.since, now));
             counted.err().map(|backwards| (turn.trace(), backwards))
         };
         // The job waits at its pause, holding the receiver.

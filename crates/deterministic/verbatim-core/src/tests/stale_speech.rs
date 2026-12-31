@@ -179,7 +179,7 @@ fn a_window_switch_drops_stale_speech_then_stops_all_speech() {
 }
 
 /// An utterance dropped as stale and judged again before its `Ended` is named again,
-/// and the speech process ignores it; once ended it is named no more.
+/// and speech ignores it; once ended it is named no more.
 #[test]
 fn an_utterance_dropped_as_stale_is_named_until_its_end_arrives() {
     let mut rig = rig();

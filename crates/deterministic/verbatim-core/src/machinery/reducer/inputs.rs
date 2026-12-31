@@ -24,13 +24,13 @@ use crate::machinery::commands::{Chord, Resolved};
 use crate::machinery::harness::{self, ControlInput, HarnessNumber};
 use crate::machinery::keys::Press;
 use crate::machinery::links::{Integrity, LaunchTicket, Open, Sending};
-use crate::machinery::queue::Unsaid;
 use crate::machinery::rules::BuiltInModules;
 use crate::machinery::rules::reload::ModulesTicket;
 use crate::machinery::speech::Speech;
 use crate::machinery::work::{Work, WorkAnswered};
 #[cfg(test)]
 use crate::machinery::{failure::WorkFailed, work::WorkDone};
+use verbatim_protocol::path::Unsaid;
 
 /// What Core's shell hands the reducer.
 #[derive(Debug)]

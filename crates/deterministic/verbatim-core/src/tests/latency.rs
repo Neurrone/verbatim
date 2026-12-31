@@ -19,7 +19,8 @@ use super::rig::{Did, Rig};
 use crate::commands::Resolved;
 use crate::machinery::tickets::after;
 use crate::probe::{self, Job};
-use crate::{Asks, Cx, Defect, Ended, Input, Path, Verdict};
+use crate::{Cx, Defect, Ended, Input, Verdict};
+use verbatim_protocol::path::{Asks, Path};
 
 /// The path of the utterance said `nth`, completed as if said at the rig's
 /// time.

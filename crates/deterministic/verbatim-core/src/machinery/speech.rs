@@ -12,7 +12,7 @@ use super::focus::Subject;
 use crate::core::NotSend;
 use crate::features::Job;
 
-/// A part of what an utterance says, which the speech process puts into words.
+/// A part of what an utterance says, which speech puts into words.
 /// The kinds that features say most have a constructor, and any other is said by
 /// [`Span::of`]. None is a mark, since [`SegmentContent`] has none and only
 /// [`Speech::at_mark`] and [`Marked::then_mark`] give one its job.

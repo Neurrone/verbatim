@@ -1,8 +1,8 @@
 //! The messages between Verbatim's processes, and between Core and speech:
 //! Core's with its
 //! readers, the steps a batch is made of and the references they name
-//! ([`peer`]), those between Core's thread and speech's ([`speech`]) and a
-//! cause's provenance ([`cause`]). A recording's lines
+//! ([`peer`]), those between Core's thread and speech's ([`speech`]), a
+//! cause's provenance ([`cause`]) and an utterance's path ([`path`]). A recording's lines
 //! and ids are `verbatim-recording-line`'s, and the calls and values they
 //! carry `verbatim-windows-calls`'. Split
 //! out of `verbatim-model` so that a message change does not rebuild what
@@ -41,6 +41,7 @@ extern crate self as verbatim_protocol;
 
 pub mod cause;
 pub mod latency;
+pub mod path;
 pub mod peer;
 pub mod speech;
 
