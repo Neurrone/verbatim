@@ -7,7 +7,7 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 ## The work
 
 - [x] Dickson has ruled on the differences from NVDA that were pending in [focus-announcement](../parity/focus-announcement.md) and [focus-events](../parity/focus-events.md). Those of a rule for one program are ruled when the rule is tried in it, and one waits by itself in the next item.
-- [ ] Waiting for Dickson, and holding up nothing else: "A focus read by NVDA itself that gives its focus away" ([focus events](../parity/focus-events.md)). *Recommend* keeping Verbatim's behaviour, which hands a focus on once however it was found.
+- [ ] A focus handed on until it reaches a control that hands it no further, however it was found, so that a pane of Qt 4 or 5 around a list gives the list's item and not the list (Dickson, 2026-12-31, for this phase). NVDA has both rules, the pane's and the list's (`nvda/source/NVDAObjects/IAccessible/qt.py` 34 to 73), and takes one step for a focus it is told of and two for one it reads itself. No control is visited twice, since one rule may lead to a control whose rule leads back; a list with no selected item keeps the focus; and only the last control is said. First, both readers heard in a real Qt program, at start and as the pane takes the focus. It rules on "A focus read by NVDA itself that gives its focus away" ([focus events](../parity/focus-events.md)).
 
 ### One walk for an MSAA focus
 
