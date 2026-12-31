@@ -13,8 +13,8 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 ### NVDA's keys and typing
 
 - [ ] `toggleKeyboardLayout`: Toggles between desktop and laptop keyboard layout. `nvda/source/globalCommands.py:621`. Legacy: "Laptop layout" (the layout itself; no toggle command).
-- [ ] `toggleSpeakTypedCharacters`: Cycles through options for when to speak typed characters. `nvda/source/globalCommands.py:640`. Legacy: "Speak typed characters".
-- [ ] `toggleSpeakTypedWords`: Cycles through options for when to speak typed words. `nvda/source/globalCommands.py:656`. Legacy: "Speak typed words".
+- [ ] `toggleSpeakTypedCharacters`: Cycles through options for when to speak typed characters, going round off, only in edit controls and always. `nvda/source/globalCommands.py:640`. Legacy: "Speak typed characters".
+- [ ] `toggleSpeakTypedWords`: Cycles through options for when to speak typed words, in the same order. `nvda/source/globalCommands.py:656`. Legacy: "Speak typed words".
 - [ ] `toggleSpeakCommandKeys`: Toggles on and off the speaking of command keys. `nvda/source/globalCommands.py:672`.
 - [ ] `passNextKeyThrough`: The next key that is pressed will not be handled at all by NVDA, it will be passed directly through to Windows. `nvda/source/globalCommands.py:3439`.
 - [x] Setting `keyboard.NVDAModifierKeys`, `integer(1, 7, default=6)`. `nvda/source/config/configSpec.py:200`. port: keyboard setting; its settings-file keys are `caps_lock`, `insert` and `numpad_insert`, of `[verbatim_keys]`. Legacy: "Verbatim key choices and share mode". Generated.

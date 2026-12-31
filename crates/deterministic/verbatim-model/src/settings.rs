@@ -154,19 +154,6 @@ choices! {
     }
 }
 
-impl TypingEcho {
-    /// The next choice in the order NVDA's toggle key cycles through them:
-    /// off, only in edit controls, always, then off again.
-    #[must_use]
-    pub const fn next(self) -> Self {
-        match self {
-            Self::Off => Self::EditControls,
-            Self::EditControls => Self::Always,
-            Self::Always => Self::Off,
-        }
-    }
-}
-
 choices! {
     /// The unit say-all reads by: NVDA's "Say all reads by" setting.
     #[derive(Default, Hash)]
