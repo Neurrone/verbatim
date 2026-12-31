@@ -390,7 +390,13 @@ mod tests {
             assert!(has(id), "{id}");
         }
         // Said only when asked for, with no words, and an absence with none.
-        for id in ["state-focused", "state-focusable", "state-not-disabled"] {
+        for id in [
+            "state-focused",
+            "state-offscreen",
+            "state-invisible",
+            "state-focusable",
+            "state-not-disabled",
+        ] {
             assert!(!has(id), "{id}");
         }
     }

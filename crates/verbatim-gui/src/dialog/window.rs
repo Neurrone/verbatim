@@ -257,7 +257,7 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
 #[cfg(test)]
 mod tests {
     use verbatim_config::dialog::{Choice, SettingAt};
-    use verbatim_config::pages::{pages, select_synthesizer};
+    use verbatim_config::pages::{CheckList, pages, select_synthesizer};
     use verbatim_model::synth::SynthId;
     use verbatim_test_log::logged;
 
@@ -271,6 +271,16 @@ mod tests {
     fn place(pages: &[Page], id: &PageId) -> usize {
         let place = pages.iter().position(|page| page.id == *id);
         place.expect("one of them")
+    }
+
+    /// The keyboard page's list of keys.
+    fn list_of_keys(pages: &[Page]) -> &CheckList {
+        let mut parts = pages[place(pages, &PageId::keyboard())].parts.iter();
+        let list = parts.find_map(|part| match part {
+            Part::CheckList(list) => Some(list),
+            _ => None,
+        });
+        list.expect("the keyboard page has the list of keys")
     }
 
     /// What Core shows of a window whose controls have no list of Core's.
@@ -314,11 +324,7 @@ mod tests {
     fn a_failures_box_names_what_failed() {
         let pages = espeak_pages();
         let page = &pages[place(&pages, &PageId::keyboard())];
-        let list = page.parts.iter().find_map(|part| match part {
-            Part::CheckList(list) => Some(list),
-            _ => None,
-        });
-        let list = list.expect("the keyboard page has the list of keys");
+        let list = list_of_keys(&pages);
         let no_key = Failure::AgainstRule {
             rule: list.rule.clone(),
             page: page.title.clone(),
@@ -362,15 +368,23 @@ mod tests {
         }
     }
 
-    /// Only a save that failed for another reason than a denied write sends the user to
-    /// the log (`nvda/source/gui/__init__.py` 246 to 262).
+    /// A failed save is told in an error's box, and only one that failed for another
+    /// reason than a denied write sends the user to the log
+    /// (`nvda/source/gui/__init__.py` 246 to 262). A device's box is an error's too.
     #[test]
     fn a_save_that_was_denied_is_told_apart_from_another_failure() {
-        let text = |failure| failure_box(&failure).text;
+        let text = |failure| {
+            let shown = failure_box(&failure);
+            let told = (shown.title.as_str(), shown.warning);
+            assert_eq!(told, ("Error", false), "{failure:?}");
+            shown.text
+        };
         let denied = text(Failure::ConfigurationNotSaved(SaveFailure::Denied));
         assert_eq!(denied, text(Failure::NotSaved));
         let other = text(Failure::ConfigurationNotSaved(SaveFailure::Other));
         assert_ne!(denied, other);
+        let devices = [Failure::DeviceNotOpened, Failure::DeviceStillChanging];
+        assert!(devices.iter().all(|failure| !failure_box(failure).warning));
     }
 
     /// Each word of each page, and of the question a control of it asks, is a message
@@ -410,7 +424,8 @@ mod tests {
                 .any(|options| *options == ["eSpeak NG"])
         );
         let keys = parts(PageId::keyboard()).find(|part| part.kind == ffi::PartKind::CheckList);
-        assert_eq!(keys.map(|keys| keys.controls.len()), Some(3));
+        let listed = list_of_keys(&pages).checks.len();
+        assert_eq!(keys.map(|keys| keys.controls.len()), Some(listed));
     }
 
     #[test]

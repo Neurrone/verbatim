@@ -126,11 +126,13 @@ fn a_state_is_named_with_its_absence_unless_it_is_never_said() {
     assert_eq!(named(State::Focusable), ["", ""]);
 }
 
-/// A style with no words of its own shares another's.
+/// A style with no words of its own shares another's, and a background is told apart
+/// from one that follows its text's colour.
 #[test]
-fn styles_that_share_words_are_worded_alike() {
+fn a_format_is_worded_by_its_style() {
     use verbatim_model::{BulletStyle, LineStyle, TextFormat};
     let (strikethrough, underline) = (TextFormat::Strikethrough, TextFormat::UnderlineStyle);
+    let grey = || "grey".to_owned();
     for (format, words) in [
         (strikethrough(LineStyle::Single), "strikethrough"),
         (strikethrough(LineStyle::Wavy), "strikethrough"),
@@ -139,10 +141,22 @@ fn styles_that_share_words_are_worded_alike() {
         (underline(LineStyle::None), "not underlined"),
         (underline(LineStyle::Single), "underlined"),
         (underline(LineStyle::Other), "underlined"),
+        (underline(LineStyle::Double), "double underline"),
         (TextFormat::Bullet(BulletStyle::FilledRound), "bullet"),
         (TextFormat::Bullet(BulletStyle::Other), "bullet"),
+        (TextFormat::BackgroundColor(grey()), "grey background"),
+        (TextFormat::OnBackgroundColor(grey()), "on grey"),
     ] {
         assert_eq!(format_text(loader(), &format), words, "{format:?}");
+    }
+}
+
+/// Taken for one another, a toggle would say the opposite of what it did.
+#[test]
+fn each_typing_echo_has_the_words_of_its_own_message() {
+    for mode in verbatim_model::TypingEcho::ALL {
+        let id = format!("typing-echo-{}", mode.name().replace('_', "-"));
+        assert_eq!(typing_echo_name(loader(), mode), loader().get(&id), "{id}");
     }
 }
 

@@ -142,7 +142,9 @@ mod tests {
     use super::*;
     use verbatim_test_temp::TempFolder;
 
-    /// Each limit takes what is exactly at it and refuses one more.
+    /// Each limit takes what is exactly at it and refuses one more. A file is read no
+    /// further than the byte that is too many, however much it unpacks to: the end of
+    /// one whose checksum is wrong would be another error.
     #[test]
     fn a_package_over_a_limit_is_refused() {
         let root = TempFolder::new("config-package-limits");
@@ -170,5 +172,15 @@ mod tests {
             let found = found.map(|files| files.len());
             assert_eq!(found, read.map_err(str::to_owned), "{sizes:?}");
         }
+
+        write(&path, &[("0.wav".to_owned(), vec![0; 11])]).expect("writes");
+        let mut bytes = fs::read(&path).expect("reads");
+        // The checksum is 16 bytes into the file's entry in the archive's directory.
+        let entry = bytes.windows(4).position(|four| four == b"PK\x01\x02");
+        bytes[entry.expect("an entry") + 16] ^= 1;
+        fs::write(&path, bytes).expect("writes");
+        let found = read_within(&limits, &path, "0.wav", |_| true);
+        let too_large = "0.wav is larger than 10 bytes".to_owned();
+        assert_eq!(found.map(|files| files.len()), Err(too_large));
     }
 }
