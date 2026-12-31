@@ -384,6 +384,18 @@ fn no_run_starts_once_half_the_time_is_gone() {
     assert_eq!(read, (pieces.map(str::to_owned).to_vec(), 1, 0));
 }
 
+/// A program that fails past half the time leaves the calls half of what is left,
+/// as a step whose whole program failed has.
+#[test]
+fn a_program_that_fails_late_leaves_the_calls_their_time() {
+    let deep = Ran {
+        ended: FieldsEnd::TooDeep,
+        ..part(&["<a", "one "], &["line", "a"])
+    };
+    let (read, _, fallbacks) = read("one two", &[Ok(deep)], Some(Time(100)), true);
+    assert_eq!((read, fallbacks), (vec!["one two".to_owned()], 1));
+}
+
 /// A window whose provider lacks an instruction that the read of controls needs
 /// has that read made by calls from then on, with no program sent, and its
 /// other steps by programs still.

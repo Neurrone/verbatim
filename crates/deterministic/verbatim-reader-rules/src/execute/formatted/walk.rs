@@ -84,6 +84,10 @@ pub(super) struct Walk<'a, P: Apis> {
     pub(super) window: NodeWindow,
     /// When half the time the request had is gone, none without a due.
     pub(super) half: Option<Time>,
+    /// The request's due, of a walk by programs until one has failed: the calls
+    /// that then read have half of what is left at that time, as those of a step
+    /// whose whole program failed have, once for a step.
+    pub(super) due: Option<Time>,
     pub(super) controls: ControlReads<P::Element>,
     pub(super) asked: FormatSet,
     pub(super) attributes: Vec<UiaAttributeId>,

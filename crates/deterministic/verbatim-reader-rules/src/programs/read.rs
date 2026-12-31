@@ -35,6 +35,9 @@ pub enum Unread {
     NoRuntimeId,
     /// A run had no room for the controls around a text.
     TooDeep,
+    /// The application gave an answer that a program cannot hold, or of a type no
+    /// call gives. What the calls make of it is theirs to say.
+    Uncarried,
     /// Two places could not be compared, for a reason that says nothing of the
     /// text ([`Raw::OutsideText`]).
     Uncompared(CallError),
@@ -52,6 +55,7 @@ impl fmt::Display for Unread {
             Self::NoList => f.write_str("the controls and the text are not those of the pieces"),
             Self::NoRuntimeId => f.write_str("a control gives no runtime id"),
             Self::TooDeep => f.write_str("a text is in more controls than a run has room for"),
+            Self::Uncarried => f.write_str("an answer is not one that a program can hold"),
             Self::NoProgress => f.write_str(
                 "a run left nothing to go on from, or the page changed since the run before",
             ),

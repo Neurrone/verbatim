@@ -18,8 +18,8 @@ use verbatim_windows_calls::raw::Raw;
 use super::attributes::{self, Attributes};
 use super::list::{Full, List};
 use super::walk::{Known, Stop, Walk};
-use super::{Asked, Read, Units};
-use crate::answers;
+use super::{Asked, Read, Units, half_left};
+use crate::answers::{self, Attribute};
 use crate::arena::Node;
 use crate::execute::text::text_of;
 use crate::execute::{Answered, FormattedRead, Segment, Unanswered};
@@ -39,6 +39,11 @@ pub(crate) fn fields(asked: Asked<'_>, range: Spot) -> Fields {
         lent: 0,
     }
 }
+
+/// What an instruction fails with that is answered with something a program cannot
+/// hold (`winerror.h`): a list with a null child, or a number of 64 bits or of
+/// single precision, seen on Windows 11 build 26300.
+const E_UNEXPECTED: i32 = 0x8000_FFFF_u32.cast_signed();
 
 /// Why a unit's runs ended before all of it was read.
 enum Unfinished {
@@ -97,6 +102,7 @@ impl<P: Apis> Segment<'_, P> {
         let half = self.run.deadline.map(half);
         let element = &text_of(platform, node)?.element.clone();
         let mut walk = Self::walk_of(platform, node, element, half, asked)?;
+        walk.due = self.run.deadline;
         let mut units = text.units.into_iter();
         let first = units.next().ok_or(Unanswered::Failed(Failure::NoUnit))?;
         let bytes = first.text.len();
@@ -135,6 +141,9 @@ impl<P: Apis> Walk<'_, P> {
                     error = %unread,
                     "a program did not read a text's controls; its unit is read by calls"
                 );
+                if let Some(due) = self.due.take() {
+                    self.half = Some(half_left(self.platform, due)?);
+                }
                 return self.read(unit);
             }
         };
@@ -311,6 +320,7 @@ impl<P: Apis> Walk<'_, P> {
     ) -> Result<Result<Format, AppFailure>, Unfinished> {
         let values = match values {
             Ok(values) => values,
+            Err(E_UNEXPECTED) => return Err(Unread::Uncarried.into()),
             Err(code) => {
                 return match alone(Err::<Format, _>(Platform::<P>::failed(code))) {
                     Err(CallError::Failed(why)) => {
@@ -327,6 +337,9 @@ impl<P: Apis> Walk<'_, P> {
             return Err(Unread::NoList.into());
         }
         let values: Vec<_> = values.iter().map(answers::attribute).collect();
+        if values.contains(&Attribute::Unreadable) {
+            return Err(Unread::Uncarried.into());
+        }
         let attributes = Attributes {
             asked: self.asked,
             ids: &ids,

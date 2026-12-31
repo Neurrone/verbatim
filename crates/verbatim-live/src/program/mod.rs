@@ -13,7 +13,7 @@ mod steps;
 
 use windows::Win32::Foundation::E_NOINTERFACE;
 use windows::Win32::System::Variant::{
-    VARENUM, VT_ARRAY, VT_BOOL, VT_BSTR, VT_I4, VT_R8, VT_UNKNOWN,
+    VARENUM, VT_ARRAY, VT_BOOL, VT_BSTR, VT_EMPTY, VT_I4, VT_R8, VT_UNKNOWN,
 };
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
@@ -303,18 +303,18 @@ fn attribute(value: Value) -> Raw {
         Value::IntArray(values) => (VARENUM(VT_ARRAY.0 | VT_I4.0), ints(values)),
         Value::Array(values) => match values.iter().map(int).collect() {
             Some(values) => (VARENUM(VT_ARRAY.0 | VT_I4.0), ints(values)),
-            None => (VT_UNKNOWN, Raw::Unrecognized),
+            None => (VT_ARRAY, Raw::Null),
         },
-        // An object, such as the range a link leads to, or a type no
-        // attribute has.
+        // An object, such as the range a link leads to.
+        Value::Element(_) | Value::TextRange(_) | Value::Other(_) => {
+            (VT_UNKNOWN, Raw::Unrecognized)
+        }
+        // A type no attribute has.
         Value::Uint(_)
         | Value::Int64(_)
         | Value::Char(_)
         | Value::Point { .. }
-        | Value::Rect { .. }
-        | Value::Element(_)
-        | Value::TextRange(_)
-        | Value::Other(_) => (VT_UNKNOWN, Raw::Unrecognized),
+        | Value::Rect { .. } => (VT_EMPTY, Raw::Unrecognized),
     };
     Raw::Variant(Box::new(RawAnswer { vt: vt.0, v }))
 }

@@ -34,7 +34,7 @@ use self::walk::{Control, Known, Stop, Walk};
 use super::text::text_of;
 use super::{Answered, FormattedRead, Segment, Unanswered};
 use crate::arena::{Held, HeldObject, Node};
-use crate::platform::{Apis, CallError, CallErrorExt as _, Platform};
+use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Platform};
 use crate::run::Found;
 use crate::text::{Text, Unit, reads_ahead};
 use crate::values::{ControlReads, alone};
@@ -70,6 +70,12 @@ struct Units<P: Apis> {
     end: P::Range,
     /// How many characters lie before the first, when asked.
     char_offset: Option<u32>,
+}
+
+/// When half of what is left from now until `due` is gone.
+fn half_left<P: Apis>(platform: &mut Platform<P>, Time(due): Time) -> Call<Time> {
+    let Time(now) = platform.now().map_err(Into::into)?;
+    Ok(Time(now.midpoint(due.max(now))))
 }
 
 impl<P: Apis> Segment<'_, P> {
@@ -149,11 +155,10 @@ impl<P: Apis> Segment<'_, P> {
     /// When half of what is left of the request's time is gone, none without
     /// a due.
     fn half_time(&self, platform: &mut Platform<P>) -> Answered<Option<Time>> {
-        let Some(Time(due)) = self.run.deadline else {
+        let Some(due) = self.run.deadline else {
             return Ok(None);
         };
-        let Time(now) = platform.now().map_err(Into::into)?;
-        Ok(Some(Time(now.midpoint(due.max(now)))))
+        Ok(Some(half_left(platform, due)?))
     }
 
     /// The walk of the text of `node`, whose element is `element`.
@@ -181,6 +186,7 @@ impl<P: Apis> Segment<'_, P> {
             pattern: None,
             window: node.window.clone(),
             half,
+            due: None,
             controls: ControlReads::new(asked.controls),
             asked: asked.formats,
             attributes: attributes::ids(asked.formats),
