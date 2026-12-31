@@ -477,9 +477,9 @@ fn trace_in<'a, S: LookupSpan<'a>>(spans: Option<Scope<'a, S>>) -> Option<TraceI
 
 /// The panic line: after its UTC time, `thread '<name>' panicked at
 /// <file>:<line>:<column>:`, and the message on the next line, the form the
-/// harness's defect check matches ([`verbatim_log::states_a_panic`]). The runtime's own line has the thread's
-/// id after its name, which the check does not match, so every process
-/// installs a hook that writes this one.
+/// harness's defect check matches ([`verbatim_log::states_a_panic`]). The
+/// runtime's own line has the thread's id after its name, which the check does
+/// not match, so every process installs a hook that writes this one.
 #[must_use]
 pub fn panic_line(info: &std::panic::PanicHookInfo<'_>) -> Vec<u8> {
     let thread = std::thread::current();

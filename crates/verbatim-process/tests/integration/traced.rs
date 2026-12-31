@@ -5,11 +5,11 @@
 //! blobs and a caught panic through a recorder whose sink tees into memory and
 //! into its ring. Once the child has ended, the parent dumps the section
 //! through its own view: the dump's loaded log is the memory's, and the
-//! panic's input line is in a file beside it. A last
-//! test launches the child as Core's shell launches a reader, through
-//! `launch_kept` with its section, and the child starts its recorder as a traced
-//! process does, through `start::start` with the recording its line names: the
-//! parent's copy holds the child's start lines.
+//! panic's input line is in a file beside it. Another test launches the child as
+//! Core's shell launches a reader, through `launch_kept` with its section, and
+//! the child starts its recorder as a traced process does, through
+//! `start::start` with the recording its line names: the parent's copy holds the
+//! child's start lines. The last has the ring overrun its child's copier.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
