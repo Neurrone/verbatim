@@ -59,9 +59,9 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
         && let Some(text_changed) = text_changed
     {
         // `processPendingEvents` (1075), then its tests of what waits (1076 to
-        // 1080). A desktop switch is the one event the drain puts ahead.
+        // 1080). A desktop switch, which the drain puts ahead, waits as a focus.
         cx.drain(Drain::Only).await;
-        if cx.queued(|jobs| jobs.focus_waits() || jobs.switch_waits()) {
+        if cx.queued(Jobs::focus_waits) {
             return Ok(Verdict::Pass);
         }
         text_waits = cx.event_waits::<ValueChange>(Some(on));
