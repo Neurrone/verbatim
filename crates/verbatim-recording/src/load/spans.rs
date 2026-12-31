@@ -2,7 +2,7 @@
 //! "Spans"): an opener begins each and one line closes it, callbacks lie
 //! inside their calls, and nothing but its thread's end follows an `over`.
 //! A call holds no other, but one that no replayed code makes
-//! ([`OutsideCall`](verbatim_windows_calls::api::OutsideCall)) may: nothing keeps
+//! ([`Passed`](verbatim_windows_calls::api::Passed)) may: nothing keeps
 //! what it runs from making one, and a recording is not to be lost for that.
 //! A log may end inside a span, or a release: a release is no part of one, and its
 //! end is held only to have begun on its thread. A span begun before the lines the log holds,

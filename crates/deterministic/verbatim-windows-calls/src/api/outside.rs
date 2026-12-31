@@ -10,6 +10,7 @@
 use std::fmt::Display;
 
 use super::carrier::{Carrier, Outside};
+use super::passed::Passed;
 use super::{Call, Only, Writes};
 use crate::json::Json;
 
@@ -23,19 +24,10 @@ macro_rules! outside {
         }
 
         impl OutsideCall {
-            /// Its name, which a line's call writes after its API's.
-            #[must_use]
-            pub const fn method(self) -> &'static str {
+            /// Its name, which its line's kind says after `outside`.
+            const fn name(self) -> &'static str {
                 match self {
                     $(Self::$variant => $method,)+
-                }
-            }
-
-            /// The call named `method`; none when the list has no such call.
-            pub(crate) fn named(method: &str) -> Option<Self> {
-                match method {
-                    $($method => Some(Self::$variant),)+
-                    _ => None,
                 }
             }
         }
@@ -91,14 +83,6 @@ outside! {
     WriteSettings = "write_settings";
 }
 
-impl OutsideCall {
-    /// Holds that `answer`, its recorded answer, is of the type every one of
-    /// these calls has.
-    pub(crate) fn answered(answer: &Json) -> Result<(), serde_json::Error> {
-        serde_json::from_str::<Result<(), String>>(answer.text()).map(drop)
-    }
-}
-
 impl<R: Writes> Carrier<Outside, R> {
     /// Makes `call`, which cannot fail, by `make`.
     pub fn act<T>(&self, call: OutsideCall, make: impl FnOnce() -> T) -> T {
@@ -114,7 +98,10 @@ impl<R: Writes> Carrier<Outside, R> {
         failed: impl FnOnce(&T) -> Result<(), String>,
     ) -> T {
         let recorder = self.through();
-        let line = recorder.typed(&mut || Some(Call::Outside(call)), Only(()));
+        let line = recorder.typed(
+            &mut || Passed::of(call.name(), &[]).map(Call::Outside),
+            Only(()),
+        );
         let made = make();
         if let Some(line) = line {
             recorder.returned(line, Json::of(&failed(&made)), Only(()));
@@ -135,22 +122,5 @@ impl<R: Writes> Carrier<Outside, R> {
         self.judged(call, make, |made| {
             made.as_ref().map(drop).map_err(ToString::to_string)
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::OutsideCall;
-    use crate::api::Call;
-    use crate::json::Json;
-
-    /// An answer is held to what every one of them answers.
-    #[test]
-    fn an_answer_of_another_type_is_refused() {
-        let answers = |text: &str| {
-            Call::Outside(OutsideCall::JoinSta).answered(&Json::parse(text.as_bytes()).unwrap())
-        };
-        assert_eq!(answers(r#"{"Err":"refused"}"#).unwrap(), []);
-        assert!(answers("7").is_err());
     }
 }

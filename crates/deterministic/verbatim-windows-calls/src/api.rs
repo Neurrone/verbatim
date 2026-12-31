@@ -37,6 +37,7 @@ pub mod desk;
 mod ends;
 mod gate;
 mod outside;
+pub mod passed;
 mod replay;
 pub mod route;
 #[macro_use]
@@ -76,6 +77,7 @@ pub use carrier::{Hands, Sends};
 pub use ends::{CoreStop, Halt, Over, Refusal, UntilDropped};
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 pub use outside::OutsideCall;
+pub use passed::{Passed, Told};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
 pub use replay::{Missed, Replayed, ReplayedTurns, Source};
@@ -520,7 +522,61 @@ macro_rules! acts {
 /// `over` names the trait of the handle types its shapes name, which the API
 /// extends: [`Misses`] when they name none. `recorded over` bounds further
 /// the API that is recorded.
+///
+/// A list that says `passed`, and its name in a line, is one whose calls no replayed
+/// code makes ([`passed`]): it has no call enum and no [`Replayed`] implementation. Its
+/// methods are written with the types themselves, each [`Told`], and `live` names those
+/// that each implementation gives a type of its own.
 macro_rules! api {
+    (
+        $(#[$meta:meta])*
+        pub trait $api:ident, passed $list:ident $(, live { $( $(#[$live_meta:meta])* $live:ident ),+ $(,)? })? {
+            $(
+                $(#[$method_meta:meta])*
+                fn $method:ident($($arg:ident: $arg_type:ty),* $(,)?) -> $answer:ty;
+            )*
+        }
+    ) => {
+        $(#[$meta])*
+        pub trait $api: Sized {
+            $($(
+                $(#[$live_meta])*
+                type $live: $crate::api::Told;
+            )+)?
+            $(
+                $(#[$method_meta])*
+                fn $method(&mut self, $($arg: $arg_type),*) -> $answer;
+            )*
+        }
+
+        impl<A: $api + $crate::api::Live> $api for $crate::api::Recorded<A> {
+            $($( type $live = A::$live; )+)?
+            $(
+                fn $method(&mut self, $($arg: $arg_type),*) -> $answer {
+                    let (api, recorder) = self.parts();
+                    let typed = recorder.typed(
+                        &mut || {
+                            $crate::api::Passed::of(
+                                concat!(stringify!($list), " ", stringify!($method)),
+                                &[$($crate::api::Told::told(&$arg)),*],
+                            )
+                            .map($crate::api::Call::Outside)
+                        },
+                        $crate::api::Only(()),
+                    );
+                    let answer = api.$method($($arg),*);
+                    if let Some(call) = typed {
+                        recorder.returned(
+                            call,
+                            $crate::json::Json::of(&$crate::api::Told::told(&answer)),
+                            $crate::api::Only(()),
+                        );
+                    }
+                    answer
+                }
+            )*
+        }
+    };
     (
         $(#[$meta:meta])*
         pub trait $api:ident, calls $calls:ident, kinds $kinds:ident, in $wrap:ident, $gate:tt, over $over:path $(, recorded over $recorded:path)? {

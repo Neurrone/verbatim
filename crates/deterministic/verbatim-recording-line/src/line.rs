@@ -46,7 +46,9 @@ pub use text::{Untimed, assemble, header_text};
 /// value does not where older recordings simply lack it, because they never
 /// held such an event (Claude, 2026-12-27). Nor does a change to what only a
 /// checkpoint holds, while no kept recording holds one, since an older dump is not
-/// kept readable (Claude, 2026-12-28).
+/// kept readable (Claude, 2026-12-28). Nor does any change to a call that the replay
+/// passes over, whose line is read back only as it was written
+/// ([`Passed`](verbatim_windows_calls::api::Passed)) (Claude, 2026-12-31).
 pub const VERSION: u32 = 5;
 
 /// The header: what made the recording, and the clock its times are on.

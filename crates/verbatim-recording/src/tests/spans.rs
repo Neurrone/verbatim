@@ -346,6 +346,11 @@ fn the_loader_holds_a_loop_to_its_end() {
     }
 }
 
+/// A call that the replay passes over.
+fn passed() -> Call {
+    serde_json::from_str(r#"["outside no_list no_call"]"#).unwrap()
+}
+
 /// A reader's thread lets go of its client and leaves its apartment after its
 /// loop, calls that no replayed code makes; any other call is refused there.
 #[test]
@@ -354,7 +359,7 @@ fn only_what_no_replayed_code_calls_follows_a_loops_end() {
         let typed = own(Kind::Typed(crate::line::Typed(call)));
         opened_with(READER, vec![reader_over(), typed])
     };
-    loads(&log(Call::Outside(OutsideCall::LeaveApartment)));
+    loads(&log(passed()));
     let refused = refused(READER, &log(Call::Windows(WindowsCall::Desktop {})));
     assert!(refused.contains("whose loop is over"), "{refused}");
 }
@@ -388,7 +393,7 @@ fn a_call_inside_one_that_no_replayed_code_makes_loads() {
 #[test]
 fn a_call_inside_a_replayed_one_is_refused() {
     let typed = |call| own(Kind::Typed(crate::line::Typed(call)));
-    let outside = || typed(Call::Outside(OutsideCall::JoinSta));
+    let outside = || typed(passed());
     let replayed = || typed(Call::Windows(WindowsCall::Desktop {}));
     for inner in [outside(), replayed()] {
         let refused = refused(READER, &opened_with(READER, vec![replayed(), inner]));

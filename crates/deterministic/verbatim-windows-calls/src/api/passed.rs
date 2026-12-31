@@ -1,0 +1,96 @@
+//! The calls that a replay passes over: no replayed code makes them, so they are
+//! recorded to tell how long each took and what it came to, and answer nothing.
+//!
+//! A list of `api!` that says `passed` declares them. Its lines are written as any
+//! call's, but every one is a [`Passed`], which names no list, so that such a list is
+//! added, changed, renamed or removed with no recording touched. No replay has its
+//! trait, so replayed code that asks for one does not compile.
+//!
+//! Its methods take their arguments by value and name the live API's own types, each
+//! of which is [`Told`]. No recorded object or blob is one, since the loader takes
+//! neither from these lines.
+
+use std::borrow::Cow;
+use std::io;
+
+use serde_json::{Value, json};
+
+use crate::json::Json;
+
+/// A call that the replay passes over, as its line holds it: nothing says which list
+/// declared it, nor whether one still does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Passed {
+    /// What its line's kind says after `outside`: its list and its method.
+    name: Cow<'static, str>,
+    args: Vec<Json>,
+}
+
+impl Passed {
+    /// The call `name`, taking `args`, for this module's macro and
+    /// [`OutsideCall`](super::OutsideCall); none if an argument cannot be written.
+    pub(super) fn of<const N: usize>(name: &'static str, args: &[Value; N]) -> Option<Self> {
+        let args = args.iter().map(Json::of).collect::<Result<_, _>>().ok()?;
+        Some(Self {
+            name: Cow::Borrowed(name),
+            args,
+        })
+    }
+
+    /// The call `name`, taking `args`, as a line held it.
+    pub(super) const fn read(name: String, args: Vec<Json>) -> Self {
+        Self {
+            name: Cow::Owned(name),
+            args,
+        }
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn args(&self) -> &[Json] {
+        &self.args
+    }
+}
+
+/// What a passed call takes or gives, which says what its line holds of it. A live
+/// value, such as a child's process, says what tells it from another.
+pub trait Told {
+    /// What its line holds.
+    fn told(&self) -> Value;
+}
+
+/// Declares the plain values, each written as it is.
+macro_rules! plain {
+    ($($plain:ty),+ $(,)?) => {$(
+        impl Told for $plain {
+            fn told(&self) -> Value {
+                json!(self)
+            }
+        }
+    )+};
+}
+
+plain! { (), bool, u32, u64, i32, String }
+
+impl Told for io::Error {
+    fn told(&self) -> Value {
+        json!({ "text": self.to_string(), "code": self.raw_os_error() })
+    }
+}
+
+impl<T: Told> Told for Option<T> {
+    fn told(&self) -> Value {
+        self.as_ref().map_or(Value::Null, Told::told)
+    }
+}
+
+impl<T: Told, E: Told> Told for Result<T, E> {
+    fn told(&self) -> Value {
+        match self {
+            Ok(at) => json!({ "Ok": at.told() }),
+            Err(error) => json!({ "Err": error.told() }),
+        }
+    }
+}

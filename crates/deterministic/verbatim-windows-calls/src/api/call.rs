@@ -10,13 +10,16 @@ use super::WindowsCall;
 use super::callback::Registration;
 use super::msaa::{Ia2Call, MsaaCall};
 use super::others::{FilesCall, MenuCall, ProcessCall, ProgramCall, ShellCall};
-use super::outside::OutsideCall;
+use super::passed::Passed;
 #[cfg(test)]
 use super::tests;
 use super::uia::{UiaCacheCall, UiaCall};
 use crate::blob::Hash;
 use crate::json::Json;
 use crate::object::ObjectId;
+
+/// The first word of the kind of every call that the replay passes over.
+const OUTSIDE: &str = "outside";
 
 /// A call of any API, as its `typed` line holds it: `[kind, args...]`,
 /// the kind its API's name and its method's, such as `"uia focused"`, and
@@ -45,8 +48,8 @@ pub enum Call {
     Shell(ShellCall),
     /// A registration, which takes a sink for its callbacks.
     Registration(Registration),
-    /// What no replayed code does ([`OutsideCall`]).
-    Outside(OutsideCall),
+    /// A call that no replayed code makes, of whatever list.
+    Outside(Passed),
     /// A call of the test API.
     #[cfg(test)]
     Test(tests::TestCall),
@@ -68,7 +71,7 @@ impl Call {
             Self::Menu(call) => ("menu", call.method()),
             Self::Shell(call) => ("shell", call.method()),
             Self::Registration(call) => ("registration", call.method()),
-            Self::Outside(call) => ("outside", call.method()),
+            Self::Outside(call) => (OUTSIDE, call.name()),
             #[cfg(test)]
             Self::Test(call) => ("test", call.method()),
         };
@@ -185,14 +188,14 @@ impl Call {
             Self::Menu(call) => call.answered(answer),
             Self::Shell(call) => call.answered(answer),
             Self::Registration(registration) => registration.answered(answer),
-            Self::Outside(_) => OutsideCall::answered(answer).map(|()| Vec::new()),
+            Self::Outside(_) => Ok(Vec::new()),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),
         }
     }
 
     /// The blobs `answer`, its recorded answer, names: the loader's
-    /// enumerator. A registration's answer names none, nor does an [`OutsideCall`]'s.
+    /// enumerator. A registration's answer names none, nor does a [`Passed`] one's.
     ///
     /// # Errors
     ///
@@ -232,7 +235,11 @@ impl Serialize for Call {
             Self::Menu(call) => call.write_args(&mut seq)?,
             Self::Shell(call) => call.write_args(&mut seq)?,
             Self::Registration(call) => call.write_args(&mut seq)?,
-            Self::Outside(_) => {}
+            Self::Outside(call) => {
+                for arg in call.args() {
+                    seq.serialize_element(arg)?;
+                }
+            }
             #[cfg(test)]
             Self::Test(call) => call.write_args(&mut seq)?,
         }
@@ -277,7 +284,13 @@ impl<'de> Visitor<'de> for CallVisitor {
             "menu" => MenuCall::read_args(method, &mut seq)?.map(Call::Menu),
             "shell" => ShellCall::read_args(method, &mut seq)?.map(Call::Shell),
             "registration" => Registration::read_args(method, &mut seq)?.map(Call::Registration),
-            "outside" => OutsideCall::named(method).map(Call::Outside),
+            OUTSIDE => {
+                let mut args = Vec::new();
+                while let Some(arg) = seq.next_element()? {
+                    args.push(arg);
+                }
+                Some(Call::Outside(Passed::read(method.to_owned(), args)))
+            }
             #[cfg(test)]
             "test" => tests::TestCall::read_args(method, &mut seq)?.map(Call::Test),
             _ => None,

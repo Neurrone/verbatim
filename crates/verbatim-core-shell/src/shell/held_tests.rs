@@ -12,9 +12,8 @@ use verbatim_core::{
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Kind, Typed};
+use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
-use verbatim_windows_calls::api::{Call, OutsideCall};
 
 use super::tests::{apply, detached, until};
 use super::{CoreShell, Detached, ShellStart};
@@ -62,8 +61,8 @@ fn the_shell_does_held_work_and_answers_its_number() {
     assert!(inline.is_empty(), "nothing is answered inline: {inline:?}");
     assert_eq!(answered(&mut shell).0, request(1));
     let lines = memory.log().unwrap().lines;
-    let read = Kind::Typed(Typed(Call::Outside(OutsideCall::ReadClipboard)));
-    let read = lines.iter().find(|line| line.line.kind == read);
+    let reads = |kind: &Kind| matches!(kind, Kind::Typed(typed) if typed.0.kind() == "outside read_clipboard");
+    let read = lines.iter().find(|line| reads(&line.line.kind));
     let read = read.expect("the read's start").n;
     let ends = |kind: &Kind| matches!(kind, Kind::Returned(returned) if returned.call == read);
     assert!(lines.iter().any(|line| ends(&line.line.kind)));
