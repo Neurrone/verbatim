@@ -322,22 +322,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn new_counts_reached_audio_among_the_records() {
-        let records = sample_records();
-        let summary = ScenarioSummary::new("scenario", RunResult::Pass, Some(&records));
-        assert_eq!(summary.latency_records, Some(3));
-        assert_eq!(summary.latency_reached_audio, Some(2));
-    }
-
-    fn sample_records() -> Vec<LatencyRow> {
-        vec![
-            latency_row(Some(10_000)),
-            latency_row(Some(20_000)),
-            latency_row(None),
-        ]
-    }
-
     fn latency_row(event_to_audio_us: Option<u64>) -> LatencyRow {
         LatencyRow {
             step: None,
@@ -348,7 +332,8 @@ mod tests {
     }
 
     /// A time out of order is said in the report and counted in the
-    /// summary, and is in no maximum; every time reads as milliseconds to a
+    /// summary, and is in no maximum; an utterance that never played is
+    /// counted but not as heard; every time reads as milliseconds to a
     /// tenth, though the rows hold microseconds.
     #[test]
     fn a_time_out_of_order_is_reported_as_one() {
@@ -360,14 +345,17 @@ mod tests {
             }),
             ..latency_row(Some(20_460))
         };
-        let rows = [row, latency_row(None)];
+        let rows = [row, latency_row(Some(10_000)), latency_row(None)];
         assert_eq!(
             latency_csv(&rows),
             "step,utterance,event_to_queue_ms,event_to_audio_ms\n\
              \"keys enter\",\"OK button\",out of order by 1.3 ms,20.5\n\
+             \"\",\"OK button\",5.0,10.0\n\
              \"\",\"OK button\",5.0,\n"
         );
         let summary = ScenarioSummary::new("scenario", RunResult::Pass, Some(&rows));
+        assert_eq!(summary.latency_records, Some(3));
+        assert_eq!(summary.latency_reached_audio, Some(2));
         assert_eq!(summary.latency_out_of_order, Some(1));
         assert_eq!(summary.max_event_to_queue_us, Some(5_040));
         assert_eq!(summary.max_event_to_audio_us, Some(20_460));

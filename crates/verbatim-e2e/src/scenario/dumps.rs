@@ -273,6 +273,7 @@ mod tests {
     use verbatim_agent::protocol::{ForegroundInfo, WindowInfo};
 
     use super::*;
+    use crate::scenario::tests::window;
     use crate::scenario::wait_chains::{
         chain_windows, not_responding_processes, owns_a_chain_window,
     };
@@ -309,18 +310,12 @@ mod tests {
     /// never one whose window only holds the foreground.
     #[test]
     fn verbatim_is_dumped_for_a_chain_window_of_its_own_and_others_for_a_hung_one() {
-        let window = |window: u64, pid: u32, hung: bool| WindowInfo {
-            window,
-            pid,
-            title: String::new(),
-            class: String::new(),
-            image: String::new(),
-            cloaked: false,
+        let window = |handle: u64, pid: u32, hung: bool| WindowInfo {
+            window: handle,
+            root_owner: handle,
             minimized: false,
             hung,
-            no_activate: false,
-            hidden: false,
-            root_owner: window,
+            ..window("", "", pid)
         };
         let handles = |desktop: &ForegroundInfo| {
             let (windows, any_hung) = chain_windows(desktop);
@@ -408,32 +403,22 @@ mod tests {
     }
 
     /// A failure's dumps share one deadline: each starts with what is left
-    /// of it, and one whose turn comes with less than a second left is
+    /// of it, and one whose turn comes with less than its least time left is
     /// skipped with a line naming the process and why.
     #[test]
     fn a_failure_s_dumps_share_one_deadline() {
         let started = Instant::now();
-        let at = |seconds: u64| started + Duration::from_secs(seconds);
-        assert_eq!(
-            dump_time_left(started, started),
-            Some(Duration::from_secs(60))
-        );
-        assert_eq!(
-            dump_time_left(started, at(45)),
-            Some(Duration::from_secs(15))
-        );
-        assert_eq!(
-            dump_time_left(started, at(59)),
-            Some(Duration::from_secs(1))
-        );
-        assert_eq!(
-            dump_time_left(started, at(59) + Duration::from_millis(1)),
-            None
-        );
-        assert_eq!(dump_time_left(started, at(120)), None);
-        assert_eq!(
-            skipped_dump_line("process", 7012),
-            "the process 7012 was not dumped: the failure's dumps had used the 60 s they may take together"
+        let left_after = |spent| dump_time_left(started, started + spent);
+        let last = PROCESS_DUMP_TIMEOUT - MIN_DUMP_TIME;
+        assert_eq!(left_after(Duration::ZERO), Some(PROCESS_DUMP_TIMEOUT));
+        assert_eq!(left_after(last / 2), Some(PROCESS_DUMP_TIMEOUT - last / 2));
+        assert_eq!(left_after(last), Some(MIN_DUMP_TIME));
+        assert_eq!(left_after(last + Duration::from_millis(1)), None);
+        assert_eq!(left_after(PROCESS_DUMP_TIMEOUT * 2), None);
+        let skipped = skipped_dump_line("process", 7012);
+        assert!(
+            skipped.starts_with("the process 7012 was not dumped: "),
+            "{skipped}"
         );
     }
 

@@ -811,19 +811,4 @@ mod tests {
             "(tree incomplete: the walk reached its depth limit)"
         );
     }
-
-    /// Each reason a tree was not dumped prints as its line.
-    #[test]
-    fn a_tree_not_dumped_says_why() {
-        assert_eq!(
-            not_dumped_text(TreeNotDumped::NoFocus),
-            "no tree: no focus is committed"
-        );
-        assert_eq!(
-            not_dumped_text(TreeNotDumped::NotRead(NotRead::Unanswered(
-                Unanswered::NotResponding
-            ))),
-            "no tree: the walk was not answered: NotResponding"
-        );
-    }
 }

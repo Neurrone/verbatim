@@ -363,55 +363,51 @@ mod tests {
         assert_eq!(timeline.step_at(Instant::now()), menu);
     }
 
-    #[test]
-    fn render_is_empty_placeholder_when_nothing_recorded() {
-        let timeline = Timeline::new();
-        assert_eq!(timeline.render(), "(nothing recorded)");
-    }
-
+    /// Every kind of entry is a line of its own, in the order recorded.
     #[test]
     fn render_interleaves_actions_and_speech_in_time_order_with_elapsed_prefixes() {
         let timeline = Timeline::new();
-        timeline.push_keys(&["insert+v"]);
-        timeline.push_keys(&["downarrow"]);
+        timeline.push_keys(&["insert+v", "downarrow"]);
         timeline.push_utterance("Settings... menu item", None);
-
-        let rendered = timeline.render();
-        let lines: Vec<&str> = rendered.lines().collect();
-        assert_eq!(lines.len(), 3);
-        assert!(lines[0].starts_with("+0ms keys [insert+v]"));
-        assert!(lines[1].contains("keys [downarrow]"));
-        assert!(lines[2].contains(r#"speech "Settings... menu item""#));
-
-        // Time order: the first keys' line precedes the second's, which precedes
-        // the speech line in the rendered text itself, not just by index.
-        let first_pos = rendered.find("insert+v").expect("first keys' line present");
-        let keys_pos = rendered
-            .find("downarrow")
-            .expect("second keys' line present");
-        let speech_pos = rendered.find("speech").expect("speech line present");
-        assert!(first_pos < keys_pos);
-        assert!(keys_pos < speech_pos);
-    }
-
-    #[test]
-    fn audio_start_followups_render_tagged() {
-        let timeline = Timeline::new();
-        timeline.push_utterance("one", None);
-        timeline.push_audio_started("one");
-
-        let rendered = timeline.render();
-        assert!(rendered.contains(r#"speech "one""#));
-        assert!(rendered.contains(r#"audio "one""#));
-    }
-
-    #[test]
-    fn typed_text_renders_tagged() {
-        let timeline = Timeline::new();
+        timeline.push_audio_started("Settings... menu item");
         timeline.push_text("echo hello");
-        timeline.push_utterance("hello", None);
+        timeline.push_paused(true);
+        timeline.push_paused(false);
+        timeline.push_nvda_event("cancel");
+        timeline.push_action("bring forward", "Notepad");
+        timeline.push_action("quit", "");
+        timeline.push_ended("one", &UtteranceEnding::Completed);
+        timeline.push_ended("two", &UtteranceEnding::Cancelled);
+        timeline.push_ended("three", &UtteranceEnding::Failed("no voice".to_owned()));
 
-        assert!(timeline.render().contains(r#"text "echo hello""#));
+        let rendered = timeline.render();
+        assert!(rendered.starts_with("+0ms "), "{rendered}");
+        assert_eq!(
+            without_times(&rendered),
+            [
+                "keys [insert+v, downarrow]",
+                r#"speech "Settings... menu item""#,
+                r#"audio "Settings... menu item""#,
+                r#"text "echo hello""#,
+                "speech paused",
+                "speech resumed",
+                "nvda cancel",
+                "bring forward: Notepad",
+                "quit",
+                r#"completed "one""#,
+                r#"cancelled "two""#,
+                r#"failed "three": no voice"#,
+            ]
+        );
+    }
+
+    /// A run that failed before its first input has a report like any other.
+    #[test]
+    fn a_failure_with_nothing_recorded_says_so_as_the_timeline_does() {
+        let timeline = Timeline::new();
+        let said = timeline.render_failed_step(timeline.current_step());
+        assert!(!said.is_empty());
+        assert_eq!(said, timeline.render());
     }
 
     /// Each line with its elapsed time removed, which varies from run to

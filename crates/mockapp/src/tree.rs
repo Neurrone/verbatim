@@ -419,84 +419,18 @@ mod tests {
         );
     }
 
-    fn node(id: &str, role: Role, name: &str, children: Vec<FixtureNode>) -> FixtureNode {
-        FixtureNode {
-            id: id.to_owned(),
-            role,
-            name: Some(name.to_owned()),
-            value: None,
-            states: StateSet::new(),
-            description: None,
-            keyboard_shortcut: None,
-            automation_id: None,
-            default_action: None,
-            position_in_set: None,
-            set_size: None,
-            level: None,
-            controller_for: None,
-            cell: None,
-            text: None,
-            span: None,
-            spelling_errors: Vec::new(),
-            annotations_of_a_part: false,
-            range_fails: false,
-            lists_itself: false,
-            no_children_is_null: false,
-            bold: Vec::new(),
-            italic: Vec::new(),
-            italic_fails: false,
-            find_text_fails: false,
-            text_selection: crate::fixture::TextSelection::Single,
-            no_selection: false,
-            empty_text_fails: false,
-            find_backward_fails: false,
-            find_misses_answer_a_range: false,
-            no_order_across: None,
-            lines_clamp: false,
-            cultures: Vec::new(),
-            styles: Box::default(),
-            moves_to_the_end: false,
-            page_lines: None,
-            native: None,
-            control_id: 0,
-            window_class: None,
-            class_name: None,
-            legacy: None,
-            answers: Answers::default(),
-            columns: Vec::new(),
-            range_only: false,
-            state_images: false,
-            check_boxes: false,
-            edit: crate::fixture::EditKind::Classic,
-            content: true,
-            control: true,
-            client_role: false,
-            ia2: None,
-            location: [0; 4],
-            children,
-        }
-    }
-
-    fn sample() -> FixtureNode {
-        node(
-            "root",
-            Role::Window,
-            "Root",
-            vec![
-                node("a", Role::Button, "A", vec![]),
-                node(
-                    "b",
-                    Role::Button,
-                    "B",
-                    vec![node("b1", Role::StaticText, "B1", vec![])],
-                ),
-            ],
-        )
+    /// A root of `a` and `b`, which has `b1`.
+    fn sample() -> Tree {
+        let text = r#"{"id": "root", "role": "window", "children": [
+            {"id": "a", "role": "button"},
+            {"id": "b", "role": "button", "children": [{"id": "b1", "role": "static_text"}]}
+        ]}"#;
+        Tree::build(crate::fixture::parse(text).expect("the fixture parses"))
     }
 
     #[test]
     fn root_is_index_zero_and_children_follow() {
-        let tree = Tree::build(sample());
+        let tree = sample();
         let indices: Vec<_> = ["root", "a", "b", "b1"]
             .iter()
             .map(|id| tree.index_of(id))
@@ -504,11 +438,12 @@ mod tests {
         assert_eq!(indices, [Some(0), Some(1), Some(2), Some(3)], "depth first");
         assert_eq!(tree.index_of("nosuch"), None);
         assert_eq!(tree.nodes[0].children, [1, 2]);
+        assert_eq!(tree.nodes[3].parent, Some(2), "b1 is b's");
     }
 
     #[test]
     fn siblings() {
-        let tree = Tree::build(sample());
+        let tree = sample();
         let a = tree.index_of("a").unwrap();
         let b = tree.index_of("b").unwrap();
         assert_eq!(tree.sibling(a, 1), Some(b));
@@ -517,17 +452,8 @@ mod tests {
     }
 
     #[test]
-    fn nested_child_is_reachable() {
-        let tree = Tree::build(sample());
-        let b = tree.index_of("b").unwrap();
-        let b1 = tree.index_of("b1").unwrap();
-        assert_eq!(tree.nodes[b].children, vec![b1]);
-        assert_eq!(tree.nodes[b1].parent, Some(b));
-    }
-
-    #[test]
     fn a_looped_node_gives_a_node_again() {
-        let mut tree = Tree::build(sample());
+        let mut tree = sample();
         let [b, b1] = ["b", "b1"].map(|id| tree.index_of(id).unwrap());
         tree.loop_to("b1", "b").unwrap();
         assert_eq!(tree.nodes[b1].children, [b]);
@@ -537,7 +463,7 @@ mod tests {
 
     #[test]
     fn a_disconnected_node_dies_where_it_stands() {
-        let mut tree = Tree::build(sample());
+        let mut tree = sample();
         let [b, b1] = ["b", "b1"].map(|id| tree.index_of(id).unwrap());
         tree.disconnect("b1").unwrap();
         assert!(tree.nodes[b1].dead);

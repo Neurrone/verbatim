@@ -497,25 +497,14 @@ mod tests {
     }
 
     #[test]
-    fn every_shell_runs_not_interactive() {
-        assert!(
-            shell_command("start.ps1", Terminal::WindowsTerminal)
-                .contains(&"-NonInteractive".to_owned())
-        );
-        assert!(
-            shell_command("start.ps1", Terminal::ConsoleHost)
-                .contains(&"-NonInteractive".to_owned())
-        );
-    }
-
-    #[test]
-    fn only_the_console_host_is_sized_by_the_shell() {
-        assert!(
-            shell_command("start.ps1", Terminal::ConsoleHost).contains(&"-ConsoleHost".to_owned())
-        );
-        assert!(
-            !shell_command("start.ps1", Terminal::WindowsTerminal)
-                .contains(&"-ConsoleHost".to_owned())
-        );
+    fn every_shell_runs_not_interactive_and_only_the_console_host_is_sized_by_it() {
+        let has = |terminal, option: &str| {
+            shell_command("start.ps1", terminal).contains(&option.to_owned())
+        };
+        for terminal in [Terminal::WindowsTerminal, Terminal::ConsoleHost] {
+            assert!(has(terminal, "-NonInteractive"), "{terminal:?}");
+        }
+        assert!(has(Terminal::ConsoleHost, "-ConsoleHost"));
+        assert!(!has(Terminal::WindowsTerminal, "-ConsoleHost"));
     }
 }

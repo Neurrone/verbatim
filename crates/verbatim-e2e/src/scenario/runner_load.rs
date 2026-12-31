@@ -285,27 +285,16 @@ mod tests {
             services: Err("the services' list was not read within 5s".to_owned()),
             ..load
         };
-        let (lines, summary) = describe_runner_load(&unread);
-        assert_eq!(
-            lines,
-            vec![
-                "the machine's load, read in 5001.0 ms".to_owned(),
-                "processor: 97.4% busy over 1003.2 ms, 141 processes".to_owned(),
-                "memory: 61% in use, 6390 of 16383 MB available, commit 9002 of 20479 MB available"
-                    .to_owned(),
-                "disks' queue: the disks' queue was not read within 5s".to_owned(),
-                "services: the services' list was not read within 5s".to_owned(),
-                line("dwm.exe", 1180, "0.5%"),
-                "the 4 processes that spent the most processor time over the interval:".to_owned(),
-                line("MsMpEng.exe", 3804, "61.2%"),
-                line("TiWorker.exe", 7716, "25.0%"),
-                line("svchost.exe", 9012, "8.0%"),
-                line("dwm.exe", 1180, "0.5%"),
-            ]
+        let mut expected = lines;
+        let host = expected.iter_mut().find(|line| line.starts_with("svchost"));
+        *host.expect("the service host's line") = line("svchost.exe", 9012, "8.0%");
+        expected.insert(
+            4,
+            "services: the services' list was not read within 5s".to_owned(),
         );
         assert_eq!(
-            summary,
-            "the machine's load: processor 97.4% busy, memory 61% in use, disks' queue not read; busiest MsMpEng.exe 61.2%, TiWorker.exe 25.0%, svchost.exe 8.0%; dwm.exe 0.5%"
+            describe_runner_load(&unread),
+            (expected, summary.replace(" (wuauserv, BITS)", ""))
         );
     }
 }

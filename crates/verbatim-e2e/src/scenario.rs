@@ -536,7 +536,7 @@ pub(crate) const DESKTOP_TITLE: &str = "Program Manager";
 const DESKTOP_CLASS: &str = "Progman";
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
@@ -545,7 +545,7 @@ mod tests {
         TempFolder::new(&format!("e2e-scenario-{name}"))
     }
 
-    pub(super) fn window(title: &str, image: &str, pid: u32) -> WindowInfo {
+    pub(crate) fn window(title: &str, image: &str, pid: u32) -> WindowInfo {
         WindowInfo {
             window: 1,
             pid,

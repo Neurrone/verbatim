@@ -390,20 +390,14 @@ mod tests {
     use verbatim_scenario::scenario::Scenario;
 
     use super::*;
+    use crate::scenario::tests::window;
 
     fn front(image: &str, root_owner: u64) -> WindowInfo {
         WindowInfo {
             window: 7,
-            pid: 1,
-            title: "a dialog".to_owned(),
-            class: "#32770".to_owned(),
-            image: image.to_owned(),
-            cloaked: false,
-            minimized: false,
-            hung: false,
-            no_activate: false,
-            hidden: false,
             root_owner,
+            minimized: false,
+            ..window("a dialog", image, 1)
         }
     }
 

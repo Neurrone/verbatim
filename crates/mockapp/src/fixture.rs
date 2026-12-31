@@ -600,7 +600,7 @@ pub(crate) fn load(path: &Path) -> Result<FixtureNode, FixtureError> {
 }
 
 /// The fixture `text` describes.
-fn parse(text: &str) -> Result<FixtureNode, FixtureError> {
+pub(crate) fn parse(text: &str) -> Result<FixtureNode, FixtureError> {
     let raw: RawNode = serde_json::from_str(text).map_err(FixtureError::Json)?;
     let mut seen_ids = std::collections::HashSet::new();
     let root = convert(raw, &mut seen_ids)?;

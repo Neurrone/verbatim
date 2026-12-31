@@ -461,12 +461,6 @@ mod tests {
         format!(r#"[4,"answer",[{number},false]]"#)
     }
 
-    fn scenario(name: &str) -> &'static Found {
-        let mut walked = scenario_file::walked().iter();
-        let found = walked.find(|found| found.scenario.name == name);
-        found.expect("the scenario's file")
-    }
-
     #[test]
     fn a_run_is_refused_with_all_there_is_to_do() {
         assert!(Preflight::default().check().is_ok());
@@ -488,17 +482,20 @@ mod tests {
     const ONE_STEP: &str = "body\npress a\n  until handled";
     const KEY: &str = r#"[1,"key",[65,30,16,"a",null,2]]"#;
 
-    /// `explorer_items` from its first wait to the speech it leaves.
+    /// From the first wait to the speech kept of two runs, in which the
+    /// opening's speech is no step's.
     #[test]
     fn a_scenario_is_run_from_its_fixtures_to_its_speech() {
-        let scenario = &scenario("explorer_items").scenario;
+        let steps =
+            "body\npress downarrow\n  until focus alpha\nhold downarrow 2\n  until focus beta";
+        let scenario = File::parse("x", steps).expect("parses");
         let runs = [
             TempFolder::new("e2e-nvda-run-walk-1"),
             TempFolder::new("e2e-nvda-run-walk-2"),
         ];
         for folder in &runs {
             let (run, mut plugin) = run(|_, number| quiet(number));
-            let ran = run.record(scenario, folder, |run| {
+            let ran = run.record(&scenario, folder, |run| {
                 plugin.say(1, "Inner not selected 1 of 4");
                 run.hear("Inner")?;
                 Ok(move |step: &Step, _: &mut Nvda| {
@@ -524,11 +521,11 @@ mod tests {
 
         let kept = TempFolder::new("e2e-nvda-run-walk-kept");
         let folders = [runs[0].to_path_buf(), runs[1].to_path_buf()];
-        keep_runs(scenario, &folders, &kept).expect("kept");
+        keep_runs(&scenario, &folders, &kept).expect("kept");
         let said = fs::read_to_string(kept.join(files::NVDA)).expect("the speech");
-        assert!(
-            said.starts_with("# NVDA's speech for explorer_items.\n\nstep 1: press downarrow\nsay alpha 1\n\nstep 2: press uparrow\nsay Inner 2\n"),
-            "{said}"
+        assert_eq!(
+            said,
+            "# NVDA's speech for x.\n\nstep 1: press downarrow\nsay alpha 1\n\nstep 2: hold downarrow 2\nsay beta 2\n"
         );
     }
 
@@ -611,7 +608,6 @@ mod tests {
     fn an_nvda_that_does_not_exit_is_an_error() {
         // Only the error: that the cleanup ends NVDA through its launch's job
         // is the agent's `end_launch`, tested in `verbatim-agent`.
-        let (run, plugin) = run(|_, number| quiet(number));
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
         let address = listener.local_addr().expect("an address");
         // This one never hears that it is told no more.
@@ -626,8 +622,5 @@ mod tests {
             "NVDA did not exit in 0ns, so it is ended with its launch at the run's cleanup"
         );
         deaf.0.shutdown(Shutdown::Both).expect("ends");
-        drop(nvda);
-        drop(run);
-        drop(plugin);
     }
 }

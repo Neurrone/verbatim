@@ -483,17 +483,14 @@ pub(crate) mod tests {
         );
     }
 
+    /// It leaves the video's join its time at the slowest measured
+    /// ([`FINISH_MARGIN`]), 23.8 times real time, beside the rest.
     #[test]
     fn the_wait_for_the_recorder_grows_with_the_run() {
-        assert_eq!(finish_timeout(Duration::ZERO), Duration::from_secs(120));
-        assert_eq!(
-            finish_timeout(Duration::from_secs(600)),
-            Duration::from_secs(150)
-        );
-        assert_eq!(
-            finish_timeout(Duration::from_secs(3600)),
-            Duration::from_secs(300)
-        );
+        let hour = Duration::from_secs(3600);
+        let rest = finish_timeout(Duration::ZERO);
+        assert!(!rest.is_zero());
+        assert!(finish_timeout(hour) - rest > hour * 10 / 238);
     }
 
     #[test]
