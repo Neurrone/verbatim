@@ -49,13 +49,20 @@ fn text(text: &str) -> PropertyValue {
 /// A commit of the focus on button 5 entering dialog 4, inside the pane 1
 /// that was focused: the text of the dialog is being asked for.
 fn enters_a_dialog() -> Rig {
+    enters_a_dialog_of(None)
+}
+
+/// The same, the dialog having the automation id `id`.
+fn enters_a_dialog_of(id: Option<&str>) -> Rig {
     let pane = control(1, Role::Pane, "Pane", None);
     let (mut rig, _) = commits_ancestry(pane, Vec::new(), "c1");
     let button = has(PropertyId::Role, PropertyValue::Role(Role::Button));
-    let dialog = answers::<EnteredRead>([
+    let mut dialog = vec![
         has(PropertyId::Name, text("Open")),
         has(PropertyId::Role, PropertyValue::Role(Role::Dialog)),
-    ]);
+    ];
+    dialog.extend(id.map(|id| has(PropertyId::AutomationId, text(id))));
+    let dialog = answers::<EnteredRead>(dialog);
     assert_eq!(focuses(&mut rig, 5, 1), ["ask Listener Read Ancestors"]);
     let steps = [
         Done::Read(identified(5, 1, control_of(5, [button]))),
@@ -505,6 +512,60 @@ fn a_focus_in_a_property_page_of_a_dialog_gives_it_no_text() {
     assert_eq!(rig.answer(APP, from_window(4, focused)), SAID);
     assert_eq!(description(&mut rig), None);
     assert_eq!(rig.decided(), Vec::<String>::new());
+}
+
+/// A static text right in a suggestions list is a list item, as NVDA's
+/// `SuggestionListItem` is (`NVDAObjects/UIA/__init__.py` 1425 to 1442, 2891), in a later
+/// part of the walk too: it gives no text, and a container there is not descended into, nor
+/// does the focus in one end the text, as it does in any other pane.
+#[test]
+fn a_suggestion_in_a_dialog_gives_no_text() {
+    let walked = |id| {
+        let mut rig = enters_a_dialog();
+        let mut list = child(6, Role::Pane, &[], None);
+        list.node = super::rules::telling(list.node, PropertyId::AutomationId, text(id));
+        let nodes = vec![
+            list,
+            child(7, Role::StaticText, &[], Some(0)),
+            child(8, Role::PropertyPage, &[], Some(0)),
+            child(9, Role::PropertyPage, &[], Some(2)),
+            child(10, Role::Button, &[State::Focused], Some(3)),
+        ];
+        let nodes = part(nodes, paused(PauseWhy::Matched));
+        let did = rig.answer(APP, from_window(4, nodes)).all();
+        (rig, did)
+    };
+    assert_eq!(walked("Results").1, SAID);
+    let (mut rig, did) = walked("SuggestionsList");
+    assert_eq!(did, ["ask 40 Resume"]);
+    let later = vec![
+        child(11, Role::StaticText, &[], Some(0)),
+        child(12, Role::StaticText, &[], Some(2)),
+        child(13, Role::StaticText, &[], None),
+    ];
+    let later = SubtreeAnswer::Tree(part(later, ReaderTreeEnd::Done));
+    let did = rig.answer(APP, done([Done::Resume(later)]));
+    assert_eq!(did, ["ask 40 Read"], "the last alone is a text");
+}
+
+/// So is a static text right in a dialog that is itself the suggestions list, and a group
+/// there, which is so no container.
+#[test]
+fn a_suggestion_right_in_the_dialog_gives_no_text() {
+    // The focus in it is one too, whose role is not said.
+    for (id, does) in [
+        ("SuggestionsList", ["say c5"]),
+        ("Results", ["ask 40 Read Read"]),
+    ] {
+        let mut rig = enters_a_dialog_of(Some(id));
+        let nodes = vec![
+            child(6, Role::StaticText, &[], None),
+            child(7, Role::Group, &[], None),
+            child(8, Role::StaticText, &[], Some(1)),
+        ];
+        let nodes = part(nodes, ReaderTreeEnd::Done);
+        assert_eq!(rig.answer(APP, from_window(4, nodes)), does, "{id}");
+    }
 }
 
 /// A walk that ended at an element it had reached, or too deep, is logged,

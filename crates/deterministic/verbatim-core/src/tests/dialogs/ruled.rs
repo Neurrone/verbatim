@@ -333,6 +333,26 @@ fn a_control_that_a_rule_makes_a_container_is_gone_into() {
     assert_eq!(did.last().map(String::as_str), Some("say c1"), "{did:?}");
 }
 
+/// Containers that only a rule makes ones, each found in the last, are walked no farther
+/// down than a walk goes, so that a tree that loops ends.
+#[test]
+fn a_container_by_a_rule_that_holds_itself_is_walked_to_the_depth_limit() {
+    let most = verbatim_protocol::peer::walk::Depth::MAX.get();
+    let rule = ("uia-class-name = \"Row\"", "set.role = \"pane\"");
+    let (mut rig, mut did) = walked(&[rule], vec![row(6, Role::List, "Row")]);
+    let mut walks = 0;
+    // Past some answers the program is told what Core holds of it, beside the walk.
+    while did.first().is_some_and(|did| did == "ask 40 Subtree") {
+        walks += 1;
+        assert!(walks < most, "the walk goes on past level {most}");
+        let inside = part(vec![row(6, Role::List, "Row")], ReaderTreeEnd::Done);
+        let inside = done([Done::Subtree(SubtreeAnswer::Tree(inside))]);
+        did = rig.answer(APP, inside).all();
+    }
+    assert_eq!(walks, most - 1, "{did:?}");
+    assert_eq!(did.last().map(String::as_str), Some("say c1"), "{did:?}");
+}
+
 /// A container that only a rule makes one and that is gone as it is walked, or whose walk
 /// fails, now or as it goes on, has no more children, and the text of the others is said.
 #[test]

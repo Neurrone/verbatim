@@ -2,6 +2,7 @@
 //! boundary (`NVDAObjects/__init__.py` 909 to 979 and 1164 to 1178).
 
 use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::property::Plain;
 use verbatim_model::{Landmark, Role, State, StateSet, WindowHandle};
 
 use super::{Presentation, Shape, presentable, presentation, whatever_it_says};
@@ -68,6 +69,9 @@ fn a_pane_is_layout_and_a_named_group_is_content() {
     assert!(presentable(&of(Some("Options"), Role::Group), CONTENT));
     assert!(!presentable(&of(None, Role::Group), CONTENT));
     assert!(!presentable(&of(Some("  "), Role::Group), CONTENT));
+    let mut described = of(None, Role::Group);
+    described.plain = [(Plain::Description, "How it prints".to_owned())].into();
+    assert!(presentable(&described, CONTENT));
     // A nameless dialog is still content: only the container roles are not.
     assert!(presentable(&of(None, Role::Dialog), CONTENT));
 }

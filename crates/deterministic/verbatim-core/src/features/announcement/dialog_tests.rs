@@ -9,33 +9,16 @@ type Row = (&'static str, Role, &'static [State], Option<usize>);
 
 /// The tree of `rows`, each child's name its node.
 fn tree(rows: &[Row]) -> Descendants<&'static str> {
-    tree_with(rows, &[], None)
-}
-
-/// [`tree`], the rows named in `ids` having those automation ids,
-/// in a dialog whose own is `dialog`.
-fn tree_with(
-    rows: &[Row],
-    ids: &[(&str, &str)],
-    dialog: Option<&str>,
-) -> Descendants<&'static str> {
-    let mut tree = Descendants::of(dialog.map(str::to_owned));
+    let mut tree = Descendants::of(None);
     for &(name, role, states, parent) in rows {
-        let states = states.iter().copied().fold(StateSet::new(), StateSet::with);
-        let id = ids.iter().find(|(named, _)| *named == name);
         let facts = Facts {
             role: Some(role),
-            states,
+            states: states.iter().copied().fold(StateSet::new(), StateSet::with),
             api: NodeApi::Uia,
-            automation_id: id.map(|(_, id)| (*id).to_owned()),
+            automation_id: None,
             textless: false,
         };
-        let above = parent.and_then(|parent| rows.get(parent));
-        let id = above.map_or(dialog, |(above, ..)| {
-            let id = ids.iter().find(|(named, _)| named == above);
-            id.map(|(_, id)| *id)
-        });
-        let is = Judged::new(MadeOf::chosen(facts.chosen(id)), AskedName::NotAsked);
+        let is = Judged::new(MadeOf::chosen(facts.chosen(None)), AskedName::NotAsked);
         tree.push(facts, is, parent, name);
     }
     tree
@@ -58,51 +41,6 @@ fn a_message_boxs_static_text_is_its_text() {
         ("Don't Save", Role::Button, &[], None),
     ];
     assert_eq!(texts(&rows), ["Do you want to save changes?"]);
-}
-
-/// A static text right in a suggestions list is a list item, as NVDA's
-/// `SuggestionListItem` is (`NVDAObjects/UIA/__init__.py` 1425 to 1442, 2891),
-/// so it gives no text, and a container there is not descended into, nor does
-/// the focus in one end the text. One in any other pane gives its text.
-#[test]
-fn a_suggestion_in_a_dialog_gives_no_text() {
-    let focused = &[State::Focused][..];
-    let rows = [
-        ("results", Role::Pane, &[][..], None),
-        ("a suggestion", Role::StaticText, &[], Some(0)),
-        ("a page", Role::PropertyPage, &[], Some(0)),
-        ("in the page", Role::StaticText, &[], Some(2)),
-        ("deeper", Role::PropertyPage, &[], Some(2)),
-        ("the focus", Role::Button, focused, Some(4)),
-    ];
-    let texts = |id| {
-        let tree = tree_with(&rows, &[("results", id)], None);
-        let texts: Vec<_> = tree.texts().iter().map(|text| *text.child.node()).collect();
-        (texts, tree.end_the_text())
-    };
-    assert_eq!(texts("SuggestionsList"), (Vec::new(), false));
-    assert_eq!(
-        texts("Results"),
-        (vec!["a suggestion", "in the page"], true)
-    );
-}
-
-/// So is a static text right in a dialog that is itself the suggestions list.
-#[test]
-fn a_suggestion_right_in_the_dialog_gives_no_text() {
-    let rows = [
-        ("a suggestion", Role::StaticText, &[][..], None),
-        ("a group", Role::Group, &[], None),
-        ("in the group", Role::StaticText, &[], Some(1)),
-    ];
-    let texts = |id| {
-        let tree = tree_with(&rows, &[], Some(id));
-        let texts: Vec<_> = tree.texts().iter().map(|text| *text.child.node()).collect();
-        texts
-    };
-    // The group is a list item too, which is no container.
-    assert_eq!(texts("SuggestionsList"), Vec::<&str>::new());
-    assert_eq!(texts("Results"), ["a suggestion", "in the group"]);
 }
 
 /// A label gives text as a static text does, and its own text is said without

@@ -3,6 +3,7 @@
 //! the content of a window inside in the place of a focus.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use verbatim_model::objects::{MsaaIds, WindowRelation, objid};
 use verbatim_model::property::{PropertyId, PropertyValue, PropertyValue::Flag};
@@ -157,8 +158,9 @@ fn a_listener_that_goes_back_to_older_rules_is_replaced() {
     assert_eq!(rig.decided()[1], "malformed Listener.1 Some(Generation)");
 }
 
-/// An event waiting unsorted is saved with the rules it was judged by, which
-/// it shares with Core's record of them, each once.
+/// An event waiting unsorted is saved with the rules it was judged by, which it shares
+/// with Core's record of them, and which it alone holds once the listener uses them no
+/// more.
 #[test]
 fn a_waiting_event_is_saved_with_the_rules_it_was_judged_by() {
     let make = || {
@@ -168,14 +170,23 @@ fn a_waiting_event_is_saved_with_the_rules_it_was_judged_by() {
         rig.heard(win(EventKind::Foreground, client)).nothing();
         rig
     };
+    let first_held = |rig: &Rig| {
+        let rules = &rig.reducer.core().rules;
+        rules.held(RulesGeneration::FIRST).map(Arc::strong_count)
+    };
     let (kept, mut twin) = (make(), make());
-    let holds = [
-        r#""rules":[{"number":1,"windows_build":null,"modules":{"rig":"#,
-        r#"{"number":2,"windows_build":null,"modules":{}}]"#,
-        r#""rules":{"_not_send":null,"newest":2,"older":[1],"used":[1,1]}"#,
-        r#""rules":1,"cause""#,
-    ];
-    restore_into(&kept, &mut twin, &holds, restoring());
+    let event = r#""rules":1,"cause""#;
+    restore_into(&kept, &mut twin, &[event], restoring());
+    assert_eq!(first_held(&twin), Some(2), "Core's own and the event's");
+    // The listener's word, with the event still unsorted.
+    twin.reducer.change_ahead(|core| {
+        let second = RulesInUse::only(core.rules.newest().number());
+        assert!(core.rules.in_use(second));
+    });
+    let mut again = make();
+    let first = r#""rules":[{"number":1,"windows_build":null,"modules":{"rig":"#;
+    restore_into(&twin, &mut again, &[first, event], restoring());
+    assert_eq!(first_held(&again), None);
 }
 
 /// Begins a generation of a module for every program and one for each of the

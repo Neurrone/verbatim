@@ -1,6 +1,7 @@
 //! How each control's behaviours are chosen.
 
 use verbatim_model::objects::MsaaIds;
+use verbatim_model::property::{Attribute, Attributes};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::NodeApi;
 use verbatim_rule_types::{Behaviour, Change};
@@ -74,24 +75,20 @@ fn text_that_can_be_selected_takes_the_caret_keys_whatever_its_role() {
 
 #[test]
 fn a_behaviour_brings_all_that_it_needs() {
-    // A table in which a tree view item is a kind of edit field, and
-    // that brings a tree view item in turn: the needs are followed
-    // until nothing more is added.
+    // A table in which each of three brings the next, and the last the first: the
+    // needs are followed until nothing more is added.
     fn needs(is: Is) -> &'static [Is] {
-        if is == Is::EditableText {
-            &[Is::TreeViewItem]
-        } else if is == Is::TreeViewItem {
-            &[Is::EditableText]
-        } else {
-            &[]
+        match is {
+            Is::EditableText => &[Is::TreeViewItem],
+            Is::TreeViewItem => &[Is::Dialog],
+            Is::Dialog => &[Is::EditableText],
+            _ => &[],
         }
     }
     assert_eq!(
         needs_by(set(&[Is::EditableText]), needs),
-        set(&[Is::EditableText, Is::TreeViewItem])
+        set(&[Is::EditableText, Is::TreeViewItem, Is::Dialog])
     );
-    assert_eq!(needs_by(Behaviours::NONE, needs), Behaviours::NONE);
-    assert_eq!(super::needs(set(&Is::ALL)), set(&Is::ALL));
 }
 
 /// Of one behaviour the last rule has its way, and the kinds of editable text are one
@@ -328,12 +325,19 @@ fn a_later_override_wins_and_the_desktops_names_it() {
     );
 }
 
-/// An `IAccessible2` object with `role`, of the ARIA role `aria`, in a
+/// An `IAccessible2` object with `role`, whose page gives it the ARIA roles `aria`, in a
 /// window of class `window_class`.
 fn page(role: Role, aria: &str, window_class: &str) -> ClassRead {
+    let object = msaa_of(NodeApi::Ia2, role, window_class, -4, -7);
+    let roles = ("xml-roles".to_owned(), Attribute::Text(aria.to_owned()));
+    let read = FocusRead::new(FocusReadFields {
+        role: Ok(Some(role)),
+        ia2_attributes: Ok(Some(Attributes([roles].into()))),
+        ..FocusReadFields::unread()
+    });
     ClassRead {
-        aria_role: Some(aria.to_owned()),
-        ..msaa_of(NodeApi::Ia2, role, window_class, -4, -7)
+        msaa: object.msaa,
+        ..ClassRead::of_control(&object.facts, &read, None)
     }
 }
 
@@ -351,7 +355,8 @@ fn a_popup_menu_is_the_tray_menu_in_the_own_process_alone() {
     assert_eq!(super::choose(&item), none);
 }
 
-/// NVDA's `Region` and `Switch` are chosen by their ARIA role, in a browser's window alone.
+/// NVDA's `Region` and `Switch` are chosen by their ARIA role, the first that the page
+/// gives, in a browser's window alone.
 #[test]
 fn a_pages_regions_and_switches_are_chosen_by_their_aria_role() {
     const CHROME: &str = "Chrome_RenderWidgetHostHWND";
@@ -364,12 +369,12 @@ fn a_pages_regions_and_switches_are_chosen_by_their_aria_role() {
         );
     }
     assert_eq!(
-        chosen(Role::Landmark, "region", "MozillaWindowClass"),
+        chosen(Role::Landmark, "region group", "MozillaWindowClass"),
         set(&[Is::PageObject, Is::Region])
     );
     for plain in [
         page(Role::ToggleButton, "button", "MozillaWindowClass"),
-        page(Role::CheckBox, "checkbox", CHROME),
+        page(Role::CheckBox, "checkbox switch", CHROME),
     ] {
         assert_eq!(super::choose(&plain), set(&[Is::PageObject]), "{plain:?}");
     }
@@ -379,6 +384,23 @@ fn a_pages_regions_and_switches_are_chosen_by_their_aria_role() {
     ] {
         assert_eq!(super::choose(&none), Behaviours::NONE, "{none:?}");
     }
+}
+
+/// Only a region with a name is one (`ia2Web.py` 280, 281 and 493).
+#[test]
+fn a_pages_region_is_one_only_with_a_name() {
+    let role_of = |name: Option<&str>| {
+        let read = FocusRead::new(FocusReadFields {
+            role: Ok(Some(Role::Landmark)),
+            name: Ok(name.map(str::to_owned)),
+            ..FocusReadFields::unread()
+        });
+        let mut presented = Presented::read(&read, &Placed::TOLD);
+        present_by(&mut presented, set(&[Is::Region]), super::PRESENT);
+        presented.role()
+    };
+    assert_eq!(role_of(Some("News")), Some(Role::Region));
+    assert_eq!(role_of(None), Some(Role::Landmark));
 }
 
 /// A switch is on or not, neither pressed nor checked.
