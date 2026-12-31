@@ -140,7 +140,10 @@ fn matrix_scan(root: &Path) -> Result<(), String> {
         return Ok(());
     }
     let findings = String::from_utf8_lossy(&scan.stderr);
-    Err(format!("{}\n{}", findings.trim_end(), scan.status))
+    match findings.trim_end() {
+        "" => Err(format!("the scan ended with {}", scan.status)),
+        findings => Err(findings.to_owned()),
+    }
 }
 
 /// The repository checks, which read the sources and documents and build

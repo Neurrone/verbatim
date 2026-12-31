@@ -122,7 +122,7 @@ pub fn with_folders<'a>(files: impl IntoIterator<Item = &'a str>) -> BTreeSet<St
 
 /// The programs another member owns that `sources`, `package`'s files,
 /// name as `<program>.exe` in a string literal, alone or as the last part
-/// of a path (`r"{dir}\verbatim-synth-host.exe"`).
+/// of a path (`r"{dir}\<program>.exe"`).
 pub fn named_programs(
     workspace: &Workspace,
     package: &str,
