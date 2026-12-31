@@ -10,7 +10,7 @@ use verbatim_log::{self as log, Category};
 
 use super::{End, Guardian, Instance, Phase, stop};
 use crate::launch::{DECLINED, REPLACE, REPLACING};
-use crate::lines::{Answer, Observed, OtherLaunch};
+use crate::lines::{Answer, NoRequest, Observed, OtherLaunch};
 use crate::logic::{Asked, CONNECTION_DEADLINE, Then};
 
 impl Guardian<'_> {
@@ -85,9 +85,23 @@ impl Guardian<'_> {
                     ?finished,
                     "a launch's request was not read; the instance listens again"
                 );
+                self.let_go(|| match finished {
+                    Finished::Read(byte) => NoRequest::Unknown(byte),
+                    Finished::Closed => NoRequest::Closed,
+                    Finished::Failed(error) => NoRequest::Unread(error.to_string()),
+                    Finished::Connected => {
+                        NoRequest::Unread("a read ended as a connect".to_owned())
+                    }
+                });
                 self.relisten(phase)
             }
         }
+    }
+
+    /// Records that a launch that connected is let go unanswered, for `why`.
+    pub(super) fn let_go(&self, why: impl FnOnce() -> NoRequest) {
+        let told = || Observed::Launch(OtherLaunch::LetGo(why()));
+        self.options.recording.observe(told);
     }
 
     /// The instance pipe's event: its operation ended.

@@ -336,12 +336,22 @@ void SetChoice(wxChoice* choice, const rust::Vec<rust::String>& items, std::int3
     }
 }
 
-// Enables or disables `window`. A control disabled while it has the focus
-// hands the focus to `fallback` first, so the focus never rests on a control
+// Does `act`, which may move the focus from inside an event's handler, where no call
+// but the event loop's is being recorded: Rust runs it as a recorded call of its own.
+void MoveFocus(FocusMove why, std::size_t place, std::function<void()> act) {
+    g_shell->core.move_focus(why, place, FocusAct(std::move(act)));
+}
+
+// Enables or disables `window`, the control at `place`. One disabled while it has the
+// focus hands the focus to `fallback` first, so the focus never rests on a control
 // that cannot be used.
-void EnableKeepingFocus(wxWindow* window, bool enabled, wxWindow* fallback) {
+void EnableKeepingFocus(wxWindow* window, std::size_t place, bool enabled, wxWindow* fallback) {
     if (!enabled && wxWindow::FindFocus() == window) {
-        fallback->SetFocus();
+        MoveFocus(FocusMove::Disabled, place, [&] {
+            fallback->SetFocus();
+            window->Enable(false);
+        });
+        return;
     }
     window->Enable(enabled);
 }
@@ -507,7 +517,8 @@ protected:
 
         list_->Bind(wxEVT_LIST_ITEM_SELECTED, [this](wxListEvent& event) {
             if (event.GetIndex() >= 0) {
-                ActivateCategory(static_cast<std::size_t>(event.GetIndex()), false);
+                const auto index = static_cast<std::size_t>(event.GetIndex());
+                MoveFocus(FocusMove::Category, index, [&] { ActivateCategory(index, false); });
             }
         });
         // One hook for the whole dialog: it sees keys from every child,
@@ -597,14 +608,17 @@ private:
     // first, and then into the new page unless the list had it, as NVDA's
     // does (settingsDialogs.py, MultiCategorySettingsDialog.onCharHook).
     void CycleCategory(bool forward) {
-        const bool list_had_focus = list_->HasFocus();
-        if (!list_had_focus) {
-            list_->SetFocus();
-        }
-        ActivateCategory(next_category(selected_, categories_.size(), forward), true);
-        if (!list_had_focus) {
-            categories_[selected_].panel->SetFocus();
-        }
+        const std::size_t next = next_category(selected_, categories_.size(), forward);
+        MoveFocus(FocusMove::Category, next, [&] {
+            const bool list_had_focus = list_->HasFocus();
+            if (!list_had_focus) {
+                list_->SetFocus();
+            }
+            ActivateCategory(next, true);
+            if (!list_had_focus) {
+                categories_[selected_].panel->SetFocus();
+            }
+        });
     }
 
     // Asks Rust what the key does (crates/verbatim-gui/src/keys.rs) and
@@ -851,7 +865,7 @@ private:
             available = available || view.available;
         }
         if (list.box->IsThisEnabled() != available) {
-            EnableKeepingFocus(list.box, available, this->list());
+            EnableKeepingFocus(list.box, list.first, available, this->list());
         }
     }
 
@@ -868,7 +882,7 @@ private:
                 ShowPosition(widget, view.position);
             }
             if (widget->IsThisEnabled() != view.available) {
-                EnableKeepingFocus(widget, view.available, list());
+                EnableKeepingFocus(widget, index, view.available, list());
             }
         }
     }

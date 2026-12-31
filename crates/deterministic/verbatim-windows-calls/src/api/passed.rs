@@ -370,6 +370,8 @@ api! {
         Window,
         /// Where the menu pops.
         PopAt,
+        /// What an event's handler does that may move the focus.
+        FocusMove,
         /// The settings dialog's content.
         PagesDialog,
         /// Select Synthesizer's content.
@@ -400,6 +402,9 @@ api! {
         fn rebuild_own_controls() -> ();
         /// Focuses the settings dialog's categories.
         fn focus_categories() -> ();
+        /// Does what an event's handler asks that may move the focus: another category
+        /// shown, or a control that has the focus disabled.
+        fn move_focus(act: Self::FocusMove) -> ();
         /// Closes the settings dialog.
         fn close_settings() -> ();
         /// Closes Select Synthesizer.

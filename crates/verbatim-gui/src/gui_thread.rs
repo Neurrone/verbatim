@@ -109,6 +109,12 @@ impl GuiThread {
         self.calls().focus_categories();
     }
 
+    /// Runs `act`, which may move the focus for the reason `why`, to or from the
+    /// category or the control at `place`.
+    pub(crate) fn move_focus(self, why: ffi::FocusMove, place: usize, act: &ffi::FocusAct) {
+        self.calls().move_focus(FocusMove { why, place, act });
+    }
+
     /// Closes the settings dialog, if it is open.
     pub(crate) fn close_settings(self) {
         self.calls().close_settings();
@@ -240,6 +246,19 @@ impl Told for ffi::PopAt {
     }
 }
 
+/// What an event's handler does that may move the focus.
+struct FocusMove<'a> {
+    why: ffi::FocusMove,
+    place: usize,
+    act: &'a ffi::FocusAct,
+}
+
+impl Told for FocusMove<'_> {
+    fn told(&self) -> serde_json::Value {
+        serde_json::json!({ "why": format!("{:?}", self.why), "place": self.place })
+    }
+}
+
 /// Where it opens: its content is the settings that Core sent, whose line holds them.
 impl Told for &ffi::PagesDialog {
     fn told(&self) -> serde_json::Value {
@@ -263,6 +282,7 @@ impl<'a> GuiApi for Raw<'a> {
     type Shell = Shell<'a>;
     type Window = Window;
     type PopAt = ffi::PopAt;
+    type FocusMove = FocusMove<'a>;
     type PagesDialog = &'a ffi::PagesDialog;
     type SelectDialog = &'a ffi::SelectDialog;
     type FailureBox = &'a ffi::FailureBox;
@@ -316,6 +336,11 @@ impl<'a> GuiApi for Raw<'a> {
     fn focus_categories(&mut self) {
         // SAFETY: a token made it, so this is the GUI thread.
         unsafe { ffi::focus_categories() }
+    }
+
+    fn move_focus(&mut self, FocusMove { act, .. }: FocusMove<'a>) {
+        // SAFETY: a token made it, so this is the GUI thread.
+        unsafe { act.run() }
     }
 
     fn close_settings(&mut self) {

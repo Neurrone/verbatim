@@ -40,14 +40,11 @@ impl IUIAutomationActiveTextPositionChangedEventHandler_Impl for ActiveTextPosit
         range: windows_core::Ref<IUIAutomationTextRange>,
     ) -> windows_core::Result<()> {
         if let Some(element) = sender.as_ref() {
-            crate::com::log_arrival(
-                &crate::com::Arrival {
-                    event: "active text position",
-                    registration: self.registration,
-                    id: 0,
-                },
-                element,
-            );
+            crate::com::log_arrival(&crate::com::Arrival {
+                event: "active text position",
+                registration: self.registration,
+                id: 0,
+            });
             crate::com::guarded("active text position", || {
                 (self.callback)(element, range.as_ref());
             });
@@ -95,14 +92,11 @@ impl IPropertyChangedHandler_Impl for PropertyHandler_Impl {
         _newvalue: ManuallyDrop<VARIANT>,
     ) -> windows_core::Result<()> {
         if let Some(element) = sender.as_ref() {
-            crate::com::log_arrival(
-                &crate::com::Arrival {
-                    event: "property",
-                    registration: self.registration,
-                    id: propertyid.0,
-                },
-                element,
-            );
+            crate::com::log_arrival(&crate::com::Arrival {
+                event: "property",
+                registration: self.registration,
+                id: propertyid.0,
+            });
             crate::com::guarded("property", || (self.callback)(element, propertyid.0));
         } else {
             crate::com::log_no_sender(&crate::com::Arrival {
@@ -131,14 +125,11 @@ impl IPropertyChangedHandler_Impl for PropertyValueHandler_Impl {
         newvalue: ManuallyDrop<VARIANT>,
     ) -> windows_core::Result<()> {
         if let Some(element) = sender.as_ref() {
-            crate::com::log_arrival(
-                &crate::com::Arrival {
-                    event: "property",
-                    registration: self.registration,
-                    id: propertyid.0,
-                },
-                element,
-            );
+            crate::com::log_arrival(&crate::com::Arrival {
+                event: "property",
+                registration: self.registration,
+                id: propertyid.0,
+            });
             crate::com::guarded("property", || {
                 (self.callback)(element, propertyid.0, &newvalue);
             });
@@ -169,14 +160,11 @@ impl IUIAutomationStructureChangedEventHandler_Impl for StructureHandler_Impl {
         _runtimeid: *const SAFEARRAY,
     ) -> windows_core::Result<()> {
         if let Some(element) = sender.as_ref() {
-            crate::com::log_arrival(
-                &crate::com::Arrival {
-                    event: "structure",
-                    registration: self.registration,
-                    id: changetype.0,
-                },
-                element,
-            );
+            crate::com::log_arrival(&crate::com::Arrival {
+                event: "structure",
+                registration: self.registration,
+                id: changetype.0,
+            });
             crate::com::guarded("structure", || (self.callback)(element, changetype));
         } else {
             crate::com::log_no_sender(&crate::com::Arrival {
@@ -204,14 +192,11 @@ impl IUIAutomationEventHandler_Impl for EventHandler_Impl {
         eventid: UIA_EVENT_ID,
     ) -> windows_core::Result<()> {
         if let Some(element) = sender.as_ref() {
-            crate::com::log_arrival(
-                &crate::com::Arrival {
-                    event: "event",
-                    registration: self.registration,
-                    id: eventid.0,
-                },
-                element,
-            );
+            crate::com::log_arrival(&crate::com::Arrival {
+                event: "event",
+                registration: self.registration,
+                id: eventid.0,
+            });
             crate::com::guarded("event", || (self.callback)(element, eventid.0));
         } else {
             crate::com::log_no_sender(&crate::com::Arrival {
@@ -242,14 +227,11 @@ impl IUIAutomationNotificationEventHandler_Impl for NotificationHandler_Impl {
         activityid: &windows_core::BSTR,
     ) -> windows_core::Result<()> {
         if let Some(element) = sender.as_ref() {
-            crate::com::log_arrival(
-                &crate::com::Arrival {
-                    event: "notification",
-                    registration: self.registration,
-                    id: notificationkind.0,
-                },
-                element,
-            );
+            crate::com::log_arrival(&crate::com::Arrival {
+                event: "notification",
+                registration: self.registration,
+                id: notificationkind.0,
+            });
             crate::com::guarded("notification", || {
                 let display = (!displaystring.is_empty()).then(|| displaystring.to_string());
                 let activity = (!activityid.is_empty()).then(|| activityid.to_string());

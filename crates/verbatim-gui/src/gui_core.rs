@@ -140,6 +140,11 @@ impl GuiCore {
         }
     }
 
+    /// Runs `act`, a handler's that may move the focus, as a recorded call.
+    pub(super) fn move_focus(&self, why: ffi::FocusMove, place: usize, act: &ffi::FocusAct) {
+        self.gui.move_focus(why, place, act);
+    }
+
     /// Acts on every message waiting in the GUI's channel.
     ///
     /// All that Core has told the settings dialog is taken together, so that

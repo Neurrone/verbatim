@@ -132,19 +132,25 @@ fn of_two_launches_at_once_one_is_left() {
 }
 
 /// A connection that never asks is dropped at its 1-second deadline, and
-/// one that closes unasked is dropped at once: neither keeps a later
-/// launch from replacing Verbatim.
+/// one that closes unasked or asks for nothing known is dropped at once: none keeps a
+/// later launch from replacing Verbatim, and the recording says why each was let go.
 #[test]
 fn a_launch_that_never_asks_does_not_hold_the_instance() {
     on_own_desktop!();
     let names = Names::new("silent");
-    let mut old = Guardian::start(&names, &[], None);
+    let (mut old, recorder, folder) = recording(&names, None);
     old.core_started();
     let Opened::Connected(closed) = pipe::open(&names.instance_pipe()) else {
         panic!("the instance pipe opens");
     };
     drop(closed);
     old.expect("a launch's request was not read");
+    let Opened::Connected(odd) = pipe::open(&names.instance_pipe()) else {
+        panic!("the instance pipe opens");
+    };
+    let _gone = odd.ask(b'?', bound());
+    old.expect("a launch's request was not read");
+    drop(odd);
     let Opened::Connected(held) = pipe::open(&names.instance_pipe()) else {
         panic!("the instance pipe opens");
     };
@@ -156,6 +162,17 @@ fn a_launch_that_never_asks_does_not_hold_the_instance() {
     drop(held);
     old.expect("a launch replaces Verbatim");
     assert_eq!(old.exited(), 0);
+    let lines = judged::sealed(&old, &recorder, &folder);
+    let launches = lines.iter().filter(|line| line.starts_with("launch "));
+    assert_eq!(
+        launches.collect::<Vec<_>>(),
+        [
+            r#"launch {"let_go":"closed"}"#,
+            r#"launch {"let_go":{"unknown":63}}"#,
+            r#"launch {"let_go":"out_of_time"}"#,
+            ANSWERED,
+        ]
+    );
     new.core_started();
     quit(&names);
     assert_eq!(new.exited(), 0);

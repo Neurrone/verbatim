@@ -8,13 +8,15 @@ use std::thread::JoinHandle;
 
 use verbatim_agent::desktop::{foreground_info, set_foreground};
 use verbatim_agent::protocol::ForegroundOutcome;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, WPARAM,
+};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, PostThreadMessageW,
     WINDOW_EX_STYLE, WM_QUIT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
-use windows::core::w;
+use windows::core::{Owned, w};
 
 use crate::bound;
 
@@ -24,6 +26,33 @@ use crate::bound;
 pub struct Front {
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
+    /// Dropped last, once the window is closed.
+    _alone: Alone,
+}
+
+/// That no other test has a window in front: a name of the session's that lasts as long
+/// as this, or its process, does.
+struct Alone(#[expect(dead_code, reason = "it is held for its drop alone")] Owned<HANDLE>);
+
+impl Alone {
+    /// # Panics
+    ///
+    /// Where another test holds it, since each would take the front from the other.
+    fn claim() -> Self {
+        // SAFETY: a name that outlives the call, and default security.
+        let mutex = unsafe { CreateMutexW(None, false, w!("Local\\verbatim-test-front")) }
+            .expect("the name of the test in front");
+        // SAFETY: no preconditions; the call before it on this thread set it.
+        let taken = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        // SAFETY: a handle this owns alone, just made.
+        let held = Self(unsafe { Owned::new(mutex) });
+        assert!(
+            !taken,
+            "another test has its window in front, which this one's would take from it: \
+             these run one at a time (the group `alone` of .config/nextest.toml)"
+        );
+        held
+    }
 }
 
 impl Front {
@@ -35,8 +64,10 @@ impl Front {
     ///
     /// # Panics
     ///
-    /// When it does not come to the front, with the step that failed and what is.
+    /// When it does not come to the front, with the step that failed and what is, and
+    /// where another test has its own there.
     pub fn new() -> Self {
+        let alone = Alone::claim();
         let (tell, told) = channel();
         let thread = std::thread::spawn(move || {
             let window = shown();
@@ -52,6 +83,7 @@ impl Front {
         let front = Self {
             thread_id,
             thread: Some(thread),
+            _alone: alone,
         };
         let outcome = set_foreground(window, false);
         assert_eq!(

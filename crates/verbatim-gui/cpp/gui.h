@@ -7,6 +7,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <utility>
 
 #include "rust/cxx.h"
 
@@ -19,6 +21,17 @@ struct SelectDialog;
 struct FailureBox;
 enum class PopAt : std::uint8_t;
 enum class GuiThrow : std::uint8_t;
+
+// What a handler does that may move the focus, which it hands to Rust to run as a
+// recorded call (GuiCore::move_focus).
+class FocusAct {
+public:
+    explicit FocusAct(std::function<void()> act) : act_(std::move(act)) {}
+    void run() const { act_(); }
+
+private:
+    std::function<void()> act_;
+};
 
 std::int32_t run_event_loop(const GuiCore& core, const ShellText& text);
 void wake_event_loop();

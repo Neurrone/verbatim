@@ -99,6 +99,16 @@ pub(crate) mod ffi {
         Pointer,
     }
 
+    /// Why an event's handler moves the focus.
+    #[derive(Debug)]
+    #[repr(u8)]
+    enum FocusMove {
+        /// Another category of the settings dialog is shown.
+        Category,
+        /// A control that has the focus can no longer be used.
+        Disabled,
+    }
+
     /// Where the GUI thread's fault point throws a C++ exception
     /// (`crate::faults`).
     #[derive(Debug)]
@@ -413,6 +423,10 @@ pub(crate) mod ffi {
             returned_after_us: u64,
         );
 
+        /// Runs `act`, which may move the focus for the reason `why`, to or from the
+        /// category or the control at `place`, as a recorded call: a handler's own.
+        fn move_focus(self: &GuiCore, why: FocusMove, place: usize, act: &FocusAct);
+
         /// What a key does in the settings dialog.
         fn route_settings_key(
             key: SettingsKey,
@@ -433,6 +447,11 @@ pub(crate) mod ffi {
     // that thread.
     unsafe extern "C++" {
         include!("verbatim-gui/cpp/gui.h");
+
+        /// What an event's handler does that may move the focus.
+        type FocusAct;
+        /// Does it.
+        unsafe fn run(self: &FocusAct);
 
         /// Runs wxWidgets' event loop on this thread until it ends,
         /// calling back into `core` meanwhile. Returns the loop's exit

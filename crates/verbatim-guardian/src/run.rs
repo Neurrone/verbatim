@@ -29,7 +29,7 @@ use verbatim_protocol::peer::recording::Stopped;
 use verbatim_recording::extra::DumpReason;
 use verbatim_recording::line::Apartment;
 
-use crate::lines::{FromWindows, Leaves, Observed, OtherLaunch, Turn};
+use crate::lines::{FromWindows, Leaves, NoRequest, Observed, OtherLaunch, Turn};
 use crate::recording::GuardianRecording;
 
 use crate::logic::{
@@ -478,10 +478,14 @@ impl Guardian<'_> {
             Next::Go(phase) => phase,
             exit @ Next::Exit(..) => return Ok((instance, exit)),
         };
+        let unanswered = matches!(instance, Instance::Asked { .. });
         match instance {
             Instance::Asked { read, deadline, .. } | Instance::Declined { read, deadline }
                 if now >= deadline =>
             {
+                if unanswered {
+                    self.let_go(|| NoRequest::OutOfTime);
+                }
                 log::warning!(
                     Category::Processes,
                     "a launch's request passed its deadline; the instance listens again"

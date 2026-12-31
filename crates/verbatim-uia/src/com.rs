@@ -312,21 +312,19 @@ pub(crate) struct Arrival {
     pub(crate) id: i32,
 }
 
-/// Logs that a UIA event `arrival` from `element` was received,
+/// Logs that a UIA event `arrival` was received,
 /// the first thing each handler does, so its arrival time shows whatever
-/// becomes of it. The runtime id is a local read. Also names the thread the
+/// becomes of it. It asks nothing of the event's sender, since a call to it would have
+/// no line. Also names the thread the
 /// callback runs on, once (`name_callback_thread`).
-pub(crate) fn log_arrival(arrival: &Arrival, element: &IUIAutomationElement) {
+pub(crate) fn log_arrival(arrival: &Arrival) {
     name_callback_thread();
     let Arrival {
         event,
         registration,
         id,
     } = *arrival;
-    log::debug!(
-        Category::Uia,
-        event, registration, id, runtime_id = ?runtime_id(element), "UIA event received"
-    );
+    log::debug!(Category::Uia, event, registration, id, "UIA event received");
 }
 
 /// Logs that a UIA event `arrival` arrived with no sender and is

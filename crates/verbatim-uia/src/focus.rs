@@ -46,14 +46,11 @@ mod handler {
             sender: windows_core::Ref<IUIAutomationElement>,
         ) -> windows_core::Result<()> {
             if let Some(element) = sender.as_ref() {
-                crate::com::log_arrival(
-                    &crate::com::Arrival {
-                        event: "focus",
-                        registration: self.registration,
-                        id: 0,
-                    },
-                    element,
-                );
+                crate::com::log_arrival(&crate::com::Arrival {
+                    event: "focus",
+                    registration: self.registration,
+                    id: 0,
+                });
                 crate::com::guarded("focus", || (self.callback)(element));
             } else {
                 crate::com::log_no_sender(&crate::com::Arrival {

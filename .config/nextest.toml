@@ -1,9 +1,10 @@
 # cargo-nextest's settings, for the real-API matrix, in a profile of its own
 # below, and for `cargo xtask ci`'s unit tests
 # (`books/dev/src/how-to/setup.md`, "What cargo xtask ci runs"). nextest runs every
-# test as a process of its own, many at once. One set is left out of that
-# run, by a filter in `xtask/src/ci.rs`, and run before it, one at a time
-# (`SERIAL_TESTS`):
+# test as a process of its own, many at once. One set runs with nothing beside it,
+# whatever the command, since its override below takes every place there is; and
+# `cargo xtask ci` runs it before the rest, by the name of its group, `alone`
+# (`unit_test_steps` in `xtask/src/ci.rs`):
 #
 # - `verbatim-synth-host`'s `protocol`, which activates the real Windows
 #   speech platform.
@@ -52,6 +53,19 @@ slow-timeout = { period = "10s", terminate-after = 3 }
 # machine's processors. Every profile uses this.
 [test-groups]
 guardian = { max-threads = 16 }
+alone = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = """
+binary_id(verbatim-synth-host::protocol)
+| binary_id(verbatim-audio::mixer)
+| binary_id(verbatim-agent) | binary_id(verbatim-ia2) | binary_id(verbatim-win32)
+| (binary_id(verbatim-gui) & test(/^faults::/))
+| (binary_id(verbatim-guardian::guardian)
+    & test(/^asked::video::|^a_gui_loop_that_ends_unasked|^low::/))
+"""
+test-group = 'alone'
+threads-required = "num-test-threads"
 
 [[profile.default.overrides]]
 filter = 'binary_id(verbatim-guardian::guardian)'

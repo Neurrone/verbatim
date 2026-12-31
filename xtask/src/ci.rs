@@ -538,22 +538,15 @@ pub(super) fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|arg| (*arg).to_owned()).collect()
 }
 
-/// The tests that run one at a time, before the rest, as a cargo-nextest
-/// filter; `.config/nextest.toml` says why each is here.
-pub(super) const SERIAL_TESTS: &str = concat!(
-    "binary_id(verbatim-synth-host::protocol)",
-    " | binary_id(verbatim-audio::mixer)",
-    " | binary_id(verbatim-agent) | binary_id(verbatim-ia2)",
-    " | binary_id(verbatim-win32)",
-    " | (binary_id(verbatim-gui) & test(/^faults::/))",
-    " | (binary_id(verbatim-guardian::guardian)",
-    " & test(/^asked::video::|^a_gui_loop_that_ends_unasked|^low::/))",
-);
+/// The tests that run one at a time, before the rest, as a cargo-nextest filter: those
+/// that `.config/nextest.toml` keeps in the group `alone`, which says why each is there.
+pub(super) const SERIAL_TESTS: &str = "group(alone)";
 
-/// Whether one of `packages` has a test among [`SERIAL_TESTS`].
+/// Whether one of `packages` may have a test among [`SERIAL_TESTS`]: a package that
+/// nextest's settings name. One named there for something else costs an empty run.
 #[cfg(windows)]
 pub(super) fn has_serial_tests(packages: &BTreeSet<String>) -> bool {
-    SERIAL_TESTS
+    include_str!("../../.config/nextest.toml")
         .split("binary_id(")
         .skip(1)
         .filter_map(|test| test.split([':', ')']).next())

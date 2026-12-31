@@ -323,7 +323,12 @@ fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
     assert_eq!(of_video(&short), Vec::<&str>::new(), "{short:?}");
     let whole = loaded(&folder);
     let seen = Seen::of(&folder);
-    let crashed = quiet_from(of(&whole, &format!("core-{first}-1")));
+    let first = of(&whole, &format!("core-{first}-1"));
+    // Its start sound may end after all that it said.
+    let sounds = first.lines.iter().map(|line| &line.line);
+    let ended = sounds.filter(|line| format!("{:?}", line.kind).contains("SoundEnded"));
+    let ended = ended.map(|line| line.t).max();
+    let crashed = quiet_from(first).max(ended.unwrap_or(0));
     let second = of(&whole, &format!("core-{second}-2"));
     let started = first_sound_began(second);
     assert!(seen.loud(0, crashed).is_some(), "the first is not heard");

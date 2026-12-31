@@ -152,8 +152,24 @@ pub enum OtherLaunch {
         /// Why.
         error: String,
     },
+    /// It connected and was let go with no answer, since its request did not come.
+    LetGo(NoRequest),
     /// It was replacing Verbatim, and exited.
     Gone,
+}
+
+/// Why no request came of a launch that connected.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoRequest {
+    /// It closed its end first.
+    Closed,
+    /// It wrote this byte, which asks for nothing.
+    Unknown(u8),
+    /// Its request could not be read, for this reason.
+    Unread(String),
+    /// It wrote nothing in time.
+    OutOfTime,
 }
 
 /// The guardian's answer to a launch.
