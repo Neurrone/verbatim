@@ -675,9 +675,15 @@ impl MatchParser<'_, '_> {
         }
         match SpokenText::named(name) {
             Some(text) => Ok(ObjectFact::Missing(text).into()),
-            None => Err(self
-                .report
-                .refuse(&here, format!("`{name}` is never missing"))),
+            // It may be missing in MSAA, which no rule can test of it.
+            None => {
+                let reason = format!(
+                    "`{name}` has no such test; write `{}blank = {is}`, which counts a missing \
+                     text as blank",
+                    outside(&here, "missing")
+                );
+                Err(self.report.refuse(&here, reason))
+            }
         }
     }
 

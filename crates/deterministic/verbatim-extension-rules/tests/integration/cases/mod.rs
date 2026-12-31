@@ -7,7 +7,9 @@
 //!   action's first word says the rule's kind. `any` before the backend is a
 //!   file for every application. `file` stands before a whole file. ` ; `
 //!   ends a line of any of them;
-//! - for a broken file, its one refusal, without the rule's name.
+//! - for a broken file, its one refusal, without the rule's name. `<names>` in it
+//!   stands for a list that the refusal takes from the declarations, so that a new
+//!   name changes no case that is not about it.
 //!
 //! `advice.txt` holds broken files with what they are told to write: a piece
 //! of the refusal, the same file with that done, and in some a third with the
@@ -19,6 +21,20 @@ pub struct Case {
     pub file: String,
     /// Empty for a file that loads.
     pub refusal: &'static str,
+}
+
+impl Case {
+    /// Whether `found` is its one refusal.
+    pub fn is_refused_by(&self, found: &[String]) -> bool {
+        let [found] = found else { return false };
+        match self.refusal.split_once("<names>") {
+            Some((before, after)) => found
+                .strip_prefix(before)
+                .and_then(|rest| rest.strip_suffix(after))
+                .is_some_and(|names| !names.is_empty()),
+            None => found == self.refusal,
+        }
+    }
 }
 
 const NOTEPAD: &str = "applications = [\"notepad\"]";

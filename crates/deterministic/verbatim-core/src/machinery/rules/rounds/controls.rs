@@ -375,16 +375,26 @@ struct Made {
 /// any level, changes nothing alone. A file that names such a behaviour is refused as it loads
 /// (`Supported::behaviours`).
 fn made(rule: &ControlRule, copied: &Copied) -> Option<Made> {
-    let changed = rule.changes.get();
+    // By name with no `..`, so that a change that nothing here makes does not compile.
+    let Changed {
+        texts,
+        role,
+        presentation,
+        level,
+        announced_as_container,
+        clears_position,
+        states,
+        behaviours,
+    } = rule.changes.get();
     let mut given = Vec::new();
     for which in [Change::Remove, Change::Add] {
-        let of_it = changed.behaviours.iter();
+        let of_it = behaviours.iter();
         for (word, change) in of_it.filter(|(_, change)| **change == which) {
             given.push(Given((Is::named(*word)?, *change)));
         }
     }
     let mut makes = Vec::new();
-    for (text, change) in &changed.texts {
+    for (text, change) in texts {
         let made = match change {
             TextChange::Clear => TextMade::Nothing,
             TextChange::Transform(how) => TextMade::Tidied(*how),
@@ -400,11 +410,14 @@ fn made(rule: &ControlRule, copied: &Copied) -> Option<Made> {
         };
         makes.push(Makes::Text(*text, made));
     }
-    makes.extend(changed.role.map(Makes::Role));
-    let states = changed.states.iter();
-    makes.extend(states.map(|(state, change)| Makes::State(*state, *change)));
-    makes.extend(changed.presentation.map(Makes::Presentation));
-    let level = match &changed.level {
+    makes.extend(role.map(Makes::Role));
+    makes.extend(
+        states
+            .iter()
+            .map(|(state, change)| Makes::State(*state, *change)),
+    );
+    makes.extend(presentation.map(Makes::Presentation));
+    let level = match level {
         Some(LevelChange::To(level)) => Some(*level),
         Some(LevelChange::From(_)) => {
             let level = copied.level.as_deref();
@@ -413,9 +426,8 @@ fn made(rule: &ControlRule, copied: &Copied) -> Option<Made> {
         None => None,
     };
     makes.extend(level.map(Makes::Level));
-    let container = changed.announced_as_container;
-    makes.extend(container.map(Makes::AnnouncedAsContainer));
-    makes.extend(changed.clears_position.then_some(Makes::NoPosition));
+    makes.extend(announced_as_container.map(Makes::AnnouncedAsContainer));
+    makes.extend(clears_position.then_some(Makes::NoPosition));
     Some(Made { given, makes })
 }
 

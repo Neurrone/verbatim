@@ -226,7 +226,11 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         let (mut table, own) = self.table(window);
         let renamed_at = |at: ClassStep| {
             move |rule: &'a WindowRule| match rule {
-                WindowRule::Rename { class, step, .. } if *step == at => Some(class.as_str()),
+                WindowRule::Rename {
+                    class,
+                    step,
+                    when: _,
+                } if *step == at => Some(class.as_str()),
                 WindowRule::Rename { .. }
                 | WindowRule::TakePart { .. }
                 | WindowRule::ReadWith { .. } => None,
@@ -238,7 +242,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
             WindowOutcome::Open(open) => return WindowOutcome::Open(open),
         }
         let taken = self.last((&table, own), |rule| match rule {
-            WindowRule::TakePart { part, .. } => Some(part),
+            WindowRule::TakePart { part, when: _ } => Some(part),
             WindowRule::Rename { .. } | WindowRule::ReadWith { .. } => None,
         });
         let unwrapped = match taken {
@@ -270,7 +274,7 @@ impl<'a, R: Iterator<Item = &'a WindowRule> + Clone> WindowJudge<'_, R> {
         };
         for wanted in [Backend::Uia, Backend::Msaa] {
             let reads = |rule: &'a WindowRule| match rule {
-                WindowRule::ReadWith { backend, .. } => (*backend == wanted).then_some(()),
+                WindowRule::ReadWith { backend, when: _ } => (*backend == wanted).then_some(()),
                 WindowRule::TakePart { .. } | WindowRule::Rename { .. } => None,
             };
             match self.any((&table, own), reads) {

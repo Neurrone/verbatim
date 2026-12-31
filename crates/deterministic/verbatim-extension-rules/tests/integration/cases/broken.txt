@@ -560,11 +560,11 @@ match.is-current-focus: cannot be used by `silent` at the MSAA "focus" event's t
 
 # a name before acceptance
 msaa | kind = "focus" ; name = "a" | event = "refuse"
-match.name: cannot be used by `refuse` before an MSAA "focus" event is accepted: name, value, description and presentation are not read before an MSAA focus is accepted
+match.name: cannot be used by `refuse` before an MSAA "focus" event is accepted: <names> are not read before an MSAA focus is accepted
 
 # what a control is there for before acceptance
 msaa | kind = "focus" ; presentation = "content" | event = "refuse"
-match.presentation: cannot be used by `refuse` before an MSAA "focus" event is accepted: name, value, description and presentation are not read before an MSAA focus is accepted
+match.presentation: cannot be used by `refuse` before an MSAA "focus" event is accepted: <names> are not read before an MSAA focus is accepted
 
 # a description on a UI Automation focus
 uia | kind = "focus" ; description = "a" | event = "refuse"
@@ -584,7 +584,7 @@ match.role: cannot be used by `refuse` when an MSAA "foreground" event arrives: 
 
 # a value of an ancestor on an MSAA focus
 msaa | kind = "focus" ; ancestor = { value = "a" } | event = "trust-focus"
-match.ancestor.value: cannot be used by `trust-focus` before an MSAA "focus" event is accepted: name, value, description and presentation are not read before an MSAA focus is accepted
+match.ancestor.value: cannot be used by `trust-focus` before an MSAA "focus" event is accepted: <names> are not read before an MSAA focus is accepted
 
 # a relative on a UI Automation focus
 uia | kind = "focus" ; ancestor = { role = "list" } | event = "refuse"
@@ -660,7 +660,7 @@ match: must name either `raw-window-class` or `unwrapped-window-class`, which sa
 
 # unknown action
 both | kind = "focus" | event = "ignore"
-action.event: "ignore" is not what a rule can do to an event; there are refuse, silent, silent-in-speech, allow-any-source, trust-focus, allow-repeat, use-inner-window
+action.event: "ignore" is not what a rule can do to an event; there are <names>
 
 # unknown change
 both | role = "pane" | rename = "a"
@@ -692,7 +692,7 @@ action.event: is a list; an event rule does exactly one thing
 
 # a control's action as one word
 both | kind = "focus" | event = "clear"
-action.event: "clear" is not what a rule can do to an event; there are refuse, silent, silent-in-speech, allow-any-source, trust-focus, allow-repeat, use-inner-window
+action.event: "clear" is not what a rule can do to an event; there are <names>
 
 # an empty action
 both | role = "pane" |
@@ -716,11 +716,11 @@ action.read-class-as: must be a class name, or a part of one: { after = ..., bef
 
 # set, an unknown property
 both | role = "pane" | set.states = "busy"
-action.set.states: cannot be changed; there are name, value, description, role, presentation, level, announced-as-container
+action.set.states: cannot be changed; there are <names>
 
 # transform, a property it cannot change
 both | role = "pane" | transform.role = "strip-ampersand"
-action.transform.role: cannot be changed; there are name, value, description
+action.transform.role: cannot be changed; there are <names>
 
 # set, an unknown role
 both | role = "pane" | set.role = "edit"
@@ -740,7 +740,7 @@ action.transform.name: "upper-case" is not a transform; there are strip-ampersan
 
 # clear, an unknown property
 both | role = "pane" | clear = "role"
-action.clear: "role" is not a name it takes; there are name, value, description, position
+action.clear: "role" is not a name it takes; there are <names>
 
 # an unknown state to add
 both | role = "pane" | add-states = "ticked"
@@ -1112,7 +1112,7 @@ refuse: is not a key of a rule; it is a word of `event`; write `event = "refuse"
 
 # a shortcut to clear
 both | role = "pane" | clear = "shortcut"
-action.clear: "shortcut" is not a name it takes; there are name, value, description, position
+action.clear: "shortcut" is not a name it takes; there are <names>
 
 # a section with no heading above it
 file | applications = ["notepad"] ; [control-rules.match] ; role = "pane" ; [control-rules.action] ; clear = "name"

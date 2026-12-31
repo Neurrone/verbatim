@@ -60,7 +60,7 @@ fn every_broken_file_has_its_one_refusal() {
         let is_on_windows = case.file.contains("[[window-rules]]");
         let supported = if is_on_windows { &of_windows } else { &all };
         let found = refusals_by(supported, &case.file, Origin::BuiltIn);
-        if case.refusal.is_empty() || found != [case.refusal] {
+        if !case.is_refused_by(&found) {
             wrong.push(format!(
                 "{}: wanted {}, found {found:#?}",
                 case.shows, case.refusal
@@ -178,12 +178,12 @@ fn every_mistake_is_reported() {
         "applications = [\"notepad\"]",
         "java",
         "roll = \"a\"\nstates = [\"busy\", \"ticked\"]",
-        "set.role = \"edit\"\nclear = \"role\"",
+        "set.role = \"edit\"\nclear = \"nam\"",
     );
     let mut found = refusals(&text, Origin::BuiltIn);
     found.sort();
     let wanted = [
-        "action.clear: \"role\" is not a name it takes; there are name, value, description, position",
+        "action.clear: \"nam\" is not a name it takes; did you mean \"name\"?",
         "action.set.role: \"edit\" is not a role; did you mean \"editable-text\"?",
         "backend: \"java\" is not \"uia\" or \"msaa\"",
         "match.roll: is not a fact; did you mean \"role\"?",
