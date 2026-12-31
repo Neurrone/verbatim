@@ -1,7 +1,7 @@
 //! The answers a test scripts for MSAA's and `IAccessible2`'s calls.
 
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
+use verbatim_model::objects::{CHILDID_SELF, EventIds, HeldIds, MsaaIds};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::Call;
 use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached};
@@ -12,6 +12,16 @@ use super::{By, Script, key, raw};
 use crate::platform::{Call as Answer, CallError, Field, Step, Stepped, Value};
 
 impl Script {
+    /// How many times the object of `window` at `object` was fetched.
+    #[track_caller]
+    pub(crate) fn fetches(&self, window: WindowHandle, object: i32) -> usize {
+        self.times(MsaaCall::ObjectFromEvent {
+            window,
+            object,
+            child: CHILDID_SELF,
+        })
+    }
+
     /// The MSAA object an event's ids name.
     #[track_caller]
     pub(crate) fn object(&mut self, ids: MsaaIds, answer: Answer<ObjectId>) -> &mut Self {
@@ -221,6 +231,15 @@ impl Script {
                 self.put(fact, &Call::Msaa(MsaaCall::Location { object }), &answer);
             }
         }
+        self
+    }
+
+    /// `object` told to take the focus.
+    #[track_caller]
+    pub(crate) fn take_focus(&mut self, object: ObjectId, answer: Answer<()>) -> &mut Self {
+        let fact = self.fact(format!("take_focus({object:?}): {answer:?}"));
+        let answer = Self::result(By::Msaa, answer);
+        self.put(fact, &Call::Msaa(MsaaCall::TakeFocus { object }), &answer);
         self
     }
 

@@ -40,8 +40,8 @@ use verbatim_protocol::peer::{
     ProcessRun, Program, ProgramOf, ReaderNodeRef, ReaderRef, Time, UiaNode,
 };
 use verbatim_rule_types::WindowRules;
-use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::msaa::numbers::role;
+use verbatim_windows_calls::api::msaa::{MsaaCall, NavDir};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
@@ -644,14 +644,14 @@ fn a_window_object_that_acc_parent_skips_is_put_back() {
         let windows: Vec<_> = walked.nodes.iter().map(|node| at(node).handle).collect();
         assert_eq!(windows, [BOX.0, FORM.0]);
         assert_eq!(walked.probes.len(), usize::from(probed));
-        // The parent's client is fetched once.
-        assert_eq!(reader.script().answered(), 106 + 8 * usize::from(probed));
+        let fetches = reader.script().fetches(FORM.0, objid::CLIENT);
+        assert_eq!(fetches, 1, "the parent's client");
     }
 }
 
 /// A window's object that does not say so by its address, as Windows Forms'
 /// edit box's, goes up by `accParent`, and the role the walk read of it tells
-/// that nothing was skipped, with no more calls.
+/// that nothing was skipped, with no second read of it.
 #[test]
 fn a_role_the_walk_read_is_not_asked_for_again() {
     let mut reader = Reader::new();
@@ -683,7 +683,10 @@ fn a_role_the_walk_read_is_not_asked_for_again() {
     let outcomes = reader.ask_judged(vec![walk], vec![msaa_verdict(50)]);
     let windows = walked(&outcomes).nodes.iter().map(|node| at(node).handle);
     assert_eq!(windows.collect::<Vec<_>>(), [BOX.0, FORM.0]);
-    assert_eq!(reader.script().answered(), 69);
+    let role = MsaaCall::Role {
+        object: el("box_window"),
+    };
+    assert_eq!(reader.script().times(role), 1);
 }
 
 /// What a case scripts.
@@ -693,8 +696,8 @@ type Scripts<'a> = &'a dyn Fn(&mut Script);
 /// child of its window, where the object is itself a window, where the parent
 /// window is read through UI Automation, where `accParent` answers another object of
 /// the parent window than its client, and where that client, or the box's
-/// window object, cannot be read: each asked no more than tells it so,
-/// as its count of calls holds, most of them to Windows alone.
+/// window object, cannot be read: each asks the application no more than
+/// tells it so.
 #[test]
 fn an_acc_parent_that_skips_no_window_object_is_kept() {
     let unread = || Err::<ObjectId, _>(CallError::Failed(AppFailure::Unreadable));
@@ -738,15 +741,27 @@ fn an_acc_parent_that_skips_no_window_object_is_kept() {
         backend: verbatim_model::Backend::Uia,
         ..msaa_verdict(50)
     };
-    let cases: [(&str, Scripts<'_>, _, usize); 6] = [
-        ("another parent window", &other_parent, msaa_verdict(50), 51),
-        ("a window itself", &a_window, msaa_verdict(50), 52),
-        ("a parent window of UI Automation", &of_uia, uia, 87),
-        ("another object", &of_another, msaa_verdict(50), 92),
-        ("a client not read", &no_client, msaa_verdict(50), 87),
-        ("a window object not read", &no_root, msaa_verdict(50), 90),
+    let cases: [(&str, Scripts<'_>, _, _); 6] = [
+        // Then how often the box's role, the parent's client and the box's
+        // window object are asked for.
+        (
+            "another parent window",
+            &other_parent,
+            msaa_verdict(50),
+            [0, 0, 0],
+        ),
+        ("a window itself", &a_window, msaa_verdict(50), [1, 0, 0]),
+        ("a parent window of UI Automation", &of_uia, uia, [1, 0, 0]),
+        ("another object", &of_another, msaa_verdict(50), [1, 1, 0]),
+        ("a client not read", &no_client, msaa_verdict(50), [1, 1, 0]),
+        (
+            "a window object not read",
+            &no_root,
+            msaa_verdict(50),
+            [1, 1, 1],
+        ),
     ];
-    for (case, scripts, verdict, calls) in cases {
+    for (case, scripts, verdict, asked) in cases {
         let mut reader = Reader::new();
         let script = reader.script();
         skips(script);
@@ -758,7 +773,13 @@ fn an_acc_parent_that_skips_no_window_object_is_kept() {
             panic!("{case}: {outcomes:?}");
         };
         assert_eq!(at(node).handle, FORM.0, "{case}");
-        assert_eq!(reader.script().answered(), calls, "{case}");
+        let script = reader.script();
+        let calls = [
+            script.times(MsaaCall::Role { object: el("box") }),
+            script.fetches(FORM.0, objid::CLIENT),
+            script.fetches(BOX.0, objid::WINDOW),
+        ];
+        assert_eq!(calls, asked, "{case}");
     }
 }
 

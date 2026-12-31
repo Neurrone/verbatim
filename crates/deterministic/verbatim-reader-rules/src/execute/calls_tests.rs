@@ -256,7 +256,8 @@ pub(super) fn tree() -> Subject<NodeRef> {
     Subject::<MsaaNodeRef>::window(TREE).into()
 }
 
-pub(super) fn fruit() -> Subject<NodeRef> {
+/// "Fruit", child 5 of the tree's client, for a step of any sort of subject.
+pub(super) fn fruit<S: From<Subject<MsaaNodeRef>>>() -> S {
     Subject::<MsaaNodeRef>::event(
         MsaaIds {
             window: TREE,

@@ -19,7 +19,7 @@ use verbatim_protocol::peer::walk::{
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer};
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef};
 use verbatim_protocol::peer::{NodeRef, UiaNode};
-use verbatim_windows_calls::api::msaa::{NavDir, Reached};
+use verbatim_windows_calls::api::msaa::{MsaaCall, NavDir, Reached};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
@@ -429,6 +429,15 @@ fn a_child_an_object_names_is_reached_as_it_names_it() {
     };
     assert_eq!(selected(Reached::Nothing), None);
     assert_eq!(selected(Reached::Child(0)), None);
+    let by_its_id = msaa_reached(0, Relation::Names(NamedChild::Selected), |script| {
+        script.object_ids(el("item"), held(0));
+        script.object_selection(el("item"), Ok::<_, CallError>(Reached::Child(3)));
+        script.object_child(el("item"), 3, el("row"));
+        script.object_window(el("row"), Ok::<_, CallError>(LIST));
+        script.object_ids(el("row"), held(3));
+        place(script, (LIST, "SysListView32", NOTEPAD), false);
+    });
+    assert_eq!(by_its_id, Some(3));
     let simple = msaa_reached(4, Relation::Names(NamedChild::Selected), |script| {
         script.object_ids(el("item"), held(4));
     });
@@ -436,8 +445,7 @@ fn a_child_an_object_names_is_reached_as_it_names_it() {
 }
 
 /// The parent of the child that a list names, asked of that child's own step, asks the
-/// list for its child once, and the child for its parent once: the script answers each
-/// call once.
+/// list for its child once, and the child for its parent once.
 #[test]
 fn the_parent_of_a_named_child_goes_on_from_that_child() {
     const LIST: WindowHandle = WindowHandle::of::<52>();
@@ -473,6 +481,12 @@ fn the_parent_of_a_named_child_goes_on_from_that_child() {
             panic!("{outcome:?}");
         };
     }
+    let calls = [
+        MsaaCall::SelectedChild { object: el("list") },
+        MsaaCall::Parent { object: el("row") },
+    ];
+    let times = calls.map(|call| reader.script().times(call));
+    assert_eq!(times, [1, 1]);
 }
 
 /// The child an element names as selected is the first its selection gives, read

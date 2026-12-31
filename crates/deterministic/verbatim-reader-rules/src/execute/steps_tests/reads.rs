@@ -1,6 +1,6 @@
 //! What reads of the focus and of a window, acts and follows answer.
 
-use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, place, read, values};
+use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, fruit, place, read, values};
 use super::{
     always, at, caret, element, focus, focuses_document, kept, moved, read_first, read_of, up_from,
 };
@@ -30,7 +30,7 @@ use verbatim_protocol::peer::{
     ReaderNodeRef, ReaderRef, Time, UiaNode,
 };
 use verbatim_windows_calls::api::uia::ConditionValue;
-use verbatim_windows_calls::api::uia::{Endpoint, TreeStep};
+use verbatim_windows_calls::api::uia::TreeStep;
 
 /// The program's focus is read through UI Automation whatever its
 /// window's state: no hung check, provider probe or MSAA object is asked
@@ -94,29 +94,39 @@ fn a_test_answers_whether_its_matcher_holds_with_what_it_read() {
     );
 }
 
-/// Taking the focus calls UI Automation's `SetFocus` on an element, as
-/// NVDA's `setFocus` does, and a call that times out fails the step.
+/// Taking the focus sets it by the subject's own API: UI Automation's
+/// `SetFocus` on an element, and `accSelect` on an MSAA object, as NVDA's
+/// `setFocus` does (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1765
+/// to 1769). A call that times out fails the step.
 #[test]
-fn taking_the_focus_sets_an_elements_focus_and_fails_with_its_call() {
+fn taking_the_focus_sets_it_by_the_subjects_api_and_fails_with_its_call() {
+    use verbatim_protocol::peer::ActionNodeRef;
     use verbatim_protocol::peer::batch::TakeFocus;
-    let take = || {
-        Op::TakeFocus(BatchStep::boxed(TakeFocus {
-            subject: focus_subject(),
-        }))
-    };
-    for (answer, outcome) in [
-        (Ok(()), "[Done(TakeFocus(()))]"),
-        (
-            Err(CallError::Failed(AppFailure::TimedOut)),
-            "[Failed(Call(TimedOut))]",
-        ),
-    ] {
-        let mut reader = Reader::new();
-        let script = reader.script();
-        focuses_document(script, true, &[]);
-        script.set_focus(el("document"), answer);
-        let outcomes = reader.ask(vec![take()]);
-        assert_eq!(format!("{outcomes:?}"), outcome);
+    let takes: [(fn() -> Subject<ActionNodeRef>, fn(&mut Reader, _)); 2] = [
+        (focus_subject, |reader, answer| {
+            focuses_document(reader.script(), true, &[]);
+            reader.script().set_focus(el("document"), answer);
+        }),
+        (fruit, |reader, answer| {
+            reader.fetches_fruit(true);
+            reader.script().take_focus(el("fruit"), answer);
+        }),
+    ];
+    for (subject, scripts) in takes {
+        for (answer, outcome) in [
+            (Ok(()), "[Done(TakeFocus(()))]"),
+            (
+                Err(CallError::Failed(AppFailure::TimedOut)),
+                "[Failed(Call(TimedOut))]",
+            ),
+        ] {
+            let mut reader = Reader::new();
+            scripts(&mut reader, answer);
+            let take = TakeFocus { subject: subject() };
+            let take = Op::TakeFocus(BatchStep::boxed(take));
+            let outcomes = reader.ask(vec![take]);
+            assert_eq!(format!("{outcomes:?}"), outcome);
+        }
     }
 }
 
@@ -154,40 +164,12 @@ fn an_act_past_its_due_time_fails() {
     let script = reader.script();
     script.now(Time(3_100_000));
     focuses_document(script, true, &[]);
-    script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))));
-    script.set_end(
-        el("whole"),
-        Endpoint::Start,
-        el("whole"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("end")),
-    );
-    script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))));
-    script.set_end(
-        el("whole"),
-        Endpoint::Start,
-        el("whole"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("end")),
-    );
-    script.compare(
-        el("end"),
-        Endpoint::Start,
-        el("end"),
-        Endpoint::Start,
-        Ok::<_, CallError>(0_i64),
-    );
-    script.set_end(
-        el("end"),
-        Endpoint::End,
-        el("end"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("end")),
-    );
+    script.document_of(el("document"), "one two");
+    let end = script.span(el("document"), 7, 7);
     script.now(Time(3_100_000));
     let denied = FailureCode::try_from(0x8007_0005_u32.cast_signed()).expect("a failure");
     let denied = AppFailure::Code(denied);
-    script.select(el("end"), Err::<(), _>(CallError::Failed(denied)));
+    script.select(end, Err::<(), _>(CallError::Failed(denied)));
     focuses_document(script, false, &[NATIVE_WINDOW]);
     let due = reader.ask_due(vec![select(), focus()], Some(Time(3_100_000)));
     let answered = format!(
@@ -226,7 +208,7 @@ fn a_step_no_reader_has_is_refused_before_its_subject_is_found() {
 
 /// A follow of an element with no window of its own, the pane's "Save"
 /// button, opens on the window its read found nearest, the pane's, with no
-/// call to find it, only one for each element's runtime id: so a follow of an element gone since is
+/// call to find it, only a read of each element's runtime id: so a follow of an element gone since is
 /// opened as any other, as UI Automation registers on a gone element with
 /// no error (the API matrix's `ask_follow::gone`), and its events are
 /// judged by that window.
@@ -287,12 +269,14 @@ fn a_follow_opens_on_the_nearest_window_its_read_found() {
         script.runtime_id(el("save"), Ok::<_, CallError>(key.clone()));
         key
     });
+    reader.worker.platform.take_counts();
     // The crew runs an opening as the outpost's own job.
     let job = Job::<_, FromOutpost>::Own(OutpostJob::Open(opening));
     let Outcome::Own(opened) = reader.worker.run(job, Names::new()) else {
         panic!("an opening gives what it opened");
     };
     assert!(reader.worker.platform.world().done());
+    assert_eq!(reader.worker.platform.take_counts().uia, 0);
     assert_eq!(
         opened.number,
         verbatim_protocol::peer::fixtures::request(20)

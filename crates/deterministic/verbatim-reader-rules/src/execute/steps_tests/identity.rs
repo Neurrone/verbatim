@@ -4,11 +4,11 @@
 use super::super::calls_tests::{
     IN_EDIT, IN_TREE, NOTEPAD, Reader, facts, fruit, node, place, read, values,
 };
-use super::{element, focus, focuses_document, read_of, read_text, units};
+use super::{element, focus, focuses_document, read_of, read_text};
 use crate::arena::Names;
 use crate::platform::{CallError, GoneBy, Value};
 use crate::platform::{Field, TextField};
-use crate::scripted::{Script, el, most};
+use crate::scripted::{Script, el};
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Outcome};
 use verbatim_model::WindowHandle;
@@ -24,7 +24,6 @@ use verbatim_protocol::peer::{
 };
 use verbatim_windows_calls::api::msaa::Ia2Call;
 use verbatim_windows_calls::api::msaa::numbers::role;
-use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit};
 use verbatim_windows_calls::object::ObjectId;
 
 /// A reference to what another reader keeps, or to what this one released,
@@ -55,47 +54,7 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
     };
     let document = node(document);
     let script = reader.script();
-    script.document(el("document"), Ok::<_, CallError>(Some(el("whole"))));
-
-    script.set_end(
-        el("whole"),
-        Endpoint::End,
-        el("whole"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("start")),
-    );
-    script.expand(
-        el("start"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("line")),
-    );
-    script.set_end(
-        el("line"),
-        Endpoint::End,
-        el("line"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("start")),
-    );
-    script.set_end(
-        el("start"),
-        Endpoint::End,
-        el("start"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("start")),
-    );
-    script.text(el("start"), most(65536), Ok::<_, CallError>(units("")));
-    script.text(
-        el("line"),
-        most(65537),
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.set_end(
-        el("line"),
-        Endpoint::Start,
-        el("line"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("end")),
-    );
+    script.document_of(el("document"), "one two\r");
     let line = reader.ask(vec![read_text(element(&document), Point::Start)]);
     let [StepOutcome::Done(Done::ReadText(line))] = line.as_slice() else {
         panic!("{line:?}");

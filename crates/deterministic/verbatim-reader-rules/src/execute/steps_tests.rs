@@ -158,11 +158,6 @@ fn read_first() -> Subject<NodeRef> {
     Subject::earlier(Earlier::fixture(StepPlace(0), None))
 }
 
-/// The text of a string as a platform answers it.
-fn units(text: &str) -> Vec<u16> {
-    text.encode_utf16().collect()
-}
-
 /// A Windows Forms edit box, in its form.
 const BOX: (WindowHandle, &str, Pid) = (
     WindowHandle::of::<51>(),

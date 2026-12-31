@@ -6,6 +6,7 @@ use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_protocol::peer::batch::ReadSet;
 use verbatim_protocol::peer::fixtures::{text, window};
 use verbatim_protocol::peer::walk::{DepthAndPause, NodeReads};
+use verbatim_windows_calls::api::msaa::Reached;
 
 use super::{ChildPlaces, Children, Level, Listed, SubtreeWalk, Visited, WalkReads};
 use crate::arena::Node;
@@ -33,6 +34,11 @@ fn a_paused_walk_restores_to_the_same_bytes() {
         answered: vec![Object::Uia(el("first")), Object::Uia(el("second"))].into_iter(),
         unasked: ChildPlaces::of(3),
     };
+    let untested = Listed {
+        of: MsaaObject::held(el("list"), held, Vec::new()),
+        answered: vec![Reached::Object(el("fifth")), Reached::Child(6)].into_iter(),
+        unasked: ChildPlaces::of(2),
+    };
     let elements = vec![el("third"), el("fourth")].into_iter();
     let walk = SubtreeWalk::<Apis> {
         enter: None,
@@ -41,6 +47,7 @@ fn a_paused_walk_restores_to_the_same_bytes() {
         open: vec![
             level("start", None, Children::After(el("after"))),
             level("listed", Some(1), Children::Listed(listed)),
+            level("untested", Some(1), Children::Untested(untested)),
             level("elements", Some(1), Children::Elements(elements)),
             level("unasked", Some(2), Children::Unasked),
             level("walked", Some(3), Children::Walked),

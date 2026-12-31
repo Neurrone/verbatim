@@ -271,6 +271,10 @@ const ERROR_INVALID_WINDOW_HANDLE_CODE: i32 = 0x8007_0578_u32.cast_signed();
 /// `ERROR_ACCESS_DENIED`: a probe that failed.
 const ERROR_ACCESS_DENIED: u32 = 5;
 
+/// The most calls a script answers, many times what a test's own make: a
+/// search that would never end fails its test there.
+const MOST_CALLS: usize = 10_000;
+
 /// Which API a failure is told by.
 #[derive(Clone, Copy)]
 enum By {
@@ -345,6 +349,23 @@ impl Script {
     /// The calls answered so far, in order.
     pub(crate) fn made(&self) -> &[String] {
         &self.made
+    }
+
+    /// How many times it answered `call`.
+    #[track_caller]
+    pub(crate) fn times(&self, call: MsaaCall) -> usize {
+        let call = key(&Call::Msaa(call));
+        self.made.iter().filter(|made| **made == call).count()
+    }
+
+    /// Notes that it answers `call`.
+    #[track_caller]
+    fn answers(&mut self, call: String) {
+        assert!(
+            self.made.len() < MOST_CALLS,
+            "{MOST_CALLS} calls answered, which no search that ends makes: {call}"
+        );
+        self.made.push(call);
     }
 
     /// The facts a call must read that none read.
@@ -693,7 +714,7 @@ impl Source for Script {
         if !self.answers.contains_key(&found)
             && let Some((answer, becomes)) = self.of_document(&named)
         {
-            self.made.push(found);
+            self.answers(found);
             self.becomes(call, becomes);
             return Some(answer);
         }
@@ -729,11 +750,11 @@ impl Source for Script {
             panic!("a call the test did not script: {found}");
         };
         entry.read = true;
-        self.made.push(found);
         let (answer, becomes) = (Json::parse(entry.answer.as_bytes()).ok(), entry.becomes);
         for fact in entry.facts.clone() {
             self.facts[fact].read = true;
         }
+        self.answers(found);
         self.becomes(call, becomes);
         answer
     }

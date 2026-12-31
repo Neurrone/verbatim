@@ -171,9 +171,13 @@ fn a_kept_window_whose_handle_was_reused_is_gone_with_no_fetch() {
     .into();
     let outcomes = reader.ask(vec![is_one_of(client, tree.clone())]);
     assert_eq!(format!("{outcomes:?}"), "[Done(IsOneOf(None))]");
+    // The subject alone, which is at the kept window's ids.
+    assert_eq!(reader.script().fetches(TREE, objid::CLIENT), 1);
+    reader.worker.platform.take_counts();
     place(reader.script(), (TREE, "SysTreeView32", REUSER), true);
     let outcomes = reader.ask(vec![read(Subject::from(&tree), Vec::new())]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Id)]");
+    assert_eq!(reader.worker.platform.take_counts().msaa, 0);
 }
 
 /// A walk that meets an earlier stop before it would compare a kept
@@ -278,6 +282,8 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     let outcomes = reader.ask(vec![Op::Ancestors(BatchStep::boxed(walk)), unless_met]);
     let ended = "[Done(Ancestors(ReaderCrossingWalkAnswer { nodes: [], end: Before(0), probes: [] })), Skipped]";
     assert_eq!(format!("{outcomes:?}"), ended);
+    // The client object alone, which was read first and is at the window's ids.
+    assert_eq!(reader.script().fetches(TREE, objid::CLIENT), 1);
 }
 
 /// A walk that includes its subject compares the subject first: a client
