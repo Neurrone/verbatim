@@ -115,7 +115,7 @@ impl HeldCall {
     fn abandoned(&mut self) -> Option<Duration> {
         let origin = Instant::now();
         drop(std::mem::replace(&mut self.lease, Lease::new().0));
-        let _cancelling = Cancelling::begin(&self.thread, Time(0));
+        let _cancelling = Cancelling::begin(&mut self.thread, Time(0));
         match self.answered.recv_timeout(STILL_HELD) {
             Ok((at, _)) => Some(at.duration_since(origin)),
             Err(mpsc::RecvTimeoutError::Timeout) => None,

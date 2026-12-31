@@ -18,7 +18,7 @@ use std::os::windows::io::AsRawHandle as _;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HANDLE, RPC_E_NO_CONTEXT, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{E_FAIL, HANDLE, RPC_E_NO_CONTEXT, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Com::{CoCancelCall, CoEnableCallCancellation};
 use windows::Win32::System::Threading::{GetThreadId, WaitForSingleObject};
 use windows::core::HRESULT;
@@ -57,6 +57,13 @@ pub enum Cancel {
     /// The thread was in no COM call (`RPC_E_NO_CONTEXT`), such as one
     /// waiting for a window message to be answered, or between calls.
     NoCall,
+    /// The thread is in a COM call that no cancel ends (`E_FAIL`): an
+    /// [input-synchronized one](https://learn.microsoft.com/en-us/windows/win32/com/call-synchronization),
+    /// such as `IOleWindow::GetWindow`, which only a thread in a
+    /// single-threaded apartment can make. For one in the multithreaded
+    /// apartment oleacc has a thread of its own make it, so the cancel finds
+    /// no call.
+    Unending,
     /// The thread never enabled cancellation (`CO_E_CANCEL_DISABLED`).
     Disabled,
     /// Another failure, with its code.
@@ -85,6 +92,7 @@ impl<T> CallThread<T> {
             Ok(()) => Cancel::Cancelled,
             Err(error) if error.code() == RPC_E_NO_CONTEXT => Cancel::NoCall,
             Err(error) if error.code() == CO_E_CANCEL_DISABLED => Cancel::Disabled,
+            Err(error) if error.code() == E_FAIL => Cancel::Unending,
             Err(error) => Cancel::Failed(error.code()),
         }
     }

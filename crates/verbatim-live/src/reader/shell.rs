@@ -448,18 +448,18 @@ impl<S: Served> Shell<S> {
     }
 
     /// Each abandoned worker whose thread has not ended, with its cancels.
-    fn cancelling(&mut self) -> impl Iterator<Item = (&mut Cancelling, &WorkerThread)> {
+    fn cancelling(&mut self) -> impl Iterator<Item = (&mut Cancelling, &mut WorkerThread)> {
         let live = self
             .workers
             .values_mut()
             .filter_map(|live| match &mut live.lease {
                 Leased::Dropped(cancelling) if !live.thread.finished() => {
-                    Some((cancelling, &live.thread))
+                    Some((cancelling, &mut live.thread))
                 }
                 Leased::Dropped(_) | Leased::Held(_) => None,
             });
         let ended = self.ended.iter_mut().filter_map(|ended| match ended {
-            Ended::Abandoned(thread, cancelling) => Some((cancelling, &*thread)),
+            Ended::Abandoned(thread, cancelling) => Some((cancelling, thread)),
             Ended::Released(_) => None,
         });
         live.chain(ended)
@@ -552,7 +552,7 @@ impl<S: Served> Works<Element, S> for Live<S> {
     /// call only by its worker's recorded answer.
     fn abandon(&mut self) {
         let now = Time(verbatim_process::clock::now_us());
-        self.lease = Leased::Dropped(Cancelling::begin(&self.thread, now));
+        self.lease = Leased::Dropped(Cancelling::begin(&mut self.thread, now));
     }
 }
 
