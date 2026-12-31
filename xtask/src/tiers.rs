@@ -231,15 +231,39 @@ pub const NEVER: &[Never] = &[
             "verbatim-settings",
             "verbatim-core",
             "verbatim-speech",
+            "verbatim-synth-espeak",
+            "verbatim-synth-onecore",
         ],
     },
     Never {
         program: "verbatim-synth-host",
         reaches: &["verbatim-core"],
     },
+    // An engine is linked into its host alone, so that its crash costs that
+    // process and no other
+    // (`books/dev/src/explanation/architecture.md`, D18).
+    Never {
+        program: "verbatim-core-shell",
+        reaches: &["verbatim-synth-espeak", "verbatim-synth-onecore"],
+    },
+    Never {
+        program: "verbatim-guardian",
+        reaches: &["verbatim-synth-espeak", "verbatim-synth-onecore"],
+    },
+    Never {
+        program: "verbatim-recorder",
+        reaches: &["verbatim-synth-espeak", "verbatim-synth-onecore"],
+    },
+    // The GUI meets Core's reducer in posted messages alone
+    // (`books/dev/src/explanation/architecture.md`, D4).
     Never {
         program: "verbatim-gui",
-        reaches: &["verbatim-input-windows", "verbatim-speech"],
+        reaches: &[
+            "verbatim-core",
+            "verbatim-input",
+            "verbatim-input-windows",
+            "verbatim-speech",
+        ],
     },
 ];
 
