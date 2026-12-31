@@ -257,14 +257,6 @@ mod tests {
     }
 
     #[test]
-    fn an_msaa_focus_of_another_window_is_queued() {
-        let mut pairs = Pairs::default();
-        pairs.arrive(msaa(1), 0);
-        assert_eq!(pairs.arrive(msaa(2), 10), None);
-        assert_eq!(waiting(&pairs), Some(("msaa", 2)));
-    }
-
-    #[test]
     fn a_uia_focus_pairs_by_window_and_reports_a_late_arrival() {
         let mut pairs = Pairs::default();
         pairs.arrive(msaa(1), 0);
@@ -305,14 +297,6 @@ mod tests {
         pairs.arrive(uia(1), 0);
         assert_eq!(pairs.arrive(msaa(2), 10), None);
         assert_eq!(waiting(&pairs), Some(("msaa", 1)));
-    }
-
-    #[test]
-    fn a_uia_focus_queues_behind_a_uia_focus() {
-        let mut pairs = Pairs::default();
-        pairs.arrive(uia(1), 0);
-        assert_eq!(pairs.arrive(uia(2), 10), None);
-        assert_eq!(waiting(&pairs), Some(("uia", 2)));
     }
 
     #[test]

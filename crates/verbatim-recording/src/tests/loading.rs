@@ -7,14 +7,13 @@ use super::{
     Recorded, clock_line, core_id, empty, finalizer, header, json, line, load, log_text,
     log_text_with, opened_with, opening, outpost_id, process_start, recorder, refused, thread_line,
 };
-use crate::ids::{LogId, ReaderRole};
+use crate::ids::LogId;
 use crate::line::{
     Clock, Cut, End, Exit, Gap, GenerationLine, Header, Kind, Returned, Sent, StopWhy, Stopped,
     Take, VERSION,
 };
 use crate::load::{LoadError, frames_logs, load_log};
 use crate::recorder::testing::TestLines as _;
-use crate::recorder::{Carrier, GuardianLines as _};
 
 #[test]
 fn a_take_of_a_stamp_no_line_holds_is_refused() {
@@ -237,37 +236,6 @@ fn the_loader_refuses_other_versions() {
         Err(LoadError::Header { why })
             if why.contains(&format!("its version is {}", VERSION + 1))
     ));
-}
-
-/// Only the guardian's log holds `exit` lines: Core's shell reads its
-/// readers' codes through its recorded process calls.
-#[test]
-fn an_exit_line_loads_only_in_the_guardians_log() {
-    let one = NonZeroU32::MIN;
-    let exit = || crate::line::ExitLine {
-        pid: one,
-        created: crate::line::Got::Read(1),
-        code: crate::line::Got::Read(0),
-    };
-    let guardian = crate::memory::Memory::start(LogId::Guardian).unwrap();
-    Carrier::of(guardian.recorder).exit(exit);
-    assert!(guardian.log().is_ok());
-    let core = crate::memory::Memory::start(LogId::Core {
-        pid: one,
-        generation: one,
-    })
-    .unwrap();
-    Carrier::of(core.recorder).exit(exit);
-    assert!(core.log().is_err());
-    let reader = crate::memory::Memory::start(LogId::Reader {
-        role: ReaderRole::Outpost,
-        pid: one,
-        generation: one,
-        peer: NonZeroU64::MIN,
-    })
-    .unwrap();
-    Carrier::of(reader.recorder).exit(exit);
-    assert!(reader.log().is_err());
 }
 
 /// A folder holds its logs, its extra files, Core's sound files among

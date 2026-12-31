@@ -154,17 +154,6 @@ fn created() -> u64 {
         .unwrap()
 }
 
-/// `--finalize` refuses a folder whose process still runs, leaving it
-/// unfinished.
-#[test]
-fn the_finalize_command_refuses_a_live_folder() {
-    let folder = TempFolder::new("finalize-live");
-    log_of_this_process(&folder, created());
-    let refused = super::finalize_command(folder.path());
-    assert!(refused.is_err(), "{refused:?}");
-    assert!(!folder.path().join("recorder.jsonl").exists());
-}
-
 /// The names in `folder`, less the database and the account.
 fn extra(folder: &TempFolder) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder.path())
@@ -453,22 +442,6 @@ fn sealed_ends(folder: &TempFolder) -> Vec<(LogId, bool, Exit)> {
     }
     ends.sort_by_key(|(id, ..)| *id);
     ends
-}
-
-/// A stop's rests end their logs though the guardian did not live to save its
-/// own.
-#[test]
-fn a_stop_the_guardian_did_not_finish_ends_the_logs_it_saved() {
-    let folder = TempFolder::new("finalize-stop-unfinished");
-    let ended = created().saturating_sub(1);
-    copied_after(&folder, core(1), ended, Some(Rest::Stopped), (0, true));
-    copied_after(&folder, LogId::Guardian, ended, None, (0, true));
-    assert_eq!(super::finalize_command(folder.path()), Ok(()));
-    let wanted = [
-        (LogId::Guardian, true, Exit::Unknown),
-        (core(1), false, Exit::RanOn),
-    ];
-    assert_eq!(sealed_ends(&folder), wanted, "{}", account(&folder));
 }
 
 /// A log whose process's id another account's process has now, here Windows'

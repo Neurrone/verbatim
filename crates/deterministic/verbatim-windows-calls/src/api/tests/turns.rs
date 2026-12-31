@@ -19,7 +19,8 @@ impl ClockApi for Still {
 }
 
 /// A thread's turns are opened by one value at a time, which a second ask
-/// leaves in place, and are free again once it goes.
+/// leaves in place, and are free again once it goes. That each thread has its own is
+/// held by the reader's tests, whose root and worker each open theirs.
 #[test]
 fn a_thread_has_one_turns_at_a_time() {
     let written = Written::new();
@@ -27,10 +28,6 @@ fn a_thread_has_one_turns_at_a_time() {
     let first = turns().expect("the thread's first");
     assert!(turns().is_err(), "a second beside it");
     assert!(turns().is_err(), "a third, the second's ask over");
-    std::thread::scope(|scope| {
-        let other = scope.spawn(|| turns().is_ok());
-        assert!(other.join().unwrap(), "another thread's own");
-    });
     drop(first);
     assert!(turns().is_ok(), "free again");
 }

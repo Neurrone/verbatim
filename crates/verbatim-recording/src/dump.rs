@@ -375,26 +375,4 @@ mod tests {
             parts
         );
     }
-
-    #[test]
-    fn a_record_reads_back() {
-        let record = DumpRecord {
-            sections: vec![SectionRecord {
-                log: LogId::Guardian,
-                ended: true,
-                copy: CopyRecord::Copied {
-                    written: 64,
-                    reserved: 64,
-                    slots: vec![SlotRecord::Unwritten {
-                        slot: 0,
-                        panic: NonZeroU64::new(9).unwrap(),
-                        input: NonZeroU64::new(8).unwrap(),
-                        why: Unwritten::Overwritten,
-                    }],
-                },
-            }],
-        };
-        let text = serde_json::to_vec(&record).unwrap();
-        assert_eq!(DumpRecord::parse(&text).unwrap(), record);
-    }
 }

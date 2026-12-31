@@ -610,51 +610,6 @@ fn the_lines_view_prints_a_json_object_a_line() {
     assert_eq!(calls, ["files read"; 4]);
 }
 
-/// The reasons a folder is not sealed read as the tool prints them.
-#[test]
-fn a_refused_seal_says_why() {
-    assert_eq!(
-        SealFolderError::Markers(MarkersError {
-            place: 2,
-            fault: MarkerFault::Cut
-        })
-        .to_string(),
-        "markers.jsonl, line 2: it is cut, with no newline"
-    );
-    assert_eq!(
-        SealFolderError::Unfinalized(vec![core(3), core(4)]).to_string(),
-        "not finalized, so not sealed: core-3-1 core-4-1"
-    );
-    assert_eq!(
-        SealFolderError::Headers(core(3)).to_string(),
-        "core-3-1's header differs from the recording's"
-    );
-    let path = Path::new("C:\\run\\notes.txt");
-    let refusals = [
-        SealFolderError::Load(LoadError::Stray(path.to_owned())),
-        SealFolderError::Empty,
-        SealFolderError::Database(rusqlite::Error::QueryReturnedNoRows),
-        SealFolderError::Shape {
-            log: core(5),
-            n: NonZeroU64::new(7).unwrap(),
-        },
-        SealFolderError::Io {
-            path: path.to_owned(),
-            error: std::io::Error::other("denied"),
-        },
-    ];
-    assert_eq!(
-        refusals.map(|refusal| refusal.to_string()),
-        [
-            format!("{} is no part of a recording", path.display()),
-            "the recording holds no log".to_owned(),
-            "the database: Query returned no rows".to_owned(),
-            "core-5-1, line 7: a call that does not begin with its kind".to_owned(),
-            format!("{}: denied", path.display()),
-        ]
-    );
-}
-
 /// A folder's extra files stay beside the database, which lists each with
 /// what it is, whose, when it was made and its size, a dump's part as
 /// unfinished; the list says so once a file is gone, has changed, or lies

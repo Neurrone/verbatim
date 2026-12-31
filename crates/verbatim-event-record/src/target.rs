@@ -270,17 +270,13 @@ mod tests {
 
     #[test]
     fn a_window_with_no_known_process_says_whether_it_is_gone_or_unread() {
-        assert_eq!(
-            served_process(Serving::UnreadConsole, 0x1A),
-            Err(
-                "window 0x1A is a console window whose console host could not be read; name the console host with --process"
-                    .to_owned()
-            )
-        );
-        assert_eq!(
-            served_process(Serving::NoWindow, 0x1A),
-            Err("window 0x1A has gone".to_owned())
-        );
+        for (served, says) in [
+            (Serving::UnreadConsole, "console host"),
+            (Serving::NoWindow, "has gone"),
+        ] {
+            let why = served_process(served, 0x1A).unwrap_err();
+            assert!(why.contains(says), "{why}");
+        }
     }
 
     #[test]

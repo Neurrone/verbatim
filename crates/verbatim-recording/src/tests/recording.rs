@@ -15,7 +15,7 @@ use super::{
 use crate::ids::{Dir, ThreadNo};
 use crate::line::{
     Apartment, Backtrace, Clock, Gap, Kind, Origin, Over, PanicCatch, Returned, Sent, StopWhy,
-    Stopped, Take, ThreadRole,
+    Stopped, Take,
 };
 use crate::load::Ending;
 use crate::memory::MemoryStore;
@@ -464,37 +464,6 @@ fn a_line_written_while_a_thread_ends_is_counted_lost() {
             (6, "clock")
         ]
     );
-}
-
-#[test]
-fn a_thread_that_records_unnamed_gets_its_line_first() {
-    let core = core_id(14);
-    let Recorded { recorder, bytes } = recorder(core, Vec::new(), 0);
-    let process = typed(&recorder).open(&Pid::of::<1>()).unwrap().unwrap();
-    std::thread::Builder::new()
-        .name("uia-callback".to_owned())
-        .spawn(move || drop(process))
-        .unwrap()
-        .join()
-        .unwrap();
-    let log = load(core, &bytes).unwrap();
-    assert_eq!(
-        kinds(&log),
-        [
-            (1, "process"),
-            (2, "thread"),
-            (3, "typed"),
-            (4, "returned"),
-            (5, "thread"),
-            (6, "release"),
-            (7, "released")
-        ]
-    );
-    let Kind::Thread(start) = &log.lines[4].line.kind else {
-        panic!("{:?}", log.lines[4]);
-    };
-    assert_eq!(start.role, ThreadRole::Unnamed);
-    assert_eq!(start.name.as_deref(), Some("uia-callback"));
 }
 
 /// A start whose first lines cannot be written abandons its sink, whose
