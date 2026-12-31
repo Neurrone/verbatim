@@ -596,4 +596,10 @@ fn the_line_finders_follow_nvdas() {
     assert_eq!(line(3), (0, 4));
     assert_eq!(line(4), (4, 6));
     assert_eq!(line(99), (4, 6));
+    // A lone `\r` ends a line as well, but on it NVDA looks for no other and
+    // answers the text's end.
+    let units: Vec<u16> = "ab\rcd".encode_utf16().collect();
+    let text = CodePoints::of(&units);
+    let line = |at| (find_start_of_line(&text, at), find_end_of_line(&text, at));
+    assert_eq!([line(0), line(2), line(3)], [(0, 3), (0, 5), (3, 5)]);
 }

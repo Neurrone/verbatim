@@ -5,7 +5,7 @@ use crate::scripted::{el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{
     COMBO_BOX, IS_VALUE_PATTERN_AVAILABLE, LIST, VALUE, WINDOW, by_program, element, facts, one,
-    readings, shown, text,
+    readings, requests, shown, text,
 };
 use crate::values::{ControlReads, Told, uia};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -86,6 +86,7 @@ fn a_combo_box_a_program_found_has_the_name_the_program_told() {
         (uia::CONTROL_TYPE, Value::I4(COMBO_BOX)),
         (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(false)),
     ]);
+    requests(&mut script, &[PropertyId::Value]);
     let mut reads = ControlReads::new(&ReadSet::<NodeRef>::of(&[PropertyId::Value]));
     let name = Raw::Variant(Box::new(RawAnswer {
         vt: 8,

@@ -5,7 +5,7 @@ use crate::scripted::{Script, el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{
     BUTTON, CHECK_BOX, LIST_ITEM, O, RADIO_BUTTON, WHOLE, WINDOW, by_program, by_worker, document,
-    element, facts, one, shown, states, text, values,
+    element, facts, one, requests, shown, states, text, values,
 };
 use crate::values::{ControlReads, Told, uia};
 use verbatim_model::objects::HeldIds;
@@ -573,6 +573,7 @@ fn a_text_a_program_found_is_read_only_as_the_program_told() {
             (uia::VALUE_IS_READ_ONLY, own),
             (uia::HAS_TEXT, Value::Bool(true)),
         ]);
+        requests(&mut script, &[PropertyId::States]);
         let mut reads = ControlReads::new(&ReadSet::<NodeRef>::of(&[PropertyId::States]));
         let told = Told {
             read_only: Some(told),

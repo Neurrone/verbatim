@@ -50,8 +50,9 @@ pub(crate) use crate::values::uia::{
     IS_CONTROL_ELEMENT, IS_VALUE_PATTERN_AVAILABLE, POSITION_IN_SET, PROCESS_ID, VALUE,
 };
 
-/// A platform whose element `e` caches `values`, and every other property
-/// a role or state read looks at as absent.
+/// A platform whose element `e` has `values`. A read by [`readings`] or
+/// [`by_worker`] finds in its cache those its request holds, and every other
+/// property the request holds as absent.
 pub(crate) fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
     element_reading(ReadsBy::Calls, values)
 }
@@ -59,30 +60,6 @@ pub(crate) fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
 /// The same in an outpost that reads as `reads` says.
 pub(crate) fn element_reading(reads: ReadsBy, values: &[(UiaPropertyId, Value)]) -> Scripted {
     let mut script = scripted_reading(reads);
-    for property in [
-        uia::CONTROL_TYPE,
-        uia::CLASS_NAME,
-        uia::IS_DIALOG,
-        uia::NATIVE_WINDOW,
-        uia::TOGGLE_STATE,
-        uia::HAS_KEYBOARD_FOCUS,
-        uia::IS_KEYBOARD_FOCUSABLE,
-        uia::IS_ENABLED,
-        uia::IS_OFFSCREEN,
-        uia::EXPAND_STATE,
-        uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE,
-        uia::IS_SELECTED,
-        uia::CAN_SELECT_MULTIPLE,
-        uia::ANNOTATION_TYPES,
-        uia::IS_GRABBED,
-        uia::IS_PASSWORD,
-        uia::IS_REQUIRED,
-        uia::IS_DATA_VALID,
-        uia::VALUE_IS_READ_ONLY,
-        uia::HAS_TEXT,
-    ] {
-        script.world().caches("e", property, &Value::Absent);
-    }
     for (property, value) in values {
         script.world().caches("e", *property, &value.clone());
     }
@@ -106,6 +83,7 @@ pub(crate) fn readings(
     script: &mut Scripted,
     set: &[PropertyId],
 ) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
+    requests(script, set);
     let reads = match of_cache(set) {
         Some(set) => read_element(script.api(), &el("e"), Nearest::Known(WINDOW), &set)
             .map_err(CallError::from),
@@ -119,11 +97,17 @@ pub(crate) fn readings(
         .collect()
 }
 
+/// Has `e`'s cache hold what a read of `set` asks for.
+pub(crate) fn requests(script: &mut Scripted, set: &[PropertyId]) {
+    script.world().requested(el("e"), &cache_for(&of_uia(set)));
+}
+
 /// `set` of element `e` in `script`, as a worker reads it.
 pub(crate) fn by_worker(
     script: &mut Scripted,
     set: &[PropertyId],
 ) -> Result<PropertyReads, CallError> {
+    requests(script, set);
     let object = Object::Uia(el("e"));
     read(script, WINDOW, Source::Object(&object, &ReadSet::of(set)))
 }

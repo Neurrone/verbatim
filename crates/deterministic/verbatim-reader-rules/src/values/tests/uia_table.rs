@@ -111,7 +111,6 @@ fn texts() -> Vec<Row> {
                 (ACCESS_KEY, Failed),
                 (ACCELERATOR_KEY, Failed),
                 (uia::CONTROL_TYPE, Failed),
-                (uia::CLASS_NAME, Failed),
             ],
         ),
         // 2417 to 2432, each caught, and its value none.
@@ -265,13 +264,7 @@ fn values() -> Vec<Row> {
 /// The control of `row`, with the calls that read `expected`: its first
 /// selected element, named "Second".
 fn control(row: &Row, expected: &Is) -> Scripted {
-    let mut script = element(&[]);
-    for property in cache_for(&of_uia(&[row.of])) {
-        script.world().caches("e", property, &Value::Absent);
-    }
-    for (property, value) in &row.holds {
-        script.world().caches("e", *property, value);
-    }
+    let mut script = element(&row.holds);
     let one = Ok::<_, CallError>(vec![el("first")]);
     if *expected == says("Second") {
         let second = Ok::<_, CallError>(text("Second"));
@@ -310,7 +303,11 @@ fn each_property_failing_costs_its_value_what_it_costs_in_nvda() {
             }
         };
         judge(None, &row.whole);
-        for failing in cache_for(&of_uia(&[row.of])) {
+        let cache = cache_for(&of_uia(&[row.of]));
+        for (property, _) in &row.costs {
+            assert!(cache.contains(property), "{property} of {:?}", row.of);
+        }
+        for failing in cache {
             let cost = row.costs.iter().find(|(property, _)| *property == failing);
             judge(Some(failing), cost.map_or(&row.whole, |(_, cost)| cost));
         }
@@ -328,11 +325,6 @@ fn a_selected_element_that_cannot_be_read_is_no_value() {
             (uia::NAME, text("Size")),
             (uia::CONTROL_TYPE, Value::I4(COMBO_BOX)),
         ]);
-        for property in cache_for(&of_uia(&set)) {
-            if ![uia::NAME, uia::CONTROL_TYPE].contains(&property) {
-                script.world().caches("e", property, &Value::Absent);
-            }
-        }
         if selected.is_ok() {
             let gone = Err::<Value, _>(uia_gone());
             script

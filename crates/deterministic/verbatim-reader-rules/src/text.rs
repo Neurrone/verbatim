@@ -646,42 +646,45 @@ mod tests {
         assert!(platform.world().done(), "{platform:?}");
     }
 
-    /// A provider whose character is a code point, not a UTF-16 unit, is
-    /// passed by its count of code points, tried once the count of units
-    /// read other text; one that reads neither answers what the reader
-    /// cannot use.
+    /// A provider's character may be a UTF-16 unit, a code point or a grapheme
+    /// cluster: each count is tried in turn, as each before it is seen to
+    /// read other text; a provider that reads by none of them answers what the
+    /// reader cannot use.
     #[test]
     fn a_point_past_a_text_is_found_by_the_providers_own_count() {
-        let passed = "a\u{1F600}";
+        let passed = "e\u{301}\u{1F600}";
         let units: Vec<u16> = passed.encode_utf16().collect();
-        let wider: Vec<u16> = "a\u{1F600}b".encode_utf16().collect();
+        let wider: Vec<u16> = [&units[..], &[u16::from(b'b')]].concat();
         let most = TextLength::most(units.len() + 1).expect("a count");
-        let script = |platform: &mut Scripted, by_points: Vec<u16>| {
+        // Its units, its code points and its clusters.
+        let counts = [(4, "by units"), (3, "by points"), (2, "by clusters")];
+        for own in [
+            Some("by units"),
+            Some("by points"),
+            Some("by clusters"),
+            None,
+        ] {
+            let mut platform = scripted();
             let world = platform.world();
-            world.extend(el("from"), 3, Ok(el("by units")));
-            world.text(el("by units"), most, Ok(wider.clone()));
-            world.extend(el("from"), 2, Ok(el("by points")));
-            world.text(el("by points"), most, Ok(by_points));
-        };
-        let mut platform = scripted();
-        script(&mut platform, units.clone());
-        platform.world().set_end(
-            el("by points"),
-            Endpoint::Start,
-            el("by points"),
-            Endpoint::End,
-            Ok(el("past")),
-        );
-        let past = doc(&mut platform, &el(DOC)).past(&el("from"), passed);
-        stands_for(&mut platform, past.expect("a point"), "past");
-        assert!(platform.world().done(), "{platform:?}");
-        let mut platform = scripted();
-        script(&mut platform, wider.clone());
-        assert_eq!(
-            doc(&mut platform, &el(DOC)).past(&el("from"), passed),
-            Err(CallError::Failed(AppFailure::Unreadable))
-        );
-        assert!(platform.world().done(), "{platform:?}");
+            for (count, by) in counts {
+                let reads = if own == Some(by) { &units } else { &wider };
+                world.extend(el("from"), count, Ok(el(by)));
+                world.text(el(by), most, Ok(reads.clone()));
+                if own == Some(by) {
+                    let (start, end) = (Endpoint::Start, Endpoint::End);
+                    world.set_end(el(by), start, el(by), end, Ok(el("past")));
+                    break;
+                }
+            }
+            let past = doc(&mut platform, &el(DOC)).past(&el("from"), passed);
+            if own.is_some() {
+                stands_for(&mut platform, past.expect("a point"), "past");
+            } else {
+                let unreadable = CallError::Failed(AppFailure::Unreadable);
+                assert_eq!(past, Err(unreadable));
+            }
+            assert!(platform.world().done(), "{own:?}: {platform:?}");
+        }
         assert_eq!(
             doc(&mut scripted(), &el(DOC)).past(&el("from"), ""),
             Ok(el("from"))

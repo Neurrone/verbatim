@@ -54,6 +54,14 @@ impl Script {
         self
     }
 
+    /// `element`'s cache was filled by a request of `cache`, as live: a read of
+    /// a property outside it is the reader's defect, whatever `element` caches
+    /// of it, and one in it that no fact speaks of is absent.
+    pub(crate) fn requested(&mut self, element: ObjectId, cache: &[UiaPropertyId]) -> &mut Self {
+        self.requested.insert(element, cache.to_vec());
+        self
+    }
+
     /// `element`'s cache, read for `property`, which its request did not
     /// hold: a defect of the reader's, the one a cached read can make.
     #[track_caller]

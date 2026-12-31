@@ -446,6 +446,12 @@ fn an_elements_own_window_is_its_native_window_and_none_otherwise() {
         own_window(script.api(), &el("e")),
         Ok(Some(WindowHandle::of::<0x300>()))
     );
+    // A handle is 32 bits, which UI Automation gives as a signed number.
+    let mut script = element(&[(uia::NATIVE_WINDOW, Value::I4(-0x7FFF_FD00))]);
+    assert_eq!(
+        own_window(script.api(), &el("e")),
+        Ok(Some(WindowHandle::of::<0x8000_0300>()))
+    );
     let mut script = element(&[(uia::NATIVE_WINDOW, text("0x300"))]);
     assert_eq!(own_window(script.api(), &el("e")), Ok(None));
 }

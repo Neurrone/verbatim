@@ -38,7 +38,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::{CHILDID_SELF, HeldIds};
 use verbatim_protocol::peer::{AppName, FailureCode, ProcessKey, ProcessRun, Program, Time};
 use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached};
-use verbatim_windows_calls::api::uia::UiaCall;
+use verbatim_windows_calls::api::uia::{CachedFailure, ElementsOr, UiaCacheCall, UiaCall};
 use verbatim_windows_calls::api::{Call, Replayed, Source, WindowsCall};
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
@@ -181,6 +181,8 @@ pub(crate) struct Script {
     aliases: BTreeMap<ObjectId, ObjectId>,
     /// The key of the event's call that made each object.
     by_event: BTreeMap<ObjectId, String>,
+    /// What each element's cache was asked to hold, by [`Script::requested`].
+    requested: BTreeMap<ObjectId, Vec<UiaPropertyId>>,
     /// The ids each object is held by, with their fact.
     held: BTreeMap<ObjectId, (HeldIds, usize)>,
     /// The time the clock reads, with its fact.
@@ -311,6 +313,7 @@ impl Script {
             clones: BTreeMap::new(),
             aliases: BTreeMap::new(),
             by_event: BTreeMap::new(),
+            requested: BTreeMap::new(),
             held: BTreeMap::new(),
             now: None,
             later: None,
@@ -557,6 +560,28 @@ impl Script {
             .unwrap_or_else(|| name_of(object).as_bytes().to_vec())
     }
 
+    /// What a read of an element's cache answers by what the cache was
+    /// [`Self::requested`] to hold: a property outside it is not there, whatever
+    /// the element has of it, and one in it the test says nothing of has no value.
+    fn of_cache(&self, call: &Call, found: &str) -> Option<Json> {
+        let (element, property, absent) = match call {
+            Call::UiaCache(UiaCacheCall::Cached {
+                element, property, ..
+            }) => (element, property, json(&Ok::<_, i32>(raw(&Value::Absent)))),
+            Call::Uia(UiaCall::CachedElements { element, property }) => {
+                let absent = ElementsOr::<ObjectId>::Value(raw(&Value::Absent));
+                (element, property, json(&Ok::<_, i32>(absent)))
+            }
+            _ => return None,
+        };
+        let cache = self.requested.get(element)?;
+        if !cache.contains(property) {
+            return Json::of(&Err::<Raw, _>(CachedFailure::NotRequested)).ok();
+        }
+        let said = self.answers.contains_key(found);
+        (!said).then(|| Json::parse(absent.as_bytes()).ok())?
+    }
+
     /// How `object` answers a step that reached `reached`: an object held
     /// at a child id of its own, by its `object_ids` fact, is that child of
     /// `object`'s, as `accFocus` and `AccessibleChildren` answer a simple
@@ -647,6 +672,9 @@ impl Source for Script {
             Call::Outside(_) => panic!("no replayed code makes an outside call"),
         }
         let found = key(&self.canonical(call));
+        if let Some(answer) = self.of_cache(call, &found) {
+            return Some(answer);
+        }
         let Some(queue) = self
             .answers
             .get_mut(&found)
