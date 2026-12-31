@@ -475,17 +475,22 @@ mod tests {
         }
     }
 
+    /// What Core shows of the defaults while no synthesizer runs.
+    fn defaults() -> Shown {
+        Shown {
+            values: Settings::default().shown("espeak"),
+            choices: Vec::new(),
+            synthesizer: None,
+        }
+    }
+
     /// Core is sent a keep only once the question before it is answered, which with
     /// no window is No, and OK is pressed again for a level chosen while a keep was
     /// out.
     #[test]
     fn a_keep_goes_to_core_once_its_question_is_answered() {
         let (gui, heard) = gui();
-        let shown = Shown {
-            values: Settings::default().shown("espeak"),
-            choices: Vec::new(),
-            synthesizer: None,
-        };
+        let shown = defaults();
         let of_core = &gui.of_core;
         of_core
             .dialog
@@ -599,11 +604,7 @@ mod tests {
     #[test]
     fn an_apply_under_way_drops_the_next() {
         let (gui, heard) = gui();
-        let shown = Shown {
-            values: Settings::default().shown("espeak"),
-            choices: Vec::new(),
-            synthesizer: None,
-        };
+        let shown = defaults();
         let of_core = &gui.of_core;
         let pages = pages(&SynthId::new("espeak"));
         of_core.dialog.borrow_mut().open(&pages, &shown);
@@ -618,11 +619,7 @@ mod tests {
     /// and its list the names, the default one first.
     #[test]
     fn the_audio_page_shows_the_devices_or_that_there_is_no_list() {
-        let shown = Shown {
-            values: Settings::default().shown("espeak"),
-            choices: Vec::new(),
-            synthesizer: None,
-        };
+        let shown = defaults();
         let listed = |list: ListOutputs| {
             let (gui, _heard) = listing(list);
             let of_core = &gui.of_core;
@@ -642,9 +639,8 @@ mod tests {
             Err(AudioError::Device("no enumerator".to_owned()))
         }));
         assert_eq!(devices.names, [""; 0]);
-        let line = "The audio output devices could not be listed. Open this dialog again to \
-                    choose one.";
-        assert_eq!((devices.not_listed.as_str(), lines.len()), (line, 1));
+        let line = verbatim_i18n::t!("audio-output-devices-not-listed");
+        assert_eq!((devices.not_listed, lines.len()), (line, 1));
     }
 
     /// Core says why Exit and the settings dialog are refused under a message box,
@@ -691,9 +687,8 @@ mod tests {
         let show = ToDialog::Show {
             page: PageId::settings(),
             shown: Shown {
-                values: Settings::default().shown("espeak"),
-                choices: Vec::new(),
                 synthesizer: Some(espeak()),
+                ..defaults()
             },
         };
         assert_eq!(core.tell(show.into()), MenuPosted::Taken);
@@ -709,7 +704,7 @@ mod tests {
     fn a_page_shown_with_a_failure_opens_under_its_box() {
         let (gui, heard) = gui();
         let shown = Shown {
-            values: Settings::default().shown("espeak"),
+            values: defaults().values,
             choices: vec![(SettingAt::synthesizer(), Vec::new())],
             synthesizer: Some(espeak()),
         };
@@ -782,7 +777,7 @@ mod tests {
             label: Words::Message("synth-name-espeak".into()),
         };
         let shown = Shown {
-            values: Settings::default().shown("espeak"),
+            values: defaults().values,
             choices: vec![(SettingAt::synthesizer(), vec![listed])],
             synthesizer: Some(espeak()),
         };

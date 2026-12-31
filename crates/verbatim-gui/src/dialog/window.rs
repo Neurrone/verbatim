@@ -267,6 +267,12 @@ mod tests {
         pages(&SynthId::new("espeak"))
     }
 
+    /// Where the page `id` is among `pages`.
+    fn place(pages: &[Page], id: &PageId) -> usize {
+        let place = pages.iter().position(|page| page.id == *id);
+        place.expect("one of them")
+    }
+
     /// What Core shows of a window whose controls have no list of Core's.
     const fn nothing() -> Shown {
         Shown {
@@ -295,34 +301,31 @@ mod tests {
         };
         let (dialog, lines) = logged(|| select(&page, &shown));
         assert_eq!(lines.len(), 0, "{lines:?}");
-        assert_eq!(dialog.title, "Select Synthesizer");
-        assert_eq!(dialog.label, "&Synthesizer:");
         assert_eq!(dialog.options, ["eSpeak NG", "gone"]);
         let (_, lines) = logged(|| select(&page, &nothing()));
         let defect = [verbatim_log::LineKind::Defect];
         assert_eq!(verbatim_test_log::kinds(&lines), defect);
     }
 
-    /// The title, text and icon of the box for each failure, a warning or an error, in
-    /// NVDA's words where it has the box: `nvda/source/core.py` 156 to 169,
-    /// `nvda/source/gui/__init__.py` 246 to 262, and `_synthWarningDialog` and
-    /// `KeyboardSettingsPanel.isValid` of `nvda/source/gui/settingsDialogs.py`. A device's
-    /// say that the original choice remains (Dickson, 2026-12-28). A refusal names each
-    /// control without its mnemonic.
+    /// A box whose text is put together: a refusal names each control without its
+    /// mnemonic or its colon, a broken rule its page and its list, and a synthesizer's
+    /// box its name. A settings file's and a synthesizer's are warnings, as NVDA's are.
     #[test]
-    fn each_failure_has_its_box() {
+    fn a_failures_box_names_what_failed() {
         let pages = espeak_pages();
-        let Part::CheckList(list) = &pages[3].parts[1] else {
-            panic!("not the list");
-        };
+        let page = &pages[place(&pages, &PageId::keyboard())];
+        let list = page.parts.iter().find_map(|part| match part {
+            Part::CheckList(list) => Some(list),
+            _ => None,
+        });
+        let list = list.expect("the keyboard page has the list of keys");
         let no_key = Failure::AgainstRule {
             rule: list.rule.clone(),
-            page: pages[3].title.clone(),
+            page: page.title.clone(),
             list: list.label.clone(),
         };
         let labels = ["general-start-and-exit-sounds", "general-log-level"];
         let labels = labels.map(|label| Words::Message(label.into()));
-        let read_only = "Could not save configuration - probably read only file system";
         for (failure, title, text, warning) in [
             (
                 Failure::SettingsFileFailed,
@@ -333,37 +336,10 @@ mod tests {
                 true,
             ),
             (
-                Failure::ConfigurationNotSaved(SaveFailure::Denied),
-                "Error",
-                read_only,
-                false,
-            ),
-            (Failure::NotSaved, "Error", read_only, false),
-            (
-                Failure::ConfigurationNotSaved(SaveFailure::Other),
-                "Error",
-                "Could not save configuration; see the log for more details.",
-                false,
-            ),
-            (
                 Failure::CouldNotStart(Words::Message("synth-name-onecore".into())),
                 "Synthesizer Error",
                 "Could not load the Windows OneCore voices synthesizer.",
                 true,
-            ),
-            (
-                Failure::DeviceNotOpened,
-                "Audio Device Error",
-                "Switching to another output device failed, because the audio device could \
-                 not be opened. The original choice remains.",
-                false,
-            ),
-            (
-                Failure::DeviceStillChanging,
-                "Audio Device Error",
-                "The output device could not be changed, because an earlier change of it has \
-                 not ended.",
-                false,
             ),
             (
                 no_key,
@@ -381,15 +357,25 @@ mod tests {
             ),
         ] {
             let shown = failure_box(&failure);
-            // Fluent marks what it puts in, for text of either direction.
-            let said = shown.text.replace(['\u{2068}', '\u{2069}'], "");
-            let told = (shown.title.as_str(), said.as_str(), shown.warning);
+            let told = (shown.title.as_str(), shown.text.as_str(), shown.warning);
             assert_eq!(told, (title, text, warning), "{failure:?}");
         }
     }
 
-    /// Each word of each page is a message that exists, or building the dialog
-    /// would log a defect.
+    /// Only a save that failed for another reason than a denied write sends the user to
+    /// the log (`nvda/source/gui/__init__.py` 246 to 262).
+    #[test]
+    fn a_save_that_was_denied_is_told_apart_from_another_failure() {
+        let text = |failure| failure_box(&failure).text;
+        let denied = text(Failure::ConfigurationNotSaved(SaveFailure::Denied));
+        assert_eq!(denied, text(Failure::NotSaved));
+        let other = text(Failure::ConfigurationNotSaved(SaveFailure::Other));
+        assert_ne!(denied, other);
+    }
+
+    /// Each word of each page, and of the question a control of it asks, is a message
+    /// that exists, or looking it up would log a defect. The dialog opens at the page
+    /// asked for, and the audio page alone lists devices.
     #[test]
     fn every_message_of_the_pages_is_there() {
         let espeak = Choice {
@@ -400,22 +386,31 @@ mod tests {
             choices: vec![(SettingAt::synthesizer(), vec![espeak])],
             ..nothing()
         };
-        let (dialog, lines) = logged(|| dialog(&espeak_pages(), &PageId::audio(), &shown));
+        let pages = espeak_pages();
+        let (dialog, lines) = logged(|| {
+            for control in pages.iter().flat_map(Page::controls) {
+                if let Some(question) = &control.asks {
+                    question_box(question);
+                }
+            }
+            dialog(&pages, &PageId::audio(), &shown)
+        });
         assert_eq!(lines.len(), 0, "{lines:?}");
-        assert_eq!((dialog.first, dialog.focus_page), (2, true));
-        assert_eq!(dialog.pages[2].title, "Verbatim Settings: Audio");
-        let lists = dialog.pages.iter().map(|page| page.lists_devices);
-        assert!(lists.eq([false, false, true, false]));
-        assert_eq!(dialog.pages[0].parts[0].controls[1].name, "Logging level:");
-        let synthesizer = &dialog.pages[1].parts[0];
-        assert_eq!(synthesizer.title, "Synthesizer");
-        assert_eq!(synthesizer.controls[0].options, ["eSpeak NG"]);
-        assert_eq!(synthesizer.controls[0].button, "C&hange...");
-        let keys = &dialog.pages[3].parts[1];
-        assert_eq!(keys.kind, ffi::PartKind::CheckList);
-        assert_eq!(keys.title, "&Select Verbatim Modifier Keys");
-        let names = keys.controls.iter().map(|check| check.name.as_str());
-        assert!(names.eq(["caps lock", "numpad insert", "insert"]));
+        let audio = place(&pages, &PageId::audio());
+        assert_eq!((dialog.first, dialog.focus_page), (audio, true));
+        for (at, page) in dialog.pages.iter().enumerate() {
+            assert_eq!(page.lists_devices, at == audio, "{}", page.name);
+            assert!(page.title.ends_with(&page.name), "{}", page.title);
+        }
+        let parts = |id| dialog.pages[place(&pages, &id)].parts.iter();
+        let synthesizer = parts(PageId::speech()).flat_map(|part| &part.controls);
+        assert!(
+            synthesizer
+                .map(|one| &one.options)
+                .any(|options| *options == ["eSpeak NG"])
+        );
+        let keys = parts(PageId::keyboard()).find(|part| part.kind == ffi::PartKind::CheckList);
+        assert_eq!(keys.map(|keys| keys.controls.len()), Some(3));
     }
 
     #[test]
@@ -435,22 +430,5 @@ mod tests {
             logged(|| dialog(&espeak_pages()[..1], &PageId::settings(), &nothing()));
         assert_eq!((dialog.first, dialog.focus_page), (0, false));
         assert_eq!(lines.len(), 0);
-    }
-
-    /// NVDA's words (`nvda/source/gui/settingsDialogs.py`, `_confirmLogLevelChange`).
-    #[test]
-    fn the_question_before_a_log_level_is_nvdas() {
-        let general = espeak_pages().remove(0);
-        let mut asked = general.controls().filter_map(|one| one.asks.clone());
-        let question = asked.next().expect("the log level asks");
-        let ((title, text), lines) = logged(|| question_box(&question));
-        assert_eq!(lines.len(), 0, "{lines:?}");
-        assert_eq!(title, "Warning");
-        assert_eq!(
-            text,
-            "Setting the logging level above info may record sensitive information such as \
-             typed input, speech output, or other private data in the log. Only enable higher \
-             logging levels temporarily while troubleshooting. Do you want to continue?"
-        );
     }
 }

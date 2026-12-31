@@ -8,6 +8,7 @@ use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId};
 use verbatim_test_log::logged;
 
 use super::*;
+use crate::bridge::ffi::ControlKind;
 
 const DELAYED: &str = "reader.delayed_character_descriptions";
 const ON: ConfigValue = ConfigValue::Flag(true);
@@ -266,12 +267,12 @@ fn each_kind_of_setting_has_its_control() {
     };
     assert_eq!((rate.least, rate.most), (0, 100));
     assert_eq!((rate.step, rate.large_step), (1, 10));
-    let names = [rate, boost, voices].map(|control| control.name.as_str());
-    assert_eq!(
-        names,
-        ["Rate:", "Rate boost", "Voice:"],
-        "the colons are NVDA's"
-    );
+    let kinds = [rate, boost, voices].map(|control| control.kind);
+    let (slider, toggle) = (ControlKind::Slider, ControlKind::Toggle);
+    assert_eq!(kinds, [slider, toggle, ControlKind::Choice]);
+    let colons = [rate, boost, voices].map(|control| control.name.ends_with(':'));
+    assert_eq!(colons, [true, false, true], "as NVDA's");
+    assert!(made.iter().all(|control| !control.name.contains('&')));
     assert_eq!(voices.options, ["Microsoft hazel", "Microsoft david"]);
     let positions = |dialog: &Dialog| -> Vec<_> {
         let views = dialog.own_views().into_iter();

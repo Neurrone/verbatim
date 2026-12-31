@@ -7,6 +7,7 @@ use verbatim_config::pages::pages;
 use verbatim_model::synth::{RunningSynth, SynthId};
 use verbatim_test_log::logged;
 
+use super::tests::{answer, at, view};
 use super::*;
 
 const DEVICE: &str = "audio.output_device";
@@ -68,19 +69,6 @@ fn open(device: &str) -> Dialog {
     dialog
 }
 
-fn at(name: &str) -> ControlAt {
-    let pages = pages(&SynthId::new("espeak"));
-    let mut controls = pages.iter().flat_map(Page::controls);
-    let place = controls.position(|control| control.setting == SettingAt::own(name));
-    ControlAt(place.expect("a page has it"))
-}
-
-/// What the control of the setting `name` shows.
-fn view(dialog: &Dialog, name: &str) -> View {
-    let ControlAt(place) = at(name);
-    dialog.views()[place]
-}
-
 fn available(position: i32) -> View {
     View {
         position: Some(position),
@@ -103,19 +91,10 @@ fn keeps(said: Option<Asked>, changes: &[Change]) -> ChangeNumber {
     }
 }
 
-/// Core's answer to the change `number`.
-fn answer(number: ChangeNumber, shown: Shown, problems: Vec<Problem>) -> ToDialog {
-    ToDialog::Answer {
-        number,
-        shown,
-        problems,
-    }
-}
-
 /// OK pressed again names nothing more, and closes once that is kept.
 fn a_second_ok_closes(dialog: &mut Dialog, shown: Shown) {
     let number = keeps(dialog.ok(), &[]);
-    let taken = dialog.take(&[answer(number, shown, Vec::new())]);
+    let taken = dialog.take(&[answer(number, shown, &[])]);
     assert_eq!(taken.next, Next::Close);
 }
 
@@ -176,7 +155,7 @@ fn a_device_that_does_not_open_is_told_of_and_the_original_shown() {
         let sent = [device.clone(), to(VOLUME, volume)];
         let number = keeps(dialog.ok(), &sent);
         let problems = vec![Problem::CouldNotUse(device), Problem::NotSaved];
-        let taken = dialog.take(&[answer(number, shown(original, 40), problems)]);
+        let taken = dialog.take(&[answer(number, shown(original, 40), &problems)]);
         assert_eq!(taken.next, Next::Stay);
         let told = [Failure::DeviceNotOpened, Failure::NotSaved];
         assert_eq!(taken.failures, told);
@@ -194,6 +173,6 @@ fn a_device_that_does_not_open_after_escape_is_told_of_with_no_window() {
     let number = keeps(dialog.ok(), std::slice::from_ref(&device));
     dialog.cancel().expect("it was open");
     let problems = vec![Problem::CouldNotUse(device)];
-    let taken = dialog.take(&[answer(number, shown("default", 100), problems)]);
+    let taken = dialog.take(&[answer(number, shown("default", 100), &problems)]);
     assert_eq!(taken.failures, [Failure::DeviceNotOpened]);
 }

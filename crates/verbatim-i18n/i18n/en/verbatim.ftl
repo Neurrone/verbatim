@@ -80,7 +80,8 @@ audio-output-devices-not-listed = The audio output devices could not be listed. 
 audio-sound-volume-follows-voice = Volume of Verbatim sounds follows voice volume
 audio-sound-volume = Volume of Verbatim sounds
 audio-awake-seconds = Time to &keep audio device awake after speech (seconds)
-# The boxes after a change of the output device.
+# The boxes after a change of the output device, which say that the original choice
+# remains (Dickson, 2026-12-28).
 audio-device-error-title = Audio Device Error
 audio-device-not-opened = Switching to another output device failed, because the audio device could not be opened. The original choice remains.
 audio-device-still-changing = The output device could not be changed, because an earlier change of it has not ended.
