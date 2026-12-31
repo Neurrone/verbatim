@@ -26,12 +26,7 @@ fn sealed(name: &str, pid: u32, more: Vec<Kind>) -> (TempFolder, Connection) {
         line.line.kind = kind.unwrap_or(line.line.kind);
         log.lines.push(line);
     }
-    let whole = verbatim_recording::finalize::Recorded {
-        log,
-        short: Some("it was killed".to_owned()),
-    };
-    let log = finalize(whole, Exit::Unknown, 1_765_300_000_000_009).log;
-    let logs = Folder { logs: vec![log] };
+    let logs = ended(log, Some("it was killed"), Exit::Unknown);
     mark(folder.path(), &[marker(1, 0), marker(2, 2)]);
     let path = seal_folder(folder.path(), &logs).unwrap();
     assert_eq!(load(&path).unwrap(), logs);

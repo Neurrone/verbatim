@@ -159,24 +159,60 @@ fn value(line: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const HEADER: &str = r#"{"format_version":4,"started_utc":"2026-11-10T15:30:00Z","windows_build":"26300.1","target":{"pid":4120,"window":null}}"#;
+    use crate::line::{EventData, behind_line, event_line, header, registered_line};
 
     #[test]
     fn each_kind_of_line_reads_as_its_sentence() {
+        let text = |text: &str| Some(text.to_owned());
+        let of = |kind, control_type: &str| EventData {
+            kind,
+            in_target: true,
+            pid: Some(4120),
+            control_type: text(control_type),
+            ..EventData::default()
+        };
+        let focus = EventData {
+            name: text("Text editor"),
+            ..of("uia_focus", "Document")
+        };
+        let property = EventData {
+            name: text("Text editor"),
+            property: text("Name"),
+            value: Some("Untitled".into()),
+            ..of("uia_property", "Document")
+        };
+        let structure = EventData {
+            value: Some("ChildAdded".into()),
+            ..of("uia_structure", "Pane")
+        };
+        let menu = EventData {
+            name: text("File"),
+            property: text("MenuOpened"),
+            ..of("uia_event", "Menu")
+        };
+        let msaa = EventData {
+            kind: "msaa_focus",
+            pid: Some(812),
+            window: Some(0x1A),
+            class: text("Edit"),
+            event: Some(32773),
+            object: Some(-4),
+            child: Some(0),
+            ..EventData::default()
+        };
         let lines = [
-            r#"{"t_us":48211,"kind":"uia_focus","in_target":true,"pid":4120,"window":"0x3A0F2","runtime_id":"42.238","name":"Text editor","control_type":"Document","class":"RichEditD2DPT","automation_id":null,"framework":"Win32","property":null,"value":null,"is_focus":true,"event":null,"object":null,"child":null}"#,
-            r#"{"t_us":51004,"kind":"uia_property","in_target":true,"pid":4120,"window":null,"runtime_id":null,"name":"Text editor","control_type":"Document","class":null,"automation_id":null,"framework":null,"property":"Name","value":"Untitled","is_focus":false,"event":null,"object":null,"child":null}"#,
-            r#"{"t_us":60000,"kind":"uia_structure","in_target":true,"pid":4120,"window":null,"runtime_id":null,"name":null,"control_type":"Pane","class":null,"automation_id":null,"framework":null,"property":null,"value":"ChildAdded","is_focus":false,"event":null,"object":null,"child":null}"#,
-            r#"{"t_us":70000,"kind":"uia_event","in_target":true,"pid":4120,"window":null,"runtime_id":null,"name":"File","control_type":"Menu","class":null,"automation_id":null,"framework":null,"property":"MenuOpened","value":null,"is_focus":false,"event":null,"object":null,"child":null}"#,
-            r#"{"t_us":730112,"kind":"msaa_focus","in_target":false,"pid":812,"window":"0x1A","runtime_id":null,"name":null,"control_type":null,"class":"Edit","automation_id":null,"framework":null,"property":null,"value":null,"is_focus":null,"event":32773,"object":-4,"child":0}"#,
-            r#"{"t_us":1204000,"kind":"behind","source":"uia_focus","late_us":682049}"#,
-            r#"{"t_us":1300000,"kind":"behind","source":"msaa","late_us":150000}"#,
-            r#"{"t_us":1400000,"kind":"registered","window":"0x3A0F2"}"#,
+            header("2026-11-10T15:30:00Z", "26300", &Value::Null),
+            event_line(48_211, &focus),
+            event_line(51_004, &property),
+            event_line(60_000, &structure),
+            event_line(70_000, &menu),
+            event_line(730_112, &msaa),
+            behind_line(1_204_000, "uia_focus", 682_049),
+            behind_line(1_300_000, "msaa", 150_000),
+            registered_line(1_400_000, 0x3A0F2),
         ];
-        let recording = format!("{HEADER}\n{}\n", lines.join("\n"));
         assert_eq!(
-            sentences(&recording).expect("a recording"),
+            sentences(&lines.join("\n")).expect("a recording"),
             "At 0.048 seconds, UI Automation focus on Document, Text editor, in process 4120.\n\
              At 0.051 seconds, UI Automation property Name changed to Untitled on Document, Text editor, in process 4120.\n\
              At 0.060 seconds, UI Automation structure changed, ChildAdded on Pane, in process 4120.\n\
@@ -190,10 +226,12 @@ mod tests {
 
     #[test]
     fn another_format_version_is_refused() {
-        let recording = r#"{"format_version":2,"started_utc":"x","windows_build":"y","target":{}}"#;
+        let next = FORMAT_VERSION + 1;
         assert_eq!(
-            sentences(recording),
-            Err("this recording has format version 2; this program reads version 4".to_owned())
+            sentences(&format!(r#"{{"format_version":{next}}}"#)),
+            Err(format!(
+                "this recording has format version {next}; this program reads version {FORMAT_VERSION}"
+            ))
         );
     }
 }

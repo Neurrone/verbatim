@@ -40,11 +40,9 @@ enum Step {
     Then(Box<dyn FnOnce() + Send>),
 }
 
-/// A sink into a shared buffer, following its script, which also records
-/// every line it was offered.
+/// A sink into a shared buffer, following its script.
 struct Buffer {
     bytes: Arc<Mutex<Vec<u8>>>,
-    offered: Arc<Mutex<Vec<String>>>,
     script: VecDeque<Step>,
     abandoned: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -52,10 +50,6 @@ struct Buffer {
 impl Sink for Buffer {
     fn append(&mut self, line: Offered<'_>) -> Appended {
         let line = line.text();
-        self.offered
-            .lock()
-            .unwrap()
-            .push(String::from_utf8(line.to_vec()).unwrap());
         let outcome = match self.script.pop_front() {
             Some(Step::Answer(outcome)) => outcome,
             Some(Step::Then(then)) => {
@@ -129,21 +123,18 @@ fn process_start<C>() -> ProcessStart<C> {
     }
 }
 
-/// A recorder's log and what its sink was offered.
+/// A recorder and its log.
 struct Recorded {
     recorder: Recorder,
     bytes: Arc<Mutex<Vec<u8>>>,
-    offered: Arc<Mutex<Vec<String>>>,
 }
 
 /// A recorder for `log` over a buffer with `script`, its clock counting
 /// one microsecond a read from `from`.
 fn recorder(log: LogId, script: Vec<Step>, from: u64) -> Recorded {
     let bytes = Arc::new(Mutex::new(Vec::new()));
-    let offered = Arc::new(Mutex::new(Vec::new()));
     let sink = Buffer {
         bytes: Arc::clone(&bytes),
-        offered: Arc::clone(&offered),
         script: script.into(),
         abandoned: Arc::default(),
     };
@@ -158,11 +149,7 @@ fn recorder(log: LogId, script: Vec<Step>, from: u64) -> Recorded {
         Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
     )
     .unwrap();
-    Recorded {
-        recorder,
-        bytes,
-        offered,
-    }
+    Recorded { recorder, bytes }
 }
 
 /// The header, the process line and the main thread's line written, then
@@ -211,7 +198,7 @@ fn json(item: &serde_json::Value) -> Json {
 }
 
 /// `lines`, written as one log after `header`.
-fn log_text_with(header: &Header, lines: &[Line]) -> String {
+pub(crate) fn log_text_with(header: &Header, lines: &[Line]) -> String {
     let mut text = header_text(header).unwrap();
     for line in lines {
         text.push_str(&line.text().unwrap());

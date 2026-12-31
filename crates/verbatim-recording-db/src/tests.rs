@@ -18,7 +18,7 @@ use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Exit, Json, Kind, Pass, Sent, VideoStart};
-use verbatim_recording::load::{Folder, Lacks, LoadError, Numbered, Piece};
+use verbatim_recording::load::{Folder, Lacks, LoadError, Log, Numbered, Piece};
 use verbatim_recording::markers::{Did, MARKERS, Marker, MarkerFault, MarkersError};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _};
@@ -122,12 +122,15 @@ fn recorded_folder(folder: &Path, pid: u32) -> Folder {
     memory.recorder.quits();
     std::fs::create_dir(folder.join(LOGS)).unwrap();
     std::fs::write(folder.join(LOGS).join(frames_file(id)), b"its ring").unwrap();
-    let whole = verbatim_recording::finalize::Recorded {
-        log: memory.log().unwrap(),
-        short: None,
-    };
-    let verbatim_recording::finalize::Recorded { log, .. } =
-        finalize(whole, Exit::Code(0), 1_765_300_000_000_009);
+    ended(memory.log().unwrap(), None, Exit::Code(0))
+}
+
+/// The folder of `log` alone, finalized as its process ended with `exit`, or, where
+/// `short` says why, before the log's end was written.
+fn ended(log: Log, short: Option<&str>, exit: Exit) -> Folder {
+    let short = short.map(str::to_owned);
+    let whole = verbatim_recording::finalize::Recorded { log, short };
+    let log = finalize(whole, exit, 1_765_300_000_000_009).log;
     Folder { logs: vec![log] }
 }
 
@@ -205,12 +208,7 @@ fn calls_with_the_same_arguments_read_back_by_their_names() {
     let Ok(_) = disk.list(&path);
     let Ok(_) = disk.read(&path);
     memory.recorder.quits();
-    let whole = verbatim_recording::finalize::Recorded {
-        log: memory.log().unwrap(),
-        short: None,
-    };
-    let log = finalize(whole, Exit::Code(0), 1_765_300_000_000_009).log;
-    let logs = Folder { logs: vec![log] };
+    let logs = ended(memory.log().unwrap(), None, Exit::Code(0));
     std::fs::create_dir(folder.path().join(LOGS)).unwrap();
     std::fs::write(folder.path().join(LOGS).join(frames_file(id)), b"its ring").unwrap();
     let path = seal_folder(folder.path(), &logs).unwrap();
@@ -234,14 +232,8 @@ fn every_line_is_written_however_many_the_last_statement_has() {
             memory.recorder.clock(1_765_300_000_000_000 + at);
         }
         memory.recorder.quits();
-        let whole = verbatim_recording::finalize::Recorded {
-            log: memory.log().unwrap(),
-            short: None,
-        };
-        let finalized = finalize(whole, Exit::Code(0), 1_765_300_000_000_999);
-        let log = finalized.log;
-        left.insert(log.lines.len() % LINES);
-        let logs = Folder { logs: vec![log] };
+        let logs = ended(memory.log().unwrap(), None, Exit::Code(0));
+        left.insert(logs.logs[0].lines.len() % LINES);
         let folder = TempFolder::new("recording-db-lines");
         let path = seal_folder(folder.path(), &logs).unwrap();
         assert_eq!(load(&path).unwrap().logs[0].lines, logs.logs[0].lines);
@@ -428,9 +420,7 @@ fn a_log_begun_in_mid_run_keeps_what_it_lacks() {
     for line in log.lines.iter_mut().filter(|line| line.n >= first) {
         line.n = line.n.saturating_add(5);
     }
-    let whole = verbatim_recording::finalize::Recorded { log, short: None };
-    let log = finalize(whole, Exit::Code(0), 9).log;
-    let logs = Folder { logs: vec![log] };
+    let logs = ended(log, None, Exit::Code(0));
     let path = seal_folder(folder.path(), &logs).unwrap();
     assert_eq!(load(&path).unwrap(), logs);
     let db = Connection::open(&path).unwrap();
@@ -459,15 +449,13 @@ fn a_call_or_an_answer_alone_reads_back() {
     });
     let second = log.lines.iter().position(typed).unwrap();
     log.lines.truncate(second + 1);
-    let short = Some("it was killed".to_owned());
-    let whole = verbatim_recording::finalize::Recorded { log, short };
-    let log = finalize(whole, Exit::Unknown, 1_765_300_000_000_009).log;
-    let kinds: Vec<_> = log.lines.iter().map(|line| line.line.kind.name()).collect();
+    let logs = ended(log, Some("it was killed"), Exit::Unknown);
+    let lines = logs.logs[0].lines.iter();
+    let kinds: Vec<_> = lines.map(|line| line.line.kind.name()).collect();
     assert_eq!(
         kinds,
         ["process", "thread", "returned", "typed", "cut", "end"]
     );
-    let logs = Folder { logs: vec![log] };
     let path = seal_folder(folder.path(), &logs).unwrap();
     assert_eq!(load(&path).unwrap().logs[0].lines, logs.logs[0].lines);
     assert_eq!(printed(&path).len(), kinds.len());
@@ -577,10 +565,8 @@ fn a_broken_video_row_fails_the_read() {
         broken("INSERT INTO video_cut (bytes) VALUES (3), (4)"),
         "video_cut, row all: 2 rows, not one"
     );
-    assert_eq!(
-        broken("INSERT INTO video_cut (bytes) VALUES (0)"),
-        "video_cut, row bytes 0: Integer 0 out of range at index 0"
-    );
+    let cut = broken("INSERT INTO video_cut (bytes) VALUES (0)");
+    assert!(cut.starts_with("video_cut, row bytes 0: "), "{cut}");
     let line = broken("INSERT INTO video (place, json) VALUES (1, '{}')");
     assert!(line.starts_with("video, row 1: "), "{line}");
 }

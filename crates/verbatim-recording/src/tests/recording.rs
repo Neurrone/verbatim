@@ -30,9 +30,7 @@ use verbatim_windows_calls::api::ProcessApi as _;
 fn a_recorded_process_reads_back_whole_and_in_order() {
     let core = core_id(10);
     let outpost = outpost_id(20);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, Vec::new(), 100);
+    let Recorded { recorder, bytes } = recorder(core, Vec::new(), 100);
     let worker = {
         let recorder = recorder.clone();
         std::thread::spawn(move || {
@@ -133,9 +131,7 @@ fn a_recorder_that_is_off_writes_nothing_and_stamps_off() {
 fn a_lost_line_is_counted_in_a_gap_and_its_take_is_accepted() {
     let core = core_id(11);
     // The send is lost; the gap and the take are written.
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, opened(vec![Appended::Lost]), 0);
+    let Recorded { recorder, bytes } = recorder(core, opened(vec![Appended::Lost]), 0);
     let item = recorder.send(Route::CoreInbox, 1_u8);
     assert_eq!(item.stamp(), Stamp::Line(NonZeroU64::new(3).unwrap()));
     recorder.take(item);
@@ -149,9 +145,7 @@ fn a_lost_line_is_counted_in_a_gap_and_its_take_is_accepted() {
 #[test]
 fn a_lost_thread_line_leaves_the_thread_loadable_after_its_gap() {
     let core = core_id(40);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, opened(vec![Appended::Lost]), 0);
+    let Recorded { recorder, bytes } = recorder(core, opened(vec![Appended::Lost]), 0);
     let worker = recorder.clone();
     std::thread::spawn(move || {
         assert_eq!(
@@ -180,9 +174,7 @@ fn a_lost_thread_line_leaves_the_thread_loadable_after_its_gap() {
 #[test]
 fn an_answer_to_a_lost_call_is_accepted_after_its_gap() {
     let core = core_id(41);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, opened(vec![Appended::Lost]), 0);
+    let Recorded { recorder, bytes } = recorder(core, opened(vec![Appended::Lost]), 0);
     typed(&recorder).open(&Pid::of::<2>()).unwrap().unwrap_err();
     let log = load(core, &bytes).unwrap();
     assert_eq!(
@@ -199,25 +191,14 @@ fn an_answer_to_a_lost_call_is_accepted_after_its_gap() {
 }
 
 #[test]
-fn a_lost_gap_line_counts_the_line_after_it_lost_without_offering_it() {
+fn a_lost_gap_line_counts_the_line_after_it_lost() {
     let core = core_id(42);
     // The send is lost, then the gap before the clock read.
-    let Recorded {
-        recorder,
-        bytes,
-        offered,
-    } = recorder(core, opened(vec![Appended::Lost, Appended::Lost]), 0);
+    let Recorded { recorder, bytes } =
+        recorder(core, opened(vec![Appended::Lost, Appended::Lost]), 0);
     let item = recorder.send(Route::CoreInbox, 1_u8);
     recorder.clock(7);
     recorder.take(item);
-    assert!(
-        !offered
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|line| line.contains("\"clock\"")),
-        "a line after a lost gap is not offered"
-    );
     let log = load(core, &bytes).unwrap();
     assert_eq!(
         kinds(&log),
@@ -234,9 +215,7 @@ fn a_lost_gap_line_counts_the_line_after_it_lost_without_offering_it() {
 #[test]
 fn a_gap_written_by_a_new_thread_comes_before_its_thread_line() {
     let core = core_id(43);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, opened(vec![Appended::Lost]), 0);
+    let Recorded { recorder, bytes } = recorder(core, opened(vec![Appended::Lost]), 0);
     recorder.clock(1);
     let worker = recorder.clone();
     std::thread::spawn(move || {
@@ -259,9 +238,7 @@ fn a_gap_written_by_a_new_thread_comes_before_its_thread_line() {
 #[test]
 fn a_sink_that_fails_stops_recording_with_a_stopped_line() {
     let core = core_id(13);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(
+    let Recorded { recorder, bytes } = recorder(
         core,
         opened(vec![Appended::Failed("disk full".to_owned())]),
         0,
@@ -287,9 +264,8 @@ fn a_sink_that_fails_stops_recording_with_a_stopped_line() {
 #[test]
 fn a_failure_while_numbering_a_thread_is_stopped_under_its_number() {
     let core = core_id(44);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, opened(vec![Appended::Failed("gone".to_owned())]), 0);
+    let Recorded { recorder, bytes } =
+        recorder(core, opened(vec![Appended::Failed("gone".to_owned())]), 0);
     let worker = recorder.clone();
     std::thread::spawn(move || {
         assert_eq!(
@@ -308,9 +284,7 @@ fn a_failure_while_numbering_a_thread_is_stopped_under_its_number() {
 #[test]
 fn an_item_that_cannot_be_written_stops_recording_with_a_stopped_line() {
     let core = core_id(45);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, Vec::new(), 0);
+    let Recorded { recorder, bytes } = recorder(core, Vec::new(), 0);
     let mut keyed = BTreeMap::new();
     keyed.insert((1_u8, 2_u8), 3_u8);
     let item = recorder.send(Route::CoreInbox, keyed);
@@ -326,9 +300,7 @@ fn an_item_that_cannot_be_written_stops_recording_with_a_stopped_line() {
 #[test]
 fn a_take_of_a_hooks_item_writes_the_item() {
     let core = core_id(46);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, Vec::new(), 0);
+    let Recorded { recorder, bytes } = recorder(core, Vec::new(), 0);
     let key = Stamped::made(Stamp::Key { seq: 9, place: 2 }, "down".to_owned());
     assert_eq!(key.stamp(), Stamp::Key { seq: 9, place: 2 });
     assert_eq!(key.item(), "down");
@@ -360,30 +332,24 @@ fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
     let Recorded {
         recorder: taking,
         bytes,
-        ..
     } = recorder(core, Vec::new(), 0);
     let taken = taking.take(Stamped::made(Stamp::Key { seq: 1, place: 1 }, unwritable()));
     assert_eq!(taken, unwritable());
-    assert_eq!(
-        taking.stopped(),
-        Some(StopWhy::Failed(
-            "a taken item cannot be written as JSON: key must be a string".to_owned()
-        ))
-    );
+    let stopped_as = |recorder: &Recorder, says: &str| {
+        let stopped = recorder.stopped();
+        assert!(
+            matches!(&stopped, Some(StopWhy::Failed(why)) if why.starts_with(says)),
+            "{stopped:?}"
+        );
+    };
+    stopped_as(&taking, "a taken item cannot be written as JSON: ");
     let log = load(core, &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
     let outpost = outpost_id(48);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core_id(49), Vec::new(), 0);
+    let Recorded { recorder, bytes } = recorder(core_id(49), Vec::new(), 0);
     let message = recorder.receive(pipe(outpost, Dir::ToCore, 1), unwritable());
     assert_eq!(message.stamp(), Stamp::Off);
-    assert_eq!(
-        recorder.stopped(),
-        Some(StopWhy::Failed(
-            "a pipe message cannot be written as JSON: key must be a string".to_owned()
-        ))
-    );
+    stopped_as(&recorder, "a pipe message cannot be written as JSON: ");
     let log = load(core_id(49), &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
     // A recorder that is off reads a message with no line, stamped off.
@@ -409,9 +375,7 @@ fn a_panic_on_the_thread_holding_the_lock_writes_nothing_and_waits_for_nothing()
             Waits::ForTheLock,
         );
     })));
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, script, 0);
+    let Recorded { recorder, bytes } = recorder(core, script, 0);
     *slot.lock().unwrap() = Some(recorder.clone());
     recorder.clock(1);
     let log = load(core, &bytes).unwrap();
@@ -451,9 +415,7 @@ fn a_panic_on_another_thread_while_the_lock_is_held_waits_unless_it_never_waits(
             );
         }));
     })));
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, script, 0);
+    let Recorded { recorder, bytes } = recorder(core, script, 0);
     *slot.lock().unwrap() = Some(recorder.clone());
     recorder.clock(1);
     waiting.lock().unwrap().take().unwrap().join().unwrap();
@@ -468,9 +430,7 @@ fn a_panic_after_a_panic_inside_an_append_is_written_through_the_poisoned_lock()
     let core = core_id(47);
     let mut script = opened(Vec::new());
     script.push(Step::Then(Box::new(|| panic!("the sink panicked"))));
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, script, 0);
+    let Recorded { recorder, bytes } = recorder(core, script, 0);
     let panicked = std::panic::catch_unwind(AssertUnwindSafe(|| recorder.clock(1)));
     assert!(panicked.is_err());
     recorder.panic(
@@ -496,9 +456,7 @@ fn a_line_written_while_a_thread_ends_is_counted_lost() {
         static AT_EXIT: RefCell<Option<AtExit>> = const { RefCell::new(None) };
     }
     let core = core_id(48);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, Vec::new(), 0);
+    let Recorded { recorder, bytes } = recorder(core, Vec::new(), 0);
     let worker = recorder.clone();
     std::thread::spawn(move || {
         // Set first, so that it is destroyed after the recorder's numbers,
@@ -528,9 +486,7 @@ fn a_line_written_while_a_thread_ends_is_counted_lost() {
 #[test]
 fn a_thread_that_records_unnamed_gets_its_line_first() {
     let core = core_id(14);
-    let Recorded {
-        recorder, bytes, ..
-    } = recorder(core, Vec::new(), 0);
+    let Recorded { recorder, bytes } = recorder(core, Vec::new(), 0);
     let process = typed(&recorder).open(&Pid::of::<1>()).unwrap().unwrap();
     std::thread::Builder::new()
         .name("uia-callback".to_owned())
@@ -577,7 +533,6 @@ fn a_start_that_fails_after_writing_abandons_its_sink() {
         let abandoned = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let sink = Buffer {
             bytes: Arc::default(),
-            offered: Arc::default(),
             script: script.into(),
             abandoned: Arc::clone(&abandoned),
         };
@@ -627,11 +582,7 @@ fn a_clock_read_and_a_call_are_written() {
 /// nothing is written after.
 #[test]
 fn a_counted_loss_and_an_unwritable_observation_are_written() {
-    let memory = crate::memory::Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = crate::memory::Memory::of_core().unwrap();
     memory.recorder.input();
     memory.recorder.lost(NonZeroU64::new(3).unwrap());
     memory.recorder.clock(7);

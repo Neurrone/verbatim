@@ -70,11 +70,7 @@ impl ProcessApi for Fake {
 }
 
 fn memory() -> Memory {
-    Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap()
+    Memory::of_core().unwrap()
 }
 
 /// What the log holds of a process one thread opens, which another clones,

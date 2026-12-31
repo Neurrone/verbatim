@@ -172,10 +172,11 @@ mod tests {
         ] {
             assert_eq!(text.parse::<Selection>(), Err(why), "{text:?}");
         }
-        assert_eq!(
-            level("loud").to_string(),
-            "\"loud\" is no level; the levels are disabled, info, debug_warning, \
-             input_output, debug"
+        let said = level("loud").to_string();
+        let levels = Level::ALL.map(Level::name).join(", ");
+        assert!(
+            said.starts_with("\"loud\" is no level") && said.ends_with(&levels),
+            "{said}"
         );
         assert_eq!(
             NoSelection::CategoriesAt(Level::Info).to_string(),

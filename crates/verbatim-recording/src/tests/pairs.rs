@@ -97,7 +97,8 @@ fn pairs_refuse_a_send_missing_before_another_and_accept_one_after_the_last() {
     assert_eq!(
         later,
         format!(
-            "outpost-31-1-1, line 3: a message received at {AT} that its sender's log never sent"
+            "outpost-31-1-1, line 3: a message received at {} that its sender's log never sent",
+            first_place()
         )
     );
 }
@@ -151,7 +152,9 @@ fn pairs_accept_a_reader_s_message_from_before_its_log_alone() {
 
 /// The pipe place of the outpost's first message from Core, as a refusal
 /// names it.
-const AT: &str = "PipePlace { pipe: PipeId { child: Reader { role: Outpost, pid: 31, generation: 1, peer: 1 }, dir: ToChild }, place: 1 }";
+fn first_place() -> String {
+    format!("{:?}", pipe(outpost_id(31), Dir::ToChild, 1))
+}
 
 /// Why `folder` was refused, as whoever loads it is told.
 fn refusal(folder: &Folder) -> String {
@@ -210,7 +213,10 @@ fn pipes_that_do_not_pair_are_refused() {
         Kind::Send(Sent::Pipe(pipe(outpost, Dir::ToChild, 1))),
     ));
     let folder = folder_of(&[(core, &twice), (outpost, &outpost_lines)]);
-    assert_eq!(refusal(&folder), format!("two messages were sent at {AT}"));
+    assert_eq!(
+        refusal(&folder),
+        format!("two messages were sent at {}", first_place())
+    );
 
     // Two receives at one place.
     let mut twice = outpost_lines.clone();
@@ -226,7 +232,7 @@ fn pipes_that_do_not_pair_are_refused() {
     let folder = folder_of(&[(core, &core_lines), (outpost, &twice)]);
     assert_eq!(
         refusal(&folder),
-        format!("two messages were received at {AT}")
+        format!("two messages were received at {}", first_place())
     );
 
     // A send on the outpost's pipe written by another outpost.

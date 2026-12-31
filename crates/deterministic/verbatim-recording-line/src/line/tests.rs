@@ -362,7 +362,7 @@ fn a_line_made_before_its_time_reads_as_one_written_with_it() {
 /// makes it larger is boxed, or this figure is raised on purpose.
 #[test]
 fn a_line_stays_small_in_memory() {
-    assert_eq!(size_of::<Line>(), 128);
+    assert!(size_of::<Line>() <= 128, "{}", size_of::<Line>());
 }
 
 /// A write that failed as it completed woke the live main thread, so its

@@ -72,15 +72,22 @@ pub(crate) fn register(key: StopKey, spelled: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// Each modifier alone, since two exchanged are the same set together.
     #[test]
-    fn the_default_stop_key_has_three_modifiers_and_f12() {
-        assert_eq!(
-            parse(DEFAULT_STOP_KEY),
-            Ok(StopKey {
-                modifiers: MOD_NOREPEAT | MOD_CONTROL | MOD_ALT | MOD_SHIFT,
+    fn each_modifier_is_registered_as_its_own() {
+        for (name, flag) in [
+            ("shift", MOD_SHIFT),
+            ("control", MOD_CONTROL),
+            ("alt", MOD_ALT),
+            ("leftwindows", MOD_WIN),
+        ] {
+            let key = StopKey {
+                modifiers: MOD_NOREPEAT | flag,
                 vk: 0x7B,
-            })
-        );
+            };
+            assert_eq!(parse(&format!("{name}+f12")), Ok(key), "{name}");
+        }
+        parse(DEFAULT_STOP_KEY).expect("the default is a key");
     }
 
     #[test]

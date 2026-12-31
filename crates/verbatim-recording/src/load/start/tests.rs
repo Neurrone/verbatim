@@ -17,6 +17,7 @@ use crate::load::{LoadError, Log, header_of};
 use crate::memory::Memory;
 use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Checkpoints, Recorder, Window};
+use crate::tests::log_text_with;
 use crate::utf16::Utf16;
 
 /// The log every test writes.
@@ -142,25 +143,20 @@ fn written(memory: &Memory) -> (crate::line::Header, Vec<Line>) {
 /// loader's refusal, which must name `why`.
 fn refused(memory: &Memory, change: impl Fn(&mut Checkpoint), why: &str) {
     let (header, mut lines) = written(memory);
-    assert!(memory.load_text(&text(&header, &lines)).is_ok(), "{why}");
+    assert!(
+        memory.load_text(&log_text_with(&header, &lines)).is_ok(),
+        "{why}"
+    );
     for line in &mut lines {
         if let Kind::Checkpoint(checkpoint) = &mut line.kind {
             change(checkpoint);
         }
     }
-    let Err(LoadError::Rule { why: said, .. }) = memory.load_text(&text(&header, &lines)) else {
+    let Err(LoadError::Rule { why: said, .. }) = memory.load_text(&log_text_with(&header, &lines))
+    else {
         panic!("{why}: refused");
     };
     assert!(said.contains(why), "{said}");
-}
-
-/// `header` and `lines` as the recorder writes them.
-fn text(header: &crate::line::Header, lines: &[Line]) -> String {
-    let mut text = crate::line::header_text(header).unwrap();
-    for line in lines {
-        text.push_str(&line.text().unwrap());
-    }
-    text
 }
 
 /// The root part's thread table.
@@ -210,7 +206,7 @@ fn a_thread_table_numbering_fewer_threads_than_the_log_is_refused() {
             threads(checkpoint).pop();
         }
     }
-    let Err(LoadError::Rule { why, .. }) = memory.load_text(&text(&header, &lines)) else {
+    let Err(LoadError::Rule { why, .. }) = memory.load_text(&log_text_with(&header, &lines)) else {
         panic!("refused");
     };
     assert!(
@@ -321,7 +317,7 @@ fn a_workers_part_past_its_minted_is_refused() {
     let root = named_root_part(memory.recorder, vec![WORKER]);
     named_part(memory.recorder, WORKER, root);
     let (header, mut lines) = written(&memory);
-    assert!(memory.load_text(&text(&header, &lines)).is_ok());
+    assert!(memory.load_text(&log_text_with(&header, &lines)).is_ok());
     for line in &mut lines {
         if let Kind::Checkpoint(
             checkpoint @ Checkpoint {
@@ -334,7 +330,7 @@ fn a_workers_part_past_its_minted_is_refused() {
             checkpoint.minted -= 1;
         }
     }
-    let Err(LoadError::Rule { why, .. }) = memory.load_text(&text(&header, &lines)) else {
+    let Err(LoadError::Rule { why, .. }) = memory.load_text(&log_text_with(&header, &lines)) else {
         panic!("refused");
     };
     assert!(

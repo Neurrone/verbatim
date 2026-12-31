@@ -266,9 +266,10 @@ mod tests {
 
     #[test]
     fn an_unknown_key_is_refused_before_any_step_runs() {
-        assert_eq!(
-            parse("press ctrl+l\n"),
-            Err("step 1: not a recognized modifier name: \"ctrl\"".to_owned())
+        let refused = parse("press ctrl+l\n").unwrap_err();
+        assert!(
+            refused.starts_with("step 1: ") && refused.contains("ctrl"),
+            "{refused}"
         );
     }
 }

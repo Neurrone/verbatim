@@ -230,11 +230,7 @@ fn a_failed_attempt_is_tried_again_only_half_a_window_later() {
 /// A sink that keeps every line never makes a checkpoint due.
 #[test]
 fn a_sink_keeping_every_line_has_no_checkpoint_due() {
-    let memory = crate::memory::Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = crate::memory::Memory::of_core().unwrap();
     for _ in 0..100 {
         memory.recorder.write_clock(7);
     }

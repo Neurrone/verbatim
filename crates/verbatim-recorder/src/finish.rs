@@ -183,12 +183,12 @@ impl Following {
         }
     }
 
-    /// Its database fails, as at a full disk.
+    /// Its database fails for `why`, as at a full disk.
     #[cfg(test)]
-    fn fail(&mut self) {
-        let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+    fn fail(&mut self, why: &str) {
         let path = self.unsealed.path().to_owned();
-        self.sealing = Err(SealFolderError::Io { path, error: full });
+        let error = std::io::Error::other(why);
+        self.sealing = Err(SealFolderError::Io { path, error });
     }
 
     /// Finalizes the folder's logs, those read so far from where they were left.

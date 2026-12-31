@@ -134,12 +134,12 @@ fn a_database_that_fails_ends_the_following_and_keeps_every_file() {
     let kept = files(&folder);
     let mut following = followed(&folder);
     // As a full disk does, at the first page that is written.
-    following.fail();
+    following.fail("the disk is full");
     following.look(|| false);
     assert!(!following.writes());
     assert!(!folder.path().join(DATABASE_PART).exists());
     let (done, _) = finished(&folder, Some(following));
-    assert!(done.unwrap_err().contains("no storage space"));
+    assert!(done.unwrap_err().contains("the disk is full"));
     let failed = account(&folder);
     assert_eq!(files(&folder), kept);
     std::fs::remove_file(folder.path().join("recorder.jsonl")).unwrap();
