@@ -130,7 +130,7 @@ On the other machine, which needs Windows 11, a signed-in session that does not 
    - `verbatim-<pid>.dmp`, `not-responding-process-<pid>.dmp` and `launched-process-<pid>.dmp`, with a `.txt` of each process's state: minidumps.
    - `recording/`: the run's recording and video.
    - `cut-short.txt`: there when the run ended before it could collect its recording, as when the suite's time ran out, its test process died or Verbatim did not start; it says whether the recording beside it could be finalized. A run whose Verbatim did not start writes it itself; for the others `cargo xtask e2e-cut-short` does, which GitHub runs after the test process and again after the suite's step.
-   - Earlier runs, without video: `target/e2e-artifacts/history/<name>`.
+   - Earlier runs, without video: `target/e2e-artifacts/history/<name>`. Only a failed run has its `recording/` there, with any dump of Verbatim's own processes, or its `dumps/`.
 
 ### Reading a minidump
 

@@ -74,6 +74,10 @@ const KEPT_RUNS_PER_SCENARIO: usize = 100;
 /// history keeps the earlier ones, so an
 /// intermittent failure is still there after later runs pass.
 ///
+/// A failed run's folders are kept with it: `recording`, which also holds a
+/// recorded run's dumps, such as a hung Core's, and `dumps`, which holds an
+/// unrecorded run's.
+///
 /// # Errors
 ///
 /// Returns an error if the history directory cannot be created or a file
@@ -85,23 +89,12 @@ pub fn archive_run(
     result: &RunResult,
 ) -> io::Result<()> {
     let runs = root.join("history").join(scenario_name);
-    let result = result.word().replace(' ', "-");
     let target = runs.join(format!(
-        "{}-{result}",
-        utc_stamp(std::time::SystemTime::now())
+        "{}-{}",
+        utc_stamp(std::time::SystemTime::now()),
+        result.word().replace(' ', "-")
     ));
-    fs::create_dir_all(&target)?;
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        // Videos are kept only for the latest run: at most one per scenario.
-        let video = entry
-            .path()
-            .extension()
-            .is_some_and(|extension| extension == "mp4");
-        if entry.file_type()?.is_file() && !video {
-            fs::copy(entry.path(), target.join(entry.file_name()))?;
-        }
-    }
+    copy_but_videos(dir, &target, matches!(result, RunResult::Fail { .. }))?;
     let mut kept: Vec<PathBuf> = fs::read_dir(&runs)?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
@@ -112,6 +105,26 @@ pub fn archive_run(
     let excess = kept.len().saturating_sub(KEPT_RUNS_PER_SCENARIO);
     for old in &kept[..excess] {
         let _ = fs::remove_dir_all(old);
+    }
+    Ok(())
+}
+
+/// Copies the files of `from`, and its folders where `folders` holds, to `to`,
+/// leaving out every video, whole (`.mp4`) or cut short (`.mp4.part`): videos
+/// are kept only for the latest run, at most one per scenario.
+fn copy_but_videos(from: &Path, to: &Path, folders: bool) -> io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let target = to.join(&name);
+        if entry.file_type()?.is_dir() {
+            if folders {
+                copy_but_videos(&entry.path(), &target, folders)?;
+            }
+        } else if !name.to_string_lossy().contains(".mp4") {
+            fs::copy(entry.path(), target)?;
+        }
     }
     Ok(())
 }
@@ -527,6 +540,43 @@ mod tests {
             .find(|name| name.ends_with("-fail"))
             .expect("the new run is kept");
         assert!(runs.join(newest).join("summary.txt").exists());
+    }
+
+    /// A failed run's recording, with a hung Core's dump, and its dumps outlast
+    /// the next run, and its videos do not; a run that passed keeps its files
+    /// alone.
+    #[test]
+    fn a_failed_run_s_recording_and_dumps_are_archived_without_the_video() {
+        let root = temp_dir("folders");
+        let dir = root.join("demo");
+        let kept = [
+            "summary.txt",
+            r"recording\recording.sqlite",
+            r"recording\crash-core-8772-1-hang.dmp",
+            r"dumps\core-1-hang\core.ring",
+        ];
+        let videos = [r"recording\video.mp4", r"recording\video.mp4.part"];
+        for name in kept.iter().chain(&videos) {
+            let file = dir.join(name);
+            fs::create_dir_all(file.parent().expect("a folder")).expect("creates it");
+            fs::write(file, name).expect("writes");
+        }
+        let archived = |result: &RunResult| {
+            archive_run(&root, "demo", &dir, result).expect("archives");
+            let run = fs::read_dir(root.join("history").join("demo"))
+                .expect("lists")
+                .map(|entry| entry.expect("entry").path())
+                .find(|path| path.to_string_lossy().ends_with(result.word()))
+                .expect("the run is kept");
+            let there = |name: &&str| run.join(name).exists();
+            (kept.map(|name| there(&name)), videos.iter().any(there))
+        };
+
+        assert_eq!(archived(&RunResult::failed("x")), ([true; 4], false));
+        assert_eq!(
+            archived(&RunResult::Pass),
+            ([true, false, false, false], false)
+        );
     }
 
     fn temp_dir(name: &str) -> TempFolder {
