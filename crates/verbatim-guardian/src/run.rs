@@ -285,11 +285,7 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
             Ok(why) => (why, Ok(())),
             Err(error) => (Leaves::Failed(error.to_string()), Err(error)),
         };
-        guardian.options.recording.observe(|| Observed::Leaves(why));
-        guardian.options.recording.read_exit();
-        // No Core runs now, and the next step quits the recorder.
-        clear_flag();
-        guardian.finish_dumps();
+        guardian.leave(why, clear_flag);
         ended
     })?;
     guardian
@@ -298,6 +294,16 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
 }
 
 impl Guardian<'_> {
+    /// The guardian's last steps, no Core running, as it leaves for `why`. `clear_flag`
+    /// comes before the recorder quits, so that the call has its line, and while the
+    /// window still has Windows wait for the dumps.
+    fn leave(mut self, why: Leaves, clear_flag: impl FnOnce()) {
+        self.options.recording.observe(|| Observed::Leaves(why));
+        self.options.recording.read_exit();
+        clear_flag();
+        self.finish_dumps();
+    }
+
     /// The guardian's loop, until it exits: why it does. A step can take seconds,
     /// where Windows holds the start of a process, so what counts a limit from now
     /// reads the clock itself and is handed no time.

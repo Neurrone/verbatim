@@ -16,13 +16,14 @@ use verbatim_process::crash::DumpWriter;
 use verbatim_process::guardian::pipe::{self, Created, InstancePipe};
 use verbatim_process::guardian::window::{GuardianWindow, SessionMessage, unbiased_now};
 use verbatim_process::recording::args::Record;
+use verbatim_recording::line::StopWhy;
 use verbatim_test_temp::TempFolder;
 use windows::Win32::Foundation::{CloseHandle, ERROR_IO_PENDING, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
 use windows::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
-use super::{Guardian, Next, Options, Phase};
+use super::{Guardian, Leaves, Next, Options, Phase};
 use crate::logic::{
     Breaker, EXITING_LIMIT, GenerationGone, GenerationWait, STARTUP_LIMIT, Session, Then,
 };
@@ -186,6 +187,20 @@ fn a_held_start_takes_nothing_from_the_limits_after_it() {
         let left = deadline.checked_sub(released);
         assert!(left >= Some(limit), "{left:?} of {limit:?}");
     }
+}
+
+/// The guardian clears the screen reader flag as it leaves, before its recorder quits,
+/// which would lose the call's line.
+#[test]
+fn the_flag_is_cleared_while_the_recorder_runs() {
+    let pipe = instance_pipe("leaves");
+    let folder = TempFolder::new("leaves");
+    let guardian = guardian(&pipe, folder.path(), &short_program());
+    let recorder = guardian.options.recording.log();
+    let mut stopped = None;
+    guardian.leave(Leaves::CoreEnded, || stopped = Some(recorder.stopped()));
+    assert_eq!(stopped, Some(None), "cleared, with no stop before it");
+    assert_eq!(recorder.stopped(), Some(StopWhy::Quit));
 }
 
 /// A Core that has exited by the time its limit to start or to stop is found
