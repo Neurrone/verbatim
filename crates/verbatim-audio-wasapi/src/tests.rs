@@ -201,10 +201,8 @@ fn a_choice_by_one_device_has_the_other_reopen_once() {
 /// one this machine has had and has no more, is not one to play on. Nothing is
 /// played.
 #[test]
+#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
 fn only_an_output_device_that_is_there_is_found_by_its_id() {
-    if !has_an_output() {
-        return;
-    }
     let (_events, mut device) = device(&PlayerConfig::default());
     let devices = device.enumerator().expect("an enumerator");
     let id = |endpoint: &IMMDevice| {
@@ -260,10 +258,8 @@ fn only_the_first_write_after_a_stop_begins_with_silence() {
 /// which Windows accepts, and the mixer is told of the queue it asked for.
 /// Windows gives no way to read the preference back.
 #[test]
+#[ignore = "needs a sound device (Claude, 2026-12-25): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
 fn opening_a_stream_opts_out_of_being_lowered_in_a_call() {
-    if !has_an_output() {
-        return;
-    }
     let (_events, mut device) = device(&PlayerConfig::default());
     assert_eq!(device.lowering, Lowering::NotAsked);
     let buffer = device.open().expect("a sound device");

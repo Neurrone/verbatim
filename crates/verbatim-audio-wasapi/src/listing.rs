@@ -114,17 +114,24 @@ fn name(device: &IMMDevice) -> windows::core::Result<String> {
 mod tests {
     use super::*;
 
-    /// Each device listed is one the audio thread finds by its ID, and no two are the
-    /// same. A machine without any, as GitHub's, has an empty list and no error. The
-    /// listing is a line of the recording.
+    /// Windows gives a list and no error, an empty one on a machine without any device,
+    /// as GitHub's, and the listing is a line of the recording.
     #[test]
-    fn each_output_listed_is_found_by_its_id() {
+    fn the_outputs_are_listed_by_a_recorded_call() {
         let memory = verbatim_recording::memory::Memory::of_core().expect("a recorder");
-        let listed = list_outputs(memory.recorder).expect("a list");
+        list_outputs(memory.recorder).expect("a list");
         let written = memory.written().expect("its lines");
         let typed = written.iter().filter(|(kind, _)| *kind == "typed");
         let typed: Vec<_> = typed.map(|(_, line)| line.as_str()).collect();
         assert_eq!(typed, [r#"["outside device list"]"#]);
+    }
+
+    /// Each device listed is one the audio thread finds by its ID, and no two are the
+    /// same.
+    #[test]
+    fn each_output_listed_is_found_by_its_id() {
+        let recorder = verbatim_recording::recorder::unrecorded();
+        let listed = list_outputs(recorder).expect("a list");
         if listed.is_empty() {
             verbatim_test_temp::not_run::not_run("it needs a sound device");
             return;
