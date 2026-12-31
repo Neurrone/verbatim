@@ -163,6 +163,26 @@ fn a_pause_ended_with_a_stop_plays_nothing_of_what_it_held() {
     assert_frames(&parts.device.written()[held..], &frames(10, 2_000));
 }
 
+/// A drop seen in the same pass as frames that have played: the part that goes on is given
+/// again from the frame after them, none twice and none left out.
+#[test]
+fn a_drop_seen_with_what_has_played_goes_on_with_the_next_frame() {
+    let mut parts = harness();
+    let rising: Vec<i16> = (1..=8).map(|frame| frame * 100).collect();
+    parts.register(1);
+    parts.lane.frames(part(1), PCM, &rising).unwrap();
+    parts.finish(1);
+    parts.speak(2, 2, 1_000);
+    parts.device.wait_written(10, "the device is full");
+    parts.hold();
+    parts.play(4);
+    parts.control.dropped(&(part(2)..part(3)));
+    parts.device.release();
+    parts.device.settle();
+    let rising: Vec<f32> = rising.into_iter().map(level).collect();
+    assert_frames(&parts.device.written()[10..], &rising[4..]);
+}
+
 /// An open that fails loses every part given till then, and what comes later of
 /// them, at one open; each room comes back, and the next part tries again.
 #[test]
