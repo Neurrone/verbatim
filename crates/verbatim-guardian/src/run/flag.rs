@@ -59,8 +59,9 @@ pub fn raise_flag(flag: Flag, recorder: &'static Recorder) {
 
 /// Clears the screen reader flag if the guardian raised it; any thread
 /// may call it, the first call clearing it. The guardian's thread does once no Core
-/// runs and before its recorder quits, so that the call has its line; `main` does for
-/// a run that never got there, whose line is lost where the recorder has quit.
+/// runs and before its recorder quits, so that the call has its line, and `main` for a
+/// thread that ended or panicked before it got there. A session's end or a console's close may
+/// clear it at any other time, and its line is lost where the recorder has quit.
 pub fn clear_flag() {
     let mut state = flag_state();
     match *state {
