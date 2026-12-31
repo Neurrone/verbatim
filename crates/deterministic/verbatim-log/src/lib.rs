@@ -118,33 +118,43 @@ macro_rules! categories {
     };
 }
 
-categories! {
-    /// UI Automation: its reads, programs and registrations.
-    Uia "uia",
-    /// MSAA and `IAccessible2`: their reads.
-    Msaa "msaa",
-    /// The events the readers hear, and what Core decides of them.
-    Events "events",
-    /// What is spoken: utterances, their order and their latency.
-    Speech "speech",
-    /// The synthesizers and the processes that host them.
-    Synthesizers "synthesizers",
-    /// The audio device, the mixer and the sound files.
-    Audio "audio",
-    /// The menu, the dialogs and the tray.
-    Gui "gui",
-    /// The keyboard hook and the gestures.
-    Keyboard "keyboard",
-    /// The processes: their starts, pipes and ends.
-    Processes "processes",
-    /// The control plane.
-    Control "control",
-    /// The recording.
-    Recording "recording",
-    /// What fits none of the others. Its routine detail is written at
-    /// `debug` with no category switched on.
-    General "general",
+/// Runs `$run`, a macro, with every category's documentation, variant and word: a
+/// test that logs in each one names none.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! with_categories {
+    ($run:ident) => {
+        $run! {
+            /// UI Automation: its reads, programs and registrations.
+            Uia "uia",
+            /// MSAA and `IAccessible2`: their reads.
+            Msaa "msaa",
+            /// The events the readers hear, and what Core decides of them.
+            Events "events",
+            /// What is spoken: utterances, their order and their latency.
+            Speech "speech",
+            /// The synthesizers and the processes that host them.
+            Synthesizers "synthesizers",
+            /// The audio device, the mixer and the sound files.
+            Audio "audio",
+            /// The menu, the dialogs and the tray.
+            Gui "gui",
+            /// The keyboard hook and the gestures.
+            Keyboard "keyboard",
+            /// The processes: their starts, pipes and ends.
+            Processes "processes",
+            /// The control plane.
+            Control "control",
+            /// The recording.
+            Recording "recording",
+            /// What fits none of the others. Its routine detail is written at
+            /// `debug` with no category switched on.
+            General "general",
+        }
+    };
 }
+
+with_categories!(categories);
 
 /// What a line says happened: one per call, each with a word of its own in
 /// the line.

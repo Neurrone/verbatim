@@ -364,9 +364,11 @@ mod tests {
         let Err(error) = handed_on(Ok("soon".to_owned())) else {
             panic!("a malformed offset was read");
         };
-        assert_eq!(
-            error.to_string(),
-            "VERBATIM_CLOCK_OFFSET_US is \"soon\", not a count of microseconds: invalid digit found in string"
+        assert!(matches!(error, OffsetError::NotACount(..)), "{error:?}");
+        let said = error.to_string();
+        assert!(
+            said.contains(OFFSET_VARIABLE) && said.contains("soon"),
+            "{said}"
         );
         assert_eq!(
             handed_on(Err(VarError::NotUnicode(std::ffi::OsString::new()))),

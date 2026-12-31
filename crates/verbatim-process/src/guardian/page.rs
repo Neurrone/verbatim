@@ -298,10 +298,6 @@ impl GuardianLink {
 
 #[cfg(test)]
 mod tests {
-    use std::os::windows::io::FromRawHandle;
-
-    use windows::Win32::Foundation::HANDLE;
-
     use super::*;
 
     /// The guardian's link hands Core a page whose stamp Core writes and
@@ -309,27 +305,8 @@ mod tests {
     #[test]
     fn a_stamp_core_writes_is_the_one_the_guardian_reads() {
         let (link, _end) = CoreLink::new(None).expect("a link");
-        let section = {
-            let mut copy = HANDLE::default();
-            // SAFETY: this process's pseudo-handle; no precondition.
-            let own = unsafe { windows::Win32::System::Threading::GetCurrentProcess() };
-            // SAFETY: duplicates the section for this process, as Core's
-            // inherited copy would be.
-            unsafe {
-                windows::Win32::Foundation::DuplicateHandle(
-                    own,
-                    raw(link.section.handle()),
-                    own,
-                    &raw mut copy,
-                    0,
-                    false,
-                    windows::Win32::Foundation::DUPLICATE_SAME_ACCESS,
-                )
-            }
-            .expect("a copy");
-            // SAFETY: the copy just made.
-            unsafe { OwnedHandle::from_raw_handle(copy.0) }
-        };
+        // Core's inherited copy.
+        let section = link.section.handle().try_clone().expect("a copy");
         let core = Typed::<Page>::map(&Section::of(section)).expect("Core's view");
         let writer = StampWriter(&Box::leak(Box::new(core)).reducer_busy);
         assert_eq!(link.stamp(), CoreThread::Waiting, "a new page is idle");

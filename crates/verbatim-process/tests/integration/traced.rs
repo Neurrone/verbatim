@@ -420,7 +420,7 @@ fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
     let process = OwnedHandle::from(kept.process);
     #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
     // SAFETY: the child's process handle, open while `process` lives.
-    let waited = unsafe { WaitForSingleObject(HANDLE(process.as_raw_handle()), 120_000) };
+    let waited = unsafe { WaitForSingleObject(HANDLE(process.as_raw_handle()), 10_000) };
     assert_eq!(waited, WAIT_OBJECT_0, "the child ended");
     let ring = kept.ring.expect("the section Kept keeps");
     assert_eq!(

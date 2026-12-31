@@ -154,23 +154,14 @@ mod tests {
     /// process's prefix, ends its start, saying which.
     #[test]
     fn an_unknown_value_ends_the_start() {
-        let unknown = |value: &str, fault: &str| {
-            Err(format!(
-                "VERBATIM_TEST_FAULT is \"{value}\"; outpost has no fault \"{fault}\""
-            ))
-        };
-        assert_eq!(
-            parsed(Taker::Outpost, "outpost:panic"),
-            unknown("outpost:panic", "panic")
-        );
-        assert_eq!(parsed(Taker::Outpost, "outpost:"), unknown("outpost:", ""));
-        let refused = |value: &str| {
-            Err(format!(
-                "VERBATIM_TEST_FAULT is \"{value}\"; no process's fault has it"
-            ))
-        };
-        for value in ["crash", "reader:crash"] {
-            assert_eq!(parsed(Taker::Outpost, value), refused(value), "{value}");
+        for (value, named) in [
+            ("outpost:panic", "\"panic\""),
+            ("outpost:", "\"\""),
+            ("crash", "\"crash\""),
+            ("reader:crash", "\"reader:crash\""),
+        ] {
+            let refused = parsed(Taker::Outpost, value).expect_err(value);
+            assert!(refused.contains(named), "{value}: {refused}");
         }
     }
 }

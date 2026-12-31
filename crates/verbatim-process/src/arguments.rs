@@ -437,10 +437,22 @@ mod tests {
         peer: std::num::NonZeroU64::new(7).unwrap(),
     };
 
-    /// The rewrite readers' lines round-trip, and each refuses the other's
-    /// arguments, a role, a program and a malformed generation.
+    /// What each reader's line starts with, for [`PIPES`] and [`GENERATION_7`].
+    const BASE: &str = "--pipe-in 412 --pipe-out 416 --generation 2.7";
+
+    /// What a line parsed holds beside its own arguments.
+    fn inherited(recording: Recording<InheritedSection>) -> super::rewrite::Inherited {
+        super::rewrite::Inherited {
+            pipes: crate::InheritedPipes::named(PIPES),
+            crash: None,
+            recording,
+        }
+    }
+
+    /// The listener's line, with its recording and its ignored processes, reads back
+    /// as what Core gave.
     #[test]
-    fn the_rewrite_lines_round_trip_and_refuse_the_others() {
+    fn a_listeners_line_round_trips() {
         /// A line's recording into `section`, copied to `folder`, written or
         /// parsed.
         fn recorded<S>(section: S, folder: &str) -> Recording<S> {
@@ -454,31 +466,21 @@ mod tests {
             windows_crash_dumps,
             ignored,
         };
-        let outpost = |remote_operations, windows_crash_dumps| OutpostLine {
-            generation: GENERATION_7,
-            windows_crash_dumps,
-            options: OutpostOptions { remote_operations },
-        };
-        let inherited = |recording| super::rewrite::Inherited {
-            pipes: crate::InheritedPipes::named(PIPES),
-            crash: None,
-            recording,
-        };
         for (line, (written, parsed), text) in [
             (
                 listener(Vec::new(), false),
                 (Recording::Off, Recording::Off),
-                "--pipe-in 412 --pipe-out 416 --generation 2.7".to_owned(),
+                "",
             ),
             (
                 listener(vec![Pid::of::<30>(), Pid::of::<31>()], false),
                 (Recording::Off, Recording::Off),
-                "--pipe-in 412 --pipe-out 416 --generation 2.7 --ignore-pids 30,31".to_owned(),
+                " --ignore-pids 30,31",
             ),
             (
                 listener(vec![Pid::of::<30>()], true),
                 (Recording::Off, Recording::Off),
-                "--pipe-in 412 --pipe-out 416 --generation 2.7 --windows-crash-dumps --ignore-pids 30".to_owned(),
+                " --windows-crash-dumps --ignore-pids 30",
             ),
             (
                 listener(Vec::new(), false),
@@ -486,16 +488,30 @@ mod tests {
                     recorded(SectionValue::raw(7), r"C:\rec"),
                     recorded(InheritedSection::named(7), r"C:\rec"),
                 ),
-                r"--pipe-in 412 --pipe-out 416 --generation 2.7 --trace 7 --recording-folder C:\rec"
-                    .to_owned(),
+                r" --trace 7 --recording-folder C:\rec",
             ),
         ] {
-            assert_eq!(line.command_line(PIPES, None, &written), OsString::from(&text));
+            let text = format!("{BASE}{text}");
+            assert_eq!(
+                line.command_line(PIPES, None, &written),
+                OsString::from(&text)
+            );
             assert_eq!(
                 ListenerLine::parse(os_split(&text)),
                 Ok((inherited(parsed), line))
             );
         }
+    }
+
+    /// As for the listener's line, with the outpost's own arguments; and the names its
+    /// log and its traces have.
+    #[test]
+    fn an_outposts_line_round_trips() {
+        let outpost = |remote_operations, windows_crash_dumps| OutpostLine {
+            generation: GENERATION_7,
+            windows_crash_dumps,
+            options: OutpostOptions { remote_operations },
+        };
         let logged = |line: &OutpostLine| (line.log_name(), line.origin().to_string());
         assert_eq!(
             logged(&outpost(true, false)),
@@ -505,28 +521,26 @@ mod tests {
             )
         );
         for (line, text) in [
-            (
-                outpost(true, false),
-                "--pipe-in 412 --pipe-out 416 --generation 2.7",
-            ),
-            (
-                outpost(false, true),
-                "--pipe-in 412 --pipe-out 416 --generation 2.7 --windows-crash-dumps --classic-uia",
-            ),
-            (
-                outpost(false, false),
-                "--pipe-in 412 --pipe-out 416 --generation 2.7 --classic-uia",
-            ),
+            (outpost(true, false), ""),
+            (outpost(false, true), " --windows-crash-dumps --classic-uia"),
+            (outpost(false, false), " --classic-uia"),
         ] {
+            let text = format!("{BASE}{text}");
             assert_eq!(
                 line.command_line(PIPES, None, &Recording::Off),
-                OsString::from(text)
+                OsString::from(&text)
             );
             assert_eq!(
-                OutpostLine::parse(os_split(text)),
+                OutpostLine::parse(os_split(&text)),
                 Ok((inherited(Recording::Off), line))
             );
         }
+    }
+
+    /// Neither reader takes the other's arguments, one Core never gives, or a line with
+    /// a part missing.
+    #[test]
+    fn each_readers_line_refuses_the_others_and_a_partial_one() {
         for refused in [
             "--pipe-in 412 --pipe-out 416 --generation 1.2 --classic-uia",
             "--pipe-in 412 --pipe-out 416 --generation 1",

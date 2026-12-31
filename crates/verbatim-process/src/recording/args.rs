@@ -522,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn core_and_reader_recordings_round_trip_and_refuse_a_partial_set() {
+    fn a_cores_recording_round_trips_and_refuses_a_partial_set() {
         let folder = PathBuf::from(r"C:\my rec\");
         let generation = GenerationRecording::Records {
             folder: folder.clone(),
@@ -554,8 +554,6 @@ mod tests {
             folder: Some(folder),
         };
         assert_eq!(back.split(), (generation, own));
-        assert!(CoreRecording::take(os(&["--recording", "video"])).is_err());
-        assert!(CoreRecording::take(os(&["--recording-folder", "r"])).is_err());
         let (traced, _) = CoreRecording::take(os(&["--trace", "412"])).unwrap();
         let own = Recording::Traced {
             section: InheritedSection::named(412),
@@ -574,12 +572,19 @@ mod tests {
         };
         assert_eq!(untraced.arguments(), OsString::new());
         for refused in [
-            &["--trace", "x"][..],
+            &["--recording", "video"][..],
+            &["--recording-folder", "r"],
+            &["--trace", "x"],
             &["--trace"],
             &["--trace", "4", "--trace", "4"],
         ] {
             assert!(CoreRecording::take(os(refused)).is_err(), "{refused:?}");
         }
+    }
+
+    /// As for Core's line, of a reader's, which may not say how Core records.
+    #[test]
+    fn a_readers_recording_round_trips_and_refuses_a_partial_set() {
         for (folder, text) in [
             (None, " --trace 7"),
             (

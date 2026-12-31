@@ -11,7 +11,7 @@
 //! lock check aborts in the hook before anything unwinds, or at its catch
 //! with no hook.
 
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::io::AsRawHandle as _;
 use std::process::{Command, Output, Stdio};
@@ -62,23 +62,39 @@ fn is_child() -> bool {
 const HUNG_MS: u32 = 10_000;
 
 /// Runs the test `name` of this executable again as a child, ending it as
-/// hung, and failing, when it has not ended within [`HUNG_MS`].
+/// hung, and failing, when it has not ended within [`HUNG_MS`]. Its standard
+/// input is given one line once logging's direct line of the test's panic is on
+/// its standard error.
 fn child(name: &str) -> Output {
+    use std::io::BufRead as _;
     let mut child = Command::new(std::env::current_exe().expect("this test's executable"))
         .args([&format!("panics::{name}"), "--exact", "--nocapture"])
         .arg("--test-threads=1")
         .env(CHILD, "1")
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .expect("the child runs");
     // Read on a thread of its own, so a child writing more than the pipe
     // holds is never stopped by it.
-    let mut stderr = child.stderr.take().expect("the child's standard error");
+    let stderr = child.stderr.take().expect("the child's standard error");
+    let mut stdin = child.stdin.take();
     let read = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = stderr.read_to_end(&mut bytes);
-        bytes
+        let mut text = String::new();
+        for line in std::io::BufReader::new(stderr)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if line.contains("thread 'verbatim-test-panics' panicked at ")
+                && let Some(mut stdin) = stdin.take()
+            {
+                let _ = stdin.write_all(b"released\n");
+            }
+            text.push_str(&line);
+            text.push('\n');
+        }
+        text
     });
     #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
     // SAFETY: the handle is the child's, open while `child` lives.
@@ -89,15 +105,11 @@ fn child(name: &str) -> Output {
     }
     let status = child.wait().expect("the child's exit");
     let stderr = read.join().expect("the child's standard error is read");
-    assert!(
-        !hung,
-        "the child did not end within {HUNG_MS} ms: {}",
-        String::from_utf8_lossy(&stderr)
-    );
+    assert!(!hung, "the child did not end within {HUNG_MS} ms: {stderr}");
     Output {
         status,
         stdout: Vec::new(),
-        stderr,
+        stderr: stderr.into_bytes(),
     }
 }
 
@@ -344,55 +356,6 @@ fn recorded_panics(error: &str) -> Vec<(usize, &str)> {
         .collect()
 }
 
-/// Runs the test `name` as [`child`] does, with its standard input a pipe
-/// that is given one line once logging's direct line of the test's panic is
-/// on its standard error: the child's holding thread lets the recorder's
-/// lock go only once the hook has reached its `panic` line.
-fn child_released_after_the_direct_line(name: &str) -> Output {
-    use std::io::BufRead as _;
-    let mut child = Command::new(std::env::current_exe().expect("this test's executable"))
-        .args([&format!("panics::{name}"), "--exact", "--nocapture"])
-        .arg("--test-threads=1")
-        .env(CHILD, "1")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the child runs");
-    let mut stdin = child.stdin.take().expect("the child's standard input");
-    let stderr = child.stderr.take().expect("the child's standard error");
-    let read = std::thread::spawn(move || {
-        let mut text = String::new();
-        let mut released = false;
-        for line in std::io::BufReader::new(stderr).lines() {
-            let Ok(line) = line else { break };
-            if !released && line.contains("thread 'verbatim-test-panics' panicked at ") {
-                released = true;
-                let _ = stdin.write_all(b"released\n");
-                let _ = stdin.flush();
-            }
-            text.push_str(&line);
-            text.push('\n');
-        }
-        text
-    });
-    #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
-    // SAFETY: the handle is the child's, open while `child` lives.
-    let waited = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), HUNG_MS) };
-    let hung = waited != WAIT_OBJECT_0;
-    if hung {
-        let _ = child.kill();
-    }
-    let status = child.wait().expect("the child's exit");
-    let stderr = read.join().expect("the child's standard error is read");
-    assert!(!hung, "the child did not end within {HUNG_MS} ms: {stderr}");
-    Output {
-        status,
-        stdout: Vec::new(),
-        stderr: stderr.into_bytes(),
-    }
-}
-
 /// While another thread holds the recorder's lock, the hook waits for it
 /// and writes the `panic` line, after logging's direct line, then the
 /// policy ends the process: the holder lets the lock go only once the
@@ -420,7 +383,7 @@ fn the_hook_waits_for_the_recorder_another_thread_holds() {
         panic_outside_a_catch();
         return;
     }
-    let (code, error) = ended(&child_released_after_the_direct_line(
+    let (code, error) = ended(&child(
         "the_hook_waits_for_the_recorder_another_thread_holds",
     ));
     assert_eq!(code, Some(ReaderEnd::Panicked.code()), "{error}");

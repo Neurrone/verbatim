@@ -407,7 +407,7 @@ fn logged(filter: &str, work: impl FnOnce()) -> String {
 
 /// One line of each call, in each category.
 macro_rules! one_of_each {
-    ($($category:ident)+) => {
+    ($($(#[$doc:meta])* $category:ident $word:literal,)+) => {
         $(
             verbatim_log::defect!(Category::$category, "a line");
             verbatim_log::error!(Category::$category, "a line");
@@ -423,9 +423,7 @@ macro_rules! one_of_each {
 }
 
 fn log_one_of_each() {
-    one_of_each!(
-        Uia Msaa Events Speech Synthesizers Audio Gui Keyboard Processes Control Recording General
-    );
+    verbatim_log::with_categories!(one_of_each);
 }
 
 /// The words of the lines written with `filter`, each with the categories
