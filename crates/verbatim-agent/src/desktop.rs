@@ -42,8 +42,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, PWSTR, w};
 
 use crate::protocol::{
-    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, TASKBAR_LIMIT, TaskbarCommand,
-    WindowCondition, WindowInfo,
+    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SWITCH_WAIT_LIMIT, TASKBAR_LIMIT,
+    TaskbarCommand, WindowCondition, WindowInfo,
 };
 use crate::wait;
 use verbatim_model::Tenths;
@@ -319,7 +319,7 @@ fn allowed_to(ask: impl Fn() -> bool) -> bool {
 /// [`switch_away_and_back`], is posted to the window's thread
 /// (`ShowWindowAsync`), so a hung window cannot block
 /// the agent, and each is waited for on its evidence, the window's
-/// minimized state, up to [`MINIMIZE_LIMIT`]. A request that is not
+/// minimized state, up to [`SWITCH_WAIT_LIMIT`]. A request that is not
 /// posted, as for a destroyed window, fails the call at once. A request
 /// whose wait fails stays posted: a window that answers later carries it
 /// out then, during whatever comes next, so the failure is logged with
@@ -333,7 +333,7 @@ fn allowed_to(ask: impl Fn() -> bool) -> bool {
 /// The answer is the window in front, or the step that failed. When
 /// `SetForegroundWindow` refuses and the window is not in front, the call
 /// fails at once; when it accepts, the window is waited for on window
-/// events up to [`MINIMIZE_LIMIT`], since with the restore posted rather
+/// events up to [`SWITCH_WAIT_LIMIT`], since with the restore posted rather
 /// than handled before the call, the switch completes on the window's
 /// thread after the call returns (`conhost_leave_flood` on 2026-10-26:
 /// accepted, and not yet in front as the call returned).
@@ -370,7 +370,7 @@ pub(crate) fn switch_away_and_back(
     window: u64,
     left: impl FnOnce(Duration) -> io::Result<bool>,
 ) -> io::Result<ForegroundOutcome> {
-    let limit_us = microseconds(MINIMIZE_LIMIT);
+    let limit_us = microseconds(SWITCH_WAIT_LIMIT);
     let started = Instant::now();
     let mut steps = SwitchSteps::default();
     let window = handle(window);
@@ -386,7 +386,7 @@ pub(crate) fn switch_away_and_back(
         steps.log(window, started, false, false);
         return Ok(ForegroundOutcome::MinimizeNotPosted);
     }
-    let minimized = wait::until(|| is_minimized(window), MINIMIZE_LIMIT);
+    let minimized = wait::until(|| is_minimized(window), SWITCH_WAIT_LIMIT);
     steps.minimized = minimized.then(|| started.elapsed());
     if !minimized {
         tracing::warn!(
@@ -396,7 +396,7 @@ pub(crate) fn switch_away_and_back(
         steps.log(window, started, false, false);
         return Ok(ForegroundOutcome::NotMinimized { limit_us });
     }
-    let has_left = left(MINIMIZE_LIMIT)?;
+    let has_left = left(SWITCH_WAIT_LIMIT)?;
     steps.left = has_left.then(|| started.elapsed());
     if !has_left {
         steps.log(window, started, false, false);
@@ -415,7 +415,13 @@ fn handle(window: u64) -> HWND {
 pub(crate) fn front_other_than(left: u64) -> Option<(HWND, u32)> {
     // SAFETY: GetForegroundWindow has no preconditions.
     let front = unsafe { GetForegroundWindow() };
-    (!front.is_invalid() && front != handle(left)).then(|| (front, window_pid(front)))
+    is_switched_to(front, handle(left)).then(|| (front, window_pid(front)))
+}
+
+/// Whether `front`, the window in front or none, is where a switch away from
+/// `left` has come to.
+fn is_switched_to(front: HWND, left: HWND) -> bool {
+    !front.is_invalid() && front != left
 }
 
 /// Restores `window` if it is minimized, then brings it forward: the steps
@@ -430,7 +436,7 @@ fn restore_in_front(window: HWND, started: Instant, mut steps: SwitchSteps) -> F
             steps.log(window, started, false, false);
             return ForegroundOutcome::RestoreNotPosted;
         }
-        let restored = wait::until(|| !is_minimized(window), MINIMIZE_LIMIT);
+        let restored = wait::until(|| !is_minimized(window), SWITCH_WAIT_LIMIT);
         steps.restored = restored.then(|| started.elapsed());
         if !restored {
             tracing::warn!(
@@ -439,7 +445,7 @@ fn restore_in_front(window: HWND, started: Instant, mut steps: SwitchSteps) -> F
             );
             steps.log(window, started, false, false);
             return ForegroundOutcome::NotRestored {
-                limit_us: microseconds(MINIMIZE_LIMIT),
+                limit_us: microseconds(SWITCH_WAIT_LIMIT),
             };
         }
     }
@@ -456,7 +462,7 @@ fn bring_forward(window: HWND, started: Instant, steps: &mut SwitchSteps) -> (bo
     // SAFETY: GetForegroundWindow has no preconditions.
     let in_front_now = || unsafe { GetForegroundWindow() } == window;
     let in_front = if accepted {
-        wait::until(in_front_now, MINIMIZE_LIMIT)
+        wait::until(in_front_now, SWITCH_WAIT_LIMIT)
     } else {
         in_front_now()
     };
@@ -474,7 +480,7 @@ fn answer(
     match (in_front, accepted) {
         (true, _) => ForegroundOutcome::InFront,
         (false, true) => ForegroundOutcome::NotInFront {
-            limit_us: microseconds(MINIMIZE_LIMIT),
+            limit_us: microseconds(SWITCH_WAIT_LIMIT),
         },
         (false, false) => ForegroundOutcome::Refused,
     }
@@ -518,14 +524,6 @@ impl SwitchSteps {
         );
     }
 }
-
-/// How long each wait of [`set_foreground`] and [`switch_away_and_back`] may
-/// last: for a window minimized to be minimized, for the switch away to end,
-/// for one restored to be restored, and for the window to be in front. One that
-/// ends unmet ends the call. [`set_foreground`]'s two are well within the
-/// client's read timeout of 20 seconds; the four of a switch away and back reach
-/// it only if each takes nearly its whole limit.
-const MINIMIZE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Whether `window` has a minimize box, so Show Desktop minimizes it.
 fn minimizable(window: HWND) -> bool {
@@ -788,6 +786,14 @@ mod tests {
         let titled = |title| titled_exactly(title, shown.into_iter().map(str::to_owned));
         assert!(!titled("verbatim-e2e-a.txt - Notepad"));
         assert!(titled("*verbatim-e2e-a.txt - Notepad"));
+    }
+
+    /// A switch has left a window only once another is in front: not while
+    /// that one still is, nor while none is.
+    #[test]
+    fn a_switch_has_come_only_to_another_window() {
+        let came_to = |front| is_switched_to(handle(front), handle(7));
+        assert_eq!([7, 0, 8].map(came_to), [false, false, true]);
     }
 
     /// The class of the test's windows.

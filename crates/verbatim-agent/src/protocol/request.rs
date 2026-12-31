@@ -191,8 +191,8 @@ pub enum Request {
     /// taskbar button does: restored if it is minimized, and then set as the
     /// foreground with `SetForegroundWindow`. Answered by
     /// [`ReplyPayload::Foreground`](super::reply::ReplyPayload::Foreground) once Windows reports the window in
-    /// front, or once a bound well within the client's read timeout passes
-    /// without it.
+    /// front, or once a wait for a step of it ends without it, at most
+    /// [`set_foreground_limit`](super::set_foreground_limit) after the request.
     SetForeground {
         /// The window's handle, as [`WindowInfo::window`](super::window::WindowInfo::window) reports it.
         window: u64,

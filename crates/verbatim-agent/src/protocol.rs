@@ -48,6 +48,21 @@ pub fn minimize_all_limit(timeout: std::time::Duration) -> std::time::Duration {
     TASKBAR_LIMIT.saturating_add(timeout.saturating_mul(2))
 }
 
+/// How long each wait of [`Request::SetForeground`](request::Request::SetForeground)
+/// may last: for a window minimized to be minimized, for the switch away to end,
+/// for one restored to be restored, and for the window to be in front. One that
+/// ends unmet ends the request.
+pub const SWITCH_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The longest [`Request::SetForeground`](request::Request::SetForeground) can
+/// take on the agent's side: its waits, all four of them where the window is
+/// first switched away from, `from_minimized`, and the last two otherwise. A
+/// client reads the reply with a timeout derived from it.
+#[must_use]
+pub fn set_foreground_limit(from_minimized: bool) -> std::time::Duration {
+    SWITCH_WAIT_LIMIT.saturating_mul(if from_minimized { 4 } else { 2 })
+}
+
 /// The default TCP port the agent listens on.
 ///
 /// Deliberately not a port in the 47000s: on a real development machine, a

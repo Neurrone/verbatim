@@ -405,8 +405,13 @@ mod tests {
     #[test]
     fn how_an_utterance_ended_is_part_of_what_was_said() {
         let after = |said: Said| held([&[said], &[]]).expect_err("not what the snapshot has");
-        let cut = after(uttered("a", Some(UtteranceEnding::Cancelled)));
-        assert!(cut.contains("cut a"), "{cut}");
+        for ending in [
+            UtteranceEnding::Cancelled,
+            UtteranceEnding::Failed("no voice".to_owned()),
+        ] {
+            let cut = after(uttered("a", Some(ending)));
+            assert!(cut.contains("cut a"), "{cut}");
+        }
         let unended = after(uttered("a", None));
         assert_eq!(unended, "\"a\" did not end");
         let sound = after(Said::Sound("a".to_owned()));

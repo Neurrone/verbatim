@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use verbatim_agent::protocol::{
     ForegroundInfo, ForegroundOutcome, Frame, MinimizeOutcome, ReplyPayload, Request,
-    TaskbarCommand, WindowCondition, WindowInfo, minimize_all_limit,
+    TaskbarCommand, WindowCondition, WindowInfo, minimize_all_limit, set_foreground_limit,
 };
 
 use super::{AgentClient, micros, unexpected};
@@ -14,7 +14,9 @@ use super::{AgentClient, micros, unexpected};
 impl AgentClient {
     /// Brings `window` to the foreground without injecting input,
     /// minimizing it first even when it is in front if `from_minimized`, and
-    /// returns the window in front or the step that failed.
+    /// returns the window in front or the step that failed. The reply is read
+    /// with a timeout derived from the agent's longest answer
+    /// ([`set_foreground_limit`]).
     ///
     /// # Errors
     ///
@@ -24,10 +26,13 @@ impl AgentClient {
         window: u64,
         from_minimized: bool,
     ) -> io::Result<ForegroundOutcome> {
-        match self.request(Request::SetForeground {
-            window,
-            from_minimized,
-        })? {
+        match self.request_waiting(
+            Request::SetForeground {
+                window,
+                from_minimized,
+            },
+            set_foreground_limit(from_minimized),
+        )? {
             Frame::Reply {
                 payload: ReplyPayload::Foreground(outcome),
                 ..

@@ -22,12 +22,13 @@ impl SpeechCollector {
                 );
             }
             if Instant::now() >= deadline {
-                self.fail_at(
+                self.fail_traced(
                     &format!(
                         "{text:?} did not start playing within {:?}",
                         self.step_timeout
                     ),
-                    *utterance,
+                    self.traces.get(utterance).copied(),
+                    true,
                 );
             }
             if let Err(error) = self.read_by(deadline) {

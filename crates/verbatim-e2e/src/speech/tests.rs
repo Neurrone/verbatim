@@ -216,6 +216,22 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
             }),
         ),
         (
+            "await_started, not started",
+            vec![queued(1, "a")],
+            Box::new(|speech| {
+                let heard = speech.take_next(HANG);
+                speech.await_started(&heard);
+            }),
+        ),
+        (
+            "await_started, ended without playing",
+            vec![queued(1, "a"), ended(1, UtteranceEnding::Cancelled)],
+            Box::new(|speech| {
+                let heard = speech.take_next(HANG);
+                speech.await_started(&heard);
+            }),
+        ),
+        (
             "a mismatch",
             vec![queued(1, "b")],
             Box::new(|speech| speech.expect_sequence(&["a"])),
@@ -239,6 +255,8 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
             ("expect, not queued", true),
             ("expect, not ended", true),
             ("take_next", true),
+            ("await_started, not started", true),
+            ("await_started, ended without playing", false),
             ("a mismatch", false),
             ("an ending otherwise than expected", false),
         ]
@@ -271,11 +289,22 @@ fn an_utterance_in_between_fails_naming_where() {
     );
 }
 
+/// A text is the expected one only whole: not one that holds it, one that it
+/// holds, or one that differs in a character of it.
 #[test]
 fn a_text_that_only_contains_the_expected_text_fails() {
-    let mut speech = collector(vec![queued(1, "Rate slider 119")]);
-    let message = fails(move || speech.expect_sequence(&["Rate slider 19"]));
-    assert!(message.contains("character 13"), "{message}");
+    for (expected, character) in [
+        ("Rate slider 1", 13),
+        ("Rate slider 1190", 15),
+        ("Rate slider 19", 13),
+    ] {
+        let mut speech = collector(vec![queued(1, "Rate slider 119")]);
+        let message = fails(move || speech.expect_sequence(&[expected]));
+        assert!(
+            message.contains(&format!("character {character}:")),
+            "{message}"
+        );
+    }
 }
 
 #[test]

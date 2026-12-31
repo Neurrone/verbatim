@@ -377,7 +377,10 @@ fn files_match(source: &Path, destination: &Path) -> io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
     use super::*;
+    use crate::scenario::settings::FILE_SHARE_READ;
     use crate::scenario::tests::temp_dir;
 
     #[test]
@@ -475,17 +478,27 @@ mod tests {
             b"voice"
         );
 
-        // Simulate a stale staged copy left over from an earlier build, then
-        // confirm a second call notices the mismatch and overwrites it
-        // rather than leaving it (the hash-skip path only applies when the
-        // bytes already match).
+        // A program of an earlier build, as long as the new one, is copied
+        // over. Every other is held open, sharing reads alone, so a copy over
+        // one that has not changed fails.
         fs::write(
             stage_dir.join(REWRITE.launched),
-            b"stale, must be overwritten",
+            "x".repeat(REWRITE.launched.len()),
         )
-        .expect("simulate an out-of-date staged copy");
-        copy_into_stage(&source_dir, &stage_dir, &REWRITE)
-            .expect("second copy overwrites the mismatch");
+        .expect("an earlier build's program");
+        let held: Vec<fs::File> = REWRITE
+            .staged()
+            .filter(|name| *name != REWRITE.launched)
+            .map(|name| {
+                fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(FILE_SHARE_READ)
+                    .open(stage_dir.join(name))
+                    .expect("hold a staged program")
+            })
+            .collect();
+        copy_into_stage(&source_dir, &stage_dir, &REWRITE).expect("second copy");
+        drop(held);
         assert_eq!(
             fs::read(stage_dir.join(REWRITE.launched)).expect("read the staged guardian"),
             REWRITE.launched.as_bytes(),

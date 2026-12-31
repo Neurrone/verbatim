@@ -66,7 +66,7 @@ pub(super) fn stage_theme(dir: &Path, theme: Option<&Path>) -> io::Result<()> {
 }
 
 /// `CreateFileW`'s sharing of reads and of writes, which leaves out that of deletion.
-const FILE_SHARE_READ: u32 = 1;
+pub(super) const FILE_SHARE_READ: u32 = 1;
 const FILE_SHARE_WRITE: u32 = 2;
 
 /// Keeps the settings file in `dir` from being replaced while what this gives lives, if
