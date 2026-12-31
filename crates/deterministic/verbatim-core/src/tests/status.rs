@@ -6,7 +6,6 @@ use std::time::Duration;
 use verbatim_control_protocol::OutpostState::{self, Ready, Restarting, Starting};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::fixtures;
 
 use super::inputs::{ask, vitals};
 use super::rig::Rig;
@@ -136,8 +135,7 @@ fn the_status_is_ready_once_core_says_it_is() {
     )];
     assert_eq!(outposts(&rig), own);
     assert!(!rig.reducer.status().ready());
-    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
-    assert_eq!(rig.change(commit), ["ready"]);
+    assert_eq!(rig.commits_window(), ["ready"]);
     assert_eq!(outposts(&rig), own);
     assert!(rig.reducer.status().ready());
 }

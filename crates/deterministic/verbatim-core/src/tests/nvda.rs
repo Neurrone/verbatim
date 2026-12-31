@@ -604,6 +604,18 @@ fn a_command_wrongly_left_out_fails_the_check() {
     }
 }
 
+/// NVDA's list with `from` in the line of its setting `name` made `to`.
+fn with_setting(name: &str, from: &str, to: &str) -> String {
+    let of_setting =
+        |line: &&str| line.starts_with("setting\t") && line.split('\t').nth(2) == Some(name);
+    let line = ITEMS.lines().find(of_setting).expect(name);
+    assert_eq!(line.matches(from).count(), 1, "{from}");
+    changed(
+        &format!("{line}\n"),
+        &format!("{}\n", line.replace(from, to)),
+    )
+}
+
 /// NVDA's list with one line's text changed.
 fn changed(from: &str, to: &str) -> String {
     assert_eq!(ITEMS.matches(from).count(), 1, "{from}");
@@ -629,60 +641,65 @@ fn declared(key: &str, against: Option<Against>) -> Vec<(String, Against)> {
 #[test]
 fn a_setting_that_differs_fails_the_check() {
     let settings = Settings::default();
-    for (from, to, says) in [
+    for (name, from, to, says) in [
         (
-            "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",
-            "\taudio.soundVolume\t66\t\tinteger(default=90, min=0, max=100)",
+            "audio.soundVolume",
+            "default=100",
+            "default=90",
             "audio.sound_volume: its default is 100, and NVDA's 90",
         ),
         (
-            "capPitchChange\t56\t\tinteger(default=30,min=-100,max=100)",
-            "capPitchChange\t56\t\tinteger(default=30,min=-90,max=100)",
+            "speech.__many__.capPitchChange",
+            "min=-100",
+            "min=-90",
             "speech.spelling.__many__.capital_pitch_change: it takes Numbers(-100, 100), \
              and NVDA Numbers(-90, 100)",
         ),
         (
-            "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",
-            "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=200)",
+            "audio.soundVolume",
+            "max=100",
+            "max=200",
             "audio.sound_volume: it takes Numbers(0, 100), and NVDA Numbers(0, 200)",
         ),
         (
-            "integer(default=500, min=100, max=20000)",
-            "integer(default=400, min=100, max=20000)",
+            "keyboard.multiPressTimeout",
+            "default=500",
+            "default=400",
             "keyboard.multi_press_timeout_ms: its default is 500, and NVDA's 400",
         ),
         (
-            "integer(default=500, min=100, max=20000)",
-            "integer(default=500, min=100, max=30000)",
+            "keyboard.multiPressTimeout",
+            "max=20000",
+            "max=30000",
             "keyboard.multi_press_timeout_ms: it takes Numbers(100, 20000), \
              and NVDA Numbers(100, 30000)",
         ),
         (
-            "speakTypedWords\t206\t\tinteger(default=0,min=0,max=2)",
-            "speakTypedWords\t206\t\tinteger(default=0,min=0,max=3)",
+            "keyboard.speakTypedWords",
+            "max=2",
+            "max=3",
             "reader.speak_typed_words: it takes Each({\"0\", \"1\", \"2\"}), and NVDA Numbers(0, 3)",
         ),
         (
-            "options=[DEFAULT, SENTENCE, PARAGRAPH, LINE]",
-            "options=[DEFAULT, SENTENCE, LINE]",
+            "speech.sayAllReadingUnit",
+            "PARAGRAPH, ",
+            "",
             "reader.say_all_unit: it takes Each({\"default\", \"line\", \"paragraph\", \"sentence\"}), \
              and NVDA Each({\"default\", \"line\", \"sentence\"})",
         ),
         (
-            "\treviewCursor.followCaret\t",
-            "\treviewCursor.followsCaret\t",
+            "reviewCursor.followCaret",
+            "followCaret",
+            "followsCaret",
             "reader.follow_caret: NVDA has no setting reviewCursor.followCaret",
         ),
     ] {
         assert_eq!(
-            wrong_settings(&settings, &nvda::settings(), &changed(from, to)),
+            wrong_settings(&settings, &nvda::settings(), &with_setting(name, from, to)),
             [says]
         );
     }
-    let skims = changed(
-        "\tkeyboard.allowSkimReadingInSayAll\t211\t\tboolean(default=False)",
-        "\tkeyboard.allowSkimReadingInSayAll\t211\t\tboolean(default=True)",
-    );
+    let skims = with_setting("keyboard.allowSkimReadingInSayAll", "False", "True");
     assert_eq!(
         wrong_unfiled(&skims),
         ["allow_skim_reading: its default is false, and NVDA's true"]
@@ -801,10 +818,7 @@ fn a_difference_other_than_the_one_stated_fails_the_check() {
     );
     let volume = Nvda::same("audio.soundVolume").differs(ENTRY, &[Ours::Range(0, 90)]);
     let volume = declared("audio.sound_volume", Some(Against::Nvda(volume)));
-    let items = changed(
-        "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",
-        "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=200)",
-    );
+    let items = with_setting("audio.soundVolume", "max=100", "max=200");
     let wrong = wrong_settings(&Settings::default(), &volume, &items);
     assert_eq!(wrong.len(), 2, "{wrong:?}");
     let menu = features::gui::Script::ShowGui.nvda();

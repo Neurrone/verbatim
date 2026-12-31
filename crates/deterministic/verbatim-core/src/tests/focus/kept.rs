@@ -214,11 +214,9 @@ fn a_kept_focus_is_the_focus_while_its_control_is_and_still_only_in_its_commit()
 #[test]
 fn a_kept_focus_with_no_identity_is_the_focus_only_while_still() {
     let mut rig = Rig::listening_with(&[APP]);
-    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
-        .nothing();
+    rig.commits_window().nothing();
     let unidentified = kept(&mut rig);
     assert_eq!(judged(&mut rig, &unidentified), (true, true));
-    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
-        .nothing();
+    rig.commits_window().nothing();
     assert_eq!(judged(&mut rig, &unidentified), (false, false));
 }

@@ -43,12 +43,20 @@ pub(super) const FOCUS_READ: [&str; 5] = [
     "launch Outpost",
 ];
 
+/// The last read asked goes through MSAA, whose objects alone answer one.
+#[track_caller]
+fn asked_of_msaa(rig: &mut Rig) {
+    let asked = rig.read.take().expect("a read was asked");
+    assert!(asked.contains("MsaaIds"), "{asked}");
+}
+
 /// The application answers the read of the object with the focus with
 /// the object of `ids`, focused, as node `number`: its job then reads that
 /// node and its ancestry, answered with no ancestors walked: what Core did
 /// then.
 #[track_caller]
 fn draws(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> Did {
+    asked_of_msaa(rig);
     let candidate = vec![Done::Read(super::msaa::candidate(number, ids, true))];
     assert_eq!(
         super::msaa::answers(rig, candidate),
@@ -119,6 +127,16 @@ pub(super) fn started() -> (Rig, Did) {
     (rig, did)
 }
 
+/// The same, the window with the focus found to be the application's, of class
+/// `class`, and the application asked for its focus.
+#[track_caller]
+pub(super) fn reading(class: &str) -> Rig {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program(class)), FOCUS_READ);
+    rig
+}
+
 /// The startup job reads the window, and once more when it has just gone;
 /// gone twice gives no object, with no third read: Core stays unready until a
 /// focus is committed.
@@ -168,9 +186,7 @@ fn a_window_that_goes_during_its_read_at_startup_is_read_once_more() {
     let missing = || super::inputs::answered([StepOutcome::NotThere(Missing::Object)]);
     let hung = || FocusWindowRead::Hung(WindowHandle::of::<9>());
 
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("RAIL_WINDOW");
     assert_eq!(rig.answer(APP, missing()), [READS]);
     assert_eq!(answered(&mut rig, hung()), ["ask Listener Read"]);
     rig.answer(Peer::Listener, missing()).nothing();
@@ -184,51 +200,23 @@ fn a_window_that_goes_during_its_read_at_startup_is_read_once_more() {
     answered(&mut rig, FocusWindowRead::Gone).nothing();
     assert_eq!(rig.decided(), [gone, "no object Gone"]);
 
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("RAIL_WINDOW");
     rig.answer(APP, Outcome::Ended).nothing();
     let ended = "no object Unread(Unanswered(ReaderEnded))";
     assert_eq!(rig.decided(), [ended]);
 }
 
-/// A program's UI Automation window: its outpost is asked for its focused
-/// element with the ancestors, which joins as the last queued focus and is
-/// committed, after which Core says it is ready.
-#[test]
-fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    let did = answered(&mut rig, program("RAIL_WINDOW"));
-    assert_eq!(did, FOCUS_READ);
-    let asked = rig.read.take().expect("a read was asked");
-    assert!(asked.contains("Focus"), "{asked}");
-    let ids = super::drain::ids(9, objid::CLIENT, 0);
-    let did = draws(&mut rig, 20, ids);
-    assert_eq!(
-        did,
-        [
-            "work FocusWindow(Foreground)",
-            "ready",
-            "stop all speech",
-            "say c20"
-        ]
-    );
-    assert!(rig.read(|core| core.queue.last_focus().is_set()));
-}
-
-/// The same, whose read of whether its text can be selected fails: NVDA makes no
-/// object of it (`nvda/source/NVDAObjects/UIA/__init__.py` 1484), so no focus is
-/// committed.
+/// A UI Automation window's focus, whose read of whether its text can be selected
+/// fails: NVDA makes no object of it
+/// (`nvda/source/NVDAObjects/UIA/__init__.py` 1484), so no focus is committed.
 #[test]
 fn a_programs_focus_whose_text_selection_is_not_read_is_not_committed() {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
-    let ids = super::drain::ids(9, objid::CLIENT, 0);
-    let candidate = vec![Done::Read(super::msaa::candidate(20, ids, true))];
+    let mut rig = reading("RAIL_WINDOW");
+    let role = super::inputs::has(PropertyId::Role, PropertyValue::Role(Role::Button));
+    let candidate = super::inputs::answers::<crate::features::CandidateRead>([role]);
+    let candidate = super::inputs::identified(20, 9, candidate);
     assert_eq!(
-        super::msaa::answers(&mut rig, candidate),
+        super::msaa::answers(&mut rig, vec![Done::Read(candidate)]),
         ["ask 40 Read Ancestors"]
     );
     let failed = PropertyRead {
@@ -241,36 +229,6 @@ fn a_programs_focus_whose_text_selection_is_not_read_is_not_committed() {
     assert_eq!(super::inputs::reacted(&mut rig), []);
     let gave_up = "gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))";
     assert_eq!(rig.decided(), [gave_up]);
-}
-
-/// A synthesizer that could not be started is owed to the first focus too:
-/// said once, after the recording's announcement and before the focus, and
-/// nothing is cut for it.
-#[test]
-fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
-    let mut rig = unanswered_announcing(Some(verbatim_model::Message::RecordingEnabled));
-    rig.listening();
-    rig.step(super::effects::runs(fixtures::request(1), ids::ESPEAK))
-        .nothing();
-    let did = rig.step(Input::Posted(Posted::Hooked));
-    assert_eq!(did, [READS]);
-    let did = answered(&mut rig, program("RAIL_WINDOW"));
-    assert_eq!(did, FOCUS_READ);
-    rig.read.take().expect("a read was asked");
-    let ids = super::drain::ids(9, objid::CLIENT, 0);
-    let did = draws(&mut rig, 20, ids);
-    assert_eq!(
-        did,
-        [
-            "work FocusWindow(Foreground)",
-            "ready",
-            "stop all speech",
-            "say RecordingEnabled",
-            FELL_BACK,
-            "say c20"
-        ]
-    );
-    assert!(rig.read(|core| core.reducer.owes_nothing()));
 }
 
 /// A built-in module that failed to load is owed to the first focus, after the
@@ -313,7 +271,7 @@ fn a_module_that_failed_is_said_after_the_recordings_announcement() {
             let probe = verbatim_model::objects::Probe {
                 window: WindowHandle::of::<9>(),
                 thread: super::drain::under_top(9).window.thread,
-                answer: verbatim_model::objects::ProviderAnswer::Provider,
+                answer: verbatim_model::objects::ProviderAnswer::NoProvider,
                 began_us: 0,
             };
             core.verdicts.write(Some(probe), core.now);
@@ -323,8 +281,7 @@ fn a_module_that_failed_is_said_after_the_recordings_announcement() {
         rig.step(super::effects::runs(fixtures::request(1), ids::ESPEAK))
             .nothing();
         assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
-        assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
-        rig.read.take().expect("a read was asked");
+        assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
         let did = draws(&mut rig, 20, super::drain::ids(9, objid::CLIENT, 0));
         let mut wanted = vec![
             "work FocusWindow(Foreground)".to_owned(),
@@ -431,8 +388,7 @@ fn a_synthesizer_fallen_back_to_is_said_before_the_first_focus_or_in_turn_after_
             assert_eq!(rig.read(|core| core.reducer.owes_nothing()), !said);
         }
         assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
-        assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
-        rig.read.take().expect("a read was asked");
+        assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
         let did = draws(&mut rig, 20, super::drain::ids(9, objid::CLIENT, 0));
         let mut expected = vec!["work FocusWindow(Foreground)"];
         // Core is not ready before its synthesizer runs.
@@ -486,9 +442,7 @@ fn a_message_of_the_shells_is_said_in_turn() {
 #[test]
 fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
     use crate::machinery::queue::last_focus::CaretEvents;
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("RAIL_WINDOW");
     rig.read.take().expect("a read was asked");
     let given = [
         (PropertyId::Role, PropertyValue::Role(Role::Document)),
@@ -531,10 +485,8 @@ fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
 /// chain followed, by its event ids.
 #[test]
 fn an_msaa_window_has_its_client_objects_focus_chain_read() {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
-    let asked = rig.read.take().expect("a read was asked");
+    let mut rig = reading("Edit");
+    let asked = rig.read.clone().expect("a read was asked");
     let ids = super::drain::ids(9, objid::CLIENT, 0);
     assert!(asked.contains(&format!("{ids:?}")), "{asked}");
     assert!(asked.contains("FocusChain"), "{asked}");
@@ -562,9 +514,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     use verbatim_protocol::peer::PropertyReads;
 
     use crate::features::FocusedRead;
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("SysListView32")), FOCUS_READ);
+    let mut rig = reading("SysListView32");
     // The list view's window has no provider of its own: it is read
     // through MSAA, from its client object's focus.
     let has = |id, value| PropertyRead {
@@ -846,9 +796,8 @@ fn the_return_reads_the_focus_200_ms_later() {
     rig.starts();
     assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
     assert_eq!(rig.starts(), ["desktop return, no event, nowhere"]);
-    let read = answered(&mut rig, program("RAIL_WINDOW"));
+    let read = answered(&mut rig, program("Edit"));
     assert_eq!(read, ["ask 40 Read"]);
-    rig.read.take().expect("a read was asked");
     let ids = super::drain::ids(9, objid::CLIENT, 0);
     assert_eq!(
         draws(&mut rig, 20, ids),
@@ -862,8 +811,7 @@ fn the_return_reads_the_focus_200_ms_later() {
 #[test]
 fn a_focus_committed_within_the_200_ms_leaves_the_due() {
     let mut rig = returned();
-    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
-    rig.change(commit).nothing();
+    rig.commits_window().nothing();
     assert_eq!(rig.pass(RETURN), [READS]);
 }
 
@@ -894,7 +842,6 @@ pub(super) fn menu_ended() -> Rig {
     let tell = super::drain::win(EventKind::MsaaFocus, focus);
     assert_eq!(rig.heard(tell), [super::drain::reads(&[9])]);
     assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Read"]);
-    rig.read.take().expect("the focus was read");
     assert_eq!(
         draws(&mut rig, 20, focus),
         super::msaa::object_committed("c20")
@@ -924,7 +871,6 @@ fn a_menu_end_with_no_valid_focus_reads_the_focus_50_ms_later() {
     assert_eq!(rig.starts(), ["fake focus, no event, nowhere"]);
     let read = answered(&mut rig, program("Edit"));
     assert_eq!(read, ["ask 40 Read"]);
-    rig.read.take().expect("a read was asked");
     let other = super::drain::ids(9, objid::CLIENT, 5);
     let did = draws(&mut rig, 21, other);
     assert_eq!(

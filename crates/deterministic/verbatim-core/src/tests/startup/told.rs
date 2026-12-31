@@ -19,8 +19,8 @@ use super::super::rig::{Did, Rig};
 use super::super::{drain, effects, inputs, msaa};
 use super::replaced::GAVE_UP;
 use super::{
-    FAKE, FELL_BACK, FOCUS_READ, READS, answered, draws, menu_ended, program, started,
-    unanswered_announcing,
+    FAKE, FELL_BACK, FOCUS_READ, READS, answered, asked_of_msaa, draws, menu_ended, program,
+    reading, started, unanswered_announcing,
 };
 use crate::machinery::work::FocusWindowRead;
 use crate::{Input, Peer, Posted};
@@ -44,7 +44,7 @@ pub(super) fn reads_told(rig: &mut Rig) -> Did {
 /// node `number`, the object 5 of window 9: what Core then did.
 #[track_caller]
 fn object_read(rig: &mut Rig, number: u64) -> Did {
-    rig.read.take().expect("a read was asked");
+    asked_of_msaa(rig);
     let other = msaa::candidate(number, drain::ids(9, objid::CLIENT, 5), true);
     msaa::answers(rig, vec![Done::Read(other)])
 }
@@ -56,9 +56,7 @@ fn object_read(rig: &mut Rig, number: u64) -> Did {
 /// thread queued in between (`UIAHandler/__init__.py` 958).
 #[test]
 fn a_focus_told_during_the_startup_read_is_said_then_the_object_read() {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("Edit");
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
     assert_eq!(object_read(&mut rig, 20), [LISTENER_READ]);
     assert_eq!(
@@ -114,9 +112,7 @@ fn a_focus_told_before_the_startups_window_proves_gone_is_said_once() {
     assert!(rig.idle());
 
     // The application's read finds it gone.
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("RAIL_WINDOW");
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
     assert_eq!(rig.answer(APP, Outcome::NotThere), [LISTENER_READ]);
     assert_eq!(rig.decided(), ["no object Unread(Unanswered(NotThere))"]);
@@ -170,8 +166,7 @@ fn a_focus_told_during_the_start_that_gives_up_leaves_the_startups_read() {
             assert_eq!(rig.step(Input::Posted(Posted::Hooked)), [READS]);
         }
         assert_eq!(rig.decided(), [GAVE_UP]);
-        assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
-        rig.read.take().expect("a read was asked");
+        assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
         let said = [
             "work FocusWindow(Foreground)",
             "ready",
@@ -213,9 +208,7 @@ pub(super) fn said_during_the_start() -> Rig {
 /// A focus told once the startup focus has joined is said after it.
 #[test]
 fn a_focus_told_after_the_startup_focus_joined_is_said_after_it() {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("Edit");
     let ids = drain::ids(9, objid::CLIENT, 5);
     assert_eq!(object_read(&mut rig, 20), ["ask 40 Read Ancestors"]);
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
@@ -370,9 +363,7 @@ pub(super) fn focused(number: u64, window: u64, name: &str) -> ListenerTell {
 /// and reads for its keyboard focus (`UIAHandler/__init__.py` 902 to 922).
 #[test]
 fn a_focus_told_again_on_the_element_read_at_startup_is_a_repeat() {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("RAIL_WINDOW");
     inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
     assert_eq!(told_read(&mut rig), [LISTENER_READ]);
     assert_eq!(
@@ -402,9 +393,7 @@ fn a_focus_told_again_on_the_element_read_at_startup_is_a_repeat() {
 
 /// [`TOLD`] read at startup and said.
 pub(super) fn read_at_startup() -> Rig {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("RAIL_WINDOW");
     assert_eq!(told_read(&mut rig), ["ask 40 Read Ancestors"]);
     assert_eq!(
         told_object(&mut rig),
@@ -473,9 +462,7 @@ fn another_element_with_the_runtime_id_of_the_one_read_is_said() {
 /// object Core read itself").
 #[test]
 fn a_focus_told_before_the_element_read_is_said_is_said_again() {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let mut rig = reading("RAIL_WINDOW");
     assert_eq!(told_read(&mut rig), ["ask 40 Read Ancestors"]);
     rig.heard(focused(TOLD, WINDOW, "c7")).nothing();
     let did = told_object(&mut rig);

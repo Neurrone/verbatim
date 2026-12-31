@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
+use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::{PeerGeneration, fixtures};
 
 use super::inputs::ask;
 use super::rig::Rig;
@@ -91,11 +91,11 @@ fn the_pool_waits_for_verbatims_own_outpost() {
     assert_eq!(rig.reducer.pool(), (0, 0));
 }
 
-/// Core says it is ready once, at the step that makes the last of its five
-/// facts hold: its keyboard hook installed, its listener's desktop
+/// Core says it is ready once, at the step that makes the last of its facts
+/// hold: a synthesizer running, its keyboard hook installed, its listener's desktop
 /// registration made, its first focus committed, its own outpost and two of the pool up.
 #[test]
-fn core_says_it_is_ready_once_when_its_five_facts_hold() {
+fn core_says_it_is_ready_once_when_its_facts_hold() {
     let mut rig = Rig::pooled();
     rig.listening();
     assert_eq!(
@@ -103,9 +103,8 @@ fn core_says_it_is_ready_once_when_its_five_facts_hold() {
         ["work FocusWindow(Focus)"]
     );
     super::startup::finds_none(&mut rig);
-    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
-    assert_eq!(rig.change(commit), ["ready"]);
-    rig.change(commit).nothing();
+    assert_eq!(rig.commits_window(), ["ready"]);
+    rig.commits_window().nothing();
     rig.step(Input::Posted(Posted::Hooked)).nothing();
 }
 
@@ -113,11 +112,10 @@ fn core_says_it_is_ready_once_when_its_five_facts_hold() {
 /// A committed focus leaves the startup none to read.
 #[test]
 fn core_is_not_ready_while_any_fact_is_missing() {
-    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
     // Its own outpost is not up, so neither is the pool.
     let mut rig = Rig::listening_with(&[]);
     rig.step(Input::Posted(Posted::Hooked)).nothing();
-    rig.change(commit).nothing();
+    rig.commits_window().nothing();
     // Its own outpost has ended, with the pool's two still up.
     let mut rig = Rig::pooled();
     rig.listening();
@@ -126,21 +124,21 @@ fn core_is_not_ready_while_any_fact_is_missing() {
     assert_eq!(rig.step(Input::PipeEnded(own)), ["close gone"]);
     assert_eq!(rig.reducer.pool(), (2, 2));
     rig.step(Input::Posted(Posted::Hooked)).nothing();
-    rig.change(commit).nothing();
+    rig.commits_window().nothing();
     assert_eq!(rig.decided(), ["ended 7.1"]);
     // The hook is not installed.
     let mut rig = Rig::pooled();
     rig.listening();
-    rig.change(commit).nothing();
+    rig.commits_window().nothing();
     // No listener has answered its registration.
     let mut rig = Rig::pooled();
     rig.step(Input::Posted(Posted::Hooked)).nothing();
-    rig.change(commit).nothing();
+    rig.commits_window().nothing();
     assert_eq!(rig.ready(Peer::Listener), ["ready"]);
     // Its listener is up, but has yet to answer its registration.
     let mut rig = Rig::pooled();
     rig.step(Input::Posted(Posted::Hooked)).nothing();
-    rig.change(commit).nothing();
+    rig.commits_window().nothing();
     assert_eq!(super::peers::starts(&mut rig), super::peers::opening());
     assert_eq!(
         rig.answer(Peer::Listener, super::inputs::registered()),
@@ -152,7 +150,6 @@ fn core_is_not_ready_while_any_fact_is_missing() {
 /// outposts of the pool are up, and is once the second is.
 #[test]
 fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
-    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
     let mut rig = Rig::pooled();
     let ends = pooled(&rig)[0];
     rig.lingering.insert(ends);
@@ -160,7 +157,7 @@ fn core_is_not_ready_while_the_pool_has_fewer_than_two_up() {
     assert_eq!(rig.reducer.pool(), (2, 1));
     rig.listening();
     rig.step(Input::Posted(Posted::Hooked)).nothing();
-    rig.change(commit).nothing();
+    rig.commits_window().nothing();
     let exited = Input::Exited(ends, ChildEnd::Deliberate(ReaderEnd::PipeClosed));
     let ready = ["launch Outpost", "ready"];
     assert_eq!(rig.step(exited), ready);

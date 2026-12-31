@@ -384,8 +384,7 @@ fn the_messages_owed_and_core_ready() {
             ["work FocusWindow(Focus)"]
         );
         crate::tests::startup::finds_none(&mut rig);
-        let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
-        rig.change(commit).nothing();
+        rig.commits_window().nothing();
         rig
     };
     let (mut kept, mut restored) = twins(
@@ -465,12 +464,10 @@ fn the_messages_owed_and_core_ready() {
             ["work FocusWindow(Focus)"]
         );
         crate::tests::startup::finds_none(&mut rig);
-        let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
-        assert_eq!(rig.change(commit), ["ready"]);
+        assert_eq!(rig.commits_window(), ["ready"]);
         rig
     };
     let (mut kept, mut restored) = twins(ready, &[r#""readiness":"Said""#]);
-    let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
-    alike(kept.change(commit), restored.change(commit)).clear();
+    alike(kept.commits_window(), restored.commits_window()).clear();
     ends_alike(&mut kept, &mut restored);
 }

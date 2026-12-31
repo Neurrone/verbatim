@@ -233,6 +233,11 @@ impl Rig {
         self.sending(from, said);
     }
 
+    /// Window 1, with no node found, is committed as the focus.
+    pub(super) fn commits_window(&mut self) -> Did {
+        self.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
+    }
+
     /// Has Core's shell run `app`'s outpost, ready at once: opened, launched
     /// and assigned its program, or given an outpost of the pool, which is
     /// replaced.

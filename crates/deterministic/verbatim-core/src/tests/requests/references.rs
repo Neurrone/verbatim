@@ -41,10 +41,7 @@ fn a_reader_keeps_what_core_names_and_nothing_else() {
     );
     assert_eq!(rig.keeps(APP), ids(&[2]), "the record names it alone");
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-    assert_eq!(
-        rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1))),
-        ["cancel 40 Withdrawn"]
-    );
+    assert_eq!(rig.commits_window(), ["cancel 40 Withdrawn"]);
     assert_eq!(rig.kept(APP), ids(&[]));
 }
 

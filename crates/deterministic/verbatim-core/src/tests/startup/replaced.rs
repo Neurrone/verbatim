@@ -19,7 +19,8 @@ use super::super::rules::turn::of_app;
 use super::super::rules::{begin_module, telling};
 use super::super::{drain, inputs, msaa};
 use super::{
-    FOCUS_READ, READS, answered, draws, plain_candidate, plain_read, program, started, told,
+    FOCUS_READ, READS, answered, asked_of_msaa, draws, plain_candidate, plain_read, program,
+    reading, started, told,
 };
 use crate::features::CandidateRead;
 use crate::machinery::queue::last_focus::{
@@ -31,10 +32,7 @@ use crate::{Input, Peer, Posted};
 /// Core ready, its focus the object 20, child 5 of window 9's client, which the
 /// startup read found through the window's API: MSAA's for an `Edit`.
 pub(super) fn ready() -> Rig {
-    let (mut rig, did) = started();
-    assert_eq!(did, [READS]);
-    assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
-    rig.read.take().expect("a read was asked");
+    let mut rig = reading("Edit");
     let did = draws(&mut rig, 20, drain::ids(9, objid::CLIENT, 5));
     let said = [
         "work FocusWindow(Foreground)",
@@ -135,7 +133,7 @@ const SAID_NEXT: [&str; 5] = [
 /// object `ids`, as node `number`: what Core then did.
 #[track_caller]
 pub(super) fn found(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> Did {
-    rig.read.take().expect("a read was asked");
+    asked_of_msaa(rig);
     msaa::answers(rig, vec![Done::Read(msaa::candidate(number, ids, true))])
 }
 
@@ -326,7 +324,6 @@ fn a_focus_read_for_a_new_listener_during_the_start_is_said_once() {
     replaced(&mut rig);
     rig.step(Input::Posted(Posted::Hooked)).nothing();
     assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
-    rig.read.take().expect("a read was asked");
     let said = [
         "work FocusWindow(Foreground)",
         "ready",
@@ -351,7 +348,6 @@ fn a_focus_read_for_a_new_listener_that_gives_up_leaves_the_startups_read() {
     assert_eq!(rig.answer(APP, Outcome::Ended), [READS]);
     assert_eq!(rig.decided(), [GAVE_UP]);
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
-    rig.read.take().expect("a read was asked");
     let said = [
         "work FocusWindow(Foreground)",
         "ready",
