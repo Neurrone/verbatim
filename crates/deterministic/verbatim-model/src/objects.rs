@@ -266,16 +266,19 @@ mod tests {
     /// A window is read through UI Automation only when its probe found a
     /// provider: one that found none, timed out or failed is read through MSAA,
     /// as NVDA's helper answers "no provider" on a cancelled or failed call
-    /// (`docs/parity/backends.md`, "The UIA provider probe").
+    /// (`docs/parity/backends.md`, "The UIA provider probe"). A window a rule
+    /// answered for is read through the API the rule names.
     #[test]
     fn a_probe_decides_ui_automation_only_for_a_provider() {
-        assert_eq!(ProviderAnswer::Provider.backend(), Backend::Uia);
-        for answer in [
-            ProviderAnswer::NoProvider,
-            ProviderAnswer::TimedOut,
-            ProviderAnswer::Failed,
+        for (answer, backend) in [
+            (ProviderAnswer::Provider, Backend::Uia),
+            (ProviderAnswer::NoProvider, Backend::Msaa),
+            (ProviderAnswer::TimedOut, Backend::Msaa),
+            (ProviderAnswer::Failed, Backend::Msaa),
+            (ProviderAnswer::ByRule(Backend::Uia), Backend::Uia),
+            (ProviderAnswer::ByRule(Backend::Msaa), Backend::Msaa),
         ] {
-            assert_eq!(answer.backend(), Backend::Msaa, "{answer:?}");
+            assert_eq!(answer.backend(), backend, "{answer:?}");
         }
     }
 }
