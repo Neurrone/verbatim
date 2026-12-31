@@ -76,6 +76,15 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 - [ ] Pinned DLL search (X2): each executable calls `SetDefaultDllDirectories` with the system and application folders before anything else loads. Test: a DLL planted beside a portable copy is not loaded.
 - [ ] `cargo deny` in `cargo xtask ci` (X10).
 
+### Audit of the code that meets the operating system
+
+All code that calls Windows or that Windows calls is audited for memory safety and correctness, the third-party code Verbatim uses included, and as much `unsafe` as possible is removed (Dickson, 2026-12-31). The compiler checks neither side of such a call, and a generated binding can be wrong as well: the `windows` crate's stub for a property event freed a value that belongs to Windows, which ended an outpost.
+
+- [ ] Every call to Windows and every interface or callback Verbatim implements for it, crate by crate, checked against Microsoft's documentation or header: who frees each value, on which thread and in which apartment it may be used and released, how long a pointer or handle stays valid, buffer sizes, what a failure leaves behind, and what a panic does at the boundary. `uia-facts`, mockapp, the test tools and eSpeak NG's C interface are included.
+- [ ] The third-party code, for the same faults: `windows` and its companion crates, whose generated stubs are checked for every interface Verbatim implements and every call it makes; eSpeak NG; and each other dependency that holds `unsafe` or calls the operating system. Each update of one repeats its part. A fault there is corrected on Verbatim's side, by a declaration of its own where the binding is wrong.
+- [ ] `unsafe` removed wherever a safe way exists: a safe function of a crate already used, or one shared safe wrapper in place of repeated calls, those still made under a crate-level `unsafe` allow first ([lints and unsafe](../design/lints-and-unsafe.md), section 5). What stays is in as few crates as possible, each use with the reason that it is sound.
+- [ ] Each fault found gets a test that fails on it, or a type that makes it impossible to write, and its kind is searched for everywhere. The parts a memory checker can run, such as AddressSanitizer or Application Verifier, are run under one.
+
 ### Moved from the skeleton
 
 - [ ] The hook's removal, a documented limit that nothing detects ([containment](../../books/dev/src/explanation/design/containment.md), "The hook's removal"), revisited once real use shows removals.
@@ -84,7 +93,6 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 - [ ] The outpost made two types, unassigned and assigned, so only an assigned one takes an `Ask`.
 - [ ] The compile-time hardening ([lints and unsafe](../design/lints-and-unsafe.md), section 3).
  - [ ] Every other bug-only path removed, the audio mixer's fallbacks among them.
-- [ ] The shared safe wrappers for the calls still made under a crate-level `unsafe` allow (design, section 5).
 - [ ] Bounds on walks, lists and strings applications control (U2 to U4), tested against a hostile provider. A cut string is known to speech, and said as NVDA says one, once checked in its source.
 - [ ] Generated tests and a fuzz target in CI for each parser (X12).
 
