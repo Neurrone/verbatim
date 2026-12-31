@@ -18,7 +18,8 @@ use verbatim_model::{TextUnit, WindowHandle};
 use verbatim_protocol::peer::PropertyRead;
 use verbatim_protocol::peer::batch::{
     BatchStep, Before, Caret, ComparePoints, CompareSelection, Done, Earlier, Move, Op, Point,
-    PointOf, ReadText, Redirect, SelectionEdge, StepOutcome, StepPlace, Subject,
+    PointOf, ReadRange, ReadText, Redirect, SelectionEdge, StepOutcome, StepPlace, Subject,
+    Through,
 };
 use verbatim_protocol::peer::{AppFailure, FailureCode};
 use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, TextNodeRef};
@@ -214,6 +215,13 @@ fn a_classic_edits_points_are_compared_with_no_message() {
         anchor: anchor.clone(),
         offset: 0,
     };
+    let counts = |reader: &mut Reader| {
+        let counts = reader.worker.platform.take_counts();
+        (counts.msaa, counts.window_messages)
+    };
+    counts(&mut reader);
+    reader.ask(vec![object(CLIENT)]);
+    let object_alone = counts(&mut reader);
     let outcomes = reader.ask(vec![
         object(CLIENT),
         compare(held(&kept.caret), baseline(SelectionEdge::Start)),
@@ -226,6 +234,58 @@ fn a_classic_edits_points_are_compared_with_no_message() {
         "[Done(ComparePoints(Same)), Done(ComparePoints(After)), Done(ComparePoints(Same)), \
          Done(ComparePoints(Before))]"
     );
+    assert_eq!(counts(&mut reader), object_alone);
+}
+
+/// A held point is as many UTF-16 units past its chunk's start as the text
+/// before it takes, here two for a character of four bytes; and a
+/// range through the character at its later end is the same whichever end is
+/// named first, as UI Automation's is.
+#[test]
+fn a_classic_edits_held_points_make_a_range_from_either_end() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    fetches(script, CLIENT, "Edit");
+    let edit = Edit {
+        text: "ab\r\nx\u{1F600}yz",
+        lines: &[0, 4],
+        selection: (4, 4),
+        ..three()
+    };
+    script.edit(EDIT, &edit);
+    let line = read_unit(Point::Of(StepPlace(1), PointOf::Caret), TextUnit::Line);
+    let outcomes = reader.ask(vec![object(CLIENT), caret(first()), line]);
+    let [_, _, StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    // The line's bytes: "x" at 0, the emoji from 1, "y" at 5, "z" at 6.
+    let held = |offset| Point::Held {
+        anchor: line.chunks.first().start().clone(),
+        offset,
+    };
+    let range = |(start, past_start), (end, past_end)| {
+        Op::ReadRange(BatchStep::boxed(ReadRange {
+            subject: first(),
+            start: held(start),
+            end: held(end),
+            through: Some(Through {
+                start: held(past_start),
+                end: held(past_end),
+            }),
+            trim: false,
+        }))
+    };
+    let outcomes = reader.ask(vec![
+        object(CLIENT),
+        range((1, 5), (5, 6)),
+        range((5, 6), (1, 5)),
+        range((5, 6), (5, 6)),
+    ]);
+    let read = outcomes.iter().skip(1).map(|outcome| match outcome {
+        StepOutcome::Done(Done::ReadRange(read)) => read.text.as_str(),
+        _ => panic!("{outcome:?}"),
+    });
+    assert_eq!(read.collect::<Vec<_>>(), ["\u{1F600}y", "\u{1F600}y", "y"]);
 }
 
 /// The edit source answers only a plain MSAA object that is its `Edit`
@@ -278,17 +338,6 @@ fn a_classic_edit_refuses_what_it_does_not_answer_yet() {
         format!("{:?}", &outcomes[1..]),
         "[Refused(Unsupported), Refused(Unsupported)]"
     );
-}
-
-/// An edit control whose window has gone is not there, at its first send.
-#[test]
-fn a_classic_edit_gone_is_not_there() {
-    let mut reader = Reader::new();
-    let script = reader.script();
-    fetches(script, CLIENT, "Edit");
-    script.edit_selection(EDIT, Err(CallError::Gone(GoneBy::Check)));
-    let outcomes = reader.ask(vec![object(CLIENT), caret(first())]);
-    assert_eq!(format!("{:?}", outcomes.get(1)), "Some(NotThere(Object))");
 }
 
 /// A selection that changed is not there where the control goes after its caret
@@ -373,7 +422,8 @@ fn an_ia2_client_object_takes_no_window_class_behaviour() {
 
 /// A send the gate refuses, its worker abandoned, ends the run with no
 /// answer for its step (ADR 0005, "Calls that reach another application"); a send
-/// that fails in the application fails its step with the code.
+/// that fails in the application fails its step with the code, and one that
+/// finds the window gone, that the step's object is not there.
 #[test]
 fn a_refused_send_ends_the_run_and_a_failed_one_fails_its_step() {
     let mut reader = Reader::new();
@@ -391,17 +441,21 @@ fn a_refused_send_ends_the_run_and_a_failed_one_fails_its_step() {
         matches!(outcomes.as_slice(), [StepOutcome::Done(Done::Read(_))]),
         "{outcomes:?}"
     );
-    let mut reader = Reader::new();
-    let script = reader.script();
-    fetches(script, CLIENT, "Edit");
     let code = FailureCode::try_from(0x8000_4005_u32.cast_signed()).expect("a failure");
-    let failed = Err(CallError::Failed(AppFailure::Code(code)));
-    script.edit_selection(EDIT, failed);
-    let outcomes = reader.ask(vec![object(CLIENT), caret(first())]);
-    assert_eq!(
-        format!("{:?}", outcomes.get(1)),
-        "Some(Failed(Call(Code(E_FAIL (0x80004005)))))"
-    );
+    for (error, answer) in [
+        (
+            CallError::Failed(AppFailure::Code(code)),
+            "Some(Failed(Call(Code(E_FAIL (0x80004005)))))",
+        ),
+        (CallError::Gone(GoneBy::Check), "Some(NotThere(Object))"),
+    ] {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        fetches(script, CLIENT, "Edit");
+        script.edit_selection(EDIT, Err(error));
+        let outcomes = reader.ask(vec![object(CLIENT), caret(first())]);
+        assert_eq!(format!("{:?}", outcomes.get(1)), answer);
+    }
 }
 
 /// A focus's text as its announcement reads it (the caret, the selection's
@@ -413,15 +467,13 @@ fn focus_text(char_offset: bool) -> Vec<Op> {
         subject: first(),
         char_offset: false,
     }));
-    let range = Op::ReadRange(BatchStep::boxed(
-        verbatim_protocol::peer::batch::ReadRange {
-            subject: first(),
-            start: of(PointOf::SelectionStart),
-            end: of(PointOf::SelectionEnd),
-            through: None,
-            trim: false,
-        },
-    ));
+    let range = Op::ReadRange(BatchStep::boxed(ReadRange {
+        subject: first(),
+        start: of(PointOf::SelectionStart),
+        end: of(PointOf::SelectionEnd),
+        through: None,
+        trim: false,
+    }));
     let line = Op::ReadText(BatchStep::boxed(ReadText {
         subject: first(),
         at: of(PointOf::Caret),

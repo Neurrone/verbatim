@@ -11,7 +11,7 @@ use super::{CACHE, END, LINE, Point, START, formats, key, lines, read, units, we
 use crate::platform::{CallError, Condition, Value};
 use crate::scripted::{Script, el, most};
 use crate::values::uia::NATIVE_WINDOW;
-use verbatim_windows_calls::api::uia::numbers::attribute::FONT_WEIGHT;
+use verbatim_windows_calls::api::uia::numbers::attribute::{CULTURE, FONT_WEIGHT};
 use verbatim_windows_calls::failure::AppFailure;
 
 /// The weight of a run.
@@ -88,6 +88,19 @@ impl Script {
         let text = LINE.get(at(span.from)..at(span.to)).expect("a part");
         let text = Ok(units(text));
         self.text(el(span.name), most(MAX_CHUNK_BYTES + 1), text);
+    }
+
+    /// The text of `span`, plain, in the language of `locale`.
+    fn in_language(&mut self, span: Span, locale: i32) {
+        let asked = ids(formats());
+        let value = |id| match id {
+            FONT_WEIGHT => Value::I4(PLAIN),
+            CULTURE => Value::I4(locale),
+            _ => Value::Absent,
+        };
+        let values = asked.iter().copied().map(value).collect();
+        self.attributes(el(span.name), &asked, Ok(values));
+        self.text_of(span);
     }
 
     /// The attributes of `span`, whose weight is mixed.
@@ -250,6 +263,22 @@ fn mixed_text_is_split_by_ever_smaller_units() {
         script.text_of(characters[1]);
     });
     assert_eq!(read, ["go ", "*link ", "o", "?n"]);
+}
+
+/// Each piece has its own language, a second of the last one's as well, which
+/// joins it, and one after a piece of another.
+#[test]
+fn each_piece_is_in_its_own_language() {
+    let (read, _) = read(None, |script| {
+        script.around("document", &[]);
+        script.mixed(WHOLE);
+        let pieces = script.split(WHOLE, TextUnit::Format, &[3, 5, 7, 10]);
+        for (piece, locale) in pieces.iter().zip([1033, 1036, 1036, 1033]) {
+            script.in_language(*piece, locale);
+        }
+        script.locale(1033, "en-US").locale(1036, "fr-FR");
+    });
+    assert_eq!(read, ["en-US:go ", "fr-FR:link", "en-US: on"]);
 }
 
 /// A control whose own children cannot be read keeps its text, plain, and the

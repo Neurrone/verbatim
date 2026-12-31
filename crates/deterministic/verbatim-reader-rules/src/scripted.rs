@@ -16,6 +16,7 @@
 //! same as another is its own; and the gate refuses once a
 //! test scripts a refused call.
 
+mod document;
 mod edit;
 mod msaa;
 pub(crate) mod rules;
@@ -179,6 +180,10 @@ pub(crate) struct Script {
     clones: BTreeMap<ObjectId, ObjectId>,
     /// The range each changed clone now names.
     aliases: BTreeMap<ObjectId, ObjectId>,
+    /// Each element's text a test scripted whole, by [`Script::document_of`].
+    documents: BTreeMap<ObjectId, document::Document>,
+    /// The ranges of those texts.
+    spans: BTreeMap<ObjectId, document::Span>,
     /// The key of the event's call that made each object.
     by_event: BTreeMap<ObjectId, String>,
     /// What each element's cache was asked to hold, by [`Script::requested`].
@@ -312,6 +317,8 @@ impl Script {
             locals: BTreeMap::new(),
             clones: BTreeMap::new(),
             aliases: BTreeMap::new(),
+            documents: BTreeMap::new(),
+            spans: BTreeMap::new(),
             by_event: BTreeMap::new(),
             requested: BTreeMap::new(),
             held: BTreeMap::new(),
@@ -560,6 +567,13 @@ impl Script {
             .unwrap_or_else(|| name_of(object).as_bytes().to_vec())
     }
 
+    /// The range `call` changed, its first object and a clone, is now `to`.
+    fn becomes(&mut self, call: &Call, to: Option<ObjectId>) {
+        if let (Some(to), Some(clone)) = (to, call.objects().first()) {
+            self.aliases.insert(*clone, to);
+        }
+    }
+
     /// What a read of an element's cache answers by what the cache was
     /// [`Self::requested`] to hold: a property outside it is not there, whatever
     /// the element has of it, and one in it the test says nothing of has no value.
@@ -671,8 +685,16 @@ impl Source for Script {
             }
             Call::Outside(_) => panic!("no replayed code makes an outside call"),
         }
-        let found = key(&self.canonical(call));
+        let named = self.canonical(call);
+        let found = key(&named);
         if let Some(answer) = self.of_cache(call, &found) {
+            return Some(answer);
+        }
+        if !self.answers.contains_key(&found)
+            && let Some((answer, becomes)) = self.of_document(&named)
+        {
+            self.made.push(found);
+            self.becomes(call, becomes);
             return Some(answer);
         }
         let Some(queue) = self
@@ -712,10 +734,7 @@ impl Source for Script {
         for fact in entry.facts.clone() {
             self.facts[fact].read = true;
         }
-        // The change's range is its first object: the clone.
-        if let (Some(to), Some(clone)) = (becomes, call.objects().first()) {
-            self.aliases.insert(*clone, to);
-        }
+        self.becomes(call, becomes);
         answer
     }
 

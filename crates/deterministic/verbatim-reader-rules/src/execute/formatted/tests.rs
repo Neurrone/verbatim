@@ -15,7 +15,7 @@ use verbatim_protocol::peer::{AppFailure, ReaderNodeRef, Time};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit, UiaPropertyId};
 
 use super::super::calls_tests::Reader;
-use super::super::steps_tests::{focus, focuses_document};
+use super::super::steps_tests::{element, focus, focuses_document, read_text, reads};
 use super::attributes::ids;
 use super::formatted;
 use super::list::{Ended, List};
@@ -128,7 +128,7 @@ fn lines(
     (said, reader.worker.platform.take_counts().uia)
 }
 
-/// A chunk in words: `<` where a control starts, `~<` where it had started,
+/// A chunk in words: a run's language and a colon where it has one, `<` where a control starts, `~<` where it had started,
 /// `=` for one that is a leaf, `>` where one ends and each run's text, bold
 /// after `*`, unsaid after `?`, after its failure when it has one.
 fn said(chunk: &ReaderChunk<ReaderFields>) -> Vec<String> {
@@ -153,11 +153,15 @@ fn said(chunk: &ReaderChunk<ReaderFields>) -> Vec<String> {
             let text = chunk.text().get(at..end).expect("whole characters");
             at = end;
             match &run.format {
-                Ok(format) => match format.bold {
-                    Some(true) => format!("*{text}"),
-                    Some(false) => text.to_owned(),
-                    None => format!("?{text}"),
-                },
+                Ok(format) => {
+                    let language = format.language.as_deref();
+                    let language = language.map_or(String::new(), |name| format!("{name}:"));
+                    match format.bold {
+                        Some(true) => format!("{language}*{text}"),
+                        Some(false) => format!("{language}{text}"),
+                        None => format!("{language}?{text}"),
+                    }
+                }
                 Err(why) => format!("{why:?} {text}"),
             }
         }
@@ -191,9 +195,11 @@ fn before_link(script: &mut Script) {
 /// its children, what encloses it and its attributes.
 #[test]
 fn a_line_with_no_controls_takes_three_calls_more() {
-    // The text pattern and its document, five changes of a range of two calls
-    // each, and two reads of text.
-    let plain = 14;
+    let mut plain = reads("go link on");
+    let (reader, node) = &mut plain;
+    reader.worker.platform.take_counts();
+    reader.ask(vec![read_text(element(node), Point::Start)]);
+    let plain = reader.worker.platform.take_counts().uia;
     let (read, calls) = read(None, |script| {
         script.children_in_range(el("line"), Ok(Vec::new()));
         in_document(script);

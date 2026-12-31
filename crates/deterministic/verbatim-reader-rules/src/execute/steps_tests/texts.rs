@@ -1,16 +1,16 @@
 //! What the steps over a text answer.
 
-use super::super::calls_tests::{DESKTOP, Reader, node, read};
-use super::{caret, element, focus, focuses_document, moved, read_first, read_text, units};
-use crate::platform::{Ancestor, Condition, TextLength};
+use super::super::calls_tests::{DESKTOP, Reader, read};
+use super::{caret, element, moved, read_first, read_text, reads};
+use crate::platform::{Ancestor, Condition};
 use crate::platform::{CallError, Value, WindowNow};
-use crate::scripted::{Script, el, most, window_now};
+use crate::scripted::{el, window_now};
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, TextMovement, TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, Earlier, Move, Op, Point, PointOf, ReaderChunk, ReaderChunks, Select,
-    StepOutcome, StepPlace, Subject, Visible,
+    BatchStep, Done, Move, Op, Point, PointOf, ReadRange, ReaderChunk, ReaderChunks, Select,
+    StepOutcome, StepPlace, Subject, Through, Visible,
 };
 use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::walk::StepMove;
@@ -18,7 +18,7 @@ use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 use verbatim_protocol::peer::{CoreRef, Time, UiaNode};
 use verbatim_windows_calls::api::uia::ConditionValue;
-use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeStep};
+use verbatim_windows_calls::api::uia::{TextUnit as UiaTextUnit, TreeStep};
 
 /// The lines of a text read.
 fn texts(chunks: &ReaderChunks) -> Vec<&str> {
@@ -26,150 +26,51 @@ fn texts(chunks: &ReaderChunks) -> Vec<&str> {
     texts.collect()
 }
 
-/// Scripts the calls of a caret key's text read of Notepad's document,
-/// the line at its caret answering `line`.
-fn scripts_the_line_at_the_caret(script: &mut Script, line: &'static str) {
-    focuses_document(script, true, &[]);
-    script.selection(
-        el("document"),
-        Ok::<_, CallError>(Some(vec![el("rdocument_0_0")])),
-    );
-    script.compare(
-        el("rdocument_0_0"),
-        Endpoint::End,
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(0_i64),
-    );
-    script.set_end(
-        el("rdocument_0_0"),
-        Endpoint::End,
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.document(
-        el("document"),
-        Ok::<_, CallError>(Some(el("rdocument_0_20"))),
-    );
-    script.set_end(
-        el("rdocument_0_20"),
-        Endpoint::End,
-        el("rdocument_0_20"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.compare(
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(0_i64),
-    );
-    script.set_end(
-        el("rdocument_0_0"),
-        Endpoint::End,
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.text(
-        el("rdocument_0_0"),
-        TextLength::Whole,
-        Ok::<_, CallError>(units("")),
-    );
-    script.expand(
-        el("rdocument_0_0"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_0_8")),
-    );
-    script.set_end(
-        el("rdocument_0_8"),
-        Endpoint::End,
-        el("rdocument_0_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.set_end(
-        el("rdocument_0_0"),
-        Endpoint::End,
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.text(
-        el("rdocument_0_0"),
-        most(65536),
-        Ok::<_, CallError>(units("")),
-    );
-    script.text(
-        el("rdocument_0_8"),
-        most(65537),
-        Ok::<_, CallError>(units(line)),
-    );
-    script.set_end(
-        el("rdocument_0_8"),
-        Endpoint::Start,
-        el("rdocument_0_8"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rdocument_8_8")),
-    );
-}
+/// The text of Notepad's document: lines at 0, 8 and 16.
+const LINES: &str = "one two\rred fox\rend\r";
 
-/// A caret key's text read: the focus, its caret at the text's start, and
-/// the line at the caret, read from the line's start
-/// (`nvda/source/editableText.py`, `_caretMovementScriptHelper`, which
-/// speaks the line at the caret).
+/// The line at the caret is read from the line's start, the caret's place in
+/// it and both character offsets with it (`nvda/source/editableText.py`,
+/// `_caretMovementScriptHelper`). A terminal's is read without the spaces at
+/// its end, with its length padded, as the terminal reading compares rows by
+/// their padded length.
 #[test]
-fn the_line_at_the_caret_is_read_from_the_lines_start() {
-    let mut reader = Reader::new();
-    scripts_the_line_at_the_caret(reader.script(), "one two\r");
-    let first = StepPlace(0);
-    let line = read_text(
-        Subject::earlier(Earlier::fixture(first, None)),
-        Point::Of(StepPlace(1), PointOf::Caret),
-    );
-    let outcomes = reader.ask(vec![
-        focus(),
-        caret(Subject::earlier(Earlier::fixture(first, None))),
-        line,
-    ]);
+fn the_line_at_the_caret_is_read_whole_or_trimmed() {
+    let (mut reader, node) = reads("red fox\rone two   ");
+    let script = reader.script();
+    let selected = script.span(el("document"), 12, 12);
+    script.selection(el("document"), Ok(Some(vec![selected])));
+    let line = |trim| {
+        let at = Point::Of(StepPlace(0), PointOf::Caret);
+        let Op::ReadText(mut line) = read_text(element(&node), at) else {
+            unreachable!("a text read");
+        };
+        line.trim = trim;
+        line.char_offset = true;
+        Op::ReadText(line)
+    };
+    let outcomes = reader.ask(vec![caret(element(&node)), line(false), line(true)]);
     let [
-        StepOutcome::Done(Done::Read(_)),
-        StepOutcome::Done(Done::Caret(start)),
-        StepOutcome::Done(Done::ReadText(line)),
+        StepOutcome::Done(Done::Caret(at)),
+        StepOutcome::Done(Done::ReadText(whole)),
+        StepOutcome::Done(Done::ReadText(trimmed)),
     ] = outcomes.as_slice()
     else {
         panic!("{outcomes:?}");
     };
-    assert_eq!(start.char_offset, Some(0));
-    assert_eq!(texts(line), ["one two\r"]);
-}
-
-/// A terminal's line is read without the spaces at its end, with its
-/// length padded, as the terminal reading compares rows by their padded length.
-#[test]
-fn a_trimmed_read_takes_the_spaces_from_its_lines_ends() {
-    let mut reader = Reader::new();
-    scripts_the_line_at_the_caret(reader.script(), "one two   ");
-    let first = StepPlace(0);
-    let Op::ReadText(mut line) = read_text(
-        Subject::earlier(Earlier::fixture(first, None)),
-        Point::Of(StepPlace(1), PointOf::Caret),
-    ) else {
-        unreachable!("a text read");
-    };
-    line.trim = true;
-    let outcomes = reader.ask(vec![
-        focus(),
-        caret(Subject::earlier(Earlier::fixture(first, None))),
-        Op::ReadText(line),
-    ]);
-    let [_, _, StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
-        panic!("{outcomes:?}");
-    };
-    assert_eq!(texts(line), ["one two"]);
-    assert_eq!(line.padded, Some(vec![(1, 10)]));
+    assert_eq!(at.char_offset, Some(12));
+    assert_eq!((texts(whole), &whole.padded), (vec!["one two   "], &None));
+    let lengths = Some(vec![(1, 10)]);
+    assert_eq!(
+        (texts(trimmed), &trimmed.padded),
+        (vec!["one two"], &lengths)
+    );
+    for line in [whole, trimmed] {
+        assert_eq!(
+            (line.char_offset, line.chunks.first().offset()),
+            (Some(8), 4)
+        );
+    }
 }
 
 /// A review key reads on from the point Core holds: from four characters
@@ -178,168 +79,12 @@ fn a_trimmed_read_takes_the_spaces_from_its_lines_ends() {
 /// `script_review_nextWord`, and `nvda/source/textInfos/__init__.py`).
 #[test]
 fn a_review_key_reads_on_from_the_point_core_holds() {
-    let mut reader = Reader::new();
-    focuses_document(reader.script(), true, &[NATIVE_WINDOW]);
-    let asked = reader.ask(vec![focus()]);
-    let [StepOutcome::Done(focused)] = asked.as_slice() else {
-        panic!("{asked:?}");
-    };
-    let node = node(focused);
-    let script = reader.script();
-    script.document(
-        el("document"),
-        Ok::<_, CallError>(Some(el("rdocument_0_20"))),
-    );
-    script.set_end(
-        el("rdocument_0_20"),
-        Endpoint::End,
-        el("rdocument_0_20"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.expand(
-        el("rdocument_0_0"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_0_8")),
-    );
-    script.set_end(
-        el("rdocument_0_8"),
-        Endpoint::End,
-        el("rdocument_0_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.set_end(
-        el("rdocument_0_0"),
-        Endpoint::End,
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.text(
-        el("rdocument_0_0"),
-        most(65536),
-        Ok::<_, CallError>(units("")),
-    );
-    script.text(
-        el("rdocument_0_8"),
-        most(65537),
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.set_end(
-        el("rdocument_0_8"),
-        Endpoint::Start,
-        el("rdocument_0_8"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rdocument_8_8")),
-    );
+    let (mut reader, node) = reads(LINES);
     let outcomes = reader.ask(vec![read_text(element(&node), Point::Start)]);
     let [StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
     let start = line.chunks.first().start().clone();
-    let script = reader.script();
-    script.extend(
-        el("rdocument_0_0"),
-        4,
-        Ok::<_, CallError>(el("rdocument_0_4")),
-    );
-    script.text(
-        el("rdocument_0_4"),
-        most(5),
-        Ok::<_, CallError>(units("one ")),
-    );
-    script.set_end(
-        el("rdocument_0_4"),
-        Endpoint::Start,
-        el("rdocument_0_4"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rdocument_4_4")),
-    );
-    script.expand(
-        el("rdocument_4_4"),
-        UiaTextUnit::Word,
-        Ok::<_, CallError>(el("rdocument_4_8")),
-    );
-    script.set_end(
-        el("rdocument_4_8"),
-        Endpoint::End,
-        el("rdocument_4_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_4_4")),
-    );
-    script.move_by(
-        el("rdocument_4_4"),
-        UiaTextUnit::Word,
-        1,
-        Ok::<_, CallError>((el("rdocument_8_8"), 1)),
-    );
-    script.document(
-        el("document"),
-        Ok::<_, CallError>(Some(el("rdocument_0_20"))),
-    );
-    script.set_end(
-        el("rdocument_0_20"),
-        Endpoint::End,
-        el("rdocument_0_20"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.compare(
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        el("rdocument_8_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(-8_i64),
-    );
-    script.set_end(
-        el("rdocument_0_0"),
-        Endpoint::End,
-        el("rdocument_8_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_8")),
-    );
-    script.text(
-        el("rdocument_0_8"),
-        TextLength::Whole,
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.expand(
-        el("rdocument_8_8"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_8_16")),
-    );
-    script.set_end(
-        el("rdocument_8_16"),
-        Endpoint::End,
-        el("rdocument_8_16"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_8_8")),
-    );
-    script.set_end(
-        el("rdocument_8_8"),
-        Endpoint::End,
-        el("rdocument_8_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_8_8")),
-    );
-    script.text(
-        el("rdocument_8_8"),
-        most(65536),
-        Ok::<_, CallError>(units("")),
-    );
-    script.text(
-        el("rdocument_8_16"),
-        most(65537),
-        Ok::<_, CallError>(units("red fox\r")),
-    );
-    script.set_end(
-        el("rdocument_8_16"),
-        Endpoint::Start,
-        el("rdocument_8_16"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rdocument_16_16")),
-    );
     let next_word = Op::Move(BatchStep::boxed(Move {
         subject: element(&node),
         at: Point::Held {
@@ -365,192 +110,52 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     assert_eq!(texts(line), ["red fox\r"]);
 }
 
+/// A move back that a provider answers with a positive count went back, as
+/// NVDA corrects it (`NVDAObjects/UIA/__init__.py`, `UIATextInfo.move`), for
+/// a move alone and for a read after a move.
+#[test]
+fn a_backward_move_answered_with_a_positive_count_went_back() {
+    for answered in [-1, 1] {
+        let (mut reader, node) = reads(LINES);
+        let script = reader.script();
+        let (last, second) = (
+            script.span(el("document"), 16, 16),
+            script.span(el("document"), 8, 8),
+        );
+        script.move_by(last, UiaTextUnit::Line, -1, Ok((second, answered)));
+        let movement = TextMovement {
+            unit: TextUnit::Line,
+            count: -1,
+        };
+        let Op::ReadText(mut line) = read_text(element(&node), Point::End) else {
+            unreachable!("a text read");
+        };
+        line.movement = Some(movement);
+        let back = Op::Move(BatchStep::boxed(Move {
+            subject: element(&node),
+            at: Point::End,
+            movement,
+            char_offset: true,
+        }));
+        let outcomes = reader.ask(vec![back, Op::ReadText(line)]);
+        let [
+            StepOutcome::Done(Done::Move(moved)),
+            StepOutcome::Done(Done::ReadText(line)),
+        ] = outcomes.as_slice()
+        else {
+            panic!("{outcomes:?}");
+        };
+        assert_eq!((moved.moved, moved.char_offset), (-1, Some(8)));
+        assert_eq!((line.moved, texts(line)), (-1, vec!["red fox\r"]));
+    }
+}
+
 /// Say all reads lines ahead to the text's end, its last line marked so,
 /// and moves the caret to a line it read
 /// (`nvda/source/speech/sayAll.py`, `_TextReader`).
 #[test]
 fn say_all_reads_lines_ahead_and_moves_the_caret() {
-    let mut reader = Reader::new();
-    focuses_document(reader.script(), true, &[NATIVE_WINDOW]);
-    let asked = reader.ask(vec![focus()]);
-    let [StepOutcome::Done(focused)] = asked.as_slice() else {
-        panic!("{asked:?}");
-    };
-    let node = node(focused);
-    let script = reader.script();
-    script.document(
-        el("document"),
-        Ok::<_, CallError>(Some(el("rdocument_0_20"))),
-    );
-    script.set_end(
-        el("rdocument_0_20"),
-        Endpoint::End,
-        el("rdocument_0_20"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.expand(
-        el("rdocument_0_0"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_0_8")),
-    );
-    script.set_end(
-        el("rdocument_0_8"),
-        Endpoint::End,
-        el("rdocument_0_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.set_end(
-        el("rdocument_0_0"),
-        Endpoint::End,
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.text(
-        el("rdocument_0_0"),
-        most(65536),
-        Ok::<_, CallError>(units("")),
-    );
-    script.text(
-        el("rdocument_0_8"),
-        most(65537),
-        Ok::<_, CallError>(units("one two\r")),
-    );
-    script.expand(
-        el("rdocument_0_0"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_0_8")),
-    );
-    script.set_end(
-        el("rdocument_0_8"),
-        Endpoint::End,
-        el("rdocument_0_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_0")),
-    );
-    script.move_by(
-        el("rdocument_0_0"),
-        UiaTextUnit::Line,
-        1,
-        Ok::<_, CallError>((el("rdocument_8_8"), 1)),
-    );
-    script.expand(
-        el("rdocument_8_8"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_8_16")),
-    );
-    script.set_end(
-        el("rdocument_8_16"),
-        Endpoint::End,
-        el("rdocument_8_16"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_8_8")),
-    );
-    script.compare(
-        el("rdocument_8_8"),
-        Endpoint::Start,
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(8),
-    );
-    script.set_end(
-        el("rdocument_8_8"),
-        Endpoint::End,
-        el("rdocument_8_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_8_8")),
-    );
-    script.text(
-        el("rdocument_8_8"),
-        most(65536),
-        Ok::<_, CallError>(units("")),
-    );
-    script.text(
-        el("rdocument_8_16"),
-        most(65537),
-        Ok::<_, CallError>(units("red fox\r")),
-    );
-    script.expand(
-        el("rdocument_8_8"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_8_16")),
-    );
-    script.set_end(
-        el("rdocument_8_16"),
-        Endpoint::End,
-        el("rdocument_8_16"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_8_8")),
-    );
-    script.move_by(
-        el("rdocument_8_8"),
-        UiaTextUnit::Line,
-        1,
-        Ok::<_, CallError>((el("rdocument_16_16"), 1)),
-    );
-    script.expand(
-        el("rdocument_16_16"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_16_20")),
-    );
-    script.set_end(
-        el("rdocument_16_20"),
-        Endpoint::End,
-        el("rdocument_16_20"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_16_16")),
-    );
-    script.compare(
-        el("rdocument_16_16"),
-        Endpoint::Start,
-        el("rdocument_8_8"),
-        Endpoint::Start,
-        Ok::<_, CallError>(8),
-    );
-    script.set_end(
-        el("rdocument_16_16"),
-        Endpoint::End,
-        el("rdocument_16_16"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_16_16")),
-    );
-    script.text(
-        el("rdocument_16_16"),
-        most(65536),
-        Ok::<_, CallError>(units("")),
-    );
-    script.text(
-        el("rdocument_16_20"),
-        most(65537),
-        Ok::<_, CallError>(units("end\r")),
-    );
-    script.expand(
-        el("rdocument_16_16"),
-        UiaTextUnit::Line,
-        Ok::<_, CallError>(el("rdocument_16_20")),
-    );
-    script.set_end(
-        el("rdocument_16_20"),
-        Endpoint::End,
-        el("rdocument_16_20"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_16_16")),
-    );
-    script.move_by(
-        el("rdocument_16_16"),
-        UiaTextUnit::Line,
-        1,
-        Ok::<_, CallError>((el("rdocument_16_16"), 0)),
-    );
-    script.set_end(
-        el("rdocument_0_8"),
-        Endpoint::Start,
-        el("rdocument_0_8"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rdocument_8_8")),
-    );
+    let (mut reader, node) = reads(LINES);
     let mut lines = read_text(element(&node), Point::Start);
     if let Op::ReadText(read) = &mut lines {
         read.count = 8;
@@ -568,22 +173,9 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         offset: 0,
     };
     let script = reader.script();
-    script.compare(
-        el("rdocument_16_16"),
-        Endpoint::Start,
-        el("rdocument_16_16"),
-        Endpoint::Start,
-        Ok::<_, CallError>(0_i64),
-    );
-    script.set_end(
-        el("rdocument_16_16"),
-        Endpoint::End,
-        el("rdocument_16_16"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_16_16")),
-    );
+    let third = script.span(el("document"), 16, 16);
     script.now(Time(3_100_000));
-    script.select(el("rdocument_16_16"), Ok::<_, CallError>(()));
+    script.select(third, Ok(()));
     let select = Op::Select(BatchStep::boxed(Select {
         subject: element(&node),
         start: point.clone(),
@@ -684,109 +276,28 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
             subject: element(&screen.node),
         }))
     };
-    let script = reader.script();
-    script.visible(
-        el("screen"),
-        Ok::<_, CallError>(Some(vec![el("rscreen_0_24")])),
-    );
-    script.set_end(
-        el("rscreen_0_24"),
-        Endpoint::End,
-        el("rscreen_0_24"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rscreen_0_24")),
-    );
-    script.document(el("screen"), Ok::<_, CallError>(Some(el("rscreen_0_24"))));
-    script.set_end(
-        el("rscreen_0_24"),
-        Endpoint::End,
-        el("rscreen_0_24"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rscreen_0_0")),
-    );
-    script.set_end(
-        el("rscreen_0_24"),
-        Endpoint::End,
-        el("rscreen_0_24"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rscreen_0_0")),
-    );
-    script.set_end(
-        el("rscreen_0_24"),
-        Endpoint::Start,
-        el("rscreen_0_24"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rscreen_24_24")),
-    );
-    script.compare(
-        el("rscreen_0_0"),
-        Endpoint::Start,
-        el("rscreen_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(0_i64),
-    );
-    script.text(
-        el("rscreen_0_24"),
-        most(1_048_577),
-        Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\n")),
-    );
-    let outcomes = reader.ask(vec![visible()]);
-    let [StepOutcome::Done(Done::Visible(shown))] = outcomes.as_slice() else {
-        panic!("{outcomes:?}");
+    // Two ranges show the first two lines, and then, a line more written, the
+    // second and the third.
+    let mut shows = |text: &str, shown: [(usize, usize); 2]| {
+        let script = reader.script();
+        script.document_of(el("screen"), text);
+        let shown = shown.map(|(from, to)| script.span(el("screen"), from, to));
+        script.visible(el("screen"), Ok(Some(shown.into())));
+        let outcomes = reader.ask(vec![visible()]);
+        let [StepOutcome::Done(Done::Visible(shown))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        (shown.text.clone(), shown.at_text_start)
     };
-    assert_eq!(shown.text, "PS> dir\r\nfruit\r\n");
-    assert!(shown.at_text_start);
-    let script = reader.script();
-    script.visible(
-        el("screen"),
-        Ok::<_, CallError>(Some(vec![el("rscreen_0_36")])),
+    let first = "PS> dir   \r\nfruit     \r\n";
+    assert_eq!(
+        shows(first, [(0, 12), (12, 24)]),
+        ("PS> dir\r\nfruit\r\n".to_owned(), true)
     );
-    script.set_end(
-        el("rscreen_0_36"),
-        Endpoint::End,
-        el("rscreen_0_36"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rscreen_0_36")),
+    assert_eq!(
+        shows(&format!("{first}veg       \r\n"), [(12, 24), (24, 36)]),
+        ("fruit\r\nveg\r\n".to_owned(), false)
     );
-    script.document(el("screen"), Ok::<_, CallError>(Some(el("rscreen_0_36"))));
-    script.set_end(
-        el("rscreen_0_36"),
-        Endpoint::End,
-        el("rscreen_0_36"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rscreen_0_0")),
-    );
-    script.set_end(
-        el("rscreen_0_36"),
-        Endpoint::End,
-        el("rscreen_0_36"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rscreen_0_0")),
-    );
-    script.set_end(
-        el("rscreen_0_36"),
-        Endpoint::Start,
-        el("rscreen_0_36"),
-        Endpoint::End,
-        Ok::<_, CallError>(el("rscreen_36_36")),
-    );
-    script.compare(
-        el("rscreen_0_0"),
-        Endpoint::Start,
-        el("rscreen_0_0"),
-        Endpoint::Start,
-        Ok::<_, CallError>(0_i64),
-    );
-    script.text(
-        el("rscreen_0_36"),
-        most(1_048_577),
-        Ok::<_, CallError>(units("PS> dir   \r\nfruit     \r\nveg       \r\n")),
-    );
-    let outcomes = reader.ask(vec![visible()]);
-    let [StepOutcome::Done(Done::Visible(shown))] = outcomes.as_slice() else {
-        panic!("{outcomes:?}");
-    };
-    assert_eq!(shown.text, "PS> dir\r\nfruit\r\nveg\r\n");
 }
 
 /// A `ReadRange` by UI Automation's calls reads its range's text whole, so
@@ -796,65 +307,54 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
 #[test]
 fn a_ui_automation_range_is_read_whole_and_cut() {
     use verbatim_model::MAX_RANGE_BYTES;
-    let mut reader = Reader::new();
-    let script = reader.script();
-    focuses_document(script, true, &[]);
-    for (end, at) in [
-        (Endpoint::End, "rdocument_0_0"),
-        (Endpoint::Start, "rdocument_20_20"),
-    ] {
-        script.document(
-            el("document"),
-            Ok::<_, CallError>(Some(el("rdocument_0_20"))),
-        );
-        let other = if end == Endpoint::End {
-            Endpoint::Start
-        } else {
-            Endpoint::End
-        };
-        script.set_end(
-            el("rdocument_0_20"),
-            end,
-            el("rdocument_0_20"),
-            other,
-            Ok::<_, CallError>(el(at)),
-        );
-    }
-    script.compare(
-        el("rdocument_0_0"),
-        Endpoint::Start,
-        el("rdocument_20_20"),
-        Endpoint::Start,
-        Ok::<_, CallError>(-20_i64),
-    );
-    script.set_end(
-        el("rdocument_0_0"),
-        Endpoint::End,
-        el("rdocument_20_20"),
-        Endpoint::Start,
-        Ok::<_, CallError>(el("rdocument_0_20")),
-    );
-    let whole = "a".repeat(2 * MAX_RANGE_BYTES);
-    script.text(
-        el("rdocument_0_20"),
-        TextLength::Whole,
-        Ok::<_, CallError>(units(&whole)),
-    );
-    let range = Op::ReadRange(BatchStep::boxed(
-        verbatim_protocol::peer::batch::ReadRange {
-            subject: Subject::earlier(Earlier::fixture(StepPlace(0), None)),
-            start: Point::Start,
-            end: Point::End,
-            through: None,
-            trim: false,
-        },
-    ));
-    let outcomes = reader.ask(vec![focus(), range]);
-    let [_, StepOutcome::Done(Done::ReadRange(read))] = outcomes.as_slice() else {
+    let (mut reader, node) = reads(&"a".repeat(2 * MAX_RANGE_BYTES));
+    let range = Op::ReadRange(BatchStep::boxed(ReadRange {
+        subject: element(&node),
+        start: Point::Start,
+        end: Point::End,
+        through: None,
+        trim: false,
+    }));
+    let outcomes = reader.ask(vec![range]);
+    let [StepOutcome::Done(Done::ReadRange(read))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
     assert_eq!(
         (read.text.len(), read.truncated, read.characters),
         (MAX_RANGE_BYTES, true, 2_097_152)
     );
+}
+
+/// A `ReadRange` through the character at its later end is the same whichever
+/// end is named first: a review cursor's copy marks its start and end in
+/// either order (`nvda/source/globalCommands.py`, `script_review_copy`).
+#[test]
+fn a_range_through_its_later_end_is_the_same_from_either_end() {
+    let (mut reader, node) = reads(LINES);
+    let outcomes = reader.ask(vec![read_text(element(&node), Point::Start)]);
+    let [StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let held = |offset| Point::Held {
+        anchor: line.chunks.first().start().clone(),
+        offset,
+    };
+    let range = |start, end| {
+        Op::ReadRange(BatchStep::boxed(ReadRange {
+            subject: element(&node),
+            start: held(start),
+            end: held(end),
+            through: Some(Through {
+                start: held(start + 1),
+                end: held(end + 1),
+            }),
+            trim: false,
+        }))
+    };
+    let outcomes = reader.ask(vec![range(1, 5), range(5, 1), range(4, 4)]);
+    let read = outcomes.iter().map(|outcome| match outcome {
+        StepOutcome::Done(Done::ReadRange(read)) => read.text.as_str(),
+        _ => panic!("{outcome:?}"),
+    });
+    assert_eq!(read.collect::<Vec<_>>(), ["ne tw", "ne tw", "t"]);
 }

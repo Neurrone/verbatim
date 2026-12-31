@@ -17,7 +17,7 @@ mod texts;
 mod unread_parents;
 mod windows;
 
-use super::calls_tests::{DESKTOP, IN_EDIT, NOTEPAD, facts, place, read};
+use super::calls_tests::{DESKTOP, IN_EDIT, NOTEPAD, Reader, facts, node, place, read};
 use crate::platform::Ancestor;
 use crate::platform::{CallError, Value};
 use crate::scripted::{Script, el};
@@ -26,7 +26,7 @@ use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{
-    BatchStep, Caret, Earlier, Op, Point, ReadSet, StepPlace, Subject, Verdict,
+    BatchStep, Caret, Earlier, Op, Point, ReadSet, StepOutcome, StepPlace, Subject, Verdict,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk::{
@@ -65,6 +65,19 @@ pub(super) fn focuses_document(script: &mut Script, first: bool, cache: &[UiaPro
     script.focused(cache, Ok::<_, CallError>(el("document")));
     script.caches("document", NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, first);
+}
+
+/// A reader of Notepad's document, whose text is `text`, with the focus read.
+pub(super) fn reads(text: &str) -> (Reader, ReaderNodeRef) {
+    let mut reader = Reader::new();
+    focuses_document(reader.script(), true, &[]);
+    let asked = reader.ask(vec![focus()]);
+    let [StepOutcome::Done(focused)] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    let node = node(focused);
+    reader.script().document_of(el("document"), text);
+    (reader, node)
 }
 
 /// The place, as text, of a node of Notepad's in `window`.
@@ -214,7 +227,7 @@ fn identified(script: &mut Script, names: &[&'static str]) {
     }
 }
 
-fn read_text(subject: Subject<TextNodeRef>, at: Point) -> Op {
+pub(super) fn read_text(subject: Subject<TextNodeRef>, at: Point) -> Op {
     use verbatim_model::TextUnit;
     use verbatim_protocol::peer::batch::ReadText;
     Op::ReadText(BatchStep::boxed(ReadText {

@@ -55,11 +55,6 @@ fn reads_of_their_steps_parse() {
 }
 
 #[test]
-fn a_program_that_stopped_early_answers_fewer_steps() {
-    assert_eq!(parse(0, (0, 1), vec![visible()], true), Ok(1));
-}
-
-#[test]
 fn more_reads_than_steps_do_not_parse() {
     assert_eq!(
         parse(0, (0, 0), vec![visible(), compare()], false),
@@ -73,6 +68,7 @@ fn fewer_reads_than_steps_parse_only_when_the_program_stopped() {
         parse(0, (0, 1), vec![visible()], false),
         Err(Misread::Short { reads: 1, steps: 2 })
     );
+    assert_eq!(parse(0, (0, 1), vec![visible()], true), Ok(1));
 }
 
 #[test]

@@ -594,6 +594,15 @@ impl Script {
         self
     }
 
+    /// The name of `locale`, as `LCIDToLocaleName` gives it.
+    #[track_caller]
+    pub(crate) fn locale(&mut self, locale: u32, name: &str) -> &mut Self {
+        let fact = self.fact(format!("locale({locale}): {name}"));
+        let call = Call::Uia(UiaCall::LocaleName { locale });
+        self.put(fact, &call, &Some(Utf16::from(name)));
+        self
+    }
+
     /// `range` selected.
     #[track_caller]
     pub(crate) fn select(&mut self, range: ObjectId, answer: Answer<()>) -> &mut Self {
