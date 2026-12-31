@@ -87,6 +87,7 @@ fn value() {
     reader.release_all(&mut [&mut kept]);
     drop(app);
     the_senders_runtime_id_is_read_with_no_call();
+    a_menu_served_in_this_process_is_followed();
 }
 
 /// What the callback below read of its event's sender.
@@ -194,9 +195,7 @@ const SYSTEM_MENU: i32 = -1;
 /// "System" item, which its focus event names, is not that element, so its
 /// follow is answered as gone, as NVDA registers nothing on it either
 /// (`UIAHandler/__init__.py` 701 to 712).
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn system_menu() {
+fn a_menu_served_in_this_process_is_followed() {
     let app = MockApp::start_events();
     let _own = app.in_front();
     let mut reader = Reader::new();

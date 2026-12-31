@@ -205,9 +205,9 @@ fn a_held_read_ends_at_the_transaction_timeout() {
     let window = app.window();
     let (ready, element_made) = mpsc::channel();
     let (go, held) = mpsc::channel::<()>();
+    shorten_the_transaction_timeout();
     let reading = std::thread::spawn(move || {
         on_platform(move |platform| {
-            shorten_the_transaction_timeout();
             // Made before the hold, so that the held call is a transaction,
             // not a connection.
             let element = platform
