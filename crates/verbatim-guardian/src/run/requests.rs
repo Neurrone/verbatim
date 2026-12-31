@@ -244,11 +244,12 @@ impl Guardian<'_> {
     /// The connected launch's process, kept only if it was created before
     /// its connection.
     fn launch_process(&self, connected_at: u64) -> Result<ProcessHandle, String> {
+        let recorder = self.options.recording.log();
         let pid = self
             .pipe
-            .client_pid()
+            .client_pid(recorder)
             .map_err(|error| format!("its pid is unread: {error}"))?;
-        let launch = ProcessHandle::open_recorded(pid, Access::Watch, self.options.recording.log())
+        let launch = ProcessHandle::open_recorded(pid, Access::Watch, recorder)
             .map_err(|error| format!("it cannot be opened: {error}"))?;
         match launch.created() {
             Ok(created) if created < connected_at => Ok(launch),

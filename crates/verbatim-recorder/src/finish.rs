@@ -20,12 +20,12 @@ use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_recording::account::{
     ACCOUNT, Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed,
 };
-use verbatim_recording::copying::{LOGS, Rest, stop_saved};
+use verbatim_recording::copying::{LOGS, Rest, rest_file};
 use verbatim_recording::extra::Extra;
 use verbatim_recording::finalize::{Told, last_lines};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Exit;
-use verbatim_recording::load::{FramesLog, LogReader, Piece, frames_logs, process_of};
+use verbatim_recording::load::{FramesLog, LoadError, LogReader, Piece, frames_logs, process_of};
 use verbatim_recording_db::{FolderState, SealFolderError, SealedFolder, Sealing, Unsealed};
 use verbatim_win32::process::Live;
 use verbatim_win32::token::Token;
@@ -169,7 +169,7 @@ impl Following {
     /// judge.
     pub fn look(&mut self, ended: impl Fn() -> bool) {
         let folder = self.unsealed.path().join(LOGS);
-        for id in frames_logs(&folder).unwrap_or_default() {
+        for id in logs_in(&folder).unwrap_or_default() {
             let fresh = || (LogReader::new(id), Told::default());
             let (log, told) = self.logs.entry(id).or_insert_with(fresh);
             while self.sealing.is_ok()
@@ -200,6 +200,18 @@ impl Following {
     }
 }
 
+/// The logs whose frames files the folder `logs` holds ([`frames_logs`]).
+fn logs_in(logs: &Path) -> Result<Vec<LogId>, LoadError> {
+    let entries = std::fs::read_dir(logs).and_then(|entries| {
+        let paths = entries.map(|entry| Ok(entry?.path()));
+        paths.collect::<std::io::Result<Vec<_>>>()
+    });
+    frames_logs(entries.map_err(|error| LoadError::Io {
+        path: logs.to_owned(),
+        error,
+    })?)
+}
+
 /// Finalizes every log of `folder` but those whose process still runs, which are
 /// treated as `running` says. Refusing, a process that may run refuses the whole
 /// folder, finalizing nothing: the user who finalizes may be allowed less than
@@ -218,7 +230,7 @@ fn finalize_logs(
     running: Running,
 ) -> Result<Finalized, String> {
     let folder = unsealed.path().join(LOGS);
-    let listed = frames_logs(&folder)
+    let listed = logs_in(&folder)
         .map_err(|error| format!("the folder's logs could not be listed: {error}"))?;
     let mut outcomes: BTreeMap<LogId, Outcome> = BTreeMap::new();
     let mut states: Vec<(LogId, (NonZeroU32, u64), ProcessState)> = Vec::new();
@@ -531,7 +543,11 @@ pub fn finalize_command(folder: &Path) -> Result<(), String> {
     if done.exists() {
         return finished();
     }
-    let running = match stop_saved(&folder.join(LOGS), LogId::Guardian) {
+    // The guardian saves its rest last at a stop.
+    let stopped = folder
+        .join(LOGS)
+        .join(rest_file(LogId::Guardian, Rest::Stopped));
+    let running = match stopped.try_exists() {
         Ok(true) => Running::Stopped,
         Ok(false) => Running::Refuse,
         Err(error) => return Err(format!("{}: {error}", folder.display())),

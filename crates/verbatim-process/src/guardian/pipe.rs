@@ -17,6 +17,9 @@ use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::time::Duration;
 
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::passed::InstancePipeApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING,
     ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT,
@@ -447,17 +450,13 @@ impl InstancePipe {
         unsafe { DisconnectNamedPipe(raw(&self.file)) }.map_err(win32_error)
     }
 
-    /// The connected launch's process id.
+    /// The connected launch's process id: a line of `recorder`.
     ///
     /// # Errors
     ///
     /// The read's error.
-    pub fn client_pid(&self) -> io::Result<u32> {
-        let mut pid = 0u32;
-        // SAFETY: a handle `CreateNamedPipe` made; `pid` is a local.
-        unsafe { GetNamedPipeClientProcessId(raw(&self.file), &raw mut pid) }
-            .map_err(win32_error)?;
-        Ok(pid)
+    pub fn client_pid(&self, recorder: &'static Recorder) -> io::Result<u32> {
+        Recorded::new(RawPipe(self), recorder).client_pid()
     }
 
     /// The event every operation on it sets as it ends, for the
@@ -465,6 +464,25 @@ impl InstancePipe {
     #[must_use]
     pub fn signal(&self) -> &Signal {
         &self.signal
+    }
+}
+
+/// The live calls on the guardian's end that something outside answers.
+struct RawPipe<'a>(&'a InstancePipe);
+
+impl Misses for RawPipe<'_> {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for RawPipe<'_> {}
+
+impl InstancePipeApi for RawPipe<'_> {
+    fn client_pid(&mut self) -> io::Result<u32> {
+        let mut pid = 0u32;
+        // SAFETY: a handle `CreateNamedPipe` made; `pid` is a local.
+        unsafe { GetNamedPipeClientProcessId(raw(&self.0.file), &raw mut pid) }
+            .map_err(win32_error)?;
+        Ok(pid)
     }
 }
 
@@ -735,6 +753,38 @@ mod tests {
         assert_eq!(client.server_pid().expect("the pid"), std::process::id());
         // One instance: a second client finds it busy.
         assert!(matches!(open(&name), Opened::Busy));
+    }
+
+    /// The process id of the launch that is connected, by which the guardian decides
+    /// whether to take it, is a line, and so is that there is none to read.
+    #[test]
+    fn a_launchs_pid_is_a_line() {
+        let log = verbatim_recording::ids::LogId::Guardian;
+        let memory = verbatim_recording::memory::Memory::start(log).expect("a log");
+        let name = name("client");
+        let Created::Instance(instance) = create(&name) else {
+            panic!("the create holds the instance");
+        };
+        assert!(instance.client_pid(memory.recorder).is_err());
+        let Opened::Connected(_client) = open(&name) else {
+            panic!("the client connects");
+        };
+        let pid = instance.client_pid(memory.recorder).expect("the pid");
+        assert_eq!(pid, std::process::id());
+
+        let lines = memory.written().expect("its lines");
+        let of = |kind: &str| -> Vec<&str> {
+            let lines = lines.iter().filter(|(of, _)| *of == kind);
+            lines.map(|(_, line)| line.as_str()).collect()
+        };
+        let calls = of("typed");
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        let named = |line: &&str| line.contains("outside instance_pipe client_pid");
+        assert!(calls.iter().all(named), "{calls:?}");
+        let answers = of("returned");
+        assert!(answers[0].contains("\"Err\""), "{answers:?}");
+        let answer = format!("\"Ok\":{pid}");
+        assert!(answers[1].contains(&answer), "{answers:?}");
     }
 
     /// An answer the launch has not read yet is read while the connection

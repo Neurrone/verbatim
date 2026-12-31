@@ -24,7 +24,9 @@ use std::path::Path;
 
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
-use verbatim_recording::load::{Folder, Log, Section, load_dump_folder, start_points, startless};
+use verbatim_recording::load::{
+    Folder, LoadError, Log, Section, load_dump_folder, start_points, startless,
+};
 
 use crate::parts::{Part, split};
 
@@ -181,7 +183,11 @@ fn taken_from(core: &Log) -> BTreeSet<LogId> {
 /// not load, or it wrapped with no root part a replay may start at; or its
 /// logs are not one Core's with its readers'.
 pub fn load(folder: &Path) -> Result<Dump, String> {
-    let sections = load_dump_folder(folder).map_err(|error| error.to_string())?;
+    let read = |name: &str| {
+        let path = folder.join(name);
+        std::fs::read(&path).map_err(|error| LoadError::Io { path, error })
+    };
+    let sections = load_dump_folder(read).map_err(|error| error.to_string())?;
     let (mut core_from, mut wrapped, mut not_run, mut logs) =
         (None, Vec::new(), Vec::new(), Vec::new());
     let listed: BTreeSet<LogId> = sections.iter().map(|(id, _)| *id).collect();

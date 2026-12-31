@@ -302,11 +302,15 @@ fn a_logs_folder_holds_frames_and_rests_alone() {
     for name in ["core-1-1.frames", "core-1-1.rest", "core-2-2.rest.part"] {
         std::fs::write(logs.path().join(name), b"").unwrap();
     }
-    assert_eq!(frames_logs(logs.path()).unwrap(), [core_id(1)]);
+    let listed = || {
+        let entries = std::fs::read_dir(logs.path()).unwrap();
+        frames_logs(entries.map(|entry| entry.unwrap().path()).collect())
+    };
+    assert_eq!(listed().unwrap(), [core_id(1)]);
     for stray in ["core-1-1.jsonl", "notes.frames", "core-1-1"] {
         let path = logs.path().join(stray);
         std::fs::write(&path, b"").unwrap();
-        assert!(matches!(frames_logs(logs.path()), Err(LoadError::Stray(named)) if named == path));
+        assert!(matches!(listed(), Err(LoadError::Stray(named)) if named == path));
         std::fs::remove_file(path).unwrap();
     }
 }

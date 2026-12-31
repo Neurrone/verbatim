@@ -7,11 +7,11 @@
 //! line.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, BufReader, Seek, SeekFrom};
 use std::mem;
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::dump::{Gaps, Held, Reading, start_lines};
@@ -372,20 +372,15 @@ pub fn load_recorded(logs: &Path, id: LogId) -> Result<(FramesLog, Option<Rest>)
     whole(id, |take| LogReader::new(id).finish(logs, take))
 }
 
-/// The logs whose frames files the folder `logs` holds, in the order of
-/// their ids.
+/// The logs whose frames files are among `paths`, what the folder of a recording's logs
+/// holds, in the order of their ids.
 ///
 /// # Errors
 ///
-/// It cannot be listed, a file cannot be read, or it holds another file.
-pub fn frames_logs(logs: &Path) -> Result<Vec<LogId>, LoadError> {
-    let io = |error| LoadError::Io {
-        path: logs.to_owned(),
-        error,
-    };
+/// One is another file.
+pub fn frames_logs(paths: Vec<PathBuf>) -> Result<Vec<LogId>, LoadError> {
     let mut found = Vec::new();
-    for entry in fs::read_dir(logs).map_err(io)? {
-        let path = entry.map_err(io)?.path();
+    for path in paths {
         let name = path.file_name().and_then(|name| name.to_str());
         let (id, kind) = name
             .and_then(|name| name.split_once('.'))

@@ -4,8 +4,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use verbatim_recording::account::ACCOUNT;
-use verbatim_recording::copying::{LOGS, stop_saved};
+use verbatim_recording::account::{ACCOUNT, Account, Logs, Seal};
+use verbatim_recording::copying::{LOGS, Rest, rest_file};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::api::passed::RecordingFolderApi;
@@ -17,7 +17,7 @@ use super::args::FolderRefused;
 #[must_use]
 pub fn folders(
     recorder: &'static Recorder,
-) -> impl RecordingFolderApi<Refused = FolderRefused, Log = OfLog> {
+) -> impl RecordingFolderApi<Refused = FolderRefused, Log = OfLog, Account = AccountRead> {
     Recorded::new(Disk, recorder)
 }
 
@@ -28,6 +28,40 @@ pub struct OfLog(pub LogId);
 impl Told for OfLog {
     fn told(&self) -> serde_json::Value {
         self.0.to_string().into()
+    }
+}
+
+/// The account that the recording process left in a folder.
+#[derive(Debug)]
+pub struct AccountRead {
+    /// The bytes it was read from.
+    bytes: usize,
+    /// What it says.
+    pub account: Account,
+}
+
+/// Its size, and what a stop is answered by: why the folder is not sealed, and each log
+/// and part of the video at fault. The rest stays in its file.
+impl Told for AccountRead {
+    fn told(&self) -> serde_json::Value {
+        let logs = match &self.account.logs {
+            Logs::Failed(why) => serde_json::json!({ "failed": why }),
+            Logs::SealedBefore(_) => "sealed_before".into(),
+            Logs::Finished { logs, seal } => {
+                let unsealed = match seal {
+                    Seal::Sealed(_) => None,
+                    Seal::Failed(why) => Some(why),
+                };
+                let faults = logs.iter().filter_map(|log| {
+                    let why = log.fault()?;
+                    Some(serde_json::json!({ "log": log.log, "whole": log.whole(), "why": why }))
+                });
+                let faults: Vec<_> = faults.collect();
+                serde_json::json!({ "finished": { "unsealed": unsealed, "faults": faults } })
+            }
+        };
+        let video = self.account.video_faults();
+        serde_json::json!({ "bytes": self.bytes, "logs": logs, "video": video })
     }
 }
 
@@ -49,6 +83,7 @@ impl Live for Disk {}
 impl RecordingFolderApi for Disk {
     type Refused = FolderRefused;
     type Log = OfLog;
+    type Account = AccountRead;
 
     fn check(&mut self, folder: PathBuf) -> Result<(), FolderRefused> {
         match std::fs::read_dir(&folder) {
@@ -75,17 +110,69 @@ impl RecordingFolderApi for Disk {
     }
 
     fn stop_saved(&mut self, logs: PathBuf, log: OfLog) -> io::Result<bool> {
-        stop_saved(&logs, log.0)
+        logs.join(rest_file(log.0, Rest::Stopped)).try_exists()
     }
 
-    fn account(&mut self, folder: PathBuf) -> io::Result<String> {
-        std::fs::read_to_string(folder.join(ACCOUNT))
+    fn account(&mut self, folder: PathBuf) -> io::Result<AccountRead> {
+        let read = std::fs::read(folder.join(ACCOUNT))?;
+        Ok(AccountRead {
+            bytes: read.len(),
+            account: serde_json::from_slice(&read)?,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use verbatim_recording::account::{By, Join, LogOutcome, Outcome, Sealed};
+    use verbatim_recording::video::VideoEnd;
+
     use super::*;
+
+    /// An account's line holds its size and what a stop is answered by, each part once,
+    /// and nothing of the logs that are whole; a file that is no account is an error.
+    #[test]
+    fn an_accounts_line_holds_its_size_and_what_is_decided_by() {
+        let folder = verbatim_test_temp::TempFolder::new("account-line");
+        let finalized = |log: &str, short: Option<&str>| LogOutcome {
+            log: log.to_owned(),
+            outcome: Outcome::Finalized {
+                short: short.map(str::to_owned),
+                before: None,
+                startless: false,
+                exit: "Code(0)".to_owned(),
+            },
+        };
+        let account = Account {
+            by: By::Recorder {
+                level: "video".to_owned(),
+                capture: Some(VideoEnd::Closed),
+            },
+            logs: Logs::Finished {
+                logs: vec![
+                    finalized("guardian", None),
+                    finalized("core-1-1", Some("cut")),
+                ],
+                seal: Seal::Sealed(Sealed::Clean("x".to_owned())),
+            },
+            video: Join::NoVideo("no ffmpeg".to_owned()),
+        };
+        let text = serde_json::to_vec(&account).unwrap();
+        std::fs::write(folder.join(ACCOUNT), &text).unwrap();
+        let read = Disk.account(folder.path().to_owned()).unwrap();
+        assert_eq!(read.account, account);
+        let line = serde_json::json!({
+            "bytes": text.len(),
+            "logs": { "finished": {
+                "unsealed": null,
+                "faults": [{ "log": "core-1-1", "whole": false, "why": "cut" }],
+            } },
+            "video": [{ "entry": "video.mp4", "why": "no ffmpeg" }],
+        });
+        assert_eq!(read.told(), line);
+        std::fs::write(folder.join(ACCOUNT), b"{").unwrap();
+        assert!(Disk.account(folder.path().to_owned()).is_err());
+    }
 
     #[test]
     fn a_folder_is_checked_without_being_made() {

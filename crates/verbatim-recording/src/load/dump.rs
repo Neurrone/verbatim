@@ -8,9 +8,7 @@
 //! that its sender's holds no line of ([`load_dump_folder`]).
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::num::NonZeroU64;
-use std::path::Path;
 
 use super::check::{check, foreign};
 use super::start::Starts;
@@ -46,17 +44,15 @@ pub enum Section {
     NotBegun,
 }
 
-/// Loads the dump in `folder`: what came of each section, in the order
-/// copied. A section that does not load loses no other.
+/// Loads a dump, each file of whose folder `read` gives by its name: what came of each
+/// section, in the order copied. A section that does not load loses no other.
 ///
 /// # Errors
 ///
 /// The dump's record cannot be read, or is no dump's.
-pub fn load_dump_folder(folder: &Path) -> Result<Vec<(LogId, Section)>, LoadError> {
-    let read = |name: &str| {
-        let path = folder.join(name);
-        fs::read(&path).map_err(|error| LoadError::Io { path, error })
-    };
+pub fn load_dump_folder(
+    read: impl Fn(&str) -> Result<Vec<u8>, LoadError>,
+) -> Result<Vec<(LogId, Section)>, LoadError> {
     let record = DumpRecord::parse(&read(DUMP_FILE)?).map_err(|why| LoadError::Header { why })?;
     let sections = record.sections.into_iter().map(|section| {
         let SectionRecord { log, copy, .. } = section;

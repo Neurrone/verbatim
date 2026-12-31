@@ -514,12 +514,26 @@ api! {
 }
 
 api! {
+    /// The guardian's end of the instance pipe, which a launch connects to.
+    pub trait InstancePipeApi, passed instance_pipe {
+        /// The process id of the launch that is connected.
+        ///
+        /// # Errors
+        ///
+        /// Windows could not say.
+        fn client_pid() -> Result<u32, io::Error>;
+    }
+}
+
+api! {
     /// A recording's folder, as the guardian makes it and reads what others left there.
     pub trait RecordingFolderApi, passed recording_folder, live {
         /// Why a folder cannot take a recording.
         Refused,
         /// The log a stop is looked for of.
         Log,
+        /// The account that the recording process left.
+        Account,
     } {
         /// Whether a recording can be made in a folder: one that is empty, or is missing
         /// from a folder that is there. It makes nothing.
@@ -545,7 +559,7 @@ api! {
         ///
         /// # Errors
         ///
-        /// The disk's.
-        fn account(folder: PathBuf) -> Result<String, io::Error>;
+        /// The disk's, or it is no account.
+        fn account(folder: PathBuf) -> Result<Self::Account, io::Error>;
     }
 }

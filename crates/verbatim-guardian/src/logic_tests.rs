@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::io;
 use std::num::NonZeroU64;
 use std::time::Duration;
 
@@ -40,14 +41,46 @@ fn a_core_has_its_whole_limit_from_when_it_exists() {
         let now = Cell::new(at(100));
         let start = || {
             now.set(now.get() + held);
-            Ok(())
+            Ok(((), 7))
         };
-        let ((), due) = start_within(STARTUP_LIMIT, start, || Ok(now.get())).unwrap();
+        let clock = || Ok(now.get());
+        let end = |(): &()| panic!("it is judged");
+        let ((), _, due) = start_within(STARTUP_LIMIT, start, clock, end).unwrap();
         let exists = now.get();
         assert!(exists < due, "a restart, held for {held:?}");
         assert!(exists + at(1) < due, "woken since, held for {held:?}");
         assert_eq!(due.checked_sub(exists), Some(STARTUP_LIMIT));
     }
+}
+
+/// A process that exists and has no id, or whose limit cannot be told, is ended, and
+/// why it could not be is told with the rest; one that was never made is not.
+#[test]
+fn a_process_that_cannot_be_judged_is_ended() {
+    let refused = |why: &str| Err(io::Error::other(why.to_owned()));
+    let tried = |made: io::Result<(u8, u32)>, clock, end: io::Result<()>| {
+        let ended = Cell::new(None);
+        let end = |process: &u8| {
+            ended.set(Some(*process));
+            end
+        };
+        let why = start_within(STARTUP_LIMIT, || made, || clock, end).unwrap_err();
+        (ended.get(), why.to_string())
+    };
+    let clock = || refused("no clock");
+    assert_eq!(
+        tried(Ok((3, 7)), clock(), Ok(())),
+        (Some(3), "no clock".to_owned())
+    );
+    let (ended, why) = tried(Ok((3, 7)), clock(), Err(io::Error::other("held")));
+    assert_eq!(ended, Some(3));
+    assert!(why.contains("no clock") && why.contains("held"), "{why}");
+    assert_eq!(tried(Ok((3, 0)), Ok(at(1)), Ok(())).0, Some(3));
+    let unmade = Err(io::Error::other("no process"));
+    assert_eq!(
+        tried(unmade, Ok(at(1)), Ok(())),
+        (None, "no process".to_owned())
+    );
 }
 
 /// A turn a read saw again is told with its stamp and the reads that have seen

@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::io;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -37,18 +37,32 @@ pub const MOST_WATCHED: usize = 56;
 /// Starts a process with `start`, and gives with it when it is due to be up:
 /// `limit` after `start` returned, by `clock`. Windows can hold a process's
 /// creation for longer than the limit, as for the scan of a new program file,
-/// and none of that is the process's own time.
+/// and none of that is the process's own time. One that exists and that nothing could
+/// name or judge is ended by `end`, so that its end has its line.
 ///
 /// # Errors
 ///
-/// Those of `start` and of `clock`.
-pub fn start_within<T>(
+/// Those of `start` and of `clock`, or an id of 0, and with them why `end` could not
+/// end it.
+pub fn start_within<P>(
     limit: Duration,
-    start: impl FnOnce() -> io::Result<T>,
+    start: impl FnOnce() -> io::Result<(P, u32)>,
     clock: impl FnOnce() -> io::Result<Duration>,
-) -> io::Result<(T, Duration)> {
-    let started = start()?;
-    Ok((started, clock()?.saturating_add(limit)))
+    end: impl FnOnce(&P) -> io::Result<()>,
+) -> io::Result<(P, NonZeroU32, Duration)> {
+    let (process, pid) = start()?;
+    let judged = NonZeroU32::new(pid)
+        .ok_or_else(|| io::Error::other("its process id reads as 0"))
+        .and_then(|pid| Ok((pid, clock()?.saturating_add(limit))));
+    match judged {
+        Ok((pid, due)) => Ok((process, pid, due)),
+        Err(why) => match end(&process) {
+            Ok(()) => Err(why),
+            Err(error) => Err(io::Error::other(format!(
+                "{why}; and it could not be ended: {error}"
+            ))),
+        },
+    }
 }
 
 /// What the guardian does at a generation's end if no launch is taking

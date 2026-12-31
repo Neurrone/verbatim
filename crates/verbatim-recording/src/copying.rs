@@ -63,7 +63,9 @@ pub enum Rest {
 /// The extensions of both rests' files.
 pub(crate) const RESTS: [&str; 2] = ["rest", "stop"];
 
-/// The file of `log`'s `rest`.
+/// The file of `log`'s `rest`. At a stop Core saves its own first, so with that file the
+/// stop has begun, and the guardian last, so with that one the recording can be sealed
+/// though its processes run on.
 #[must_use]
 pub fn rest_file(log: LogId, rest: Rest) -> String {
     let [ended, stopped] = RESTS;
@@ -72,17 +74,6 @@ pub fn rest_file(log: LogId, rest: Rest) -> String {
         Rest::Stopped => stopped,
     };
     format!("{log}.{extension}")
-}
-
-/// Whether the rest of `log` that a stop saves is in `logs`. Core saves its own
-/// first, so with it the stop has begun, and the guardian last, so with it the
-/// recording can be sealed though its processes run on.
-///
-/// # Errors
-///
-/// Whether it is cannot be read.
-pub fn stop_saved(logs: &Path, log: LogId) -> io::Result<bool> {
-    logs.join(rest_file(log, Rest::Stopped)).try_exists()
 }
 
 /// Whether a stop has begun to save the rest of `log` in `logs`. Where it has not,
@@ -94,8 +85,8 @@ pub fn stop_saved(logs: &Path, log: LogId) -> io::Result<bool> {
 /// Whether it has cannot be read.
 pub(crate) fn stop_begun(logs: &Path, log: LogId) -> io::Result<bool> {
     // The part first, since it is renamed to the whole.
-    let part = part_of(&logs.join(rest_file(log, Rest::Stopped)));
-    Ok(part.try_exists()? || stop_saved(logs, log)?)
+    let saved = logs.join(rest_file(log, Rest::Stopped));
+    Ok(part_of(&saved).try_exists()? || saved.try_exists()?)
 }
 
 /// What the rest `path` is written as until it is whole.

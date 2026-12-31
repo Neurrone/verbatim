@@ -517,9 +517,8 @@ impl Guardian<'_> {
             arguments.push(recording.arguments());
             arguments.push(dumps_argument(&self.options.dumps));
             let start = || job.start(&self.options.core, &arguments, &link.inherited(&end));
-            let ((process, pid), deadline) = start_within(STARTUP_LIMIT, start, unbiased_now)?;
-            let pid = NonZeroU32::new(pid)
-                .ok_or_else(|| io::Error::other("Core's process id reads as 0"))?;
+            let end = |_: &ProcessHandle| job.terminate(ENDED_BY_GUARDIAN);
+            let (process, pid, deadline) = start_within(STARTUP_LIMIT, start, unbiased_now, end)?;
             let core = CoreRun {
                 process,
                 pid,

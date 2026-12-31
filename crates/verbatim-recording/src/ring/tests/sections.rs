@@ -85,7 +85,8 @@ impl Dump {
     fn outcomes(&self) -> Vec<(LogId, Section)> {
         let text = serde_json::to_vec(&self.record).unwrap();
         std::fs::write(self.folder.path().join(DUMP_FILE), text).unwrap();
-        load_dump_folder(self.folder.path()).unwrap()
+        let read = |name: &str| Ok(std::fs::read(self.folder.path().join(name)).unwrap());
+        load_dump_folder(read).unwrap()
     }
 }
 

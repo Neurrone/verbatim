@@ -199,8 +199,8 @@ fn start_recorder(
 ) -> Option<RecorderProcess> {
     let started = RecorderLink::new().and_then(|link| {
         let start = || link.start(exe, folder, level, log);
-        let ((process, pid), due) = start_within(ready_limit(level), start, unbiased_now)?;
-        let pid = NonZeroU32::new(pid).ok_or_else(|| io::Error::other("its id reads as 0"))?;
+        let end = |process: &ProcessHandle| process.terminate(ENDED_BY_GUARDIAN);
+        let (process, pid, due) = start_within(ready_limit(level), start, unbiased_now, end)?;
         Ok(RecorderProcess {
             process,
             pid,
@@ -372,7 +372,7 @@ fn unsealed(folder: &Path, why: &str) -> Stopped {
 /// The account in `folder`, read by a call of `log`.
 fn account(folder: &Path, log: &'static Recorder) -> io::Result<Account> {
     let read = folders(log).account(folder.to_owned())?;
-    serde_json::from_str(&read).map_err(io::Error::from)
+    Ok(read.account)
 }
 
 /// The log `outcome` is of, where it is at fault.
