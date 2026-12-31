@@ -12,7 +12,8 @@ use std::time::Instant;
 use verbatim_core_shell_logic::speech::is_shells;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
-    End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, StopWhy, Take, Unwritten, WrittenBy,
+    End, Exit, Kind, Line, Origin, Over, Part as Saved, Returned, Sent, StopWhy, Take, Typed,
+    Unwritten, WrittenBy,
 };
 use verbatim_recording::load::{Ending, Folder, Log, Numbered, load_sealed_log, start_points};
 use verbatim_scenario_replay::parts::{Part, split};
@@ -143,10 +144,24 @@ type Is = fn(&Of) -> bool;
 ///   waiting still, as the log of a thread that ended first holds it. A reader whose
 ///   Core died may read its last ask and then the pipe's end, and answer nothing.
 /// - A failed write: the reader ends by the pipe's end, which comes next, alike.
+/// - A call that the replay passes over: no replayed code makes it or reads its answer.
 /// - A panic as a process crashes: the recording ends there with it or without it.
-const MAY_GO: [(&str, Is); 12] = [
+const MAY_GO: [(&str, Is); 13] = [
     ("a reference's copy or release", |of| {
-        matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))
+        matches!(
+            of.kind(),
+            Kind::Copy(_) | Kind::Release(_) | Kind::Released(_)
+        )
+    }),
+    ("a call that the replay passes over, or its answer", |of| {
+        let passed = |kind: &Kind| matches!(kind, Kind::Typed(Typed(call)) if call.is_outside());
+        match of.kind() {
+            Kind::Returned(Returned { call, .. }) => {
+                let made = of.log.lines.iter().find(|line| line.n == *call);
+                made.is_some_and(|line| passed(&line.line.kind))
+            }
+            kind => passed(kind),
+        }
     }),
     (
         "audio's and the guardian's own, a host's process and a sound not played",

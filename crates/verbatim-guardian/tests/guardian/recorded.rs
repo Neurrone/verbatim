@@ -651,7 +651,10 @@ fn quit_of(core: &Log) -> Vec<String> {
         Kind::Typed(Typed(Call::Process(ProcessCall::ExitCode { .. }))) => {
             Some("exit code".to_owned())
         }
-        Kind::Returned(_) | Kind::Release(_) | Kind::Typed(Typed(Call::Process(_))) => None,
+        Kind::Returned(_)
+        | Kind::Release(_)
+        | Kind::Released(_)
+        | Kind::Typed(Typed(Call::Process(_))) => None,
         other => Some(format!("{other:?}")),
     });
     its.collect()
