@@ -67,10 +67,12 @@ pub(crate) struct PassRecord {
     pub(crate) room: bool,
 }
 
-/// What the device was asked, beside its queue, since the pass's line before: by the pass
-/// itself, or by one that wrote no frames and so has no line. Such a pass's clock reading
-/// is kept until a later one, whose own takes its place; what it told as heard by it has
-/// a line of its own. What follows the last line is in none.
+/// What the device was asked, beside its queue, since the pass's line before. The clock is
+/// asked before a pass's line is made, by that pass or by one before it that wrote no
+/// frames and so has no line; such a reading is kept until a later one takes its place,
+/// even past the stream it was of, and what it told as heard has a line of its own. The
+/// noise is written after the line is made, so a pass's own is in the next one's. What
+/// follows the last line is in none.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Since {
     /// What the device's clock answered last.

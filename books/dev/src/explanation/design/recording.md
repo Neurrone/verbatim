@@ -68,6 +68,7 @@ These ways stay open:
 - **`verbatim_recording::before::recorder()` kept from before the start**, or a recorder started over a sink that discards its lines (`Recorder::start`): what is written by either is lost, so the first is asked for at each call and never kept.
 - **`recorder::install_off`**, in a process that has installed no recorder: it is how a process that does not record starts, and one that has its recorder is given that one back.
 - **What the GUI does inside wxWidgets' handling of a message**, where no call but `run_event_loop` is open: a slider's `NotifyWinEvent`, which tells of its new value and asks nothing; the hidden frame closed by another program; the tray icon added again as Explorer restarts, which wxWidgets does itself; and an event loop ended by a `WM_QUIT` from outside, which the end of `run_event_loop` shows.
+- **What Core never closes**: a Core that quits ends its process with its audio streams open and Windows' notices of its devices asked for, so no `device close` stands at the end of its log, because no such call is made. The process's exit is the end of them.
 - **A synthesizer's host**: that OneCore refused a rate, a pitch, a volume or its ending silence, or that a voice was left out since its files are missing, is in the host's text log alone, because a host has no recorder.
 - **A new public function that calls Windows and asks for no recorder**, and what wxWidgets does inside a call: the compiler sees neither.
 

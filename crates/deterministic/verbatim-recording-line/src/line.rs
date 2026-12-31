@@ -823,8 +823,8 @@ pub struct Pass {
     pub loudest: u32,
     /// Whether the padding read was 0 with sound waiting.
     pub underrun: bool,
-    /// The inputs it decided on, the device's clock among them, and the white noise
-    /// written since the line before.
+    /// The inputs it decided on; and, since the line before, what the device's clock
+    /// answered last, to this pass or to one with no line, and the white noise written.
     pub inputs: Json,
 }
 
