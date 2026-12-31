@@ -399,11 +399,32 @@ fn each_line_broken_fails_the_check_for_its_own_reason() {
     for (what, of_reader, to, says) in BREAKS {
         let mut logs = logs.clone();
         broken(&mut logs[usize::from(of_reader)], to);
-        let failures = failures(logs);
-        assert!(
-            matches!(failures.as_slice(), [why] if why.contains(says)),
-            "{what}: {failures:?}"
-        );
+        let failures = failures(logs).join("\n");
+        // A line that goes on from the one before is of its reason, and a note is none.
+        let reasons = failures.replace("\n  ", " ");
+        let mut reasons = reasons.lines().filter(|line| !line.starts_with("note "));
+        assert!(!failures.is_empty(), "{what}");
+        assert!(reasons.all(|why| why.contains(says)), "{what}: {failures}");
+    }
+}
+
+/// A Core that ended as its start's turn did is restored there, once; and one that
+/// ended inside that turn, nowhere, which fails nothing.
+#[test]
+fn a_core_is_restored_as_its_starts_turn_ends_and_not_inside_it() {
+    let core = run().remove(0);
+    let takes = |line: &Numbered| matches!(line.line.kind, Kind::Take(_));
+    let start = core.lines.iter().position(takes).unwrap();
+    let next = core.lines.iter().skip(start + 1).position(takes).unwrap();
+    for (lines, ended) in [(start + 1, false), (start + 1 + next, true)] {
+        let mut core = core.clone();
+        core.lines.truncate(lines);
+        let folder = Folder { logs: vec![core] };
+        let part = split(folder.clone()).unwrap().parts.remove(0);
+        assert_eq!(crate::replay(part).unwrap().start_ended, ended);
+        let checked = check(folder, Of::Scenario, Checks::Restores).unwrap();
+        let restores = checked[0].outcome.as_ref().unwrap().restores.unwrap();
+        assert_eq!(restores.core, usize::from(ended));
     }
 }
 

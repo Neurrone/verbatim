@@ -416,18 +416,7 @@ fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
             }
             let failures = failures(&dump, asks);
             if let Ok(listed) = &dump.checked.outcome {
-                print!("{} utterances", listed.utterances);
-                if let Some(Restores {
-                    core,
-                    speech,
-                    readers,
-                }) = listed.restores
-                {
-                    print!(
-                        ", Core restored {core} times, speech {speech} and the readers {readers}"
-                    );
-                }
-                println!();
+                println!("{} utterances", listed.utterances);
             }
             let passed = printed(name, dump.checked.outcome);
             for failure in &failures {
@@ -472,11 +461,19 @@ fn printed(name: &str, outcome: Result<Listed, String>) -> bool {
                 departures.len(),
                 notes.len()
             );
-            // None of Core is no failure here: one that ends in its first turns, as a crash
-            // at its start leaves it, has no quiet turn to be restored at. A scenario
-            // that ends `check dump` asks for one ([`DumpChecked::unshown`]).
-            if let Some(Restores { core, .. }) = restores {
-                println!("{name}: the checkpoint check restored Core {core} times");
+            // None of Core passes only where its start's turn did not end or its replay
+            // began at a root part; `check dump` asks for one there too
+            // ([`DumpChecked::unshown`]).
+            if let Some(Restores {
+                core,
+                speech,
+                readers,
+            }) = restores
+            {
+                println!(
+                    "{name}: the checkpoint check restored Core {core} times, speech {speech} \
+                     and the readers {readers}"
+                );
             }
             for departure in &departures {
                 println!("  {departure}");

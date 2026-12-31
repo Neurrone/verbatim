@@ -138,6 +138,8 @@ pub struct Core {
     /// Core from its own saved form ([`Core::restore_quiet`]), with how
     /// many times it restored Core so far; none where it does not run.
     restores: Option<usize>,
+    /// Whether it ran its start's turn to its end and went on ([`Core::start_ended`]).
+    start_ended: bool,
 }
 
 impl Core {
@@ -192,6 +194,7 @@ impl Core {
             turns: ReplayedTurns(Turns(Rc::clone(&world))),
             state,
             restores: restores.then_some(0),
+            start_ended: false,
             shell: Replaying {
                 log,
                 windows: Composing::new(Replayed::new(Turns(Rc::clone(&world)))),
@@ -234,6 +237,14 @@ impl Core {
     #[must_use]
     pub const fn world(&self) -> &Rc<RefCell<World>> {
         &self.shell.world
+    }
+
+    /// Whether it ran its start's turn to its end and went on: not one that never
+    /// took its start, that stopped or was to exit inside that turn, or that began at
+    /// a root part, whose start is not run.
+    #[must_use]
+    pub const fn start_ended(&self) -> bool {
+        self.start_ended
     }
 
     /// Core's records, while it runs.
@@ -412,6 +423,7 @@ impl Core {
         let ran = contained(&world, || {
             serve::begin(reducer.as_mut(), &mut self.shell, &mut turn)
         });
+        self.start_ended = ran.is_ok();
         self.ended(&ran);
     }
 

@@ -195,6 +195,7 @@ fn judged(it: Given, (recorded, then): (&[Given], Then), (done, with): (&[Given]
         recorded,
         judge,
         answered: Vec::new(),
+        start_ended: false,
         restored: 0,
         readers_restored: 0,
         readers_from_recorded: 0,

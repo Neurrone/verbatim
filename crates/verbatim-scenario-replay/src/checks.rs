@@ -230,7 +230,9 @@ impl<'a> Base<'a> {
 }
 
 /// Holds a replay whose Core and roots were restored at each quiet turn,
-/// `restored`, against the plain one, `plain`.
+/// `restored`, against the plain one, `plain`. No job of Core's start waits for
+/// anything, so the end of its start's turn is a quiet one: a Core that went on from
+/// there and was restored nowhere was not checked, and fails.
 fn restored_alike(plain: &Replayed, restored: &Replayed) -> Result<Restores, String> {
     if plain.spoken != restored.spoken {
         return Err(format!(
@@ -249,6 +251,13 @@ fn restored_alike(plain: &Replayed, restored: &Replayed) -> Result<Restores, Str
             "restored at each quiet turn, the replay found {:?}; replayed plainly, {:?}",
             restored.judge, plain.judge
         ));
+    }
+    if plain.start_ended && restored.restored == 0 {
+        return Err(
+            "the checkpoint check restored Core nowhere, though its start's turn ended \
+             and it went on"
+                .to_owned(),
+        );
     }
     Ok(Restores {
         core: restored.restored,
@@ -479,7 +488,8 @@ mod tests {
     /// What a second replay does otherwise, given Core's log.
     type Differs = fn(&mut Replayed, LogId);
 
-    /// A replay that said one thing, listed nothing and restored Core once.
+    /// A replay that said one thing, listed nothing, went on past Core's start and
+    /// restored Core once.
     fn replayed() -> Replayed {
         Replayed {
             spoken_at: vec![0],
@@ -487,6 +497,7 @@ mod tests {
             recorded: Vec::new(),
             judge: Judge::default(),
             answered: Vec::new(),
+            start_ended: true,
             restored: 1,
             speech_restored: 0,
             readers_restored: 0,
@@ -497,6 +508,8 @@ mod tests {
     /// The restored replay is the second of its recording, so one that says,
     /// answers, misses, departs or stops at a log's end otherwise than the plain
     /// one fails, which a replay that is not repeatable does too; one alike passes.
+    /// One that restored Core nowhere fails too, but not where Core never went on past
+    /// its start.
     #[test]
     fn a_restored_replay_that_differs_from_the_plain_one_in_anything_fails() {
         let restores = Restores {
@@ -509,7 +522,7 @@ mod tests {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
         };
-        let differs: [(&str, Differs); 5] = [
+        let differs: [(&str, Differs); 6] = [
             ("said", |replayed, _| replayed.spoken.clear()),
             ("answered", |replayed, _| {
                 replayed
@@ -523,6 +536,7 @@ mod tests {
             ("Clock", |replayed, of| {
                 replayed.judge.ends(&of, Lack::Clock);
             }),
+            ("restored Core nowhere", |replayed, _| replayed.restored = 0),
         ];
         for (what, differ) in differs {
             let mut second = replayed();
@@ -530,5 +544,15 @@ mod tests {
             let why = restored_alike(&replayed(), &second).unwrap_err();
             assert!(why.contains(what), "{what}: {why}");
         }
+        let unstarted = || Replayed {
+            start_ended: false,
+            restored: 0,
+            ..replayed()
+        };
+        let nowhere = Restores {
+            core: 0,
+            ..restores
+        };
+        assert_eq!(restored_alike(&unstarted(), &unstarted()), Ok(nowhere));
     }
 }

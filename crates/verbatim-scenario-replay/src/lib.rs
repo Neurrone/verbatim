@@ -21,7 +21,7 @@
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
 //! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
 //! - One body turns it into inputs, live and replayed (`verbatim_core_shell_logic::items`); `core/replaying.rs` is its outside over the recording. A read of Core's shell's the recording lacks, or a `take` that does not read back, is listed and stops Core there; a fault whose recorded call never returned ends it with nothing listed.
-//! - Each part is replayed once and judged. By `whole::Checks::Restores` it is replayed again, Core and the readers' roots restored from their own saved forms at each quiet turn, and speech's reducer after each of its turns, and the two must say, answer, miss, depart and note alike, which one that is not repeatable does not either.
+//! - Each part is replayed once and judged. By `whole::Checks::Restores` it is replayed again, Core and the readers' roots restored from their own saved forms at each quiet turn, and speech's reducer after each of its turns, and the two must say, answer, miss, depart and note alike, which one that is not repeatable does not either. A Core that went on past its start's turn and was restored nowhere fails too (`checks::Base::restored_at_quiet_turns`).
 //! - Hand-offs and messages are compared whole, trace ids among them: each callback's event takes the number its `delivered` line holds, the one the live sink took before writing it (`World::number_of`); a number given twice is a departure, and a recorded callback never delivered a miss (`World::every_line_used`).
 //! - A scenario's recording must also say, step by step, what the scenario's snapshot holds, by the comparison the live run uses (`heard`), and a recorded run is kept as a scenario's only where nothing refuses it (`keep::refusals`), its build, its logs, its replay and its speech among them.
 //! - A scenario with no recording is listed in `awaiting-recording.txt` with why; one with no recording off it, one on it with a recording, and a line of it that names no scenario or gives no reason each fail. `cargo xtask ci` replays every recording there is on each push, four at once in a process each (`apart.rs`), each within 30 seconds (`LIMIT`, `main.rs`), after which it fails by name. One that ends `check dump` is never recorded, so none is asked for.
@@ -130,6 +130,9 @@ pub struct Replayed {
     /// The answers Core gave the control plane, each with the number of
     /// the line its turn began at.
     pub answered: Vec<(u64, String)>,
+    /// Whether Core ran its start's turn to its end and went on
+    /// ([`Core::start_ended`]).
+    pub start_ended: bool,
     /// How many times the checkpoint check restored Core
     /// ([`Options::restore_at_quiet`]); 0 where it does not run.
     pub restored: usize,
@@ -373,6 +376,7 @@ impl Replay {
         let (spoken_at, spoken) = self.core.spoken().into_iter().unzip();
         let judge = std::mem::take(&mut *self.judge.borrow_mut());
         Replayed {
+            start_ended: self.core.start_ended(),
             restored: self.core.restored(),
             speech_restored: self.speech.as_ref().map_or(0, Speech::restored),
             readers_restored: self.readers.values().map(Reader::restored).sum(),
