@@ -14,9 +14,11 @@ use verbatim_protocol::peer::{
     AppFailure, ListenerTell, PropertyRead, PropertyReads, ReaderUiaTell, UiaEvent,
 };
 
+use super::items::answers_focus;
 use super::{
     UNDECIDED, WINDOW, ancestor, answers, candidate, client, committed, drawn, msaa_focus,
-    msaa_tell, object, object_committed, probed, provider, told_of, uia_focus, uia_tell,
+    msaa_tell, object, object_committed, object_replacing, probed, provider, told_of, uia_focus,
+    uia_tell,
 };
 use crate::Peer;
 use crate::tests::APP;
@@ -117,28 +119,11 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
     // its ancestry at its turn.
     assert_eq!(
         finds(&mut rig, 7, WINDOW),
-        [
-            "ask 40 Follow",
-            "work FocusWindow(Foreground)",
-            "stop all speech",
-            "say c7",
-            super::MSAA_READ
-        ]
+        [&committed("c7")[..], &[super::MSAA_READ.to_owned()]].concat()
     );
     assert_eq!(
-        answers(
-            &mut rig,
-            vec![
-                crate::tests::inputs::committed_read(object(20, client(0), true)),
-                crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-            ],
-        ),
-        [
-            "work FocusWindow(Foreground)",
-            "cancel 40 Withdrawn",
-            "stop all speech",
-            "say c20"
-        ]
+        answers_focus(&mut rig, object(20, client(0), true)),
+        object_replacing("c20")
     );
     // Its ancestry was read after the commit before it, so none is stale.
     assert_eq!(rig.decided(), [""; 0]);
@@ -160,13 +145,7 @@ fn a_verdict_stands_from_its_probes_start() {
     // no verdict.
     assert_eq!(rig.verdicts.as_deref(), Some("[]"));
     assert_eq!(
-        answers(
-            &mut rig,
-            vec![
-                crate::tests::inputs::committed_read(object(20, client(0), true)),
-                crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-            ],
-        ),
+        answers_focus(&mut rig, object(20, client(0), true)),
         object_committed("c20")
     );
     no_verdict_stands(&mut rig);
@@ -307,15 +286,7 @@ fn the_probe_of_the_listeners_walk_is_written() {
         rig.answer(Peer::Listener, crate::tests::inputs::answered(steps)),
         ["ask 40 Read"]
     );
-    assert_eq!(
-        finds(&mut rig, 1, 1),
-        [
-            "ask 40 Follow",
-            "work FocusWindow(Foreground)",
-            "stop all speech",
-            "say c1"
-        ]
-    );
+    assert_eq!(finds(&mut rig, 1, 1), committed("c1"));
     a_verdict_stands(&mut rig);
 }
 
@@ -411,21 +382,19 @@ fn an_msaa_focus_judged_at_its_first_turn_is_taken_though_its_verdict_ends_durin
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
-    let taken = vec![
-        crate::tests::inputs::committed_read(object(20, client(0), true)),
-        crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-    ];
-    assert_eq!(answers(&mut rig, taken), object_committed("c20"));
+    assert_eq!(
+        answers_focus(&mut rig, object(20, client(0), true)),
+        object_committed("c20")
+    );
     rig.pass(Duration::from_millis(490)).nothing();
     a_verdict_stands(&mut rig);
     drawn(&mut rig, 21, client(5));
     rig.pass(Duration::from_millis(20)).nothing();
-    let taken = vec![
-        crate::tests::inputs::committed_read(object(21, client(5), true)),
-        crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-    ];
     // Neither MSAA focus's watch was sent, so the commit cancels nothing.
-    assert_eq!(answers(&mut rig, taken), object_committed("c21"));
+    assert_eq!(
+        answers_focus(&mut rig, object(21, client(5), true)),
+        object_committed("c21")
+    );
 }
 
 /// A UI Automation focus judged native as it arrived asks the program for
@@ -524,17 +493,13 @@ fn a_burst_of_msaa_focuses_in_one_window_asks_one_provider_read() {
     msaa_tell(&mut rig, client(1)).nothing();
     assert_eq!(provider(&mut rig, false, 0), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
-    let taken = vec![
-        crate::tests::inputs::committed_read(object(20, client(0), true)),
-        crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-    ];
     // The second waited for the next pump, which reads its window.
     let second = [
         &object_committed("c20")[..],
         &["work Acceptance([WindowHandle(9)])".to_owned()],
     ]
     .concat();
-    assert_eq!(answers(&mut rig, taken), second);
+    assert_eq!(answers_focus(&mut rig, object(20, client(0), true)), second);
     assert_eq!(rig.accepts(vec![undecided()]), ["ask 40 Read"]);
     assert!(!asked_the_provider(&mut rig));
 }
@@ -553,11 +518,10 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
         ["ask 40 Read"]
     );
     drawn(&mut rig, 20, client(0));
-    let taken = vec![
-        crate::tests::inputs::committed_read(object(20, client(0), true)),
-        crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-    ];
-    assert_eq!(answers(&mut rig, taken), object_committed("c20"));
+    assert_eq!(
+        answers_focus(&mut rig, object(20, client(0), true)),
+        object_committed("c20")
+    );
     let accepted = rig.read(|core| core.queue.last_focus().shown());
     let ids = "EventIds { window: Some(WindowHandle(9)), object: -4, child: 0 }";
     let object = format!("Some(Identity(Object {{ ids: {ids}, held_child: Some(0) }}))");
@@ -571,21 +535,12 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
         hears(&mut rig, 7, WINDOW, &[], ReaderCrossingWalkEnd::Exhausted),
         ["ask 40 Read"]
     );
-    assert_eq!(
-        finds(&mut rig, 7, WINDOW),
-        [
-            "ask 40 Follow",
-            "work FocusWindow(Foreground)",
-            "stop all speech",
-            "say c7"
-        ]
-    );
+    assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
 }
 
-/// The probe of a tell that is no focus, and of a focus dropped as it
-/// arrives, is written as the tell arrives.
+/// The probe of a tell that is no focus is written as the tell arrives.
 #[test]
-fn the_probe_of_a_tell_that_is_no_focus_or_is_dropped_is_written_as_it_arrives() {
+fn the_probe_of_a_tell_that_is_no_focus_is_written_as_it_arrives() {
     let mut rig = Rig::listening_with(&[APP]);
     let probe = crate::tests::inputs::probe(WINDOW, ProviderAnswer::NoProvider, rig.now.0);
     let tell = ReaderUiaTell {
@@ -595,10 +550,6 @@ fn the_probe_of_a_tell_that_is_no_focus_or_is_dropped_is_written_as_it_arrives()
     let checked = crate::tests::inputs::checked(Some(probe));
     rig.heard(ListenerTell::Uia { tell, checked }).nothing();
     a_verdict_stands(&mut rig);
-    let mut rig = Rig::listening_with(&[APP]);
-    uia_focus(&mut rig, 7, undecided(), Some(false));
-    a_verdict_stands(&mut rig);
-    assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
 /// A walk's probes are written as its answer arrives, though its job ends

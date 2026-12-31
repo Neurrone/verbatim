@@ -12,9 +12,7 @@ use super::inputs::{caret_read, ids};
 use super::inputs::{first, gains, joined};
 use super::rig::Did;
 use super::rig::Rig;
-use super::settings::{caret, line, spoken};
-use crate::commands::{Pressed, Resolved, SayAllAtPress};
-use crate::features::editable_text;
+use crate::commands::Pressed;
 use crate::machinery::settings::FollowCaret;
 use crate::{Cx, Decision, FocusNode, HeldRange, Input, NotKept, Review, TextPos};
 
@@ -162,30 +160,9 @@ fn after_a_caret_key(follows: bool) -> &'static str {
         *saved
     );
     let focus = focus_node(&mut rig);
-    stores_a_range(&mut rig, focus.clone()).nothing();
-    let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
-    let job = editable_text::Job::of(&focus, TextUnit::Line, press);
-    assert_eq!(
-        rig.step(Input::Pressed(
-            super::keys::held_by_the_hook(&rig, 1),
-            Resolved::Runs(job.into()),
-        )),
-        ["ask 40 Caret ReadText"]
-    );
-    let steps = vec![caret(), line("alpha")];
-    assert_eq!(
-        rig.answer(APP, super::inputs::answered(steps)),
-        ["keys held 1", super::caret::PASS]
-    );
-    assert_eq!(
-        rig.answer(APP, super::caret::moved()),
-        ["ask 40 ReadTextWithFormatting"]
-    );
-    let steps = vec![spoken("beta")];
-    assert_eq!(
-        rig.answer(APP, super::inputs::answered(steps)),
-        ["say beta"]
-    );
+    stores_a_range(&mut rig, focus).nothing();
+    let (mut rig, said) = super::caret::moves_onto(rig, TextUnit::Line, "beta");
+    assert_eq!(said, ["say beta"]);
     assert!(rig.idle());
     review(&mut rig)
 }

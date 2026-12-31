@@ -10,7 +10,7 @@ use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
-use super::items::{SAID, focused_as, item};
+use super::items::{SAID, answers_focus, focused_as, item};
 use super::{answers, candidate, client, drawn, msaa_focus, object, object_committed, unread};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
@@ -28,13 +28,7 @@ pub(in crate::tests) fn takes(rig: &mut Rig, ids: MsaaIds, number: u64) -> Did {
     drawn(rig, number, ids);
     let climbs = Some("Container None Some(Steps(99))");
     assert_eq!(rig.ends_at.as_deref(), climbs);
-    answers(
-        rig,
-        vec![
-            crate::tests::inputs::committed_read(object(number, ids, true)),
-            crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-        ],
-    )
+    answers_focus(rig, object(number, ids, true))
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! answers.
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{FocusTextKind, GestureId, Role, State, WindowHandle};
+use verbatim_model::{FocusTextKind, GestureId, Role, State, TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Outcome, UiaEvent, fixtures};
@@ -17,7 +17,7 @@ use crate::machinery::reducer::CHECK;
 use crate::sim::Key;
 use crate::sim::found;
 use crate::tests::APP;
-use crate::tests::caret::{PASS, moved};
+use crate::tests::caret::{PASS, caret_key, moved};
 use crate::tests::events::states_now;
 use crate::tests::inputs::{
     answered, answers as read_of, checked_with, control, control_of, finds, focus_tell, focuses,
@@ -59,14 +59,10 @@ fn stopped() -> [Rig; 3] {
     })
 }
 
-/// Down is pressed, key `key`, held as the hook holds it by Core's view, and
-/// bound as Core's shell binds it.
+/// Down is pressed, key `key`.
 #[track_caller]
 fn down(rig: &mut Rig, key: u16) -> Did {
-    let held = crate::tests::keys::held_by_the_hook(rig, key);
-    let gesture = GestureId::parse("kb:downarrow").expect("a gesture");
-    let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
-    rig.step(Input::Pressed(held, resolved))
+    caret_key(rig, key, TextUnit::Line)
 }
 
 /// The committed focus's text, as the hook is told it.

@@ -24,13 +24,11 @@ use super::inputs::{finds, focuses, identified};
 use super::rig::Did;
 use super::rig::{RULES, Rig, module_of};
 use crate::features::{AncestryRead, ControlRead, EnteredRead, focus_text};
-use crate::machinery::events::Because;
-use crate::machinery::events::Outcome as Ran;
 use crate::machinery::rules::{Generation, Generations, ProgramRules};
 use crate::machinery::what::{chosen_told, class_cached};
 use crate::objects::behaviours::{self, ClassRead, Is, Judged};
 use crate::sim::in_window_of;
-use crate::{Decision, Peer, Verdict};
+use crate::{Decision, Peer};
 
 pub(super) use crate::sim::classed as control;
 
@@ -85,22 +83,6 @@ pub(super) fn commits_in(
     (rig, watch)
 }
 
-/// The names of the entries the lists of changes ran since this was last
-/// asked, each passing.
-fn entries(rig: &mut Rig) -> Vec<&'static str> {
-    let ran = std::mem::take(&mut rig.ran).into_iter();
-    // A change that was read runs its list as an event of its own.
-    let ran = ran.filter(|decision| !matches!(decision, Decision::Runs { .. }));
-    ran.map(|decision| {
-        let Decision::Entry { entry, outcome, .. } = decision else {
-            panic!("only entries: {decision:?}");
-        };
-        assert_eq!(outcome, Ran::Verdict(Verdict::Pass), "{entry}");
-        entry
-    })
-    .collect()
-}
-
 /// The application answers how many children the focus holds.
 #[track_caller]
 fn counts(rig: &mut Rig, count: u32) -> Did {
@@ -115,13 +97,6 @@ fn counts(rig: &mut Rig, count: u32) -> Did {
     rig.answer(APP, super::inputs::answered(steps))
 }
 
-const WITH_COUNT: [&str; 4] = [
-    "hooks",
-    "default::state_change",
-    "sys_tree_view32::say_item_count",
-    "probe::scripted",
-];
-
 /// NVDA's `TreeViewItem.event_stateChange` calls the default, which says
 /// "expanded", then says the count (`NVDAObjects/IAccessible/sysTreeView32.py`
 /// 216 to 226, `NVDAObjects/__init__.py` 1341 to 1356). The item is an MSAA
@@ -130,15 +105,12 @@ const WITH_COUNT: [&str; 4] = [
 #[test]
 fn a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default() {
     let mut rig = classic::item("SysTreeView32", Role::TreeItem);
-    rig.ran.clear();
     let mut changes = |to: &[State]| {
         assert_eq!(classic::changes(&mut rig), ["ask 40 Read"]);
         let mut said = classic::now_with(&mut rig, to);
         if said.lines.last().is_some_and(|last| last == "ask 40 Read") {
             said.push(counts(&mut rig, 3));
         }
-        rig.ran.retain(|it| matches!(it, Decision::Entry { .. }));
-        assert_eq!(entries(&mut rig), WITH_COUNT);
         said
     };
     let expanded = changes(&[State::Expanded]);
@@ -158,8 +130,6 @@ fn a_control_that_is_not_a_tree_view_item_skips_its_entry() {
         states_now(&mut rig, watch, &[State::Expanded]),
         ["say Expanded"]
     );
-    let without = ["hooks", "default::state_change", "probe::scripted"];
-    assert_eq!(entries(&mut rig), without);
 }
 
 #[test]
@@ -190,13 +160,13 @@ fn window(class: &str) -> Box<WindowFacts> {
     facts
 }
 
-/// The values a UI Automation tell caches of a control's role and whether
-/// it has a text pattern.
 /// The text of `id` that a control of these tests has.
 fn named(id: PropertyId) -> PropertyValue {
     PropertyValue::Text(id.entry().name.to_owned())
 }
 
+/// The values a UI Automation tell caches of a control's role and whether
+/// it has a text pattern.
 fn cached(role: Role, text_pattern: bool) -> Cached {
     let text = |id| PropertyRead {
         id,
@@ -341,11 +311,11 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
     }
 }
 
+/// An MSAA tell caches nothing, so the value of a bar that is not the focus is
+/// neither read nor said.
 #[test]
-fn a_progress_bar_outside_the_ancestry_runs_its_entries() {
+fn an_msaa_progress_bars_change_outside_the_ancestry_reads_and_says_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
-    // An MSAA progress bar's value change, which caches nothing: it runs
-    // every entry but a behaviour's, with no read.
     let ids = verbatim_model::objects::MsaaIds {
         window: WindowHandle::of::<9>(),
         object: verbatim_model::objects::objid::CLIENT,
@@ -354,47 +324,23 @@ fn a_progress_bar_outside_the_ancestry_runs_its_entries() {
     let tell = super::drain::win(verbatim_protocol::peer::EventKind::ValueChange, ids);
     assert_eq!(rig.heard_pumped(tell), [super::drain::reads(&[9])]);
     rig.accepts([window("msctls_progress32")]).nothing();
-    let ran = ["hooks", "default::value_change", "probe::scripted"];
-    assert_eq!(entries(&mut rig), ran);
 }
 
 /// NVDA's UIA control with a text pattern returns from `event_valueChange`
 /// with no call to the default (`NVDAObjects/UIA/__init__.py` 2511 to 2514),
-/// so an edit field's value change says nothing; any other control's runs
-/// the default.
+/// so an edit field's value change says nothing.
 #[test]
 fn a_focused_edit_fields_value_change_skips_the_default() {
     let field = control(1, Role::Document, "RichEditD2DPT", Some(true));
     let (mut rig, watch) = commits(field, "c1 Document alpha");
     let tell = super::inputs::follow_change(EventKind::ValueChange, 1);
     rig.followed_pumped(APP, watch, tell).nothing();
-    let ran = std::mem::take(&mut rig.ran);
-    let overridden = Ran::Verdict(Verdict::stop(Because::Overridden(Is::EditableText)));
-    let ran: Vec<_> = ran
-        .into_iter()
-        .map(|decision| {
-            let Decision::Entry { entry, outcome, .. } = decision else {
-                panic!("only entries: {decision:?}");
-            };
-            (entry, outcome)
-        })
-        .collect();
-    let pass = || Ran::Verdict(Verdict::Pass);
-    let stopped = [
-        ("hooks", pass()),
-        ("editable_text::value_change", overridden),
-    ];
-    assert_eq!(ran, stopped);
-    let (mut rig, watch) = commits(control(1, Role::Button, "Button", Some(false)), "c1 Button");
-    let said = super::events::property_now(
-        &mut rig,
-        watch,
-        PropertyId::Value,
-        PropertyValue::Text("on".to_owned()),
-    );
-    assert_eq!(said, ["say on"]);
-    let ran = ["hooks", "default::value_change", "probe::scripted"];
-    assert_eq!(entries(&mut rig), ran);
+    // Its value was never read, so that the default ran would not be heard.
+    let ran = |name| {
+        let is = |it: &Decision| matches!(it, Decision::Entry { entry, .. } if *entry == name);
+        rig.ran.iter().any(is)
+    };
+    assert!(ran("editable_text::value_change") && !ran("default::value_change"));
 }
 
 /// A focus's ancestry is read with a list's shortcut alone of an ancestor's

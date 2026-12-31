@@ -3,7 +3,7 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use std::time::Duration;
-use verbatim_model::{Format, FormatSet, Role, TextUnit};
+use verbatim_model::{Format, FormatSet, GestureId, Role, TextUnit};
 use verbatim_protocol::peer::EventKind;
 
 use verbatim_protocol::peer::batch::{
@@ -19,8 +19,7 @@ use super::inputs::{focuses, says, unheld, utterance_ended};
 use super::rig::{Did, Rig};
 use super::settings::{caret, line, listed, spoken};
 use crate::Input;
-use crate::commands::{Pressed, Resolved, SayAllAtPress};
-use crate::features::editable_text;
+use crate::commands::Resolved;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::machinery::reducer::CHECK;
 use crate::objects::behaviours::ClassRead;
@@ -56,17 +55,24 @@ fn pressed_in(rig: Rig) -> Rig {
 
 /// The same of the key that moves by `unit`.
 fn pressed_by(mut rig: Rig, unit: TextUnit) -> Rig {
-    let job = rig.read(move |core| {
-        let on = core.focus().node().expect("a focus");
-        let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
-        editable_text::Job::of(&on, unit, press)
-    });
-    let key = super::keys::held_by_the_hook(&rig, 1);
-    assert_eq!(
-        rig.step(Input::Pressed(key, Resolved::Runs(job.into()))),
-        ["ask 40 Caret ReadText"]
-    );
+    assert_eq!(caret_key(&mut rig, 1, unit), ["ask 40 Caret ReadText"]);
     rig
+}
+
+/// The caret key that moves by `unit` pressed, key `key`, held as the hook holds
+/// it by Core's view, and bound as Core's shell binds it.
+#[track_caller]
+pub(super) fn caret_key(rig: &mut Rig, key: u16, unit: TextUnit) -> Did {
+    let gesture = match unit {
+        TextUnit::Line => "kb:downarrow",
+        TextUnit::Character => "kb:rightarrow",
+        TextUnit::Word => "kb:control+rightarrow",
+        _ => panic!("no caret key moves by {unit:?}"),
+    };
+    let gesture = GestureId::parse(gesture).expect("a gesture");
+    let held = super::keys::held_by_the_hook(rig, key);
+    let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
+    rig.step(Input::Pressed(held, resolved))
 }
 
 /// One pass's read: the caret, where its selection's ends lie against the
@@ -207,15 +213,10 @@ fn focused_edit(class: &str, ia2: bool) -> Rig {
 
 /// The same in `rig`.
 pub(super) fn focused_edit_in(mut rig: Rig, class: &str, ia2: bool) -> Rig {
-    use super::msaa::{WINDOW, answers, client, drawn, msaa_focus, object_committed};
-    use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+    use super::msaa::{WINDOW, client, drawn, items, msaa_focus, object_committed};
     assert_eq!(msaa_focus(&mut rig, client(0), class), ["ask 40 Read"]);
     drawn(&mut rig, 20, client(0));
-    let read = vec![
-        super::inputs::committed_read(edit_read(class, ia2)),
-        super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
-    ];
-    let did = answers(&mut rig, read);
+    let did = items::answers_focus(&mut rig, edit_read(class, ia2));
     let did = super::inputs::with_text_read(&mut rig, did, "alpha");
     let text = if ia2 { "" } else { " alpha" };
     assert_eq!(did, object_committed(&format!("c20 EditableText{text}")));
@@ -245,19 +246,7 @@ fn an_edit_control_of_a_renamed_class_is_an_edit_control() {
 #[test]
 fn a_classic_edits_caret_key_reads_its_object_and_says_the_line() {
     for (passed, ends, said) in [(moved(), true, "say beta"), (unmoved(), false, "say Blank")] {
-        let mut rig = classic_edit(false);
-        let job = rig.read(|core| {
-            let on = core.focus().node().expect("a focus");
-            let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
-            editable_text::Job::of(&on, TextUnit::Line, press)
-        });
-        let key = super::keys::held_by_the_hook(&rig, 1);
-        assert_eq!(
-            rig.step(Input::Pressed(key, Resolved::Runs(job.into()))),
-            ["ask 40 Caret ReadText"]
-        );
-        let before = super::inputs::answered(vec![caret(), line("alpha")]);
-        assert_eq!(rig.answer(APP, before), ["keys held 1", PASS]);
+        let mut rig = waiting_in(classic_edit(false));
         if ends {
             assert_eq!(rig.answer(APP, passed), ["ask 40 ReadText"]);
         } else {
