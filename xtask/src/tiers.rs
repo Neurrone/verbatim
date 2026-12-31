@@ -33,6 +33,8 @@
 //!   directly on no Windows-tier crate and no Windows binding but
 //!   [`LIVE`] and those it names with a reason, and no other crate depends
 //!   on [`LIVE`].
+//! - A program ([`NEVER`]) reaches none of the crates its row names, by its
+//!   normal dependencies, which are those it is built from.
 //!
 //! It also derives the crates the determinism rule covers,
 //! from the graph with
@@ -199,6 +201,72 @@ pub struct Door {
     pub named: &'static [(&'static str, &'static str)],
 }
 
+/// What a program must never be built from, by any path of normal
+/// dependencies.
+#[derive(Clone, Copy, Debug)]
+pub struct Never {
+    /// The crate that holds the program's binaries.
+    pub program: &'static str,
+    /// The crates it must not reach.
+    pub reaches: &'static [&'static str],
+}
+
+/// What each program must never reach, so that each builds and holds only what
+/// its own work needs.
+pub const NEVER: &[Never] = &[
+    Never {
+        program: "verbatim-reader-windows",
+        reaches: &[
+            "verbatim-config",
+            "verbatim-settings",
+            "verbatim-core",
+            "verbatim-speech",
+        ],
+    },
+    Never {
+        program: "verbatim-synth-host",
+        reaches: &["verbatim-core"],
+    },
+    Never {
+        program: "verbatim-gui",
+        reaches: &["verbatim-input-windows", "verbatim-speech"],
+    },
+];
+
+/// Each crate that a row of `never` names and its program reaches in `graph`,
+/// with the path, and each name of a row that is no workspace member.
+#[must_use]
+pub fn never_offences(graph: &Graph, never: &[Never]) -> Vec<String> {
+    let id = |name: &str| {
+        let mut packages = graph.packages.iter();
+        packages.find_map(|(id, (at, member))| (*member && at == name).then_some(id))
+    };
+    let mut offences = Vec::new();
+    for row in never {
+        for name in std::iter::once(&row.program).chain(row.reaches) {
+            if id(name).is_none() {
+                offences.push(format!(
+                    "NEVER names {name}, which is not a workspace member"
+                ));
+            }
+        }
+        let Some(program) = id(row.program) else {
+            continue;
+        };
+        let built_from = graph.built_from(program);
+        for name in row.reaches {
+            if let Some(path) = id(name).and_then(|id| built_from.get(id)) {
+                offences.push(format!(
+                    "{} must never reach {name}: {}",
+                    row.program,
+                    graph.path_names(path)
+                ));
+            }
+        }
+    }
+    offences
+}
+
 /// Why a crate is still named.
 const OUTSIDE: &str = "its calls are not yet behind an API";
 
@@ -354,6 +422,9 @@ pub struct Graph {
     pub packages: BTreeMap<String, (String, bool)>,
     /// Each package's normal and build dependencies, by id.
     pub edges: BTreeMap<String, Vec<String>>,
+    /// Those of `edges` that are build dependencies alone, each from the first
+    /// to the second.
+    pub build_only: BTreeSet<(String, String)>,
     /// Each package's development dependencies, by id.
     pub dev_edges: BTreeMap<String, Vec<String>>,
 }
@@ -396,11 +467,12 @@ impl Graph {
                 };
                 // An edge counts when any of its kinds is normal (null) or
                 // build, whatever its target.
-                if kinds
-                    .iter()
-                    .any(|kind| kind["kind"].is_null() || kind["kind"] == "build")
-                {
+                let normal = kinds.iter().any(|kind| kind["kind"].is_null());
+                if normal || kinds.iter().any(|kind| kind["kind"] == "build") {
                     deps.push(pkg.to_owned());
+                    if !normal {
+                        graph.build_only.insert((id.to_owned(), pkg.to_owned()));
+                    }
                 }
                 if kinds.iter().any(|kind| kind["kind"] == "dev") {
                     dev_deps.push(pkg.to_owned());
@@ -423,12 +495,26 @@ impl Graph {
     /// Every package `from` reaches, each with the path to it from `from`,
     /// shortest first.
     pub fn reached(&self, from: &str) -> BTreeMap<String, Vec<String>> {
+        self.reached_by(from, |_| true)
+    }
+
+    /// The same by normal dependencies alone: what `from` is built from.
+    fn built_from(&self, from: &str) -> BTreeMap<String, Vec<String>> {
+        self.reached_by(from, |edge| !self.build_only.contains(edge))
+    }
+
+    fn reached_by(
+        &self,
+        from: &str,
+        counts: impl Fn(&(String, String)) -> bool,
+    ) -> BTreeMap<String, Vec<String>> {
         let mut paths: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut queue = VecDeque::from([vec![from.to_owned()]]);
         while let Some(path) = queue.pop_front() {
             let at = path.last().expect("a path is never empty").clone();
             for next in self.edges.get(&at).map_or(&[][..], Vec::as_slice) {
-                if next == from || paths.contains_key(next) {
+                if next == from || paths.contains_key(next) || !counts(&(at.clone(), next.clone()))
+                {
                     continue;
                 }
                 let mut longer = path.clone();
@@ -679,6 +765,7 @@ pub fn check(metadata: &Value) -> Result<(BTreeSet<String>, Vec<String>), String
     let covered = covered(&graph, REDUCERS, COVERED_ALONE);
     let mut offences = offences(&graph, TIERS, ROLES);
     offences.extend(door_offences(&graph, TIERS, DOORS, LIVE_TESTED_BY));
+    offences.extend(never_offences(&graph, NEVER));
     offences.extend(third_party_offences(
         &graph,
         &covered,

@@ -281,6 +281,29 @@ fn a_roles_crate_may_reach_no_other_roles() {
     );
 }
 
+/// A program reaches a crate its row names by any path of normal
+/// dependencies, which is told; one that only a build script uses is not in the
+/// program. A name that is no member would check nothing, so it is an offence.
+#[test]
+fn a_program_reaches_nothing_its_row_names() {
+    let never = |program, reaches| [Never { program, reaches }];
+    let mut graph = graph(ALL, &[], &[("outpost", "win32"), ("win32", "core")]);
+    assert_eq!(
+        never_offences(&graph, &never("outpost", &["listener", "core"])),
+        ["outpost must never reach core: outpost -> win32 -> core"]
+    );
+    let build = ("win32".to_owned(), "core".to_owned());
+    graph.build_only.insert(build);
+    assert_eq!(
+        never_offences(&graph, &never("outpost", &["listener", "core"])),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        never_offences(&graph, &never("gone", &["core"])),
+        ["NEVER names gone, which is not a workspace member"]
+    );
+}
+
 /// The covered crates are the reducers, what they reach, and the
 /// workspace crates their development dependencies name, with what
 /// those reach; nothing a covered crate is only reached by, and not

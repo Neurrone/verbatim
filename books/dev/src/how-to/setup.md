@@ -73,7 +73,7 @@ A package whose code starts another package's program declares that program in i
 
 The repository checks read the sources and documents, build nothing and run at once:
 
-- the crate tiers (`xtask/src/tiers.rs`), in which every new crate is classed;
+- the crate tiers (`xtask/src/tiers.rs`), in which every new crate is classed, and what each program must never reach, beside them;
 - no fixed sleep or retry counter in test code (`waits.rs`);
 - UI Automation caches read in one place (`cached_reads.rs`);
 - what the keyboard hook's, the audio thread's and the reducers' code may name (`ownership.rs`);
