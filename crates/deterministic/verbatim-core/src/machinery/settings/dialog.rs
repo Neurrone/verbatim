@@ -104,13 +104,14 @@ fn shown(settings: &Settings, in_use: &SynthId, synthesizer: Option<RunningSynth
 }
 
 /// What Core tells the dialog and asks of speech by a settings file alone, before
-/// anything has changed or runs, with the values that `file` gives each of
-/// Verbatim's own synthesizers: what a replay holds a setting against that its
-/// recording was made without.
+/// anything has changed, while the synthesizer in use is `in_use`, none for the one the
+/// file chooses: what a replay holds a setting against that its recording was made
+/// without.
 #[must_use]
-pub fn told_by(file: &SettingsFile) -> (Shown, SynthRequest) {
+pub fn told_by(file: &SettingsFile, in_use: Option<SynthId>) -> (Shown, SynthRequest) {
     let settings = Settings::new(file.clone());
-    let mut told = shown(&settings, &settings.first_synthesizer(), None);
+    let in_use = in_use.unwrap_or_else(|| settings.first_synthesizer());
+    let mut told = shown(&settings, &in_use, None);
     for synthesizer in ids::ALL {
         for (setting, value) in file.shown(synthesizer) {
             if told.values.iter().all(|(at, _)| *at != setting) {
@@ -118,7 +119,7 @@ pub fn told_by(file: &SettingsFile) -> (Shown, SynthRequest) {
             }
         }
     }
-    (told, settings.speech_wanted(&[], &[]))
+    (told, settings.speech_wanted(&[&in_use], &[]))
 }
 
 /// A synthesizer in the list of them, by the name it is told of by elsewhere too.

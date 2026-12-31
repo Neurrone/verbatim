@@ -212,10 +212,11 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         };
         let own = self.endpoint(endpoint);
         let across = |at| (own < at) != (target < at);
-        if formats_of(&self.tree, self.index)
-            .no_order_across
-            .is_some_and(across)
-        {
+        let formats = formats_of(&self.tree, self.index);
+        let ends_apart = formats.fault == Some(Fault::EndsApart)
+            && endpoint != TextPatternRangeEndpoint_Start
+            && other != (self.shown(self.start.get()), self.shown(self.end.get()));
+        if ends_apart || formats.no_order_across.is_some_and(across) {
             return Err(Error::from(UIA_E_INVALIDOPERATION));
         }
         Ok(match own.cmp(&target) {

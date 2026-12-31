@@ -13,7 +13,8 @@ mod steps;
 
 use windows::Win32::Foundation::E_NOINTERFACE;
 use windows::Win32::System::Variant::{
-    VARENUM, VT_ARRAY, VT_BOOL, VT_BSTR, VT_EMPTY, VT_I4, VT_R8, VT_UNKNOWN,
+    VARENUM, VT_ARRAY, VT_BOOL, VT_BSTR, VT_I4, VT_I8, VT_R8, VT_UI2, VT_UI4, VT_UNKNOWN,
+    VT_VARIANT,
 };
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
@@ -290,33 +291,54 @@ fn list<T>(
 /// ([`verbatim_uia::raw_variant`]). The program answers null for one not
 /// supported, and for one still mixed where nothing is split.
 fn attribute(value: Value) -> Raw {
-    let ints = |values: Vec<i32>| {
-        let item = |value| Raw::Int(i64::from(value));
-        Raw::List(values.into_iter().map(item).collect())
-    };
-    let (vt, v) = match value {
+    let (vt, v) = typed(value);
+    Raw::Variant(Box::new(RawAnswer { vt: vt.0, v }))
+}
+
+/// The type and the content that [`attribute`] tells: no content of a type that the
+/// readers do not read.
+fn typed(value: Value) -> (VARENUM, Raw) {
+    let float = |value| Value::Double(f64::from(value));
+    match value {
         Value::Null => (VT_UNKNOWN, Raw::NotSupported),
         Value::Bool(value) => (VT_BOOL, Raw::Bool(value)),
         Value::Int(value) => (VT_I4, Raw::Int(i64::from(value))),
         Value::Double(value) => (VT_R8, Raw::Float(F64Bits::of(value))),
         Value::String(units) => (VT_BSTR, Raw::Str(Utf16::new(units))),
-        Value::IntArray(values) => (VARENUM(VT_ARRAY.0 | VT_I4.0), ints(values)),
-        Value::Array(values) => match values.iter().map(int).collect() {
-            Some(values) => (VARENUM(VT_ARRAY.0 | VT_I4.0), ints(values)),
-            None => (VT_ARRAY, Raw::Null),
-        },
+        Value::IntArray(values) => list_of(values.into_iter().map(Value::Int).collect()),
+        Value::Array(values) => list_of(values),
         // An object, such as the range a link leads to.
         Value::Element(_) | Value::TextRange(_) | Value::Other(_) => {
             (VT_UNKNOWN, Raw::Unrecognized)
         }
-        // A type no attribute has.
-        Value::Uint(_)
-        | Value::Int64(_)
-        | Value::Char(_)
-        | Value::Point { .. }
-        | Value::Rect { .. } => (VT_EMPTY, Raw::Unrecognized),
+        Value::Uint(_) => (VT_UI4, Raw::Null),
+        Value::Int64(_) => (VT_I8, Raw::Null),
+        Value::Char(_) => (VT_UI2, Raw::Null),
+        // A call has either as a list of its numbers.
+        Value::Point { x, y } => list_of([x, y].map(float).into()),
+        Value::Rect {
+            x,
+            y,
+            width,
+            height,
+        } => list_of([x, y, width, height].map(float).into()),
+    }
+}
+
+/// The type and the content of a list: of its items' own type, or of `VT_VARIANT` where
+/// they are of several. An empty one tells no type, and is read as one of integers.
+fn list_of(values: Vec<Value>) -> (VARENUM, Raw) {
+    let items: Vec<_> = values.into_iter().map(typed).collect();
+    let item = items.first().map_or(VT_I4, |(first, _)| *first);
+    let item = if items.iter().all(|(vt, _)| *vt == item) {
+        item
+    } else {
+        VT_VARIANT
     };
-    Raw::Variant(Box::new(RawAnswer { vt: vt.0, v }))
+    let read = item == VT_I4 || item == VT_R8;
+    let content = || Raw::List(items.into_iter().map(|(_, value)| value).collect());
+    let content = if read { content() } else { Raw::Null };
+    (VARENUM(VT_ARRAY.0 | item.0), content)
 }
 
 #[cfg(test)]

@@ -2,10 +2,18 @@
 //! over every committed recording.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::Path;
 
 use rusqlite::Connection;
 use verbatim_scenario_replay::keep::every_committed;
+
+/// A kept recording with today's views, whatever version it is of: what is asked of it
+/// here is not its lines' form.
+fn open(path: &Path) -> Connection {
+    let db = Connection::open(path).unwrap();
+    db.execute_batch(&crate::schema::temporary_views()).unwrap();
+    db
+}
 
 /// By time, then log, then number, each process's lines are in its own order, and
 /// each message is sent before it is received. No earlier line is then left behind
@@ -16,7 +24,7 @@ fn each_recordings_lines_by_time_keep_the_order_of_their_processes_and_pipes() {
         return;
     };
     for path in kept {
-        let db = Connection::open(&path).unwrap();
+        let db = open(&path);
         let mut query = db
             .prepare("SELECT process, n, kind, content FROM lines")
             .unwrap();
@@ -51,9 +59,8 @@ fn each_example_finds_something_in_a_kept_recording() {
     let Some(kept) = every_committed() else {
         return;
     };
-    let open = |path: &PathBuf| Connection::open(path).unwrap();
-    let kept: Vec<_> = kept.iter().map(open).collect();
-    for example in super::views::examples(&kept[0]) {
+    let kept: Vec<_> = kept.iter().map(|path| open(path)).collect();
+    for example in super::views::examples() {
         let finds = |db: &Connection| db.prepare(&example).unwrap().exists([]).unwrap();
         let found = kept.iter().any(finds);
         assert!(found || example.contains("unanswered"), "{example}");

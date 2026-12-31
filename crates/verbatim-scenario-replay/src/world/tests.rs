@@ -545,7 +545,7 @@ fn a_hand_off_on_another_route_than_its_recorded_one_is_a_miss() {
 /// another thread may not.
 #[test]
 fn a_setting_added_is_no_departure_to_the_dialog_or_to_speech() {
-    let told = crate::judge::told_by_file(&verbatim_config::Settings::default()).unwrap();
+    let told = crate::judge::told_by_file(&verbatim_config::Settings::default(), None).unwrap();
     let dialog = "/Gui/Dialog/Show/shown/values";
     let speech = "/ApplySpeech/asked";
     for (route, holder, departs) in [

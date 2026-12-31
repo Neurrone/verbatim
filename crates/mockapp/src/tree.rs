@@ -131,6 +131,9 @@ pub(crate) enum Fault {
     /// A backward `Move` or `MoveEndpointByUnit` answers with a positive count, as
     /// some providers do, which NVDA turns (the same, 1089 to 1091).
     PositiveMoves,
+    /// The end of a range is not compared with an endpoint of a range of other text,
+    /// while its start is.
+    EndsApart,
 }
 
 /// A text's formatting: stretches that are spelling errors, that are bold,

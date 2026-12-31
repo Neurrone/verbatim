@@ -1,4 +1,4 @@
-//! The four views: what each shows, how SQLite finds it, and the examples given to
+//! The views: what each shows, how SQLite finds it, and the examples given to
 //! people.
 
 use verbatim_recording::ids::{ObjectId, RefId};
@@ -253,22 +253,42 @@ fn each_views_work_grows_with_the_lines() {
     }
 }
 
-/// The examples given to people: each view's own, which SQLite keeps in the file, and
-/// the page's.
-pub(super) fn examples(db: &Connection) -> Vec<String> {
-    let views = rows(
-        db,
-        "SELECT sql FROM sqlite_schema WHERE type = 'view' ORDER BY name",
-    );
-    assert_eq!(views.len(), 4);
-    let own = views.iter().map(|sql| {
-        let (_, example) = sql.split_once("-- Example: ").expect("a view's example");
+/// A recording is asked by today's views, whichever it was sealed with: one from before a
+/// view was corrected, or was there at all, answers as one sealed now.
+#[test]
+fn an_opened_recording_has_todays_views() {
+    let (_folder, db) = sealed("recording-db-todays-views", 21, Vec::new());
+    let path = PathBuf::from(db.path().unwrap());
+    let lines = "SELECT process, n, kind, content FROM lines";
+    let now = rows(&db, lines);
+    db.execute_batch(
+        "DROP VIEW events; DROP VIEW lines;
+        CREATE VIEW lines AS SELECT name AS process, 1 AS n, 'then' AS kind, 2 AS content FROM log;",
+    )
+    .unwrap();
+    assert_ne!(rows(&db, lines), now);
+    drop(db);
+    let db = crate::read::open(&path).unwrap();
+    assert_eq!(rows(&db, lines), now);
+    crate::events::print_events_by_program(&path, &mut Vec::new()).unwrap();
+}
+
+/// The examples given to people: each of today's views' own, which stands in its text,
+/// and the page's, which has one of each view at least.
+pub(super) fn examples() -> Vec<String> {
+    let schema = crate::schema::schema();
+    let views: Vec<_> = (schema.split("CREATE VIEW ").skip(1))
+        .map(|view| view.split_once(" AS\n").expect("a view's name"))
+        .collect();
+    assert_ne!(views.len(), 0);
+    let own = views.iter().map(|(_, view)| {
+        let (_, example) = view.split_once("-- Example: ").expect("a view's example");
         example.lines().next().unwrap().to_owned()
     });
     let page = PAGE.split("```sql\n").skip(1);
     let page = page.map(|rest| rest.split_once("```").unwrap().0.to_owned());
     let examples: Vec<_> = own.chain(page).collect();
-    for view in ["lines", "calls", "unanswered", "events"] {
+    for (view, _) in views {
         let of = |example: &&String| example.contains(&format!("FROM {view}"));
         assert!(examples.iter().filter(of).count() >= 2, "{view}");
     }
@@ -279,7 +299,7 @@ pub(super) fn examples(db: &Connection) -> Vec<String> {
 #[test]
 fn each_example_runs() {
     let (_folder, db) = sealed("recording-db-examples", 20, Vec::new());
-    for example in examples(&db) {
+    for example in examples() {
         let found = rows(&db, &example);
         // It holds no speech and no event.
         let none = ["FROM lines", "FROM events"];

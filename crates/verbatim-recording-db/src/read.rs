@@ -23,7 +23,7 @@ use verbatim_recording::video::{Video, VideoLine};
 
 use crate::schema::{
     APPLICATION, BlobRow, HeaderRow, KindId, KindRow, LacksRow, LineRow, LogKey, LogRow, MarkerRow,
-    PassRow, TextId, TextRow, VideoCutRow, VideoRow,
+    PassRow, TextId, TextRow, VideoCutRow, VideoRow, temporary_views,
 };
 use crate::table::Table as _;
 
@@ -86,7 +86,8 @@ impl From<rusqlite::Error> for LoadDbError {
     }
 }
 
-/// A sealed database of this build's version, opened to read.
+/// A sealed database of this build's version, opened to read, with today's views in
+/// place of those it was sealed with.
 pub(crate) fn open(path: &Path) -> Result<Connection, LoadDbError> {
     let db = Connection::open_with_flags(
         path,
@@ -97,7 +98,10 @@ pub(crate) fn open(path: &Path) -> Result<Connection, LoadDbError> {
         return Err(LoadDbError::Foreign);
     }
     match says("user_version")? {
-        version if version == i64::from(VERSION) => Ok(db),
+        version if version == i64::from(VERSION) => {
+            db.execute_batch(&temporary_views())?;
+            Ok(db)
+        }
         version => Err(LoadDbError::Version(version)),
     }
 }

@@ -30,7 +30,7 @@ use verbatim_windows_calls::api::uia::Endpoint;
 
 use self::list::{Ended, List};
 pub(crate) use self::runs::fields;
-use self::walk::{Control, Known, Stop, Walk};
+use self::walk::{Control, Known, Limit, Stop, Walk};
 use super::text::text_of;
 use super::{Answered, FormattedRead, Segment, Unanswered};
 use crate::arena::{Held, HeldObject, Node};
@@ -72,10 +72,11 @@ struct Units<P: Apis> {
     char_offset: Option<u32>,
 }
 
-/// When half of what is left from now until `due` is gone.
-fn half_left<P: Apis>(platform: &mut Platform<P>, Time(due): Time) -> Call<Time> {
+/// The limit of calls that have half of what is left from now until `due`.
+fn calls_until<P: Apis>(platform: &mut Platform<P>, Time(due): Time) -> Call<Limit> {
     let Time(now) = platform.now().map_err(Into::into)?;
-    Ok(Time(now.midpoint(due.max(now))))
+    let half = Time(now.midpoint(due.max(now)));
+    Ok(Limit::Calls { half })
 }
 
 impl<P: Apis> Segment<'_, P> {
@@ -87,7 +88,10 @@ impl<P: Apis> Segment<'_, P> {
         step: &ReadTextWithFormatting,
         found: &mut Found,
     ) -> Answered<ReaderFormattedChunks> {
-        let half = self.half_time(platform)?;
+        let limit = match self.run.deadline {
+            Some(due) => calls_until(platform, due)?,
+            None => Limit::Unlimited,
+        };
         let at = self.point(platform, node, &step.at)?;
         let mut text = text_of(platform, node)?;
         let first = text.unit_at(&at, step.unit)?;
@@ -95,7 +99,7 @@ impl<P: Apis> Segment<'_, P> {
         let char_offset = step.char_offset.then(|| text.char_offset(&first.start));
         let char_offset = char_offset.transpose()?;
         let element = &text.element.clone();
-        let mut walk = Self::walk_of(platform, node, element, half, step.into())?;
+        let mut walk = Self::walk_of(platform, node, element, limit, step.into())?;
         let read = walk.units(element, first, (step.unit, step.count))?;
         let units = Units {
             read,
@@ -152,21 +156,12 @@ impl<P: Apis> Segment<'_, P> {
         })
     }
 
-    /// When half of what is left of the request's time is gone, none without
-    /// a due.
-    fn half_time(&self, platform: &mut Platform<P>) -> Answered<Option<Time>> {
-        let Some(due) = self.run.deadline else {
-            return Ok(None);
-        };
-        Ok(Some(half_left(platform, due)?))
-    }
-
     /// The walk of the text of `node`, whose element is `element`.
     fn walk_of<'w>(
         platform: &'w mut Platform<P>,
         node: &Node<P>,
         element: &P::Element,
-        half: Option<Time>,
+        limit: Limit,
         asked: Asked<'_>,
     ) -> Answered<Walk<'w, P>> {
         let key = match alone(platform.runtime_id(element)) {
@@ -185,8 +180,7 @@ impl<P: Apis> Segment<'_, P> {
             },
             pattern: None,
             window: node.window.clone(),
-            half,
-            due: None,
+            limit,
             controls: ControlReads::new(asked.controls),
             asked: asked.formats,
             attributes: attributes::ids(asked.formats),

@@ -566,10 +566,11 @@ fn compare_selection(
     let [failed, start, end] = [(); 3].map(|()| b.new_int(0));
     b.try_catch(
         |b| {
-            let order = b.text_range_compare_endpoints(new, cx.start, old, cx.start);
-            b.set(start, order);
-            let order = b.text_range_compare_endpoints(new, cx.end, old, cx.end);
-            b.set(end, order);
+            // Set once neither is refused: nothing is then read of a refusal.
+            let starts = b.text_range_compare_endpoints(new, cx.start, old, cx.start);
+            let ends = b.text_range_compare_endpoints(new, cx.end, old, cx.end);
+            b.set(start, starts);
+            b.set(end, ends);
         },
         |b, status| b.set(failed, status),
     );

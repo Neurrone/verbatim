@@ -185,6 +185,12 @@ pub(crate) fn schema() -> String {
     .concat()
 }
 
+/// Today's views as temporary ones, which an opened recording is given: SQLite finds
+/// them before the file's own, which are those of the build that sealed it.
+pub(crate) fn temporary_views() -> String {
+    VIEWS.replace("CREATE VIEW ", "CREATE TEMPORARY VIEW ")
+}
+
 /// The views, for people; SQLite keeps each one's text, so its comment stands in the
 /// file. `calls` reads the answers and finds each one's call by its key, in the order its
 /// `CROSS JOIN`s state, whatever another version of SQLite would choose for plain ones.

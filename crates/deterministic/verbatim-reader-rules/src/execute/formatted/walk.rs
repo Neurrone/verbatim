@@ -72,6 +72,19 @@ pub(super) struct Control<P: Apis> {
     pub(super) values: PropertyReads,
 }
 
+/// How long a walk goes on: until half the time it had is gone.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Limit {
+    /// The request has no due.
+    Unlimited,
+    /// Programs read, until `half`. Once one has failed, the calls that then read have
+    /// half of what is left until `due`, as those of a step whose whole program failed
+    /// have, once for a step.
+    Programs { half: Time, due: Time },
+    /// Calls read, until `half`.
+    Calls { half: Time },
+}
+
 /// What one read of a text's units shares.
 #[derive(Debug)]
 pub(super) struct Walk<'a, P: Apis> {
@@ -82,12 +95,7 @@ pub(super) struct Walk<'a, P: Apis> {
     pub(super) pattern: Option<Result<P::Pattern, AppFailure>>,
     /// The window the text is in.
     pub(super) window: NodeWindow,
-    /// When half the time the request had is gone, none without a due.
-    pub(super) half: Option<Time>,
-    /// The request's due, of a walk by programs until one has failed: the calls
-    /// that then read have half of what is left at that time, as those of a step
-    /// whose whole program failed have, once for a step.
-    pub(super) due: Option<Time>,
+    pub(super) limit: Limit,
     pub(super) controls: ControlReads<P::Element>,
     pub(super) asked: FormatSet,
     pub(super) attributes: Vec<UiaAttributeId>,
@@ -177,7 +185,7 @@ impl<P: Apis> Walk<'_, P> {
 
     /// Whether half the time the request had is gone.
     pub(super) fn out_of_time(&mut self) -> Call<bool> {
-        let Some(half) = self.half else {
+        let (Limit::Programs { half, .. } | Limit::Calls { half }) = self.limit else {
             return Ok(false);
         };
         let now = self.platform.now().map_err(Into::into)?;

@@ -5,11 +5,51 @@
 
 use verbatim_protocol::peer::batch::{self, OpKind};
 use verbatim_reader_rules::programs::table::{self, LIMIT, TABLE};
-use verbatim_uia_rops::{Builder, Instruction, kind};
+use verbatim_recording::raw::{F64Bits, Raw};
+use verbatim_uia_rops::{Builder, Instruction, Value, kind};
 use verbatim_windows_calls::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
 
-use super::emit;
+use windows::Win32::System::Variant::{VARENUM, VARIANT, VT_ARRAY, VT_BSTR, VT_R8, VT_VARIANT};
+
+use super::{attribute, emit};
+
+/// A value that a program answers has the type and content that the call has for it,
+/// one that no reader reads among them, so that the log tells which it was.
+#[test]
+fn an_attributes_value_is_told_as_the_call_tells_it() {
+    let list = |values: &[f64]| Value::Array(values.iter().copied().map(Value::Double).collect());
+    for (program, call) in [
+        (Value::Bool(true), VARIANT::from(true)),
+        (Value::Int(7), VARIANT::from(7_i32)),
+        (Value::Double(1.5), VARIANT::from(1.5_f64)),
+        (Value::Uint(7), VARIANT::from(7_u32)),
+        (Value::Int64(7), VARIANT::from(7_i64)),
+        (Value::Char(7), VARIANT::from(7_u16)),
+    ] {
+        assert_eq!(
+            attribute(program),
+            verbatim_uia::raw_variant(&call),
+            "{call:?}"
+        );
+    }
+    let of = |value| {
+        let Raw::Variant(answer) = attribute(value) else {
+            panic!("no variant");
+        };
+        (VARENUM(answer.vt), answer.v)
+    };
+    let float = |value| Raw::Float(F64Bits::of(value));
+    let floats = |values: &[f64]| Raw::List(values.iter().copied().map(float).collect());
+    let array = |of: VARENUM| VARENUM(VT_ARRAY.0 | of.0);
+    assert_eq!(of(list(&[1.5, 2.0])), (array(VT_R8), floats(&[1.5, 2.0])));
+    let point = Value::Point { x: 1.0, y: 2.0 };
+    assert_eq!(of(point), (array(VT_R8), floats(&[1.0, 2.0])));
+    let texts = Value::Array(vec![Value::String(vec![97]), Value::String(vec![98])]);
+    assert_eq!(of(texts), (array(VT_BSTR), Raw::Null));
+    let several = Value::Array(vec![Value::Int(1), Value::Bool(true)]);
+    assert_eq!(of(several), (array(VT_VARIANT), Raw::Null));
+}
 
 /// The length of the program of `shapes`, its element and one imported
 /// range standing in registers that hold none.

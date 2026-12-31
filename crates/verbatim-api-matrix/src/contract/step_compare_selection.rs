@@ -149,18 +149,29 @@ fn long_selections() {
 /// answer of the program, as of the calls. Each caret is asked alone, since its
 /// place in the text is a comparison with the text's start.
 fn not_compared() {
+    refused(MockApp::start_apart(), "");
+    // The starts are compared, and the ends then not.
+    refused(MockApp::start(Api::Uia), "fault notes ends_apart");
+}
+
+/// That the comparison of two carets is refused once `fault`, none if empty, is there.
+fn refused(mut app: MockApp, fault: &str) {
     let alone = |subject| {
         Op::from(Caret {
             subject,
             char_offset: false,
         })
     };
-    let mut app = MockApp::start_apart();
     app.apply("caret notes 2 2");
+    let changes: Vec<_> = [fault, "caret notes 7 7"]
+        .into_iter()
+        .filter(|change| !change.is_empty())
+        .map(str::to_owned)
+        .collect();
     let outcomes = check_changed(
         &mut app,
         |node| vec![alone(node())],
-        &["caret notes 7 7".to_owned()],
+        &changes,
         |node, before| {
             let held = Before::Baseline(baseline(&before[0]));
             vec![alone(node()), compare(node(), held, false)]

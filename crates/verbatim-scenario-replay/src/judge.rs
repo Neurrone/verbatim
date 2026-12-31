@@ -15,6 +15,7 @@ use serde::Deserialize as _;
 use serde_json::Value;
 use verbatim_config::Settings;
 use verbatim_core::Save;
+use verbatim_model::synth::SynthId;
 use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::Over;
 use verbatim_windows_calls::api::{Asked, Call};
@@ -64,28 +65,50 @@ fn holds(made: &Value, recorded: &Value) -> bool {
 
 /// Whether `made` and `recorded`, each what Core tells the settings dialog or asks of
 /// speech of its settings, say the same, but for settings, synthesizers and choices
-/// that this build has and the recording was made without: each of those must be as
-/// this build has it of the recording's own settings file, which `by_file` gives in
-/// the form of both ([`told_by_file`]). What the recording holds is read as plain
+/// that this build has and the recording was made without: each of those must be told
+/// once, as this build has it of the recording's own settings file, which `by_file`
+/// gives in the form of both ([`told_by_file`]) while the synthesizer in use is the one
+/// that `made` is about. What the recording holds is read as plain
 /// JSON, so that no later form of it is asked of it.
 #[must_use]
 pub(crate) fn same_but_for_added(
     made: &str,
     recorded: &str,
-    by_file: impl FnOnce() -> Option<Value>,
+    by_file: impl FnOnce(Option<SynthId>) -> Option<Value>,
 ) -> bool {
     let read = |text| serde_json::from_str::<Value>(text).ok();
     let but_for_added = || {
         let (made, recorded) = (read(made)?, read(recorded)?);
-        Some(added_by_file(&made, &recorded, by_file().as_ref()))
+        Some(added_by_file(
+            &made,
+            &recorded,
+            by_file(about(&made)).as_ref(),
+        ))
     };
     made == recorded || but_for_added() == Some(true)
 }
 
+/// The synthesizer that `made` is about: the one that speech is asked to run, or that the
+/// dialog is told is in use. None for what is of no settings.
+fn about(made: &Value) -> Option<SynthId> {
+    let asked = made.pointer("/ApplySpeech/asked/first/synthesizer");
+    let shown = || {
+        let dialog = made.pointer("/Gui/Dialog")?;
+        let told = dialog.get("Show").or_else(|| dialog.get("Answer"))?;
+        let values = told.pointer("/shown/values")?.as_array()?;
+        let in_use = |value: &&Value| {
+            value.pointer("/0/name").and_then(Value::as_str) == Some("speech.synthesizer")
+        };
+        values.iter().find(in_use)?.get(1)
+    };
+    asked.or_else(shown)?.as_str().map(SynthId::new)
+}
+
 /// What Core tells the settings dialog and asks of speech by `file` alone, in the
-/// form of each hand-off that holds settings.
-pub(crate) fn told_by_file(file: &Settings) -> Option<Value> {
-    let (shown, asked) = verbatim_core::settings::told_by(file);
+/// form of each hand-off that holds settings, while the synthesizer in use is `in_use`,
+/// none for the one `file` chooses.
+pub(crate) fn told_by_file(file: &Settings, in_use: Option<SynthId>) -> Option<Value> {
+    let (shown, asked) = verbatim_core::settings::told_by(file, in_use);
     let shown = serde_json::to_value(shown).ok()?;
     let asked = serde_json::to_value(asked).ok()?;
     Some(serde_json::json!({
@@ -119,13 +142,19 @@ fn added_by_file(made: &Value, recorded: &Value, by_file: Option<&Value>) -> boo
                         added_by_file(made, recorded, by_file.and_then(|file| file.get(place)))
                     });
             }
+            // An added one is told once: a second of its name, or one of a name that is
+            // recorded, is none that this build adds.
+            let once = |of: &Value| {
+                let same = made.iter().filter(|entry| name(entry) == name(of));
+                same.count() == 1
+            };
             let mut recorded = recorded.iter().peekable();
             let held = made.iter().all(|made| {
                 let mut of_file = by_file.and_then(Value::as_array).into_iter().flatten();
                 let of_file = of_file.find(|entry| name(entry) == name(made));
                 match recorded.next_if(|recorded| name(recorded) == name(made)) {
                     Some(recorded) => added_by_file(made, recorded, of_file),
-                    None => of_file == Some(made),
+                    None => of_file == Some(made) && once(made),
                 }
             });
             held && recorded.next().is_none()
@@ -294,18 +323,19 @@ impl Judge {
 mod tests {
     use serde_json::{Value, json};
     use verbatim_config::Settings;
+    use verbatim_model::synth::{SynthId, ids};
 
     use super::{same, same_but_for_added, told_by_file};
 
     /// What Core tells of a settings file with a synthesizer's section and a value
     /// that is not the default.
-    fn by_file() -> Value {
+    fn by_file(in_use: Option<SynthId>) -> Value {
         let speech = json!({
             "trim_leading_silence": false, "synth_settings": { "onecore": { "rate": 60 } },
         });
         let file = json!({ "speech": speech, "audio": { "sound_volume": 40 } });
         let file: Settings = serde_json::from_value(file).expect("a settings file");
-        told_by_file(&file).expect("JSON")
+        told_by_file(&file, in_use).expect("JSON")
     }
 
     /// Each place of what Core tells of its settings that a build may add to, as the
@@ -372,12 +402,13 @@ mod tests {
     /// that is made otherwise, or not at all.
     #[test]
     fn what_a_build_adds_is_the_same_where_the_file_gives_it() {
-        let told = by_file();
+        let told = by_file(None);
         for place in ADDED {
             let (now, without) = (told.to_string(), with(&told, place, |_| None));
             let changed = with(&told, place, |entry| Some(otherwise(entry)));
-            let same =
-                |made: &str, recorded: &str| same_but_for_added(made, recorded, || Some(by_file()));
+            let same = |made: &str, recorded: &str| {
+                same_but_for_added(made, recorded, |of| Some(by_file(of)))
+            };
             assert!(same(&now, &without), "{place:?} added");
             assert!(
                 !same(&changed, &without),
@@ -386,8 +417,65 @@ mod tests {
             assert!(!same(&changed, &now), "{place:?} changed");
             assert!(!same(&without, &now), "{place:?} no longer there");
             assert!(
-                !same_but_for_added(&now, &without, || None),
+                !same_but_for_added(&now, &without, |_| None),
                 "{place:?} of no file"
+            );
+        }
+    }
+
+    /// An entry that this build adds is told once: one more of it, or of one that the
+    /// recording has, is a difference, though the file gives its value.
+    #[test]
+    fn an_entry_told_twice_is_a_difference() {
+        let told = by_file(None);
+        for (path, named) in &ADDED[..4] {
+            let mut twice = told.clone();
+            let entries = twice.pointer_mut(path).and_then(Value::as_array_mut);
+            let entries = entries.expect("a list");
+            let is = |entry: &&Value| {
+                let name = super::name(entry).expect("a name");
+                name == named || name["name"] == *named
+            };
+            let entry = entries.iter().find(is).expect("the entry").clone();
+            entries.push(entry);
+            let without = with(&told, (path, named), |_| None);
+            for recorded in [told.to_string(), without] {
+                let same =
+                    same_but_for_added(&twice.to_string(), &recorded, |of| Some(by_file(of)));
+                assert!(!same, "{path} {named}");
+            }
+        }
+    }
+
+    /// A setting that is one synthesizer's own is added to what is told of that one, by
+    /// the value the file gives it, and is a difference in what is told of another.
+    #[test]
+    fn a_synthesizers_own_setting_is_added_to_what_is_told_of_it() {
+        let values = "/Gui/Dialog/Show/shown/values";
+        let told = |of: &str| by_file(Some(SynthId::new(of)));
+        let own = |of: &str| {
+            let told = told(of);
+            let values = told.pointer(values).and_then(Value::as_array);
+            let of_it = |value: &&Value| {
+                let named = value.pointer("/0/name").and_then(Value::as_str);
+                named.is_some_and(|name| name.contains(of))
+            };
+            let own = values.expect("values").iter().find(of_it);
+            own.expect("a setting of its own").clone()
+        };
+        let same =
+            |made: &str, recorded: &str| same_but_for_added(made, recorded, |of| Some(by_file(of)));
+        for (in_use, other) in [(ids::ESPEAK, ids::ONECORE), (ids::ONECORE, ids::ESPEAK)] {
+            let told = told(in_use);
+            let named = own(in_use)[0]["name"].as_str().expect("a name").to_owned();
+            let without = with(&told, (values, &named), |_| None);
+            assert!(same(&told.to_string(), &without), "{named} added");
+            let mut more = told.clone();
+            let entries = more.pointer_mut(values).and_then(Value::as_array_mut);
+            entries.expect("values").push(own(other));
+            assert!(
+                !same(&more.to_string(), &told.to_string()),
+                "{in_use}: {other}'s"
             );
         }
     }
@@ -403,7 +491,7 @@ mod tests {
                 .to_string()
         };
         let same =
-            |made: &str, recorded: &str| same_but_for_added(made, recorded, || Some(by_file()));
+            |made: &str, recorded: &str| same_but_for_added(made, recorded, |of| Some(by_file(of)));
         assert!(same(&asks(&["a", "b"], 1), &asks(&["a", "b"], 1)));
         assert!(!same(&asks(&["b", "a"], 1), &asks(&["a", "b"], 1)));
         assert!(!same(&asks(&["a", "b"], 2), &asks(&["a", "b"], 1)));

@@ -25,9 +25,9 @@ impl World {
     pub fn match_send(&mut self, route: Route, content: &str) -> Option<NonZeroU64> {
         let lack = || Lack::HandOff(serde_json::from_str(content).unwrap_or_default());
         let process = Rc::clone(&self.process);
-        let by_file = || {
+        let by_file = |in_use| {
             let started = crate::core::started(&process).ok()?;
-            told_by_file(started.begins.settings())
+            told_by_file(started.begins.settings(), in_use)
         };
         let same = |recorded: &str| {
             if route == Route::CoreToSaver {

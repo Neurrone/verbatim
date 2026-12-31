@@ -74,10 +74,10 @@ pub(crate) struct PassRecord {
 /// delivery thread gathers it for the next. The clock is
 /// asked before a pass's line is made, by that pass or by one before it that wrote no
 /// frames and so has no line; such a reading is kept until a later one takes its place,
-/// even past the stream it was of, and what it told as heard has a line of its own. The
+/// and what it told as heard has a line of its own. The
 /// noise is written after the line is made, so a pass's own is in the next one's. What
-/// follows the last pass when someone asks for the passes so far, or as the mixer ends,
-/// has a `device` line of its own.
+/// follows the last pass of a stream, or the last when someone asks for the passes so far
+/// or as the mixer ends, has a `device` line of its own.
 #[derive(Clone, Copy, Debug, Default)]
 struct Since {
     /// What the device's clock answered last.
@@ -315,11 +315,14 @@ impl PassWriter {
                     }))
                 });
             }
-            AudioRecord::Device(at, change) => self.lines.observe(|| {
-                let (what, state) = change.recorded();
-                let at = (self.clock)(at);
-                Recorded::of(what, &json!({"at": at, "state": state})).map(Observed::Device)
-            }),
+            AudioRecord::Device(at, change) => {
+                self.after_the_last_pass();
+                self.lines.observe(|| {
+                    let (what, state) = change.recorded();
+                    let at = (self.clock)(at);
+                    Recorded::of(what, &json!({"at": at, "state": state})).map(Observed::Device)
+                });
+            }
             AudioRecord::Asleep(at) => self.lines.observe(|| {
                 let at = (self.clock)(at);
                 Recorded::of("asleep", &json!({ "at": at })).map(Observed::Device)
@@ -505,6 +508,43 @@ mod tests {
             (json!("unasked"), json!(0)),
             (json!({"frames": 5, "at": 7}), json!(500)),
             (json!("unread"), json!(0)),
+        ];
+        assert_eq!(said, expected);
+    }
+
+    /// What the device was asked of a stream is written before what became of the
+    /// stream, and never in the first pass's line of the next.
+    #[test]
+    fn a_streams_last_reading_is_written_before_its_end() {
+        let memory = Memory::start(core()).unwrap();
+        let (mut passes, mut writer) = unwoken(memory.recorder);
+        let reading = ClockReading {
+            frames: 5,
+            at: Instant::now(),
+        };
+        passes.clock(Some(reading));
+        passes.device(Instant::now(), Change::Closed("lost".to_owned()));
+        passes.device(Instant::now(), Change::NotOpened("none".to_owned()));
+        passes.pass(record());
+        writer.drain();
+        let written = memory.written().unwrap();
+        let said: Vec<_> = (written.iter())
+            .map(|(_, line)| {
+                let line: serde_json::Value = serde_json::from_str(line).unwrap();
+                let clock = line
+                    .pointer("/inputs/clock")
+                    .or(line.pointer("/item/clock"));
+                (line["what"].clone(), clock.cloned())
+            })
+            .collect();
+        let expected = [
+            (
+                json!("after the last pass"),
+                Some(json!({"frames": 5, "at": 7})),
+            ),
+            (json!("closed"), None),
+            (json!("open failed"), None),
+            (Value::Null, Some(json!("unasked"))),
         ];
         assert_eq!(said, expected);
     }
