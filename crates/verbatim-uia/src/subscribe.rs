@@ -88,6 +88,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 pub(crate) use handler::add_to_group;
+pub use handlers::{IPropertyChangedHandler, IPropertyChangedHandler_Impl};
 pub use registration::Registration;
 pub use subscription::{Part, Scope, Subscription, followed_properties};
 pub use thread::{Work, start_registering_thread};

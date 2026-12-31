@@ -5,7 +5,9 @@
 #![allow(
     clippy::inline_always,
     clippy::ref_as_ptr,
-    clippy::transmute_ptr_to_ptr
+    clippy::transmute_ptr_to_ptr,
+    // `#[interface]` makes an `IPropertyChangedHandler_Impl` it cannot document.
+    missing_docs
 )]
 
 use std::mem::ManuallyDrop;
@@ -65,7 +67,8 @@ impl IUIAutomationActiveTextPositionChangedEventHandler_Impl for ActiveTextPosit
 /// glue frees it as well.
 ///
 /// A registration takes this one alone ([`super::handler::Handler`]), so a
-/// handler of the crate's own does not compile there.
+/// handler of the crate's own does not compile there. The programs of
+/// `uia-facts`, which register by UI Automation's own calls, implement it too.
 #[interface("40cd37d4-c756-4b0c-8c6f-bddfeeb13b50")]
 pub unsafe trait IPropertyChangedHandler: IUnknown {
     fn handle_property_changed_event(

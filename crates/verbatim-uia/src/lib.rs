@@ -98,7 +98,8 @@ pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta, Opens};
 pub use probe::{UIA_RAW_PROBE_TIMEOUT_MS, raw_probe_parts};
 pub use subscribe::{
-    ActiveTextPositionCallback, ElementCallback, EventCallback, NotificationCallback, Part,
-    PropertyCallback, PropertyValueCallback, Registration, Scope, StructureCallback, Subscription,
-    Work, followed_properties, start_registering_thread,
+    ActiveTextPositionCallback, ElementCallback, EventCallback, IPropertyChangedHandler,
+    IPropertyChangedHandler_Impl, NotificationCallback, Part, PropertyCallback,
+    PropertyValueCallback, Registration, Scope, StructureCallback, Subscription, Work,
+    followed_properties, start_registering_thread,
 };

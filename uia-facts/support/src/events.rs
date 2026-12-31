@@ -12,8 +12,10 @@
     missing_docs
 )]
 
+use std::mem::ManuallyDrop;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use verbatim_uia::{IPropertyChangedHandler, IPropertyChangedHandler_Impl};
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -21,11 +23,10 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationEventHandler_Impl, IUIAutomationEventHandlerGroup,
     IUIAutomationFocusChangedEventHandler, IUIAutomationFocusChangedEventHandler_Impl,
     IUIAutomationNotificationEventHandler, IUIAutomationNotificationEventHandler_Impl,
-    IUIAutomationPropertyChangedEventHandler, IUIAutomationPropertyChangedEventHandler_Impl,
-    IUIAutomationStructureChangedEventHandler, IUIAutomationStructureChangedEventHandler_Impl,
-    NotificationKind, NotificationProcessing, StructureChangeType, TreeScope_Subtree,
-    UIA_AutomationFocusChangedEventId, UIA_EVENT_ID, UIA_NamePropertyId, UIA_NotificationEventId,
-    UIA_PROPERTY_ID, UIA_StructureChangedEventId,
+    IUIAutomationPropertyChangedEventHandler, IUIAutomationStructureChangedEventHandler,
+    IUIAutomationStructureChangedEventHandler_Impl, NotificationKind, NotificationProcessing,
+    StructureChangeType, TreeScope_Subtree, UIA_AutomationFocusChangedEventId, UIA_EVENT_ID,
+    UIA_NamePropertyId, UIA_NotificationEventId, UIA_PROPERTY_ID, UIA_StructureChangedEventId,
 };
 use windows::core::BSTR;
 use windows::core::{Ref, Result, implement};
@@ -59,7 +60,7 @@ pub type OnEvent = Box<dyn Fn(&IUIAutomationElement) + Send + Sync>;
 /// each event and its own release on a channel.
 #[implement(
     IUIAutomationEventHandler,
-    IUIAutomationPropertyChangedEventHandler,
+    IPropertyChangedHandler,
     IUIAutomationFocusChangedEventHandler,
     IUIAutomationStructureChangedEventHandler,
     IUIAutomationNotificationEventHandler
@@ -122,12 +123,12 @@ impl IUIAutomationEventHandler_Impl for Handler_Impl {
     }
 }
 
-impl IUIAutomationPropertyChangedEventHandler_Impl for Handler_Impl {
-    fn HandlePropertyChangedEvent(
+impl IPropertyChangedHandler_Impl for Handler_Impl {
+    unsafe fn handle_property_changed_event(
         &self,
-        sender: Ref<IUIAutomationElement>,
+        sender: Ref<'_, IUIAutomationElement>,
         property: UIA_PROPERTY_ID,
-        _value: &VARIANT,
+        _value: ManuallyDrop<VARIANT>,
     ) -> Result<()> {
         self.heard(sender.as_ref(), property.0);
         Ok(())
