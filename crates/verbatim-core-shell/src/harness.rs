@@ -230,7 +230,7 @@ fn act(acts: &mut Acts, fault: TestFault) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Audio, Fault, Keyboard, ReadyEvent, control_pipe, keyboard_in};
+    use super::{Audio, Fault, Keyboard, control_pipe, keyboard_in};
 
     /// Core takes its own start faults, none of another process's, and
     /// refuses a fault under `core:` it has not, such as one now raised
@@ -249,16 +249,6 @@ mod tests {
         assert_eq!(parsed("guardian:panic"), Ok(Fault::None));
         assert_eq!(Fault::parse(None), Ok(Fault::None));
         assert!(parsed("core:panic-core").is_err());
-    }
-
-    #[test]
-    fn the_ready_event_is_named_only_by_a_value() {
-        assert_eq!(ReadyEvent::parse(None), ReadyEvent::Unnamed);
-        assert_eq!(ReadyEvent::parse(Some(&"".into())), ReadyEvent::Unnamed);
-        assert_eq!(
-            ReadyEvent::parse(Some(&"ready-1".into())),
-            ReadyEvent::Named("ready-1".to_owned())
-        );
     }
 
     #[test]

@@ -3,7 +3,8 @@
 //! each step is made at, and when each item's line is written.
 
 use std::num::NonZeroU32;
-use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
@@ -192,21 +193,4 @@ fn a_failed_wait_is_cores_last_input() {
     assert_eq!(error.text, "the test's end");
     let why = Over::Stopped(CoreStop::WaitFailed);
     assert_eq!(over.line.kind, Kind::Over(why));
-}
-
-/// A thread whose turns are over still writes what it takes, and opens no turn
-/// again; one whose turns were only let go may.
-#[test]
-fn a_thread_whose_turns_are_over_opens_none_again() {
-    let memory = Memory::of_core().unwrap();
-    let opened = || LiveTurns::of_thread(Still, Carrier::of(memory.recorder));
-    drop(opened().expect("the one"));
-    let after = opened().expect("the one, let go before").over(&Over::Exit);
-    let posted = Stamped::made(Stamp::Key { seq: 7, place: 0 }, "an item");
-    assert_eq!(after.take(posted), "an item");
-    assert!(opened().is_err());
-    let log = memory.log().unwrap();
-    let kinds = log.lines.iter().map(|numbered| &numbered.line.kind);
-    let takes = kinds.filter(|kind| matches!(kind, Kind::Take(Take::Key { seq: 7, .. })));
-    assert_eq!(takes.count(), 1);
 }

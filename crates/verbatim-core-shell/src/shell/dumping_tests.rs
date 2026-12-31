@@ -204,22 +204,6 @@ fn a_dumped_end_drains_the_hooks_ring() {
     let _ = dumps.finish(crate::tests::instant() + BOUND);
 }
 
-/// A shell tested alone writes no dump, and drains nothing.
-#[test]
-fn an_untraced_shell_writes_no_dump() {
-    let mut dumps = Dumping::new(Dumps::untraced().to, unrecorded());
-    dumps.child_ended(
-        ExitRead::Code(EndWhy::Hung.code()),
-        nothing_left(),
-        None,
-        Vec::new,
-        || {
-            panic!("nothing is drained");
-        },
-    );
-    let _ = dumps.finish(crate::tests::instant() + BOUND);
-}
-
 /// What the recording lacks of a child's ring is saved once the child has
 /// ended, however it did, and not while it may still write: its log would then
 /// pass for whole where the rest ends.

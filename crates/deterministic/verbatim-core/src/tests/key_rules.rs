@@ -24,6 +24,29 @@ fn table_of(rig: &mut Rig, of: u64, named: &[Named]) -> verbatim_input::HookRule
     rules.clone()
 }
 
+/// The Verbatim keys are the keyboard layout's own, Caps Lock among a laptop's alone,
+/// until some are chosen, which every layout then has.
+#[test]
+fn the_verbatim_keys_are_the_layouts_until_chosen() {
+    use verbatim_model::{KeyboardLayout, ModifierKeys};
+    use verbatim_settings::KeysChoice;
+    let caps_lock = ModifierKeys::new(true, false, false).unwrap();
+    let mut settings = Settings::default();
+    for (layout, own) in [
+        (
+            KeyboardLayout::Desktop,
+            ModifierKeys::new(false, true, true),
+        ),
+        (KeyboardLayout::Laptop, ModifierKeys::new(true, true, true)),
+    ] {
+        settings.keyboard.layout = layout;
+        settings.verbatim_keys.keys = KeysChoice::OfLayout;
+        assert_eq!(Some(hook_rules(&settings).config.keys), own, "{layout:?}");
+        settings.verbatim_keys.keys = KeysChoice::Chosen(caps_lock);
+        assert_eq!(hook_rules(&settings).config.keys, caps_lock, "{layout:?}");
+    }
+}
+
 /// Each setting the hook's rules come from gives the hook its new rules as it is kept,
 /// changing its own field of the hook's configuration and no other, with no field left
 /// over; and several of both the file's sections in one keep give it one table with them all.

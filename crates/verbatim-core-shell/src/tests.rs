@@ -2,8 +2,7 @@
 //! defect, and the keyboard hook's wiring as Core's shell runs it.
 
 use verbatim_core::commands::hook_rules;
-use verbatim_core::commands::{Refused, Resolved};
-use verbatim_core::{Effect, Input, Press, Reducer, ReducerStart, Tell};
+use verbatim_core::{Effect, Input, Reducer, ReducerStart, Tell};
 use verbatim_input::{
     DecisionConfig, HookedKey, KeyEvent, KeyInput, KeySource, RaisedGesture, TestMachine,
 };
@@ -71,37 +70,6 @@ impl Wiring {
             self.last_key = KeySeq::after(self.last_key);
         }
         HookedKey::for_core(self.last_key, KEY_AT_US, event, KeySource::User, decision)
-    }
-}
-
-/// What a press reached Core as, and what it resolved to: `None` for
-/// anything but one press.
-fn pressed(inputs: &[Input]) -> Option<(&Press, Refused)> {
-    match inputs {
-        [Input::Pressed(press, Resolved::Refused(refused))] => Some((press, *refused)),
-        _ => None,
-    }
-}
-
-/// A modifier the hook names no gesture for, Shift or Right Control,
-/// reaches Core as a press that passes, as NVDA's `isModifier` keys do
-/// (`nvda/source/keyboardHandler.py` 553 to 554, `_get_isModifier`), and
-/// forgets no command; any other key with no gesture, F, is unbound.
-#[test]
-fn a_modifier_the_hook_names_nothing_for_passes_and_another_key_is_unbound() {
-    let mut wiring = Wiring::new();
-    for (vk, extended, refused) in [
-        (0x10, false, Refused::Passes),
-        (0xA3, true, Refused::Passes),
-        (0x46, false, Refused::Unbound),
-    ] {
-        let inputs = wiring.key(vk, extended, true);
-        assert_eq!(
-            pressed(&inputs).map(|(_, refused)| refused),
-            Some(refused),
-            "key {vk:#04x}: {inputs:?}"
-        );
-        assert!(wiring.key(vk, extended, false).is_empty(), "its release");
     }
 }
 

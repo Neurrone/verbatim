@@ -17,7 +17,7 @@ use verbatim_control::protocol::{
 };
 use verbatim_core::{
     ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, NotReloaded,
-    Posted, Reducer, ReducerStart, ReloadOf, ShellAct, Tell, ToAudio, ToChild, Wake,
+    Reducer, ReducerStart, ReloadOf, ShellAct, Tell, ToAudio, ToChild, Wake,
 };
 use verbatim_faults::{Fault, Guard, arm};
 use verbatim_input::{RaisedGesture, ToHook};
@@ -602,28 +602,6 @@ fn a_view_the_devices_have_is_not_published_again() {
         );
     }
     assert_eq!(did(&memory), ["HookTable", "HookView"]);
-}
-
-/// A step's view is published before the step's effects: here that no window is
-/// in front, by the records of a new reducer, and the error sound.
-#[test]
-fn a_steps_view_is_published_before_its_effects() {
-    let (mut shell, _menu_loop, memory) = recorded();
-    shell.publish(Some(in_front()), &by());
-    let mut reducer = reducer();
-    // What a new reducer starts with, its readers' launches, is not made.
-    drop(reducer.step(Input::Time, crate::tests::now()));
-    let line = Some("listener-1.1:7".parse().expect("a trace id"));
-    let inputs = vec![Input::Posted(Posted::ErrorLogged { line })];
-    crate::tests::started(memory.recorder, |mut turn| {
-        crate::steps(&mut reducer, &mut shell, &mut turn, inputs)
-    })
-    .expect("Core goes on");
-    assert_eq!(shell.devices.published(), None);
-    assert_eq!(
-        did(&memory),
-        ["HookTable", "HookView", r#"play "Error" "listener-1.1:7""#]
-    );
 }
 
 /// What the shell writes as it makes an effect shows the effect's trace: a

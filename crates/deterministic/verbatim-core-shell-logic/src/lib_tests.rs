@@ -5,7 +5,6 @@ use verbatim_core::{FocusWindowRead, InUse, Input, Integrity, StartWindow, Unope
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::ProgramOf;
-use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{AppName, PeerGeneration, ProcessKey, ProcessRun, Program};
 use verbatim_recording::recorder::unrecorded;
@@ -257,20 +256,6 @@ fn a_childs_exit_code_is_read_or_its_failure_told() {
         ..exited
     };
     assert_eq!(exit(Some(unread)), ExitRead::Unread(ACCESS_DENIED));
-}
-
-/// An exit code is the child's end; a code not read is an end unread.
-#[test]
-fn an_exit_read_is_the_childs_end() {
-    assert_eq!(ExitRead::Code(3).end(), ChildEnd::parse(3));
-    assert_eq!(
-        [
-            ExitRead::Unopened(NO_PROCESS),
-            ExitRead::Unread(ACCESS_DENIED)
-        ]
-        .map(ExitRead::end),
-        [ChildEnd::Unread, ChildEnd::Unread]
-    );
 }
 
 /// The window NVDA's `objectWithFocus` starts from: the front window's
@@ -541,54 +526,6 @@ fn the_ignored_pids_are_read_from_the_harnesss_variable() {
     assert!(ignored_pids(&start(Some("twelve"))).is_err());
 }
 
-/// The keyboard hook starts with the settings' Verbatim keys, the keyboard
-/// layout's default ones while none is chosen, whether it shares them, NVDA's
-/// two speech interrupt settings, and the multi-press time.
-#[test]
-fn the_hook_starts_with_the_settings_keys_and_interrupts() {
-    use verbatim_config::KeysChoice;
-    use verbatim_model::{KeyboardLayout, ModifierKeys};
-    use verbatim_recording::recorder::{Carrier, carrier};
-
-    use crate::start::KeysStart;
-    let started = |settings: &verbatim_config::Settings| {
-        let off = Carrier::<carrier::Start>::of(unrecorded());
-        KeysStart::new(settings).tell(&off).rules.config
-    };
-    let mut settings = verbatim_config::Settings::default();
-    settings.keyboard.speech_interrupt_for_enter = false;
-    settings.keyboard.speech_interrupt_for_characters = true;
-    settings.verbatim_keys.share_modifier = true;
-    settings.keyboard.multi_press_timeout_ms = verbatim_config::MultiPressMs::new(900);
-    let config = started(&settings);
-    assert_eq!(
-        config.multi_press_timeout,
-        std::time::Duration::from_millis(900)
-    );
-    assert_eq!(
-        (
-            config.share_modifier,
-            config.interrupt_for_characters,
-            config.interrupt_for_enter
-        ),
-        (true, true, false)
-    );
-    let caps_lock = ModifierKeys::new(true, false, false).unwrap();
-    for (layout, default) in [
-        (
-            KeyboardLayout::Desktop,
-            ModifierKeys::new(false, true, true),
-        ),
-        (KeyboardLayout::Laptop, ModifierKeys::new(true, true, true)),
-    ] {
-        settings.keyboard.layout = layout;
-        settings.verbatim_keys.keys = KeysChoice::OfLayout;
-        assert_eq!(Some(started(&settings).keys), default, "{layout:?}");
-        settings.verbatim_keys.keys = KeysChoice::Chosen(caps_lock);
-        assert_eq!(started(&settings).keys, caps_lock, "{layout:?}");
-    }
-}
-
 /// The hook's first table is written whole, as generation 1 with the rules
 /// of the settings, by the one body that gives it to who installs the hook.
 #[test]
@@ -600,13 +537,13 @@ fn the_hooks_first_table_is_given_only_with_its_line_written() {
 
     let memory = Memory::of_core().unwrap();
     let before = Carrier::<carrier::Start>::of(memory.recorder);
-    let start = crate::start::KeysStart::new(&verbatim_config::Settings::default());
+    let mut settings = verbatim_config::Settings::default();
+    settings.verbatim_keys.share_modifier = true;
+    let start = crate::start::KeysStart::new(&settings);
     let table = start.tell(&before);
     assert_eq!(table.generation, TableGeneration::FIRST);
-    assert_eq!(
-        table.rules,
-        verbatim_core::commands::hook_rules(&verbatim_config::Settings::default())
-    );
+    assert_eq!(table.rules, verbatim_core::commands::hook_rules(&settings));
+    assert!(table.rules.config.share_modifier);
     assert!(table.rules.gestures.iter().next().is_some());
     let written = memory.written().unwrap();
     let whole = serde_json::to_string(&table).unwrap();

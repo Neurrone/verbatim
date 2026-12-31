@@ -18,35 +18,6 @@ use crate::tests::Brought;
 use crate::windows::{System, Windows, system};
 use verbatim_core_shell_logic::table::Settles;
 
-/// A child's pipe that breaks: the first write fails, and every later
-/// one is dropped with no defect, since the child's end reaches the
-/// reducer by its pipe's read end (`Unsent::Ended` is a defect only
-/// after Core closed the pipe, which the table refuses).
-#[test]
-fn a_broken_pipe_takes_later_writes_with_no_defect() {
-    use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut writer = Writer {
-        places: None,
-        end: WritingEnd::Pipe(PipeWriter::new(port.associate(ours).expect("joined"))),
-    };
-    drop(theirs);
-    let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
-    let defects = crate::tests::defects_logged(|| {
-        for _ in 0..2 {
-            super::to_core::write(
-                &mut writer,
-                generation,
-                &Body::of(&0).expect("it is JSON"),
-                &by(),
-            );
-        }
-    });
-    assert_eq!(defects, 0);
-    assert!(writer.settled(), "a failed writer holds no write");
-}
-
 /// A shell of `start` with no hook, speech or GUI, which reads Windows' own
 /// windows and processes, unrecorded.
 pub(super) fn detached(start: ShellStart) -> CoreShell<System, Detached> {
@@ -444,7 +415,7 @@ fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
 
 /// A message for a child whose pipe is broken has its `send` line, at the
 /// pipe's next place, as one the pipe takes does, so that no line and no
-/// saved fact tells the two apart.
+/// saved fact tells the two apart. None is a defect.
 #[test]
 fn a_message_to_a_broken_pipe_has_its_send_line() {
     use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
@@ -468,16 +439,20 @@ fn a_message_to_a_broken_pipe_has_its_send_line() {
         end: WritingEnd::Pipe(PipeWriter::new(port.associate(ours).expect("joined"))),
     };
     drop(theirs);
-    for _ in 0..3 {
-        let by = Carrier::<carrier::Start>::of(memory.recorder);
-        super::to_core::write(
-            &mut writer,
-            GENERATION,
-            &Body::of(&0).expect("it is JSON"),
-            &by,
-        );
-    }
+    let defects = crate::tests::defects_logged(|| {
+        for _ in 0..3 {
+            let by = Carrier::<carrier::Start>::of(memory.recorder);
+            super::to_core::write(
+                &mut writer,
+                GENERATION,
+                &Body::of(&0).expect("it is JSON"),
+                &by,
+            );
+        }
+    });
+    assert_eq!(defects, 0, "the child's end is told by its other pipe");
     assert!(matches!(writer.end, WritingEnd::Broken));
+    assert!(writer.settled(), "a failed writer holds no write");
     let lines = memory.log().expect("the log loads").lines;
     let sent: Vec<u32> = lines
         .iter()

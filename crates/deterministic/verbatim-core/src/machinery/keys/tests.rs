@@ -360,6 +360,31 @@ fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
     assert_eq!(RESOLVED.with_borrow(Vec::len), 1, "nothing else resolved");
 }
 
+/// A modifier the hook names no gesture for, Shift or Right Control,
+/// reaches Core as a press that passes, as NVDA's `isModifier` keys do
+/// (`nvda/source/keyboardHandler.py` 553 to 554, `_get_isModifier`), and
+/// forgets no command; any other key with no gesture, F, is unbound. The
+/// release of neither reaches Core.
+#[test]
+fn a_modifier_the_hook_names_nothing_for_passes_and_another_key_is_unbound() {
+    let mut hook = Hook::new(GestureMap::from_iter([]));
+    for (vk, extended, refused) in [
+        (0x10, false, Refused::Passes),
+        (0xA3, true, Refused::Passes),
+        (0x46, false, Refused::Unbound),
+    ] {
+        let mut key =
+            |pressed| hook.key(input(event(vk, extended, pressed), HoldPermit::None, false));
+        let (inputs, _) = key(true);
+        let resolved = format!("{:?})]", Resolved::Refused(refused));
+        assert!(
+            inputs.starts_with("[Pressed(") && inputs.ends_with(&resolved),
+            "key {vk:#04x}: {inputs}"
+        );
+        assert_eq!(key(false).0, "[]", "its release");
+    }
+}
+
 /// The Verbatim modifier swallowed alone passes and cuts speech; a
 /// gesture raised while Alt is down, where keys may be held, is
 /// resolved and followed by its mask, the unknown key pressed and

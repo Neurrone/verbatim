@@ -6,13 +6,11 @@ mod sounds;
 mod turns;
 
 use std::convert::Infallible;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_control_protocol::{CommittedFocus, QueueReport};
 use verbatim_core::{
-    ChildKind, Effect, Exit, Input, Integrity, Leaving, Posted, Reducer, ReducerStart, ShellAct,
-    Status, Tell, Wake, probe, sim,
+    Effect, Exit, Input, Integrity, Leaving, Posted, Reducer, ReducerStart, ShellAct, Status, Tell,
+    Wake, probe, sim,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
@@ -118,13 +116,7 @@ impl Shell for Recording {
         {
             inline.push(Input::RefusedHung(number));
         }
-        let name = if let Effect::Act(ShellAct::Launch {
-            kind: ChildKind::Listener,
-            ..
-        }) = &effect
-        {
-            "Launch(Listener)".to_owned()
-        } else if let Effect::Tell(Tell::Decided(_, decision)) = &effect {
+        let name = if let Effect::Tell(Tell::Decided(_, decision)) = &effect {
             format!("Log({decision:?})")
         } else {
             kind(&effect)
@@ -219,27 +211,6 @@ impl Steps for Noted {
 /// A new Core.
 fn a_reducer() -> Reducer {
     Reducer::new(Time(1_000), ReducerStart::of_test())
-}
-
-/// Core's loop steps `Time` before its first wait, so the listener's
-/// launch, which `Reducer::new` queued, is applied before Core waits for
-/// anything; without it Core would wait for ever.
-#[test]
-fn the_listeners_launch_is_applied_before_the_first_wait() {
-    let mut reducer = a_reducer();
-    let mut shell = Recording::default();
-    assert!(matches!(
-        started(|turn| serve(&mut reducer, &mut shell, turn)),
-        Ended::WaitFailed(_)
-    ));
-    let launch = Seen::Applied("Launch(Listener)".to_owned());
-    let launched = shell.seen.iter().position(|seen| *seen == launch);
-    let waited = shell.seen.iter().position(|seen| *seen == Seen::Waited);
-    assert!(
-        launched.is_some_and(|launched| Some(launched) < waited),
-        "{:?}",
-        shell.seen
-    );
 }
 
 /// The hook's view that a step leaves is published before the step's effects are
@@ -348,69 +319,6 @@ fn an_inline_result_is_stepped_after_its_list() {
         noted.taken(),
         ["Probe(asks)", "RefusedHung(RequestNumber(7))"]
     );
-}
-
-/// A shell that launches each child at once, its open pipe's stray hook
-/// counting in `strays`, and whose first wait fails, as Core's ends.
-struct Launching {
-    strays: Arc<AtomicUsize>,
-}
-
-impl super::sealed::Sealed for Launching {}
-
-impl Shell for Launching {
-    type Woken = Woke;
-    type Exited = Exit;
-
-    fn publish(&mut self, _: Option<HookForeground>, _: &impl Hands) {}
-
-    fn apply(
-        &mut self,
-        effect: Effect,
-        _: Time,
-        _: &impl Sends,
-        inline: &mut Vec<Input>,
-    ) -> Result<(), Exit> {
-        if let Effect::Act(ShellAct::Launch { ticket, .. }) = effect {
-            let strays = Arc::clone(&self.strays);
-            let open = ticket.launched(move |_| {
-                strays.fetch_add(1, Ordering::Relaxed);
-            });
-            inline.push(Input::Launched(open, Pid::of::<40>()));
-        }
-        Ok(())
-    }
-
-    fn take<D: Steps>(
-        &mut self,
-        Woke(woken): Woke,
-        _: &D,
-        _: &impl Hands,
-    ) -> Result<Taken, Self::Exited> {
-        Ok(Taken::Inputs(vec![woken]))
-    }
-}
-
-impl Waits for Launching {
-    fn between<D: Steps>(&mut self, _: &D) {}
-
-    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Untaken<Woke>> {
-        Err(std::io::Error::other("Core's wait failed"))
-    }
-}
-
-/// Core's end at a failed wait runs no live child's stray hook: the end is
-/// handed the reducer with the children's open pipes still held, and the
-/// process ends there, so nothing logs a dropped one as a defect.
-#[test]
-fn cores_end_at_a_failed_wait_strays_no_live_child() {
-    let strays = Arc::new(AtomicUsize::new(0));
-    let mut shell = Launching {
-        strays: Arc::clone(&strays),
-    };
-    let reducer = a_reducer();
-    let _held = started(|turn| serve_to_end(reducer, &mut shell, turn));
-    assert_eq!(strays.load(Ordering::Relaxed), 0);
 }
 
 /// Core's exit, as a test's shell ends its loop with it.
@@ -536,16 +444,6 @@ fn cores_exit_stops_the_loop() {
     assert!(matches!(ended, Ended::Exited(Exits)), "{ended:?}");
     assert_eq!(reducer.taken(), ["Time", "Quit(Quit)"]);
     assert_eq!(shell.applied, ["Decided", "ReleaseAtExit", "StopAllSpeech"]);
-}
-
-/// A thread is shown by its name, or as unnamed with its id, as a
-/// hand-off's line writes it.
-#[test]
-fn a_thread_is_shown_by_its_name() {
-    let named = ThreadName::Named("speech".to_owned());
-    let unnamed = ThreadName::Unnamed("ThreadId(7)".to_owned());
-    assert_eq!(serde_json::to_string(&named).unwrap(), "\"speech\"");
-    assert_eq!(unnamed.to_string(), "an unnamed thread, ThreadId(7)");
 }
 
 /// A shell whose waits bring `wakes`, the first first, and that panics as

@@ -326,3 +326,15 @@ fn the_shared_sound_plays_only_where_the_theme_has_no_such_file() {
     );
     assert!(sounds(), "the theme's own");
 }
+
+/// An event the theme turns off has no sound and no words, though it has both to give.
+#[test]
+fn an_event_the_theme_turns_off_is_told_by_nothing() {
+    let mut theme = Theme::new("silent", "Silent");
+    let mut setting = Indication::Exit.default_setting();
+    setting.report = Presentation::Off;
+    theme.indications.insert(Indication::Exit, setting);
+    let theme = ActiveTheme::new(theme, |_| None);
+    let exit = Renderer::new(theme, None).event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
+    assert!(exit.sound.is_none() && exit.words.is_none(), "{exit:?}");
+}

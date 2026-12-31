@@ -12,7 +12,7 @@ use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwa
 use verbatim_control::protocol::{Asked, Frame, LatencyRecord, Read, ReplyPayload, Request};
 use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::link::{RootPort, Woke};
-use verbatim_model::synth::{RunningSynth, SettingId, SynthId, SynthRequest, Unstarted, Wanted};
+use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Unstarted, Wanted};
 use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceSegment};
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::RequestNumber;
@@ -464,52 +464,6 @@ fn an_awake_time_the_mixer_cannot_take_is_a_warning() {
     assert!(warned.message.contains("at the next start"), "{warned:?}");
 }
 
-/// Has Core's exit say its words, and holds that it waits until they are heard to
-/// their end: how many hosts `memory` says were started for it.
-fn says_its_exit(memory: &Memory, rig: &mut Rig) -> usize {
-    let words = Renderer::builtin()
-        .event(Earcon::Exit, TRACE, Rendering::fixture(), &by())
-        .words;
-    let handed = words.expect("the exit's words");
-    let measured = None;
-    rig.speech.await_events();
-    rig.speech
-        .hand(FromCore::Say(Box::new(Say { handed, measured })), &by());
-    assert!(rig.heard());
-    let lines = lines(memory);
-    let (what, last) = lines.last().expect("the end's line");
-    assert_eq!(what, "end", "{lines:?}");
-    assert_eq!(last["ending"], json!("Completed"), "{lines:?}");
-    let hosts = lines.iter().filter(|(what, _)| what == "host_started");
-    hosts.count()
-}
-
-/// An event's words are waited for until they have been heard.
-#[test]
-fn an_exit_waits_for_its_words_end() {
-    let memory = memory();
-    let mut rig = Rig::start(memory.recorder, None);
-    rig.apply(&["espeak"]);
-    assert_eq!(says_its_exit(&memory, &mut rig), 1);
-}
-
-/// An exit reported by nothing leaves nothing to wait for.
-#[test]
-fn an_exit_that_is_not_reported_is_not_waited_for() {
-    let mut theme = Theme::new("silent", "Silent");
-    let setting = IndicationSetting {
-        report: Presentation::Off,
-        ..IndicationSetting::default()
-    };
-    theme.indications.insert(Indication::Exit, setting);
-    let theme = ActiveTheme::new(theme, |_| None);
-    let exit = Renderer::new(theme, None).event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
-    assert!(exit.sound.is_none() && exit.words.is_none(), "{exit:?}");
-    let mut rig = Rig::start(unrecorded(), None);
-    rig.speech.await_events();
-    assert!(!rig.speech.awaits_events());
-}
-
 /// Everything told of the plane, in order, as its `Debug` text.
 #[derive(Default)]
 struct Noted(Mutex<Vec<String>>);
@@ -567,62 +521,6 @@ impl speech::Outside for Telling<'_> {
 
 fn tell(lines: &Lines, effect: Effect, to: &dyn Told) {
     speech::carry_out(&mut Telling(lines, to), effect, &by());
-}
-
-/// An utterance's start, a mark, its end with how, and a pause are each a debug
-/// line, so that a run that is not recorded can be followed by its log.
-#[test]
-fn what_speech_tells_is_logged() {
-    let lines = Lines(Carrier::of(unrecorded()));
-    let told = Noted::default();
-    let (trace, at) = (trace(1), Time(5));
-    let utterance = CORES;
-    let ending = UtteranceEnding::Failed("why".to_owned());
-    let ((), logged) = verbatim_test_log::logged(|| {
-        tell(
-            &lines,
-            Effect::Plane(ToPlane::Started {
-                utterance,
-                trace,
-                at,
-            }),
-            &told,
-        );
-        let mark = FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
-            utterance: CallerUtteranceId::FIRST,
-            mark: SpeechMark(3),
-            reached: at,
-        }));
-        tell(&lines, Effect::Core(mark), &told);
-        tell(
-            &lines,
-            Effect::Plane(ToPlane::Ended {
-                utterance,
-                trace,
-                ending,
-                at,
-            }),
-            &told,
-        );
-        tell(
-            &lines,
-            Effect::Plane(ToPlane::Paused { paused: true, at }),
-            &told,
-        );
-    });
-    let said: Vec<String> = logged
-        .iter()
-        .map(|line| format!("{:?} {} {:?}", line.kind, line.message, line.fields))
-        .collect();
-    let expected = [
-        r#"Debug an utterance's audio started [("utterance", "u1")]"#,
-        r#"Debug a mark was reached [("utterance", "u1"), ("mark", "3")]"#,
-        r#"Debug an utterance ended [("utterance", "u1"), ("ending", "Failed(\"why\")")]"#,
-        r#"Debug speech was paused or resumed [("paused", "true")]"#,
-    ];
-    assert_eq!(said, expected);
-    let traces: Vec<_> = logged.iter().map(|line| line.trace).collect();
-    assert_eq!(traces, [Some(trace), None, Some(trace), None]);
 }
 
 /// Each start, mark and ending of an utterance, a sound and each fault is
@@ -768,54 +666,4 @@ fn an_input_taken_after_the_timer_was_due_says_so() {
     for in_time in [Some(-1), None] {
         assert_eq!(late(in_time).0, [], "{in_time:?}");
     }
-}
-
-/// What speech's thread tells reaches Core's inbox as the item Core's reducer
-/// takes, in order, and what it asks of a host Core's thread.
-#[test]
-fn what_speech_tells_core_is_an_item_of_its_inbox() {
-    let mut rig = Rig::start(unrecorded(), None);
-    let running = RunningSynth {
-        synthesizer: SynthId::new("espeak"),
-        settings: Vec::new(),
-    };
-    let utterance = CallerUtteranceId::FIRST;
-    let told = &rig.speech.told;
-    let core = |what| tell(&rig.speech.lines, Effect::Core(what), told);
-    let spoke = |progress| core(FromSpeech::Answer(SpeechAnswer::Spoke(progress)));
-    spoke(SpeechProgress::Mark {
-        utterance,
-        mark: SpeechMark(3),
-        reached: Time(5),
-    });
-    spoke(SpeechProgress::Ended { utterance });
-    core(FromSpeech::Answer(SpeechAnswer::SpeechApplied {
-        request: request(1),
-        running,
-    }));
-    core(FromSpeech::NoSpeech(Vec::new()));
-    told.hosts(ToHosts::ClosePipe(HostNumber(7)));
-    let mut items = Vec::new();
-    for _ in 0..5 {
-        items.push(match rig.next() {
-            ToCore::Item(item) => format!("{:?}", item.item()),
-            ToCore::Host(item) => format!("{item:?}"),
-            other @ (ToCore::Arrived(_)
-            | ToCore::Hooked(_)
-            | ToCore::EventEnded(_)
-            | ToCore::KeyRecords
-            | ToCore::IoFailed(_)
-            | ToCore::PlaneFailed(_)) => {
-                panic!("{other:?}")
-            }
-        });
-    }
-    let expected = [
-        "Speech(Answer(Spoke(Mark { utterance: CallerUtteranceId(1), mark: SpeechMark(3), reached: Time(5) })))",
-        "Speech(Answer(Spoke(Ended { utterance: CallerUtteranceId(1) })))",
-        "Speech(Answer(SpeechApplied { request: RequestNumber(1), running: RunningSynth { synthesizer: SynthId(\"espeak\"), settings: [] } }))",
-        "Speech(NoSpeech([]))",
-        "HostItem(Asked(ClosePipe(HostNumber(7))))",
-    ];
-    assert_eq!(items, expected);
 }

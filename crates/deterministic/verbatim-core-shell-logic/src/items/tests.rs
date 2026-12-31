@@ -5,8 +5,7 @@ use std::convert::Infallible;
 
 use verbatim_control_protocol::CoreFault;
 use verbatim_core::{
-    ChildKind, Exit, ForClient, Input, LaunchTicket, Leaving, Posted, Reply, ShellAct, Ticketed,
-    ToChild,
+    ChildKind, Exit, ForClient, Input, LaunchTicket, Posted, Reply, ShellAct, Ticketed, ToChild,
 };
 use verbatim_input::FromHook;
 use verbatim_input::{TableGeneration, ToHook};
@@ -27,7 +26,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::take;
 use crate::act::Acted;
-use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
+use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording::{Recording, RecordingAct};
 use crate::serve::{Lost, Steps, Taken};
@@ -420,6 +419,7 @@ impl Outside for Noting {
 fn an_exits_code_is_read_before_the_child_is_let_go() {
     for (code, end) in [
         (ExitRead::Unopened(5), "Unread"),
+        (ExitRead::Unread(5), "Unread"),
         (ExitRead::Code(0), "PipeClosed"),
     ] {
         let (inputs, seen) =
@@ -470,24 +470,6 @@ fn what_is_posted_is_the_reducers_as_it_came() {
         ),
         "{inputs:?}"
     );
-}
-
-/// Each quit stops the hook, and says how Core leaves.
-#[test]
-fn every_quit_stops_the_hook() {
-    for (item, leaving) in [
-        (Item::Stop(Stop::Quit), Leaving::Quit),
-        (Item::Stop(Stop::Replaced), Leaving::Replaced),
-        (Item::Quit, Leaving::Quit),
-        (Item::Control(Control::Quit), Leaving::Quit),
-    ] {
-        let (inputs, seen) = Noting::new(ExitRead::Code(0), false).takes(Waking::Item(item));
-        assert!(
-            matches!(inputs.as_slice(), [Input::Quit(left)] if *left == leaving),
-            "{inputs:?}"
-        );
-        assert_eq!(seen.last().map(String::as_str), Some("stop keys"));
-    }
 }
 
 /// The fault a client asks for is the one Core raises, each a call of its own.

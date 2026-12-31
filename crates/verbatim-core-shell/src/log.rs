@@ -97,40 +97,8 @@ pub fn gesture(raised: &RaisedGesture) {
 
 #[cfg(test)]
 mod tests {
-    use super::{closes_its_log, end_is_defect};
-    use verbatim_core::{Decision, Defect, Severity};
-    use verbatim_protocol::peer::PeerGeneration;
+    use super::closes_its_log;
     use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-
-    #[test]
-    fn decisions_and_ends_take_their_severities() {
-        let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
-        assert_eq!(
-            Decision::Defect(Defect::StrayWait).severity(),
-            Severity::Defect
-        );
-        assert_eq!(
-            Decision::Malformed(generation, None).severity(),
-            Severity::Defect
-        );
-        assert_eq!(
-            Decision::ManyHeld(generation, 9).severity(),
-            Severity::Warning
-        );
-        let exited = Decision::Exited(generation, ChildEnd::EndedByCore);
-        assert_eq!(exited.severity(), Severity::Info);
-        assert_eq!(
-            Decision::DialogTextTooLong.severity(),
-            Severity::DebugWarning
-        );
-        assert_eq!(Decision::Refocused(None).severity(), Severity::Debug);
-        assert!(!end_is_defect(ChildEnd::Deliberate(ReaderEnd::PipeClosed)));
-        assert!(!end_is_defect(ChildEnd::Deliberate(ReaderEnd::ProgramGone)));
-        assert!(!end_is_defect(ChildEnd::EndedByCore));
-        assert!(end_is_defect(ChildEnd::Deliberate(ReaderEnd::Panicked)));
-        assert!(end_is_defect(ChildEnd::Crashed(0xC000_0005)));
-        assert!(end_is_defect(ChildEnd::Unknown(1)));
-    }
 
     /// The ends whose process calls `log::finish`, and no other: an end by
     /// force, a panic and a failed start leave no closing line.

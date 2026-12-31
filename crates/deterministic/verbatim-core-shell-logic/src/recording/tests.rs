@@ -360,7 +360,7 @@ fn an_exit_saves_a_recording_that_was_asked_for_first() {
     for (why, quit) in [(Stop::Quit, "quit Quit"), (Stop::Replaced, "quit Replaced")] {
         let [.., asked_for, _] = states();
         let (_, asked) = takes(asked_for, Item::Stop(why));
-        assert_eq!(asked.last().map(String::as_str), Some(quit));
+        assert_eq!(asked[asked.len() - 2..], ["stop keys", quit]);
         assert!(
             !asked.iter().any(|asked| asked == "save rests"),
             "{asked:?}"

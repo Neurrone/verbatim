@@ -290,32 +290,22 @@ mod tests {
     }
 
     /// With a write in flight at the close, the entry stays until the
-    /// write's completion and the exit have both come, the exit first.
+    /// write's completion and the exit have both come, the exit first. Core's
+    /// exit waits for the child's only from the close to that exit.
     #[test]
     fn an_entry_stays_until_its_write_completes_after_its_exit() {
-        let mut table = launched(true);
-        assert_eq!(table.close(generation(1), |_| Some(())), Closed::Waiting);
-        assert_eq!(table.exited(generation(1), |child| *child), Some("child"));
-        assert!(table.holds(generation(1)), "the write is still in flight");
-        let (owner, writer) = table.owner(|writer| writer.in_flight).expect("an owner");
-        assert_eq!(owner, generation(1));
-        writer.complete();
-        table.settle(owner);
-        assert!(!table.holds(generation(1)));
-    }
-
-    /// Core's exit waits while a closing child's exit is awaited: not for a
-    /// child still running unclosed, nor once the exit has come, though
-    /// the entry stays for its write.
-    #[test]
-    fn only_a_closed_child_whose_exit_has_not_come_is_awaited() {
         let mut table = launched(true);
         assert!(!table.awaiting(), "a launched child is not closing");
         assert_eq!(table.close(generation(1), |_| Some(())), Closed::Waiting);
         assert!(table.awaiting());
         assert_eq!(table.exited(generation(1), |child| *child), Some("child"));
         assert!(table.holds(generation(1)), "the write is still in flight");
-        assert!(!table.awaiting());
+        assert!(!table.awaiting(), "its exit has come");
+        let (owner, writer) = table.owner(|writer| writer.in_flight).expect("an owner");
+        assert_eq!(owner, generation(1));
+        writer.complete();
+        table.settle(owner);
+        assert!(!table.holds(generation(1)));
     }
 
     /// The same, the write's completion first.
