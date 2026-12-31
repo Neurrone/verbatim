@@ -100,24 +100,9 @@ fn a_keys_utterance_carries_its_path() {
     assert_eq!(rig.decided(), Vec::<String>::new());
 }
 
-/// An answer with no worker job counts its whole time to the readers.
-#[test]
-fn an_answer_no_worker_gave_counts_its_whole_time_to_the_readers() {
-    let mut rig = Rig::with(&[APP]);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    wait(&mut rig, 700);
-    let did = answered_with(&mut rig, Spent::NoWorker);
-    assert_eq!(did, ["say Ok(None)"]);
-    let asks = asks(&path(&rig, 0));
-    assert_eq!(
-        (asks.answered(), asks.to_readers_us(), asks.reads_us()),
-        (1, 700, 0)
-    );
-    assert_eq!(rig.decided(), Vec::<String>::new());
-}
-
 /// A request that waits for its reader to start counts the wait apart,
-/// and its time to the readers from when it is sent.
+/// and its time to the readers from when it is sent: the whole of it, for an
+/// answer with no worker's job.
 #[test]
 fn an_ask_made_while_its_reader_starts_counts_the_wait() {
     let mut rig = Rig::new();
@@ -130,8 +115,13 @@ fn an_ask_made_while_its_reader_starts_counts_the_wait() {
     assert_eq!(did, ["say Ok(None)"]);
     let asks = asks(&path(&rig, 0));
     assert_eq!(
-        (asks.answered(), asks.starting_us(), asks.to_readers_us()),
-        (1, 5_000, 700)
+        (
+            asks.answered(),
+            asks.starting_us(),
+            asks.to_readers_us(),
+            asks.reads_us()
+        ),
+        (1, 5_000, 700, 0)
     );
 }
 
@@ -195,29 +185,9 @@ fn a_job_queued_by_a_job_carries_its_trace() {
     assert_eq!(second.joined(), joined);
 }
 
-/// The reducer's own inputs begin their own traces, numbered in order, so
-/// two probes are traces apart.
-#[test]
-fn each_input_that_queues_begins_its_own_trace() {
-    let mut rig = Rig::new();
-    let one = rig.probe(|mut cx: Cx| async move {
-        cx.say("one");
-        Ok(())
-    });
-    assert_eq!(one, ["say one"]);
-    let two = rig.probe(|mut cx: Cx| async move {
-        cx.say("two");
-        Ok(())
-    });
-    assert_eq!(two, ["say two"]);
-    let (one, two) = (path(&rig, 0), path(&rig, 1));
-    assert_eq!(number(&one) + 1, number(&two));
-    assert_eq!(one.cause().began(), Began::Core(rig.now));
-}
-
 /// An item the listener tells while a job awaits an answer begins its own
-/// trace, not the awaiting job's: the next trace begun is two past the
-/// job's.
+/// trace, not the awaiting job's: the next trace begun, by an input of the
+/// reducer's own at its step, is two past the job's.
 #[test]
 fn an_item_stepped_while_a_job_awaits_begins_its_own_trace() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -227,12 +197,15 @@ fn an_item_stepped_while_a_job_awaits_begins_its_own_trace() {
     let did = answered_with(&mut rig, Spent::NoWorker);
     assert_eq!(did, ["say Ok(None)", "watch 60 created 1"]);
     let asked = number(&path(&rig, 0));
+    wait(&mut rig, 10);
     let did = rig.probe(|mut cx: Cx| async move {
         cx.say("after");
         Ok(())
     });
     assert_eq!(did, ["say after"]);
-    assert_eq!(number(&path(&rig, 1)), asked + 2);
+    let after = path(&rig, 1);
+    assert_eq!(number(&after), asked + 2);
+    assert_eq!(after.cause().began(), Began::Core(rig.now));
 }
 
 /// Blocking work's time counts as work.
@@ -357,15 +330,4 @@ fn a_replaced_entry_is_logged_on_its_own_trace() {
     assert_eq!(did, ["say Ok(None)"]);
     assert_eq!(replaced, rig.told[0]);
     rig.decided();
-}
-
-/// The rig refuses a step earlier than the last, which no clock gives.
-#[test]
-#[should_panic = "a step earlier than the last"]
-fn the_rig_refuses_a_step_back_in_time() {
-    let mut rig = Rig::new();
-    wait(&mut rig, 10);
-    rig.step(Input::Time).nothing();
-    rig.now = Time(rig.now.0 - 5);
-    let _ = rig.step(Input::Time);
 }

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::{Outcome, PropertySet};
+use verbatim_protocol::peer::{Outcome, PropertySet, Time};
 
 use super::APP;
 use super::inputs::{ask, control_of, has};
@@ -101,6 +101,17 @@ fn a_control_read_given_a_value_its_set_does_not_read_fails() {
         1,
         [has(PropertyId::ChildCount, PropertyValue::Count(3))],
     ));
+}
+
+/// A step earlier than the last fails, which no clock gives.
+#[test]
+#[should_panic = "a step earlier than the last"]
+fn the_rig_refuses_a_step_back_in_time() {
+    let mut rig = Rig::new();
+    rig.pass(Duration::from_micros(10)).nothing();
+    rig.step(Input::Time).nothing();
+    rig.now = Time(rig.now.0 - 5);
+    drop(rig.step(Input::Time));
 }
 
 /// A step that did nothing needs no assertion.

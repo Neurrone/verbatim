@@ -283,22 +283,6 @@ fn an_ancestors_map_entry_decides_its_layer_as_nvdas_does() {
 }
 
 #[test]
-fn a_modifier_runs_nothing_and_forgets_nothing() {
-    let rig = Rig::new();
-    let core = rig.reducer.core();
-    assert_eq!(found(&core, "kb:shift", &UserMap::default()), "Passes");
-    let help = Gate::new(Session::Unlocked, Sleep::Awake, Help::On);
-    let resolved = resolve_in(
-        &core,
-        &gesture("kb:shift"),
-        COMMANDS,
-        &UserMap::default(),
-        help,
-    );
-    assert_eq!(named(resolved), "Described");
-}
-
-#[test]
 fn the_lock_screen_sleep_mode_and_input_help_decide_in_nvdas_order() {
     let safe = Flags::DEFAULT.safe_on_lock_screen();
     let wakes = safe.runs_in_sleep();
@@ -330,6 +314,9 @@ fn the_lock_screen_sleep_mode_and_input_help_decide_in_nvdas_order() {
     assert_eq!(resolved("kb:a", locked), "Unbound");
     assert_eq!(resolved("kb:z", asleep), "Passes");
     assert_eq!(resolved("kb:z", help), "Described");
+    // A modifier runs nothing, though a command has it.
+    assert_eq!(resolved("kb:shift", OPEN), "Passes");
+    assert_eq!(resolved("kb:shift", help), "Described");
 }
 
 #[test]
@@ -540,22 +527,20 @@ fn a_press_is_counted_past_a_modifier_and_at_each_auto_repeat() {
 }
 
 #[test]
-fn an_emulated_chord_follows_the_held_key_and_is_never_repeated() {
+fn a_pressed_chord_follows_its_jobs_held_key() {
     let mut rig = Rig::with(&[APP]);
-    assert_eq!(counted(&mut rig, &COUNTED[0]), ["say 0"]);
     let pressed = format!("press {:?}", chord());
     assert_eq!(
         press(
             &mut rig,
             1,
-            probe::Job::new("emulate", |mut cx: Cx| async move {
+            probe::Job::new("presses", |mut cx: Cx| async move {
                 cx.press(chord())?;
                 Ok(())
             }),
         ),
         ["keys held 1", &pressed]
     );
-    assert_eq!(counted(&mut rig, &COUNTED[0]), ["say 0"]);
     assert!(rig.idle());
 }
 
@@ -580,6 +565,8 @@ fn an_emulation_with_no_command_sends_its_chord_and_forgets_the_last() {
         emulates(&mut rig, Emulated::new(gesture("kb:shift"), shift.clone())),
         [format!("press {shift:?}")]
     );
+    // No press repeats a command from before an emulation.
+    assert_eq!(counted(&mut rig, &COUNTED[0]), ["say 0"]);
     assert!(rig.idle());
 }
 
