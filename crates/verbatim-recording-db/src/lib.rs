@@ -4,7 +4,7 @@
 //! [`Folder`] the live loader gives.
 //!
 //! Each table is declared once, by its row (`schema`), and nothing else writes a
-//! statement over one but the three views, `lines`, `calls` and `unanswered`, which are
+//! statement over one but the four views, `lines`, `calls`, `unanswered` and `events`, which are
 //! for people. A line's content is a text, stored once unless the writer had let go of
 //! it, exactly as the line held it.
 //!
@@ -23,6 +23,7 @@
 //! - `open`, which every reader goes through, refuses a file that does not say it is a recording, then one of another version, before it reads any table. Every id that names no row, a line gone and a kind no line has are refused by the row's name, as `load` reads them.
 //! - `print_batches` lists the batches of UI Automation calls that a remote program would have shortened most, by a rule whose measurements it cites.
 //! - `print_focus` lists the focus events and foreground changes that the listener told Core of, in words.
+//! - `print_events_by_program` counts the events of each program, by the view `events`.
 //! - `print_lines` writes the runner's markers among the lines by time; the view `lines` holds the logs' lines alone.
 //! - `load` rebuilds the same `verbatim_recording::load::Folder` the live loader gives, checking each log by the loader's own rules, so the replay replays alike from either.
 
@@ -42,6 +43,7 @@
 #![forbid(unsafe_code)]
 
 mod batches;
+mod events;
 mod files;
 mod focus;
 mod read;
@@ -51,6 +53,7 @@ mod table;
 mod write;
 
 pub use batches::print_batches;
+pub use events::print_events_by_program;
 pub use files::{Beside, Files, ListedFile, files, print_files};
 pub use focus::print_focus;
 pub use read::{LoadDbError, load, markers, print_lines};

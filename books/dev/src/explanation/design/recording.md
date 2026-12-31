@@ -157,6 +157,8 @@ So a scenario is recorded again when a change, made on purpose, does any of thes
 - its markers are the scenario's steps, in order;
 - its speech, step by step, is what the scenario's snapshot holds.
 
+Of one it keeps, it prints how many events came from each program, which refuses nothing.
+
 A scenario with no recording is listed in `awaiting-recording.txt` with why. The tests that read its recording do not run until it is made, and `cargo xtask check` and `ci` name them, with their number, as they end. What these conditions cannot tell is in the docs of [`keep.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-scenario-replay/src/keep.rs).
 
 ## Limits

@@ -34,8 +34,8 @@
 //! `--keep <name> <folder> [--into <folder>]`, which `cargo xtask e2e <name>
 //! --keep-recording` runs, keeps the run recorded in `<folder>` as the
 //! scenario's recording where nothing refuses it
-//! (`verbatim_scenario_replay::keep`), and otherwise names each reason and
-//! fails. It is copied beside the scenario, whose line in
+//! (`verbatim_scenario_replay::keep`), and says how many events came from each
+//! program; otherwise it names each reason and fails. It is copied beside the scenario, whose line in
 //! `awaiting-recording.txt` goes, or into the folder `--into` names, which
 //! leaves the repository as it is.
 
@@ -204,6 +204,11 @@ impl Keep {
         let kept = to.join(verbatim_recording_db::DATABASE);
         fs::copy(database_of(&self.folder), &kept).map_err(|error| failed(&kept, error))?;
         println!("KEPT the recording of {}: {}", self.name, kept.display());
+        // For a person to see that the run was of the scenario's programs; it refuses nothing.
+        let counted = verbatim_recording_db::print_events_by_program(&kept, &mut std::io::stdout());
+        if let Err(error) = counted {
+            println!("its events could not be counted: {error}");
+        }
         if self.into.is_none() {
             let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("awaiting-recording.txt");
             let text = fs::read_to_string(&list).map_err(|error| failed(&list, error))?;

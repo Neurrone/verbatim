@@ -190,7 +190,9 @@ pub(crate) fn schema() -> String {
 /// `CROSS JOIN`s state, whatever another version of SQLite would choose for plain ones.
 /// `unanswered` takes the answered calls from all of them in one pass: a `NOT EXISTS`
 /// would read a log for every call, and a `NOT IN` every answer for each line that is not
-/// in them, looking for a null.
+/// in them, looking for a null. `events` first joins what calls told of each window,
+/// process id and image into the span of time it was told in, so that finding what an
+/// event is of reads those few and not every call.
 const VIEWS: &str = "
 CREATE VIEW lines AS
 -- Every line of every process, by time. An answer's line names the call it answers, in
@@ -264,4 +266,53 @@ WHERE (line.log, line.n) IN (
     WHERE kind.call IS NOT NULL OR kind.name = 'release'
     EXCEPT SELECT log, answers FROM line WHERE answers IS NOT NULL
 );
+
+CREATE VIEW events AS
+-- Every event that Windows delivered to the listener or a reader, by time: the program
+-- it is of, by its process id (pid) and its file's name (program). Either is empty where
+-- no call in the recording tells it. A process id, a window or a thread that was used
+-- again counts as what it was told to be nearest in time.
+-- Example: SELECT t, process, event FROM events WHERE program = 'explorer.exe';
+WITH asked AS MATERIALIZED (
+    SELECT process, call, arguments, answer, answered FROM calls
+    WHERE call IN ('windows owner', 'process open', 'process image', 'uia_cache cached')
+), owner AS MATERIALIZED (
+    SELECT arguments ->> '$[0]' AS window, answer ->> '$.thread' AS thread,
+        answer ->> '$.process' AS pid, MIN(answered) AS first, MAX(answered) AS last
+    FROM asked WHERE call = 'windows owner' AND pid IS NOT NULL
+    GROUP BY window, thread, pid
+), cached AS MATERIALIZED (
+    SELECT process, arguments ->> '$[0]' AS sender, MAX(answer ->> '$.Ok.variant.v.int') AS pid
+    FROM asked WHERE call = 'uia_cache cached' AND arguments ->> '$[1]' = 30002
+    GROUP BY process, sender
+), image AS MATERIALIZED (
+    SELECT opened.arguments ->> '$[0]' AS pid, image.answer ->> '$.Ok' AS path,
+        MIN(opened.answered) AS first, MAX(image.answered) AS last
+    FROM asked AS opened JOIN asked AS image
+        ON image.process = opened.process AND image.arguments ->> '$[0]' = opened.answer ->> '$.Ok'
+    WHERE opened.call = 'process open' AND image.call = 'process image' AND path IS NOT NULL
+    GROUP BY pid, path
+), delivered AS MATERIALIZED (
+    SELECT process, n, t, content -> '$.callback' AS event,
+        content ->> '$.callback.msaa.win_event.window' AS window,
+        content ->> '$.callback.msaa.win_event.thread' AS thread,
+        (SELECT value ->> '$.sender' FROM json_each(content, '$.callback.uia')) AS sender
+    FROM lines WHERE kind = 'delivered'
+), found AS MATERIALIZED (
+    SELECT delivered.process, n, t, event, COALESCE(cached.pid, (
+        SELECT pid FROM owner WHERE owner.window = delivered.window
+        ORDER BY MAX(first - t, t - last, 0) LIMIT 1), (
+        SELECT pid FROM owner WHERE owner.thread = delivered.thread
+        ORDER BY MAX(first - t, t - last, 0) LIMIT 1)) AS pid
+    FROM delivered LEFT JOIN cached
+        ON cached.process = delivered.process AND cached.sender = delivered.sender
+), named AS (
+    SELECT *, (SELECT path FROM image WHERE image.pid = found.pid
+        ORDER BY MAX(first - t, t - last, 0) LIMIT 1) AS path
+    FROM found
+)
+SELECT process, n, t, event, pid,
+    replace(path, rtrim(path, replace(path, '\\', '')), '') AS program
+FROM named
+ORDER BY t, process, n;
 ";

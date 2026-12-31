@@ -27,13 +27,14 @@ cargo xtask recording compare F:/projects/verbatim/crates crates
 
 It compares what Core gave speech to say, and the sounds: text, characters, pauses, pitch and language, and each sound with its loudness. A sound's file is compared by its whole hash and printed by the first 8 digits. It leaves out what differs in every run: times, the numbers of utterances and marks, and the token in a scenario's names, which it writes `{run}` as a snapshot does. How each utterance ended, cut off or whole, is not compared. It replays nothing; `cargo xtask scenario replay` does, and ends with how many recordings were alike.
 
-## The three views
+## The four views
 
 Ask the views, not the tables, but for a scenario's steps, which only the table `marker` holds. Each begins with a comment that says what its columns hold, with an example, which `.schema lines` shows in `sqlite3`.
 
 - **`lines`**: every line of every process. `content` is JSON, whose parts `->>` takes out by their path.
 - **`calls`**: every Windows call that was answered, with its arguments, its answer and how long it took. The release of an object is one, the call `release`, with the object as its argument.
 - **`unanswered`**: every Windows call with no answer, since its process or the recording ended during it, or its thread panicked in it.
+- **`events`**: every event that Windows delivered to the listener or a reader, with the process id and name of the program it came from. Both are empty where no call in the recording tells them, as for a window that had closed before anything asked whose it was.
 
 What Verbatim said between 2 and 5 seconds after the recording's start, each with the trace of what caused it, such as a key or an event:
 
@@ -65,6 +66,15 @@ ORDER BY place;
 ```
 
 A failed replay names a line by its log and its number, which are `process` and `n` in `lines`.
+
+Which programs the events came from, most first, which `cargo xtask e2e <scenario> --keep-recording` prints of each recording it keeps. Many from a program that the scenario is not about say that something else on the desktop was busy during the run:
+
+```sql
+SELECT program, COUNT(*) AS events
+FROM events
+GROUP BY program
+ORDER BY events DESC, program;
+```
 
 The slowest calls:
 

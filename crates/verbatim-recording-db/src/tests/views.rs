@@ -1,4 +1,4 @@
-//! The three views: what each shows, how SQLite finds it, and the examples given to
+//! The four views: what each shows, how SQLite finds it, and the examples given to
 //! people.
 
 use verbatim_recording::ids::{ObjectId, RefId};
@@ -131,6 +131,86 @@ fn the_views_show_a_release_as_a_call() {
     assert_eq!(rows(&db, cut), [expected]);
 }
 
+/// An event is of the program that owns its window, or its thread where the window was
+/// never asked about, or of its element's cached process id. A process id that a second
+/// program had later is each one's at its time, and an event that no call tells of has
+/// neither.
+#[test]
+fn an_event_is_of_the_program_that_had_its_process_id_then() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(&crate::schema::schema()).unwrap();
+    db.execute_batch("INSERT INTO log (id, name) VALUES (1, 'listener-1-1');")
+        .unwrap();
+    let mut n = 0;
+    let mut line = |t: i64, kind: &str, call: Option<&str>, json: &str, answers: Option<i64>| {
+        n += 1;
+        let kind = db
+            .query_row(
+                "INSERT INTO kind (name, call) VALUES (?1, ?2) RETURNING id",
+                (kind, call),
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap();
+        db.execute("INSERT INTO text (id, json) VALUES (?1, ?2)", (n, json))
+            .unwrap();
+        db.execute(
+            "INSERT INTO line (log, n, t, kind, text, answers) VALUES (1, ?1, ?2, ?3, ?1, ?4)",
+            (n, t, kind, answers),
+        )
+        .unwrap();
+        n
+    };
+    let mut answered = |t: i64, call: &str, arguments: &str, answer: &str| {
+        let asked = line(t, "typed", Some(call), arguments, None);
+        line(t, "returned", None, answer, Some(asked));
+    };
+    for (t, object, path) in [
+        (100, "o1.1", r"\\A\\first.exe"),
+        (900, "o1.2", r"\\A\\second.exe"),
+    ] {
+        answered(t, "process open", "[7]", &format!(r#"{{"Ok":"{object}"}}"#));
+        let object = format!(r#"["{object}"]"#);
+        answered(
+            t,
+            "process image",
+            &object,
+            &format!(r#"{{"Ok":"{path}"}}"#),
+        );
+        answered(t, "windows owner", "[50]", r#"{"thread":60,"process":7}"#);
+    }
+    // One that ended before its image was read.
+    answered(500, "process open", "[8]", r#"{"Ok":"o1.3"}"#);
+    answered(500, "process image", r#"["o1.3"]"#, r#"{"Err":5}"#);
+    let cached = r#"{"Ok":{"variant":{"vt":3,"v":{"int":8}}}}"#;
+    answered(500, "uia_cache cached", r#"["o2.1",30002,false]"#, cached);
+    let mut event = |t: i64, callback: &str| {
+        line(
+            t,
+            "delivered",
+            None,
+            &format!(r#"{{"callback":{callback}}}"#),
+            None,
+        );
+    };
+    let window = |window: i64, thread: i64| {
+        format!(r#"{{"msaa":{{"win_event":{{"window":{window},"thread":{thread}}}}}}}"#)
+    };
+    event(200, &window(50, 60));
+    event(300, r#"{"uia":{"focus":{"sender":"o2.1"}}}"#);
+    event(800, &window(51, 60));
+    event(850, &window(51, 61));
+    let events = rows(&db, "SELECT t, pid, program FROM events");
+    assert_eq!(
+        events,
+        [
+            "200, 7, first.exe",
+            "300, 8, null",
+            "800, 7, second.exe",
+            "850, null, null"
+        ]
+    );
+}
+
 /// What a view takes grows with the lines and not with their square: a log read once for
 /// each of its lines takes minutes on a long recording.
 #[test]
@@ -139,18 +219,25 @@ fn each_views_work_grows_with_the_lines() {
         let db = Connection::open_in_memory().unwrap();
         db.pragma_update(None, "foreign_keys", false).unwrap();
         db.execute_batch(&crate::schema::schema()).unwrap();
-        // Calls, each with its answer, and as many lines of neither.
+        // Calls, each of another window with its answer, and as many lines of neither, of
+        // which half are the windows' events.
         db.execute_batch(&format!(
             "INSERT INTO log (id, name) VALUES (1, 'core-1-1');
             INSERT INTO kind (id, name, call) VALUES
-                (1, 'typed', 'files read'), (2, 'returned', NULL), (3, 'clock', NULL);
-            INSERT INTO text (id, json) VALUES (1, '{{}}');
+                (1, 'typed', 'windows owner'), (2, 'returned', NULL), (3, 'clock', NULL),
+                (4, 'delivered', NULL);
+            WITH RECURSIVE at(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM at WHERE n < {lines})
+            INSERT INTO text (id, json) SELECT n, CASE n % 4
+                WHEN 1 THEN json_array((n + 3) / 4)
+                WHEN 2 THEN json_object('thread', n / 4, 'process', n / 4)
+                ELSE json_object('callback', json_object('msaa', json_object('win_event',
+                    json_object('window', n / 4, 'thread', 0)))) END FROM at;
             WITH RECURSIVE at(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM at WHERE n < {lines})
             INSERT INTO line (log, n, t, kind, text, answers)
-            SELECT 1, n, n, MIN((n - 1) % 4 + 1, 3), 1, IIF(n % 4 = 2, n - 1, NULL) FROM at;"
+            SELECT 1, n, n, (n - 1) % 4 + 1, n, IIF(n % 4 = 2, n - 1, NULL) FROM at;"
         ))
         .unwrap();
-        ["lines", "calls", "unanswered"].map(|view| {
+        ["lines", "calls", "unanswered", "events"].map(|view| {
             let mut query = db.prepare(&format!("SELECT * FROM {view}")).unwrap();
             let found = query.query_map((), |_| Ok(())).unwrap().count();
             assert_eq!(found == 0, view == "unanswered");
@@ -173,7 +260,7 @@ pub(super) fn examples(db: &Connection) -> Vec<String> {
         db,
         "SELECT sql FROM sqlite_schema WHERE type = 'view' ORDER BY name",
     );
-    assert_eq!(views.len(), 3);
+    assert_eq!(views.len(), 4);
     let own = views.iter().map(|sql| {
         let (_, example) = sql.split_once("-- Example: ").expect("a view's example");
         example.lines().next().unwrap().to_owned()
@@ -181,7 +268,7 @@ pub(super) fn examples(db: &Connection) -> Vec<String> {
     let page = PAGE.split("```sql\n").skip(1);
     let page = page.map(|rest| rest.split_once("```").unwrap().0.to_owned());
     let examples: Vec<_> = own.chain(page).collect();
-    for view in ["lines", "calls", "unanswered"] {
+    for view in ["lines", "calls", "unanswered", "events"] {
         let of = |example: &&String| example.contains(&format!("FROM {view}"));
         assert!(examples.iter().filter(of).count() >= 2, "{view}");
     }
@@ -194,9 +281,10 @@ fn each_example_runs() {
     let (_folder, db) = sealed("recording-db-examples", 20, Vec::new());
     for example in examples(&db) {
         let found = rows(&db, &example);
-        // It holds no speech.
+        // It holds no speech and no event.
+        let none = ["FROM lines", "FROM events"];
         assert!(
-            !found.is_empty() || example.contains("FROM lines"),
+            !found.is_empty() || none.iter().any(|of| example.contains(of)),
             "{example}"
         );
     }
