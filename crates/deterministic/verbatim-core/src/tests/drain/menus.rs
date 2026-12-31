@@ -153,14 +153,17 @@ fn a_switch_or_a_popup_menu_that_ends_reads_the_focus_later() {
     }
 }
 
-/// Two ends in one drain read the focus once, for the newer.
+/// A menu that starts after a switch ended, in one drain, takes its place: the
+/// menu takes the focus, and no focus is read later for the switch.
 #[test]
-fn a_newer_end_of_a_drain_takes_the_place_of_the_older() {
+fn a_newer_event_held_for_a_drains_end_takes_the_place_of_the_older() {
     let mut rig = Rig::listening_with(&[APP]);
     msaa_focus_committed(&mut rig);
-    told(&mut rig, EventKind::MenuEnd, client(0)).nothing();
-    let did = rig.heard_pumped(win(EventKind::SwitchEnd, client(0)));
+    told(&mut rig, EventKind::SwitchEnd, client(0)).nothing();
+    let did = rig.heard_pumped(win(EventKind::MenuStart, client(1)));
     assert_eq!(did, [reads(&[9])]);
-    accepts(&mut rig, &[9]).nothing();
-    assert_eq!(rig.decided(), ["skipped", "faked"]);
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    let read = vec![Done::Read(menu(21, client(1), StateSet::new()))];
+    assert_eq!(answers(&mut rig, read), [READ]);
+    assert_eq!(rig.decided(), ["skipped"]);
 }

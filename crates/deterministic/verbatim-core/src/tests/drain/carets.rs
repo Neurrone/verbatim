@@ -229,9 +229,11 @@ fn an_msaa_caret_event_runs_on_a_focus_executed_at_once_on_the_same_control() {
 }
 
 /// A focus whose object names itself by other ids once it is read to be
-/// committed is the same focus, and takes the caret event sent to it.
+/// committed is the same focus, and takes the caret event sent to it. So it does
+/// once attached again at its program's new outpost, which finds it by the ids it
+/// was committed with.
 #[test]
-fn an_msaa_caret_event_runs_on_its_focus_committed_by_other_ids() {
+fn an_msaa_caret_event_runs_on_its_focus_of_other_ids_before_and_after_a_reattach() {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(
         told(&mut rig, EventKind::MsaaFocus, client(0)),
@@ -242,28 +244,9 @@ fn an_msaa_caret_event_runs_on_its_focus_committed_by_other_ids() {
     assert_eq!(did, [crate::tests::msaa::MSAA_READ]);
     let did = super::answers_object(&mut rig, 20, client(3));
     assert_eq!(did, object_committed("c20"));
+    let caret = EventKind::SystemCaret;
     caret_drained(&mut rig).nothing();
-    assert_eq!(
-        crate::tests::pump::watched(&mut rig),
-        [EventKind::SystemCaret]
-    );
-}
-
-/// A focus committed by other ids than it was queued with and attached again at
-/// its program's new outpost, which finds it by the ids it was committed with,
-/// is still the focus queued, and takes the caret event sent to it.
-#[test]
-fn an_msaa_caret_event_runs_on_its_focus_of_other_ids_after_a_reattach() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        told(&mut rig, EventKind::MsaaFocus, client(0)),
-        [reads(&[9])]
-    );
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    let did = candidate_of(&mut rig, 20, client(0));
-    assert_eq!(did, [crate::tests::msaa::MSAA_READ]);
-    let did = super::answers_object(&mut rig, 20, client(3));
-    assert_eq!(did, object_committed("c20"));
+    assert_eq!(crate::tests::pump::watched(&mut rig), [caret]);
     let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
     assert_eq!(ended, ["close gone"]);
     assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
@@ -272,10 +255,7 @@ fn an_msaa_caret_event_runs_on_its_focus_of_other_ids_after_a_reattach() {
     answers(&mut rig, vec![Done::Read(found)]).nothing();
     assert!(rig.read(|core| core.focus().node()).is_some());
     caret_drained(&mut rig).nothing();
-    assert_eq!(
-        crate::tests::pump::watched(&mut rig),
-        [EventKind::SystemCaret]
-    );
+    assert_eq!(crate::tests::pump::watched(&mut rig), [caret, caret]);
     let ends = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
     assert_eq!(rig.decided(), ends);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);

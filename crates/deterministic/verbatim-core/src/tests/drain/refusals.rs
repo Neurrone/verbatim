@@ -2,7 +2,9 @@
 
 use verbatim_model::objects::objid;
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
-use verbatim_protocol::peer::{EventKind, ProcessKey, ProcessRun, fixtures};
+use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::{EventKind, Outcome, ProcessKey, ProcessRun, fixtures};
 
 use super::{
     CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, holding, ids, reads, reads_node,
@@ -10,8 +12,8 @@ use super::{
 };
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
-use crate::tests::inputs::activated;
-use crate::tests::msaa::{client, object_committed};
+use crate::tests::inputs::{self, activated};
+use crate::tests::msaa::{answers, candidate, client, object_committed, unread};
 use crate::tests::rig::{Did, Rig};
 use crate::{Defect, Input};
 
@@ -206,25 +208,36 @@ fn a_held_menu_end_is_logged_when_the_read_after_a_run_fails() {
     assert_eq!(rig.decided(), ["dropped Unread", "dropped Unread"]);
 }
 
-/// A candidate whose ask fails is that candidate's false, and the older is
-/// tried.
+/// A newer focus whose read fails, or which reads as not focused, is refused, and
+/// the older is tried and taken.
 #[test]
-fn a_candidate_whose_ask_fails_leaves_the_older_tried() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    rig.read = None;
-    let failed = verbatim_protocol::peer::Outcome::NotThere;
-    assert_eq!(rig.answer(APP, failed), [CANDIDATE]);
-    assert_eq!(
-        reads_object(&mut rig, 20, client(0)),
-        object_committed("c20")
-    );
-    assert_eq!(rig.decided(), ["refused Unread(Unanswered(NotThere))"]);
+fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
+    // Not focused itself, so its ancestors' states are read, and none is focused.
+    let unfocused = |rig: &mut Rig| {
+        let read = vec![Done::Read(candidate(21, client(3), false))];
+        assert_eq!(answers(rig, read), ["ask 40 Ancestors"]);
+        let above = inputs::walk(vec![unread(5)], ReaderCrossingWalkEnd::Exhausted);
+        answers(rig, vec![above])
+    };
+    let failed = |rig: &mut Rig| rig.answer(APP, Outcome::NotThere);
+    let refusals: [(fn(&mut Rig) -> Did, &str); 2] = [
+        (failed, "refused Unread(Unanswered(NotThere))"),
+        (unfocused, "refused NotFocused"),
+    ];
+    for (refuses, refused) in refusals {
+        let mut rig = Rig::listening_with(&[APP]);
+        assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+        told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
+        told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
+        let did = rig.answer(APP, activated());
+        assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
+        assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+        rig.read = None;
+        assert_eq!(refuses(&mut rig), [CANDIDATE], "{refused}");
+        let did = reads_object(&mut rig, 20, client(0));
+        assert_eq!(did, object_committed("c20"), "{refused}");
+        assert_eq!(rig.decided(), [refused]);
+    }
 }
 
 /// A candidate's ask that the application did not answer by the drain's

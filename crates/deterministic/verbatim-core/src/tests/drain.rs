@@ -482,33 +482,6 @@ fn a_foreground_not_in_front_is_refused_and_the_older_focus_taken() {
     assert_eq!(rig.decided(), [refused, refused]);
 }
 
-/// The newer focus,
-/// refused at its object's read, leaves the older to be tried, and taken.
-#[test]
-fn a_newer_focus_refused_at_its_read_leaves_the_older_taken() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
-    told(&mut rig, EventKind::MsaaFocus, client(0)).nothing();
-    told(&mut rig, EventKind::MsaaFocus, client(3)).nothing();
-    let did = rig.answer(APP, activated());
-    assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    // Not focused itself, so its ancestors' states are read live, and
-    // none is focused.
-    let unfocused = vec![Done::Read(candidate(21, client(3), false))];
-    assert_eq!(answers(&mut rig, unfocused), ["ask 40 Ancestors"]);
-    let above = super::inputs::walk(
-        vec![super::msaa::unread(5)],
-        ReaderCrossingWalkEnd::Exhausted,
-    );
-    assert_eq!(answers(&mut rig, vec![above]), [CANDIDATE]);
-    assert_eq!(
-        reads_object(&mut rig, 20, client(0)),
-        object_committed("c20")
-    );
-    assert_eq!(rig.decided(), ["refused NotFocused"]);
-}
-
 /// A UI Automation focus is queued as it arrives, never among
 /// the unsorted events, so no drain reads its window.
 #[test]
