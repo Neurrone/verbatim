@@ -142,9 +142,6 @@ impl ApartmentApi for Raw {
     }
 }
 
-/// The recorder of a thread whose joining writes no line.
-static UNRECORDED: Recorder = Recorder::Off;
-
 /// Proof that this thread is in the multithreaded apartment. Not `Send`: it
 /// proves something of the thread that made it. The thread stays in the
 /// apartment while it lives, since leaving takes it ([`Mta::leave`]).
@@ -155,23 +152,47 @@ static UNRECORDED: Recorder = Recorder::Off;
 /// before any client is made (`verbatim_uia::InMta`).
 #[derive(Debug)]
 pub struct Mta {
-    /// What records the thread's COM set-up.
-    recorder: &'static Recorder,
+    /// Whose the thread is.
+    joined: Joined,
     /// The thread's own.
     _thread: PhantomData<*const ()>,
 }
 
+/// Whose thread joined the multithreaded apartment, which says what writes its COM set-up.
+#[derive(Debug)]
+enum Joined {
+    /// A thread of ours, by this recorder.
+    Ours(&'static Recorder),
+    /// UI Automation's, for a callback: no line.
+    Callback,
+}
+
 impl Mta {
-    /// Joins this thread to the multithreaded apartment, with no line written of it or
-    /// of its leaving: for a callback of UI Automation's, which joins for each event
-    /// inside its `callback` line, and for a tool or a test.
+    /// Joins a test's or a tool's thread to the multithreaded apartment, with no line
+    /// written of it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Mta::joined`].
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn join() -> std::io::Result<Self> {
+        Self::joined(verbatim_recording::recorder::unrecorded())
+    }
+
+    /// Joins the thread that UI Automation runs a callback on to the multithreaded
+    /// apartment, with no line written of it or of its leaving, since it joins for each
+    /// event, inside its `callback` line.
     ///
     /// # Errors
     ///
     /// The COM error when the joining fails, as on a thread already in a
     /// single-threaded apartment.
-    pub fn join() -> std::io::Result<Self> {
-        Self::joined(&UNRECORDED)
+    pub fn join_in_callback() -> std::io::Result<Self> {
+        Raw.join_mta()?;
+        Ok(Self {
+            joined: Joined::Callback,
+            _thread: PhantomData,
+        })
     }
 
     /// Joins this thread to the multithreaded apartment, each call of its COM set-up
@@ -179,26 +200,32 @@ impl Mta {
     ///
     /// # Errors
     ///
-    /// As [`Mta::join`].
+    /// As [`Mta::join_in_callback`].
     pub fn joined(recorder: &'static Recorder) -> std::io::Result<Self> {
         calls(recorder).join_mta()?;
         Ok(Self {
-            recorder,
+            joined: Joined::Ours(recorder),
             _thread: PhantomData,
         })
     }
 
-    /// What records the thread's COM set-up.
+    /// What records the thread's other COM set-up, such as its client's making.
     #[must_use]
-    pub const fn recorder(&self) -> &'static Recorder {
-        self.recorder
+    pub fn recorder(&self) -> &'static Recorder {
+        match self.joined {
+            Joined::Ours(recorder) => recorder,
+            Joined::Callback => verbatim_recording::recorder::so_far(),
+        }
     }
 
-    /// Leaves the apartment, balancing [`Mta::join`], once the thread holds
+    /// Leaves the apartment, balancing the join, once the thread holds
     /// no COM object, so that its releases are not left to the thread's
     /// thread-local destructors.
     pub fn leave(self) {
-        calls(self.recorder).leave();
+        match self.joined {
+            Joined::Ours(recorder) => calls(recorder).leave(),
+            Joined::Callback => Raw.leave(),
+        }
     }
 }
 
@@ -226,7 +253,7 @@ impl Sta {
     /// As [`Sta::joined`].
     #[cfg(any(test, feature = "test-support"))]
     pub fn join() -> std::io::Result<Self> {
-        Self::joined(&UNRECORDED)
+        Self::joined(verbatim_recording::recorder::unrecorded())
     }
 
     /// Joins this thread to a single-threaded apartment of its own, each call of its

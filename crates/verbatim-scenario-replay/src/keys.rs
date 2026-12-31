@@ -318,7 +318,7 @@ pub(crate) mod tests {
     use verbatim_input::{FromHook, GestureMap, HookRules};
     use verbatim_model::ModifierKeys;
     use verbatim_recording::line::Json;
-    use verbatim_recording::recorder::{Carrier, Recorder, carrier};
+    use verbatim_recording::recorder::{Carrier, carrier};
 
     use super::*;
 
@@ -331,7 +331,7 @@ pub(crate) mod tests {
 
     /// The same, of a process whose counter counts `frequency` a second.
     pub(crate) fn keys_counted(settings: &Settings, frequency: NonZeroU64) -> Keys {
-        let off = Carrier::<carrier::Start>::of(&Recorder::Off);
+        let off = Carrier::<carrier::Start>::of(verbatim_recording::recorder::unrecorded());
         let first = KeysStart::new(settings).tell(&off);
         let named = |(gesture, key_use): (&GestureId, KeyUse)| {
             (gesture.as_str().to_owned(), key_use.to_string())

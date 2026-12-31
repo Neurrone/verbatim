@@ -1,9 +1,11 @@
 //! What Core reads at its start.
 
-// Test code may panic, index, cast and compute freely.
+// Test code may panic, index, cast and compute freely, and reach files and
+// processes.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
+    clippy::disallowed_methods,
     clippy::exit,
     clippy::expect_used,
     clippy::indexing_slicing,

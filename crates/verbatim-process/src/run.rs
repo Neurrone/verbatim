@@ -1,10 +1,11 @@
 //! What Windows says of a process by its id, and whether a run has ended,
 //! by the one rule for "ended" (`verbatim_windows_calls::ended`) over
 //! `verbatim_win32::process::Live`'s local calls, unrecorded:
-//! for the guardian's held processes, a process's own start and the readers' exit
-//! waits.
+//! for a held child, whose exit its owner's own line holds, a process's own start and
+//! what a launch asks before its recorder starts.
 
 use verbatim_model::Pid;
+use verbatim_protocol::peer::ProcessRun;
 use verbatim_win32::process::{Live, QueryHandle};
 use verbatim_windows_calls::ended as rule;
 pub use verbatim_windows_calls::ended::Exit;
@@ -32,7 +33,7 @@ pub enum ProcessRead {
 /// What `process`, held open, says of its exit, by the one rule for
 /// "ended" over `Live`'s calls, unrecorded. Local.
 #[must_use]
-pub fn exit(process: &QueryHandle) -> Exit {
+pub(crate) fn exit(process: &QueryHandle) -> Exit {
     match rule::exit(&mut Live, process) {
         Ok(exit) => exit,
         Err(never) => match never {},
@@ -51,6 +52,16 @@ pub fn exit(process: &QueryHandle) -> Exit {
 )]
 pub fn this_process() -> Pid {
     Pid::known(std::process::id()).expect("this process has an id")
+}
+
+/// This process's own run; none where Windows does not say when it began. Local calls.
+#[must_use]
+pub fn own_run() -> Option<ProcessRun> {
+    let pid = this_process();
+    match read_process(pid) {
+        ProcessRead::Running { created, .. } => Some(ProcessRun { pid, created }),
+        ProcessRead::Refused | ProcessRead::Ended | ProcessRead::Failed(_) => None,
+    }
 }
 
 /// What Windows says of process `pid`. Local calls.
@@ -129,8 +140,8 @@ mod tests {
             panic!("this process's run does not read as running");
         };
         assert_eq!(
-            process.integrity(),
-            verbatim_win32::integrity::own_integrity()
+            verbatim_windows_calls::api::ProcessApi::integrity(&mut Live, &process),
+            Ok(verbatim_win32::integrity::own_integrity())
         );
         assert!(matches!(
             run_state(Pid::of::<3>(), created),

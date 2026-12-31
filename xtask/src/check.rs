@@ -49,9 +49,9 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use crate::ci::{
-    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, has_serial_tests, logs_folder,
+    PRODUCT, SERIAL_TESTS, Step, args, cargo, ci_after_metadata, has_serial_tests, logs_folder,
     nextest_step, programs_step, repository_checks, run_steps, rustfmt_and_clippy, selection,
-    unit_test_filter, without_the_sim_feature,
+    unit_test_filter, without_the_test_features,
 };
 use crate::parts::{Part, replay_step};
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
@@ -360,8 +360,8 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
         || read.any(|file| Path::new(file).extension() == Some("rs".as_ref()));
     if code_changed {
         steps.extend(rustfmt_and_clippy());
-        if tested.contains("verbatim-core") {
-            steps.push(without_the_sim_feature());
+        if PRODUCT.iter().any(|package| tested.contains(*package)) {
+            steps.push(without_the_test_features(PRODUCT));
         }
     }
     let programs = workspace.programs_run_by(Some(tested));
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn the_guardians_change_runs_its_tests_and_builds_what_they_run() {
         assert_eq!(
-            lines(&steps_for(&["verbatim-guardian"], false))[2..],
+            lines(&steps_for(&["verbatim-guardian"], false))[3..],
             [
                 "programs the tests run: build -p verbatim-core-shell -p verbatim-recorder -p verbatim-test-features --bin verbatim-core --bin verbatim-recorder".to_owned(),
                 format!(
@@ -513,7 +513,12 @@ mod tests {
         assert!(names(&["xtask"], &["verbatim-guardian"], document).contains(&"clippy"));
         assert_eq!(
             names(&[], &readers, "build-support/source_commit.rs"),
-            [&["rustfmt", "clippy"][..], &tests, &["doctests"]].concat()
+            [
+                &["rustfmt", "clippy", "clippy without the test features"][..],
+                &tests,
+                &["doctests"]
+            ]
+            .concat()
         );
     }
 

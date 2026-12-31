@@ -1,6 +1,10 @@
 //! Records the commit the guardian is built from, which its recording's
 //! header names.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a build script is no part of the program, whose calls are recorded"
+)]
 // A build script reports a failure by panicking, which fails the build.
 #![allow(
     clippy::arithmetic_side_effects,

@@ -1,24 +1,20 @@
 //! Every item of Windows' surroundings Core's shell names, each by name,
-//! so that its door to Windows is this one list (the tier
-//! check's `DOORS`). None is a recorded call, each for its reason below: a read whose answer
-//! Core decides on, such as a reader's exit code, is a recorded call of
-//! `ProcessApi` instead, and is not here.
+//! so that its door to Windows is this one list (the tier check's `DOORS`).
 //!
-//! - its link's ports, pipes and inboxes, and its launches, waits and
-//!   exits: what they read reaches Core's thread as stamped hand-off lines,
-//!   a failure to join the port or to start an exit's wait among them,
-//!   which Core's thread posts to itself, and what Core writes, launches or
-//!   ends is the reducer's effects, which the replay steps again, so a call
-//!   line would write a fact twice (Claude, 2026-12-11);
-//! - its guardian's page: Core only writes to it, the busy stamp each turn
-//!   and the exiting signal once, and reads nothing back, so the page holds
-//!   no input the replay reads;
-//! - its dumps: the dump thread copies sections and writes files, and
-//!   answers the control plane with the dump's folder; Core's thread
-//!   decides nothing on them, so they hold no input the replay reads;
-//! - its log, its clock's hand-on and its threads' priorities: outputs and
-//!   the process's own set-up, never answers; each clock read the reducer
-//!   takes is a `clock` line through `ClockApi`.
+//! What something outside Verbatim decides is a recorded call
+//! (`verbatim_windows_calls::api`): an item here that makes one, such as a launch, the
+//! dump thread or the clipboard, takes the recorder that writes it. The rest, which takes
+//! none, is no call or needs no line:
+//!
+//! - its link's ports, pipes and inboxes, and its waits: what they bring reaches Core's
+//!   thread as stamped hand-off lines, a failure to join the port or to start an exit's
+//!   wait among them, and what Core writes is a hand-off too, so a call line would write
+//!   a fact twice (Claude, 2026-12-11);
+//! - its guardian's page, which is Verbatim's own memory;
+//! - its log, its clock's hand-on and its threads' priorities: the process's own set-up;
+//!   each clock read the reducer takes is a `clock` line through `ClockApi`;
+//! - what it reads of itself and of Windows as it starts, before it has a recorder, which
+//!   its `process` line holds.
 //!
 //! The items taken by a crate that `DOORS` names beside this door (Core's
 //! port and the hook's post to it, speech's queue, the control plane's completions)
@@ -87,7 +83,7 @@ pub mod recording {
 /// parse of a test's start fault.
 pub mod process {
     pub use verbatim_process::child::end_without_detach;
-    pub use verbatim_process::run::{ProcessRead, read_process, this_process};
+    pub use verbatim_process::run::{own_run, this_process};
     pub use verbatim_process::start_fault;
     pub use verbatim_win32::integrity::own_integrity;
     pub use verbatim_win32::machine::windows_build;

@@ -22,6 +22,15 @@ use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 
 use crate::ConfigStore;
 
+impl ConfigStore {
+    /// The settings file in `root` as Core reads it once, before it has a recorder: its
+    /// `process` line holds what this gives.
+    #[must_use]
+    pub fn first_read(root: &Path) -> verbatim_recording::start::FileRead<Vec<u8>> {
+        verbatim_recording::start::FileRead::of(fs::read(root.join(Self::SETTINGS_FILE)))
+    }
+}
+
 #[cfg(any(test, feature = "fixtures"))]
 mod scripted;
 #[cfg(any(test, feature = "fixtures"))]

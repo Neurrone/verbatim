@@ -142,7 +142,7 @@ impl<D> Callbacks<D> for HandlerCallbacks<D> {
             !verbatim_faults::hit(verbatim_faults::Fault::UiaCallbackPanics, &self.kind),
             "a UI Automation callback panics at its fault point"
         );
-        let mta = match Mta::join() {
+        let mta = match Mta::join_in_callback() {
             Ok(mta) => mta,
             Err(error) => {
                 log::defect!(Category::Events, %error,

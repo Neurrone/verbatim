@@ -509,7 +509,7 @@ fn arrived(
     ids: &[i32],
     callback: impl FnOnce(Element) -> UiaCallback<Element>,
 ) -> Option<UiaCallback<Element>> {
-    match Mta::join() {
+    match Mta::join_in_callback() {
         Ok(mta) => Some(callback(Element(InMta::new(
             &mta,
             ById::delivered(raw.clone(), ids),

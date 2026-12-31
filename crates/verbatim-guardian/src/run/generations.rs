@@ -448,7 +448,7 @@ impl Guardian<'_> {
         let next = self.after_gone(gone, then, instance);
         self.write_saves(saves);
         if let Some(stopped) = stopped {
-            stopped.seal(&mut self.dumps, None);
+            stopped.seal(&mut self.dumps, None, self.options.recording.log());
         }
         next
     }

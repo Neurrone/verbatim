@@ -93,9 +93,7 @@ pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 /// the first line of a thread that did not say its own.
 pub type ApartmentFn = fn() -> Apartment;
 
-pub use verbatim_windows_calls::api::{
-    HandOff, Hands, OutsideCall, Sends, Stamp, Stamped, carrier, route,
-};
+pub use verbatim_windows_calls::api::{HandOff, Hands, Sends, Stamp, Stamped, carrier, route};
 
 /// Whether [`Recorder::thread`] numbered the thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +116,9 @@ pub enum Registered {
 /// thread's wait, writes one. A kind of carrier writes no other kind's lines.
 #[derive(Clone)]
 pub enum Recorder {
-    /// The process does not record.
+    /// The process does not record. Only this crate makes one, so that no caller can
+    /// hand a call a recorder that writes nothing.
+    #[non_exhaustive]
     Off,
     /// The process records.
     On(Arc<Log>),
@@ -339,12 +339,6 @@ impl Begun<'_> {
 }
 
 impl Recorder {
-    /// A recorder that writes nothing.
-    #[must_use]
-    pub fn off() -> Self {
-        Self::Off
-    }
-
     /// The log it writes, while it records.
     #[must_use]
     pub fn id(&self) -> Option<LogId> {
@@ -834,6 +828,23 @@ pub fn install(recorder: Recorder) -> Result<&'static Recorder, (&'static Record
     }
 }
 
+/// Installs the recorder of a process that does not record, as [`install`] does.
+///
+/// # Errors
+///
+/// As [`install`]'s.
+pub fn install_off() -> Result<&'static Recorder, (&'static Recorder, Recorder)> {
+    install(Recorder::Off)
+}
+
+/// The process's recorder as it is now, for a call that no recorder is handed to: one
+/// made before the process's start installs any, or in a process that never does, writes
+/// no line, and one made later writes its line all the same.
+#[must_use]
+pub fn so_far() -> &'static Recorder {
+    get()
+}
+
 /// The recorder of a test or a tool, which writes nothing.
 #[cfg(any(test, feature = "test-support"))]
 #[must_use]
@@ -842,8 +853,7 @@ pub fn unrecorded() -> &'static Recorder {
 }
 
 /// The process's recorder: the one installed, or [`Recorder::Off`] in a
-/// process that installed none. Private to this crate, so that every
-/// writer is handed its recorder.
+/// process that installed none.
 #[must_use]
 pub(crate) fn get() -> &'static Recorder {
     INSTALLED.get().unwrap_or(&NOT_INSTALLED)

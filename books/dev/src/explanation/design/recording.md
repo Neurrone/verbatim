@@ -8,7 +8,7 @@ Terms used here:
 
 - **Log**: what one process wrote. A **recording** is one session's logs, sealed into one database.
 - **Line**: one JSON object in a log, one fact.
-- **Call**: one call across Verbatim's own boundary, into Windows, an application or the file system.
+- **Call**: one call that something outside Verbatim decides ([What is a call](#what-is-a-call)).
 - **Hand-off**: an item one of Verbatim's threads gives another, or a message on a pipe between its processes.
 - **Miss**: something the replayed code does that the recording has no answer for, or a recorded line it never used.
 - **Departure**: a hand-off in its recorded place whose content differs.
@@ -19,7 +19,6 @@ Terms used here:
 - **Calls are recorded below the parse.** What an answer means is decided in neutral code, which the replay runs, so a misreading is found there. Each boundary is one API trait whose every method is one call and decides nothing.
 - **An unrecorded input does not compile.** The same declaration writes the trait, what records it and what replays it, and nothing else can write an input's line.
 - **An object's release has a start and an end, as a call has**, since it can cross into the application and wait there: a `release` line as the drop begins, and a `released` line once Windows has returned. The replay passes over both, and a release with no end was cut off by its process's end or a panic (Dickson, 2026-12-31).
-- **What a live thread does that no replayed code does is a call too**, named `outside`, such as `outside make_client` or `outside launch_child`, so that its time and its failure are in the recording (Dickson, 2026-12-31). The replay passes over it. It takes no argument: the lines beside it, or its thread's name, say what it was done to. None is written to hold another call, so a start is written as its parts, and what reads files or processes by calls of its own has only those. Five things need none: what cannot wait, such as the start of a thread that nothing waits for; a wait for work, which is what lies between two of a thread's spans; a cancel of another thread's call, which waits for nothing; the count of a clone, which its `copy` line follows; and a copy of a value already in the process. The keyboard hook's thread writes none, since a key waits for it: what it posts is seen as it is taken. wxWidgets' work on Core's main thread has none either. One work that can wait has none: the snapshot of a hung or crashed child and its end after it. The crash watch that does both is given no recorder, which every launch of a reader would have to hand it. A hung child's lie between the `end_child` that asks for them and the line of its exit.
 - **Every hand-off is recorded whole** as it is given, and named again as its receiver takes it. Every input of a thread, its timer and its clock reads among them, has a line, so the replay derives none.
 - **A recording is made complete, never guessed around** (Dickson, 2026-12-22). Where a replay would have to search, assume or excuse, the missing fact is added to the recording.
 - **A recorded line holds what was sent**, never only that something was (Dickson, 2026-12-27).
@@ -29,6 +28,44 @@ Terms used here:
 Within a process the lines are in one order, with the time read under the recorder's lock. Between processes the only order is the pipes': a message is received after it is sent. All processes share one clock, so sorting by time keeps both orders, except where a message is received in the microsecond it was sent; the replay lists that as a miss.
 
 Extension hosts are not built; [their phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md) says what they will record.
+
+### What is a call
+
+**A call is what something outside Verbatim decides: its answer, or how long it takes.** Every call is recorded, with its arguments, start, end and answer (Dickson, 2026-12-31). Outside is another program, a Windows service, a device, a file, the user, a process started or ended (Verbatim's children included), what Windows shares between programs (windows, hooks, the registry) and a library loaded.
+
+**What only Verbatim's own threads, memory and handles decide is not a call.** What passes between its threads and processes is a hand-off, recorded by its content.
+
+**A thread or process that may write no line is recorded by the one that asks it.**
+
+Where the edge lies (Claude, 2026-12-31):
+
+- Waiting for work is ours, whoever signals it: what came is an item, a `pass` line or the next call.
+- A write to a pipe is a hand-off, whose `send` comes first. Creating a pipe's first instance is a call, since another process may hold the name.
+- `PostMessage` to a thread of ours is ours, and so is making or destroying a window for our own messages. The GUI's windows are calls, because the user and other programs' hooks act in them.
+- A thread's priority is ours. Asking the multimedia scheduler, a service, is a call.
+- The clock has its own line. Our own process's facts and handles are ours.
+
+| Writes no line | Why | Who writes it |
+|---|---|---|
+| The keyboard hook's thread | A key waits for it | Core's thread: the `key` line, and the hook's start and stop |
+| The audio thread, for each pass | It has a deadline | The `pass` line, through its ring; opening, starting and stopping a stream are calls of their own |
+| The synthesizers' hosts | They have no recorder, since synthesizers as extensions replace them (Dickson, 2026-12-31) | Core's `speech` lines |
+| A crashing process | The recorder's lock may be held | Its parent: the exit, the snapshot and the dump |
+| A process before its recorder exists | There is nowhere to write | Its `process` line; the guardian's start is in the text log alone |
+| The recorder, the recording process and the text log | A line about a line has no end | `recorder.jsonl` and the log's own end |
+
+Whether the replay runs the code round a call is a separate question. Code that decides or interprets is replayed (Dickson, 2026-12-31), the clipboard's thread among it (Dickson, 2026-12-31); a call that no replayed code makes is in an `api!` list marked `passed`, and its lines start with `outside`. The clipboard's text is recorded up to the limit its reader asks with, and files copied to it are not in a recording (Dickson, 2026-12-31).
+
+The compiler keeps the rule: a live function is private to the crate that owns the call, which gives it only with a recorder, and no other crate can make a recorder that writes nothing. A recorder that writes nothing is for tests, behind the feature `test-support`. No product crate may turn that on (`xtask/src/tiers.rs`), and Clippy builds the programs without it, so product code that asks for one does not compile. Clippy also refuses `std::fs` and `std::process::Command` in Core's shell and the guardian.
+
+These ways stay open:
+
+- **What the guardian's door names `before`, the folders of old launches' logs, and Core's one read of its settings file**: they run before any recorder exists, and Core's `process` line holds what it read. What the guardian asks by `recorder::so_far` writes its line as soon as there is a recorder.
+- **The recording process's own reads**, by `verbatim_win32::process::Live` and `std::fs`: it has no recorder.
+- **`Mta::join_in_callback`**: UI Automation's thread joins for each event, inside the event's `callback` line.
+- **`Contained::exit`**, a synthesizer's host's exit: the `host_ended` line holds it.
+- **A live type that one crate gives another to wrap**, as `verbatim_win32::process::Live` is for `verbatim-live`: what Core, the readers and the guardian can reach is what their doors list.
+- **A new public function that calls Windows and asks for no recorder**, and what wxWidgets does inside a call: the compiler sees neither.
 
 ## Enabling a recording
 

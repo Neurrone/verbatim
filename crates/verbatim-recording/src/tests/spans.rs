@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use verbatim_model::Pid;
 use verbatim_windows_calls::api::{
-    self, Call, Handled, Held, LiveTurns, Opened, OutsideCall, ProcessApi as _, Recorded, Refusal,
-    Turn, UiaCallback, UiaEventApi, UiaSink, Untaken, WindowsCall,
+    self, Call, Handled, Held, LiveTurns, Opened, ProcessApi as _, Recorded, Refusal, Turn,
+    UiaCallback, UiaEventApi, UiaSink, Untaken, WindowsCall,
 };
 
 use super::*;
@@ -19,7 +19,7 @@ use crate::line::{
 };
 use crate::load::{Lacks, Numbered, load_sealed_log};
 use crate::memory::Memory;
-use crate::recorder::testing::TestLines as _;
+use crate::recorder::testing::{TestLines as _, outside};
 use crate::recorder::{Carrier, Waits, carrier};
 
 const READER: LogId = LogId::Reader {
@@ -369,10 +369,9 @@ fn only_what_no_replayed_code_calls_follows_a_loops_end() {
 #[test]
 fn a_call_inside_one_that_no_replayed_code_makes_loads() {
     fn nested(recorder: &'static Recorder) {
-        let outside = Carrier::<carrier::Outside>::of(recorder);
-        outside.act(OutsideCall::EndClient, || {
+        outside(recorder, || {
             drop(Recorded::new(Fake, recorder).open(&Pid::of::<1>()));
-            outside.act(OutsideCall::LeaveApartment, || ());
+            outside(recorder, || ());
         });
     }
     let memory = Memory::start(READER).unwrap();
@@ -418,12 +417,11 @@ fn a_call_inside_a_replayed_one_is_refused() {
 #[test]
 fn a_panic_caught_inside_a_call_that_no_replayed_code_makes_loads() {
     fn catches(recorder: &'static Recorder) {
-        let outside = Carrier::<carrier::Outside>::of(recorder);
         let open = || drop(Recorded::new(Fake, recorder).open(&Pid::of::<2>()));
-        outside.act(OutsideCall::EndClient, || {
+        outside(recorder, || {
             for _ in 0..2 {
                 let unwound = catch_unwind(AssertUnwindSafe(|| {
-                    outside.act(OutsideCall::LeaveApartment, || panics(recorder));
+                    outside(recorder, || panics(recorder));
                 }));
                 assert!(unwound.is_err());
                 open();
@@ -441,9 +439,8 @@ fn a_panic_caught_inside_a_call_that_no_replayed_code_makes_loads() {
     });
     focused();
     memory.recorder.input();
-    let outside = Carrier::<carrier::Outside>::of(memory.recorder);
     let unwound = catch_unwind(AssertUnwindSafe(|| {
-        outside.act(OutsideCall::EndClient, || panics(memory.recorder));
+        outside(memory.recorder, || panics(memory.recorder));
     }));
     assert!(unwound.is_err());
     memory.recorder.input();

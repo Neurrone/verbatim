@@ -31,7 +31,7 @@ verbatim-scenario-replay.workspace = true
 verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true
 verbatim-live.workspace = true
-verbatim-process.workspace = true
+verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-rule-types.workspace = true
 verbatim-speech.workspace = true

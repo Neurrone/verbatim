@@ -1,6 +1,6 @@
 //! What Windows says of a process by its id, read with local calls, deciding
 //! nothing: the process opened for limited query ([`QueryHandle`]), its
-//! calls as the recorded API names them ([`Live`]), and a wait for its exit
+//! calls as the recorded API names them ([`Live`]), the one way to them, and a wait for its exit
 //! on Windows' thread pool ([`ExitWait`]). Whether a run has ended is
 //! `verbatim_windows_calls::ended`'s to say, over these calls
 //! (`verbatim_process::run`).
@@ -36,7 +36,7 @@ impl QueryHandle {
     /// # Errors
     ///
     /// `OpenProcess`'s failure, as its `HRESULT`.
-    pub fn open(pid: u32) -> Result<Self, i32> {
+    pub(crate) fn open(pid: u32) -> Result<Self, i32> {
         let rights = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
         // SAFETY: OpenProcess fails safely; the handle is owned here.
         let handle = unsafe { OpenProcess(rights, false, pid) }.map_err(|error| error.code().0)?;
@@ -53,7 +53,7 @@ impl QueryHandle {
     /// # Errors
     ///
     /// The call's failure, as its `HRESULT`.
-    pub fn exit_code(&self) -> Result<u32, i32> {
+    pub(crate) fn exit_code(&self) -> Result<u32, i32> {
         let mut code = 0u32;
         // SAFETY: an open handle with query access and a local out-parameter.
         unsafe { GetExitCodeProcess(self.handle(), &raw mut code) }
@@ -67,7 +67,7 @@ impl QueryHandle {
     /// # Errors
     ///
     /// The call's failure, as its `HRESULT`.
-    pub fn created(&self) -> Result<u64, i32> {
+    pub(crate) fn created(&self) -> Result<u64, i32> {
         created(self.handle()).map_err(|error| error.code().0)
     }
 
@@ -79,7 +79,7 @@ impl QueryHandle {
     /// # Errors
     ///
     /// The call's failure, as its `HRESULT`.
-    pub fn image(&self) -> Result<String, i32> {
+    pub(crate) fn image(&self) -> Result<String, i32> {
         image(self.handle(), PROCESS_NAME_WIN32, MAX_PATH).map_err(|error| error.code().0)
     }
 
@@ -90,7 +90,7 @@ impl QueryHandle {
     /// # Errors
     ///
     /// The call's failure, as its `HRESULT`.
-    pub fn image_at_start(&self) -> Result<String, i32> {
+    pub(crate) fn image_at_start(&self) -> Result<String, i32> {
         image(self.handle(), PROCESS_NAME_NATIVE, MAX_PATH).map_err(|error| error.code().0)
     }
 
@@ -100,7 +100,7 @@ impl QueryHandle {
     /// # Errors
     ///
     /// The wait's failure, as its `HRESULT`.
-    pub fn has_exited(&self) -> Result<bool, i32> {
+    pub(crate) fn has_exited(&self) -> Result<bool, i32> {
         // SAFETY: an open handle with `SYNCHRONIZE` access.
         let waited = unsafe { WaitForSingleObject(self.handle(), 0) };
         if waited == WAIT_OBJECT_0 {
@@ -115,7 +115,7 @@ impl QueryHandle {
     /// The integrity level of the process's token, its mandatory label's
     /// relative identifier; none when the token cannot be read. Local.
     #[must_use]
-    pub fn integrity(&self) -> Option<u32> {
+    pub(crate) fn integrity(&self) -> Option<u32> {
         crate::integrity::process_level(self.handle())
     }
 

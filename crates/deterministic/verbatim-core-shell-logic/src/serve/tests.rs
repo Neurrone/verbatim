@@ -21,7 +21,7 @@ use verbatim_protocol::peer::message::OutpostResult;
 use verbatim_protocol::peer::step::Activate;
 use verbatim_protocol::peer::{Plan, Time, fixtures};
 
-use verbatim_recording::recorder::{Carrier, Recorder};
+use verbatim_recording::recorder::{Carrier, unrecorded};
 use verbatim_windows_calls::api::{
     ClockApi, Hands, LiveTurns, Sends, Stamp, Stamped, Turn, Turns, Untaken,
 };
@@ -66,7 +66,7 @@ impl ClockApi for Still {
 /// Runs `body` in the turn of this thread's start, with nothing recorded.
 pub(crate) fn started<R>(body: impl FnOnce(Turn<'_, LiveTurns<Still>>) -> R) -> R {
     let mut turns =
-        LiveTurns::of_thread(Still, Carrier::of(&Recorder::Off)).expect("the thread's one");
+        LiveTurns::of_thread(Still, Carrier::of(unrecorded())).expect("the thread's one");
     let Ok(((), turn)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     body(turn)
 }

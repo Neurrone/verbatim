@@ -117,8 +117,10 @@ use verbatim_win32::threads::MayBlock;
 pub use inherited::{InheritedLink, InheritedPipes, inherited_pipe_handles, take_inherited_pipes};
 pub use launch::{
     ChildEnds, EndRefused, Kept, KillOnClose, ReaderGiven, ReaderJob, command_line, launch_host,
-    launch_kept, launch_reader, launch_with_ends,
+    launch_reader,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use launch::{launch_kept, launch_with_ends};
 pub use launch_logs::{launch_log_dir, make_launch_logs, write_errors_to};
 
 // Every target Verbatim builds for has a `usize` at least as wide as a
@@ -202,7 +204,7 @@ pub enum ExitRead {
 impl ExitRead {
     /// What `process`, held open, says of its exit.
     #[must_use]
-    pub fn of(process: &QueryHandle) -> Self {
+    pub(crate) fn of(process: &QueryHandle) -> Self {
         match run::exit(process) {
             Exit::Runs => Self::Running,
             Exit::Exited(code) => Self::Exited(code),

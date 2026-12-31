@@ -75,9 +75,10 @@ pub mod dump {
 /// The guardian's own recorder, the recording process and what a Core is told of both.
 pub mod recording {
     pub use verbatim_process::recording::args::{
-        CoreRecording, GenerationRecording, Record, Recorded, RecordingLevel, check_folder,
+        CoreRecording, GenerationRecording, Record, Recorded, RecordingLevel,
     };
     pub use verbatim_process::recording::copier::Copier;
+    pub use verbatim_process::recording::folder::{OfLog, folders};
     pub use verbatim_process::recording::link::RecorderLink;
     pub use verbatim_process::recording::start::{Build, Starting, start_over};
     pub use verbatim_process::signal::Signal;

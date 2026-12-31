@@ -275,7 +275,7 @@ pub(crate) fn ends(
     clock: fn(Instant) -> u64,
     wake: Arc<dyn Signal>,
 ) -> Option<(Passes, PassWriter, PassRecorder)> {
-    if matches!(recorder, Recorder::Off) {
+    if matches!(recorder, Recorder::Off { .. }) {
         return None;
     }
     let (ring, taken) = RingBuffer::new(RECORDS);

@@ -26,16 +26,16 @@ A thread's inputs are opened one at a time through its one `Turns` value. Openin
 
 ## What only the live run has
 
-The replay runs none of these:
+The replay makes no call of an `api!` list marked `passed`, whose lines start with `outside` ([What is a call](recording.md#what-is-a-call)): starting and ending processes, a thread's apartment and client, devices, the hook, dumps, the settings' writes and the GUI's windows among them. A list with the word gives the replay no trait, so replayed code that makes such a call does not compile. The replay runs none of these either:
 
 - **Every wait**, which is the source of wake-ups, and what became of Core's writes. A reader's write that failed is an input, with its line.
-- **The carrying out of an effect**: writing to a pipe, starting or ending a process, giving the keyboard hook its view, playing a sound. That it was asked for is a line, and is compared. Starting a process, ending one that is not hung, opening a run, starting an event's sound, telling the GUI and ending the hook are each an `outside` call too, which is not compared.
-- **On Core's thread**: writing checkpoints and the hook's records between turns, and what the thread that starts Core hands it. The parts of both threads' start are `outside` calls.
+- **The carrying out of an effect**: writing to a pipe, giving the keyboard hook its view, playing a sound. That it was asked for is a line, and is compared.
+- **On Core's thread**: writing checkpoints and the hook's records between turns, and what the thread that starts Core hands it.
 - **On the keyboard hook's thread**: everything but the decision of a key.
 - **The threads that only bring something in**: Core's pipe reads, control requests and waits for exits, the synthesizers' hosts, the threads that play audio, and Windows' delivery of a callback.
-- **On a reader's main thread**: joining the apartment and starting the registration thread, each an `outside` call, cancelling an abandoned worker's calls, whose answers are recorded, and reading Core's pipe to its end once the root steps no more.
+- **On a reader's main thread**: cancelling an abandoned worker's calls, whose answers are recorded, and reading Core's pipe to its end once the root steps no more.
 - **A worker's failure to start**, which is Windows' and is recorded as its one word, and its end as a reader ends cleanly. Nothing asks it to end there, since the drop of its jobs posts only the channel's own end, which has no line, so only its `over` line tells of it.
-- **On a worker's thread and the registration thread**: joining the apartment, making the UI Automation client and letting go of both, each an [`outside` call](recording.md#what-is-recorded-and-where), and the calls into its own apartment that a waiting worker answers, which have no line.
+- **On a worker's thread**: the calls into its own apartment that a waiting worker answers, which have no line.
 - **On a callback's thread**: copying a property event's value before its `delivered` line, and joining and leaving the apartment, which exists already. UI Automation owns the value and frees it.
 - **The guardian**, which takes no recorded input.
 
@@ -89,7 +89,8 @@ Each process is judged by its own log, and a thread's replay stops at its last l
 ## What a developer writes
 
 - **A new act outside Core's thread**: one variant of `ShellAct`, with the ticket and the trace it has or has not; its route in `act.rs` of `verbatim-core-shell-logic`; and its doing in `verbatim-core-shell`. Its answer is one variant of `Posted`, which names the act's request, and its route is said in `inbox.rs`. The replay holds every act by its line and takes every answer from its own, so it names neither. An act has a method of its own in `Outside` only where the shared body or the replay needs more of it than its line, or where Core's reducer must not be able to make it, as the end of a watch.
-- **A new Windows call**: one line in its `api!` list, which says whether it `reads` or `acts`. Leaving that out does not compile.
+- **A new Windows call that replayed code makes**: one line in its `api!` list, which says whether it `reads` or `acts`. Leaving that out does not compile.
+- **A new call that no replayed code makes**: three files. A method on a `passed` list in [`passed.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-windows-calls/src/api/passed.rs), its live function in the crate that owns the call, and the caller, which hands its recorder. A type of its own says what its line holds by `Told`. No recording is made again for it.
 - **A new message between processes**: its variant and its arms. No replay code.
 - **A new item between threads**: its variant, its route, and its arm in the one shared body. One of Core's inbox that the body only passes on is a variant of `Posted`, with what Core does with it beside it, its route in `inbox.rs`, and no arm there.
 - **A new effect** that is no act: its variant and its arm in the one shared body. If it reaches something new outside, a method on the trait, which both sides must implement.

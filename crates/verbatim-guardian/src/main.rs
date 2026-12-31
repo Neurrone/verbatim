@@ -18,7 +18,10 @@
 //!
 //! - Every Windows call it makes is one its door names, `before` for what runs before it has a recorder, and the only unsafe code here is the clock's hand-on at the start of `main`.
 
-#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
+#![cfg_attr(
+    test,
+    allow(clippy::disallowed_methods, clippy::wildcard_enum_match_arm)
+)]
 #![deny(unsafe_code)]
 
 mod launch;
@@ -32,11 +35,12 @@ use std::process::ExitCode;
 
 use verbatim_guardian_live::before::{self, ProcessLabel, Station, instance_name, start_fault};
 use verbatim_guardian_live::process;
-use verbatim_guardian_live::recording::{Record, check_folder};
+use verbatim_guardian_live::recording::{Record, folders};
 use verbatim_guardian_live::run::{self as log, LogFolder, report_error};
 use verbatim_guardian_live::window::on_console_close;
 use verbatim_log::Category;
-use verbatim_recording::recorder;
+use verbatim_recording::recorder::{self, so_far};
+use verbatim_windows_calls::api::passed::RecordingFolderApi as _;
 
 use crate::launch::{Failure, Launch, Met};
 use crate::run::{Flag, Options, clear_flag, raise_flag};
@@ -112,7 +116,7 @@ fn main() -> ExitCode {
         }
     };
     if let Record::On { folder, .. } = &record
-        && let Err(refused) = check_folder(folder)
+        && let Err(refused) = folders(so_far()).check(folder.clone())
     {
         report_error!("Verbatim cannot start: {refused}");
         return ExitCode::FAILURE;

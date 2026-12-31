@@ -618,7 +618,9 @@ impl Guardian<'_> {
                     }
                 }
                 Request::Stop(asked) => match recording.stop() {
-                    Some(stopped) => stopped.seal(&mut self.dumps, Some(asked)),
+                    Some(stopped) => {
+                        stopped.seal(&mut self.dumps, Some(asked), recording.log());
+                    }
                     None => asked.answer(Stopped::Unsealed("no recording runs".to_owned())),
                 },
             }

@@ -10,7 +10,6 @@ mod setup;
 
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::calls::count;
-use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::passed::ClientApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 use verbatim_windows_calls::counts::CallKind;
@@ -88,21 +87,21 @@ pub const UIA_TRANSACTION_TIMEOUT: std::time::Duration = verbatim_model::READER_
 
 impl Uia {
     /// Joins the multithreaded apartment and creates a UIA client on the
-    /// current thread, with no line written of either: a tool's or a test's. Each of its calls waits up to [`UIA_CONNECTION_TIMEOUT`]
-    /// to connect to an application's provider and [`UIA_TRANSACTION_TIMEOUT`]
-    /// for it to answer.
+    /// current thread, with no line written of either: a tool's or a test's.
     ///
     /// # Errors
     ///
     /// Returns the COM error if apartment initialization or client creation
     /// fails.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn new() -> std::io::Result<Self> {
-        Self::joined(&Mta::join()?)
+        Self::joined(&verbatim_win32::threads::Mta::join()?)
     }
 
     /// A client for this thread, whose apartment `by` proves, which it does
-    /// not change, its making written by what records the thread's COM set-up.
-    /// Otherwise as [`Uia::new`].
+    /// not change, its making written by what records the thread's COM set-up. Each of
+    /// its calls waits up to [`UIA_CONNECTION_TIMEOUT`] to connect to an application's
+    /// provider and [`UIA_TRANSACTION_TIMEOUT`] for it to answer.
     ///
     /// # Errors
     ///

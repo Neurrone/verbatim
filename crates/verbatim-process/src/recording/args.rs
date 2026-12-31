@@ -135,29 +135,6 @@ impl fmt::Display for FolderRefused {
     }
 }
 
-/// Checks a launch's folder before it asks a running Verbatim to replace
-/// itself: it must not exist, its parent existing, or exist and hold
-/// nothing. It creates nothing.
-///
-/// # Errors
-///
-/// The folder holds something, has no parent, or cannot be read.
-pub fn check_folder(folder: &Path) -> Result<(), FolderRefused> {
-    match std::fs::read_dir(folder) {
-        Ok(mut entries) => match entries.next() {
-            None => Ok(()),
-            Some(_) => Err(FolderRefused::NotEmpty(folder.to_owned())),
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            match folder.parent().map(Path::is_dir) {
-                Some(true) => Ok(()),
-                Some(false) | None => Err(FolderRefused::NoParent(folder.to_owned())),
-            }
-        }
-        Err(error) => Err(FolderRefused::Unread(folder.to_owned(), error)),
-    }
-}
-
 /// What a recording generation records and says at its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recorded {
@@ -542,25 +519,6 @@ mod tests {
             let refused = Record::take(os(&args)).unwrap_err();
             assert!(refused.0.contains(named), "{args:?}: {refused}");
         }
-    }
-
-    #[test]
-    fn a_folder_is_checked_without_being_made() {
-        let base = verbatim_test_temp::TempFolder::new("record-check");
-        let missing = base.join("new");
-        check_folder(&missing).unwrap();
-        assert!(!missing.exists());
-        assert!(matches!(
-            check_folder(&base.join("no").join("new")),
-            Err(FolderRefused::NoParent(_))
-        ));
-        std::fs::create_dir(&missing).unwrap();
-        check_folder(&missing).unwrap();
-        std::fs::write(missing.join("x"), b"x").unwrap();
-        assert!(matches!(
-            check_folder(&missing),
-            Err(FolderRefused::NotEmpty(_))
-        ));
     }
 
     #[test]

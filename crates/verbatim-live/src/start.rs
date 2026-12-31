@@ -15,7 +15,7 @@ use verbatim_process::recording::args::Recording;
 use verbatim_process::recording::start::{Build, Own, Starting};
 use verbatim_process::recording::trace::InheritedSection;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::recorder::{self, Recorder};
+use verbatim_recording::recorder::Recorder;
 
 use crate::Live;
 
@@ -81,7 +81,7 @@ impl Live {
 
     /// Starts the recorder of the log `line` names as `recording`, which
     /// its parse gave, says, its `process` line
-    /// holding `starting`'s `Start`, `Recorder::Off` when it neither
+    /// holding `starting`'s `Start`, one that writes nothing when it neither
     /// records nor traces or its recorder cannot start, and hands it out,
     /// with what the process keeps of its own ring.
     /// Called once, on the process's main thread, before any other thread
@@ -98,23 +98,9 @@ impl Live {
                 Category::Recording,
                 "this process's id reads as 0; it runs unrecorded"
             );
-            return (off(), None);
+            return (verbatim_process::recording::start::install_off(), None);
         };
         verbatim_process::recording::start::start(recording, line.log_id(pid), build, starting)
-    }
-}
-
-/// Installs and hands out the recorder of a process that does not record.
-fn off() -> &'static Recorder {
-    match recorder::install(Recorder::off()) {
-        Ok(recorder) => recorder,
-        Err((first, _refused)) => {
-            log::defect!(
-                Category::Recording,
-                "a second recorder was started in one process"
-            );
-            first
-        }
     }
 }
 

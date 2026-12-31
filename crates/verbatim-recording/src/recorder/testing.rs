@@ -4,6 +4,8 @@
 use std::num::NonZeroU64;
 
 use serde::Serialize;
+use verbatim_windows_calls::api::passed::ApartmentApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded};
 
 use super::carrier::Start;
 use super::route::Route;
@@ -104,4 +106,34 @@ impl TestLines for Recorder {
     fn quits(&self) {
         self.quit();
     }
+}
+
+/// A thread's place in COM whose leaving runs this instead, so that a test can make
+/// calls inside one that the replay passes over; joining is refused.
+#[derive(Debug)]
+pub struct Inside<F>(pub F);
+
+impl<F> Misses for Inside<F> {
+    type Miss = std::convert::Infallible;
+}
+
+impl<F> Live for Inside<F> {}
+
+impl<F: FnMut()> ApartmentApi for Inside<F> {
+    fn join_sta(&mut self) -> std::io::Result<()> {
+        Err(std::io::Error::other("refused"))
+    }
+
+    fn join_mta(&mut self) -> std::io::Result<()> {
+        self.join_sta()
+    }
+
+    fn leave(&mut self) {
+        (self.0)();
+    }
+}
+
+/// Runs `run` inside a call that the replay passes over, a line of `recorder`.
+pub fn outside(recorder: &'static Recorder, run: impl FnMut()) {
+    Recorded::new(Inside(run), recorder).leave();
 }

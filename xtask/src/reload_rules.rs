@@ -17,6 +17,7 @@ use verbatim_control::client::{Client, ok_or_error};
 use verbatim_control::protocol::{
     Frame, ModuleReload, ReloadOf, ReloadOutcome, ReplyPayload, Request, RuleMessage,
 };
+use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_rule_types::ModuleName;
 
 #[path = "../../build-support/copied_folder.rs"]
@@ -81,12 +82,9 @@ fn reload(of: ReloadOf<ModuleName>) -> io::Result<(u64, Vec<ModuleReload>)> {
     else {
         return Err(unexpected("Status", &frame));
     };
-    let core = verbatim_win32::process::QueryHandle::open(status.pid.get())
-        .and_then(|process| process.image())
-        .map_err(io::Error::from_raw_os_error)?;
-    let folder = Path::new(&core)
-        .parent()
-        .ok_or_else(|| io::Error::other(format!("{core} is in no folder")))?;
+    let core = ProcessHandle::open(status.pid.get(), Access::Watch)?.image()?;
+    let folder = (core.parent())
+        .ok_or_else(|| io::Error::other(format!("{} is in no folder", core.display())))?;
     copy(&builtin(), &folder.join("extensions"), &of)?;
     let of = match of {
         ReloadOf::All => ReloadOf::All,

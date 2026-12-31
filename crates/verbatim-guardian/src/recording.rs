@@ -16,20 +16,21 @@ use verbatim_guardian_live::core::Asked;
 use verbatim_guardian_live::dump::DumpWriter;
 use verbatim_guardian_live::process::{ExitRead, ProcessHandle};
 use verbatim_guardian_live::recording::{
-    Build, Copier, GenerationRecording, Record, Recorded, RecorderLink, RecordingLevel, Signal,
-    Starting, check_folder, start_over,
+    Build, Copier, GenerationRecording, OfLog, Record, Recorded, RecorderLink, RecordingLevel,
+    Signal, Starting, folders, start_over,
 };
 use verbatim_guardian_live::run::MayBlock;
 use verbatim_guardian_live::window::unbiased_now;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 use verbatim_protocol::peer::recording::{Named, ShortLog, Started, Stopped, VideoOf};
-use verbatim_recording::account::{ACCOUNT, Account, LogOutcome, Logs, Skipped};
-use verbatim_recording::copying::{LOGS, Rest, stop_saved};
+use verbatim_recording::account::{Account, LogOutcome, Logs, Skipped};
+use verbatim_recording::copying::{LOGS, Rest};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Apartment, ExitLine, Got};
-use verbatim_recording::recorder::{Carrier, GuardianLines as _, Recorder, carrier};
+use verbatim_recording::recorder::{Carrier, GuardianLines as _, Recorder, carrier, so_far};
 use verbatim_recording::ring::RingReader;
+use verbatim_windows_calls::api::passed::RecordingFolderApi as _;
 
 use crate::lines::Observed;
 use crate::logic::start_within;
@@ -140,7 +141,7 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
     let exe = own_folder.join(RECORDER);
     let taken = match record {
         Record::Off => None,
-        Record::On { level, folder } => match take(&folder) {
+        Record::On { level, folder } => match folders(so_far()).make(folder.clone()) {
             Ok(()) => Some((level, folder)),
             Err(error) => {
                 log::warning!(
@@ -227,16 +228,6 @@ fn start_recorder(
     }
 }
 
-/// Takes `folder`, found empty or missing: makes it, and in it the logs' folder
-/// new.
-fn take(folder: &Path) -> io::Result<()> {
-    match std::fs::create_dir(folder) {
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        made => made?,
-    }
-    std::fs::create_dir(folder.join(LOGS))
-}
-
 impl Recording {
     /// What a Core started now records and says: the recording process's `ready`
     /// and, at `video`, `video_running`.
@@ -303,7 +294,13 @@ impl Recording {
     /// process then told to seal. A Core that `asked` is answered once it has
     /// ended, by a thread that waits for it (Dickson, 2026-12-22), which the
     /// guardian's exit abandons.
-    pub fn seal(self, dumps: &mut DumpWriter, asked: Option<Asked<Stopped>>) {
+    /// The account is read by a call of `log`.
+    pub fn seal(
+        self,
+        dumps: &mut DumpWriter,
+        asked: Option<Asked<Stopped>>,
+        log: &'static Recorder,
+    ) {
         let Self {
             folder,
             recorder,
@@ -324,7 +321,7 @@ impl Recording {
             return;
         };
         let answered = MayBlock::spawn("verbatim-sealing", move |thread| {
-            asked.answer_and_wait(sealed(&process, &folder), thread);
+            asked.answer_and_wait(sealed(&process, &folder, log), thread);
         });
         if let Err(error) = answered {
             log::defect!(Category::Recording, %error, "no thread waits for the recording's seal");
@@ -334,7 +331,7 @@ impl Recording {
 
 /// What a stop is answered with, once `recorder` has sealed the recording in
 /// `folder`: however long that takes.
-fn sealed(recorder: &ProcessHandle, folder: &Path) -> Stopped {
+fn sealed(recorder: &ProcessHandle, folder: &Path, log: &'static Recorder) -> Stopped {
     if let Err(error) = recorder.wait_exit(Duration::MAX) {
         return unsealed(
             folder,
@@ -342,7 +339,7 @@ fn sealed(recorder: &ProcessHandle, folder: &Path) -> Stopped {
         );
     }
     let exit = recorder.exit();
-    let account = account(folder).map(|account| {
+    let account = account(folder, log).map(|account| {
         let video = account.video_faults().into_iter();
         let video =
             video.map(|Skipped { entry, why }| Named::Lacking(ShortLog { log: entry, why }));
@@ -372,10 +369,10 @@ fn unsealed(folder: &Path, why: &str) -> Stopped {
     ))
 }
 
-/// The account in `folder`.
-fn account(folder: &Path) -> io::Result<Account> {
-    let read = std::fs::read(folder.join(ACCOUNT))?;
-    serde_json::from_slice(&read).map_err(io::Error::from)
+/// The account in `folder`, read by a call of `log`.
+fn account(folder: &Path, log: &'static Recorder) -> io::Result<Account> {
+    let read = folders(log).account(folder.to_owned())?;
+    serde_json::from_str(&read).map_err(io::Error::from)
 }
 
 /// The log `outcome` is of, where it is at fault.
@@ -506,8 +503,9 @@ impl GuardianRecording {
         if !folder.is_absolute() {
             return Err(format!("{} is not absolute", folder.display()));
         }
-        check_folder(&folder).map_err(|refused| refused.to_string())?;
-        take(&folder)
+        let mut folders = folders(self.log);
+        (folders.check(folder.clone())).map_err(|refused| refused.to_string())?;
+        (folders.make(folder.clone()))
             .map_err(|error| format!("{} could not be made: {error}", folder.display()))?;
         let copier = RingReader::of(Arc::clone(&self.ring)).and_then(|ring| {
             Copier::start(ring, &folder.join(LOGS), LogId::Guardian)
@@ -599,7 +597,10 @@ impl GuardianRecording {
     /// recording going on, which the next Core says.
     pub fn finish_stop_of(&mut self, core: LogId) -> Option<Recording> {
         let logs = self.folder()?.join(LOGS);
-        let begun = within(STOP_LOOK_LIMIT, move || stop_saved(&logs, core))?;
+        let log = self.log;
+        let begun = within(STOP_LOOK_LIMIT, move || {
+            folders(log).stop_saved(logs, OfLog(core))
+        })?;
         if !begun {
             return None;
         }

@@ -9,6 +9,7 @@
 pub mod args;
 pub mod copier;
 pub mod dump;
+pub mod folder;
 pub mod link;
 pub mod start;
 pub mod trace;

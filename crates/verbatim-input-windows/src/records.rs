@@ -203,7 +203,7 @@ impl KeyRecords {
 
 /// The ring's two ends, for `recorder`, or none when it does not record.
 pub(crate) fn ends(recorder: &'static Recorder) -> Option<(KeyRing, KeyRecords)> {
-    if matches!(recorder, Recorder::Off) {
+    if matches!(recorder, Recorder::Off { .. }) {
         return None;
     }
     let (ring, taken) = RingBuffer::new(RECORDS);

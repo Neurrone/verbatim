@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::ExitRead;
-use verbatim_recording::recorder::Recorder;
+use verbatim_recording::recorder::{Recorder, so_far};
 use verbatim_win32::process::QueryHandle;
 use verbatim_windows_calls::api::passed::GenerationApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
@@ -42,7 +42,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{BOOL, PWSTR};
 
 use super::raw;
-use crate::launch::{JobEnd, UNRECORDED, create_job, spawn_listed};
+use crate::launch::{JobEnd, create_job, spawn_listed};
 use crate::overlapped::win32_error;
 
 /// The system's time now, as a `FILETIME`'s 100-nanosecond count, the unit
@@ -160,6 +160,17 @@ impl Told for &ProcessHandle {
     }
 }
 
+impl Told for ExitRead {
+    fn told(&self) -> serde_json::Value {
+        match self {
+            Self::Running => "running".into(),
+            Self::Exited(code) => serde_json::json!({ "exited": code }),
+            Self::Unread(error) => serde_json::json!({ "unread": error.told() }),
+            Self::WaitFailed(error) => serde_json::json!({ "wait_failed": error.told() }),
+        }
+    }
+}
+
 /// What the guardian ends.
 #[derive(Clone, Copy)]
 enum Ended<'a> {
@@ -193,6 +204,7 @@ impl<'a> GenerationApi for Raw<'a> {
     type Opened = ProcessHandle;
     type Process = &'a ProcessHandle;
     type InJob = InJob;
+    type Exit = ExitRead;
     type Ended = Ended<'a>;
 
     fn launch(&mut self, launch: Launch<'a>) -> io::Result<Launched> {
@@ -237,6 +249,32 @@ impl<'a> GenerationApi for Raw<'a> {
         Ok(present.as_bool())
     }
 
+    fn created(&mut self, process: &'a ProcessHandle) -> io::Result<u64> {
+        created_of(&process.handle)
+    }
+
+    fn image(&mut self, process: &'a ProcessHandle) -> io::Result<String> {
+        let mut buffer = vec![0u16; 32_768];
+        let mut length = u32::try_from(buffer.len()).map_err(io::Error::other)?;
+        // SAFETY: `buffer` holds `length` UTF-16 units and outlives the
+        // call, which writes at most that many and updates `length`.
+        unsafe {
+            QueryFullProcessImageNameW(
+                HANDLE(process.handle.as_raw_handle()),
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &raw mut length,
+            )
+        }
+        .map_err(win32_error)?;
+        buffer.truncate(crate::usize_from(length));
+        Ok(String::from_utf16_lossy(&buffer))
+    }
+
+    fn exit(&mut self, process: &'a ProcessHandle) -> ExitRead {
+        ExitRead::of(&process.handle)
+    }
+
     fn end(&mut self, ended: Ended<'a>, code: u32) -> io::Result<()> {
         match ended {
             Ended::Generation(job) => {
@@ -257,16 +295,16 @@ impl<'a> GenerationApi for Raw<'a> {
 #[derive(Debug)]
 pub struct ProcessHandle {
     handle: QueryHandle,
-    /// What it was launched or opened by, and whether it is debugged and its end are
-    /// written by.
+    /// What it was launched or opened by, and each call on it is written by.
     recorder: &'static Recorder,
 }
 
+/// Held by what records this process so far.
 impl From<QueryHandle> for ProcessHandle {
     fn from(process: QueryHandle) -> Self {
         Self {
             handle: process,
-            recorder: &UNRECORDED,
+            recorder: so_far(),
         }
     }
 }
@@ -298,13 +336,14 @@ impl ProcessHandle {
         Ok(QueryHandle::from(owned).into())
     }
 
-    /// Opens process `pid` with `access`, as a process that has no recorder does.
+    /// Opens process `pid` with `access`, by what records this process so far: for a
+    /// launch before it has a recorder, and for the recording process, which has none.
     ///
     /// # Errors
     ///
     /// As [`Self::open_recorded`].
     pub fn open(pid: u32, access: Access) -> io::Result<Self> {
-        Self::open_recorded(pid, access, &UNRECORDED)
+        Self::open_recorded(pid, access, so_far())
     }
 
     /// Opens process `pid` with `access`: a line of `recorder`, as the calls on it are.
@@ -339,7 +378,7 @@ impl ProcessHandle {
     ///
     /// The read's error.
     pub fn created(&self) -> io::Result<u64> {
-        created_of(&self.handle)
+        calls(self.recorder).created(self)
     }
 
     /// The full path of the process's executable.
@@ -348,21 +387,7 @@ impl ProcessHandle {
     ///
     /// The read's error.
     pub fn image(&self) -> io::Result<PathBuf> {
-        let mut buffer = vec![0u16; 32_768];
-        let mut length = u32::try_from(buffer.len()).map_err(io::Error::other)?;
-        // SAFETY: `buffer` holds `length` UTF-16 units and outlives the
-        // call, which writes at most that many and updates `length`.
-        unsafe {
-            QueryFullProcessImageNameW(
-                HANDLE(self.handle.as_raw_handle()),
-                PROCESS_NAME_WIN32,
-                PWSTR(buffer.as_mut_ptr()),
-                &raw mut length,
-            )
-        }
-        .map_err(win32_error)?;
-        buffer.truncate(crate::usize_from(length));
-        Ok(PathBuf::from(String::from_utf16_lossy(&buffer)))
+        calls(self.recorder).image(self).map(PathBuf::from)
     }
 
     /// Ends the process with `code`, without waiting for its exit.
@@ -377,7 +402,7 @@ impl ProcessHandle {
     /// Whether it has exited, and with what code ([`ExitRead`]).
     #[must_use]
     pub fn exit(&self) -> ExitRead {
-        ExitRead::of(&self.handle)
+        calls(self.recorder).exit(self)
     }
 
     /// Waits up to `within` for the process's exit, as a launch waits for
@@ -573,7 +598,7 @@ impl GenerationJob {
     /// A test's job, with no line written of it.
     #[cfg(test)]
     pub(crate) fn create() -> io::Result<Self> {
-        Self::recorded(NonZeroU32::MIN, &UNRECORDED)
+        Self::recorded(NonZeroU32::MIN, verbatim_recording::recorder::unrecorded())
     }
 
     /// The ids of its processes now.
@@ -701,12 +726,18 @@ pub(crate) fn launch_outside_jobs(
 /// # Errors
 ///
 /// As [`GenerationJob::start`].
+#[cfg(any(test, feature = "test-support"))]
 pub fn start_outside_jobs(
     exe: &Path,
     arguments: &std::ffi::OsStr,
     inherited: &[&OwnedHandle],
 ) -> io::Result<(ProcessHandle, u32)> {
-    launch_outside_jobs(exe, arguments, inherited, &UNRECORDED)
+    launch_outside_jobs(
+        exe,
+        arguments,
+        inherited,
+        verbatim_recording::recorder::unrecorded(),
+    )
 }
 
 /// [`GenerationJob::start`] in `job`, or in none of its own: a line of `recorder`.
@@ -952,6 +983,8 @@ mod tests {
         let opened = job.open(pid).expect("opened");
         assert!(matches!(job.holds(&opened), InJob::Yes));
         assert!(!process.debugged().expect("read"));
+        assert!(opened.created().is_ok() && opened.image().is_ok());
+        assert!(matches!(opened.exit(), ExitRead::Running));
         job.terminate(77).expect("ended");
         let outside = launch_outside_jobs(&exe, arguments, &[], memory.recorder);
         let (outside, outside_pid) = outside.expect("started");
@@ -969,6 +1002,9 @@ mod tests {
             ("open", format!("{pid},\"watch\"")),
             ("holds", format!("\"pid\":{pid}")),
             ("debugged", format!("\"pid\":{pid}")),
+            ("created", format!("\"pid\":{pid}")),
+            ("image", format!("\"pid\":{pid}")),
+            ("exit", format!("\"pid\":{pid}")),
             ("end", "\"generation\":3},77".to_owned()),
             ("launch", "\"generation\":null".to_owned()),
             ("end", format!("\"pid\":{outside_pid}}},78")),

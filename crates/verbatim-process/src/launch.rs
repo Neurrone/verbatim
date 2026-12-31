@@ -145,17 +145,15 @@ impl<'a> ChildrenApi for Raw<'a> {
     }
 }
 
-/// The recorder of a child whose calls write no line.
-pub(crate) static UNRECORDED: Recorder = Recorder::Off;
-
-/// Launches a synthesizer's host, or a test's child, as [`launch_host`] does, with no
-/// line written of it or of its end.
+/// Launches a test's child as [`launch_host`] does, with no line written of it or of its
+/// end.
 ///
 /// # Errors
 ///
 /// As [`launch_host`].
+#[cfg(any(test, feature = "test-support"))]
 pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Contained> {
-    launch_host(spec, ends, &UNRECORDED)
+    launch_host(spec, ends, verbatim_recording::recorder::unrecorded())
 }
 
 /// Launches a contained child as `spec` describes, over pipes the caller
@@ -237,14 +235,21 @@ impl std::fmt::Debug for ReaderJob {
 }
 
 impl ReaderJob {
-    /// The job `job` of the reader whose process is `pid`, a refusal to end it told
-    /// to `refused`, with no line written of its ends.
+    /// A test's job `job` of the reader whose process is `pid`, a refusal to end it
+    /// told to `refused`, with no line written of its ends.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
-    pub const fn new(job: OwnedHandle, pid: Pid, refused: EndRefused) -> Self {
-        Self::recorded(job, pid, refused, &UNRECORDED)
+    pub fn new(job: OwnedHandle, pid: Pid, refused: EndRefused) -> Self {
+        Self::recorded(
+            job,
+            pid,
+            refused,
+            verbatim_recording::recorder::unrecorded(),
+        )
     }
 
-    /// As [`ReaderJob::new`], each end written by `recorder`.
+    /// The job `job` of the reader whose process is `pid`, a refusal to end it told
+    /// to `refused`, each end written by `recorder`.
     const fn recorded(
         job: OwnedHandle,
         pid: Pid,
@@ -330,8 +335,14 @@ pub(crate) fn end_job(
 /// # Errors
 ///
 /// As [`launch_reader`].
+#[cfg(any(test, feature = "test-support"))]
 pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds, given: ReaderGiven) -> io::Result<Kept> {
-    launch_reader(spec, ends, given, &UNRECORDED)
+    launch_reader(
+        spec,
+        ends,
+        given,
+        verbatim_recording::recorder::unrecorded(),
+    )
 }
 
 /// Launches a child as [`launch_host`] does, but in a job that does

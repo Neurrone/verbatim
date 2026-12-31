@@ -116,7 +116,7 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
 
 #[test]
 fn a_recorder_that_is_off_writes_nothing_and_stamps_off() {
-    let recorder = Recorder::off();
+    let recorder = Recorder::Off;
     assert_eq!(
         recorder.thread("a", "b", Apartment::Sta),
         Registered::NotRecording
@@ -387,7 +387,7 @@ fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
     let log = load(core_id(49), &bytes).unwrap();
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
     // A recorder that is off reads a message with no line, stamped off.
-    let off = Recorder::off().receive(pipe(outpost, Dir::ToCore, 2), 5_u8);
+    let off = Recorder::Off.receive(pipe(outpost, Dir::ToCore, 2), 5_u8);
     assert_eq!(off.parts(), (Stamp::Off, 5));
 }
 

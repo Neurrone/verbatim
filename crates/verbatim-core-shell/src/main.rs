@@ -15,12 +15,14 @@
 //! runs the GUI, Verbatim's tray icon, menu and settings dialog, on this thread
 //! for the process's life (ADR 0007, "The rewrite").
 
-// Unit tests may panic, index, cast and compute freely.
+// Unit tests may panic, index, cast and compute freely, and reach files and
+// processes.
 #![cfg_attr(
     test,
     allow(
         clippy::arithmetic_side_effects,
         clippy::as_conversions,
+        clippy::disallowed_methods,
         clippy::exit,
         clippy::expect_used,
         clippy::indexing_slicing,
@@ -61,12 +63,11 @@ use verbatim_live::core_shell::door::launch::{CoreRecording, GenerationRecording
 use verbatim_live::core_shell::door::launch::{DUMPS, GENERATION, OutpostOptions, Own};
 use verbatim_live::core_shell::door::launch::{InheritedSection, Recording, set_once};
 use verbatim_live::core_shell::door::panics::{self, Panicked, Policy};
-use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
+use verbatim_live::core_shell::door::process::own_run;
 use verbatim_live::core_shell::door::process::{end_without_detach, own_integrity, windows_build};
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_log::Category;
-use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::disk;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder};
@@ -150,13 +151,9 @@ fn main() -> ExitCode {
             %error, "the settings file could not be read; the defaults are used"
         );
     }
-    let ProcessRead::Running { created, .. } = read_process(this_process()) else {
+    let Some(own) = own_run() else {
         report_error!("Verbatim's Core cannot read its own process");
         end_without_detach(CoreEnd::StartFailed.code());
-    };
-    let own = ProcessRun {
-        pid: this_process(),
-        created,
     };
     let own_integrity = own_integrity().map_or_else(
         || {
@@ -552,7 +549,7 @@ fn start_log(
 
 /// Starts Core's recorder through `verbatim_live::Live::start`,
 /// after its log's writer and before any other thread, into `own`, and
-/// hands it out, `Recorder::Off` when Core neither records nor traces,
+/// hands it out, one that writes nothing when Core neither records nor traces,
 /// with what Core keeps of its own ring, where it began.
 fn start_recorder(
     log: &CoreLog,

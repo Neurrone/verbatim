@@ -56,7 +56,13 @@ impl Rig {
         let core: CoreSink = Box::new(move |item| {
             let _ = sink.send(item);
         });
-        let plane = ControlPlane::start_on(&name, keyboard, core).expect("the plane starts");
+        let plane = ControlPlane::start(
+            &name,
+            keyboard,
+            core,
+            verbatim_recording::recorder::unrecorded(),
+        )
+        .expect("the plane starts");
         Self {
             name,
             plane,
@@ -891,8 +897,13 @@ fn finish_returns_at_its_bound_for_a_client_that_reads_nothing() {
 #[test]
 fn a_held_pipe_fails_the_start() {
     let rig = Rig::new();
-    let error = ControlPlane::start_on(&rig.name, Keyboard::Hooked, Box::new(|_| {}))
-        .expect_err("the pipe is held");
+    let error = ControlPlane::start(
+        &rig.name,
+        Keyboard::Hooked,
+        Box::new(|_| {}),
+        verbatim_recording::recorder::unrecorded(),
+    )
+    .expect_err("the pipe is held");
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
 }
 
@@ -911,7 +922,12 @@ fn a_dropped_plane_ends_and_releases_its_pipe() {
         Err(RecvTimeoutError::Disconnected) => {}
         other => panic!("the plane's thread has ended, but {other:?}"),
     }
-    let again = ControlPlane::start_on(&name, Keyboard::Hooked, Box::new(|_| {}));
+    let again = ControlPlane::start(
+        &name,
+        Keyboard::Hooked,
+        Box::new(|_| {}),
+        verbatim_recording::recorder::unrecorded(),
+    );
     assert!(again.is_ok(), "the pipe is released: {:?}", again.err());
     client.end();
 }

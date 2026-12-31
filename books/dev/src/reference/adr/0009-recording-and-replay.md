@@ -16,6 +16,10 @@ A bug found in a live run, by a scenario or by a user, should reproduce without 
 - **Recording above the parse, the readers' typed answers.** Rejected: a misreading in the parse could not be found at replay. Recording the raw answer below the parse re-runs the parse.
 - **A stand-in for each shell in the replay.** Rejected for a neutral half over a trait of recorded raw calls, which the replay runs as the product does, so the stand-ins cannot drift from the shells.
 - **Recording by hand at each call site.** Rejected: a forgotten site is a silent gap. One API trait per boundary, recorded by one decorator, makes an unrecorded input fail to compile.
+- **One hand-written line for a stretch of work that no replay runs**, such as a whole save of the settings. Rejected (2026-12-31): it names what our own code did, not which call waited or failed, and a call that nobody wrapped leaves a gap that nothing shows.
+- **A second macro for the calls that no replay makes, whose live functions ask for a proof.** Rejected (Claude, 2026-12-31): a second mechanism beside `api!`, which one word in a list replaces.
+- **Clippy's list of forbidden functions alone.** Rejected (Claude, 2026-12-31): a function not yet on it gets through, and the list writes no line.
+- **The calls that no replay makes typed in the format, a variant for each list.** Rejected (Claude, 2026-12-31): a renamed list would lose every recording that names it.
 - **Writing a recorded line straight to files, in place of the ring.** Rejected (2026-12-22): the ring and the files are then two places to write, a recording started while Verbatim runs has to join them, and a writer meets the disk.
 - **Each thread writing its line to the ring and to a file.** Rejected (2026-12-22): every line is written twice on the thread that makes it. It would lose less only where a process dies with nobody left to save its ring.
 - **A writer that waits for room when the copying falls behind.** Rejected (2026-12-22): a stalled disk would hold up speech until the guardian restarts Core. The recording ends instead, and says so.
@@ -34,6 +38,10 @@ How each works is [Recording and replay](../../explanation/design/recording.md),
 
 - **What is recorded**: every value that reaches Verbatim from outside, raw, below the parse; every hand-off between Verbatim's threads and processes, by its content once; every reducer's inputs in take order. The synthesizer's audio is not recorded. (2026-12-09)
 - **One typed raw trait per boundary**, recorded by a decorator and replayed by one implementation; only `Recorded<A>` can write an input line. (Claude, 2026-12-11)
+- **Every call outside Verbatim goes through `api!`**, whether or not a replay makes it: a call is what something outside decides, by its answer or by how long it takes. (2026-12-31)
+- **Code that decides or interprets is replayed**, the clipboard's thread among it. Files copied to the clipboard are not in a recording. (2026-12-31)
+- **A call that no replayed code makes is in a list marked `passed`.** Its line starts with `outside` and names no list to the loader, so such a list is added, renamed or removed with no recording touched. (Claude, 2026-12-31)
+- **Only the recorder's own crate makes a recorder that writes nothing**, and a live function is private to the crate that owns its call. (Claude, 2026-12-31)
 - **Matching** by place: a call is answered only by its thread's next line, which must be a call equal to it. The replay searches no further, and a call with no answer is a miss, never a default. (Claude, 2026-12-22)
 - **One replay, in the recorded order.** It lists each miss and goes on where it can; any miss or speech difference fails the scenario. A reader's changed content in the same place is tested through to Core's speech. (Claude, 2026-12-22)
 - **A change that adds, drops or reorders messages** is recorded again, never replayed over the old recording. (2026-12-22)
@@ -47,7 +55,7 @@ How each works is [Recording and replay](../../explanation/design/recording.md),
 - **The video's audio** is Core's tap, a sound file per generation joined at the end, since loopback capture hears nothing from the suite's null device. (Claude, 2026-12-09)
 - **The announcement**: Verbatim says the level at every Core generation's start, uncounted by the restart budget. (2026-12-09)
 - **A process started while a recording runs learns it on its command line** (Claude, 2026-12-10); a reader that is already running is told by Core's `StartRecording` and `StopRecording`, which it does not answer. (2026-12-22)
-- **The synthesizer host records nothing**; Core's speech side records the link from its own side. (Claude, 2026-12-10)
+- **The synthesizers' hosts have no recorder**, since synthesizers as extensions replace them (2026-12-31); Core's speech side records the link from its own side. (Claude, 2026-12-10)
 - **The trace while recording** stays in the ring, and a background thread copies the ring to files. So each line is written once by its own thread, a recording starts by starting to copy, and the parent process saves what was not yet copied when a process ends. (2026-12-22)
 - **No thread on the event or speech path ever waits for the copier or a disk.** A ring full of lines not yet copied ends the recording in that process, visibly, so a recording still never hides a gap. (2026-12-22)
 - **The copier wakes itself ten times a second** while its process records, an exception to the rule on timed wakes: a wake by a writer took up to 12.4 ms on the writer's thread. (2026-12-22)

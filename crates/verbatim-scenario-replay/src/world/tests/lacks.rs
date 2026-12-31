@@ -200,13 +200,13 @@ fn what_core_posts_from_outside_its_turns_is_not_awaited() {
 /// replay goes on to the line after it.
 #[test]
 fn a_call_no_replayed_code_makes_is_passed_over() {
-    use verbatim_recording::recorder::{Carrier, carrier};
-    use verbatim_windows_calls::api::{ClockApi as _, OutsideCall};
+    use verbatim_recording::recorder::testing::Inside;
+    use verbatim_windows_calls::api::passed::ApartmentApi as _;
+    use verbatim_windows_calls::api::{ClockApi as _, Recorded};
     let (turns, judge) = over_log(log_of(CORE, threads::CORE, |recorder| {
-        let outside = Carrier::<carrier::Outside>::of(recorder);
-        outside.act(OutsideCall::EndClient, || recorder.clock(5));
-        let failed = outside.attempt(OutsideCall::JoinSta, || Err::<(), _>("refused"));
-        assert_eq!(failed, Err("refused"));
+        let mut outside = Recorded::new(Inside(|| recorder.clock(5)), recorder);
+        outside.leave();
+        assert!(outside.join_sta().is_err());
         recorder.clock(7);
     }));
     let mut replayed = Replayed::new(turns);

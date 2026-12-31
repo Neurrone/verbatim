@@ -128,17 +128,6 @@ enum Never {}
 pub const DROP_BOUND: Duration = Duration::from_secs(1);
 
 impl ControlPlane {
-    /// Starts a test's plane as [`ControlPlane::start`] does, with no line written of
-    /// its pipe's making.
-    ///
-    /// # Errors
-    ///
-    /// As [`ControlPlane::start`].
-    pub fn start_on(name: &str, keyboard: Keyboard, core: CoreSink) -> io::Result<Self> {
-        static UNRECORDED: Recorder = Recorder::Off;
-        Self::start(name, keyboard, core, &UNRECORDED)
-    }
-
     /// Starts the plane on the pipe `name`: makes its first instance on the
     /// calling thread, so a pipe another process holds fails the call, then
     /// starts the plane's thread, which hands Core each request through

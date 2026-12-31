@@ -15,12 +15,13 @@ windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-test-console.workspace = true
 verbatim-test-temp.workspace = true
 
 [features]
-# An apartment of its own for a test's thread, `threads::Sta::join`.
-test-support = []
+# An apartment for a test's thread, `threads::Sta::join` and `threads::Mta::join`.
+test-support = ["verbatim-recording/test-support"]
 
 [lints]
 workspace = true

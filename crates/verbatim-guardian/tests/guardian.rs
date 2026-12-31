@@ -10,10 +10,12 @@
 //! alone.
 
 // One test calls Windows directly to end Core's GUI loop from outside.
-// Test code may panic, index, cast and compute freely.
+// Test code may panic, index, cast and compute freely, and reach files and
+// processes.
 #![allow(
     unsafe_code,
     clippy::arithmetic_side_effects,
+    clippy::disallowed_methods,
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::panic,

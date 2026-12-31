@@ -86,7 +86,8 @@ impl Rig {
             }));
         };
         let unhooked = crate::harness::Keyboard::Unhooked;
-        let plane = ControlPlane::start_on(&pipe, unhooked, Box::new(status)).expect("the plane");
+        let plane = ControlPlane::start(&pipe, unhooked, Box::new(status), unrecorded())
+            .expect("the plane");
         let start = SpeechStart::new(&built, &PlayerConfig::default(), (Audio::Silent, record));
         let inboxes = Inboxes {
             core: &core,

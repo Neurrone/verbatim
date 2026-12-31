@@ -422,7 +422,7 @@ fn read_file_over_the_wire() {
 #[test]
 fn tunnel_reaches_a_real_control_plane() {
     let pipe_name = r"\\.\pipe\verbatim-agent-test-tunnel";
-    let control_plane = ControlPlane::start_on(
+    let control_plane = ControlPlane::start(
         pipe_name,
         verbatim_control::plane::Keyboard::Hooked,
         Box::new(|forwarded| {
@@ -436,6 +436,7 @@ fn tunnel_reaches_a_real_control_plane() {
                 ready: true,
             }));
         }),
+        verbatim_recording::recorder::unrecorded(),
     )
     .expect("starts the control plane");
 

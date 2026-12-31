@@ -96,7 +96,7 @@ pub fn take_inherited_pipes(pipes: InheritedPipes) -> io::Result<(OwnedHandle, O
 /// Turns the raw values of a child's two inherited pipe handles, as its
 /// command line passed them, into the handles it reads commands from and
 /// writes messages to, whether they were opened synchronous or overlapped
-/// ([`launch_with_ends`](crate::launch::launch_with_ends)).
+/// ([`launch_host`](crate::launch::launch_host)).
 ///
 /// The values come from the command line, so what can be checked is: they
 /// must differ, and each must name an open pipe handle in this process. A

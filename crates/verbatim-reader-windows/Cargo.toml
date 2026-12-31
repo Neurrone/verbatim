@@ -29,7 +29,7 @@ test = false
 serde.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
-verbatim-process.workspace = true
+verbatim-process = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

@@ -58,7 +58,7 @@ enum Either {
 
 /// A message as Core's I/O thread hands it on while Core does not record.
 fn unrecorded<M: Serialize>(message: M) -> Stamped<M> {
-    Recorder::off().send(
+    verbatim_recording::recorder::unrecorded().send(
         verbatim_recording::recorder::route::Route::CoreInbox,
         message,
     )
@@ -394,7 +394,7 @@ where
     M: std::fmt::Debug + PartialEq + Send + 'static + verbatim_recording::recorder::HandOff,
 {
     fn new() -> Self {
-        Self::recorded(Box::leak(Box::new(Recorder::off())))
+        Self::recorded(verbatim_recording::recorder::unrecorded())
     }
 
     fn recorded(recorder: &'static Recorder) -> Self {

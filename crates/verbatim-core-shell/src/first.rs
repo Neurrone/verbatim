@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use verbatim_config::{ConfigStore, Loaded};
 use verbatim_model::pids::IGNORE_PIDS_ENV;
-use verbatim_recording::start::{CoreStart, FileRead, Variable};
+use verbatim_recording::start::{CoreStart, Variable};
 use verbatim_recording::utf16::Utf16;
 
 /// Every environment variable Core reads, each once, at its start.
@@ -47,7 +47,6 @@ fn wide(value: &std::ffi::OsStr) -> Utf16 {
 /// executable and its own `folder`: the settings file there, read once, and each of [`VARIABLES`].
 #[must_use]
 pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart<Vec<u8>> {
-    let read = std::fs::read(folder.join(ConfigStore::SETTINGS_FILE));
     let variables = VARIABLES.iter().map(|name| Variable {
         name: (*name).to_owned(),
         value: std::env::var_os(name).as_deref().map(wide),
@@ -55,7 +54,7 @@ pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart<Vec<u8>> {
     CoreStart {
         arguments: arguments.iter().map(|argument| wide(argument)).collect(),
         folder: wide(folder.as_os_str()),
-        settings: FileRead::of(read),
+        settings: ConfigStore::first_read(folder),
         variables: variables.collect(),
     }
 }

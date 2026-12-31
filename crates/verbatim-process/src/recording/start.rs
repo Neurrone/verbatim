@@ -76,7 +76,7 @@ pub struct Own {
 /// Starts and installs the recorder of `id`'s log as `recording`, chosen
 /// once from the process's command line, says, its copier too, and hands it
 /// out with what the process keeps of its ring. A process whose recorder cannot
-/// start runs unrecorded with `Recorder::off()` installed, and logs why as a
+/// start runs unrecorded with [`install_off`]'s recorder, and logs why as a
 /// warning; so does one whose copier cannot, with its trace alone.
 #[must_use]
 pub fn start(
@@ -169,7 +169,7 @@ fn begin(
             )
         });
     match started {
-        Ok(recording) => installed(recording),
+        Ok(recording) => first(recorder::install(recording)),
         Err(why) => unrecorded(&why),
     }
 }
@@ -193,7 +193,7 @@ fn thread_start(role: &str, apartment: Apartment) -> ThreadStart {
 }
 
 /// Logs why this process's recording cannot start, and installs
-/// `Recorder::off()`.
+/// the recorder that writes nothing.
 fn unrecorded(why: &str) -> &'static Recorder {
     log::warning!(
         Category::Recording,
@@ -203,14 +203,15 @@ fn unrecorded(why: &str) -> &'static Recorder {
     install_off()
 }
 
-/// Installs `Recorder::off()`, which every writer is handed.
-fn install_off() -> &'static Recorder {
-    installed(Recorder::off())
+/// Installs the recorder of a process that does not record, and hands it out.
+#[must_use]
+pub fn install_off() -> &'static Recorder {
+    first(recorder::install_off())
 }
 
-/// Installs `recorder`, or keeps the one installed before, a defect.
-fn installed(recorder: Recorder) -> &'static Recorder {
-    match recorder::install(recorder) {
+/// The recorder just installed, or the one installed before, a defect.
+fn first(installed: Result<&'static Recorder, (&'static Recorder, Recorder)>) -> &'static Recorder {
+    match installed {
         Ok(recorder) => recorder,
         Err((first, _refused)) => {
             log::defect!(

@@ -616,7 +616,7 @@ pub(super) fn lint_steps() -> Vec<Step> {
         ),
     ];
     steps.extend(rustfmt_and_clippy());
-    steps.push(without_the_sim_feature());
+    steps.push(without_the_test_features(PRODUCT));
     steps
 }
 
@@ -695,7 +695,7 @@ fn other_host_steps() -> Vec<Step> {
     clippy.extend(args(&["--", "-D", "warnings"]));
     vec![
         ("clippy", clippy),
-        without_the_sim_feature(),
+        without_the_test_features(&["verbatim-core"]),
         (
             "scenario replay",
             replay::command("verbatim-scenario-replay", &args(&["--checks"])),
@@ -703,24 +703,28 @@ fn other_host_steps() -> Vec<Step> {
     ]
 }
 
-/// Clippy of the rewrite's Core alone, its library only: the workspace's
-/// build turns `sim` on for it, through the replay, Core's shell and its own
-/// dev-dependency, and the product's does not. In an invocation of its own,
-/// with no test target, no other package's features join it and no
-/// `cfg(test)` code compiles.
-pub(super) fn without_the_sim_feature() -> Step {
-    (
-        "clippy without the sim feature",
-        args(&[
-            "clippy",
-            "-p",
-            "verbatim-core",
-            "--lib",
-            "--",
-            "-D",
-            "warnings",
-        ]),
-    )
+/// The crates of Verbatim's programs, and Core, whose library the replay runs.
+pub(super) const PRODUCT: &[&str] = &[
+    "verbatim-core",
+    "verbatim-core-shell",
+    "verbatim-guardian",
+    "verbatim-reader-windows",
+    "verbatim-recorder",
+    "verbatim-synth-host",
+];
+
+/// Clippy of `packages`' libraries and programs as the product builds them: any other
+/// command over the workspace turns the test features on for them, through the tools and
+/// the tests' own dependencies, so it passes product code that asks for what only a
+/// test may have, such as `recorder::unrecorded`. In an invocation of its own, with no
+/// test target, no other package's features join them and no `cfg(test)` code compiles.
+pub(super) fn without_the_test_features(packages: &[&str]) -> Step {
+    let mut cargo_args = args(&["clippy"]);
+    for package in packages {
+        cargo_args.extend(["-p".to_owned(), (*package).to_owned()]);
+    }
+    cargo_args.extend(args(&["--lib", "--bins", "--", "-D", "warnings"]));
+    ("clippy without the test features", cargo_args)
 }
 
 #[cfg(test)]
@@ -823,14 +827,13 @@ mod tests {
         assert_eq!(given, [(name.as_ref(), Some(list.as_os_str()))]);
     }
 
-    /// Both hosts lint the rewrite's Core with `sim` off, which no other
-    /// step builds.
+    /// Both hosts lint Core with `sim` off, which no other step builds.
     #[test]
-    fn both_hosts_lint_the_core_without_the_sim_feature() {
+    fn both_hosts_lint_core_without_the_test_features() {
         for steps in [lint_steps(), other_host_steps()] {
             let names: Vec<&str> = steps.iter().map(|(name, _)| *name).collect();
             assert!(
-                names.contains(&"clippy without the sim feature"),
+                names.contains(&"clippy without the test features"),
                 "{names:?}"
             );
         }

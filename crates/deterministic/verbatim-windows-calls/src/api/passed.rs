@@ -12,6 +12,7 @@
 
 use std::borrow::Cow;
 use std::io;
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -27,8 +28,7 @@ pub struct Passed {
 }
 
 impl Passed {
-    /// The call `name`, taking `args`, for this module's macro and
-    /// [`OutsideCall`](super::OutsideCall); none if an argument cannot be written.
+    /// The call `name`, taking `args`, for `api!`; none if an argument cannot be written.
     pub(super) fn of<const N: usize>(name: &'static str, args: &[Value; N]) -> Option<Self> {
         let args = args.iter().map(Json::of).collect::<Result<_, _>>().ok()?;
         Some(Self {
@@ -73,6 +73,12 @@ macro_rules! plain {
 }
 
 plain! { (), bool, u32, u64, i32, String }
+
+impl Told for PathBuf {
+    fn told(&self) -> Value {
+        json!(self.to_string_lossy())
+    }
+}
 
 impl Told for io::Error {
     fn told(&self) -> Value {
@@ -456,6 +462,8 @@ api! {
         Process,
         /// Whether a process is in a job.
         InJob,
+        /// Whether a process has exited, and with what code.
+        Exit,
         /// A process or a generation to end.
         Ended,
     } {
@@ -481,6 +489,20 @@ api! {
         ///
         /// Windows could not say.
         fn debugged(process: Self::Process) -> Result<bool, io::Error>;
+        /// When a process was created, in Windows' count of 100 nanoseconds.
+        ///
+        /// # Errors
+        ///
+        /// Windows could not say.
+        fn created(process: Self::Process) -> Result<u64, io::Error>;
+        /// The full path of a process's executable.
+        ///
+        /// # Errors
+        ///
+        /// Windows could not say.
+        fn image(process: Self::Process) -> Result<String, io::Error>;
+        /// Whether a process has exited, and with what code.
+        fn exit(process: Self::Process) -> Self::Exit;
         /// Ends a process, or every one of a generation, with a code, without waiting
         /// for it to end.
         ///
@@ -488,5 +510,42 @@ api! {
         ///
         /// Windows' refusal.
         fn end(ended: Self::Ended, code: u32) -> Result<(), io::Error>;
+    }
+}
+
+api! {
+    /// A recording's folder, as the guardian makes it and reads what others left there.
+    pub trait RecordingFolderApi, passed recording_folder, live {
+        /// Why a folder cannot take a recording.
+        Refused,
+        /// The log a stop is looked for of.
+        Log,
+    } {
+        /// Whether a recording can be made in a folder: one that is empty, or is missing
+        /// from a folder that is there. It makes nothing.
+        ///
+        /// # Errors
+        ///
+        /// The folder holds something, has no parent, or cannot be read.
+        fn check(folder: PathBuf) -> Result<(), Self::Refused>;
+        /// Makes a recording's folder, found empty or missing, and in it the logs' folder
+        /// new.
+        ///
+        /// # Errors
+        ///
+        /// The disk's.
+        fn make(folder: PathBuf) -> Result<(), io::Error>;
+        /// Whether a log's stop is in the logs' folder.
+        ///
+        /// # Errors
+        ///
+        /// The disk's.
+        fn stop_saved(logs: PathBuf, log: Self::Log) -> Result<bool, io::Error>;
+        /// Reads the account that the recording process left.
+        ///
+        /// # Errors
+        ///
+        /// The disk's.
+        fn account(folder: PathBuf) -> Result<String, io::Error>;
     }
 }

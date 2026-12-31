@@ -548,11 +548,11 @@ fn the_ignored_pids_are_read_from_the_harnesss_variable() {
 fn the_hook_starts_with_the_settings_keys_and_interrupts() {
     use verbatim_config::KeysChoice;
     use verbatim_model::{KeyboardLayout, ModifierKeys};
-    use verbatim_recording::recorder::{Carrier, Recorder, carrier};
+    use verbatim_recording::recorder::{Carrier, carrier};
 
     use crate::start::KeysStart;
     let started = |settings: &verbatim_config::Settings| {
-        let off = Carrier::<carrier::Start>::of(&Recorder::Off);
+        let off = Carrier::<carrier::Start>::of(unrecorded());
         KeysStart::new(settings).tell(&off).rules.config
     };
     let mut settings = verbatim_config::Settings::default();

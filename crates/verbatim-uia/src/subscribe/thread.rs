@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 use verbatim_recording::line::Apartment;
-use verbatim_recording::recorder::Recorder;
+use verbatim_recording::recorder::{Recorder, so_far};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::failure::{Api, Call, CallError, failure};
@@ -45,10 +45,8 @@ pub(super) fn send_to_registrar(
     command: Command,
 ) -> Result<mpsc::Sender<Command>, (CallError, Box<Command>)> {
     let mut registrar = REGISTRAR.lock();
-    // Only a tool or a test starts it here, with nothing to record it: a reader's shell
-    // has started it before.
-    static UNRECORDED: Recorder = Recorder::Off;
-    let commands = match running_registrar(&mut registrar, &UNRECORDED) {
+    // Only a tool or a test starts it here: a reader's shell has started it before.
+    let commands = match running_registrar(&mut registrar, so_far()) {
         Ok(commands) => commands,
         Err(error) => {
             // It is decoded here, so what it says is logged here.
