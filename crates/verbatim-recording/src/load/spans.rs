@@ -120,9 +120,10 @@ impl Thread {
     fn panicked(&mut self, from: usize) {
         let from = (self.unwound).map_or(from, |unwound| unwound.from.min(from));
         let outside = |frame: &Frame| matches!(frame, Frame::Outside(_));
-        let to = (self.inside.iter().rposition(outside)).map_or(0, |last| last.saturating_add(1));
-        self.inside.truncate(to.max(from));
-        self.unwound = (from < to).then_some(Unwound { from, to });
+        let last = self.inside.iter().rposition(outside);
+        let to = (last.map(|last| last.saturating_add(1))).filter(|to| from < *to);
+        self.inside.truncate(to.unwrap_or(from));
+        self.unwound = to.map(|to| Unwound { from, to });
     }
 
     /// Whether the thread is inside `frame`, which is then its innermost. Past
