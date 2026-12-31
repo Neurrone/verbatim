@@ -196,6 +196,26 @@ fn what_core_posts_from_outside_its_turns_is_not_awaited() {
     }
 }
 
+/// A call that no replayed code makes is not awaited, answer and all, and the
+/// replay goes on to the line after it.
+#[test]
+fn a_call_no_replayed_code_makes_is_passed_over() {
+    use verbatim_recording::recorder::{Carrier, carrier};
+    use verbatim_windows_calls::api::{ClockApi as _, OutsideCall};
+    let (turns, judge) = over_log(log_of(CORE, threads::CORE, |recorder| {
+        let outside = Carrier::<carrier::Outside>::of(recorder);
+        outside.act(OutsideCall::EndClient, || recorder.clock(5));
+        let failed = outside.attempt(OutsideCall::JoinSta, || Err::<(), _>("refused"));
+        assert_eq!(failed, Err("refused"));
+        recorder.clock(7);
+    }));
+    let mut replayed = Replayed::new(turns);
+    let read = [replayed.now().ok(), replayed.now().ok()];
+    assert_eq!(read, [Some(5), Some(7)], "{:?}", judge.borrow());
+    replayed.source_mut().0.borrow_mut().every_line_used();
+    assert_eq!(counts(&judge), (0, 0, 0), "{:?}", judge.borrow());
+}
+
 /// The id of the hook `n` of the log's first thread.
 pub(super) fn hook(n: u32) -> ObjectId {
     format!("o1.{n}").parse().unwrap()

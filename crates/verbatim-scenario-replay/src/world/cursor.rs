@@ -194,14 +194,17 @@ impl Cursor {
             // Another thread's than speech's own are its shell's: a host's process, a sound played.
             Kind::Speech(line) => self.role != Role::Speech || is_shells(&line.what),
             Kind::Send(Sent::Hand { route, .. }) => route.outside(),
+            Kind::Typed(Typed(call)) => call.is_outside(),
+            Kind::Returned(returned) => {
+                let call = self.process.place(returned.call.get());
+                matches!(call.and_then(|call| self.kind(call)), Some(Kind::Typed(Typed(call))) if call.is_outside())
+            }
             Kind::Take(_)
             | Kind::Receive(_)
             | Kind::Halt(_)
             | Kind::Delivered(_)
             | Kind::Unwritten(_)
             | Kind::Send(Sent::Pipe(_))
-            | Kind::Typed(_)
-            | Kind::Returned(_)
             | Kind::Clock(_)
             | Kind::Due(_)
             | Kind::Refused(_)

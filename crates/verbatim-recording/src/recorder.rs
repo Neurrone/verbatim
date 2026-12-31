@@ -89,6 +89,10 @@ fn put(store: &dyn Store, bytes: &[u8]) -> Result<(Hash, u64), String> {
 /// The run's shared clock, read under the recorder's lock.
 pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 
+/// Reads the calling thread's apartment, called under the recorder's lock for
+/// the first line of a thread that did not say its own.
+pub type ApartmentFn = fn() -> Apartment;
+
 pub use verbatim_windows_calls::api::{HandOff, Hands, Sends, Stamp, Stamped, carrier, route};
 
 /// Whether [`Recorder::thread`] numbered the thread.
@@ -368,7 +372,7 @@ impl Recorder {
         header: &Header,
         process: ProcessStart<Vec<u8>>,
         starting: ThreadStart,
-        clock: ClockFn,
+        (clock, apartment): (ClockFn, ApartmentFn),
     ) -> Result<Self, String> {
         let ProcessStart {
             pid,
@@ -416,7 +420,7 @@ impl Recorder {
         }
         let log = Log::new(
             (SERIALS.fetch_add(1, Ordering::Relaxed), id),
-            clock,
+            (clock, apartment),
             store,
             State::Recording(Writing {
                 sink,

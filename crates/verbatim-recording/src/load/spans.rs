@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use crate::ids::ThreadNo;
-use crate::line::{Delivered, Kind, Line, Over, Released, Sent};
+use crate::line::{Delivered, Kind, Line, Over, Released, Sent, Typed};
 
 /// Something a thread is inside, the innermost last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +143,9 @@ impl Thread {
     /// Whether a line of `kind` may follow its `over`.
     fn after(over: &Over, kind: &Kind) -> bool {
         match kind {
-            Kind::Release(_)
+            // An answer is held to its call.
+            Kind::Returned(_)
+            | Kind::Release(_)
             | Kind::Released(_)
             | Kind::Copy(_)
             | Kind::Panic(_)
@@ -152,7 +154,8 @@ impl Thread {
             Kind::Send(Sent::Hand { route, .. }) => route.outside() || over.goes_on(),
             Kind::Take(_) => matches!(over, Over::Exit),
             // Core tells of its farewell's sound as it leaves.
-            Kind::Typed(_) | Kind::Returned(_) | Kind::Speech(_) => over.goes_on(),
+            Kind::Typed(Typed(call)) => call.is_outside() || over.goes_on(),
+            Kind::Speech(_) => over.goes_on(),
             Kind::Process(_)
             | Kind::Thread(_)
             | Kind::Send(Sent::Pipe(_))

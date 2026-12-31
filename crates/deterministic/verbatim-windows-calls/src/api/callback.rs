@@ -453,6 +453,7 @@ fn recorded_sink<E: 'static>(
             sink.numbered(shape.with_sender(sender).0, number)
         })
     })
+    .recorded(recorder)
 }
 
 /// Mints the id of what the call `asked` gives is to register, and writes that

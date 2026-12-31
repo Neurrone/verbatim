@@ -91,7 +91,7 @@ fn started(
             role: ThreadRole::Named("core".to_owned()),
             apartment: Apartment::None,
         },
-        clock,
+        (clock, || Apartment::None),
     )
     .unwrap()
 }

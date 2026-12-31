@@ -642,6 +642,7 @@ impl Source for Script {
             Call::Files(_) => panic!("a reader reads no file while it runs"),
             Call::Menu(_) => panic!("a reader pops no menu"),
             Call::Shell(_) => panic!("a reader makes no call of Core's shell"),
+            Call::Outside(_) => panic!("no replayed code makes an outside call"),
         }
         let found = key(&self.canonical(call));
         let Some(queue) = self

@@ -10,11 +10,13 @@ use std::thread::AccessError;
 
 use verbatim_windows_calls::blob::BlobRef;
 
-use super::{Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Store, Window, put};
+use super::{
+    ApartmentFn, Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Store, Window, put,
+};
 use crate::ids::{LogId, ThreadNo};
 use crate::line::{
-    Apartment, Delivered, Gap, Kind, Origin, StopWhy, Stopped, Take, ThreadRole, ThreadStart,
-    Untimed, assemble,
+    Delivered, Gap, Kind, Origin, StopWhy, Stopped, Take, ThreadRole, ThreadStart, Untimed,
+    assemble,
 };
 
 mod checkpoint;
@@ -30,6 +32,8 @@ pub struct Log {
     pub(super) id: LogId,
     /// The run's shared clock.
     pub(super) clock: ClockFn,
+    /// The apartment a thread that did not say its own is in.
+    apartment: ApartmentFn,
     /// Where its blobs go, outside the lock.
     pub(super) store: Box<dyn Store>,
     /// Where its checkpoints' count is, the one value of their lifecycle
@@ -263,7 +267,7 @@ impl Log {
     /// blobs in `store`, in `state`.
     pub(super) fn new(
         (serial, id): (u64, LogId),
-        clock: ClockFn,
+        (clock, apartment): (ClockFn, ApartmentFn),
         store: Box<dyn Store>,
         state: State,
     ) -> Self {
@@ -271,6 +275,7 @@ impl Log {
             serial,
             id,
             clock,
+            apartment,
             store,
             left: AtomicU64::new(checkpoint::NEVER),
             broken: AtomicU64::new(0),
@@ -506,7 +511,7 @@ impl Log {
             Naming::Unnamed => ThreadStart {
                 name: std::thread::current().name().map(str::to_owned),
                 role: ThreadRole::Unnamed,
-                apartment: Apartment::None,
+                apartment: (self.apartment)(),
             },
         };
         let content = Kind::Thread(start.clone()).content().map_err(unwritable)?;

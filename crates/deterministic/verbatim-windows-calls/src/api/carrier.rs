@@ -76,6 +76,10 @@ carriers! {
     /// it could not start. The replay makes a reader's start's effects as
     /// the live one does, and reads Core's from their lines.
     Start,
+    /// What any thread holds to do what no replayed code does
+    /// ([`OutsideCall`](super::OutsideCall)): it writes the `typed` and
+    /// `returned` lines of each. The replay passes over them.
+    Outside,
     /// The guardian's, which takes no input: it writes its `generation`,
     /// `guardian` and `exit` lines. No replay reads one as an input; the replay
     /// splits a recording by its Cores with them, and passes over the rest,
@@ -92,6 +96,7 @@ impl Shared for Inbox {}
 impl Shared for Speech {}
 impl Shared for Part {}
 impl Shared for Guardian {}
+impl Shared for Outside {}
 
 /// A kind that hands items to other threads, each in a `send` line.
 pub trait Gives: Carries {}
@@ -133,8 +138,8 @@ impl<K: Carries, R> Carrier<K, R> {
         }
     }
 
-    /// The recorder it writes through, for [`LiveTurns`](super::LiveTurns),
-    /// which takes a carrier's place.
+    /// The recorder it writes through, for this module's own: [`LiveTurns`](super::LiveTurns),
+    /// which takes a carrier's place, and an [`OutsideCall`](super::OutsideCall).
     pub(super) const fn through(&self) -> &'static R {
         self.recorder
     }

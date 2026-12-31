@@ -36,6 +36,7 @@ pub mod carrier;
 pub mod desk;
 mod ends;
 mod gate;
+mod outside;
 mod replay;
 pub mod route;
 #[macro_use]
@@ -74,6 +75,7 @@ pub use call::Call;
 pub use carrier::{Hands, Sends};
 pub use ends::{CoreStop, Halt, Over, Refusal, UntilDropped};
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
+pub use outside::OutsideCall;
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
 pub use replay::{Missed, Replayed, ReplayedTurns, Source};

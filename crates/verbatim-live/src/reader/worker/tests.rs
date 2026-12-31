@@ -265,6 +265,24 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
         .collect();
     let started = (Some("verbatim-worker-5"), Apartment::Sta);
     assert!(starts.contains(&started), "{starts:?}");
+    let calls: Vec<String> = (kinds.iter())
+        .filter_map(|kind| match kind {
+            Kind::Typed(typed) if typed.0.is_outside() => Some(typed.0.kind()),
+            Kind::Over(_) => Some("over".to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            "outside join_sta",
+            "outside make_client",
+            "over",
+            "outside end_client",
+            "outside leave_apartment"
+        ],
+        "the thread's start and end, around its loop"
+    );
     let parts: Vec<&Part> = kinds
         .iter()
         .filter_map(|kind| {

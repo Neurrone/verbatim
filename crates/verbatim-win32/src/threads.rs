@@ -11,8 +11,47 @@ use std::marker::PhantomData;
 use std::thread::JoinHandle;
 
 use windows::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize,
+    APTTYPE, APTTYPE_MAINSTA, APTTYPE_MTA, APTTYPE_NA, APTTYPE_STA, APTTYPEQUALIFIER,
+    APTTYPEQUALIFIER_NA_ON_MAINSTA, APTTYPEQUALIFIER_NA_ON_STA, COINIT_APARTMENTTHREADED,
+    COINIT_MULTITHREADED, CoGetApartmentType, CoInitializeEx, CoUninitialize,
 };
+
+/// A kind of COM apartment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Apartment {
+    /// A single-threaded one.
+    Single,
+    /// The multithreaded one.
+    Multi,
+}
+
+/// The apartment this thread is in, which it need not have joined itself: a
+/// thread of a process with a multithreaded apartment is in that one until it
+/// joins another. None when it is in none. A thread that a neutral object's
+/// call runs on is in the one it came from.
+#[must_use]
+pub fn apartment() -> Option<Apartment> {
+    let mut kind = APTTYPE::default();
+    let mut qualifier = APTTYPEQUALIFIER::default();
+    // SAFETY: both outlive the call, which writes them. Its failure is a
+    // thread's in no apartment.
+    unsafe { CoGetApartmentType(&raw mut kind, &raw mut qualifier) }.ok()?;
+    match kind {
+        APTTYPE_STA | APTTYPE_MAINSTA => Some(Apartment::Single),
+        APTTYPE_MTA => Some(Apartment::Multi),
+        APTTYPE_NA => Some(
+            if matches!(
+                qualifier,
+                APTTYPEQUALIFIER_NA_ON_STA | APTTYPEQUALIFIER_NA_ON_MAINSTA
+            ) {
+                Apartment::Single
+            } else {
+                Apartment::Multi
+            },
+        ),
+        _ => None,
+    }
+}
 
 /// Proof that work that may block is allowed on this thread: a thread
 /// [`MayBlock::spawn`] started, which no one waits on to stay responsive.
@@ -146,7 +185,7 @@ impl Sta {
 
 #[cfg(test)]
 mod tests {
-    use super::{MayBlock, Mta};
+    use super::{Apartment, MayBlock, Mta, Sta, apartment};
 
     /// A thread `spawn` started runs its body with its token, under its
     /// name, and hands back what the body returns.
@@ -157,6 +196,27 @@ mod tests {
         });
         let name = name.expect("a thread").join().expect("its body");
         assert_eq!(name.as_deref(), Some("may-block-test"));
+    }
+
+    /// A thread that joins nothing is in the multithreaded apartment while the
+    /// process has one, as UI Automation's own threads may be.
+    #[test]
+    fn a_thread_is_in_the_apartment_it_joined_or_the_processs() {
+        let mta = Mta::join().expect("the apartment");
+        let here = apartment();
+        let (joined_none, joined_own) = std::thread::spawn(|| {
+            let before = apartment();
+            let sta = Sta::join().expect("an apartment of its own");
+            let after = apartment();
+            sta.leave();
+            (before, after)
+        })
+        .join()
+        .expect("the thread");
+        mta.leave();
+        assert_eq!(here, Some(Apartment::Multi));
+        assert_eq!(joined_none, Some(Apartment::Multi));
+        assert_eq!(joined_own, Some(Apartment::Single));
     }
 
     /// A thread joins the apartment and leaves it, and joins again.

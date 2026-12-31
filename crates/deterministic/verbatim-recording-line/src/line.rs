@@ -442,11 +442,13 @@ pub struct ProcessStart<C = verbatim_windows_calls::blob::Hash> {
     pub start: verbatim_windows_calls::start::Start<C>,
 }
 
-/// The COM apartment a thread says it is in, or joins as it starts.
+/// The COM apartment a thread is in as it writes its first line, or, of a
+/// [`ThreadRole::Named`] one, the one it joins next, whose `outside join_sta` or
+/// `outside join_mta` call says whether it did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Apartment {
-    /// None, or one the thread did not say, as every [`ThreadRole::Unnamed`]'s.
+    /// None, or one the thread did not say.
     None,
     /// A single-threaded apartment.
     Sta,

@@ -311,7 +311,7 @@ fn install_recorder() -> Installed {
             role: ThreadRole::Named("test".to_owned()),
             apartment: Apartment::None,
         },
-        Box::new(|| 1),
+        (Box::new(|| 1), || Apartment::None),
     )
     .expect("the test's recorder starts");
     let Ok(installed) = recorder::install(started) else {

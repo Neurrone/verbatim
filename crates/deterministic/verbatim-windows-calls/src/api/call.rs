@@ -10,6 +10,7 @@ use super::WindowsCall;
 use super::callback::Registration;
 use super::msaa::{Ia2Call, MsaaCall};
 use super::others::{FilesCall, MenuCall, ProcessCall, ProgramCall, ShellCall};
+use super::outside::OutsideCall;
 #[cfg(test)]
 use super::tests;
 use super::uia::{UiaCacheCall, UiaCall};
@@ -44,6 +45,8 @@ pub enum Call {
     Shell(ShellCall),
     /// A registration, which takes a sink for its callbacks.
     Registration(Registration),
+    /// What no replayed code does ([`OutsideCall`]).
+    Outside(OutsideCall),
     /// A call of the test API.
     #[cfg(test)]
     Test(tests::TestCall),
@@ -65,6 +68,7 @@ impl Call {
             Self::Menu(call) => ("menu", call.method()),
             Self::Shell(call) => ("shell", call.method()),
             Self::Registration(call) => ("registration", call.method()),
+            Self::Outside(call) => ("outside", call.method()),
             #[cfg(test)]
             Self::Test(call) => ("test", call.method()),
         };
@@ -88,9 +92,16 @@ impl Call {
             Self::Menu(call) => call.acts(),
             Self::Shell(call) => call.acts(),
             Self::Registration(call) => call.acts(),
+            Self::Outside(_) => false,
             #[cfg(test)]
             Self::Test(call) => call.acts(),
         }
+    }
+
+    /// Whether no replayed code makes it, so that a replay passes over it.
+    #[must_use]
+    pub const fn is_outside(&self) -> bool {
+        matches!(self, Self::Outside(_))
     }
 
     /// The objects its arguments name.
@@ -108,6 +119,7 @@ impl Call {
             Self::Menu(call) => call.objects(),
             Self::Shell(call) => call.objects(),
             Self::Registration(registration) => registration.objects(),
+            Self::Outside(_) => Vec::new(),
             #[cfg(test)]
             Self::Test(call) => call.objects(),
         }
@@ -128,7 +140,8 @@ impl Call {
             | Self::Program(_)
             | Self::Files(_)
             | Self::Menu(_)
-            | Self::Shell(_) => None,
+            | Self::Shell(_)
+            | Self::Outside(_) => None,
             #[cfg(test)]
             Self::Test(_) => None,
         }
@@ -148,6 +161,7 @@ impl Call {
             Self::Menu(call) => call.objects_mut(change),
             Self::Shell(call) => call.objects_mut(change),
             Self::Registration(registration) => registration.objects_mut(change),
+            Self::Outside(_) => {}
             #[cfg(test)]
             Self::Test(call) => call.objects_mut(change),
         }
@@ -171,13 +185,14 @@ impl Call {
             Self::Menu(call) => call.answered(answer),
             Self::Shell(call) => call.answered(answer),
             Self::Registration(registration) => registration.answered(answer),
+            Self::Outside(_) => OutsideCall::answered(answer).map(|()| Vec::new()),
             #[cfg(test)]
             Self::Test(call) => call.answered(answer),
         }
     }
 
     /// The blobs `answer`, its recorded answer, names: the loader's
-    /// enumerator. A registration's answer names none.
+    /// enumerator. A registration's answer names none, nor does an [`OutsideCall`]'s.
     ///
     /// # Errors
     ///
@@ -194,7 +209,7 @@ impl Call {
             Self::Files(call) => call.answered_blobs(answer),
             Self::Menu(call) => call.answered_blobs(answer),
             Self::Shell(call) => call.answered_blobs(answer),
-            Self::Registration(_) => Ok(Vec::new()),
+            Self::Registration(_) | Self::Outside(_) => Ok(Vec::new()),
             #[cfg(test)]
             Self::Test(call) => call.answered_blobs(answer),
         }
@@ -217,6 +232,7 @@ impl Serialize for Call {
             Self::Menu(call) => call.write_args(&mut seq)?,
             Self::Shell(call) => call.write_args(&mut seq)?,
             Self::Registration(call) => call.write_args(&mut seq)?,
+            Self::Outside(_) => {}
             #[cfg(test)]
             Self::Test(call) => call.write_args(&mut seq)?,
         }
@@ -261,6 +277,7 @@ impl<'de> Visitor<'de> for CallVisitor {
             "menu" => MenuCall::read_args(method, &mut seq)?.map(Call::Menu),
             "shell" => ShellCall::read_args(method, &mut seq)?.map(Call::Shell),
             "registration" => Registration::read_args(method, &mut seq)?.map(Call::Registration),
+            "outside" => OutsideCall::named(method).map(Call::Outside),
             #[cfg(test)]
             "test" => tests::TestCall::read_args(method, &mut seq)?.map(Call::Test),
             _ => None,

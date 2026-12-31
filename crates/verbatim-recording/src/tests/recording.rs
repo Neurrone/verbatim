@@ -588,7 +588,7 @@ fn a_start_that_fails_after_writing_abandons_its_sink() {
             &header(),
             process_start(),
             main_thread(),
-            Box::new(|| 0),
+            (Box::new(|| 0), || Apartment::None),
         );
         assert_eq!(started.is_err(), abandons);
         assert_eq!(abandoned.load(Ordering::Relaxed), abandons);

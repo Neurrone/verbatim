@@ -46,8 +46,8 @@ use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
-    EventNumbers, Hands, LiveTurns, MsaaCallback, Over, Recorded, Refusal, Stamped, Turn, UiaSink,
-    UntilDropped, WinEventApi, WinEventSink,
+    EventNumbers, Hands, LiveTurns, MsaaCallback, OutsideCall, Over, Recorded, Refusal, Stamped,
+    Turn, UiaSink, UntilDropped, WinEventApi, WinEventSink,
 };
 
 use crate::reader::platform::{Element, WinApis};
@@ -243,7 +243,11 @@ where
         verbatim_uia::Registration::run_queued(Box::new(move |_: &MayBlock| {
             let name = verbatim_recording::threads::REGISTRATIONS;
             let _ = recorder.thread(name, "registration", Apartment::Mta);
-            let made = Mta::join().and_then(|mta| Live::new(Charge::Unleased(mta)));
+            let outside = Carrier::<carrier::Outside>::of(recorder);
+            let joined = outside.attempt(OutsideCall::JoinMta, Mta::join);
+            let made = joined.and_then(|mta| {
+                outside.attempt(OutsideCall::MakeClient, || Live::new(Charge::Unleased(mta)))
+            });
             let _ = ready.send(made.map(|live| {
                 let serving = Serving::new(Registrar::default(), Recorded::new(live, recorder));
                 // The thread's table mints the id, one past its last, so
@@ -359,7 +363,13 @@ where
         let work = move |_: &MayBlock| {
             let serving = SERVED.with_borrow_mut(|registrars| registrars.remove(&id));
             match serving.map(Serving::end) {
-                Some(Ok(api)) => crate::reader::platform::end_api(api).leave(),
+                Some(Ok(api)) => {
+                    let outside = Carrier::<carrier::Outside>::of(recorder);
+                    let charge = outside.act(OutsideCall::EndClient, || {
+                        crate::reader::platform::end_api(api)
+                    });
+                    outside.act(OutsideCall::LeaveApartment, || charge.leave());
+                }
                 Some(Err(unwound)) => {
                     log::handled!(
                         Category::Events,

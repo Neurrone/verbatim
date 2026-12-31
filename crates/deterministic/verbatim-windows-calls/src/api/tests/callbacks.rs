@@ -367,7 +367,11 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
         property: property::NAME,
         value: crate::raw::Raw::Bool(true),
     };
-    UIA_SINKS.with(|sinks| sinks.borrow()[0].deliver(property));
+    UIA_SINKS.with(|sinks| {
+        let sink = &sinks.borrow()[0];
+        let property = sink.reading(|| property);
+        sink.deliver(property);
+    });
     assert_eq!(
         recorded.remove_event_handler_group(&element, &group),
         Ok(Err(-2))
@@ -406,19 +410,21 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
             r#"[9,{"Err":-5}]"#,
             r#"["registration uia_add_group","o1.1","o1.3"]"#,
             r#"[11,{"Ok":null}]"#,
+            r#"["outside event_value"]"#,
+            r#"[13,{"Ok":null}]"#,
             r#"{"to":"o1.4","callback":{"uia":{"property":{"sender":"o1.6","property":30005,"value":{"bool":true}}}},"trace":1}"#,
             r#"{"reference":"r1.6","object":"o1.6"}"#,
-            "14",
+            "16",
             r#"["registration uia_remove_group","o1.1","o1.3"]"#,
-            r#"[16,{"Err":-2}]"#,
+            r#"[18,{"Err":-2}]"#,
             r#"{"reference":"r1.4","object":"o1.4"}"#,
-            "18",
-            r#"{"reference":"r1.3","object":"o1.3"}"#,
             "20",
-            r#"{"reference":"r1.2","object":"o1.2"}"#,
+            r#"{"reference":"r1.3","object":"o1.3"}"#,
             "22",
-            r#"{"reference":"r1.1","object":"o1.1"}"#,
+            r#"{"reference":"r1.2","object":"o1.2"}"#,
             "24",
+            r#"{"reference":"r1.1","object":"o1.1"}"#,
+            "26",
         ]
     );
 }

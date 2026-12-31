@@ -44,7 +44,7 @@ fn log() -> Log {
                 generation: NonZeroU32::MIN,
             },
         ),
-        Box::new(|| 0),
+        (Box::new(|| 0), || Apartment::None),
         Box::new(crate::memory::MemoryStore::default()),
         State::Stopped(StopWhy::Quit),
     )

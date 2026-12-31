@@ -546,7 +546,7 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
                 .collect(),
             callback: std::sync::Arc::new(
                 move |raw: &IUIAutomationElement, property: i32, value: &VARIANT| {
-                    let value = verbatim_uia::raw_variant(value);
+                    let value = sink.reading(|| verbatim_uia::raw_variant(value));
                     let made = arrived(raw, &ids, |sender| UiaCallback::Property {
                         sender,
                         property: UiaPropertyId(property),

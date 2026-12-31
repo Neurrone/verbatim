@@ -165,12 +165,21 @@ fn begin(
                 &header,
                 process,
                 thread_start(role, apartment),
-                Box::new(crate::clock::now_us),
+                (Box::new(crate::clock::now_us), apartment_now),
             )
         });
     match started {
         Ok(recording) => installed(recording),
         Err(why) => unrecorded(&why),
+    }
+}
+
+/// The calling thread's apartment, for the line of one that did not say it.
+fn apartment_now() -> Apartment {
+    match verbatim_win32::threads::apartment() {
+        None => Apartment::None,
+        Some(verbatim_win32::threads::Apartment::Single) => Apartment::Sta,
+        Some(verbatim_win32::threads::Apartment::Multi) => Apartment::Mta,
     }
 }
 

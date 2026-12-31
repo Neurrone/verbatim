@@ -19,6 +19,7 @@ Terms used here:
 - **Calls are recorded below the parse.** What an answer means is decided in neutral code, which the replay runs, so a misreading is found there. Each boundary is one API trait whose every method is one call and decides nothing.
 - **An unrecorded input does not compile.** The same declaration writes the trait, what records it and what replays it, and nothing else can write an input's line.
 - **An object's release has a start and an end, as a call has**, since it can cross into the application and wait there: a `release` line as the drop begins, and a `released` line once Windows has returned. The replay passes over both, and a release with no end was cut off by its process's end or a panic (Dickson, 2026-12-31).
+- **What a reader's thread does that no replayed code does is a call too**, named `outside`, such as `outside make_client`, so that its time and its failure are in the recording (Dickson, 2026-12-31). The replay passes over it. Three things need none: a wait for work, which is what lies between two of a thread's spans; a cancel of another thread's call, which waits for nothing; and the count of a clone, which its `copy` line follows. What Core carries out, and its main thread's start, have no such calls yet.
 - **Every hand-off is recorded whole** as it is given, and named again as its receiver takes it. Every input of a thread, its timer and its clock reads among them, has a line, so the replay derives none.
 - **A recording is made complete, never guessed around** (Dickson, 2026-12-22). Where a replay would have to search, assume or excuse, the missing fact is added to the recording.
 - **A recorded line holds what was sent**, never only that something was (Dickson, 2026-12-27).
@@ -121,7 +122,7 @@ A scenario with no recording is listed in `awaiting-recording.txt` with why. The
 
 - **New reads.** A recording answers only the calls its run made. A fix that reads something new needs a scenario, not a user's recording.
 - **What came before.** A cause that built up before a recording began, at a launch or a request, is in it only if it happens again.
-- **Windows' side.** Applications, COM and Windows-only code are seen only from the recorded calls. A call's thread is recorded, and the apartment of a reader's workers and registration thread, but no check finds a call made on the wrong thread.
+- **Windows' side.** Applications, COM and Windows-only code are seen only from the recorded calls. A call's thread is recorded, with the apartment it was in at its first line or joined next, but no check finds a call made on the wrong thread.
 - **Remote programs.** A program is recorded as its steps, so one built or read differently from the same steps is not noticed.
 - **Shared memory.** Threads that meet through it are seen only by the values each decision read.
 - **Sound.** The mixer is not run again, and what was heard is known only from its reports.
