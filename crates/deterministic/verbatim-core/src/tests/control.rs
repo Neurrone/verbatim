@@ -73,8 +73,9 @@ fn counts(of: &Outstanding) -> [usize; 5] {
 
 const LONG: Duration = Duration::from_secs(60);
 
-/// Only Core's pool and own outpost up, no reader is asked: an outpost with
-/// no program decodes no barrier.
+/// A round asks the listener and each assigned outpost up, and none of the pool,
+/// since an outpost with no program decodes no barrier; once each has answered,
+/// the waiter is answered idle.
 #[test]
 fn an_outpost_with_no_program_is_not_asked() {
     let mut rig = Rig::pooled();

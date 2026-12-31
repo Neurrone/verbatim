@@ -170,9 +170,10 @@ mod sim {
     const PENDING: Act =
         Act::Waits(|cx, _kept| Box::pin(cx.drain(Drain::Flush(Pressed::fixture().may_flush()))));
 
-    /// The calls that act and that a job can make first after a wait. The
-    /// `keep` of what is to come follows another that acts, and only the
-    /// machinery makes `log`, `emulate`, `queue_after_focus` and `queued_event`.
+    /// The calls that act and that a job can make first after a wait.
+    /// `Unkept::keep` and `UnkeptFocus::keep_for` follow another that acts, and
+    /// only the machinery makes `log`, `emulate`, `queue_after_focus` and
+    /// `queued_event`.
     const ACTS: [(&str, Act); 22] = [
         ("change", Act::Now(|cx, _kept| cx.change(|_core| ()))),
         ("say", SAYS),
