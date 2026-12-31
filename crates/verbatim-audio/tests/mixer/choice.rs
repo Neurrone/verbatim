@@ -348,17 +348,3 @@ fn the_awake_time_changes_alone() {
     assert!(left <= LONG && left > LONG / 2, "{left:?}");
     assert_eq!(harness.device.opens(), 1);
 }
-
-/// A pass that takes an awake time allocates and frees nothing.
-#[test]
-fn a_pass_that_takes_an_awake_time_allocates_nothing() {
-    let device = ManualDevice {
-        clockless: true,
-        ..ManualDevice::reserved(1 << 12)
-    };
-    let mut harness = awake_on(device);
-    let before = harness.device.allocations();
-    harness.sounds.keep_awake(AwakeSeconds::new(3_600)).unwrap();
-    harness.device.settle();
-    assert_eq!(harness.device.allocations(), before);
-}

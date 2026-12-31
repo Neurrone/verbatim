@@ -1,17 +1,14 @@
 //! A chosen output device: played on wherever it is there, with the default one in
-//! its place while it is not. Its loss is tried on a stream in each of its states:
-//! running, awake, and stopped once the awake time is over. The rule of which notice
-//! asks for another device is `output.rs`'s; here a device goes by it under the mixer.
+//! its place while it is not. The rule of which notice asks for another device is
+//! `output.rs`'s. The mixer finds a lost device by its failed stream, whichever it was, so
+//! a loss in each of a stream's states is `awake.rs`'s; here a device goes as it plays.
 
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{AudioDevice as _, OpenedOn};
 use verbatim_recording::memory::Memory;
 
-use crate::awake::{
-    asleep_on, awake_on, is_awake_on_another, is_heard_with_no_wait_to_open, running_on,
-    the_rest_is_heard,
-};
+use crate::awake::{running_on, the_rest_is_heard};
 use crate::rig::{Harness, ManualDevice, harness_recorded};
 
 /// How often a stream was opened, and which device the last was on.
@@ -20,33 +17,17 @@ fn opened(harness: &Harness) -> (u32, OpenedOn) {
 }
 
 /// The chosen device unplugged as a line is read: the line goes on in the default
-/// one from where it stopped, once the wait is over. Unplugged while it is awake,
-/// the default one is opened at once and kept awake; and while it is asleep, for what
-/// is said next, with no wait.
+/// one from where it stopped, once the wait is over, though another default is named
+/// before then, since the chosen one may only be changing its format.
 #[test]
-fn the_chosen_devices_loss_in_each_state() {
+fn the_chosen_devices_loss_as_it_plays_is_waited_out() {
     let mut harness = running_on(ManualDevice::choosing(true));
     let unplugged = Instant::now();
     harness.device.take_chosen();
-    // The default's change, which often comes with it, does not end the wait: the
-    // chosen one may only be changing its format.
     harness.device.change_default();
     harness.device.wait_opened(2, "it is opened once it is due");
     assert!(unplugged.elapsed() >= Duration::from_millis(200));
     the_rest_is_heard(&mut harness);
-    assert_eq!(opened(&harness), (2, OpenedOn::InPlaceOfChosen));
-
-    let mut harness = awake_on(ManualDevice::choosing(true));
-    harness.device.take_chosen();
-    is_awake_on_another(&mut harness, 2);
-    harness.is_heard(2);
-    assert_eq!(opened(&harness), (2, OpenedOn::InPlaceOfChosen));
-
-    let mut harness = asleep_on(ManualDevice::choosing(true));
-    harness.device.take_chosen();
-    harness.nothing_more();
-    assert_eq!(opened(&harness), (1, OpenedOn::Chosen));
-    is_heard_with_no_wait_to_open(&mut harness);
     assert_eq!(opened(&harness), (2, OpenedOn::InPlaceOfChosen));
 }
 

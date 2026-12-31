@@ -653,33 +653,20 @@ fn parse_wav(bytes: &[u8]) -> Result<(PcmFormat, Vec<i16>), SynthError> {
 mod tests {
     use super::*;
 
+    /// NVDA's curve: 50 is the voice's own rate, and the boost raises the fastest.
     #[test]
     fn nvda_rate_curve_maps_fifty_to_unity() {
-        assert!((percent_to_param(50, MIN_RATE, DEFAULT_MAX_RATE) - 1.0).abs() < f64::EPSILON);
-        assert!((percent_to_param(0, MIN_RATE, DEFAULT_MAX_RATE) - MIN_RATE).abs() < f64::EPSILON);
-        assert!(
-            (percent_to_param(100, MIN_RATE, DEFAULT_MAX_RATE) - DEFAULT_MAX_RATE).abs()
-                < f64::EPSILON
-        );
-    }
-
-    #[test]
-    fn rate_boost_keeps_percent_and_scales_raw_rate() {
-        // NVDA `_set_rateBoost` semantics: the 0..=100 percent is stable across
-        // the toggle; the raw SpeakingRate jumps because the maximum grows.
-        let percent = 50;
-
-        // Unboosted, 50% is 1.0x against the 0.5..1.5 range.
-        let raw_unboosted = percent_to_param(percent, MIN_RATE, max_rate(false));
-        assert!((raw_unboosted - 1.0).abs() < f64::EPSILON);
-
-        // Enabling boost keeps percent 50 and recomputes the raw against
-        // 0.5..6.0: 50/100 * (6.0 - 0.5) + 0.5 = 3.25x.
-        let raw_boosted = percent_to_param(percent, MIN_RATE, max_rate(true));
-        assert!((raw_boosted - 3.25).abs() < f64::EPSILON);
-
-        // Disabling boost returns the same percent to 1.0x.
-        assert!((percent_to_param(percent, MIN_RATE, max_rate(false)) - 1.0).abs() < f64::EPSILON);
+        for (percent, boost, rate) in [
+            (0, false, 0.5),
+            (50, false, 1.0),
+            (100, false, 1.5),
+            (0, true, 0.5),
+            (50, true, 3.25),
+            (100, true, 6.0),
+        ] {
+            let is = percent_to_param(percent, MIN_RATE, max_rate(boost));
+            assert!((is - rate).abs() < f64::EPSILON, "{percent} {boost}: {is}");
+        }
     }
 
     /// 50 times 120 over 90, less 50, is 16.67.

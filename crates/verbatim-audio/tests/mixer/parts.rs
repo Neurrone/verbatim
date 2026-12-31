@@ -244,22 +244,6 @@ fn a_dropped_parts_sounds_are_not_heard() {
     assert_frames(&parts.device.written()[cut..], &frames(10, 2_000));
 }
 
-/// A room is not given back before all in front of it has played.
-#[test]
-fn a_room_waits_for_the_audio_before_it() {
-    let mut parts = harness();
-    parts.lane.register(part(1)).unwrap();
-    parts.audio(1, 15, 1_000);
-    parts.lane.room(RoomNumber(9)).unwrap();
-    parts.end(1);
-    parts.device.wait_written(10, "the part starts");
-    parts.device.settle();
-    parts.device.play(10);
-    assert_eq!(parts.next(), started(1));
-    parts.nothing_more();
-    assert_eq!(parts.play_until(room(1)), [room(9), finished(1), room(1)]);
-}
-
 /// What stands live behind a dropped part moves up, its mark and its sound with
 /// it: the audio thread may have taken it before it saw the range.
 #[test]
@@ -325,13 +309,15 @@ fn a_full_ring_refuses_the_next_record() {
     parts.device.release();
 }
 
-/// A part is told as finished with its last frame, and its mark as reached with
-/// the frame before it, neither a frame sooner.
+/// A part is told as finished with its last frame, its mark as reached and a room as
+/// given back with the frame before them, none a frame sooner.
 #[test]
 fn a_mark_and_the_end_are_told_only_once_the_frame_before_them_has_played() {
     let mut parts = harness();
     parts.register(1);
     parts.audio(1, 7, 1_000);
+    // Before the mark, which would hold back a room behind it.
+    parts.lane.room(RoomNumber(9)).unwrap();
     parts.mark(1, 42);
     parts.audio(1, 13, 1_000);
     parts.finish(1);
@@ -342,7 +328,7 @@ fn a_mark_and_the_end_are_told_only_once_the_frame_before_them_has_played() {
     parts.play(5);
     parts.nothing_more();
     parts.play(1);
-    assert_eq!(parts.next(), marked(1, 42));
+    assert_eq!([parts.next(), parts.next()], [room(9), marked(1, 42)]);
     parts.play(12);
     parts.nothing_more();
     parts.play(1);

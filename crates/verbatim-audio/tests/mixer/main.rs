@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use verbatim_audio::AudioTap;
+use verbatim_settings::AwakeSeconds;
 
 use rig::{
     Harness, ManualDevice, WAIT, clockless, finished, harness_awake, harness_on, harness_recorded,
@@ -164,7 +165,7 @@ fn exercise(harness: &mut Harness, first: u32) {
 /// The audio thread allocates and frees nothing once the device is open:
 /// after a warm-up
 /// that plays everything once, 200 more passes that play speech with marks,
-/// a sound in a part, an earcon, a cut, a pause and a resume, first
+/// a sound in a part, an earcon, a cut, a pause and a resume, and take an awake time, first
 /// with no sound file and then recorded to one that starts and stops meanwhile,
 /// add no allocation and no free on it.
 #[test]
@@ -195,6 +196,9 @@ fn plays_with_no_allocation(awake: Duration) {
     let path = scratch.join("speech.wav");
     exercise(&mut harness, 10);
     harness.sound.start(path.clone());
+    let seconds = i64::try_from(awake.as_secs()).unwrap();
+    let taken = harness.sounds.keep_awake(AwakeSeconds::new(seconds));
+    taken.expect("the lane takes it");
     exercise(&mut harness, 20);
     let (closed, told) = std::sync::mpsc::channel();
     let answer = move |why| closed.send(why).expect("the test waits");

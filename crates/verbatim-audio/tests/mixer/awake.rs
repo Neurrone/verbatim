@@ -48,7 +48,7 @@ fn asleep() -> Harness {
 }
 
 /// `device` once it has fallen asleep.
-pub(super) fn asleep_on(device: ManualDevice) -> Harness {
+fn asleep_on(device: ManualDevice) -> Harness {
     let harness = quiet(device, SHORT);
     harness
         .device
@@ -80,7 +80,9 @@ pub(super) fn running_on(device: ManualDevice) -> Harness {
 
 /// The rest of [`running`]'s part is heard, and the device is awake after it.
 pub(super) fn the_rest_is_heard(harness: &mut Harness) {
-    harness.play(16);
+    harness.play(15);
+    harness.nothing_more();
+    harness.play(1);
     assert_eq!(
         [harness.next(), harness.next()],
         [marked(1, 1), finished(1)]
@@ -356,7 +358,7 @@ fn a_loss_in_each_state() {
 
 /// The device was opened for the `opens`th time to be kept awake: it is started with
 /// nothing written since part 1 and nothing told, and waits for the time's end.
-pub(super) fn is_awake_on_another(harness: &mut Harness, opens: u32) {
+fn is_awake_on_another(harness: &mut Harness, opens: u32) {
     harness.nothing_more();
     assert_eq!((harness.playing(), harness.device.opens()), (true, opens));
     assert_eq!(harness.device.written().len(), 10, "only part 1's");
@@ -367,7 +369,7 @@ pub(super) fn is_awake_on_another(harness: &mut Harness, opens: u32) {
 
 /// Part 2 is heard whole, and the audio thread has not waited for a time to open a
 /// stream for it.
-pub(super) fn is_heard_with_no_wait_to_open(harness: &mut Harness) {
+fn is_heard_with_no_wait_to_open(harness: &mut Harness) {
     let waits = harness.device.waits();
     harness.is_heard(2);
     no_wait_to_open(&harness.device, waits);

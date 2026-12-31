@@ -55,8 +55,6 @@ fn even(state: &mut u64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_settings::Settings;
-
     use super::*;
 
     /// What is played has the level of NVDA's at each volume, and no beat in it: a
@@ -64,7 +62,7 @@ mod tests {
     #[test]
     fn the_noise_is_as_loud_as_nvdas() {
         for (percent, deviation) in [(100, 256.0), (50, 128.0), (10, 25.6)] {
-            let noise = stretch(WhiteNoiseVolume::new(percent));
+            let noise = white_noise(WhiteNoiseVolume::new(percent)).expect("some");
             assert_eq!(noise.len(), 19_200);
             let noise: Vec<f64> = noise.into_iter().map(f64::from).collect();
             let mean = |of: &mut dyn Iterator<Item = f64>| of.sum::<f64>() / 19_200.0;
@@ -85,17 +83,5 @@ mod tests {
         assert!(noise(1).is_some());
         assert!(noise(0).is_none());
         assert_eq!(noise(101), noise(100));
-    }
-
-    /// What is played is as loud as the settings file says, and there is none by
-    /// default.
-    #[test]
-    fn the_white_noise_is_as_loud_as_the_settings_say() {
-        let mut settings = Settings::default();
-        assert_eq!(white_noise(settings.audio.white_noise_volume), None);
-        settings.audio.white_noise_volume = WhiteNoiseVolume::new(35);
-        let noise = white_noise(settings.audio.white_noise_volume);
-        assert!(noise.is_some());
-        assert_eq!(noise, Some(stretch(WhiteNoiseVolume::new(35))));
     }
 }
