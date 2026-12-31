@@ -625,8 +625,8 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
     }
 }
 
-/// A one-element `VT_UNKNOWN` array of `range`, as `GetSelection` answers,
-/// or null when it cannot be built. `SafeArrayPutElement` takes its own
+/// A `VT_UNKNOWN` array of `ranges`, as `GetSelection` and `GetVisibleRanges`
+/// answer, or null when it cannot be built. `SafeArrayPutElement` takes its own
 /// reference.
 pub(super) fn range_array(ranges: &[ITextRangeProvider]) -> *mut SAFEARRAY {
     let raw: Vec<_> = ranges

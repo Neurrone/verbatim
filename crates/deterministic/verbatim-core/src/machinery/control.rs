@@ -199,8 +199,8 @@ impl KeptNode {
 }
 
 /// A question about one node: a plan whose steps name it through
-/// [`NodePlan::about`]. Made only by a control that has one, and asked with
-/// [`Cx::ask_node`](crate::Cx::ask_node).
+/// [`NodePlan::about`]. Made only by a control that has one, and for the API matrix
+/// by `caret::pass_batch`, and asked with [`Cx::ask_node`](crate::Cx::ask_node).
 #[derive(Debug)]
 pub struct NodePlan {
     node: NodeRef,

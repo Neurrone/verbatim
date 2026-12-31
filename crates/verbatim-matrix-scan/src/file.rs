@@ -85,8 +85,8 @@ impl RowKind {
     }
 
     /// The outcomes a supported cell's test module holds one test of each,
-    /// but for a read that cannot miss or whose `gone` is its
-    /// column's `step Read`'s ([`Row::outcomes`]).
+    /// but for a read that cannot miss, and a cell whose `gone` is another
+    /// step's ([`Row::outcomes`]).
     #[must_use]
     pub const fn outcomes(self) -> &'static [&'static str] {
         match self {

@@ -99,8 +99,8 @@ pub(super) fn both_of(
     both_at(app, &[StepMove::LastChild], then, asked)
 }
 
-/// The same of the page that `steps` lead to. Programs read the whole of it: calls
-/// that answer in one's place give the same answer, and say so in the log alone.
+/// The same of the page that `steps` lead to, no program failing: calls that answer
+/// in the place of one that did give the same answer, and say so in the log alone.
 fn both_at(
     app: &mut MockApp,
     steps: &[StepMove],
@@ -503,7 +503,7 @@ fn joins() {
 
 /// A line of 30 links is one program and one of 130 is three, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
-/// Asked all that Core asks of a line it speaks, the longer ones take one more.
+/// Asked all that Core asks of a line it speaks, the one of 130 takes one more.
 fn many() {
     let mut app = MockApp::start_links();
     let mut runs = |asked: fn(_, u16) -> Op| {
