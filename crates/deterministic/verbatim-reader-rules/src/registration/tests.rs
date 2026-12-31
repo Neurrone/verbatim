@@ -11,12 +11,10 @@ use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
-use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::RequestNumber;
+use verbatim_protocol::peer::{EVENT_KINDS, EventKind, RequestNumber, Teller};
 use verbatim_windows_calls::api::uia::UiaCall;
 use verbatim_windows_calls::api::{
-    Asked, Call, Handled, Registration, Replayed, ReplayedSink, Route, Source, TreeScope,
-    WinEventSink,
+    Answers, Asked, Call, Handled, Registration, Replayed, ReplayedSink, Route, TreeScope,
 };
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
@@ -51,6 +49,12 @@ fn id(n: u32) -> ObjectId {
     }
 }
 
+/// The desktop's root: the second id minted, after the focus's cache request.
+const ROOT: ObjectId = ObjectId {
+    thread: ThreadNo(NonZeroU32::MIN),
+    n: NonZeroU32::MIN.saturating_add(1),
+};
+
 /// The runtime id every element of `id` has here.
 fn runtime_id(id: ObjectId) -> Vec<i32> {
     vec![42, i32::try_from(id.n.get()).unwrap()]
@@ -84,6 +88,17 @@ fn handled(handled: &Handled) -> String {
     }
 }
 
+/// What a handler listens over; none for one of a structure's, which the plan adds none of.
+fn scope(handled: &Handled) -> Option<TreeScope> {
+    match handled {
+        Handled::Event { scope, .. }
+        | Handled::Properties { scope, .. }
+        | Handled::Notification { scope }
+        | Handled::ActiveTextPosition { scope } => Some(*scope),
+        Handled::Structure { .. } => None,
+    }
+}
+
 /// A route named shortly.
 fn route(route: Route) -> String {
     match route {
@@ -92,7 +107,7 @@ fn route(route: Route) -> String {
     }
 }
 
-impl Source for Plan {
+impl Answers for Plan {
     fn answer(&mut self, call: &Call) -> Option<Json> {
         let done = Json::of(&Ok::<(), i32>(())).unwrap();
         let (name, answer) = match call {
@@ -159,64 +174,12 @@ impl Source for Plan {
         Some(answer)
     }
 
-    fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
-        panic!("{call:?}: {error}");
-    }
-
-    fn now(&mut self) -> Option<u64> {
-        panic!("the plan reads no clock");
-    }
-
-    fn began(&mut self) -> Option<u64> {
-        panic!("no turn");
-    }
-
-    fn timer(&mut self, due: u64) -> bool {
-        panic!("no timer, due at {due}");
-    }
-
-    fn due(&mut self, _: Option<u64>) -> bool {
-        false
-    }
-
-    fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
-        None
-    }
-
-    fn hooked(&mut self, _: ObjectId, _: WinEventSink) {
-        panic!("the plan sets no hook");
-    }
-
     fn handled(&mut self, handler: ObjectId, _: ReplayedSink) {
         self.handlers.push(handler);
     }
 
     fn registering(&mut self, _: &Asked) -> Option<ObjectId> {
         Some(self.minted())
-    }
-
-    fn handed(
-        &self,
-        _: verbatim_windows_calls::api::route::Route,
-        _: &str,
-    ) -> Option<std::num::NonZeroU64> {
-        None
-    }
-
-    fn refused(&mut self) -> bool {
-        panic!("a registration is no counted call; the gate is never asked");
-    }
-
-    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
-        panic!("a registration writes nothing to Core");
-    }
-
-    fn blob(
-        &mut self,
-        call: &Call,
-        hash: verbatim_windows_calls::blob::Hash,
-    ) -> Option<std::sync::Arc<[u8]>> {
-        panic!("{call:?}: a registration's answer names no blob, yet named {hash}");
     }
 }
 
@@ -262,12 +225,27 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
     assert_eq!(api.source().handlers.len(), parts.len() + 1);
 }
 
-/// The desktop's registrations, written out: NVDA's selective global group
-/// (`UIAHandler/__init__.py` 241 to 285, 599 to 640), each over the
-/// desktop's subtree, and each event's sender cached with its control's
-/// facts, a progress bar's and a drag effect's with what they tell too.
+/// The desktop's registrations are NVDA's selective global group
+/// (`UIAHandler/__init__.py` 241 to 285, 599 to 640): each kind the global
+/// group tells has its handler, over the desktop's subtree. One row for each
+/// shape of handler: each event's sender is cached with its control's facts, a
+/// progress bar's with what it tells too, and any property's with its value.
 #[test]
 fn the_desktops_registrations_are_nvdas() {
+    let parts = desktop_parts();
+    let told = |kind: &&EventKind| kind.entry().teller == Teller::ListenerGlobalGroup;
+    let kinds: Vec<_> = parts.iter().map(|part| part.kind).collect();
+    assert_eq!(
+        kinds,
+        Vec::from_iter(EVENT_KINDS.iter().filter(told).copied())
+    );
+    for part in &parts {
+        assert_eq!(scope(&part.handled), Some(TreeScope::Subtree), "{part:?}");
+        if let Handled::Properties { properties, .. } = &part.handled {
+            let cached = |property| part.cache.contains(property);
+            assert!(properties.iter().all(cached), "{part:?}");
+        }
+    }
     let facts = [
         uia::RUNTIME_ID,
         uia::PROCESS_ID,
@@ -282,26 +260,26 @@ fn the_desktops_registrations_are_nvdas() {
         uia::PROVIDER_DESCRIPTION,
         uia::IS_DIALOG,
     ];
-    let event = |event| Handled::Event {
-        event,
-        scope: TreeScope::Subtree,
-    };
-    let property = |property| Handled::Properties {
-        properties: vec![property],
-        scope: TreeScope::Subtree,
-    };
     let scope = TreeScope::Subtree;
-    let expected: Vec<(EventKind, Handled, &[UiaPropertyId])> = vec![
-        (EventKind::UiaMenuOpened, event(uia_event::MENU_OPENED), &[]),
+    let event = uia_event::MENU_OPENED;
+    let properties = vec![uia::RANGE_VALUE];
+    let progress = [
+        uia::BOUNDING_RECTANGLE,
+        uia::IS_OFFSCREEN,
+        uia::RANGE_VALUE,
+        uia::RANGE_MINIMUM,
+        uia::RANGE_MAXIMUM,
+    ];
+    let rows: [(EventKind, Handled, &[UiaPropertyId]); 4] = [
         (
-            EventKind::UiaElementSelected,
-            event(uia_event::ELEMENT_SELECTED),
+            EventKind::UiaMenuOpened,
+            Handled::Event { event, scope },
             &[],
         ),
         (
-            EventKind::UiaWindowOpened,
-            event(uia_event::WINDOW_OPENED),
-            &[],
+            EventKind::UiaProgress,
+            Handled::Properties { properties, scope },
+            &progress,
         ),
         (
             EventKind::UiaNotification,
@@ -309,99 +287,27 @@ fn the_desktops_registrations_are_nvdas() {
             &[],
         ),
         (
-            EventKind::UiaProgress,
-            property(uia::RANGE_VALUE),
-            &[
-                uia::BOUNDING_RECTANGLE,
-                uia::IS_OFFSCREEN,
-                uia::RANGE_VALUE,
-                uia::RANGE_MINIMUM,
-                uia::RANGE_MAXIMUM,
-            ],
-        ),
-        (
-            EventKind::UiaSelectionAdded,
-            event(uia_event::ADDED_TO_SELECTION),
-            &[],
-        ),
-        (
-            EventKind::UiaSelectionRemoved,
-            event(uia_event::REMOVED_FROM_SELECTION),
-            &[],
-        ),
-        (
-            EventKind::UiaLiveRegionChanged,
-            event(uia_event::LIVE_REGION_CHANGED),
-            &[uia::LIVE_SETTING],
-        ),
-        (
-            EventKind::UiaToolTipOpened,
-            event(uia_event::TOOL_TIP_OPENED),
-            &[],
-        ),
-        (
-            EventKind::UiaSystemAlert,
-            event(uia_event::SYSTEM_ALERT),
-            &[],
-        ),
-        (
-            EventKind::UiaLayoutInvalidated,
-            event(uia_event::LAYOUT_INVALIDATED),
-            &[],
-        ),
-        (EventKind::UiaDragStarted, event(uia_event::DRAG_START), &[]),
-        (
-            EventKind::UiaDragCancelled,
-            event(uia_event::DRAG_CANCEL),
-            &[],
-        ),
-        (
-            EventKind::UiaDragCompleted,
-            event(uia_event::DRAG_COMPLETE),
-            &[],
-        ),
-        (
-            EventKind::UiaDragEffect,
-            property(uia::DRAG_DROP_EFFECT),
-            &[uia::DRAG_DROP_EFFECT],
-        ),
-        (
-            EventKind::UiaDropTargetEffect,
-            property(uia::DROP_TARGET_EFFECT),
-            &[uia::DROP_TARGET_EFFECT],
-        ),
-        (
             EventKind::UiaActiveTextPosition,
             Handled::ActiveTextPosition { scope },
             &[],
         ),
     ];
-    let expected: Vec<_> = expected
-        .into_iter()
-        .map(|(kind, handled, brings)| {
-            let mut cache = [&facts[..], brings].concat();
-            cache.sort_unstable();
-            (kind, handled, cache)
-        })
-        .collect();
-    let parts: Vec<_> = desktop_parts()
-        .into_iter()
-        .map(|part| {
-            let cache = part.cache;
-            (part.kind, part.handled, cache)
-        })
-        .collect();
-    assert_eq!(parts, expected);
+    for (kind, handled, brings) in rows {
+        let part = parts.iter().find(|part| part.kind == kind).expect("a part");
+        let mut cache = [&facts[..], brings].concat();
+        cache.sort_unstable();
+        assert_eq!((&part.handled, &part.cache), (&handled, &cache), "{kind:?}");
+    }
 }
 
 /// A failed group on the desktop's root answers the failure and removes
 /// the focus handler it added.
 #[test]
 fn a_failed_desktop_group_removes_its_focus_handler() {
-    let mut plan = Plan::default();
-    // The root is the second id minted, after the focus's cache request.
-    plan.refused.insert(id(2));
-    let mut api = Replayed::new(plan);
+    let mut api = Replayed::new(Plan {
+        refused: BTreeSet::from([ROOT]),
+        ..Plan::default()
+    });
     let mut registrar = Registrar::default();
     let made = registrar.desktop(&mut api, |_| sink());
     assert!(matches!(made, Err(CallError::Failed(_))), "{made:?}");
@@ -498,14 +404,16 @@ fn a_follow_of_an_element_without_the_focus_registers_nothing() {
 }
 
 /// Each follow group holds the followed properties; the caret's changes in
-/// all but a console's; and the text's only in the extended groups.
+/// all but a console's; and the text's only in the extended groups. Each
+/// listens over the element alone, not what is below it.
 #[test]
 fn each_follow_group_holds_its_parts() {
     let kinds = |group| -> Vec<EventKind> {
-        follow_parts(group)
-            .into_iter()
-            .map(|part| part.kind)
-            .collect()
+        let parts = follow_parts(group);
+        for part in &parts {
+            assert_eq!(scope(&part.handled), Some(TreeScope::Element), "{part:?}");
+        }
+        parts.into_iter().map(|part| part.kind).collect()
     };
     let (properties, caret, text) = (
         EventKind::UiaPropertyChanged,
@@ -519,6 +427,19 @@ fn each_follow_group_holds_its_parts() {
         [properties, caret, text]
     );
     assert_eq!(kinds(FollowGroup::Terminal { console: true }), [properties]);
+}
+
+/// Each live handler `registrar` lists, by its kind, its route and what it is on.
+fn listed(registrar: &Registrar<Replayed<Plan>>) -> Vec<String> {
+    let registrations = registrar.registrations();
+    let each = registrations.iter().map(|each| {
+        let handler = match each.handler {
+            Handler::Group { on, handler } => format!("{handler} on {on}"),
+            Handler::Focus(focus) => format!("focus {focus}"),
+        };
+        format!("{:?} {} {handler}", each.kind, route(each.route))
+    });
+    each.collect()
 }
 
 /// Registers the desktop, then a follow of the one element `element`, and
@@ -569,9 +490,9 @@ fn the_end_removes_every_registration_then_every_handler() {
     );
 }
 
-/// A removal that fails is tried once and its registration kept live, a
-/// group's and the focus handler's alike, until the end's removal of every
-/// handler takes them.
+/// A removal that fails is tried once and its registration kept live and
+/// listed, a group's and the focus handler's alike, until the end's removal
+/// of every handler takes them.
 #[test]
 fn a_failed_removal_is_kept_live_until_the_end() {
     let plan = Plan {
@@ -583,8 +504,10 @@ fn a_failed_removal_is_kept_live_until_the_end() {
     let mut registrar = Registrar::default();
     let group = desktop_and_follow(&mut api, &mut registrar, id(101));
     let number = RequestNumber(std::num::NonZeroU64::new(4).unwrap());
+    let live = listed(&registrar);
     registrar.unfollow(&mut api, number);
     assert_eq!((registrar.follows.len(), registrar.unremoved.len()), (0, 1));
+    assert_eq!(listed(&registrar), live);
     registrar.end(&mut api);
     assert_eq!(
         *api.source().calls.borrow(),
@@ -595,6 +518,21 @@ fn a_failed_removal_is_kept_live_until_the_end() {
             "remove all".to_owned(),
         ]
     );
+}
+
+/// A desktop whose group fails, and then its focus handler's removal, keeps
+/// that handler live and listed, since Windows still calls it.
+#[test]
+fn a_focus_handler_that_is_not_removed_is_listed() {
+    let mut api = Replayed::new(Plan {
+        refused: BTreeSet::from([ROOT]),
+        focus_unremovable: true,
+        ..Plan::default()
+    });
+    let mut registrar = Registrar::default();
+    let made = registrar.desktop(&mut api, |_| sink());
+    assert!(matches!(made, Err(CallError::Failed(_))), "{made:?}");
+    assert_eq!(listed(&registrar), ["UiaFocus desktop focus o1.3"]);
 }
 
 /// The registration part holds each live registration, its kind, its route,
@@ -609,17 +547,6 @@ fn the_registration_part_restores_to_the_same_bytes_and_registrations() {
     let part = registrar.save().expect("saved");
     let restored = Registrar::<Replayed<Plan>>::restore(&part).expect("restored");
     assert_eq!(restored.save().expect("saved again"), part);
-    let listed = |registrar: &Registrar<Replayed<Plan>>| {
-        let registrations = registrar.registrations();
-        let each = registrations.iter().map(|each| {
-            let handler = match each.handler {
-                Handler::Group { on, handler } => format!("{handler} on {on}"),
-                Handler::Focus(focus) => format!("focus {focus}"),
-            };
-            format!("{:?} {} {handler}", each.kind, route(each.route))
-        });
-        each.collect::<Vec<_>>()
-    };
     let names = listed(&registrar);
     assert_eq!(listed(&restored), names);
     assert!(

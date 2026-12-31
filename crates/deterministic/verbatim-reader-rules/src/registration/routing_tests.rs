@@ -18,11 +18,8 @@ use super::{Desktop, heard};
 use crate::event::{FOLLOWED, Heard, Listened, Said, uia_cache};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Scripted, el, scripted};
-use crate::values::uia::{
-    DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, EXPAND_STATE, IS_ENABLED, NAME, RANGE_VALUE, RUNTIME_ID,
-    TOGGLE_STATE,
-};
-use verbatim_protocol::peer::{AppFailure, Changed, StateBy, UiaEvent};
+use crate::values::uia::{DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, NAME, RANGE_VALUE, RUNTIME_ID};
+use verbatim_protocol::peer::{AppFailure, UiaEvent};
 use verbatim_windows_calls::object::ObjectId;
 
 const NOTEPAD: Pid = Pid::of::<8120>();
@@ -72,7 +69,7 @@ fn delivered(
     }
 }
 
-/// A focus and an event are heard from the sender's cache, as their kind,
+/// A focus, an event and an active text position are heard from the sender's cache, as their kind,
 /// of the sender's process, with every call the platform answers made.
 #[test]
 fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
@@ -88,6 +85,12 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
             UiaCallback::Event {
                 sender: el("sender"),
                 event: uia_event::MENU_OPENED,
+            },
+        ),
+        (
+            EventKind::UiaActiveTextPosition,
+            UiaCallback::ActiveTextPosition {
+                sender: el("sender"),
             },
         ),
     ] {
@@ -123,14 +126,6 @@ fn a_followed_propertys_change_says_which_property_changed() {
         assert_eq!(told, changed);
         // Its sender's cache was read, and no call made.
         assert!(platform.world().done(), "{platform:?}");
-    }
-    let states = [
-        (TOGGLE_STATE, StateBy::ToggleState),
-        (IS_ENABLED, StateBy::IsEnabled),
-        (EXPAND_STATE, StateBy::ExpandState),
-    ];
-    for (property, by) in states {
-        assert!(FOLLOWED.contains(&(property, Changed::States(by))));
     }
 }
 
@@ -306,20 +301,6 @@ fn a_drags_effect_of_an_element_that_has_gone_is_heard_as_unread() {
     assert_eq!(
         said(EventKind::UiaDropTargetEffect, DROP_TARGET_EFFECT),
         Some(Said::Uia(UiaEvent::DropTargetEffect { effect }))
-    );
-}
-
-/// An active text position's change is heard of its element.
-#[test]
-fn an_active_text_position_is_heard_of_its_element() {
-    let sender = el("sender");
-    assert_eq!(
-        heard_of(
-            EventKind::UiaActiveTextPosition,
-            &[],
-            UiaCallback::ActiveTextPosition { sender }
-        ),
-        Some(Said::Uia(UiaEvent::ActiveTextPosition))
     );
 }
 

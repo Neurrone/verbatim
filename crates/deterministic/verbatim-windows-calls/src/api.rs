@@ -33,6 +33,8 @@
 //! methods takes an [`Only`], which only this module makes, so that no code
 //! outside it writes an input line.
 
+#[cfg(feature = "test-support")]
+mod answers;
 mod call;
 pub mod carrier;
 #[cfg(feature = "test-support")]
@@ -74,6 +76,8 @@ pub use uia::{
     UiaObjects, Wk,
 };
 
+#[cfg(feature = "test-support")]
+pub use answers::Answers;
 pub use call::Call;
 pub use carrier::{Hands, Sends};
 pub use ends::{CoreStop, Halt, Over, Refusal, UntilDropped};

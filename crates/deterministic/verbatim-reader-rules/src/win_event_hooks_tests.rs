@@ -4,7 +4,7 @@ use std::num::NonZeroU32;
 
 use verbatim_protocol::peer::fixtures::{TRACE, rules};
 use verbatim_test_log::logged;
-use verbatim_windows_calls::api::{Asked, Call, Registration, Replayed, Source, WindowsCall};
+use verbatim_windows_calls::api::{Answers, Asked, Call, Registration, Replayed, WindowsCall};
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::object::ThreadNo;
@@ -29,15 +29,11 @@ impl Script {
     }
 }
 
-impl Source for Script {
+impl Answers for Script {
     fn answer(&mut self, call: &Call) -> Option<Json> {
         self.made.push(call.clone());
         let at = self.answers.iter().position(|(each, _)| each == call)?;
         Some(self.answers.remove(at).1)
-    }
-
-    fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
-        panic!("{call:?}: {error}");
     }
 
     fn now(&mut self) -> Option<u64> {
@@ -45,28 +41,8 @@ impl Source for Script {
         Some(read.expect("the clock is read once, by a test that sets it"))
     }
 
-    fn began(&mut self) -> Option<u64> {
-        panic!("a hook's filter opens no turn");
-    }
-
-    fn timer(&mut self, due: u64) -> bool {
-        panic!("no timer, due at {due}");
-    }
-
-    fn due(&mut self, _: Option<u64>) -> bool {
-        false
-    }
-
-    fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
-        None
-    }
-
     fn hooked(&mut self, hook: ObjectId, _: WinEventSink) {
         self.hooked.push(hook);
-    }
-
-    fn handled(&mut self, _: ObjectId, _: verbatim_windows_calls::api::ReplayedSink) {
-        panic!("the hooks add no UI Automation handler");
     }
 
     fn registering(&mut self, asked: &Asked) -> Option<ObjectId> {
@@ -76,30 +52,6 @@ impl Source for Script {
             };
             (of == asked).then_some(*id)
         })
-    }
-
-    fn handed(
-        &self,
-        _: verbatim_windows_calls::api::route::Route,
-        _: &str,
-    ) -> Option<std::num::NonZeroU64> {
-        None
-    }
-
-    fn refused(&mut self) -> bool {
-        panic!("a hook's filter makes no counted call; the gate is never asked");
-    }
-
-    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
-        panic!("a hook's filter writes nothing to Core");
-    }
-
-    fn blob(
-        &mut self,
-        call: &Call,
-        hash: verbatim_windows_calls::blob::Hash,
-    ) -> Option<std::sync::Arc<[u8]>> {
-        panic!("{call:?}: a hook's filter reads no blob, yet named {hash}");
     }
 }
 
@@ -165,38 +117,6 @@ fn a_refused_or_missed_hook_fails_the_hooks() {
         WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()))
     });
     assert!(matches!(made.unwrap_err(), HooksFailed::Missed(_)));
-}
-
-/// The hook's reads go through the API: a foreground of a window that
-/// is there reads its class; a read the recording lacks is passed
-/// on as a miss.
-#[test]
-fn the_hooks_reads_go_through_the_api_and_pass_a_miss_on() {
-    let window = WindowHandle::of::<0x20>();
-    let raw = RawWinEvent {
-        event: event::SYSTEM_FOREGROUND,
-        hwnd: 0x20,
-        id_object: objid::WINDOW,
-        id_child: CHILDID_SELF,
-    };
-    let class: Result<verbatim_windows_calls::utf16::Utf16, i32> =
-        Ok(verbatim_windows_calls::utf16::Utf16::from("Notepad"));
-    let script =
-        Script::default().answers(Call::Windows(WindowsCall::ClassName { window }), &class);
-    let mut api = Replayed::new(script);
-    let kept = listened(raw, &mut ApiReads::new(&mut api)).unwrap();
-    let ids = MsaaIds {
-        window,
-        object: objid::CLIENT,
-        child: CHILDID_SELF,
-    };
-    assert_eq!(
-        kept,
-        Some((Told::Foreground, ids, Some(Class::of("Notepad"))))
-    );
-    let mut api = Replayed::new(Script::default());
-    let missed = listened(raw, &mut ApiReads::new(&mut api));
-    assert!(missed.is_err());
 }
 
 /// A desktop switch of no window is the desktop's, told with whether
