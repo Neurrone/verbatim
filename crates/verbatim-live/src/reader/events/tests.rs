@@ -15,7 +15,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{FollowGroup, objid};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{TRACE, request, rules};
-use verbatim_protocol::peer::{EventKind, FromOutpost};
+use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost};
 use verbatim_reader_rules::registration::{Asked, Follow, FollowHeard, Following, Registrar};
 use verbatim_reader_rules::shell::Item;
 use verbatim_recording::recorder::testing::by;
@@ -219,13 +219,14 @@ fn a_registrations_lines_show_the_trace_that_asked() {
 
 /// A panic in an item of the registration thread's tells the main
 /// thread once; from then on the registrar makes only releases, a
-/// registration asked after is dropped unanswered, and its end keeps
-/// what it registered.
+/// registration asked after is dropped unanswered, and its end removes
+/// nothing of what it registered before, whose state is not trusted.
 #[test]
 fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     use std::sync::mpsc;
 
     use verbatim_reader_rules::platform::{ReadsBy, Runs, Windows as _};
+    use verbatim_reader_rules::role::ListenerAnswer;
     use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_recording::line::Kind;
     use verbatim_recording::memory::Memory;
@@ -234,7 +235,7 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     use crate::reader::platform::{end, worker};
 
     let memory = Memory::start(LogId::Reader {
-        role: ReaderRole::Outpost,
+        role: ReaderRole::Listener,
         pid: std::num::NonZeroU32::MIN,
         generation: std::num::NonZeroU32::MIN,
         peer: std::num::NonZeroU64::MIN,
@@ -242,23 +243,17 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     .expect("the test's recorder");
     let memory: &'static Memory = Box::leak(Box::new(memory));
     let recorder = memory.recorder;
-    let release_lines = || {
-        let log = memory.log().expect("the log");
-        let lines = log.lines.into_iter().map(|numbered| numbered.line);
-        lines
-            .filter(|line| matches!(line.kind, Kind::Release(_)))
-            .count()
-    };
-    let (answered, released, fault) = std::thread::spawn(move || {
+    let lines = || memory.log().expect("the log").lines;
+    let (answered, before, fault) = std::thread::spawn(move || {
         let sta = Sta::join().expect("the apartment");
-        let hearing = Hearing::<FollowHeard<Element>>::new(
+        let hearing = Hearing::<Listened<Element>>::new(
             std::sync::Arc::new(|_| {}),
             TRACE.origin(),
             recorder,
         );
         let (answer, answers) = mpsc::channel();
         let (told, panics) = mpsc::channel();
-        let registering = Registering::<FromOutpost>::start(
+        let registering = Registering::<FromListener>::start(
             &hearing,
             // Told in the item's turn, on the registration thread.
             move |item, _| match item {
@@ -277,29 +272,29 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             },
         )
         .expect("the registration thread");
-        let id = registering.id;
         let by = Carrier::<carrier::Inbox>::of(recorder);
+        // Bounded, as each wait here, only so that a thread that never tells fails
+        // the test rather than hanging it.
+        let limit = std::time::Duration::from_secs(10);
+        registering.ask(Asked::register(()), &by);
+        let registered = answers.recv_timeout(limit).expect("its answer");
+        assert!(
+            matches!(
+                registered,
+                Item::Answered(ListenerAnswer::Registered(Ok(())))
+            ),
+            "{registered:?}"
+        );
+        let id = registering.id;
         let fault = verbatim_faults::arm(
             verbatim_faults::Fault::RegistrationItemPanics,
             move |of: &u64| *of == id,
             1,
         );
         registering.ask(Asked::unregister(request(1)), &by);
-        // Bounded only so that a thread that unwound, which never tells,
-        // fails the test rather than hanging it.
-        let held = panics
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("the main thread is told");
+        let held = panics.recv_timeout(limit).expect("the main thread is told");
         assert!(held, "the thread holds its own turns");
-        registering.ask(
-            Asked::register(Following {
-                number: request(2),
-                followed: None,
-                group: FollowGroup::Base,
-                trace: TRACE,
-            }),
-            &by,
-        );
+        registering.ask(Asked::register(()), &by);
         let (lease, leased) = crate::Lease::new();
         let joined = Sta::join().expect("the apartment");
         let mut platform =
@@ -313,23 +308,34 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             .expect("an outpost\'s")
             .window_element(desktop, &[])
             .expect("the desktop's element");
-        let before = release_lines();
+        let before = lines().len();
         registering.ask(
             Asked::release(vec![UnopenedElement::of::<WinApis>(element)]),
             &by,
         );
         registering.end();
-        let released = release_lines() - before;
         end(platform).leave();
         drop(lease);
         drop(hearing);
         sta.leave();
-        (answers.try_recv().ok(), released, fault)
+        (answers.try_recv().ok(), before, fault)
     })
     .join()
     .expect("the test's thread");
     assert!(answered.is_none(), "{answered:?}");
-    assert_eq!(released, 1, "the release asked after the panic is made");
+    // An event told meanwhile is another thread's, and only the registration
+    // thread takes.
+    let lines: Vec<_> = lines().into_iter().map(|line| line.line).collect();
+    let mut taken = lines.iter().rev();
+    let take = taken.find(|line| matches!(line.kind, Kind::Take(_)));
+    let thread = take.expect("the release is taken").th;
+    let own = lines[before..].iter().filter(|line| line.th == thread);
+    let own: Vec<_> = own.map(|line| line.kind.name()).collect();
+    assert_eq!(
+        own,
+        ["take", "release", "released", "over"],
+        "the release asked after the panic is made, and nothing is removed"
+    );
     drop(fault);
 }
 

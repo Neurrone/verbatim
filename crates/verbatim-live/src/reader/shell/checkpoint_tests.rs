@@ -6,15 +6,19 @@
 //! part at its item.
 
 use std::cell::Cell;
+use std::io::Write as _;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::mpsc;
 use std::time::Duration;
 use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_log::LineKind;
+use verbatim_process::link::encode;
 use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_protocol::peer::FromListener;
-use verbatim_protocol::peer::fixtures::request;
+use verbatim_process::transport::BlockingWriter;
+use verbatim_protocol::peer::fixtures::{ask, request};
+use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
+use verbatim_protocol::peer::{FromListener, ProcessKey, ProcessRun};
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::registration::Asked;
@@ -29,7 +33,7 @@ use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, Window, car
 use verbatim_test_log::logged;
 
 use super::super::Shell;
-use super::super::tests::shell_over;
+use super::super::tests::{Core, first_read, shell_and_core, shell_over};
 
 /// A listener's log in memory whose sink's window is 64 KiB.
 fn memory() -> &'static Memory {
@@ -172,7 +176,8 @@ fn hand_offs(log: &Log) -> usize {
 
 /// While none is due the root is asked nothing; a turn that is not quiet
 /// writes nothing and keeps it due; a quiet turn writes the root part with
-/// the root's saved form and the shell's facts, naming the worker holding
+/// the root's saved form and the shell's facts, the places of the next message each
+/// way, here after one of Core's and two of the reader's, naming the worker holding
 /// its lease and the registrations, not the abandoned worker. Each named
 /// thread writes its part after it at its unstamped item, so the
 /// checkpoint is whole, and the items wrote no `send` or `take` line.
@@ -180,7 +185,13 @@ fn hand_offs(log: &Log) -> usize {
 fn a_quiet_turn_writes_a_whole_checkpoint() {
     std::thread::spawn(|| {
         let memory = memory();
-        let mut shell = shell(memory);
+        let (
+            mut shell,
+            Core {
+                writes,
+                reads: _reads,
+            },
+        ) = shell_and_core(memory.recorder);
         let (held, abandoned) = (WorkerId::mint(1), WorkerId::mint(2));
         let by = Carrier::<carrier::Start>::of(memory.recorder);
         let makes = |shell: &mut _, effects| {
@@ -191,6 +202,18 @@ fn a_quiet_turn_writes_a_whole_checkpoint() {
             &mut shell,
             vec![Effect::Start(held), Effect::Start(abandoned), abandons],
         );
+        let ping = ToListener::Ask(ask(1, ListenerAsk::Ping));
+        let mut core = BlockingWriter::new(writes).expect("a writer");
+        core.write_all(&encode(&ping).expect("framed"))
+            .expect("written");
+        assert_eq!(first_read(&mut shell).left(), 1);
+        let process = || {
+            Effect::Send(FromListener::Process(ProcessKey::Run(ProcessRun {
+                pid: verbatim_model::Pid::of::<7>(),
+                created: 1,
+            })))
+        };
+        makes(&mut shell, vec![process(), process()]);
         let quiet = Saving::new(Some(r#"{"listener":1}"#));
         shell.between(&quiet);
         assert_eq!(quiet.asked.get(), 0, "none is due");
@@ -231,7 +254,7 @@ fn a_quiet_turn_writes_a_whole_checkpoint() {
         );
         let read: RootPart<'_> = serde_json::from_str(state.text()).expect("the state reads");
         assert_eq!(read.saved().as_str(), r#"{"listener":1}"#);
-        assert_eq!((read.shell.received.get(), read.shell.sent.get()), (1, 1));
+        assert_eq!((read.shell.received.get(), read.shell.sent.get()), (2, 3));
         let mut each: Vec<_> = written
             .iter()
             .filter_map(|(_, checkpoint)| checkpoint.part.name())

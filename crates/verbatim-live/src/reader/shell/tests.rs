@@ -10,7 +10,7 @@ use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 
 use verbatim_process::link::WriterState;
 use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_process::transport::{BlockingWriter, put_frame};
+use verbatim_process::transport::{BlockingWriter, put_frame, put_frame_with_raw};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
 use verbatim_protocol::peer::{FromListener, Time};
@@ -21,7 +21,7 @@ use verbatim_reader_rules::shell::{
     Ending, Item, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Undecoded, Waits,
     Woke, exit_code, message_time, serve, timed, turn,
 };
-use verbatim_windows_calls::api::{LiveTurns, Turn, Turns};
+use verbatim_windows_calls::api::{Frames, LiveTurns, Turn, Turns};
 
 use super::{Shell, Started};
 use crate::reader::platform::Element;
@@ -43,6 +43,36 @@ pub(super) fn shell_over(
         ..Started::over(pipes, unrecorded(), origin)
     };
     Shell::new(started, Runs::Listener).expect("a shell")
+}
+
+/// Core's ends of a shell's two pipes, which close as they are dropped.
+pub(super) struct Core {
+    /// Where Core writes the reader's messages.
+    pub(super) writes: OwnedHandle,
+    /// Where Core reads the reader's own.
+    pub(super) reads: OwnedHandle,
+}
+
+/// A listener's shell recording to `recorder`, and Core's ends of its pipes.
+pub(super) fn shell_and_core(recorder: &'static Recorder) -> (Shell<FromListener>, Core) {
+    let (writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let (reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+    let shell = shell_over((commands, messages), recorder);
+    (shell, Core { writes, reads })
+}
+
+/// The first message or messages Core writes `shell`, whose first read a posted wake
+/// starts and ends with nothing. A wait past the bound fails the test rather than hang
+/// it.
+pub(super) fn first_read(shell: &mut Shell<FromListener>) -> Frames {
+    let bound = Time(verbatim_process::clock::now_us() + 10_000_000);
+    loop {
+        match shell.wait(Some(bound)) {
+            Woke::Read { frames, .. } if frames.left() == 0 => {}
+            Woke::Read { frames, .. } => break frames,
+            woke => panic!("no message within the bound: {woke:?}"),
+        }
+    }
 }
 
 /// Serves `root` over `shell` and the turns its thread has already made.
@@ -149,34 +179,49 @@ fn a_passed_due_is_stepped_before_queued_input() {
     assert_eq!(stepped, ["due", "registered"]);
 }
 
-/// A frame of Core's that does not decode ends the reader as `Malformed`,
-/// its root never stepped with it. The frame before it, read with it, is
-/// stepped.
+/// A frame of Core's that the shell cannot take apart, one with a raw section,
+/// which no message of Core's has, ends the reader as `Malformed`, its root never
+/// stepped with it, though its body alone would be a message. The frame before it,
+/// read with it, is stepped.
 #[test]
 fn an_undecodable_frame_ends_the_reader() {
     let (ending, stepped) = std::thread::spawn(|| {
-        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), unrecorded());
-        let turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
+        let (
+            mut shell,
+            Core {
+                writes,
+                reads: _reads,
+            },
+        ) = shell_and_core(unrecorded());
+        let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
             .expect("the thread's turns");
+        let ok = |body: &mut Vec<u8>| {
+            body.extend_from_slice(b"ok");
+            Ok(())
+        };
         let mut frame = Vec::new();
-        for message in [&b"ok"[..], b"not a message"] {
-            put_frame(&mut frame, |body| {
-                body.extend_from_slice(message);
-                Ok(())
-            })
-            .expect("framed");
-        }
-        let mut core = BlockingWriter::new(core_writes).expect("a writer");
+        put_frame(&mut frame, ok).expect("framed");
+        put_frame_with_raw(&mut frame, ok, |_| Ok(())).expect("framed");
+        let mut core = BlockingWriter::new(writes).expect("a writer");
         core.write_all(&frame).expect("written");
-        // Core's end closes, so a shell that read past the frame would end
-        // at the pipe's end, with another ending, rather than wait.
         drop(core);
         let mut root = Overdue {
             stepped: vec!["due"],
         };
-        let ending = served(&mut root, &mut shell, turns);
+        // A shell that went on past the frame would read no more: a wait past the
+        // bound fails the test rather than hang it.
+        let bound = Time(verbatim_process::clock::now_us() + 10_000_000);
+        let mut left = Left::default();
+        let stopped = loop {
+            let woke = shell.wait(Some(bound));
+            assert!(!matches!(woke, Woke::Own(_)), "no end within the bound");
+            if let Err(stopped) = turn(&mut root, &mut shell, &mut turns, woke, &mut left) {
+                break stopped;
+            }
+        };
+        let Stopped::Ends(ending) = stopped else {
+            panic!("{stopped:?}");
+        };
         (ending, root.stepped)
     })
     .join()
