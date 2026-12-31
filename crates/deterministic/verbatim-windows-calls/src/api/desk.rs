@@ -1,9 +1,6 @@
 //! A desktop a test scripts, in place of Windows' windows and processes: what
 //! the rules of a crate that reaches no Windows are tested over
-//! (`verbatim-core-shell-logic`'s `Composing`, by the unit tests of that crate
-//! and, in `verbatim-core-shell`, by `committed` alone, for the two tests its
-//! stand-in `Commits` names, whose focus comes from readers over applications on
-//! the desktop).
+//! (`verbatim-core-shell-logic`'s `Composing`, by the unit tests of that crate).
 //! Windows' own answers about windows are tested by the real-API matrix, and
 //! those about processes by `verbatim-core-shell`'s tests of real children.
 //!
