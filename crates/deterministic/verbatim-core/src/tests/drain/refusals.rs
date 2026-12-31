@@ -89,13 +89,15 @@ fn an_event_of_an_ignored_or_unserved_window_is_refused() {
     }
 }
 
-/// A caret shown in such a window is refused too, though one in a window read
-/// is taken unjudged while there is a last queued focus.
+/// A caret shown in such a window, or in one that is gone, is refused too,
+/// though one in a window read is taken unjudged while there is a last queued
+/// focus.
 #[test]
-fn a_caret_shown_in_an_ignored_or_unserved_window_is_refused() {
+fn a_caret_shown_in_a_window_that_is_not_read_is_refused() {
     for (read, refused) in [
         (crate::WindowRead::Ignored, "refused Ignored"),
         (crate::WindowRead::Unserved, "refused Unserved"),
+        (crate::WindowRead::Gone, "dropped WindowGone"),
     ] {
         let mut rig = Rig::listening_with(&[APP]);
         super::msaa_focus_committed(&mut rig);
@@ -110,7 +112,7 @@ fn a_caret_shown_in_an_ignored_or_unserved_window_is_refused() {
 
 /// A hung window's events are refused, as NVDA's `winEventToNVDAEvent`
 /// drops an event whose window `isHungAppWindow` names
-/// (`IAccessibleHandler/__init__.py`), and its hang is queued in their
+/// (`IAccessibleHandler/__init__.py`), and its hang is queued once in their
 /// place, which says nothing.
 #[test]
 fn a_hung_windows_events_are_refused() {
@@ -126,6 +128,8 @@ fn a_hung_windows_events_are_refused() {
     };
     read_as(&mut rig, hung).nothing();
     assert_eq!(rig.decided(), ["refused Hung", "refused Hung"]);
+    let hang = crate::probe::Happened::new(EventKind::HungWindow, None);
+    assert_eq!(rig.reducer.core().features.probe.told(), [hang]);
 }
 
 /// The mouse pointer's name change is refused, its name being its shape,
@@ -239,4 +243,19 @@ fn a_candidate_unanswered_past_the_due_leaves_the_older_refused() {
     assert_eq!(passed, ["cancel 40 Withdrawn"]);
     let decided = ["refused Unread(Unanswered(NotResponding))", "refused Due"];
     assert_eq!(rig.decided(), decided);
+}
+
+/// Of one thread's flood of events the drain takes the newest ten and the
+/// focus's own, however old, and logs each of the others.
+#[test]
+fn an_event_over_the_threads_limit_is_logged_unless_it_is_the_focuss() {
+    let mut rig = Rig::listening_with(&[APP]);
+    super::msaa_focus_committed(&mut rig);
+    for child in 0..=11 {
+        told(&mut rig, EventKind::ValueChange, client(child)).nothing();
+    }
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    // The oldest, the focus's own, has its value read.
+    assert_eq!(accepts(&mut rig, &[9]), ["ask 40 Read"]);
+    assert_eq!(rig.decided(), ["capped"]);
 }

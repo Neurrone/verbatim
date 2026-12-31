@@ -3,14 +3,17 @@
 
 use std::any::Any;
 
+use verbatim_model::property::PropertyId;
 use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::{EventKind, NoPlace, step};
 
 use super::{element, entry, gone, passed, probe_passed, ran, rig, runs, scripted, top};
 use crate::machinery::events::{Entry, EventControl, HookAnswer, Hooked, Then, run_list};
 use crate::probe::{self, EntryScript};
+use crate::tests::APP;
 use crate::tests::effects::plan;
-use crate::tests::inputs::hears_element;
+use crate::tests::inputs::{first, hears_element};
+use crate::tests::rig::Rig;
 use crate::{
     Because, Cause, Change, ChangedProperty, Cx, Decision, Defect, Ended, GaveUp, HandedOn,
     HandedTo, Hide, HookId, On, OnCancel, Outcome, PlanFault, Rewrite, Runnable, Show, Start,
@@ -398,4 +401,43 @@ fn a_hook_hands_on_a_name_a_value_and_a_description_change() {
     }
     expected.extend([passed(10, "hooks"), probe_passed(10), probe_passed(1)]);
     assert_eq!(ran(&mut rig), expected);
+}
+
+/// A hook that hands the event's state change on to the focus.
+const HANDS_TO_FOCUS: &[Entry<Show>] = &[
+    Entry::hooks_from(|_, _, _| {
+        let answer = HookAnswer::HandOn {
+            events: vec![HandedOn::new(ChangedProperty::States, HandedTo::Focus)],
+            start: Start::Control,
+            then: Then::Pass,
+        };
+        vec![(HookId::new(9), Hooked::Answered(answer))]
+    }),
+    crate::machinery::events::entry!(probe::scripted),
+];
+
+/// What a hook hands to the focus runs on the committed focus, not on the
+/// event's control, and before any focus on nothing.
+#[test]
+fn a_hook_hands_a_change_to_the_focus_and_to_nothing_without_one() {
+    for focused in [false, true] {
+        let mut rig = Rig::listening_with(&[APP]);
+        if focused {
+            first(&mut rig);
+        }
+        probe::script([(|cx, on, _| Box::pin(runs_list(cx, on, HANDS_TO_FOCUS))) as EntryScript]);
+        ran(&mut rig);
+        let mut did = rig.tell_pumped(EventKind::UiaWindowOpened, 2);
+        if focused {
+            assert_eq!(did, ["ask 40 Read"]);
+            did = super::values::reads(&mut rig, PropertyId::States, Ok(None));
+        }
+        did.nothing();
+        let handed = ran(&mut rig).into_iter().find_map(|did| match did {
+            Decision::Runs { on, .. } => Some(on),
+            _ => None,
+        });
+        let focus = focused.then(|| std::mem::discriminant(&super::raised::entry(&mut rig, 0)));
+        assert_eq!(handed, focus);
+    }
 }

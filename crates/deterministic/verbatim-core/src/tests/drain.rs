@@ -5,6 +5,7 @@
 
 pub(super) mod carets;
 mod foregrounds;
+mod menus;
 mod refusals;
 
 use std::time::Duration;

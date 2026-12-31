@@ -335,3 +335,30 @@ fn a_rule_takes_an_event_from_any_source() {
         assert_eq!(ruled(&both, "\"any\""), refused, "{kind}");
     }
 }
+
+/// Of the shows a rule takes, only a client's and a custom object's, whose id is
+/// above 0, go on (`processShowWinEvent`, `IAccessibleHandler/__init__.py` 897 to
+/// 907).
+#[test]
+fn a_show_of_a_windows_own_part_is_refused_though_a_rule_takes_it() {
+    use verbatim_model::objects::objid;
+    let taken = "by test allow-any-sourced: taken from any source";
+    let refused = "refused ShowObject";
+    for (object, fate) in [
+        (objid::WINDOW, &[taken, refused][..]),
+        (objid::CLIENT, &[taken]),
+        (5, &[taken]),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let shows =
+            "backend = \"msaa\"\n[event-rules.match]\nkind = \"show\"\nraw-window-class = \"Edit\"";
+        let module = ruled("\"any\"", &[("allow-any-source", shows)], Origin::Installed);
+        let rules = begin_module(&mut rig, module);
+        rig.decided();
+        let tell = Box::new(win(EventKind::Show, drain::ids(9, object, 0)));
+        let did = rig.tells(FromListener::Event { rules, tell });
+        assert_eq!(rig.pumped(did), [drain::reads(&[9])]);
+        drop(drain::accepts(&mut rig, &[9]).all());
+        assert_eq!(rig.decided(), fate, "{object}");
+    }
+}

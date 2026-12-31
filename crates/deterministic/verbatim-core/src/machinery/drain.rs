@@ -515,7 +515,7 @@ async fn try_run(
             continue;
         }
         let Some(seen) = Seen::of(reads, heard.tell().ids) else {
-            // Its window went between the drain's reads.
+            // Acceptance let it in by this same read, so its window is there.
             cx.with(false, |shared| {
                 refused(shared, &heard, Decision::Dropped(Dropped::WindowGone));
             });
@@ -635,7 +635,7 @@ async fn other(
         return;
     }
     let Some(seen) = seen else {
-        // Its window went between the drain's reads.
+        // A caret's show or hide is let in unjudged, so its window may be gone.
         cx.with(false, |shared| {
             shared.fate(heard.cause(), Decision::Dropped(Dropped::WindowGone));
         });
@@ -731,8 +731,7 @@ async fn menu_start(
         return;
     }
     let Some(seen) = seen else {
-        // A start's window is there at acceptance, but went between the
-        // drain's reads.
+        // Only an end is let in with its window gone, and this is a start.
         cx.with(false, |shared| {
             refused(shared, fake, Decision::Dropped(Dropped::WindowGone));
         });

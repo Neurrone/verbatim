@@ -1,8 +1,8 @@
-//! MSAA's caret events, and the menus' and drawn focuses that a drain brings.
+//! MSAA's caret events, and the drawn focuses that a drain brings.
 
 use std::time::Duration;
 
-use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
@@ -514,82 +514,6 @@ fn an_msaa_focus_is_attached_again_silently_at_its_programs_new_outpost() {
     let ends = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
     assert_eq!(rig.decided(), ends);
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
-/// The MSAA object `ids` as a candidate's read answers it, a menu with no
-/// states, the outpost's node `number`.
-fn menu_candidate(number: u64, ids: MsaaIds) -> crate::tests::inputs::NodeRead {
-    use crate::features::CandidateRead;
-    use verbatim_model::property::{PropertyId, PropertyValue};
-    let role = crate::tests::inputs::has(PropertyId::Role, PropertyValue::Role(Role::Menu));
-    let read = fixtures::node_read(
-        number,
-        ids.window.get(),
-        crate::tests::inputs::answers::<CandidateRead>([role]),
-    );
-    crate::tests::inputs::addressed(read, ids)
-}
-
-/// NVDA's `processMenuStartWinEvent` (`IAccessibleHandler/__init__.py` 940
-/// to 974): a menu start with no valid focus before it in its batch is a
-/// focus on the menu, queued with no tests but that it is a menu; a second
-/// start on the same menu is queued again, since NVDA forces it past the
-/// duplicate test (`processFocusNVDAEvent`, 762 to 783).
-#[test]
-fn a_menu_start_focuses_the_menu_each_time() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.starts();
-    told(&mut rig, EventKind::MenuStart, client(1)).nothing();
-    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    rig.read = None;
-    let did = answers(&mut rig, vec![Done::Read(menu_candidate(20, client(1)))]);
-    assert_eq!(did, [READ]);
-    assert_eq!(reads_node(&mut rig, 20, client(1)), object_committed("c20"));
-    assert_eq!(rig.decided(), [""; 0]);
-    assert_eq!(
-        rig.starts(),
-        [
-            "pump, no event, nowhere",
-            "focus, menu start, window 9 of 40"
-        ]
-    );
-    let menu = "object Some(Identity(Object { ids: EventIds { window: Some(WindowHandle(9)), object: -4, child: 1 }, held_child: Some(1) }))";
-    assert_eq!(last_focus(&rig), menu);
-    told(&mut rig, EventKind::MenuStart, client(1)).nothing();
-    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
-    rig.read = None;
-    let did = answers(&mut rig, vec![Done::Read(menu_candidate(20, client(1)))]);
-    assert_eq!(did, [READ]);
-    assert_eq!(reads_node(&mut rig, 20, client(1)), object_committed("c20"));
-    assert_eq!(rig.decided(), [""; 0]);
-}
-
-/// Only an MSAA menu item needs no menu start after it, not a UI Automation
-/// one (951 to 958), as the object with the focus read at a restart is.
-#[test]
-fn a_last_focus_is_a_menu_only_as_an_msaa_object() {
-    let mut rig = Rig::listening_with(&[APP]);
-    let mut is_menu = |identity, role| {
-        rig.change(move |core| {
-            let window = WindowHandle::of::<TOP>();
-            let item =
-                QueuedObject::unnamed(window, Some(role), CaretTarget::Judged(CaretEvents::Takes));
-            LastQueuedFocus::set(core, item.with_identity(identity));
-        })
-        .nothing();
-        rig.read(|core| core.queue.last_focus().is_menu())
-    };
-    let msaa = || verbatim_protocol::peer::Identity::object(client(1));
-    let element = || {
-        let of_listener = verbatim_protocol::peer::PeerGeneration(fixtures::request(2));
-        fixtures::held(of_listener, fixtures::told(3)).identity()
-    };
-    assert!(is_menu(msaa(), Role::MenuItem));
-    assert!(is_menu(msaa(), Role::Menu));
-    assert!(!is_menu(msaa(), Role::Button));
-    assert!(!is_menu(element(), Role::MenuItem));
 }
 
 /// A menu start whose object is not a menu is refused.

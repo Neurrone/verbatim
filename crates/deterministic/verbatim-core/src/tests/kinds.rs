@@ -148,10 +148,11 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
 }
 
 #[test]
-fn an_event_replaces_only_one_of_its_watch_and_key() {
+fn an_event_replaces_only_one_of_its_watch_element_and_kind() {
     let told =
         |watch, tell: ReaderUiaTell| Kind::of_event(watch, tell.event.kind(), tell.merge_key());
-    let changed = |property| fixtures::uia(fixtures::changed(property), 1);
+    let changed_of = |property, token| fixtures::uia(fixtures::changed(property), token);
+    let changed = |property| changed_of(property, 1);
     let watch = Teller::Follow(fixtures::request(1));
     let name = told(watch, changed(PropertyId::Name));
     assert!(name.replaces(&told(watch, changed(PropertyId::Name))));
@@ -165,6 +166,7 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
             changed(PropertyId::Name),
         ),
         told(watch, changed(PropertyId::Value)),
+        told(watch, changed_of(PropertyId::Name, 2)),
     ];
     assert!(others.iter().all(|other| !name.replaces(other)));
     let foreground = fixtures::foreground(1).merge_key();

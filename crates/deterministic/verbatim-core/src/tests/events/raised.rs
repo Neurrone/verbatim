@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// The focus or an ancestor of it, the nearest 1.
-fn entry(rig: &mut Rig, place: usize) -> On {
+pub(super) fn entry(rig: &mut Rig, place: usize) -> On {
     rig.read(move |core| {
         let mut nodes = core.focus.ancestry_behaviours().into_iter();
         let (node, _) = nodes.nth(place).expect("an entry there");
