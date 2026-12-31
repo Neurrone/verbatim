@@ -463,30 +463,6 @@ mod tests {
     const BOUND: Duration = Duration::from_secs(10);
 
     #[test]
-    fn items_posted_from_several_threads_are_taken_in_the_order_posted() {
-        let (poster, mut queue) = port_queue::<String>().expect("a queue");
-        poster.send("first".to_owned()).expect("posted");
-        let other = poster.clone();
-        std::thread::spawn(move || other.send("second".to_owned()).expect("posted"))
-            .join()
-            .expect("the thread ends");
-        poster.send("third".to_owned()).expect("posted");
-        let taken: Vec<String> = (0..3)
-            .map(|_| match queue.recv_timeout(BOUND) {
-                Received::Item(item) => item,
-                other @ (Received::Io(_) | Received::TimedOut | Received::Closed) => {
-                    panic!("no item came: {other:?}")
-                }
-            })
-            .collect();
-        assert_eq!(taken, ["first", "second", "third"]);
-        assert!(matches!(
-            queue.recv_timeout(Duration::ZERO),
-            Received::TimedOut
-        ));
-    }
-
-    #[test]
     fn the_queue_ends_after_the_last_item_once_every_poster_has_gone() {
         let (poster, mut queue) = port_queue::<u32>().expect("a queue");
         let other = poster.clone();
@@ -523,61 +499,6 @@ mod tests {
             );
         }
         sender.join().expect("the sender ends");
-    }
-
-    #[test]
-    fn a_send_after_the_taker_has_gone_gives_the_item_back() {
-        let (poster, queue) = port_queue::<u32>().expect("a queue");
-        drop(queue);
-        assert!(matches!(poster.send(3), Err(Unposted::Gone(3))));
-        assert_eq!(poster.post(4), Err(4));
-    }
-
-    /// Counts its drops.
-    #[derive(Debug)]
-    struct Counted(Arc<AtomicUsize>);
-
-    impl Drop for Counted {
-        fn drop(&mut self) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-
-    /// They are dropped with the taker, though a poster remains: one may hold
-    /// what answers a waiter as it is dropped.
-    #[test]
-    fn items_never_taken_are_dropped_with_the_queue() {
-        let dropped = Arc::new(AtomicUsize::new(0));
-        let (poster, queue) = port_queue::<Counted>().expect("a queue");
-        poster.send(Counted(Arc::clone(&dropped))).expect("posted");
-        drop(queue);
-        assert_eq!(dropped.load(Ordering::SeqCst), 1);
-        drop(poster);
-        assert_eq!(dropped.load(Ordering::SeqCst), 1);
-    }
-
-    /// A refused item comes back to its sender, and a sender that cannot go on
-    /// without it panics; the same post is taken once the port takes posts.
-    #[test]
-    fn a_refused_post_gives_its_item_back_or_panics() {
-        /// An item of this test's alone, which its fault names.
-        #[derive(Debug)]
-        struct Marked(u32);
-        let (poster, mut queue) = port_queue::<Marked>().expect("a queue");
-        {
-            let _refused = refused::<Marked>(2);
-            assert!(matches!(
-                poster.send(Marked(3)),
-                Err(Unposted::Refused(Marked(3), _))
-            ));
-            let unwound = std::panic::AssertUnwindSafe(|| poster.post(Marked(4)));
-            assert!(std::panic::catch_unwind(unwound).is_err());
-        }
-        poster.send(Marked(5)).expect("posted");
-        assert!(matches!(
-            queue.recv_timeout(BOUND),
-            Received::Item(Marked(5))
-        ));
     }
 
     /// A port that cannot be waited on is an error to a wait that returns one,

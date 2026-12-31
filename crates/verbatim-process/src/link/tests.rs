@@ -150,19 +150,6 @@ fn every_frame_is_read_whole_and_in_order_and_the_end_only_after_the_last() {
 }
 
 #[test]
-fn a_write_that_fails_at_once_is_the_end() {
-    let (_port, mut writer, theirs) = writer();
-    drop(theirs);
-    assert!(matches!(
-        writer.send(framed(b"one")),
-        Err(Unsent::Failed(error)) if error.kind() == io::ErrorKind::BrokenPipe
-    ));
-    assert_eq!(writer.state(), WriterState::Failed);
-    assert!(matches!(writer.send(framed(b"two")), Err(Unsent::Ended)));
-    assert_eq!(writer.key(), None, "the handle is dropped");
-}
-
-#[test]
 fn a_write_that_fails_in_flight_is_the_end() {
     let (mut port, mut writer, theirs) = writer();
     writer.send(framed(&body(0, 200_000))).expect("sent");

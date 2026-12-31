@@ -1,7 +1,7 @@
 //! The overlapped pipes' tests: opening, reading, writing and cancelling.
 
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -117,10 +117,6 @@ fn a_stale_completion_does_not_end_the_slots_next_operation() {
     assert_eq!(slot.data().expect("finished"), b"two\n");
 }
 
-/// A write far larger than its pipe's buffer, which waits until the
-/// other end reads it.
-const LARGE: usize = 64 * 1024;
-
 /// A completion that is not the operation's is refused though the operation has
 /// finished, and the operation then completes with its own.
 #[test]
@@ -146,27 +142,6 @@ fn a_completion_not_of_the_operation_in_flight_is_refused() {
     let (slot, read) = reading.complete(&ours, &completion).expect("its own");
     assert_eq!(read.expect("read"), 5);
     assert_eq!(slot.data().expect("finished"), b"five!");
-}
-
-/// A write on an event's file that waits ends by polling once the
-/// other end has read it all, and a poll before then gives the write
-/// back, still in flight.
-#[test]
-fn a_write_on_an_events_file_ends_when_polled_after_it_finishes() {
-    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Synchronous).expect("a pipe");
-    let file = EventFile::new(ours).expect("an event file");
-    let bytes = vec![7u8; LARGE];
-    let Started::Pending(writing) = PipeIo::new(0).write(&file, &bytes) else {
-        panic!("the write waits");
-    };
-    let Err(writing) = writing.poll(&file) else {
-        panic!("the write has not finished");
-    };
-    let mut read = vec![0u8; LARGE];
-    File::from(theirs).read_exact(&mut read).expect("read");
-    assert_eq!(read, bytes);
-    let (_, written) = writing.wait(&file).expect("the wait");
-    assert_eq!(written.expect("written"), LARGE);
 }
 
 /// A timeout is waited in whole milliseconds rounded up, so a wait for

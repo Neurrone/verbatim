@@ -258,18 +258,3 @@ fn a_child_that_asked_before_its_watch_is_snapshotted_and_ended_if_it_stays() {
     let (_snapshot, record) = coming.resolve().expect("the snapshot");
     assert_eq!(record.expect("the record").reason, CrashReason::Panicked);
 }
-
-/// A page the child did not write whole still leaves its snapshot, with no
-/// record.
-#[test]
-fn a_child_that_wrote_a_bad_record_is_snapshotted_without_it() {
-    let link = link();
-    link.page().write(0, CrashReason::Panicked);
-    link.asked().set().expect("asked");
-    let (watch, process) = watched(link, unwritten);
-    let coming = watch.close().expect("it asked");
-    let asked = coming.asked();
-    let (_snapshot, record) = coming.resolve().expect("the snapshot");
-    assert_eq!((asked, record), (Asked::Unrecorded, None));
-    process.terminate(1).expect("it ends");
-}

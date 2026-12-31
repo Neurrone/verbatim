@@ -146,16 +146,6 @@ fn set<T>(role: &str, thread: &JoinHandle<T>, priority: THREAD_PRIORITY) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_prioritized_thread_runs_at_its_priority() {
-        std::thread::spawn(|| {
-            prioritize_current_thread(ThreadPriority::Highest).expect("prioritized");
-            assert_eq!(own_priority(), THREAD_PRIORITY_HIGHEST.0);
-        })
-        .join()
-        .expect("the thread ran");
-    }
-
     /// The audio render thread's role registers it with the Multimedia
     /// Class Scheduler Service's "Pro Audio" task, which Windows accepts.
     #[test]

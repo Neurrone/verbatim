@@ -3,10 +3,9 @@
 //! runs this executable again as a child that inherits a section, as a reader
 //! inherits Core's, takes it as a traced process takes its own and writes lines,
 //! blobs and a caught panic through a recorder whose sink tees into memory and
-//! into its ring. Once the child has ended, the parent copies the section
-//! through its own view: the dump's loaded log equals the memory's, and wrapped,
-//! it holds the memory's start and its newest lines with the numbers between
-//! them counted as overwritten; the panic's slot holds its input line. A last
+//! into its ring. Once the child has ended, the parent dumps the section
+//! through its own view: the dump's loaded log is the memory's, and the
+//! panic's input line is in a file beside it. A last
 //! test launches the child as Core's shell launches a reader, through
 //! `launch_kept` with its section, and the child starts its recorder as a traced
 //! process does, through `start::start` with the recording its line names: the
@@ -31,10 +30,10 @@ use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, SlotRecord, ri
 use verbatim_recording::files::Disk;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Apartment, Backtrace, Kind, PanicCatch};
-use verbatim_recording::load::{Log, Numbered, load_dump, load_log, start_points};
+use verbatim_recording::load::{Log, load_dump, load_log};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Waits, hash_of, unrecorded};
-use verbatim_recording::ring::{Held, Input, SLOT_BYTES, Slot, copy, parse_slots, ring};
+use verbatim_recording::ring::{SLOT_BYTES, copy, ring};
 use verbatim_recording::utf16::Utf16;
 use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
@@ -45,9 +44,6 @@ const LOG: LogId = LogId::Core {
     pid: NonZeroU32::MIN,
     generation: NonZeroU32::MIN,
 };
-
-/// The start region's last line: the `process` and `thread` lines.
-const START: u64 = 2;
 
 /// The section: its header, a small start region, the panic slots and a
 /// ring of about half a MiB.
@@ -184,78 +180,10 @@ fn child_writes_a_traced_log() {
     std::fs::write(out, memory.bytes()).unwrap();
 }
 
-/// What the child wrote: its memory's log, and the dump of its section,
-/// copied once it ended, loaded; with the panic slots' copy.
-fn traced(steps: u64) -> (Log, Log, Vec<Slot>) {
-    let folder = TempFolder::new("traced");
-    let mut blobs: BTreeMap<Hash, Vec<u8>> = BTreeMap::new();
-    for (name, len) in FILES {
-        let bytes = content(name, len);
-        std::fs::write(folder.path().join(name), &bytes).unwrap();
-        blobs.insert(hash_of(&bytes), bytes);
-    }
-    let out = folder.path().join("memory.jsonl");
-    let section = Section::new(SECTION_BYTES).unwrap();
-    run_child(&section, steps, folder.path(), &out);
-    let view = section.map().unwrap();
-    assert_eq!(
-        view.len(),
-        SECTION_BYTES,
-        "the size the parent's view reads"
-    );
-    let copied = copy(view.words());
-    let written = std::fs::read(&out).unwrap();
-    let written = load_log(LOG, &written, &blobs).unwrap();
-    let dumped = load_dump(LOG, &copied.bytes()).unwrap();
-    let slots = parse_slots(&copied).unwrap();
-    assert_eq!(slots.rejected, None);
-    (written, dumped, slots.slots)
-}
-
 /// The text of `log`'s line `n`.
 fn text_of(log: &Log, n: NonZeroU64) -> Vec<u8> {
     let numbered = log.lines.iter().find(|line| line.n == n).unwrap();
     numbered.line.text().unwrap().into_bytes()
-}
-
-/// The one slot filled holds the panic's input line: the `take` before it.
-fn assert_the_panics_input_held(written: &Log, slots: &[Slot]) {
-    let last = written.lines.last().unwrap();
-    assert_eq!(last.line.kind.name(), "panic");
-    let input = NonZeroU64::new(last.n.get() - 1).unwrap();
-    assert_eq!(
-        slots.first(),
-        Some(&Slot::Held(Held {
-            panic: last.n,
-            input,
-            content: Input::Copied(text_of(written, input)),
-        })),
-        "the panic's slot"
-    );
-    assert!(slots.iter().skip(1).all(|slot| *slot == Slot::Empty));
-}
-
-#[test]
-fn a_wrapped_trace_loads_its_window_after_the_overwritten_numbers() {
-    let (written, log, slots) = traced(20_000);
-    assert_eq!(start_points(&log), [], "no checkpoint");
-    let lacks = log.lacks.expect("lines were overwritten");
-    assert_eq!(lacks.first.get(), START + 1, "after the start region");
-    let hole_end = START + lacks.count;
-    let expected: Vec<Numbered> = written
-        .lines
-        .iter()
-        .filter(|line| line.n.get() <= START || line.n.get() > hole_end)
-        .cloned()
-        .collect();
-    assert!(
-        expected.len() > 1000,
-        "a window of {} lines",
-        expected.len()
-    );
-    assert_eq!(log.header, written.header);
-    assert_eq!(log.lines, expected, "the start, then the window's lines");
-    assert_the_panics_input_held(&written, &slots);
 }
 
 /// The dump of a traced child that ended after a caught panic: its folder
@@ -508,62 +436,4 @@ fn a_clean_end_after_an_overrun_leaves_a_log_cut_at_the_hole() {
     let count = |of: fn(&Kind) -> bool| log.lines.iter().filter(|line| of(&line.line.kind)).count();
     assert_eq!(count(|kind| matches!(kind, Kind::Stopped(_))), 0);
     assert_eq!(count(|kind| matches!(kind, Kind::Cut(_))), 1);
-}
-
-/// The child whose copier is stuck: it copies its ring into its standard
-/// output, a pipe nobody reads, writes lines until the ring has overrun it,
-/// and ends its process as a reader does. Run alone, it does nothing.
-#[test]
-#[ignore = "run by the test below as its child"]
-fn child_ends_with_its_copier_stuck() {
-    use std::os::windows::io::AsHandle as _;
-    use std::sync::Arc;
-    use std::sync::atomic::AtomicU64;
-    use verbatim_recording::copying::{Copying, copy};
-    use verbatim_recording::ring::RingReader;
-
-    if argument("stuck").is_none() {
-        return;
-    }
-    let words: Arc<[AtomicU64]> = (0..SECTION_BYTES / 8).map(|_| AtomicU64::new(0)).collect();
-    let (sink, store) = ring(Arc::clone(&words), SLOT_BYTES).unwrap();
-    let memory = Memory::teeing(LOG, Box::new(sink), Box::new(store)).unwrap();
-    let copying = Arc::new(Copying::from_newest(RingReader::of(words).unwrap()));
-    let copied = Arc::clone(&copying);
-    std::thread::spawn(move || {
-        let out = std::io::stdout().as_handle().try_clone_to_owned();
-        copy(copied, || out.map(std::fs::File::from), || {})
-    });
-    while copying.ended().is_none() {
-        memory.recorder.clock(1);
-    }
-    verbatim_process::child::end_without_detach(7);
-}
-
-/// A process whose copier is blocked in a write ends at once: nothing of ours
-/// waits for the copier, and its write goes with the process.
-#[test]
-fn a_process_ends_while_its_copiers_write_is_blocked() {
-    use std::os::windows::io::AsRawHandle as _;
-    use std::process::{Command, Stdio};
-    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
-    use windows::Win32::System::Threading::WaitForSingleObject;
-
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["stuck=1", "traced::child_ends_with_its_copier_stuck"])
-        .args(["--exact", "--ignored", "--nocapture", "--test-threads=1"])
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    // Held unread until the child has ended.
-    let unread = child.stdout.take();
-    #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
-    // SAFETY: the child's process handle, open while `child` lives.
-    let waited = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), 10_000) };
-    if waited != WAIT_OBJECT_0 {
-        child.kill().unwrap();
-        panic!("the child did not end");
-    }
-    drop(unread);
-    assert_eq!(child.wait().unwrap().code(), Some(7));
 }

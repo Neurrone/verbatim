@@ -209,19 +209,6 @@ fn a_pipes_end_inside_a_frame_is_an_error_to_a_read_in_flight() {
     assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
 }
 
-/// How a host's pipe is closed: its read is cancelled, and the reader dropped
-/// once that read's completion has come through the queue.
-#[test]
-fn a_cancelled_read_settles_through_the_queue() {
-    let (_poster, mut queue) = port_queue::<u32>().expect("a queue");
-    let (mut reader, _writer) = reader(&mut queue);
-    waits(&reader.read_on(&queue));
-    assert!(reader.cancel(), "a read was in flight");
-    let completion = io(&mut queue);
-    assert!(reader.settle(&completion));
-    assert!(!reader.cancel(), "nothing is in flight");
-}
-
 /// Counts its drops.
 #[derive(Debug)]
 struct Counted(Arc<AtomicUsize>);

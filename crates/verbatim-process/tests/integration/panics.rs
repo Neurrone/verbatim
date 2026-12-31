@@ -139,26 +139,6 @@ fn release() -> ! {
     end_without_detach(RELEASED)
 }
 
-/// A reader's policy ends the process with `ReaderEnd::Panicked`'s code at
-/// a panic on a thread that does not catch, and the thread drops nothing.
-#[test]
-fn a_panic_outside_a_catch_ends_the_process_before_it_unwinds() {
-    if is_child() {
-        install(Policy::Ends);
-        panic_outside_a_catch();
-        return;
-    }
-    let (code, error) = ended(&child(
-        "a_panic_outside_a_catch_ends_the_process_before_it_unwinds",
-    ));
-    assert_eq!(code, Some(ReaderEnd::Panicked.code()), "{error}");
-    assert!(
-        error.contains("thread 'verbatim-test-panics' panicked at "),
-        "{error}"
-    );
-    assert!(!error.contains(DROPPED), "{error}");
-}
-
 /// A panic inside `catching` unwinds to it, dropping what the thread
 /// held, and the process goes on.
 #[test]

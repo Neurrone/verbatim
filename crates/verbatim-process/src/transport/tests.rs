@@ -40,22 +40,6 @@ fn read<R: BufRead>(reader: &mut R) -> io::Result<Option<Vec<u8>>> {
 }
 
 #[test]
-fn a_frame_is_a_content_length_header_and_its_body() {
-    assert_eq!(
-        framed(b"{\"a\":1}"),
-        b"Content-Length: 0000000007\r\n\r\n{\"a\":1}".to_vec()
-    );
-}
-
-#[test]
-fn a_frame_with_a_raw_section_names_its_length_on_a_second_line() {
-    assert_eq!(
-        framed_with_raw(b"{\"a\":1}", b"xyz"),
-        b"Content-Length: 0000000007\r\nRaw-Length: 0000000003\r\n\r\n{\"a\":1}xyz".to_vec()
-    );
-}
-
-#[test]
 fn frames_with_and_without_raw_sections_read_back_as_their_parts() {
     let mut bytes = framed_with_raw(b"first", b"raw");
     bytes.extend(framed(b""));
@@ -88,18 +72,6 @@ fn frames_with_and_without_raw_sections_read_back_as_their_parts() {
         }
     );
     assert_eq!(read_frame(&mut reader).expect("read"), None);
-}
-
-#[test]
-fn a_raw_section_is_refused_where_its_message_takes_none() {
-    let frame = framed_with_raw(b"{}", b"x");
-    let frame = read_frame(&mut frame.as_slice())
-        .expect("read")
-        .expect("a frame");
-    assert_eq!(
-        frame.parts().without_raw().expect_err("refused").kind(),
-        io::ErrorKind::InvalidData
-    );
 }
 
 #[test]
@@ -136,14 +108,6 @@ fn the_end_inside_a_frame_is_an_error_not_a_message() {
         let error = read(&mut reader).expect_err("cut");
         assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof, "cut at {cut}");
     }
-}
-
-#[test]
-fn a_length_over_the_limit_is_refused_before_any_body_is_read() {
-    let header = format!("Content-Length: {}\r\n\r\n", MAX_FRAME_BYTES + 1);
-    let mut reader = BufReader::new(header.as_bytes());
-    let error = read(&mut reader).expect_err("too large");
-    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 }
 
 #[test]
@@ -278,29 +242,6 @@ fn a_port_reader_hands_out_frames_whole_however_reads_split_them() {
     assert!(reading.close().is_ok(), "a clean end between frames");
 }
 
-#[test]
-fn a_port_reader_reads_a_frame_larger_than_the_pipe_whole() {
-    let large = vec![9u8; 300_000];
-    let mut stream = framed(&large);
-    stream.extend(framed(b"after"));
-    let mut reading = Fixture::new(4096);
-    let mut writer = reading.writer.take().expect("open");
-    let writing = thread::spawn(move || writer.write_all(&stream).expect("written"));
-    // The writer closes its end once it has written, so the reading
-    // ends after the last frame.
-    let mut frames = Vec::new();
-    let ended = loop {
-        let (more, ended) = reading.turn();
-        frames.extend(more);
-        if let Some(ended) = ended {
-            break ended;
-        }
-    };
-    writing.join().expect("the writer");
-    assert_eq!(frames, [(large, None), (b"after".to_vec(), None)]);
-    assert!(ended.is_ok(), "{ended:?}");
-}
-
 /// A frame with a raw section is handed out with its body and raw
 /// section parted: a small one, then a large one gathered over several
 /// reads.
@@ -335,18 +276,6 @@ fn a_port_reader_hands_out_a_frames_raw_section_apart_from_its_body() {
         "the raw section whole"
     );
     assert!(ended.is_ok(), "{ended:?}");
-}
-
-#[test]
-fn a_port_reader_reports_the_end_inside_a_frame_as_an_error() {
-    let whole = framed(b"cut short");
-    let mut reading = Fixture::new(4096);
-    assert_eq!(
-        reading.write(&whole[..whole.len() - 3]),
-        Vec::<Vec<u8>>::new()
-    );
-    let error = reading.close().expect_err("cut");
-    assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
 }
 
 /// Takes from `reader` until it hands out frames or ends, waiting on

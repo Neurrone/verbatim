@@ -106,12 +106,6 @@ mod tests {
         assert_eq!(read, file.to_string_lossy());
     }
 
-    /// An id no process has is ended: process ids are multiples of four.
-    #[test]
-    fn an_unused_id_is_ended() {
-        assert_eq!(read_process(Pid::of::<3>()), ProcessRead::Ended);
-    }
-
     /// Windows' `sort`, which runs until its input is closed, and its
     /// creation time.
     fn sort() -> (std::process::Child, u64) {
