@@ -14,7 +14,7 @@ use verbatim_protocol::peer::{
 use super::APP;
 use super::caret::{classic_edit, edit_field, focused_edit_in};
 use super::drain::carets::caret_drained;
-use super::drain::{accepts, reads, win};
+use super::drain::{SWITCHED, accepts, reads, switch, win};
 use super::inputs::{addressed, answered, focuses, has};
 use super::keys::{deferred, held_by_the_hook};
 use super::msaa::{client, provider};
@@ -406,15 +406,42 @@ fn an_elements_value_change_leaves_the_words_as_they_are() {
     }
 }
 
-/// A focus that waits as the drain ends says nothing of the selection.
+/// A focus that waits before the read says nothing of the selection, and reads
+/// nothing.
 #[test]
-fn a_waiting_focus_says_nothing() {
+fn a_focus_waiting_before_the_read_asks_nothing() {
+    let (mut rig, watch) = element();
+    let tell = super::inputs::follow_change(EventKind::NameChange, 1);
+    rig.followed(APP, watch, tell).nothing();
+    let tell = fixtures::followed(UiaEvent::TextSelectionChanged, 1);
+    rig.followed(APP, watch, tell).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
+    // The focus comes while the event before the caret's is read for.
+    focuses(&mut rig, 5, 5).nothing();
+    let name = PropertyValue::Text("c1".to_owned());
+    let name = super::inputs::change_read(&rig, PropertyId::Name, Ok(Some(name)));
+    assert_eq!(rig.answer(APP, name), ["ask Listener Read Ancestors"]);
+}
+
+/// A focus or a desktop switch that waits as the drain ends says nothing of the
+/// selection.
+#[test]
+fn a_waiting_focus_or_desktop_switch_says_nothing() {
     let mut rig = classic_edit(false);
     in_edit(&mut rig);
     focuses(&mut rig, 5, 5).nothing();
     // The focus runs next, with nothing said before it.
     let next = answers(&mut rig, typed_over());
     assert_eq!(next, ["ask Listener Read Ancestors"]);
+
+    // Nor is the whole selection asked for, as it is after a change of the text.
+    let mut rig = classic_edit(false);
+    value_run(&mut rig);
+    in_edit(&mut rig);
+    rig.heard(switch()).nothing();
+    let did = answers(&mut rig, extended(NewSelection::NotAsked));
+    assert_eq!(did, [reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), SWITCHED);
 }
 
 /// A program that did not answer says nothing, and the next event compares

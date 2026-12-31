@@ -346,14 +346,24 @@ fn a_control_is_a_text_or_not_from_its_focus_on() {
 }
 
 /// A progress bar's percentage is not said, for which NVDA beeps; a value that
-/// is no number is (`NVDAObjects/behaviors.py` 43 to 57).
+/// is no number is, and one of a bar that is invisible or off the screen
+/// (`NVDAObjects/behaviors.py` 43 to 57).
 #[test]
-fn a_focused_progress_bar_says_no_percentage() {
+fn a_focused_progress_bar_in_sight_says_no_percentage() {
     let bar = (Role::ProgressBar, "msctls_progress32");
-    let mut rig = focused(control(NODE, bar, &[State::Focused], Vec::new()));
-    for (value, said) in [("40%", vec![]), ("busy", vec!["say busy"])] {
-        assert_eq!(told(&mut rig, EventKind::ValueChange, FOCUS), [READ]);
-        assert_eq!(now(&mut rig, NODE, PropertyId::Value, text(value)), said);
+    let percentage: &[&str] = &["say 40%"];
+    for (state, said) in [
+        (None, &[][..]),
+        (Some(State::Invisible), percentage),
+        (Some(State::Offscreen), percentage),
+    ] {
+        let states: Vec<_> = [State::Focused].into_iter().chain(state).collect();
+        let mut rig = focused(control(NODE, bar, &states, Vec::new()));
+        for (value, said) in [("40%", said), ("busy", &["say busy"])] {
+            assert_eq!(told(&mut rig, EventKind::ValueChange, FOCUS), [READ]);
+            let did = now(&mut rig, NODE, PropertyId::Value, text(value));
+            assert_eq!(did, *said, "{state:?}");
+        }
     }
 }
 

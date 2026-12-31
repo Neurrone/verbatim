@@ -366,7 +366,7 @@ fn a_progress_bar_outside_the_ancestry_runs_its_entries() {
 fn a_focused_edit_fields_value_change_skips_the_default() {
     let field = control(1, Role::Document, "RichEditD2DPT", Some(true));
     let (mut rig, watch) = commits(field, "c1 Document alpha");
-    let tell = super::inputs::follow_change(EventKind::ValueChange, 7);
+    let tell = super::inputs::follow_change(EventKind::ValueChange, 1);
     rig.followed_pumped(APP, watch, tell).nothing();
     let ran = std::mem::take(&mut rig.ran);
     let overridden = Ran::Verdict(Verdict::stop(Because::Overridden(Is::EditableText)));
@@ -398,9 +398,8 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
 }
 
 /// A focus's ancestry is read with a list's shortcut alone of an ancestor's
-/// shortcuts, and no level, as an entered ancestor's speech says no other: an
-/// entered list keeps its shortcut for its speech (which `speech_tests.rs`
-/// checks), and the focus says its own shortcut, read as the focus.
+/// shortcuts, as an entered ancestor's speech says no other, and the focus says
+/// its own shortcut, read as the focus.
 #[test]
 fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
     let text = |text: &str| PropertyValue::Text(text.to_owned());
@@ -413,6 +412,7 @@ fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
         ],
     );
     let list = super::inputs::answers::<crate::features::EnteredRead>([
+        has(PropertyId::IsContent, PropertyValue::Flag(true)),
         has(PropertyId::Name, text("c4")),
         has(PropertyId::Role, PropertyValue::Role(Role::List)),
         has(PropertyId::ListShortcut, text("Alt+L")),
@@ -427,23 +427,13 @@ fn an_entered_list_says_its_shortcut_and_the_focus_its_own() {
     ];
     did.push(rig.answer(Peer::Listener, super::inputs::answered(steps)));
     did.push(finds(&mut rig, 5, 1));
-    let said = "say c5 Button Alt+ S";
     let joined = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
         "ask 40 Follow",
-        said,
+        "say c4 List Alt+ L",
+        "say c5 Button Alt+ S",
+        "cancel 40 Withdrawn",
     ];
-    assert_eq!(did, [joined.as_slice(), &["cancel 40 Withdrawn"]].concat());
-    // The list keeps its shortcut, as the focus keeps its own and its level.
-    let ancestry = super::focus::held(&mut rig).ancestry;
-    let placed: Vec<_> = ancestry.iter().map(|entry| entry.placed.as_str()).collect();
-    assert_eq!(
-        placed,
-        [
-            r#"Focus { keyboard_shortcut: Ok(Some("Alt+S")), level: Ok(None) }"#,
-            r#"Entered { list_shortcut: Ok(Some("Alt+L")) }"#,
-            "Focus { keyboard_shortcut: Ok(None), level: Ok(None) }",
-        ]
-    );
+    assert_eq!(did, joined);
 }

@@ -360,11 +360,12 @@ fn focused_dialog() -> (Rig, RequestNumber) {
 /// A read made for an event has a dialog's text as its description, as the
 /// commit's read has, since NVDA's `Dialog._get_description` is the
 /// property's one getter (`NVDAObjects/behaviors.py` 184 to 189): the text
-/// said at the focus is heard, and another is said.
+/// said at the focus is heard, and another is said. Where its program does not
+/// answer in time, the event is given up, and the text said stays.
 #[test]
 fn a_dialog_read_for_an_event_is_described_by_its_text() {
     let (mut rig, _) = focused_dialog();
-    let mut changed = |text| {
+    let asks_its_text = |rig: &mut Rig| {
         rig.does(|cx| {
             let focus = cx.focus().expect("a focus");
             cx.raise::<crate::DescriptionChange>(focus);
@@ -374,10 +375,13 @@ fn a_dialog_read_for_an_event_is_described_by_its_text() {
         let read = inputs::with_only(dialog(1), &[PropertyId::Description]);
         let read = done([Done::Read(read)]);
         assert_eq!(rig.answer(APP, read), ["ask 40 Subtree"]);
-        one_text(&mut rig, text)
     };
-    changed("Saving").nothing();
-    assert_eq!(changed("Saved"), ["say Saved"]);
+    asks_its_text(&mut rig);
+    rig.answer(APP, Outcome::NotResponding).nothing();
+    asks_its_text(&mut rig);
+    one_text(&mut rig, "Saving").nothing();
+    asks_its_text(&mut rig);
+    assert_eq!(one_text(&mut rig, "Saved"), ["say Saved"]);
 }
 
 /// A dialog whose UI Automation description changes is said with it, and with

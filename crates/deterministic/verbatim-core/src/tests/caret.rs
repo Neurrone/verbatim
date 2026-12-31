@@ -15,13 +15,14 @@ use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
 use verbatim_protocol::peer::{ListenerTell, NodeApi, PropertyReads, ReaderUiaFocusTell};
 
 use super::APP;
-use super::inputs::{says, unheld, utterance_ended};
+use super::inputs::{focuses, says, unheld, utterance_ended};
 use super::rig::{Did, Rig};
 use super::settings::{caret, line, listed, spoken};
 use crate::Input;
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::machinery::reducer::CHECK;
 use crate::objects::behaviours::ClassRead;
 use crate::sim::Key;
 
@@ -400,6 +401,18 @@ fn a_pass_that_finds_nothing_goes_on_and_one_unanswered_ends_the_wait() {
     let why = "gave up caret after waiting: GaveUp(Key(Unanswered(NotResponding)))";
     assert_eq!(rig.decided(), [why]);
     assert!(rig.idle());
+
+    // The read is given up once the user has been elsewhere for half a second, by
+    // when the wait's time is over: the line is read at the caret as it is now.
+    let mut rig = waiting();
+    let left = rig.last(APP);
+    rig.goes_to(&[30]);
+    let did = ["ask 40 Caret", "cancel 40 Withdrawn"];
+    assert_eq!(rig.pass(CHECK), did);
+    let left = format!("left {}", rig.request(left));
+    assert_eq!(rig.decided(), [left]);
+    let read = super::inputs::answered(vec![caret()]);
+    assert_eq!(rig.answer(APP, read), ["ask 40 ReadTextWithFormatting"]);
 }
 
 /// `_caretMovementScriptHelper` (182 to 185): the key goes as the job ends,
@@ -467,7 +480,7 @@ fn a_command_during_a_sleep_ends_the_wait_at_the_next_pass() {
 #[test]
 fn a_focus_during_the_wait_is_seen_at_the_next_pass_and_the_line_said() {
     let mut rig = waiting();
-    rig.tell(EventKind::UiaFocus, 1).nothing();
+    focuses(&mut rig, 2, 1).nothing();
     assert_eq!(rig.answer(APP, unmoved()), ["ask 40 Caret"]);
     assert_eq!(
         rig.answer(APP, super::inputs::answered(vec![caret()])),
@@ -493,19 +506,25 @@ fn a_desktop_switch_drained_in_a_pass_ends_the_wait_silently() {
     assert!(rig.idle());
 }
 
-/// A caret event waiting within 60 ms of the key ends the wait as a move,
-/// read after the test (`editableText.py` 104 to 111); one waiting later is
-/// left to the reads.
+/// A caret event or a change of the text waiting within 60 ms of the key ends
+/// the wait as a move, read after the test (`editableText.py` 104 to 111); one
+/// waiting later is left to the reads.
 #[test]
-fn a_caret_event_counts_only_within_60_ms() {
-    for (late, then) in [
-        (Duration::ZERO, "ask 40 Caret"),
-        (Duration::from_millis(61), PASS),
+fn a_caret_event_or_a_text_change_counts_only_within_60_ms() {
+    for kind in [
+        EventKind::UiaTextSelectionChanged,
+        EventKind::UiaTextChanged,
     ] {
-        let mut rig = waiting();
-        rig.tell(EventKind::UiaTextSelectionChanged, 1).nothing();
-        rig.pass(late).nothing();
-        assert_eq!(rig.answer(APP, unmoved()), [then], "{late:?}");
+        for (late, then) in [
+            (Duration::ZERO, "ask 40 Caret"),
+            (Duration::from_millis(61), PASS),
+        ] {
+            let mut rig = waiting();
+            rig.tell(kind, 1).nothing();
+            rig.pass(late).nothing();
+            let did = rig.answer(APP, unmoved());
+            assert_eq!(did, [then], "{kind:?} {late:?}");
+        }
     }
 }
 
