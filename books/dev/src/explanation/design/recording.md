@@ -48,7 +48,7 @@ Where the edge lies (Claude, 2026-12-31):
 | Writes no line | Why | Who writes it |
 |---|---|---|
 | The keyboard hook's thread | A key waits for it | Core's thread: the `key` line, and the hook's start and stop |
-| The audio thread, for each pass | It has a deadline | The `pass` line, through its ring; opening, starting and stopping a stream are calls of their own |
+| The audio thread, for each pass | It has a deadline | The `pass` line, through its ring, with what the stream's clock answered and the white noise written, those of a pass with no line in the next one's; opening, starting, stopping and closing a stream are calls of their own |
 | The synthesizers' hosts | They have no recorder, since synthesizers as extensions replace them (Dickson, 2026-12-31) | Core's `speech` lines |
 | A crashing process | The recorder's lock may be held | Its parent: the exit, the snapshot and the dump |
 | A process before its recorder exists | There is nowhere to write | Its `process` line; the guardian's start is in the text log alone |
