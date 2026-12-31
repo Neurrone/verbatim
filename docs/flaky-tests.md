@@ -148,7 +148,7 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 ## Windows refuses to launch a program file just built
 
-- Scenario: `text_box_keys`, locally, once in six runs on 2026-12-29, about 15 s after a build. Any scenario is exposed.
-- How: both starts of `verbatim-synth-host.exe`, 2 ms apart, failed with "The file or directory is corrupted and unreadable (0x80070570)", so Core had no synthesizer and ended.
+- Scenario: any, locally, soon after a build: `text_box_keys` on 2026-12-29, about 15 s after one, and `settings_dialog` on 2026-12-31, seconds after one, with 5 GB free on F:.
+- How: both starts of `verbatim-synth-host.exe`, 2 ms apart, failed with "The file or directory is corrupted and unreadable (0x80070570)", so Core had no synthesizer and ended. Seen so far for that program alone, though Core, the recorder and the guardian started from the same folder in the same second. The runner may name the failure only as "(exited before it could be opened)": Core's log holds the error, and `target/e2e-stage/logs` keeps it after a rerun empties `target/e2e-runs`.
 - Cause: not known. The staged file was byte for byte the built one and launched in the next runs; the F: drive is a ReFS developer volume, reported healthy; copying a program and starting it at once, 20 times, never failed.
 - Fix: none yet. A recurrence is matched by the error's number, and the failed run's folder is kept before a rerun empties it.
