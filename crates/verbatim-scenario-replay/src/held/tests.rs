@@ -100,10 +100,11 @@ fn a_held_works_thread_replays() {
     let none = (Vec::new(), Vec::new());
     assert_eq!(replays(Some(8), |done| done), none);
     assert_eq!(replays(None, |done| done), none);
-    let (misses, _) = replays(Some(3), |done| done);
+    let (misses, departures) = replays(Some(3), |done| done);
     assert!(misses.concat().contains("limit: 3"), "{misses:?}");
+    assert_eq!(departures, none.1);
     let long = |_| HeldDone::ReadClipboard(ClipboardText::Long(9));
     let (misses, departures) = replays(Some(8), long);
-    let said = [misses, departures].concat().concat();
-    assert!(said.contains("a word"), "{said}");
+    assert_eq!(misses, none.0);
+    assert!(departures.concat().contains("a word"), "{departures:?}");
 }

@@ -20,6 +20,11 @@
 //! port and the hook's post to it, speech's queue, the control plane's completions)
 //! are listed here too, since Core's shell hands them on.
 
+/// What Core reads before it has a recorder, which nothing after its start is to name.
+pub mod before {
+    pub use crate::start::file_read;
+}
+
 /// What held work asks Windows, on a short-lived thread, whose answer reaches Core's
 /// thread as a stamped hand-off line.
 pub mod held {

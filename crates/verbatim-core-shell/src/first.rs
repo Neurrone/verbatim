@@ -10,6 +10,7 @@ use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
 
 use verbatim_config::{ConfigStore, Loaded};
+use verbatim_live::core_shell::door::before;
 use verbatim_model::pids::IGNORE_PIDS_ENV;
 use verbatim_recording::start::{CoreStart, Variable};
 use verbatim_recording::utf16::Utf16;
@@ -54,7 +55,7 @@ pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart<Vec<u8>> {
     CoreStart {
         arguments: arguments.iter().map(|argument| wide(argument)).collect(),
         folder: wide(folder.as_os_str()),
-        settings: ConfigStore::first_read(folder),
+        settings: before::file_read(&folder.join(ConfigStore::SETTINGS_FILE)),
         variables: variables.collect(),
     }
 }

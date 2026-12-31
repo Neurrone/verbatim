@@ -7,8 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# `ScriptedDisk`, and the settings' fixtures, for other crates' tests.
-fixtures = ["verbatim-settings/fixtures"]
+# `ScriptedDisk`, and the settings' fixtures, for other crates' tests,
+# and the theme packages, which no product code reads or writes yet.
+fixtures = ["verbatim-settings/fixtures", "dep:zip"]
 
 [dependencies]
 serde.workspace = true
@@ -20,13 +21,14 @@ verbatim-model.workspace = true
 verbatim-recording.workspace = true
 verbatim-settings.workspace = true
 verbatim-windows-calls.workspace = true
-zip.workspace = true
+zip = { workspace = true, optional = true }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

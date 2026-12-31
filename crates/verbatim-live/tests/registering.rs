@@ -29,7 +29,7 @@ use verbatim_reader_rules::registration::{Asked, FollowHeard, Following};
 use verbatim_reader_rules::run::{Followed, FollowedElement};
 use verbatim_reader_rules::shell::Item;
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Kind, Line, Origin};
+use verbatim_recording::line::{Kind, Line, Origin, ThreadRole};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::threads;
 use verbatim_win32::threads::Sta;
@@ -165,14 +165,17 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
     .expect("the root's thread");
     // What a reader's main thread waits for as it starts that thread is told by lines
     // of its own, the first of them its name.
-    let registering = started.iter().find_map(|line| match &line.kind {
-        Kind::Thread(start) if start.name.as_deref() == Some(threads::REGISTRATIONS) => {
-            Some(line.th)
-        }
-        _ => None,
-    });
+    let (registering, role) = (started.iter())
+        .find_map(|line| match &line.kind {
+            Kind::Thread(start) if start.name.as_deref() == Some(threads::REGISTRATIONS) => {
+                Some((line.th, &start.role))
+            }
+            _ => None,
+        })
+        .expect("its first line");
+    assert_eq!(*role, ThreadRole::Named("registration".to_owned()));
     let calls: Vec<String> = (started.iter())
-        .filter(|line| Some(line.th) == registering)
+        .filter(|line| line.th == registering)
         .filter_map(|line| match &line.kind {
             Kind::Typed(typed) => Some(typed.0.kind()),
             _ => None,

@@ -2696,6 +2696,7 @@ dependencies = [
  "verbatim-speech",
  "verbatim-text",
  "verbatim-uia",
+ "verbatim-win32",
  "verbatim-windows-calls",
  "workspace-hack",
 ]

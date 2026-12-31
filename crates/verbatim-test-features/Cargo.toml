@@ -23,6 +23,7 @@ verbatim-settings = { workspace = true, features = ["fixtures"] }
 verbatim-speech = { workspace = true, features = ["test-support"] }
 verbatim-text = { workspace = true, features = ["serde"] }
 verbatim-uia = { workspace = true, features = ["test-support"] }
+verbatim-win32 = { workspace = true, features = ["test-support"] }
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

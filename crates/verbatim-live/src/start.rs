@@ -8,6 +8,7 @@
 
 use std::ffi::OsString;
 use std::num::NonZeroU32;
+use std::path::Path;
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::arguments::rewrite::{Inherited, LineRefused, ListenerLine, OutpostLine};
@@ -16,6 +17,7 @@ use verbatim_process::recording::start::{Build, Own, Starting};
 use verbatim_process::recording::trace::InheritedSection;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::Recorder;
+use verbatim_recording::start::FileRead;
 
 /// A process's command line, parsed once at its start.
 pub trait Line: Sized {
@@ -98,6 +100,13 @@ pub fn start(
         return (verbatim_process::recording::start::install_off(), None);
     };
     verbatim_process::recording::start::start(recording, line.log_id(pid), build, starting)
+}
+
+/// The file at `path`, read whole before the process has a recorder, whose `process`
+/// line holds what this gives: no line is written of this read.
+#[must_use]
+pub fn file_read(path: &Path) -> FileRead<Vec<u8>> {
+    FileRead::of(std::fs::read(path))
 }
 
 #[cfg(test)]

@@ -520,9 +520,13 @@ impl InputHook {
     pub fn stop_recorded(self, records: &mut KeyRecords) {
         match Recorded::new(RawHook, records.recorder).stop(self) {
             Ok(ring) => records.end(&ring),
-            // A thread that panicked gives back no ring; its panic is
-            // recorded as such.
-            Err(_panicked) => records.drain(),
+            Err(error) => {
+                log::warning!(
+                    Category::Keyboard,
+                    %error, "the keyboard hook's thread gave back no end of its key records"
+                );
+                records.drain();
+            }
         }
     }
 
