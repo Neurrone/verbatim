@@ -88,6 +88,8 @@ pub(super) struct DeviceState {
     opening: Opening,
     /// Whether it plays white noise, as the mixer last said.
     pub(super) noise: Noise,
+    /// How many frames of white noise it was given.
+    pub(super) noised: u32,
     /// How many times the mixer's lanes and controls have woken the audio thread.
     pub(super) wakes: u32,
 }
@@ -468,9 +470,12 @@ impl AudioDevice for ManualDevice {
     }
 
     fn noise(&mut self, on: bool) -> Option<NoisePlayed> {
-        self.state.0.lock().unwrap().noise = if on { Noise::On } else { Noise::Off };
+        let mut state = self.state.0.lock().unwrap();
+        state.noise = if on { Noise::On } else { Noise::Off };
         let again = self.noise_again.filter(|_| on)?;
-        Some(NoisePlayed { written: 0, again })
+        let written = 48;
+        state.noised += written;
+        Some(NoisePlayed { written, again })
     }
 
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {

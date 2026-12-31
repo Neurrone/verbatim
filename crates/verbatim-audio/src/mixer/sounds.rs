@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rtrb::{Consumer, PopError};
-use serde_json::json;
+use serde_json::{Value, json};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Tenths, UtteranceEnding, UtteranceId};
 use verbatim_recording::line::Recorded;
@@ -81,7 +81,8 @@ pub(super) struct NewSound {
     pub(super) given: Instant,
 }
 
-/// What of the sounds is recorded: where each began, and what of it was heard.
+/// What of the sounds is recorded: where each began and by what it ended, and what of it
+/// was heard.
 pub(super) struct Recording {
     pub(super) lines: Option<Lines>,
     pub(super) file: Option<SoundRecorder>,
@@ -107,9 +108,26 @@ struct Sounds {
 
 /// How a sound that a device played ended.
 enum Heard {
-    Whole,
+    /// All of it had been given, and played as this says.
+    Whole(KnownBy),
     /// By this one, or by the mixer's stop.
     CutBy(Option<NewSound>),
+}
+
+/// By what a sound given whole is known to have played.
+enum KnownBy {
+    /// The device's queue was read as empty.
+    Queue,
+    /// Another stream had to be opened, whose queue was not read.
+    Reopened,
+}
+
+/// What a stream to play on has queued.
+enum Queued {
+    /// The frames the device answered.
+    Read(u32),
+    /// Nothing, since it was opened just now.
+    Opened,
 }
 
 /// The lane's thread: plays the sounds `asked` for on `device` until the mixer stops.
@@ -155,26 +173,45 @@ impl Sounds {
     fn play(&mut self, sound: &NewSound) -> Option<NewSound> {
         let mut left = &sound.frames[..];
         let mut began = None;
-        let (ending, next) = match self.heard(sound, &mut left, &mut began) {
-            Ok(Heard::Whole) => (UtteranceEnding::Completed, None),
-            Ok(Heard::CutBy(next)) => (UtteranceEnding::Cancelled, next),
+        // What decided the end, and the queue's answer that did or says what was heard.
+        let mut queued = json!("unasked");
+        let (ending, next, by) = match self.heard(sound, &mut left, &mut began) {
+            Ok(Heard::Whole(KnownBy::Queue)) => {
+                queued = json!(0);
+                (UtteranceEnding::Completed, None, "empty queue")
+            }
+            Ok(Heard::Whole(KnownBy::Reopened)) => {
+                (UtteranceEnding::Completed, None, "another stream")
+            }
+            Ok(Heard::CutBy(next)) => (UtteranceEnding::Cancelled, next, "cut"),
             Err(error) => {
                 self.buffer = None;
-                (UtteranceEnding::Failed(error.to_string()), None)
+                (UtteranceEnding::Failed(error.to_string()), None, "failed")
             }
         };
         if let (Some(file), Some(began)) = (&self.recording.file, began) {
             let given = sound.frames.len().saturating_sub(left.len());
-            let heard = match self.device.queued_frames() {
-                Ok(queued) => given.saturating_sub(self.samples(queued)),
-                // A stream that failed no longer says what it had queued, so that
-                // counts as heard: at most its buffer.
-                Err(AudioError::Device(_) | AudioError::Stream(_) | AudioError::Missed(..)) => {
-                    given
+            let heard = if ending == UtteranceEnding::Completed {
+                given
+            } else {
+                match self.device.queued_frames() {
+                    Ok(frames) => {
+                        queued = json!(frames);
+                        given.saturating_sub(self.samples(frames))
+                    }
+                    // A stream that failed no longer says what it had queued, so that
+                    // counts as heard: at most its buffer.
+                    Err(AudioError::Device(_) | AudioError::Stream(_) | AudioError::Missed(..)) => {
+                        queued = json!("unread");
+                        given
+                    }
                 }
             };
             file.heard(Arc::clone(&sound.frames), heard, began);
         }
+        self.record("sound ended", |clock| {
+            json!({ "at": clock(Instant::now()), "sound": sound.sound, "by": by, "queued": queued })
+        });
         self.device.stop();
         // After the sound file has it: who is told may close that.
         (self.ended)(SoundEnded {
@@ -201,9 +238,12 @@ impl Sounds {
             if let Some(cut) = self.cut() {
                 return Ok(cut);
             }
-            if left.is_empty() && queued == 0 {
-                return Ok(Heard::Whole);
-            }
+            let queued = match queued {
+                Queued::Read(0) if left.is_empty() => return Ok(Heard::Whole(KnownBy::Queue)),
+                Queued::Opened if left.is_empty() => return Ok(Heard::Whole(KnownBy::Reopened)),
+                Queued::Read(frames) => frames,
+                Queued::Opened => 0,
+            };
             let room = self.samples(buffer.get().saturating_sub(queued));
             let (now, later) = left.split_at(room.min(left.len()));
             if !now.is_empty() {
@@ -228,27 +268,24 @@ impl Sounds {
 
     /// The buffer of the stream to play on, and what it has queued: the one held, or
     /// another where that failed or the device asks for one.
-    fn ready(&mut self) -> Result<(NonZeroU32, u32), AudioError> {
+    fn ready(&mut self) -> Result<(NonZeroU32, Queued), AudioError> {
         if let Some(buffer) = self.buffer
             && !self.device.needs_reopen(LastTry::Opened)
             && let Ok(queued) = self.device.queued_frames()
         {
-            return Ok((buffer, queued));
+            return Ok((buffer, Queued::Read(queued)));
         }
         let buffer = self.device.open()?;
         self.buffer = Some(buffer);
-        Ok((buffer, 0))
+        Ok((buffer, Queued::Opened))
     }
 
     /// Records that `sound` begins now, and logs it where that is late.
     fn began(&self, sound: &NewSound) -> Instant {
         let at = Instant::now();
-        if let Some(Lines { recorder, clock }) = self.recording.lines {
-            Carrier::<carrier::Speech>::of(recorder).observe(|| {
-                let began = json!({ "at": clock(at), "sound": sound.sound });
-                Recorded::of("sound began", &began).map(Observed::Device)
-            });
-        }
+        self.record("sound began", |clock| {
+            json!({ "at": clock(at), "sound": sound.sound })
+        });
         let took = at.saturating_duration_since(sound.given);
         if took > STALLED {
             log::warning!(
@@ -258,6 +295,15 @@ impl Sounds {
             );
         }
         at
+    }
+
+    /// Writes the `device` line `what`, whose content `item` makes with the run's clock,
+    /// where the run is recorded.
+    fn record(&self, what: &str, item: impl FnOnce(fn(Instant) -> u64) -> Value) {
+        if let Some(Lines { recorder, clock }) = self.recording.lines {
+            Carrier::<carrier::Speech>::of(recorder)
+                .observe(|| Recorded::of(what, &item(clock)).map(Observed::Device));
+        }
     }
 
     /// The samples of `frames` frames.

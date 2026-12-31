@@ -184,7 +184,7 @@ pub struct ClockReading {
 /// What a call of [`AudioDevice::noise`] did for a noise that goes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoisePlayed {
-    /// The frames of it given to the device; none where it failed.
+    /// The frames of it given to the device, those before a failure among them.
     pub written: u32,
     /// How soon more is to be given.
     pub again: Duration,

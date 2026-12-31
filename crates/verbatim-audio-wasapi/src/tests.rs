@@ -59,6 +59,28 @@ fn what_a_device_opens_it_closes_by_a_recorded_call() {
     assert_eq!(calls, expected);
 }
 
+/// Noise written to a stream that then does not start was given to the device, and is
+/// told as such. This machine may have no device to open.
+#[test]
+fn noise_whose_start_fails_is_told_as_written() {
+    let events = WasapiEvents::new().expect("an event");
+    let recorder = verbatim_recording::recorder::unrecorded();
+    let player = PlayerConfig {
+        white_noise_volume: WhiteNoiseVolume::new(10),
+        ..PlayerConfig::default()
+    };
+    let mut device = WasapiDevice::new(&events, &player, recorder);
+    if device.open().is_err() {
+        return;
+    }
+    let noise = device.noise.as_mut().expect("the settings have some");
+    // Windows refuses to start a stream that is started.
+    noise.start_unseen();
+    let told = noise.play(true, recorder).expect("a stream");
+    assert!(told.written > 0, "{told:?}");
+    assert_eq!(told.again, Duration::ZERO, "it failed: {told:?}");
+}
+
 /// The default device's change asks for one more open, until that begins, and
 /// ends the audio thread's wait. The open here is only counted, as `open`
 /// counts it: whether this machine has a device does not matter.

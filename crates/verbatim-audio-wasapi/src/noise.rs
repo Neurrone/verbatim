@@ -80,22 +80,28 @@ impl Noise {
             stream.stop(recorder);
             return None;
         }
-        match stream.fill(&self.stretch, recorder) {
-            Ok(written) => Some(NoisePlayed {
-                written,
-                again: AGAIN,
-            }),
+        let (written, filled) = stream.fill(&self.stretch, recorder);
+        let again = match filled {
+            Ok(()) => AGAIN,
             Err(error) => {
                 failed(&error);
                 if let Some(stream) = self.stream.take() {
                     let _ = calls(recorder).close(Closing::Noise(stream, Some(&error)));
                 }
-                Some(NoisePlayed {
-                    written: 0,
-                    again: Duration::ZERO,
-                })
+                Duration::ZERO
             }
-        }
+        };
+        Some(NoisePlayed { written, again })
+    }
+}
+
+#[cfg(test)]
+impl Noise {
+    /// Starts the open stream unknown to it, so that its own start fails.
+    pub(crate) fn start_unseen(&self) {
+        let stream = self.stream.as_ref().expect("it is open");
+        // SAFETY: a plain COM call on the stream this owns.
+        unsafe { stream.client.Start() }.expect("it starts");
     }
 }
 
@@ -145,17 +151,24 @@ impl NoiseStream {
     }
 
     /// Writes as much of `stretch`, over and over, as there is room for, and starts
-    /// the stream if it is stopped: the frames written.
-    fn fill(&mut self, stretch: &[i16], recorder: &'static Recorder) -> Result<u32, AudioError> {
-        let (written, next) = self
-            .write(stretch)
-            .map_err(|error| device_error("write the white noise", &error))?;
-        if let Playing::Stopped = self.playing {
-            let started = calls(recorder).noise(Asked(&self.client), true);
-            started.map_err(|refused| refused.0)?;
+    /// the stream if it is stopped: the frames written, and whether it plays, since a
+    /// start may fail once they are.
+    fn fill(
+        &mut self,
+        stretch: &[i16],
+        recorder: &'static Recorder,
+    ) -> (u32, Result<(), AudioError>) {
+        let (written, next) = match self.write(stretch) {
+            Ok(done) => done,
+            Err(error) => return (0, Err(device_error("write the white noise", &error))),
+        };
+        if let Playing::Stopped = self.playing
+            && let Err(refused) = calls(recorder).noise(Asked(&self.client), true)
+        {
+            return (written, Err(refused.0));
         }
         self.playing = Playing::From(next);
-        Ok(written)
+        (written, Ok(()))
     }
 
     /// Writes as much of `stretch` as there is room for, and gives the frames written

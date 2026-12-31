@@ -150,7 +150,8 @@ impl Watched {
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit, in order: the guardian is told Core is
     /// exiting, so that it judges only its exiting limit, and Core's log says so and whether that failed; what [`Self::wind_down`] does; the control plane writes what
-    /// was posted to it, the `sound: exit` frame among it, up to its bound;
+    /// was posted to it, the `sound: exit` frame among it, up to its bound; the last
+    /// audio passes are written ([`Self::last_passes`]);
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. It writes by `after`, what the thread's turns left once over, so
     /// nothing is stepped after it. Its lines show the farewell's trace.
@@ -200,17 +201,25 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 log::warning!(Category::Processes, "the control plane had already ended");
             }
         }
-        end_at_quit(dumped)
+        end_at_quit(dumped, self.last_passes())
+    }
+
+    /// Has the audio passes, and what the device was asked after the last of them, written
+    /// to Core's log: the exit's last wait, since the device is kept awake through the
+    /// others. A sound's end brings the passes before it there, but a Core that is replaced
+    /// plays none.
+    pub(super) fn last_passes(&self) -> PassesWritten {
+        if let Some(passes) = self.devices.passes() {
+            super::recording::write_passes(&passes, PASSES_WRITTEN);
+        }
+        PassesWritten(())
     }
 
     /// Asks the GUI to end and plays the exit sound or says the exit's words,
     /// unless Core is replaced; then waits for the GUI's end, and for the
     /// readers' exits and the end of the sound or words together, each until
     /// `deadline` ([`EXIT_LIMIT`] says how). Speech's thread ends once the sound
-    /// or words were heard. Then the last audio passes
-    /// are written to Core's log: the sound's end brings those before it
-    /// there, but a Core that is replaced plays none, and one not heard by
-    /// the deadline has not ended. The settings' saver, asked first to finish
+    /// or words were heard. The settings' saver, asked first to finish
     /// what was posted to it, is waited for last.
     pub(super) fn wind_down(
         &mut self,
@@ -235,14 +244,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.await_exits(deadline, after);
         if !self.devices.awaits_events() {
             self.devices.end_speech(deadline);
-        }
-        if let Some(passes) = self.devices.passes() {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "what is left of the exit's bound, after Core's last step"
-            )]
-            let left = deadline.saturating_duration_since(Instant::now());
-            super::recording::write_passes(&passes, left);
         }
         #[expect(
             clippy::disallowed_methods,
@@ -586,10 +587,19 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     }
 }
 
+/// How long Core's exit waits for its last audio passes, which only the delivery thread
+/// writes: past [`EXIT_LIMIT`] and [`PLANE_FINISH`], well inside the guardian's limit.
+const PASSES_WRITTEN: Duration = Duration::from_millis(500);
+
+/// That the last audio passes were asked for and waited for: only
+/// [`CoreShell::last_passes`] makes one.
+#[must_use]
+pub(super) struct PassesWritten(());
+
 /// Core's end at a quit, its last act: the log's writer drains and the
-/// process ends. It takes what only [`Dumping::finish`] gives, so Core cannot
-/// quit without having waited for its dumps.
-fn end_at_quit(_dumped: DumpsFinished) -> ! {
+/// process ends. It takes what only [`Dumping::finish`] and [`CoreShell::last_passes`]
+/// give, so Core cannot quit without having waited for its dumps and its audio passes.
+fn end_at_quit(_dumped: DumpsFinished, _passes: PassesWritten) -> ! {
     log::info!(Category::Processes, "Core has quit; the process ends");
     verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
     end_without_detach(CoreEnd::Stopped.code())

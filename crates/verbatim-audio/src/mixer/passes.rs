@@ -1,6 +1,7 @@
 //! The audio thread's records for a run's recording:
 //! each pass that wrote frames
-//! or found an underrun, and what became of each stream. The audio thread
+//! or found an underrun, what the device was asked beside its queue, and what became of
+//! each stream. The audio thread
 //! may neither wait, nor allocate, nor take a lock, and its outbound ring is
 //! not to be shared, so with recording on it pushes these into a ring of
 //! their own, which the delivery thread drains each time it wakes for its
@@ -13,13 +14,13 @@
 //! recording's log ends as `Failed`, naming the ring, and a trace counts it
 //! in a `gap` line.
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::time::{Duration, Instant};
 
 use rtrb::{Consumer, Producer, RingBuffer};
-use serde_json::json;
+use serde_json::{Value, json};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::line::{Pass, Recorded};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
@@ -36,9 +37,12 @@ const RECORDS: usize = 8192;
 /// What the audio thread records.
 #[derive(Debug)]
 pub(crate) enum AudioRecord {
-    /// A pass that wrote frames or found an underrun, and what the device was asked
-    /// since the line before.
-    Pass(PassRecord, Since),
+    /// A pass that wrote frames or found an underrun.
+    Pass(PassRecord),
+    /// What the device's clock answered, if it gave a time.
+    Clock(Option<ClockReading>),
+    /// The frames of white noise the device was given.
+    Noise(NonZeroU32),
     /// What became of a stream, at a time.
     Device(Instant, Change),
     /// The stream kept awake was stopped, its awake time over, at a time.
@@ -67,14 +71,16 @@ pub(crate) struct PassRecord {
     pub(crate) room: bool,
 }
 
-/// What the device was asked, beside its queue, since the pass's line before. The clock is
+/// What the device was asked, beside its queue, since the pass's line before, as the
+/// delivery thread gathers it for the next. The clock is
 /// asked before a pass's line is made, by that pass or by one before it that wrote no
 /// frames and so has no line; such a reading is kept until a later one takes its place,
 /// even past the stream it was of, and what it told as heard has a line of its own. The
 /// noise is written after the line is made, so a pass's own is in the next one's. What
-/// follows the last line is in none.
+/// follows the last pass when someone asks for the passes so far, or as the mixer ends,
+/// has a `device` line of its own.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Since {
+struct Since {
     /// What the device's clock answered last.
     clock: Clock,
     /// The frames of white noise it was given.
@@ -91,6 +97,20 @@ enum Clock {
     Unread,
     /// Where it was, and when.
     At(ClockReading),
+}
+
+impl Since {
+    /// Its two parts as a line has them, a time placed by `clock`; none where the
+    /// device was asked nothing.
+    fn recorded(self, clock: fn(Instant) -> u64) -> Option<(Value, u64)> {
+        let read = match self.clock {
+            Clock::Unasked if self.noise == 0 => return None,
+            Clock::Unasked => json!("unasked"),
+            Clock::Unread => json!("unread"),
+            Clock::At(ClockReading { frames, at }) => json!({"frames": frames, "at": clock(at)}),
+        };
+        Some((read, self.noise))
+    }
 }
 
 /// How many sources a pass record holds, so that the audio thread makes
@@ -136,7 +156,6 @@ pub(crate) struct Passes {
     ring: Producer<Entry>,
     next: u64,
     dropped: u64,
-    since: Since,
     ended: SyncSender<u64>,
 }
 
@@ -155,18 +174,19 @@ impl Passes {
     pub(crate) fn pass(&mut self, pass: PassRecord) {
         let n = self.next;
         self.next = self.next.saturating_add(1);
-        let since = std::mem::take(&mut self.since);
-        self.push(n, AudioRecord::Pass(pass, since));
+        self.push(n, AudioRecord::Pass(pass));
     }
 
-    /// Keeps the clock's answer for the next pass's line, this pass's own if it has one.
+    /// Pushes the clock's answer.
     pub(crate) fn clock(&mut self, reading: Option<ClockReading>) {
-        self.since.clock = reading.map_or(Clock::Unread, Clock::At);
+        self.push(self.next, AudioRecord::Clock(reading));
     }
 
-    /// Counts `frames` of white noise in the next pass's line.
+    /// Pushes that the device was given `frames` of white noise, if any.
     pub(crate) fn noise(&mut self, frames: u32) {
-        self.since.noise = self.since.noise.saturating_add(u64::from(frames));
+        if let Some(frames) = NonZeroU32::new(frames) {
+            self.push(self.next, AudioRecord::Noise(frames));
+        }
     }
 
     /// Pushes what became of a stream, at `at`.
@@ -197,11 +217,12 @@ pub(crate) struct PassWriter {
     asked: Receiver<SyncSender<()>>,
     lines: Carrier<carrier::Speech>,
     clock: fn(Instant) -> u64,
+    since: Since,
 }
 
 impl PassWriter {
-    /// Writes every record in the ring, then lets go of each who asked for
-    /// that before.
+    /// Writes every record in the ring, then, where someone asked for that before, what
+    /// the device was asked after the last pass, and lets go of each who asked.
     pub(crate) fn drain(&mut self) {
         // Taken first: the ring then holds every pass before each was asked.
         let asked: Vec<_> = self.asked.try_iter().collect();
@@ -211,7 +232,22 @@ impl PassWriter {
             }
             self.write(n, record);
         }
+        if !asked.is_empty() {
+            self.after_the_last_pass();
+        }
         drop(asked);
+    }
+
+    /// Writes what the device was asked since the last pass's line, which the next one's
+    /// then lacks.
+    fn after_the_last_pass(&mut self) {
+        let since = std::mem::take(&mut self.since);
+        if let Some((clock, noise)) = since.recorded(self.clock) {
+            self.lines.observe(|| {
+                let asked = json!({"clock": clock, "noise": noise});
+                Recorded::of("after the last pass", &asked).map(Observed::Device)
+            });
+        }
     }
 
     /// Counts `dropped` records lost, which ends what a recording gives of the log.
@@ -234,36 +270,38 @@ impl PassWriter {
                 if let Some(dropped) = NonZeroU64::new(dropped) {
                     self.lost(dropped);
                 }
-                true
             }
-            Err(TryRecvError::Disconnected) => true,
-            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {}
+            Err(TryRecvError::Empty) => return false,
         }
+        self.after_the_last_pass();
+        true
     }
 
-    fn write(&self, n: u64, record: AudioRecord) {
+    fn write(&mut self, n: u64, record: AudioRecord) {
         match record {
-            AudioRecord::Pass(pass, since) => {
+            AudioRecord::Clock(read) => {
+                self.since.clock = read.map_or(Clock::Unread, Clock::At);
+            }
+            AudioRecord::Noise(frames) => {
+                self.since.noise = self.since.noise.saturating_add(u64::from(frames.get()));
+            }
+            AudioRecord::Pass(pass) => {
                 let at = (self.clock)(pass.at);
                 let sources: Vec<_> = pass
                     .sources
                     .recorded()
                     .map(|&(lowest, paused)| json!({"lowest": lowest, "paused": paused}))
                     .collect();
-                let clock = match since.clock {
-                    Clock::Unasked => json!("unasked"),
-                    Clock::Unread => json!("unread"),
-                    Clock::At(ClockReading { frames, at }) => {
-                        json!({"frames": frames, "at": (self.clock)(at)})
-                    }
-                };
+                let since = std::mem::take(&mut self.since).recorded(self.clock);
+                let (clock, noise) = since.unwrap_or_else(|| (json!("unasked"), 0));
                 self.lines.observe(|| {
                     let inputs = verbatim_recording::line::Json::of(&json!({
                         "sources": sources,
                         "sources_unrecorded": pass.sources.unrecorded(),
                         "room": pass.room,
                         "clock": clock,
-                        "noise": since.noise,
+                        "noise": noise,
                     }))?;
                     Ok(Observed::Pass(Pass {
                         n,
@@ -302,7 +340,8 @@ pub struct PassRecorder {
 
 impl PassRecorder {
     /// Waits, for no longer than `within`, until every pass made before this
-    /// call is in the process's log: whether they are. A mixer that has ended
+    /// call, and what the device was asked after the last of them, is in the process's
+    /// log: whether they are. It waits for the delivery thread alone. A mixer that has ended
     /// wrote its last as it did.
     #[must_use]
     pub fn written(&self, within: Duration) -> bool {
@@ -334,7 +373,6 @@ pub(crate) fn ends(
             ring,
             next: 1,
             dropped: 0,
-            since: Since::default(),
             ended,
         },
         PassWriter {
@@ -343,6 +381,7 @@ pub(crate) fn ends(
             asked,
             lines: Carrier::of(recorder),
             clock,
+            since: Since::default(),
         },
         PassRecorder { asked: asks, wake },
     ))
@@ -363,8 +402,6 @@ pub(crate) fn hash_and_loudest(samples: &[f32]) -> (u64, f32) {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU32;
-
     use verbatim_log::LineKind;
     use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;

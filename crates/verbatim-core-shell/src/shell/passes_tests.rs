@@ -10,7 +10,6 @@ use verbatim_audio::{
     AudioTap, MIX, Mixer, MixerBuilder, OutputGeneration, PassRecorder, PcmFormat, Sound,
 };
 use verbatim_config::PlayerConfig;
-use verbatim_core::Leaving;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
@@ -79,17 +78,14 @@ fn amid_a_sound() -> (Mixer, PassRecorder, Memory, u64) {
     (mixer, passes.expect("it records"), memory, played)
 }
 
-/// A Core that is replaced plays no exit sound, whose end would bring the
-/// passes to its log: its exit has those of what it was playing written.
+/// The passes of what a Core that is replaced was playing are written at its end, which
+/// takes the answer: no exit sound's end brings them to its log.
 #[test]
-fn an_exit_with_no_sound_has_the_last_passes_written() {
+fn an_exit_has_the_last_passes_written() {
     let (_mixer, passes, memory, played) = amid_a_sound();
     let mut shell = detached(ShellStart::of_test());
     shell.devices.passes = Some(passes);
-    let asked =
-        verbatim_core::Exit::asked(Leaving::Replaced, verbatim_protocol::peer::fixtures::TRACE);
-    let after = crate::tests::after_turns(shell.recorder);
-    shell.wind_down(asked, crate::tests::instant() + BOUND, &after);
+    let _written = shell.last_passes();
     assert!(logged(&memory) >= played, "{played} frames had played");
 }
 

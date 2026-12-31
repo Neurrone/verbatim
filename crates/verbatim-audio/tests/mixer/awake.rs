@@ -2,6 +2,7 @@
 //! with nothing given to it. What ends or changes what plays is tried on a device
 //! in each of its states: running, awake, and stopped once the awake time is over.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -647,6 +648,51 @@ fn white_noise_is_on_until_the_awake_time_is_over() {
     let harness = asleep_on(noisy());
     assert!(!on(&harness));
     assert_eq!(harness.last_wait(), (Until::Woken, Duration::MAX));
+}
+
+/// All the white noise is in the recording, and what the device's clock answered last
+/// for each part, once the passes are asked for: with the next pass that wrote, and after
+/// the last of those in a line of its own.
+#[test]
+fn the_noise_and_the_clock_are_recorded_to_the_last() {
+    let memory = Memory::start(LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    })
+    .unwrap();
+    let device = ManualDevice {
+        noise_again: Some(LONG),
+        ..ManualDevice::default()
+    };
+    let clock = Arc::clone(&device.clock);
+    let mut harness = harness_of(device, None, Some(memory.recorder), LONG);
+    for (number, frames) in [(1, 1), (2, 12)] {
+        *clock.lock().unwrap() = Some(frames);
+        harness.say(number, 10);
+        harness.play(10);
+        harness.nothing_after(3);
+    }
+    assert!(harness.passes.as_ref().unwrap().written(crate::rig::WAIT));
+    let lines = memory.written().unwrap();
+    let asked: Vec<_> = lines
+        .iter()
+        .filter_map(|(_, line)| {
+            let line: serde_json::Value = serde_json::from_str(line).unwrap();
+            let of_pass = line.get("inputs").map(|inputs| ("pass", inputs.clone()));
+            of_pass.or_else(|| {
+                let after = line["what"] == "after the last pass";
+                after.then(|| ("after", line["item"].clone()))
+            })
+        })
+        .collect();
+    let clocks: Vec<_> = (asked.iter())
+        .filter_map(|(place, asked)| Some((*place, asked["clock"]["frames"].as_u64()?)))
+        .collect();
+    assert_eq!(clocks, [("pass", 1), ("after", 12)]);
+    let noise = asked.iter().map(|(_, asked)| asked["noise"].as_u64());
+    let noised = harness.device.state.0.lock().unwrap().noised;
+    assert!(noised > 0);
+    assert_eq!(noise.sum::<Option<u64>>(), Some(u64::from(noised)));
 }
 
 /// The mixer's end stops the device, whatever it does, and waits for no time of

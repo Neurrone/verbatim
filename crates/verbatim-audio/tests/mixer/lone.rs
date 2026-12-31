@@ -237,9 +237,9 @@ fn the_mixers_end_ends_each_sound() {
     }
 }
 
-/// The recording says when a sound began, once, and its sound file has what was heard of
-/// it by the time its end is told: not what was queued as it was cut. One that never
-/// began is in neither.
+/// The recording says when a sound began, once, and by what each ended, and its sound file has what was heard of
+/// it by the time its end is told: not what was queued as it was cut, which
+/// its end's line holds. One whose device opened again ended by that.
 #[test]
 fn a_sound_is_recorded_as_it_was_heard() {
     let folder = verbatim_test_temp::TempFolder::new("audio-mixer-lone");
@@ -257,6 +257,7 @@ fn a_sound_is_recorded_as_it_was_heard() {
     four_of_25_played(&mut harness, 1);
     harness.play_sound(3, &sound(0, 0), 1.0);
     harness.sound_ends(1, Cancelled);
+    harness.sound_ends(3, Completed);
     let (closed, told) = std::sync::mpsc::channel();
     let answer = move |why| closed.send(why).expect("the test waits");
     harness.sound.stop(Box::new(answer));
@@ -266,8 +267,15 @@ fn a_sound_is_recorded_as_it_was_heard() {
     assert_eq!(heard.filter(|sample| **sample != [0, 0]).count(), 4);
     drop(harness);
     let lines = memory.written().unwrap();
-    let began = r#"{"what":"sound began","item":{"at":7,"sound":1}}"#;
     let told = lines.iter().map(|(_, content)| content.as_str());
     let told: Vec<_> = told.filter(|line| line.contains("sound")).collect();
-    assert_eq!(told, [began]);
+    assert_eq!(
+        told,
+        [
+            r#"{"what":"sound ended","item":{"at":7,"by":"failed","queued":"unasked","sound":2}}"#,
+            r#"{"what":"sound began","item":{"at":7,"sound":1}}"#,
+            r#"{"what":"sound ended","item":{"at":7,"by":"cut","queued":10,"sound":1}}"#,
+            r#"{"what":"sound ended","item":{"at":7,"by":"empty queue","queued":0,"sound":3}}"#,
+        ]
+    );
 }
