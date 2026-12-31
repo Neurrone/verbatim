@@ -210,7 +210,7 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
 #[test]
 fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
     use verbatim_recording::ids::{LogId, ReaderRole};
-    use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Sent, Take};
+    use verbatim_recording::line::{Apartment, Checkpoint, Kind, Part, PartName, Sent, Take};
     let memory = verbatim_recording::memory::Memory::start(LogId::Reader {
         role: ReaderRole::Listener,
         pid: std::num::NonZeroU32::MIN,
@@ -254,6 +254,17 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
     drop(lease);
     let log = memory.log().expect("the log loads");
     let kinds: Vec<&Kind> = log.lines.iter().map(|line| &line.line.kind).collect();
+    let starts: Vec<_> = (kinds.iter())
+        .filter_map(|kind| {
+            if let Kind::Thread(start) = kind {
+                Some((start.name.as_deref(), start.apartment))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let started = (Some("verbatim-worker-5"), Apartment::Sta);
+    assert!(starts.contains(&started), "{starts:?}");
     let parts: Vec<&Part> = kinds
         .iter()
         .filter_map(|kind| {
