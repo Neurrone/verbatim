@@ -47,9 +47,10 @@ struct Stroke {
 /// `first + 1`, and so on. Returns the last character's number.
 pub fn type_text(text: &str, first: u64) -> io::Result<u64> {
     let layout = foreground_layout();
-    let characters = strokes_in(text, layout)?;
-    send(&characters, first, layout)?;
-    Ok(first + characters.len() as u64 - 1)
+    let characters = type_with(text, scan_in(layout), |characters| {
+        send(characters, first, layout)
+    })?;
+    Ok(first + characters as u64 - 1)
 }
 
 /// Whether [`type_text`] would type `text` now.
@@ -58,19 +59,35 @@ pub fn type_text(text: &str, first: u64) -> io::Result<u64> {
 ///
 /// Returns the error that it would, for the first character that cannot be typed.
 pub fn can_type(text: &str) -> io::Result<()> {
-    strokes_in(text, foreground_layout()).map(drop)
+    strokes_in(text, scan_in(foreground_layout())).map(drop)
 }
 
-/// The key transitions of each of `text`'s characters in `layout`, or the error for
-/// the first that it cannot type.
-fn strokes_in(text: &str, layout: HKL) -> io::Result<Vec<Vec<Stroke>>> {
-    let scan = |unit| {
+/// The lookup of a UTF-16 code unit's key in `layout`, as `VkKeyScanEx` answers it.
+fn scan_in(layout: HKL) -> impl Fn(u16) -> i16 {
+    move |unit| {
         // SAFETY: a plain lookup taking a UTF-16 code unit and a layout
         // handle; an unknown layout makes it report no key.
         unsafe { VkKeyScanExW(unit, layout) }
-    };
+    }
+}
+
+/// Gives `send` the key transitions of each of `text`'s characters, looked up by
+/// `scan`, once every one has been found; returns how many characters there were.
+fn type_with(
+    text: &str,
+    scan: impl Fn(u16) -> i16,
+    send: impl FnOnce(&[Vec<Stroke>]) -> io::Result<()>,
+) -> io::Result<usize> {
+    let characters = strokes_in(text, scan)?;
+    send(&characters)?;
+    Ok(characters.len())
+}
+
+/// The key transitions of each of `text`'s characters, looked up by `scan`, or the
+/// error for the first that cannot be typed.
+fn strokes_in(text: &str, scan: impl Fn(u16) -> i16) -> io::Result<Vec<Vec<Stroke>>> {
     text.chars()
-        .map(|character| strokes_for(&character.to_string(), scan))
+        .map(|character| strokes_for(&character.to_string(), &scan))
         .collect::<Result<_, _>>()
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))
 }
@@ -272,8 +289,17 @@ mod tests {
 
     #[test]
     fn text_with_one_untypable_character_types_nothing() {
-        let error = strokes_for("ab#c", layout).expect_err("# has no key");
-        assert_eq!(error, "'#' has no key in the active keyboard layout");
+        let mut sent = Vec::new();
+        let error = type_with("ab#c", layout, |characters| {
+            sent.extend_from_slice(characters);
+            Ok(())
+        })
+        .expect_err("# has no key");
+        assert_eq!(
+            error.to_string(),
+            "'#' has no key in the active keyboard layout"
+        );
+        assert_eq!(sent, Vec::<Vec<Stroke>>::new());
     }
 
     #[test]

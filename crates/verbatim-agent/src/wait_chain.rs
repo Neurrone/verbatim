@@ -408,7 +408,8 @@ mod tests {
     fn a_reading_past_its_bound_is_answered_with_why() {
         let (release, released) = mpsc::channel::<()>();
         let answer = answer_within("the wait chains", Duration::from_millis(50), move || {
-            released.recv()
+            // Ends by itself where nothing bounds it, so that the test fails.
+            released.recv_timeout(Duration::from_secs(10))
         });
         assert_eq!(
             answer.map(|_| ()),

@@ -394,6 +394,15 @@ pub(super) fn report_timeline(waits: &Waits, mut symbols: symbols::Symbols) {
 /// the processor left, why the old thread left, and the priority change a
 /// readying applied.
 pub(super) fn report_schedule(waits: &Waits) {
+    let mut order: Vec<&Scheduled> = waits.scheduled.iter().collect();
+    order.sort_by_key(|event| event.time());
+    for event in order {
+        println!("{}", scheduled(waits, event));
+    }
+}
+
+/// `event`'s line of [`report_schedule`].
+pub(super) fn scheduled(waits: &Waits, event: &Scheduled) -> String {
     let label = |thread: ThreadKey| {
         if thread.0 == 0 {
             return "idle".to_owned();
@@ -403,67 +412,63 @@ pub(super) fn report_schedule(waits: &Waits) {
         let name = waits.names.get(&thread).map_or("", String::as_str);
         format!("{image} {process} thread {} {name:?}", thread.0)
     };
-    let mut order: Vec<&Scheduled> = waits.scheduled.iter().collect();
-    order.sort_by_key(|event| event.time());
-    for event in order {
-        match *event {
-            Scheduled::Switch {
-                time,
-                processor,
-                new,
-                old,
-                new_priority,
-                old_priority,
-                previous_c_state,
-                wait_reason: reason,
-                old_state,
-            } => {
-                let left = if old.0 == 0 {
-                    String::new()
-                } else if old_state == 5 {
-                    format!(", waiting, {}", wait_reason(reason))
-                } else {
-                    format!(", {}", thread_state(old_state))
-                };
-                let idle = if previous_c_state == 0 {
-                    String::new()
-                } else {
-                    format!(", processor leaving idle state C{previous_c_state}")
-                };
-                println!(
-                    "{} cpu {processor:>2} switch from {} (priority {old_priority}{left}) to {} (priority {new_priority}){idle}",
-                    clock(time),
-                    label(old),
-                    label(new),
-                );
-            }
-            Scheduled::Ready {
-                time,
-                processor,
-                thread,
-                waker,
-                reason,
-                increment,
-                flag,
-            } => {
-                let boost = if increment == 0 {
-                    String::new()
-                } else {
-                    format!(" of {increment}")
-                };
-                let flags = if flag == 0 {
-                    String::new()
-                } else {
-                    format!(", flags {flag:#x}")
-                };
-                println!(
-                    "{} cpu {processor:>2} ready {} by {}, {}{boost}{flags}",
-                    clock(time),
-                    label(thread),
-                    label(waker),
-                    adjust_reason(reason),
-                );
-            }
+    match *event {
+        Scheduled::Switch {
+            time,
+            processor,
+            new,
+            old,
+            new_priority,
+            old_priority,
+            previous_c_state,
+            wait_reason: reason,
+            old_state,
+        } => {
+            let left = if old.0 == 0 {
+                String::new()
+            } else if old_state == 5 {
+                format!(", waiting, {}", wait_reason(reason))
+            } else {
+                format!(", {}", thread_state(old_state))
+            };
+            let idle = if previous_c_state == 0 {
+                String::new()
+            } else {
+                format!(", processor leaving idle state C{previous_c_state}")
+            };
+            format!(
+                "{} cpu {processor:>2} switch from {} (priority {old_priority}{left}) to {} (priority {new_priority}){idle}",
+                clock(time),
+                label(old),
+                label(new),
+            )
+        }
+        Scheduled::Ready {
+            time,
+            processor,
+            thread,
+            waker,
+            reason,
+            increment,
+            flag,
+        } => {
+            let boost = if increment == 0 {
+                String::new()
+            } else {
+                format!(" of {increment}")
+            };
+            let flags = if flag == 0 {
+                String::new()
+            } else {
+                format!(", flags {flag:#x}")
+            };
+            format!(
+                "{} cpu {processor:>2} ready {} by {}, {}{boost}{flags}",
+                clock(time),
+                label(thread),
+                label(waker),
+                adjust_reason(reason),
+            )
         }
     }
 }

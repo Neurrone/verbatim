@@ -274,11 +274,44 @@ fn wait_with<T>(
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::UI::WindowsAndMessaging::WINDOW_EX_STYLE;
+
     use super::*;
+    use crate::test_window::TestWindow;
 
     #[test]
     fn a_condition_that_holds_at_once_needs_no_event() {
-        assert!(until(|| true, Duration::from_millis(1)));
+        let mut checks = 0;
+        assert!(until(
+            || {
+                checks += 1;
+                true
+            },
+            Duration::from_millis(1)
+        ));
+        assert_eq!(checks, 1);
+    }
+
+    /// A window made once the hooks are in, never shown, brings another check
+    /// before the time runs out.
+    #[test]
+    fn a_window_event_brings_another_check() {
+        let limit = Duration::from_secs(10);
+        let started = Instant::now();
+        let mut checks = 0;
+        let mut made = None;
+        let held = until(
+            || {
+                checks += 1;
+                if checks == 2 {
+                    made = Some(TestWindow::new(WINDOW_EX_STYLE::default()));
+                }
+                checks > 2
+            },
+            limit,
+        );
+        assert!(held);
+        assert!(started.elapsed() < limit, "no event woke it");
     }
 
     #[test]

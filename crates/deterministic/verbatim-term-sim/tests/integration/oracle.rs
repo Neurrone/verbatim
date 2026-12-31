@@ -14,7 +14,7 @@ mod rig;
 mod volatile;
 
 use verbatim_term_sim::conformance::Stream;
-use verbatim_term_sim::oracle::{Heard, Op, Reason, Size, Violation, stream};
+use verbatim_term_sim::oracle::{Heard, Op, Reason, Size, Spoken, Violation, stream};
 
 use readers::{ClaimsEveryChange, CountsEveryRow, SameCoordinate, Scripted, Silent};
 use rig::{
@@ -101,6 +101,44 @@ fn a_summary_naming_a_wrapped_lines_second_row_or_a_row_past_the_read_is_caught(
             not_a_line(2, 1),
             not_a_line(2, 3),
         ]
+    );
+}
+
+#[test]
+fn lines_reported_out_of_order_misquoted_or_padded_are_caught() {
+    let judged = |said: Vec<Spoken>| {
+        violations(
+            &stream(&[(Op::Write("a\r\nb"), true)]),
+            &mut Scripted::new(vec![Heard::default(), says(said)]),
+        )
+    };
+    assert_eq!(judged(vec![line(0, "a"), line(1, "b")]), []);
+    assert_eq!(
+        judged(vec![line(1, "b"), line(0, "a")]),
+        [Violation::OutOfOrder {
+            read: 1,
+            row: 0,
+            text: "a".to_owned()
+        }]
+    );
+    let misquoted = Violation::Misquoted {
+        read: 1,
+        row: 0,
+        said: "c".to_owned(),
+        shown: "a".to_owned(),
+    };
+    assert_eq!(
+        judged(vec![line(0, "c"), line(1, "b")]),
+        [misquoted, missed(1, 0, "a")]
+    );
+    let padded = Violation::Padded {
+        read: 1,
+        row: 0,
+        said: "a ".to_owned(),
+    };
+    assert_eq!(
+        judged(vec![line(0, "a "), line(1, "b")]),
+        [padded, missed(1, 0, "a")]
     );
 }
 

@@ -463,8 +463,10 @@ mod tests {
         let mut alone = std::fs::OpenOptions::new();
         alone.write(true).create_new(true).share_mode(0);
         let _held = alone.open(&path).expect("opens");
+        let started = Instant::now();
         wait_for_other(path.to_str().expect("utf8 path"), None, LONG)
             .expect_err("it cannot be read");
+        assert!(started.elapsed() < LONG, "waited for its release");
     }
 
     /// A file in a folder of the test's own, with an open handle to write

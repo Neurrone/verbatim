@@ -481,8 +481,10 @@ fn require_same_session(handle: HANDLE, pipe_name: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::TcpListener;
+    use std::net::{SocketAddr, TcpListener};
     use std::thread;
+
+    use verbatim_protocol::peer::Time;
 
     use super::*;
     use crate::protocol::read_message;
@@ -543,30 +545,46 @@ mod tests {
         server.join().expect("server thread does not panic");
     }
 
+    /// A limit no test reaches unless what it tests is broken.
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    /// A control plane of the test's own at the address returned: it writes
+    /// `frames` of each request of one connection, in order, until that ends.
+    fn plane(
+        frames: impl Fn(RequestEnvelope) -> Vec<Frame> + Send + 'static,
+    ) -> (SocketAddr, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds an ephemeral port");
+        let addr = listener.local_addr().expect("has a local address");
+        let serving = thread::spawn(move || {
+            let (mut writer, _) = listener.accept().expect("accepts one connection");
+            let mut reader = BufReader::new(writer.try_clone().expect("clones the stream"));
+            while let Some(request) = read_message(&mut reader).expect("reads") {
+                for frame in frames(request) {
+                    write_message(&mut writer, &frame).expect("writes a frame");
+                }
+            }
+        });
+        (addr, serving)
+    }
+
+    /// The reply to a `Hello`, answered for `protocol_version`, or to an
+    /// `OpenMenu`, `Ok`.
+    fn reply(asked: &RequestEnvelope, protocol_version: u32) -> Frame {
+        Frame::Reply {
+            to: asked.id,
+            payload: match asked.request {
+                Request::Hello { .. } => ReplyPayload::Hello { protocol_version },
+                Request::OpenMenu => ReplyPayload::Ok,
+                ref other => panic!("the test sends no {other:?}"),
+            },
+        }
+    }
+
     /// A `Hello` answered for another version is refused by the client,
     /// which speaks only its own.
     #[test]
     fn a_hello_answered_for_another_version_is_refused() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("binds an ephemeral port");
-        let addr = listener.local_addr().expect("has a local address");
-        let server = thread::spawn(move || {
-            let (stream, _) = listener.accept().expect("accepts one connection");
-            let mut reader = BufReader::new(stream.try_clone().expect("clones the stream"));
-            let mut writer = stream;
-            let hello: RequestEnvelope = read_message(&mut reader)
-                .expect("reads")
-                .expect("not end of stream");
-            write_message(
-                &mut writer,
-                &Frame::Reply {
-                    to: hello.id,
-                    payload: ReplyPayload::Hello {
-                        protocol_version: PROTOCOL_VERSION - 1,
-                    },
-                },
-            )
-            .expect("writes Hello reply");
-        });
+        let (addr, serving) = plane(|asked| vec![reply(&asked, PROTOCOL_VERSION - 1)]);
         let Err(refused) = Client::connect_tcp(addr) else {
             panic!("a client of another version connected");
         };
@@ -577,70 +595,69 @@ mod tests {
                 PROTOCOL_VERSION - 1
             )
         );
-        server.join().expect("server thread does not panic");
+        serving.join().expect("the plane does not panic");
+    }
+
+    /// A request's answer is the reply to it, not a pushed frame or another
+    /// request's reply that comes first.
+    #[test]
+    fn a_request_passes_over_frames_that_come_before_its_answer() {
+        let (addr, serving) = plane(|asked| {
+            let pushed = Frame::SpeechPaused {
+                paused: true,
+                at: Time(5),
+            };
+            let another = Frame::Error {
+                to: asked.id + 1,
+                message: "another's".to_owned(),
+            };
+            vec![pushed, another, reply(&asked, PROTOCOL_VERSION)]
+        });
+        let mut client = Client::connect_tcp(addr).expect("connects and completes Hello");
+        let answer = client.request(Request::OpenMenu).expect("is answered");
+        assert_eq!(
+            answer,
+            Frame::Reply {
+                to: 2,
+                payload: ReplyPayload::Ok,
+            }
+        );
+        drop(client);
+        serving.join().expect("the plane does not panic");
     }
 
     /// A split client's halves work from two threads: the receiver reads,
     /// on a thread of its own, the reply to a request the sender sends,
-    /// and a read left pending, which the server never answers, ends with
-    /// an error once the sender shuts the connection down. The fake server
-    /// answers `Hello` and the one request after it, then waits for the
-    /// connection to end.
+    /// and a read left pending, which the plane never answers, ends with
+    /// an error once the sender shuts the connection down.
     #[test]
     fn a_split_client_sends_while_its_receiver_reads_and_shuts_down() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("binds an ephemeral port");
-        let addr = listener.local_addr().expect("has a local address");
-        let server = thread::spawn(move || {
-            let (stream, _) = listener.accept().expect("accepts one connection");
-            let mut reader = BufReader::new(stream.try_clone().expect("clones the stream"));
-            let mut writer = stream;
-            for _ in 0..2 {
-                let envelope: RequestEnvelope = read_message(&mut reader)
-                    .expect("reads")
-                    .expect("not end of stream");
-                let payload = match envelope.request {
-                    Request::Hello { .. } => ReplyPayload::Hello {
-                        protocol_version: PROTOCOL_VERSION,
-                    },
-                    Request::OpenMenu => ReplyPayload::Ok,
-                    other => panic!("the test sends no {other:?}"),
-                };
-                write_message(
-                    &mut writer,
-                    &Frame::Reply {
-                        to: envelope.id,
-                        payload,
-                    },
-                )
-                .expect("writes a reply");
-            }
-            let after: Option<RequestEnvelope> = read_message(&mut reader).expect("reads");
-            assert!(after.is_none(), "nothing follows the request");
-        });
-
+        let (addr, serving) = plane(|asked| vec![reply(&asked, PROTOCOL_VERSION)]);
         let client = Client::connect_tcp(addr).expect("connects and completes Hello");
         let (mut sender, mut receiver) = client.split().expect("a TCP client splits");
-        let (replies, reply) = std::sync::mpsc::channel();
+        let (reads, read) = std::sync::mpsc::channel();
         let reading = thread::spawn(move || {
-            replies
-                .send(receiver.next_frame().expect("reads the reply"))
-                .expect("the test takes the reply");
-            receiver.next_frame()
+            for _ in 0..2 {
+                reads
+                    .send(receiver.next_frame())
+                    .expect("the test takes the read");
+            }
         });
         let id = sender
             .send(Request::OpenMenu)
             .expect("sends while the read is pending");
-        let reply = reply.recv().expect("the reading thread reads the reply");
-        sender.shutdown().expect("shuts the connection down");
-        let after = reading.join().expect("the reading thread does not panic");
+        let answer = read.recv_timeout(LIMIT).expect("the reply is read");
         assert_eq!(
-            reply,
+            answer.expect("a frame"),
             Frame::Reply {
                 to: id,
                 payload: ReplyPayload::Ok,
             }
         );
-        assert!(after.is_err(), "the pending read ends: {after:?}");
-        server.join().expect("server thread does not panic");
+        sender.shutdown().expect("shuts the connection down");
+        let after = read.recv_timeout(LIMIT).expect("the pending read ends");
+        assert!(after.is_err(), "{after:?}");
+        reading.join().expect("the reading thread does not panic");
+        serving.join().expect("the plane does not panic");
     }
 }

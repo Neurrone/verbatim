@@ -12,7 +12,7 @@ use windows::core::{PCSTR, PCWSTR, s};
 
 use crate::args::SymbolSources;
 use crate::collect::{CSWITCH, LONG_BLOCKED_MS, Lost, READY_THREAD, THREAD_END, THREAD_START};
-use crate::report::{adjust_reason, thread_state, wait_reason, woken_by};
+use crate::report::{scheduled, woken_by};
 
 /// `line`'s arguments, read.
 fn asked(line: &str) -> Result<Asked, String> {
@@ -237,6 +237,7 @@ fn a_schedule_keeps_the_switches_and_readyings_in_its_window() {
     ready.extend([1, 2, 0, 0]);
     let mut switch_out = [0_u32.to_le_bytes(), 9_u32.to_le_bytes()].concat();
     switch_out.extend([0, 15, 0, 0, 15, 1, 5, 0]);
+    waits.thread_event(READY_THREAD, &ready, at("10:00:00.0009"), 3);
     waits.thread_event(CSWITCH, &switch_in, at("10:00:00.0010"), 3);
     waits.thread_event(READY_THREAD, &ready, at("10:00:00.0012"), 3);
     waits.thread_event(CSWITCH, &switch_out, at("10:00:00.0014"), 3);
@@ -245,45 +246,14 @@ fn a_schedule_keeps_the_switches_and_readyings_in_its_window() {
     let kept: Vec<String> = waits
         .scheduled
         .iter()
-        .map(|event| match *event {
-            Scheduled::Switch {
-                processor,
-                new,
-                old,
-                new_priority,
-                old_priority,
-                previous_c_state,
-                wait_reason: reason,
-                old_state,
-                ..
-            } => format!(
-                "{processor} {} {} {new_priority} {old_priority} C{previous_c_state} {} {}",
-                old.0,
-                new.0,
-                wait_reason(reason),
-                thread_state(old_state)
-            ),
-            Scheduled::Ready {
-                processor,
-                thread,
-                waker,
-                reason,
-                increment,
-                ..
-            } => format!(
-                "{processor} ready {} by {} {} {increment}",
-                thread.0,
-                waker.0,
-                adjust_reason(reason)
-            ),
-        })
+        .map(|event| scheduled(&waits, event))
         .collect();
     assert_eq!(
         kept,
         [
-            "3 0 9 15 0 C1 Executive Initialized",
-            "3 ready 8 by 9 unwait boost 2",
-            "3 9 0 0 15 C0 WrQueue Waiting",
+            r#"10:00:00.001000 cpu  3 switch from idle (priority 0) to ? 0 thread 9 "" (priority 15), processor leaving idle state C1"#,
+            r#"10:00:00.001200 cpu  3 ready ? 0 thread 8 "" by ? 0 thread 9 "", unwait boost of 2"#,
+            r#"10:00:00.001400 cpu  3 switch from ? 0 thread 9 "" (priority 15, waiting, WrQueue) to idle (priority 0)"#,
         ]
     );
 }

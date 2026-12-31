@@ -72,6 +72,8 @@ mod scenario_windows;
 pub mod server;
 pub mod session;
 mod terminals;
+#[cfg(test)]
+mod test_window;
 mod tunnel;
 mod typing;
 mod wait;

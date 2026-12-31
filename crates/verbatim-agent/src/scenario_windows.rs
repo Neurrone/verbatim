@@ -149,10 +149,17 @@ impl Watch {
         }
     }
 
-    /// Whether `window` is in the baseline of the scenario `connection` is
-    /// running, so it was there before the scenario started.
-    fn in_baseline(&self, connection: u64, window: &WindowIdentity) -> io::Result<bool> {
-        Ok(self.baseline(connection)?.contains(window))
+    /// Refuses `connection` the close of `window` when it is in the baseline of
+    /// the scenario that `connection` is running, so was there before it started.
+    fn may_close(&self, connection: u64, window: &WindowIdentity) -> io::Result<()> {
+        if !self.baseline(connection)?.contains(window) {
+            return Ok(());
+        }
+        let WindowIdentity { window, pid, class } = window;
+        Err(io::Error::other(format!(
+            "window {window:#x} (process {pid}, class {class}) was open before the scenario \
+             started (RecordWindows), so it is not the scenario's and was not closed"
+        )))
     }
 
     /// Ends the watch of the scenario `connection` is running, every window
@@ -334,11 +341,7 @@ pub(crate) fn close_window(
         pid,
         class: class.to_owned(),
     };
-    if lock().in_baseline(connection, &identity)? {
-        return Err(io::Error::other(format!(
-            "window {window:#x} (process {pid}, class {class}) was open before the scenario              started (RecordWindows), so it is not the scenario's and was not closed"
-        )));
-    }
+    lock().may_close(connection, &identity)?;
     Ok(desktop::close_window(window, pid, class, timeout))
 }
 
@@ -458,7 +461,10 @@ pub(crate) fn close_abandoned(
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::UI::WindowsAndMessaging::{WINDOW_EX_STYLE, WS_EX_NOACTIVATE};
+
     use super::*;
+    use crate::test_window::TestWindow;
 
     /// A window of the test's own making, identified by `window` alone.
     fn window(window: u64) -> WindowIdentity {
@@ -474,45 +480,17 @@ mod tests {
     /// any other program. The windows are never shown.
     #[test]
     fn a_popup_of_the_shell_is_not_a_window_the_scenario_opened() {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_POPUP,
-        };
-        use windows::core::w;
-
-        let make = |style: WINDOW_EX_STYLE| {
-            // SAFETY: a class of Windows' own and static strings.
-            unsafe {
-                CreateWindowExW(
-                    style,
-                    w!("STATIC"),
-                    w!("made by a test"),
-                    WS_POPUP,
-                    0,
-                    0,
-                    10,
-                    10,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-            }
-            .expect("creates a window")
-        };
-        let popup = make(WS_EX_NOACTIVATE);
-        let folder = make(WINDOW_EX_STYLE::default());
+        let popup = TestWindow::new(WS_EX_NOACTIVATE);
+        let folder = TestWindow::new(WINDOW_EX_STYLE::default());
+        let both = [popup.0, folder.0];
         let new = |shell: Option<u32>| {
-            let shown = openable(vec![popup, folder], shell);
+            let shown = openable(both.to_vec(), shell);
             new_windows(&HashSet::new(), &shown)
         };
-        let both = [popup, folder].map(WindowIdentity::of);
+        let both = both.map(WindowIdentity::of);
         let of_shell = new(Some(std::process::id()));
         let of_another = new(Some(0));
         let without_a_shell = new(None);
-        for window in [popup, folder] {
-            // SAFETY: a live window of this thread.
-            unsafe { DestroyWindow(window) }.expect("destroys it");
-        }
         assert_eq!(of_shell, both[1..]);
         assert_eq!(of_another, both);
         assert_eq!(without_a_shell, both);
@@ -544,17 +522,14 @@ mod tests {
     #[test]
     fn a_window_in_the_baseline_is_refused_a_close_by_handle() {
         let mut watch = Watch::default();
-        assert!(
-            watch.in_baseline(1, &window(1)).is_err(),
-            "nothing recorded"
-        );
+        assert!(watch.may_close(1, &window(2)).is_err(), "nothing recorded");
         watch
             .record(1, std::iter::once(window(1)).collect())
             .expect("records");
-        assert!(watch.in_baseline(1, &window(1)).expect("connection 1's"));
-        assert!(!watch.in_baseline(1, &window(2)).expect("connection 1's"));
+        assert!(watch.may_close(1, &window(1)).is_err(), "open before");
+        assert!(watch.may_close(1, &window(2)).is_ok(), "opened since");
         assert!(
-            watch.in_baseline(2, &window(1)).is_err(),
+            watch.may_close(2, &window(2)).is_err(),
             "only connection 1's"
         );
     }
