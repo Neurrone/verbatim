@@ -2,6 +2,7 @@
 
 use super::super::inputs::NodeRead;
 use super::super::{APP, drain, inputs, msaa, rig, startup};
+use super::turn::of_app;
 use super::*;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
@@ -231,12 +232,6 @@ pub(super) fn read_again_by(
     let read = change(of_app(msaa::candidate(21, OBJECT, true)));
     let did = msaa::answers(&mut rig, vec![Done::Read(read)]).all();
     (rig, did)
-}
-
-/// `read` in a window of the application's.
-fn of_app(read: NodeRead) -> NodeRead {
-    let program = ProgramOf::Owner(named(ProcessKey::Run(APP.run())));
-    inputs::windowed(read, |window| window.program = program)
 }
 
 /// The focus read for a new listener is refused as its event would have been, by a
