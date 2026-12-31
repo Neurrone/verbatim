@@ -92,7 +92,7 @@ fn a_behaviour_brings_all_that_it_needs() {
 }
 
 /// Of one behaviour the last rule has its way, and the kinds of editable text are one
-/// to them. What a behaviour needs comes with it.
+/// to them.
 #[test]
 fn the_rules_change_what_was_chosen_in_their_order() {
     use Behaviour::{Dialog, EditableText, EditableTextWithoutSelectionEvents as Without};
