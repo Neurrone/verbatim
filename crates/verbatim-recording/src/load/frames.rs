@@ -141,6 +141,46 @@ fn frames_from<F: io::Read + Seek>(
     (past == 0).then(|| Frames::new(ring, length, next))
 }
 
+/// The folder of a recording's logs, and how its caller reads the disk: this crate
+/// opens no file of it, so that a process whose reads are recorded opens none here.
+#[derive(Clone, Copy, Debug)]
+pub struct LogsFolder<'a> {
+    folder: &'a Path,
+    open: fn(&Path) -> io::Result<File>,
+}
+
+impl<'a> LogsFolder<'a> {
+    /// `folder`, each file of it opened by `open`.
+    #[must_use]
+    pub const fn new(folder: &'a Path, open: fn(&Path) -> io::Result<File>) -> Self {
+        Self { folder, open }
+    }
+
+    /// The file `name` and its path; none where there is none.
+    fn file(self, name: String) -> (PathBuf, Result<Option<Arc<File>>, io::Error>) {
+        let path = self.folder.join(name);
+        let file = match (self.open)(&path) {
+            Ok(file) => Ok(Some(Arc::new(file))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        };
+        (path, file)
+    }
+
+    /// As [`LogsFolder::file`], its failure naming the file.
+    fn opened(self, name: String) -> Result<Option<(PathBuf, Arc<File>)>, LoadError> {
+        match self.file(name) {
+            (path, Ok(file)) => Ok(file.map(|file| (path, file))),
+            (path, Err(error)) => Err(LoadError::Io { path, error }),
+        }
+    }
+
+    /// Whether the file `name` is there.
+    fn holds(self, name: String) -> io::Result<bool> {
+        self.file(name).1.map(|file| file.is_some())
+    }
+}
+
 /// A recording's log read forward from its files in the folder of its logs: on, as
 /// they grow ([`LogReader::look`]), and to its end ([`LogReader::finish`]). What a look
 /// read is in the log however it ends, and is read once.
@@ -168,12 +208,17 @@ impl LogReader {
     /// bytes of them, and gives `take` each blob and line: whether there is more to
     /// read now. A log whose stop has begun is left for its end, and so is a frame
     /// that is none yet or does not belong: only the end judges.
-    pub fn look(&mut self, logs: &Path, most: u64, mut take: impl FnMut(Piece)) -> bool {
-        let Ok(Some(file)) = opened(&logs.join(frames_file(self.id))) else {
+    pub fn look(&mut self, logs: LogsFolder<'_>, most: u64, mut take: impl FnMut(Piece)) -> bool {
+        let Ok(Some((_, file))) = logs.opened(frames_file(self.id)) else {
             return false;
         };
         let id = self.id;
-        let looked = self.read_on(file, || stop_begun(logs, id), most, &mut take);
+        let looked = self.read_on(
+            file,
+            || stop_begun(id, |name| logs.holds(name)),
+            most,
+            &mut take,
+        );
         looked.unwrap_or(false)
     }
 
@@ -234,18 +279,17 @@ impl LogReader {
     /// does or ends before what was read, or a line is another process's.
     pub fn finish(
         self,
-        logs: &Path,
+        logs: LogsFolder<'_>,
         take: impl FnMut(Piece),
     ) -> Result<(FramesLog<Read>, Option<Rest>), LoadError> {
-        let path = logs.join(frames_file(self.id));
-        let Some(file) = opened(&path)? else {
+        let Some((path, file)) = logs.opened(frames_file(self.id))? else {
             return Ok((FramesLog::NotRecorded, None));
         };
         let mut rest = None;
         // A process that ran on past a stop may have ended before it was sealed.
         for end in [Rest::Stopped, Rest::Ended] {
             if rest.is_none() {
-                rest = opened(&logs.join(rest_file(self.id, end)))?.map(|file| (end, file));
+                rest = (logs.opened(rest_file(self.id, end))?).map(|(_, file)| (end, file));
             }
         }
         self.read(&path, file, rest, take)
@@ -368,8 +412,11 @@ pub fn load_frames(
 /// # Errors
 ///
 /// As [`LogReader::finish`], or a line breaks one of the format's rules.
+#[cfg(any(test, feature = "test-support"))]
 pub fn load_recorded(logs: &Path, id: LogId) -> Result<(FramesLog, Option<Rest>), LoadError> {
-    whole(id, |take| LogReader::new(id).finish(logs, take))
+    whole(id, |take| {
+        LogReader::new(id).finish(LogsFolder::new(logs, |path| File::open(path)), take)
+    })
 }
 
 /// The logs whose frames files are among `paths`, what the folder of a recording's logs
@@ -398,18 +445,6 @@ pub fn frames_logs(paths: Vec<PathBuf>) -> Result<Vec<LogId>, LoadError> {
     Ok(found)
 }
 
-/// The file at `path`; none where there is none.
-fn opened(path: &Path) -> Result<Option<Arc<File>>, LoadError> {
-    match File::open(path) {
-        Ok(file) => Ok(Some(Arc::new(file))),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(LoadError::Io {
-            path: path.to_owned(),
-            error,
-        }),
-    }
-}
-
 /// The process that writes `id`'s log in `logs`, its id and creation time;
 /// none before its start was written.
 ///
@@ -417,9 +452,8 @@ fn opened(path: &Path) -> Result<Option<Arc<File>>, LoadError> {
 ///
 /// The start of its frames file, which is all that is read, cannot be, or is
 /// not a log's.
-pub fn process_of(logs: &Path, id: LogId) -> Result<Option<(NonZeroU32, u64)>, LoadError> {
-    let path = logs.join(frames_file(id));
-    let Some(file) = opened(&path)? else {
+pub fn process_of(logs: LogsFolder<'_>, id: LogId) -> Result<Option<(NonZeroU32, u64)>, LoadError> {
+    let Some((path, file)) = logs.opened(frames_file(id))? else {
         return Ok(None);
     };
     let start = stored(file).map_err(|error| LoadError::Io { path, error })?;

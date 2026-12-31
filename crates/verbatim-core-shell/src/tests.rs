@@ -42,7 +42,7 @@ use verbatim_test_log::{Line, logged};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::desk::{Desk, NO_PROCESS, Process};
 use verbatim_windows_calls::api::{
-    Hands, LiveTurns, Opened, Recorded, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
+    Hands, Opened, Recorded, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -191,6 +191,10 @@ fn a_call_another_thread_made_first_is_logged() {
 
 /// The folder above this test that holds `program`, the build's own, one of
 /// those `cargo verbatim-build` builds.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test reads what the shell wrote"
+)]
 pub(crate) fn folder_of(program: &str) -> std::path::PathBuf {
     let test = std::env::current_exe().expect("the test's own path");
     let mut folders = test.ancestors();
@@ -222,10 +226,9 @@ pub(crate) fn instant() -> std::time::Instant {
 /// `recorder`, as Core's thread begins its loop.
 pub(crate) fn started<R>(
     recorder: &'static Recorder,
-    body: impl FnOnce(Turn<'_, LiveTurns<verbatim_live::System>>) -> R,
+    body: impl FnOnce(Turn<'_, verbatim_live::SystemTurns>) -> R,
 ) -> R {
-    let mut turns =
-        LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder)).expect("the one");
+    let mut turns = verbatim_live::system_turns(Carrier::of(recorder)).expect("the one");
     let Ok(((), turn)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     body(turn)
 }
@@ -233,7 +236,7 @@ pub(crate) fn started<R>(
 /// What Core's thread writes by once its turns are over, on this thread, whose
 /// turns are over from here on.
 pub(crate) fn after_turns(recorder: &'static Recorder) -> AfterTurns {
-    let turns = LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder));
+    let turns = verbatim_live::system_turns(Carrier::of(recorder));
     turns
         .expect("the one")
         .over(&verbatim_windows_calls::api::Over::Exit)
@@ -252,8 +255,7 @@ pub(crate) fn opened<T: serde::Serialize>(
     recorder: &'static Recorder,
     mut woken: Untaken<T>,
 ) -> Vec<Brought<T>> {
-    let mut turns =
-        LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder)).expect("the one");
+    let mut turns = verbatim_live::system_turns(Carrier::of(recorder)).expect("the one");
     let mut brought = Vec::new();
     loop {
         let Ok(opened) = woken.open(&mut turns);
@@ -532,8 +534,7 @@ impl Commits {
     /// Wakes Core, through its own loop's turn, with what waits for it, and
     /// with what that brings, until nothing does.
     fn wakes(&mut self, reducer: &mut Reducer) {
-        let clock = verbatim_live::System;
-        let mut turns = LiveTurns::of_thread(clock, Carrier::of(unrecorded())).expect("the one");
+        let mut turns = verbatim_live::system_turns(Carrier::of(unrecorded())).expect("the one");
         while let Some(woken) = self.woken.pop_front() {
             let woken = Untaken::items([Stamped::made(Stamp::Off, woken)]);
             let turned = verbatim_core_shell_logic::serve::turn(reducer, self, &mut turns, woken);
@@ -561,7 +562,7 @@ pub(crate) fn committed() -> (Reducer, HookForeground) {
         windows: unfronted(),
         ignored: Ignored::none(),
         renderer: Renderer::builtin(),
-        acts: Acts::new(verbatim_live::core_shell::Shell, unrecorded()),
+        acts: verbatim_live::core_shell::acts(unrecorded()),
         recording: Recording::Off,
         woken: VecDeque::new(),
         asked: Vec::new(),

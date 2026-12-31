@@ -20,7 +20,7 @@ use super::{
     save_rest, stored,
 };
 use crate::load::{
-    FramesLog, Log, LogReader, Numbered, Piece, load_frames, load_recorded, process_of,
+    FramesLog, Log, LogReader, LogsFolder, Numbered, Piece, load_frames, load_recorded, process_of,
     start_points,
 };
 use crate::memory::Memory;
@@ -147,6 +147,11 @@ impl io::Write for Stuck {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// The folder of logs `logs`, read by the test.
+fn on_disk(logs: &Path) -> LogsFolder<'_> {
+    LogsFolder::new(logs, |path| std::fs::File::open(path))
 }
 
 /// Writers go on for three laps of the ring while the copier's third write, its
@@ -365,7 +370,7 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
     let mut counted = Counted(io::Cursor::new(&file), 0);
     assert!(stored(&mut counted).unwrap().unwrap().is_some());
     assert_eq!(counted.1, start, "the start alone is read");
-    assert!(process_of(&folder, CORE).unwrap().is_some());
+    assert!(process_of(on_disk(&folder), CORE).unwrap().is_some());
     let (log, short) = loaded(&file, None);
     // One whose bytes Windows had not written as it crashed is none.
     for cut in [&rest[..16], &[0; 64]] {
@@ -490,7 +495,7 @@ fn a_look_as_a_stop_is_saved_reads_nothing_past_it() {
             assert!(look(&Arc::downgrade(&copying), &mut file, PIECE).is_ok());
             let (log, pieces) = &mut *state.borrow_mut();
             let before = pieces.len();
-            log.look(&folder, u64::MAX, |piece| pieces.push(piece));
+            log.look(on_disk(&folder), u64::MAX, |piece| pieces.push(piece));
             pieces.len() > before
         };
         assert!(looked(1));
@@ -510,9 +515,9 @@ fn a_look_as_a_stop_is_saved_reads_nothing_past_it() {
         assert!(!looked(3), "a stop saved leaves the log for its end");
         let torn = torn.get();
         let (log, mut pieces) = state.into_inner();
-        let ended = log.finish(&folder, |piece| pieces.push(piece));
+        let ended = log.finish(on_disk(&folder), |piece| pieces.push(piece));
         let mut once = Vec::new();
-        let at_once = LogReader::new(CORE).finish(&folder, |piece| once.push(piece));
+        let at_once = LogReader::new(CORE).finish(on_disk(&folder), |piece| once.push(piece));
         let ended = ended.unwrap_or_else(|why| panic!("torn at load {at}: {why}"));
         assert_eq!(
             (ended, pieces),

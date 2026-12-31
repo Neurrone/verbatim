@@ -40,6 +40,7 @@
 pub use verbatim_settings::*;
 
 mod files;
+#[cfg(any(test, feature = "fixtures"))]
 mod package;
 mod store;
 mod theme;

@@ -21,7 +21,6 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
 
 use super::shell::{start_failed, start_log};
-use crate::Live;
 use crate::start::{Line, Logged};
 
 /// A started reader's link to Core: the pipes it inherited, opened for
@@ -233,7 +232,7 @@ where
     // as `ChildEnd::Crashed`, before Windows Error Reporting would report
     // it, once Core has snapshotted it through its crash link.
     verbatim_process::crash::install_exception_filter();
-    let line = match Live::arguments::<L>() {
+    let line = match crate::arguments::<L>() {
         Ok(line) => line,
         Err(refused) => {
             report_error!("{}", usage.replace("{refused}", &refused.to_string()));
@@ -282,7 +281,7 @@ where
             start_failed();
         }
     };
-    let (recorder, own) = Live::start(
+    let (recorder, own) = crate::start(
         &line,
         recording,
         Build {

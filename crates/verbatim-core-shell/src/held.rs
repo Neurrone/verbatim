@@ -16,7 +16,6 @@ use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::recorder::Carrier;
 use verbatim_recording::threads;
-use verbatim_windows_calls::api::LiveTurns;
 
 use crate::shell::{Item, OutsideInbox};
 use crate::short_lived;
@@ -25,7 +24,7 @@ use crate::short_lived;
 pub(crate) fn start(work: HeldWork, line: Written, inbox: OutsideInbox) {
     let recorder = inbox.recorder();
     let does = move |work| {
-        let turns = LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder));
+        let turns = verbatim_live::system_turns(Carrier::of(recorder));
         let Ok(mut turns) = turns else {
             return Err(Error::other("the thread has its turns already"));
         };

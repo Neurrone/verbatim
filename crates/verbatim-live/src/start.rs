@@ -1,6 +1,6 @@
 //! A process's start, the one door that reads its command line and hands
-//! out its recorder: the line is parsed once, by [`Live::arguments`], and the
-//! recorder is started and installed once, by [`Live::start`], before any
+//! out its recorder: the line is parsed once, by [`arguments`], and the
+//! recorder is started and installed once, by [`start`], before any
 //! thread but its log's writer, into the ring in the section it inherited,
 //! which a recorded run's copier copies, its `process` line
 //! holding the process's `Start`, then given to `Recorded` and the shells'
@@ -16,8 +16,6 @@ use verbatim_process::recording::start::{Build, Own, Starting};
 use verbatim_process::recording::trace::InheritedSection;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::Recorder;
-
-use crate::Live;
 
 /// A process's command line, parsed once at its start.
 pub trait Line: Sized {
@@ -68,40 +66,38 @@ impl Logged for ListenerLine {
     }
 }
 
-impl Live {
-    /// The process's command line, read and parsed once, first thing in
-    /// its `main`.
-    ///
-    /// # Errors
-    ///
-    /// The line is malformed.
-    pub fn arguments<L: Line>() -> Result<L, L::Refused> {
-        L::parse(std::env::args_os().skip(1).collect())
-    }
+/// The process's command line, read and parsed once, first thing in
+/// its `main`.
+///
+/// # Errors
+///
+/// The line is malformed.
+pub fn arguments<L: Line>() -> Result<L, L::Refused> {
+    L::parse(std::env::args_os().skip(1).collect())
+}
 
-    /// Starts the recorder of the log `line` names as `recording`, which
-    /// its parse gave, says, its `process` line
-    /// holding `starting`'s `Start`, one that writes nothing when it neither
-    /// records nor traces or its recorder cannot start, and hands it out,
-    /// with what the process keeps of its own ring.
-    /// Called once, on the process's main thread, before any other thread
-    /// but its log's writer.
-    #[must_use]
-    pub fn start(
-        line: &impl Logged,
-        recording: Recording<InheritedSection>,
-        build: Build,
-        starting: Starting,
-    ) -> (&'static Recorder, Option<Own>) {
-        let Some(pid) = NonZeroU32::new(std::process::id()) else {
-            log::defect!(
-                Category::Recording,
-                "this process's id reads as 0; it runs unrecorded"
-            );
-            return (verbatim_process::recording::start::install_off(), None);
-        };
-        verbatim_process::recording::start::start(recording, line.log_id(pid), build, starting)
-    }
+/// Starts the recorder of the log `line` names as `recording`, which
+/// its parse gave, says, its `process` line
+/// holding `starting`'s `Start`, one that writes nothing when it neither
+/// records nor traces or its recorder cannot start, and hands it out,
+/// with what the process keeps of its own ring.
+/// Called once, on the process's main thread, before any other thread
+/// but its log's writer.
+#[must_use]
+pub fn start(
+    line: &impl Logged,
+    recording: Recording<InheritedSection>,
+    build: Build,
+    starting: Starting,
+) -> (&'static Recorder, Option<Own>) {
+    let Some(pid) = NonZeroU32::new(std::process::id()) else {
+        log::defect!(
+            Category::Recording,
+            "this process's id reads as 0; it runs unrecorded"
+        );
+        return (verbatim_process::recording::start::install_off(), None);
+    };
+    verbatim_process::recording::start::start(recording, line.log_id(pid), build, starting)
 }
 
 #[cfg(test)]

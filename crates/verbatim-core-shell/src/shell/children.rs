@@ -23,7 +23,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::{Hands, Sends};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{HandOff, Recorded, Signalled};
+use verbatim_windows_calls::api::{HandOff, Signalled};
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -491,7 +491,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// not watched, and its exit is never told, as an `Unopenable` program's is
     /// not. Core asks for each run once while it holds its record.
     pub(super) fn watch_run(&mut self, run: ProcessRun, by: &impl Hands) {
-        let mut system = Recorded::new(verbatim_live::System, self.recorder);
+        let mut system = verbatim_live::system(self.recorder);
         let process = match live(watch(&mut system, run, by)) {
             Watch::Runs(process) => process,
             Watch::Gone(told) => {
@@ -520,7 +520,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let told = move || {
             inbox.send(Item::ProgramExited(run));
         };
-        let exiting = process.given_up(verbatim_live::Process::exiting);
+        let exiting = process.exiting();
         match exiting.and_then(|exiting| ExitWait::start(exiting, told)) {
             Ok(wait) => {
                 self.programs.insert(run, wait);

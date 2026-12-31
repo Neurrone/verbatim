@@ -55,6 +55,7 @@ impl<F: FnMut() -> FolderRead> FilesApi for Lists<F> {
 /// What Core takes of the modules is what its line holds of them, once the
 /// replay has read that back.
 #[test]
+#[expect(clippy::disallowed_methods, reason = "the test makes its own files")]
 fn what_is_read_is_written_and_reads_back_as_the_same() {
     let folder = verbatim_test_temp::TempFolder::new("core-shell-loader");
     for (name, text) in [
@@ -166,6 +167,10 @@ const STUCK: &str = "VERBATIM_TEST_STUCK_LOADER";
 /// Core quits while a read of the modules is stuck, waiting for nothing of it,
 /// and its process ends with the loader's thread in the read.
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test starts a process of its own"
+)]
 fn a_read_that_never_ends_holds_no_exit() {
     const CODE: i32 = 77;
     if std::env::var_os(STUCK).is_none() {

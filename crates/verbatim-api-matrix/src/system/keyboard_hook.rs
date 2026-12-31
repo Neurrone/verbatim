@@ -9,9 +9,10 @@ use serde_json::{Value, json};
 use verbatim_agent::low::{LOW, LowTest};
 use verbatim_input::state::Verdict;
 use verbatim_input::{FromHook, KeyUse};
-use verbatim_live::core_shell::Shell;
+use verbatim_live::core_shell::acts;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_model::{FocusTextKind, GestureId, HookForeground, WindowHandle};
+use verbatim_recording::recorder::unrecorded;
 use verbatim_win32::integrity::own_integrity;
 use verbatim_win32::keyboard::{KeyInput, send};
 use verbatim_windows_calls::api::Injected;
@@ -246,7 +247,7 @@ fn a_held_key_sent_again_passes_once_and_leaves_the_key_states_right() {
         }
     }
     assert_in_front(own.window());
-    let sent = Shell.send_keys(&unsent).expect("a live call");
+    let sent = acts(unrecorded()).send_keys(&unsent).expect("a live call");
     assert_eq!(sent, Injected::All(5));
     assert_eq!(own.keys(5), moved(&keys[1..]));
     let given = hook.given();

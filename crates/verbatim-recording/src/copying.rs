@@ -76,17 +76,22 @@ pub fn rest_file(log: LogId, rest: Rest) -> String {
     format!("{log}.{extension}")
 }
 
-/// Whether a stop has begun to save the rest of `log` in `logs`. Where it has not,
+/// Whether a stop has begun to save the rest of `log`, by what the folder of its logs
+/// `holds`. Where it has not,
 /// what the log's file held before this was asked is all from before the stop, since
 /// [`save_rest`] makes its part before it reads the ring.
 ///
 /// # Errors
 ///
 /// Whether it has cannot be read.
-pub(crate) fn stop_begun(logs: &Path, log: LogId) -> io::Result<bool> {
+pub(crate) fn stop_begun(
+    log: LogId,
+    holds: impl Fn(String) -> io::Result<bool>,
+) -> io::Result<bool> {
+    let saved = rest_file(log, Rest::Stopped);
+    let part = part_of(Path::new(&saved)).to_string_lossy().into_owned();
     // The part first, since it is renamed to the whole.
-    let saved = logs.join(rest_file(log, Rest::Stopped));
-    Ok(part_of(&saved).try_exists()? || saved.try_exists()?)
+    Ok(holds(part)? || holds(saved)?)
 }
 
 /// What the rest `path` is written as until it is whole.

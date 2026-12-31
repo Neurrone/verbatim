@@ -204,10 +204,9 @@ impl Memory {
     /// The recorder could not start, or the process has one installed.
     pub fn install(id: LogId) -> Result<Self, String> {
         let (recorder, bytes, store) = Self::recorder(id, MemoryStore::default(), Window::Whole)?;
-        let recorder = crate::recorder::install(recorder).map_err(|(_, refused)| {
-            drop(refused);
-            "the process has a recorder installed".to_owned()
-        })?;
+        let Ok(recorder) = crate::recorder::install(recorder) else {
+            return Err("the process has a recorder installed".to_owned());
+        };
         Ok(Self {
             recorder,
             id,
@@ -239,7 +238,6 @@ impl Memory {
     /// # Errors
     ///
     /// The recorder could not start ([`Recorder::start`]).
-    #[cfg(any(test, feature = "test-support"))]
     pub fn clocked(id: LogId, clock: crate::recorder::ClockFn) -> Result<Self, String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let store = MemoryStore::default();
@@ -260,7 +258,6 @@ impl Memory {
     /// # Errors
     ///
     /// The recorder could not start ([`Recorder::start`]).
-    #[cfg(any(test, feature = "test-support"))]
     pub fn teeing(
         id: LogId,
         ring: Box<dyn Sink>,
@@ -274,7 +271,6 @@ impl Memory {
     /// # Errors
     ///
     /// The recorder could not start ([`Recorder::start`]).
-    #[cfg(any(test, feature = "test-support"))]
     pub fn teeing_clocked(
         id: LogId,
         ring: Box<dyn Sink>,

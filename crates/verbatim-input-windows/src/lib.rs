@@ -28,7 +28,7 @@
 //! It then forgets the thread's state, which unwound part-way, so every key
 //! after passes deciding nothing, and posts [`CoreRestart`] to its own
 //! thread. The loop, on that message or on a panic of its own, ends; the
-//! thread unhooks, and only then calls the `restart` [`InputHook::start`]
+//! thread unhooks, and only then calls the `restart` [`InputHook::start_recorded`]
 //! was given, Core's, which runs the guardian's crash handshake and asks
 //! Core's thread to send its unsent keys and end. A thread parked with its
 //! hook installed would hold every key until Windows removed the hook.
@@ -463,22 +463,14 @@ impl InputHook {
     /// stuck Core"). `restart` is what the thread calls after a panic,
     /// once it has unhooked ([`Restart`]).
     ///
-    /// # Errors
-    ///
-    /// Returns an error if the hook thread cannot be spawned, or
-    /// `SetWindowsHookExW` fails.
-    pub fn start(effects: Effects, restart: Restart) -> io::Result<Self> {
-        Self::start_with((effects, restart), None)
-    }
-
-    /// [`InputHook::start`], recording each key the hook receives through
-    /// `recorder` while it records: the hook pushes each key's record into
+    /// Each key the hook receives is recorded through `recorder` while it records: the hook pushes each key's record into
     /// a ring of its own, whose other end, given back, writes them, and
     /// tells Core's port when that ring is half full. The start is a line of its own.
     ///
     /// # Errors
     ///
-    /// As [`InputHook::start`].
+    /// Returns an error if the hook thread cannot be spawned, or
+    /// `SetWindowsHookExW` fails.
     pub fn start_recorded(
         effects: (Effects, Restart),
         recorder: &'static Recorder,

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 use verbatim_recording::line::Apartment;
-use verbatim_recording::recorder::{Recorder, so_far};
+use verbatim_recording::{before, recorder::Recorder};
 use verbatim_win32::held_locks::CheckedLock;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::failure::{Api, Call, CallError, failure};
@@ -33,6 +33,8 @@ static REGISTRAR: CheckedLock<Option<Registrar>> = CheckedLock::new(None);
 struct Registrar {
     commands: mpsc::Sender<Command>,
     join: JoinHandle<()>,
+    /// What it writes by, which another started in its place writes by too.
+    recorder: &'static Recorder,
 }
 
 /// Sends `command` to the process's registering thread, which is started
@@ -45,8 +47,9 @@ pub(super) fn send_to_registrar(
     command: Command,
 ) -> Result<mpsc::Sender<Command>, (CallError, Box<Command>)> {
     let mut registrar = REGISTRAR.lock();
-    // Only a tool or a test starts it here: a reader's shell has started it before.
-    let commands = match running_registrar(&mut registrar, so_far()) {
+    // Only a tool or a test starts the first here: a reader's shell has started it before.
+    let recorder = (registrar.as_ref()).map_or_else(before::recorder, |ran| ran.recorder);
+    let commands = match running_registrar(&mut registrar, recorder) {
         Ok(commands) => commands,
         Err(error) => {
             // It is decoded here, so what it says is logged here.
@@ -100,6 +103,7 @@ fn running_registrar(
                     *registrar = Some(Registrar {
                         commands: commands.clone(),
                         join,
+                        recorder,
                     });
                     commands
                 }

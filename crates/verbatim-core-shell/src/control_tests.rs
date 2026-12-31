@@ -9,7 +9,7 @@ use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
-use verbatim_windows_calls::api::{Hands, LiveTurns, Turn};
+use verbatim_windows_calls::api::{Hands, Turn};
 
 use verbatim_control::client::Client;
 use verbatim_control::plane::{ABANDONED, Broadcast, PlaneInbox};
@@ -829,7 +829,7 @@ fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     let _fault = armed_at_exit(Fault::SoundPanics);
     shell.inbox.outside().send(Item::Stop(Stop::Quit));
     let before = Carrier::of(memory.recorder);
-    let mut turns = LiveTurns::of_thread(verbatim_live::System, before).expect("the one");
+    let mut turns = verbatim_live::system_turns(before).expect("the one");
     let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     let (ended, _held) = crate::serve_to_end(reducer(), &mut shell, start);
     let ended = ended.leaving(turns, |asked, after| {

@@ -33,7 +33,6 @@ use std::time::{Duration, Instant};
 use verbatim_audio::{NotPushed, PartControl, PartLane, PcmFormat, Played, PlayedListener};
 use verbatim_audio::{SoundEnded, SoundListener};
 use verbatim_core_shell_logic::speech;
-use verbatim_live::System;
 use verbatim_live::core_shell::door::link::{PortQueue, Poster, Received, port_queue};
 use verbatim_live::core_shell::door::run::{ThreadPriority, ToldAt, at_us, prioritize_role};
 use verbatim_log::{self as log, Category};
@@ -46,7 +45,7 @@ use verbatim_speech::hosting::{Samples, ToHost};
 use verbatim_speech::reducer::{
     Control, HostNumber, Record, SpeechReducer, ToHosts, ToPlane, ToSpeech,
 };
-use verbatim_windows_calls::api::{LiveTurns, Over, Untaken};
+use verbatim_windows_calls::api::{Over, Untaken};
 
 use super::dropping::Dropping;
 use super::links::{Found, HostEnds, Links};
@@ -275,7 +274,7 @@ pub fn start(
                 dropping: Dropping::default(),
             };
             // A new thread's turns are opened once, here.
-            let Ok(turns) = LiveTurns::of_thread(System, Carrier::of(recorder)) else {
+            let Ok(turns) = verbatim_live::system_turns(Carrier::of(recorder)) else {
                 log::defect!(Category::Speech, "speech's turns are open already");
                 return;
             };
@@ -322,7 +321,7 @@ fn now() -> Time {
 }
 
 impl SpeechShell {
-    fn run(mut self, mut reducer: SpeechReducer, mut turns: LiveTurns<System>) {
+    fn run(mut self, mut reducer: SpeechReducer, mut turns: verbatim_live::SystemTurns) {
         while let Some(woken) = self.wait(&reducer, now) {
             let Ok(()) = speech::turn(&mut reducer, &mut self, &mut turns, woken);
         }

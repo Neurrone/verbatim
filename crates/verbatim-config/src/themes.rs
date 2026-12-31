@@ -48,6 +48,7 @@
 
 #[cfg(any(test, feature = "fixtures"))]
 mod edit;
+#[cfg(any(test, feature = "fixtures"))]
 mod package;
 
 use std::collections::BTreeMap;
@@ -66,6 +67,7 @@ use verbatim_windows_calls::utf16::under;
 
 #[cfg(any(test, feature = "fixtures"))]
 pub use edit::save_theme;
+#[cfg(any(test, feature = "fixtures"))]
 pub use package::{export_theme, import_theme};
 
 /// The manifest's file name inside a theme's directory.

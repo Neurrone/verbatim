@@ -23,7 +23,6 @@
     allow(
         clippy::arithmetic_side_effects,
         clippy::as_conversions,
-        clippy::disallowed_methods,
         clippy::exit,
         clippy::expect_used,
         clippy::indexing_slicing,

@@ -154,6 +154,8 @@ impl ApartmentApi for Raw {
 pub struct Mta {
     /// Whose the thread is.
     joined: Joined,
+    /// What records what else it does.
+    recorder: &'static Recorder,
     /// The thread's own.
     _thread: PhantomData<*const ()>,
 }
@@ -161,8 +163,8 @@ pub struct Mta {
 /// Whose thread joined the multithreaded apartment, which says what writes its COM set-up.
 #[derive(Debug)]
 enum Joined {
-    /// A thread of ours, by this recorder.
-    Ours(&'static Recorder),
+    /// A thread of ours, by its recorder.
+    Ours,
     /// UI Automation's, for a callback: no line.
     Callback,
 }
@@ -181,16 +183,17 @@ impl Mta {
 
     /// Joins the thread that UI Automation runs a callback on to the multithreaded
     /// apartment, with no line written of it or of its leaving, since it joins for each
-    /// event, inside its `callback` line.
+    /// event, inside its `callback` line. What else its proof is used for is `recorder`'s.
     ///
     /// # Errors
     ///
     /// The COM error when the joining fails, as on a thread already in a
     /// single-threaded apartment.
-    pub fn join_in_callback() -> std::io::Result<Self> {
+    pub fn join_in_callback(recorder: &'static Recorder) -> std::io::Result<Self> {
         Raw.join_mta()?;
         Ok(Self {
             joined: Joined::Callback,
+            recorder,
             _thread: PhantomData,
         })
     }
@@ -204,18 +207,16 @@ impl Mta {
     pub fn joined(recorder: &'static Recorder) -> std::io::Result<Self> {
         calls(recorder).join_mta()?;
         Ok(Self {
-            joined: Joined::Ours(recorder),
+            joined: Joined::Ours,
+            recorder,
             _thread: PhantomData,
         })
     }
 
     /// What records the thread's other COM set-up, such as its client's making.
     #[must_use]
-    pub fn recorder(&self) -> &'static Recorder {
-        match self.joined {
-            Joined::Ours(recorder) => recorder,
-            Joined::Callback => verbatim_recording::recorder::so_far(),
-        }
+    pub const fn recorder(&self) -> &'static Recorder {
+        self.recorder
     }
 
     /// Leaves the apartment, balancing the join, once the thread holds
@@ -223,7 +224,7 @@ impl Mta {
     /// thread-local destructors.
     pub fn leave(self) {
         match self.joined {
-            Joined::Ours(recorder) => calls(recorder).leave(),
+            Joined::Ours => calls(self.recorder).leave(),
             Joined::Callback => Raw.leave(),
         }
     }

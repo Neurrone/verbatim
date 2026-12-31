@@ -1,8 +1,9 @@
 //! `act SendHeldStroke`: the keys Core sends in a held caret key's place, sent
 //! by its shell with one `SendInput`, to a window of the test's own in front.
 
-use verbatim_live::core_shell::Shell;
+use verbatim_live::core_shell::acts;
 use verbatim_model::stroke::{HeldStroke, Modifier, SentTransition, Stroke};
+use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::api::Injected;
 use verbatim_windows_calls::api::others::ShellApi as _;
 
@@ -65,7 +66,9 @@ fn given() -> [KeyMoved; 6] {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn effect() {
     let own = OwnWindow::show_in_front();
-    let sent = Shell.send_keys(&held_then_end()).expect("a live call");
+    let sent = acts(unrecorded())
+        .send_keys(&held_then_end())
+        .expect("a live call");
     assert_eq!(sent, Injected::All(6));
     assert_eq!(own.keys(6), given());
     a_modifier_already_down_is_left_down(&own);
@@ -81,7 +84,9 @@ fn gone() {
     bring_to_front(own.window());
     drop(own);
     bring_to_front(next.window());
-    let sent = Shell.send_keys(&held_then_end()).expect("a live call");
+    let sent = acts(unrecorded())
+        .send_keys(&held_then_end())
+        .expect("a live call");
     assert_eq!(sent, Injected::All(6));
     assert_eq!(next.keys(6), given());
 }
@@ -103,7 +108,7 @@ impl Drop for ReleasesControls {
     fn drop(&mut self) {
         let releases = [LEFT_CONTROL, RIGHT_CONTROL].map(control_stroke);
         // Those still down are released, whatever the test came to.
-        let _ = Shell.release_at_exit(&releases.to_vec());
+        let _ = acts(unrecorded()).release_at_exit(&releases.to_vec());
     }
 }
 
@@ -125,7 +130,7 @@ fn a_modifier_already_down_is_left_down(own: &OwnWindow) {
         })
     };
     let given = |sent: Vec<SentTransition>, inputs: u32| {
-        let taken = Shell.send_keys(&sent).expect("a live call");
+        let taken = acts(unrecorded()).send_keys(&sent).expect("a live call");
         assert_eq!(taken, Injected::All(inputs));
         own.keys(usize::try_from(inputs).expect("a few keys"))
     };

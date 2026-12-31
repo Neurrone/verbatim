@@ -28,7 +28,7 @@ use verbatim_recording::account::{Account, LogOutcome, Logs, Skipped};
 use verbatim_recording::copying::{LOGS, Rest};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Apartment, ExitLine, Got};
-use verbatim_recording::recorder::{Carrier, GuardianLines as _, Recorder, carrier, so_far};
+use verbatim_recording::recorder::{Carrier, GuardianLines as _, Recorder, carrier};
 use verbatim_recording::ring::RingReader;
 use verbatim_windows_calls::api::passed::RecordingFolderApi as _;
 
@@ -141,16 +141,18 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
     let exe = own_folder.join(RECORDER);
     let taken = match record {
         Record::Off => None,
-        Record::On { level, folder } => match folders(so_far()).make(folder.clone()) {
-            Ok(()) => Some((level, folder)),
-            Err(error) => {
-                log::warning!(
-                    Category::Recording,
-                    folder = %folder.display(), %error, "the recording's folder was not taken; Verbatim runs unrecorded"
-                );
-                None
+        Record::On { level, folder } => {
+            match folders(verbatim_recording::before::recorder()).make(folder.clone()) {
+                Ok(()) => Some((level, folder)),
+                Err(error) => {
+                    log::warning!(
+                        Category::Recording,
+                        folder = %folder.display(), %error, "the recording's folder was not taken; Verbatim runs unrecorded"
+                    );
+                    None
+                }
             }
-        },
+        }
     };
     let ring: Words = (0..RING_BYTES / 8).map(|_| AtomicU64::new(0)).collect();
     let (log, copier) = start_over(

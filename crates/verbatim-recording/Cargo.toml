@@ -19,7 +19,7 @@ verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [features]
-# `Memory::teeing`, for another crate's test of a ring, and
+# The `memory` module, a recorder whose lines a test reads, and
 # `recorder::testing`, the lines a test writes itself; no product build enables
 # it.
 test-support = ["verbatim-windows-calls/test-support"]

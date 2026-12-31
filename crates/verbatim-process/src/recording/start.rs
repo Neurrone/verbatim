@@ -210,10 +210,10 @@ pub fn install_off() -> &'static Recorder {
 }
 
 /// The recorder just installed, or the one installed before, a defect.
-fn first(installed: Result<&'static Recorder, (&'static Recorder, Recorder)>) -> &'static Recorder {
+fn first(installed: Result<&'static Recorder, &'static Recorder>) -> &'static Recorder {
     match installed {
         Ok(recorder) => recorder,
-        Err((first, _refused)) => {
+        Err(first) => {
             log::defect!(
                 Category::Recording,
                 "a second recorder was started in one process"

@@ -16,7 +16,8 @@ use crate::{Hook, Process};
 
 /// Windows' reads of windows and processes alone, on any thread, with no
 /// apartment and no UI Automation client: Core's shell's, and [`Live`](crate::Live)'s.
-#[derive(Clone, Copy, Debug, Default)]
+/// Another crate is given it recorded alone ([`crate::system`]).
+#[derive(Clone, Copy, Debug)]
 pub struct System;
 
 impl Misses for System {

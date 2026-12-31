@@ -6,6 +6,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_reader_rules::platform::Opens;
 use verbatim_recording::raw::{Raw, RawAnswer};
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::text::{TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CachedRead, Held, InMta, Subscription};
@@ -507,9 +508,10 @@ pub struct Focus(verbatim_uia::FocusHandle);
 fn arrived(
     raw: &IUIAutomationElement,
     ids: &[i32],
+    recorder: &'static Recorder,
     callback: impl FnOnce(Element) -> UiaCallback<Element>,
 ) -> Option<UiaCallback<Element>> {
-    match Mta::join_in_callback() {
+    match Mta::join_in_callback(recorder) {
         Ok(mta) => Some(callback(Element(InMta::new(
             &mta,
             ById::delivered(raw.clone(), ids),
@@ -524,7 +526,12 @@ fn arrived(
 
 /// The library's subscription for what `handled` names, each invocation
 /// made a callback and handed to `sink`.
-fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subscription {
+fn subscription(
+    handled: &Handled,
+    ids: &[i32],
+    sink: UiaSink<Element>,
+    recorder: &'static Recorder,
+) -> Subscription {
     let ids: std::sync::Arc<[i32]> = ids.into();
     match handled {
         Handled::Event { event, .. } => {
@@ -532,7 +539,10 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
             Subscription::Event {
                 event: UIA_EVENT_ID(event),
                 callback: std::sync::Arc::new(move |raw: &IUIAutomationElement| {
-                    let made = arrived(raw, &ids, |sender| UiaCallback::Event { sender, event });
+                    let made = arrived(raw, &ids, recorder, |sender| UiaCallback::Event {
+                        sender,
+                        event,
+                    });
                     if let Some(made) = made {
                         sink.deliver(made);
                     }
@@ -547,7 +557,7 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
             callback: std::sync::Arc::new(
                 move |raw: &IUIAutomationElement, property: i32, value: &VARIANT| {
                     let value = verbatim_uia::raw_variant(value);
-                    let made = arrived(raw, &ids, |sender| UiaCallback::Property {
+                    let made = arrived(raw, &ids, recorder, |sender| UiaCallback::Property {
                         sender,
                         property: UiaPropertyId(property),
                         value,
@@ -561,7 +571,7 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
         Handled::Structure { .. } => Subscription::Structure {
             callback: std::sync::Arc::new(
                 move |raw: &IUIAutomationElement, change: StructureChangeType| {
-                    let made = arrived(raw, &ids, |sender| UiaCallback::Structure {
+                    let made = arrived(raw, &ids, recorder, |sender| UiaCallback::Structure {
                         sender,
                         change: change.0,
                     });
@@ -584,7 +594,7 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
                         // is the empty string itself, not a miss.
                         Utf16::new(text.map_or_else(Vec::new, |text| text.encode_utf16().collect()))
                     };
-                    let made = arrived(raw, &ids, |sender| UiaCallback::Notification {
+                    let made = arrived(raw, &ids, recorder, |sender| UiaCallback::Notification {
                         sender,
                         kind: kind.0,
                         processing: processing.0,
@@ -599,8 +609,8 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
         },
         Handled::ActiveTextPosition { .. } => Subscription::ActiveTextPosition {
             callback: std::sync::Arc::new(move |raw: &IUIAutomationElement, _range| {
-                let made = arrived(raw, &ids, |sender| UiaCallback::ActiveTextPosition {
-                    sender,
+                let made = arrived(raw, &ids, recorder, |sender| {
+                    UiaCallback::ActiveTextPosition { sender }
                 });
                 if let Some(made) = made {
                     sink.deliver(made);
@@ -641,7 +651,7 @@ impl UiaEventApi for Live {
         route: Route,
         sink: UiaSink<Element>,
     ) -> Result<Result<(), i32>, Infallible> {
-        let subscription = subscription(handled, request.0.ids(), sink);
+        let subscription = subscription(handled, request.0.ids(), sink, self.recorder());
         code(
             group
                 .0
@@ -673,10 +683,11 @@ impl UiaEventApi for Live {
         sink: UiaSink<Element>,
     ) -> Result<Result<Focus, i32>, Infallible> {
         let ids: std::sync::Arc<[i32]> = request.0.ids().into();
+        let recorder = self.recorder();
         let callback = std::sync::Arc::new(move |raw: &IUIAutomationElement| {
             #[cfg(test)]
             crate::reader::shell::contained::focus::came();
-            let made = arrived(raw, &ids, |sender| UiaCallback::Focus { sender });
+            let made = arrived(raw, &ids, recorder, |sender| UiaCallback::Focus { sender });
             if let Some(made) = made {
                 sink.deliver(made);
             }

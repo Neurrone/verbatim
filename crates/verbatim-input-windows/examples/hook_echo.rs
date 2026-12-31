@@ -39,6 +39,7 @@ fn main() {
     use verbatim_model::GestureId;
     use verbatim_process::port_queue::{Received, port_queue};
     use verbatim_recording::recorder::Stamped;
+    use verbatim_recording::recorder::unrecorded;
 
     /// A key, where the hook told one.
     struct Took(Option<Stamped<FromHook>>);
@@ -71,17 +72,20 @@ fn main() {
     let (core, mut taken) = port_queue::<Took>().expect("Core's port");
     let (speech, _speech_taken) =
         port_queue::<Stamped<verbatim_speech::reducer::ToSpeech>>().expect("speech's port");
-    let _hook = InputHook::start(
+    let _hook = InputHook::start_recorded(
         (
-            KeyPorts::to_core(core, speech),
-            TableInForce::new(first).1,
-            // No view is published, so no key is held.
-            ForegroundView::new().1,
-            // No Core's thread stamps it, so it always reads waiting.
-            verbatim_process::guardian::page::StampWriter::private().1,
+            (
+                KeyPorts::to_core(core, speech),
+                TableInForce::new(first).1,
+                // No view is published, so no key is held.
+                ForegroundView::new().1,
+                // No Core's thread stamps it, so it always reads waiting.
+                verbatim_process::guardian::page::StampWriter::private().1,
+            ),
+            // A panic on the hook's thread ends this example once unhooked.
+            || std::process::abort(),
         ),
-        // A panic on the hook's thread ends this example once unhooked.
-        || std::process::abort(),
+        unrecorded(),
     )
     .expect("install hook");
 

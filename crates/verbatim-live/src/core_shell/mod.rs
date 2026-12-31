@@ -18,14 +18,24 @@ use std::convert::Infallible;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::keyboard;
-use verbatim_windows_calls::api::{Injected, Misses, ShellApi, Signalled, TestFault};
+use verbatim_windows_calls::api::{Injected, Misses, Recorded, ShellApi, Signalled, TestFault};
 
 /// Core's shell's acts on its process and its harness, as Windows makes
-/// them.
-#[derive(Debug, Default)]
-pub struct Shell;
+/// them. Another crate is given it recorded alone ([`acts`]).
+#[derive(Debug)]
+pub struct Shell(());
+
+/// The shell's acts, recorded.
+pub type Acts = Recorded<Shell>;
+
+/// The shell's acts, each written by `recorder`.
+#[must_use]
+pub fn acts(recorder: &'static Recorder) -> Acts {
+    Recorded::new(Shell(()), recorder)
+}
 
 impl Misses for Shell {
     type Miss = Infallible;
@@ -123,7 +133,7 @@ mod tests {
     #[test]
     fn an_unmade_ready_event_answers_its_code() {
         let name = format!("verbatim-live-no-such-event-{}", std::process::id());
-        let answer = Shell.ready(&Utf16::from(name.as_str())).unwrap();
+        let answer = Shell(()).ready(&Utf16::from(name.as_str())).unwrap();
         assert_eq!(answer, Signalled::Code(2));
     }
 
@@ -133,7 +143,7 @@ mod tests {
         let name = format!("verbatim-live-ready-{}", std::process::id());
         let event = verbatim_process::event::Event::named(&name).unwrap();
         assert_eq!(
-            Shell.ready(&Utf16::from(name.as_str())).unwrap(),
+            Shell(()).ready(&Utf16::from(name.as_str())).unwrap(),
             Signalled::Set
         );
         assert!(event.is_set());

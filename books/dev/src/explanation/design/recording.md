@@ -56,17 +56,16 @@ Where the edge lies (Claude, 2026-12-31):
 
 Whether the replay runs the code round a call is a separate question. Code that decides or interprets is replayed (Dickson, 2026-12-31), the clipboard's thread among it (Dickson, 2026-12-31); a call that no replayed code makes is in an `api!` list marked `passed`, and its lines start with `outside`. The clipboard's text is recorded up to the limit its reader asks with, and files copied to it are not in a recording (Dickson, 2026-12-31).
 
-The compiler keeps the rule: the live function of a call on a `passed` list, of the clipboard or of the modules' files is private to the crate that owns the call, which gives it only with a recorder, and no other crate can name the recorder that writes nothing. A recorder that writes nothing is for tests, behind the feature `test-support`. No product crate may turn that on (`xtask/src/tiers.rs`), and Clippy builds the programs without it, so product code that asks for one does not compile. Clippy also refuses, in Core's shell and the guardian, `std::process::Command::new` and the functions of `std::fs` that their `clippy.toml` lists.
+The compiler keeps the rule: the live function of a call on a `passed` list, of the clipboard or of the modules' files is private to the crate that owns the call, which gives it only with a recorder, and no other crate can name the recorder that writes nothing. So are the live types of `verbatim-live`: another crate is given one inside `Recorded` alone, by a constructor that takes the recorder, and cannot take it out. A recorder that writes nothing is for tests, behind the feature `test-support`. No product crate may turn that on (`xtask/src/tiers.rs`), and Clippy builds the programs without it, so product code that asks for one does not compile. Clippy also refuses, in Core's shell and the guardian, `std::process::Command::new` and the functions of `std::fs` that their `clippy.toml` lists.
 
 These ways stay open:
 
-- **What the guardian's door names `before`, the folders of old launches' logs, and Core's one read of its settings file**: they run before any recorder exists, and Core's `process` line holds what it read. The guardian's look at a launch's recording folder, and its making of it, run before one too: they ask by `recorder::so_far`, and have no line.
+- **What the guardian's door names `before`, the folders of old launches' logs, and Core's one read of its settings file**: they run before any recorder exists, and Core's `process` line holds what it read. The guardian's look at a launch's recording folder, and its making of it, run before one too: they ask by `verbatim_recording::before`, whose recorder is the process's as it is at that moment, and have no line.
 - **The recording process's own reads**, by `verbatim_win32::process::Live` and `std::fs`: it has no recorder.
 - **`Mta::join_in_callback`**: UI Automation's thread joins for each event, inside the event's `callback` line.
 - **`Contained::exit`**, a synthesizer's host's exit: the `host_ended` line holds it.
-- **A live type that one crate gives another to wrap**: `verbatim_win32::process::Live` for `verbatim-live`, and `verbatim-live`'s own `Live`, `CallbackCalls`, `System` and `core_shell::Shell` for the readers and Core's shell. A call made on one, and not on `Recorded` over it, compiles and has no line. A body that the replay shares asks for `Witnessed`, which none of them is.
-- **The recorder that `recorder::install_off` gives back** where one is installed already, which writes nothing.
-- **A file asked about by `Path`'s own methods**, such as `exists`, or by a function of `std::fs` that `clippy.toml` does not list.
+- **`verbatim_win32::process::Live`**, which that crate gives `verbatim-live` to wrap: the tier check keeps Core's shell and the guardian from depending on the crate.
+- **`recorder::install_off`**, in a process that has installed no recorder: it is how a process that does not record starts, and one that has its recorder is given that one back.
 - **A new public function that calls Windows and asks for no recorder**, and what wxWidgets does inside a call: the compiler sees neither.
 
 ## Enabling a recording

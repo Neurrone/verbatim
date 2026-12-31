@@ -142,7 +142,7 @@ impl<D> Callbacks<D> for HandlerCallbacks<D> {
             !verbatim_faults::hit(verbatim_faults::Fault::UiaCallbackPanics, &self.kind),
             "a UI Automation callback panics at its fault point"
         );
-        let mta = match Mta::join_in_callback() {
+        let mta = match Mta::join_in_callback(self.hearing.recorder()) {
             Ok(mta) => mta,
             Err(error) => {
                 log::defect!(Category::Events, %error,
@@ -152,7 +152,7 @@ impl<D> Callbacks<D> for HandlerCallbacks<D> {
         };
         let mut api = Recorded::new(CallbackCalls::new(mta), self.hearing.recorder());
         let read = read(&mut api);
-        api.into_api().end().leave();
+        api.end().leave();
         Ok(read)
     }
 

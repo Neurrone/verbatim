@@ -31,6 +31,10 @@ type TestShell = CoreShell<System, Detached>;
 
 /// Runs `body` in a process of its own that runs the test `name` alone, its
 /// readers given `fault`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test starts a process of its own"
+)]
 fn given(fault: &str, name: &str, body: impl FnOnce()) {
     if std::env::var_os(VARIABLE).is_some() {
         return body();
@@ -101,6 +105,10 @@ fn exited(shell: &mut TestShell, open: Open) {
 
 /// The dumps in `folder` once `shell`'s are written: each one's reason, and
 /// whether it has a minidump, which is a whole one.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test reads what the shell wrote"
+)]
 fn dumped(shell: TestShell, folder: &TempFolder) -> Vec<(String, bool)> {
     let _ = shell.dumps.finish(crate::tests::instant() + BOUND);
     let names = entries(folder);
@@ -360,6 +368,10 @@ fn a_reader_windows_will_not_end_is_told() {
 /// write; its end is then stepped as Core's. The child reads no pipe, so that
 /// only Core ends it.
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test reads what the shell wrote"
+)]
 fn a_child_whose_exit_cannot_be_waited_for_is_ended_and_leaves_its_trace() {
     let folder = TempFolder::new("core-shell-unwaited");
     let mut shell = shell(&folder);

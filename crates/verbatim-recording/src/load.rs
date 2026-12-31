@@ -50,7 +50,9 @@ use crate::markers::MARKERS;
 use check::check;
 pub use check::numbers;
 pub use dump::{Section, load_dump, load_dump_folder};
-pub use frames::{FramesLog, LogReader, frames_logs, load_frames, load_recorded, process_of};
+#[cfg(any(test, feature = "test-support"))]
+pub use frames::load_recorded;
+pub use frames::{FramesLog, LogReader, LogsFolder, frames_logs, load_frames, process_of};
 pub use start::{Unusable, start_points, startless, usable};
 
 /// One process's log, loaded.

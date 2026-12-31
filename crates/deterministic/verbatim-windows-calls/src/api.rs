@@ -338,12 +338,24 @@ impl<T> Held<T> {
             ObjectRef::Off => None,
         }
     }
+}
 
-    /// Lets go of the object, once `take` has taken from it what outlives it: a
-    /// handle of a process's own to wait on, which no recorded call is made with.
-    pub fn given_up<U>(self, take: impl FnOnce(&T) -> U) -> U {
-        take(&self.inner)
+impl<T: WaitedOn> Held<T> {
+    /// Lets go of the process, giving back a handle of its own to wait for its exit
+    /// on, which no recorded call is made with.
+    pub fn exiting(self) -> T::Exiting {
+        self.inner.exiting()
     }
+}
+
+/// A process, whose exit is waited for once nothing more is asked of it. No other
+/// object is one, since what is taken out of its [`Held`] is copied with no line.
+pub trait WaitedOn {
+    /// A handle of its own to wait on, or why there is none.
+    type Exiting;
+
+    /// The handle.
+    fn exiting(&self) -> Self::Exiting;
 }
 
 impl<T: Clone> Clone for Held<T> {
@@ -399,10 +411,29 @@ impl<A> Recorded<A> {
         Self { api, recorder }
     }
 
-    /// Ends it, giving back the API it wrapped.
+    /// Ends it, giving back the API it wrapped, for a test's look at its stand-in:
+    /// a live one, taken out, would make calls with no line.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn into_api(self) -> A {
         self.api
     }
+}
+
+impl<A: Ends> Recorded<A> {
+    /// Ends it, giving back what its API was made of.
+    pub fn end(self) -> A::Rest {
+        self.api.end()
+    }
+}
+
+/// An API that its thread ends, whose [`Recorded`] gives back what it was made of
+/// and never the API itself.
+pub trait Ends {
+    /// What it was made of, such as the proof of its thread's apartment.
+    type Rest;
+
+    /// Ends it.
+    fn end(self) -> Self::Rest;
 }
 
 impl<A: Misses> Misses for Recorded<A> {

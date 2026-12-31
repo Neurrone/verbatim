@@ -810,21 +810,21 @@ static INSTALLED: OnceLock<Recorder> = OnceLock::new();
 static NOT_INSTALLED: Recorder = Recorder::Off;
 
 /// Installs `recorder` as the process's one recorder, and hands it out:
-/// the process's start (`verbatim_live::Live::start`) installs it before
+/// the process's start (`verbatim_live::start`) installs it before
 /// any thread but its log writer and its copier, and passes it to
 /// every writer, `Recorded` and the shells' neutral halves. Only [`quit`],
 /// at the process's
-/// deliberate end, [`panicked`], from its panic hook, and [`so_far`] read it without
+/// deliberate end, [`panicked`], from its panic hook, and [`crate::before`] read it without
 /// being handed it.
 ///
 /// # Errors
 ///
 /// A recorder was installed before, a defect: the first stays and is
-/// given, with `recorder` given back.
-pub fn install(recorder: Recorder) -> Result<&'static Recorder, (&'static Recorder, Recorder)> {
+/// given, and `recorder` is dropped.
+pub fn install(recorder: Recorder) -> Result<&'static Recorder, &'static Recorder> {
     match INSTALLED.set(recorder) {
         Ok(()) => Ok(get()),
-        Err(refused) => Err((get(), refused)),
+        Err(_) => Err(get()),
     }
 }
 
@@ -833,17 +833,8 @@ pub fn install(recorder: Recorder) -> Result<&'static Recorder, (&'static Record
 /// # Errors
 ///
 /// As [`install`]'s.
-pub fn install_off() -> Result<&'static Recorder, (&'static Recorder, Recorder)> {
+pub fn install_off() -> Result<&'static Recorder, &'static Recorder> {
     install(Recorder::Off)
-}
-
-/// The process's recorder as it is now, for a call that no recorder is handed to: one
-/// made before the process's start installs any, or in a process that never does, writes
-/// no line, and one made later writes its line all the same. It is asked for at each
-/// call: what keeps one given before the start writes nothing for its life.
-#[must_use]
-pub fn so_far() -> &'static Recorder {
-    get()
 }
 
 /// The recorder of a test or a tool, which writes nothing.

@@ -3,14 +3,12 @@
 
 use std::ffi::OsString;
 
-use verbatim_live::core_shell::Shell;
 use verbatim_live::core_shell::door::process::start_fault;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::{Recorded, ShellApi as _, TestFault};
+use verbatim_windows_calls::api::{ShellApi as _, TestFault};
 
-/// Core's shell's recorded acts on its process and its harness.
-pub type Acts = Recorded<Shell>;
+pub use verbatim_live::core_shell::Acts;
 
 pub use verbatim_core_shell_logic::start::READY_EVENT;
 use verbatim_core_shell_logic::start::{BadReadyName, ready_name};

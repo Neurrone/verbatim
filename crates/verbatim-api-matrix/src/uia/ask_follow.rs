@@ -5,9 +5,9 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
-use verbatim_live::core_shell::Shell;
+use verbatim_live::core_shell::acts;
 use verbatim_live::reader::platform::end;
-use verbatim_live::{CallbackCalls, Charge, Live};
+use verbatim_live::{Charge, in_handler, with_client};
 use verbatim_model::objects::ElementKey;
 use verbatim_model::property::PropertyId;
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -26,8 +26,7 @@ use verbatim_recording::recorder::unrecorded;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::others::ShellApi as _;
 use verbatim_windows_calls::api::{
-    Handled, Injected, Recorded, Route, TreeScope, UiaApi as _, UiaCallback, UiaEventApi as _,
-    UiaSink,
+    Handled, Injected, Route, TreeScope, UiaApi as _, UiaCallback, UiaEventApi as _, UiaSink,
 };
 
 use crate::common::{
@@ -121,7 +120,7 @@ fn the_senders_runtime_id_is_read_with_no_call() {
         arrived.send(()).expect("the test waits");
         let wait = held.lock().expect("one event");
         wait.recv().expect("mockapp holds its next call");
-        let mut calls = Recorded::new(CallbackCalls::new(mta), unrecorded());
+        let mut calls = in_handler(mta, unrecorded());
         let cached = cached(
             &mut calls,
             &sender,
@@ -129,9 +128,8 @@ fn the_senders_runtime_id_is_read_with_no_call() {
             Access::AbsentIfLacking,
         )
         .or_fail();
-        let mta = calls.into_api().end();
-        let live = Live::new(Charge::Unleased(mta)).expect("a client");
-        let mut platform = Platform::new(Recorded::new(live, unrecorded()), Runs::Listener);
+        let live = with_client(Charge::Unleased(calls.end()), unrecorded());
+        let mut platform = Platform::new(live.expect("a client"), Runs::Listener);
         let live = platform.runtime_id(&sender);
         read.send(Sender { cached, live }).expect("the test waits");
         let name = platform.current(&sender, uia::NAME, Access::AbsentIfLacking);
@@ -141,8 +139,8 @@ fn the_senders_runtime_id_is_read_with_no_call() {
     });
     let registering = MayBlock::spawn("verbatim-matrix-registering", move |_| {
         let mta = Mta::join().expect("the thread joins the apartment");
-        let live = Live::new(Charge::Unleased(mta)).expect("a client");
-        let mut api = Recorded::new(live, unrecorded());
+        let live = with_client(Charge::Unleased(mta), unrecorded());
+        let mut api = live.expect("a client");
         let request = api.cache_request(&vec![uia::RUNTIME_ID]);
         let request = request.expect("a live call").expect("a request");
         let element = api.element_from_handle(&window, &request);
@@ -209,7 +207,7 @@ fn a_menu_served_in_this_process_is_followed() {
         },
         pressed,
     };
-    let sent = Shell.send_keys(&vec![alt(true, 1), alt(false, 2)]);
+    let sent = acts(unrecorded()).send_keys(&vec![alt(true, 1), alt(false, 2)]);
     assert_eq!(sent.expect("a live call"), Injected::All(2));
     // The window's own focus may come first.
     while hooks.thread_events(app.window(), &[EventKind::MsaaFocus], 1)[0]

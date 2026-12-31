@@ -8,6 +8,7 @@ use verbatim_test_temp::TempFolder;
 /// Core's start holds the settings file's bytes, its arguments and each
 /// variable Core reads, and the settings file is loaded from it.
 #[test]
+#[expect(clippy::disallowed_methods, reason = "the test makes its own files")]
 fn cores_start_holds_its_settings_file_its_arguments_and_its_variables() {
     let folder = TempFolder::new("core-first-lines");
     let bytes = b"[reader]\n".to_vec();

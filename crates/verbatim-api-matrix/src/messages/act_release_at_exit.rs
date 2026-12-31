@@ -2,8 +2,9 @@
 //! kept whose release will not reach it, sent by its shell with one
 //! `SendInput`, to a window of the test's own in front.
 
-use verbatim_live::core_shell::Shell;
+use verbatim_live::core_shell::acts;
 use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::api::Injected;
 use verbatim_windows_calls::api::others::ShellApi as _;
 
@@ -29,7 +30,9 @@ impl Held {
             pressed: true,
         };
         let held = Self;
-        let sent = Shell.send_keys(&vec![press]).expect("a live call");
+        let sent = acts(unrecorded())
+            .send_keys(&vec![press])
+            .expect("a live call");
         assert_eq!(sent, Injected::All(1));
         assert_eq!(own.keys(1), [KeyMoved::Pressed(usize::from(END.vk))]);
         held
@@ -44,14 +47,16 @@ impl Drop for Held {
                 pressed: false,
             };
             // The test has already failed.
-            let _ = Shell.send_keys(&vec![release]);
+            let _ = acts(unrecorded()).send_keys(&vec![release]);
         }
     }
 }
 
 /// What Windows took of the key's release at Core's exit.
 fn release() -> Injected {
-    Shell.release_at_exit(&vec![END]).expect("a live call")
+    acts(unrecorded())
+        .release_at_exit(&vec![END])
+        .expect("a live call")
 }
 
 /// A key that is down is released once, and the window in front is given the

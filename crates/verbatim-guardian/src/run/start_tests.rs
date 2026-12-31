@@ -80,6 +80,7 @@ fn short_program() -> PathBuf {
 /// Any program's open ends the hold. Were a virus scanner to open the file just
 /// before the start, the start would not be held, and the test could pass without
 /// having tried it.
+#[expect(clippy::disallowed_methods, reason = "the test makes its own files")]
 fn hold(program: &Path) -> JoinHandle<Option<Duration>> {
     let (held, holds) = channel();
     let bound = u32::try_from(BOUND.as_millis()).expect("a wait of Windows'");
@@ -156,6 +157,7 @@ fn ends(next: &Next) {
 /// its whole limit from when it exists; and closed by Restart Manager in the same
 /// batch of messages, its whole limit to exit from then.
 #[test]
+#[expect(clippy::disallowed_methods, reason = "the test makes its own files")]
 fn a_held_start_takes_nothing_from_the_limits_after_it() {
     let pipe = instance_pipe("held-start");
     for closes in [false, true] {

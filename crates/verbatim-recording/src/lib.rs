@@ -48,6 +48,20 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+
+/// What a process does before it has a recorder, or that has none for its life, as the
+/// recording process has not.
+pub mod before {
+    use crate::recorder::{self, Recorder};
+
+    /// The recorder to make such a call by, asked for at each call and never kept: one
+    /// asked for before the process's start installs any writes nothing for its life,
+    /// and one asked for after it is the one installed.
+    #[must_use]
+    pub fn recorder() -> &'static Recorder {
+        recorder::get()
+    }
+}
 pub use verbatim_windows_calls::blob;
 pub mod closes;
 pub mod copying;
@@ -62,6 +76,7 @@ pub use verbatim_recording_line::line;
 pub use verbatim_recording_line::threads;
 pub mod load;
 pub mod markers;
+#[cfg(any(test, feature = "test-support"))]
 pub mod memory;
 pub mod pairs;
 pub use verbatim_windows_calls::raw;

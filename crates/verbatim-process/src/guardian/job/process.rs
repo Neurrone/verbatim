@@ -6,7 +6,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle as _, OwnedHandle};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use verbatim_recording::recorder::{Recorder, so_far};
+use verbatim_recording::{before, recorder::Recorder};
 use verbatim_win32::process::QueryHandle;
 use verbatim_windows_calls::api::Told;
 use verbatim_windows_calls::api::passed::GenerationApi as _;
@@ -89,7 +89,7 @@ impl From<QueryHandle> for ProcessHandle {
     fn from(process: QueryHandle) -> Self {
         Self {
             handle: process,
-            recorder: so_far(),
+            recorder: before::recorder(),
         }
     }
 }
@@ -128,7 +128,7 @@ impl ProcessHandle {
     ///
     /// As [`Self::open_recorded`].
     pub fn open(pid: u32, access: Access) -> io::Result<Self> {
-        Self::open_recorded(pid, access, so_far())
+        Self::open_recorded(pid, access, before::recorder())
     }
 
     /// Opens process `pid` with `access`: a line of `recorder`, as the calls on it are.

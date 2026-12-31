@@ -39,7 +39,7 @@ use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 use verbatim_core_shell_logic::inbox;
 use verbatim_log::Category;
-use verbatim_windows_calls::api::{LiveTurns, Stamped, Turn, Untaken};
+use verbatim_windows_calls::api::{Stamped, Turn, Untaken};
 
 use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
@@ -176,7 +176,7 @@ pub fn run_core(
     let recorder = shell.recorder;
     shell
         .fault
-        .hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
+        .hold_start(&mut verbatim_live::core_shell::acts(recorder));
     let (stamp, started, exiting, stops, requests) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting, requests);
     let devices = AttachedStart {
@@ -197,7 +197,7 @@ pub fn run_core(
         drop(errors.try_send(Item::Posted(Posted::ErrorLogged { line })));
     });
     let _stops = watch_stops(stops, &shell.inbox.outside())?;
-    let mut turns = LiveTurns::of_thread(verbatim_live::System, before)
+    let mut turns = verbatim_live::system_turns(before)
         .map_err(|_before| std::io::Error::other("this thread's turns are open already"))?;
     let Ok((reducing, mut turn)) = Turn::start(&mut turns, reducing);
     let Ok(reducer) = reducing.reducer(&mut turn, shell.launcher.generation(), begins);
@@ -210,7 +210,7 @@ pub fn run_core(
     }
     let (ended, reducer) = crate::serve_to_end(reducer, &mut shell, turn);
     let ended = ended.leaving(turns, |asked, after| shell.leave(asked, &after));
-    let mut acts = Acts::new(verbatim_live::core_shell::Shell, recorder);
+    let mut acts = verbatim_live::core_shell::acts(recorder);
     match end_core(ended, reducer, &mut acts) {}
 }
 
@@ -355,7 +355,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             ready,
             watched,
             fault,
-            acts: Acts::new(verbatim_live::core_shell::Shell, recorder),
+            acts: verbatim_live::core_shell::acts(recorder),
             recorder,
             dumps: dumping::Dumping::new(to, recorder).holding(fault),
             guardian,

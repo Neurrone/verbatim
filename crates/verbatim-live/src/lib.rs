@@ -39,7 +39,7 @@ mod start;
 mod system;
 mod uia;
 
-pub use start::{Line, Logged};
+pub use start::{Line, Logged, arguments, start};
 
 use std::convert::Infallible;
 
@@ -52,21 +52,70 @@ use windows::Win32::UI::Accessibility::{
 use verbatim_ia2::Accessible;
 use verbatim_model::{Pid, ProgramVersion, WindowHandle};
 use verbatim_reader_rules::platform::{Apis, CallbackApis};
+use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::{ById, IdRequest, InMta, Uia};
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::{MayBlock, Mta, Sta};
 use verbatim_windows_calls::api::{
-    Ancestor, ClockApi, GuiThreadOf, LinkApi, Misses, MsaaObjects, ProcessApi, ProcessObjects,
-    ProgramApi, Route, ThreadWindows, UiaObjects, WindowOwner, WindowsApi,
+    Ancestor, ClockApi, Ends, GuiThreadOf, LinkApi, LiveTurns, Misses, MsaaObjects, ProcessApi,
+    ProcessObjects, ProgramApi, Recorded, Route, ThreadWindows, UiaObjects, WaitedOn, WindowOwner,
+    WindowsApi,
 };
 use verbatim_windows_calls::failure::{Call, CallError};
 
-pub use system::System;
+use system::System;
 pub use uia::{Focus, Group};
 
+/// Windows' reads of windows and processes, its clock and its `WinEvent` hook, recorded.
+pub type SystemCalls = Recorded<System>;
+
+/// A thread's turns by the clock of [`SystemCalls`].
+pub type SystemTurns = LiveTurns<System>;
+
+/// Windows as a UI Automation handler calls it, recorded.
+pub type HandlerCalls = Recorded<CallbackCalls>;
+
+/// Windows' reads of windows and processes, each written by `recorder`.
+#[must_use]
+pub fn system(recorder: &'static Recorder) -> SystemCalls {
+    Recorded::new(System, recorder)
+}
+
+/// The calling thread's turns, over the recorder of `start`.
+///
+/// # Errors
+///
+/// As [`LiveTurns::of_thread`]'s.
+pub fn system_turns(
+    start: Carrier<carrier::Start>,
+) -> Result<SystemTurns, Carrier<carrier::Start>> {
+    LiveTurns::of_thread(System, start)
+}
+
+/// Windows on a handler's thread, which `mta` says is in the apartment, each call
+/// written by `recorder`.
+#[must_use]
+pub fn in_handler(mta: Mta, recorder: &'static Recorder) -> HandlerCalls {
+    Recorded::new(CallbackCalls::new(mta), recorder)
+}
+
+/// Windows on this thread, whose apartment `charge` proves, with a client of its own,
+/// each call written by `recorder`.
+///
+/// # Errors
+///
+/// The COM error when the client cannot be made.
+pub fn with_client(
+    charge: Charge,
+    recorder: &'static Recorder,
+) -> std::io::Result<reader::platform::WinApis> {
+    Live::new(charge).map(|live| Recorded::new(live, recorder))
+}
+
 /// Windows, as the readers' workers and registration thread call it, on a
-/// thread in an apartment, with a client of its own.
+/// thread in an apartment, with a client of its own. Another crate is given it recorded
+/// alone ([`with_client`]).
 pub struct Live {
     uia: Uia,
     /// The thread's apartment, and what its calls are charged to, which its
@@ -90,7 +139,7 @@ impl Live {
     /// # Errors
     ///
     /// The COM error when the client cannot be made.
-    pub fn new(charge: Charge) -> std::io::Result<Self> {
+    fn new(charge: Charge) -> std::io::Result<Self> {
         Ok(Self {
             uia: match &charge {
                 Charge::Worker(sta, _) => Uia::joined(sta),
@@ -102,15 +151,12 @@ impl Live {
         })
     }
 
-    /// Ends it and its client, giving back its thread's proof of the apartment.
-    #[must_use]
-    pub fn end(self) -> Charge {
-        let Self { uia, charge, .. } = self;
-        match &charge {
-            Charge::Worker(sta, _) => uia.end(sta),
-            Charge::Unleased(mta) => uia.end(mta),
+    /// What records its thread's COM set-up.
+    fn recorder(&self) -> &'static Recorder {
+        match &self.charge {
+            Charge::Worker(sta, _) => sta.recorder(),
+            Charge::Unleased(mta) => mta.recorder(),
         }
-        charge
     }
 
     /// An element this thread's call answered.
@@ -129,17 +175,31 @@ impl Live {
     }
 }
 
+/// Ends it and its client, giving back its thread's proof of the apartment.
+impl Ends for Live {
+    type Rest = Charge;
+
+    fn end(self) -> Charge {
+        let Self { uia, charge, .. } = self;
+        match &charge {
+            Charge::Worker(sta, _) => uia.end(sta),
+            Charge::Unleased(mta) => uia.end(mta),
+        }
+        charge
+    }
+}
+
 /// Windows as a UI Automation handler calls it, on a thread in the
 /// apartment: its event's cache, the windows, the processes and the clock,
 /// and no client, so that a handler can call nothing in an application. A
 /// cached read is a call on the element:
 ///
 /// ```
-/// use verbatim_live::{CallbackCalls, Element};
+/// use verbatim_live::{Element, HandlerCalls};
 /// use verbatim_windows_calls::api::UiaCacheApi;
 /// use verbatim_windows_calls::api::uia::numbers::property;
 ///
-/// fn in_a_handler(calls: &mut CallbackCalls, sender: &Element) {
+/// fn in_a_handler(calls: &mut HandlerCalls, sender: &Element) {
 ///     let _ = calls.cached(sender, &property::NAME, &true);
 /// }
 /// ```
@@ -148,13 +208,15 @@ impl Live {
 /// is a call that may wait for the disk, though the process is in its hands:
 ///
 /// ```compile_fail,E0599
-/// use verbatim_live::{CallbackCalls, Process};
+/// use verbatim_live::{HandlerCalls, Process};
 /// use verbatim_windows_calls::api::ProgramApi;
 ///
-/// fn in_a_handler(calls: &mut CallbackCalls, process: &Process) {
+/// fn in_a_handler(calls: &mut HandlerCalls, process: &Process) {
 ///     let _ = calls.version(process);
 /// }
 /// ```
+///
+/// Another crate is given it recorded alone ([`in_handler`]).
 #[derive(Debug)]
 pub struct CallbackCalls {
     mta: Mta,
@@ -163,17 +225,20 @@ pub struct CallbackCalls {
 impl CallbackCalls {
     /// Windows on a handler's thread, which `mta` says is in the apartment.
     #[must_use]
-    pub const fn new(mta: Mta) -> Self {
+    const fn new(mta: Mta) -> Self {
         Self { mta }
     }
 
     fn opened<'a>(&self, element: &'a Element) -> &'a ById {
         element.0.get(&self.mta)
     }
+}
 
-    /// Ends it, giving back its thread's proof of the apartment.
-    #[must_use]
-    pub fn end(self) -> Mta {
+/// Ends it, giving back its thread's proof of the apartment.
+impl Ends for CallbackCalls {
+    type Rest = Mta;
+
+    fn end(self) -> Mta {
         self.mta
     }
 }
@@ -203,13 +268,11 @@ pub struct Ia2(verbatim_ia2::Ia2);
 #[derive(Debug)]
 pub struct Process(QueryHandle);
 
-impl Process {
-    /// A handle of its own to wait for its exit on.
-    ///
-    /// # Errors
-    ///
-    /// The duplication's.
-    pub fn exiting(&self) -> std::io::Result<verbatim_win32::process::Exiting> {
+impl WaitedOn for Process {
+    /// The duplication's error where there is none.
+    type Exiting = std::io::Result<verbatim_win32::process::Exiting>;
+
+    fn exiting(&self) -> Self::Exiting {
         self.0.try_clone().map(Into::into)
     }
 }

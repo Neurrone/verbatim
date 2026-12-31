@@ -128,6 +128,10 @@ fn an_exit_is_dumped_for_its_end_or_its_snapshot() {
 }
 
 /// The entries of `folder`, by name.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test reads what the shell wrote"
+)]
 pub(crate) fn entries(folder: &TempFolder) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder.path())
         .expect("the folder reads")
@@ -147,6 +151,10 @@ pub(crate) fn entries(folder: &TempFolder) -> Vec<String> {
 /// are both written whole: their names differ by the dump thread's count,
 /// not by the time.
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test reads what the shell wrote"
+)]
 fn two_dumps_started_in_one_turn_are_both_written() {
     let folder = TempFolder::new("core-shell-two-dumps");
     let mut dumps = dumping(&folder);
@@ -216,6 +224,10 @@ fn an_untraced_shell_writes_no_dump() {
 /// ended, however it did, and not while it may still write: its log would then
 /// pass for whole where the rest ends.
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test reads what the shell wrote"
+)]
 fn a_child_s_rest_is_saved_only_once_it_has_ended() {
     let id = LogId::Core {
         pid: NonZeroU32::MIN,

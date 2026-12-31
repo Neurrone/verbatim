@@ -25,7 +25,9 @@ use verbatim_recording::extra::Extra;
 use verbatim_recording::finalize::{Told, last_lines};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Exit;
-use verbatim_recording::load::{FramesLog, LoadError, LogReader, Piece, frames_logs, process_of};
+use verbatim_recording::load::{
+    FramesLog, LoadError, LogReader, LogsFolder, Piece, frames_logs, process_of,
+};
 use verbatim_recording_db::{FolderState, SealFolderError, SealedFolder, Sealing, Unsealed};
 use verbatim_win32::process::Live;
 use verbatim_win32::token::Token;
@@ -174,9 +176,10 @@ impl Following {
             let (log, told) = self.logs.entry(id).or_insert_with(fresh);
             while self.sealing.is_ok()
                 && !ended()
-                && log.look(&folder, PIECE, |next| piece(told, &mut self.sealing, &next))
-            {
-            }
+                && log.look(on_disk(&folder), PIECE, |next| {
+                    piece(told, &mut self.sealing, &next);
+                })
+            {}
         }
     }
 
@@ -198,6 +201,11 @@ impl Following {
         let finalized = finalize_logs(&unsealed, (sealing, logs), guardian, running);
         Ready::Unsealed(unsealed, finalized)
     }
+}
+
+/// The folder `logs`, read by this process, which has no recorder.
+fn on_disk(logs: &Path) -> LogsFolder<'_> {
+    LogsFolder::new(logs, |path| std::fs::File::open(path))
 }
 
 /// The logs whose frames files the folder `logs` holds ([`frames_logs`]).
@@ -235,7 +243,7 @@ fn finalize_logs(
     let mut outcomes: BTreeMap<LogId, Outcome> = BTreeMap::new();
     let mut states: Vec<(LogId, (NonZeroU32, u64), ProcessState)> = Vec::new();
     for id in listed {
-        match process_of(&folder, id) {
+        match process_of(on_disk(&folder), id) {
             Ok(Some(process)) => states.push((id, process, probe(process.0, process.1))),
             Ok(None) => drop(outcomes.insert(id, Outcome::NotRecorded)),
             Err(why) => drop(outcomes.insert(id, Outcome::Refused(why.to_string()))),
@@ -284,7 +292,9 @@ fn finalize_logs(
         }
         let fresh = || (LogReader::new(id), Told::default());
         let (log, mut tells) = read.remove(&id).unwrap_or_else(fresh);
-        let log = log.finish(&folder, |next| piece(&mut tells, &mut sealing, &next));
+        let log = log.finish(on_disk(&folder), |next| {
+            piece(&mut tells, &mut sealing, &next);
+        });
         told.join(tells);
         let left = match log {
             Ok((FramesLog::Loaded { log, short }, end)) => {

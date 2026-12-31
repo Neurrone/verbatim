@@ -278,7 +278,7 @@ fn measure_a_followed_events_local_calls() {
         let made = mean(|| {
             let made = made(Mta::join().expect("the apartment"));
             black_box(&made);
-            made.into_api().end().leave();
+            made.end().leave();
         });
         let accepted = mean(|| drop(black_box(acceptance(&mut reads, window))));
         let hung = mean(|| {
@@ -290,7 +290,7 @@ fn measure_a_followed_events_local_calls() {
              hang check {hung:?}, process read {running:?}",
             facts.raw.class.name()
         );
-        api.into_api().end().leave();
+        api.end().leave();
     })
     .join()
     .expect("the measuring thread");

@@ -4,7 +4,6 @@
 
 use std::cell::RefCell;
 
-use verbatim_live::System;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::rules;
@@ -29,8 +28,9 @@ thread_local! {
 
 /// Whether Windows gives the window's class, and whether it says the window is there.
 fn classed_and_there(window: WindowHandle) -> (bool, bool) {
-    let Ok(class) = System.class_name(&window);
-    let Ok(there) = System.is_window(&window);
+    let mut system = verbatim_live::system(verbatim_recording::recorder::unrecorded());
+    let Ok(class) = system.class_name(&window);
+    let Ok(there) = system.is_window(&window);
     (class.is_ok(), there)
 }
 

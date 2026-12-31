@@ -36,7 +36,7 @@ pub struct RunStart {
     /// Core's side of its guardian's link.
     pub link: GuardianLink,
     /// What Core hands on by until its first turn, over the process's
-    /// recorder, as `verbatim_live::Live::start` handed it.
+    /// recorder, as `verbatim_live::start` handed it.
     pub before: Carrier<carrier::Start>,
 }
 

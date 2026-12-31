@@ -221,6 +221,10 @@ fn an_open_pipe_dropped_undischarged_ends_its_child_as_a_defect() {
 }
 
 /// Windows' `sort`, which runs until its input is closed, and its run.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test starts a process of its own"
+)]
 fn sort() -> (std::process::Child, ProcessRun) {
     let child = std::process::Command::new("sort.exe")
         .stdin(std::process::Stdio::piped())

@@ -22,7 +22,6 @@
     allow(
         clippy::arithmetic_side_effects,
         clippy::as_conversions,
-        clippy::disallowed_methods,
         clippy::exit,
         clippy::expect_used,
         clippy::indexing_slicing,
@@ -56,7 +55,6 @@ use verbatim_core_shell::{Lost, core_exit};
 use verbatim_core_shell_logic::modules::LoadedModules;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::{FromGui, GuiOutside, ListOutputs, LoopEnd};
-use verbatim_live::Live;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::guardian::{GuardianLink, error_reporting};
 use verbatim_live::core_shell::door::launch::{CoreRecording, GenerationRecording, Refused};
@@ -82,7 +80,7 @@ fn main() -> ExitCode {
     panics::install(Policy::Core {
         release: core_exit::release_panicked,
     });
-    let arguments = match Live::arguments::<Arguments>() {
+    let arguments = match verbatim_live::arguments::<Arguments>() {
         Ok(arguments) => arguments,
         Err(malformed) => {
             report_error!("Verbatim's Core cannot start: {malformed}");
@@ -547,7 +545,7 @@ fn start_log(
     (filter, start_recorder(&log, own, read))
 }
 
-/// Starts Core's recorder through `verbatim_live::Live::start`,
+/// Starts Core's recorder through `verbatim_live::start`,
 /// after its log's writer and before any other thread, into `own`, and
 /// hands it out, one that writes nothing when Core neither records nor traces,
 /// with what Core keeps of its own ring, where it began.
@@ -556,7 +554,7 @@ fn start_recorder(
     own: Recording<InheritedSection>,
     read: &CoreStart<Vec<u8>>,
 ) -> (&'static Recorder, Option<Own>) {
-    Live::start(
+    verbatim_live::start(
         log,
         own,
         verbatim_live::core_shell::door::launch::Build {

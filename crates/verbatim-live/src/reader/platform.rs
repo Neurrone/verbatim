@@ -45,13 +45,13 @@ pub fn worker(
 /// Ends a platform, giving back its thread's proof of the apartment.
 #[must_use]
 pub fn end(platform: WinPlatform) -> Charge {
-    platform.end().into_api().end()
+    platform.end().end()
 }
 
 /// Ends an API, giving back its thread's proof of the apartment.
 #[must_use]
 pub fn end_api(api: WinApis) -> Charge {
-    api.into_api().end()
+    api.end()
 }
 #[cfg(test)]
 mod tests;
