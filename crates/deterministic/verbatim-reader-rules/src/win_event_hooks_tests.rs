@@ -79,7 +79,7 @@ fn every_event(mut script: Script) -> Script {
 }
 
 /// The listener sets one hook for each event of its list, over every process, in the
-/// list's order. That the list is NVDA's is `win_event_filter_tests.rs`'s.
+/// list's order.
 #[test]
 fn the_listener_sets_a_hook_for_each_event_of_its_list() {
     let mut api = Replayed::new(every_event(Script::default()));
