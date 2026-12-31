@@ -8,7 +8,7 @@ use crate::state::decision::{Act, DecisionConfig, KeyInput, KeySpeechEffect};
 
 /// NVDA's `isModifier` (`keyboardHandler.py` 553 to 554): the Verbatim
 /// modifier acting as one, in share mode too, and Shift, Control, Alt
-/// and the Windows keys; not a letter, nor a release, nor the Verbatim
+/// and the Windows keys, also where its own press is a bound gesture; not a letter, nor a release, nor the Verbatim
 /// key handed to Windows by a double tap.
 #[test]
 fn a_press_says_whether_its_key_is_a_modifier() {
@@ -33,6 +33,10 @@ fn a_press_says_whether_its_key_is_a_modifier() {
     let mut shared = machine(caps_config(), &[]);
     shared.rules.config.share_modifier = true;
     assert!(shared.on_key(key(down(INSERT, true), START)).modifier);
+
+    let mut bound = machine(caps_config(), &["kb:verbatim"]);
+    let press = bound.on_key(key(down(CAPS, false), START));
+    assert_eq!((press.act, press.modifier), (raises("kb:verbatim"), true));
 }
 
 #[test]

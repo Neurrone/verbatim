@@ -423,17 +423,6 @@ impl Decision {
         }
     }
 
-    /// What a press that reaches the application reports.
-    #[must_use]
-    pub fn typing(&self) -> PressReport {
-        match &self.act {
-            Act::Reaches { typing, .. } => *typing,
-            Act::Swallowed | Act::Gesture { .. } | Act::Held { .. } | Act::Shared { .. } => {
-                PressReport::Nothing
-            }
-        }
-    }
-
     /// The lock key whose new state is announced, if any.
     #[must_use]
     pub fn toggle(&self) -> Option<ToggleKey> {

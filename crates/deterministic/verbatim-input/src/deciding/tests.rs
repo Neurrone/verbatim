@@ -221,7 +221,7 @@ fn a_missed_read_ends_the_decision() {
 /// composes in the window in front, where it may only be deferred; a caret
 /// key is held there all the same; in a terminal Enter is never held; and
 /// nothing is where another window, or none, is in front. A focus with no text
-/// holds none, but one waits there behind a key held before.
+/// holds none. Each key that may only be deferred waits behind one held before.
 #[test]
 fn enter_is_not_held_while_an_input_method_composes() {
     let holds = |text, vk, composes, front| {
@@ -242,14 +242,24 @@ fn enter_is_not_held_while_an_input_method_composes() {
     assert!(!holds(field, RIGHT, false, 8));
     assert!(!holds(field, RIGHT, false, 0));
 
-    let mut keys = KeyDecider::fresh();
-    decide(&mut keys, RIGHT, true, &Script::of(Some(view(field, 0))));
-    let reads = Script::of(Some(view(FocusTextKind::None, 0)));
-    let behind = decide(&mut keys, RIGHT, true, &reads).decision.act;
-    assert!(
-        matches!(behind, Act::Reaches { place: Some(2), .. }),
-        "{behind:?}"
-    );
+    for (text, vk, composes) in [
+        (terminal, ENTER, false),
+        (field, ENTER, true),
+        (FocusTextKind::None, ENTER, false),
+        (FocusTextKind::None, RIGHT, false),
+    ] {
+        let mut keys = KeyDecider::fresh();
+        decide(&mut keys, RIGHT, true, &Script::of(Some(view(field, 0))));
+        let reads = Script {
+            composes,
+            ..Script::of(Some(view(text, 0)))
+        };
+        let behind = decide(&mut keys, vk, true, &reads).decision.act;
+        assert!(
+            matches!(behind, Act::Reaches { place: Some(2), .. }),
+            "{text:?} {vk:#x}: {behind:?}"
+        );
+    }
 }
 
 /// Where Core's view says that no key may be held, as for a window of higher
