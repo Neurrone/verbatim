@@ -112,10 +112,6 @@ fn name(device: &IMMDevice) -> windows::core::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU32;
-
-    use verbatim_recording::ids::LogId;
-
     use super::*;
 
     /// Each device listed is one the audio thread finds by its ID, and no two are the
@@ -123,11 +119,7 @@ mod tests {
     /// listing is a line of the recording.
     #[test]
     fn each_output_listed_is_found_by_its_id() {
-        let memory = verbatim_recording::memory::Memory::start(LogId::Core {
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-        })
-        .expect("a recorder");
+        let memory = verbatim_recording::memory::Memory::of_core().expect("a recorder");
         let listed = list_outputs(memory.recorder).expect("a list");
         let written = memory.written().expect("its lines");
         let typed = written.iter().filter(|(kind, _)| *kind == "typed");

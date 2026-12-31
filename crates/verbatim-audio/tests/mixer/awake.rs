@@ -6,7 +6,6 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{Played, Until};
-use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
 use crate::rig::{
@@ -137,11 +136,7 @@ fn an_awake_device_is_given_nothing_and_waits_for_a_wake_alone() {
 #[test]
 fn a_device_falls_asleep_once_when_its_time_is_over() {
     for (awake, slept) in [(SHORT, 1), (Duration::ZERO, 0)] {
-        let memory = Memory::start(LogId::Core {
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-        })
-        .unwrap();
+        let memory = Memory::of_core().unwrap();
         let mut harness = harness_of(clockless(), None, Some(memory.recorder), awake);
         harness.say(1, 10);
         harness.play(10);
@@ -655,11 +650,7 @@ fn white_noise_is_on_until_the_awake_time_is_over() {
 /// the last of those in a line of its own.
 #[test]
 fn the_noise_and_the_clock_are_recorded_to_the_last() {
-    let memory = Memory::start(LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = Memory::of_core().unwrap();
     let device = ManualDevice {
         noise_again: Some(LONG),
         ..ManualDevice::default()

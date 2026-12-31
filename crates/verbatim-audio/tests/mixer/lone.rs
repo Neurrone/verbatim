@@ -2,13 +2,11 @@
 //! harness has beside the mixer's: how one begins, is cut, goes on and ends, and that
 //! speech knows nothing of it.
 
-use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use verbatim_audio::{Sound, Until};
 use verbatim_model::UtteranceEnding::{Cancelled, Completed, Failed};
-use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
 use crate::awake::running_on;
@@ -243,11 +241,7 @@ fn the_mixers_end_ends_each_sound() {
 #[test]
 fn a_sound_is_recorded_as_it_was_heard() {
     let folder = verbatim_test_temp::TempFolder::new("audio-mixer-lone");
-    let memory = Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = Memory::of_core().unwrap();
     let mut harness = harness_recorded(clockless(), None, Some(memory.recorder));
     let path = folder.join("speech.wav");
     harness.sound.start(path.clone());

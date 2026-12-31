@@ -16,7 +16,7 @@ use verbatim_audio::{
     SoundEnded, SoundListener, SoundRecorder, Until, Waker,
 };
 use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
-use verbatim_settings::{AwakeSeconds, PlayerConfig};
+use verbatim_settings::{AudioConfig, AwakeSeconds, PlayerConfig};
 
 use crate::sounds::{assert_frames, level};
 
@@ -688,10 +688,12 @@ pub(super) fn harness_of(
     awake: Duration,
 ) -> Harness {
     let made = device.clone();
-    let chosen = PlayerConfig {
+    // As from a settings file, so that its device is seen to reach the one made.
+    let settings = AudioConfig {
         output_device: device.output.clone(),
-        ..PlayerConfig::default()
+        ..AudioConfig::default()
     };
+    let chosen = settings.player();
     let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, &chosen, move |player| {
         assert_eq!(
             player.output_device, made.output,

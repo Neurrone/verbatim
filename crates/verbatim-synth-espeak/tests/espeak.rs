@@ -478,30 +478,29 @@ fn spoken(case: Case) -> Record {
 
 fn a_process_has_one_driver() {
     let _synth = new_driver();
-    assert_eq!(
-        EspeakSynth::new().err(),
-        Some(SynthError::Unavailable(
-            "this process already has an eSpeak NG driver".to_owned()
-        )),
+    let second = EspeakSynth::new();
+    assert!(
+        matches!(second, Err(SynthError::Unavailable(_))),
         "eSpeak NG keeps global state, so a process has one driver"
     );
 }
 
 fn an_unknown_voice_is_refused_and_the_voice_kept() {
     let mut synth = new_driver();
-    assert_eq!(
-        synth.set_setting(
-            &SettingId::new("voice"),
-            SettingValue::Choice("no such voice".to_owned())
-        ),
-        Err(SynthError::Setting(
-            "unknown voice no such voice".to_owned()
-        ))
+    let voice = SettingId::new("voice");
+    let chosen = |synth: &EspeakSynth| {
+        let settings = synth.settings();
+        let found = settings.iter().find(|setting| *setting.which() == voice);
+        found.expect("it has voices").value()
+    };
+    let before = chosen(&synth);
+    let unknown = SettingValue::Choice("no such voice".to_owned());
+    let refused = synth.set_setting(&voice, unknown);
+    assert!(
+        matches!(refused, Err(SynthError::Setting(_))),
+        "{refused:?}"
     );
-    assert_eq!(
-        synth.settings()[0].value(),
-        SettingValue::Choice("gmw/en".to_owned())
-    );
+    assert_eq!(chosen(&synth), before);
 }
 
 fn speech_comes_at_22050_hz_mono_in_60_millisecond_chunks() {

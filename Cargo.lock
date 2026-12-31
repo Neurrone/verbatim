@@ -2684,6 +2684,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-speech",
  "verbatim-test-log",
+ "verbatim-test-temp",
  "windows",
  "windows-future",
  "workspace-hack",

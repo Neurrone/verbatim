@@ -188,15 +188,13 @@ mod tests {
 
     #[test]
     fn a_voice_whose_files_are_gone_is_not_installed() {
-        let folder = std::env::temp_dir().join(format!("verbatim-voices-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder");
+        let folder = verbatim_test_temp::TempFolder::new("onecore-voices");
         let path = |name: &str| folder.join(name).display().to_string();
         std::fs::write(path("language.dat"), "").expect("a file");
         std::fs::write(path("voice.apm"), "").expect("a file");
         let whole = files_present(&path("language.dat"), &path("voice"));
         let no_language = files_present(&path("other.dat"), &path("voice"));
         let no_voice = files_present(&path("language.dat"), &path("other"));
-        std::fs::remove_dir_all(&folder).expect("removed");
         assert_eq!(whole, Ok(()));
         assert!(no_language.is_err());
         assert!(no_voice.is_err());

@@ -17,7 +17,6 @@ use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
 use verbatim_model::{OutputDevice, Tenths};
-use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_settings::PlayerConfig;
 
@@ -116,11 +115,7 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
         ..
     } = builder;
     let (mut audio, _listeners) = audio_loop(&shared, awake, sources, out, &delivery, tap);
-    let memory = Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .expect("a recorder's memory");
+    let memory = Memory::of_core().expect("a recorder's memory");
     let (passes, mut writer, _) =
         super::passes::ends(memory.recorder, |_| 7, delivery.clone()).expect("it records");
     audio.passes = Some(passes);

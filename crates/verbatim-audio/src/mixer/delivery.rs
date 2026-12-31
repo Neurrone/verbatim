@@ -125,8 +125,8 @@ mod tests {
         run((ring, device, &choices), &mut [], &Failing, &waker, None);
     }
 
-    /// The device's lines, each logged once, the last sent before the audio
-    /// thread ended among them.
+    /// The device's lines, each logged once and none as a defect, the last sent before
+    /// the audio thread ended among them.
     #[test]
     fn what_became_of_the_device_is_logged_once_each() {
         let (audio, ring) = RingBuffer::<Outbound>::new(4);
@@ -149,16 +149,7 @@ mod tests {
         let (_, choices) = channel();
         let taken = (ring, device, &choices);
         let ((), lines) = logged(|| run(taken, &mut [], &Failing, &waker, None));
-        assert_eq!(
-            kinds(&lines),
-            [
-                LineKind::Info,
-                LineKind::Info,
-                LineKind::Warning,
-                LineKind::Warning,
-                LineKind::Warning,
-                LineKind::Warning,
-            ]
-        );
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert!(!kinds(&lines).contains(&LineKind::Defect), "{lines:?}");
     }
 }

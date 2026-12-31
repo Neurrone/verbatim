@@ -313,6 +313,8 @@ mod tests {
         chosen_told: AtomicBool,
         /// The next open fails.
         refuses: AtomicBool,
+        /// Every wait fails, as one on a handle that is no live event does.
+        dead: AtomicBool,
         /// The default device changes while each open runs.
         changes_in_open: AtomicBool,
         /// An open returns once the clock has reached this.
@@ -356,6 +358,9 @@ mod tests {
             self.0.stop();
         }
         fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
+            if self.1.dead.load(Ordering::SeqCst) {
+                return Err(AudioError::Device("no live event".to_owned()));
+            }
             self.0.wait(until, timeout)
         }
         fn needs_reopen(&self, went: LastTry) -> bool {
@@ -502,6 +507,15 @@ mod tests {
 
     /// Longer than any test runs.
     const FAR: Duration = Duration::from_hours(1);
+
+    /// A failed wait on the device panics, so that Core is started again.
+    #[test]
+    #[should_panic(expected = "the audio device's wait failed")]
+    fn a_failed_audio_wait_panics() {
+        let mut bench = Bench::new();
+        bench.told.dead.store(true, Ordering::SeqCst);
+        wait(&mut bench.device, Until::Woken, Duration::ZERO);
+    }
 
     /// Records and a pause wake the thread while it waits to open again, and open
     /// nothing; the wait ends by `due`.

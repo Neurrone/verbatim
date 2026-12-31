@@ -5,7 +5,6 @@
 
 use std::sync::atomic::Ordering;
 
-use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
 use crate::awake::no_wait_to_open;
@@ -252,11 +251,7 @@ fn a_loss_during_a_pause_leaves_the_paused_speech_to_its_resume() {
 /// reason.
 #[test]
 fn each_change_of_the_devices_state_is_recorded_once_with_its_reason() {
-    let memory = Memory::start(LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = Memory::of_core().unwrap();
     let mut harness = harness_recorded(clockless(), None, Some(memory.recorder));
     harness.is_heard(1);
     harness.device.change_default();

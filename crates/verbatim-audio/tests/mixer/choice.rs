@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use verbatim_audio::{AudioDevice as _, DeviceOpened, Lane, NotPushed, OpenedOn, Until};
 use verbatim_model::{OutputDevice, UtteranceEnding};
-use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_settings::AwakeSeconds;
 
@@ -294,11 +293,7 @@ fn the_mixer_ends_with_choices_out() {
 /// opened, by lines as of any other.
 #[test]
 fn the_recording_says_what_became_of_a_choice() {
-    let memory = Memory::start(LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = Memory::of_core().unwrap();
     let mut harness = harness_recorded(beside(), None, Some(memory.recorder));
     harness.is_heard(1);
     choose(&mut harness, false);

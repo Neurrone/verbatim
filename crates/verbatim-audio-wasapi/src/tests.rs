@@ -6,7 +6,6 @@ use windows::Win32::Media::Audio::{
 };
 
 use super::*;
-use verbatim_recording::ids::LogId;
 use verbatim_settings::WhiteNoiseVolume;
 
 /// Whether this machine has an output device; a test that needs one says that it did not
@@ -18,6 +17,14 @@ fn has_an_output() -> bool {
         verbatim_test_temp::not_run::not_run("it needs a sound device");
     }
     has
+}
+
+/// A device made for `player`, which records nothing, and what wakes its audio thread.
+fn device(player: &PlayerConfig) -> (WasapiEvents, WasapiDevice) {
+    let events = WasapiEvents::new().expect("an event");
+    let recorder = verbatim_recording::recorder::unrecorded();
+    let device = WasapiDevice::new(&events, player, recorder);
+    (events, device)
 }
 
 /// What Windows tells of its devices, for `device`.
@@ -37,13 +44,7 @@ fn woken(events: &WasapiEvents) -> bool {
 /// none by default.
 #[test]
 fn the_device_has_the_settings_white_noise() {
-    let events = WasapiEvents::new().expect("an event");
-    let recorder = verbatim_recording::recorder::unrecorded();
-    let has_noise = |player| {
-        WasapiDevice::new(&events, &player, recorder)
-            .noise
-            .is_some()
-    };
+    let has_noise = |player| device(&player).1.noise.is_some();
     assert!(!has_noise(PlayerConfig::default()));
     assert!(has_noise(PlayerConfig {
         white_noise_volume: WhiteNoiseVolume::new(10),
@@ -55,11 +56,7 @@ fn the_device_has_the_settings_white_noise() {
 /// the open names the output device chosen. This machine may have no device to open.
 #[test]
 fn what_a_device_opens_it_closes_by_a_recorded_call() {
-    let memory = verbatim_recording::memory::Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .expect("a recorder");
+    let memory = verbatim_recording::memory::Memory::of_core().expect("a recorder");
     let events = WasapiEvents::new().expect("an event");
     let player = PlayerConfig {
         white_noise_volume: WhiteNoiseVolume::new(10),
@@ -91,15 +88,13 @@ fn noise_whose_start_fails_is_told_as_written() {
     if !has_an_output() {
         return;
     }
-    let events = WasapiEvents::new().expect("an event");
-    let recorder = verbatim_recording::recorder::unrecorded();
-    let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
+    let (_events, mut device) = device(&PlayerConfig::default());
     device.noise = Some(Noise::new(vec![0; 480]));
     device.open().expect("the output device");
     let noise = device.noise.as_mut().expect("the one given");
     // Windows refuses to start a stream that is started.
     noise.start_unseen();
-    let told = noise.play(true, recorder).expect("a stream");
+    let told = noise.play(true, device.recorder).expect("a stream");
     assert!(told.written > 0, "{told:?}");
     assert_eq!(told.again, Duration::ZERO, "it failed: {told:?}");
 }
@@ -110,9 +105,7 @@ fn noise_whose_start_fails_is_told_as_written() {
 /// counts it: whether this machine has a device does not matter.
 #[test]
 fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
-    let events = WasapiEvents::new().expect("an event");
-    let recorder = verbatim_recording::recorder::unrecorded();
-    let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
+    let (events, mut device) = device(&PlayerConfig::default());
     let watcher = watcher(&device);
     let changed = |flow, role| {
         // SAFETY: a call on the test's own object, which reads no device.
@@ -148,10 +141,8 @@ fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
 fn only_the_chosen_devices_return_asks_for_one_open_and_wakes() {
     const CHOSEN: &str = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}";
     const OTHER: &str = "{0.0.0.00000000}.{11111111-1111-1111-1111-111111111111}";
-    let events = WasapiEvents::new().expect("an event");
-    let recorder = verbatim_recording::recorder::unrecorded();
     let chosen = OutputDevice::Chosen(CHOSEN.to_owned());
-    let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
+    let (events, mut device) = device(&PlayerConfig::default());
     // Whether it opened does not matter.
     let _ = device.open();
     assert_eq!(device.choose(chosen), OutputDevice::Default);
@@ -214,9 +205,7 @@ fn only_an_output_device_that_is_there_is_found_by_its_id() {
     if !has_an_output() {
         return;
     }
-    let events = WasapiEvents::new().expect("an event");
-    let recorder = verbatim_recording::recorder::unrecorded();
-    let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
+    let (_events, mut device) = device(&PlayerConfig::default());
     let devices = device.enumerator().expect("an enumerator");
     let id = |endpoint: &IMMDevice| {
         // SAFETY: a plain COM call on this thread, which has joined COM.
@@ -275,9 +264,7 @@ fn opening_a_stream_opts_out_of_being_lowered_in_a_call() {
     if !has_an_output() {
         return;
     }
-    let events = WasapiEvents::new().expect("an event");
-    let recorder = verbatim_recording::recorder::unrecorded();
-    let mut device = WasapiDevice::new(&events, &PlayerConfig::default(), recorder);
+    let (_events, mut device) = device(&PlayerConfig::default());
     assert_eq!(device.lowering, Lowering::NotAsked);
     let buffer = device.open().expect("a sound device");
     assert_eq!(device.lowering, Lowering::OptedOut);

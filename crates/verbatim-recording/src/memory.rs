@@ -162,6 +162,18 @@ impl Memory {
         Self::start_storing_into(id, MemoryStore::default())
     }
 
+    /// A recorder of the log of a Core, for a test to which it does not matter which.
+    ///
+    /// # Errors
+    ///
+    /// The recorder could not start ([`Recorder::start`]).
+    pub fn of_core() -> Result<Self, String> {
+        Self::start(LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        })
+    }
+
     /// A recorder of `id`'s log, started on the calling thread, storing its
     /// blobs into `store`.
     ///

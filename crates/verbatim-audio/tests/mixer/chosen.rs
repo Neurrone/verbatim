@@ -6,7 +6,6 @@
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{AudioDevice as _, OpenedOn};
-use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
 use crate::awake::{
@@ -70,11 +69,7 @@ fn the_chosen_devices_return_during_a_pause_keeps_what_is_paused() {
 /// The recording says which device each stream was opened on.
 #[test]
 fn the_recording_says_which_device_a_stream_was_opened_on() {
-    let memory = Memory::start(LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = Memory::of_core().unwrap();
     let device = ManualDevice::choosing(true);
     let mut harness = harness_recorded(device, None, Some(memory.recorder));
     harness.is_heard(1);

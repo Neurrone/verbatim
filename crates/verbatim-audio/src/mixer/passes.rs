@@ -405,18 +405,10 @@ pub(crate) fn hash_and_loudest(samples: &[f32]) -> (u64, f32) {
 #[cfg(test)]
 mod tests {
     use verbatim_log::LineKind;
-    use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;
     use verbatim_test_log::{kinds, logged};
 
     use super::*;
-
-    fn core() -> LogId {
-        LogId::Core {
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-        }
-    }
 
     /// An event that nothing waits on.
     struct Unwaited;
@@ -452,7 +444,7 @@ mod tests {
     /// rest, and the most for full scale, on either side of zero.
     #[test]
     fn a_pass_says_how_loud_it_was() {
-        let memory = Memory::start(core()).unwrap();
+        let memory = Memory::of_core().unwrap();
         let (mut passes, mut writer) = unwoken(memory.recorder);
         let heard: [(&[f32], u64); 6] = [
             (&[], 0),
@@ -482,7 +474,7 @@ mod tests {
     /// given since the line before, by a pass that has no line too, and each once.
     #[test]
     fn a_pass_holds_what_the_device_was_asked_since_the_line_before() {
-        let memory = Memory::start(core()).unwrap();
+        let memory = Memory::of_core().unwrap();
         let (mut passes, mut writer) = unwoken(memory.recorder);
         let reading = |frames| ClockReading {
             frames,
@@ -516,7 +508,7 @@ mod tests {
     /// stream, and never in the first pass's line of the next.
     #[test]
     fn a_streams_last_reading_is_written_before_its_end() {
-        let memory = Memory::start(core()).unwrap();
+        let memory = Memory::of_core().unwrap();
         let (mut passes, mut writer) = unwoken(memory.recorder);
         let reading = ClockReading {
             frames: 5,
@@ -553,7 +545,7 @@ mod tests {
     /// warning says so.
     #[test]
     fn a_full_ring_leaves_a_gap() {
-        let memory = Memory::start(core()).unwrap();
+        let memory = Memory::of_core().unwrap();
         let (mut passes, mut writer) = unwoken(memory.recorder);
         for _ in 0..=RECORDS {
             passes.pass(record());
@@ -574,7 +566,7 @@ mod tests {
     /// for it.
     #[test]
     fn passes_dropped_at_the_end_are_lost_once_the_audio_thread_has_gone() {
-        let memory = Memory::start(core()).unwrap();
+        let memory = Memory::of_core().unwrap();
         let (mut passes, mut writer) = unwoken(memory.recorder);
         for _ in 0..=RECORDS {
             passes.pass(record());

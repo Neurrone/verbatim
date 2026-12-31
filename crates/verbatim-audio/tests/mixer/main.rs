@@ -219,11 +219,7 @@ fn plays_with_no_allocation(awake: Duration) {
 /// frames add up to what the device was given, numbered in turn.
 #[test]
 fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
-    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = verbatim_recording::memory::Memory::of_core().unwrap();
     let mut harness = harness_recorded(clockless(), None, Some(memory.recorder));
     harness.say(1, 20);
     harness.play(20);
@@ -258,11 +254,7 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
 /// and are in the log once they are asked for.
 #[test]
 fn the_passes_so_far_are_written_when_asked_for() {
-    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .unwrap();
+    let memory = verbatim_recording::memory::Memory::of_core().unwrap();
     let mut harness = harness_recorded(clockless(), None, Some(memory.recorder));
     harness.say(1, 20);
     harness.play(1);
