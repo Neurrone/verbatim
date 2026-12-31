@@ -7,7 +7,7 @@ use super::*;
 use crate::dump::{CopyRecord, DUMP_FILE, DumpRecord, SectionRecord, ring_file};
 use crate::ids::{Dir, PipeId, Places, ReaderRole};
 use crate::line::Sent;
-use crate::load::{Section, load_dump_folder};
+use crate::load::{LoadError, Section, load_dump_folder};
 use crate::recorder::testing::TestLines as _;
 
 /// The log of the outpost of peer generation `peer`.
@@ -85,7 +85,10 @@ impl Dump {
     fn outcomes(&self) -> Vec<(LogId, Section)> {
         let text = serde_json::to_vec(&self.record).unwrap();
         std::fs::write(self.folder.path().join(DUMP_FILE), text).unwrap();
-        let read = |name: &str| Ok(std::fs::read(self.folder.path().join(name)).unwrap());
+        let read = |name: &str| {
+            let path = self.folder.path().join(name);
+            std::fs::read(&path).map_err(|error| LoadError::Io { path, error })
+        };
         load_dump_folder(read).unwrap()
     }
 }
