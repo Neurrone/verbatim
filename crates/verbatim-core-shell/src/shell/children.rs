@@ -21,10 +21,10 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{CoreEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_recording::recorder::{Hands, Sends};
+use verbatim_recording::recorder::{Carrier, Hands, Sends, carrier};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{HandOff, Signalled};
+use verbatim_windows_calls::api::{HandOff, OutsideCall, Signalled};
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -354,6 +354,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         Ok(())
     }
 
+    /// What writes the acts that Core's thread carries out, each with its time.
+    pub(super) const fn carried_out(&self) -> Carrier<carrier::Outside> {
+        Carrier::of(self.recorder)
+    }
+
     /// Closes a child's pipe, which its launch opened, stops reading it,
     /// and waits for its exit: a wait that cannot start ends the child, and
     /// its exit comes as [`Item::Unwaited`], its line written by `by`.
@@ -381,6 +386,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         by: &impl Hands,
     ) -> Result<(), NotOpen> {
         let inbox = self.inbox.outside();
+        let outside = self.carried_out();
         let mut unwaited = None;
         let closed = self.table.close(generation, |child| {
             let exit = Exit(generation);
@@ -395,7 +401,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 Err(error) => {
                     log::warning!(Category::Processes, ?generation, %error,
                         "a child's exit cannot be awaited; it is ended");
-                    if let Err(error) = child.terminate(ENDED_BY_CORE) {
+                    let ended =
+                        outside.attempt(OutsideCall::EndChild, || child.terminate(ENDED_BY_CORE));
+                    if let Err(error) = ended {
                         log::defect!(
                             Category::Processes,
                             ?generation, %error, "a child could not be ended"
@@ -427,7 +435,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Ends a child's process with the code of `why`, a hung one's once it is
     /// snapshotted ([`Kept::end`]).
     pub(super) fn end_process(&self, generation: PeerGeneration, why: EndWhy) {
-        let ended = self.table.child(generation).map(|child| child.end(why));
+        let outside = self.carried_out();
+        let ended = (self.table.child(generation))
+            .map(|child| outside.attempt(OutsideCall::EndChild, || child.end(why)));
         match ended {
             Some(Ok(())) => {}
             Some(Err(error)) => {
@@ -503,7 +513,16 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         if self.programs.contains_key(&run) {
             return;
         }
-        let exiting = match run_state(run) {
+        let state = (self.carried_out()).judged(
+            OutsideCall::OpenRun,
+            || run_state(run),
+            |state| match state {
+                RunState::Runs(_) | RunState::Ended => Ok(()),
+                RunState::Refused => Err("refused".to_owned()),
+                RunState::Failed(code) => Err(format!("os error {code}")),
+            },
+        );
+        let exiting = match state {
             RunState::Runs(process) => Exiting::from(process),
             RunState::Ended => {
                 self.programs.insert(run, ProgramWatch::Told);

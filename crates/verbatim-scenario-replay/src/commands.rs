@@ -88,12 +88,16 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
 }
 
 /// Each line of each thread with the thread's next, each with its number, but where
-/// the log lacks what came between them.
+/// the log lacks what came between them. A call that no replayed code makes is
+/// none of them.
 fn neighbours(process: &Process) -> impl Iterator<Item = [(u64, &Line); 2]> {
     let window = process.window_start().unwrap_or_default();
     let line = |at: usize| Some((*process.numbers.get(at)?, process.lines.get(at)?));
     process.threads.values().flat_map(move |thread| {
-        let places = thread.lines.iter().copied();
+        let places = (thread.lines.iter().copied()).filter(|at| {
+            let line = process.lines.get(*at);
+            line.is_some_and(|line| !process.is_outside(&line.kind))
+        });
         let pairs = places.clone().zip(places.skip(1));
         let whole = pairs.filter(move |(at, next)| *at >= window || *next < window);
         whole.filter_map(move |(at, next)| Some([line(at)?, line(next)?]))

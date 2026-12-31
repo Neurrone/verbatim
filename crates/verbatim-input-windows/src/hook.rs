@@ -262,7 +262,9 @@ pub(crate) fn transition(wparam: WPARAM, kbd: &KBDLLHOOKSTRUCT) -> KeyDecision {
             let thread = unsafe { GetCurrentThreadId() };
             // SAFETY: posts to this thread's own queue, which nothing else
             // fills; refused only for a full queue, which no message of the
-            // thread's own can fill.
+            // thread's own can fill. This thread writes no line, since a key
+            // waits for it: the post is seen by the `panic` line before it and
+            // by the lost hook that the loop it wakes then tells Core of.
             unsafe {
                 let _ = PostThreadMessageW(thread, core_restart.number(), WPARAM(0), LPARAM(0));
             }

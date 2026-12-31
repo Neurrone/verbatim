@@ -169,6 +169,7 @@ use verbatim_model::{HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
 use verbatim_process::panics::KeyHookThread;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
+use verbatim_recording::recorder::OutsideCall;
 
 pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
 
@@ -522,7 +523,15 @@ impl InputHook {
     /// it pushed before it ended through `records`, counting as lost those
     /// it dropped after the last that fitted.
     pub fn stop_recorded(mut self, records: &mut KeyRecords) {
-        match self.end() {
+        let ended = records.outside.judged(
+            OutsideCall::StopHook,
+            || self.end(),
+            |ring| match ring {
+                Some(_) => Ok(()),
+                None => Err("its thread panicked".to_owned()),
+            },
+        );
+        match ended {
             Some(ring) => records.end(&ring),
             // A thread that panicked gives back no ring; its panic is
             // recorded as such.

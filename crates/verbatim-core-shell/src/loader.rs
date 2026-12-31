@@ -15,7 +15,8 @@ use std::path::PathBuf;
 use verbatim_core::ModulesTicket;
 use verbatim_core_shell_logic::modules::LoadedModules;
 use verbatim_recording::files::Disk;
-use verbatim_windows_calls::api::FilesApi;
+use verbatim_recording::recorder::{Carrier, carrier};
+use verbatim_windows_calls::api::{FilesApi, OutsideCall};
 
 use crate::shell::{Item, OutsideInbox};
 use crate::short_lived;
@@ -48,11 +49,13 @@ impl Loader {
     where
         F: FilesApi<Miss = Infallible, Blob: AsRef<[u8]>> + Send + 'static,
     {
+        let outside = Carrier::<carrier::Outside>::of(inbox.recorder());
         let reply = Reply::new(inbox, ticket);
         let folder = self.folder.clone();
         short_lived::start("verbatim-loader", move || {
-            let Ok(modules) = LoadedModules::read(&mut files, &folder);
-            modules.log();
+            let Ok(modules) = outside.act(OutsideCall::ReadModules, || {
+                LoadedModules::read(&mut files, &folder).inspect(LoadedModules::log)
+            });
             reply.read(modules);
         });
     }

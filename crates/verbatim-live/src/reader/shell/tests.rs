@@ -738,8 +738,8 @@ fn a_completed_write_writes_no_line() {
     })
     .join()
     .expect("the shell's thread");
-    // The last is the pipe's end.
-    assert_eq!(kinds, ["process", "thread", "send", "halt"]);
+    // The message, then the pipe's end.
+    assert!(kinds.ends_with(&["send", "halt"]), "{kinds:?}");
 }
 
 /// A root that panics at its start, holding an element on its way to a

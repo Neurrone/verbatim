@@ -20,7 +20,7 @@ use verbatim_recording::line::PartName;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::FromCore;
-use verbatim_windows_calls::api::{Held, MenuApi, Recorded};
+use verbatim_windows_calls::api::{Held, MenuApi, OutsideCall, Recorded};
 
 use super::to_core::{Inboxes, Item};
 use crate::harness::Keyboard;
@@ -255,18 +255,22 @@ impl Attached {
             menu,
         } = start;
         let core = inboxes.core;
-        let speech = Speech::start(speech, inboxes)?;
+        let outside = Carrier::<carrier::Outside>::of(core.recorder());
+        let speech =
+            outside.attempt(OutsideCall::StartSpeech, || Speech::start(speech, inboxes))?;
         let (view, reader) = ForegroundView::new();
         // The table's line first, then the hook, which is given it.
         let first = keys.tell(before);
         let (table, table_reader) = TableInForce::new(first);
         let hook = match keyboard {
             Keyboard::Hooked => {
-                let (held, records) = crate::keys::start(
-                    (core.outside().inbox().clone(), speech.posts()),
-                    (table_reader, reader, core_thread),
-                    core.recorder(),
-                )?;
+                let (held, records) = outside.attempt(OutsideCall::StartHook, || {
+                    crate::keys::start(
+                        (core.outside().inbox().clone(), speech.posts()),
+                        (table_reader, reader, core_thread),
+                        core.recorder(),
+                    )
+                })?;
                 Hook::Installed { held, records }
             }
             Keyboard::Unhooked => {

@@ -59,6 +59,41 @@ outside! {
     /// A property event's value is copied from UI Automation's, before the
     /// event's `delivered` line, which holds it.
     EventValue = "event_value";
+    /// A reader's main thread starts the thread its registrations are made on,
+    /// and waits until that has joined its apartment and made its client.
+    StartRegistering = "start_registering";
+    /// Core's main thread reads its own process and integrity level.
+    ReadOwn = "read_own";
+    /// The configured language's words are loaded for the GUI.
+    LoadWords = "load_words";
+    /// The built-in modules are read, parsed and logged, at Core's start or
+    /// again.
+    ReadModules = "read_modules";
+    /// The thread that writes the settings file is started.
+    StartSaver = "start_saver";
+    /// Core's port, the thread that reads its children's pipes and the control
+    /// plane are started.
+    StartPorts = "start_ports";
+    /// The mixer, its threads and speech's thread are started.
+    StartSpeech = "start_speech";
+    /// The keyboard hook's thread is started, and has installed its hook.
+    StartHook = "start_hook";
+    /// The keyboard hook's thread is told to end by a posted message, and has
+    /// ended.
+    StopHook = "stop_hook";
+    /// What a child is handed is made: its pipes, and a reader's ring and crash
+    /// link. The thread's name says which child it is.
+    MakeEnds = "make_ends";
+    /// A child's process is started, on the same thread.
+    LaunchChild = "launch_child";
+    /// A child's process is ended, or a hung one's snapshot begun.
+    EndChild = "end_child";
+    /// A program is opened, to be told of its exit.
+    OpenRun = "open_run";
+    /// An event's sound is handed to the audio thread.
+    StartSound = "start_sound";
+    /// Something is posted to the GUI.
+    TellGui = "tell_gui";
 }
 
 impl OutsideCall {
@@ -96,6 +131,17 @@ impl<R: Writes> Carrier<Outside, R> {
         act(self.through(), call, make)
     }
 
+    /// Makes `call` by `make`, whose answer `failed` reads: why it failed, if
+    /// it did.
+    pub fn judged<T>(
+        &self,
+        call: OutsideCall,
+        make: impl FnOnce() -> T,
+        failed: impl FnOnce(&T) -> Result<(), String>,
+    ) -> T {
+        made(self.through(), call, make, failed)
+    }
+
     /// Makes `call` by `make`, whose error its answer tells.
     ///
     /// # Errors
@@ -106,8 +152,9 @@ impl<R: Writes> Carrier<Outside, R> {
         call: OutsideCall,
         make: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, E> {
-        let told = |made: &Result<T, E>| made.as_ref().map(drop).map_err(ToString::to_string);
-        made(self.through(), call, make, told)
+        self.judged(call, make, |made| {
+            made.as_ref().map(drop).map_err(ToString::to_string)
+        })
     }
 }
 

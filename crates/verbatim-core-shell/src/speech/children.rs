@@ -29,6 +29,7 @@ use verbatim_recording::recorder::{
     Carrier, Hands as _, Observed, Recorder, SpeechLines as _, carrier,
 };
 use verbatim_speech::reducer::{HostNumber, ToHosts, ToSpeech};
+use verbatim_windows_calls::api::OutsideCall;
 
 use super::links::HostEnds;
 use super::reducing::{ForSpeech, post};
@@ -84,6 +85,7 @@ pub struct HostChildren {
     speech: Poster<ForSpeech>,
     lines: Carrier<carrier::Speech>,
     by: Carrier<carrier::Inbox>,
+    outside: Carrier<carrier::Outside>,
     held: BTreeMap<HostNumber, Held>,
 }
 
@@ -129,6 +131,7 @@ impl HostChildren {
             speech,
             lines: Carrier::of(recorder),
             by: Carrier::of(recorder),
+            outside: Carrier::of(recorder),
             held: BTreeMap::new(),
         }
     }
@@ -153,9 +156,9 @@ impl HostChildren {
             by: self.by,
             unanswered: Some("its launch ended with no answer".to_owned()),
         };
-        let (exe, inbox) = (self.exe.clone(), Arc::clone(&self.inbox));
+        let (exe, inbox, outside) = (self.exe.clone(), Arc::clone(&self.inbox), self.outside);
         let name = format!("verbatim-launch-host-{}", host.0);
-        crate::short_lived::start(&name, move || match start(&exe, synthesizer) {
+        crate::short_lived::start(&name, move || match start(&exe, synthesizer, outside) {
             Ok(launched) => {
                 reply.answered();
                 inbox(HostItem(About::Launched(host, launched)));
@@ -220,7 +223,8 @@ impl HostChildren {
         };
         log::warning!(Category::Processes, ?host, why, "ending a synthesizer host");
         held.ended = Some(why);
-        if let Err(error) = held.contained.terminate() {
+        let ended = (self.outside).attempt(OutsideCall::EndChild, || held.contained.terminate());
+        if let Err(error) = ended {
             log::defect!(Category::Processes, ?host, %error, "a host could not be ended");
             if let Some(pid) = Pid::known(held.contained.pid) {
                 let _ = self.by.send(NotEnded {
@@ -312,25 +316,32 @@ impl Drop for Reply {
 
 /// Makes a host's two pipes and starts `exe` for `synthesizer`, in a job that
 /// ends it with Core.
-fn start(exe: &Path, synthesizer: SynthId) -> io::Result<LaunchedHost> {
-    let (commands, commands_end) = pipe(Flow::Outbound, 0, End::Overlapped)?;
-    let (messages, messages_end) = pipe(Flow::Inbound, PIPE_BUFFER, End::Overlapped)?;
+fn start(
+    exe: &Path,
+    synthesizer: SynthId,
+    outside: Carrier<carrier::Outside>,
+) -> io::Result<LaunchedHost> {
+    let made = outside.attempt(OutsideCall::MakeEnds, || {
+        let commands = pipe(Flow::Outbound, 0, End::Overlapped)?;
+        Ok::<_, io::Error>((commands, pipe(Flow::Inbound, PIPE_BUFFER, End::Overlapped)?))
+    });
+    let ((commands, commands_end), (messages, messages_end)) = made?;
     let arguments = |pipe_in: usize, pipe_out: usize| {
         OsString::from(format!(
             "--pipe-in {pipe_in} --pipe-out {pipe_out} --synth {synthesizer}"
         ))
     };
-    let contained = launch(
-        &ChildSpec {
-            exe,
-            arguments: &arguments,
-            log_name: &ProcessName::synth(&synthesizer.0),
-        },
-        ChildEnds {
-            commands: commands_end,
-            messages: messages_end,
-        },
-    )?;
+    let log_name = ProcessName::synth(&synthesizer.0);
+    let spec = ChildSpec {
+        exe,
+        arguments: &arguments,
+        log_name: &log_name,
+    };
+    let ends = ChildEnds {
+        commands: commands_end,
+        messages: messages_end,
+    };
+    let contained = outside.attempt(OutsideCall::LaunchChild, || launch(&spec, ends))?;
     Ok(LaunchedHost {
         contained,
         ends: HostEnds::new(commands, messages),
@@ -389,7 +400,9 @@ mod tests {
             r#"{{"hand":{{"route":"child_not_ended","item":{{"child":{{"host":2}},"pid":{},"os_error":6}}}}}}"#,
             pids[1]
         );
-        assert_eq!(memory.written().unwrap(), [("send", told)]);
+        let mut written = memory.written().unwrap();
+        written.retain(|(kind, _)| *kind == "send");
+        assert_eq!(written, [("send", told)]);
     }
 
     /// A launch that fails, and a host that exits, once Core's exit has ended

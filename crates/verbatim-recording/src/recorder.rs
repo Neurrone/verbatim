@@ -93,7 +93,9 @@ pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 /// the first line of a thread that did not say its own.
 pub type ApartmentFn = fn() -> Apartment;
 
-pub use verbatim_windows_calls::api::{HandOff, Hands, Sends, Stamp, Stamped, carrier, route};
+pub use verbatim_windows_calls::api::{
+    HandOff, Hands, OutsideCall, Sends, Stamp, Stamped, carrier, route,
+};
 
 /// Whether [`Recorder::thread`] numbered the thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

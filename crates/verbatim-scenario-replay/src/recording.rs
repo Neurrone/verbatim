@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Checkpoint, Kind, Line, Origin, Panic, Part, Profile, Sent, Take};
+use verbatim_recording::line::{
+    Checkpoint, Kind, Line, Origin, Panic, Part, Profile, Sent, Take, Typed,
+};
 use verbatim_recording::load::Lacks;
 use verbatim_recording::threads;
 use verbatim_speech::SpeechSequence;
@@ -130,6 +132,19 @@ impl Process {
     #[must_use]
     pub fn place(&self, number: u64) -> Option<usize> {
         self.by_number.get(&number).copied()
+    }
+
+    /// Whether a line of `kind` is of a call that no replayed code makes, or its
+    /// answer.
+    #[must_use]
+    pub fn is_outside(&self, kind: &Kind) -> bool {
+        let call = if let Kind::Returned(returned) = kind {
+            let place = self.place(returned.call.get());
+            place.and_then(|place| Some(&self.lines.get(place)?.kind))
+        } else {
+            Some(kind)
+        };
+        matches!(call, Some(Kind::Typed(Typed(call))) if call.is_outside())
     }
 
     /// The place of its `receive` of the message at `at`.

@@ -22,7 +22,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
-    Hands, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
+    Hands, OutsideCall, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -69,7 +69,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             ShellAct::Watch(run) => self.watch_run(run, by),
             ShellAct::Gui(told) => {
                 // Nobody waits for whether it was taken.
-                let _ = tell_gui(&mut self.devices, told);
+                let _ = self.tell_gui(told);
             }
             ShellAct::Save(save) => {
                 let (settings, keep) = save.into_parts();
@@ -192,7 +192,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn open_menu(&mut self, reply: Responder) {
-        let posted = tell_gui(&mut self.devices, ToGui::Menu(MenuAt::Pointer));
+        let posted = self.tell_gui(ToGui::Menu(MenuAt::Pointer));
         crate::control::answer_open_menu(reply, posted);
     }
 
@@ -290,15 +290,22 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 }
 
-/// Tells the GUI `told`, logged where the GUI had ended: whether it was taken.
-fn tell_gui(devices: &mut impl Devices, told: ToGui) -> MenuPosted {
-    let too_late = told_too_late(&told);
-    let posted = devices.tell_gui(told);
-    match posted {
-        MenuPosted::Taken => {}
-        MenuPosted::Ended => verbatim_log::handled!(Category::Processes, "{too_late}"),
+impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
+    /// Tells the GUI `told`, logged where the GUI had ended: whether it was taken.
+    fn tell_gui(&mut self, told: ToGui) -> MenuPosted {
+        let too_late = told_too_late(&told);
+        let (outside, devices) = (self.carried_out(), &mut self.devices);
+        let taken = |posted: &MenuPosted| match posted {
+            MenuPosted::Taken => Ok(()),
+            MenuPosted::Ended => Err("the GUI had ended".to_owned()),
+        };
+        let posted = outside.judged(OutsideCall::TellGui, || devices.tell_gui(told), taken);
+        match posted {
+            MenuPosted::Taken => {}
+            MenuPosted::Ended => verbatim_log::handled!(Category::Processes, "{too_late}"),
+        }
+        posted
     }
-    posted
 }
 
 fn log_stop(stop: Stop) {

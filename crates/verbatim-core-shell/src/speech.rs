@@ -40,6 +40,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::{Carrier, Hands, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::{FromCore, SpeechReducer, ToSpeech};
+use verbatim_windows_calls::api::OutsideCall;
 
 use crate::harness::Audio;
 use crate::shell::{Inboxes, Item, OutsideInbox, ToCore};
@@ -110,6 +111,8 @@ pub struct Speech {
     lines: Lines,
     /// What tells speech what no turn of Core's hands it.
     by: Carrier<carrier::Inbox>,
+    /// What writes the start of an event's sound.
+    outside: Carrier<carrier::Outside>,
     /// The events' sounds and words that Core's exit waits for, from the time it
     /// asks to: by their ids, so that the end of an earlier one is no answer.
     leaving: Option<BTreeSet<UtteranceId>>,
@@ -208,6 +211,7 @@ impl Speech {
             told,
             lines: Lines(Carrier::of(recorder)),
             by: Carrier::of(recorder),
+            outside: Carrier::of(recorder),
             leaving: None,
         })
     }
@@ -257,7 +261,10 @@ impl Speech {
         let played = if never_ends(&cue.indication) {
             Ok(())
         } else {
-            self.sounds.play(id, &cue.sound, cue.gain)
+            let sounds = &mut self.sounds;
+            (self.outside).attempt(OutsideCall::StartSound, || {
+                sounds.play(id, &cue.sound, cue.gain)
+            })
         };
         match played {
             Ok(()) => {
