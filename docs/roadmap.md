@@ -291,13 +291,13 @@ Composition, reading strings and candidates.
 - Exit: every item checked or ruled.
 - [Input composition and IME](roadmap/ime.md).
 
-### Audio themes
+### Sound handling and audio themes
 
-Audio themes with an earcon theme, and audio ducking.
+How many sounds are loaded and played without holding up speech, designed together with the audio themes that need it; an earcon theme; and audio ducking.
 
 - Depends on: the speech reducer, the extension host for themes as packages, and UIAccess for ducking.
-- Exit: the earcon theme ships beside the default.
-- [Audio themes](roadmap/audio-themes.md).
+- Exit: the earcon theme ships beside the default, and no sound's loading or conversion holds up Core or speech.
+- [Sound handling and audio themes](roadmap/audio-themes.md).
 
 ### Installed copy and UIAccess
 

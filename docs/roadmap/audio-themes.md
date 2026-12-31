@@ -1,10 +1,17 @@
-# Audio themes
+# Sound handling and audio themes
 
 Themes map span semantics to presentation: a role becomes an earcon plus shorter speech, formatting becomes a sound, and capitals, quotes and emphasis become pitch or voice changes. Themes are data, switched at run time, and later packaged by extensions. Audio ducking waits for UIAccess, as NVDA offers it only in an installed copy (`nvda/source/audioDucking.py:180`).
 
 Rules: NVDA's behaviour in [sonification](../nvda/sonification.md) and [audio](../nvda/audio.md).
 
 ## The work
+
+### Sound handling, designed with the themes
+
+How sounds are loaded, converted, kept and played is one design with the themes that need it, because a theme may bring many sound files (Dickson, 2026-12-31).
+
+- [ ] The design: when a theme's files are read and converted to the output's rate, on which thread, how much is kept in memory, and what happens as the theme or the output device changes.
+- [ ] No sound's conversion holds up Core or speech. Today a sound is converted the first time it is played, on the thread that plays it, and again after the mixer's format changes (`crates/verbatim-audio/src/sound.rs`): about 3 ms for the start and exit sounds and 1.2 ms for the error sound in a release build, with a lock held that the other thread may wait for. NVDA leaves the conversion to Windows (`nvda/nvdaHelper/local/wasapi.cpp:287`).
 
 ### Own work
 
@@ -21,6 +28,7 @@ Rules: NVDA's behaviour in [sonification](../nvda/sonification.md) and [audio](.
 ## Exit
 
 - The earcon theme ships beside the default theme, whose output is unchanged.
+- No sound's loading or conversion holds up Core or speech, with a theme of many sounds.
 - Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
 
 ## Progress
