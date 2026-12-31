@@ -149,7 +149,7 @@ fn input_desktop_name() -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenSessionId};
@@ -162,7 +162,7 @@ mod tests {
 
     /// The session id of this process's access token, read independently
     /// of [`current`].
-    fn token_session_id() -> u32 {
+    pub(crate) fn token_session_id() -> u32 {
         let mut token = HANDLE::default();
         // SAFETY: no preconditions; a pseudo-handle that needs no closing.
         let process = unsafe { GetCurrentProcess() };

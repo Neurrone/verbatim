@@ -120,27 +120,28 @@ fn a_stale_completion_does_not_end_the_slots_next_operation() {
 /// other end reads it.
 const LARGE: usize = 64 * 1024;
 
-/// A completion that is not the operation's is refused, and the
-/// operation stays in flight, then completes with its own.
+/// A completion that is not the operation's is refused though the operation has
+/// finished, and the operation then completes with its own.
 #[test]
 fn a_completion_not_of_the_operation_in_flight_is_refused() {
     let port = Port::new().expect("a port");
     let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
     let ours = port.associate(ours, 4).expect("associated");
     port.post(4).expect("posted");
-    let mut completions = Completions::with_capacity(4);
-    assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
-    let posted = completions.iter().next().expect("one completion");
     let Started::Pending(reading) = PipeIo::new(64).read(&ours) else {
         panic!("the read waits");
     };
+    // The read's end is taken off the port in the same wait, so that it has
+    // finished and only whose the completion is can refuse the other.
+    File::from(theirs).write_all(b"five!").expect("written");
+    let mut completions = Completions::with_capacity(4);
+    assert_eq!(port.wait(&mut completions, None).expect("waited"), 2);
+    let mut taken = completions.iter();
+    let (posted, completion) = (taken.next().expect("two"), taken.next().expect("two"));
     assert!(!reading.owns(&posted));
     let Err(reading) = reading.complete(&ours, &posted) else {
         panic!("the completion is not the read's");
     };
-    File::from(theirs).write_all(b"five!").expect("written");
-    assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
-    let completion = completions.iter().next().expect("one completion");
     let (slot, read) = reading.complete(&ours, &completion).expect("its own");
     assert_eq!(read.expect("read"), 5);
     assert_eq!(slot.data().expect("finished"), b"five!");

@@ -1,6 +1,7 @@
 use std::io::BufReader;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::thread;
+use verbatim_recording::ids::Places;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Recorder, Stamped};
 
@@ -406,17 +407,42 @@ where
         }
     }
 
-    /// Hands the I/O thread a control item through its inbox.
+    /// Hands the I/O thread a control item through its inbox, and turns it
+    /// until it has acted on it.
     fn control(&mut self, item: ReadControl<M>) {
         self.io.inbox().send(item).expect("sent");
-        self.turn();
+        while !self.turn() {}
     }
 
-    /// One turn of the I/O thread.
-    fn turn(&mut self) {
+    /// Opens a pipe of `generation`'s, read by `decode` with no places, and
+    /// gives the peer's end of it.
+    fn open(&mut self, generation: PeerGeneration, decode: Decode<M>) -> BlockingWriter {
+        self.open_at(generation, decode, None)
+    }
+
+    /// [`Self::open`], its frames received at `places`.
+    fn open_at(
+        &mut self,
+        generation: PeerGeneration,
+        decode: Decode<M>,
+        places: Option<Places>,
+    ) -> BlockingWriter {
+        let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        self.control(ReadControl::Open(generation, ours, decode, places));
+        BlockingWriter::new(theirs).expect("a writer")
+    }
+
+    /// One turn of the I/O thread, and whether it was a control item's.
+    fn turn(&mut self) -> bool {
         match self.io.wait(Some(BOUND)).expect("waited") {
-            Woke::Item(item) => self.set.control(&mut self.io, item).expect("Core is there"),
-            Woke::Io(completion) => self.set.io(&self.io, &completion).expect("Core is there"),
+            Woke::Item(item) => {
+                self.set.control(&mut self.io, item).expect("Core is there");
+                true
+            }
+            Woke::Io(completion) => {
+                self.set.io(&self.io, &completion).expect("Core is there");
+                false
+            }
             Woke::Due => panic!("the I/O thread was owed a wake"),
         }
     }
@@ -449,12 +475,17 @@ where
     }
 }
 
+/// Writes `bytes` to a reader's end of its pipe.
+fn write(writer: &mut BlockingWriter, bytes: &[u8]) {
+    std::io::Write::write_all(writer, bytes).expect("written");
+}
+
 /// While Core records, each frame read is written as a `receive` line at
 /// its place, an undecodable one's body as text, and each message handed
 /// on is stamped by its line.
 #[test]
 fn each_frame_read_is_received_at_its_place() {
-    use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
+    use verbatim_recording::ids::{Dir, LogId, PipeId, ReaderRole};
     use verbatim_recording::memory::Memory;
     use verbatim_recording::recorder::Stamp;
     let one = NonZeroU32::MIN;
@@ -565,31 +596,35 @@ fn core_hears_a_peers_messages_in_order_then_its_end_and_nothing_after() {
 }
 
 /// Each pipe's frames are decoded once, by the decode it was opened with,
-/// as its peer's pair's: the same frames on two pipes come out as each
-/// one's pair, and a frame of the other pair's is undecoded.
+/// as its peer's pair's: the same frames on two pipes open at once come out as
+/// each one's pair, and a frame of the other pair's is undecoded. A pipe closed
+/// between them closes neither.
 #[test]
 fn each_pipe_decodes_its_frames_as_its_own_pairs() {
     let mut end = CoreEnd::new();
-    let mut opened = Vec::new();
-    let notes: Decode<Either> = |parts| decode(parts).map(Either::Note);
-    let words: Decode<Either> = |parts| decode(parts).map(Either::Word);
-    for (number, decode) in [(8, notes), (9, words)] {
-        let (ours, theirs) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        thread::spawn(move || -> io::Result<()> {
-            let mut writer = BlockingWriter::new(theirs)?;
-            std::io::Write::write_all(&mut writer, &encode(&Note(1))?)?;
-            std::io::Write::write_all(&mut writer, &encode(&Word("one".to_owned()))?)
-        })
-        .join()
-        .expect("the peer ends")
-        .expect("written");
-        let peer = generation(number);
-        end.control(ReadControl::Open(peer, ours, decode, None));
-        opened.push(end.until_ended(peer));
+    let (notes, closed, words) = (generation(8), generation(9), generation(10));
+    let mut to_notes = end.open(notes, |parts| decode(parts).map(Either::Note));
+    let _to_closed = end.open(closed, |parts| decode(parts).map(Either::Note));
+    let mut to_words = end.open(words, |parts| decode(parts).map(Either::Word));
+    end.control(ReadControl::Close(closed));
+    let held = [notes, closed, words].map(|peer| end.set.holds(peer));
+    assert_eq!(held, [true, false, true]);
+    for writer in [&mut to_notes, &mut to_words] {
+        write(writer, &encode(&Note(1)).expect("encoded"));
+        write(writer, &encode(&Word("one".to_owned())).expect("encoded"));
     }
-    let (notes, words) = (generation(8), generation(9));
+    drop(to_notes);
+    let mut arrived = end.until_ended(notes);
+    drop(to_words);
+    arrived.extend(end.until_ended(words));
+    let (of_notes, of_words): (Vec<_>, Vec<_>) =
+        arrived.into_iter().partition(|arrived| match arrived {
+            Arrived::Message(peer, _) => *peer == notes,
+            Arrived::Undecoded(frame) => frame.item().generation == notes,
+            Arrived::Ended(ended) => ended.item().0 == notes,
+        });
     assert_eq!(
-        opened,
+        [of_notes, of_words],
         [
             vec![
                 Arrived::Message(notes, unrecorded(Either::Note(Note(1)))),

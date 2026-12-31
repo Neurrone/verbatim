@@ -16,7 +16,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use verbatim_log::{ASSIGNED, Category, ENDED, LOG_ENDS, Line, LineKind};
+use verbatim_log::{ASSIGNED, Category, ENDED, LOG_ENDS, Line, LineKind, states_a_defect};
 use verbatim_model::TraceId;
 
 mod summary;
@@ -258,17 +258,12 @@ pub fn untraced(dir: &Path, trace: Option<TraceId>) -> Option<String> {
 
 /// Every line of the log `text`, a file of Verbatim's named `file`, that
 /// states a defect of Verbatim's own, each prefixed with the file's name:
-/// a defect's line ([`LineKind::Defect`]), or a panic's, which every
-/// process's panic hook writes (`thread '<name>'
-/// panicked at <file>:<line>`), since a panic is a defect, caught or not. A
-/// run whose logs hold one fails, so a defect does not pass unnoticed
-/// behind speech that happened to come out right.
+/// a defect's or a panic's ([`states_a_defect`]). A run whose logs hold one
+/// fails, so a defect does not pass unnoticed behind speech that happened to
+/// come out right.
 #[must_use]
 pub fn defect_lines(file: &str, text: &str) -> Vec<String> {
-    lines_where(file, text, |line| match Line::parse(line) {
-        Some(read) => read.head.kind == LineKind::Defect,
-        None => line.contains("' panicked at "),
-    })
+    lines_where(file, text, states_a_defect)
 }
 
 /// Every line of an outpost's log `text`, a file named `file`, that says

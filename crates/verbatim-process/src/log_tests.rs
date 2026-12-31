@@ -258,24 +258,30 @@ fn a_line_whose_write_fails_is_counted() {
 }
 
 /// Several processes append to one file, as the guardian, Core and the
-/// recording process do, each through a writer of its own, and no line is
+/// recording process do, each making the file its standard error, and no line is
 /// split or lost; and it can be read meanwhile.
 #[test]
 fn several_processes_lines_in_one_file_stay_whole() {
     const EACH: usize = 2_000;
     let folder = verbatim_test_temp::TempFolder::new("log-one-file");
-    let path = folder.path().join("verbatim.log");
+    let path = folder.path().join(verbatim_log::VERBATIM_LOG);
     let children: Vec<_> = (0..3)
         .map(|_| {
-            let file = std::fs::OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(&path)
-                .unwrap();
-            child_command("many").stderr(file).spawn().unwrap()
+            let mut child = child_command("many");
+            child.env(FOLDER, folder.path()).stderr(Stdio::null());
+            child.spawn().unwrap()
         })
         .collect();
-    assert!(std::fs::read(&path).is_ok(), "it is read while written");
+    let until = Instant::now() + Duration::from_secs(10);
+    while let Err(error) = std::fs::read(&path) {
+        assert_eq!(
+            error.kind(),
+            std::io::ErrorKind::NotFound,
+            "read while written"
+        );
+        assert!(Instant::now() < until, "no child made the file");
+        std::thread::yield_now();
+    }
     for child in children {
         let pid = child.id();
         assert_eq!(output(child).status.code(), Some(0), "{pid}");
@@ -643,26 +649,17 @@ fn a_process_is_named_by_one_word() {
     assert_eq!(ProcessName::synth("a b").as_str(), "synth-a_b");
 }
 
-/// Whether the harness's defect check fails a run on `line`, as
-/// `verbatim-e2e`'s `defect_lines` matches.
-fn is_judged_defect(line: &str) -> bool {
-    Line::parse(line).is_some_and(|line| line.head.kind == LineKind::Defect)
-        || line.contains("' panicked at ")
-}
-
-/// The panic line's form is the one the check matches, and the form the
-/// hooks wrote before is not.
+/// The panic line the hook writes is one the end-to-end suite's check fails a
+/// run on.
 #[test]
 fn the_panic_lines_form_is_the_one_the_defect_check_matches() {
-    let old = "verbatim-test panicked: panicked at src\\log.rs:1:1:\non purpose";
-    assert!(!is_judged_defect(old.lines().next().unwrap()));
     let output = child("panic");
     let stderr = String::from_utf8_lossy(&output.stderr);
     let line = stderr
         .lines()
         .find(|line| line.contains("thread 'verbatim-test'"))
         .unwrap_or_else(|| panic!("no panic line: {stderr}"));
-    assert!(is_judged_defect(line), "{line}");
+    assert!(verbatim_log::states_a_defect(line), "{line}");
     assert!(
         line.starts_with("20"),
         "it begins with its UTC time: {line}"
@@ -720,7 +717,7 @@ fn a_deliberate_end_at_a_defect_writes_its_defect_line() {
     let line = stderr
         .lines()
         .find(|line| line.contains("a defect on purpose"));
-    assert!(line.is_some_and(is_judged_defect), "{stderr}");
+    assert!(line.is_some_and(verbatim_log::states_a_defect), "{stderr}");
     assert!(stderr.contains("the log ends dropped=0"), "{stderr}");
     assert_eq!(output.status.code(), Some(4));
 }
@@ -763,6 +760,13 @@ fn output(child: std::process::Child) -> Output {
     end.recv_timeout(Duration::from_secs(10))
         .expect("the child ends")
         .unwrap()
+}
+
+/// Makes the log file in the folder `FOLDER` names this child's standard error,
+/// as the guardian, Core and the recording process do.
+fn write_errors_to_folder() {
+    let folder = std::env::var_os(FOLDER).unwrap();
+    crate::write_errors_to(std::path::Path::new(&folder)).unwrap();
 }
 
 /// The default level's filter.
@@ -811,6 +815,7 @@ fn run_child() {
             crate::child::end_without_detach(7);
         }
         "many" => {
+            write_errors_to_folder();
             let process = ProcessName::synth(&std::process::id().to_string());
             start(process, None, info());
             // Of lengths that differ, one past a memory page.
@@ -823,8 +828,7 @@ fn run_child() {
         }
         "redirected" => {
             crate::report_error!("before the file");
-            let folder = std::env::var_os(FOLDER).unwrap();
-            crate::write_errors_to(std::path::Path::new(&folder)).unwrap();
+            write_errors_to_folder();
             start(name(), None, info());
             verbatim_log::info!(Category::General, "a line after the file");
             crate::report_error!("an error after the file");

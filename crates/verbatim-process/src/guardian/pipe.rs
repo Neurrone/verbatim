@@ -724,8 +724,9 @@ mod tests {
     #[test]
     fn the_instance_name_names_the_session_and_the_user() {
         let name = instance_name().expect("the instance name");
-        assert!(name.starts_with(r"\\.\pipe\Verbatim-"), "{name}");
-        assert!(name.contains("-S-1-5-"), "{name}");
+        let session = crate::session::tests::token_session_id();
+        let start = format!(r"\\.\pipe\Verbatim-{session}-S-1-5-");
+        assert!(name.starts_with(&start), "{name}");
     }
 
     /// The first create holds the name; a second is told it is held.

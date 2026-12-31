@@ -14,7 +14,7 @@ use std::path::Path;
 use std::{fs, io};
 
 use verbatim_agent::protocol::EventOutcome;
-use verbatim_log::Line;
+use verbatim_log::{Line, states_a_panic};
 
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{InjectedFault, Request};
@@ -395,7 +395,7 @@ impl Restart {
                         .is_some_and(|at| at >= self.requested_us)
             }
             None => {
-                line.contains("' panicked at ")
+                states_a_panic(line)
                     && next.is_some_and(|next| Some(next) == panic_message(self.fault))
             }
         }

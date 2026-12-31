@@ -180,9 +180,70 @@ mod tests {
     use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, carrier};
     use verbatim_recording::ring::{SLOT_BYTES, ring};
     use verbatim_test_temp::TempFolder;
-    use verbatim_win32::section::Section;
+    use verbatim_win32::section::{Section, View};
 
     use super::*;
+
+    /// How long a test waits for a thread before it fails.
+    const BOUND: Duration = Duration::from_secs(10);
+
+    /// The ring of a process that records `log`, and the same lines in memory.
+    struct RecordedRing {
+        section: Section,
+        memory: Memory,
+    }
+
+    impl RecordedRing {
+        fn of(log: LogId) -> Self {
+            let section = Section::new(2 << 20).unwrap();
+            let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
+            let memory = Memory::teeing(log, Box::new(sink), Box::new(store)).unwrap();
+            Self { section, memory }
+        }
+
+        fn reader(&self) -> RingReader<View> {
+            RingReader::of(self.section.map().unwrap()).unwrap()
+        }
+    }
+
+    /// What `work` gives on a thread of its own, failing if it has not within
+    /// [`BOUND`].
+    fn within_the_bound<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, told) = channel();
+        thread::spawn(move || done.send(work()));
+        told.recv_timeout(BOUND).expect("it ends within its bound")
+    }
+
+    /// A process whose copier is stuck in a write, as one to a disk that does
+    /// not answer: its last look is given up at its bound, and dropping the
+    /// copier waits for nothing.
+    #[test]
+    fn a_copier_stuck_in_a_write_holds_up_neither_a_last_look_nor_its_drop() {
+        let recorded = RecordedRing::of(LogId::Guardian);
+        let copying = Arc::new(Copying::from_newest(recorded.reader()));
+        // More than the pipe holds, so that the write waits for its reader.
+        for us in 0..1000 {
+            recorded.memory.recorder.clock(us);
+        }
+        let (unread, file) = std::io::pipe().unwrap();
+        let (ask, asked) = channel();
+        let mut waits = Waits {
+            asked,
+            looking: None,
+        };
+        let shared = Arc::clone(&copying);
+        let thread = thread::spawn(move || copy(shared, || Ok(file), move || waits.wait()));
+        let copier = Copier { copying, ask };
+        let finished = within_the_bound(move || {
+            let finished = copier.finish(Duration::from_millis(10));
+            drop(copier);
+            finished
+        });
+        assert!(!finished, "the copier's write waits");
+        assert!(!thread.is_finished(), "its write still waits");
+        drop(unread);
+        within_the_bound(|| thread.join().unwrap());
+    }
 
     /// A recorder's lines go into its section while the copier's thread
     /// copies them; the process drops its copying, the thread ends, and its
@@ -195,16 +256,14 @@ mod tests {
             generation: NonZeroU32::MIN,
         };
         let folder = TempFolder::new("copier");
-        let section = Section::new(2 << 20).unwrap();
-        let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
-        let memory = Memory::teeing(id, Box::new(sink), Box::new(store)).unwrap();
-        let reader = || RingReader::of(section.map().unwrap()).unwrap();
-        let (copier, thread) = Copier::start_copying(reader(), &folder, id).unwrap();
+        let recorded = RecordedRing::of(id);
+        let memory = &recorded.memory;
+        let (copier, thread) = Copier::start_copying(recorded.reader(), &folder, id).unwrap();
         for us in 0..1000 {
             memory.recorder.clock(us);
         }
         assert_eq!(copier.ended(), None);
-        assert!(copier.finish(Duration::from_secs(10)));
+        assert!(copier.finish(BOUND));
         let read = |name: String| std::fs::read(folder.join(name)).unwrap();
         let alone = load_frames(id, &read(frames_file(id)), None).unwrap();
         let FramesLog::Loaded { log, .. } = alone else {
@@ -215,8 +274,8 @@ mod tests {
             memory.recorder.clock(us);
         }
         drop(copier);
-        thread.join().unwrap();
-        save_rest(&reader(), &folder, id, Rest::Ended).unwrap();
+        within_the_bound(|| thread.join().unwrap());
+        save_rest(&recorded.reader(), &folder, id, Rest::Ended).unwrap();
         let (file, rest) = (read(frames_file(id)), read(rest_file(id, Rest::Ended)));
         let FramesLog::Loaded { log, short } =
             load_frames(id, &file, Some((Rest::Ended, &rest))).unwrap()
@@ -234,12 +293,10 @@ mod tests {
     fn a_process_that_leaves_before_its_copier_began_has_its_lines_saved() {
         let id = LogId::Guardian;
         let folder = TempFolder::new("copier-late");
-        let section = Section::new(2 << 20).unwrap();
-        let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
-        let memory = Memory::teeing(id, Box::new(sink), Box::new(store)).unwrap();
-        let ring = RingReader::of(section.map().unwrap()).unwrap();
+        let recorded = RecordedRing::of(id);
+        let memory = &recorded.memory;
         memory.recorder.clock(1);
-        let copying = Arc::new(Copying::from_newest(ring));
+        let copying = Arc::new(Copying::from_newest(recorded.reader()));
         memory.recorder.clock(2);
         let (ask, asked) = channel();
         let shared = Arc::clone(&copying);
@@ -250,9 +307,9 @@ mod tests {
             copy(shared, || File::create_new(&path), move || waits.wait())
         });
         let copier = Copier { copying, ask };
-        let saved = copier.save_rest(Duration::from_secs(10), &folder, id, Rest::Ended);
+        let saved = copier.save_rest(BOUND, &folder, id, Rest::Ended);
         drop(copier);
-        assert_eq!(thread.join().unwrap(), None);
+        assert_eq!(within_the_bound(|| thread.join().unwrap()), None);
         saved.unwrap();
         let (FramesLog::Loaded { log, short }, end) = load_recorded(&folder, id).unwrap() else {
             panic!("its start is in");
@@ -269,15 +326,11 @@ mod tests {
     fn a_start_in_mid_run_makes_a_checkpoint_due_once_its_item_is_taken() {
         let id = LogId::Guardian;
         let folder = TempFolder::new("copier-mid-run");
-        let section = Section::new(2 << 20).unwrap();
-        let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
-        let recorder = Memory::teeing(id, Box::new(sink), Box::new(store))
-            .unwrap()
-            .recorder;
+        let recorded = RecordedRing::of(id);
+        let recorder = recorded.memory.recorder;
         recorder.clock(1);
         let start = |post: &mut dyn FnMut()| {
-            let ring = RingReader::of(section.map().unwrap()).unwrap();
-            Copier::start_in_mid_run(recorder, post, ring, &folder, id).unwrap()
+            Copier::start_in_mid_run(recorder, post, recorded.reader(), &folder, id).unwrap()
         };
         let mut item = None;
         let copier = start(&mut || item = Some(recorder.send(Route::CoreInbox, ())));
@@ -286,7 +339,7 @@ mod tests {
             panic!("a checkpoint is due");
         };
         let part = due.write(Json::of(&()).unwrap(), Vec::new()).unwrap();
-        assert!(copier.finish(Duration::from_secs(10)));
+        assert!(copier.finish(BOUND));
         let file = std::fs::read(folder.join(frames_file(id))).unwrap();
         let FramesLog::Loaded { log, .. } = load_frames(id, &file, None).unwrap() else {
             panic!("its start is in");

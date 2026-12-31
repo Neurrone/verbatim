@@ -53,7 +53,7 @@ mod trace;
 
 pub use json::json_error;
 pub use level::{Level, LevelSetting};
-pub use line::{Head, Line};
+pub use line::{Head, Line, states_a_defect, states_a_panic};
 pub use messages::{ASSIGNED, ENDED, LOG_ENDS, READ, VERBATIM_LOG};
 pub use selection::{NoSelection, Selection};
 pub use trace::{SPANS, SpanKind, trace_of, under};

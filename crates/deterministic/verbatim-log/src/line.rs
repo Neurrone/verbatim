@@ -70,6 +70,21 @@ impl<'a> Line<'a> {
     }
 }
 
+/// Whether `line`, one line of a log, is a panic's, which every process's hook
+/// writes: `thread '<name>' panicked at <file>:<line>:<column>:` after its time.
+#[must_use]
+pub fn states_a_panic(line: &str) -> bool {
+    Line::parse(line).is_none() && line.contains("' panicked at ")
+}
+
+/// Whether `line`, one line of a log, states a defect of Verbatim's own: a
+/// [`defect!`](crate::defect!) line, or a panic's, since a panic is a defect,
+/// caught or not. The end-to-end suite fails a run whose logs hold one.
+#[must_use]
+pub fn states_a_defect(line: &str) -> bool {
+    Line::parse(line).is_some_and(|read| read.head.kind == LineKind::Defect) || states_a_panic(line)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Head, Line};
