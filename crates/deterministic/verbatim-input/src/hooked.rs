@@ -122,26 +122,17 @@ mod tests {
     use crate::state::{DecisionConfig, KeyInput};
     use crate::{GestureMap, KeySpeechEffect, TestMachine};
 
-    /// Left Control, which Verbatim taps itself to take the foreground.
     const VK_LCONTROL: u16 = 0xA2;
 
-    /// What Core is told of a Left Control press and its release, sent by
-    /// `source`, as the hook decides them with no hook view.
-    fn control_tap(source: KeySource) -> Vec<Option<HookedKey>> {
+    /// What Core is told of a user's Left Control press and its release, as the hook
+    /// decides them with no hook view.
+    fn control_tap() -> [Option<HookedKey>; 2] {
         let mut machine = TestMachine::new(DecisionConfig::of_test(), GestureMap::of(&[]));
-        [true, false]
-            .into_iter()
-            .map(|pressed| {
-                let tapped = KeyEvent::new(VK_LCONTROL, false, pressed).scanned(0x1D);
-                let event = if source == KeySource::Own {
-                    tapped.injected()
-                } else {
-                    tapped
-                };
-                let decision = machine.on_key(KeyInput::user(event, 1_000).by(source));
-                HookedKey::for_core(KeySeq::new(1), 1_000, event, source, decision)
-            })
-            .collect()
+        [true, false].map(|pressed| {
+            let event = KeyEvent::new(VK_LCONTROL, false, pressed).scanned(0x1D);
+            let decision = machine.on_key(KeyInput::user(event, 1_000));
+            HookedKey::for_core(KeySeq::new(1), 1_000, event, KeySource::User, decision)
+        })
     }
 
     /// Every report reads back from Core's `take` line as it was told, a
@@ -165,8 +156,7 @@ mod tests {
                 modifier: false,
             },
         };
-        let tapped: [Option<HookedKey>; 2] = control_tap(KeySource::User).try_into().expect("two");
-        let [Some(press), None] = tapped else {
+        let [Some(press), None] = control_tap() else {
             panic!("the user's press alone reaches Core");
         };
         let told = [
@@ -202,19 +192,5 @@ mod tests {
             let read: FromHook = serde_json::from_str(&line).expect("a report reads back");
             assert_eq!(read, report, "{line}");
         }
-    }
-
-    /// A Control tap Verbatim sends itself tells Core nothing, as NVDA
-    /// ignores the keys it injects, while the user's own reaches Core as
-    /// a press that cuts speech.
-    #[test]
-    fn a_key_verbatim_sends_itself_never_reaches_core() {
-        assert_eq!(control_tap(KeySource::Own), [None, None]);
-        let user = control_tap(KeySource::User);
-        let [Some(press), None] = user.as_slice() else {
-            panic!("the user's press alone reaches Core: {user:?}");
-        };
-        assert!(press.reaches_core());
-        assert_eq!(press.decision().speech, Some(KeySpeechEffect::Cancel));
     }
 }

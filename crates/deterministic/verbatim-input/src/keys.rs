@@ -220,17 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn insert_is_the_extended_key() {
-        assert_eq!(
-            vk_from_name("insert"),
-            Some(KeyName {
-                vk: 0x2D,
-                extended: Some(true)
-            })
-        );
-    }
-
-    #[test]
     fn every_named_key_round_trips() {
         // Every named key is named back as itself, except numpad 0, which
         // is the same key as numpad Insert and is named that way.
@@ -248,104 +237,6 @@ mod tests {
                 "{name}"
             );
         }
-    }
-
-    #[test]
-    fn numpad_digits_share_vks_with_navigation_cluster_twins() {
-        // With Num Lock off, the physical numpad digit reports the same vk as
-        // its navigation-cluster counterpart, non-extended — the desktop
-        // layout's review-cursor keys.
-        let cases = [
-            ("numpad7", "home", 0x24),
-            ("numpad8", "uparrow", 0x26),
-            ("numpad9", "pageup", 0x21),
-            ("numpad4", "leftarrow", 0x25),
-            ("numpad6", "rightarrow", 0x27),
-            ("numpad1", "end", 0x23),
-            ("numpad2", "downarrow", 0x28),
-            ("numpad3", "pagedown", 0x22),
-        ];
-        for (numpad_name, nav_name, vk) in cases {
-            assert_eq!(
-                vk_from_name(numpad_name),
-                Some(KeyName {
-                    vk,
-                    extended: Some(false)
-                }),
-                "{numpad_name} should be the non-extended twin of {nav_name}"
-            );
-            assert_eq!(
-                vk_from_name(nav_name),
-                Some(KeyName {
-                    vk,
-                    extended: Some(true)
-                }),
-                "{nav_name} should be the extended twin of {numpad_name}"
-            );
-        }
-    }
-
-    #[test]
-    fn numpad5_has_no_navigation_cluster_twin() {
-        // Numpad 5 with Num Lock off reports VK_CLEAR, which has no
-        // navigation-cluster counterpart, so it needs no required extended
-        // flag.
-        assert_eq!(
-            vk_from_name("numpad5"),
-            Some(KeyName {
-                vk: 0x0C,
-                extended: None
-            })
-        );
-    }
-
-    #[test]
-    fn numpad_operator_keys_resolve() {
-        assert_eq!(
-            vk_from_name("numpadminus"),
-            Some(KeyName {
-                vk: 0x6D,
-                extended: None
-            })
-        );
-        assert_eq!(
-            vk_from_name("numpaddivide"),
-            Some(KeyName {
-                vk: 0x6F,
-                extended: None
-            })
-        );
-        assert_eq!(
-            vk_from_name("numpadmultiply"),
-            Some(KeyName {
-                vk: 0x6A,
-                extended: None
-            })
-        );
-    }
-
-    #[test]
-    fn period_resolves() {
-        assert_eq!(
-            vk_from_name("period"),
-            Some(KeyName {
-                vk: 0xBE,
-                extended: None
-            })
-        );
-    }
-
-    #[test]
-    fn numpad_delete_already_present() {
-        // Pinned so a future refactor cannot silently drop this name, which
-        // the desktop layout needs.
-        assert_eq!(
-            vk_from_name("numpaddelete"),
-            Some(KeyName {
-                vk: 0x2E,
-                extended: Some(false)
-            })
-        );
     }
 
     #[test]

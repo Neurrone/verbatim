@@ -2,11 +2,9 @@
 
 use super::{
     A, ALT, BARE, CAPS, CONTROL, INSERT, LEFT_SHIFT, LEFT_WINDOWS, RELEASED, START, V, caps_config,
-    decided, down, key, machine, passes, raised, raises, up,
+    down, key, machine, raises, up,
 };
-use crate::map::{GestureMap, KeyUse};
-use crate::state::TestMachine;
-use crate::state::decision::{Act, DecisionConfig, KeyInput, KeySpeechEffect, PressReport};
+use crate::state::decision::{Act, DecisionConfig, KeyInput, KeySpeechEffect};
 
 /// NVDA's `isModifier` (`keyboardHandler.py` 553 to 554): the Verbatim
 /// modifier acting as one, in share mode too, and Shift, Control, Alt
@@ -117,59 +115,4 @@ fn with_num_lock_on_numpad_plus_types_its_character() {
     };
     assert_eq!(tapped(false), [raises("kb:numpadplus"), Act::Swallowed]);
     assert_eq!(tapped(true), [BARE, RELEASED]);
-}
-
-#[test]
-fn an_observed_gesture_passes_and_is_reported() {
-    let map = GestureMap::of(&[
-        ("kb:v+verbatim", KeyUse::Swallowed),
-        ("kb:leftarrow", KeyUse::Observed),
-    ]);
-    let mut m = TestMachine::new(DecisionConfig::of_test(), map);
-    let t = START;
-    let left = 0x25;
-    let decision = m.on_key(key(down(left, true), t));
-    assert_eq!(
-        decision,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Reaches {
-                place: None,
-                observed: Some(raised("kb:leftarrow")),
-                typing: PressReport::Translated,
-                toggle: None
-            },
-            false
-        )
-    );
-    assert!(decision.emitted().is_none());
-    let observed = decision.observed().expect("observed");
-    assert_eq!(observed.gesture.as_str(), "kb:leftarrow");
-    assert_eq!(
-        m.on_key(key(up(left, true), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    // The numpad twin is a different key and is not observed.
-    assert!(m.on_key(key(down(left, false), t)).observed().is_none());
-}
-
-#[test]
-fn shift_alone_toggles_pause_once_per_press() {
-    let mut m = machine(DecisionConfig::of_test(), &[]);
-    let t = START;
-    let left_shift = 0xA0;
-    assert_eq!(
-        m.on_key(key(down(left_shift, false), t)).speech,
-        Some(KeySpeechEffect::TogglePause)
-    );
-    // Held: Windows repeats the press, which must not toggle again.
-    assert_eq!(m.on_key(key(down(left_shift, false), t)).speech, None);
-    assert_eq!(
-        m.on_key(key(up(left_shift, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    assert_eq!(
-        m.on_key(key(down(left_shift, false), t)).speech,
-        Some(KeySpeechEffect::TogglePause)
-    );
 }

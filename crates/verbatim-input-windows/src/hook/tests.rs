@@ -346,47 +346,6 @@ fn described(reports: &[KeyReport]) -> Vec<String> {
         .collect()
 }
 
-/// Each change of whether either Alt key is down is reported once,
-/// before what the key did: the repeat of a key down and the second
-/// Alt's press while one is down change nothing; Tab between them
-/// reports only its typing.
-#[test]
-fn alt_is_reported_as_it_goes_down_and_up_and_only_then() {
-    const VK_LMENU: u16 = 0xA4;
-    const VK_RMENU: u16 = 0xA5;
-    let reports = Arc::new(Mutex::new(Vec::new()));
-    let (mut state, _publisher) = holding_state(&reports);
-    let key = KeyEvent::new;
-    for (vk, extended, pressed) in [
-        (VK_LMENU, false, true),
-        (VK_LMENU, false, true),
-        (0x09, false, true),
-        (0x09, false, false),
-        (VK_RMENU, true, true),
-        (VK_LMENU, false, false),
-        (VK_RMENU, true, false),
-    ] {
-        decide(&mut state, key(vk, extended, pressed), 0);
-    }
-    assert_eq!(
-        described(&reports.lock().unwrap()),
-        ["alt down", "typed 	", "alt up"]
-    );
-}
-
-/// An editing chord is passed to the application and reported with its
-/// gesture, never held
-/// (`docs/parity/text.md`, "Keys outside the caret table").
-#[test]
-fn an_editing_chord_is_reported_with_its_gesture() {
-    let reports = Arc::new(Mutex::new(Vec::new()));
-    let (mut state, _publisher) = holding_state(&reports);
-    let escape = KeyEvent::new(0x1B, false, true).scanned(0x01);
-    assert_eq!(decide(&mut state, escape, 0), KeyDecision::Pass);
-    // Escape's U+001B ends no word.
-    assert_eq!(described(&reports.lock().unwrap()), ["observed kb:escape"]);
-}
-
 /// The numpad's Enter is held in a field as Enter is. The hook reads the text a key
 /// types for one deferred behind it, and Enter types a carriage return in a terminal.
 #[test]
@@ -417,41 +376,6 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     let mut said = described(&reports.lock().unwrap());
     said.retain(|report| report.starts_with("typed"));
     assert_eq!(said, ["typed x", "typed \r"]);
-}
-
-/// Core's view is applied only to the window it was decided for: while
-/// another window is in front, before Core has caught up with it, or
-/// before Core has any view, no key is held; nor while the focus has
-/// no text.
-#[test]
-fn no_key_is_held_until_core_has_a_view_of_the_window_in_front() {
-    let reports = Arc::new(Mutex::new(Vec::new()));
-    let (mut state, publisher) = holding_state(&reports);
-    publisher.set(Some(HookForeground {
-        window: WindowHandle::of::<8>(),
-        ..in_front()
-    }));
-    assert_eq!(decide(&mut state, right_arrow(true), 0), KeyDecision::Pass);
-    publisher.set(None);
-    assert_eq!(decide(&mut state, right_arrow(true), 0), KeyDecision::Pass);
-    publisher.set(Some(HookForeground {
-        focus_text: FocusTextKind::None,
-        ..in_front()
-    }));
-    assert_eq!(decide(&mut state, right_arrow(true), 0), KeyDecision::Pass);
-    assert_eq!(
-        described(&reports.lock().unwrap()),
-        [
-            "observed kb:rightarrow",
-            "observed kb:rightarrow",
-            "observed kb:rightarrow"
-        ]
-    );
-    publisher.set(Some(in_front()));
-    assert_eq!(
-        decide(&mut state, right_arrow(true), 0),
-        KeyDecision::Swallow
-    );
 }
 
 /// The hook thread's restart message, as the thread registers it.

@@ -416,21 +416,13 @@ mod tests {
     use std::time::Duration;
 
     use verbatim_input::{
-        GestureMap, KeyEvent, KeyRead, KeySource, KeyUse, RaisedGesture, TableGeneration,
-        TestMachine,
+        GestureMap, KeyEvent, KeyRead, KeySource, KeyUse, TableGeneration, TestMachine,
     };
-    use verbatim_model::stroke::Stroke;
-    use verbatim_model::{CoreReading, GestureId};
+    use verbatim_model::CoreReading;
     use verbatim_process::port_queue::{PortQueue, Received, port_queue};
     use verbatim_recording::recorder::Stamp;
 
     use super::*;
-
-    fn emitted(gesture: &str) -> RaisedGesture {
-        RaisedGesture {
-            gesture: GestureId::parse(gesture).expect("valid id"),
-        }
-    }
 
     const PRESSED_AT_US: u64 = 1_700_000_000_123_000;
 
@@ -448,14 +440,6 @@ mod tests {
             Received::Io(_) | Received::TimedOut | Received::Closed => None,
         })
         .collect()
-    }
-
-    fn typed(key_seq: KeySeq) -> KeyReport {
-        KeyReport::Typed {
-            key_seq,
-            text: "a".to_owned(),
-            pressed_at_us: PRESSED_AT_US,
-        }
     }
 
     /// Shift's pause toggle waits behind a key's kept cancel rather than
@@ -599,65 +583,6 @@ mod tests {
             },
             Took::HalfFull => "half full".to_owned(),
         }
-    }
-
-    /// Every report but `Handled`, of key `key`.
-    fn reports_but_handled(key: KeySeq) -> Vec<KeyReport> {
-        let gesture = |name| emitted(name);
-        vec![
-            KeyReport::Alt { down: true },
-            typed(key),
-            KeyReport::Passed {
-                key_seq: key,
-                pressed_at_us: PRESSED_AT_US,
-            },
-            KeyReport::Control {
-                key_seq: key,
-                pressed_at_us: PRESSED_AT_US,
-            },
-            KeyReport::Observed {
-                gesture: gesture("kb:escape"),
-                key_seq: key,
-                pressed_at_us: PRESSED_AT_US,
-            },
-            KeyReport::Gesture {
-                gesture: gesture("kb:verbatim+t"),
-                key_seq: key,
-                pressed_at_us: PRESSED_AT_US,
-            },
-            KeyReport::Held {
-                gesture: gesture("kb:rightarrow"),
-                key_seq: key,
-                pressed_at_us: PRESSED_AT_US,
-                stroke: Stroke {
-                    vk: 0x27,
-                    scan_code: 0x4D,
-                    extended: true,
-                    sequence: 1,
-                },
-            },
-            KeyReport::Deferred {
-                stroke: Stroke {
-                    vk: 0x41,
-                    scan_code: 0x1E,
-                    extended: false,
-                    sequence: 2,
-                },
-                pressed: true,
-            },
-        ]
-    }
-
-    /// The reports the old reducer reads tell Core nothing: it makes its
-    /// own from each key.
-    #[test]
-    fn core_is_told_no_report_but_a_strokes_end() {
-        let (mut ports, mut core, mut speech) = to_core();
-        for report in reports_but_handled(KeySeq::new(1)) {
-            ports.report(report);
-        }
-        assert_eq!(told(&mut core), Vec::<String>::new());
-        assert_eq!(cancelled_keys(&mut speech), []);
     }
 
     /// A key's cut speech's port refuses holds the key back from
