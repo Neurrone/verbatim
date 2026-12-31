@@ -268,9 +268,9 @@ fn a_failure_while_numbering_a_thread_is_stopped_under_its_number() {
     assert_eq!(log.lines[2].line.th, worker);
 }
 
-/// An item the keyboard hook posted or the audio thread gave writes no line
-/// of its own, so its take writes it whole, with the key's number and its
-/// place, or the pass's number; the item is given back as it was.
+/// An item the keyboard hook posted writes no line of its own, so its take
+/// writes it whole, with the key's number and its place; the item is given back
+/// as it was.
 #[test]
 fn a_take_of_a_hooks_item_writes_the_item() {
     let core = core_id(46);
