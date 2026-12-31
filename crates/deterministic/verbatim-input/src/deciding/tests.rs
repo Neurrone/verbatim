@@ -3,10 +3,11 @@
 
 use std::cell::RefCell;
 
+use verbatim_model::stroke::OWN_INPUT_TAG;
 use verbatim_model::{FocusTextKind, KeyboardLayout, ModifierKeys};
 
 use super::*;
-use crate::extra::{FAULT_TAG, OWN_INPUT_TAG, passed_on_info};
+use crate::extra::{FAULT_TAG, passed_on_info};
 use crate::state::Act;
 use crate::state::DecisionConfig;
 use crate::{GestureMap, HookRules, KeyUse};

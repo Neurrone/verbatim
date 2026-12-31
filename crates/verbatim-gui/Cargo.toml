@@ -15,7 +15,6 @@ windows.workspace = true
 verbatim-audio.workspace = true
 verbatim-config.workspace = true
 verbatim-i18n.workspace = true
-verbatim-input.workspace = true
 verbatim-model.workspace = true
 verbatim-process.workspace = true
 verbatim-recording.workspace = true

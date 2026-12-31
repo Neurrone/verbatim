@@ -2,14 +2,9 @@
 //! on the keys it sends itself, read by the keyboard hook live and by the
 //! replay from a key's record.
 
-use crate::state::KeySource;
+use verbatim_model::stroke::OWN_INPUT_TAG;
 
-/// The `dwExtraInfo` Verbatim puts on keys it injects for its own purposes
-/// (the Control tap that lets it take the foreground). The hook leaves
-/// speech alone for them, as NVDA ignores the keys it injects itself; keys
-/// injected on a user's behalf, such as the end-to-end harness's, carry no
-/// tag and cancel speech like typed ones.
-pub const OWN_INPUT_TAG: usize = 0x5642_544D;
+use crate::state::KeySource;
 
 /// The high half of the `dwExtraInfo` Verbatim puts on a key it held back
 /// and now passes on to the application;

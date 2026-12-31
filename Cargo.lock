@@ -2217,7 +2217,6 @@ dependencies = [
  "verbatim-config",
  "verbatim-faults",
  "verbatim-i18n",
- "verbatim-input",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",

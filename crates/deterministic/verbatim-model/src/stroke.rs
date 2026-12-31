@@ -10,6 +10,13 @@ use serde::{Deserialize, Serialize};
 use crate::GestureId;
 pub use crate::windows_numbers::key::VK_PACKET;
 
+/// The `dwExtraInfo` Verbatim puts on keys it injects for its own purposes
+/// (the Control tap that lets it take the foreground). The hook leaves
+/// speech alone for them, as NVDA ignores the keys it injects itself; keys
+/// injected on a user's behalf, such as the end-to-end harness's, carry no
+/// tag and cancel speech like typed ones.
+pub const OWN_INPUT_TAG: usize = 0x5642_544D;
+
 /// The key a held or deferred transition came from, for the application
 /// to be sent it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

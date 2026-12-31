@@ -173,7 +173,8 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::api::passed::HookApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 
-pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
+pub use verbatim_input::extra::{PASSED_ON_TAG, passed_on_info};
+pub use verbatim_model::stroke::OWN_INPUT_TAG;
 
 /// Core's view of the foreground window, as the keyboard hook needs it:
 /// Core decides from its
