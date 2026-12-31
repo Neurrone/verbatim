@@ -128,9 +128,10 @@ fn lines(
     (said, reader.worker.platform.take_counts().uia)
 }
 
-/// A chunk in words: a run's language and a colon where it has one, `<` where a control starts, `~<` where it had started,
+/// A chunk in words: `<` where a control starts, `~<` where it had started,
 /// `=` for one that is a leaf, `>` where one ends and each run's text, bold
-/// after `*`, unsaid after `?`, after its failure when it has one.
+/// after `*`, unsaid after `?`, after its failure when it has one, and all of
+/// it after its language and a colon when it has one.
 fn said(chunk: &ReaderChunk<ReaderFields>) -> Vec<String> {
     let mut at = 0;
     let said = |piece: &Piece<_>| match piece {

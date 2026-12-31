@@ -186,10 +186,10 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
     assert_eq!(format!("{outcomes:?}"), "[Done(Select(Time(3100000)))]");
 }
 
-/// A terminal's screen is read as the lines it shows, each with its
-/// trailing blanks trimmed, and read again as it changes
-/// (`nvda/source/NVDAObjects/UIA/winConsoleUIA.py`, the visible ranges'
-/// text).
+/// A terminal's screen is read as the lines it shows, from its first visible
+/// range to its last, each with its trailing blanks trimmed, and read again as
+/// it changes. NVDA takes the first range alone, since a console answers one
+/// (`nvda/source/NVDAObjects/UIA/winConsoleUIA.py`, `_getBoundingRange`).
 #[test]
 fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let facts = Some(WindowNow {

@@ -689,8 +689,8 @@ type Scripts<'a> = &'a dyn Fn(&mut Script);
 /// child of its window, where the object is itself a window, where the parent
 /// window is read through UI Automation, where `accParent` answers another object of
 /// the parent window than its client, and where that client, or the box's
-/// window object, cannot be read: each asks the application no more than
-/// tells it so.
+/// window object, cannot be read: each asks the application for the box's
+/// role, that client and the box's window object no more than tells it so.
 #[test]
 fn an_acc_parent_that_skips_no_window_object_is_kept() {
     let unread = || Err::<ObjectId, _>(CallError::Failed(AppFailure::Unreadable));

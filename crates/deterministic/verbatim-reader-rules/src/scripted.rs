@@ -8,12 +8,13 @@
 //! A call no fact answers fails the test, as does a fact no call read. A
 //! call answered by several facts takes them in order, the k-th call so
 //! keyed the k-th answer, as the replay matches a recorded call; the last
-//! answers every call after it. A few calls are answered by the world's own rules, as Windows
-//! answers them: a cache request, a walker and a condition are a local
-//! object per distinct call; a range's clone is a new range, which the
-//! change made to it turns into the range the test scripted; an object
-//! whose identity was not scripted has none, and one not scripted as the
-//! same as another is its own; and the gate refuses once a
+//! answers every call after it. A few calls are answered by the world's own
+//! rules, as Windows answers them: a cache request, a walker and a condition
+//! are a local object per distinct call; a range's clone is a new range, which
+//! the change made to it turns into the range the test scripted; the calls on
+//! the ranges of a text scripted whole ([`Script::document_of`]) follow from
+//! the text; an object whose identity was not scripted has none, and one not
+//! scripted as the same as another is its own; and the gate refuses once a
 //! test scripts a refused call.
 
 mod document;
@@ -272,7 +273,8 @@ const ERROR_INVALID_WINDOW_HANDLE_CODE: i32 = 0x8007_0578_u32.cast_signed();
 const ERROR_ACCESS_DENIED: u32 = 5;
 
 /// The most calls a script answers, many times what a test's own make: a
-/// search that would never end fails its test there.
+/// search that would never end fails its test there. A call that no fact
+/// answers, and the time, are not counted, so one of those alone goes on.
 const MOST_CALLS: usize = 10_000;
 
 /// Which API a failure is told by.
