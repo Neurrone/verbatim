@@ -516,6 +516,19 @@ fn core_asks_for_speech_that_keeps_its_leading_silence_where_the_file_says() {
     Rig::starting_pooled(speech).pool_up("apply speech espeak, onecore, not trimmed");
 }
 
+/// A number in the file beyond what any setting takes is not named to speech, so
+/// that the synthesizer keeps its own.
+#[test]
+fn a_number_no_setting_takes_is_not_named_to_speech() {
+    let mut own = section(&[("pitch", "60")]);
+    own.insert("rate".to_owned(), ConfigValue::Integer(1 << 40));
+    let speech = SpeechConfig {
+        synth_settings: BTreeMap::from([("espeak".to_owned(), own)]),
+        ..SpeechConfig::default()
+    };
+    Rig::starting_pooled(speech).pool_up("apply speech espeak pitch Number(60), onecore");
+}
+
 /// Each thing said has the characters' settings of the synthesizer that runs:
 /// before one does, those of the first asked for, and after another is fallen
 /// back to, that one's. One with none in the file has NVDA's defaults.

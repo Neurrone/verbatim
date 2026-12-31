@@ -4,14 +4,17 @@
 //! Core's own, its focus text from the committed focus while it is watched,
 //! and the switches away Core handled.
 
-use verbatim_model::{FocusTextKind, HookForeground, KeySeq, Role, WindowHandle};
+use verbatim_model::{FocusTextKind, HookForeground, KeySeq, Pid, Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{ListenerTell, PropertyReads, WinEvent, fixtures};
+use verbatim_protocol::peer::{
+    ListenerTell, ProcessKey, PropertyReads, ServedBy, WinEvent, fixtures,
+};
 
+use super::behaviours::{commits_ancestry, commits_in, control};
 use super::caret::edit_field_in;
 use super::effects::at;
-use super::inputs::{activated, gains, plain};
+use super::inputs::{activated, gains, plain, windowed};
 use super::rig::Rig;
 use super::{APP, INTEGRITY};
 use crate::machinery::work::FocusWindowRead;
@@ -99,11 +102,33 @@ fn keys_are_held_only_for_a_window_of_no_higher_integrity() {
     }
 }
 
+/// Keys are not held either where Windows lets no one open the program of the
+/// window in front, or where that program could not be read. The window in front is
+/// gone here once it is read, so the focus's outermost ancestor stands for it.
+#[test]
+fn no_key_is_held_for_a_window_of_a_program_not_opened_or_not_read() {
+    let of_app = ServedBy::Process(ProcessKey::Run(APP.run()));
+    let unopenable = ServedBy::Process(ProcessKey::Unopenable(Pid::of::<41>()));
+    let cases = [
+        (of_app, true),
+        (unopenable, false),
+        (ServedBy::Unreadable, false),
+    ];
+    for (served, holds) in cases {
+        let field_read = control(1, Role::Document, "RichEditD2DPT", Some(true));
+        let above = control(2, Role::Pane, "Pane", None);
+        let above = windowed(above, |window| window.process = served);
+        let rig = Rig::listening_with(&[APP]);
+        let (rig, _) = commits_in(rig, field_read, vec![above], "c1 Document alpha");
+        assert_eq!(view(&rig), Some(field(holds)), "{served:?}");
+    }
+}
+
 /// A focused button has no text, so no caret key is held.
 #[test]
 fn a_focused_button_has_no_text() {
-    let read = super::behaviours::control(1, Role::Button, "Button", None);
-    let (rig, _) = super::behaviours::commits_ancestry(read, Vec::new(), "c1 Button");
+    let read = control(1, Role::Button, "Button", None);
+    let (rig, _) = commits_ancestry(read, Vec::new(), "c1 Button");
     let button = HookForeground {
         focus_text: FocusTextKind::None,
         ..field(true)

@@ -224,6 +224,27 @@ fn switching_at_the_rate_boost() -> Rig {
     rig
 }
 
+/// The setting stepped is gone when speech answers: nothing is saved or named to
+/// speech of it again, and the ring is at its start.
+#[test]
+fn an_answer_without_the_setting_stepped_saves_nothing_and_moves_the_ring_to_the_start() {
+    let mut rig = runs(None, &[], &AT_START);
+    moves(&mut rig, Next, "rate-boost", "Switch(false)");
+    let asked = ("rate-boost", "Toggle(true)");
+    steps(&mut rig, Increase, asked, "Switch(true)");
+    let of = last(&rig);
+    answered(&mut rig, of, &without(&["rate-boost"])).nothing();
+    let not = "not taken espeak rate-boost Toggle(true), runs None";
+    assert_eq!(rig.decided(), [not]);
+    assert_eq!(
+        run(&mut rig, Increase),
+        [
+            "apply speech espeak rate Number(55), onecore",
+            &said("rate", "Number(55)")
+        ]
+    );
+}
+
 /// A switch to a synthesizer without the ring's setting puts the ring at the start,
 /// saying nothing, and there it stays once one with that setting runs again.
 #[test]

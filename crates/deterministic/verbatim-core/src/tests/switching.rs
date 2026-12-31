@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use verbatim_settings::ConfigValue::{self, Integer};
-use verbatim_settings::SpeechConfig;
 use verbatim_settings::dialog::{FromDialog, SaveOutcome, Words};
+use verbatim_settings::{PitchChange, SoundVolume, SpeechConfig, SpellingConfig};
 
 use super::rig::{Did, Rig, Synthesizer};
 use super::settings_dialog::{file, keeps, opens, saver_says, says, shown};
@@ -84,6 +84,37 @@ fn switching_synth_starts_it_with_its_saved_settings() {
     );
     assert_eq!(told(&rig), (Some("onecore".to_owned()), text("onecore")));
     assert_eq!(ring(&mut rig), rung(&values));
+}
+
+/// What is said in a switch has the characters' settings of the one chosen and the
+/// sounds' own volume, not those of the one that ran.
+#[test]
+fn what_is_said_in_a_switch_is_spelt_by_the_one_chosen_and_sounds_keep_their_volume() {
+    let of = |synth: &str, pitch| {
+        let spelling = SpellingConfig {
+            capital_pitch_change: PitchChange::new(pitch),
+            ..SpellingConfig::default()
+        };
+        (synth.to_owned(), spelling)
+    };
+    let mut from = verbatim_settings::Settings::default();
+    from.speech.spelling = [of("espeak", 20), of("onecore", 10)].into();
+    from.audio.sound_volume = SoundVolume::new(90);
+    from.audio.sound_volume_follows_voice = true;
+    let mut rig = Rig::starting_from(from);
+    rig.synthesizer = Synthesizer::Awaited;
+    let mut rig = rig.pool_up("apply speech espeak, onecore");
+    answer(&mut rig, 1, &[("volume", "60")]).nothing();
+    let says = |rig: &mut Rig| {
+        assert_eq!(rig.does(|cx| cx.say("said")), ["say said"]);
+        let said = rig.renderings.pop().expect("something was said");
+        let pitch = said.spelling.capital_pitch_change;
+        (pitch, said.loudness.get())
+    };
+    assert_eq!(says(&mut rig), (PitchChange::new(20), 60));
+    let did = chooses(&mut rig, 1, "onecore");
+    assert_eq!(did, ["apply speech onecore, espeak"]);
+    assert_eq!(says(&mut rig), (PitchChange::new(10), 90));
 }
 
 /// The choice that was goes on, in use and in the file, and the answer names the one

@@ -461,8 +461,8 @@ fn a_process_id_used_again_enters_its_new_names_trigger() {
 fn a_program_whose_name_was_not_read_enters_none() {
     let mut rig = with_programs(&[("notepad", words(TypingEcho::Always))]);
     // The focus's window's owner could not be read, and its ancestor's is
-    // one Windows lets no one open, so its name was not read. The program
-    // whose reader told the focus, 40, is Notepad, which names neither.
+    // one Windows lets no one open, so its name was not read. The reader that
+    // finds the focus's node names Notepad as the owner, which names neither.
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let read = windowed(in_process(1, (54, "")), |window| {
         window.program = ProgramOf::Unreadable;
@@ -486,8 +486,12 @@ fn a_program_whose_name_was_not_read_enters_none() {
         rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read"]
     );
+    let found = windowed(crate::sim::found(1, 1), |window| {
+        window.program = ProgramOf::Owner(program(NOTEPAD));
+    });
+    let steps = vec![StepOutcome::Done(Done::Read(found))];
     assert_eq!(
-        finds(&mut rig, 1, 1),
+        rig.answer(APP, super::inputs::answered(steps)),
         [
             "ask 40 Follow",
             "work FocusWindow(Foreground)",

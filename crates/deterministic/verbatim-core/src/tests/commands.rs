@@ -10,6 +10,7 @@ use verbatim_input::{
 };
 use verbatim_model::stroke::Modifier;
 use verbatim_model::{GestureId, KeySeq, KeyboardLayout, Role};
+use verbatim_protocol::peer::fixtures;
 use verbatim_settings::Settings as SettingsFile;
 
 use super::APP;
@@ -31,7 +32,7 @@ use crate::machinery::commands::Job as Machinery;
 use crate::machinery::queue::Entry;
 use crate::objects::behaviours::Is;
 use crate::sim::Key;
-use crate::{Core, Cx, Input, KeySpeech, NeverSent, Pressed, hooked};
+use crate::{Core, Cx, Decision, Input, KeySpeech, NeverSent, Pressed, hooked};
 
 /// A probe command's job, named `name`.
 fn job(name: &'static str, press: Pressed) -> features::Job {
@@ -582,44 +583,65 @@ fn an_emulation_with_no_command_sends_its_chord_and_forgets_the_last() {
     assert!(rig.idle());
 }
 
+/// Down emulated in an edit field runs the caret command there, which asks where
+/// the caret is, and sends no chord. Emulated while a job ahead of it is still to
+/// commit a focus on a control with no such command, it sends its chord.
 #[test]
 fn an_emulation_runs_the_command_its_gesture_resolves_to_at_its_turn() {
-    let mut rig = edit_field();
     let down = Chord::new(Vec::new(), 0x28, 0x50, true);
-    assert_eq!(
-        emulates(&mut rig, Emulated::new(gesture("kb:downarrow"), down)),
-        ["ask 40 Caret ReadText"]
-    );
-    // The caret command reads where the caret is, and no chord is sent.
-}
+    let emulated = || Emulated::new(gesture("kb:downarrow"), down.clone());
+    let mut rig = edit_field();
+    assert_eq!(emulates(&mut rig, emulated()), ["ask 40 Caret ReadText"]);
 
-#[test]
-fn a_chord_is_never_sent_once_its_key_was_dropped() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        rig.probe(|cx| super::inputs::ask(cx, APP, 1)),
-        ["ask 40 Activate"]
-    );
-    press(
-        &mut rig,
-        1,
-        probe::Job::new("emulate", |mut cx: Cx| async move {
-            let sent = cx.press(chord());
-            cx.say(format!("{sent:?}"));
-            Ok(())
-        }),
-    )
-    .nothing();
-    super::keys::switch_away(&mut rig).nothing();
+    // The focus is an edit field as the key is pressed, and none at its turn.
+    let mut rig = edit_field();
+    let commits = rig.probe(|mut cx: Cx| async move {
+        let _ = cx
+            .ask(&super::effects::at(APP, 1), super::effects::plan().0)
+            .await;
+        cx.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
+        Ok(())
+    });
+    assert_eq!(commits, ["ask 40 Activate"]);
+    emulates(&mut rig, emulated()).nothing();
+    let pressed = format!("press {down:?}");
     assert_eq!(
         rig.answer(APP, super::inputs::activated()),
-        ["say Ok(None)", &super::drain::reads(&[9])]
+        [&pressed, "cancel 40 Withdrawn"]
     );
-    // The switch runs first, then the job finds its key dropped.
-    let never = format!("say {:?}", Err::<(), _>(NeverSent));
-    let then = [super::drain::SWITCHED.as_slice(), &[never.as_str()]].concat();
-    assert_eq!(super::drain::accepts(&mut rig, &[9]), then);
-    assert!(rig.idle());
+}
+
+/// Neither the chord of an emulation nor one that a command sends: the switch away
+/// that dropped the key runs first, and then the job gives up.
+#[test]
+fn a_chord_is_never_sent_once_its_key_was_dropped() {
+    let presses = probe::Job::new("presses", |mut cx: Cx| async move {
+        cx.press(chord())?;
+        Ok(())
+    });
+    let emulates = Machinery::Emulate(emulated());
+    for (name, job) in [
+        ("emulate", features::Job::from(emulates)),
+        ("presses", presses.into()),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        assert_eq!(
+            rig.probe(|cx| super::inputs::ask(cx, APP, 1)),
+            ["ask 40 Activate"]
+        );
+        let key = super::keys::held(1, rig.now);
+        rig.step(Input::Pressed(key, Resolved::Runs(job))).nothing();
+        super::keys::switch_away(&mut rig).nothing();
+        assert_eq!(
+            rig.answer(APP, super::inputs::activated()),
+            ["say Ok(None)", &super::drain::reads(&[9])]
+        );
+        let did = super::drain::accepts(&mut rig, &[9]);
+        assert_eq!(did, super::drain::SWITCHED, "{name}");
+        let gave_up = Decision::GaveUp(name, None, NeverSent.into());
+        assert_eq!(rig.decided(), rig.lines(&[gave_up]));
+        assert!(rig.idle());
+    }
 }
 
 #[test]

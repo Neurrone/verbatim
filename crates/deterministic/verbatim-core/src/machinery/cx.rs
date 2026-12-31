@@ -494,12 +494,15 @@ impl Cx {
     }
 
     /// Runs a user's map entry's emulation: what its gesture resolves to now
-    /// is queued, or its chord sent through [`Cx::press`] when it resolves
-    /// to no command, as NVDA's `emulateGesture` (`inputCore.py` 767 to 781).
+    /// is queued, or its chord sent when it resolves to no command, as NVDA's
+    /// `emulateGesture` (`inputCore.py` 767 to 781). The job's own key, if the
+    /// hook holds it, is never sent: unlike [`Cx::press`], which sends it first,
+    /// the chord takes its place.
     ///
     /// # Errors
     ///
-    /// As [`Cx::press`], when the chord is sent.
+    /// When the job's key was dropped with the other unsent keys: nothing is
+    /// queued or sent.
     pub(in crate::machinery) fn emulate(&mut self, emulated: &Emulated) -> Result<(), NeverSent> {
         self.with_turn(true, |shared, turn| {
             let turn = turn.borrow();
