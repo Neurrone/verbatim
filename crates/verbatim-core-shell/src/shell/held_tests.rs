@@ -2,6 +2,7 @@
 //! reach Core.
 
 use std::io::Error;
+use std::num::NonZeroU32;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -10,6 +11,10 @@ use verbatim_core::{
 };
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::request;
+use verbatim_recording::ids::LogId;
+use verbatim_recording::line::{Kind, Typed};
+use verbatim_recording::memory::Memory;
+use verbatim_windows_calls::api::{Call, OutsideCall};
 
 use super::tests::{apply, detached, until};
 use super::{CoreShell, Detached, ShellStart};
@@ -40,13 +45,28 @@ fn gives(work: Held, text: &str) -> HeldDone {
 }
 
 /// The live shell does the work that it is handed: whatever the clipboard of this run
-/// holds, the read of it answers the work's number.
+/// holds, the read of it answers the work's number, and has a start and an end in the
+/// recording.
 #[test]
 fn the_shell_does_held_work_and_answers_its_number() {
-    let mut shell = detached(ShellStart::of_test());
+    let memory = Memory::start(LogId::Core {
+        generation: NonZeroU32::MIN,
+        pid: NonZeroU32::MIN,
+    });
+    let memory = memory.unwrap();
+    let mut shell = detached(ShellStart {
+        recorder: memory.recorder,
+        ..ShellStart::of_test()
+    });
     let inline = apply(&mut shell, Effect::Act(ShellAct::Work(asked(1))));
     assert!(inline.is_empty(), "nothing is answered inline: {inline:?}");
     assert_eq!(answered(&mut shell).0, request(1));
+    let lines = memory.log().unwrap().lines;
+    let read = Kind::Typed(Typed(Call::Outside(OutsideCall::ReadClipboard)));
+    let read = lines.iter().find(|line| line.line.kind == read);
+    let read = read.expect("the read's start").n;
+    let ends = |kind: &Kind| matches!(kind, Kind::Returned(returned) if returned.call == read);
+    assert!(lines.iter().any(|line| ends(&line.line.kind)));
 }
 
 /// Work that hangs holds no other, and work that failed is answered so: each answer
