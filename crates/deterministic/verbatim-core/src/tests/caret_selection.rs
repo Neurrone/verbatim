@@ -20,7 +20,7 @@ use super::keys::{deferred, held_by_the_hook};
 use super::msaa::{client, provider};
 use super::rig::{Did, Rig};
 use super::rules::controls::module_with;
-use super::rules::{begin_module, begin_with};
+use super::rules::{begin_module, begin_with, with_rigs_windows};
 use super::settings::caret;
 use crate::commands::{Refused, Resolved};
 use crate::machinery::keys::RELEASE_AFTER;
@@ -203,10 +203,8 @@ fn typing_over_a_selection_in_an_edit_field_by_a_rule_says_the_same() {
         "window-class = \"Button\"",
         "add-behaviours = \"editable-text\"",
     )];
-    let mut module = module_with("msaa", &field, "").expect("rules that load");
-    let rigs = super::rig::rigs_module();
-    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
-    module.window_rules.clone_from(rigs);
+    let module = module_with("msaa", &field, "").expect("rules that load");
+    let mut module = with_rigs_windows(module);
     module.applications = verbatim_rule_types::Applications::Any;
     let mut rig = Rig::listening_with(&[APP]);
     begin_module(&mut rig, module);

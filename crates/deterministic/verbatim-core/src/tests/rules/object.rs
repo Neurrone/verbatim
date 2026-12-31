@@ -22,17 +22,7 @@ const REPEATED: &str = "by test allow-repeatd: allowed to repeat";
 /// The rules of the application on an MSAA focus, each what it does to one that its
 /// match says, with the rig's own on windows.
 pub(super) fn of_focus(rules: &[(&str, &str)]) -> Module {
-    let of = "backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"";
-    let rules = rules
-        .iter()
-        .map(|(does, on)| (*does, format!("{of}\n{on}")));
-    let rules: Vec<_> = rules.collect();
-    let rules: Vec<_> = rules.iter().map(|(does, on)| (*does, &**on)).collect();
-    let mut module = ruled("[\"app40\"]", &rules, Origin::Installed);
-    let rigs = rig::rigs_module();
-    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
-    module.window_rules.clone_from(rigs);
-    module
+    on_events(("msaa", "focus"), rules, Origin::Installed)
 }
 
 /// What Core does by the rules `rules` with an event of a focus on [`OBJECT`], once
@@ -313,10 +303,9 @@ fn of_listener(class: &str) -> Module {
     let on = format!(
         "backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\nraw-window-class = \"{class}\""
     );
-    let mut module = refusal("\"any\"", &on, Origin::BuiltIn);
+    let module = refusal("\"any\"", &on, Origin::BuiltIn);
     assert_eq!((module.refusals.len(), module.event_rules.len()), (1, 0));
-    module.window_rules = of_focus(&[]).window_rules;
-    module
+    with_rigs_windows(module)
 }
 
 /// The focus read for a new listener is refused by the rules that the listener
@@ -486,9 +475,8 @@ fn a_ui_automation_focus_may_repeat_by_a_rule() {
             "backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\nwindow-class = \"{class}\""
         );
         let rules = [("allow-repeat", on.as_str())];
-        let mut module = ruled("\"any\"", &rules, Origin::Installed);
-        module.window_rules = of_focus(&[]).window_rules;
-        let rules = begin_module(&mut rig, module);
+        let module = ruled("\"any\"", &rules, Origin::Installed);
+        let rules = begin_module(&mut rig, with_rigs_windows(module));
         let mut checked = inputs::checked(None);
         checked.kept = [(fixtures::sent(1, 1), Ok(true))].into_iter().collect();
         let tell = Box::new(inputs::focus_tell(1, 1, Some(checked)));
@@ -534,10 +522,9 @@ fn the_listeners_rules_judge_the_class_of_a_focus_that_no_ids_name() {
         ),
     ] {
         let on = format!("backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
-        let mut module = refusal("\"any\"", &on, Origin::BuiltIn);
+        let module = refusal("\"any\"", &on, Origin::BuiltIn);
         assert_eq!((module.refusals.len(), module.event_rules.len()), (1, 0));
-        module.window_rules = of_focus(&[]).window_rules;
-        let (mut rig, did) = read_again_by(module, nameless);
+        let (mut rig, did) = read_again_by(with_rigs_windows(module), nameless);
         assert_eq!(rig.decided() == REFUSED, is_refused, "{on} {did:?}");
     }
 }

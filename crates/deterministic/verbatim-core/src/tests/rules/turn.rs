@@ -1,7 +1,7 @@
 //! The refusals of a change that wait for its turn.
 
 use super::super::inputs::{self, answers, first, identified};
-use super::super::{APP, classic, drain, msaa, rig};
+use super::super::{APP, classic, drain, msaa};
 use super::*;
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::sim::Key;
@@ -555,17 +555,7 @@ pub(super) fn on_focus(kind: EventKind, rules: &[(&str, &str)]) -> Module {
         EventKind::MenuStart | EventKind::PopupStart => "menu-start",
         _ => "focus",
     };
-    let of = format!("backend = \"msaa\"\n[event-rules.match]\nkind = \"{kind}\"");
-    let rules = rules
-        .iter()
-        .map(|(does, on)| (*does, format!("{of}\n{on}")));
-    let rules: Vec<_> = rules.collect();
-    let rules: Vec<_> = rules.iter().map(|(does, on)| (*does, &**on)).collect();
-    let mut module = ruled("[\"app40\"]", &rules, Origin::BuiltIn);
-    let rigs = rig::rigs_module();
-    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
-    module.window_rules.clone_from(rigs);
-    module
+    on_events(("msaa", kind), rules, Origin::BuiltIn)
 }
 
 /// All that Core does once an event of `kind` on the client object of window 9, of
@@ -746,10 +736,8 @@ fn heard_as(on: &str, read: NodeRead, above: Vec<NodeRead>) -> Rig {
 /// The same by these rules on a focus.
 pub(super) fn heard_by(rules: &[(&str, &str)], read: NodeRead, above: Vec<NodeRead>) -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
-    let on = |on: &str| format!("backend = \"uia\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
-    let rules: Vec<_> = rules.iter().map(|(does, of)| (*does, on(of))).collect();
-    let rules: Vec<_> = rules.iter().map(|(does, on)| (*does, &**on)).collect();
-    begin_module(&mut rig, ruled("[\"app40\"]", &rules, Origin::BuiltIn));
+    let module = on_events(("uia", "focus"), rules, Origin::BuiltIn);
+    begin_module(&mut rig, module);
     inputs::focuses(&mut rig, 1, 1).all();
     let focus = inputs::committed_read(of_app(read));
     let steps = [focus, inputs::walk(above, ReaderCrossingWalkEnd::Exhausted)];

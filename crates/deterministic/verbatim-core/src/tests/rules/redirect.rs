@@ -64,12 +64,13 @@ pub(super) fn are_of(rig: &Rig, number: u64) -> bool {
 
 /// A list named "Bold" that says it has the focus, by these rules, up to the read of the
 /// item that it goes to.
-fn list_to_item(rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
+fn list_to_item(rules: &[(&str, &str)]) -> Rig {
     let (mut rig, did) = moves(EventKind::MsaaFocus, Role::List, rules);
     assert_eq!(did, ASKED);
     let did = rig.answer(APP, inputs::answered(item_is_active())).all();
+    assert_eq!(did, READ_TARGET);
     assert!(are_of(&rig, 30), "{:?}", rig.steps_asked);
-    (rig, did)
+    rig
 }
 
 /// The target is read with its own ancestors, and said with them; of the control that
@@ -78,8 +79,7 @@ fn list_to_item(rules: &[(&str, &str)]) -> (Rig, Vec<String>) {
 #[test]
 fn the_control_that_gets_the_focus_is_said_in_place_of_the_one_that_reported_it() {
     let on = ("redirect-focus parent", "role = \"list-item\"");
-    let (mut rig, did) = list_to_item(&[TO_ACTIVE, on]);
-    assert_eq!(did, READ_TARGET);
+    let mut rig = list_to_item(&[TO_ACTIVE, on]);
     let did = rig
         .answer(APP, inputs::answered(item_read()))
         .all()
@@ -96,8 +96,7 @@ fn the_control_that_gets_the_focus_is_said_in_place_of_the_one_that_reported_it(
 fn a_silence_is_of_the_control_that_gets_the_focus() {
     for (role, is_said) in [("list", true), ("list-item", false)] {
         let on = format!("role = \"{role}\"");
-        let (mut rig, did) = list_to_item(&[TO_ACTIVE, ("silent", &on)]);
-        assert_eq!(did, READ_TARGET);
+        let mut rig = list_to_item(&[TO_ACTIVE, ("silent", &on)]);
         let did = rig
             .answer(APP, inputs::answered(item_read()))
             .all()
@@ -111,12 +110,18 @@ fn a_silence_is_of_the_control_that_gets_the_focus() {
 /// What Core does as a list's next control, for which its rule asked, is the element 30, an
 /// item named "Red", and that is read.
 pub(super) fn goes_to_element(rig: &mut Rig) -> Vec<String> {
+    goes_to_element_read(rig, |read| read)
+}
+
+/// The same of the element with its read changed by `change`.
+fn goes_to_element_read(rig: &mut Rig, change: impl FnOnce(NodeRead) -> NodeRead) -> Vec<String> {
     let there = path(Some(inputs::as_found(inputs::control(30, 9))));
     let did = rig.answer(APP, inputs::answered([there])).all();
     assert_eq!(did, READ_TARGET);
     let role = PropertyValue::Role(Role::ListItem);
     let read = called(of_app(inputs::control(30, 9)), "Red");
-    let read = inputs::committed_read(telling(read, PropertyId::Role, role));
+    let read = change(telling(read, PropertyId::Role, role));
+    let read = inputs::committed_read(read);
     let walk = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
     let read = [read, walk].map(StepOutcome::Done);
     rig.answer(APP, inputs::answered(read)).all()
@@ -126,9 +131,8 @@ pub(super) fn goes_to_element(rig: &mut Rig) -> Vec<String> {
 /// `backend`.
 pub(super) fn with_rule_of(backend: &str, does: &str, on_objects: &[(&str, &str)]) -> Module {
     let mut module = on_focus(EventKind::MsaaFocus, on_objects);
-    let on = "[event-rules.match]\nkind = \"focus\"\nrole = \"list-item\"";
-    let on = format!("backend = \"{backend}\"\n{on}");
-    let rule = ruled("[\"app40\"]", &[(does, &on)], Origin::BuiltIn);
+    let item = [(does, "role = \"list-item\"")];
+    let rule = on_events((backend, "focus"), &item, Origin::BuiltIn);
     module.event_rules.extend(rule.event_rules);
     module
 }
@@ -282,11 +286,6 @@ fn a_silence_of_the_control_that_gets_a_windows_focus_names_the_windows_event() 
 /// read through UI Automation, as it is itself, though the event is one of MSAA's.
 #[test]
 fn an_element_that_gets_a_windows_focus_is_corrected_as_an_element() {
-    let element = || {
-        let read = called(of_app(inputs::control(30, 9)), "Red");
-        let role = PropertyValue::Role(Role::ListItem);
-        telling(read, PropertyId::Role, role)
-    };
     let rule = |backend, name| {
         let does = format!("set.name = \"{name}\"");
         let module = module_with(backend, &[("name = \"Red\"", &*does)], "");
@@ -301,12 +300,7 @@ fn an_element_that_gets_a_windows_focus_is_corrected_as_an_element() {
         module.control_rules = [rule("uia", "Element"), rule("msaa", "Object")].concat();
         let (mut rig, did) = moves_by(kind, role, module);
         assert_eq!(did, ["ask 40 PathFrom"], "{kind:?}");
-        let there = path(Some(inputs::as_found(inputs::control(30, 9))));
-        let did = rig.answer(APP, inputs::answered([there])).all();
-        assert_eq!(did, READ_TARGET, "{kind:?}");
-        let walk = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-        let read = [inputs::committed_read(element()), walk].map(StepOutcome::Done);
-        let did = rig.answer(APP, inputs::answered(read)).all().concat();
+        let did = goes_to_element(&mut rig).concat();
         assert!(did.contains("say Element"), "{kind:?}: {did}");
         let _ = rig.decided();
     }
@@ -324,18 +318,13 @@ fn an_element_that_gets_a_windows_focus_tells_whether_it_fills_a_window() {
             let next = ("redirect-focus next", "role = [\"list\", \"menu\"]");
             let content = "role = \"list-item\"\nis-window-content = true";
             let (mut rig, _) = moves(kind, role, &[next, ("silent", content)]);
-            let there = path(Some(inputs::as_found(inputs::control(30, 9))));
-            let did = rig.answer(APP, inputs::answered([there])).all();
-            assert_eq!(did, READ_TARGET, "{kind:?}");
-            let item = PropertyValue::Role(Role::ListItem);
-            let item = telling(of_app(inputs::control(30, 9)), PropertyId::Role, item);
-            let mut item = called(item, "Red");
-            let window = item.values.0.iter_mut();
-            let window = window.filter(|read| read.id == PropertyId::NativeWindow);
-            window.for_each(|read| read.value = Ok(own_window.clone()));
-            let above = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
-            let read = [inputs::committed_read(item), above].map(StepOutcome::Done);
-            let did = rig.answer(APP, inputs::answered(read)).all().concat();
+            let did = goes_to_element_read(&mut rig, |mut item| {
+                let window = item.values.0.iter_mut();
+                let window = window.filter(|read| read.id == PropertyId::NativeWindow);
+                window.for_each(|read| read.value = Ok(own_window.clone()));
+                item
+            })
+            .concat();
             let is_said = did.contains("say Red");
             assert_eq!(is_said, own_window.is_none(), "{kind:?}: {did}");
             let logged = rig.decided().concat();
@@ -438,8 +427,7 @@ fn a_focus_with_no_control_to_go_to_stays() {
 /// read and given away again, and the log has only the time that it was committed.
 #[test]
 fn a_focus_given_away_twice_for_a_stale_commit_is_logged_once() {
-    let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
-    assert_eq!(did, READ_TARGET);
+    let mut rig = list_to_item(&[TO_ACTIVE]);
     rig.reducer
         .change_ahead(|core| core.commit_focus_fixture(None, fixtures::window(1)));
     let did = rig.answer(APP, inputs::answered(item_read())).all();
@@ -559,8 +547,7 @@ fn a_focus_that_a_rule_gave_away_is_attached_again_at_the_control_that_got_it() 
         all
     };
     for (child, attached) in [(30, true), (31, false)] {
-        let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
-        assert_eq!(did, READ_TARGET);
+        let mut rig = list_to_item(&[TO_ACTIVE]);
         rig.answer(APP, inputs::answered(item_read())).all();
         rig.step(Input::PipeEnded(rig.generation(APP))).all();
         rig.pass(std::time::Duration::ZERO).all();
@@ -607,8 +594,7 @@ fn a_committed_focus_read_again_that_no_rule_gave_away_stands() {
 #[test]
 fn a_refusal_is_of_the_control_that_reported_the_focus() {
     let refuse = ("refuse", "role = \"list-item\"");
-    let (mut rig, did) = list_to_item(&[TO_ACTIVE, refuse]);
-    assert_eq!(did, READ_TARGET);
+    let mut rig = list_to_item(&[TO_ACTIVE, refuse]);
     let did = rig
         .answer(APP, inputs::answered(item_read()))
         .all()
@@ -634,16 +620,14 @@ fn a_refusal_is_of_the_control_that_reported_the_focus() {
 /// in full. If the user has left the program meanwhile, nothing is.
 #[test]
 fn a_focus_whose_new_control_hangs_stays_unless_the_user_left() {
-    let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
-    assert_eq!(did, READ_TARGET);
+    let mut rig = list_to_item(&[TO_ACTIVE]);
     let did = rig.answer(APP, Outcome::NotResponding).all().concat();
     assert!(did.contains("say Bold"), "{did}");
     let why = "control not read: GaveUp(Unanswered(NotResponding))";
     let stayed = format!("by test active-childd: not redirected, {why}");
     assert!(rig.decided().contains(&stayed));
 
-    let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
-    assert_eq!(did, READ_TARGET);
+    let mut rig = list_to_item(&[TO_ACTIVE]);
     rig.goes_to(&[3]);
     let did = rig.pass(CHECK * 2).all().concat();
     assert!(!did.contains("say "), "{did}");
@@ -658,8 +642,7 @@ fn a_focus_whose_new_control_hangs_stays_unless_the_user_left() {
 /// is committed, and the newer one after it.
 #[test]
 fn a_newer_focus_waits_for_the_control_that_gets_the_focus() {
-    let (mut rig, did) = list_to_item(&[TO_ACTIVE]);
-    assert_eq!(did, READ_TARGET);
+    let mut rig = list_to_item(&[TO_ACTIVE]);
     inputs::focuses(&mut rig, 7, 1).nothing();
     let did = rig.answer(APP, inputs::answered(item_read())).all();
     assert!(did.contains(&"say Red".to_owned()), "{did:?}");

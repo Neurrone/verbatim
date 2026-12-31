@@ -523,12 +523,13 @@ fn a_named_childs_two_steps_are_kept_in_one_request() {
 #[test]
 fn many_controls_are_asked_in_several_requests() {
     let row = |child: i32| near(child.unsigned_abs().into(), child, &[]);
-    let rows = (100..117).map(row).collect();
+    let more = i32::try_from(MAX_STEPS).expect("a small number") + 1;
+    let rows = (100..100 + more).map(row).collect();
     let empty = || children(Vec::new(), ReaderTreeEnd::Done);
-    let first = ["Subtree"; 16].join(" ");
+    let first = ["Subtree"; MAX_STEPS].join(" ");
     let asked = vec![
         ("Subtree", vec![children(rows, ReaderTreeEnd::Done)]),
-        (&*first, (0..16).map(|_| empty()).collect()),
+        (&*first, (0..MAX_STEPS).map(|_| empty()).collect()),
         (
             "Subtree",
             vec![children(

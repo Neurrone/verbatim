@@ -2,10 +2,11 @@
 //! what they ask.
 
 use super::super::inputs::{self, answers};
-use super::super::{drain, msaa, saved};
+use super::super::msaa;
 use super::turn::of_app;
 use super::*;
 use crate::features::{NameRead, ParentRead, ValueRead};
+use crate::machinery::commands::AncestryNode;
 use crate::machinery::reducer::CHECK;
 use crate::machinery::rules::rounds::RuledControl;
 use crate::objects::behaviours::Is;
@@ -351,9 +352,7 @@ fn an_ancestor_that_the_next_focus_shares_stays_corrected() {
     let asked = did.iter().filter(|line| line.starts_with("ask 40 "));
     assert_eq!(asked.collect::<Vec<_>>(), ["ask 40 Follow"], "{did:?}");
     assert_eq!(said(&did), ["c3"]);
-    let kept = saved::saved(&rig);
-    let corrected = r#"{"Is":"Ruled"}"#;
-    assert!(kept.as_str().contains(corrected), "{kept:?}");
+    assert_eq!(held_name(&mut rig, 1).as_deref(), Some("Ruled"));
 }
 
 /// Of two modules that change one property, the one of the higher layer has its way; of a
@@ -418,27 +417,15 @@ fn an_msaa_focus_and_what_it_enters_are_corrected() {
         ),
     ];
     let mut rig = Rig::listening_with(&[APP]);
-    let mut module = module_with("msaa", &rules, "").expect("rules that load");
-    let rigs = super::super::rig::rigs_module();
-    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
-    module.window_rules.clone_from(rigs);
-    let generation = begin_module(&mut rig, module);
-    let tell = Box::new(win(EventKind::MsaaFocus, focus));
-    let did = rig.tells(FromListener::Event {
-        rules: generation,
-        tell,
-    });
-    assert_eq!(rig.pumped(did).all(), [drain::reads(&[9])]);
-    let window = fixtures::window_of_class(9, "Edit");
-    assert_eq!(rig.accepts([window]).all(), ["ask 40 Read"]);
+    let module = module_with("msaa", &rules, "").expect("rules that load");
+    begin_module(&mut rig, with_rigs_windows(module));
+    assert_eq!(msaa::msaa_focus(&mut rig, focus, "Edit"), ["ask 40 Read"]);
+    msaa::drawn(&mut rig, 21, focus);
     let of_role = |read, role| {
         let window = PropertyValue::RawWindow(fixtures::raw_window("Edit"));
         let read = telling(of_app(read), PropertyId::RawWindow, window);
         telling(read, PropertyId::Role, PropertyValue::Role(role))
     };
-    let read = of_role(msaa::candidate(21, focus, true), Role::ListItem);
-    let did = msaa::answers(&mut rig, vec![Done::Read(read)]);
-    assert_eq!(did, [msaa::MSAA_READ]);
     let above = of_role(msaa::object(30, above, false), Role::Group);
     let above = inputs::walk(vec![above], ReaderCrossingWalkEnd::Exhausted);
     let read = of_role(msaa::object(21, focus, true), Role::ListItem);
@@ -668,20 +655,9 @@ fn rules_loaded_again_are_asked_of_the_next_read() {
     assert_eq!(said(&did), ["Old"]);
     let watch = rig.last(APP);
     begins(&mut rig, &[(on, "set.name = \"New\"")]);
-    let held = |rig: &mut Rig| {
-        rig.read(|core| {
-            let focus = core.focus.focus_handle().expect("a focus");
-            let presented = crate::machinery::object::presented_at(core, &focus.at());
-            let presented = presented.expect("it is held");
-            presented
-                .name()
-                .and_then(|name| name.text())
-                .map(str::to_owned)
-        })
-    };
-    assert_eq!(held(&mut rig).as_deref(), Some("Old"));
+    assert_eq!(held_name(&mut rig, 0).as_deref(), Some("Old"));
     assert_eq!(said(&renamed_by(&mut rig, watch, "c1")), ["New"]);
-    assert_eq!(held(&mut rig).as_deref(), Some("New"));
+    assert_eq!(held_name(&mut rig, 0).as_deref(), Some("New"));
 }
 
 /// A change told while the rules on the one before ask waits for it, and is then read and
@@ -710,6 +686,19 @@ fn a_level_too_high_to_say_is_refused() {
     at(u32::MAX.into()).expect("the highest");
     let why = at(u64::from(u32::MAX) + 1).expect_err("refused");
     assert!(why.contains("from 1 to 4294967295"), "{why}");
+}
+
+/// The name that the control `above` steps above the focus is held with, itself at none.
+fn held_name(rig: &mut Rig, above: usize) -> Option<String> {
+    rig.read(move |core| {
+        let (at, _) = core.focus.ancestry_behaviours().swap_remove(above);
+        let at = match at {
+            AncestryNode::Focus(focus) => focus.at(),
+            AncestryNode::Ancestor(at) => at,
+        };
+        let held = crate::machinery::object::presented_at(core, &at).expect("it is held");
+        held.name().and_then(|name| name.text()).map(str::to_owned)
+    })
 }
 
 /// The behaviours of the control `above` steps above the focus, itself at none.

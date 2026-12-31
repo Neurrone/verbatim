@@ -492,8 +492,9 @@ pub(super) fn refusal(applications: &str, matched: &str, origin: Origin) -> Modu
 /// The rules of `origin`, each of `rules` what it does to the event that its match
 /// says, named so with a `d` after it, of the programs `applications`. One that gives the
 /// focus away has the path after a space.
-fn ruled(applications: &str, rules: &[(&str, &str)], origin: Origin) -> Module {
+fn ruled(applications: &str, rules: &[(&str, impl AsRef<str>)], origin: Origin) -> Module {
     let rules = rules.iter().map(|(does, matched)| {
+        let matched = matched.as_ref();
         let (key, does) = does.split_once(' ').unwrap_or(("event", does));
         format!(
             "[[event-rules]]\nid = \"{does}d\"\n{matched}\n\
@@ -505,6 +506,25 @@ fn ruled(applications: &str, rules: &[(&str, &str)], origin: Origin) -> Module {
     let loaded = verbatim_extension_rules::load(&text, origin, &crate::Core::supported());
     let loaded = loaded.unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
     loaded.held().0
+}
+
+/// The rules of `origin` of the application, each what it does to an event of `kind`,
+/// read through `backend`, that its match says, with the rig's own on windows.
+fn on_events((backend, kind): (&str, &str), rules: &[(&str, &str)], origin: Origin) -> Module {
+    let rules = rules.iter().map(|(does, on)| {
+        let of = format!("backend = \"{backend}\"\n[event-rules.match]\nkind = \"{kind}\"");
+        (*does, format!("{of}\n{on}"))
+    });
+    let rules: Vec<_> = rules.collect();
+    with_rigs_windows(ruled("[\"app40\"]", &rules, origin))
+}
+
+/// `module` with the rig's own rules on windows for its own.
+pub(super) fn with_rigs_windows(mut module: Module) -> Module {
+    let rigs = super::rig::rigs_module();
+    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
+    module.window_rules.clone_from(rigs);
+    module
 }
 
 /// Begins the generation of that rule for every program, an installed module's, so
@@ -537,16 +557,7 @@ const SWAPS: &str = "by test use-inner-windowd: inner window";
 /// the place of its focus, and `rules` after it.
 fn swapping(rules: &[(&str, &str)]) -> (Rig, RulesGeneration) {
     let rules = [&[("use-inner-window", "window-class = \"Edit\"")], rules].concat();
-    let rules = rules.iter().map(|(does, on)| {
-        let on = format!("backend = \"msaa\"\n[event-rules.match]\nkind = \"focus\"\n{on}");
-        (*does, on)
-    });
-    let rules: Vec<_> = rules.collect();
-    let rules: Vec<_> = rules.iter().map(|(does, on)| (*does, &**on)).collect();
-    let mut module = ruled("[\"app40\"]", &rules, Origin::BuiltIn);
-    let rigs = super::rig::rigs_module();
-    let rigs = &rigs.outcome().expect("it loads").module().window_rules;
-    module.window_rules.clone_from(rigs);
+    let module = on_events(("msaa", "focus"), &rules, Origin::BuiltIn);
     let mut rig = Rig::listening_with(&[APP]);
     let rules = begin_module(&mut rig, module);
     (rig, rules)

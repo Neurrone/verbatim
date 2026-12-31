@@ -9,10 +9,9 @@ use verbatim_protocol::peer::walk_answers::{
 use verbatim_protocol::peer::{AppFailure, PropertyReads};
 
 use super::super::msaa;
-use super::super::rig::rigs_module;
 use super::super::rules::controls::{begins, content, focused, focused_as, module_with, said};
 use super::super::rules::turn::of_app;
-use super::super::rules::{begin_module, telling};
+use super::super::rules::{begin_module, telling, with_rigs_windows};
 use super::{
     APP, PropertyId, PropertyValue, Rig, TIMED_OUT, answered, child, done, from_window, has,
     identified, inputs, names, only_named, part, paused,
@@ -30,11 +29,8 @@ fn a_frame_that_a_rule_makes_a_dialog_is_not_announced() {
     let rules = [("role = \"window\"", made), ("role = \"pane\"", made)];
     let entered = |object, role, name: &str| {
         let mut rig = Rig::listening_with(&[APP]);
-        let mut module = module_with("msaa", &rules, "").expect("rules that load");
-        let rigs = rigs_module();
-        let rigs = &rigs.outcome().expect("it loads").module().window_rules;
-        module.window_rules.clone_from(rigs);
-        begin_module(&mut rig, module);
+        let module = module_with("msaa", &rules, "").expect("rules that load");
+        begin_module(&mut rig, with_rigs_windows(module));
         let (focus, above) = (
             msaa::client(3),
             MsaaIds {
