@@ -29,8 +29,9 @@
 #
 # After the rows, a block "system <area>" for each area of what Verbatim relies
 # on of Windows beside the accessibility APIs, a line for each fact with its
-# state: "supported <crate> <test path>", a test GitHub runs, "by hand <crate>
-# <test path>, <reason>", an ignored one that needs what GitHub lacks, or
+# state: "supported <crate> <test path>", a test GitHub runs, which names itself as
+# not run where the machine lacks what it needs, "by hand <crate> <test path>,
+# <reason>", an ignored one, since it needs what GitHub lacks or is heard, or
 # "planned <phase>". No list in the build names these, so a change that relies
 # on a new behaviour of Windows, which a user would notice, adds its line.
 
@@ -603,7 +604,7 @@ act PressChord
 
 system sound
   the outputs can be listed, none being an empty list: supported verbatim-audio-wasapi listing::tests::each_output_listed_is_found_by_its_id
-  an output is found by its ID, and one that has gone is not: by hand verbatim-audio-wasapi tests::only_an_output_device_that_is_there_is_found_by_its_id, needs a sound device
+  an output is found by its ID, and one that has gone is not: supported verbatim-audio-wasapi tests::only_an_output_device_that_is_there_is_found_by_its_id
   the default output opens and is heard whole from the first frame: by hand verbatim-audio-wasapi heard::a_sound_after_a_pause_is_heard_from_its_first_frame, needs a sound device
   a chosen output is the one played on: by hand verbatim-audio-wasapi heard::a_chosen_device_is_the_one_played_on, needs two sound devices
   with the chosen output not there the default is played on: by hand verbatim-audio-wasapi heard::with_the_chosen_device_not_there_the_default_one_is_played_on, needs a sound device
@@ -611,7 +612,7 @@ system sound
   a sound on a stream of its own is mixed whole over speech: by hand verbatim-audio-wasapi heard::a_sound_started_over_speech_is_heard_whole, needs a sound device
   an output kept awake loses no first frame: by hand verbatim-audio-wasapi heard::a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame, needs a sound device
   white noise is heard while an output is kept awake: by hand verbatim-audio-wasapi heard::white_noise_is_heard_while_the_device_is_kept_awake, needs a sound device
-  Windows accepts not being lowered in a call: by hand verbatim-audio-wasapi tests::opening_a_stream_opts_out_of_being_lowered_in_a_call, needs a sound device
+  Windows accepts not being lowered in a call: supported verbatim-audio-wasapi tests::opening_a_stream_opts_out_of_being_lowered_in_a_call
 
 system keyboard hook
   each press and release is given once, in order, with its flags and extra information: supported verbatim-api-matrix system::keyboard_hook::each_key_is_given_once_and_a_swallowed_one_goes_no_further
