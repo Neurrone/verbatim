@@ -63,13 +63,13 @@ fn nudge_foreground_lock() {
     let down = KEYBDINPUT {
         wVk: VK_CONTROL,
         dwFlags: KEYBD_EVENT_FLAGS(0),
-        dwExtraInfo: verbatim_input_windows::OWN_INPUT_TAG,
+        dwExtraInfo: verbatim_input::extra::OWN_INPUT_TAG,
         ..Default::default()
     };
     let up = KEYBDINPUT {
         wVk: VK_CONTROL,
         dwFlags: KEYEVENTF_KEYUP,
-        dwExtraInfo: verbatim_input_windows::OWN_INPUT_TAG,
+        dwExtraInfo: verbatim_input::extra::OWN_INPUT_TAG,
         ..Default::default()
     };
     let inputs = [

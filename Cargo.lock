@@ -2199,7 +2199,7 @@ dependencies = [
  "verbatim-config",
  "verbatim-faults",
  "verbatim-i18n",
- "verbatim-input-windows",
+ "verbatim-input",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",
