@@ -14,7 +14,7 @@ Part of [the porting guide](readme.md). For a change that adds one thing, the fi
 - **Read and kept by Core:** its line in `control_reads!` (`verbatim-core/src/features/reads.rs`), whose first word says which reads have it; one that is said is `kept`. Each line there also goes in `TextControl`, for a control met inside a text, or in `OF_NO_CONTROL_IN_A_TEXT` with the reason. One asked of the focus alone goes in `FocusAloneRead` instead. A new line changes the requests that recordings hold, so say so in the report.
 - **Said plainly,** a text or a count with no condition: its line in `said_plainly!`, in the same file as its declaration, with the text that says it; that text in `verbatim-i18n/i18n/en/verbatim.ftl`; and its place in NVDA's order, a line of `parts!` (`verbatim-core/src/features/announcement/speech.rs`), in brackets.
 - **Said by a rule,** in place of that: its value worked out from the read in `Presented` (`verbatim-core/src/features/announcement.rs`), its part of `parts!`, without brackets, and the arms the compiler then asks for in `speech.rs`, its message (below), and nothing in `said_plainly!`.
-- **Tests:** one said by a rule has its cases in `features/announcement/speech_tests.rs`; one said plainly has none there, since it would repeat its lines ([the testing standard](../../books/dev/src/reference/testing.md#each-kind-of-fault-has-one-home)). A read has its row in `verbatim-api-matrix/src/uia/mod.rs` or `msaa/mod.rs`, with mockapp's answer in `verbatim-api-matrix/fixtures/details.json`; a new MSAA call is answered in `mockapp/src/msaa/handler.rs` and `mockapp/src/fixture.rs` too. One whose tests need more than an answer from each control has a file `read_<property>.rs` in the API's folder instead, named in its `mod.rs`.
+- **Tests:** one said by a rule has its cases in `features/announcement/speech_tests.rs`; one said plainly has none there, since it would repeat its lines ([the testing standard](../../books/dev/src/reference/testing.md#each-kind-of-fault-has-one-home)). A read has its row in `verbatim-api-matrix/src/uia/mod.rs` or `msaa/mod.rs`, with mockapp's answer in `verbatim-api-matrix/fixtures/details.json`; a new MSAA call is answered in `mockapp/src/msaa/handler.rs` and `mockapp/src/fixture.rs` too, and a text of a UI Automation pattern in `mockapp/src/uia/handler.rs`; nothing asks for mockapp's answer before the matrix runs. One whose tests need more than an answer from each control has a file `read_<property>.rs` in the API's folder instead, named in its `mod.rs`.
 
 ## A state
 
@@ -72,6 +72,8 @@ NVDA's `_get_` functions of an overlay class, where no rule can say what the cla
 
 ## A fact that a rule can name
 
+Whether it may be added comes first: [the rules of extensions](../design/extension-rules.md#what-stops-this-becoming-a-programming-language) say what a new one needs and which were refused. The same holds for an action.
+
 - **Of a window:** its field in `RawWindow` (`verbatim-model/src/window.rs`), its read in `verbatim-reader-rules/src/answers/windows.rs`, and its row in `window_facts!` (`verbatim-rule-types/src/further.rs`), whose docs say what a fact told by the program or by Windows itself needs. It then serves a rule on a window and one on a control.
 - **A text of a control:** its row in `texts!` (`verbatim-rule-types/src/texts.rs`), in the group of who has it. A rule file can set and clear one under `Spoken` with no more, and its row says whether UI Automation gives it for every control, where `missing` is then refused. One under `Listener` is judged by the listener with no more; `source` (`verbatim-core/src/machinery/rules/source.rs`) says where Core gets a fact, and at which moments; `done` there, what Core does for a rule, which the code that does it matches on. The property that holds it is a row in `verbatim-model/src/property/table.rs`. A text that UI Automation's events bring, `Event` in its row, is in `UIA_CACHED` (`verbatim-protocol/src/peer/tell/event_kinds.rs`), which a test compares. That list is not added to for an extension, since a changed registration fails every recording: a text that is not there is known at the event's `Turn`.
 - **A yes or no of a control, or of an MSAA focus before it is accepted:** its row in `flags!` (`verbatim-rule-types/src/flags.rs`), under `Control` or `Focus`, and what answers it. Its words say what it says of the control, `Asks` for one read on demand, and for a control's also when each interface has it; every one of a focus is known by the one read before the focus is accepted. `source` asks where Core gets a control's, and a rule that names one with no source is refused by its name. A built-in refusal that names one is judged by Core, not the listener, unless `by_msaa` or `by_uia` (`verbatim-extension-rules/src/early.rs`) says otherwise, and neither is asked about a new one.
@@ -82,11 +84,28 @@ NVDA's `_get_` functions of an overlay class, where no rule can say what the cla
 
 ## A property that a rule can correct
 
-- **Named:** its field in `Changed` (`verbatim-rule-types/src/rule.rs`) and its key and value in `verbatim-extension-rules/src/action.rs`.
-- **Corrected:** its variant of `Makes` (`verbatim-core/src/machinery/rules/rounds/controls.rs`), whose matches ask for what it makes of the control and what a report tells of it, and how `Presented` takes it (`verbatim-core/src/features/announcement.rs`).
-- **Told by a report:** its variant of `PropertyChange` (`verbatim-control-protocol/src/state.rs`), with `PROTOCOL_VERSION` raised and its line in `src/pinned.rs`, and its words in `verbatim-inspect/src/report.rs`.
+- **Named:** its field in `Changed` (`verbatim-rule-types/src/rule.rs`) and its key and value in `verbatim-extension-rules/src/action.rs`. One that `clear` alone can empty is a word of `Cleared` there, and its field a flag. Nothing asks whether one that can copy from another control is seen by `copy_is_identified` (`rule_parser.rs` there), which refuses such a copy in a rule that does not say which controls it is about.
+- **Corrected:** its variant of `Makes` (`verbatim-core/src/machinery/rules/rounds/controls.rs`), which `made` there has to make of the field, since it takes `Changed` apart by name; the matches of `Makes` ask for what it makes of the control and what a report tells of it; and how `Presented` takes it (`verbatim-core/src/features/announcement.rs`).
+- **Told by a report:** its variant of `PropertyChange` (`verbatim-control-protocol/src/state.rs`), with its line in `src/pinned.rs`, `PROTOCOL_VERSION` raised, for which nothing asks, and its words in `verbatim-inspect/src/report.rs`.
 - **Tests and documents:** a good and a bad file in `verbatim-extension-rules/tests/integration/cases/`; a row in `verbatim-core/src/tests/rules/controls.rs`; `books/extensions/src/reference/rules.md`.
 - **A text** is less: its row in the first group of `texts!` (`verbatim-rule-types/src/texts.rs`), which gives it a variant of `SpokenText`, and then `rounds/controls.rs`, the protocol and the report, as above. The parser and the matcher take it with the others.
+
+## An action on an event or a window
+
+**On an event:**
+
+- **Named:** its word in `EventWord` (`verbatim-extension-rules/src/action.rs`), or a key of `EventKey` there for one with a value of its own, such as `redirect-focus`; and a variant of `EventAction`, or of `FocusAction` for one on a focus alone (`verbatim-rule-types/src/rule.rs`).
+- **Checked as it loads:** the compiler asks how it is parsed (`rule_parser.rs`), for which kinds of event it is (`only_for` in `kinds.rs`) and at which moment it is judged (`Moment::latest` in `moment.rs`). It does not ask for a limit to one backend or to Verbatim's own rules, which `use-inner-window` has in `rule_parser.rs`.
+- **Carried out:** `done` (`verbatim-core/src/machinery/rules/source.rs`) says what Core does by it at each moment, a variant of `Does`; at a moment with none, a file that uses it is refused as not supported. One done as an event arrives is a field of `Matched` (`machinery/gate.rs`). For any other, the matches of `Wanted` (`machinery/rules/rounds.rs`) ask which rules are tried for it, and the code of its moment tries them: `machinery/focus/candidate.rs` for the object of a focus, `rounds/changes.rs` for a change, `rounds/controls.rs` for the turn that commits a focus. Clippy refuses a `Wanted` that nothing tries.
+- **Told by the log:** its variant of `Ruled` (`machinery/reducer/decisions.rs`), noted where it is carried out, for which nothing asks.
+- **Example:** `use-inner-window`, `UseInnerWindow` and `UsesInnerWindow` in the code.
+
+**On a window:**
+
+- **Named:** its key in `WindowKey` and what it does in `OnWindow` (`action.rs`), and a variant of `WindowRule` (`rule.rs`).
+- **Carried out:** `verbatim-rule-matcher/src/windows.rs`, whose matches take each rule apart by name; and whether it may name the program's version, which its reader then waits for, in `verbatim-reader-rules/src/platform/seen.rs`. Its key also goes in the list of a window's actions in `Core::supported` (`machinery/rules.rs`), for which nothing asks: without it every file that uses it is refused as not supported.
+
+**Tests and documents of both:** a good and a bad file in `verbatim-extension-rules/tests/integration/cases/`; the moment's file under `verbatim-core/src/tests/rules/`, or `verbatim-rule-matcher/src/tests/windows.rs`; `books/extensions/src/reference/rules.md`; "Actions" in [the rules of extensions](../design/extension-rules.md#actions); and the NVDA pattern it stands for in [the table](extensions.md#from-nvdas-pattern-to-a-rule). Nothing asks for a document.
 
 ## A step that reads text
 

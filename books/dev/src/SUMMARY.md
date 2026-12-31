@@ -16,6 +16,7 @@
   - [Measuring](how-to/measuring.md)
   - [The end-to-end suite](how-to/e2e.md)
   - [Try a rule without a build](how-to/rules.md)
+  - [Adding a fact or an action](how-to/adding-to-rules.md)
   - [Look inside a recording](how-to/recordings.md)
   - [Code coverage](how-to/coverage.md)
   - [The NVDA transcript](how-to/nvda.md)

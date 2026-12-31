@@ -127,6 +127,8 @@ An IAccessible2 attribute that is not there matches no test of its text. `attrib
 
 ## What can be matched
 
+What was asked for and refused, or waits, is in [What stops this becoming a programming language](#what-stops-this-becoming-a-programming-language) and [How the format grows](#how-the-format-grows).
+
 "Free" means that Verbatim holds the fact by then whether or not a rule names it.
 
 **What this page promises an author** is which facts a rule may name at each moment, what they mean, and which of them must stand beside another. It promises nothing on when a fact is asked, or in which request (Dickson, 2026-12-25). So a fact that is rarely used or slow can move to a later request with no change to the format. What Core reads of a control is declared in code, and no file may rely on it: of the focus, its ancestors and an event's control in `crates/deterministic/verbatim-core/src/features/reads.rs`, of a control inside a dialog in `features/announcement/dialog.rs` beside it, and what a UI Automation event brings in `crates/deterministic/verbatim-protocol/src/peer/tell/event_kinds.rs`.
@@ -545,6 +547,8 @@ Everything else stays in Core: names, roles, states, silence, and every other ju
 - At most three of `not` and `any-of` inside each other (Dickson, 2026-12-25). That is the most that NVDA's corrections use, in `qt-application-focus-proves-nothing`; seven more use two. Without a limit a match could become any formula, and after 1.0 a limit could not be added. `all-of` is not counted, since it adds no alternative. It stays because it alone says that one text contains two words, or that two lists of `any-of` both hold.
 - No action stops a fact from being read (Dickson, 2026-12-25). What NVDA avoids for a faulty program is a single call, left out by the code that makes it, with a test of the program's version. A fact left unread would look blank to another rule, and the facts sent with an event are asked for before the program is known.
 - A new form or fact needs two unrelated users in living programs, or one where no hook can do it because it happens before the focus is accepted (moments 1 to 3 of "When each rule is judged"). Everything else is a hook, or Core's.
+- Refused by that rule: UI Automation's item status as a text to test or copy (Quick Settings' buttons), and an action that cuts a text (Control Panel's links). Each has one user, whose hook is in [`hooks.tsv`](../porting/rules/hooks.tsv). What was refused of the extension system as a whole, `supports = "table"` in documents among it, is in [its own list](extensions.md#refused-for-good).
+- Allowed, and built once a rule needs it: `application-version` in a rule with `read-class-as` ([the extension host](../roadmap/extension-host.md)), and the relatives at a place, such as `parent`, before a focus is accepted ([rules-only extensions](../roadmap/rules-only-extensions.md)).
 - Choosing an interface by a user's setting is Core's: Word's documents, Excel's cells and Chromium's pages, where NVDA also weighs the version, the package, the user the program runs as, and whether its helper got in (`UIAHandler/__init__.py` 298 to 345, 1290 to 1345).
 
 ## Rules in documents
@@ -566,6 +570,8 @@ NVDA's classes, which serve the focus, and its buffer test some of these differe
 - *Only in the classes:* a layout table, a grid cell that can take the focus, Google's editable mark, a page list as read-only, and no address for a document.
 
 ## How the format grows
+
+The files that a new fact or action touches are in [What each kind of change touches](../porting/changes.md#a-fact-that-a-rule-can-name).
 
 Until 1.0 a name may still change, and built-in files change with it (Dickson, 2026-12-24). After 1.0 a new fact, action, kind or name only adds. These, which NVDA's corrections need, can all be added later, since a file that used one today is refused:
 

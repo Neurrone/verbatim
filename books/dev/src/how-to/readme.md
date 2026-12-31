@@ -48,6 +48,8 @@ downstream.
   machine and on GitHub, `cargo xtask park`, every environment variable,
   recording a video and reading a failure.
 - [Try a rule without a build](rules.md): `cargo xtask reload-rules`.
+- [Adding a fact or an action](adding-to-rules.md): giving the rules a word
+  they lack, from whether it is allowed to the tests to run.
 - [Look inside a recording](recordings.md): opening one, and its views for
   questions in SQL.
 - [Code coverage](coverage.md): `cargo xtask coverage` for the unit

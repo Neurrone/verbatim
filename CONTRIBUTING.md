@@ -15,6 +15,10 @@ default synthesizer, with
 CMake; the `nvda` submodule is optional reference material.
 `books/dev/src/how-to/setup.md` has the full first-time setup.
 
+The files that each kind of change touches, such as a new property,
+command, setting or word of a rule, are listed in order in
+`docs/porting/changes.md`.
+
 Before opening a pull request, run `cargo xtask ci`. It is exactly what
 continuous integration runs, and it includes the check that the
 vocabulary and logic crates pull in no Windows bindings.

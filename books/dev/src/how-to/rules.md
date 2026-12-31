@@ -1,6 +1,6 @@
 # Try a rule without a build
 
-The rules by which Verbatim corrects applications are in [`extensions/builtin`](https://github.com/Neurrone/verbatim/tree/main/extensions/builtin), a folder for each module with its rules in `module.toml`. [The rules' design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) gives their format.
+The rules by which Verbatim corrects applications are in [`extensions/builtin`](https://github.com/Neurrone/verbatim/tree/main/extensions/builtin), a folder for each module with its rules in `module.toml`. [The rules' design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) gives their format. If a rule needs a word that the format lacks, see [Adding a fact or an action](adding-to-rules.md).
 
 1. Start the Verbatim of this repository's version.
 2. Edit the module's `module.toml` in the repository.

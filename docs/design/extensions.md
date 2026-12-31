@@ -234,7 +234,7 @@ A correction that is only a rule, for WPF's text view, is in [the Extensions gui
 
 ### A correction that needs code
 
-A toggle button in Quick Settings has a status in words, UI Automation's item status. NVDA gives it as the button's value (`shellexperiencehost.py` 33). A rule can copy only the texts it can test, and the item status is not one.
+A toggle button in Quick Settings has a status in words, UI Automation's item status. NVDA gives it as the button's value (`shellexperiencehost.py` 33). A rule can copy only the texts it can test, and the item status is not one ([why](extension-rules.md#what-stops-this-becoming-a-programming-language)).
 
 ```toml
 applications = ["shellexperiencehost"]
