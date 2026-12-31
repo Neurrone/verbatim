@@ -3,7 +3,7 @@
 //! Event registrations attach cache requests so events arrive with name,
 //! role, states, and patterns prefetched in one round trip; callbacks arrive
 //! on dedicated multithreaded-apartment threads separate from the threads that
-//! make UIA calls. Everything here runs inside an outpost process.
+//! make UIA calls. Everything here runs inside a reader's process.
 //!
 //! The pieces:
 //!
@@ -32,11 +32,12 @@
 //!   reads UIA, here and in the outpost, is safe Rust.
 //! - [`InMta`] — a COM object carried between the threads of the
 //!   multithreaded apartment, which only a thread in it opens, with its
-//!   proof `verbatim_win32::threads::Mta`.
+//!   proof `verbatim_win32::threads::Mta`; an element also crosses to and
+//!   from a single-threaded apartment, by its proof `Sta`.
 //! - [`text`] — the same kind of wrappers over the text pattern and its
 //!   ranges, which the outpost's text protocol reads with.
 //!
-//! Tier: Windows-specific. It runs inside the outposts and the focus listener. Each thread that talks to UIA owns one `Uia` client of the multithreaded apartment, and event callbacks arrive on dedicated multithreaded-apartment threads apart from the threads that make calls. Start reading at `lib.rs`'s module list, then `by_id.rs` and `group.rs`.
+//! Tier: Windows-specific. It runs inside the outposts and the focus listener. Each thread that talks to UIA owns one `Uia` client, a reader's worker's in its single-threaded apartment and the registration thread's in the multithreaded one, and event callbacks arrive on dedicated multithreaded-apartment threads apart from the threads that make calls. Start reading at `lib.rs`'s module list, then `by_id.rs` and `group.rs`.
 //!
 //! - The two UIA timeouts are settings of the process, not of a client, so UIA's first-time setup sets them once, and every client and the provider probe wait for it; each bounds one request into a provider, and an operation of many requests is bounded by the deadline of the program it runs in (`verbatim_model::limits`).
 //! - The coclass is `CUIAutomation8`, as NVDA creates, and every client turns on event coalescing and connection recovery and tells UIA's proxies never to raise the events Verbatim subscribes to from an application's `WinEvent`s, as NVDA's `ignoreWinEventsMap` does.

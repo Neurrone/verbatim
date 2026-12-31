@@ -61,8 +61,18 @@ Every thread that touches COM first calls `CoInitializeEx`, choosing:
   and therefore most MSAA/IA2 objects, live in STAs.
 - **MTA** (multi-threaded apartment): one process-wide apartment; objects in
   it may be called from any MTA thread concurrently and must be thread-safe.
-  No pumping requirement. UIA requires its client callbacks and is happiest
-  entirely on MTA threads (see [UIA](uia.md)).
+  No pumping requirement. UIA calls its clients back on MTA threads, and
+  handlers are added from one (see [UIA](uia.md)).
+
+A thread in the MTA cannot make an *input-synchronous* call
+([Call Synchronization](https://learn.microsoft.com/en-us/windows/win32/com/call-synchronization)),
+such as `IOleWindow::GetWindow`, which asks an object for its window. Asked for
+one there, oleacc (`WindowFromAccessibleObject`) starts an STA thread, with its
+window, for that question alone. So the worker of each Verbatim reader is an
+STA thread, which waits for its next job and for messages at once
+(`verbatim_win32::wake`), and offers no object that a call could arrive for
+([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "Who holds
+what").
 
 The apartment decision is per thread, sticky until `CoUninitialize`, and
 wrong choices fail late and weirdly (marshaling errors, missing events,
