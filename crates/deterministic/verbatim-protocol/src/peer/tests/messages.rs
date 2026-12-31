@@ -176,6 +176,7 @@ fn the_focus_jobs_plans_travel_and_return_the_same() {
         (Backend::Uia, r#"{"UiaWindow":5}"#),
     ] {
         let sent = sent(completion(api).into_batch().0);
+        assert_eq!(sent["steps"][0]["Read"]["step"]["subject"], json!("Focus"));
         let walk = &sent["steps"][1]["Ancestors"]["step"]["Raw"];
         assert_eq!(walk["start"].to_string(), start);
         assert_eq!(

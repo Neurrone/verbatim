@@ -65,12 +65,16 @@ fn an_io_failure_is_rebuilt_of_its_kind() {
 
 #[test]
 fn an_exit_is_a_code_or_unknown_and_nothing_else() {
-    for text in [
-        r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":"none"}}"#,
-        r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":4294967296}}"#,
-        r#"{"p":"core-100-1","h":"finalizer","t":5,"en":{"exit":-1}}"#,
-    ] {
-        assert!(serde_json::from_str::<Line>(text).is_err(), "{text}");
+    let read = |exit: &str| {
+        let text = format!(r#"{{"p":"core-100-1","h":"finalizer","t":5,"en":{{"exit":{exit}}}}}"#);
+        serde_json::from_str::<Line>(&text).map(|line| line.kind)
+    };
+    let code = Kind::End(End {
+        exit: Exit::Code(1),
+    });
+    assert_eq!(read("1").unwrap(), code);
+    for exit in [r#""none""#, "4294967296", "-1"] {
+        assert!(read(exit).is_err(), "{exit}");
     }
 }
 
