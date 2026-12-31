@@ -14,6 +14,7 @@
 //! and never at the next turn, which the defect's error sound would wake. The
 //! replay never decides one.
 
+use crate::reader::worker::Posted;
 use verbatim_log::Category;
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::saved::{NotQuiet, RootPart, Saves, ShellFacts};
@@ -75,7 +76,7 @@ impl<S: Served> Shell<S> {
         for id in workers {
             let mut held = self.workers.iter();
             let live = held.find(|(held, _)| *held == id);
-            let posted = live.map(|(_, live)| live.jobs.checkpoint(root));
+            let posted = live.map(|(_, live)| live.jobs.post(Posted::Checkpoint(root)));
             if let Some(Err(unsent)) = posted {
                 // Only a worker whose thread ended unasked refuses it: its
                 // checkpoint is left not whole, which the loader tells.

@@ -26,9 +26,11 @@
 //! - [`token`]: a recording's token of a finalizer.
 //! - [`version`]: the version of a process's program, and of a file.
 //! - [`threads`]: proofs of what a thread is: that work that may block is
-//!   allowed on it, or that it is in COM's multithreaded apartment.
+//!   allowed on it, or which of COM's apartments it is in.
 //! - [`cancel`]: a thread's outgoing COM call cancelled from another, and
 //!   a bounded wait for a thread's end.
+//! - [`wake`]: a wait for another thread's wake that answers the waiting
+//!   thread's messages.
 //!
 //! Tier: Windows-specific, with no thread of its own. Every query but the clipboard's is local and waits on no application, so it is safe on any thread, a hung application's windows included, and none is counted as a call. A query that may find no window, thread or process answers `None`; a `ThreadId` and a `Pid` are never 0.
 
@@ -69,5 +71,6 @@ pub mod section;
 pub mod threads;
 pub mod token;
 pub mod version;
+pub mod wake;
 pub mod window;
 pub mod window_facts;

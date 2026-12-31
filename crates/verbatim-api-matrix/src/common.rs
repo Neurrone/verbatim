@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use verbatim_live::reader::events::{self, Hearing};
 use verbatim_live::reader::platform::{Element, WinPlatform, end, worker};
+use verbatim_live::reader::worker::jobs::Inbox;
 use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::WindowHandle;
 use verbatim_model::class::Class;
@@ -340,7 +341,7 @@ pub fn hung_after(
 pub fn never_unstarted(
     _: WorkerId,
     error: String,
-    _: mpsc::Receiver<Posted<FromOutpost>>,
+    _: Inbox<FromOutpost>,
     _: &Carrier<carrier::Start>,
 ) {
     panic!("the worker did not start: {error}");
@@ -356,7 +357,6 @@ pub fn abandoned(
     job: impl FnOnce(&dyn Fn(Job) -> Outcome, Reached) -> Job,
 ) -> (String, Outcome) {
     let (lease, leased) = Lease::new();
-    let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let send = move |told: Item<Element, FromOutpost>, _: &InTurn<'_>| {
         // The worker logged its job's panic as a defect; no answer comes,
@@ -365,17 +365,16 @@ pub fn abandoned(
             answers.send(outcome).expect("the test waits");
         }
     };
-    let thread = spawn(
+    let (to, thread) = spawn(
         WorkerId::mint(2),
         Runs::Outpost(ReadsBy::Calls),
         leased,
-        jobs,
         (send, never_unstarted),
         verbatim_recording::recorder::unrecorded(),
     )
     .expect("a worker thread");
     let run = |job: Job| {
-        to.send(Posted::Stamped(Box::new(
+        to.post(Posted::Stamped(Box::new(
             verbatim_recording::recorder::unrecorded().send(
                 verbatim_recording::recorder::route::Route::RootToWorker(1),
                 ToWorker::job(WorkerId::mint(1), job, Names::new()),
@@ -393,7 +392,7 @@ pub fn abandoned(
     let (subject, _reached) = reached(app, child, steps);
     let job = job(&run, subject);
     app.hold();
-    to.send(Posted::Stamped(Box::new(
+    to.post(Posted::Stamped(Box::new(
         verbatim_recording::recorder::unrecorded().send(
             verbatim_recording::recorder::route::Route::RootToWorker(1),
             ToWorker::job(WorkerId::mint(1), job, Names::new()),

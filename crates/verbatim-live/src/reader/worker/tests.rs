@@ -16,6 +16,7 @@ use verbatim_reader_rules::worker::{Job, Outcome};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 
+use super::jobs::{Inbox, channel};
 use super::{InTurn, Posted, ToWorker, run, spawn};
 use crate::Lease;
 use verbatim_reader_rules::platform::Runs;
@@ -24,12 +25,7 @@ use verbatim_windows_calls::api::LiveTurns;
 
 /// What a worker that could not start tells: the test fails.
 #[expect(clippy::needless_pass_by_value, reason = "the shape `spawn` takes")]
-fn unstarted(
-    _: WorkerId,
-    error: String,
-    _: mpsc::Receiver<Posted<FromListener>>,
-    _: &Carrier<carrier::Start>,
-) {
+fn unstarted(_: WorkerId, error: String, _: Inbox<FromListener>, _: &Carrier<carrier::Start>) {
     panic!("the worker did not start: {error}");
 }
 
@@ -62,23 +58,21 @@ fn ran(
     Worked,
 ) {
     let (lease, leased) = Lease::new();
-    let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let send = move |item, _: &InTurn<'_>| {
         answers.send(item).expect("the test waits");
     };
-    let thread = spawn(
+    let (to, thread) = spawn(
         WorkerId::mint(7),
         Runs::Listener,
         leased,
-        jobs,
         (send, unstarted),
         verbatim_recording::recorder::unrecorded(),
     )
     .expect("a thread");
     let lease = held.then_some(lease);
     let before = clock::now_us();
-    to.send(Posted::Stamped(Box::new(
+    to.post(Posted::Stamped(Box::new(
         verbatim_recording::recorder::unrecorded().send(
             verbatim_recording::recorder::route::Route::RootToWorker(1),
             ToWorker::job(WorkerId::mint(1), reads(), Names::new()),
@@ -129,13 +123,13 @@ fn an_abandoned_worker_makes_no_further_call() {
 fn a_jobs_lines_show_the_trace_that_asked() {
     let lines = MayBlock::spawn("working".to_owned(), |may_block| {
         let (_lease, leased) = Lease::new();
-        let (to, jobs) = mpsc::channel();
+        let (to, jobs) = channel().expect("a channel");
         let recorder = verbatim_recording::recorder::unrecorded();
         for message in [
             ToWorker::job(WorkerId::mint(1), reads(), Names::new()),
             ToWorker::end(WorkerId::mint(1), Outcome::Done),
         ] {
-            to.send(Posted::Stamped(Box::new(
+            to.post(Posted::Stamped(Box::new(
                 recorder.send(Route::RootToWorker(1), message),
             )))
             .expect("the test holds its end");
@@ -176,7 +170,6 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
         1,
     );
     let (_lease, leased) = Lease::new();
-    let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let recorder = verbatim_recording::recorder::unrecorded();
     let send = move |item, _: &InTurn<'_>| {
@@ -184,11 +177,10 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
         assert!(held, "the worker's thread holds its own turns");
         answers.send(item).expect("the test waits");
     };
-    let thread = spawn(
+    let (to, thread) = spawn(
         WorkerId::mint(9),
         Runs::Listener,
         leased,
-        jobs,
         (send, unstarted),
         recorder,
     )
@@ -198,7 +190,7 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
         ToWorker::job(WorkerId::mint(1), reads(), Names::new()),
         ToWorker::end(WorkerId::mint(1), Outcome::Done),
     ] {
-        to.send(Posted::Stamped(Box::new(
+        to.post(Posted::Stamped(Box::new(
             recorder.send(Route::RootToWorker(1), message),
         )))
         .expect("the worker waits");
@@ -232,12 +224,10 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
         .root_part(vec![PartName::Worker { worker: 5 }])
         .expect("written");
     let (lease, leased) = Lease::new();
-    let (to, jobs) = mpsc::channel();
-    let thread = spawn(
+    let (to, thread) = spawn(
         WorkerId::mint(5),
         Runs::Listener,
         leased,
-        jobs,
         (|_, _: &InTurn<'_>| {}, unstarted),
         recorder,
     )
@@ -254,11 +244,11 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
         ))),
         Posted::Checkpoint(root),
     ] {
-        to.send(posted).expect("the worker waits");
+        to.post(posted).expect("the worker waits");
     }
     thread.join().expect("the worker ends");
     assert!(
-        to.send(Posted::Checkpoint(root)).is_err(),
+        to.post(Posted::Checkpoint(root)).is_err(),
         "the channel holds no item past its thread's end"
     );
     drop(lease);

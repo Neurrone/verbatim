@@ -8,6 +8,9 @@
 //! worker then takes nothing but its end, after which it drops its arena on its own thread and leaves the apartment, as at any
 //! end.
 //!
+//! Its thread is in a single-threaded apartment, so while it is idle it
+//! answers the messages of the window COM gives it ([`jobs`]).
+//!
 //! What it does with each message is [`Serving::take`], which the replay
 //! runs too; here are its channel, its catch and its checkpoint item.
 //!
@@ -25,7 +28,6 @@
 //! queued behind its end is dropped with its channel, unwritten.
 
 use std::num::NonZeroU64;
-use std::sync::mpsc::Receiver;
 
 use verbatim_log::{self as log, Category};
 
@@ -51,8 +53,10 @@ use crate::reader::shell::Served;
 #[cfg(test)]
 use crate::reader::shell::contained::StartFails;
 use cancel::WorkerThread;
+use jobs::{Inbox, Jobs};
 
 pub mod cancel;
+pub mod jobs;
 
 /// A turn of a thread of a reader's, by which it hands on what it tells.
 pub type InTurn<'t> = Turn<'t, LiveTurns<System>>;
@@ -74,7 +78,7 @@ pub enum Posted<R: Served> {
 
 /// Starts worker `id`'s thread, which runs each job it is sent, with its
 /// `runs`, and gives what it tells the root to `done`, in the job's turn, until its end
-/// or its channel's close; one that cannot start tells `unstarted` why, its
+/// or the drop of the channel's sending end, which is given back; one that cannot start tells `unstarted` why, its
 /// first and only word, by what it writes by before its first turn, and
 /// gives up its channel to it, unclosed, so that a message the root sends
 /// it before it takes that word is no send to a closed channel. So a closed
@@ -85,30 +89,30 @@ pub enum Posted<R: Served> {
 ///
 /// # Errors
 ///
-/// When the thread cannot be started, or its id read.
+/// When its channel cannot be made, the thread started, or its id read.
 pub fn spawn<R: Served>(
     id: WorkerId,
     runs: Runs,
     leased: Leased,
-    jobs: Receiver<Posted<R>>,
     (done, unstarted): (
         impl Fn(Item<Element, R>, &InTurn<'_>) + Send + 'static,
-        impl FnOnce(WorkerId, String, Receiver<Posted<R>>, &Carrier<carrier::Start>) + Send + 'static,
+        impl FnOnce(WorkerId, String, Inbox<R>, &Carrier<carrier::Start>) + Send + 'static,
     ),
     recorder: &'static Recorder,
-) -> std::io::Result<WorkerThread> {
+) -> std::io::Result<(Jobs<R>, WorkerThread)> {
+    let (jobs, inbox) = jobs::channel()?;
     let name = verbatim_recording::threads::worker(id.get());
     let join = MayBlock::spawn(name, move |may_block| {
         run(
             id,
             (runs, leased),
-            jobs,
+            inbox,
             (&done, unstarted),
             may_block,
             recorder,
         );
     })?;
-    WorkerThread::new(join)
+    Ok((jobs, WorkerThread::new(join)?))
 }
 
 /// The worker's thread. One that cannot join UI Automation tells the root
@@ -116,10 +120,10 @@ pub fn spawn<R: Served>(
 fn run<R: Served>(
     id: WorkerId,
     (runs, leased): (Runs, Leased),
-    jobs: Receiver<Posted<R>>,
+    jobs: Inbox<R>,
     (done, unstarted): (
         &impl Fn(Item<Element, R>, &InTurn<'_>),
-        impl FnOnce(WorkerId, String, Receiver<Posted<R>>, &Carrier<carrier::Start>),
+        impl FnOnce(WorkerId, String, Inbox<R>, &Carrier<carrier::Start>),
     ),
     may_block: &MayBlock,
     recorder: &'static Recorder,
@@ -158,8 +162,8 @@ fn run<R: Served>(
 /// by `unstarted`, and its loop over.
 fn never_began<R: Served>(
     (id, error): (WorkerId, String),
-    jobs: Receiver<Posted<R>>,
-    unstarted: impl FnOnce(WorkerId, String, Receiver<Posted<R>>, &Carrier<carrier::Start>),
+    jobs: Inbox<R>,
+    unstarted: impl FnOnce(WorkerId, String, Inbox<R>, &Carrier<carrier::Start>),
     start: Carrier<carrier::Start>,
 ) {
     unstarted(id, error, jobs, &start);
@@ -199,11 +203,11 @@ impl Catch for Contained {
 fn serve<R: Served>(
     id: WorkerId,
     serving: &mut Serving<WinApis>,
-    jobs: &Receiver<Posted<R>>,
+    jobs: &Inbox<R>,
     done: &impl Fn(Item<Element, R>, &InTurn<'_>),
     (recorder, mut turns): (&'static Recorder, LiveTurns<System>),
 ) -> AfterTurns {
-    while let Ok(posted) = jobs.recv() {
+    while let Some(posted) = jobs.next() {
         let message = match posted {
             Posted::Stamped(message) => *message,
             Posted::Checkpoint(root) => {

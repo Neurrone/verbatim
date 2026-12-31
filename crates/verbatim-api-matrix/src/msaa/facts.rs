@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use verbatim_live::reader::worker::cancel::{Cancelling, WorkerThread, end_all};
+use verbatim_live::reader::worker::jobs::Jobs;
 use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
@@ -45,7 +46,7 @@ struct HeldCall {
     app: MockApp,
     thread: WorkerThread,
     lease: Lease,
-    jobs: mpsc::Sender<Posted<FromOutpost>>,
+    jobs: Jobs<FromOutpost>,
     /// Each job's outcome, and when it was answered.
     answered: mpsc::Receiver<(Instant, Outcome)>,
     /// The provider method held.
@@ -59,7 +60,6 @@ impl HeldCall {
     fn start(set: &[PropertyId]) -> Self {
         let mut app = MockApp::start(Api::Msaa);
         let (lease, leased) = Lease::new();
-        let (jobs, taken) = mpsc::channel();
         let (answers, answered) = mpsc::channel();
         let done = move |told: verbatim_reader_rules::shell::Item<
             verbatim_live::reader::platform::Element,
@@ -73,18 +73,17 @@ impl HeldCall {
             }
         };
         let runs = Runs::Outpost(ReadsBy::Calls);
-        let thread = spawn(
+        let (jobs, thread) = spawn(
             WorkerId::mint(2),
             runs,
             leased,
-            taken,
             (done, never_unstarted),
             unrecorded(),
         )
         .expect("a worker thread");
         let notes = msaa_child(app.window(), Child::Notes.place().0);
         let send = |job: Job| {
-            jobs.send(Posted::Stamped(Box::new(unrecorded().send(
+            jobs.post(Posted::Stamped(Box::new(unrecorded().send(
                 verbatim_recording::recorder::route::Route::RootToWorker(1),
                 ToWorker::job(WorkerId::mint(1), job, Names::new()),
             ))))

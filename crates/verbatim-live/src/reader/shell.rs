@@ -23,9 +23,9 @@
 //! next cancel.
 
 use std::convert::Infallible;
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU32;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc;
 use std::time::Duration;
 
 use verbatim_log::{Category, SpanKind, under};
@@ -62,6 +62,7 @@ use crate::reader::begin::StartFault;
 use crate::reader::events::{Hearing, Hooks, Registering, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
+use crate::reader::worker::jobs::Jobs;
 use crate::reader::worker::{self, InTurn, Lease, Posted, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, PipePlace};
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
@@ -164,38 +165,9 @@ impl<S: Served> Posts<S> {
 
 /// Ends the reader, which Core starts again: a thread would wait for ever for what
 /// another could not be given.
-fn end_for_what_is_lost() -> ! {
+pub(super) fn end_for_what_is_lost() -> ! {
     handshake(CrashReason::Panicked);
     end_without_detach(ReaderEnd::Panicked.code())
-}
-
-/// A worker's channel: each job and end is written in a `send` line by
-/// the main thread and stamped by it, which the worker's `take` names; a
-/// checkpoint item is unstamped.
-struct Jobs<S: Served>(Sender<Posted<S>>);
-
-impl<S: Served> std::fmt::Debug for Jobs<S> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(formatter)
-    }
-}
-
-impl<S: Served> Jobs<S> {
-    /// Sends `message`, stamped by the line `by` writes of it.
-    fn send(
-        &self,
-        message: ToWorker<S>,
-        by: &impl Hands,
-    ) -> Result<(), Box<mpsc::SendError<Posted<S>>>> {
-        self.0
-            .send(Posted::Stamped(Box::new(by.send(message))))
-            .map_err(Box::new)
-    }
-
-    /// Posts the checkpoint item of the root part `root`, unstamped.
-    fn checkpoint(&self, root: NonZeroU64) -> Result<(), Box<mpsc::SendError<Posted<S>>>> {
-        self.0.send(Posted::Checkpoint(root)).map_err(Box::new)
-    }
 }
 
 /// A live worker, as the main thread reaches it.
@@ -572,7 +544,7 @@ impl<S: Served> Works<Element, S> for Live<S> {
     fn post(&mut self, message: ToWorker<S>, by: &impl Sends) -> Result<(), Self::Unsent> {
         #[cfg(test)]
         contained::posting(self.id, &self.thread);
-        self.jobs.send(message, by)
+        self.jobs.post(Posted::Stamped(Box::new(by.send(message))))
     }
 
     /// Its own reading of the clock times its cancels alone, against the
@@ -622,7 +594,6 @@ impl<S: Served> Link<Element, S> for Shell<S> {
 
     fn start(&mut self, id: WorkerId) -> Live<S> {
         let (lease, leased) = Lease::new();
-        let (jobs, taken) = mpsc::channel();
         let inbox = self.process.inbox.clone();
         let done = move |item, turn: &InTurn<'_>| {
             inbox.send(item, turn);
@@ -636,11 +607,11 @@ impl<S: Served> Link<Element, S> for Shell<S> {
             inbox.send(Item::Unstarted(worker, error), start);
         };
         let tells = (done, unstarted);
-        match worker::spawn(id, self.runs, leased, taken, tells, self.recorder) {
-            Ok(thread) => Live {
+        match worker::spawn(id, self.runs, leased, tells, self.recorder) {
+            Ok((jobs, thread)) => Live {
                 #[cfg(test)]
                 id,
-                jobs: Jobs(jobs),
+                jobs,
                 lease: Leased::Held(lease),
                 thread,
             },
