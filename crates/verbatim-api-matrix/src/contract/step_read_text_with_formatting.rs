@@ -198,7 +198,8 @@ fn each_line_is_one_program() {
 }
 
 /// Controls that a provider lists or places at fault are read as by calls, which
-/// follow NVDA. The first line lists the next line's link before its own.
+/// follow NVDA. The first line lists the next line's link before its own, and a
+/// range with no child has null for its children, as WPF's has.
 fn faulty_controls_are_read_as_by_calls() {
     let [programs, _] = both(&mut MockApp::start_faulty(), 13, None);
     let words = in_words(&programs);

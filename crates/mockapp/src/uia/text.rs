@@ -77,7 +77,10 @@
 //!
 //! The children are in the fixture's order, whatever their spans say. A fixture
 //! can have an element whose range fails (`range_fails`), and one that is the
-//! first of its own children (`lists_itself`), as NVDA allows for.
+//! first of its own children (`lists_itself`), as NVDA allows for. A text can
+//! answer null for the children of a range with none (`no_children_is_null`), as
+//! WPF's does (dotnet/wpf, `TextRangeAdaptor.cs`, `TextRangeGetChildren`), where
+//! Microsoft documents an empty array.
 //!
 //! Every provider method that does anything begins with a hit ([`crate::hits`]),
 //! so a test can slow or hold it.

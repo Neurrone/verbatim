@@ -255,6 +255,16 @@ struct Placed {
     over: Number,
 }
 
+/// Sets `into`, an empty list, to the elements in `range`'s text. Null leaves it
+/// empty: WPF answers null where a text has none (dotnet/wpf,
+/// `TextRangeAdaptor.cs`, `TextRangeGetChildren`), though an empty collection is
+/// what Microsoft documents (`ITextRangeProvider::GetChildren`).
+fn list_children(b: &mut Builder, range: Range, into: List) {
+    let found = b.text_range_get_children(range);
+    let any = b.is(TypeTest::Array, found);
+    b.if_(any, |b| b.set(into, found));
+}
+
 impl Walk<'_> {
     fn charge(&self, b: &mut Builder, instructions: i32) {
         let cost = b.int(instructions);
@@ -369,7 +379,8 @@ impl Walk<'_> {
             if depth > 0 {
                 self.push(b, frame, stack);
             }
-            let children = b.text_range_get_children(*range);
+            let children = b.new_array();
+            list_children(b, *range, children);
             let size = b.array_size(children);
             let before = b.uint(was.size);
             let other = b.not_equal(size, before);
@@ -431,10 +442,7 @@ impl Walk<'_> {
         let children = b.new_array();
         let failed = b.new_int(0);
         b.try_catch(
-            |b| {
-                let found = b.text_range_get_children(range);
-                b.set(children, found);
-            },
+            |b| list_children(b, range, children),
             |b, status| b.set(failed, status),
         );
         let size = b.array_size(children);

@@ -128,6 +128,8 @@ pub(crate) struct Formats {
     pub(crate) range_fails: bool,
     /// The children of a range in the element begin with itself.
     pub(crate) lists_itself: bool,
+    /// A range of the text with no child answers null for its children.
+    pub(crate) no_children_is_null: bool,
     pub(crate) bold: Vec<(usize, usize)>,
     pub(crate) italic: Vec<(usize, usize)>,
     pub(crate) italic_fails: bool,
@@ -323,6 +325,7 @@ fn insert(
             annotations_of_a_part: node.annotations_of_a_part,
             range_fails: node.range_fails,
             lists_itself: node.lists_itself,
+            no_children_is_null: node.no_children_is_null,
             bold: node.bold,
             italic: node.italic,
             italic_fails: node.italic_fails,
@@ -406,6 +409,7 @@ mod tests {
             annotations_of_a_part: false,
             range_fails: false,
             lists_itself: false,
+            no_children_is_null: false,
             bold: Vec::new(),
             italic: Vec::new(),
             italic_fails: false,

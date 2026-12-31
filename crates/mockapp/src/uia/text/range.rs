@@ -588,7 +588,11 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
                 .tree
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            children(&tree, self.index, (self.start.get(), self.end.get()))
+            let found = children(&tree, self.index, (self.start.get(), self.end.get()));
+            if found.is_empty() && tree.nodes[self.index].formats.no_children_is_null {
+                return Ok(std::ptr::null_mut());
+            }
+            found
         };
         Ok(crate::uia::props::children_array(
             &self.tree, self.hwnd, &found,

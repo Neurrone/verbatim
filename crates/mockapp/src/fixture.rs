@@ -265,6 +265,8 @@ struct RawNode {
     #[serde(default)]
     lists_itself: bool,
     #[serde(default)]
+    no_children_is_null: bool,
+    #[serde(default)]
     bold: Vec<(usize, usize)>,
     #[serde(default)]
     italic: Vec<(usize, usize)>,
@@ -441,6 +443,9 @@ pub(crate) struct FixtureNode {
     /// Whether the children of a range in this element begin with the element
     /// itself, as NVDA allows for (the same, 886 to 893).
     pub(crate) lists_itself: bool,
+    /// Whether a range of this text with no child answers null for its children,
+    /// as WPF's does (`crate::uia::text`).
+    pub(crate) no_children_is_null: bool,
     /// Stretches of the text in bold, served as UIA's font weight.
     pub(crate) bold: Vec<(usize, usize)>,
     /// Stretches of the text in italics, served as UIA's `IsItalic`; the
@@ -690,6 +695,7 @@ fn convert(
         annotations_of_a_part: raw.annotations_of_a_part,
         range_fails: raw.range_fails,
         lists_itself: raw.lists_itself,
+        no_children_is_null: raw.no_children_is_null,
         bold: raw.bold,
         italic: raw.italic,
         italic_fails: raw.italic_fails,
