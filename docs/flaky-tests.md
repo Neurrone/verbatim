@@ -159,3 +159,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - How: it panics in `quit`, which connects to Core's control pipe (`crates/verbatim-guardian/tests/guardian.rs` 551). "did not end within 10s" beside it only means that the scoped `AwaitIdle` held the child.
 - Cause: not known; the panic's message was not kept.
 - Fix: none yet. A recurrence is matched to this entry by the panic's place, and the text after "panicked at" with that place says why the connection failed.
+
+## Core's thread is stuck in a turn
+
+- Scenario: `address_bar`, locally, once, in the run whose guardian started at 18:23:28 UTC on 2026-12-31, before any key was pressed.
+- How: "the speech connection failed: Verbatim closed the connection". The guardian logged "Core's thread is stuck in a turn; it is ended" for Core's first generation, and started another. Core's own warning, "a turn of Core's thread ran past the Core activity limit", gave the turn 18.9 s, and one 16 s before it 3.2 s.
+- Cause: not proven. A stalled disk is suspected: Windows recorded 57 writes to F: of 31 to 52 s, by another worktree's build, all ending at 18:22:47, 41 s before that guardian started (the ReFS operational log, event 147). It recorded none of over 30 s during the turn. A later run replaced the dump and the recording before they were read.
+- Fix: none yet. A failed run's folder under `target/e2e-artifacts/history/address_bar` now keeps its `recording`, which a recurrence is read from:
+  - `crash-core-<pid>-1-hang.dmp`, in cdb. `~0k 40` shows where Core's thread was, if `.time` puts the dump within the turn. `!runaway 7` gives the processor time of each thread since it started: less than the turn took means that the thread waited for the rest.
+  - `recording.sqlite`: the last call of Core's thread before the warning, and how long it took, by the views `calls` and `unanswered`. A gap between two lines with no call open is no call of Windows' that Core makes, as a page read from the disk is not.
+  - Events 147 and 170 of the ReFS operational log, for the disk at that time.
