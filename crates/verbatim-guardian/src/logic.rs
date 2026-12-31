@@ -2,8 +2,8 @@
 //! exit means, the restart breaker, the busy stamp's reads, what a launch's
 //! request is answered, what a generation's end leads to, and the wait for
 //! a dead Core's generation. Nothing here calls Windows; the generation's
-//! job is reached through [`Generation`], so that scripted tests drive
-//! every rule.
+//! job is reached through [`Generation`], so that a test's own job
+//! drives every rule.
 
 use std::collections::BTreeSet;
 use std::io;

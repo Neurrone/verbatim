@@ -71,7 +71,7 @@ mod held;
 #[path = "guardian/low.rs"]
 mod low;
 
-/// A native crash in each reader.
+/// A native crash in an outpost, and a fast fail in the listener.
 #[path = "guardian/readers.rs"]
 mod readers;
 
