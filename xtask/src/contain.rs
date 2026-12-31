@@ -1,4 +1,4 @@
-//! Every Windows command runs in a job of its own that ends everything in
+//! Every Windows command, xtask's own or one of `verbatim-e2e-commands`, runs in a job of its own that ends everything in
 //! it when the command's process exits, so a process a command starts,
 //! and everything that process starts, never outlives the command,
 //! whether it finishes, fails, panics or is killed: Windows does not end a
@@ -19,13 +19,17 @@ use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::core::PCWSTR;
 
 /// Places this process in a new job that ends every process in it when
-/// its last handle closes, and returns that handle. A process this one
-/// starts afterwards is in the job from its start, as is everything it
-/// starts in turn, such as a console host `start` runs, so when this
-/// process exits, by any path, what it started ends with it; the
-/// handle is closed then, or when the returned value is dropped, which
-/// ends this process as well.
-pub fn this_process() -> windows::core::Result<OwnedHandle> {
+/// its last handle closes. A process this one starts afterwards is in the
+/// job from its start, as is everything it starts in turn, such as a console
+/// host `start` runs, so when this process exits, by any path, what it
+/// started ends with it. The handle is left to Windows, which closes it once
+/// the exit code is set: closed as `main` returns, it would end this process
+/// with the code 0, whatever the command's.
+///
+/// # Errors
+///
+/// The error of Windows that made no job or did not take the process into it.
+pub fn this_process() -> windows::core::Result<()> {
     // SAFETY: creates an unnamed job; the handle is owned below.
     let job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }?;
     // SAFETY: `job` was just returned open, and nothing else owns it.
@@ -46,5 +50,6 @@ pub fn this_process() -> windows::core::Result<OwnedHandle> {
     let this_process = unsafe { GetCurrentProcess() };
     // SAFETY: the job is open, and the pseudo-handle names this process.
     unsafe { AssignProcessToJobObject(HANDLE(job.as_raw_handle()), this_process) }?;
-    Ok(job)
+    std::mem::forget(job);
+    Ok(())
 }

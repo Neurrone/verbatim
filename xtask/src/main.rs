@@ -181,8 +181,6 @@ mod check;
 #[cfg(windows)]
 mod clean_targets;
 #[cfg(windows)]
-mod contain;
-#[cfg(windows)]
 mod durations;
 #[cfg(windows)]
 mod flaky;
@@ -206,22 +204,16 @@ use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use ci::ci;
+#[cfg(windows)]
+use xtask::contain;
 use xtask::{plan, replay, workspace_root};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    // Everything a command starts ends with it, on every path (`contain`).
-    // The handle is never closed here: closed as `main` returns, it would
-    // end this process too, before its exit code is set, so every command
-    // exited 0. Windows closes it as the process exits, once the code is
-    // set.
     #[cfg(windows)]
-    match contain::this_process() {
-        Ok(job) => std::mem::forget(job),
-        Err(error) => {
-            eprintln!("could not place this command in a job: {error}");
-            return ExitCode::FAILURE;
-        }
+    if let Err(error) = contain::this_process() {
+        eprintln!("could not place this command in a job: {error}");
+        return ExitCode::FAILURE;
     }
     match args.first().map(String::as_str) {
         Some("ci") => ci(&args[1..]),

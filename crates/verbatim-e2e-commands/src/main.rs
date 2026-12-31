@@ -5,8 +5,8 @@
 //! them, build none of the suite; it is a package of its own because the
 //! suite's tests, which it runs through cargo, would otherwise build it again
 //! while it runs, which Windows refuses. GitHub's jobs that have it built start it by
-//! its path. The usage of its commands is in `xtask/src/main.rs`, and what a
-//! command starts ends with xtask's job (`xtask/src/contain.rs`).
+//! its path. The usage of its commands is in `xtask/src/main.rs`. What a command
+//! starts ends with it (`xtask::contain`).
 //!
 //! Tier: tool, on Windows alone. Each command runs on the main thread.
 
@@ -47,6 +47,11 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let rest = args.get(1..).unwrap_or_default();
+    // Its own job, inside xtask's where xtask started it.
+    if let Err(error) = xtask::contain::this_process() {
+        eprintln!("could not place this command in a job: {error}");
+        return ExitCode::FAILURE;
+    }
     match args.first().map(String::as_str) {
         Some("trace") => trace::run(rest),
         Some("nvda") => nvda::run(rest),

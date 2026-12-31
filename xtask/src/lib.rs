@@ -30,6 +30,8 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
+pub mod contain;
 pub mod plan;
 pub mod replay;
 
