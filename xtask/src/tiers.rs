@@ -256,7 +256,8 @@ pub const NEVER: &[Never] = &[
         program: "verbatim-recorder",
         reaches: &["verbatim-synth-espeak", "verbatim-synth-onecore"],
     },
-    // The GUI meets Core's reducer in posted messages alone
+    // The GUI meets every other reducer, the keyboard's and speech's among
+    // them, in posted messages alone
     // (`books/dev/src/explanation/architecture.md`, D4).
     Never {
         program: "verbatim-gui",

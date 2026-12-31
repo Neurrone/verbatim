@@ -1,6 +1,7 @@
 //! What a key's `dwExtraInfo` says of who sent it: the tags Verbatim puts
 //! on the keys it sends itself, read by the keyboard hook live and by the
-//! replay from a key's record.
+//! replay from a key's record. The one that the GUI writes too,
+//! [`OWN_INPUT_TAG`], is the vocabulary's.
 
 use verbatim_model::stroke::OWN_INPUT_TAG;
 
@@ -9,7 +10,7 @@ use crate::state::KeySource;
 /// The high half of the `dwExtraInfo` Verbatim puts on a key it held back
 /// and now passes on to the application;
 /// the low half is the key's place among the unsent keys
-/// ([`Stroke::sequence`]), or 0 on the modifiers and releases sent around a
+/// ([`Stroke::sequence`](verbatim_model::stroke::Stroke::sequence)), or 0 on the modifiers and releases sent around a
 /// held key. The hook passes these keys straight down the hook chain, deciding
 /// and reporting nothing, as NVDA ignores the keys its caret scripts send.
 /// Keys injected on a user's behalf, such as the end-to-end harness's, carry

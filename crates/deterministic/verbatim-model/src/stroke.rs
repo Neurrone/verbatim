@@ -3,7 +3,8 @@
 //! The
 //! shell keeps none of its own: it sends
 //! what Core names, with one `SendInput`, and at exit releases the keys
-//! Core lists that Windows still has down.
+//! Core lists that Windows still has down. Beside them, the tag on the keys
+//! that Verbatim sends for itself, which the GUI writes and the hook reads.
 
 use serde::{Deserialize, Serialize};
 
