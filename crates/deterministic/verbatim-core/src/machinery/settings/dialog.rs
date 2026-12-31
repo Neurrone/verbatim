@@ -31,15 +31,16 @@
 
 use std::borrow::Cow;
 
-use verbatim_model::synth::{SettingId, SettingValue, SynthId, ids};
+use verbatim_model::synth::{RunningSynth, SettingId, SettingValue, SynthId, SynthRequest, ids};
 use verbatim_model::{Message, SegmentContent, TraceId};
 use verbatim_protocol::peer::{NonEmpty, RequestNumber};
 use verbatim_settings::dialog::{
     Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SaveOutcome,
     SavingCommand, SettingAt, Shown, ToDialog, WaitingKeep, Words,
 };
-use verbatim_settings::{ConfigValue, Judge};
+use verbatim_settings::{ConfigValue, Judge, Settings as SettingsFile};
 
+use super::Settings;
 use super::device::Named;
 use super::speech::{SpeechSettings, put_speech};
 use crate::machinery::cx::Cx;
@@ -59,25 +60,7 @@ impl crate::Core {
             }
             SpeechSettings::Switching(switching) => (switching.to().clone(), None),
         };
-        let listed = self.synthesizers(&in_use).into_iter().map(choice);
-        let listed = listed.collect();
-        Shown {
-            values: self.settings.file().shown(&in_use.0),
-            choices: vec![(SettingAt::synthesizer(), listed)],
-            synthesizer,
-        }
-    }
-
-    /// The synthesizers to choose from: Verbatim's own, and `in_use` and the one the
-    /// file names, which may be another's.
-    fn synthesizers(&self, in_use: &SynthId) -> Vec<SynthId> {
-        let mut listed: Vec<SynthId> = ids::ALL.map(SynthId::new).into();
-        for other in [in_use, &self.settings.first_synthesizer()] {
-            if !listed.contains(other) {
-                listed.push(other.clone());
-            }
-        }
-        listed
+        shown(&self.settings, &in_use, synthesizer)
     }
 
     /// The synthesizer that `change` chooses.
@@ -90,11 +73,52 @@ impl crate::Core {
         let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
             return Err(Problem::NotRunning(change.setting.clone()));
         };
-        let listed = self.synthesizers(runs.synthesizer()).into_iter();
+        let listed = synthesizers(&self.settings, runs.synthesizer()).into_iter();
         let mut chosen = listed.filter(|one| ConfigValue::Text(one.0.clone()) == change.value);
         let chosen = chosen.next();
         chosen.ok_or_else(|| Problem::NotAllowed(change.setting.clone()))
     }
+}
+
+/// The synthesizers to choose from: Verbatim's own, and `in_use` and the one the
+/// file names, which may be another's.
+fn synthesizers(settings: &Settings, in_use: &SynthId) -> Vec<SynthId> {
+    let mut listed: Vec<SynthId> = ids::ALL.map(SynthId::new).into();
+    for other in [in_use, &settings.first_synthesizer()] {
+        if !listed.contains(other) {
+            listed.push(other.clone());
+        }
+    }
+    listed
+}
+
+/// What the dialog's windows show of `settings`, `in_use` the synthesizer they are
+/// shown for and `synthesizer` the one that runs.
+fn shown(settings: &Settings, in_use: &SynthId, synthesizer: Option<RunningSynth>) -> Shown {
+    let listed = synthesizers(settings, in_use).into_iter().map(choice);
+    Shown {
+        values: settings.file().shown(&in_use.0),
+        choices: vec![(SettingAt::synthesizer(), listed.collect())],
+        synthesizer,
+    }
+}
+
+/// What Core tells the dialog and asks of speech by a settings file alone, before
+/// anything has changed or runs, with the values that `file` gives each of
+/// Verbatim's own synthesizers: what a replay holds a setting against that its
+/// recording was made without.
+#[must_use]
+pub fn told_by(file: &SettingsFile) -> (Shown, SynthRequest) {
+    let settings = Settings::new(file.clone());
+    let mut told = shown(&settings, &settings.first_synthesizer(), None);
+    for synthesizer in ids::ALL {
+        for (setting, value) in file.shown(synthesizer) {
+            if told.values.iter().all(|(at, _)| *at != setting) {
+                told.values.push((setting, value));
+            }
+        }
+    }
+    (told, settings.speech_wanted(&[], &[]))
 }
 
 /// A synthesizer in the list of them, by the name it is told of by elsewhere too.

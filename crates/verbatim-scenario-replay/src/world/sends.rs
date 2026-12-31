@@ -2,13 +2,14 @@
 //! against its recorded `send`.
 
 use std::num::{NonZeroU32, NonZeroU64};
+use std::rc::Rc;
 
 use verbatim_recording::ids::{Dir, PipeId, PipePlace};
 use verbatim_recording::line::Recorded;
 use verbatim_windows_calls::api::route::Route;
 
 use super::World;
-use crate::judge::{Lack, Note, same, same_settings};
+use crate::judge::{Lack, Note, same, same_but_for_added, same_settings, told_by_file};
 use crate::tables::{self, Other};
 
 /// Where a hand-off to speech holds the number of the utterance it says.
@@ -19,15 +20,25 @@ impl World {
     /// thread's next line, and says that line's number: a hand-off on the same
     /// route, whose other content is a departure, but for a table of keys'
     /// ([`tables::compared`]). A save's is compared as the settings it holds
-    /// ([`same_settings`]).
+    /// ([`same_settings`]), and what the settings dialog is told and speech is asked
+    /// but for the settings this build adds ([`same_but_for_added`]).
     pub fn match_send(&mut self, route: Route, content: &str) -> Option<NonZeroU64> {
         let lack = || Lack::HandOff(serde_json::from_str(content).unwrap_or_default());
-        let same = if route == Route::CoreToSaver {
-            same_settings
-        } else {
-            same
+        let process = Rc::clone(&self.process);
+        let by_file = || {
+            let started = crate::core::started(&process).ok()?;
+            told_by_file(started.begins.settings())
         };
-        let other = |recorded: &str| (!same(content, recorded)).then(|| recorded.to_owned());
+        let same = |recorded: &str| {
+            if route == Route::CoreToSaver {
+                same_settings(content, recorded)
+            } else if [Route::CoreToGui, Route::ToSpeech].contains(&route) {
+                same_but_for_added(content, recorded, by_file)
+            } else {
+                same(content, recorded)
+            }
+        };
+        let other = |recorded: &str| (!same(recorded)).then(|| recorded.to_owned());
         let (number, other) = self.asks(|cursor| cursor.hand(route, lack, other))?;
         if let Some(recorded) = other {
             // Core's commands, or how it makes the configuration, may be others

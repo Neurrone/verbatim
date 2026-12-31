@@ -14,6 +14,10 @@ use crate::blob::Hash;
 use crate::utf16::Utf16;
 
 /// What a process read at its start, its files' bytes as `C`.
+///
+/// A field that a reader's start gains later takes `#[serde(default)]`, its default
+/// what a reader did before there was one, so that a recording made without it still
+/// replays.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Start<C = Hash> {

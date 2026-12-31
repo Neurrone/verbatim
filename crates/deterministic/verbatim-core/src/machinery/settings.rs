@@ -33,6 +33,8 @@ mod device;
 pub(crate) mod dialog;
 pub(crate) mod speech;
 
+pub use dialog::told_by;
+
 /// A setting's key, declared once by `settings!`.
 pub trait Setting {
     /// Its value.

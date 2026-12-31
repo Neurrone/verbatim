@@ -62,6 +62,91 @@ fn holds(made: &Value, recorded: &Value) -> bool {
     }
 }
 
+/// Whether `made` and `recorded`, each what Core tells the settings dialog or asks of
+/// speech of its settings, say the same, but for settings, synthesizers and choices
+/// that this build has and the recording was made without: each of those must be as
+/// this build has it of the recording's own settings file, which `by_file` gives in
+/// the form of both ([`told_by_file`]). What the recording holds is read as plain
+/// JSON, so that no later form of it is asked of it.
+#[must_use]
+pub(crate) fn same_but_for_added(
+    made: &str,
+    recorded: &str,
+    by_file: impl FnOnce() -> Option<Value>,
+) -> bool {
+    let read = |text| serde_json::from_str::<Value>(text).ok();
+    let but_for_added = || {
+        let (made, recorded) = (read(made)?, read(recorded)?);
+        Some(added_by_file(&made, &recorded, by_file().as_ref()))
+    };
+    made == recorded || but_for_added() == Some(true)
+}
+
+/// What Core tells the settings dialog and asks of speech by `file` alone, in the
+/// form of each hand-off that holds settings.
+pub(crate) fn told_by_file(file: &Settings) -> Option<Value> {
+    let (shown, asked) = verbatim_core::settings::told_by(file);
+    let shown = serde_json::to_value(shown).ok()?;
+    let asked = serde_json::to_value(asked).ok()?;
+    Some(serde_json::json!({
+        "Gui": { "Dialog": { "Show": { "shown": shown }, "Answer": { "shown": shown } } },
+        "ApplySpeech": { "asked": asked },
+    }))
+}
+
+/// Whether `made` holds all of `recorded`, each entry with its value and the
+/// entries of a list in their order, and nothing else that is not as `by_file`,
+/// the same place of what the file gives, has it.
+fn added_by_file(made: &Value, recorded: &Value, by_file: Option<&Value>) -> bool {
+    match (made, recorded) {
+        (Value::Object(made), Value::Object(recorded)) => {
+            let of_file = |key: &str| by_file.and_then(|file| file.get(key));
+            made.keys()
+                .filter(|key| recorded.contains_key(*key))
+                .count()
+                == recorded.len()
+                && made.iter().all(|(key, made)| match recorded.get(key) {
+                    Some(recorded) => added_by_file(made, recorded, of_file(key)),
+                    None => of_file(key) == Some(made),
+                })
+        }
+        (Value::Array(made), Value::Array(recorded)) => {
+            let named = |entries: &[Value]| entries.iter().all(|entry| name(entry).is_some());
+            if !(named(made) && named(recorded)) {
+                let mut both = made.iter().zip(recorded).enumerate();
+                return made.len() == recorded.len()
+                    && both.all(|(place, (made, recorded))| {
+                        added_by_file(made, recorded, by_file.and_then(|file| file.get(place)))
+                    });
+            }
+            let mut recorded = recorded.iter().peekable();
+            let held = made.iter().all(|made| {
+                let mut of_file = by_file.and_then(Value::as_array).into_iter().flatten();
+                let of_file = of_file.find(|entry| name(entry) == name(made));
+                match recorded.next_if(|recorded| name(recorded) == name(made)) {
+                    Some(recorded) => added_by_file(made, recorded, of_file),
+                    None => of_file == Some(made),
+                }
+            });
+            held && recorded.next().is_none()
+        }
+        _ => made == recorded,
+    }
+}
+
+/// What tells an entry of a list from the others: the setting of a pair, a
+/// synthesizer's id, or the value of a choice.
+fn name(entry: &Value) -> Option<&Value> {
+    match entry {
+        Value::Array(pair) => match pair.as_slice() {
+            [name, _] => Some(name),
+            _ => None,
+        },
+        Value::Object(entry) => entry.get("synthesizer").or_else(|| entry.get("value")),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => None,
+    }
+}
+
 /// What the replay found so far, each one greppable line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Judge {
@@ -207,7 +292,125 @@ impl Judge {
 
 #[cfg(test)]
 mod tests {
-    use super::same;
+    use serde_json::{Value, json};
+    use verbatim_config::Settings;
+
+    use super::{same, same_but_for_added, told_by_file};
+
+    /// What Core tells of a settings file with a synthesizer's section and a value
+    /// that is not the default.
+    fn by_file() -> Value {
+        let speech = json!({
+            "trim_leading_silence": false, "synth_settings": { "onecore": { "rate": 60 } },
+        });
+        let file = json!({ "speech": speech, "audio": { "sound_volume": 40 } });
+        let file: Settings = serde_json::from_value(file).expect("a settings file");
+        told_by_file(&file).expect("JSON")
+    }
+
+    /// Each place of what Core tells of its settings that a build may add to, as the
+    /// path of its list or object and the name or the place of the entry.
+    const ADDED: [(&str, &str); 5] = [
+        ("/Gui/Dialog/Show/shown/values", "audio.sound_volume"),
+        ("/Gui/Dialog/Answer/shown/values", "audio.sound_volume"),
+        ("/Gui/Dialog/Show/shown/choices/0/1", "onecore"),
+        ("/ApplySpeech/asked/fallbacks", "onecore"),
+        ("/ApplySpeech/asked", "trim_leading_silence"),
+    ];
+
+    /// `told` with the entry `named` of `path` changed by `change`, which is given it
+    /// and answers what takes its place, none for nothing.
+    fn with(
+        told: &Value,
+        (path, named): (&str, &str),
+        change: impl Fn(Value) -> Option<Value>,
+    ) -> String {
+        let mut told = told.clone();
+        match told.pointer_mut(path).expect("a place") {
+            Value::Array(entries) => {
+                let is = |entry: &Value| {
+                    let name = super::name(entry).expect("a name");
+                    name == named || name["name"] == named
+                };
+                let place = entries.iter().position(is).expect("the entry");
+                let entry = entries.remove(place);
+                if let Some(entry) = change(entry) {
+                    entries.insert(place, entry);
+                }
+            }
+            Value::Object(entries) => {
+                let entry = entries.remove(named).expect("the entry");
+                if let Some(entry) = change(entry) {
+                    entries.insert(named.to_owned(), entry);
+                }
+            }
+            other => panic!("{other}"),
+        }
+        told.to_string()
+    }
+
+    /// `entry` with another value, whichever its form.
+    fn otherwise(entry: Value) -> Value {
+        match entry {
+            Value::Bool(on) => json!(!on),
+            Value::Array(pair) => json!([pair[0], 77]),
+            Value::Object(mut entry) => {
+                let last = entry
+                    .keys()
+                    .find(|key| ["settings", "label"].contains(&key.as_str()));
+                let last = last.expect("what it holds").clone();
+                entry.insert(last, json!("other"));
+                Value::Object(entry)
+            }
+            other => panic!("{other}"),
+        }
+    }
+
+    /// A setting, a choice or a synthesizer that the recording was made without is no
+    /// difference where it is as the recording's settings file has it, though that is
+    /// not its default; one of any other value is, and so is one the recording has
+    /// that is made otherwise, or not at all.
+    #[test]
+    fn what_a_build_adds_is_the_same_where_the_file_gives_it() {
+        let told = by_file();
+        for place in ADDED {
+            let (now, without) = (told.to_string(), with(&told, place, |_| None));
+            let changed = with(&told, place, |entry| Some(otherwise(entry)));
+            let same =
+                |made: &str, recorded: &str| same_but_for_added(made, recorded, || Some(by_file()));
+            assert!(same(&now, &without), "{place:?} added");
+            assert!(
+                !same(&changed, &without),
+                "{place:?} added with another value"
+            );
+            assert!(!same(&changed, &now), "{place:?} changed");
+            assert!(!same(&without, &now), "{place:?} no longer there");
+            assert!(
+                !same_but_for_added(&now, &without, || None),
+                "{place:?} of no file"
+            );
+        }
+    }
+
+    /// The order that synthesizers are tried in is held, and so is every part of a
+    /// message that is no setting.
+    #[test]
+    fn what_is_no_setting_is_compared_whole() {
+        let asks = |fallbacks: &[&str], request: u32| {
+            let wanted = |id| json!({ "synthesizer": id, "settings": [] });
+            let fallbacks: Vec<Value> = fallbacks.iter().map(wanted).collect();
+            json!({ "ApplySpeech": { "request": request, "asked": { "fallbacks": fallbacks } } })
+                .to_string()
+        };
+        let same =
+            |made: &str, recorded: &str| same_but_for_added(made, recorded, || Some(by_file()));
+        assert!(same(&asks(&["a", "b"], 1), &asks(&["a", "b"], 1)));
+        assert!(!same(&asks(&["b", "a"], 1), &asks(&["a", "b"], 1)));
+        assert!(!same(&asks(&["a", "b"], 2), &asks(&["a", "b"], 1)));
+        let problem = r#"{"Gui":{"Dialog":{"Answer":{"problems":["NotSaved"]}}}}"#;
+        let none = r#"{"Gui":{"Dialog":{"Answer":{"problems":[]}}}}"#;
+        assert!(!same(problem, none) && !same(none, problem));
+    }
 
     /// Content whose text differs is compared as JSON: other spacing, another
     /// order of keys, an escape and another form of one number say the same, and
