@@ -310,7 +310,10 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     drop(hook);
     let written = memory.written().unwrap();
     let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
-    assert_eq!(kinds, ["typed", "returned", "delivered", "release"]);
+    assert_eq!(
+        kinds,
+        ["typed", "returned", "delivered", "release", "released"]
+    );
     assert_eq!(
         written[2].1,
         r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}},"inside":null,"trace":1}"#

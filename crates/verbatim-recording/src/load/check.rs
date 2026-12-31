@@ -271,6 +271,7 @@ pub(super) fn check(
             }
             Kind::Send(_)
             | Kind::Receive(_)
+            | Kind::Released(_)
             | Kind::Take(Take::Key { .. } | Take::Off { .. } | Take::Timer { .. })
             | Kind::Refused(_)
             | Kind::Unwritten(_)

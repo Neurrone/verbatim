@@ -320,11 +320,7 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
             run(recorder, line, || sink.numbered(callback, number))
         });
         let made = api.set_win_event_hook(event, process, wrapped)?;
-        let held = made.map(|hook| Held {
-            inner: hook,
-            named: id,
-            recorder,
-        });
+        let held = made.map(|hook| Held::named(hook, id, recorder));
         if let Some(call) = typed {
             recorder.returned(call, Json::of(&held.is_some()), Only(()));
         }
@@ -553,11 +549,7 @@ where
         let wrapped = recorded_sink(sink, id, recorder);
         let made = api
             .add_handler(&group.inner, handled, &request.inner, route, wrapped)?
-            .map(|handler| Held {
-                inner: handler,
-                named: id,
-                recorder,
-            });
+            .map(|handler| Held::named(handler, id, recorder));
         write_registered(recorder, typed, &made);
         Ok(made)
     }
@@ -621,11 +613,7 @@ where
         let wrapped = recorded_sink(sink, id, recorder);
         let made = api
             .add_focus_handler(&request.inner, wrapped)?
-            .map(|focus| Held {
-                inner: focus,
-                named: id,
-                recorder,
-            });
+            .map(|focus| Held::named(focus, id, recorder));
         write_registered(recorder, typed, &made);
         Ok(made)
     }

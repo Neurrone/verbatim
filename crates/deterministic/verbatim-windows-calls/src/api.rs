@@ -106,8 +106,13 @@ pub trait Writes: Debug + Sync {
     /// a `copy` line.
     fn copy(&self, of: ObjectRef, only: Only) -> ObjectRef;
 
-    /// Writes a reference's `release` line.
-    fn release(&self, held: ObjectRef, only: Only);
+    /// Writes a reference's `release` line as its release begins, and gives
+    /// its line number: none when nothing was written.
+    fn release(&self, held: ObjectRef, only: Only) -> Option<NonZeroU64>;
+
+    /// Writes the `released` line of the release whose `release` line is
+    /// `release`, once Windows has returned from it.
+    fn released(&self, release: NonZeroU64, only: Only);
 
     /// Writes the `send` line of a hand-off on `route` whose item `item`
     /// writes, and gives its stamp: [`Stamp::Off`] when nothing was written.
@@ -273,19 +278,49 @@ pub trait Live: Misses<Miss = std::convert::Infallible> {}
 /// A live object with its recording id, which each clone keeps, and the
 /// reference's own number, so that a clone's release is told from another
 /// reference's. The number has no reader.
+///
+/// Its release can cross into the program that serves the object and wait there,
+/// so it has two lines as a call has: `release` as the drop begins, and
+/// `released` once `inner` is dropped.
 pub struct Held<T> {
     inner: T,
+    /// Dropped after `inner`, since fields are dropped in the order they are
+    /// declared in, so that its own drop finds the object released.
+    reference: Reference,
+}
+
+/// The recording's side of a [`Held`]: which reference it is, and the end of its
+/// release.
+struct Reference {
     named: ObjectRef,
     recorder: &'static dyn Writes,
+    /// Its `release` line, once its release has begun and was written.
+    release: Option<NonZeroU64>,
+}
+
+impl Drop for Reference {
+    fn drop(&mut self) {
+        if let Some(release) = self.release {
+            self.recorder.released(release, Only(()));
+        }
+    }
 }
 
 impl<T> Held<T> {
     /// `inner`, just received, with a new id.
     fn minted(inner: T, recorder: &'static dyn Writes) -> Self {
+        Self::named(inner, recorder.mint(Only(())), recorder)
+    }
+
+    /// `inner`, the reference `named`.
+    const fn named(inner: T, named: ObjectRef, recorder: &'static dyn Writes) -> Self {
         Self {
             inner,
-            named: recorder.mint(Only(())),
-            recorder,
+            reference: Reference {
+                named,
+                recorder,
+                release: None,
+            },
         }
     }
 
@@ -293,7 +328,7 @@ impl<T> Held<T> {
     /// process that does not record.
     #[must_use]
     pub const fn id(&self) -> Option<ObjectId> {
-        match self.named {
+        match self.reference.named {
             ObjectRef::Id { object, .. } => Some(object),
             ObjectRef::Off => None,
         }
@@ -304,17 +339,18 @@ impl<T: Clone> Clone for Held<T> {
     /// A new reference to the same object, under the same id, its own
     /// number written as a `copy` line.
     fn clone(&self) -> Self {
-        Self {
-            inner: self.inner.clone(),
-            named: self.recorder.copy(self.named, Only(())),
-            recorder: self.recorder,
-        }
+        let Reference {
+            named, recorder, ..
+        } = self.reference;
+        let inner = self.inner.clone();
+        Self::named(inner, recorder.copy(named, Only(())), recorder)
     }
 }
 
 impl<T> Drop for Held<T> {
     fn drop(&mut self) {
-        self.recorder.release(self.named, Only(()));
+        let reference = &mut self.reference;
+        reference.release = reference.recorder.release(reference.named, Only(()));
     }
 }
 
@@ -331,8 +367,8 @@ impl<T: Debug> Debug for Held<T> {
         formatter
             .debug_struct("Held")
             .field("inner", &self.inner)
-            .field("named", &self.named)
-            .field("recorder", self.recorder)
+            .field("named", &self.reference.named)
+            .field("recorder", self.reference.recorder)
             .finish()
     }
 }

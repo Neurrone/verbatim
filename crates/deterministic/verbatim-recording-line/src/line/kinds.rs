@@ -6,7 +6,7 @@ use serde::de::{self, MapAccess};
 use super::{
     Checkpoint, Clock, Copied, Cut, Delivered, Due, End, Ended, ExitLine, Gap, GenerationLine,
     Halt, KeyRecord, Over, Panic, Pass, ProcessStart, Receive, Recorded, Refused, Release,
-    Returned, Sent, Stopped, Take, ThreadStart, Typed, Unwritten, VERSION,
+    Released, Returned, Sent, Stopped, Take, ThreadStart, Typed, Unwritten, VERSION,
 };
 
 /// Who writes a line.
@@ -131,6 +131,8 @@ kinds! {
     Thread(ThreadStart) = "thread", "th", AnyProcess, never;
     /// A reference to an object released.
     Release(Release) = "release", "rl", AnyProcess, never;
+    /// The release that a `release` line began, returned from.
+    Released(Released) = "released", "rd", AnyProcess, never;
     /// A hand-off given, or a pipe message about to be written.
     Send(Sent) = "send", "sd", AnyProcess, never;
     /// A hand-off taken by its receiver's reducer.

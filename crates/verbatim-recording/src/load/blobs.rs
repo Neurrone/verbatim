@@ -43,6 +43,7 @@ pub(super) fn named(
         },
         Kind::Thread(_)
         | Kind::Release(_)
+        | Kind::Released(_)
         | Kind::Send(_)
         | Kind::Take(_)
         | Kind::Receive(_)

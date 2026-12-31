@@ -64,6 +64,7 @@ enum Kind {
     Returned(Returned),
     Copy(Copied),
     Release(Release),
+    Released(NonZeroU64),
     Clock(Clock),
     Delivered(Delivered),
     Refused(Refused),
@@ -77,6 +78,7 @@ impl Kind {
             Self::Returned(_) => "returned",
             Self::Copy(_) => "copy",
             Self::Release(_) => "release",
+            Self::Released(_) => "released",
             Self::Clock(_) => "clock",
             Self::Delivered(_) => "delivered",
             Self::Refused(_) => "refused",
@@ -90,6 +92,7 @@ impl Kind {
             Self::Returned(Returned { call, answer }) => serde_json::to_string(&(call, answer)),
             Self::Copy(content) => serde_json::to_string(content),
             Self::Release(content) => serde_json::to_string(content),
+            Self::Released(release) => serde_json::to_string(release),
             Self::Clock(content) => serde_json::to_string(content),
             Self::Delivered(content) => serde_json::to_string(content),
             Self::Refused(content) => serde_json::to_string(content),
@@ -223,10 +226,15 @@ impl Writes for Written {
         ObjectRef::Id { object, reference }
     }
 
-    fn release(&self, held: ObjectRef, _: Only) {
-        if let ObjectRef::Id { object, reference } = held {
-            self.push(Kind::Release(Release { reference, object }));
-        }
+    fn release(&self, held: ObjectRef, _: Only) -> Option<NonZeroU64> {
+        let ObjectRef::Id { object, reference } = held else {
+            return None;
+        };
+        Some(self.push(Kind::Release(Release { reference, object })))
+    }
+
+    fn released(&self, release: NonZeroU64, _: Only) {
+        self.push(Kind::Released(release));
     }
 
     fn send(
@@ -654,6 +662,7 @@ fn a_blob_is_stored_once_and_replayed_from_the_store() {
         .filter_map(|kind| match kind {
             Kind::Returned(returned) => Some(returned.answer.text().to_owned()),
             Kind::Release(_)
+            | Kind::Released(_)
             | Kind::Clock(_)
             | Kind::Typed(_)
             | Kind::Copy(_)
@@ -738,7 +747,7 @@ fn the_gate_refuses_once_abandoned_and_the_replay_refuses_there() {
             "typed", "returned", // name_of
             "refused",  // name_of, refused; element_of, refused unasked
             "typed", "returned", // kids, made
-            "release", "release", "release",
+            "release", "released", "release", "released", "release", "released",
         ]
     );
 
@@ -785,10 +794,11 @@ fn a_recorded_api_writes_each_call_and_answer() {
             "typed", "returned", // element_of(1)
             "typed", "returned", // name_of
             "typed", "returned", // children
-            "copy", "release", "release", // the clone, then both children
+            "copy",     // the clone, then both children's release
+            "release", "released", "release", "released", //
             "typed", "returned", // name_of(first)
             "typed", "returned", // element_of(2)
-            "release", "release", // first, then the element
+            "release", "released", "release", "released", // first, then the element
         ]
     );
     let content = |at: usize| lines[at].content().unwrap();
@@ -798,9 +808,47 @@ fn a_recorded_api_writes_each_call_and_answer() {
     // the child's id, its own number in its copy and its release alone.
     assert_eq!(content(6), r#"{"reference":"r1.4","object":"o1.2"}"#);
     assert_eq!(content(7), r#"{"reference":"r1.2","object":"o1.2"}"#);
-    assert_eq!(content(9), r#"["test name_of","o1.2"]"#);
-    assert_eq!(content(12), r#"[12,{"Err":-1}]"#);
-    assert_eq!(content(13), r#"{"reference":"r1.4","object":"o1.2"}"#);
+    assert_eq!(content(11), r#"["test name_of","o1.2"]"#);
+    assert_eq!(content(14), r#"[14,{"Err":-1}]"#);
+    assert_eq!(content(15), r#"{"reference":"r1.4","object":"o1.2"}"#);
+}
+
+/// The end of a release is written once the object is released, with what its own
+/// release released inside it, and by its `release` line's number.
+#[test]
+fn a_releases_end_is_written_once_the_object_is_released() {
+    /// An object whose release takes a line of its own, and may let go of another.
+    struct Slow {
+        written: &'static Written,
+        _holds: Option<Box<super::Held<Self>>>,
+    }
+    impl Drop for Slow {
+        fn drop(&mut self) {
+            self.written.push(Kind::Clock(Clock { us: 7 }));
+        }
+    }
+    let written = Written::new();
+    let holding = |held| {
+        super::Held::minted(
+            Slow {
+                written,
+                _holds: held,
+            },
+            written,
+        )
+    };
+    let inner = holding(None);
+    drop(holding(Some(Box::new(inner))));
+    let lines = written.lines();
+    let kinds: Vec<&str> = lines.iter().map(Kind::name).collect();
+    assert_eq!(
+        kinds,
+        [
+            "release", "clock", "release", "clock", "released", "released"
+        ]
+    );
+    let begun = |line: u64| Kind::Released(NonZeroU64::new(line).unwrap());
+    assert_eq!(lines[4..], [begun(3), begun(1)]);
 }
 
 /// The replay answers every call of the same session as it was recorded,

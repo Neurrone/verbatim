@@ -266,7 +266,7 @@ pub(super) fn registering(of: u32, inside: &[u32], returned: bool) -> Log {
         line.line.kind = focused((*hook, trace), number);
     }
     // What the open made is let go where the registration's thread is not.
-    let released = |line: &Numbered| matches!(line.line.kind, Kind::Release(_));
+    let released = |line: &Numbered| matches!(line.line.kind, Kind::Release(_) | Kind::Released(_));
     log.lines.retain(|line| !released(line));
     if returned {
         let answer = after(&log, answer);

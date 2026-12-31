@@ -73,24 +73,25 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
             (5, "returned"),
             (6, "send"),
             (7, "release"),
-            (8, "take"),
-            (9, "send"),
-            (10, "receive"),
-            (11, "clock"),
-            (12, "take"),
-            (13, "over"),
-            (14, "stopped"),
+            (8, "released"),
+            (9, "take"),
+            (10, "send"),
+            (11, "receive"),
+            (12, "clock"),
+            (13, "take"),
+            (14, "over"),
+            (15, "stopped"),
         ]
     );
     assert_eq!(log.ending, Ending::Unfinalized);
     let line = |n: usize| &log.lines[n - 1].line;
     assert_eq!(
-        line(8).kind,
+        line(9).kind,
         Kind::Take(Take::Line(NonZeroU64::new(6).unwrap()))
     );
     assert_eq!(
-        line(12).kind,
-        Kind::Take(Take::Line(NonZeroU64::new(10).unwrap()))
+        line(13).kind,
+        Kind::Take(Take::Line(NonZeroU64::new(11).unwrap()))
     );
     assert_eq!(
         line(5).kind,
@@ -546,7 +547,8 @@ fn a_thread_that_records_unnamed_gets_its_line_first() {
             (3, "typed"),
             (4, "returned"),
             (5, "thread"),
-            (6, "release")
+            (6, "release"),
+            (7, "released")
         ]
     );
     let Kind::Thread(start) = &log.lines[4].line.kind else {

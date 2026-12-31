@@ -173,6 +173,7 @@ impl Cursor {
             // which is held against its own decision.
             Kind::Copy(_)
             | Kind::Release(_)
+            | Kind::Released(_)
             | Kind::Key(_)
             // A thread's start, and a part of its state between two spans.
             | Kind::Process(_)

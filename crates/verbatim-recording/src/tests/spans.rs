@@ -142,12 +142,16 @@ fn a_callback_is_closed_by_its_call_or_by_its_ended_line() {
             "typed",
             "delivered",
             "release",
+            "released",
             "returned",
             "delivered",
             "release",
+            "released",
             "ended",
             "release",
-            "release"
+            "released",
+            "release",
+            "released"
         ]
     );
     let insides: Vec<Option<NonZeroU64>> = (log.lines.iter())
@@ -160,8 +164,8 @@ fn a_callback_is_closed_by_its_call_or_by_its_ended_line() {
         })
         .collect();
     assert_eq!(insides, [Some(log.lines[4].n), None]);
-    let delivered = log.lines[8].n;
-    assert_eq!(log.lines[10].line.kind, Kind::Ended(Ended { delivered }));
+    let delivered = log.lines[9].n;
+    assert_eq!(log.lines[12].line.kind, Kind::Ended(Ended { delivered }));
 }
 
 /// An event its sink dropped is a `delivered` line and a `refused` one with
@@ -173,10 +177,10 @@ fn a_dropped_event_says_why() {
     let log = memory.log().unwrap();
     assert_eq!(
         kinds(&log)[5..],
-        ["delivered", "release", "refused", "returned"]
+        ["delivered", "release", "released", "refused", "returned"]
     );
-    let Kind::Refused(refused) = log.lines[7].line.kind else {
-        panic!("{:?}", log.lines[7]);
+    let Kind::Refused(refused) = log.lines[8].line.kind else {
+        panic!("{:?}", log.lines[8]);
     };
     assert_eq!(refused.why, Refusal::NoApartment);
 }
@@ -203,7 +207,14 @@ fn a_panic_closes_its_callback_and_writes_nothing_as_it_unwinds() {
     let log = memory.log().unwrap();
     assert_eq!(
         kinds(&log)[before..],
-        ["delivered", "panic", "delivered", "release", "ended"]
+        [
+            "delivered",
+            "panic",
+            "delivered",
+            "release",
+            "released",
+            "ended"
+        ]
     );
 }
 
@@ -479,6 +490,42 @@ fn a_close_in_a_log_begun_in_mid_run_names_a_line_it_lacks() {
     }
 }
 
+/// A release's end names a release that its thread is in, or one whose line was lost;
+/// a log may end inside a release, as when its process ended there.
+#[test]
+fn a_releases_end_names_a_release_of_its_thread() {
+    let memory = Memory::start(READER).unwrap();
+    let mut api = Recorded::new(Fake, memory.recorder);
+    drop(api.open(&Pid::of::<1>()));
+    let good = String::from_utf8(memory.bytes()).unwrap();
+    let lines: Vec<&str> = good.split_inclusive('\n').collect();
+    let at = |key: &str| lines.iter().position(|line| line.contains(key)).unwrap();
+    let (release, released) = (at("\"rl\":"), at("\"rd\":"));
+    assert_eq!(released, release + 1);
+    let cut = memory.load_text(&lines[..released].concat());
+    assert!(cut.is_ok(), "{cut:?}");
+    let refused = |lines: &[&str]| {
+        let error = format!("{:?}", memory.load_text(&lines.concat()).unwrap_err());
+        assert!(error.contains("which its thread is not in"), "{error}");
+    };
+    // Twice, and with no `release` line before it.
+    refused(&[&lines[..], &[lines[released]]].concat());
+    let mut unbegun = lines.clone();
+    unbegun.remove(release);
+    refused(&unbegun);
+    // Naming a line that was lost, which may have been its release.
+    let gap = lines[release].split("\"rl\":").next().unwrap();
+    let gap = format!("{gap}\"gp\":{{\"lost\":1}}}}\n");
+    let mut lost = lines.clone();
+    lost.splice(release - 1..=release, [gap.as_str()]);
+    let named = format!("\"rd\":{}", release - 1);
+    let end = lines[released].replace(&format!("\"rd\":{release}"), &named);
+    assert_ne!(end, lines[released]);
+    *lost.last_mut().unwrap() = &end;
+    let loaded = memory.load_text(&lost.concat());
+    assert!(loaded.is_ok(), "{loaded:?}");
+}
+
 /// Lines lost inside a callback leave its thread in it: the answer of a call whose
 /// line was lost closes that call alone, and a panic of a callback whose line was
 /// lost leaves the call it ran inside open.
@@ -493,6 +540,10 @@ fn lines_lost_inside_a_callback_leave_its_thread_in_it() {
         let gap = lines[gone].split(&key).next().unwrap();
         let gap = format!("{gap}\"gp\":{{\"lost\":1}}}}\n");
         lines[gone] = &gap;
+        // The gap takes a number too, so those after it are one higher than the later
+        // releases' ends name.
+        let answer = lines.iter().rposition(|line| line.contains("\"a\":"));
+        lines.truncate(answer.unwrap() + 1);
         let loaded = memory.load_text(&lines.concat());
         assert!(loaded.is_ok(), "{loaded:?}");
     };

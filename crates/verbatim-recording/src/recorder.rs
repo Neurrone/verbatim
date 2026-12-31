@@ -55,7 +55,8 @@ use crate::ids::{Dir, LogId, ObjectId, PipeId, PipePlace, RefId, ThreadNo};
 use crate::line::{
     Apartment, Backtrace, Clock, Copied, Delivered, Due, Ended, Halt, Header, IoFailure, Json,
     Kind, Over, Panic, PanicCatch, PartName, ProcessStart, Receive, Refusal, Refused, Release,
-    Returned, Sent, StopWhy, Take, ThreadRole, ThreadStart, Typed, Unwritten, header_text,
+    Released, Returned, Sent, StopWhy, Take, ThreadRole, ThreadStart, Typed, Unwritten,
+    header_text,
 };
 pub use verbatim_windows_calls::api::ObjectRef;
 use verbatim_windows_calls::api::route::Route;
@@ -160,8 +161,16 @@ impl Writes for Recorder {
         Self::copy(self, of)
     }
 
-    fn release(&self, held: ObjectRef, _: Only) {
-        Self::release(self, held);
+    fn release(&self, held: ObjectRef, _: Only) -> Option<NonZeroU64> {
+        Self::release(self, held)
+    }
+
+    fn released(&self, release: NonZeroU64, _: Only) {
+        if let Self::On(log) = self
+            && !std::thread::panicking()
+        {
+            log.write(&Kind::Released(Released(release)));
+        }
     }
 
     fn send(
@@ -522,15 +531,17 @@ impl Recorder {
         ObjectRef::Id { object, reference }
     }
 
-    /// Writes the release of the reference `held`, on whatever thread
-    /// releases it, but nothing on one that unwinds: a second panic, inside a
+    /// Writes that the release of the reference `held` begins, on whatever
+    /// thread releases it, and gives the line's number, but nothing on one that unwinds: a second panic, inside a
     /// drop, would end the process there, and Core's before it had sent its
     /// unsent keys. Nothing that reads a log needs the line.
-    pub(crate) fn release(&self, held: ObjectRef) {
+    pub(crate) fn release(&self, held: ObjectRef) -> Option<NonZeroU64> {
         if let (Self::On(log), ObjectRef::Id { object, reference }) = (self, held)
             && !std::thread::panicking()
         {
-            log.write(&Kind::Release(Release { reference, object }));
+            log.write(&Kind::Release(Release { reference, object }))
+        } else {
+            None
         }
     }
 

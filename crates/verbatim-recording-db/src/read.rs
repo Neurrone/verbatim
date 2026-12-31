@@ -13,7 +13,9 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, ThreadNo};
-use verbatim_recording::line::{Json, Kind, Line, Origin, Pass, Returned, Typed, VERSION};
+use verbatim_recording::line::{
+    Json, Kind, Line, Origin, Pass, Released, Returned, Typed, VERSION,
+};
 use verbatim_recording::load::{Folder, Lacks, LoadError, load_sealed_log, numbers, sealed_header};
 use verbatim_recording::markers::{Marker, PlacedMarker};
 use verbatim_recording::pairs::{PairError, check_pairs};
@@ -237,6 +239,9 @@ impl Contents {
                 let answer = Json::parse(text.as_bytes()).map_err(unread)?;
                 Ok(Kind::Returned(Returned { call, answer }))
             }
+            ("released", None, Some(release)) if text == "null" => {
+                Ok(Kind::Released(Released(release)))
+            }
             ("pass", None, None) => {
                 let pass = self.passes.remove(&(row.log, row.n));
                 let pass = pass.ok_or_else(|| "it has no row in the table pass".to_owned())?;
@@ -251,7 +256,7 @@ impl Contents {
                     inputs: Json::parse(text.as_bytes()).map_err(unread)?,
                 }))
             }
-            ("typed" | "returned", _, _) | (_, Some(_), _) | (_, _, Some(_)) => {
+            ("typed" | "returned" | "released", _, _) | (_, Some(_), _) | (_, _, Some(_)) => {
                 Err(format!("a {name} line's row holds what its kind does not"))
             }
             (name, None, None) => (Kind::named(name, text).map_err(unread)?)

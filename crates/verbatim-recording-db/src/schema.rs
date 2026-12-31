@@ -57,7 +57,7 @@ table! {
 
 table! {
     /// JSON, stored once as long as the writer holds it: a call's arguments, an
-    /// answer, an audio pass's inputs, or any other line's whole content.
+    /// answer, a release's end's `null`, an audio pass's inputs, or any other line's whole content.
     TextRow "text" (id: TextId) {
         /// It, exactly as the line held it.
         json: String,
@@ -77,7 +77,8 @@ table! {
         t: u64,
         /// Its kind.
         kind: KindId,
-        /// The number of the call it answers, for an answer.
+        /// The number of the call it answers, for an answer, or of the release that it
+        /// ends.
         answers: Option<NonZeroU64>,
         /// Its content, as [`TextRow`] says for its kind.
         text: TextId,
@@ -193,7 +194,7 @@ pub(crate) fn schema() -> String {
 const VIEWS: &str = "
 CREATE VIEW lines AS
 -- Every line of every process, by time. An answer's line names the call it answers, in
--- answers and call. An audio pass's has its numbers in columns and its inputs as content.
+-- answers and call, and a release's end its release, in answers. An audio pass's has its numbers in columns and its inputs as content.
 -- Times are in microseconds since 1970.
 -- Example: SELECT t, process, content FROM lines WHERE kind = 'speech';
 SELECT
@@ -224,12 +225,13 @@ ORDER BY line.t, line.log, line.n;
 CREATE VIEW calls AS
 -- Every Windows call that was answered: its arguments and answer, when it was made (t),
 -- when its answer was written (answered) and how long that took (took), in microseconds.
+-- An object's release is one too, as the call release, with the object as its argument.
 -- Example: SELECT took, process, call, arguments FROM calls ORDER BY took DESC LIMIT 20;
 SELECT
     log.name AS process,
     asked.n AS n,
     asked.thread AS thread,
-    kind.call AS call,
+    COALESCE(kind.call, kind.name) AS call,
     arguments.json AS arguments,
     answer.json AS answer,
     asked.t AS t,
@@ -243,14 +245,15 @@ CROSS JOIN text AS arguments ON arguments.id = asked.text
 CROSS JOIN text AS answer ON answer.id = given.text;
 
 CREATE VIEW unanswered AS
--- Every Windows call with no answer: its process ended, or the recording did, during it.
+-- Every Windows call with no answer, and every release that did not return: its process
+-- ended, or the recording did, during it, or its thread unwound.
 -- Example: SELECT process, thread, call, arguments FROM unanswered;
 SELECT
     log.name AS process,
     line.n AS n,
     line.thread AS thread,
     line.t AS t,
-    kind.call AS call,
+    COALESCE(kind.call, kind.name) AS call,
     text.json AS arguments
 FROM line
 JOIN log ON log.id = line.log
@@ -258,7 +261,7 @@ JOIN kind ON kind.id = line.kind
 JOIN text ON text.id = line.text
 WHERE (line.log, line.n) IN (
     SELECT line.log, line.n FROM line JOIN kind ON kind.id = line.kind
-    WHERE kind.call IS NOT NULL
+    WHERE kind.call IS NOT NULL OR kind.name = 'release'
     EXCEPT SELECT log, answers FROM line WHERE answers IS NOT NULL
 );
 ";

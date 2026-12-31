@@ -478,8 +478,8 @@ pub enum ThreadRole {
     Unnamed,
 }
 
-/// A reference released: which of its object's, and the object, so that
-/// the line is read alone, its `copy` line overwritten or not.
+/// A reference being released, written as its release begins: which of its
+/// object's, and the object, so that the line is read alone, its `copy` line overwritten or not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Release {
@@ -489,6 +489,13 @@ pub struct Release {
     /// The object.
     pub object: ObjectId,
 }
+
+/// The release that the `release` line of this number began, returned from: it
+/// took from that line's time to this one's. A release that its process's end cut
+/// off has none, nor has one that unwound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Released(pub NonZeroU64);
 
 /// A hand-off given, or a pipe message about to be written.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

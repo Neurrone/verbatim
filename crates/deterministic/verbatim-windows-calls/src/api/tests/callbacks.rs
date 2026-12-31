@@ -82,6 +82,7 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
             r"[3,false]",
             r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":12,"object":-4,"child":0,"thread":3,"time":99}}},"trace":1}"#,
             r#"{"reference":"r1.1","object":"o1.1"}"#,
+            "6",
         ]
     );
 }
@@ -297,10 +298,13 @@ fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
             r#"[3,{"Ok":null}]"#,
             r#"{"to":"o1.2","callback":{"uia":{"focus":{"sender":"o1.3"}}},"trace":1}"#,
             r#"{"reference":"r1.3","object":"o1.3"}"#,
+            "6",
             r#"["registration uia_remove_focus","o1.2"]"#,
-            r#"[7,{"Ok":null}]"#,
+            r#"[8,{"Ok":null}]"#,
             r#"{"reference":"r1.2","object":"o1.2"}"#,
+            "10",
             r#"{"reference":"r1.1","object":"o1.1"}"#,
+            "12",
         ]
     );
     let mut replayed = Replayed::new(Lines::of(written));
@@ -404,12 +408,17 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
             r#"[11,{"Ok":null}]"#,
             r#"{"to":"o1.4","callback":{"uia":{"property":{"sender":"o1.6","property":30005,"value":{"bool":true}}}},"trace":1}"#,
             r#"{"reference":"r1.6","object":"o1.6"}"#,
+            "14",
             r#"["registration uia_remove_group","o1.1","o1.3"]"#,
-            r#"[15,{"Err":-2}]"#,
+            r#"[16,{"Err":-2}]"#,
             r#"{"reference":"r1.4","object":"o1.4"}"#,
+            "18",
             r#"{"reference":"r1.3","object":"o1.3"}"#,
+            "20",
             r#"{"reference":"r1.2","object":"o1.2"}"#,
+            "22",
             r#"{"reference":"r1.1","object":"o1.1"}"#,
+            "24",
         ]
     );
 }

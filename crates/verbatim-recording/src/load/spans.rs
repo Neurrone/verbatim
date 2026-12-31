@@ -1,7 +1,8 @@
 //! Each thread's lines held to its spans (`books/dev/src/explanation/design/replay.md`,
 //! "Spans"): an opener begins each and one line closes it, callbacks lie
 //! inside their calls, and nothing but its thread's end follows an `over`.
-//! A log may end inside a span. A span begun before the lines the log holds,
+//! A log may end inside a span, or a release: a release is no part of one, and its
+//! end is held only to have begun on its thread. A span begun before the lines the log holds,
 //! at a thread's first held line or after lines lost, is taken as it is
 //! up to its thread's next opener, since what began it is not held.
 
@@ -9,7 +10,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use crate::ids::ThreadNo;
-use crate::line::{Delivered, Kind, Line, Over, Sent};
+use crate::line::{Delivered, Kind, Line, Over, Released, Sent};
 
 /// Something a thread is inside, the innermost last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +40,9 @@ struct Thread {
     /// Whether its span began before a line the log holds.
     before: bool,
     inside: Vec<Frame>,
+    /// The `release` lines of the releases it is in, the innermost last: releasing
+    /// a registration drops its sink, which may hold objects itself.
+    releasing: Vec<NonZeroU64>,
     over: Option<Over>,
 }
 
@@ -124,12 +128,27 @@ impl Thread {
         }
     }
 
+    /// Takes the end of a release, which closes those inside it that unwound.
+    fn released(&mut self, release: NonZeroU64, lost: Lost) -> Result<(), String> {
+        if let Some(at) = self.releasing.iter().rposition(|open| *open == release) {
+            self.releasing.truncate(at);
+        } else if !is_lost(lost, release) {
+            return Err(format!(
+                "the end of the release at line {release}, which its thread is not in"
+            ));
+        }
+        Ok(())
+    }
+
     /// Whether a line of `kind` may follow its `over`.
     fn after(over: &Over, kind: &Kind) -> bool {
         match kind {
-            Kind::Release(_) | Kind::Copy(_) | Kind::Panic(_) | Kind::Gap(_) | Kind::Stopped(_) => {
-                true
-            }
+            Kind::Release(_)
+            | Kind::Released(_)
+            | Kind::Copy(_)
+            | Kind::Panic(_)
+            | Kind::Gap(_)
+            | Kind::Stopped(_) => true,
             Kind::Send(Sent::Hand { route, .. }) => route.outside() || over.goes_on(),
             Kind::Take(_) => matches!(over, Over::Exit),
             // Core tells of its farewell's sound as it leaves.
@@ -217,6 +236,8 @@ impl Thread {
                 });
                 self.inside.truncate(left.unwrap_or(0));
             }
+            Kind::Release(_) => self.releasing.push(n),
+            Kind::Released(Released(release)) => self.released(*release, lost)?,
             // Its thread's first line, so nothing of the thread's was lost.
             Kind::Thread(_) => self.before = false,
             Kind::Process(_)
@@ -224,7 +245,6 @@ impl Thread {
             | Kind::Receive(_)
             | Kind::Halt(_)
             | Kind::Send(_)
-            | Kind::Release(_)
             | Kind::Refused(_)
             | Kind::Due(_)
             | Kind::Clock(_)

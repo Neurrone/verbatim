@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Header, Kind, Origin, VERSION, VideoStart, header_text};
+use verbatim_recording::line::{Header, Kind, Origin, Released, VERSION, VideoStart, header_text};
 use verbatim_recording::load::{Lacks, LoadError, Numbered, Piece};
 use verbatim_recording::markers::{MARKERS, MarkersError, PlacedMarker, load_markers};
 use verbatim_recording::video::{Video, line_text};
@@ -333,6 +333,9 @@ impl Sealing {
         } else if let Kind::Returned(returned) = &line.kind {
             answers = Some(returned.call);
             returned.answer.text().to_owned()
+        } else if let Kind::Released(Released(release)) = &line.kind {
+            answers = Some(*release);
+            "null".to_owned()
         } else if let Kind::Pass(pass) = &line.kind {
             let row = PassRow {
                 log,

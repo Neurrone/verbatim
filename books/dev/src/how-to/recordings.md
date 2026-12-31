@@ -32,8 +32,8 @@ It compares what Core gave speech to say, and the sounds: text, characters, paus
 Ask the views, not the tables, but for a scenario's steps, which only the table `marker` holds. Each begins with a comment that says what its columns hold, with an example, which `.schema lines` shows in `sqlite3`.
 
 - **`lines`**: every line of every process. `content` is JSON, whose parts `->>` takes out by their path.
-- **`calls`**: every Windows call that was answered, with its arguments, its answer and how long it took.
-- **`unanswered`**: every Windows call with no answer, since its process or the recording ended during it.
+- **`calls`**: every Windows call that was answered, with its arguments, its answer and how long it took. The release of an object is one, the call `release`, with the object as its argument.
+- **`unanswered`**: every Windows call with no answer, since its process or the recording ended during it, or its thread panicked in it.
 
 What Verbatim said between 2 and 5 seconds after the recording's start, each with the trace of what caused it, such as a key or an event:
 

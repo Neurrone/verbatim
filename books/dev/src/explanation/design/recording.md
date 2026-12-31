@@ -18,6 +18,7 @@ Terms used here:
 
 - **Calls are recorded below the parse.** What an answer means is decided in neutral code, which the replay runs, so a misreading is found there. Each boundary is one API trait whose every method is one call and decides nothing.
 - **An unrecorded input does not compile.** The same declaration writes the trait, what records it and what replays it, and nothing else can write an input's line.
+- **An object's release has a start and an end, as a call has**, since it can cross into the application and wait there: a `release` line as the drop begins, and a `released` line once Windows has returned. The replay passes over both, and a release with no end was cut off by its process's end or a panic (Dickson, 2026-12-31).
 - **Every hand-off is recorded whole** as it is given, and named again as its receiver takes it. Every input of a thread, its timer and its clock reads among them, has a line, so the replay derives none.
 - **A recording is made complete, never guessed around** (Dickson, 2026-12-22). Where a replay would have to search, assume or excuse, the missing fact is added to the recording.
 - **A recorded line holds what was sent**, never only that something was (Dickson, 2026-12-27).

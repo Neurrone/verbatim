@@ -1,22 +1,31 @@
 //! The three views: what each shows, how SQLite finds it, and the examples given to
 //! people.
 
+use verbatim_recording::ids::{ObjectId, RefId};
+use verbatim_recording::line::{Copied, Release, Released, Returned};
+
 use super::*;
 
 /// The guide's page on looking inside a recording.
 const PAGE: &str = include_str!("../../../../books/dev/src/how-to/recordings.md");
 
 /// A recording of two steps, with two answered calls and one that its process's end
-/// left unanswered.
-fn sealed(name: &str, pid: u32) -> (TempFolder, Connection) {
+/// left unanswered. Before that one stand lines of the kinds `more`, as many as are
+/// given.
+fn sealed(name: &str, pid: u32, more: Vec<Kind>) -> (TempFolder, Connection) {
     let folder = TempFolder::new(name);
     let mut log = recorded_folder(folder.path(), pid).logs.remove(0);
     let typed = |line: &&Numbered| matches!(line.line.kind, Kind::Typed(_));
-    let mut last = log.lines.iter().find(typed).unwrap().clone();
+    let last = log.lines.iter().find(typed).unwrap().clone();
     // In place of the quit and the end.
     log.lines.truncate(log.lines.len() - 2);
-    last.n = log.lines.last().unwrap().n.checked_add(1).unwrap();
-    log.lines.push(last);
+    for kind in more.into_iter().map(Some).chain([None]) {
+        let mut line = last.clone();
+        line.n = log.lines.last().unwrap().n.checked_add(1).unwrap();
+        line.line.t += line.n.get();
+        line.line.kind = kind.unwrap_or(line.line.kind);
+        log.lines.push(line);
+    }
     let whole = verbatim_recording::finalize::Recorded {
         log,
         short: Some("it was killed".to_owned()),
@@ -52,7 +61,7 @@ fn rows(db: &Connection, sql: &str) -> Vec<String> {
 /// `unanswered` the others; a pass's line shows its numbers.
 #[test]
 fn the_views_show_calls_with_their_answers_and_those_without() {
-    let (_folder, db) = sealed("recording-db-views", 18);
+    let (_folder, db) = sealed("recording-db-views", 18, Vec::new());
     let took = "SELECT process, thread, call, answer, answered - t = took, took >= 0 FROM calls";
     let calls = rows(&db, took);
     let [first, second] = calls.as_slice() else {
@@ -81,6 +90,45 @@ fn the_views_show_calls_with_their_answers_and_those_without() {
         "SELECT call FROM lines WHERE kind = 'returned' AND answers IS NOT NULL",
     );
     assert_eq!(answers, ["files read"; 2]);
+}
+
+/// A release is among the calls with how long it took, and one its process's end cut
+/// off among the others.
+#[test]
+fn the_views_show_a_release_as_a_call() {
+    let object: ObjectId = "o1.1".parse().unwrap();
+    let copied: RefId = "r1.2".parse().unwrap();
+    let first = RefId::first(object);
+    let (_folder, db) = sealed("recording-db-releases", 19, Vec::new());
+    let last = rows(
+        &db,
+        "SELECT MAX(n) FROM lines WHERE process = 'core-19-1' AND kind = 'typed'",
+    );
+    let next: u64 = last[0].parse().unwrap();
+    let line = |after: u64| NonZeroU64::new(next + after).unwrap();
+    let release = |reference| Kind::Release(Release { reference, object });
+    let more = vec![
+        Kind::Typed(serde_json::from_str(r#"["process open",1]"#).unwrap()),
+        Kind::Returned(Returned {
+            call: line(0),
+            answer: Json::parse(br#"{"Ok":"o1.1"}"#).unwrap(),
+        }),
+        Kind::Copy(Copied {
+            reference: copied,
+            object,
+        }),
+        release(first),
+        Kind::Released(Released(line(3))),
+        release(copied),
+    ];
+    let (_folder, db) = sealed("recording-db-releases-more", 19, more);
+    let took = "SELECT n, arguments, answer, took > 0 AND answered - t = took FROM calls WHERE call = 'release'";
+    let argument = |reference: &str| format!(r#"{{"reference":"{reference}","object":"o1.1"}}"#);
+    let expected = format!("{}, {}, null, 1", line(3), argument("r1.1"));
+    assert_eq!(rows(&db, took), [expected]);
+    let cut = "SELECT n, arguments FROM unanswered WHERE call = 'release'";
+    let expected = format!("{}, {}", line(5), argument("r1.2"));
+    assert_eq!(rows(&db, cut), [expected]);
 }
 
 /// What a view takes grows with the lines and not with their square: a log read once for
@@ -143,7 +191,7 @@ pub(super) fn examples(db: &Connection) -> Vec<String> {
 /// Each example runs, and those of calls find them.
 #[test]
 fn each_example_runs() {
-    let (_folder, db) = sealed("recording-db-examples", 20);
+    let (_folder, db) = sealed("recording-db-examples", 20, Vec::new());
     for example in examples(&db) {
         let found = rows(&db, &example);
         // It holds no speech.

@@ -114,6 +114,7 @@ fn every_kind_reads_back_as_written() {
             reference: "r2.1".parse().unwrap(),
             object: "o1.1".parse().unwrap(),
         }),
+        Kind::Released(Released(std::num::NonZeroU64::new(9).unwrap())),
         Kind::Send(Sent::Hand {
             route: Route::CallbackToRoot,
             item: json(&serde_json::json!({"focus": [1, "a"]})),
