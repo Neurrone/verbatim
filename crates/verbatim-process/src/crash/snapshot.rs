@@ -36,8 +36,12 @@ use super::record::{CrashRecord, ExceptionAt};
 use super::watch;
 use crate::guardian::job::ProcessHandle;
 use crate::overlapped::win32_error;
+use crate::recording::dump::calls;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::extra::CrashDump;
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::Told;
+use verbatim_windows_calls::api::passed::DumpApi as _;
 
 /// What a snapshot captures: Microsoft's set for a minidump, the address
 /// space cloned, threads with their contexts, and handles. The clone
@@ -139,6 +143,8 @@ impl From<MinidumpError> for io::Error {
 pub struct Snapshot {
     snapshot: HPSS,
     pid: u32,
+    /// What its capture was written by, and its freeing is.
+    recorder: &'static Recorder,
 }
 
 // SAFETY: a snapshot handle has no thread affinity; the one value that
@@ -146,12 +152,24 @@ pub struct Snapshot {
 unsafe impl Send for Snapshot {}
 
 impl Snapshot {
-    /// Snapshots `process`, whose id is `pid`.
+    /// Snapshots `process`, whose id is `pid`: a line of `recorder`, as the freeing is.
     ///
     /// # Errors
     ///
     /// The capture's error code.
-    pub fn capture(process: &ProcessHandle, pid: u32) -> Result<Self, u32> {
+    pub fn capture(
+        process: &ProcessHandle,
+        pid: u32,
+        recorder: &'static Recorder,
+    ) -> Result<Self, u32> {
+        calls(recorder).snapshot(Captured { process, pid })
+    }
+
+    /// [`Self::capture`], as the live call it is.
+    pub(crate) fn capture_now(
+        Captured { process, pid }: Captured<'_>,
+        recorder: &'static Recorder,
+    ) -> Result<Self, u32> {
         let mut snapshot = HPSS::default();
         // SAFETY: a process handle the parent holds with every right its
         // creation gave; `snapshot` is a local, owned below on success.
@@ -166,7 +184,11 @@ impl Snapshot {
         if code != 0 {
             return Err(code);
         }
-        Ok(Self { snapshot, pid })
+        Ok(Self {
+            snapshot,
+            pid,
+            recorder,
+        })
     }
 
     /// The process id of the snapshot's clone of the address space, which
@@ -294,30 +316,68 @@ impl Snapshot {
 }
 
 impl Drop for Snapshot {
-    /// Ends the clone, then frees the snapshot. The clone has no thread,
-    /// so it never exits by itself, and freeing the snapshot only closes
-    /// its handle: a job the clone is in, such as the one a launcher put
-    /// the guardian in, holds it, so it outlived the dump and kept that
-    /// job from emptying (the fault scenarios, 2026-12-20). A clone found
-    /// ended already is no failure; any other failure to end it, or to
-    /// read its handle, is a defect.
+    /// Frees it. A failure to end its clone is a defect.
     fn drop(&mut self) {
-        let failed = match self.clone_handle() {
-            Ok(clone) => end_clone(clone).err().map(|error| error.to_string()),
-            Err(code) => Some(format!("its handle is unread: error {code}")),
-        };
-        if let Some(error) = failed {
+        let recorder = self.recorder;
+        if let Err(error) = calls(recorder).free(Freed(self)) {
             log::defect!(
                 Category::Processes,
                 %error,
                 "a snapshot's clone could not be ended; a job it is in, such as a launcher's, holds it until that job ends"
             );
         }
+    }
+}
+
+/// A snapshot as it is dropped, which alone makes one, so that each is freed once.
+pub(crate) struct Freed<'a>(&'a mut Snapshot);
+
+impl Freed<'_> {
+    /// Ends the clone, then frees the snapshot. The clone has no thread,
+    /// so it never exits by itself, and freeing the snapshot only closes
+    /// its handle: a job the clone is in, such as the one a launcher put
+    /// the guardian in, holds it, so it would outlive the dump and keep that
+    /// job from emptying. A clone found ended already is no failure; any other
+    /// failure to end it, or to read its handle, is.
+    pub(crate) fn free_now(self) -> Result<(), String> {
+        let Self(snapshot) = self;
+        let ended = match snapshot.clone_handle() {
+            Ok(clone) => end_clone(clone)
+                .map(drop)
+                .map_err(|error| error.to_string()),
+            Err(code) => Err(format!("its handle is unread: error {code}")),
+        };
         // SAFETY: this process's pseudo-handle; no precondition.
         let own = unsafe { GetCurrentProcess() };
-        // SAFETY: the snapshot this value owns, freed once, here, against
+        // SAFETY: the snapshot that is being dropped, freed once, here, against
         // this process, which holds its clone.
-        let _ = unsafe { PssFreeSnapshot(own, self.snapshot) };
+        let _ = unsafe { PssFreeSnapshot(own, snapshot.snapshot) };
+        ended
+    }
+}
+
+/// A process to snapshot, with every right its creation gave, and its id.
+pub(crate) struct Captured<'a> {
+    process: &'a ProcessHandle,
+    pid: u32,
+}
+
+impl Told for Captured<'_> {
+    fn told(&self) -> serde_json::Value {
+        serde_json::json!({ "pid": self.pid })
+    }
+}
+
+/// Named by the process it is of.
+impl Told for Snapshot {
+    fn told(&self) -> serde_json::Value {
+        serde_json::json!({ "pid": self.pid })
+    }
+}
+
+impl Told for Freed<'_> {
+    fn told(&self) -> serde_json::Value {
+        self.0.told()
     }
 }
 
@@ -407,6 +467,7 @@ unsafe extern "system" fn snapshot_callback(
 mod tests {
     use std::path::Path;
 
+    use verbatim_recording::recorder::unrecorded;
     use verbatim_test_temp::TempFolder;
 
     use super::Snapshot;
@@ -424,7 +485,7 @@ mod tests {
         let (process, pid) = job
             .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
             .expect("started");
-        let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+        let snapshot = Snapshot::capture(&process, pid, unrecorded()).expect("the snapshot");
         let clone = snapshot.clone_pid().expect("the clone's pid");
         let JobList::Read(pids) = job.processes() else {
             panic!("the job's list");
@@ -457,7 +518,7 @@ mod tests {
         let (process, pid) = job
             .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
             .expect("started");
-        let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+        let snapshot = Snapshot::capture(&process, pid, unrecorded()).expect("the snapshot");
         let clone = snapshot.clone_handle().expect("the clone's handle");
         assert_eq!(end_clone(clone), Ok(CloneEnd::Ended));
         assert_eq!(end_clone(clone), Ok(CloneEnd::AlreadyEnded));
@@ -495,7 +556,7 @@ mod tests {
         let (process, pid) = job
             .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
             .expect("started");
-        let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+        let snapshot = Snapshot::capture(&process, pid, unrecorded()).expect("the snapshot");
         let clone = snapshot.clone_handle().expect("the clone's handle");
         let mut held = HANDLE::default();
         // SAFETY: this process's pseudo-handle; no precondition.
@@ -539,7 +600,7 @@ mod tests {
             let (process, pid) = job
                 .start(&exe, "-n 30 127.0.0.1".as_ref(), &[])
                 .expect("started");
-            let snapshot = Snapshot::capture(&process, pid).expect("the snapshot");
+            let snapshot = Snapshot::capture(&process, pid, unrecorded()).expect("the snapshot");
             println!("clone={}", snapshot.clone_pid().expect("the clone's pid"));
             std::mem::forget(snapshot);
             std::process::exit(0);

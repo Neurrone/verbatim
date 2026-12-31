@@ -15,14 +15,19 @@ use std::time::Instant;
 
 use verbatim_log::{self as log, Category};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::recorder::Recorder;
 use verbatim_win32::threads::MayBlock;
 
 use crate::recording::dump::{Dump, Written, write};
 use crate::scheduling::lend_priority;
 
 /// A process's dump thread, started at its first dump.
-#[derive(Debug, Default)]
-pub struct DumpWriter(State);
+#[derive(Debug)]
+pub struct DumpWriter {
+    state: State,
+    /// What writes each step of a dump.
+    recorder: &'static Recorder,
+}
 
 /// The dump thread's state.
 #[derive(Debug, Default)]
@@ -87,6 +92,15 @@ pub enum WriterEnd {
 }
 
 impl DumpWriter {
+    /// One that no dump has been sent to, the steps of each written by `recorder`.
+    #[must_use]
+    pub const fn new(recorder: &'static Recorder) -> Self {
+        Self {
+            state: State::Unstarted,
+            recorder,
+        }
+    }
+
     /// Sends `dump` to the thread, starting it at the first, and has the
     /// thread give `told` what became of it. Where the dump cannot be sent,
     /// which is logged, or the process ends first, `told` is dropped, so a
@@ -113,9 +127,9 @@ impl DumpWriter {
             job,
             untold: Untold(untold),
         };
-        let (sender, thread) = match std::mem::take(&mut self.0) {
+        let (sender, thread) = match std::mem::take(&mut self.state) {
             State::Running { sender, thread, .. } => (sender, thread),
-            State::Unstarted => match spawn() {
+            State::Unstarted => match spawn(self.recorder) {
                 Ok(started) => started,
                 Err(error) => {
                     log::defect!(
@@ -129,7 +143,7 @@ impl DumpWriter {
         if let Err(SendError(_sent)) = sender.send(sent) {
             log::defect!(Category::Processes, "the dump thread has ended; no dump");
         }
-        self.0 = State::Running {
+        self.state = State::Running {
             sender,
             last,
             thread,
@@ -140,7 +154,7 @@ impl DumpWriter {
     /// process's exit has begun and waits for it within a bound: at normal
     /// priority it shares the processors with every other program's work.
     pub fn hurry(&self) {
-        if let State::Running { thread, .. } = &self.0 {
+        if let State::Running { thread, .. } = &self.state {
             lend_priority(ROLE, thread);
         }
     }
@@ -151,7 +165,7 @@ impl DumpWriter {
     /// The thread is hurried first ([`Self::hurry`]).
     pub fn finish(self, until: Instant) -> WriterEnd {
         self.hurry();
-        let State::Running { last, .. } = &self.0 else {
+        let State::Running { last, .. } = &self.state else {
             return WriterEnd::Done;
         };
         match last.recv_timeout(until.saturating_duration_since(Instant::now())) {
@@ -164,7 +178,7 @@ impl DumpWriter {
 
 /// Starts the dump thread, which ends once what is sent to it can no longer
 /// come, giving what sends to it and the thread.
-fn spawn() -> io::Result<(Sender<Sent>, JoinHandle<()>)> {
+fn spawn(recorder: &'static Recorder) -> io::Result<(Sender<Sent>, JoinHandle<()>)> {
     let (sender, receiver) = channel::<Sent>();
     let thread = MayBlock::spawn("verbatim-dump", move |_| {
         // A count that keeps its dumps' names apart.
@@ -172,7 +186,7 @@ fn spawn() -> io::Result<(Sender<Sent>, JoinHandle<()>)> {
             let Sent { job, untold } = sent;
             match job {
                 Job::Dump(dump, told) => {
-                    let written = write(dump, n);
+                    let written = write(dump, n, recorder);
                     log_written(&written);
                     told(written);
                 }

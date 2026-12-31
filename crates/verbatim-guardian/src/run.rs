@@ -270,10 +270,8 @@ struct Guardian<'a> {
 /// or an event that failed, or a thread that could not start.
 pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
     let guardian = MayBlock::spawn("verbatim-guardian", move |_| {
-        let _ = options
-            .recording
-            .log()
-            .thread("verbatim-guardian", "guardian", Apartment::None);
+        let recorder = options.recording.log();
+        let _ = recorder.thread("verbatim-guardian", "guardian", Apartment::None);
         let window = GuardianWindow::create(session_ended)?;
         let mut guardian = Guardian {
             pipe: &pipe,
@@ -281,7 +279,7 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
             options,
             session: Session::Going,
             breaker: Breaker::default(),
-            dumps: DumpWriter::default(),
+            dumps: DumpWriter::new(recorder),
             dumping: None,
             generations: 0,
         };
@@ -580,7 +578,7 @@ impl Guardian<'_> {
                 | Phase::AwaitingSession { .. }
                 | Phase::AwaitingRecorder { .. }) => (instance, Next::Go(phase)),
             },
-            Wake::SnapshotWanted => (instance, Next::Go(Self::snapshot_wanted(phase)?)),
+            Wake::SnapshotWanted => (instance, Next::Go(self.snapshot_wanted(phase)?)),
             Wake::Core => {
                 let next = self.core_exited(phase, &instance)?;
                 (instance, next)

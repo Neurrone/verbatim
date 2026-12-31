@@ -33,7 +33,7 @@ use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Apartment, Backtrace, Kind, PanicCatch};
 use verbatim_recording::load::{Log, Numbered, load_dump, load_log, start_points};
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::{Waits, hash_of};
+use verbatim_recording::recorder::{Waits, hash_of, unrecorded};
 use verbatim_recording::ring::{Held, Input, SLOT_BYTES, Slot, copy, parse_slots, ring};
 use verbatim_recording::utf16::Utf16;
 use verbatim_test_temp::TempFolder;
@@ -293,7 +293,7 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
     }];
     let dump = Dump::of(&Destination::Dumps(dumps.clone()), named, None, sections).unwrap();
     let (tell, told) = std::sync::mpsc::channel();
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     writer.write(dump, move |written| tell.send(written).unwrap());
     let path = told.recv().unwrap().trace.expect("a trace").unwrap();
     assert_eq!(

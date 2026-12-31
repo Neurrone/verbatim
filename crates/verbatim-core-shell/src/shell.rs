@@ -357,7 +357,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             fault,
             acts: Acts::new(verbatim_live::core_shell::Shell, recorder),
             recorder,
-            dumps: dumping::Dumping::new(to).holding(fault),
+            dumps: dumping::Dumping::new(to, recorder).holding(fault),
             guardian,
             saver,
         })

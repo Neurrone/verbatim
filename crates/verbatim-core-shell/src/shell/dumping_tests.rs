@@ -15,6 +15,7 @@ use verbatim_recording::copying::{LOGS, Rest, rest_file};
 use verbatim_recording::dump::{DUMP_FILE, PART};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
+use verbatim_recording::recorder::unrecorded;
 use verbatim_recording::ring::{RingReader, SLOT_BYTES, ring};
 use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
@@ -35,7 +36,10 @@ pub(crate) fn dumping(folder: &TempFolder) -> Dumping {
         traced: Traced::new(log, Section::new(64 * 1024).expect("a section")),
         copier: None,
     };
-    Dumping::new(Dumps::of(folder.to_path_buf(), None, Some(own)).to)
+    Dumping::new(
+        Dumps::of(folder.to_path_buf(), None, Some(own)).to,
+        unrecorded(),
+    )
 }
 
 /// What an unlinked, untraced child leaves.
@@ -195,7 +199,7 @@ fn a_dumped_end_drains_the_hooks_ring() {
 /// A shell tested alone writes no dump, and drains nothing.
 #[test]
 fn an_untraced_shell_writes_no_dump() {
-    let mut dumps = Dumping::new(Dumps::untraced().to);
+    let mut dumps = Dumping::new(Dumps::untraced().to, unrecorded());
     dumps.child_ended(
         ExitRead::Code(EndWhy::Hung.code()),
         nothing_left(),
@@ -229,7 +233,7 @@ fn a_child_s_rest_is_saved_only_once_it_has_ended() {
         let copier = Copier::start(copying, &logs, id).expect("a copier");
         assert!(copier.finish(BOUND));
         let recording = Some(folder.to_path_buf());
-        let mut dumps = Dumping::new(Dumps::of(folder.join("dumps"), None, None).to);
+        let mut dumps = Dumping::new(Dumps::of(folder.join("dumps"), None, None).to, unrecorded());
         let left = Ended {
             ring: Some(ToCopy {
                 traced: Traced::new(id, section),

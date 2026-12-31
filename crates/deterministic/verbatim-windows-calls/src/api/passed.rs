@@ -263,3 +263,45 @@ api! {
         fn join(task: String) -> Result<(), io::Error>;
     }
 }
+
+api! {
+    /// A dump of a process: its snapshot, and what is written of it to the disk.
+    pub trait DumpApi, passed dump, live {
+        /// The process to snapshot.
+        Process,
+        /// A process's snapshot.
+        Snapshot,
+        /// The snapshot to free.
+        Freed,
+        /// What is written, and where.
+        Content,
+        /// The dumps folder, by the kind of dump it makes room for.
+        Folder,
+    } {
+        /// Snapshots a process, whose memory is cloned as a process of its own.
+        ///
+        /// # Errors
+        ///
+        /// Windows' code.
+        fn snapshot(process: Self::Process) -> Result<Self::Snapshot, u32>;
+        /// Ends a snapshot's clone and frees the snapshot.
+        ///
+        /// # Errors
+        ///
+        /// Why the clone could not be ended.
+        fn free(snapshot: Self::Freed) -> Result<(), String>;
+        /// Writes a minidump, or the sections of a dump, whole or as a part that stays.
+        ///
+        /// # Errors
+        ///
+        /// What could not be written.
+        fn write(content: Self::Content) -> Result<(), io::Error>;
+        /// Makes the dumps folder where it is not there, and deletes from it what the
+        /// next dump leaves no room for.
+        ///
+        /// # Errors
+        ///
+        /// The folder could not be made.
+        fn prune(folder: Self::Folder) -> Result<(), io::Error>;
+    }
+}

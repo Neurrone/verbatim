@@ -16,6 +16,7 @@ use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_recording::dump::{DUMP_FILE, DumpRecord};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::recorder::unrecorded;
 use verbatim_test_temp::TempFolder;
 
 use super::dumping::tests::{dumping, entries};
@@ -255,7 +256,7 @@ fn hold_its_snapshot(child: &mut Kept, snapshots: bool) -> Sender<()> {
     let (go, gone): (Sender<()>, Receiver<()>) = channel();
     let capture = move |process: &ProcessHandle, pid: u32| {
         let snapshot = if snapshots {
-            Snapshot::capture(process, pid)
+            Snapshot::capture(process, pid, unrecorded())
         } else {
             Err(0)
         };

@@ -28,6 +28,7 @@ pub use child::{
 };
 pub use link::{Answered, CRASH, CrashLink};
 pub use record::{CrashReason, CrashRecord, ExceptionAt, UnwrittenRecord};
+pub(crate) use snapshot::{Captured, Freed};
 pub use snapshot::{Minidump, MinidumpError, Snapshot, Stacks};
 pub use watch::{Asked, Coming, CrashWatch};
 pub use writer::{DumpWriter, WriterEnd};

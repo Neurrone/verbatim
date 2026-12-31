@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_protocol::peer::end::TERMINATED_BOUND;
+use verbatim_recording::recorder::unrecorded;
 
 use super::*;
 use crate::ExitRead;
@@ -45,13 +46,18 @@ type Held = (
     Sender<()>,
 );
 
+/// The live capture, with no line written of it.
+fn unwritten(process: &ProcessHandle, pid: u32) -> Result<Snapshot, u32> {
+    Snapshot::capture(process, pid, unrecorded())
+}
+
 /// A capture that says it was reached, then waits for `go`'s drop.
 fn held(snapshots: bool) -> Held {
     let (reach, reached) = channel();
     let (go, gone) = channel::<()>();
     let capture = Box::new(move |process: &ProcessHandle, pid: u32| {
         let snapshot = if snapshots {
-            Snapshot::capture(process, pid)
+            Snapshot::capture(process, pid, unrecorded())
         } else {
             Err(0)
         };
@@ -211,7 +217,7 @@ fn a_drop_frees_no_snapshot() {
         let (child, process) = target();
         let (cloned, clone) = channel();
         let capture = move |process: &ProcessHandle, pid: u32| {
-            let snapshot = Snapshot::capture(process, pid)?;
+            let snapshot = Snapshot::capture(process, pid, unrecorded())?;
             let _ = cloned.send(snapshot.clone_pid()?);
             Ok(snapshot)
         };
@@ -241,7 +247,7 @@ fn a_child_that_asked_before_its_watch_is_snapshotted_and_ended_if_it_stays() {
     let link = CrashLink::new().expect("a link");
     link.page().write(7, CrashReason::Panicked);
     link.asked().set().expect("asked");
-    let watch = CrashWatch::start(link, child, Snapshot::capture).expect("a watch");
+    let watch = CrashWatch::start(link, child, unwritten).expect("a watch");
     assert_eq!(code(&process), ENDED_BY_CORE);
     let coming = watch.close().expect("it asked");
     assert_eq!(coming.asked(), Asked::Crashed);
@@ -257,7 +263,7 @@ fn a_child_that_wrote_a_bad_record_is_snapshotted_without_it() {
     let link = CrashLink::new().expect("a link");
     link.page().write(0, CrashReason::Panicked);
     link.asked().set().expect("asked");
-    let watch = CrashWatch::start(link, child, Snapshot::capture).expect("a watch");
+    let watch = CrashWatch::start(link, child, unwritten).expect("a watch");
     let coming = watch.close().expect("it asked");
     let asked = coming.asked();
     let (_snapshot, record) = coming.resolve().expect("the snapshot");

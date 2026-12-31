@@ -183,7 +183,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let deadline = Instant::now() + EXIT_LIMIT;
         self.wind_down(asked, deadline, after);
         // No step follows, so none is asked of what stays here.
-        let dumps = std::mem::replace(&mut self.dumps, Dumping::new(DumpsTo::Untraced));
+        let dumps = std::mem::replace(
+            &mut self.dumps,
+            Dumping::new(DumpsTo::Untraced, self.recorder),
+        );
         let dumped = dumps.finish(deadline);
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}

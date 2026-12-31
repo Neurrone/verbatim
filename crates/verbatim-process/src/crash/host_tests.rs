@@ -8,6 +8,7 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::time::Duration;
 
 use verbatim_model::Pid;
+use verbatim_recording::recorder::unrecorded;
 use verbatim_test_temp::TempFolder;
 use windows::Win32::Foundation::{ERROR_CHILD_PROCESS_BLOCKED, HANDLE};
 use windows::Win32::System::JobObjects::{
@@ -199,7 +200,10 @@ fn a_process_under_a_hosts_limits_is_snapshotted_and_starts_none() {
         ProcessHandle::from(verbatim_win32::process::QueryHandle::from(copy))
     };
     let job = crate::ReaderJob::new(job, pid, std::sync::Arc::new(|_, _| {}));
-    let watch = CrashWatch::start(link, (process, job, pid), Snapshot::capture).expect("a watch");
+    let watch = CrashWatch::start(link, (process, job, pid), |process, pid| {
+        Snapshot::capture(process, pid, unrecorded())
+    })
+    .expect("a watch");
     assert!(ends.wait_exit(BOUND).expect("the wait"), "it ends");
     let exit = ends.exit();
     assert!(

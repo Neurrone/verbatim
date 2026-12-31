@@ -381,7 +381,9 @@ fn kept(launch: Launch<'_, ReaderGiven>, recorder: &'static Recorder) -> io::Res
             .try_clone()
             .and_then(|process| {
                 let child = (process.into(), job.try_clone()?, pid);
-                CrashWatch::start(link, child, Snapshot::capture)
+                CrashWatch::start(link, child, move |process, pid| {
+                    Snapshot::capture(process, pid, recorder)
+                })
             })
             .map_err(|error| {
                 log::warning!(

@@ -37,17 +37,19 @@ const REQUEST_BATCH_OPLOCK: u32 = 0x0009_0008;
 
 /// A guardian that starts `core`, with its dumps in `folder`, and records nothing.
 pub(super) fn guardian<'a>(pipe: &'a InstancePipe, folder: &Path, core: &Path) -> Guardian<'a> {
+    let recording = recording::start(Record::Off, folder);
+    let recorder = recording.log();
     Guardian {
         pipe,
         window: GuardianWindow::create(super::session_ended).expect("a window"),
         options: Options {
             core: core.to_owned(),
             dumps: folder.to_owned(),
-            recording: recording::start(Record::Off, folder),
+            recording,
         },
         session: Session::Going,
         breaker: Breaker::default(),
-        dumps: DumpWriter::default(),
+        dumps: DumpWriter::new(recorder),
         dumping: None,
         generations: 0,
     }

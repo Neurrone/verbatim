@@ -8,9 +8,13 @@ use std::sync::mpsc::Receiver;
 use std::thread::ThreadId;
 use std::time::Duration;
 
-use verbatim_recording::dump::{KEPT, PART, minidump_file};
+use verbatim_recording::dump::{KEPT, PART, minidump_file, ring_file};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::load::load_dump;
+use verbatim_recording::memory::Memory;
+use verbatim_recording::recorder::unrecorded;
+use verbatim_recording::ring::{SLOT_BYTES, ring};
 use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
 use windows::Win32::System::Threading::{THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL};
@@ -55,7 +59,8 @@ impl Target {
         Minidump {
             name: CrashDump::new(DumpedProcess::core(self.pid, GENERATION), DumpReason::Crash),
             stacks: Stacks::Taken {
-                snapshot: Snapshot::capture(&self.process, self.pid.get()).expect("the snapshot"),
+                snapshot: Snapshot::capture(&self.process, self.pid.get(), unrecorded())
+                    .expect("the snapshot"),
                 record,
             },
         }
@@ -120,13 +125,77 @@ fn assert_minidump(path: &Path) {
     assert!(bytes.starts_with(b"MDMP"), "{} is none", path.display());
 }
 
+/// Each step of a dump is a line of the process that makes it, and the dump of that
+/// process's own log, which holds the write of itself still open, loads.
+#[test]
+fn a_dumps_steps_are_lines_and_its_writers_own_log_loads_from_it() {
+    let target = Target::start();
+    let folder = TempFolder::new("writer-lines");
+    let log = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: GENERATION,
+    };
+    let own = Section::new(1 << 20).expect("a section");
+    let (sink, store) = ring(own.map().expect("a view"), SLOT_BYTES).expect("a ring");
+    let memory = Memory::teeing(log, Box::new(sink), Box::new(store)).expect("a recorder");
+    let snapshot = Snapshot::capture(&target.process, target.pid.get(), memory.recorder);
+    let minidump = Minidump {
+        name: CrashDump::new(
+            DumpedProcess::core(target.pid, GENERATION),
+            DumpReason::Crash,
+        ),
+        stacks: Stacks::Taken {
+            snapshot: snapshot.expect("the snapshot"),
+            record: None,
+        },
+    };
+    let named = Named {
+        kind: Kind::Trace,
+        pid: 7,
+        reason: "test",
+    };
+    let sections = vec![ToCopy {
+        traced: Traced::new(log, own),
+        ended: false,
+    }];
+    let to = Destination::Dumps(folder.path().to_owned());
+    let dump = Dump::of(&to, named, Some(minidump), sections).expect("something to write");
+    let mut writer = DumpWriter::new(memory.recorder);
+    let told = sent(&mut writer, dump);
+    let written = told.recv_timeout(BOUND).expect("told");
+    finished(writer);
+
+    let typed = |lines: Vec<(&'static str, String)>| {
+        let calls = lines.into_iter().filter(|(kind, _)| *kind == "typed");
+        let name = |line: &str| line.split('"').nth(1).expect("a name").to_owned();
+        calls.map(|(_, line)| name(&line)).collect::<Vec<_>>()
+    };
+    let steps = ["snapshot", "prune", "write", "free", "write"];
+    let steps = steps.map(|step| format!("outside dump {step}"));
+    let lines = memory.written().expect("its lines");
+    let answered = lines.iter().filter(|(kind, _)| *kind == "returned").count();
+    assert_eq!((typed(lines), answered), (steps.to_vec(), steps.len()));
+
+    let trace = written.trace.expect("a trace").expect("written");
+    let image = std::fs::read(trace.join(ring_file(log))).expect("its own ring");
+    let dumped = load_dump(log, &image).expect("it loads");
+    let kinds: Vec<_> = dumped
+        .lines
+        .iter()
+        .map(|one| one.line.kind.name())
+        .collect();
+    let answered = kinds.iter().filter(|kind| **kind == "returned").count();
+    assert_eq!(kinds.last(), Some(&"typed"), "{kinds:?}");
+    assert_eq!(answered, steps.len() - 1, "{kinds:?}");
+}
+
 /// Two dumps sent at once are written one after the other, in their order,
 /// on one thread at normal priority, since who asked for one waits for it, and
 /// each is told.
 #[test]
 fn dumps_sent_at_once_are_written_in_turn_on_one_thread_and_each_told() {
     let folder = TempFolder::new("writer-two");
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let (tell, told) = channel::<(String, ThreadId, i32)>();
     for _ in 0..2 {
         let tell = tell.clone();
@@ -157,7 +226,7 @@ fn an_unreadable_exception_address_still_leaves_a_minidump() {
         },
     };
     let target = Target::start();
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
 
     let dumps = TempFolder::new("writer-bad-address");
     let dump = kept(dumps.path(), Some(target.minidump(Some(record))));
@@ -205,7 +274,7 @@ fn a_minidump_that_cannot_be_written_leaves_the_trace() {
     let target = Target::start();
     let folder = TempFolder::new("writer-no-minidump");
     refuse_files(folder.path(), &["/deny", "*S-1-1-0:(WD)"]);
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let dump = kept(folder.path(), Some(target.minidump(None)));
     let written = sent(&mut writer, dump).recv_timeout(BOUND).unwrap();
     refuse_files(folder.path(), &["/remove:d", "*S-1-1-0"]);
@@ -230,7 +299,7 @@ fn a_minidump_of_a_clone_ended_from_outside_fails_and_leaves_the_trace() {
     let clone = ProcessHandle::open(clone, Access::WatchAndEnd).expect("the clone opens");
     clone.terminate(1).expect("the clone is ended");
     assert!(clone.wait_exit(BOUND).expect("the wait"));
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let dump = kept(folder.path(), Some(minidump));
     let written = sent(&mut writer, dump).recv_timeout(BOUND).unwrap();
     let why = written.minidump.as_ref().expect("a minidump").as_ref();
@@ -248,7 +317,7 @@ fn a_minidump_of_a_clone_ended_from_outside_fails_and_leaves_the_trace() {
 fn the_newest_dumps_keep_their_minidump_and_their_trace() {
     let target = Target::start();
     let folder = TempFolder::new("writer-newest");
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let names: Vec<String> = (0..=KEPT)
         .map(|_| {
             let dump = kept(folder.path(), Some(target.minidump(None)));
@@ -270,7 +339,7 @@ fn a_dump_that_fails_is_not_tried_again() {
     let folder = TempFolder::new("writer-fails");
     let dumps = folder.path().join("dumps");
     std::fs::write(&dumps, "a file where the folder goes").unwrap();
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let failed = sent(&mut writer, kept(&dumps, None));
     let failed = failed.recv_timeout(BOUND).unwrap();
     let why = failed.trace.expect("a trace").unwrap_err();
@@ -289,12 +358,12 @@ fn a_dump_that_fails_is_not_tried_again() {
 fn the_exit_waits_for_each_dump_sent() {
     // A bound already past, so that anything waited for would show.
     assert_eq!(
-        DumpWriter::default().finish(Instant::now()),
+        DumpWriter::new(unrecorded()).finish(Instant::now()),
         WriterEnd::Done
     );
 
     let folder = TempFolder::new("writer-exit");
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let told: Vec<Receiver<Written>> = (0..2)
         .map(|_| sent(&mut writer, kept(folder.path(), None)))
         .collect();
@@ -311,9 +380,9 @@ fn the_exit_waits_for_each_dump_sent() {
 #[test]
 fn a_dump_told_is_not_still_being_written_at_a_bound_already_past() {
     let folder = TempFolder::new("writer-told");
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     writer.write(kept(folder.path(), None), |_written| {});
-    let State::Running { last, .. } = &writer.0 else {
+    let State::Running { last, .. } = &writer.state else {
         panic!("the thread runs");
     };
     assert_eq!(
@@ -329,7 +398,7 @@ fn a_dump_told_is_not_still_being_written_at_a_bound_already_past() {
 #[test]
 fn a_dump_not_told_is_still_being_written_at_a_bound_already_past() {
     let folder = TempFolder::new("writer-untold");
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let first = sent(&mut writer, kept(folder.path(), None));
     first.recv_timeout(BOUND).expect("the first is told");
     let (telling, reached) = channel();
@@ -351,7 +420,7 @@ fn a_dump_not_told_is_still_being_written_at_a_bound_already_past() {
 #[test]
 fn a_dump_the_exit_waits_for_runs_at_the_waiters_priority() {
     let folder = TempFolder::new("writer-lent");
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let (tell, told) = channel();
     let (release, held) = channel::<()>();
     writer.write(kept(folder.path(), None), move |_written| {
@@ -372,7 +441,7 @@ fn a_dump_the_exit_waits_for_runs_at_the_waiters_priority() {
 #[test]
 fn a_panic_on_the_dump_thread_answers_every_dump_by_its_drop() {
     let folder = TempFolder::new("writer-panics");
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let (release, held) = channel::<()>();
     writer.write(kept(folder.path(), None), move |_written| {
         // Until the second is queued.
@@ -402,7 +471,7 @@ fn a_panic_on_the_dump_thread_answers_every_dump_by_its_drop() {
 #[test]
 fn a_stuck_capture_costs_its_own_minidump_alone() {
     let folder = TempFolder::new("writer-stuck");
-    let mut writer = DumpWriter::default();
+    let mut writer = DumpWriter::new(unrecorded());
     let (stuck, held) = crate::crash::watch::tests::stuck();
     let minidump = Minidump {
         name: CrashDump::new(
@@ -443,7 +512,7 @@ fn a_write_that_never_returns_holds_the_exit_until_the_bound_alone() {
     if let Some(folder) = std::env::var_os(OWNER) {
         // The writer's process: its thread is held for good as it tells of
         // its dump, and the process ends with it held.
-        let mut writer = DumpWriter::default();
+        let mut writer = DumpWriter::new(unrecorded());
         let (telling, told) = channel();
         writer.write(kept(&PathBuf::from(folder), None), move |_written| {
             telling.send(()).expect("the main thread waits");

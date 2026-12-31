@@ -34,6 +34,7 @@ use verbatim_live::core_shell::door::run::own_priority;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ChildEnd, FAST_FAIL, ReaderEnd, UNWANTED_BY_CORE};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
+use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::recording::{OwnCopying, Records};
@@ -190,11 +191,11 @@ pub(super) struct Dumping {
 }
 
 impl Dumping {
-    /// `dumps`, none written yet.
-    pub(super) fn new(dumps: DumpsTo) -> Self {
+    /// `dumps`, none written yet, whose writing `recorder` writes.
+    pub(super) fn new(dumps: DumpsTo, recorder: &'static Recorder) -> Self {
         Self {
             dumps,
-            writer: DumpWriter::default(),
+            writer: DumpWriter::new(recorder),
             hold: Hold::None,
         }
     }

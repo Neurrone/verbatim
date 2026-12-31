@@ -300,7 +300,7 @@ impl Guardian<'_> {
     }
 
     /// Snapshots Core at its crash handshake and answers it.
-    pub(super) fn snapshot_wanted(phase: Phase) -> io::Result<Phase> {
+    pub(super) fn snapshot_wanted(&self, phase: Phase) -> io::Result<Phase> {
         let end_by = unbiased_now()?.saturating_add(CRASH_EXIT_BOUND);
         let mut phase = phase;
         let core = match &mut phase {
@@ -314,10 +314,11 @@ impl Guardian<'_> {
             }
         };
         let (process, pid) = (&core.process, core.pid.get());
-        let (Answered { record, snapshot }, told) = core
-            .link
-            .crash
-            .answer(|| Snapshot::capture(process, pid), |answered| answered);
+        let recorder = self.options.recording.log();
+        let (Answered { record, snapshot }, told) = core.link.crash.answer(
+            || Snapshot::capture(process, pid, recorder),
+            |answered| answered,
+        );
         log::defect!(
             Category::Processes,
             pid = core.pid,
@@ -357,7 +358,8 @@ impl Guardian<'_> {
         let minidump = match (crash, why) {
             (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
             (Crash::Clear, End::Hung(reason)) => {
-                let snapshot = Snapshot::capture(&process, pid.get());
+                let recorder = self.options.recording.log();
+                let snapshot = Snapshot::capture(&process, pid.get(), recorder);
                 minidump(snapshot, None, (pid, generation), reason.dumped())
             }
             (Crash::Clear, End::Replaced) => None,

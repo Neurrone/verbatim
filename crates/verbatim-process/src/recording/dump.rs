@@ -18,6 +18,7 @@
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write as _};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use verbatim_log::{self as log, Category};
@@ -27,11 +28,14 @@ use verbatim_recording::dump::{
     input_file, minidump_file, ring_file, stale,
 };
 use verbatim_recording::ids::LogId;
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::ring::{Copied, Input, Slot, copy, parse_slots};
 use verbatim_win32::rename::rename_new;
+use verbatim_windows_calls::api::passed::DumpApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 
 use super::trace::Traced;
-use crate::crash::{Minidump, MinidumpError};
+use crate::crash::{Captured, ExceptionAt, Freed, Minidump, MinidumpError, Snapshot};
 
 /// Where a parent's dumps go.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +125,118 @@ pub struct Written {
     pub trace: Option<io::Result<PathBuf>>,
 }
 
+/// The calls that a dump is made by, each written by `recorder`, which a snapshot
+/// keeps for its freeing.
+pub(crate) const fn calls<'a>(recorder: &'static Recorder) -> Recorded<Raw<'a>> {
+    let raw = Raw {
+        recorder,
+        given: PhantomData,
+    };
+    Recorded::new(raw, recorder)
+}
+
+/// The live calls, whose arguments are borrowed for `'a`.
+pub(crate) struct Raw<'a> {
+    recorder: &'static Recorder,
+    given: PhantomData<&'a ()>,
+}
+
+impl Misses for Raw<'_> {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for Raw<'_> {}
+
+/// What is written of a dump.
+pub(crate) enum Content<'a> {
+    /// A minidump of a snapshot, to a file.
+    Minidump {
+        path: &'a Path,
+        snapshot: &'a Snapshot,
+        exception: Option<ExceptionAt>,
+    },
+    /// Copies of sections, to a folder of the dumps folder.
+    Sections {
+        dumps: &'a Path,
+        name: &'a str,
+        sections: &'a [ToCopy],
+    },
+}
+
+/// Where it goes, and the logs whose sections are copied there.
+impl Told for Content<'_> {
+    fn told(&self) -> serde_json::Value {
+        match self {
+            Self::Minidump { path, .. } => {
+                serde_json::json!({ "minidump": path.to_string_lossy() })
+            }
+            Self::Sections {
+                dumps,
+                name,
+                sections,
+            } => {
+                let logs = sections.iter().map(|section| section.traced.log());
+                serde_json::json!({
+                    "sections": dumps.join(name).to_string_lossy(),
+                    "of": logs.map(|log| log.to_string()).collect::<Vec<_>>(),
+                })
+            }
+        }
+    }
+}
+
+/// The dumps folder, as room is made in it for one more dump of a kind.
+pub(crate) struct Room<'a> {
+    dumps: &'a Path,
+    kind: Kind,
+}
+
+impl Told for Room<'_> {
+    fn told(&self) -> serde_json::Value {
+        serde_json::json!({
+            "folder": self.dumps.to_string_lossy(),
+            "kind": self.kind.prefix(),
+        })
+    }
+}
+
+impl<'a> DumpApi for Raw<'a> {
+    type Process = Captured<'a>;
+    type Snapshot = Snapshot;
+    type Freed = Freed<'a>;
+    type Content = Content<'a>;
+    type Folder = Room<'a>;
+
+    fn snapshot(&mut self, process: Captured<'a>) -> Result<Snapshot, u32> {
+        Snapshot::capture_now(process, self.recorder)
+    }
+
+    fn free(&mut self, snapshot: Freed<'a>) -> Result<(), String> {
+        snapshot.free_now()
+    }
+
+    fn write(&mut self, content: Content<'a>) -> io::Result<()> {
+        match content {
+            Content::Minidump {
+                path,
+                snapshot,
+                exception,
+            } => write_snapshot(path, snapshot, exception),
+            Content::Sections {
+                dumps,
+                name,
+                sections,
+            } => write_sections(dumps, name, sections),
+        }
+    }
+
+    fn prune(&mut self, Room { dumps, kind }: Room<'a>) -> io::Result<()> {
+        std::fs::create_dir_all(dumps)?;
+        prune(dumps, kind);
+        Ok(())
+    }
+}
+
 /// Writes `dump`, its writer's `n`th, whose count keeps the names of any
 /// two dumps of one writer apart, however close in time. Neither the
 /// minidump's failure nor the trace's stops the other.
@@ -128,13 +244,13 @@ pub struct Written {
 /// In the dumps folder its name is a [`DumpName`],
 /// which sorts by time, and the older dumps of its kind are pruned first,
 /// once, to make room for it. The minidump is written first, so that its
-/// snapshot is freed before the sections are copied.
-pub(crate) fn write(dump: Dump, n: u64) -> Written {
+/// snapshot is freed before the sections are copied. `recorder` writes each step.
+pub(crate) fn write(dump: Dump, n: u64, recorder: &'static Recorder) -> Written {
     let (folder, named, minidump, sections) = match dump.0 {
         Contents::Recorded { folder, minidump } => {
             let path = folder.join(minidump.name.to_string());
             return Written {
-                minidump: Some(write_minidump(&path, minidump)),
+                minidump: Some(write_minidump(&path, minidump, recorder)),
                 trace: None,
             };
         }
@@ -145,7 +261,12 @@ pub(crate) fn write(dump: Dump, n: u64) -> Written {
             sections,
         } => (folder, named, minidump, sections),
     };
-    if let Err(error) = std::fs::create_dir_all(&folder) {
+    let kind = named.kind;
+    let room = Room {
+        dumps: &folder,
+        kind,
+    };
+    if let Err(error) = calls(recorder).prune(room) {
         let failed = || {
             Err(io::Error::new(
                 error.kind(),
@@ -161,12 +282,11 @@ pub(crate) fn write(dump: Dump, n: u64) -> Written {
             trace: (!sections.is_empty()).then(failed),
         };
     }
-    prune(&folder, named.kind);
     let reason = minidump
         .as_ref()
         .map_or(named.reason, |minidump| minidump.name.reason().word());
     let name = DumpName {
-        kind: named.kind,
+        kind,
         time: &utc_now(),
         pid: named.pid,
         n,
@@ -175,10 +295,18 @@ pub(crate) fn write(dump: Dump, n: u64) -> Written {
     .to_string();
     Written {
         minidump: minidump
-            .map(|minidump| write_minidump(&folder.join(minidump_file(&name)), minidump)),
+            .map(|minidump| write_minidump(&folder.join(minidump_file(&name)), minidump, recorder)),
         trace: (!sections.is_empty()).then(|| {
-            write_sections(&folder, &name, &sections)
-                .map_err(|error| failed_at(&folder.join(&name), &error))
+            let whole = folder.join(&name);
+            let written = calls(recorder).write(Content::Sections {
+                dumps: &folder,
+                name: &name,
+                sections: &sections,
+            });
+            match written {
+                Ok(()) => Ok(whole),
+                Err(error) => Err(failed_at(&whole, &error)),
+            }
         }),
     }
 }
@@ -189,18 +317,35 @@ fn failed_at(path: &Path, error: &io::Error) -> io::Error {
 }
 
 /// Takes `minidump`'s snapshot, waiting for one still coming, writes it to
-/// `path` as a part, renamed once it is whole, and
-/// frees its snapshot. The record's exception is at an address the crashed
-/// process wrote; where the dump fails with it, it is written again without,
-/// since the snapshot's stacks are whole, unless its clone has ended. A part that stays says that a dump
-/// was lost.
-fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
+/// `path` ([`write_snapshot`]) and frees it.
+fn write_minidump(
+    path: &Path,
+    minidump: Minidump,
+    recorder: &'static Recorder,
+) -> io::Result<PathBuf> {
     let (snapshot, record) = minidump
         .stacks
         .resolve()
         .map_err(|error| failed_at(path, &error))?;
+    let written = calls(recorder).write(Content::Minidump {
+        path,
+        snapshot: &snapshot,
+        exception: record.and_then(|record| record.exception()),
+    });
+    written.map_err(|error| failed_at(path, &error))?;
+    Ok(path.to_owned())
+}
+
+/// Writes `snapshot`'s minidump to `path` as a part, renamed once it is whole. The
+/// exception is at an address the crashed process wrote; where the dump fails with it,
+/// it is written again without, since the snapshot's stacks are whole, unless its clone
+/// has ended. A part that stays says that a dump was lost.
+fn write_snapshot(
+    path: &Path,
+    snapshot: &Snapshot,
+    exception: Option<ExceptionAt>,
+) -> io::Result<()> {
     let part = part_of(path);
-    let exception = record.and_then(|record| record.exception());
     let written = match snapshot.write_dump(&part, exception) {
         Err(MinidumpError::Failed(error)) if exception.is_some() => {
             log::warning!(
@@ -215,15 +360,12 @@ fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
     written
         .map_err(io::Error::from)
         .and_then(|()| rename_new(&part, path))
-        .map_err(|error| failed_at(path, &error))?;
-    Ok(path.to_owned())
 }
 
 /// Copies `sections` and writes them as the dump `name` in `folder`: each
 /// panicking input beside the folder as a part, then the folder as a part,
 /// renamed whole, then each input's part renamed whole, so a dump that fails
-/// leaves only parts, which the next pruning deletes. Gives the folder's
-/// path.
+/// leaves only parts, which the next pruning deletes.
 ///
 /// # Errors
 ///
@@ -237,7 +379,7 @@ fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
 /// copying of memory and the writing of files each took, so a dump that is
 /// slow, or never done, shows which step it was in: the minidump, before the
 /// first line, or the disk.
-fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<PathBuf> {
+fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<()> {
     let began_us = crate::clock::now_us();
     let mut copying_us = 0_u64;
     log::info!(
@@ -289,7 +431,7 @@ fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<
         writing_ms = took_us.saturating_sub(copying_us) / 1000,
         "a dump's sections were written"
     );
-    Ok(whole)
+    Ok(())
 }
 
 /// Maps `traced`'s section, copies it and writes its image in `part`: the
