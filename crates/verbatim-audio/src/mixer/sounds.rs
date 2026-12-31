@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rtrb::{Consumer, PopError};
+use serde::Serialize;
 use serde_json::{Value, json};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Tenths, UtteranceEnding, UtteranceId};
@@ -115,11 +116,38 @@ enum Heard {
 }
 
 /// By what a sound given whole is known to have played.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
 enum KnownBy {
     /// The device's queue was read as empty.
-    Queue,
+    EmptyQueue,
     /// Another stream had to be opened, whose queue was not read.
-    Reopened,
+    AnotherStream,
+}
+
+/// By what a sound ended, as its line has it.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EndedBy {
+    /// It was heard whole.
+    Whole(KnownBy),
+    /// It was cut, with this queued.
+    Cut(LeftQueued),
+    /// The device failed, with this queued.
+    Failed(LeftQueued),
+}
+
+/// What the device answered it had queued as a sound ended before it was heard whole,
+/// which says how much of it was.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum LeftQueued {
+    /// It was not asked: the sound never began, or no sound file is written.
+    Unasked,
+    /// It gave no answer.
+    Unread,
+    /// These frames.
+    Frames(u32),
 }
 
 /// What a stream to play on has queued.
@@ -173,45 +201,44 @@ impl Sounds {
     fn play(&mut self, sound: &NewSound) -> Option<NewSound> {
         let mut left = &sound.frames[..];
         let mut began = None;
-        // What decided the end, and the queue's answer that did or says what was heard.
-        let mut queued = json!("unasked");
-        let (ending, next, by) = match self.heard(sound, &mut left, &mut began) {
-            Ok(Heard::Whole(KnownBy::Queue)) => {
-                queued = json!(0);
-                (UtteranceEnding::Completed, None, "empty queue")
-            }
-            Ok(Heard::Whole(KnownBy::Reopened)) => {
-                (UtteranceEnding::Completed, None, "another stream")
-            }
-            Ok(Heard::CutBy(next)) => (UtteranceEnding::Cancelled, next, "cut"),
-            Err(error) => {
-                self.buffer = None;
-                (UtteranceEnding::Failed(error.to_string()), None, "failed")
+        let heard = self.heard(sound, &mut left, &mut began);
+        let filed = self.recording.file.as_ref().zip(began);
+        let mut left_queued = || match filed.map(|_| self.device.queued_frames()) {
+            None => LeftQueued::Unasked,
+            Some(Ok(frames)) => LeftQueued::Frames(frames),
+            Some(Err(AudioError::Device(_) | AudioError::Stream(_) | AudioError::Missed(..))) => {
+                LeftQueued::Unread
             }
         };
-        if let (Some(file), Some(began)) = (&self.recording.file, began) {
+        let (ending, next, by) = match heard {
+            Ok(Heard::Whole(known)) => (UtteranceEnding::Completed, None, EndedBy::Whole(known)),
+            Ok(Heard::CutBy(next)) => {
+                let by = EndedBy::Cut(left_queued());
+                (UtteranceEnding::Cancelled, next, by)
+            }
+            Err(error) => {
+                self.buffer = None;
+                let ending = UtteranceEnding::Failed(error.to_string());
+                (ending, None, EndedBy::Failed(left_queued()))
+            }
+        };
+        if let Some((file, began)) = filed {
             let given = sound.frames.len().saturating_sub(left.len());
-            let heard = if ending == UtteranceEnding::Completed {
-                given
-            } else {
-                match self.device.queued_frames() {
-                    Ok(frames) => {
-                        queued = json!(frames);
-                        given.saturating_sub(self.samples(frames))
-                    }
-                    // A stream that failed no longer says what it had queued, so that
-                    // counts as heard: at most its buffer.
-                    Err(AudioError::Device(_) | AudioError::Stream(_) | AudioError::Missed(..)) => {
-                        queued = json!("unread");
-                        given
-                    }
+            let heard = match by {
+                EndedBy::Cut(LeftQueued::Frames(queued))
+                | EndedBy::Failed(LeftQueued::Frames(queued)) => {
+                    given.saturating_sub(self.samples(queued))
                 }
+                // A stream that failed no longer says what it had queued, so that
+                // counts as heard: at most its buffer.
+                EndedBy::Whole(_) | EndedBy::Cut(_) | EndedBy::Failed(_) => given,
             };
             file.heard(Arc::clone(&sound.frames), heard, began);
         }
-        self.record("sound ended", |clock| {
-            json!({ "at": clock(Instant::now()), "sound": sound.sound, "by": by, "queued": queued })
-        });
+        self.record(
+            "sound ended",
+            |clock| json!({ "at": clock(Instant::now()), "sound": sound.sound, "by": by }),
+        );
         self.device.stop();
         // After the sound file has it: who is told may close that.
         (self.ended)(SoundEnded {
@@ -239,8 +266,10 @@ impl Sounds {
                 return Ok(cut);
             }
             let queued = match queued {
-                Queued::Read(0) if left.is_empty() => return Ok(Heard::Whole(KnownBy::Queue)),
-                Queued::Opened if left.is_empty() => return Ok(Heard::Whole(KnownBy::Reopened)),
+                Queued::Read(0) if left.is_empty() => return Ok(Heard::Whole(KnownBy::EmptyQueue)),
+                Queued::Opened if left.is_empty() => {
+                    return Ok(Heard::Whole(KnownBy::AnotherStream));
+                }
                 Queued::Read(frames) => frames,
                 Queued::Opened => 0,
             };

@@ -272,10 +272,10 @@ fn a_sound_is_recorded_as_it_was_heard() {
     assert_eq!(
         told,
         [
-            r#"{"what":"sound ended","item":{"at":7,"by":"failed","queued":"unasked","sound":2}}"#,
+            r#"{"what":"sound ended","item":{"at":7,"by":{"failed":"unasked"},"sound":2}}"#,
             r#"{"what":"sound began","item":{"at":7,"sound":1}}"#,
-            r#"{"what":"sound ended","item":{"at":7,"by":"cut","queued":10,"sound":1}}"#,
-            r#"{"what":"sound ended","item":{"at":7,"by":"empty queue","queued":0,"sound":3}}"#,
+            r#"{"what":"sound ended","item":{"at":7,"by":{"cut":{"frames":10}},"sound":1}}"#,
+            r#"{"what":"sound ended","item":{"at":7,"by":{"whole":"empty_queue"},"sound":3}}"#,
         ]
     );
 }
