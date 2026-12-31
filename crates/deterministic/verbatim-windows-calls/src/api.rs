@@ -14,6 +14,9 @@
 //! - [`Replayed`]'s implementation, which answers the call from a
 //!   recording's lines.
 //!
+//! A list marked `passed`, of calls that no replayed code makes, gets the trait and
+//! [`Recorded`]'s implementation alone ([`passed`]).
+//!
 //! A method's arguments and answer are written as shapes ([`Shape`]): a
 //! plain value [`P`], an object, such as [`El`], or an `Option`, `Vec`,
 //! `Result` or pair of shapes. A shape names one type in each API: the live

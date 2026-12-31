@@ -99,6 +99,8 @@ A new kind of step is a change to Core's protocol, which Dickson decides first.
 
 ## A call of Windows'
 
+These are the files of a call that replayed code makes. One that no replayed code makes takes fewer: [What a developer writes](../../books/dev/src/explanation/design/replay.md#what-a-developer-writes).
+
 - **Declared:** its line in the `api!` list of its API (`verbatim-windows-calls/src/api.rs` or the module of the API under `api/`), with whether it reads or acts. Recording and replay are made from the line. A call about a process joins `ProgramApi`, in `api/others.rs`, if it may wait for the disk: a callback has `ProcessApi` and not that.
 - **Made:** in `verbatim-live`: `src/system.rs` for a call about windows or processes, which `forward!` in `src/lib.rs` passes on and so names again; `src/lib.rs` itself for `ProgramApi`; `src/uia.rs` for UI Automation's, `src/msaa.rs` for MSAA's and IAccessible2's, and `src/core_shell/mod.rs` for the shell's. The unsafe call itself is in its wrapper's crate, such as `verbatim-win32`.
 - **Scripted:** in each stand-in that implements the API, among them `verbatim-windows-calls/src/api/desk.rs` and `verbatim-scenario-replay/src/world/tests.rs`. The compiler names them, but not the readers' scripted windows, `verbatim-reader-rules/src/scripted/windows.rs`, which answer each call made for every window.

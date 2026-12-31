@@ -2,7 +2,7 @@
 //! and the stamps
 //! its hand-offs carry.
 //!
-//! A process's recorder is fixed at its start: [`Recorder::off`], which
+//! A process's recorder is fixed at its start: [`install_off`]'s, which
 //! writes nothing and costs no lock, or [`Recorder::start`], which writes
 //! the header and the `process` line before it returns, so no line or
 //! hand-off of the process comes before them. A recording recorder is one
@@ -814,8 +814,8 @@ static NOT_INSTALLED: Recorder = Recorder::Off;
 /// any thread but its log writer and its copier, and passes it to
 /// every writer, `Recorded` and the shells' neutral halves. Only [`quit`],
 /// at the process's
-/// deliberate end, and [`panicked`], from its panic hook, read it without
-/// being handed it; no other crate can.
+/// deliberate end, [`panicked`], from its panic hook, and [`so_far`] read it without
+/// being handed it.
 ///
 /// # Errors
 ///
@@ -839,7 +839,8 @@ pub fn install_off() -> Result<&'static Recorder, (&'static Recorder, Recorder)>
 
 /// The process's recorder as it is now, for a call that no recorder is handed to: one
 /// made before the process's start installs any, or in a process that never does, writes
-/// no line, and one made later writes its line all the same.
+/// no line, and one made later writes its line all the same. It is asked for at each
+/// call: what keeps one given before the start writes nothing for its life.
 #[must_use]
 pub fn so_far() -> &'static Recorder {
     get()
