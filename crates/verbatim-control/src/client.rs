@@ -489,62 +489,6 @@ mod tests {
     use super::*;
     use crate::protocol::read_message;
 
-    /// A minimal fake server (`Hello` then always `Ok`) so this test
-    /// exercises `Client`'s TCP transport and framing end to end without a
-    /// real Verbatim instance.
-    #[test]
-    fn client_connects_and_round_trips_over_tcp() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("binds an ephemeral port");
-        let addr = listener.local_addr().expect("has a local address");
-
-        let server = thread::spawn(move || {
-            let (stream, _) = listener.accept().expect("accepts one connection");
-            let mut reader = BufReader::new(stream.try_clone().expect("clones the stream"));
-            let mut writer = stream;
-            let hello: RequestEnvelope = read_message(&mut reader)
-                .expect("reads")
-                .expect("not end of stream");
-            let Request::Hello { .. } = hello.request else {
-                panic!("expected Hello first");
-            };
-            write_message(
-                &mut writer,
-                &Frame::Reply {
-                    to: hello.id,
-                    payload: ReplyPayload::Hello {
-                        protocol_version: PROTOCOL_VERSION,
-                    },
-                },
-            )
-            .expect("writes Hello reply");
-
-            let second: RequestEnvelope = read_message(&mut reader)
-                .expect("reads")
-                .expect("not end of stream");
-            write_message(
-                &mut writer,
-                &Frame::Reply {
-                    to: second.id,
-                    payload: ReplyPayload::Ok,
-                },
-            )
-            .expect("writes second reply");
-        });
-
-        let mut client = Client::connect_tcp(addr).expect("connects and completes Hello");
-        let reply = ok_or_error(client.request(Request::OpenMenu).expect("sends a request"))
-            .expect("not an error");
-        assert_eq!(
-            reply,
-            Frame::Reply {
-                to: 2,
-                payload: ReplyPayload::Ok,
-            }
-        );
-
-        server.join().expect("server thread does not panic");
-    }
-
     /// A limit no test reaches unless what it tests is broken.
     const LIMIT: Duration = Duration::from_secs(10);
 

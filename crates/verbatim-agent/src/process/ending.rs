@@ -443,6 +443,10 @@ mod tests {
                 .iter()
                 .all(|exit| exit.exit_code == Some(1) && !exit.abnormal)
         );
+        assert_eq!(
+            kill(pid, KillReach::Job).expect("the job is empty"),
+            KillOutcome::AlreadyExited
+        );
     }
 
     #[test]

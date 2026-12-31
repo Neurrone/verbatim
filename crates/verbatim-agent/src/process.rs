@@ -396,8 +396,6 @@ pub fn wait_for_exit(pid: u32, timeout: Duration) -> io::Result<ProcessState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::process::test_launch::TestLaunch;
-    use crate::protocol::{KillOutcome, KillReach};
 
     /// The longest a test waits for a child to start or exit.
     pub(super) const WAIT: Duration = Duration::from_secs(10);
@@ -425,25 +423,6 @@ mod tests {
 
     /// A process ended by the agent, which ends each with exit code 1.
     pub(super) const KILLED: ProcessState = ProcessState::Exited { exit_code: Some(1) };
-
-    #[test]
-    fn launch_status_kill_status_lifecycle() {
-        let (pid, _launching) = TestLaunch::long_running().start();
-        assert_eq!(status(pid).expect("queries status"), ProcessState::Running);
-        assert_eq!(
-            kill(pid, KillReach::Job).expect("kills the process"),
-            KillOutcome::Terminated
-        );
-        assert_eq!(
-            wait_for_exit(pid, WAIT).expect("waits"),
-            KILLED,
-            "the process exits once killed"
-        );
-        assert_eq!(
-            kill(pid, KillReach::Job).expect("kills again"),
-            KillOutcome::AlreadyExited
-        );
-    }
 
     #[test]
     fn status_of_a_pid_that_never_existed_reports_exited() {

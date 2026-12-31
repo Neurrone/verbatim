@@ -1,8 +1,6 @@
 //! What the plane keeps of speech: the synthesizer that runs, and the last
 //! finished latency records.
 
-use verbatim_model::TraceId;
-
 use super::*;
 use crate::protocol::{LatencyRecord, LatencyStage, LatencyStageKind};
 
@@ -45,16 +43,11 @@ fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
     }
 }
 
-/// The listener's trace `number`.
-fn trace(number: u64) -> TraceId {
-    let trace = format!("listener-1.1:{number}");
-    trace.parse().expect("a trace id")
-}
-
-/// A finished record of the trace `number`.
+/// A finished record of the listener's trace `number`.
 fn record(number: u64) -> LatencyRecord {
+    let trace = format!("listener-1.1:{number}");
     LatencyRecord {
-        trace_id: trace(number),
+        trace_id: trace.parse().expect("a trace id"),
         began_at: Time(1),
         speech_queued_at: Time(5),
         audio_started_at: Time(9),
@@ -80,37 +73,21 @@ fn latency(client: &mut Client, id: u64, last_n: u32) -> Vec<LatencyRecord> {
     records
 }
 
-/// The plane answers with the records it was told, each whole, and with
-/// none before the first; nothing is forwarded to Core.
-#[test]
-fn latency_is_answered_from_what_the_plane_was_told() {
-    let rig = Rig::new();
-    let mut client = rig.client();
-    assert_eq!(latency(&mut client, 2, 3), []);
-    rig.plane.inbox().latency(record(7)).expect("posted");
-    assert_eq!(latency(&mut client, 3, 3), [record(7)]);
-    rig.nothing_forwarded_before(&mut client, 100);
-}
-
-/// The last hundred finished records are kept, and are given newest first,
-/// as many as are asked for.
+/// The last hundred finished records are kept, and are given newest first, each
+/// whole, as many as are asked for; none before the first. Core is asked
+/// nothing.
 #[test]
 fn the_last_hundred_finished_are_given_newest_first() {
     let rig = Rig::new();
     let mut client = rig.client();
+    assert_eq!(latency(&mut client, 2, 3), []);
     for number in 1..=101 {
         rig.plane.inbox().latency(record(number)).expect("posted");
     }
-    let mut finished = |id, last_n| {
-        let records = latency(&mut client, id, last_n);
-        records
-            .iter()
-            .map(|record| record.trace_id)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(finished(2, 0), []);
-    assert_eq!(finished(3, 2), [trace(101), trace(100)]);
-    let all: Vec<TraceId> = (2..=101).rev().map(trace).collect();
-    assert_eq!(finished(4, 100), all);
-    assert_eq!(finished(5, u32::MAX), all);
+    assert_eq!(latency(&mut client, 3, 0), []);
+    assert_eq!(latency(&mut client, 4, 2), [record(101), record(100)]);
+    let all: Vec<LatencyRecord> = (2..=101).rev().map(record).collect();
+    assert_eq!(latency(&mut client, 5, 100), all);
+    assert_eq!(latency(&mut client, 6, u32::MAX), all);
+    rig.nothing_forwarded_before(&mut client, 7);
 }

@@ -106,42 +106,23 @@ mod tests {
         }
     }
 
-    /// A debug build sends the hook's panic to the hook and every other
-    /// fault to Core, as itself.
-    #[test]
-    fn a_debug_build_sends_each_fault_to_its_raiser() {
-        let sent: Vec<Injecting> = EVERY
-            .iter()
-            .map(|fault| injecting(*fault, BuildKind::Debug, Keyboard::Hooked))
-            .collect();
-        assert_eq!(
-            sent,
-            [
-                Injecting::Core(CoreFault::PanicCore),
-                Injecting::Core(CoreFault::PanicThread),
-                Injecting::Hook,
-                Injecting::Core(CoreFault::Crash),
-                Injecting::Core(CoreFault::FastFail),
-                Injecting::Core(CoreFault::Hang),
-            ]
-        );
-    }
-
-    /// A debug build's Core with no hook has the hook's panic refused, and
-    /// every other fault sent to Core as a hooked one's is.
+    /// A debug build sends the hook's panic to the hook, or refuses it where
+    /// there is none, and every other fault to Core, as itself.
     #[test]
     fn with_no_hook_only_the_hooks_panic_is_refused() {
-        for fault in EVERY {
-            let hooked = injecting(fault, BuildKind::Debug, Keyboard::Hooked);
-            let expected = match hooked {
-                Injecting::Hook => Injecting::NoHook,
-                Injecting::Refused | Injecting::NoHook | Injecting::Core(_) => hooked,
-            };
-            assert_eq!(
-                injecting(fault, BuildKind::Debug, Keyboard::Unhooked),
-                expected,
-                "{fault:?}"
-            );
+        for (keyboard, of_the_hook) in [
+            (Keyboard::Hooked, Injecting::Hook),
+            (Keyboard::Unhooked, Injecting::NoHook),
+        ] {
+            for fault in EVERY {
+                let sent = injecting(fault, BuildKind::Debug, keyboard);
+                if fault == InjectedFault::PanicHook {
+                    assert_eq!(sent, of_the_hook);
+                } else {
+                    // Core's fault has the name of the fault asked for.
+                    assert_eq!(format!("{sent:?}"), format!("Core({fault:?})"));
+                }
+            }
         }
     }
 }

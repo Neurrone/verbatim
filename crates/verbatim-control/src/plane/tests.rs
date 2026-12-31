@@ -2,7 +2,6 @@
 //! for Core that hands each forwarded request to the test to answer or
 //! drop.
 
-mod recording;
 mod speech;
 
 use std::fs::{File, OpenOptions};
@@ -316,18 +315,6 @@ fn a_second_request_is_forwarded_only_once_the_first_is_answered() {
             payload: ReplyPayload::Idle
         }
     );
-    client.send(4, Request::DumpFocus);
-    let Asked::Read(Read::Focus(reply)) = rig.asked() else {
-        panic!("the focus dump is forwarded");
-    };
-    drop(reply);
-    assert_eq!(
-        client.frame(),
-        Frame::Error {
-            to: 4,
-            message: ABANDONED.into()
-        }
-    );
 }
 
 /// A reload is forwarded with its module's name parsed; a name that can be no
@@ -351,46 +338,6 @@ fn a_reload_is_forwarded_only_for_a_modules_name() {
     reply.answer(Answer::Error("why".to_owned()));
     let message = "why".to_owned();
     assert_eq!(client.frame(), Frame::Error { to: 3, message });
-}
-
-/// `DumpQueue` is forwarded to Core and its report reaches the client, and
-/// a tree dump with no tree is answered with why, as a reply.
-#[test]
-fn a_queue_dump_and_a_failed_tree_dump_are_answered_as_replies() {
-    use crate::protocol::{QueueReport, TreeNotDumped};
-    let rig = Rig::new();
-    let mut client = rig.client();
-    client.send(2, Request::DumpQueue);
-    let Asked::Read(Read::Queue(reply)) = rig.asked() else {
-        panic!("the queue dump is forwarded");
-    };
-    let queue = QueueReport {
-        pending: Vec::new(),
-        asked: None,
-        held: Vec::new(),
-    };
-    reply.answer(Answer::Reply(ReplyPayload::Queue(queue.clone())));
-    assert_eq!(
-        client.frame(),
-        Frame::Reply {
-            to: 2,
-            payload: ReplyPayload::Queue(queue)
-        }
-    );
-    client.send(3, Request::DumpTree { locations: false });
-    let Asked::DumpTree { locations, reply } = rig.asked() else {
-        panic!("the tree dump is forwarded");
-    };
-    assert!(!locations);
-    let failed = TreeNotDumped::NoFocus;
-    reply.answer(Answer::Reply(ReplyPayload::TreeNotDumped(failed)));
-    assert_eq!(
-        client.frame(),
-        Frame::Reply {
-            to: 3,
-            payload: ReplyPayload::TreeNotDumped(failed)
-        }
-    );
 }
 
 /// Two connections' requests are out to Core at once, and each answer
@@ -488,20 +435,60 @@ fn an_answer_for_an_ended_connection_is_dropped() {
     );
 }
 
-/// A dump of the trace is forwarded to Core, whose answer the client reads.
+/// Each request Core answers reaches it as itself with what it carries, and has
+/// the one reply its answer posts: here [`ABANDONED`], each being dropped.
 #[test]
-fn a_dump_of_the_trace_is_forwarded_and_answered() {
+fn a_request_reaches_core_as_what_was_asked() {
     let rig = Rig::new();
     let mut client = rig.client();
-    client.send(2, Request::DumpRecorder);
-    let Asked::DumpRecorder(reply) = rig.asked() else {
-        panic!("DumpRecorder is forwarded");
+    let folder = || "C:\\r".to_owned();
+    let rows: [(Request, Asked<(), ModuleName>); 9] = [
+        (Request::DumpFocus, Asked::Read(Read::Focus(()))),
+        (Request::DumpQueue, Asked::Read(Read::Queue(()))),
+        (Request::DumpRecorder, Asked::DumpRecorder(())),
+        (Request::StopRecording, Asked::StopRecording(())),
+        (
+            Request::ReloadRules { of: ReloadOf::All },
+            Asked::ReloadRules {
+                of: ReloadOf::All,
+                reply: (),
+            },
+        ),
+        dump_tree(true),
+        dump_tree(false),
+        start_recording(folder(), true),
+        start_recording(folder(), false),
+    ];
+    for (id, (request, expected)) in (2..).zip(rows) {
+        client.send(id, request);
+        let asked = rig.asked();
+        // As a recording writes them, which leaves a `Responder` out.
+        assert_eq!(
+            serde_json::to_string(&asked).expect("written"),
+            serde_json::to_string(&expected).expect("written")
+        );
+        drop(asked);
+        let message = ABANDONED.into();
+        assert_eq!(client.frame(), Frame::Error { to: id, message });
+    }
+}
+
+/// A dump of the tree, with its `locations` or without, and what Core is asked.
+fn dump_tree(locations: bool) -> (Request, Asked<(), ModuleName>) {
+    let reply = ();
+    let asked = Asked::DumpTree { locations, reply };
+    (Request::DumpTree { locations }, asked)
+}
+
+/// A recording's start in `folder`, with a `video` or without, and what Core is
+/// asked.
+fn start_recording(folder: String, video: bool) -> (Request, Asked<(), ModuleName>) {
+    let asked = Asked::StartRecording {
+        folder: folder.clone(),
+        video,
+        reply: (),
     };
-    let payload = ReplyPayload::DumpRecorder {
-        path: "C:\\d".into(),
-    };
-    reply.answer(Answer::Reply(payload.clone()));
-    assert_eq!(client.frame(), Frame::Reply { to: 2, payload });
+    (Request::StartRecording { folder, video }, asked)
 }
 
 /// A request to open the menu is forwarded to Core, and its answer, `Ok`

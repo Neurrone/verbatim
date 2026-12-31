@@ -135,10 +135,11 @@ fn what_a_trace_lost_is_said() {
     }
 }
 
-/// `--wakers verbatim-outpost.exe:<name>` takes that process's threads
-/// of that name, and an empty name its unnamed threads, as the measuring guide's "Measuring performance" documents.
+/// `<process.exe>:<name>` takes that process's threads of that name, an empty
+/// name its unnamed threads, `#<thread id>` the one thread of that id, named or
+/// not, and `*` every thread.
 #[test]
-fn a_process_waker_selector_takes_that_process_named_and_unnamed_threads() {
+fn a_selector_takes_the_threads_of_its_process_by_name_by_id_or_all() {
     let mut waits = Waits::default();
     waits.images.insert(10, "verbatim-outpost.exe".to_owned());
     waits.images.insert(20, "verbatim.exe".to_owned());
@@ -166,31 +167,15 @@ fn a_process_waker_selector_takes_that_process_named_and_unnamed_threads() {
         woken_by(&waits, "verbatim-outpost.exe:"),
         HashMap::from([(waker, vec![20_000])])
     );
-}
-
-/// `<process.exe>:#<thread id>` takes the one thread of that id in a
-/// process of that image, unnamed threads included, as the measuring guide's "Measuring performance" documents.
-#[test]
-fn a_thread_id_selector_takes_that_thread_alone() {
-    let mut waits = Waits::default();
-    waits.images.insert(10, "verbatim-outpost.exe".to_owned());
-    waits.images.insert(20, "verbatim.exe".to_owned());
-    // Threads 1 and 2 are unnamed outpost threads, 3 a named one of
-    // verbatim.exe.
-    for (thread, process) in [(1, 10), (2, 10), (3, 20)] {
-        waits.process_of.insert((thread, 0), process);
+    for (target, taken) in [
+        ("verbatim-outpost.exe:#2", &[2][..]),
+        ("verbatim.exe:#3", &[3]),
+        ("verbatim.exe:#2", &[]),
+        ("verbatim-outpost.exe:*", &[1, 2]),
+    ] {
+        let threads = (1..=4).filter(|&thread| waits.targets((thread, 0), target));
+        assert_eq!(threads.collect::<Vec<u32>>(), taken, "{target}");
     }
-    waits.names.insert((3, 0), "main".to_owned());
-    let taken = |target: &str| -> Vec<u32> {
-        [1, 2, 3]
-            .into_iter()
-            .filter(|&thread| waits.targets((thread, 0), target))
-            .collect()
-    };
-
-    assert_eq!(taken("verbatim-outpost.exe:#2"), vec![2]);
-    assert_eq!(taken("verbatim.exe:#3"), vec![3]);
-    assert_eq!(taken("verbatim.exe:#2"), Vec::<u32>::new());
 }
 
 /// `--timeline` reads its times as the logs give them and keeps what
@@ -256,28 +241,6 @@ fn a_schedule_keeps_the_switches_and_readyings_in_its_window() {
             r#"10:00:00.001400 cpu  3 switch from ? 0 thread 9 "" (priority 15, waiting, WrQueue) to idle (priority 0)"#,
         ]
     );
-}
-
-/// `<process.exe>:*` takes every thread of a process of that image,
-/// named or not, as `--blocked notepad.exe:*` is used.
-#[test]
-fn a_star_selector_takes_every_thread_of_that_image() {
-    let mut waits = Waits::default();
-    waits.images.insert(10, "notepad.exe".to_owned());
-    waits.images.insert(20, "verbatim.exe".to_owned());
-    // Threads 1 and 2 are Notepad's, one named; 3 is verbatim.exe's.
-    for (thread, process) in [(1, 10), (2, 10), (3, 20)] {
-        waits.process_of.insert((thread, 0), process);
-    }
-    waits
-        .names
-        .insert((2, 0), "DWM Compositor Thread".to_owned());
-    let taken: Vec<u32> = [1, 2, 3]
-        .into_iter()
-        .filter(|&thread| waits.targets((thread, 0), "notepad.exe:*"))
-        .collect();
-
-    assert_eq!(taken, vec![1, 2]);
 }
 
 /// A thread event's payload: the process and thread ids, and the name
