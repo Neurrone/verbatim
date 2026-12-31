@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_protocol::peer::batch::ReadSet;
 use verbatim_protocol::peer::fixtures::{text, window};
-use verbatim_protocol::peer::walk::{DepthAndPause, NodeReads, UiaWalker};
+use verbatim_protocol::peer::walk::{DepthAndPause, NodeReads};
 
-use super::{ChildPlaces, Children, Level, Listed, SubtreeWalk, Tree, Visited, WalkReads};
+use super::{ChildPlaces, Children, Level, Listed, SubtreeWalk, Visited, WalkReads};
 use crate::arena::Node;
 use crate::platform::MsaaObject;
 use crate::saved::{restore_part, saving};
@@ -35,7 +35,6 @@ fn a_paused_walk_restores_to_the_same_bytes() {
     };
     let elements = vec![el("third"), el("fourth")].into_iter();
     let walk = SubtreeWalk::<Apis> {
-        tree: Tree::Walker(UiaWalker::Raw),
         enter: None,
         levels: DepthAndPause::default(),
         reads: WalkReads::new(NodeReads::always(ReadSet::new()), []),

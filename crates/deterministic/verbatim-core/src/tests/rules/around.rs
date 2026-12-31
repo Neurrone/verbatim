@@ -8,8 +8,8 @@ use super::*;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk_answers::{
-    PauseWhy, PausedTree, ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd,
-    StopWhy, SubtreeAnswer, TreeNode,
+    PauseWhy, ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd, StopWhy,
+    SubtreeAnswer, TreeNode,
 };
 
 /// The control at the client's child `child` of the node number `number`, as a rule's
@@ -31,16 +31,16 @@ pub(super) fn bare(mut read: NodeRead) -> NodeRead {
 }
 
 /// The answer of a walk over children that read `nodes`.
-pub(super) fn children(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> StepOutcome {
+pub(super) fn children(nodes: Vec<NodeRead>, end: ReaderTreeEnd) -> StepOutcome {
     StepOutcome::Done(Done::Subtree(tree(nodes, end)))
 }
 
 /// The answer of such a walk that went on.
-fn further(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> StepOutcome {
+fn further(nodes: Vec<NodeRead>, end: ReaderTreeEnd) -> StepOutcome {
     StepOutcome::Done(Done::Resume(tree(nodes, end)))
 }
 
-fn tree(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> SubtreeAnswer {
+fn tree(nodes: Vec<NodeRead>, end: ReaderTreeEnd) -> SubtreeAnswer {
     let nodes = nodes.into_iter();
     let nodes = nodes.map(|node| TreeNode { node, parent: None });
     SubtreeAnswer::Tree(ReaderTreeAnswer {
@@ -50,7 +50,7 @@ fn tree(nodes: Vec<NodeRead>, end: ReaderTreeEnd<PausedTree>) -> SubtreeAnswer {
     })
 }
 
-pub(super) fn paused(why: PauseWhy) -> ReaderTreeEnd<PausedTree> {
+pub(super) fn paused(why: PauseWhy) -> ReaderTreeEnd {
     ReaderTreeEnd::Paused {
         why,
         walk: fixtures::sent(90, 9),

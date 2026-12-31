@@ -12,17 +12,17 @@ use crate::peer::batch::{Batch, Done, Known, Malformed, Op, Results, StepOutcome
 use crate::peer::fixtures::{focus_subject, node, node_read, request, result, sent, window};
 use crate::peer::plan::Plan;
 use crate::peer::step::{
-    Ancestors, NodePlace, PathAnswer, PathFrom, PausedTreeRef, PausedUiaTreeRef, ResumeTree,
-    ResumeUiaTree, Subtree, TreeAnswer, TreeEnd, UiaControllerFor, UiaSubtree, UiaTreeAnswer,
+    Ancestors, NodePlace, PathAnswer, PathFrom, PausedTreeRef, ResumeTree, Subtree, TreeAnswer,
+    TreeEnd, UiaControllerFor,
 };
 use crate::peer::walk::{
     self, Budget, Depth, DepthAndPause, LevelsError, Pause, RawPath, Relation, StepMove, Steps,
-    UiaWalker, UpBy, WalkStop,
+    UpBy, WalkStop,
 };
 use crate::peer::walk_answers::{
     CrossingWalkEnd, HeardWalkEnd, PauseWhy, ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd,
-    ReaderNodeAnswer, ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer,
-    StopWhy, SubtreeAnswer, TreeNode,
+    ReaderNodeAnswer, ReaderPathAnswer, ReaderTreeAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer,
+    TreeNode,
 };
 use crate::peer::walk_steps::HeardAncestors;
 use crate::peer::*;
@@ -77,17 +77,6 @@ fn subtree() -> Subtree<Named> {
     Subtree {
         start: focus_subject(),
         enter: Some(button()),
-        levels: DepthAndPause::default(),
-        budget: Budget::MAX,
-        set: PhantomData,
-    }
-}
-
-fn uia_subtree() -> UiaSubtree<Named> {
-    UiaSubtree {
-        start: focus_subject(),
-        walker: UiaWalker::Raw,
-        enter: None,
         levels: DepthAndPause::default(),
         budget: Budget::MAX,
         set: PhantomData,
@@ -300,7 +289,7 @@ fn only_a_heard_walk_stops_at_a_window_for_the_outpost() {
 }
 
 /// A part of a [`Subtree`], its nodes under these parents.
-fn part(parents: &[Option<u32>], end: ReaderTreeEnd<walk_answers::PausedTree>) -> SubtreeAnswer {
+fn part(parents: &[Option<u32>], end: ReaderTreeEnd) -> SubtreeAnswer {
     SubtreeAnswer::Tree(ReaderTreeAnswer {
         nodes: (1..)
             .zip(parents)
@@ -314,31 +303,14 @@ fn part(parents: &[Option<u32>], end: ReaderTreeEnd<walk_answers::PausedTree>) -
     })
 }
 
-/// The same of a [`UiaSubtree`].
-fn uia_part(
-    parents: &[Option<u32>],
-    end: ReaderTreeEnd<walk_answers::PausedUiaTree>,
-) -> SubtreeAnswer {
-    SubtreeAnswer::Uia(ReaderUiaTreeAnswer {
-        nodes: (1..)
-            .zip(parents)
-            .map(|(number, &parent)| TreeNode {
-                node: element(number),
-                parent,
-            })
-            .collect(),
-        end,
-    })
-}
-
-fn paused<P>() -> ReaderTreeEnd<P> {
+fn paused() -> ReaderTreeEnd {
     ReaderTreeEnd::Paused {
         why: PauseWhy::Budget,
         walk: sent(90, 1),
     }
 }
 
-fn places<S: ReadAs, N, P>(tree: &TreeAnswer<S, N, P>) -> Vec<Option<usize>> {
+fn places<S: ReadAs>(tree: &TreeAnswer<S>) -> Vec<Option<usize>> {
     let nodes = tree.nodes.iter();
     nodes
         .map(|branch| branch.parent.map(NodePlace::get))
@@ -360,9 +332,6 @@ fn a_walk_down_parses_only_with_each_parent_earlier() {
     for wrong in [[None, Some(1)], [None, Some(5)], [Some(0), None]] {
         assert_eq!(parsed(&wrong).unwrap_err(), Malformed::Walk, "{wrong:?}");
     }
-    let by_walker = uia_part(&[None, Some(1)], ReaderTreeEnd::Done);
-    let refused = answer_to(uia_subtree(), done(Done::Subtree(by_walker))).unwrap_err();
-    assert_eq!(refused, Malformed::Walk);
 }
 
 /// A walk ended whole says why, with what it read.
@@ -385,15 +354,8 @@ fn paused_tree(tree: TreeAnswer<Named>) -> PausedTreeRef<Named> {
     walk
 }
 
-fn paused_uia_tree(tree: UiaTreeAnswer<Named>) -> PausedUiaTreeRef<Named> {
-    let TreeEnd::Paused { walk, .. } = tree.end else {
-        panic!("a pause");
-    };
-    walk
-}
-
-/// A later part's parents count on from the parts before it, and its answer
-/// is of its own kind of walk.
+/// A later part's parents count on from the parts before it, and its answer is that
+/// of a resume.
 #[test]
 fn a_resumed_parts_parents_count_on_from_the_parts_before_it() {
     let first = || {
@@ -401,10 +363,11 @@ fn a_resumed_parts_parents_count_on_from_the_parts_before_it() {
         let tree = answer_to(subtree(), done(Done::Subtree(sent)));
         paused_tree(tree.unwrap().unwrap())
     };
-    let next = |walk, answer| {
+    let answered = |walk, answer| {
         let resumed = ResumeTree::new(walk, Budget::of::<1>());
-        answer_to(resumed, done(Done::Resume(answer)))
+        answer_to(resumed, done(answer))
     };
+    let next = |walk, part| answered(walk, Done::Resume(part));
     let second = next(first(), part(&[Some(1), Some(2)], paused()))
         .unwrap()
         .unwrap();
@@ -413,16 +376,8 @@ fn a_resumed_parts_parents_count_on_from_the_parts_before_it() {
     assert_eq!(places(&third.unwrap().unwrap()), [Some(3)]);
     let itself = next(first(), part(&[Some(2)], ReaderTreeEnd::Done));
     assert_eq!(itself.unwrap_err(), Malformed::Walk);
-    let other = next(first(), uia_part(&[None], ReaderTreeEnd::Done));
-    assert_eq!(other.unwrap_err(), Malformed::Kind);
-
-    let sent = uia_part(&[None], paused());
-    let tree = answer_to(uia_subtree(), done(Done::Subtree(sent)));
-    let walk = paused_uia_tree(tree.unwrap().unwrap());
-    let resumed = ResumeUiaTree::new(walk, Budget::of::<1>());
-    let sent = uia_part(&[Some(0)], ReaderTreeEnd::Done);
-    let tree = answer_to(resumed, done(Done::Resume(sent)));
-    assert_eq!(places(&tree.unwrap().unwrap()), [Some(0)]);
+    let whole = Done::Subtree(part(&[None], ReaderTreeEnd::Done));
+    assert_eq!(answered(first(), whole).unwrap_err(), Malformed::Kind);
 }
 
 /// An element's controller-for relation answers elements, each with its set.
@@ -468,7 +423,6 @@ fn a_walk_across_windows_is_sent_the_standing_verdicts() {
     assert_eq!(sent(ancestors(Vec::new()), standing), [standing]);
     assert_eq!(sent(subtree(), standing), [standing]);
     assert_eq!(sent(resumed, standing), [standing]);
-    assert_eq!(sent(uia_subtree(), standing), []);
     let read = step::Read::<Named>::of(focus_subject::<NodeRef>());
     assert_eq!(sent(read, standing), []);
 }
@@ -484,7 +438,6 @@ fn each_walk_travels_and_returns_the_same() {
     plan.add(path(RawPath::of([PARENT, NEXT])));
     plan.add(ancestors(vec![Known::Node(node(8, 1))]));
     plan.add(subtree());
-    plan.add(uia_subtree());
     plan.add(ResumeTree::new(walk, Budget::of::<7>()));
     let (batch, _) = plan::Asks::prepare(plan).into_batch();
     let run = PeerGeneration(request(2));
@@ -497,9 +450,7 @@ fn each_walk_travels_and_returns_the_same() {
     let Some(Op::Resume(resume)) = back.steps().last() else {
         panic!("{back:?}");
     };
-    let walk::Resume::Tree(tree) = &resume.step else {
-        panic!("{resume:?}");
-    };
+    let walk::Resume::Tree(tree) = &resume.step;
     assert_eq!(tree.paused().id(), Id::mint(Keeper::Root, 90));
     assert_eq!(tree.budget(), Budget::of::<7>());
 }

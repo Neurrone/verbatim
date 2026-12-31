@@ -60,8 +60,8 @@ pub use reached::{Child, Reached};
 pub use reader::{Api, Reader};
 pub use text_box::TextBox;
 pub use walks::{
-    Nodes, Way, above, ancestors, ancestry, below, controller_for, element, path, path_name,
-    path_of, path_window, paused, walked,
+    Nodes, above, ancestors, ancestry, below, controller_for, element, path, path_name, path_of,
+    path_window, paused, walked,
 };
 pub use worker::{Driver, OnWorker};
 

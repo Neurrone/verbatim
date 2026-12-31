@@ -211,10 +211,6 @@ fn done_as_read(done: &mut Done) {
             let nodes = tree.nodes.iter_mut();
             nodes.for_each(|each| keep_asked(&mut each.node));
         }
-        DonePart::Subtree(SubtreeAnswer::Uia(tree)) | DonePart::Resume(SubtreeAnswer::Uia(tree)) => {
-            let nodes = tree.nodes.iter_mut();
-            nodes.for_each(|each| keep_asked(&mut each.node));
-        }
         DonePart::PathFrom(ReaderPathAnswer::Missed { .. } | ReaderPathAnswer::Msaa { .. })
         | DonePart::IsOneOf(_)
         | DonePart::Activate(_)

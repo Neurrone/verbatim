@@ -134,16 +134,9 @@ impl Probes for super::walk_answers::ReaderCrossingWalkAnswer {
 
 impl Probes for SubtreeAnswer {
     fn probes(&self) -> Vec<Probe> {
-        match self {
-            Self::Tree(tree) => {
-                let read = tree.nodes.iter().filter_map(|each| each.node.probe());
-                tree.probes.iter().copied().chain(read).collect()
-            }
-            Self::Uia(tree) => {
-                let nodes = tree.nodes.iter();
-                nodes.filter_map(|each| each.node.probe()).collect()
-            }
-        }
+        let Self::Tree(tree) = self;
+        let read = tree.nodes.iter().filter_map(|each| each.node.probe());
+        tree.probes.iter().copied().chain(read).collect()
     }
 }
 

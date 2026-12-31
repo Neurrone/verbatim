@@ -25,8 +25,7 @@ pub use super::fields::{
 };
 pub use super::walk_steps::{
     Ancestors, Branch, CrossingWalkAnswer, Heard, NodePlace, PathAnswer, PathFrom, PathPlace,
-    PausedRef, PausedTreeRef, PausedUiaTreeRef, ResumeTree, ResumeUiaTree, Subtree, TreeAnswer,
-    TreeEnd, UiaControllerFor, UiaSubtree, UiaTreeAnswer,
+    PausedTreeRef, ResumeTree, Subtree, TreeAnswer, TreeEnd, UiaControllerFor,
 };
 pub use chosen::Chosen;
 

@@ -2,7 +2,7 @@
 
 The walk kinds by which Core asks a reader to walk an object tree, each one round trip, and NVDA's 39 object-tree traversals ("sites") with the kinds each uses. Roadmap items cite a site by its number here ("Traversal: typed-protocol site 29").
 
-Built: the typed references, subjects, read sets and tells, and the first walk kinds: `PathFrom::Raw` with the five `StepMove`s and `NamedChild`, `Ancestors::Raw` with every `UpBy`, `Subtree::Raw` and `Subtree::Uia` with their resumes, and `UiaControllerFor`, with the dialog text (site 4). Their types and rules are in [`verbatim-protocol`'s walk module](../../crates/deterministic/verbatim-protocol/src/peer/walk.rs), whose docs win where this design differs; the protocol's rules are in [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md). The rest of this document is the design of the kinds still to build, each built by the roadmap item that names its site (section 2's last table).
+Built: the typed references, subjects, read sets and tells, and the first walk kinds: `PathFrom::Raw` with the five `StepMove`s and `NamedChild`, `Ancestors::Raw` with every `UpBy`, `Subtree::Raw` with its resume, and `UiaControllerFor`, with the dialog text (site 4). Their types and rules are in [`verbatim-protocol`'s walk module](../../crates/deterministic/verbatim-protocol/src/peer/walk.rs), whose docs win where this design differs; the protocol's rules are in [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md). The rest of this document is the design of the kinds still to build, each built by the roadmap item that names its site (section 2's last table).
 
 Dickson approved these walks on 2026-12-11, so an item that builds one asks nothing more of him.
 
@@ -77,7 +77,6 @@ pub struct Flow { pub start: Subject<CoreRef<Ia2Node>>, pub direction: Direction
 
 pub enum Subtree {
     Raw { start: Subject<NodeRef>, enter: Option<Matcher>, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<NodeRef>, budget: Budget },  // => TreeAnswer
-    Uia { start: Subject<CoreRef<UiaNode>>, walker: UiaWalker, enter: Option<Matcher>, levels: DepthAndPause, order: WalkOrder, reads: NodeReads<CoreRef<UiaNode>>, budget: Budget }, // => UiaTreeAnswer
 }
 pub struct DepthAndPause { depth: Option<Depth>, pause: Option<Pause> }    // private; DepthAndPause::new refuses from_depth > depth
 pub struct Pause { pub at: Matcher, pub from_depth: Depth }
@@ -94,14 +93,12 @@ pub struct ChildAtAnswer { pub child: NodeAnswer<CoreRef<UiaNode>>, pub past: bo
 
 pub enum Resume {
     Tree(ResumeTree),         // => TreeAnswer
-    UiaTree(ResumeUiaTree),   // => UiaTreeAnswer
     FindAll(ResumeFindAll),   // => FindAllAnswer
 }
 /// Private fields and not Clone: `new` takes the paused reference by value,
 /// and only decoding makes one otherwise.
 pub struct ResumeTree { paused: ReaderRef<PausedTree>, budget: Budget }
 impl ResumeTree { pub fn new(paused: PausedTreeRef, budget: Budget) -> Self { .. } }
-pub struct ResumeUiaTree { .. }                           // the same, from a PausedUiaTreeRef
 pub struct ResumeFindAll { .. }                           // the same, from a PausedFindAllRef
 
 // Parsed answers.
@@ -123,24 +120,21 @@ pub enum CrossingWalkEnd { Before(StopPlace), Matched, Most, Exhausted, ProcessB
                        PlainFrom(WindowHandle) }
 /// How the walk of the listener's read of a focus event ends: at a window that the program's outpost goes on from, or as any walk.
 pub enum HeardWalkEnd { StoppedAt { window: WindowHandle, api: Backend }, Ended(CrossingWalkEnd) }
-pub struct TreeAnswer { pub nodes: Vec<Branch<NodeRef>>, pub probes: Vec<Probe>, pub end: TreeEnd }
+pub struct TreeAnswer { pub nodes: Vec<Branch>, pub probes: Vec<Probe>, pub end: TreeEnd }
 /// A node in the walk's order, with the private place of the one it is under, counted over the walk's parts.
-pub struct Branch<R> { pub node: NodeAnswer<R>, pub parent: Option<NodePlace> }
+pub struct Branch { pub node: NodeAnswer<NodeRef>, pub parent: Option<NodePlace> }
 pub enum TreeEnd { Done, Paused { why: PauseWhy, walk: PausedTreeRef }, Stopped(StopWhy) }
-pub struct UiaTreeAnswer { pub nodes: Vec<Branch<CoreRef<UiaNode>>>, pub end: UiaTreeEnd }
-pub enum UiaTreeEnd { Done, Paused { why: PauseWhy, walk: PausedUiaTreeRef }, Stopped(StopWhy) }
 /// What ends a walk down whole before its tree does (section 1.3).
 pub enum StopWhy { Repeated, TooDeep }
 pub struct FindAllAnswer { pub nodes: Vec<NodeAnswer<CoreRef<UiaNode>>>, pub paused: Option<PausedFindAllRef> }
 pub enum PauseWhy { Matched, Budget }
 /// Not Clone: moved into Resume. Each drop releases the reader's state.
 pub struct PausedTreeRef(CoreRef<PausedTree>);
-pub struct PausedUiaTreeRef(CoreRef<PausedUiaTree>);
 pub struct PausedFindAllRef(CoreRef<PausedFindAll>);
 ```
 
-- **Core's typed steps.** These are the kinds as they travel. Core writes each through a typed step of `peer::step` (`PathFrom<S>`, `UiaControllerFor<S>`, `Ancestors<S>`, `Subtree<S>`, `UiaSubtree<S>`, `ResumeTree<S>`, `ResumeUiaTree<S>`), generic over the property set `S` it reads of every node, as its `Read<S>` is, whose answer is `Found<S>` in place of `NodeAnswer` (Claude, 2026-12-16). `NodeReads.when` has no such step until a caller needs it.
-- **One type parameter, and only a reference type.** `NodeAnswer<R>`, `PathAnswer<R>`, `WalkAnswer<R>`, `Branch<R>`, `NodeReads<R>`, `ReadSet<R>`, `Subject<R>` and `Earlier<R>` are each the same shape for every reference type, so one generic type stands for what would otherwise be four copies of a struct. Where the shape differs by tree, the type is concrete: a walk along NVDA's relations can end at a process boundary, a plain window or an MSAA window and carries the probes of the windows it crossed, so it is `CrossingWalkAnswer`, and a UI Automation walker's walk, which can do neither, is `WalkAnswer<CoreRef<UiaNode>>`, with no arm Core must call unreachable. No trait ties a request to its answer; each variant's constructor does.
+- **Core's typed steps.** These are the kinds as they travel. Core writes each through a typed step of `peer::step` (`PathFrom<S>`, `UiaControllerFor<S>`, `Ancestors<S>`, `Subtree<S>`, `ResumeTree<S>`), generic over the property set `S` it reads of every node, as its `Read<S>` is, whose answer is `Found<S>` in place of `NodeAnswer` (Claude, 2026-12-16). `NodeReads.when` has no such step until a caller needs it.
+- **One type parameter, and only a reference type.** `NodeAnswer<R>`, `PathAnswer<R>`, `WalkAnswer<R>`, `NodeReads<R>`, `ReadSet<R>`, `Subject<R>` and `Earlier<R>` are each the same shape for every reference type, so one generic type stands for what would otherwise be four copies of a struct. Where the shape differs by tree, the type is concrete: a walk along NVDA's relations can end at a process boundary, a plain window or an MSAA window and carries the probes of the windows it crossed, so it is `CrossingWalkAnswer`, and a UI Automation walker's walk, which can do neither, is `WalkAnswer<CoreRef<UiaNode>>`, with no arm Core must call unreachable. No trait ties a request to its answer; each variant's constructor does.
 - **Wire answers and parsed answers.** The reader's answer carries indexes: `Before(u32)` into the request's `WalkStop.before`, `Missed { at: u8 }` into the path, `parent: Option<u32>` per subtree node. Core parses each answer once against the request it sent: an index past its list, a parent not earlier than its child, or an end the variant cannot have (a crossing in a UI Automation walk) is a malformed answer, a defect. The answers' references become Core's in the same parse (`crates/deterministic/verbatim-protocol/src/peer/reference.rs`), so a walk's message types are `ReaderNodeAnswer<R>`, `ReaderWalkAnswer<R>` and `ReaderWalkEnd` beside Core's. The parsed types hold no unchecked index: `Before` holds a `StopPlace`, since a `Known` is a message's value that Core neither reads nor compares; `PathPlace` and `NodePlace` are private and made only by the parse, which checks that a parent comes before its child over every part of the walk.
 - `DepthAndPause` and `RawPath` are made only by constructors that check their bounds, which deserialization and an extension's parse call; `Budget`, `Steps` and `Depth` are bounded in their types.
 - Core's standing verdicts travel once in the request (`Batch.verdicts`), filled as it is sent (today's `with_verdicts`, `peer/plan.rs` 231), and each `Resume`'s request carries them as they stand then; `Ancestors.verdicts` and `Windows::Cross` go.
@@ -239,7 +233,7 @@ Core judges every object in object navigation and simple review (Dickson, 2026-1
 
 Sites above one round trip, and why: 4 (names after the sibling rules, next names after the names, texts after both), 5 (object speech of the chosen nodes), 6 and 14 to 17 (Core judges each object before it chooses the next question), 12 (a root that is not content), 9 (comparisons with the groupbox's own name), 10 (an action is not a read), 18 and 24 (a count sets an index or a bound), 19 (a list longer than one part), 31 and 37 (a neighbour rule failed), 34 (the range decides acceptance).
 
-The first build carried: the typed references (`crates/deterministic/verbatim-protocol/src/peer/reference.rs`); `PathFrom::Raw` with the five `StepMove`s; `Ancestors::Raw` with `UpBy::Parent` and `UpBy::Container`; `Subtree::Raw` and `Subtree::Uia` with walker `Raw`, with `Resume::Tree` and `Resume::UiaTree`; `UiaControllerFor`. Each deferred part, its sites, its roadmap items and its section here:
+The first build carried: the typed references (`crates/deterministic/verbatim-protocol/src/peer/reference.rs`); `PathFrom::Raw` with the five `StepMove`s; `Ancestors::Raw` with `UpBy::Parent` and `UpBy::Container`; `Subtree::Raw` with `Resume::Tree`; `UiaControllerFor`. Each deferred part, its sites, its roadmap items and its section here:
 
 | Deferred | Sites | Roadmap items | Section |
 | --- | --- | --- | --- |

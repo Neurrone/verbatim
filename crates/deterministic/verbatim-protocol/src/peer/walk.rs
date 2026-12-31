@@ -1,8 +1,7 @@
 //! The walk kinds' requests:
 //! each walk is one kind, a variant per tree it can walk. `Raw` walks NVDA's
 //! relations, each object in its window's API (`correctAPIForRelation`,
-//! `NVDAObjects/window/__init__.py` 319 to 330); `Uia` walks a UI Automation
-//! tree walker's. [`walk_answers`](super::walk_answers) holds their answers.
+//! `NVDAObjects/window/__init__.py` 319 to 330). [`walk_answers`](super::walk_answers) holds their answers.
 
 use std::num::{NonZeroU8, NonZeroU16};
 
@@ -18,7 +17,7 @@ use super::matcher::Matcher;
 use super::properties::ReadSet;
 use super::reference::{CoreRef, NodeRef, ReaderRef, UiaNode};
 use super::subject::{Named, Slot};
-use super::walk_answers::{PausedTree, PausedUiaTree};
+use super::walk_answers::PausedTree;
 
 /// Declares a count from 1 to a most, held by one private field: `of`
 /// refuses any other as it compiles, and `new`, which decoding calls, as it
@@ -329,13 +328,6 @@ impl Ancestors {
     }
 }
 
-/// The view of the elements a UI Automation tree walker walks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum UiaWalker {
-    /// `RawViewWalker`: every element.
-    Raw,
-}
-
 /// The order a subtree is walked in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WalkOrder {
@@ -480,9 +472,6 @@ impl From<DepthAndPause> for Levels {
 
 /// The nodes below a start, which is not among them. Its children are always
 /// walked, and another node's when it holds `enter`.
-///
-/// A walker's walk starts at an element alone, not at an MSAA node, and reads
-/// nothing of it that only MSAA has.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Subtree {
     /// NVDA's `children`, each in its window's API: MSAA's
@@ -504,24 +493,6 @@ pub enum Subtree {
         /// The most nodes before it pauses.
         budget: Budget,
     },
-    /// The children of each element in a walker's view.
-    Uia {
-        /// Where the walk starts.
-        start: Subject<CoreRef<UiaNode>>,
-        /// The walker.
-        walker: UiaWalker,
-        /// What a node holds for its children to be walked; `None` walks
-        /// every node's.
-        enter: Option<Matcher>,
-        /// How deep it goes, and where it pauses.
-        levels: DepthAndPause,
-        /// Its order.
-        order: WalkOrder,
-        /// What is read of each node.
-        reads: NodeReads<CoreRef<UiaNode>>,
-        /// The most nodes before it pauses.
-        budget: Budget,
-    },
 }
 
 impl Subtree {
@@ -530,7 +501,6 @@ impl Subtree {
     pub fn start(&self) -> Named<'_> {
         match self {
             Self::Raw { start, .. } => start.named(),
-            Self::Uia { start, .. } => start.named(),
         }
     }
 }
@@ -581,8 +551,6 @@ resumes! {
     /// A paused [`Subtree::Raw`], resumed. Only
     /// [`step::ResumeTree`](super::step::ResumeTree) and decoding make one.
     ResumeTree of PausedTree;
-    /// A paused [`Subtree::Uia`], resumed, made as [`ResumeTree`] is.
-    ResumeUiaTree of PausedUiaTree;
 }
 
 /// A paused walk, resumed where it paused.
@@ -590,8 +558,6 @@ resumes! {
 pub enum Resume {
     /// A [`Subtree::Raw`].
     Tree(ResumeTree),
-    /// A [`Subtree::Uia`].
-    UiaTree(ResumeUiaTree),
 }
 
 names_no_ids!(
@@ -600,7 +566,6 @@ names_no_ids!(
     DepthAndPause,
     RawPath,
     Steps,
-    UiaWalker,
     UpBy,
     WalkOrder,
 );

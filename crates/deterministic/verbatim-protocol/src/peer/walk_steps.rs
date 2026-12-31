@@ -13,12 +13,11 @@ use super::reference::{CoreRef, Holding, IntoCore as _, NodeRef, ReaderRef, UiaN
 use super::set::ReadAs;
 use super::step::sealed::Sealed;
 use super::step::{Found, GivesNodes, Step, asked, asked_of_uia};
-use super::subject::Slot;
 use super::walk::{
-    self, Budget, DepthAndPause, NodeReads, RawPath, Resume, UiaWalker, UpBy, WalkOrder, WalkStop,
+    self, Budget, DepthAndPause, NodeReads, RawPath, Resume, UpBy, WalkOrder, WalkStop,
 };
 use super::walk_answers::{
-    CrossingWalkEnd, HeardWalkEnd, PauseWhy, PausedTree, PausedUiaTree, ReaderCrossingWalkAnswer,
+    CrossingWalkEnd, HeardWalkEnd, PauseWhy, PausedTree, ReaderCrossingWalkAnswer,
     ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode,
     within,
 };
@@ -196,35 +195,6 @@ walks! {
         };
         TreeAnswer::parse((tree.nodes, tree.end, tree.probes), (&set, 0), by)
     };
-
-    /// The elements below its start, by a UI Automation tree walker.
-    UiaSubtree from CoreRef<UiaNode> {
-        /// The walker.
-        walker: UiaWalker,
-        /// What a node holds for its children to be walked; `None` walks
-        /// every node's.
-        enter: Option<Matcher>,
-        /// How deep it goes, and where it pauses.
-        levels: DepthAndPause,
-        /// The most nodes before it pauses.
-        budget: Budget,
-    }
-    sent as Subtree(step) walk::Subtree::Uia {
-        start: step.start,
-        walker: step.walker,
-        enter: step.enter,
-        levels: step.levels,
-        order: WalkOrder::Depth,
-        reads: NodeReads::always(asked_of_uia::<S, _>(&step.set)),
-        budget: step.budget,
-    },
-    keeps S::Asked: |step| step.set.clone(),
-    answers UiaTreeAnswer<S>: |done, set, by| {
-        let Done::Subtree(SubtreeAnswer::Uia(tree)) = done else {
-            return Err(Malformed::Kind);
-        };
-        TreeAnswer::parse((tree.nodes, tree.end, Vec::new()), (&set, 0), by)
-    };
 }
 
 /// Declares the steps that resume a paused walk.
@@ -289,9 +259,6 @@ resumes! {
     /// walk is not resumed twice, nor one of another kind resumed as it.
     ResumeTree takes PausedTreeRef as Tree(ResumeTree),
     answers TreeAnswer from Tree: |tree| (tree.nodes, tree.end, tree.probes);
-    /// A paused [`UiaSubtree`], resumed, its paused reference used up.
-    ResumeUiaTree takes PausedUiaTreeRef as UiaTree(ResumeUiaTree),
-    answers UiaTreeAnswer from Uia: |tree| (tree.nodes, tree.end, Vec::new());
 }
 
 /// A [`PathFrom`]'s answer.
@@ -389,27 +356,23 @@ impl<S, A> Heard<S, A> {
     }
 }
 
-/// The answer of a subtree's walk that reads the set `S` of nodes of the
-/// reference type `N` and pauses as the kind `P`, or of one part of it. A
-/// part's nodes follow those of the parts before it.
+/// The answer of a subtree's walk that reads the set `S` of each node, or of one
+/// part of it. A part's nodes follow those of the parts before it.
 #[derive(Debug)]
-pub struct TreeAnswer<S: ReadAs, N = NodeRef, P = PausedTree> {
+pub struct TreeAnswer<S: ReadAs> {
     /// The nodes, in the walk's order.
-    pub nodes: Vec<Branch<S, N>>,
+    pub nodes: Vec<Branch<S>>,
     /// Where it ended.
-    pub end: TreeEnd<S, P>,
+    pub end: TreeEnd<S>,
     /// The provider probes it made, for Core to write as its verdicts.
     pub probes: Vec<Probe>,
 }
 
-/// A [`UiaSubtree`]'s answer.
-pub type UiaTreeAnswer<S> = TreeAnswer<S, CoreRef<UiaNode>, PausedUiaTree>;
-
 /// One node of a [`TreeAnswer`].
 #[derive(Debug)]
-pub struct Branch<S, N = NodeRef> {
+pub struct Branch<S> {
     /// The node.
-    pub node: Found<S, N>,
+    pub node: Found<S>,
     /// The node it lies under; `None` under the start.
     pub parent: Option<NodePlace>,
 }
@@ -429,7 +392,7 @@ impl NodePlace {
 
 /// Where a subtree's walk, or one part of it, ended.
 #[derive(Debug)]
-pub enum TreeEnd<S: ReadAs, P> {
+pub enum TreeEnd<S: ReadAs> {
     /// At the tree's end.
     Done,
     /// Paused, until a resume takes the walk.
@@ -437,17 +400,17 @@ pub enum TreeEnd<S: ReadAs, P> {
         /// Why.
         why: PauseWhy,
         /// The walk.
-        walk: PausedRef<S, P>,
+        walk: PausedTreeRef<S>,
     },
     /// Whole, before the tree's end.
     Stopped(StopWhy),
 }
 
-/// A paused walk of the kind `P` that reads the set `S`, which the reader
-/// keeps until this is resumed or dropped. It has no second copy to resume.
+/// A paused [`Subtree`] that reads the set `S`, which the reader keeps
+/// until this is resumed or dropped. It has no second copy to resume.
 #[derive(Debug)]
-pub struct PausedRef<S: ReadAs, P> {
-    walk: CoreRef<P>,
+pub struct PausedTreeRef<S: ReadAs> {
+    walk: CoreRef<PausedTree>,
     /// How many nodes its parts have answered, which the next part's count
     /// goes on from.
     answered: usize,
@@ -455,17 +418,11 @@ pub struct PausedRef<S: ReadAs, P> {
     set: S::Asked,
 }
 
-/// A paused [`Subtree`].
-pub type PausedTreeRef<S> = PausedRef<S, PausedTree>;
-
-/// A paused [`UiaSubtree`].
-pub type PausedUiaTreeRef<S> = PausedRef<S, PausedUiaTree>;
-
-impl<S: ReadAs, N: Slot, P> TreeAnswer<S, N, P> {
+impl<S: ReadAs> TreeAnswer<S> {
     /// The part of a walk that reads `set`, whose earlier parts answered `answered` nodes,
     /// each node's parent checked to come before it.
     fn parse(
-        (sent, end, probes): (Vec<TreeNode<N>>, ReaderTreeEnd<P>, Vec<Probe>),
+        (sent, end, probes): (Vec<TreeNode>, ReaderTreeEnd, Vec<Probe>),
         (set, answered): (&S::Asked, usize),
         by: &mut Holding<'_>,
     ) -> Result<Self, Malformed> {
@@ -486,7 +443,7 @@ impl<S: ReadAs, N: Slot, P> TreeAnswer<S, N, P> {
             ReaderTreeEnd::Done => TreeEnd::Done,
             ReaderTreeEnd::Paused { why, walk } => TreeEnd::Paused {
                 why,
-                walk: PausedRef {
+                walk: PausedTreeRef {
                     walk: walk.into_core(by),
                     answered,
                     set: set.clone(),

@@ -566,7 +566,7 @@ fn children_after(change: &str) -> Result<Vec<Value>, Ended> {
         |platform, window| named(platform, window, "inner", &[]),
         change,
         move |platform, inner| {
-            let children = platform.children(&inner, &Condition::Raw);
+            let children = platform.children(&inner, &Condition::Control);
             let ids = children.as_ref().ok().map(|children| {
                 let id = |child| {
                     let child = platform.refresh(child, &[uia::AUTOMATION_ID])?;

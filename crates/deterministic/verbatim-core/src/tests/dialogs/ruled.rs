@@ -6,7 +6,7 @@ use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::{
     PauseWhy, ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeEnd, SubtreeAnswer, TreeNode,
 };
-use verbatim_protocol::peer::{AppFailure, NodeRef, PropertyReads};
+use verbatim_protocol::peer::{AppFailure, PropertyReads};
 
 use super::super::msaa;
 use super::super::rig::rigs_module;
@@ -179,7 +179,7 @@ fn a_container_of_the_focus_is_what_the_rules_make_of_it_in_a_dialogs_text() {
 }
 
 /// The dialog's own child `number` of `role`, of this class.
-fn row(number: u64, role: Role, class: &str) -> TreeNode<NodeRef> {
+fn row(number: u64, role: Role, class: &str) -> TreeNode {
     let mut child = child(number, role, &[], None);
     let class = PropertyValue::Text(class.to_owned());
     child.node = of_app(telling(child.node, PropertyId::ClassName, class));
@@ -188,12 +188,12 @@ fn row(number: u64, role: Role, class: &str) -> TreeNode<NodeRef> {
 
 /// The focus on the element 1 enters the dialog 3 with `rules` in force, whose walk answers
 /// `nodes`: what Core does then.
-fn walked(rules: &[(&str, &str)], nodes: Vec<TreeNode<NodeRef>>) -> (Rig, Vec<String>) {
+fn walked(rules: &[(&str, &str)], nodes: Vec<TreeNode>) -> (Rig, Vec<String>) {
     let module = module_with("uia", rules, "").expect("rules that load");
     walked_with(module, nodes)
 }
 
-fn walked_with(module: Module, nodes: Vec<TreeNode<NodeRef>>) -> (Rig, Vec<String>) {
+fn walked_with(module: Module, nodes: Vec<TreeNode>) -> (Rig, Vec<String>) {
     let mut rig = Rig::listening_with(&[APP]);
     begin_module(&mut rig, module);
     let dialog = PropertyValue::Role(Role::Dialog);

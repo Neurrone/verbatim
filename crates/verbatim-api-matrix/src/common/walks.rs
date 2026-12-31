@@ -8,7 +8,7 @@ use verbatim_protocol::peer::batch::{BatchStep, Done, Op, ReadSet, StepOutcome, 
 use verbatim_protocol::peer::reference::{NodeRef, ReaderNodeRef, ReaderRef, UiaNode};
 use verbatim_protocol::peer::walk::{
     Ancestors, Budget, DepthAndPause, NodeReads, PathFrom, RawPath, Relation, Resume, ResumeTree,
-    ResumeUiaTree, StepMove, Subtree, UiaControllerFor, UiaWalker, UpBy, WalkOrder, WalkStop,
+    StepMove, Subtree, UiaControllerFor, UpBy, WalkOrder, WalkStop,
 };
 use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeEnd, SubtreeAnswer,
@@ -149,39 +149,16 @@ pub fn ancestry(outcome: &StepOutcome) -> (Vec<Vec<Option<PropertyValue>>>, Read
     (values.collect(), walked.end)
 }
 
-/// Which tree a walk down goes down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
-    /// NVDA's children.
-    Children,
-    /// UI Automation's raw walker's.
-    Walker,
-}
-
 /// A walk of every node below `start`, with no depth given, reading each
 /// name, pausing after `budget` nodes.
-pub fn below(start: &Reached, way: Way, budget: Budget) -> Op {
-    let levels = DepthAndPause::default();
-    let order = WalkOrder::Depth;
-    let set = &[PropertyId::Name];
-    let step = match way {
-        Way::Children => Subtree::Raw {
-            start: start.clone().into(),
-            enter: None,
-            levels,
-            order,
-            reads: NodeReads::always(ReadSet::of(set)),
-            budget,
-        },
-        Way::Walker => Subtree::Uia {
-            start: start.uia(),
-            walker: UiaWalker::Raw,
-            enter: None,
-            levels,
-            order,
-            reads: NodeReads::always(ReadSet::of_an_element(set)),
-            budget,
-        },
+pub fn below(start: &Reached, budget: Budget) -> Op {
+    let step = Subtree::Raw {
+        start: start.clone().into(),
+        enter: None,
+        levels: DepthAndPause::default(),
+        order: WalkOrder::Depth,
+        reads: NodeReads::always(ReadSet::of(&[PropertyId::Name])),
+        budget,
     };
     BatchStep { step, when: None }.into()
 }
@@ -197,36 +174,21 @@ pub type Nodes = Vec<(String, Option<u32>)>;
 ///
 /// When the step did not answer a walk down.
 pub fn walked(outcome: &StepOutcome) -> (Nodes, String) {
-    match answered(outcome) {
-        SubtreeAnswer::Tree(tree) => {
-            let nodes = tree.nodes.iter();
-            let nodes = nodes.map(|at| (name(&at.node.values), at.parent));
-            (nodes.collect(), ended(&tree.end))
-        }
-        SubtreeAnswer::Uia(tree) => {
-            let nodes = tree.nodes.iter();
-            let nodes = nodes.map(|at| (name(&at.node.values), at.parent));
-            (nodes.collect(), ended(&tree.end))
-        }
-    }
+    let SubtreeAnswer::Tree(tree) = answered(outcome);
+    let nodes = tree.nodes.iter();
+    let nodes = nodes.map(|at| (name(&at.node.values), at.parent));
+    (nodes.collect(), ended(&tree.end))
 }
 
 /// The step that goes on with the walk down `outcome` paused, for `budget`
 /// nodes; none when it did not pause.
 pub fn paused(outcome: &StepOutcome, budget: Budget) -> Option<Op> {
-    let step = match answered(outcome) {
-        SubtreeAnswer::Tree(tree) => match &tree.end {
-            ReaderTreeEnd::Paused { walk, .. } => {
-                Resume::Tree(ResumeTree::fixture(walk.clone(), budget))
-            }
-            ReaderTreeEnd::Done | ReaderTreeEnd::Stopped(_) => return None,
-        },
-        SubtreeAnswer::Uia(tree) => match &tree.end {
-            ReaderTreeEnd::Paused { walk, .. } => {
-                Resume::UiaTree(ResumeUiaTree::fixture(walk.clone(), budget))
-            }
-            ReaderTreeEnd::Done | ReaderTreeEnd::Stopped(_) => return None,
-        },
+    let SubtreeAnswer::Tree(tree) = answered(outcome);
+    let step = match &tree.end {
+        ReaderTreeEnd::Paused { walk, .. } => {
+            Resume::Tree(ResumeTree::fixture(walk.clone(), budget))
+        }
+        ReaderTreeEnd::Done | ReaderTreeEnd::Stopped(_) => return None,
     };
     Some(BatchStep { step, when: None }.into())
 }
@@ -254,7 +216,7 @@ fn name(values: &PropertyReads) -> String {
     }
 }
 
-fn ended<P>(end: &ReaderTreeEnd<P>) -> String {
+fn ended(end: &ReaderTreeEnd) -> String {
     match end {
         ReaderTreeEnd::Done => "Done".to_owned(),
         ReaderTreeEnd::Paused { why, .. } => format!("{why:?}"),

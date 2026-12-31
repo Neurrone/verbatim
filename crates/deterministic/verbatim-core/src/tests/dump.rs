@@ -12,7 +12,7 @@ use verbatim_model::{
 use verbatim_protocol::peer::batch::{Done, Missing, Results, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::walk_answers::{
-    PauseWhy, PausedTree, ReaderTreeAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode,
+    PauseWhy, ReaderTreeAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode,
 };
 use verbatim_protocol::peer::{
     AppFailure, NodeApi, NodeWindow, NotRead, Outcome, PropertyRead, PropertyReads,
@@ -111,7 +111,7 @@ fn object(number: u64, ia2: bool, values: PropertyReads) -> NodeRead {
 fn descended(
     root: NodeRead,
     nodes: Vec<(NodeRead, Option<u32>)>,
-    end: ReaderTreeEnd<PausedTree>,
+    end: ReaderTreeEnd,
 ) -> Outcome<Results> {
     let nodes = nodes
         .into_iter()

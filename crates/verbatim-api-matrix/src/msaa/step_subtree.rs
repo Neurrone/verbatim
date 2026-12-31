@@ -2,7 +2,7 @@
 
 use verbatim_protocol::peer::walk::{Budget, Depth};
 
-use crate::common::{Api, Child, MockApp, Nodes, Way, after_gone, answer, below, hung, walked};
+use crate::common::{Api, Child, MockApp, Nodes, after_gone, answer, below, hung, walked};
 
 /// `nodes` as a walk answers them.
 fn rows(nodes: &[(&str, Option<u32>)]) -> Nodes {
@@ -13,9 +13,9 @@ fn rows(nodes: &[(&str, Option<u32>)]) -> Nodes {
 }
 
 /// What a walk below the group "Fruit" answers.
-fn below_fruit(app: &MockApp, way: Way) -> (Nodes, String) {
+fn below_fruit(app: &MockApp) -> (Nodes, String) {
     walked(&answer(app, Child::Notes, |start| {
-        below(&start, way, Budget::MAX)
+        below(&start, Budget::MAX)
     }))
 }
 
@@ -27,7 +27,7 @@ fn below_fruit(app: &MockApp, way: Way) -> (Nodes, String) {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
     let app = MockApp::start_tree(Api::Msaa);
-    let (nodes, end) = below_fruit(&app, Way::Children);
+    let (nodes, end) = below_fruit(&app);
     let whole = [
         ("Apples", None),
         ("Box", None),
@@ -40,7 +40,7 @@ fn value() {
 
     let mut app = MockApp::start_tree(Api::Msaa);
     app.apply("loop box box");
-    let (nodes, end) = below_fruit(&app, Way::Children);
+    let (nodes, end) = below_fruit(&app);
     assert_eq!(end, "TooDeep");
     assert_eq!(nodes[..4], rows(&whole), "what it read is kept");
     drop(app);
@@ -53,7 +53,7 @@ fn deep() {
     let groups = Depth::MAX.get() - 1;
     for (deeper, how) in [(false, "Done"), (true, "TooDeep")] {
         let app = MockApp::start_deep(Api::Msaa, deeper);
-        let (nodes, end) = below_fruit(&app, Way::Children);
+        let (nodes, end) = below_fruit(&app);
         assert_eq!(end, how);
         let names: Vec<&str> = nodes.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names[..2], ["Apples", "Nest 1"], "what it read is kept");
@@ -70,9 +70,7 @@ fn deep() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let mut app = MockApp::start_tree(Api::Msaa);
-    let outcome = after_gone(&mut app, Child::Notes, |start| {
-        below(&start, Way::Children, Budget::MAX)
-    });
+    let outcome = after_gone(&mut app, Child::Notes, |start| below(&start, Budget::MAX));
     assert_eq!(walked(&outcome), (Vec::new(), "Done".to_owned()));
 }
 
@@ -82,9 +80,7 @@ fn gone() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn hang() {
     let mut app = MockApp::start_tree(Api::Msaa);
-    let (held, outcome) = hung(&mut app, Child::Notes, |start| {
-        below(&start, Way::Children, Budget::MAX)
-    });
+    let (held, outcome) = hung(&mut app, Child::Notes, |start| below(&start, Budget::MAX));
     assert_eq!(held, "GetObject");
     assert!(
         outcome.is_none(),

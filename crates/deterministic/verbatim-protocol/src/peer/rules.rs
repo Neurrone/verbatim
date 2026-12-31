@@ -5,16 +5,13 @@
 use super::batch::{Check, Gives, Op, OpKind, Part, Point, StepPlace};
 use super::condition::{Holds, StepHolds, When};
 use super::subject::Named;
-use super::walk::{Resume, Subtree};
 
 impl Op {
     /// Whether it is a walk that may cross into another window, and so is
     /// sent Core's standing verdicts.
     pub(super) fn crosses(&self) -> bool {
         match self.part() {
-            Part::PathFrom(_) | Part::Ancestors(_) => true,
-            Part::Subtree(walk) => matches!(walk, Subtree::Raw { .. }),
-            Part::Resume(walk) => matches!(walk, Resume::Tree(_)),
+            Part::PathFrom(_) | Part::Ancestors(_) | Part::Subtree(_) | Part::Resume(_) => true,
             Part::Read(_)
             | Part::Test(_)
             | Part::IsOneOf(_)

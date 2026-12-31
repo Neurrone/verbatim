@@ -12,16 +12,12 @@ use super::batch::Malformed;
 use super::failure::NoAnswer;
 use super::ids::names_no_ids;
 use super::read::PropertyReads;
-use super::reference::{CoreRef, Holding, IntoCore, NodeRef, ReaderRef, UiaNode};
+use super::reference::{Holding, IntoCore, NodeRef, ReaderRef};
 use super::subject::Slot;
 
 /// The kind of a paused [`Subtree::Raw`](super::walk::Subtree::Raw).
 #[derive(Debug)]
 pub enum PausedTree {}
-
-/// The kind of a paused [`Subtree::Uia`](super::walk::Subtree::Uia).
-#[derive(Debug)]
-pub enum PausedUiaTree {}
 
 /// A node as a step answers it, typed by the reference type the step
 /// answers. Its nearest window travels in its reference.
@@ -284,10 +280,9 @@ pub enum StopWhy {
     TooDeep,
 }
 
-/// Where a subtree's walk of the paused kind `P` ended, or paused.
+/// Where a subtree's walk ended, or paused.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-#[serde(bound = "")]
-pub enum ReaderTreeEnd<P> {
+pub enum ReaderTreeEnd {
     /// At the tree's end.
     Done,
     /// Paused, held by the reader until a resume takes it.
@@ -295,7 +290,7 @@ pub enum ReaderTreeEnd<P> {
         /// Why.
         why: PauseWhy,
         /// The walk.
-        walk: ReaderRef<P>,
+        walk: ReaderRef<PausedTree>,
     },
     /// Whole, before the tree's end; what was read is answered.
     Stopped(StopWhy),
@@ -303,10 +298,9 @@ pub enum ReaderTreeEnd<P> {
 
 /// A node of a subtree's walk.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-#[serde(bound(serialize = "R: Slot", deserialize = "R: Slot"))]
-pub struct TreeNode<R: Slot> {
+pub struct TreeNode {
     /// The node.
-    pub node: ReaderNodeAnswer<R>,
+    pub node: ReaderNodeAnswer<NodeRef>,
     /// The place of the node it lies under, counted over every part of the
     /// walk; `None` under the start.
     pub parent: Option<u32>,
@@ -317,22 +311,12 @@ pub struct TreeNode<R: Slot> {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct ReaderTreeAnswer {
     /// The nodes, in the walk's order.
-    pub nodes: Vec<TreeNode<NodeRef>>,
+    pub nodes: Vec<TreeNode>,
     /// The probes it made of windows it crossed into that neither class nor
     /// verdict decided.
     pub probes: Vec<Probe>,
     /// Where it ended.
-    pub end: ReaderTreeEnd<PausedTree>,
-}
-
-/// The answer of a [`Subtree::Uia`](super::walk::Subtree::Uia), or of one
-/// part of it.
-#[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct ReaderUiaTreeAnswer {
-    /// The nodes, in the walk's order.
-    pub nodes: Vec<TreeNode<CoreRef<UiaNode>>>,
-    /// Where it ended.
-    pub end: ReaderTreeEnd<PausedUiaTree>,
+    pub end: ReaderTreeEnd,
 }
 
 /// The answer of a [`Subtree`](super::walk::Subtree), or of a
@@ -341,8 +325,6 @@ pub struct ReaderUiaTreeAnswer {
 pub enum SubtreeAnswer {
     /// Of a [`Subtree::Raw`](super::walk::Subtree::Raw).
     Tree(ReaderTreeAnswer),
-    /// Of a [`Subtree::Uia`](super::walk::Subtree::Uia).
-    Uia(ReaderUiaTreeAnswer),
 }
 
 names_no_ids!(PauseWhy, ReaderCrossingWalkEnd, StopWhy);

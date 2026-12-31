@@ -14,7 +14,7 @@ use super::super::batch::Earlier;
 use super::super::fixtures::{node, sent};
 use super::super::walk::{
     Ancestors, Budget, DepthAndPause, NodeReads, PathFrom, RawPath, Subtree, UiaControllerFor,
-    UiaWalker, UpBy, WalkOrder, WalkStop,
+    UpBy, WalkOrder, WalkStop,
 };
 use super::super::{
     Addressed, Anchor, Baseline, CoreRef, Matcher, ReaderRef, Slot, TextNodeRef, UiaNode,
@@ -157,16 +157,6 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
         .into(),
         Subtree::Raw {
             start: result(of),
-            enter: None,
-            levels: DepthAndPause::default(),
-            order: WalkOrder::Depth,
-            reads: NodeReads::always(ReadSet::new()),
-            budget: Budget::MAX,
-        }
-        .into(),
-        Subtree::Uia {
-            start: result(of),
-            walker: UiaWalker::Raw,
             enter: None,
             levels: DepthAndPause::default(),
             order: WalkOrder::Depth,

@@ -28,6 +28,8 @@ fn value() {
         (&[LastChild], Ok(text("Box"))),
         (&[FirstChild, Next], Ok(text("Box"))),
         (&[LastChild, Previous], Ok(text("Apples"))),
+        // The raw view, which holds an element that the control view leaves out.
+        (&[LastChild, FirstChild, Next], Ok(text("Hidden"))),
         (&[LastChild, FirstChild, Parent], Ok(text("Box"))),
         (&[FirstChild, FirstChild], Err(1)),
     ] {

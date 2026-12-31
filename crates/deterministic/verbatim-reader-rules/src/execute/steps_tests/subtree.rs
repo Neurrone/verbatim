@@ -10,7 +10,7 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::fixtures::element_key;
 use verbatim_protocol::peer::walk::{
-    Budget, Depth, DepthAndPause, NodeReads, Pause, Resume, Subtree, UiaWalker, WalkOrder,
+    Budget, Depth, DepthAndPause, NodeReads, Pause, Resume, Subtree, WalkOrder,
 };
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderTreeEnd, SubtreeAnswer};
 use verbatim_protocol::peer::{
@@ -34,40 +34,18 @@ const NAME: UiaPropertyId = uia::NAME;
 /// `UIA_AutomationIdPropertyId`.
 const AUTOMATION_ID: UiaPropertyId = uia::AUTOMATION_ID;
 
-/// The two trees of elements a walk goes down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tree {
-    /// NVDA's children, the control view's.
-    Children,
-    /// The raw walker's.
-    Walker,
-}
-
-impl Tree {
-    const BOTH: [Self; 2] = [Self::Children, Self::Walker];
-
-    const fn view(self) -> Condition {
-        match self {
-            Self::Children => Condition::Control,
-            Self::Walker => Condition::Raw,
-        }
-    }
-}
-
 /// A walk down the pane's tree that reads each node's name.
 #[derive(Clone, Debug)]
 struct Down {
-    tree: Tree,
     enter: Option<Matcher>,
     levels: DepthAndPause,
     budget: Budget,
 }
 
 impl Down {
-    /// Every node of `tree`, in one part.
-    fn whole(tree: Tree) -> Self {
+    /// Every node, in one part.
+    fn whole() -> Self {
         Self {
-            tree,
             enter: None,
             levels: DepthAndPause::default(),
             budget: Budget::MAX,
@@ -75,24 +53,13 @@ impl Down {
     }
 
     fn step(&self) -> Op {
-        Op::Subtree(BatchStep::boxed(match self.tree {
-            Tree::Children => Subtree::Raw {
-                start: Subject::<CoreRef<UiaNode>>::window(PANE).into(),
-                enter: self.enter.clone(),
-                levels: self.levels.clone(),
-                order: WalkOrder::Depth,
-                reads: always(&[PropertyId::Name]),
-                budget: self.budget,
-            },
-            Tree::Walker => Subtree::Uia {
-                start: Subject::<CoreRef<UiaNode>>::window(PANE),
-                walker: UiaWalker::Raw,
-                enter: self.enter.clone(),
-                levels: self.levels.clone(),
-                order: WalkOrder::Depth,
-                reads: NodeReads::always(ReadSet::of_an_element(&[PropertyId::Name])),
-                budget: self.budget,
-            },
+        Op::Subtree(BatchStep::boxed(Subtree::Raw {
+            start: Subject::<CoreRef<UiaNode>>::window(PANE).into(),
+            enter: self.enter.clone(),
+            levels: self.levels.clone(),
+            order: WalkOrder::Depth,
+            reads: always(&[PropertyId::Name]),
+            budget: self.budget,
         }))
     }
 
@@ -129,21 +96,16 @@ fn own_id(name: &'static str) -> i32 {
 /// Scripts `parent`'s children, `children`, each an element of the pane's window that
 /// caches its own name once the walk reaches it.
 fn children(script: &mut Script, walk: &Down, parent: &'static str, children: &[&'static str]) {
-    lists(script, walk, parent, Ok(children));
+    lists(script, parent, Ok(children));
     for child in children {
         fills(script, walk, child, own_id(child));
     }
 }
 
 /// Scripts the one call that lists `parent`'s children.
-fn lists(
-    script: &mut Script,
-    walk: &Down,
-    parent: &'static str,
-    children: Result<&[&'static str], CallError>,
-) {
+fn lists(script: &mut Script, parent: &'static str, children: Result<&[&'static str], CallError>) {
     let children = children.map(|all| all.iter().copied().map(el).collect());
-    script.children(el(parent), &walk.tree.view(), children);
+    script.children(el(parent), &Condition::Control, children);
 }
 
 /// Scripts the fill of the listed `child`, whose runtime id ends in `id`.
@@ -197,14 +159,14 @@ fn name(values: &PropertyReads) -> String {
     }
 }
 
-/// How a part ended, and the resume of its walk, named `kind`.
-fn ended<K>(end: &ReaderTreeEnd<K>, kind: &str) -> (String, Option<serde_json::Value>) {
+/// How a part ended, and the resume of its walk.
+fn ended(end: &ReaderTreeEnd) -> (String, Option<serde_json::Value>) {
     match end {
         ReaderTreeEnd::Done => ("Done".to_owned(), None),
         ReaderTreeEnd::Stopped(why) => (format!("{why:?}"), None),
         ReaderTreeEnd::Paused { why, walk } => {
             let paused = serde_json::to_value(walk).expect("JSON");
-            let resume = serde_json::json!({ kind: { "paused": paused, "budget": 4096 } });
+            let resume = serde_json::json!({ "Tree": { "paused": paused, "budget": 4096 } });
             (format!("{why:?}"), Some(resume))
         }
     }
@@ -213,32 +175,24 @@ fn ended<K>(end: &ReaderTreeEnd<K>, kind: &str) -> (String, Option<serde_json::V
 /// The one part a batch answered.
 #[track_caller]
 fn part(outcomes: &[StepOutcome]) -> Part {
-    let [StepOutcome::Done(Done::Subtree(answer) | Done::Resume(answer))] = outcomes else {
+    let [
+        StepOutcome::Done(
+            Done::Subtree(SubtreeAnswer::Tree(answer)) | Done::Resume(SubtreeAnswer::Tree(answer)),
+        ),
+    ] = outcomes
+    else {
         panic!("{outcomes:?}");
     };
-    let (nodes, (end, resume)) = match answer {
-        SubtreeAnswer::Tree(answer) => {
-            let each = answer.nodes.iter();
-            let nodes = each.map(|at| (name(&at.node.values), at.parent)).collect();
-            (nodes, ended(&answer.end, "Tree"))
-        }
-        SubtreeAnswer::Uia(answer) => {
-            let each = answer.nodes.iter();
-            let nodes = each.map(|at| (name(&at.node.values), at.parent)).collect();
-            (nodes, ended(&answer.end, "UiaTree"))
-        }
-    };
+    let nodes = answer.nodes.iter();
+    let nodes = nodes.map(|at| (name(&at.node.values), at.parent)).collect();
+    let (end, resume) = ended(&answer.end);
     Part { nodes, end, resume }
 }
 
 /// The step that goes on by `resume`, `budget` nodes at most.
 fn goes_on(resume: &serde_json::Value, budget: Budget) -> Op {
     let mut resume = resume.clone();
-    for kind in ["Tree", "UiaTree"] {
-        if let Some(walk) = resume.get_mut(kind) {
-            walk["budget"] = serde_json::to_value(budget).expect("JSON");
-        }
-    }
+    resume["Tree"]["budget"] = serde_json::to_value(budget).expect("JSON");
     let resume: Resume = serde_json::from_value(resume).expect("a resume");
     Op::Resume(BatchStep::boxed(resume))
 }
@@ -284,18 +238,16 @@ fn named(name: &str) -> Matcher {
 /// (`getDialogText`, `nvda/source/NVDAObjects/behaviors.py` 89 to 194).
 #[test]
 fn a_walk_down_answers_every_node_in_order_with_its_parent() {
-    for tree in Tree::BOTH {
-        let walk = Down::whole(tree);
-        let mut reader = Reader::new();
-        scripts_a_group(reader.script(), &walk);
-        let answered = part(&reader.ask(vec![walk.step()]));
-        let whole = Part {
-            nodes: rows(&GROUP),
-            end: "Done".to_owned(),
-            resume: None,
-        };
-        assert_eq!(answered, whole, "{tree:?}");
-    }
+    let walk = Down::whole();
+    let mut reader = Reader::new();
+    scripts_a_group(reader.script(), &walk);
+    let answered = part(&reader.ask(vec![walk.step()]));
+    let whole = Part {
+        nodes: rows(&GROUP),
+        end: "Done".to_owned(),
+        resume: None,
+    };
+    assert_eq!(answered, whole);
 }
 
 /// A walk whose budget runs out pauses, kept by its reader, and goes on
@@ -304,30 +256,28 @@ fn a_walk_down_answers_every_node_in_order_with_its_parent() {
 /// A paused walk is resumed once: a second resume of it finds nothing.
 #[test]
 fn a_walk_down_in_parts_answers_what_one_part_does() {
-    for tree in Tree::BOTH {
-        for budget in [1, 2, 3, 4, 5] {
-            let budget = Budget::new(budget).expect("a budget");
-            let walk = Down {
-                budget,
-                ..Down::whole(tree)
-            };
-            let mut reader = Reader::new();
-            scripts_a_group(reader.script(), &walk);
-            let mut answered = part(&reader.ask_partly(vec![walk.step()]));
-            let mut nodes = std::mem::take(&mut answered.nodes);
-            assert!(nodes.len() <= budget.get(), "{tree:?} {budget:?}");
-            while let Some(resume) = answered.resume.take() {
-                assert_eq!(answered.end, "Budget", "{tree:?} {budget:?}");
-                answered = part(&reader.ask_partly(vec![goes_on(&resume, budget)]));
-                assert!(answered.nodes.len() <= budget.get(), "{tree:?} {budget:?}");
-                nodes.append(&mut answered.nodes);
-                let again = reader.ask_partly(vec![goes_on(&resume, budget)]);
-                assert_eq!(format!("{again:?}"), "[NotThere(Id)]");
-            }
-            assert_eq!(nodes, rows(&GROUP), "{tree:?} {budget:?}");
-            assert_eq!(answered.end, "Done", "{tree:?} {budget:?}");
-            assert_eq!(reader.worker.kept(), GROUP.len(), "no walk is kept");
+    for budget in [1, 2, 3, 4, 5] {
+        let budget = Budget::new(budget).expect("a budget");
+        let walk = Down {
+            budget,
+            ..Down::whole()
+        };
+        let mut reader = Reader::new();
+        scripts_a_group(reader.script(), &walk);
+        let mut answered = part(&reader.ask_partly(vec![walk.step()]));
+        let mut nodes = std::mem::take(&mut answered.nodes);
+        assert!(nodes.len() <= budget.get(), "{budget:?}");
+        while let Some(resume) = answered.resume.take() {
+            assert_eq!(answered.end, "Budget", "{budget:?}");
+            answered = part(&reader.ask_partly(vec![goes_on(&resume, budget)]));
+            assert!(answered.nodes.len() <= budget.get(), "{budget:?}");
+            nodes.append(&mut answered.nodes);
+            let again = reader.ask_partly(vec![goes_on(&resume, budget)]);
+            assert_eq!(format!("{again:?}"), "[NotThere(Id)]");
         }
+        assert_eq!(nodes, rows(&GROUP), "{budget:?}");
+        assert_eq!(answered.end, "Done", "{budget:?}");
+        assert_eq!(reader.worker.kept(), GROUP.len(), "no walk is kept");
     }
 }
 
@@ -343,30 +293,28 @@ fn a_walk_down_pauses_after_a_node_its_pause_holds_of() {
             from_depth: Depth::of::<2>(),
         })
     };
-    for tree in Tree::BOTH {
-        let walk = Down {
-            levels: from_second("label"),
-            budget: Budget::of::<3>(),
-            ..Down::whole(tree)
-        };
-        let mut reader = Reader::new();
-        scripts_a_group(reader.script(), &walk);
-        let first = part(&reader.ask_partly(vec![walk.step()]));
-        assert_eq!(first.nodes, rows(&GROUP[..3]), "{tree:?}");
-        assert_eq!(first.end, "Matched", "{tree:?}");
-        let resume = first.resume.expect("a pause");
-        let rest = read_and_end(part(&reader.ask(vec![goes_on(&resume, Budget::MAX)])));
-        assert_eq!(rest, (rows(&GROUP[3..]), "Done".to_owned()), "{tree:?}");
+    let walk = Down {
+        levels: from_second("label"),
+        budget: Budget::of::<3>(),
+        ..Down::whole()
+    };
+    let mut reader = Reader::new();
+    scripts_a_group(reader.script(), &walk);
+    let first = part(&reader.ask_partly(vec![walk.step()]));
+    assert_eq!(first.nodes, rows(&GROUP[..3]));
+    assert_eq!(first.end, "Matched");
+    let resume = first.resume.expect("a pause");
+    let rest = read_and_end(part(&reader.ask(vec![goes_on(&resume, Budget::MAX)])));
+    assert_eq!(rest, (rows(&GROUP[3..]), "Done".to_owned()));
 
-        let walk = Down {
-            levels: from_second("group"),
-            ..Down::whole(tree)
-        };
-        let mut reader = Reader::new();
-        scripts_a_group(reader.script(), &walk);
-        let whole = read_and_end(part(&reader.ask(vec![walk.step()])));
-        assert_eq!(whole, (rows(&GROUP), "Done".to_owned()), "{tree:?}");
-    }
+    let walk = Down {
+        levels: from_second("group"),
+        ..Down::whole()
+    };
+    let mut reader = Reader::new();
+    scripts_a_group(reader.script(), &walk);
+    let whole = read_and_end(part(&reader.ask(vec![walk.step()])));
+    assert_eq!(whole, (rows(&GROUP), "Done".to_owned()));
 }
 
 /// A walk goes below only the nodes its `enter` holds of, as the dialog
@@ -374,36 +322,34 @@ fn a_walk_down_pauses_after_a_node_its_pause_holds_of() {
 /// below none at its deepest level; it ends as whole either way.
 #[test]
 fn a_walk_down_enters_the_nodes_its_matcher_holds_of_above_its_deepest_level() {
-    for tree in Tree::BOTH {
-        let entering = Down {
-            enter: Some(named("group")),
-            ..Down::whole(tree)
-        };
+    let entering = Down {
+        enter: Some(named("group")),
+        ..Down::whole()
+    };
+    let mut reader = Reader::new();
+    let script = reader.script();
+    pane(script);
+    children(script, &entering, "pane", &["button", "group"]);
+    children(script, &entering, "group", &["label", "box"]);
+    let answered = read_and_end(part(&reader.ask(vec![entering.step()])));
+    assert_eq!(answered, (rows(&GROUP), "Done".to_owned()));
+
+    let shallow = Down {
+        levels: DepthAndPause::down_to(Depth::of::<1>()),
+        ..Down::whole()
+    };
+    let none_entered = Down {
+        enter: Some(holds_of_none()),
+        ..Down::whole()
+    };
+    for walk in [shallow, none_entered] {
         let mut reader = Reader::new();
         let script = reader.script();
         pane(script);
-        children(script, &entering, "pane", &["button", "group"]);
-        children(script, &entering, "group", &["label", "box"]);
-        let answered = read_and_end(part(&reader.ask(vec![entering.step()])));
-        assert_eq!(answered, (rows(&GROUP), "Done".to_owned()), "{tree:?}");
-
-        let shallow = Down {
-            levels: DepthAndPause::down_to(Depth::of::<1>()),
-            ..Down::whole(tree)
-        };
-        let none_entered = Down {
-            enter: Some(holds_of_none()),
-            ..Down::whole(tree)
-        };
-        for walk in [shallow, none_entered] {
-            let mut reader = Reader::new();
-            let script = reader.script();
-            pane(script);
-            children(script, &walk, "pane", &["button", "group"]);
-            let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
-            let two = rows(&[("button", None), ("group", None)]);
-            assert_eq!(answered, (two, "Done".to_owned()), "{walk:?}");
-        }
+        children(script, &walk, "pane", &["button", "group"]);
+        let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
+        let two = rows(&[("button", None), ("group", None)]);
+        assert_eq!(answered, (two, "Done".to_owned()), "{walk:?}");
     }
 }
 
@@ -412,29 +358,27 @@ fn a_walk_down_enters_the_nodes_its_matcher_holds_of_above_its_deepest_level() {
 /// group's child is the pane again, or the label's sibling the label again.
 #[test]
 fn a_walk_down_ends_at_an_element_it_has_reached() {
-    for tree in Tree::BOTH {
-        let walk = Down::whole(tree);
-        let mut reader = Reader::new();
-        let script = reader.script();
-        pane(script);
-        children(script, &walk, "pane", &["group"]);
-        lists(script, &walk, "group", Ok(&["pane again"]));
-        fills(script, &walk, "pane again", 34);
-        let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
-        let group = (rows(&[("group", None)]), "Repeated".to_owned());
-        assert_eq!(answered, group, "{tree:?}");
+    let walk = Down::whole();
+    let mut reader = Reader::new();
+    let script = reader.script();
+    pane(script);
+    children(script, &walk, "pane", &["group"]);
+    lists(script, "group", Ok(&["pane again"]));
+    fills(script, &walk, "pane again", 34);
+    let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
+    let group = (rows(&[("group", None)]), "Repeated".to_owned());
+    assert_eq!(answered, group);
 
-        let mut reader = Reader::new();
-        let script = reader.script();
-        pane(script);
-        lists(script, &walk, "pane", Ok(&["label", "label again"]));
-        fills(script, &walk, "label", own_id("label"));
-        children(script, &walk, "label", &[]);
-        fills(script, &walk, "label again", own_id("label"));
-        let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
-        let label = (rows(&[("label", None)]), "Repeated".to_owned());
-        assert_eq!(answered, label, "{tree:?}");
-    }
+    let mut reader = Reader::new();
+    let script = reader.script();
+    pane(script);
+    lists(script, "pane", Ok(&["label", "label again"]));
+    fills(script, &walk, "label", own_id("label"));
+    children(script, &walk, "label", &[]);
+    fills(script, &walk, "label again", own_id("label"));
+    let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
+    let label = (rows(&[("label", None)]), "Repeated".to_owned());
+    assert_eq!(answered, label);
 }
 
 /// The names of a chain of `count` elements, each the one before's child.
@@ -450,24 +394,22 @@ fn chain(count: usize) -> Vec<&'static str> {
 /// own, which NVDA's recursion does not have.
 #[test]
 fn a_walk_down_reads_a_hundred_levels_and_ends_whole_past_them() {
-    for tree in Tree::BOTH {
-        let walk = Down::whole(tree);
-        for (levels, end) in [(100, "Done"), (101, "TooDeep")] {
-            let mut reader = Reader::new();
-            let script = reader.script();
-            pane(script);
-            let mut parent = "pane";
-            for name in chain(levels) {
-                children(script, &walk, parent, &[name]);
-                parent = name;
-            }
-            if levels == 100 {
-                children(script, &walk, parent, &[]);
-            }
-            let answered = part(&reader.ask(vec![walk.step()]));
-            assert_eq!(answered.end, end, "{tree:?}");
-            assert_eq!(answered.nodes.len(), 100, "{tree:?}");
+    let walk = Down::whole();
+    for (levels, end) in [(100, "Done"), (101, "TooDeep")] {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        pane(script);
+        let mut parent = "pane";
+        for name in chain(levels) {
+            children(script, &walk, parent, &[name]);
+            parent = name;
         }
+        if levels == 100 {
+            children(script, &walk, parent, &[]);
+        }
+        let answered = part(&reader.ask(vec![walk.step()]));
+        assert_eq!(answered.end, end);
+        assert_eq!(answered.nodes.len(), 100);
     }
 }
 
@@ -479,52 +421,50 @@ fn a_walk_down_reads_a_hundred_levels_and_ends_whole_past_them() {
 fn a_walk_down_leaves_out_what_it_cannot_read() {
     let gone = CallError::Gone(GoneBy::Check);
     let timed_out = CallError::Failed(AppFailure::TimedOut);
-    for tree in Tree::BOTH {
-        let walk = Down::whole(tree);
-        for error in [gone, CallError::Failed(AppFailure::Unreadable)] {
-            let mut reader = Reader::new();
-            let script = reader.script();
-            pane(script);
-            lists(script, &walk, "pane", Ok(&["group", "lost", "button"]));
-            script.refresh(el("lost"), &walk.cache(), Err(error));
-            for child in ["group", "button"] {
-                fills(script, &walk, child, own_id(child));
-                children(script, &walk, child, &[]);
-            }
-            let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
-            let read = rows(&[("group", None), ("button", None)]);
-            assert_eq!(answered, (read, "Done".to_owned()), "{tree:?} {error:?}");
-        }
-        for times_out in ["pane's list", "group's list", "label's fill"] {
-            let mut reader = Reader::new();
-            let script = reader.script();
-            pane(script);
-            if times_out == "pane's list" {
-                lists(script, &walk, "pane", Err(timed_out));
-            } else {
-                children(script, &walk, "pane", &["group"]);
-            }
-            if times_out == "group's list" {
-                lists(script, &walk, "group", Err(timed_out));
-            } else if times_out == "label's fill" {
-                lists(script, &walk, "group", Ok(&["label"]));
-                script.refresh(el("label"), &walk.cache(), Err(timed_out));
-            }
-            let outcomes = reader.ask(vec![walk.step()]);
-            let failed = "[Failed(Call(TimedOut))]";
-            assert_eq!(format!("{outcomes:?}"), failed, "{tree:?} {times_out}");
-            assert_eq!(reader.worker.kept(), 0, "{tree:?} {times_out}");
-        }
+    let walk = Down::whole();
+    for error in [gone, CallError::Failed(AppFailure::Unreadable)] {
         let mut reader = Reader::new();
         let script = reader.script();
         pane(script);
-        children(script, &walk, "pane", &["group"]);
-        // Let through: the window's element, its children, and the group's fill.
-        script.refuse_from(3);
-        let outcome = reader.outcome(vec![walk.step()], None);
-        assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
-        assert_eq!(reader.worker.kept(), 0, "{tree:?}");
+        lists(script, "pane", Ok(&["group", "lost", "button"]));
+        script.refresh(el("lost"), &walk.cache(), Err(error));
+        for child in ["group", "button"] {
+            fills(script, &walk, child, own_id(child));
+            children(script, &walk, child, &[]);
+        }
+        let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
+        let read = rows(&[("group", None), ("button", None)]);
+        assert_eq!(answered, (read, "Done".to_owned()), "{error:?}");
     }
+    for times_out in ["pane's list", "group's list", "label's fill"] {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        pane(script);
+        if times_out == "pane's list" {
+            lists(script, "pane", Err(timed_out));
+        } else {
+            children(script, &walk, "pane", &["group"]);
+        }
+        if times_out == "group's list" {
+            lists(script, "group", Err(timed_out));
+        } else if times_out == "label's fill" {
+            lists(script, "group", Ok(&["label"]));
+            script.refresh(el("label"), &walk.cache(), Err(timed_out));
+        }
+        let outcomes = reader.ask(vec![walk.step()]);
+        let failed = "[Failed(Call(TimedOut))]";
+        assert_eq!(format!("{outcomes:?}"), failed, "{times_out}");
+        assert_eq!(reader.worker.kept(), 0, "{times_out}");
+    }
+    let mut reader = Reader::new();
+    let script = reader.script();
+    pane(script);
+    children(script, &walk, "pane", &["group"]);
+    // Let through: the window's element, its children, and the group's fill.
+    script.refuse_from(3);
+    let outcome = reader.outcome(vec![walk.step()], None);
+    assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
+    assert_eq!(reader.worker.kept(), 0);
 }
 
 /// Children that one call does not list are stepped through by the raw walker, whose
@@ -534,66 +474,39 @@ fn a_walk_down_leaves_out_what_it_cannot_read() {
 #[test]
 fn a_walk_down_steps_through_children_that_one_call_does_not_list() {
     let gone = CallError::Gone(GoneBy::Check);
-    for tree in Tree::BOTH {
-        let walk = Down::whole(tree);
-        for error in [gone, CallError::Failed(AppFailure::Unreadable)] {
-            let mut reader = Reader::new();
-            let script = reader.script();
-            pane(script);
-            children(script, &walk, "pane", &["group", "button"]);
-            lists(script, &walk, "group", Err(error));
-            let mut last = None;
-            for child in ["label", "box"] {
-                to(script, &walk, "group", last, Ok(Some(el(child))));
-                holds(script, child, own_id(child));
-                children(script, &walk, child, &[]);
-                last = Some(child);
-            }
-            to(script, &walk, "group", last, Err(error));
-            children(script, &walk, "button", &[]);
-            let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
-            let read = [
-                ("group", None),
-                ("label", Some(0)),
-                ("box", Some(0)),
-                ("button", None),
-            ];
-            assert_eq!(
-                answered,
-                (rows(&read), "Done".to_owned()),
-                "{tree:?} {error:?}"
-            );
-        }
+    let walk = Down::whole();
+    for error in [gone, CallError::Failed(AppFailure::Unreadable)] {
         let mut reader = Reader::new();
         let script = reader.script();
         pane(script);
-        lists(script, &walk, "pane", Err(gone));
-        to(script, &walk, "pane", None, Err(gone));
-        let outcomes = reader.ask(vec![walk.step()]);
-        assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]", "{tree:?}");
-        assert_eq!(reader.worker.kept(), 0, "{tree:?}");
+        children(script, &walk, "pane", &["group", "button"]);
+        lists(script, "group", Err(error));
+        let mut last = None;
+        for child in ["label", "box"] {
+            to(script, &walk, "group", last, Ok(Some(el(child))));
+            holds(script, child, own_id(child));
+            children(script, &walk, child, &[]);
+            last = Some(child);
+        }
+        to(script, &walk, "group", last, Err(error));
+        children(script, &walk, "button", &[]);
+        let answered = read_and_end(part(&reader.ask(vec![walk.step()])));
+        let read = [
+            ("group", None),
+            ("label", Some(0)),
+            ("box", Some(0)),
+            ("button", None),
+        ];
+        assert_eq!(answered, (rows(&read), "Done".to_owned()), "{error:?}");
     }
-}
-
-/// A paused walk resumed as the other kind is a defect of Core's, and is
-/// let go of.
-#[test]
-fn a_paused_walk_resumed_as_the_other_kind_is_a_defect() {
-    let walk = Down {
-        budget: Budget::of::<1>(),
-        ..Down::whole(Tree::Children)
-    };
     let mut reader = Reader::new();
     let script = reader.script();
     pane(script);
-    children(script, &walk, "pane", &["group"]);
-    let paused = part(&reader.ask(vec![walk.step()]));
-    let paused = paused.resume.expect("a pause");
-    let wrong = serde_json::json!({ "UiaTree": paused["Tree"] });
-    let outcomes = reader.ask(vec![goes_on(&wrong, Budget::MAX)]);
-    assert_eq!(format!("{outcomes:?}"), "[Failed(Defect)]");
-    let outcomes = reader.ask(vec![goes_on(&paused, Budget::MAX)]);
-    assert_eq!(format!("{outcomes:?}"), "[NotThere(Id)]");
+    lists(script, "pane", Err(gone));
+    to(script, &walk, "pane", None, Err(gone));
+    let outcomes = reader.ask(vec![walk.step()]);
+    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
+    assert_eq!(reader.worker.kept(), 0);
 }
 
 /// A node answers its `always` set and the sets of the matchers it holds,
@@ -718,7 +631,7 @@ fn ended_after(outcomes: &[StepOutcome], kept: usize) -> String {
         panic!("{outcomes:?}");
     };
     assert_eq!(answer.nodes.len(), kept);
-    ended(&answer.end, "Tree").0
+    ended(&answer.end).0
 }
 
 /// Scripts the form's client object, the start of [`down_form`].
@@ -900,7 +813,7 @@ fn a_long_list_is_asked_for_in_parts() {
     let [StepOutcome::Done(Done::Subtree(SubtreeAnswer::Tree(answer)))] = &outcomes[..] else {
         panic!("{outcomes:?}");
     };
-    let (_, rest) = ended(&answer.end, "Tree");
+    let (_, rest) = ended(&answer.end);
     let rest = goes_on(&rest.expect("it paused"), Budget::of::<3>());
     has(reader.script(), 3, &[Ok(&all[3..5])]);
     answered(reader.script(), &all[3..5]);
@@ -909,7 +822,7 @@ fn a_long_list_is_asked_for_in_parts() {
         panic!("{outcomes:?}");
     };
     assert_eq!(answer.nodes.len(), 2);
-    assert_eq!(ended(&answer.end, "Tree").0, "Done");
+    assert_eq!(ended(&answer.end).0, "Done");
 
     let mut reader = long(40);
     has(reader.script(), 0, &[Ok(first), Err(16)]);

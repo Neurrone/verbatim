@@ -4,40 +4,35 @@ use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::walk::Budget;
 
 use crate::common::{
-    Api, Child, Job, MockApp, Outcome, Reader, Way, batch, below, hung_after, paused, reached,
-    read, run_of, walked,
+    Api, Child, Job, MockApp, Outcome, Reader, batch, below, hung_after, paused, reached, read,
+    run_of, walked,
 };
-
-/// The ways this API has down.
-const WAYS: &[Way] = &[Way::Children];
 
 /// A walk read a node at a time gives what it gives read at once.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
-    for &way in WAYS {
-        let app = MockApp::start_tree(Api::Msaa);
-        let mut reader = Reader::new();
-        let (start, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
-        let mut whole = reader.keep(vec![below(&start, way, Budget::MAX)]);
-        let mut part = reader.keep(vec![below(&start, way, Budget::of::<1>())]);
-        let (mut nodes, mut end) = walked(&part[0]);
-        let mut parts = 1;
-        while let Some(resume) = paused(&part[0], Budget::of::<1>()) {
-            assert_eq!(end, "Budget", "{way:?}");
-            let next = reader.keep(vec![resume]);
-            kept.append(&mut part);
-            part = next;
-            let (more, then) = walked(&part[0]);
-            nodes.extend(more);
-            end = then;
-            parts += 1;
-        }
-        let at_once = walked(&whole[0]);
-        assert!(parts >= at_once.0.len(), "{way:?}: {parts} parts");
-        assert_eq!((nodes, end), at_once, "{way:?}");
-        reader.release_all(&mut [&mut kept, &mut whole, &mut part]);
+    let app = MockApp::start_tree(Api::Msaa);
+    let mut reader = Reader::new();
+    let (start, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
+    let mut whole = reader.keep(vec![below(&start, Budget::MAX)]);
+    let mut part = reader.keep(vec![below(&start, Budget::of::<1>())]);
+    let (mut nodes, mut end) = walked(&part[0]);
+    let mut parts = 1;
+    while let Some(resume) = paused(&part[0], Budget::of::<1>()) {
+        assert_eq!(end, "Budget");
+        let next = reader.keep(vec![resume]);
+        kept.append(&mut part);
+        part = next;
+        let (more, then) = walked(&part[0]);
+        nodes.extend(more);
+        end = then;
+        parts += 1;
     }
+    let at_once = walked(&whole[0]);
+    assert!(parts >= at_once.0.len(), "{parts} parts");
+    assert_eq!((nodes, end), at_once);
+    reader.release_all(&mut [&mut kept, &mut whole, &mut part]);
 }
 
 /// A walk paused at a node that has gone since has nothing below it, and
@@ -45,18 +40,16 @@ fn value() {
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
-    for &way in WAYS {
-        let mut app = MockApp::start_tree_after(Api::Msaa);
-        let mut reader = Reader::new();
-        let (start, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
-        let mut first = reader.keep(vec![below(&start, way, Budget::of::<2>())]);
-        app.apply("disconnect box");
-        let resume = paused(&first[0], Budget::MAX).expect("a pause");
-        let mut rest = reader.keep(vec![resume]);
-        let after = vec![("Plums".to_owned(), None)];
-        assert_eq!(walked(&rest[0]), (after, "Done".to_owned()), "{way:?}");
-        reader.release_all(&mut [&mut kept, &mut first, &mut rest]);
-    }
+    let mut app = MockApp::start_tree_after(Api::Msaa);
+    let mut reader = Reader::new();
+    let (start, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
+    let mut first = reader.keep(vec![below(&start, Budget::of::<2>())]);
+    app.apply("disconnect box");
+    let resume = paused(&first[0], Budget::MAX).expect("a pause");
+    let mut rest = reader.keep(vec![resume]);
+    let after = vec![("Plums".to_owned(), None)];
+    assert_eq!(walked(&rest[0]), (after, "Done".to_owned()));
+    reader.release_all(&mut [&mut kept, &mut first, &mut rest]);
 }
 
 /// A worker abandoned while the application holds its call answers once
@@ -66,7 +59,7 @@ fn gone() {
 fn hang() {
     let mut app = MockApp::start_tree(Api::Msaa);
     let (held, outcome) = hung_after(&mut app, Child::Notes, |run, start| {
-        let first = batch(vec![below(&start, Way::Children, Budget::of::<2>())]);
+        let first = batch(vec![below(&start, Budget::of::<2>())]);
         let Outcome::Ran(first) = run(Job::Steps(run_of(1, first))) else {
             panic!("the first part did not run");
         };

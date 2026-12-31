@@ -14,8 +14,8 @@ use verbatim_protocol::peer::walk_answers::{
     TreeNode,
 };
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, Failure, NodeRef, Outcome, PropertyReads, PropertySet,
-    ReaderMsaaNodeRef, ReaderNodeRef, RequestNumber, fixtures,
+    AppFailure, EventKind, Failure, Outcome, PropertyReads, PropertySet, ReaderMsaaNodeRef,
+    ReaderNodeRef, RequestNumber, fixtures,
 };
 
 use super::APP;
@@ -102,7 +102,7 @@ fn from_window(root: u64, part: ReaderTreeAnswer) -> Outcome<Results> {
     ])
 }
 
-fn part(nodes: Vec<TreeNode<NodeRef>>, end: ReaderTreeEnd<PausedTree>) -> ReaderTreeAnswer {
+fn part(nodes: Vec<TreeNode>, end: ReaderTreeEnd) -> ReaderTreeAnswer {
     ReaderTreeAnswer {
         nodes,
         probes: Vec::new(),
@@ -110,10 +110,8 @@ fn part(nodes: Vec<TreeNode<NodeRef>>, end: ReaderTreeEnd<PausedTree>) -> Reader
     }
 }
 
-type PausedTree = verbatim_protocol::peer::walk_answers::PausedTree;
-
 /// The walk paused, so, kept as 900.
-fn paused(why: PauseWhy) -> ReaderTreeEnd<PausedTree> {
+fn paused(why: PauseWhy) -> ReaderTreeEnd {
     ReaderTreeEnd::Paused {
         why,
         walk: fixtures::sent(900, 1),
@@ -121,7 +119,7 @@ fn paused(why: PauseWhy) -> ReaderTreeEnd<PausedTree> {
 }
 
 /// Descendant `number` of `role` with `states`, under the one at `parent`.
-fn child(number: u64, role: Role, states: &[State], parent: Option<u32>) -> TreeNode<NodeRef> {
+fn child(number: u64, role: Role, states: &[State], parent: Option<u32>) -> TreeNode {
     let states = states.iter().copied().fold(StateSet::new(), StateSet::with);
     let values = answers::<ChildRead>([
         has(PropertyId::Role, PropertyValue::Role(role)),
