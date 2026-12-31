@@ -27,7 +27,9 @@ use verbatim_recording::ring::{RingReader, SLOT_BYTES, ring};
 use verbatim_recording::utf16::Utf16;
 use verbatim_test_log::logged;
 use verbatim_test_temp::TempFolder;
+use verbatim_win32::process::Live;
 use verbatim_win32::token::Token;
+use verbatim_windows_calls::ended::{RunState, run_state};
 
 use super::{GuardianExit, Ready, Running};
 use crate::allocated::most_held;
@@ -480,7 +482,7 @@ fn a_process_that_cannot_be_opened_leaves_no_log_unfinalized() {
         generation: NonZeroU32::MIN,
     };
     copied_after(&folder, system, 1, Some(Rest::Ended), (0, true));
-    let state = super::probe(NonZeroU32::new(4).unwrap(), 1);
+    let state = run_state(&mut Live, NonZeroU32::new(4).unwrap().into(), 1);
     let finalized = |running| {
         let folder = super::finalize_folder(folder.path(), &GuardianExit::NotHeld, running);
         let Ok(Ready::Unsealed(_, finalized)) = folder else {
@@ -495,8 +497,8 @@ fn a_process_that_cannot_be_opened_leaves_no_log_unfinalized() {
         assert_eq!(finalized(running), Ok(true), "{running:?}: {state:?}");
     }
     // One allowed to open it finds that it is another.
-    let unknown = matches!(state, super::ProcessState::Unknown(_));
-    assert_eq!(finalized(Running::Refuse).is_err(), unknown);
+    let unknown = matches!(state, Ok(RunState::Refused | RunState::Failed(_)));
+    assert_eq!(finalized(Running::Refuse).is_err(), unknown, "{state:?}");
 }
 
 /// The recording process, told of a stop, seals and ends while the guardian

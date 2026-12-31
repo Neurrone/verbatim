@@ -335,17 +335,19 @@ mod tests {
     }
 
     #[test]
-    fn an_msaa_focus_with_another_object_of_the_same_window_is_queued() {
-        let mut pairs = Pairs::default();
-        pairs.arrive(msaa(1), 0);
-        let other_object = Focus::Msaa {
-            process: PROCESS,
-            window: 1,
-            object: objid::CLIENT,
-            child: 3,
-        };
-        assert_eq!(pairs.arrive(other_object, 10), None);
-        assert_eq!(waiting(&pairs), Some(("msaa", 2)));
+    fn an_msaa_focus_with_another_object_or_child_of_the_same_window_is_queued() {
+        for (object, child) in [(objid::CLIENT, 3), (objid::WINDOW, 0)] {
+            let mut pairs = Pairs::default();
+            pairs.arrive(msaa(1), 0);
+            let another = Focus::Msaa {
+                process: PROCESS,
+                window: 1,
+                object,
+                child,
+            };
+            assert_eq!(pairs.arrive(another, 10), None);
+            assert_eq!(waiting(&pairs), Some(("msaa", 2)), "{another:?}");
+        }
     }
 
     #[test]

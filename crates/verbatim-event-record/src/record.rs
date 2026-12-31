@@ -845,10 +845,10 @@ mod tests {
     #[test]
     fn a_written_recording_keeps_the_endings_code() {
         assert_eq!(
-            closing(Ok(()), 0, "the time limit passed", Path::new("file.jsonl")),
+            closing(Ok(()), 1, "a step failed", Path::new("file.jsonl")),
             (
-                0,
-                "Recording written to file.jsonl: the time limit passed.".to_owned()
+                1,
+                "Recording written to file.jsonl: a step failed.".to_owned()
             )
         );
     }
