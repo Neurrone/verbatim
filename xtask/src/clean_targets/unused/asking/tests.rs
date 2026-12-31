@@ -9,7 +9,7 @@ fn words(command: &str) -> Vec<String> {
     command.split_whitespace().map(str::to_owned).collect()
 }
 
-/// Every step of `ci`, the programs that xtask starts and both aliases of this repository are
+/// Every step of `ci`, the programs that [`commands`] adds and both aliases of this repository are
 /// asked about, each once.
 #[test]
 fn the_usual_commands_are_asked_about() {

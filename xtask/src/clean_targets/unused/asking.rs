@@ -3,7 +3,7 @@
 //! unit it needs, built now or before.
 //!
 //! The commands are read from what defines them ([`commands`]): `ci`'s parts
-//! ([`Part::steps`]), the programs that `cargo xtask` starts
+//! ([`Part::steps`]), programs that `cargo xtask` starts, all but `verbatim-recording-db`
 //! ([`replay::command`], [`MATRIX_SCAN`]), and the aliases in `.cargo/config.toml`, which are
 //! `cargo xtask` and `cargo verbatim-build`. What another command built, such
 //! as a test or Clippy of one package, an end-to-end scenario's own choice of
