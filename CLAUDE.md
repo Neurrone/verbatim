@@ -71,7 +71,7 @@ Everything must read well with a screen reader, rendered and as source: no ASCII
 - `docs/porting/readme.md`: how NVDA patterns are written in Verbatim; read before porting.
 - `books/dev/src/reference/testing.md`: the testing standard; read before writing a test.
 - Each crate's root `//!` docs (`src/lib.rs` or `src/main.rs`): its purpose, tier, thread and cross-crate invariants; keep them current with the crate's public API. Where a list or macro declares a set of calls, kinds or shapes, the docs name that declaration, not its members, because a copied list drifts.
-- `books/dev/src/how-to/`: driving the project, mockapp, the end-to-end suite, NVDA captures, and `troubleshooting.md`.
+- `books/dev/src/how-to/`: driving the project, mockapp, the end-to-end suite, NVDA captures, adding a fact or an action to the extensions' rules (`adding-to-rules.md`), and `troubleshooting.md`.
 - `books/dev/src/reference/glossary.md`: Verbatim's invented vocabulary.
 - `docs/readme.md`: index of agent-only documents. `books/` is published; a page there joins its book's `SUMMARY.md` and names anything outside its book by full GitHub address.
 - `nvda/`: NVDA as a read-only submodule, for reference only. Never modify it.
