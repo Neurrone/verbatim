@@ -169,7 +169,9 @@ use verbatim_model::{HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
 use verbatim_process::panics::KeyHookThread;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
-use verbatim_recording::recorder::OutsideCall;
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::passed::HookApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 
 pub use verbatim_input::extra::{OWN_INPUT_TAG, PASSED_ON_TAG, passed_on_info};
 
@@ -472,17 +474,18 @@ impl InputHook {
     /// [`InputHook::start`], recording each key the hook receives through
     /// `recorder` while it records: the hook pushes each key's record into
     /// a ring of its own, whose other end, given back, writes them, and
-    /// tells Core's port when that ring is half full.
+    /// tells Core's port when that ring is half full. The start is a line of its own.
     ///
     /// # Errors
     ///
     /// As [`InputHook::start`].
     pub fn start_recorded(
-        (effects, restart): (Effects, Restart),
-        recorder: &'static verbatim_recording::recorder::Recorder,
+        effects: (Effects, Restart),
+        recorder: &'static Recorder,
     ) -> io::Result<(Self, Option<KeyRecords>)> {
         let (ring, records) = records::ends(recorder).unzip();
-        Self::start_with((effects, restart), ring).map(|hook| (hook, records))
+        let hook = Recorded::new(RawHook, recorder).start(Starting { effects, ring })?;
+        Ok((hook, records))
     }
 
     fn start_with(
@@ -522,20 +525,12 @@ impl InputHook {
     /// Unhooks and joins the hook's thread, then writes the key records
     /// it pushed before it ended through `records`, counting as lost those
     /// it dropped after the last that fitted.
-    pub fn stop_recorded(mut self, records: &mut KeyRecords) {
-        let ended = records.outside.judged(
-            OutsideCall::StopHook,
-            || self.end(),
-            |ring| match ring {
-                Some(_) => Ok(()),
-                None => Err("its thread panicked".to_owned()),
-            },
-        );
-        match ended {
-            Some(ring) => records.end(&ring),
+    pub fn stop_recorded(self, records: &mut KeyRecords) {
+        match Recorded::new(RawHook, records.recorder).stop(self) {
+            Ok(ring) => records.end(&ring),
             // A thread that panicked gives back no ring; its panic is
             // recorded as such.
-            None => records.drain(),
+            Err(_panicked) => records.drain(),
         }
     }
 
@@ -549,6 +544,56 @@ impl InputHook {
             let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
         }
         self.join.take().and_then(|join| join.join().ok().flatten())
+    }
+}
+
+/// The live calls.
+struct RawHook;
+
+impl Misses for RawHook {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for RawHook {}
+
+/// What the hook's thread starts with.
+struct Starting {
+    effects: (Effects, Restart),
+    /// Its end of the key records' ring, while Core records.
+    ring: Option<records::KeyRing>,
+}
+
+/// There is one hook, so its line holds nothing of it.
+impl Told for Starting {
+    fn told(&self) -> serde_json::Value {
+        ().told()
+    }
+}
+
+impl Told for InputHook {
+    fn told(&self) -> serde_json::Value {
+        serde_json::json!({ "thread": self.thread_id })
+    }
+}
+
+/// Its records have lines of their own.
+impl Told for records::KeyRing {
+    fn told(&self) -> serde_json::Value {
+        ().told()
+    }
+}
+
+impl HookApi for RawHook {
+    type Start = Starting;
+    type Hook = InputHook;
+    type Records = records::KeyRing;
+
+    fn start(&mut self, Starting { effects, ring }: Starting) -> io::Result<InputHook> {
+        InputHook::start_with(effects, ring)
+    }
+
+    fn stop(&mut self, mut hook: InputHook) -> io::Result<records::KeyRing> {
+        (hook.end()).ok_or_else(|| io::Error::other("its thread panicked"))
     }
 }
 

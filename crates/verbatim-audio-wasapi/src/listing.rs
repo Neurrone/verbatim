@@ -4,6 +4,8 @@ use std::marker::PhantomData;
 
 use verbatim_audio::{AudioError, ListedOutput};
 use verbatim_log::{self as log, Category};
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::passed::DeviceApi as _;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::Media::Audio::{
@@ -49,13 +51,19 @@ impl Drop for Joined {
 
 /// The output devices that can be played on now, in Windows' order, as NVDA lists
 /// them (`nvda/source/utils/mmdevice.py`, `getOutputDevices`). It waits for Windows on
-/// the calling thread, and leaves nothing of COM behind on it.
+/// the calling thread, and leaves nothing of COM behind on it. `recorder` writes it.
 ///
 /// # Errors
 ///
 /// Windows' reason, where it gives no list or no ID of one in it: with one left out,
 /// the device in use could look unplugged.
-pub fn list_outputs() -> Result<Vec<ListedOutput>, AudioError> {
+pub fn list_outputs(recorder: &'static Recorder) -> Result<Vec<ListedOutput>, AudioError> {
+    let listed = crate::calls(recorder).list();
+    listed.map(|outputs| outputs.0).map_err(|refused| refused.0)
+}
+
+/// [`list_outputs`], as the live call it is.
+pub(crate) fn outputs() -> Result<Vec<ListedOutput>, AudioError> {
     // Left once every object below is released.
     let _joined = Joined::join()?;
     // SAFETY: standard activation of the system device enumerator.
@@ -104,13 +112,27 @@ fn name(device: &IMMDevice) -> windows::core::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
+
+    use verbatim_recording::ids::LogId;
+
     use super::*;
 
     /// Each device listed is one the audio thread finds by its ID, and no two are the
-    /// same. A machine without any, as GitHub's, has an empty list and no error.
+    /// same. A machine without any, as GitHub's, has an empty list and no error. The
+    /// listing is a line of the recording.
     #[test]
     fn each_output_listed_is_found_by_its_id() {
-        let listed = list_outputs().expect("a list");
+        let memory = verbatim_recording::memory::Memory::start(LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        })
+        .expect("a recorder");
+        let listed = list_outputs(memory.recorder).expect("a list");
+        let written = memory.written().expect("its lines");
+        let typed = written.iter().filter(|(kind, _)| *kind == "typed");
+        let typed: Vec<_> = typed.map(|(_, line)| line.as_str()).collect();
+        assert_eq!(typed, [r#"["outside device list"]"#]);
         // SAFETY: this thread has left COM, and is a test's own.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
             .ok()

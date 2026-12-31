@@ -150,8 +150,8 @@ pub struct KeyRecords {
     ring: Consumer<(Raw, Decided, u64)>,
     lines: Carrier<carrier::Keys>,
     by: Carrier<carrier::Inbox>,
-    /// What writes the end of the hook's thread.
-    pub(crate) outside: Carrier<carrier::Outside>,
+    /// What writes the hook's start and stop.
+    pub(crate) recorder: &'static Recorder,
 }
 
 impl std::fmt::Debug for KeyRecords {
@@ -213,7 +213,7 @@ pub(crate) fn ends(recorder: &'static Recorder) -> Option<(KeyRing, KeyRecords)>
             ring: taken,
             lines: Carrier::of(recorder),
             by: Carrier::of(recorder),
-            outside: Carrier::of(recorder),
+            recorder,
         },
     ))
 }

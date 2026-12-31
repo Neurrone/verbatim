@@ -125,5 +125,7 @@ pub mod run {
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
     };
     pub use verbatim_process::report_error;
-    pub use verbatim_process::scheduling::{ThreadPriority, own_priority, prioritize_role};
+    pub use verbatim_process::scheduling::{
+        ThreadPriority, own_priority, prioritize_role, render_audio,
+    };
 }

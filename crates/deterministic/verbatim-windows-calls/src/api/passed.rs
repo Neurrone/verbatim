@@ -182,3 +182,84 @@ api! {
         fn create(name: String) -> Result<Self::Pipe, io::Error>;
     }
 }
+
+api! {
+    /// Windows' audio devices, and Verbatim's streams on them.
+    pub trait DeviceApi, passed device, live {
+        /// The output devices there are.
+        Outputs,
+        /// The device to open a stream on.
+        Opening,
+        /// What an open stream holds.
+        Opened,
+        /// An open stream.
+        Stream,
+        /// Why a device did not do as asked.
+        Refused,
+    } {
+        /// Lists the output devices that can be played on now.
+        ///
+        /// # Errors
+        ///
+        /// Windows gives no list.
+        fn list() -> Result<Self::Outputs, Self::Refused>;
+        /// Opens a stream, stopped, and with it the white noise's where there is any.
+        ///
+        /// # Errors
+        ///
+        /// The device is not there, or refuses.
+        fn open(output: Self::Opening) -> Result<Self::Opened, Self::Refused>;
+        /// Starts a stopped stream.
+        ///
+        /// # Errors
+        ///
+        /// The device refuses.
+        fn start(stream: Self::Stream) -> Result<(), Self::Refused>;
+        /// Stops a stream and discards what it holds.
+        fn stop(stream: Self::Stream) -> ();
+        /// Starts the white noise's stream, or stops it and discards what it holds.
+        ///
+        /// # Errors
+        ///
+        /// The device refuses the start.
+        fn noise(stream: Self::Stream, on: bool) -> Result<(), Self::Refused>;
+    }
+}
+
+api! {
+    /// The keyboard hook, by the thread that asks for it, since the hook's own writes
+    /// no line.
+    pub trait HookApi, passed hook, live {
+        /// What the hook starts with.
+        Start,
+        /// The hook, installed.
+        Hook,
+        /// What its thread gives back.
+        Records,
+    } {
+        /// Starts the hook's thread, and waits until it has installed the hook.
+        ///
+        /// # Errors
+        ///
+        /// The thread did not start, or Windows refused the hook.
+        fn start(start: Self::Start) -> Result<Self::Hook, io::Error>;
+        /// Has the hook's thread unhook, and waits until it has ended.
+        ///
+        /// # Errors
+        ///
+        /// The thread panicked.
+        fn stop(hook: Self::Hook) -> Result<Self::Records, io::Error>;
+    }
+}
+
+api! {
+    /// Windows' multimedia scheduler.
+    pub trait SchedulerApi, passed scheduler {
+        /// Registers the calling thread, for its life, with the task of a name.
+        ///
+        /// # Errors
+        ///
+        /// The scheduler refuses, or does not run.
+        fn join(task: String) -> Result<(), io::Error>;
+    }
+}

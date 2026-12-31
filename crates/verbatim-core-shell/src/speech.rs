@@ -31,7 +31,7 @@ use verbatim_config::PlayerConfig;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
-use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
+use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role, render_audio};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
@@ -40,7 +40,6 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::{Carrier, Hands, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::{FromCore, SpeechReducer, ToSpeech};
-use verbatim_windows_calls::api::OutsideCall;
 
 use crate::harness::Audio;
 use crate::shell::{Inboxes, Item, OutsideInbox, ToCore};
@@ -111,8 +110,6 @@ pub struct Speech {
     lines: Lines,
     /// What tells speech what no turn of Core's hands it.
     by: Carrier<carrier::Inbox>,
-    /// What writes the start of an event's sound.
-    outside: Carrier<carrier::Outside>,
     /// The events' sounds and words that Core's exit waits for, from the time it
     /// asks to: by their ids, so that the end of an earlier one is no answer.
     leaving: Option<BTreeSet<UtteranceId>>,
@@ -169,9 +166,7 @@ impl Speech {
         // Audio is rendered ahead of ordinary work, so that the small buffer
         // stays fed while the system is busy, and whichever device plays: the
         // silent one keeps real time too, and a quit waits for its last sound.
-        mixer.on_audio_thread(Arc::new(|| {
-            prioritize_role("audio render", ThreadPriority::ProAudio);
-        }));
+        mixer.on_audio_thread(Arc::new(|| render_audio("audio render", recorder)));
         // The mixer's delivery thread only moves messages, so it runs
         // raised (`verbatim_process::scheduling`).
         mixer.on_delivery_thread(Box::new(|| {
@@ -211,7 +206,6 @@ impl Speech {
             told,
             lines: Lines(Carrier::of(recorder)),
             by: Carrier::of(recorder),
-            outside: Carrier::of(recorder),
             leaving: None,
         })
     }
@@ -261,10 +255,7 @@ impl Speech {
         let played = if never_ends(&cue.indication) {
             Ok(())
         } else {
-            let sounds = &mut self.sounds;
-            (self.outside).attempt(OutsideCall::StartSound, || {
-                sounds.play(id, &cue.sound, cue.gain)
-            })
+            self.sounds.play(id, &cue.sound, cue.gain)
         };
         match played {
             Ok(()) => {

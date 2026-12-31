@@ -69,10 +69,9 @@ use verbatim_log::Category;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::disk;
-use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier};
+use verbatim_recording::recorder::{Carrier, Hands as _, Recorder};
 use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_speech::Renderer;
-use verbatim_windows_calls::api::OutsideCall;
 
 /// The guardian's executable, which a user runs (ADR 0010, "The guardian"), `verbatim-guardian.exe` until it is renamed
 /// `verbatim.exe` (`docs/roadmap/resilience.md`).
@@ -151,7 +150,6 @@ fn main() -> ExitCode {
             %error, "the settings file could not be read; the defaults are used"
         );
     }
-    let outside = Carrier::<carrier::Outside>::of(recorder);
     let ProcessRead::Running { created, .. } = read_process(this_process()) else {
         report_error!("Verbatim's Core cannot read its own process");
         end_without_detach(CoreEnd::StartFailed.code());
@@ -283,12 +281,7 @@ fn main() -> ExitCode {
     });
     // Silent speech goes to none of the machine's devices, so none of them is offered.
     let list_outputs: ListOutputs = match audio {
-        Audio::Device => Box::new(move || {
-            outside.attempt(
-                OutsideCall::ListOutputs,
-                verbatim_audio_wasapi::list_outputs,
-            )
-        }),
+        Audio::Device => Box::new(move || verbatim_audio_wasapi::list_outputs(recorder)),
         Audio::Silent => Box::new(|| Ok(Vec::new())),
     };
     match menu_loop.run(GuiOutside { tell, list_outputs }) {

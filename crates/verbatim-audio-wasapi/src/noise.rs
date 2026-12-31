@@ -6,8 +6,10 @@
 
 use std::time::Duration;
 
-use verbatim_audio::MIX;
+use verbatim_audio::{AudioError, MIX};
 use verbatim_log::{self as log, Category};
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::passed::DeviceApi as _;
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient, IAudioRenderClient, IMMDevice,
@@ -15,7 +17,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::CLSCTX_ALL;
 
-use super::UNITS_PER_MS;
+use super::{Asked, UNITS_PER_MS, calls, device_error};
 
 /// How much noise the stream is asked to hold, in milliseconds: NVDA's `BUFFER_MS`.
 const HELD_MS: i64 = 400;
@@ -68,14 +70,14 @@ impl Noise {
 
     /// Keeps the noise playing, or stops it; and how soon to do so again. At once
     /// where it has just failed, since the device has then most likely gone, which
-    /// the mixer finds as it looks.
-    pub(crate) fn play(&mut self, on: bool) -> Option<Duration> {
+    /// the mixer finds as it looks. `recorder` writes its start and its stop.
+    pub(crate) fn play(&mut self, on: bool, recorder: &'static Recorder) -> Option<Duration> {
         let stream = self.stream.as_mut()?;
         if !on {
-            stream.stop();
+            stream.stop(recorder);
             return None;
         }
-        match stream.fill(&self.stretch) {
+        match stream.fill(&self.stretch, recorder) {
             Ok(()) => Some(AGAIN),
             Err(error) => {
                 failed(&error);
@@ -86,7 +88,7 @@ impl Noise {
     }
 }
 
-fn failed(error: &windows::core::Error) {
+fn failed(error: &impl std::fmt::Display) {
     log::warning!(
         Category::Audio,
         %error, "the white noise ended; none is played until an audio device is opened again"
@@ -133,7 +135,21 @@ impl NoiseStream {
 
     /// Writes as much of `stretch`, over and over, as there is room for, and starts
     /// the stream if it is stopped.
-    fn fill(&mut self, stretch: &[i16]) -> windows::core::Result<()> {
+    fn fill(&mut self, stretch: &[i16], recorder: &'static Recorder) -> Result<(), AudioError> {
+        let next = self
+            .write(stretch)
+            .map_err(|error| device_error("write the white noise", &error))?;
+        if let Playing::Stopped = self.playing {
+            let started = calls(recorder).noise(Asked(&self.client), true);
+            started.map_err(|refused| refused.0)?;
+        }
+        self.playing = Playing::From(next);
+        Ok(())
+    }
+
+    /// Writes as much of `stretch` as there is room for, and gives the sample of it
+    /// that comes next.
+    fn write(&self, stretch: &[i16]) -> windows::core::Result<usize> {
         let mut next = match self.playing {
             Playing::Stopped => 0,
             Playing::From(next) => next,
@@ -168,22 +184,14 @@ impl NoiseStream {
             // SAFETY: as above.
             unsafe { self.render.ReleaseBuffer(room, 0) }?;
         }
-        if let Playing::Stopped = self.playing {
-            // SAFETY: as above.
-            unsafe { self.client.Start() }?;
-        }
-        self.playing = Playing::From(next);
-        Ok(())
+        Ok(next)
     }
 
     /// Stops the stream, if it is started, and discards what it holds.
-    fn stop(&mut self) {
+    fn stop(&mut self, recorder: &'static Recorder) {
         if let Playing::From(_) = self.playing {
-            // One that fails these is broken, and fails when it is next filled.
-            // SAFETY: a plain COM call on the stream this owns.
-            let _ = unsafe { self.client.Stop() };
-            // SAFETY: as above.
-            let _ = unsafe { self.client.Reset() };
+            // One that fails this is broken, and fails when it is next filled.
+            let _ = calls(recorder).noise(Asked(&self.client), false);
             self.playing = Playing::Stopped;
         }
     }

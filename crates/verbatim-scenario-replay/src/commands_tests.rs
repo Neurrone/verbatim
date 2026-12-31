@@ -19,7 +19,7 @@ use verbatim_recording::line::{Kind, Recorded, Sent};
 use verbatim_recording::load::{Lacks, Log};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
-use verbatim_recording::recorder::{Carrier, Observed, OutsideCall, SpeechLines as _, carrier};
+use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
 use verbatim_speech::reducer::{FromCore, Say, ToSpeech};
 use verbatim_speech::{ActiveTheme, Renderer};
 use verbatim_windows_calls::api::route::Route;
@@ -82,7 +82,6 @@ fn recorded(steps: &[Step]) -> Log {
     .unwrap();
     let lines = Carrier::<carrier::Speech>::of(memory.recorder);
     let events = Carrier::<carrier::Start>::of(memory.recorder);
-    let outside = Carrier::<carrier::Outside>::of(memory.recorder);
     for step in steps {
         match *step {
             Said(id) => {
@@ -124,7 +123,6 @@ fn recorded(steps: &[Step]) -> Log {
                     .is_some()
             ),
             Sounded(indication) => {
-                outside.act(OutsideCall::StartSound, || ());
                 let played = Played {
                     at: Time(0),
                     indication: indication.to_owned(),

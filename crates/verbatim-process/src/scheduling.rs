@@ -27,12 +27,15 @@ use std::os::windows::io::AsRawHandle as _;
 use std::thread::JoinHandle;
 
 use verbatim_log::{self as log, Category};
+use verbatim_recording::recorder::Recorder;
+use verbatim_windows_calls::api::passed::SchedulerApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Threading::{
     AvSetMmThreadCharacteristicsW, GetCurrentThread, GetThreadPriority, SetThreadPriority,
     THREAD_PRIORITY, THREAD_PRIORITY_HIGHEST,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::HSTRING;
 
 /// A thread's priority within its process's normal priority class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,29 +43,13 @@ pub enum ThreadPriority {
     /// Base priority 10: above other programs' normal threads, and below
     /// those Windows has boosted further, the window manager's among them.
     Highest,
-    /// Registered with the Multimedia Class Scheduler Service as its
-    /// "Pro Audio" task, for the thread that renders audio, which the
-    /// service schedules ahead of ordinary work so that a small device
-    /// buffer stays fed while the system is busy. The thread keeps the
-    /// registration for its life.
-    ProAudio,
-}
-
-/// How a [`ThreadPriority`] is set.
-enum Setting {
-    /// A priority within the normal class, set on the thread.
-    Priority(THREAD_PRIORITY),
-    /// A task of the Multimedia Class Scheduler Service's, by name, which
-    /// sets the thread's priority itself.
-    Task(PCWSTR),
 }
 
 impl ThreadPriority {
-    /// How it is set.
-    fn setting(self) -> Setting {
+    /// The value it is set by.
+    const fn value(self) -> THREAD_PRIORITY {
         match self {
-            ThreadPriority::Highest => Setting::Priority(THREAD_PRIORITY_HIGHEST),
-            ThreadPriority::ProAudio => Setting::Task(w!("Pro Audio")),
+            ThreadPriority::Highest => THREAD_PRIORITY_HIGHEST,
         }
     }
 }
@@ -74,22 +61,45 @@ impl ThreadPriority {
 ///
 /// Returns the error if Windows refuses the request.
 pub fn prioritize_current_thread(priority: ThreadPriority) -> io::Result<()> {
-    match priority.setting() {
-        Setting::Priority(value) => {
-            // SAFETY: returns a pseudo-handle and has no preconditions.
-            let thread = unsafe { GetCurrentThread() };
-            // SAFETY: the pseudo-handle of the calling thread.
-            unsafe { SetThreadPriority(thread, value) }.map_err(io::Error::other)
-        }
-        Setting::Task(task) => {
-            let mut task_index = 0u32;
-            // SAFETY: a constant task name and a valid out-pointer. The
-            // handle it returns is never reverted: the registration lasts
-            // the thread's life.
-            unsafe { AvSetMmThreadCharacteristicsW(task, &raw mut task_index) }
-                .map(|_| ())
-                .map_err(io::Error::other)
-        }
+    // SAFETY: returns a pseudo-handle and has no preconditions.
+    let thread = unsafe { GetCurrentThread() };
+    // SAFETY: the pseudo-handle of the calling thread.
+    unsafe { SetThreadPriority(thread, priority.value()) }.map_err(io::Error::other)
+}
+
+/// Registers the calling thread, which plays `role` and renders audio, with the
+/// Multimedia Class Scheduler Service as its "Pro Audio" task, for its life: the
+/// service schedules it ahead of ordinary work so that a small device buffer stays fed
+/// while the system is busy. Written by `recorder`; a refusal is logged as
+/// [`prioritize_role`]'s is.
+pub fn render_audio(role: &str, recorder: &'static Recorder) {
+    if let Err(error) = join("Pro Audio", recorder) {
+        log::warning!(Category::Processes, %error, role, "a thread keeps its priority");
+    }
+}
+
+/// Registers the calling thread with the scheduler's task `task`.
+fn join(task: &str, recorder: &'static Recorder) -> io::Result<()> {
+    Recorded::new(Raw, recorder).join(task.to_owned())
+}
+
+/// The live call.
+struct Raw;
+
+impl Misses for Raw {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for Raw {}
+
+impl SchedulerApi for Raw {
+    fn join(&mut self, task: String) -> io::Result<()> {
+        let mut task_index = 0u32;
+        // SAFETY: a task's name and an out-pointer, both of which outlive the call. The
+        // handle it returns is never reverted: the registration lasts the thread's life.
+        unsafe { AvSetMmThreadCharacteristicsW(&HSTRING::from(task), &raw mut task_index) }
+            .map(|_| ())
+            .map_err(io::Error::from)
     }
 }
 
@@ -151,7 +161,7 @@ mod tests {
     #[test]
     fn a_pro_audio_thread_is_registered_with_its_task() {
         std::thread::spawn(|| {
-            prioritize_current_thread(ThreadPriority::ProAudio).expect("registered");
+            join("Pro Audio", verbatim_recording::recorder::unrecorded()).expect("registered");
         })
         .join()
         .expect("the thread ran");

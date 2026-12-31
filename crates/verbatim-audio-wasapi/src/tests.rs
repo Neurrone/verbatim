@@ -105,7 +105,7 @@ fn a_choice_by_one_device_has_the_other_reopen_once() {
     let events = WasapiEvents::new().expect("an event");
     let recorder = verbatim_recording::recorder::unrecorded();
     let notices = notices(&events, &PlayerConfig::default(), recorder);
-    let device = || WasapiDevice::following(Arc::clone(&notices), &events, None);
+    let device = || WasapiDevice::following(Arc::clone(&notices), &events, None, recorder);
     let (mut speech, mut sounds) = (device(), device());
     let _ = sounds.open();
     let _ = speech.open();

@@ -72,11 +72,14 @@ pub use listing::list_outputs;
 use noise::Noise;
 use notices::Notices;
 use verbatim_audio::{
-    AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen, LastTry, MIX,
-    MixerBuilder, OpenedOn, OutputNotices, Signal, SoundDevice, Until, Waker, white_noise,
+    AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen, LastTry,
+    ListedOutput, MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, SoundDevice, Until, Waker,
+    white_noise,
 };
 use verbatim_model::OutputDevice;
 use verbatim_settings::PlayerConfig;
+use verbatim_windows_calls::api::passed::DeviceApi;
+use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 use windows::Win32::Foundation::{
     ERROR_NOT_FOUND, HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED,
 };
@@ -300,10 +303,10 @@ pub fn mixer(
     let followed = Arc::clone(&notices);
     let make = move |player: &PlayerConfig| -> Box<dyn AudioDevice> {
         let noise = white_noise(player.white_noise_volume).map(Noise::new);
-        Box::new(WasapiDevice::following(notices, &device, noise))
+        Box::new(WasapiDevice::following(notices, &device, noise, recorder))
     };
     let sounds = SoundDevice::new(&sound_events, move || {
-        Box::new(WasapiDevice::following(followed, &sound, None))
+        Box::new(WasapiDevice::following(followed, &sound, None, recorder))
     });
     Ok((
         MixerBuilder::new(Box::new(events), MIX, player, make),
@@ -319,6 +322,108 @@ fn notices(
 ) -> Arc<Notices> {
     let output = Arc::new(OutputNotices::new(player.output_device.clone()));
     Arc::new(Notices::new(&output, waker(&events.wake), recorder))
+}
+
+/// The calls on Windows' audio devices, each written by `recorder`.
+const fn calls<'a>(recorder: &'static Recorder) -> Recorded<Raw<'a>> {
+    Recorded::new(Raw(PhantomData), recorder)
+}
+
+/// The live calls, on what is borrowed for `'a`.
+struct Raw<'a>(PhantomData<&'a ()>);
+
+impl Misses for Raw<'_> {
+    type Miss = std::convert::Infallible;
+}
+
+impl Live for Raw<'_> {}
+
+/// The devices listed.
+struct Outputs(Vec<ListedOutput>);
+
+impl Told for Outputs {
+    fn told(&self) -> serde_json::Value {
+        let told = |one: &ListedOutput| serde_json::json!({ "id": one.id, "name": one.name });
+        self.0.iter().map(told).collect()
+    }
+}
+
+/// A device about to open a stream.
+struct Opening<'a>(&'a mut WasapiDevice);
+
+/// The device that its settings name.
+impl Told for Opening<'_> {
+    fn told(&self) -> serde_json::Value {
+        let output = self.0.notices.followed();
+        format!("{:?}", output.output()).told()
+    }
+}
+
+/// The frames that an opened stream's buffer holds.
+struct Opened(NonZeroU32);
+
+impl Told for Opened {
+    fn told(&self) -> serde_json::Value {
+        self.0.get().told()
+    }
+}
+
+/// A stream, asked to start or to stop.
+struct Asked<'a>(&'a IAudioClient);
+
+/// A thread has one of a kind, so its line holds nothing that tells it from another.
+impl Told for Asked<'_> {
+    fn told(&self) -> serde_json::Value {
+        ().told()
+    }
+}
+
+/// Why a device did not do as asked.
+struct Refused(AudioError);
+
+impl Told for Refused {
+    fn told(&self) -> serde_json::Value {
+        self.0.to_string().told()
+    }
+}
+
+impl<'a> DeviceApi for Raw<'a> {
+    type Outputs = Outputs;
+    type Opening = Opening<'a>;
+    type Opened = Opened;
+    type Stream = Asked<'a>;
+    type Refused = Refused;
+
+    fn list(&mut self) -> Result<Outputs, Refused> {
+        listing::outputs().map(Outputs).map_err(Refused)
+    }
+
+    fn open(&mut self, Opening(device): Opening<'a>) -> Result<Opened, Refused> {
+        device.open_now().map(Opened).map_err(Refused)
+    }
+
+    fn start(&mut self, Asked(client): Asked<'a>) -> Result<(), Refused> {
+        // SAFETY: a plain COM call on a stream of the calling thread's.
+        unsafe { client.Start() }.map_err(|error| Refused(device_error("start the stream", &error)))
+    }
+
+    fn stop(&mut self, Asked(client): Asked<'a>) {
+        // A stream that fails these is already broken, and its owner opens another on
+        // the next error it sees.
+        // SAFETY: as in `start`.
+        let _ = unsafe { client.Stop() };
+        // SAFETY: as above.
+        let _ = unsafe { client.Reset() };
+    }
+
+    fn noise(&mut self, stream: Asked<'a>, on: bool) -> Result<(), Refused> {
+        if on {
+            self.start(stream)
+        } else {
+            self.stop(stream);
+            Ok(())
+        }
+    }
 }
 
 /// What the mixer's other threads need of the WASAPI device before it
@@ -373,6 +478,7 @@ pub struct WasapiDevice {
     last_open: LastOpen,
     events: WasapiEvents,
     lowering: Lowering,
+    recorder: &'static Recorder,
     /// Bound to the thread that made it.
     _audio_thread: PhantomData<*const ()>,
 }
@@ -380,15 +486,21 @@ pub struct WasapiDevice {
 impl WasapiDevice {
     /// A device that opens the output device of `player`, or the default one while
     /// that is not there, when the mixer asks, woken by `events`' waker, and plays
-    /// the [`white_noise`] of `player`, the notices it counts written to `recorder`.
+    /// the [`white_noise`] of `player`, the notices it counts and what it asks of
+    /// Windows written to `recorder`.
     #[must_use]
     pub fn new(events: &WasapiEvents, player: &PlayerConfig, recorder: &'static Recorder) -> Self {
         let noise = white_noise(player.white_noise_volume).map(Noise::new);
-        Self::following(notices(events, player, recorder), events, noise)
+        Self::following(notices(events, player, recorder), events, noise, recorder)
     }
 
     /// One on the output device that `notices` follows, which others may share.
-    fn following(notices: Arc<Notices>, events: &WasapiEvents, noise: Option<Noise>) -> Self {
+    fn following(
+        notices: Arc<Notices>,
+        events: &WasapiEvents,
+        noise: Option<Noise>,
+        recorder: &'static Recorder,
+    ) -> Self {
         Self {
             enumerator: None,
             watcher: None,
@@ -399,6 +511,7 @@ impl WasapiDevice {
             last_open: LastOpen::default(),
             events: events.clone(),
             lowering: Lowering::NotAsked,
+            recorder,
             _audio_thread: PhantomData,
         }
     }
@@ -443,6 +556,19 @@ impl WasapiDevice {
         });
         self.enumerator = Some(enumerator.clone());
         Ok(enumerator)
+    }
+
+    /// Opens a stream in place of the one closed.
+    fn open_now(&mut self) -> Result<NonZeroU32, AudioError> {
+        let enumerator = self.enumerator()?;
+        self.output = self.notices.followed();
+        let (last_open, chosen) = self.output.choose(|id| there(&enumerator, id).ok());
+        // Whether or not it opens, or a notice from before a failure would ask for
+        // another at every pass.
+        self.last_open = last_open;
+        let (stream, buffer) = self.open_stream(&enumerator, chosen)?;
+        self.stream = Some(stream);
+        Ok(buffer)
     }
 
     /// Opens a shared-mode stream on `chosen`, the chosen render device if it is there,
@@ -640,15 +766,8 @@ impl AudioDevice for WasapiDevice {
         if let Some(noise) = &mut self.noise {
             noise.close();
         }
-        let enumerator = self.enumerator()?;
-        self.output = self.notices.followed();
-        let (last_open, chosen) = self.output.choose(|id| there(&enumerator, id).ok());
-        // Whether or not it opens, or a notice from before a failure would ask for
-        // another at every pass.
-        self.last_open = last_open;
-        let (stream, buffer) = self.open_stream(&enumerator, chosen)?;
-        self.stream = Some(stream);
-        Ok(buffer)
+        let opened = calls(self.recorder).open(Opening(self));
+        opened.map(|frames| frames.0).map_err(|refused| refused.0)
     }
 
     fn choose(&mut self, output: OutputDevice) -> OutputDevice {
@@ -680,6 +799,7 @@ impl AudioDevice for WasapiDevice {
     }
 
     fn start(&mut self) -> Result<(), AudioError> {
+        let recorder = self.recorder;
         let stream = self.stream()?;
         if stream.playback == Playback::Stopped {
             // Nothing is written yet. The silent frame is, so that every start
@@ -688,9 +808,8 @@ impl AudioDevice for WasapiDevice {
             stream.put(&[])?;
         }
         if stream.playback != Playback::Running {
-            // SAFETY: a plain COM call on the stream this device owns.
-            unsafe { stream.client.Start() }
-                .map_err(|error| device_error("start the stream", &error))?;
+            let started = calls(recorder).start(Asked(&stream.client));
+            started.map_err(|refused| refused.0)?;
             stream.playback = Playback::Running;
         }
         Ok(())
@@ -698,12 +817,7 @@ impl AudioDevice for WasapiDevice {
 
     fn stop(&mut self) {
         if let Some(stream) = &mut self.stream {
-            // A stream that fails these is already broken, and the mixer
-            // reopens it on the next error it sees.
-            // SAFETY: a plain COM call on the stream this device owns.
-            let _ = unsafe { stream.client.Stop() };
-            // SAFETY: as above.
-            let _ = unsafe { stream.client.Reset() };
+            calls(self.recorder).stop(Asked(&stream.client));
             stream.playback = Playback::Stopped;
         }
     }
@@ -752,7 +866,7 @@ impl AudioDevice for WasapiDevice {
     }
 
     fn noise(&mut self, on: bool) -> Option<Duration> {
-        self.noise.as_mut()?.play(on)
+        self.noise.as_mut()?.play(on, self.recorder)
     }
 
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {

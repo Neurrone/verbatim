@@ -41,20 +41,8 @@ outside! {
     EndClient = "end_client";
     /// The thread leaves its apartment.
     LeaveApartment = "leave_apartment";
-    /// The mixer, its threads and speech's thread are started.
-    StartSpeech = "start_speech";
-    /// The keyboard hook's thread is started, and has installed its hook.
-    StartHook = "start_hook";
-    /// The keyboard hook's thread is told to end by a posted message, and has
-    /// ended.
-    StopHook = "stop_hook";
-    /// An event's sound is converted to the mixer's format, the first time it is
-    /// played, and handed to the thread that plays it.
-    StartSound = "start_sound";
     /// Something is posted to the GUI.
     TellGui = "tell_gui";
-    /// Windows' audio devices are listed for the settings dialog.
-    ListOutputs = "list_outputs";
     /// The settings file is written, or at the start what is missing of it and
     /// of the folder for themes is made. A `send` line after it holds what it
     /// came to.
