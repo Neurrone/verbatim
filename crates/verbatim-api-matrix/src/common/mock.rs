@@ -256,7 +256,7 @@ impl MockApp {
         Self::start_as(Api::Uia, "raw_window.json", &["--show"])
     }
 
-    /// The same, its window shown.
+    /// [`Self::start_beside`], its window shown.
     pub fn start_shown_beside(first: &Self) -> Self {
         Self::launch(first.api, "focus.json", &["--show"], None)
     }

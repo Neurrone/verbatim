@@ -248,8 +248,8 @@ fn each_line_is_one_program() {
 }
 
 /// Controls that a provider lists or places at fault are read as by calls, which
-/// follow NVDA, each line by one program. The first line lists the next line's link before its own, and a
-/// range with no child has null for its children, as WPF's has.
+/// follow NVDA, each line by one program. The first line lists the next line's link
+/// before its own, and a range with no child has null for its children, as WPF's has.
 fn faulty_controls_are_read_as_by_calls() {
     let [programs, _] = both(&mut MockApp::start_faulty(), 13, None);
     let words = in_words(&programs);
@@ -510,7 +510,7 @@ fn joins() {
 
 /// A line of 30 links is one program and one of 130 is three, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
-/// How many they take asked all that Core asks is the program's own case
+/// How many the first three take asked all that Core asks is the program's own case
 /// (`contract/facts/fields.rs`).
 fn many() {
     let mut app = MockApp::start_links();

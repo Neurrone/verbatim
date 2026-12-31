@@ -505,10 +505,13 @@ fn as_core_asks(formats: FormatSet) -> (Vec<i32>, Vec<i32>) {
     )
 }
 
-/// What each attribute of a line of mixed formatting executes is charged: with every
-/// format told, the line executes no more than it is charged beside those that Core
-/// asks of its own accord. By the line alone, the room that the other charges leave
-/// would hide one charged too little.
+/// What the attributes of a line of mixed formatting execute is charged, taken
+/// together: with every format told, the line executes no more than it is charged
+/// beside those that Core asks of its own accord. By the line alone, the room that
+/// the other charges leave would hide one charged too little. An attribute executes
+/// one instruction less than it is charged here, since no part of the line is split
+/// down to its characters; and what the annotation types are charged beside it is in
+/// both reads, so this says nothing of it.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn each_attribute_of_a_line_is_charged() {

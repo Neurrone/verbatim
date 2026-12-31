@@ -9,8 +9,10 @@
 //! starts from, or the one it would answer, has gone. None ends the process, as
 //! `GetChildrenBuildCache` does, which Verbatim therefore never calls
 //! (`experiments/a-ranges-children-with-a-cache-end-the-process-when-one-has-gone`).
-//! Left out of those is `GetRootElementBuildCache`, whose element, the
-//! desktop's, does not go.
+//! Left out of those are `GetRootElementBuildCache`, whose element, the
+//! desktop's, does not go, and a search from an element that goes, or for one
+//! that does, while the search down from the root is made: its windows here have
+//! closed before it begins.
 //!
 //! The limits are settings of the process, and nextest gives each test one of
 //! its own.
