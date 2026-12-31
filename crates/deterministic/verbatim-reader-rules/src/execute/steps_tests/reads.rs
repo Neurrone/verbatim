@@ -102,17 +102,21 @@ fn a_test_answers_whether_its_matcher_holds_with_what_it_read() {
 fn taking_the_focus_sets_it_by_the_subjects_api_and_fails_with_its_call() {
     use verbatim_protocol::peer::ActionNodeRef;
     use verbatim_protocol::peer::batch::TakeFocus;
-    let takes: [(fn() -> Subject<ActionNodeRef>, fn(&mut Reader, _)); 2] = [
-        (focus_subject, |reader, answer| {
+    /// Scripts a subject and what its call answers.
+    type Scripts = fn(&mut Reader, Result<(), CallError>) -> Subject<ActionNodeRef>;
+    let takes: [Scripts; 2] = [
+        |reader, answer| {
             focuses_document(reader.script(), true, &[]);
             reader.script().set_focus(el("document"), answer);
-        }),
-        (fruit, |reader, answer| {
+            focus_subject()
+        },
+        |reader, answer| {
             reader.fetches_fruit(true);
             reader.script().take_focus(el("fruit"), answer);
-        }),
+            fruit()
+        },
     ];
-    for (subject, scripts) in takes {
+    for scripts in takes {
         for (answer, outcome) in [
             (Ok(()), "[Done(TakeFocus(()))]"),
             (
@@ -121,9 +125,8 @@ fn taking_the_focus_sets_it_by_the_subjects_api_and_fails_with_its_call() {
             ),
         ] {
             let mut reader = Reader::new();
-            scripts(&mut reader, answer);
-            let take = TakeFocus { subject: subject() };
-            let take = Op::TakeFocus(BatchStep::boxed(take));
+            let subject = scripts(&mut reader, answer);
+            let take = Op::TakeFocus(BatchStep::boxed(TakeFocus { subject }));
             let outcomes = reader.ask(vec![take]);
             assert_eq!(format!("{outcomes:?}"), outcome);
         }
