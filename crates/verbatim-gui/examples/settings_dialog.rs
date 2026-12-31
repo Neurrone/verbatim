@@ -276,7 +276,10 @@ fn main() {
         });
         Ok(outputs.to_vec())
     });
-    match gui.run(GuiOutside { tell, list_outputs }) {
+    match gui.run(
+        GuiOutside { tell, list_outputs },
+        verbatim_recording::recorder::unrecorded(),
+    ) {
         Ok(end) => eprintln!("the dialog's program ended: {end:?}"),
         Err(error) => eprintln!("the dialog's program failed: {error}"),
     }

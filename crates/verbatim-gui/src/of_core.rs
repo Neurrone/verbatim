@@ -453,7 +453,7 @@ mod tests {
         let gui = GuiCore {
             // SAFETY: no window exists in this process's tests, and each call these
             // make into the C++ layer returns at once where there is none.
-            gui: unsafe { GuiThread::new() },
+            gui: unsafe { GuiThread::new(verbatim_recording::recorder::unrecorded()) },
             receiver: menu.receiver,
             of_core: OfCore::new(outside),
             lifecycle: RefCell::new(Lifecycle::new()),

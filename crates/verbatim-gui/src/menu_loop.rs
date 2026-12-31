@@ -8,6 +8,7 @@ use std::time::Instant;
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded, unbounded};
 
 use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
+use verbatim_recording::recorder::Recorder;
 
 use crate::bridge::ffi;
 use crate::gui_core::GuiCore;
@@ -111,14 +112,18 @@ pub fn menu() -> (MenuHandle, MenuLoop) {
 
 impl MenuLoop {
     /// Runs the GUI on the calling thread until its loop ends, calling `outside` on
-    /// this thread.
+    /// this thread, each call on its windows written by `recorder`.
     ///
     /// # Errors
     ///
     /// Returns [`GuiError`] if wxWidgets fails to initialize, or if the GUI
     /// has already run in this process.
-    pub fn run(self, outside: GuiOutside) -> Result<LoopEnd, GuiError> {
-        let gui = gui_thread()?;
+    pub fn run(
+        self,
+        outside: GuiOutside,
+        recorder: &'static Recorder,
+    ) -> Result<LoopEnd, GuiError> {
+        let gui = gui_thread(recorder)?;
         let core = GuiCore {
             gui,
             receiver: self.receiver,

@@ -98,15 +98,11 @@ impl GuiCore {
     /// drain, of whatever was posted before the GUI ran, runs from the main loop
     /// once it runs, never inside wxWidgets' start, where a shutdown would
     /// find no main loop to end.
-    #[expect(
-        clippy::unused_self,
-        reason = "the native layer reports it to the core as it does everything else"
-    )]
     pub(super) fn ready(&self, tray_icon: bool, refusal: u32) {
         // Logged whether or not the shell took the icon.
         log::info!(Category::Gui, tray_icon, "Verbatim's frame and menu are up");
         if let tray::TrayAdd::Refused(error) = tray::TrayAdd::from_native(tray_icon, refusal) {
-            tray::log_refusal(error);
+            tray::log_refusal(error, &self.gui.tray_refused());
         }
         ffi::wake_event_loop();
     }
@@ -205,7 +201,7 @@ impl GuiCore {
         // never shows it (`gui/__init__.py` 186 to 188): a focus on it is
         // then an invisible object of unknown role, which Verbatim, like
         // NVDA's app module, does not say.
-        if !foreground::foreground_is_another_process() {
+        if !self.gui.foreground_is_another_process() {
             return;
         }
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
@@ -229,7 +225,7 @@ impl GuiCore {
             return;
         }
         self.gui.hide_frame();
-        if !foreground::foreground_visible() {
+        if !self.gui.foreground_visible() {
             log::handled!(
                 Category::Gui,
                 "the foreground is not visible after a popup; showing and hiding the frame to return it"

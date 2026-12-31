@@ -350,3 +350,75 @@ api! {
         fn make_folder(path: Self::Place) -> Result<(), io::Error>;
     }
 }
+
+api! {
+    /// Verbatim's own windows, which the user and other programs' hooks act in, by the
+    /// thread that runs them, and what taking the foreground for them asks of Windows.
+    ///
+    /// A call lasts until its window or its menu closes where it runs a loop of its own,
+    /// and holds the calls made meanwhile.
+    pub trait GuiApi, passed gui, live {
+        /// What the event loop starts with.
+        Shell,
+        /// A window of Verbatim's, or none.
+        Window,
+        /// Where the menu pops.
+        PopAt,
+        /// The settings dialog's content.
+        PagesDialog,
+        /// Select Synthesizer's content.
+        SelectDialog,
+        /// A message box's content.
+        FailureBox,
+        /// The state of the shell and the session.
+        ShellState,
+    } {
+        /// Starts wxWidgets, with the hidden frame, the tray icon and the menu, and runs its
+        /// event loop until that ends: its exit code, or -1 where it could not start.
+        fn run_event_loop(shell: Self::Shell) -> i32;
+        /// The hidden frame's window.
+        fn frame_handle() -> Self::Window;
+        /// Shows and raises the hidden frame.
+        fn show_frame() -> ();
+        /// Hides the hidden frame.
+        fn hide_frame() -> ();
+        /// Pops Verbatim's menu and runs its loop until it closes: whether it was shown.
+        fn pop_menu(at: Self::PopAt) -> bool;
+        /// Builds and shows the settings dialog.
+        fn open_pages_dialog(dialog: Self::PagesDialog) -> ();
+        /// Builds and shows Select Synthesizer.
+        fn open_select_dialog(dialog: Self::SelectDialog) -> ();
+        /// Has the open dialogs show what their state says.
+        fn refresh_dialog() -> ();
+        /// Makes the controls of the synthesizer's own settings anew.
+        fn rebuild_own_controls() -> ();
+        /// Focuses the settings dialog's categories.
+        fn focus_categories() -> ();
+        /// Closes the settings dialog.
+        fn close_settings() -> ();
+        /// Closes Select Synthesizer.
+        fn close_select() -> ();
+        /// Shows a message box and runs its loop until it is closed.
+        fn show_failure(failure: Self::FailureBox) -> ();
+        /// Asks a question and runs its loop until it is answered: whether with Yes.
+        fn ask_question(title: String, text: String) -> bool;
+        /// The front dialog's window.
+        fn front_dialog_handle() -> Self::Window;
+        /// Raises the front dialog above other windows.
+        fn raise_front_dialog() -> ();
+        /// Gives the front dialog the keyboard focus.
+        fn focus_front_dialog() -> ();
+        /// Raises every message box up: the newest's window.
+        fn raise_message_boxes() -> Self::Window;
+        /// Destroys the tray icon, the dialogs and the frame, and ends the event loop.
+        fn shut_down() -> ();
+        /// Brings a window to the foreground, shown first where asked: whether it came.
+        fn raise(window: Self::Window, show: bool) -> bool;
+        /// Whether the foreground window is there and visible.
+        fn foreground_visible() -> bool;
+        /// Whether the foreground window is another program's, or none.
+        fn foreground_is_another_process() -> bool;
+        /// Reads the state of the shell and the session as the tray icon is refused.
+        fn tray_refused() -> Self::ShellState;
+    }
+}

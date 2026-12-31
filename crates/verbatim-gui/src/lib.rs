@@ -118,6 +118,7 @@ use std::fmt;
 use bridge::ffi;
 use gui_thread::GuiThread;
 use verbatim_config::gui::MenuAt;
+use verbatim_recording::recorder::Recorder;
 
 pub(crate) use gui_core::GuiCore;
 pub use menu_loop::{Ending, LoopEnd, MenuHandle, MenuLoop, menu};
@@ -145,8 +146,8 @@ impl std::error::Error for GuiError {}
 
 /// The token of the GUI thread, made once per process: wxWidgets keeps one
 /// application in process-wide state and does not support starting again
-/// after it ends, so a second start fails.
-fn gui_thread() -> Result<GuiThread, GuiError> {
+/// after it ends, so a second start fails. Its calls are written by `recorder`.
+fn gui_thread(recorder: &'static Recorder) -> Result<GuiThread, GuiError> {
     static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
         return Err(GuiError(
@@ -155,7 +156,7 @@ fn gui_thread() -> Result<GuiThread, GuiError> {
     }
     // SAFETY: the caller runs the event loop on this thread, so it is the
     // GUI thread, and the check above makes it the only one.
-    Ok(unsafe { GuiThread::new() })
+    Ok(unsafe { GuiThread::new(recorder) })
 }
 
 /// The strings of the hidden frame, the tray icon and the menu.

@@ -25,7 +25,9 @@ fn an_end_posted_before_the_gui_runs_ends_it_as_asked() {
         tell: Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
         list_outputs: Box::new(|| Ok(Vec::new())),
     };
-    let ended = menu_loop.run(outside).expect("wxWidgets starts");
+    let ended = menu_loop
+        .run(outside, verbatim_recording::recorder::unrecorded())
+        .expect("wxWidgets starts");
     assert_eq!(ended, LoopEnd::Asked);
     assert_eq!(ending.wait(Instant::now()), MenuEnded::Gone);
 }

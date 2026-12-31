@@ -284,7 +284,7 @@ fn main() -> ExitCode {
         Audio::Device => Box::new(move || verbatim_audio_wasapi::list_outputs(recorder)),
         Audio::Silent => Box::new(|| Ok(Vec::new())),
     };
-    match menu_loop.run(GuiOutside { tell, list_outputs }) {
+    match menu_loop.run(GuiOutside { tell, list_outputs }, recorder) {
         // Core's thread is ending the process in its exit.
         Ok(LoopEnd::Asked) => park_forever(),
         Ok(LoopEnd::Unasked) => core_exit::release(Lost::GuiLoopEnded),

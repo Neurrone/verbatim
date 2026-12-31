@@ -38,7 +38,7 @@ pub(crate) fn hwnd_of(handle: usize) -> Option<HWND> {
 /// none, or when it is a window that has been hidden, such as the hidden
 /// frame left foreground as it hid. NVDA's `postPopup` asks this after
 /// every popup.
-pub(crate) fn foreground_visible() -> bool {
+pub(crate) fn visible_now() -> bool {
     // SAFETY: no preconditions.
     let foreground = unsafe { GetForegroundWindow() };
     // SAFETY: tolerates any handle, answering false for none or a gone one.
@@ -48,7 +48,7 @@ pub(crate) fn foreground_visible() -> bool {
 /// Injects a bare `VK_CONTROL` down-then-up tap, satisfying Windows'
 /// foreground-lock heuristic (which cares only that *some* key event was
 /// just seen from this process, not what it was) before
-/// [`force_foreground`] attempts `SetForegroundWindow`.
+/// [`raise_now`] attempts `SetForegroundWindow`.
 ///
 /// A gesture that arrived via the control plane — every E2E test, and any
 /// future remote-support session — has no physical input behind it, so
@@ -103,18 +103,13 @@ fn nudge_foreground_lock() {
 /// process. Only the thread that owns the window can attach its input so,
 /// so it takes the GUI thread's token.
 pub(crate) fn force_foreground(gui: GuiThread, hwnd: HWND) {
-    // A plain Win32 window call on a window this process created (one of
-    // its dialogs), its handle read fresh by the caller; a handle that has
-    // gone makes it fail, which is ignored.
-    // SAFETY: as above.
-    let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
-    raise(gui, hwnd);
+    gui.raise(hwnd, true);
 }
 
 /// Whether the foreground window belongs to another process than this
 /// one, or there is none: NVDA's `prePopup` test before it raises its frame
 /// (`gui/__init__.py` 186 to 188).
-pub(crate) fn foreground_is_another_process() -> bool {
+pub(crate) fn is_another_process_now() -> bool {
     // SAFETY: no preconditions.
     let foreground = unsafe { GetForegroundWindow() };
     let mut process = 0;
@@ -126,7 +121,23 @@ pub(crate) fn foreground_is_another_process() -> bool {
 /// Brings `hwnd` to the foreground without showing it, as NVDA's `Raise`
 /// of its hidden frame does, working around Windows' foreground lock as
 /// [`force_foreground`] says.
-pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
+pub(crate) fn raise(gui: GuiThread, hwnd: HWND) {
+    gui.raise(hwnd, false);
+}
+
+/// [`force_foreground`] if `show`, else [`raise`], of the window whose native handle is
+/// `window`, as the live call they are: whether the foreground was taken.
+pub(crate) fn raise_now(window: usize, show: bool) -> bool {
+    let Some(hwnd) = hwnd_of(window) else {
+        return false;
+    };
+    if show {
+        // A plain Win32 window call on a window this process created (one of
+        // its dialogs), its handle read fresh by the caller; a handle that has
+        // gone makes it fail, which is ignored.
+        // SAFETY: as above.
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+    }
     nudge_foreground_lock();
     // Plain Win32 window calls on a window this process created (the
     // hidden frame or one of its dialogs), its handle read fresh by the
@@ -136,7 +147,7 @@ pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
     // SAFETY: as above.
     if unsafe { SetForegroundWindow(hwnd) }.as_bool() {
         log::debug!(Category::Gui, "popup foreground taken directly");
-        return;
+        return true;
     }
 
     // SAFETY: no preconditions.
@@ -146,7 +157,7 @@ pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
             Category::Gui,
             "popup foreground not taken: SetForegroundWindow failed and no foreground window exists to attach to"
         );
-        return;
+        return false;
     }
     // SAFETY: tolerates any handle, answering 0 for an invalid one.
     let foreground_thread = unsafe { GetWindowThreadProcessId(foreground, None) };
@@ -158,7 +169,7 @@ pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
             foreground_thread,
             "popup foreground not taken: SetForegroundWindow failed with no attachable foreground thread"
         );
-        return;
+        return false;
     }
 
     // SAFETY: two thread ids; the attachment is undone just below.
@@ -180,10 +191,12 @@ pub(crate) fn raise(_gui: GuiThread, hwnd: HWND) {
                 "popup foreground not taken: SetForegroundWindow failed even attached to the foreground thread; popup may not be readable"
             );
         }
+        taken
     } else {
         log::warning!(
             Category::Gui,
             "could not attach to the foreground thread; popup may not be readable"
         );
+        false
     }
 }

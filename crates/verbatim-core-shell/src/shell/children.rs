@@ -20,7 +20,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{CoreEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_recording::recorder::{Carrier, Hands, Sends, carrier};
+use verbatim_recording::recorder::{Hands, Sends};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{HandOff, Recorded, Signalled};
@@ -345,11 +345,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let writer = self.table.writer(generation).ok_or(NotOpen)?;
         write(writer, generation, body, by);
         Ok(())
-    }
-
-    /// What writes the acts that Core's thread carries out, each with its time.
-    pub(super) const fn carried_out(&self) -> Carrier<carrier::Outside> {
-        Carrier::of(self.recorder)
     }
 
     /// Closes a child's pipe, which its launch opened, stops reading it,

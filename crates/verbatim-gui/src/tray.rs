@@ -8,6 +8,7 @@
 //! the icon was offered on.
 
 use verbatim_log::{self as log, Category};
+use verbatim_windows_calls::api::Told;
 use windows::Win32::Foundation::{HANDLE, WIN32_ERROR};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::StationsAndDesktops::{
@@ -42,29 +43,63 @@ impl TrayAdd {
     }
 }
 
-/// Logs a refused icon with the shell's and the session's state: whether
-/// the taskbar's window and the shell's desktop window exist, the
-/// `TaskbarCreated` message the shell broadcasts when its taskbar is made,
-/// the process's session, its window station, the GUI thread's desktop and
-/// the desktop taking input.
-pub(crate) fn log_refusal(error: WIN32_ERROR) {
+/// The shell's and the session's state.
+#[derive(Debug)]
+pub(crate) struct ShellState {
+    /// Whether the taskbar's window exists.
+    taskbar: windows::core::Result<()>,
+    /// Whether the shell's desktop window does.
+    shell: bool,
+    /// The `TaskbarCreated` message the shell broadcasts when its taskbar is made.
+    taskbar_created: u32,
+    /// The process's session.
+    session: windows::core::Result<u32>,
+    /// Its window station.
+    station: windows::core::Result<String>,
+    /// The GUI thread's desktop.
+    desktop: windows::core::Result<String>,
+    /// The desktop taking input.
+    input: windows::core::Result<String>,
+}
+
+impl Told for ShellState {
+    fn told(&self) -> serde_json::Value {
+        format!("{self:?}").told()
+    }
+}
+
+/// Reads the shell's and the session's state, on the GUI thread.
+pub(crate) fn state_now() -> ShellState {
     // SAFETY: a constant class name and no title; the window is not kept.
     let taskbar = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.map(|_| ());
     // SAFETY: no arguments.
     let shell = !unsafe { GetShellWindow() }.is_invalid();
     // SAFETY: a constant name.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+    ShellState {
+        taskbar,
+        shell,
+        taskbar_created,
+        session: session(),
+        station: station(),
+        desktop: desktop(),
+        input: input_desktop(),
+    }
+}
+
+/// Logs an icon refused for `error` with `state`.
+pub(crate) fn log_refusal(error: WIN32_ERROR, state: &ShellState) {
     log::warning!(
         Category::Gui,
         error = error.0,
         message = %windows::core::Error::from(error.to_hresult()).message(),
-        ?taskbar,
-        shell,
-        taskbar_created,
-        session = ?session(),
-        station = ?station(),
-        desktop = ?desktop(),
-        input = ?input_desktop(),
+        taskbar = ?state.taskbar,
+        shell = state.shell,
+        taskbar_created = state.taskbar_created,
+        session = ?state.session,
+        station = ?state.station,
+        desktop = ?state.desktop,
+        input = ?state.input,
         "the shell refused the tray icon; the menu still opens by its gesture"
     );
 }

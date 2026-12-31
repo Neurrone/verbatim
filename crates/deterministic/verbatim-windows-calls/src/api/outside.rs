@@ -41,8 +41,6 @@ outside! {
     EndClient = "end_client";
     /// The thread leaves its apartment.
     LeaveApartment = "leave_apartment";
-    /// Something is posted to the GUI.
-    TellGui = "tell_gui";
 }
 
 impl<R: Writes> Carrier<Outside, R> {

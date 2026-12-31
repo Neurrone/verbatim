@@ -2199,6 +2199,8 @@ dependencies = [
  "crossbeam-channel",
  "cxx",
  "cxx-build",
+ "serde",
+ "serde_json",
  "sha2",
  "verbatim-audio",
  "verbatim-config",
@@ -2208,7 +2210,9 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",
+ "verbatim-recording",
  "verbatim-test-log",
+ "verbatim-windows-calls",
  "windows",
  "workspace-hack",
 ]

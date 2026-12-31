@@ -29,7 +29,9 @@ fn the_guis_start_leaves_the_chosen_error_mode() {
         tell: Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
         list_outputs: Box::new(|| Ok(Vec::new())),
     };
-    let ended = menu_loop.run(outside).expect("wxWidgets starts");
+    let ended = menu_loop
+        .run(outside, verbatim_recording::recorder::unrecorded())
+        .expect("wxWidgets starts");
     assert_eq!(ended, LoopEnd::Asked);
     // SAFETY: no arguments; reads this process's error mode.
     let mode = unsafe { GetErrorMode() };

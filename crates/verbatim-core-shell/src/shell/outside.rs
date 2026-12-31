@@ -22,7 +22,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
-    Hands, OutsideCall, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
+    Hands, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -297,12 +297,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Tells the GUI `told`, logged where the GUI had ended: whether it was taken.
     fn tell_gui(&mut self, told: ToGui) -> MenuPosted {
         let too_late = told_too_late(&told);
-        let (outside, devices) = (self.carried_out(), &mut self.devices);
-        let taken = |posted: &MenuPosted| match posted {
-            MenuPosted::Taken => Ok(()),
-            MenuPosted::Ended => Err("the GUI had ended".to_owned()),
-        };
-        let posted = outside.judged(OutsideCall::TellGui, || devices.tell_gui(told), taken);
+        let posted = self.devices.tell_gui(told);
         match posted {
             MenuPosted::Taken => {}
             MenuPosted::Ended => verbatim_log::handled!(Category::Processes, "{too_late}"),
