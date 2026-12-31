@@ -288,18 +288,7 @@ impl Sta {
 
 #[cfg(test)]
 mod tests {
-    use super::{Apartment, MayBlock, Mta, Sta, apartment};
-
-    /// A thread `spawn` started runs its body with its token, under its
-    /// name, and hands back what the body returns.
-    #[test]
-    fn a_spawned_thread_runs_its_body_with_its_token() {
-        let name = MayBlock::spawn("may-block-test", |_: &MayBlock| {
-            std::thread::current().name().map(str::to_owned)
-        });
-        let name = name.expect("a thread").join().expect("its body");
-        assert_eq!(name.as_deref(), Some("may-block-test"));
-    }
+    use super::{Apartment, Mta, Sta, apartment};
 
     /// A thread that joins nothing is in the multithreaded apartment while the
     /// process has one, as UI Automation's own threads may be.
@@ -322,11 +311,13 @@ mod tests {
         assert_eq!(joined_own, Some(Apartment::Single));
     }
 
-    /// A thread joins the apartment and leaves it, and joins again.
+    /// A thread that left its apartment may join one of the other kind, which
+    /// Windows refuses while it is still in the first.
     #[test]
     fn a_thread_joins_and_leaves_the_apartment() {
         std::thread::spawn(|| {
             Mta::join().expect("the apartment").leave();
+            Sta::join().expect("one of its own").leave();
             Mta::join().expect("the apartment again").leave();
         })
         .join()

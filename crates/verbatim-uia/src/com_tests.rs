@@ -68,18 +68,14 @@ fn a_variant_is_parsed_as_what_it_holds() {
     );
     assert_eq!(Variant::of(&not_supported()), Variant::NotSupported);
     assert_eq!(Variant::of(&mixed()), Variant::Mixed);
-    // A 16-bit integer is no type UI Automation answers with.
-    assert_eq!(Variant::of(&VARIANT::from(4i16)), Variant::Other(2));
-}
-
-#[test]
-fn an_object_that_is_no_sentinel_is_parsed_as_itself() {
     let uia = crate::Uia::new().expect("a client");
     let object: IUnknown = uia.client().cast().expect("an object");
     assert_eq!(
         Variant::of(&VARIANT::from(object.clone())),
         Variant::Unknown(object)
     );
+    // A 16-bit integer is no type UI Automation answers with.
+    assert_eq!(Variant::of(&VARIANT::from(4i16)), Variant::Other(2));
 }
 
 #[test]

@@ -205,69 +205,44 @@ pub fn console_host_of(client: Pid) -> Option<Pid> {
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
-    };
-    use windows::core::w;
-
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
-
-    use super::*;
     use verbatim_test_console::Console;
 
+    use super::*;
+    use crate::window::{desktop_window, top_level_windows, window_class_name, window_owner};
+    use crate::window_facts::CONSOLE_WINDOW_CLASS;
+
+    /// Every answer to whose a console window is names its console host, though
+    /// Windows names the console's client as its owner.
     #[test]
-    fn a_console_window_is_served_by_its_console_host_not_its_owner() {
+    fn a_console_window_is_its_console_hosts_not_its_owners() {
         Console::with(|console| {
-            let mut owner = 0u32;
-            // SAFETY: `owner` is a local; the window is the console's.
-            unsafe {
-                GetWindowThreadProcessId(HWND(console.window as *mut _), Some(&raw mut owner))
-            };
-            assert_ne!(owner, console.host, "the console's client owns its window");
-            let owner = Pid::known(owner).expect("the client");
-            assert_eq!(console_host_of(owner).map(Pid::get), Some(console.host));
+            let client = window_owner(console.window).expect("its owner").process();
+            assert_ne!(client.get(), console.host, "the client owns its window");
+            assert_eq!(console_host_of(client).map(Pid::get), Some(console.host));
             assert!(
                 matches!(serving(&SystemReads, console.window), Serving::Process(pid) if pid.get() == console.host)
             );
-        });
-    }
-
-    #[test]
-    fn a_console_window_is_its_console_hosts_threads_own_not_its_clients() {
-        Console::with(|console| {
-            let mut client = 0u32;
-            // SAFETY: `client` is a local; the window is the console's.
-            unsafe {
-                GetWindowThreadProcessId(HWND(console.window as *mut _), Some(&raw mut client))
+            // Only its console windows: a process's other top-level windows, such as
+            // a thread's IME window, are not at issue.
+            let consoles = |pid| {
+                let mut windows = top_level_windows(pid);
+                windows.retain(|&window| window_class_name(window) == CONSOLE_WINDOW_CLASS);
+                windows
             };
-            assert!(threads_own_window(console.host, console.window));
-            assert!(!threads_own_window(client, console.window));
+            for (pid, its) in [(console.host, true), (client.get(), false)] {
+                assert_eq!(served_by(console.window, pid), its, "served by {pid}");
+                assert_eq!(
+                    threads_own_window(pid, console.window),
+                    its,
+                    "{pid}'s threads"
+                );
+                let listed: &[isize] = if its { &[console.window] } else { &[] };
+                assert_eq!(consoles(pid), listed, "the windows of {pid}");
+            }
+            // One of another class is its owner's.
+            let other = desktop_window().expect("the desktop's own window");
+            let owner = window_owner(other).expect("its owner").process();
+            assert!(served_by(other, owner.get()));
         });
-    }
-
-    #[test]
-    fn any_other_window_is_served_by_its_owner() {
-        // SAFETY: a predefined class, no parent, menu, or creation data.
-        let window = unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                w!("STATIC"),
-                w!("a window of the test's own"),
-                WS_OVERLAPPED,
-                0,
-                0,
-                10,
-                10,
-                None,
-                None,
-                None,
-                None,
-            )
-        }
-        .expect("a window of the test's own");
-        let served_by = serving(&SystemReads, window.0 as isize);
-        // SAFETY: the window this thread created.
-        let _ = unsafe { DestroyWindow(window) };
-        assert!(matches!(served_by, Serving::Process(pid) if pid.get() == std::process::id()));
     }
 }

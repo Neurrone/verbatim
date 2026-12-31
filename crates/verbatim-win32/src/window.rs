@@ -4,7 +4,7 @@
 //! Window handles are
 //! `isize`, and every function tolerates any handle value, failing on one
 //! that names no window. A function that may find no window or thread
-//! answers `None`; only [`window_class_name`], which the old crates alone
+//! answers `None`; only [`window_class_name`], which the tools and tests alone
 //! read, answers an empty string for no window. The outposts, the focus listener,
 //! the MSAA client and Core's shell all read windows through them.
 
@@ -82,24 +82,16 @@ pub fn desktop_window() -> Option<isize> {
     (!desktop.0.is_null()).then(|| handle_value(desktop))
 }
 
-/// The window's class name, empty when it has none or names no window.
+/// The window's class name, empty when it names no window: every class has a name.
+/// For the tools and tests; [`class_name_read`] says why a read failed.
 #[must_use]
 pub fn window_class_name(handle: isize) -> String {
-    // The callers, tools and tests, take a miss as an empty class.
-    class_name(handle).unwrap_or_default()
-}
-
-/// The window's class name; `None` when `GetClassNameW` gives none, as it
-/// does for a handle that names no window. Every class has a name, so an
-/// empty answer is that miss.
-#[must_use]
-pub fn class_name(handle: isize) -> Option<String> {
     let mut buffer = [0u16; 256];
     // SAFETY: GetClassNameW writes at most the local buffer's length and
     // returns the count written, zero for an invalid handle.
     let len = unsafe { GetClassNameW(hwnd(handle), &mut buffer) };
-    let len = usize::try_from(len).ok().filter(|len| *len != 0)?;
-    buffer.get(..len).map(String::from_utf16_lossy)
+    let read = usize::try_from(len).ok().and_then(|len| buffer.get(..len));
+    read.map_or_default(String::from_utf16_lossy)
 }
 
 /// The thread that owns `handle`, `None` for no window. Batch limits are
@@ -305,63 +297,6 @@ pub fn foreground_window_handle() -> Option<isize> {
 #[must_use]
 pub fn top_level_of(handle: isize) -> Option<isize> {
     ancestor(handle, GA_ROOT)
-}
-
-/// Whether a window can be read, by Windows' own state: the one answer
-/// both readers judge a window by, read at the moment of each decision
-/// ([`readability`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Readability {
-    /// It can be read.
-    Readable,
-    /// It is no window, or no longer one: a call into it fails by itself,
-    /// so it is never judged hung.
-    Gone,
-    /// A ghost window stands in for it, which Windows shows only for a
-    /// hung window: it counts as hung.
-    Ghosted,
-    /// The system reports its application hung (`IsHungAppWindow`).
-    Hung,
-}
-
-impl Readability {
-    /// Whether the window counts as hung: hung or ghosted.
-    #[must_use]
-    pub const fn is_hung(self) -> bool {
-        matches!(self, Self::Ghosted | Self::Hung)
-    }
-}
-
-/// Whether window `handle` can be read, by the system's judgement: it is no
-/// window, or no longer one; a ghost window stands in for it; or the system
-/// reports its application hung, tested in that order. The window itself is
-/// tested, not its top-level window, as NVDA tests the window an event
-/// names (`_shouldSkipEventForHungWindow`, `UIAHandler/utils.py` 438, and
-/// `winEventToNVDAEvent`, `IAccessibleHandler/__init__.py` 570). Every
-/// check is a local call.
-#[must_use]
-pub fn readability(handle: isize) -> Readability {
-    // SAFETY: IsWindow tolerates any handle.
-    if handle == 0 || !unsafe { IsWindow(Some(hwnd(handle))) }.as_bool() {
-        return Readability::Gone;
-    }
-    hang_state(handle)
-}
-
-/// [`readability`] of `handle`, a window just found to exist: whether a
-/// ghost window stands in for it, then whether the system reports its
-/// application hung, as [`readability`] tests them after `IsWindow`, for a
-/// caller that has just read `IsWindow` itself. Local calls.
-#[must_use]
-pub fn hang_state(handle: isize) -> Readability {
-    if ghost_of(handle).is_some() {
-        return Readability::Ghosted;
-    }
-    // SAFETY: IsHungAppWindow tolerates any handle.
-    if unsafe { IsHungAppWindow(hwnd(handle)) }.as_bool() {
-        return Readability::Hung;
-    }
-    Readability::Readable
 }
 
 /// The ghost window that stands in for `handle`, none when none does. A
@@ -577,8 +512,6 @@ mod tests {
     };
     use windows::core::{PCWSTR, w};
 
-    use crate::window_facts::CONSOLE_WINDOW_CLASS;
-
     use super::*;
 
     /// A message-only window owned by the calling thread: never on any
@@ -610,27 +543,6 @@ mod tests {
     fn destroy_window(handle: isize) {
         // SAFETY: called on the thread that created `handle`.
         unsafe { DestroyWindow(hwnd(handle)) }.expect("destroy a window");
-    }
-
-    /// A destroyed window is gone, never hung: its call fails by itself.
-    #[test]
-    fn the_reader_answers_gone_not_hung_for_a_destroyed_window() {
-        let window = create_window();
-        assert_eq!(readability(window), Readability::Readable);
-        destroy_window(window);
-        assert_eq!(readability(window), Readability::Gone);
-        assert!(!readability(window).is_hung());
-        assert_eq!(readability(0), Readability::Gone);
-    }
-
-    /// A window's class is read as long as it lives, and none after.
-    #[test]
-    fn a_destroyed_windows_class_is_none() {
-        let window = create_window();
-        assert_eq!(class_name(window).as_deref(), Some("Static"));
-        destroy_window(window);
-        assert_eq!(class_name(window), None);
-        assert_eq!(class_name(0), None);
     }
 
     /// A live window's class, styles and text are read; a destroyed one's
@@ -669,31 +581,5 @@ mod tests {
         assert_eq!(text_read(window).as_ref(), Ok(&read));
         assert_eq!(window_text(window), Some(read));
         destroy_window(window);
-    }
-
-    #[test]
-    fn a_console_window_is_its_console_hosts_not_its_clients() {
-        verbatim_test_console::Console::with(|console| {
-            let client = window_owner(console.window)
-                .expect("its owner")
-                .process()
-                .get();
-            assert_ne!(
-                client, console.host,
-                "Windows names the client as its owner"
-            );
-            assert!(served_by(console.window, console.host));
-            assert!(!served_by(console.window, client));
-            // Only their console windows: other top-level windows, such as
-            // a thread's IME window, are not at issue.
-            let consoles = |pid| {
-                top_level_windows(pid)
-                    .into_iter()
-                    .filter(|&window| window_class_name(window) == CONSOLE_WINDOW_CLASS)
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(consoles(console.host), [console.window]);
-            assert_eq!(consoles(client), Vec::<isize>::new());
-        });
     }
 }

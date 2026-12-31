@@ -298,6 +298,11 @@ mod client_tests {
         let connection = unsafe { client.ConnectionTimeout() }.expect("the connection timeout");
         // SAFETY: as above.
         let transaction = unsafe { client.TransactionTimeout() }.expect("the transaction timeout");
-        assert_eq!((connection, transaction), (2000, 10_000));
+        let set = [
+            super::UIA_CONNECTION_TIMEOUT,
+            super::UIA_TRANSACTION_TIMEOUT,
+        ]
+        .map(|limit| limit.as_millis());
+        assert_eq!([connection, transaction].map(u128::from), set);
     }
 }

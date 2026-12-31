@@ -326,6 +326,7 @@ mod tests {
     #[test]
     fn a_hook_delivers_each_event_to_its_own_sink() {
         let (heard_tx, heard) = mpsc::channel();
+        let (theirs_tx, heard_of_theirs) = mpsc::channel();
         let (window_tx, window) = mpsc::channel();
         let thread = HookThread::spawn(
             "sink-hook-test",
@@ -346,8 +347,9 @@ mod tests {
                 let theirs = set(
                     EVENT,
                     process.wrapping_add(4),
-                    WinEventSink::new(std::sync::Arc::default(), |callback, _| {
-                        panic!("a hook scoped to another process heard {callback:?}");
+                    WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
+                        let _ = theirs_tx.send(callback);
+                        Ok(())
                     }),
                 )
                 .ok_or("the second hook was refused")?;
@@ -358,20 +360,34 @@ mod tests {
         )
         .unwrap();
         let hwnd = window.recv().unwrap();
-        // SAFETY: raising an event only names the window.
-        unsafe { NotifyWinEvent(EVENT, verbatim_win32::window::hwnd(hwnd), objid::CLIENT, 7) };
-        let callback = heard.recv_timeout(Duration::from_secs(10)).unwrap();
-        let MsaaCallback::WinEvent {
-            event,
-            window,
-            object,
-            child,
-            ..
-        } = callback;
-        assert_eq!(
-            (event, window, object, child),
-            (EVENT, hwnd, objid::CLIENT, 7)
-        );
+        for raised in [7, 8] {
+            // SAFETY: raising an event only names the window.
+            unsafe {
+                NotifyWinEvent(
+                    EVENT,
+                    verbatim_win32::window::hwnd(hwnd),
+                    objid::CLIENT,
+                    raised,
+                );
+            };
+            let callback = heard.recv_timeout(Duration::from_secs(10)).unwrap();
+            let MsaaCallback::WinEvent {
+                event,
+                window,
+                object,
+                child,
+                ..
+            } = callback;
+            assert_eq!(
+                (event, window, object, child),
+                (EVENT, hwnd, objid::CLIENT, raised)
+            );
+        }
+        // The second event was heard, so the first has been delivered to every hook.
+        assert!(matches!(
+            heard_of_theirs.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
         drop(thread);
         // The thread ended, removing its hooks: its sink is gone.
         assert!(heard.recv().is_err());

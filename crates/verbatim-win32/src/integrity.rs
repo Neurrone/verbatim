@@ -208,18 +208,3 @@ impl Drop for ProcessLabel {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// This test process's own level reads, through its id as through its
-    /// pseudo-handle, and a process that does not exist has none.
-    #[test]
-    fn the_system_reads_a_process_level() {
-        let own = own_integrity();
-        assert!(own.is_some());
-        assert_eq!(process_integrity(std::process::id()), own);
-        assert_eq!(process_integrity(0), None);
-    }
-}

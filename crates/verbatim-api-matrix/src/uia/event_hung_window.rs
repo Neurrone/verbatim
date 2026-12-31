@@ -18,11 +18,12 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::EventKind::{HungWindow, UiaFocus, UiaWindowOpened};
 use verbatim_protocol::peer::{EventKind, ListenerTell};
+use verbatim_reader_rules::answers::windows::Readability;
 use verbatim_reader_rules::event::Heard;
-use verbatim_win32::window::{Readability, ghost_of, readability, thread_and_process};
+use verbatim_win32::window::{ghost_of, thread_and_process};
 
 use super::event_uia_focus::in_front;
-use crate::common::{Listener, MockApp, OwnWindow, until_ghosted};
+use crate::common::{Listener, MockApp, OwnWindow, readability, until_ghosted};
 
 /// The kind of the report `heard` makes, with its window, as the listener's root
 /// makes it; none for an event told as itself.
@@ -71,7 +72,7 @@ fn in_time(
     };
     let took = hung.elapsed();
     let window = isize::from(app.window());
-    let (state, ghost) = (readability(window), ghost_of(window));
+    let (state, ghost) = (readability(app.window()), ghost_of(window));
     app.release();
     app.apply("focus notes");
     let mut held = Vec::new();
@@ -107,7 +108,7 @@ fn delivered() {
     app.while_hung("focus level");
     let focus = listener.uia_events_in_time(app.process(), &[UiaFocus], 1);
     let focus = in_time(focus, (&mut app, &listener, &ids[1]), hung);
-    let hangs = readability(isize::from(app.window()));
+    let hangs = readability(app.window());
     app.release();
     assert_eq!((hangs, report(&focus[0])), (Readability::Ghosted, None));
     assert_eq!(runtime_ids(&focus), ids[..1]);

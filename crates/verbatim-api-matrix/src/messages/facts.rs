@@ -8,20 +8,21 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use verbatim_model::{EditSelection, WindowHandle};
+use verbatim_reader_rules::answers::windows::Readability;
 use verbatim_reader_rules::platform::{
     LineCount, LineStart, PlainFacts, PlainRead, WindowNow, Windows as _,
 };
 use verbatim_win32::window::{
-    Readability, ghost_of, hung_window_from_ghost, input_desktop_opens, readability,
-    thread_and_process, window_class_name, window_text,
+    ghost_of, hung_window_from_ghost, input_desktop_opens, thread_and_process, window_class_name,
+    window_text,
 };
 use verbatim_windows_calls::api::Ancestor;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::common::{
-    Api, MockApp, OwnWindow, TextBox, WAIT, bring_to_front, on_platform, until_ghosted, until_hung,
-    until_readable,
+    Api, MockApp, OwnWindow, TextBox, WAIT, bring_to_front, on_platform, readability,
+    until_ghosted, until_hung, until_readable,
 };
 
 /// Which real edit control a fact is pinned on.
@@ -415,7 +416,7 @@ fn a_hung_window_is_read_without_its_application() {
     app.hang();
     for window in windows {
         until_hung(window);
-        assert_eq!(readability(isize::from(window)), Readability::Hung);
+        assert_eq!(readability(window), Readability::Hung);
     }
     assert_eq!(ghost_of(isize::from(windows[0])), None);
     let (reading, started) = mpsc::channel();
@@ -434,7 +435,7 @@ fn a_hung_window_is_read_without_its_application() {
     });
     started.recv_timeout(WAIT).expect("the platform is made");
     let read = answered.recv_timeout(READ_WITHIN);
-    let after = windows.map(|window| readability(isize::from(window)));
+    let after = windows.map(readability);
     app.release();
     reader.join().expect("the reads end");
     let [host, edit] = read.expect("the reads return while the application handles no message");
@@ -460,7 +461,8 @@ fn a_ghost_and_the_hung_window_it_stands_for_name_each_other() {
         (None, None)
     );
     app.hang();
-    let ghost = isize::from(until_ghosted(app.window()));
+    let ghosted = until_ghosted(app.window());
+    let ghost = isize::from(ghosted);
     assert_eq!(hung_window_from_ghost(ghost), Some(window));
     assert_eq!(
         (ghost_of(ghost), hung_window_from_ghost(window)),
@@ -471,7 +473,7 @@ fn a_ghost_and_the_hung_window_it_stands_for_name_each_other() {
     assert!(title.starts_with("Matrix Window"), "{title}");
     let (_, process) = thread_and_process(ghost).expect("the ghost has a process");
     assert_ne!(process.get(), app.process());
-    assert_eq!(readability(ghost), Readability::Hung);
+    assert_eq!(readability(ghosted), Readability::Hung);
     app.release();
     // Answered by the window's thread, which handles messages again.
     app.apply("set-name level Again");

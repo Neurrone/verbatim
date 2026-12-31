@@ -41,6 +41,7 @@
 //! ([`design-raw-probe.md` at commit e29c8f3a](https://github.com/Neurrone/verbatim/blob/e29c8f3a/experiments/uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler/design-raw-probe.md)).
 
 use windows::Win32::Foundation::{GetLastError, LPARAM, SetLastError, WIN32_ERROR, WPARAM};
+use windows::Win32::UI::Accessibility::UiaRootObjectId;
 use windows::Win32::UI::WindowsAndMessaging::{
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETOBJECT,
 };
@@ -52,10 +53,13 @@ use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
 /// wait would hold a busy window's first reads longer than NVDA does.
 pub const UIA_RAW_PROBE_TIMEOUT_MS: u32 = 3000;
 
-/// `UiaRootObjectId` (`UIAutomationCoreApi.h`) as the `LPARAM` of a
-/// `WM_GETOBJECT`, sign-extended as the system sends it; a test checks it
-/// against the `windows` crate's value.
-const UIA_ROOT_OBJECT_ID: isize = -25;
+/// `UiaRootObjectId` as the `LPARAM` of a `WM_GETOBJECT`, sign-extended as the
+/// system sends it.
+#[expect(
+    clippy::as_conversions,
+    reason = "no other conversion of an i32 is constant, and it fits"
+)]
+const UIA_ROOT_OBJECT_ID: isize = UiaRootObjectId as isize;
 
 /// The raw probe: asks a window whether it has a native UIA server-side
 /// provider with one `WM_GETOBJECT` for `UiaRootObjectId`, sign-extended
@@ -109,17 +113,4 @@ pub fn raw_probe_parts(hwnd: isize) -> ProbeRaw {
     // unsigned: its bits, read as signed, every bit kept in the 64 an
     // `isize` has on each target Verbatim builds for.
     ProbeRaw::Answered(i64::from_ne_bytes(answer.to_ne_bytes()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_root_object_id_is_uias() {
-        assert_eq!(
-            Ok(UIA_ROOT_OBJECT_ID),
-            isize::try_from(windows::Win32::UI::Accessibility::UiaRootObjectId)
-        );
-    }
 }

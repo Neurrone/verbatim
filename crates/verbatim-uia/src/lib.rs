@@ -67,8 +67,6 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
-mod answered;
-pub use answered::served_only_by_uia_proxies;
 mod by_id;
 pub use by_id::{Answered, ById, ByIdExt, CachedRead, Held, IdRequest};
 mod cache;
