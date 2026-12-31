@@ -489,15 +489,10 @@ mod tests {
         ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, PROVIDER_ANSWER,
     };
 
-    use std::sync::Arc;
-
-    use verbatim_windows_calls::api::{
-        Call, Replayed, ReplayedSink, Source, WinEventSink, WindowsCall,
-    };
-    use verbatim_windows_calls::json::Json;
-    use verbatim_windows_calls::object::ObjectId;
+    use verbatim_windows_calls::api::WindowsCall;
 
     use super::*;
+    use crate::scripted::{Scripted, scripted};
     use verbatim_test_log::{kinds, logged};
 
     #[test]
@@ -566,83 +561,33 @@ mod tests {
         }
     }
 
-    /// Answers scripted by call, each once; a call with none is a miss.
-    #[derive(Debug, Default)]
-    struct Script(Vec<(Call, Json)>);
+    const WINDOW: WindowHandle = WindowHandle::of::<0x20>();
 
-    impl Script {
-        fn answers(mut self, call: WindowsCall, answer: &impl serde::Serialize) -> Self {
-            self.0
-                .push((Call::Windows(call), Json::of(answer).unwrap()));
-            self
+    /// A window that `IsWindow` finds, whose reads `failing` then fail with
+    /// `code`, and whose others are a shown, disabled edit's on top.
+    fn window_failing(failing: &[WindowsCall], code: i32) -> Scripted {
+        let window = WINDOW;
+        let owner = WindowOwner {
+            thread: ThreadId::new(5).unwrap(),
+            process: Pid::of::<7>(),
+        };
+        let shown = Ok::<isize, i32>(0x1800_0000);
+        let text = |text: &str| Ok::<_, i32>(Utf16::from(text));
+        let mut platform = scripted();
+        let world = platform.world();
+        for call in failing {
+            world.windows_call(call.clone(), &Err::<(), i32>(code));
         }
-    }
-
-    impl Source for Script {
-        fn answer(&mut self, call: &Call) -> Option<Json> {
-            let at = self.0.iter().position(|(each, _)| each == call)?;
-            Some(self.0.remove(at).1)
-        }
-
-        fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
-            panic!("{call:?}: {error}");
-        }
-
-        fn now(&mut self) -> Option<u64> {
-            panic!("no clock read");
-        }
-
-        fn began(&mut self) -> Option<u64> {
-            panic!("no turn");
-        }
-
-        fn timer(&mut self, due: u64) -> bool {
-            panic!("no timer, due at {due}");
-        }
-
-        fn due(&mut self, _: Option<u64>) -> bool {
-            false
-        }
-
-        fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
-            None
-        }
-
-        fn hooked(&mut self, _: ObjectId, _: WinEventSink) {
-            panic!("no hook");
-        }
-
-        fn handled(&mut self, _: ObjectId, _: ReplayedSink) {
-            panic!("no handler");
-        }
-
-        fn registering(&mut self, asked: &verbatim_windows_calls::api::Asked) -> Option<ObjectId> {
-            panic!("no registration is asked for: {asked:?}");
-        }
-
-        fn handed(
-            &self,
-            _: verbatim_windows_calls::api::route::Route,
-            _: &str,
-        ) -> Option<std::num::NonZeroU64> {
-            None
-        }
-
-        fn refused(&mut self) -> bool {
-            panic!("no counted call");
-        }
-
-        fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
-            panic!("no write to Core");
-        }
-
-        fn blob(
-            &mut self,
-            call: &Call,
-            _: verbatim_windows_calls::blob::Hash,
-        ) -> Option<Arc<[u8]>> {
-            panic!("{call:?}: no blob");
-        }
+        world
+            .windows_call(WindowsCall::IsWindow { window }, &true)
+            .windows_call(WindowsCall::ClassName { window }, &text("Edit"))
+            .windows_call(WindowsCall::Owner { window }, &Some(owner))
+            .windows_call(WindowsCall::Visible { window }, &true)
+            .windows_call(WindowsCall::ExStyle { window }, &Ok::<u32, i32>(0x8))
+            .windows_call(WindowsCall::Style { window }, &shown)
+            .windows_call(WindowsCall::ControlId { window }, &0)
+            .windows_call(WindowsCall::Text { window }, &text("Name"));
+        platform
     }
 
     /// A window whose class, style or text read fails as an invalid handle
@@ -650,67 +595,40 @@ mod tests {
     /// never a window of an empty class, a style of 0 or an empty text.
     #[test]
     fn a_window_whose_read_fails_after_it_exists_is_gone() {
-        let window = WindowHandle::of::<0x20>();
-        let exists = || Script::default().answers(WindowsCall::IsWindow { window }, &true);
-        let failed = Err::<(), i32>(INVALID_WINDOW_HANDLE);
-        let mut api = Replayed::new(exists().answers(WindowsCall::ClassName { window }, &failed));
-        let facts = window_facts(&mut api, window).unwrap();
-        assert!(facts.is_none(), "{facts:?}");
-        let owner = WindowOwner {
-            thread: ThreadId::new(5).unwrap(),
-            process: Pid::of::<7>(),
-        };
-        let script = exists()
-            .answers(
-                WindowsCall::ClassName { window },
-                &Ok::<_, i32>(Utf16::from("Edit")),
-            )
-            .answers(WindowsCall::Owner { window }, &Some(owner))
-            .answers(WindowsCall::Visible { window }, &true)
-            .answers(WindowsCall::ExStyle { window }, &Ok::<u32, i32>(0))
-            .answers(WindowsCall::Style { window }, &failed);
-        let facts = window_facts(&mut Replayed::new(script), window).unwrap();
-        assert!(facts.is_none(), "{facts:?}");
-        let script = exists()
-            .answers(
-                WindowsCall::Style { window },
-                &Ok::<isize, i32>(0x1000_0000),
-            )
-            .answers(WindowsCall::Text { window }, &failed);
-        assert!(matches!(
-            plain(&mut Replayed::new(script), window).unwrap(),
-            PlainRead::Gone
-        ));
+        let window = WINDOW;
+        let gone =
+            |call: &WindowsCall| window_failing(std::slice::from_ref(call), INVALID_WINDOW_HANDLE);
+        let style = WindowsCall::Style { window };
+        for call in [
+            WindowsCall::ClassName { window },
+            WindowsCall::ExStyle { window },
+            style.clone(),
+        ] {
+            let facts = window_facts(gone(&call).api(), window).unwrap();
+            assert!(facts.is_none(), "{call:?}: {facts:?}");
+        }
+        for call in [style, WindowsCall::Text { window }] {
+            let read = plain(gone(&call).api(), window).unwrap();
+            assert!(matches!(read, PlainRead::Gone), "{call:?}");
+        }
     }
 
     #[test]
     fn a_window_read_that_fails_otherwise_answers_as_nvdas() {
-        let window = WindowHandle::of::<0x20>();
-        let denied = Err::<(), i32>(0x8007_0005_u32.cast_signed());
-        let owner = WindowOwner {
-            thread: ThreadId::new(5).unwrap(),
-            process: Pid::of::<7>(),
-        };
-        let script = Script::default()
-            .answers(WindowsCall::IsWindow { window }, &true)
-            .answers(WindowsCall::ClassName { window }, &denied)
-            .answers(WindowsCall::Owner { window }, &Some(owner))
-            .answers(WindowsCall::Visible { window }, &true)
-            .answers(WindowsCall::ExStyle { window }, &denied)
-            .answers(WindowsCall::Style { window }, &denied)
-            .answers(WindowsCall::ControlId { window }, &0);
-        let facts = window_facts(&mut Replayed::new(script), window)
-            .unwrap()
-            .unwrap();
+        let window = WINDOW;
+        let failing = [
+            WindowsCall::ClassName { window },
+            WindowsCall::ExStyle { window },
+            WindowsCall::Style { window },
+            WindowsCall::Text { window },
+        ];
+        let denied = || window_failing(&failing, 0x8007_0005_u32.cast_signed());
+        let facts = window_facts(denied().api(), window).unwrap().unwrap();
         assert_eq!(
             (facts.raw.class, facts.topmost, facts.style),
             (Class::Unnamed, false, Style::of(0))
         );
-        let script = Script::default()
-            .answers(WindowsCall::IsWindow { window }, &true)
-            .answers(WindowsCall::Style { window }, &denied)
-            .answers(WindowsCall::Text { window }, &denied);
-        let PlainRead::Found(plain) = plain(&mut Replayed::new(script), window).unwrap() else {
+        let PlainRead::Found(plain) = plain(denied().api(), window).unwrap() else {
             panic!("a window whose reads were refused is not gone");
         };
         assert_eq!(

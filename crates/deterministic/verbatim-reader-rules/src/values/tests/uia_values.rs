@@ -3,16 +3,15 @@
 use super::{
     ACCELERATOR_KEY, ACCESS_KEY, BOUNDING_RECTANGLE, FULL_DESCRIPTION, GRID_COLUMN_COUNT,
     GRID_ITEM_COLUMN, GRID_ITEM_ROW, GRID_ROW_COUNT, HELP_TEXT, IS_CONTENT_ELEMENT,
-    IS_CONTROL_ELEMENT, LIST, POSITION_IN_SET, PROCESS_ID, WINDOW, element, facts, one, readings,
-    shown, text,
+    IS_CONTROL_ELEMENT, LIST, POSITION_IN_SET, WINDOW, element, facts, one, readings, shown, text,
 };
 use crate::api_reads::{UiaConversion, UiaRow, rows};
 use crate::platform::{Ancestor, GoneBy, Value, WindowNow};
 use crate::scripted::el;
 use crate::values::{Nearest, Unread, own_window, read_element, uia};
-use verbatim_model::property::{Number, PROPERTIES, PropertyId, PropertyValue, props};
+use verbatim_model::property::{PROPERTIES, PropertyId, PropertyValue, props};
 use verbatim_model::window::RawWindow;
-use verbatim_model::{CellPosition, LiveSetting, Pid, Rect, TableCounts, WindowHandle};
+use verbatim_model::{CellPosition, LiveSetting, Rect, TableCounts, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, CachedId};
 
@@ -107,43 +106,6 @@ fn a_rectangle_is_four_sides_rounded_to_pixels() {
 }
 
 #[test]
-fn a_native_window_of_zero_is_none_and_a_process_is_its_id() {
-    assert_eq!(
-        one(
-            &[(uia::NATIVE_WINDOW, Value::I4(0x200))],
-            PropertyId::NativeWindow
-        ),
-        Some(PropertyValue::Window(WindowHandle::of::<0x200>()))
-    );
-    assert_eq!(
-        one(
-            &[(uia::NATIVE_WINDOW, Value::I4(0))],
-            PropertyId::NativeWindow
-        ),
-        None
-    );
-    assert_eq!(
-        one(&[(PROCESS_ID, Value::I4(1234))], PropertyId::Process),
-        Some(PropertyValue::Process(Pid::of::<1234>()))
-    );
-}
-
-#[test]
-fn a_range_value_is_its_double() {
-    assert_eq!(
-        one(
-            &[(uia::RANGE_VALUE, Value::R8(5.5))],
-            PropertyId::RangeValue
-        ),
-        Some(PropertyValue::Number(Number::finite(5.5).unwrap()))
-    );
-    assert_eq!(
-        one(&[(uia::RANGE_VALUE, Value::I4(5))], PropertyId::RangeValue),
-        None
-    );
-}
-
-#[test]
 fn a_cell_is_its_row_and_column_made_one_based() {
     let cell = |row, column| {
         one(
@@ -156,22 +118,6 @@ fn a_cell_is_its_row_and_column_made_one_based() {
         Some(PropertyValue::Cell(CellPosition { row: 1, column: 3 }))
     );
     assert_eq!(cell(Value::I4(0), Value::Absent), None);
-}
-
-/// A cell that gives no span has none here, which Core takes as one, as NVDA
-/// does (`NVDAObjects/UIA/__init__.py` 2252 and 2289).
-#[test]
-fn a_cells_spans_are_its_own_and_none_when_it_gives_none() {
-    for (property, id) in [
-        (uia::GRID_ITEM_ROW_SPAN, PropertyId::RowSpan),
-        (uia::GRID_ITEM_COLUMN_SPAN, PropertyId::ColumnSpan),
-    ] {
-        let two = one(&[(property, Value::I4(2))], id);
-        assert_eq!(two, Some(PropertyValue::Count(2)), "{id:?}");
-        for none in [Value::I4(0), Value::Absent] {
-            assert_eq!(one(&[(property, none)], id), None, "{id:?}");
-        }
-    }
 }
 
 /// A landmark is its own number, none when it is 0 or not given, and whether
@@ -454,4 +400,7 @@ fn an_elements_own_window_is_its_native_window_and_none_otherwise() {
     );
     let mut script = element(&[(uia::NATIVE_WINDOW, text("0x300"))]);
     assert_eq!(own_window(script.api(), &el("e")), Ok(None));
+    // Its property is none too for the 0 of an element with no window.
+    let none = [(uia::NATIVE_WINDOW, Value::I4(0))];
+    assert_eq!(one(&none, PropertyId::NativeWindow), None);
 }

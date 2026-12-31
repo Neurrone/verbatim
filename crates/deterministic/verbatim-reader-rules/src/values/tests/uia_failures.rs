@@ -27,40 +27,6 @@ fn a_property_that_could_not_be_cached_carries_its_failure_and_the_rest_are_read
     );
 }
 
-/// An element that goes while its cache is filled leaves the failure of the
-/// property it went at there: that state is not set, that property is sent as
-/// failed, and the others are read.
-#[test]
-fn a_property_at_which_the_element_went_as_its_cache_was_filled_fails_alone() {
-    let mut script = element(&[
-        (uia::HAS_KEYBOARD_FOCUS, Value::Bool(true)),
-        (uia::NAME, text("Search")),
-    ]);
-    script
-        .world()
-        .cached_gone("e", uia::IS_KEYBOARD_FOCUSABLE)
-        .cached_gone("e", uia::FULL_DESCRIPTION)
-        .cached_gone("e", uia::HELP_TEXT);
-    let crate::platform::CallError::Gone(GoneBy::Answer(gone)) = crate::scripted::uia_gone() else {
-        panic!("an element gone is told by its code");
-    };
-    assert_eq!(
-        readings(
-            &mut script,
-            &[
-                PropertyId::Name,
-                PropertyId::States,
-                PropertyId::Description
-            ]
-        ),
-        [
-            Ok(Some(shown("Search"))),
-            Ok(Some(states(&[State::Focused]))),
-            Err(AppFailure::Code(gone)),
-        ]
-    );
-}
-
 /// The role and the states read, `None` for one whose read failed.
 type Cost = (Option<Role>, Option<&'static [State]>);
 

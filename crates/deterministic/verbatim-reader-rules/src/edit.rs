@@ -34,8 +34,7 @@ use verbatim_model::{EditSelection, State, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_rule_matcher::SeenClass;
 
-use self::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_of_line};
-use self::offsets::{find_start_of_word, slice};
+use self::offsets::{CodePoints, find_end_of_line, find_start_of_line, slice};
 use crate::arena::{Node, Still};
 use crate::platform::{Apis, Call, CallError, Field, LineCount, LineStart, MsaaObject};
 use crate::platform::{Platform, Value};
@@ -371,12 +370,11 @@ impl<'a, P: Apis> EditText<'a, P> {
         }
         let relative = offset.saturating_sub(line_start);
         let (start, end) = offsets::word_unit(&line, relative).unwrap_or_else(|| {
-            // Fall back to the older word offsets detection that only
-            // breaks on non alphanumeric.
-            let text = CodePoints::of(&line);
-            let at = text.index_at(relative);
-            let (start, end) = (find_start_of_word(&text, at), find_end_of_word(&text, at));
-            (text.units_at(start), text.units_at(end))
+            // At or past the line's end, where NVDA falls back to an older
+            // detection, which answers an empty word at the end
+            // (`textInfos/offsets.py` 155 and 178, clamped to the line).
+            let end = crate::text::small(line.len());
+            (end, end)
         });
         Ok((
             start.saturating_add(line_start),

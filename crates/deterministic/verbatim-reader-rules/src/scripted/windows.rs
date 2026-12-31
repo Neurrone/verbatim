@@ -171,6 +171,15 @@ impl Script {
         self
     }
 
+    /// `call`'s own answer, for one that no fact of a window gives, such as a
+    /// read that fails; no read need make the call.
+    #[track_caller]
+    pub(crate) fn windows_call(&mut self, call: WindowsCall, answer: &impl Serialize) -> &mut Self {
+        let fact = self.world_fact(format!("{call:?}"));
+        self.put(fact, &Call::Windows(call), answer);
+        self
+    }
+
     /// Whether `window` is hung.
     #[track_caller]
     pub(crate) fn hung(&mut self, window: WindowHandle, hung: bool) -> &mut Self {

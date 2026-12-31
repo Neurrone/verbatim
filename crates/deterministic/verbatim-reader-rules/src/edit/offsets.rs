@@ -6,7 +6,7 @@
 //! NVDA's offset helpers over a text: its conversion between UTF-16 offsets
 //! and the offsets of a Python string, which counts code points
 //! (`WideStringOffsetConverter`, `textUtils/__init__.py` 108 to 236), and
-//! its line and word finders (`textInfos/offsets.py` 89 to 188), each over
+//! its line finders (`textInfos/offsets.py` 89 to 141), each over
 //! code points as NVDA's run over a `str`.
 
 /// A text's code points, each with the UTF-16 offset where it ends: a lone
@@ -106,12 +106,6 @@ pub(super) fn slice(units: &[u16], start: u32, end: u32) -> &[u16] {
     units.get(from..to).unwrap_or_default()
 }
 
-/// Whether a character's general category is a letter, a mark or a number,
-/// `unicodedata.category(c)[0] in "LMN"`.
-fn is_lmn(character: char) -> bool {
-    verbatim_text::is_letter_mark_or_number(character)
-}
-
 /// `text.rfind(target, 0, end)`.
 fn rfind(text: &CodePoints, target: char, end: usize) -> Option<usize> {
     (0..end.min(text.len()))
@@ -156,51 +150,6 @@ pub(super) fn find_end_of_line(text: &CodePoints, offset: usize) -> usize {
         end = find(text, '\r', offset);
     }
     end.unwrap_or(last).saturating_add(1)
-}
-
-/// `findStartOfWord` (`textInfos/offsets.py` 144 to 164): back over white
-/// space, then over letters, marks and numbers.
-pub(super) fn find_start_of_word(text: &CodePoints, offset: usize) -> usize {
-    if offset >= text.len() {
-        return offset;
-    }
-    let mut offset = offset;
-    while let Some(before) = offset.checked_sub(1)
-        && text.at(offset).is_some_and(verbatim_model::is_python_space)
-    {
-        offset = before;
-    }
-    if !text.at(offset).is_some_and(is_lmn) {
-        return offset;
-    }
-    while let Some(before) = offset.checked_sub(1)
-        && text.at(before).is_some_and(is_lmn)
-    {
-        offset = before;
-    }
-    offset
-}
-
-/// `findEndOfWord` (`textInfos/offsets.py` 167 to 188): on over letters,
-/// marks and numbers, or one other character that is no separator, then
-/// over white space.
-pub(super) fn find_end_of_word(text: &CodePoints, offset: usize) -> usize {
-    if offset >= text.len() {
-        return offset.saturating_add(1);
-    }
-    let mut offset = offset;
-    let first = text.at(offset);
-    if first.is_some_and(is_lmn) {
-        while text.at(offset).is_some_and(is_lmn) {
-            offset = offset.saturating_add(1);
-        }
-    } else if !first.is_some_and(|c| is_lmn(c) || verbatim_text::is_separator(c)) {
-        offset = offset.saturating_add(1);
-    }
-    while text.at(offset).is_some_and(verbatim_model::is_python_space) {
-        offset = offset.saturating_add(1);
-    }
-    offset
 }
 
 /// The word unit around UTF-16 offset `at` of the line `units`, relative to

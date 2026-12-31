@@ -11,8 +11,7 @@ use verbatim_windows_calls::api::msaa::IntegerMessage::{
 use verbatim_windows_calls::api::msaa::numbers::state;
 
 use super::EditText;
-use super::offsets::{CodePoints, find_end_of_line, find_end_of_word, find_start_of_line};
-use super::offsets::{find_start_of_word, slice};
+use super::offsets::{CodePoints, find_end_of_line, find_start_of_line, slice};
 use crate::platform::{CallError, Field, GoneBy, MsaaObject, Value};
 use crate::scripted::{Apis, Edit, Scripted, el, scripted};
 use crate::text::Miss;
@@ -295,22 +294,6 @@ fn invalid_line_info_finds_the_line_in_the_text() {
     assert!(platform.world().done());
 }
 
-/// A line the control names no start for (`EM_LINEINDEX`'s -1) is no
-/// unit, where NVDA reads the -1 unsigned (`watchdog.py` 429 to 443), a
-/// start past the text (`docs/parity/text.md`, "A classic edit control's
-/// failed reads").
-#[test]
-fn a_line_with_no_start_is_no_unit() {
-    let (mut platform, object) = bare();
-    platform
-        .world()
-        .message(EDIT, LineFromChar, 4, 0, Ok(2))
-        .message(EDIT, LineIndex, 2, 0, Ok(-1));
-    let mut edit = EditText::new(&mut platform, &object, EDIT);
-    assert_eq!(edit.line_offsets(4), Err(Miss::NoLine));
-    assert!(platform.world().done());
-}
-
 /// A line whose end is past what a `u32` counts is unreadable, never
 /// wrapped.
 #[test]
@@ -411,10 +394,10 @@ fn a_word_takes_the_white_space_after_it() {
     );
 }
 
-/// Past the line's end, where no segment is, a word is found by its
-/// letters, marks and numbers, NVDA's fallback.
+/// At the line's end, where no segment is, a word is empty there, as NVDA's
+/// fallback, `findStartOfWord` and `findEndOfWord`, answers it.
 #[test]
-fn a_word_past_the_line_is_found_by_its_characters() {
+fn a_word_at_the_lines_end_is_empty() {
     assert_eq!(words_of("say hi", &[6]), [(6, 6)]);
 }
 
@@ -431,7 +414,9 @@ fn a_line_break_is_a_word_of_its_own() {
 
 /// A lone `\r` or `\n` is a word even where the control names no start
 /// for its line, as NVDA reads the character before the line
-/// (`edit.py` 610 to 612); any other character there is no unit.
+/// (`edit.py` 610 to 612). Any other character there is no unit, where NVDA
+/// reads `EM_LINEINDEX`'s -1 unsigned (`watchdog.py` 429 to 443), a start past
+/// the text (`docs/parity/text.md`, "A classic edit control's failed reads").
 #[test]
 fn a_line_break_is_a_word_where_its_line_has_no_start() {
     let no_start = |platform: &mut crate::scripted::Scripted| {
@@ -482,24 +467,6 @@ fn a_character_holds_its_combining_marks_and_surrogate_pair() {
     assert_eq!(
         characters_of("\u{1100}\u{1161}\u{11A8}", &[0, 1, 2]),
         [(0, 3), (0, 3), (0, 3)]
-    );
-}
-
-/// An emoji sequence is one character, where Uniscribe breaks it at each
-/// emoji: a family joined by zero width joiners ((0, 2), (2, 3), (3, 5),
-/// (5, 6) and (6, 8) by Uniscribe), a skin tone, and a flag.
-#[test]
-fn an_emoji_sequence_is_one_character() {
-    assert_eq!(
-        characters_of(
-            "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}x",
-            &[0, 2, 3, 7, 8]
-        ),
-        [(0, 8), (0, 8), (0, 8), (0, 8), (8, 9)]
-    );
-    assert_eq!(
-        characters_of("\u{1F44D}\u{1F3FD}\u{1F1FA}\u{1F1F8}", &[0, 2, 4, 6]),
-        [(0, 4), (0, 4), (4, 8), (4, 8)]
     );
 }
 
@@ -559,30 +526,6 @@ fn slices_clamp_to_the_text_and_keep_surrogate_pairs_whole() {
     assert_eq!(cut(3, 1), "");
     assert_eq!(cut(0, 2), "a\u{1F600}");
     assert_eq!(cut(2, 3), "\u{1F600}");
-}
-
-/// NVDA's word finders over a string: back over white space and then
-/// letters, and on over letters or one other character and then white
-/// space (`textInfos/offsets.py` 144 to 188).
-#[test]
-fn the_word_finders_follow_nvdas() {
-    let units: Vec<u16> = "ab, cd\u{1C}e".encode_utf16().collect();
-    let text = CodePoints::of(&units);
-    assert_eq!(
-        (find_start_of_word(&text, 1), find_end_of_word(&text, 1)),
-        (0, 2)
-    );
-    assert_eq!(
-        (find_start_of_word(&text, 2), find_end_of_word(&text, 2)),
-        (2, 4)
-    );
-    assert_eq!(
-        (find_start_of_word(&text, 3), find_end_of_word(&text, 3)),
-        (2, 4)
-    );
-    // An information separator is white space, as Python's `isspace` says.
-    assert_eq!(find_end_of_word(&text, 4), 7);
-    assert_eq!(find_end_of_word(&text, 99), 100);
 }
 
 /// NVDA's line finders over a string: a `\r\n` is one break, whose `\n`

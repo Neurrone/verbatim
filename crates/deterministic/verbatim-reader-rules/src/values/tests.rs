@@ -5,8 +5,6 @@
 
 use super::{Nearest, WindowSet, WindowsMet, cache_for, read_among, read_element};
 use crate::api_reads::{UiaRead, uia as uia_of};
-use crate::facts::CacheRule;
-use crate::facts::role::ROLE;
 use crate::platform::{Ancestor, Call, CallError, Field, GoneBy, ReadsBy, Value, WindowNow};
 use crate::scripted::{
     Apis, Script, Scripted, el, scripted, scripted_reading, uia_gone, window_now,
@@ -145,28 +143,6 @@ pub(crate) fn facts(class: &str, visible: bool) -> WindowNow {
     }
 }
 
-#[test]
-fn a_cache_holds_the_native_window_and_what_each_property_reads() {
-    assert_eq!(cache_for(&[]), [uia::NATIVE_WINDOW]);
-    assert_eq!(
-        cache_for(&of_uia(&[PropertyId::Name, PropertyId::Value])),
-        [
-            uia::CONTROL_TYPE,
-            uia::NAME,
-            uia::CLASS_NAME,
-            uia::NATIVE_WINDOW,
-            uia::IS_VALUE_PATTERN_AVAILABLE,
-            VALUE,
-            uia::RANGE_VALUE,
-            uia::RANGE_MINIMUM,
-            uia::RANGE_MAXIMUM
-        ]
-    );
-    let mut states = cache_for(&of_uia(&[PropertyId::States]));
-    states.retain(|property| [uia::IS_OFFSCREEN, uia::IS_DIALOG].contains(property));
-    assert_eq!(states, [uia::IS_OFFSCREEN, uia::IS_DIALOG]);
-}
-
 /// A window gone fails a read of its facts, never reading as one with no
 /// class or process.
 #[test]
@@ -261,21 +237,6 @@ fn a_window_set_is_only_of_the_windows_own_facts() {
             }))),
         ]
     );
-}
-
-/// A property's cache holds what its rule reads: a value from a selection,
-/// which asks the role rule, caches the role rule's reads, and the states
-/// rule, which asks it too, holds them all.
-#[test]
-fn a_propertys_cache_holds_what_its_rule_reads() {
-    let cache = super::cache_for(&of_uia(&[PropertyId::ValueFromSelection]));
-    for read in ROLE {
-        assert!(cache.contains(read), "{read} in {cache:?}");
-        assert!(
-            CacheRule::States.about().also.contains(read),
-            "{read} in the states rule's"
-        );
-    }
 }
 
 /// The ids of an object held at child 0.

@@ -232,13 +232,6 @@ pub fn is_letter_or_digit(c: char) -> bool {
     category == GeneralCategory::DecimalNumber || GeneralCategoryGroup::Letter.contains(category)
 }
 
-/// Whether `c` is a separator by its Unicode general category: a space, a
-/// line separator or a paragraph separator.
-#[must_use]
-pub fn is_separator(c: char) -> bool {
-    GeneralCategoryGroup::Separator.contains(CodePointMapData::<GeneralCategory>::new().get(c))
-}
-
 /// Whether `c` is a bidirectional formatting character: the left-to-right
 /// and right-to-left marks, the embeddings and overrides with the pop that
 /// ends them, and the isolates with theirs. They order text on screen and
@@ -630,15 +623,18 @@ mod tests {
 
     /// A user-perceived character is one cluster, however many code points
     /// make it: an emoji sequence (a woman technologist with a skin tone,
-    /// four joined), a letter with a combining accent, a Hangul syllable of
-    /// jamo, and a Devanagari conjunct ("ksha": ka, virama, ssa).
+    /// four joined), an emoji with a skin tone and the flag after it, a letter
+    /// with a combining accent, a Hangul syllable of jamo, and a Devanagari
+    /// conjunct ("ksha": ka, virama, ssa).
     #[test]
     fn a_character_of_several_code_points_is_one_cluster() {
         let emoji = "\u{1F469}\u{1F3FD}\u{200D}\u{1F4BB}";
         let hangul = "\u{1100}\u{1161}\u{11A8}";
         let ksha = "\u{915}\u{94D}\u{937}";
-        let cases: [(String, Vec<&str>); 4] = [
+        let (thumb, flag) = ("\u{1F44D}\u{1F3FD}", "\u{1F1FA}\u{1F1F8}");
+        let cases: [(String, Vec<&str>); 5] = [
             (format!("a{emoji}b"), vec!["a", emoji, "b"]),
+            (format!("{thumb}{flag}"), vec![thumb, flag]),
             ("e\u{301}x".to_owned(), vec!["e\u{301}", "x"]),
             (hangul.to_owned(), vec![hangul]),
             (ksha.to_owned(), vec![ksha]),
@@ -851,19 +847,14 @@ mod tests {
     }
 
     /// A letter, a mark or a number is one by its general category, and a
-    /// space, a line separator or a paragraph separator is a separator.
+    /// space or a punctuation mark is none.
     #[test]
-    fn general_categories_class_letters_marks_numbers_and_separators() {
+    fn general_categories_class_letters_marks_and_numbers() {
         for c in ['a', '\u{301}', '7', '\u{0E01}'] {
             assert!(is_letter_mark_or_number(c), "{c:?}");
-            assert!(!is_separator(c), "{c:?}");
         }
-        for c in [' ', '\u{A0}', '\u{2028}', '\u{2029}'] {
-            assert!(is_separator(c), "{c:?}");
+        for c in [' ', '\u{A0}', '\u{2028}', '\u{2029}', '-', '\t', '\u{200D}'] {
             assert!(!is_letter_mark_or_number(c), "{c:?}");
-        }
-        for c in ['-', '\t', '\u{200D}'] {
-            assert!(!is_separator(c) && !is_letter_mark_or_number(c), "{c:?}");
         }
     }
 

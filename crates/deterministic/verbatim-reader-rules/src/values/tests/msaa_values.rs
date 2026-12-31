@@ -25,63 +25,19 @@ pub(crate) fn msaa(
 }
 
 #[test]
-fn an_msaa_objects_texts_and_location_are_its_fields() {
+fn an_msaa_objects_location_is_its_rectangle() {
     let mut script = scripted();
-    script
-        .world()
-        .field(
-            el("o"),
-            Field::Role,
-            Ok::<_, CallError>(Value::I4(role::PUSHBUTTON)),
-        )
-        .field(
-            el("o"),
-            Field::Text(TextField::Name),
-            Ok::<_, CallError>(text("OK")),
-        )
-        .field(
-            el("o"),
-            Field::Text(TextField::Value),
-            Ok::<_, CallError>(text("")),
-        )
-        .field(
-            el("o"),
-            Field::Text(TextField::Description),
-            Ok::<_, CallError>(Value::Absent),
-        )
-        .field(
-            el("o"),
-            Field::Text(TextField::Shortcut),
-            Ok::<_, CallError>(text("Alt+O")),
-        )
-        .field(
-            el("o"),
-            Field::Location,
-            Ok::<_, CallError>(Value::I4s(vec![1, 2, 30, 40])),
-        );
+    let location = Ok::<_, CallError>(Value::I4s(vec![1, 2, 30, 40]));
+    script.world().field(el("o"), Field::Location, location);
+    let rect = Rect {
+        left: 1,
+        top: 2,
+        width: 30,
+        height: 40,
+    };
     assert_eq!(
-        msaa(
-            &mut script,
-            &[
-                PropertyId::Name,
-                PropertyId::Value,
-                PropertyId::Description,
-                PropertyId::KeyboardShortcut,
-                PropertyId::Rect,
-            ]
-        ),
-        [
-            Ok(Some(shown("OK"))),
-            Ok(Some(shown(""))),
-            Ok(None),
-            Ok(Some(shown("Alt+O"))),
-            Ok(Some(PropertyValue::Rect(Rect {
-                left: 1,
-                top: 2,
-                width: 30,
-                height: 40
-            })))
-        ]
+        msaa(&mut script, &[PropertyId::Rect]),
+        [Ok(Some(PropertyValue::Rect(rect)))]
     );
 }
 

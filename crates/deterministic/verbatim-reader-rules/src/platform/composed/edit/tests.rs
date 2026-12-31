@@ -2,7 +2,6 @@
 //! world: every miss a variant or an error, never a 0.
 
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
 use verbatim_model::EditSelection;
 use verbatim_model::WindowHandle;
@@ -10,9 +9,7 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
     LineCount as Count, LineFromChar, LineIndex, LineLength, TextLength,
 };
-use verbatim_windows_calls::api::{Call, Replayed, ReplayedSink, Source, WinEventSink};
-use verbatim_windows_calls::json::Json;
-use verbatim_windows_calls::object::ObjectId;
+use verbatim_windows_calls::api::{Replayed, Unrecorded};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{LineCount, LineStart};
@@ -173,72 +170,7 @@ fn a_failed_buffer_send_is_gone_only_when_its_window_is() {
 #[test]
 fn a_replays_missing_line_is_a_miss() {
     use crate::platform::{Platform, ReadsBy, Runs};
-    let mut platform = Platform::new(Replayed::new(Silent), Runs::Outpost(ReadsBy::Calls));
+    let mut platform = Platform::new(Replayed::new(Unrecorded), Runs::Outpost(ReadsBy::Calls));
     let read = platform.edit_line_text(EDIT, 0, 4);
     assert!(matches!(read, Err(CallError::Missed(_))), "{read:?}");
-}
-
-/// A recording with no answers: every call is a miss.
-struct Silent;
-
-impl Source for Silent {
-    fn answer(&mut self, _: &Call) -> Option<Json> {
-        None
-    }
-
-    fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
-        panic!("{call:?}: {error}");
-    }
-
-    fn now(&mut self) -> Option<u64> {
-        panic!("no clock read");
-    }
-
-    fn began(&mut self) -> Option<u64> {
-        panic!("no turn");
-    }
-
-    fn timer(&mut self, due: u64) -> bool {
-        panic!("no timer, due at {due}");
-    }
-
-    fn due(&mut self, _: Option<u64>) -> bool {
-        false
-    }
-
-    fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
-        None
-    }
-
-    fn hooked(&mut self, _: ObjectId, _: WinEventSink) {
-        panic!("no hook");
-    }
-
-    fn handled(&mut self, _: ObjectId, _: ReplayedSink) {
-        panic!("no handler");
-    }
-
-    fn registering(&mut self, asked: &verbatim_windows_calls::api::Asked) -> Option<ObjectId> {
-        panic!("no registration is asked for: {asked:?}");
-    }
-
-    fn handed(
-        &self,
-        _: verbatim_windows_calls::api::route::Route,
-        _: &str,
-    ) -> Option<std::num::NonZeroU64> {
-        None
-    }
-
-    fn refused(&mut self) -> bool {
-        false
-    }
-
-    fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
-        panic!("no write to Core");
-    }
-
-    fn blob(&mut self, call: &Call, _: verbatim_windows_calls::blob::Hash) -> Option<Arc<[u8]>> {
-        panic!("{call:?}: no blob");
-    }
 }
