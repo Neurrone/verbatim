@@ -17,7 +17,11 @@ fn a_verbatim_key_held_as_it_stops_being_one_stays_it_until_it_is_up() {
     assert_eq!(m.on_key(key(caps, START)), verbatim);
     assert_eq!(act(&mut m, up(CAPS, false), START), Act::Swallowed);
 
-    let ordinary = decided(Some(KeySpeechEffect::Cancel), toggles(), false);
+    let ordinary = decided(
+        Some(KeySpeechEffect::Cancel),
+        toggles(ToggleKey::CapsLock),
+        false,
+    );
     assert_eq!(m.on_key(key(caps, START)), ordinary);
     assert_eq!(act(&mut m, down(INSERT, true), START), Act::Swallowed);
 }
@@ -28,10 +32,17 @@ fn a_verbatim_key_held_as_it_stops_being_one_stays_it_until_it_is_up() {
 #[test]
 fn an_ordinary_key_held_as_it_becomes_a_verbatim_key_stays_ordinary_until_it_is_up() {
     let mut m = machine(DecisionConfig::of_test(), &["kb:v+verbatim"]);
-    assert_eq!(act(&mut m, down(CAPS, false), START), toggles());
+    assert_eq!(
+        act(&mut m, down(CAPS, false), START),
+        toggles(ToggleKey::CapsLock)
+    );
     m.rules.config = caps_config();
     let repeat = m.on_key(key(down(CAPS, false), START));
-    let ordinary = decided(Some(KeySpeechEffect::Cancel), toggles(), false);
+    let ordinary = decided(
+        Some(KeySpeechEffect::Cancel),
+        toggles(ToggleKey::CapsLock),
+        false,
+    );
     assert_eq!(repeat, ordinary);
     assert_eq!(act(&mut m, down(V, false), START), BARE);
     assert_eq!(act(&mut m, up(V, false), START), RELEASED);
@@ -44,7 +55,10 @@ fn an_ordinary_key_held_as_it_becomes_a_verbatim_key_stays_ordinary_until_it_is_
 /// A tap's time is judged by the rules in force at the next press, from the release.
 #[test]
 fn a_tap_is_judged_by_the_time_in_force_at_the_next_press() {
-    for (timeout, after, second) in [(100, 200, Act::Swallowed), (1_000, 700, toggles())] {
+    for (timeout, after, second) in [
+        (100, 200, Act::Swallowed),
+        (1_000, 700, toggles(ToggleKey::CapsLock)),
+    ] {
         let mut m = machine(caps_config(), &[]);
         act(&mut m, down(CAPS, false), START);
         act(&mut m, up(CAPS, false), START);
@@ -83,8 +97,13 @@ fn a_gesture_held_as_the_table_changes_does_what_the_new_table_says() {
     let gained = after(held(&unbound, &BARE, &bound));
     assert_eq!(gained, [v.clone(), RELEASED, v.clone()]);
 
-    let mut m = held(&bound, &v, &unbound);
-    assert_eq!(act(&mut m, up(V, false), START), Act::Swallowed);
+    // With no repeat between.
+    for (mut m, release) in [
+        (held(&bound, &v, &unbound), Act::Swallowed),
+        (held(&unbound, &BARE, &bound), RELEASED),
+    ] {
+        assert_eq!(act(&mut m, up(V, false), START), release);
+    }
 }
 
 /// Whether a key cuts speech is asked at each press by the rules in force, but a key held as

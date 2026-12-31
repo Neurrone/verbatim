@@ -1,8 +1,8 @@
 //! Which keys cancel speech, and which are reported as typing.
 
 use super::{
-    A, ALT, CAPS, CONTROL, INSERT, LEFT_SHIFT, LEFT_WINDOWS, START, V, caps_config, decided, down,
-    key, machine, ms, passes, raised, up,
+    A, ALT, BARE, CAPS, CONTROL, INSERT, LEFT_SHIFT, LEFT_WINDOWS, RELEASED, START, V, caps_config,
+    decided, down, key, machine, passes, raised, raises, up,
 };
 use crate::map::{GestureMap, KeyUse};
 use crate::state::TestMachine;
@@ -15,47 +15,26 @@ use crate::state::decision::{Act, DecisionConfig, KeyInput, KeySpeechEffect, Pre
 #[test]
 fn a_press_says_whether_its_key_is_a_modifier() {
     let mut m = machine(caps_config(), &["kb:v+verbatim"]);
-    let t = START;
-    let modifiers = [
+    let mut tapped = |vk, extended| {
+        [down(vk, extended), up(vk, extended)].map(|event| m.on_key(key(event, START)).modifier)
+    };
+    for (vk, extended) in [
         (CAPS, false),
         (INSERT, true),
         (CONTROL, false),
         (ALT, false),
-    ];
-    for (vk, extended) in modifiers {
-        assert!(m.on_key(key(down(vk, extended), t)).modifier, "key {vk:#x}");
-        assert!(!m.on_key(key(up(vk, extended), t)).modifier, "key {vk:#x}");
+        (LEFT_SHIFT, false),
+        (LEFT_WINDOWS, true),
+    ] {
+        assert_eq!(tapped(vk, extended), [true, false], "key {vk:#x}");
     }
-    for (vk, extended) in [(LEFT_SHIFT, false), (LEFT_WINDOWS, true)] {
-        assert!(m.on_key(key(down(vk, extended), t)).modifier, "key {vk:#x}");
-        assert_eq!(
-            m.on_key(key(up(vk, extended), t)),
-            decided(None, passes(PressReport::Nothing), false)
-        );
-    }
-    assert!(!m.on_key(key(down(A, false), t)).modifier);
-    assert_eq!(
-        m.on_key(key(up(A, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    // A double tap hands the second press to Windows.
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t + ms(10))),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t + ms(20))),
-        decided(None, Act::Swallowed, false)
-    );
-    assert!(!m.on_key(key(down(CAPS, false), t + ms(30))).modifier);
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t + ms(40))),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    let mut config = caps_config();
-    config.share_modifier = true;
-    let mut shared = machine(config, &[]);
-    assert!(shared.on_key(key(down(INSERT, true), t)).modifier);
+    assert_eq!(tapped(A, false), [false, false]);
+    assert_eq!(tapped(CAPS, false), [true, false]);
+    assert_eq!(tapped(CAPS, false), [false, false], "the second tap");
+
+    let mut shared = machine(caps_config(), &[]);
+    shared.rules.config.share_modifier = true;
+    assert!(shared.on_key(key(down(INSERT, true), START)).modifier);
 }
 
 #[test]
@@ -72,65 +51,44 @@ fn every_key_press_cancels_speech_bound_or_not() {
         );
     }
     assert_eq!(m.on_key(key(up(V, false), t)).speech, None);
+    // Shift pauses it, whatever else is down.
+    assert_eq!(
+        m.on_key(key(down(LEFT_SHIFT, false), t)).speech,
+        Some(KeySpeechEffect::TogglePause)
+    );
     // The volume keys and a key Windows does not know leave speech alone.
     assert_eq!(m.on_key(key(down(0xAE, true), t)).speech, None);
     assert_eq!(m.on_key(key(down(0xFF, false), t)).speech, None);
 }
 
+/// A letter and Space type, Shift with a letter too, and Shift alone no longer
+/// pauses; a letter with Control and a command key still cancel.
 #[test]
 fn with_the_typed_character_interrupt_off_typing_and_shift_leave_speech_alone() {
+    const SPACE: u16 = 0x20;
     let config = DecisionConfig {
         interrupt_for_characters: false,
         ..DecisionConfig::of_test()
     };
     let mut m = machine(config, &[]);
-    let t = START;
-    assert_eq!(m.on_key(key(down(A, false), t)).speech, None);
-    assert_eq!(
-        m.on_key(key(up(A, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    assert_eq!(m.on_key(key(down(0x20, false), t)).speech, None);
-    assert_eq!(
-        m.on_key(key(up(0x20, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    // Shift no longer pauses, and Shift with a letter is still typing.
-    assert_eq!(m.on_key(key(down(0xA0, false), t)).speech, None);
-    assert_eq!(m.on_key(key(down(A, false), t)).speech, None);
-    assert_eq!(
-        m.on_key(key(up(A, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    assert_eq!(
-        m.on_key(key(up(0xA0, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    // A modified letter and a command key still cancel.
-    assert_eq!(
-        m.on_key(key(down(CONTROL, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::Translated),
-            true
-        )
-    );
-    assert_eq!(
-        m.on_key(key(down(A, false), t)).speech,
-        Some(KeySpeechEffect::Cancel)
-    );
-    assert_eq!(
-        m.on_key(key(up(A, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    assert_eq!(
-        m.on_key(key(up(CONTROL, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    assert_eq!(
-        m.on_key(key(down(0x0D, false), t)).speech,
-        Some(KeySpeechEffect::Cancel)
-    );
+    let cancels = Some(KeySpeechEffect::Cancel);
+    for (event, speech) in [
+        (down(A, false), None),
+        (up(A, false), None),
+        (down(SPACE, false), None),
+        (up(SPACE, false), None),
+        (down(LEFT_SHIFT, false), None),
+        (down(A, false), None),
+        (up(A, false), None),
+        (up(LEFT_SHIFT, false), None),
+        (down(CONTROL, false), cancels),
+        (down(A, false), cancels),
+        (up(A, false), None),
+        (up(CONTROL, false), None),
+        (down(0x0D, false), cancels),
+    ] {
+        assert_eq!(m.on_key(key(event, START)).speech, speech, "{event:?}");
+    }
 }
 
 #[test]
@@ -140,55 +98,25 @@ fn with_the_enter_interrupt_off_enter_leaves_speech_alone() {
         ..DecisionConfig::of_test()
     };
     let mut m = machine(config, &[]);
-    let t = START;
-    assert_eq!(m.on_key(key(down(0x0D, false), t)).speech, None);
-    assert_eq!(
-        m.on_key(key(up(0x0D, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    assert_eq!(
-        m.on_key(key(down(A, false), t)).speech,
-        Some(KeySpeechEffect::Cancel)
-    );
+    let mut speech = |vk| m.on_key(key(down(vk, false), START)).speech;
+    assert_eq!(speech(0x0D), None);
+    assert_eq!(speech(A), Some(KeySpeechEffect::Cancel));
 }
 
 #[test]
 fn with_num_lock_on_numpad_plus_types_its_character() {
     let mut m = machine(DecisionConfig::of_test(), &["kb:numpadplus"]);
-    let t = START;
-    let plus = 0x6B;
-    assert_eq!(
-        m.on_key(key(down(plus, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:numpadplus"),
-                mask: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(key(up(plus, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-    let decision = m.on_key(KeyInput {
-        num_lock: true,
-        ..KeyInput::user(down(plus, false), t)
-    });
-    assert_eq!(
-        decision,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    assert!(decision.emitted().is_none());
-    assert_eq!(
-        m.on_key(key(up(plus, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
+    let mut tapped = |num_lock| {
+        [down(0x6B, false), up(0x6B, false)].map(|event| {
+            let input = KeyInput {
+                num_lock,
+                ..key(event, START)
+            };
+            m.on_key(input).act
+        })
+    };
+    assert_eq!(tapped(false), [raises("kb:numpadplus"), Act::Swallowed]);
+    assert_eq!(tapped(true), [BARE, RELEASED]);
 }
 
 #[test]

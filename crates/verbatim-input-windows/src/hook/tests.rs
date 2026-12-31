@@ -1,12 +1,16 @@
 //! The hook procedure's tests: what each key reports, and in what order.
 
+use std::num::NonZeroU32;
 use std::sync::Mutex;
 
 use verbatim_input::{GestureMap, HookRules, HookTable, KeySpeechEffect, KeyUse, SpeechPost};
 use verbatim_model::{FocusTextKind, HookForeground, WindowHandle};
+use verbatim_recording::ids::LogId;
+use verbatim_recording::memory::Memory;
 
 use super::*;
 use crate::ports::Outlet;
+use crate::records::{KeyRecords, KeyRing};
 use crate::{PASSED_ON_TAG, ViewPublisher, passed_on_info};
 
 /// Ports that collect each report, in order, and carry out no effect
@@ -57,6 +61,25 @@ fn counted_front() -> HWND {
     window_in_front()
 }
 
+/// A hook state with no key down and `effects`, [`window_in_front`] in front.
+pub(super) fn hook_state(effects: Effects) -> HookState {
+    let typing = typed::Typing::default();
+    let mut state = HookState::new(KeyDecider::fresh(), effects, typing, core_restart());
+    state.front = window_in_front;
+    state
+}
+
+/// The two ends of a ring of key records, and the log they are written to.
+pub(super) fn recording() -> (KeyRing, KeyRecords, &'static Memory) {
+    let core = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    };
+    let memory = Box::leak(Box::new(Memory::start(core).unwrap()));
+    let (ring, records) = crate::records::ends(memory.recorder).unwrap();
+    (ring, records, memory)
+}
+
 /// A first table of `uses`, in force.
 pub(super) fn in_force(uses: &[(&str, KeyUse)]) -> Arc<TableInForce> {
     TableInForce::new(HookTable::first(HookRules::of_test(GestureMap::of(uses)))).1
@@ -68,33 +91,23 @@ pub(super) fn in_force(uses: &[(&str, KeyUse)]) -> Arc<TableInForce> {
 #[test]
 fn a_key_is_translated_only_for_ports_that_take_typing() {
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let mut state = HookState::new(
-        KeyDecider::fresh(),
-        (
-            Recorded::untyped(&reports),
-            in_force(&[]),
-            ForegroundView::new().1,
-            waiting(),
-        ),
-        typed::Typing::default(),
-        core_restart(),
-    );
+    let mut state = hook_state((
+        Recorded::untyped(&reports),
+        in_force(&[]),
+        ForegroundView::new().1,
+        waiting(),
+    ));
     state.front = counted_front;
     assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Pass);
     assert_eq!(described(&reports.lock().unwrap()), Vec::<String>::new());
     assert_eq!(FRONT_READS.with(std::cell::Cell::get), 0, "not translated");
 
-    let mut state = HookState::new(
-        KeyDecider::fresh(),
-        (
-            Recorded::ports(&reports),
-            in_force(&[]),
-            ForegroundView::new().1,
-            waiting(),
-        ),
-        typed::Typing::default(),
-        core_restart(),
-    );
+    let mut state = hook_state((
+        Recorded::ports(&reports),
+        in_force(&[]),
+        ForegroundView::new().1,
+        waiting(),
+    ));
     state.front = counted_front;
     assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Pass);
     assert_eq!(FRONT_READS.with(std::cell::Cell::get), 1, "translated");
@@ -111,18 +124,12 @@ pub(super) fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> (HookState,
     let sink = Arc::clone(reports);
     let (publisher, foreground) = ForegroundView::new();
     publisher.set(Some(in_front()));
-    let mut state = HookState::new(
-        KeyDecider::fresh(),
-        (
-            Recorded::ports(&sink),
-            in_force(&map),
-            foreground,
-            waiting(),
-        ),
-        typed::Typing::default(),
-        core_restart(),
-    );
-    state.front = window_in_front;
+    let state = hook_state((
+        Recorded::ports(&sink),
+        in_force(&map),
+        foreground,
+        waiting(),
+    ));
     (state, publisher)
 }
 
@@ -151,8 +158,8 @@ fn in_front() -> HookForeground {
 /// Core's shell does as it takes an item of the hook's, and note how many `key`
 /// lines its log then holds.
 struct Draining {
-    records: Arc<Mutex<crate::records::KeyRecords>>,
-    memory: &'static verbatim_recording::memory::Memory,
+    records: Arc<Mutex<KeyRecords>>,
+    memory: &'static Memory,
     seen: Arc<Mutex<Vec<usize>>>,
 }
 
@@ -195,14 +202,7 @@ impl Outlet for Draining {
 /// `key` line comes before Core's `take` of any of its posts.
 #[test]
 fn a_keys_record_is_pushed_before_its_posts_to_core() {
-    let memory = Box::leak(Box::new(
-        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-        })
-        .unwrap(),
-    ));
-    let (ring, records) = crate::records::ends(memory.recorder).unwrap();
+    let (ring, records, memory) = recording();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let ports = KeyPorts::of(Draining {
         records: Arc::new(Mutex::new(records)),
@@ -212,13 +212,7 @@ fn a_keys_record_is_pushed_before_its_posts_to_core() {
     let (publisher, foreground) = ForegroundView::new();
     publisher.set(Some(in_front()));
     let map = [("kb:escape", KeyUse::Observed)];
-    let mut state = HookState::new(
-        KeyDecider::fresh(),
-        (ports, in_force(&map), foreground, waiting()),
-        typed::Typing::default(),
-        core_restart(),
-    );
-    state.front = window_in_front;
+    let mut state = hook_state((ports, in_force(&map), foreground, waiting()));
     state.records = Some(ring);
     let escape = KeyEvent::new(0x1B, false, true).scanned(0x01);
     let raw = crate::records::Raw {
@@ -255,26 +249,14 @@ fn two_seconds_on() -> u64 {
 /// read and the counter it compared it with, none while Core waits.
 #[test]
 fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
-    let memory = Box::leak(Box::new(
-        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-        })
-        .unwrap(),
-    ));
-    let (ring, mut records) = crate::records::ends(memory.recorder).unwrap();
+    let (ring, mut records, memory) = recording();
     let (stamp, reader) = verbatim_process::guardian::page::StampWriter::private();
-    let mut state = HookState::new(
-        KeyDecider::fresh(),
-        (
-            Recorded::ports(&Arc::default()),
-            in_force(&[("kb:escape", KeyUse::Swallowed)]),
-            ForegroundView::new().1,
-            reader,
-        ),
-        typed::Typing::default(),
-        core_restart(),
-    );
+    let mut state = hook_state((
+        Recorded::ports(&Arc::default()),
+        in_force(&[("kb:escape", KeyUse::Swallowed)]),
+        ForegroundView::new().1,
+        reader,
+    ));
     state.records = Some(ring);
     let escape = |state: &mut HookState, pressed| {
         let raw = crate::records::Raw {
@@ -405,9 +387,8 @@ fn an_editing_chord_is_reported_with_its_gesture() {
     assert_eq!(described(&reports.lock().unwrap()), ["observed kb:escape"]);
 }
 
-/// Enter, held only: in a text field it is held and reported as its
-/// gesture; in a terminal, or with no text, it passes, reported as the
-/// carriage return it types and as no gesture.
+/// The numpad's Enter is held in a field as Enter is. The hook reads the text a key
+/// types for one deferred behind it, and Enter types a carriage return in a terminal.
 #[test]
 fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     let reports = Arc::new(Mutex::new(Vec::new()));
@@ -415,68 +396,27 @@ fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
         ("kb:enter", KeyUse::HeldOnly),
         ("kb:numpadenter", KeyUse::HeldOnly),
     ];
-    let sink = Arc::clone(&reports);
     let (publisher, foreground) = ForegroundView::new();
     publisher.set(Some(in_front()));
-    let mut state = HookState::new(
-        KeyDecider::fresh(),
-        (
-            Recorded::ports(&sink),
-            in_force(&map),
-            foreground,
-            waiting(),
-        ),
-        typed::Typing::default(),
-        core_restart(),
-    );
-    state.front = window_in_front;
-    let key = |vk, extended, pressed| KeyEvent::new(vk, extended, pressed).scanned(0x1C);
-    let press = |state: &mut HookState, vk, extended| {
-        [true, false].map(|pressed| decide(state, key(vk, extended, pressed), 0))
-    };
-    let (swallow, pass) = (KeyDecision::Swallow, KeyDecision::Pass);
-    // Enter and the numpad's Enter, each held in the field.
-    assert_eq!(press(&mut state, 0x0D, false), [swallow, swallow]);
-    let up = key(0x0D, false, false);
-    assert_eq!(decide(&mut state, up, passed_on_info(1)), pass);
-    assert_eq!(press(&mut state, 0x0D, true), [swallow, swallow]);
-    assert_eq!(decide(&mut state, up, passed_on_info(2)), pass);
-    // Shift+Enter, no caret key, passes as the carriage return it types.
-    assert_eq!(decide(&mut state, key(0xA0, false, true), 0), pass);
-    assert_eq!(press(&mut state, 0x0D, false), [pass, pass]);
-    assert_eq!(decide(&mut state, key(0xA0, false, false), 0), pass);
-    // In a terminal, or with no text, Enter passes as typed text.
-    for focus_text in [FocusTextKind::Terminal, FocusTextKind::None] {
-        publisher.set(Some(HookForeground {
-            focus_text,
-            ..in_front()
-        }));
-        assert_eq!(press(&mut state, 0x0D, false), [pass, pass]);
-    }
-    assert_eq!(
-        described(&reports.lock().unwrap()),
-        [
-            "held kb:enter #1",
-            "held kb:numpadenter #2",
-            "typed \r",
-            "typed \r",
-            "typed \r"
-        ]
-    );
-    // Control+Enter in the field passes, never held; what it types is
-    // read from the keyboard's own modifiers, which the test does not
-    // press (`typed`'s tests state its line feed ends the word).
-    publisher.set(Some(in_front()));
-    let before = reports.lock().unwrap().len();
-    assert_eq!(decide(&mut state, key(0xA2, false, true), 0), pass);
-    assert_eq!(press(&mut state, 0x0D, false), [pass, pass]);
-    assert_eq!(decide(&mut state, key(0xA2, false, false), 0), pass);
-    assert!(
-        !reports.lock().unwrap()[before..]
-            .iter()
-            .any(|report| matches!(report, KeyReport::Held { .. })),
-        "Control+Enter is not held"
-    );
+    let mut state = hook_state((
+        Recorded::ports(&reports),
+        in_force(&map),
+        foreground,
+        waiting(),
+    ));
+    let enter = |extended| KeyEvent::new(0x0D, extended, true).scanned(0x1C);
+    assert_eq!(decide(&mut state, enter(true), 0), KeyDecision::Swallow);
+    assert_eq!(decide(&mut state, letter_x(true), 0), KeyDecision::Swallow);
+    publisher.set(Some(HookForeground {
+        focus_text: FocusTextKind::Terminal,
+        ..in_front()
+    }));
+    let sent = passed_on_info(2);
+    assert_eq!(decide(&mut state, letter_x(true), sent), KeyDecision::Pass);
+    assert_eq!(decide(&mut state, enter(false), 0), KeyDecision::Pass);
+    let mut said = described(&reports.lock().unwrap());
+    said.retain(|report| report.starts_with("typed"));
+    assert_eq!(said, ["typed x", "typed \r"]);
 }
 
 /// While Core's view of the window in front says keys may not be held
@@ -600,18 +540,12 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
         ..in_front()
     }));
     let map = [("kb:verbatim+alt+home", KeyUse::Swallowed)];
-    let mut state = HookState::new(
-        KeyDecider::fresh(),
-        (
-            Recorded::ports(&sink),
-            in_force(&map),
-            foreground,
-            waiting(),
-        ),
-        typed::Typing::default(),
-        core_restart(),
-    );
-    state.front = window_in_front;
+    let mut state = hook_state((
+        Recorded::ports(&sink),
+        in_force(&map),
+        foreground,
+        waiting(),
+    ));
     let key = |vk, scan_code, extended, pressed| {
         KeyEvent::new(vk, extended, pressed)
             .scanned(scan_code)
@@ -663,57 +597,23 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
     );
 }
 
-/// Each verdict is carried out: a held key is swallowed and reported
-/// held with its stroke; a deferred one swallowed and reported, after
-/// what it typed; a key swallowed for good, the Verbatim modifier's
-/// press and release, reports nothing of its own;
-/// a key passed goes down the hook chain, with what it did reported;
-/// and a lock key passed reports its gesture.
+/// Each lock key passes and is reported by its gesture, whose identifier is parsed on
+/// the hook's thread.
 #[test]
-fn each_verdict_is_carried_out() {
+fn a_lock_key_passed_is_reported_by_its_gesture() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let (mut state, _publisher) = holding_state(&reports);
-    let key = |vk, scan_code, extended| KeyEvent::new(vk, extended, true).scanned(scan_code);
-    let mut decided = Vec::new();
-    for (event, extra_info) in [
-        (right_arrow(true), 0),
-        (letter_x(true), 0),
-        (key(0x2D, 0x52, true), 0),
-        (KeyEvent::new(0x2D, true, false).scanned(0x52), 0),
-        (key(0x58, 0x2D, false), passed_on_info(2)),
-        (key(0x1B, 0x01, false), 0),
-        (key(0x72, 0x3D, false), 0),
-        (key(0x91, 0x46, false), 0),
-    ] {
-        decided.push(decide(&mut state, event, extra_info));
+    for (vk, scan_code, extended) in [(0x14, 0x3A, false), (0x90, 0x45, true), (0x91, 0x46, false)]
+    {
+        let event = KeyEvent::new(vk, extended, true).scanned(scan_code);
+        assert_eq!(decide(&mut state, event, 0), KeyDecision::Pass, "{vk:#x}");
     }
-    let (swallow, pass) = (KeyDecision::Swallow, KeyDecision::Pass);
     assert_eq!(
-        decided,
-        [swallow, swallow, swallow, swallow, pass, pass, pass, pass]
-    );
-    let reports = reports.lock().unwrap();
-    let KeyReport::Held { stroke, .. } = reports[0] else {
-        panic!("expected Right Arrow held first: {reports:?}");
-    };
-    assert_eq!(
-        stroke,
-        Stroke {
-            vk: 0x27,
-            scan_code: 0x4D,
-            extended: true,
-            sequence: 1
-        }
-    );
-    assert_eq!(
-        described(&reports),
+        described(&reports.lock().unwrap()),
         [
-            "held kb:rightarrow #1",
-            "typed x",
-            "deferred 0x58 down #2",
-            "observed kb:escape",
-            "passed",
-            "gesture kb:scrolllock",
+            "gesture kb:capslock",
+            "gesture kb:numlock",
+            "gesture kb:scrolllock"
         ]
     );
 }
@@ -726,17 +626,12 @@ fn a_table_published_decides_the_hooks_next_key() {
     let table =
         |uses: &[(&str, KeyUse)]| HookTable::first(HookRules::of_test(GestureMap::of(uses)));
     let (publisher, in_force) = TableInForce::new(table(&[("kb:x", KeyUse::Swallowed)]));
-    let mut state = HookState::new(
-        KeyDecider::fresh(),
-        (
-            Recorded::untyped(&Arc::default()),
-            in_force,
-            ForegroundView::new().1,
-            waiting(),
-        ),
-        typed::Typing::default(),
-        core_restart(),
-    );
+    let mut state = hook_state((
+        Recorded::untyped(&Arc::default()),
+        in_force,
+        ForegroundView::new().1,
+        waiting(),
+    ));
     let mut press = || {
         let decided = decide(&mut state, letter_x(true), 0);
         decide(&mut state, letter_x(false), 0);

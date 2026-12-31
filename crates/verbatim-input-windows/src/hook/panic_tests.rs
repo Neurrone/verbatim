@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     KBDLLHOOKSTRUCT_FLAGS, PM_REMOVE, PeekMessageW, WM_NULL,
 };
 
-use super::tests::{core_restart, holding_state, letter_x, right_arrow};
+use super::tests::{core_restart, holding_state, letter_x, recording, right_arrow};
 use super::*;
 
 /// The hook state of the calling thread, as the hook thread holds it, one
@@ -132,14 +132,7 @@ fn a_deferred_transition_falls_back_as_it_was_handed_to_core() {
 fn the_fault_tag_panics_before_the_key_is_decided() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let _publisher = install(&reports);
-    let memory = Box::leak(Box::new(
-        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-        })
-        .unwrap(),
-    ));
-    let (ring, mut records) = crate::records::ends(memory.recorder).unwrap();
+    let (ring, mut records, memory) = recording();
     HOOK_STATE.with(|state| state.borrow_mut().as_mut().unwrap().records = Some(ring));
     let (wparam, mut kbd) = right_arrow_struct(true);
     kbd.dwExtraInfo = verbatim_input::extra::FAULT_TAG;
@@ -168,14 +161,7 @@ fn the_fault_tag_panics_before_the_key_is_decided() {
 #[test]
 fn keys_the_hook_cannot_record_are_counted() {
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let memory = Box::leak(Box::new(
-        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-        })
-        .unwrap(),
-    ));
-    let (_ring, mut records) = crate::records::ends(memory.recorder).unwrap();
+    let (_ring, mut records, memory) = recording();
     let (wparam, kbd) = right_arrow_struct(true);
     let _publisher = install(&reports);
     assert_eq!(transition(wparam, &kbd), KeyDecision::Swallow, "decided");

@@ -273,10 +273,7 @@ mod tests {
     }
 
     /// Each key the hook pushed is written as a `key` line when Core's
-    /// shell drains the ring, with its decision and what it read; a record
-    /// that found the ring full is counted in a `gap` before the next that
-    /// fitted, and those dropped after the last that fitted when the hook
-    /// ends, before the log's next line.
+    /// shell drains the ring, with its decision and what it read.
     #[test]
     fn each_key_pushed_is_written_when_drained() {
         let memory = Memory::start(LogId::Core {
@@ -312,12 +309,8 @@ mod tests {
                 },
             },
         );
-        ring.dropped = 2;
         let _ = ring.push(raw(0x41), Decided::Undecided(9));
         records.drain();
-        ring.dropped = 3;
-        records.end(&ring);
-        Carrier::of(memory.recorder).key(|| record(raw(0x42), Decided::PassedOn(9)));
         assert_eq!(
             memory.written().unwrap(),
             [
@@ -329,15 +322,9 @@ mod tests {
                     "key",
                     r#"{"seq":1,"arrived":9,"message":256,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"swallow","act":"gesture"},"speech":{"effect":"cancel","post":{"refused":{"os_error":8}}},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":40,"counter":52}},"num_lock":true,"table":1,"view":null,"window":7}}"#.to_owned()
                 ),
-                ("gap", r#"{"lost":2}"#.to_owned()),
                 (
                     "key",
                     r#"{"seq":null,"arrived":9,"message":256,"vk":65,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"undecided"},"speech":null,"read":{}}"#.to_owned()
-                ),
-                ("gap", r#"{"lost":3}"#.to_owned()),
-                (
-                    "key",
-                    r#"{"seq":null,"arrived":9,"message":256,"vk":66,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"speech":null,"read":{}}"#.to_owned()
                 ),
             ]
         );

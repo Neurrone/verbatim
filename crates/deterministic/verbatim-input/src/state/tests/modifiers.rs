@@ -6,11 +6,11 @@ use verbatim_model::ModifierKeys;
 
 use super::{
     ALT, BARE, CAPS, CONTROL, INSERT, RELEASED, RIGHT_ALT, RIGHT_CONTROL, RIGHT_SHIFT,
-    RIGHT_WINDOWS, START, V, Z, act, caps_config, decided, down, key, machine, ms, passes, raised,
-    raises, up,
+    RIGHT_WINDOWS, START, V, Z, act, caps_config, decided, down, each_does, key, machine, ms,
+    passes, raised, raises, toggles, up,
 };
 use crate::state::TestMachine;
-use crate::state::decision::{Act, DecisionConfig, KeySpeechEffect, PressReport};
+use crate::state::decision::{Act, DecisionConfig, HoldPermit, KeySpeechEffect, PressReport};
 use crate::{AltsDown, KeyEvent, ToggleKey};
 
 /// The machine told of a desktop switch, with `alts` physically down.
@@ -91,78 +91,27 @@ fn caps_then_v_emits_and_swallows_all_four_transitions() {
     }
 }
 
+/// The second of two quick taps goes to Windows, which toggles Caps Lock, and arms no
+/// other, so the third is the Verbatim key again. In share mode the second goes to the
+/// screen reader behind, which decides it, and is told as no toggle.
 #[test]
 fn double_tap_within_timeout_toggles_caps_lock_through() {
-    let mut m = machine(caps_config(), &[]);
-    let t = START;
-
-    // First tap acts as the modifier and is swallowed.
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-
-    // Second tap, comfortably inside the window, passes through both
-    // transitions so the OS toggles caps lock.
-    let t2 = t + ms(100);
-    let second = m.on_key(key(down(CAPS, false), t2));
-    assert_eq!(
-        second,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Reaches {
-                place: None,
-                observed: None,
-                typing: PressReport::Translated,
-                toggle: Some(ToggleKey::CapsLock)
-            },
-            false
-        )
-    );
-    assert!(
-        !matches!(second.act, Act::Shared { .. }),
-        "Verbatim alone decides its fate"
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t2)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-
-    // In share mode the double tap passes for the screen reader behind
-    // Verbatim, which decides whether it reaches the operating system.
-    let mut m = machine(
-        DecisionConfig {
-            share_modifier: true,
+    let taps = |share_modifier| {
+        let config = DecisionConfig {
+            share_modifier,
             ..caps_config()
-        },
-        &[],
-    );
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Shared { place: None },
-            true
-        )
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    let second = m.on_key(key(down(CAPS, false), t2));
-    assert_eq!(
-        second,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Shared { place: None },
-            false
-        )
-    );
-    assert_eq!(second.act, Act::Shared { place: None });
+        };
+        let mut m = machine(config, &[]);
+        [0, 100, 200].map(|after| {
+            let now = START + ms(after);
+            [down(CAPS, false), up(CAPS, false)].map(|event| act(&mut m, event, now))
+        })
+    };
+    let verbatim = [Act::Swallowed, Act::Swallowed];
+    let handed_over = [toggles(ToggleKey::CapsLock), RELEASED];
+    assert_eq!(taps(false), [verbatim.clone(), handed_over, verbatim]);
+    let shared = [Act::Shared { place: None }, RELEASED];
+    assert_eq!(taps(true), [shared.clone(), shared.clone(), shared]);
 }
 
 #[test]
@@ -273,55 +222,32 @@ fn extended_insert_acts_as_modifier() {
     );
 }
 
+/// Each configured Insert acts as the Verbatim key and is swallowed. One that is not
+/// configured, though the other is, passes, and V with it is V alone.
 #[test]
-fn numpad_insert_acts_as_modifier_and_is_distinct() {
-    let mut m = machine(DecisionConfig::of_test(), &["kb:v+verbatim"]);
-    let t = START;
-    // Non-extended insert is the numpad insert.
-    assert_eq!(
-        m.on_key(key(down(INSERT, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    let v = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:v+verbatim"),
-                mask: None
-            },
-            false
-        )
-    );
-    let emitted = v.emitted().expect("emitted");
-    assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
-
-    // It is told apart from the extended Insert: with only that one a
-    // modifier, the numpad Insert passes and V is an ordinary key.
-    let config = DecisionConfig {
-        keys: ModifierKeys::new(false, true, false).unwrap(),
+fn an_insert_acts_as_the_verbatim_key_only_where_configured() {
+    let only = |insert, numpad| DecisionConfig {
+        keys: ModifierKeys::new(false, insert, numpad).unwrap(),
         ..DecisionConfig::of_test()
     };
-    let mut m = machine(config, &["kb:v+verbatim"]);
-    assert_eq!(
-        m.on_key(key(down(INSERT, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    let v = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    assert!(v.emitted().is_none());
+    for (config, extended, verbatim) in [
+        (DecisionConfig::of_test(), true, true),
+        (DecisionConfig::of_test(), false, true),
+        (only(true, false), true, true),
+        (only(true, false), false, false),
+        (only(false, true), true, false),
+        (only(false, true), false, true),
+    ] {
+        let mut m = machine(config, &["kb:v+verbatim"]);
+        let pressed =
+            [down(INSERT, extended), down(V, false)].map(|event| act(&mut m, event, START));
+        let does = if verbatim {
+            [Act::Swallowed, raises("kb:v+verbatim")]
+        } else {
+            [BARE, BARE]
+        };
+        assert_eq!(pressed, does, "{:?}, extended {extended}", config.keys);
+    }
 }
 
 #[test]
@@ -354,57 +280,20 @@ fn insert_disabled_when_only_numpad_configured() {
     assert!(v.emitted().is_none());
 }
 
+/// As in NVDA, the Verbatim key stays swallowed while a key it makes no bound gesture
+/// with reaches the application alone; the bound chord works after it.
 #[test]
 fn verbatim_plus_unbound_key_passes_through_bare() {
-    // NVDA behavior: the modifier stays swallowed, but an unbound
-    // companion key reaches the application as a bare keypress, so an
-    // unrecognized chord is not eaten.
     let mut m = machine(caps_config(), &["kb:v+verbatim"]);
-    let t = START;
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    let z = m.on_key(key(down(Z, false), t));
-    assert_eq!(
-        z,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    assert!(z.emitted().is_none());
-    assert_eq!(
-        m.on_key(key(up(Z, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-    // The bound chord still works after the passed-through key, and the
-    // modifier's own transitions remain swallowed throughout.
-    let v = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:v+verbatim"),
-                mask: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        v.emitted().expect("emitted").gesture.as_str(),
-        "kb:v+verbatim"
-    );
-    assert_eq!(
-        m.on_key(key(up(V, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
+    let steps = [
+        (down(CAPS, false), Act::Swallowed),
+        (down(Z, false), BARE),
+        (up(Z, false), RELEASED),
+        (down(V, false), raises("kb:v+verbatim")),
+        (up(V, false), Act::Swallowed),
+        (up(CAPS, false), Act::Swallowed),
+    ];
+    each_does(&mut m, HoldPermit::None, steps);
 }
 
 /// A modifier reaches the application, and has one name in a chord whichever its side,
@@ -449,46 +338,21 @@ fn generalized_modifier_uses_generic_name() {
     );
 }
 
+/// 0x07 is undefined, and has no name.
 #[test]
 fn unknown_vk_passes_through_even_with_modifier_held() {
     let mut m = machine(caps_config(), &[]);
-    let t = START;
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    // 0x07 is undefined and unnamed; it passes through.
-    assert_eq!(
-        m.on_key(key(down(0x07, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
+    let steps = [
+        (down(CAPS, false), Act::Swallowed),
+        (down(0x07, false), BARE),
+    ];
+    each_does(&mut m, HoldPermit::None, steps);
 }
 
 #[test]
 fn modifier_only_gesture_can_be_bound() {
-    // Binding the modifier alone still emits while swallowing.
     let mut m = machine(caps_config(), &["kb:verbatim"]);
-    let t = START;
-    let caps = m.on_key(key(down(CAPS, false), t));
-    assert_eq!(
-        caps,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:verbatim"),
-                mask: None
-            },
-            true
-        )
-    );
-    assert_eq!(
-        caps.emitted().expect("emitted").gesture.as_str(),
-        "kb:verbatim"
-    );
+    assert_eq!(act(&mut m, down(CAPS, false), START), raises("kb:verbatim"));
 }
 
 /// In share mode the Verbatim key goes down the hook chain, for a screen reader hooked
@@ -501,47 +365,27 @@ fn share_mode_passes_modifier_transitions_but_chords_still_fire() {
         ..caps_config()
     };
     let mut m = machine(config, &["kb:v+verbatim"]);
-    for (event, does) in [
+    let steps = [
         (down(CAPS, false), Act::Shared { place: None }),
         (down(Z, false), BARE),
         (up(Z, false), RELEASED),
         (down(V, false), raises("kb:v+verbatim")),
         (up(V, false), Act::Swallowed),
         (up(CAPS, false), RELEASED),
-    ] {
-        assert_eq!(act(&mut m, event, START), does, "{event:?}");
-    }
+    ];
+    each_does(&mut m, HoldPermit::None, steps);
 }
 
+/// The Verbatim key held repeats its press, and is still the one in the chord.
 #[test]
 fn auto_repeat_of_modifier_does_not_break_chords() {
     let mut m = machine(caps_config(), &["kb:v+verbatim"]);
-    let t = START;
-    // Caps auto-repeats (repeated down with no up).
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    let v = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:v+verbatim"),
-                mask: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        v.emitted().expect("emitted").gesture.as_str(),
-        "kb:v+verbatim"
-    );
+    let steps = [
+        (down(CAPS, false), Act::Swallowed),
+        (down(CAPS, false), Act::Swallowed),
+        (down(V, false), raises("kb:v+verbatim")),
+    ];
+    each_does(&mut m, HoldPermit::None, steps);
 }
 
 /// A modifier key whose press was handed to the operating system is down
@@ -550,46 +394,16 @@ fn auto_repeat_of_modifier_does_not_break_chords() {
 #[test]
 fn a_double_tapped_modifier_held_down_forms_no_chord() {
     let mut m = machine(caps_config(), &["kb:v+verbatim"]);
-    let t = START;
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-    let t2 = t + ms(100);
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t2)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Reaches {
-                place: None,
-                observed: None,
-                typing: PressReport::Translated,
-                toggle: Some(ToggleKey::CapsLock)
-            },
-            false
-        )
-    );
-    // V during the hand-over, and again once V's release has ended it.
-    for _ in 0..2 {
-        assert_eq!(
-            m.on_key(key(down(V, false), t2)),
-            decided(
-                Some(KeySpeechEffect::Cancel),
-                passes(PressReport::TranslatedOrPassed),
-                false
-            )
-        );
-        assert_eq!(
-            m.on_key(key(up(V, false), t2)),
-            decided(None, passes(PressReport::Nothing), false)
-        );
-    }
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t2)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
+    let steps = [
+        (down(CAPS, false), Act::Swallowed),
+        (up(CAPS, false), Act::Swallowed),
+        (down(CAPS, false), toggles(ToggleKey::CapsLock)),
+        (down(V, false), BARE),
+        // V's release ends the hand-over, Caps Lock still down.
+        (up(V, false), RELEASED),
+        (down(V, false), BARE),
+        (up(V, false), RELEASED),
+        (up(CAPS, false), RELEASED),
+    ];
+    each_does(&mut m, HoldPermit::None, steps);
 }

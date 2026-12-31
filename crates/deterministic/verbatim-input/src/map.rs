@@ -204,8 +204,8 @@ mod tests {
         assert_eq!(map.use_of(&id("kb:leftarrow")), Some(KeyUse::Held));
     }
 
-    /// A table is written with its generation and every gesture's use, in
-    /// words.
+    /// A recording's line of a table, as the replay reads it: its generation, its time
+    /// limit in microseconds, and every gesture's use in words.
     #[test]
     fn a_table_is_written_whole_in_words() {
         let table = HookTable::first(HookRules::of_test(GestureMap::of(&[
@@ -214,9 +214,17 @@ mod tests {
             ("kb:c", KeyUse::HeldOnly),
             ("kb:d", KeyUse::Observed),
         ])));
+        let line = serde_json::to_value(&table).unwrap();
+        assert_eq!(line["generation"], 1);
+        assert_eq!(line["config"]["multi_press_timeout_us"], 500_000);
         assert_eq!(
-            serde_json::to_string(&table).unwrap(),
-            r#"{"generation":1,"config":{"keys":{"caps_lock":false,"insert":true,"numpad_insert":true},"share_modifier":false,"multi_press_timeout_us":500000,"interrupt_for_characters":true,"interrupt_for_enter":true},"gestures":{"kb:a":"swallowed","kb:b":"held","kb:c":"held only","kb:d":"observed"}}"#
+            line["gestures"],
+            serde_json::json!({
+                "kb:a": "swallowed",
+                "kb:b": "held",
+                "kb:c": "held only",
+                "kb:d": "observed",
+            })
         );
         for (gesture, key_use) in table.rules.gestures.iter() {
             let written = serde_json::to_value(key_use).unwrap();

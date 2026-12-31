@@ -13,7 +13,7 @@ use verbatim_scenario_replay::keys::Keys;
 use verbatim_scenario_replay::tables::Uses;
 use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT_FLAGS, LLKHF_UP};
 
-use super::tests::core_restart;
+use super::tests::{hook_state, recording};
 use super::*;
 use crate::ports::Outlet;
 
@@ -52,10 +52,6 @@ fn table() -> HookTable {
     ])))
 }
 
-fn keys() -> KeyDecider {
-    KeyDecider::fresh()
-}
-
 /// Core's view of the window in front, a field where keys may be held.
 fn field(desktop_switches: u32) -> HookForeground {
     HookForeground {
@@ -85,25 +81,12 @@ impl Both {
 
     /// As [`start`](Self::start), each post to speech having come to `post`.
     fn posting(post: SpeechPost, set: impl FnOnce(&mut HookState)) -> Self {
-        let memory = Box::leak(Box::new(
-            Memory::start(verbatim_recording::ids::LogId::Core {
-                pid: std::num::NonZeroU32::MIN,
-                generation: std::num::NonZeroU32::MIN,
-            })
-            .unwrap(),
-        ));
-        let (ring, records) = crate::records::ends(memory.recorder).unwrap();
+        let (ring, records, memory) = recording();
         let told = Arc::new(Mutex::new(Vec::new()));
         let (publisher, view) = ForegroundView::new();
         let ports = KeyPorts::of(Told(Arc::clone(&told), post));
         let stamp = verbatim_process::guardian::page::StampWriter::private().1;
-        let mut state = HookState::new(
-            keys(),
-            (ports, TableInForce::new(table()).1, view, stamp),
-            typed::Typing::default(),
-            core_restart(),
-        );
-        state.front = || HWND(7 as *mut core::ffi::c_void);
+        let mut state = hook_state((ports, TableInForce::new(table()).1, view, stamp));
         state.records = Some(ring);
         set(&mut state);
         HOOK_STATE.with(|hooked| *hooked.borrow_mut() = Some(state));
@@ -114,7 +97,7 @@ impl Both {
             read: 0,
             told,
             replayed: Keys::over(
-                keys(),
+                KeyDecider::fresh(),
                 (table(), Uses::new()),
                 (verbatim_process::clock::frequency(), cfg!(debug_assertions)),
             ),

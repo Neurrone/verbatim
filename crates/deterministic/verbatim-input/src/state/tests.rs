@@ -59,13 +59,21 @@ fn act(m: &mut TestMachine, event: KeyEvent, now: u64) -> Act {
     m.on_key(key(event, now)).act
 }
 
-/// Caps Lock passed to the application, which toggles it.
-fn toggles() -> Act {
+/// Each of `steps`, the user's transitions at [`START`] with `permit`, does what it says.
+fn each_does<const N: usize>(m: &mut TestMachine, permit: HoldPermit, steps: [(KeyEvent, Act); N]) {
+    for (at, (event, does)) in steps.into_iter().enumerate() {
+        let act = m.on_key(with(permit, event, START)).act;
+        assert_eq!(act, does, "step {at}: {event:?}");
+    }
+}
+
+/// A lock key passed to the application, which toggles its lock.
+fn toggles(lock: ToggleKey) -> Act {
     Act::Reaches {
         place: None,
         observed: None,
         typing: PressReport::Translated,
-        toggle: Some(ToggleKey::CapsLock),
+        toggle: Some(lock),
     }
 }
 
@@ -89,16 +97,6 @@ fn held(id: &str, place: u32) -> Act {
         gesture: raised(id),
         place,
     }
-}
-
-/// The decision of a key that raises the gesture `id`, unmasked: speech is cancelled, and the key
-/// is no modifier.
-fn raised_once(id: &str) -> Decision {
-    let gesture = Act::Gesture {
-        gesture: raised(id),
-        mask: None,
-    };
-    decided(Some(KeySpeechEffect::Cancel), gesture, false)
 }
 
 /// A time on the run's shared clock, in microseconds, for a test to
