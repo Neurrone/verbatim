@@ -41,24 +41,11 @@ mod tests {
 
     #[test]
     fn the_default_theme_is_never_written() {
-        const BUILTIN: &str = "the built-in default theme cannot be changed";
         let root = temp_root("builtin");
-        let themes = root.join("themes");
-        assert_eq!(
-            (save_theme(&themes, &Theme::builtin_default()))
-                .err()
-                .map(|error| error.to_string()),
-            Some(BUILTIN.to_owned())
-        );
-        assert_eq!(
-            (export_theme(
-                &mut Disk,
-                &LoadedTheme::builtin(),
-                &root.join("default.zip")
-            ))
-            .err()
-            .map(|error| error.to_string()),
-            Some(BUILTIN.to_owned())
-        );
+        let saved = save_theme(&root.join("themes"), &Theme::builtin_default());
+        assert!(matches!(saved, Err(ThemeError::Builtin)), "{saved:?}");
+        let package = root.join("default.zip");
+        let exported = export_theme(&mut Disk, &LoadedTheme::builtin(), &package);
+        assert!(matches!(exported, Err(ThemeError::Builtin)), "{exported:?}");
     }
 }

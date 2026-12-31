@@ -98,6 +98,19 @@ mod tests {
         }
     }
 
+    /// A settings file of `text`, as it is read, and the file a save of that writes.
+    #[track_caller]
+    fn saved_again(root: &Path, text: &str) -> (FileRead, toml::Table) {
+        let path = root.join(ConfigStore::SETTINGS_FILE);
+        fs::write(&path, text).expect("writes");
+        let Loaded::File(read) = load(root) else {
+            panic!("it did not load: {text}");
+        };
+        save(&mut RealDisk, root, &read.settings).expect("saves");
+        let saved = fs::read_to_string(&path).expect("reads");
+        (read, saved.parse().expect("TOML"))
+    }
+
     /// Every section survives a save and a reload, and the file names a
     /// value as its documented word.
     #[test]
@@ -158,7 +171,6 @@ mod tests {
     #[test]
     fn the_log_level_is_read_by_name_and_an_old_filter_is_ignored() {
         let root = temp_root("log-level");
-        let file = root.join(ConfigStore::SETTINGS_FILE);
         for (text, setting, kept) in [
             (
                 "log_level = \"input_output\"\n",
@@ -176,12 +188,8 @@ mod tests {
                 "info",
             ),
         ] {
-            fs::write(&file, text).expect("writes");
-            let settings = read(&root);
-            assert_eq!(settings.log_level, setting, "{text}");
-            save(&mut RealDisk, &root, &settings).expect("saves settings");
-            let saved = fs::read_to_string(&file).expect("reads the file");
-            let saved: toml::Table = saved.parse().expect("the file is TOML");
+            let (read, saved) = saved_again(&root, text);
+            assert_eq!(read.settings.log_level, setting, "{text}");
             assert_eq!(saved["log_level"], toml::Value::String(kept.to_owned()));
             assert!(!saved.contains_key("log_filter"), "{saved}");
         }
@@ -263,14 +271,10 @@ mod tests {
         assert!(!without.reader.follow_caret);
         for old in ["40", "300", "\"loud\""] {
             let text = file(&format!("sound_volume = {old}\n"));
-            fs::write(root.join(ConfigStore::SETTINGS_FILE), text).expect("writes");
-            let settings = read(&root);
+            let (FileRead { settings, .. }, saved) = saved_again(&root, &text);
             assert_eq!(settings, without);
             assert_eq!(settings.audio, AudioConfig::default());
             assert_eq!(settings.out_of_range(), []);
-            save(&mut RealDisk, &root, &settings).expect("saves");
-            let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");
-            let saved: toml::Table = saved.parse().expect("TOML");
             assert!(saved["theme"].get("sound_volume").is_none(), "{saved}");
             assert_eq!(saved["audio"]["sound_volume"], toml::Value::Integer(100));
         }
@@ -287,17 +291,13 @@ mod tests {
         );
         for written in ["default", "", "Default", "{0.0.0.00000000}.{none}"] {
             let text = format!("[audio]\noutput_device = \"{written}\"\nsound_volume = 40\n");
-            fs::write(root.join(ConfigStore::SETTINGS_FILE), text).expect("writes");
-            let settings = read(&root);
+            let (FileRead { settings, .. }, saved) = saved_again(&root, &text);
             let device = match written {
                 "default" => OutputDevice::Default,
                 id => OutputDevice::Chosen(id.to_owned()),
             };
             assert_eq!(settings.audio.output_device, device);
             assert_eq!(settings.audio.sound_volume.get(), 40);
-            save(&mut RealDisk, &root, &settings).expect("saves");
-            let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");
-            let saved: toml::Table = saved.parse().expect("TOML");
             assert_eq!(saved["audio"]["output_device"].as_str(), Some(written));
         }
     }
@@ -357,17 +357,11 @@ mod tests {
                      [reader]\nfollow_caret = false\n",
                     lines.collect::<String>()
                 );
-                fs::write(root.join(ConfigStore::SETTINGS_FILE), &text).expect("writes");
-                let Loaded::File(read) = load(&root) else {
-                    panic!("{text}");
-                };
+                let (read, saved) = saved_again(&root, &text);
                 assert_eq!(read.no_verbatim_key, no_key, "{text}");
                 assert_eq!(read.settings.verbatim_keys.keys, keys, "{text}");
                 assert!(read.settings.verbatim_keys.share_modifier);
                 assert!(!read.settings.reader.follow_caret);
-                save(&mut RealDisk, &root, &read.settings).expect("saves");
-                let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE));
-                let saved: toml::Table = saved.expect("reads").parse().expect("TOML");
                 let is_written = names.map(|name| saved["verbatim_keys"].get(name).is_some());
                 assert_eq!(is_written, [keys != KeysChoice::OfLayout; 3], "{saved}");
                 assert_eq!(super::tests::read(&root), read.settings);
@@ -395,17 +389,13 @@ mod tests {
             let mut file = defaults.clone();
             file["keyboard"]["layout"] = "laptop".into();
             file[section][key] = written.into();
-            fs::write(root.join(ConfigStore::SETTINGS_FILE), file.to_string()).expect("writes");
-            let settings = read(&root);
+            let (FileRead { settings, .. }, saved) = saved_again(&root, &file.to_string());
             assert_eq!(settings.keyboard.layout, KeyboardLayout::Laptop);
             let [told] = &settings.out_of_range()[..] else {
                 panic!("{key}: {:?}", settings.out_of_range());
             };
             assert_eq!(told.setting, format!("{section}.{key}"));
             assert_eq!(told.written, written);
-            save(&mut RealDisk, &root, &settings).expect("saves");
-            let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");
-            let saved: toml::Table = saved.parse().expect("TOML");
             assert_eq!(saved, file);
             found += 1;
         }

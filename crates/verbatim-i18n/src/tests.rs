@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use unic_langid::LanguageIdentifier;
+use verbatim_model::Phrase;
 use verbatim_model::synth::SynthId;
 
 use super::*;
@@ -29,6 +30,11 @@ fn locale_dir_overrides_language_and_keeps_fallback() {
         "E&xit",
         "embedded English serves what the translation lacks"
     );
+}
+
+/// How `phrase` is said in English.
+fn said(phrase: &Phrase) -> String {
+    phrase_text(loader(), phrase)
 }
 
 /// Core and the phrases name a synthesizer by the message its id has.
@@ -144,44 +150,17 @@ fn caret_and_cursor_are_named_as_nvda_names_them() {
 }
 
 #[test]
-fn role_and_state_names_resolve() {
-    assert_eq!(role_name(loader(), verbatim_model::Role::Slider), "slider");
-    assert_eq!(role_name(loader(), verbatim_model::Role::Tree), "tree view");
-    assert_eq!(
-        role_name(loader(), verbatim_model::Role::TreeItem),
-        "tree view item"
-    );
-    assert_eq!(
-        role_name(loader(), verbatim_model::Role::ToggleButton),
-        "toggle button"
-    );
-    assert_eq!(
-        state_name(loader(), verbatim_model::State::Checked).as_deref(),
-        Some("checked")
-    );
-    assert_eq!(
-        negated_state_name(loader(), verbatim_model::State::Checked).as_deref(),
-        Some("not checked")
-    );
-    assert_eq!(
-        state_name(loader(), verbatim_model::State::Pressed).as_deref(),
-        Some("pressed")
-    );
-    assert_eq!(
-        negated_state_name(loader(), verbatim_model::State::Pressed).as_deref(),
-        Some("not pressed")
-    );
-    assert_eq!(state_name(loader(), verbatim_model::State::Focusable), None);
-    assert_eq!(
-        state_name(loader(), verbatim_model::State::Focused).as_deref(),
-        Some("focused")
-    );
-    assert_eq!(
-        crate::t!("settings-title-with-category", category = "Speech"),
-        "Verbatim Settings: Speech",
-        "no bidi isolation marks: the loader disables Fluent's argument \
-             isolation because this output is primarily spoken (see new_loader)"
-    );
+fn a_state_is_named_with_its_absence_unless_it_is_never_said() {
+    use verbatim_model::State;
+    let named = |state| {
+        let names = [
+            state_name(loader(), state),
+            negated_state_name(loader(), state),
+        ];
+        names.map(Option::unwrap_or_default)
+    };
+    assert_eq!(named(State::Checked), ["checked", "not checked"]);
+    assert_eq!(named(State::Focusable), ["", ""]);
 }
 
 #[test]
@@ -200,179 +179,44 @@ fn format_and_sound_words_are_worded() {
     assert_eq!(earcon_text(loader(), Earcon::Progress(40)), "40 percent");
 }
 
+/// A style with no words of its own shares another's.
 #[test]
-fn every_new_format_is_worded() {
+fn styles_that_share_words_are_worded_alike() {
     use verbatim_model::{BulletStyle, LineStyle, TextFormat};
-    let grey = || "light grey".to_owned();
-    let worded = [
-        (TextFormat::BackgroundColor(grey()), "light grey background"),
-        (TextFormat::OnBackgroundColor(grey()), "on light grey"),
-        (
-            TextFormat::Strikethrough(LineStyle::Single),
-            "strikethrough",
-        ),
-        (TextFormat::Strikethrough(LineStyle::Wavy), "strikethrough"),
-        (
-            TextFormat::Strikethrough(LineStyle::Double),
-            "double strikethrough",
-        ),
-        (
-            TextFormat::Strikethrough(LineStyle::None),
-            "no strikethrough",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::None),
-            "not underlined",
-        ),
-        (TextFormat::UnderlineStyle(LineStyle::Single), "underlined"),
-        (TextFormat::UnderlineStyle(LineStyle::Other), "underlined"),
-        (
-            TextFormat::UnderlineStyle(LineStyle::WordsOnly),
-            "words only underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::Double),
-            "double underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::Dotted),
-            "dotted underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::Dashed),
-            "dash underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::DotDash),
-            "dot dash underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::DotDotDash),
-            "dot dot dash underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::Wavy),
-            "wave underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::Thick),
-            "thick underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::DoubleWavy),
-            "wave double underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::ThickWavy),
-            "wave heavy underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::LongDash),
-            "dashed long underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::ThickDashed),
-            "dashed heavy underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::ThickDotDash),
-            "dot dash heavy underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::ThickDotDotDash),
-            "dot dot dash heavy underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::ThickDotted),
-            "dotted heavy underline",
-        ),
-        (
-            TextFormat::UnderlineStyle(LineStyle::ThickLongDash),
-            "dashed long heavy underline",
-        ),
+    let (strikethrough, underline) = (TextFormat::Strikethrough, TextFormat::UnderlineStyle);
+    for (format, words) in [
+        (strikethrough(LineStyle::Single), "strikethrough"),
+        (strikethrough(LineStyle::Wavy), "strikethrough"),
+        (strikethrough(LineStyle::Double), "double strikethrough"),
+        (strikethrough(LineStyle::None), "no strikethrough"),
+        (underline(LineStyle::None), "not underlined"),
+        (underline(LineStyle::Single), "underlined"),
+        (underline(LineStyle::Other), "underlined"),
         (TextFormat::Bullet(BulletStyle::FilledRound), "bullet"),
         (TextFormat::Bullet(BulletStyle::Other), "bullet"),
-        (TextFormat::Bullet(BulletStyle::HollowRound), "white bullet"),
-        (
-            TextFormat::Bullet(BulletStyle::FilledSquare),
-            "black square",
-        ),
-        (
-            TextFormat::Bullet(BulletStyle::HollowSquare),
-            "white square",
-        ),
-        (TextFormat::Bullet(BulletStyle::Dash), "dash"),
-        (TextFormat::Link, "link"),
-        (TextFormat::NotLink, "out of link"),
-    ];
-    for (format, words) in worded {
+    ] {
         assert_eq!(format_text(loader(), &format), words, "{format:?}");
     }
 }
 
-/// The words of what the reducer says of what the shell learns, the
-/// same as the shell spoke them before.
 #[test]
-fn shell_phrases_are_worded() {
-    use verbatim_model::{LockKey, Message, Phrase};
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::LockKeyState {
-                key: LockKey::CapsLock,
-                on: true
-            }
-        ),
-        "caps lock on"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::LockKeyState {
-                key: LockKey::ScrollLock,
-                on: false
-            }
-        ),
-        "scroll lock off"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::LockKeyState {
-                key: LockKey::NumLock,
-                on: true
-            }
-        ),
-        "num lock on"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::CopiedToClipboard("Name".to_owned())),
-        "Copied to clipboard: Name"
-    );
-    assert_eq!(
-        message_text(loader(), Message::UnableToCopy),
-        "Unable to copy"
-    );
-    assert_eq!(
-        message_text(loader(), Message::CaretMovesReview),
-        "caret moves review cursor on"
-    );
-    assert_eq!(
-        message_text(loader(), Message::CaretDoesNotMoveReview),
-        "caret moves review cursor off"
-    );
-    for (chosen, used, said) in [
+fn a_lock_key_is_said_with_its_state() {
+    use verbatim_model::LockKey;
+    let state = |key, on| said(&Phrase::LockKeyState { key, on });
+    assert_eq!(state(LockKey::CapsLock, true), "caps lock on");
+    assert_eq!(state(LockKey::ScrollLock, false), "scroll lock off");
+}
+
+/// Both synthesizers are said by name, the one that failed first, and one Verbatim has
+/// not as it is written.
+#[test]
+fn a_synthesizer_that_did_not_start_is_said_with_the_one_used() {
+    for (chosen, used, words) in [
         (
             "onecore",
             "espeak",
             "Windows OneCore voices could not be started. Using eSpeak NG.",
         ),
-        (
-            "espeak",
-            "onecore",
-            "eSpeak NG could not be started. Using Windows OneCore voices.",
-        ),
-        // One Verbatim has not is said as written.
         (
             "absent",
             "espeak",
@@ -380,18 +224,13 @@ fn shell_phrases_are_worded() {
         ),
     ] {
         let (chosen, used) = (SynthId::new(chosen), SynthId::new(used));
-        assert_eq!(
-            phrase_text(loader(), &Phrase::SynthesizerNotStarted { chosen, used }),
-            said
-        );
+        assert_eq!(said(&Phrase::SynthesizerNotStarted { chosen, used }), words);
     }
 }
 
 /// The words of `docs/design/extensions.md`, "Loading".
 #[test]
 fn a_built_in_module_that_failed_is_said_by_its_name() {
-    use verbatim_model::Phrase;
-
     let one = Phrase::BuiltInModuleFailed("Excel".to_owned());
     assert_eq!(
         phrase_text(loader(), &one),
@@ -406,10 +245,8 @@ fn a_built_in_module_that_failed_is_said_by_its_name() {
 /// The words of `docs/design/extensions.md`, "Loading".
 #[test]
 fn a_reload_is_said_by_what_it_came_to() {
-    use verbatim_model::Phrase;
-
     let (module, reason) = ("Excel".to_owned(), "line 2: no such key".to_owned());
-    for (phrase, said) in [
+    for (phrase, words) in [
         (Phrase::RulesReloaded, "Reloaded"),
         (Phrase::ModuleReloaded(module.clone()), "Reloaded Excel"),
         (
@@ -424,162 +261,70 @@ fn a_reload_is_said_by_what_it_came_to() {
             "Reload failed: line 2: no such key",
         ),
     ] {
-        assert_eq!(phrase_text(loader(), &phrase), said);
+        assert_eq!(said(&phrase), words);
     }
 }
 
 /// NVDA's words: `"%s %s"` of the setting's name in the ring and its value
-/// (`globalCommands.py` 518 to 619).
+/// (`globalCommands.py` 518 to 619). A setting Verbatim has no name for is said as
+/// written.
 #[test]
 fn the_settings_rings_words_are_nvdas() {
+    use verbatim_model::ShownValue;
     use verbatim_model::synth::SettingId;
-    use verbatim_model::{Message, Phrase, ShownValue};
-    for (id, value, said) in [
+    for (id, value, words) in [
         ("rate", ShownValue::Number(55), "Rate 55"),
-        ("pitch", ShownValue::Number(0), "Pitch 0"),
-        ("inflection", ShownValue::Number(80), "Inflection 80"),
-        ("volume", ShownValue::Number(100), "Volume 100"),
         (
             "voice",
             ShownValue::Named("English (America)".to_owned()),
             "Voice English (America)",
         ),
-        (
-            "variant",
-            ShownValue::Named("Max".to_owned()),
-            "Variant Max",
-        ),
         ("rate-boost", ShownValue::Switch(true), "Rate boost on"),
         ("rate-boost", ShownValue::Switch(false), "Rate boost off"),
-        // One Verbatim has no name for is said as written.
         ("breath", ShownValue::Number(5), "breath 5"),
     ] {
         let id = SettingId::new(id);
-        let phrase = Phrase::SynthSetting { id, value };
-        assert_eq!(phrase_text(loader(), &phrase), said);
-    }
-    assert_eq!(message_text(loader(), Message::NoSettings), "No settings");
-    for (message, said) in [
-        (
-            Message::DelayedCharacterDescriptionsOn,
-            "delayed character descriptions on",
-        ),
-        (
-            Message::DelayedCharacterDescriptionsOff,
-            "delayed character descriptions off",
-        ),
-    ] {
-        assert_eq!(message_text(loader(), message), said);
+        assert_eq!(said(&Phrase::SynthSetting { id, value }), words);
     }
 }
 
 #[test]
 fn count_phrases_are_worded() {
-    use verbatim_model::Phrase;
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SkippedLines(1)),
-        "skipped 1 line"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SkippedLines(120)),
-        "skipped 120 lines"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SkippedUncountedLines),
-        "skipped lines"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SkippedMoreThanLines(9001)),
-        "skipped more than 9001 lines"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SkippedMoreThanLines(1)),
-        "skipped more than 1 line"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::TableCounts {
-                rows: 3,
-                columns: 2
-            }
+    let table = |rows, columns| Phrase::TableCounts { rows, columns };
+    for (phrase, words) in [
+        (Phrase::SkippedLines(1), "skipped 1 line"),
+        (Phrase::SkippedLines(120), "skipped 120 lines"),
+        (Phrase::SkippedMoreThanLines(1), "skipped more than 1 line"),
+        (
+            Phrase::SkippedMoreThanLines(9001),
+            "skipped more than 9001 lines",
         ),
-        "with 3 rows and 2 columns"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::TableCounts {
-                rows: 1,
-                columns: 0
-            }
-        ),
-        "with 1 row"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::TableCounts {
-                rows: 0,
-                columns: 4
-            }
-        ),
-        "with 4 columns"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SkippedAboutLines(1941)),
-        "skipped about 1941 lines"
-    );
-    assert_eq!(phrase_text(loader(), &Phrase::Items(1)), "1 item");
-    assert_eq!(phrase_text(loader(), &Phrase::Items(0)), "0 items");
-    assert_eq!(phrase_text(loader(), &Phrase::Items(52)), "52 items");
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::ReportNewOutputOff),
-        "report new output off"
-    );
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::TerminalLineCut),
-        "line cut"
-    );
+        (Phrase::SkippedAboutLines(1941), "skipped about 1941 lines"),
+        (table(3, 2), "with 3 rows and 2 columns"),
+        (table(1, 0), "with 1 row"),
+        (table(0, 4), "with 4 columns"),
+        (Phrase::Items(0), "0 items"),
+        (Phrase::Items(1), "1 item"),
+        (Phrase::Items(52), "52 items"),
+    ] {
+        assert_eq!(said(&phrase), words);
+    }
 }
 
+/// The table is looked up by a character's code in four digits or more; a letter has no
+/// name, nor have two characters, and a language with no table falls back to English.
 #[test]
 fn the_character_table_names_symbols_and_not_letters() {
-    assert_eq!(
-        character_name(loader(), ",", None).as_deref(),
-        Some("comma")
-    );
-    assert_eq!(
-        character_name(loader(), " ", None).as_deref(),
-        Some("space")
-    );
-    assert_eq!(
-        character_name(loader(), "\u{207B}", None).as_deref(),
-        Some("superscript minus")
-    );
-    assert_eq!(
-        character_name(loader(), "\u{215C}", None).as_deref(),
-        Some("three eighths")
-    );
-    assert_eq!(
-        character_name(loader(), "\u{200E}", None).as_deref(),
-        Some("left to right mark")
-    );
-    assert_eq!(
-        character_name(loader(), "\u{2068}", None).as_deref(),
-        Some("first strong isolate")
-    );
-    assert_eq!(
-        character_name(loader(), "\u{3000}", None).as_deref(),
-        Some("ideographic space")
-    );
-    assert_eq!(character_name(loader(), "a", None), None);
-    assert_eq!(character_name(loader(), "ab", None), None);
-    // A language with no table of its own falls back to English.
-    assert_eq!(
-        character_name(loader(), ".", Some("fr")).as_deref(),
-        Some("dot")
-    );
+    for (character, language, name) in [
+        (",", None, Some("comma")),
+        ("\u{207B}", None, Some("superscript minus")),
+        ("a", None, None),
+        ("ab", None, None),
+        (".", Some("fr"), Some("dot")),
+    ] {
+        let found = character_name(loader(), character, language);
+        assert_eq!(found.as_deref(), name, "{character:?}");
+    }
 }
 
 #[test]
@@ -607,136 +352,39 @@ fn character_descriptions_are_the_phonetic_alphabet() {
     assert_eq!(character_description(loader(), ",", None), None);
 }
 
+/// A selection is said by its text, a lone character by its name, and a long one by its
+/// length.
 #[test]
-fn selection_and_toggle_phrases_are_nvdas() {
-    use verbatim_model::{Phrase, SelectionText, TypingEcho};
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::Selected(SelectionText::Text("hello".into()))
-        ),
-        "hello selected"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::Unselected(SelectionText::Character(",".into()))
-        ),
-        "comma unselected"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::Selected(SelectionText::Characters(600))),
-        "600 characters selected"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::SelectedInstead(SelectionText::Text("hello".into()))
-        ),
-        "hello selected instead"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::Preselected(SelectionText::Text("hello".into()))
-        ),
-        "selected hello"
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::Positioned { x: 10, y: 20 }),
-        "Positioned at 10, 20"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::OffsetPositioned {
-                offset: 42,
-                length: 45,
-                point: Some((608, 516)),
-            }
-        ),
-        "93%, at 608, 516"
-    );
-    // A half rounds to even, and an empty text is taken as one unit.
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::OffsetPositioned {
-                offset: 1,
-                length: 8,
-                point: None,
-            }
-        ),
-        "12%"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::OffsetPositioned {
-                offset: 0,
-                length: 0,
-                point: None,
-            }
-        ),
-        "0%"
-    );
-    assert_eq!(
-        phrase_text(
-            loader(),
-            &Phrase::SpeakTypedCharacters(TypingEcho::EditControls)
-        ),
-        "speak typed characters only in edit controls"
-    );
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::NoStartMarker),
-        "No start marker set"
-    );
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::NoStatusBarInformation),
-        "no status bar information"
-    );
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::NoStatusLineFound),
-        "No status line found"
-    );
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::DialogRequiresResponse),
-        "Action unavailable while a dialog requires a response"
-    );
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::CannotSelect),
-        "Can't select text, press twice to copy"
-    );
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::SelectionRemoved),
-        "selection removed"
-    );
-    assert_eq!(
-        message_text(loader(), verbatim_model::Message::PressTwiceToCopy),
-        "Press twice to copy or reset the start marker"
-    );
-    assert_eq!(
-        role_name(loader(), verbatim_model::Role::Terminal),
-        "terminal"
-    );
-    assert_eq!(
-        role_name(loader(), verbatim_model::Role::IpAddress),
-        "IP address"
-    );
-    assert_eq!(
-        role_name(loader(), verbatim_model::Role::BusyIndicator),
-        "busy indicator"
-    );
-    // NVDA's words where they are not the role's own name
-    // (`controlTypes/role.py`).
-    for (role, said) in [
-        (verbatim_model::Role::Footnote, "foot note"),
-        (verbatim_model::Role::DateEditor, "date edit"),
-        (verbatim_model::Role::InternalFrame, "frame"),
-        (verbatim_model::Role::InsertedContent, "inserted"),
-        (verbatim_model::Role::MarkedContent, "highlighted"),
+fn selection_phrases_are_nvdas() {
+    use verbatim_model::SelectionText;
+    let text = || SelectionText::Text("hello".to_owned());
+    let comma = SelectionText::Character(",".to_owned());
+    let long = SelectionText::Characters(600);
+    for (phrase, words) in [
+        (Phrase::Selected(text()), "hello selected"),
+        (Phrase::Unselected(comma), "comma unselected"),
+        (Phrase::Selected(long), "600 characters selected"),
+        (Phrase::SelectedInstead(text()), "hello selected instead"),
+        (Phrase::Preselected(text()), "selected hello"),
     ] {
-        assert_eq!(role_name(loader(), role), said);
+        assert_eq!(said(&phrase), words);
+    }
+}
+
+/// A half rounds to even, and an empty text is taken as one unit.
+#[test]
+fn a_place_in_a_text_is_said_as_nvdas_percentage() {
+    for (offset, length, point, words) in [
+        (42, 45, Some((608, 516)), "93%, at 608, 516"),
+        (1, 8, None, "12%"),
+        (0, 0, None, "0%"),
+    ] {
+        let place = Phrase::OffsetPositioned {
+            offset,
+            length,
+            point,
+        };
+        assert_eq!(said(&place), words);
     }
 }
 

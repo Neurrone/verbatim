@@ -594,17 +594,15 @@ mod tests {
                 .dir
                 .is_none()
         );
-        assert_eq!(
-            (find_theme(&mut Disk, &themes, "absent"))
-                .err()
-                .map(|error| error.to_string()),
-            Some("no theme with the id `absent` is installed".to_owned())
+        let absent = find_theme(&mut Disk, &themes, "absent");
+        assert!(
+            matches!(&absent, Err(ThemeError::NotFound(id)) if id == "absent"),
+            "{absent:?}"
         );
-        assert_eq!(
-            (find_theme(&mut Disk, &themes, "../escape"))
-                .err()
-                .map(|error| error.to_string()),
-            Some("`../escape` is not a valid theme id".to_owned())
+        let escape = find_theme(&mut Disk, &themes, "../escape");
+        assert!(
+            matches!(&escape, Err(ThemeError::InvalidId(id)) if id == "../escape"),
+            "{escape:?}"
         );
     }
 }

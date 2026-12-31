@@ -176,11 +176,10 @@ mod tests {
         let package = root.join("proofreading.zip");
         export_theme(&mut Disk, &original, &package).expect("exports");
 
-        assert_eq!(
-            (import_theme(&mut Disk, &package, &themes))
-                .err()
-                .map(|error| error.to_string()),
-            Some("a theme with the id `proofreading` is installed".to_owned())
+        let again = import_theme(&mut Disk, &package, &themes);
+        assert!(
+            matches!(&again, Err(ThemeError::AlreadyExists(id)) if id == "proofreading"),
+            "{again:?}"
         );
         let elsewhere = root.join("elsewhere");
         fs::create_dir_all(&elsewhere).expect("dir");

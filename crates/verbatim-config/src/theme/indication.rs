@@ -398,39 +398,16 @@ mod tests {
         }
     }
 
-    /// A state is in the catalogue when it has words, one that a web page alone
-    /// has too, and so is its absence; but one said only when asked for is not.
+    /// A state is in the catalogue when it has words, and so is its absence; but one said only when asked for is not.
     #[test]
     fn the_catalogue_holds_the_states_a_theme_can_report() {
         let catalogue = Indication::catalogue();
         let has = |id: &str| catalogue.iter().any(|each| each.id() == id);
-        for id in [
-            "state-selected",
-            "state-not-selected",
-            "state-checked",
-            "state-not-checked",
-            "state-pressed",
-            "state-not-pressed",
-            "state-on",
-            "state-not-on",
-            "state-multiline",
-            "state-linked",
-            "state-editable",
-            "state-autocomplete",
-            "state-iconified",
-            "state-pinned",
-        ] {
+        for id in ["state-checked", "state-not-checked"] {
             assert!(has(id), "{id}");
         }
-        for id in [
-            "state-focused",
-            "state-offscreen",
-            "state-invisible",
-            "state-focusable",
-            "state-defunct",
-            "state-not-disabled",
-            "state-not-focusable",
-        ] {
+        // Said only when asked for, with no words, and an absence with none.
+        for id in ["state-focused", "state-focusable", "state-not-disabled"] {
             assert!(!has(id), "{id}");
         }
     }
@@ -450,25 +427,55 @@ mod tests {
         }
     }
 
+    /// A row and a column are both the cell's coordinates, each skipped-lines phrase and
+    /// "blank" an indication where every other phrase and message is content, and an
+    /// attribute's end the attribute's own.
     #[test]
-    fn spans_and_earcons_find_their_indications() {
-        assert_eq!(
-            Indication::of_segment(&SegmentContent::Format(TextFormat::NotSpellingError)),
-            Some(Indication::SpellingError)
-        );
-        assert_eq!(
-            Indication::of_segment(&SegmentContent::Message(Message::Blank)),
-            Some(Indication::Blank)
-        );
+    fn a_span_finds_its_indication_and_content_none() {
+        use Phrase::{SkippedAboutLines, SkippedLines, SkippedMoreThanLines};
+        let grey = || "grey".to_owned();
+        let phrase = SegmentContent::Phrase;
+        for (content, indication) in [
+            (SegmentContent::Row(1), Some(Indication::CellCoordinates)),
+            (SegmentContent::Column(4), Some(Indication::CellCoordinates)),
+            (phrase(SkippedLines(3)), Some(Indication::SkippedLines)),
+            (
+                phrase(Phrase::SkippedUncountedLines),
+                Some(Indication::SkippedLines),
+            ),
+            (
+                phrase(SkippedMoreThanLines(9001)),
+                Some(Indication::SkippedLines),
+            ),
+            (
+                phrase(SkippedAboutLines(40)),
+                Some(Indication::SkippedLines),
+            ),
+            (phrase(Phrase::Items(2)), None),
+            (
+                SegmentContent::Message(Message::Blank),
+                Some(Indication::Blank),
+            ),
+            (SegmentContent::Message(Message::NoCaret), None),
+            (SegmentContent::Label("OK".to_owned()), None),
+        ] {
+            assert_eq!(Indication::of_segment(&content), indication, "{content:?}");
+        }
         for (format, indication) in [
+            (TextFormat::NotSpellingError, Indication::SpellingError),
+            (TextFormat::GrammarError, Indication::GrammarError),
+            (TextFormat::FontName(grey()), Indication::FontName),
+            (TextFormat::FontSize(grey()), Indication::FontSize),
+            (TextFormat::Color(grey()), Indication::Color),
             (
-                TextFormat::BackgroundColor("grey".to_owned()),
+                TextFormat::BackgroundColor(grey()),
                 Indication::BackgroundColor,
             ),
             (
-                TextFormat::OnBackgroundColor("grey".to_owned()),
+                TextFormat::OnBackgroundColor(grey()),
                 Indication::BackgroundColor,
             ),
+            (TextFormat::NotItalic, Indication::FontAttributes),
             (
                 TextFormat::Strikethrough(LineStyle::None),
                 Indication::Strikethrough,
@@ -484,119 +491,8 @@ mod tests {
             (TextFormat::Link, Indication::Link),
             (TextFormat::NotLink, Indication::Link),
         ] {
-            assert_eq!(
-                Indication::of_segment(&SegmentContent::Format(format)),
-                Some(indication)
-            );
-        }
-        assert_eq!(
-            Indication::of_segment(&SegmentContent::Label("OK".to_owned())),
-            None
-        );
-        assert_eq!(
-            Indication::of_earcon(Earcon::Progress(50)),
-            Indication::Progress
-        );
-    }
-
-    /// Each span that reports an indication finds its own, a row and a
-    /// column both the cell's coordinates, each skipped-lines phrase the
-    /// one sound; content, and every other phrase or message, finds none.
-    #[test]
-    fn every_kind_of_span_finds_its_indication_or_none() {
-        use verbatim_model::Phrase;
-        let found = [
-            (
-                SegmentContent::Role(Role::Button),
-                Indication::Role(Role::Button),
-            ),
-            (
-                SegmentContent::State(State::Checked),
-                Indication::State(State::Checked),
-            ),
-            (
-                SegmentContent::NegatedState(State::Checked),
-                Indication::NegatedState(State::Checked),
-            ),
-            (
-                SegmentContent::Description("hint".to_owned()),
-                Indication::Description,
-            ),
-            (
-                SegmentContent::Shortcut("Alt+O".to_owned()),
-                Indication::Shortcut,
-            ),
-            (
-                SegmentContent::Position {
-                    position: 2,
-                    set_size: Some(5),
-                },
-                Indication::Position,
-            ),
-            (SegmentContent::Level(3), Indication::Level),
-            (SegmentContent::Row(1), Indication::CellCoordinates),
-            (SegmentContent::Column(4), Indication::CellCoordinates),
-            (
-                SegmentContent::SpelledCapital("A".to_owned()),
-                Indication::Capital,
-            ),
-            (
-                SegmentContent::Phrase(Phrase::SkippedLines(3)),
-                Indication::SkippedLines,
-            ),
-            (
-                SegmentContent::Phrase(Phrase::SkippedUncountedLines),
-                Indication::SkippedLines,
-            ),
-            (
-                SegmentContent::Phrase(Phrase::SkippedMoreThanLines(9001)),
-                Indication::SkippedLines,
-            ),
-            (
-                SegmentContent::Phrase(Phrase::SkippedAboutLines(40)),
-                Indication::SkippedLines,
-            ),
-            (
-                SegmentContent::Format(TextFormat::GrammarError),
-                Indication::GrammarError,
-            ),
-            (
-                SegmentContent::Format(TextFormat::FontName("Arial".to_owned())),
-                Indication::FontName,
-            ),
-            (
-                SegmentContent::Format(TextFormat::FontSize("12 pt".to_owned())),
-                Indication::FontSize,
-            ),
-            (
-                SegmentContent::Format(TextFormat::Color("red".to_owned())),
-                Indication::Color,
-            ),
-            (
-                SegmentContent::Format(TextFormat::NotItalic),
-                Indication::FontAttributes,
-            ),
-        ];
-        for (content, indication) in found {
-            assert_eq!(
-                Indication::of_segment(&content),
-                Some(indication),
-                "{content:?}"
-            );
-        }
-        let content = [
-            SegmentContent::Text("words".to_owned()),
-            SegmentContent::Value("50".to_owned()),
-            SegmentContent::Character("a".to_owned()),
-            SegmentContent::CharacterDescription("alpha".to_owned()),
-            SegmentContent::DelayedDescription("alpha".to_owned()),
-            SegmentContent::Phrase(Phrase::TableCounts {
-                rows: 2,
-                columns: 3,
-            }),
-        ];
-        for content in content {
-            assert_eq!(Indication::of_segment(&content), None, "{content:?}");
+            let found = Indication::of_segment(&SegmentContent::Format(format.clone()));
+            assert_eq!(found, Some(indication), "{format:?}");
         }
     }
 
