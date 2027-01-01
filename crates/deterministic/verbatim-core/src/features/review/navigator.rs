@@ -14,16 +14,19 @@
 // `utils/security.py` 71 to 124), with its check of each object (`objectBelowLockScreenAndWindowsIsLocked`).
 
 use verbatim_model::Message;
+use verbatim_protocol::peer::walk::StepMove;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
 
 use crate::core::Core;
 use crate::features::CommandName;
-use crate::features::announcement::{SpokenAs, speak_object};
+use crate::features::announcement::{SpokenAs, speak_object, speak_seen};
 use crate::machinery::commands_and_events::commands::{Command, Flags, Pressed, Scope};
 use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
+use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::Running;
+use crate::machinery::navigator::moved;
 
 /// The scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -32,6 +35,14 @@ pub enum Script {
     Current,
     /// `script_navigatorObject_toFocus`.
     ToFocus,
+    /// `script_navigatorObject_parent`.
+    Parent,
+    /// `script_navigatorObject_next`.
+    Next,
+    /// `script_navigatorObject_previous`.
+    Previous,
+    /// `script_navigatorObject_firstChild`.
+    FirstChild,
 }
 
 #[cfg(test)]
@@ -41,6 +52,10 @@ impl Script {
         Against::Nvda(Nvda::same(match self {
             Self::Current => "GlobalCommands.script_navigatorObject_current",
             Self::ToFocus => "GlobalCommands.script_navigatorObject_toFocus",
+            Self::Parent => "GlobalCommands.script_navigatorObject_parent",
+            Self::Next => "GlobalCommands.script_navigatorObject_next",
+            Self::Previous => "GlobalCommands.script_navigatorObject_previous",
+            Self::FirstChild => "GlobalCommands.script_navigatorObject_firstChild",
         }))
     }
 }
@@ -61,6 +76,40 @@ pub const COMMANDS: &[Command] = &[
         Flags::DEFAULT,
     )
     .by_layout(&[], &["kb:backspace+verbatim"]),
+    Command::new(
+        CommandName::Navigator(Script::Parent),
+        Scope::Global(
+            "move the navigator object to the object containing it",
+            parent,
+        ),
+        &["kb:numpad8+verbatim"],
+        Flags::DEFAULT,
+    )
+    .by_layout(&[], &["kb:shift+uparrow+verbatim"]),
+    Command::new(
+        CommandName::Navigator(Script::Next),
+        Scope::Global("move the navigator object to the next object", next),
+        &["kb:numpad6+verbatim"],
+        Flags::DEFAULT,
+    )
+    .by_layout(&[], &["kb:rightarrow+shift+verbatim"]),
+    Command::new(
+        CommandName::Navigator(Script::Previous),
+        Scope::Global("move the navigator object to the previous object", previous),
+        &["kb:numpad4+verbatim"],
+        Flags::DEFAULT,
+    )
+    .by_layout(&[], &["kb:leftarrow+shift+verbatim"]),
+    Command::new(
+        CommandName::Navigator(Script::FirstChild),
+        Scope::Global(
+            "move the navigator object to the first object inside it",
+            first_child,
+        ),
+        &["kb:numpad2+verbatim"],
+        Flags::DEFAULT,
+    )
+    .by_layout(&[], &["kb:downarrow+shift+verbatim"]),
 ];
 
 /// `script_navigatorObject_current` (`globalCommands.py` 1515 to 1575).
@@ -87,6 +136,40 @@ fn to_focus(mut cx: Cx, _: Pressed) -> Running {
         cx.say([Span::message(Message::MoveToFocus)]);
         speak_object(&mut cx, object, SpokenAs::Focus).await
     })
+}
+
+/// `script_navigatorObject_parent` (`globalCommands.py` 1738 to 1761).
+fn parent(cx: Cx, _: Pressed) -> Running {
+    Box::pin(goes(cx, StepMove::Parent, Message::NoContainingObject))
+}
+
+/// `script_navigatorObject_next` (`globalCommands.py` 1769 to 1792).
+fn next(cx: Cx, _: Pressed) -> Running {
+    Box::pin(goes(cx, StepMove::Next, Message::NoNextObject))
+}
+
+/// `script_navigatorObject_previous` (`globalCommands.py` 1799 to 1821).
+fn previous(cx: Cx, _: Pressed) -> Running {
+    Box::pin(goes(cx, StepMove::Previous, Message::NoPreviousObject))
+}
+
+/// `script_navigatorObject_firstChild` (`globalCommands.py` 1828 to 1852).
+fn first_child(cx: Cx, _: Pressed) -> Running {
+    Box::pin(goes(cx, StepMove::FirstChild, Message::NoObjectsInside))
+}
+
+/// The navigator goes by `step` and says the object there as a focus, or `edge` where
+/// there is none.
+async fn goes(mut cx: Cx, step: StepMove, edge: Message) -> Result<(), GaveUp> {
+    let Some(from) = cx.read(Core::navigator_object) else {
+        no_navigator(&mut cx);
+        return Ok(());
+    };
+    let Some((object, seen)) = moved(&mut cx, from, step).await? else {
+        cx.say([Span::message(edge)]);
+        return Ok(());
+    };
+    speak_seen(&mut cx, object, SpokenAs::Focus, seen).await
 }
 
 /// What each command says with no navigator object.

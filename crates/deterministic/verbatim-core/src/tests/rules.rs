@@ -23,7 +23,7 @@ use verbatim_rule_types::{
     ProgramName, Rule, RuleId, RulesGeneration, RulesInUse, WindowFact, WindowRule,
 };
 
-mod around;
+pub(super) mod around;
 mod arrival;
 pub(super) mod controls;
 mod handed_back;

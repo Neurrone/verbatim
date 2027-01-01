@@ -13,7 +13,7 @@ use super::rig::Did;
 use super::rig::Rig;
 use crate::commands::Pressed;
 use crate::machinery::settings_apps_and_rules::settings::FollowCaret;
-use crate::{Core, Cx, Decision, FocusNode, HeldRange, NotKept, Review, TextPos};
+use crate::{Cx, Decision, FocusNode, HeldRange, NotKept, Review, TextPos};
 
 /// The review position, as a word.
 fn review(rig: &mut Rig) -> &'static str {
@@ -151,7 +151,7 @@ fn a_range_of_the_focus_is_dropped_while_the_navigator_is_on_another_object() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let focus = focus_node(&mut rig);
-    rig.reducer.change_ahead(Core::navigate_to_outermost);
+    super::navigator::leaves(&mut rig);
     stores_a_range(&mut rig, focus).nothing();
     assert_eq!(review(&mut rig), "unset");
     let dropped = rig.lines(&[Decision::NotFocused(NotKept::Review)]);

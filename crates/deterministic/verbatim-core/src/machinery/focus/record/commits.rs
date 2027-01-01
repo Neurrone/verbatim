@@ -21,9 +21,9 @@ use crate::machinery::focus::rule_rounds::RuledControl;
 use crate::machinery::focus::{Instance, WhichControl, WhichFocus};
 use crate::machinery::jobs::tickets::Ticket;
 use crate::machinery::object::Control;
-use crate::machinery::tracked_controls::{HeldRead, ReadControl, TrackedControls};
+use crate::machinery::tracked_controls::{ControlNumber, HeldRead, ReadControl, TrackedControls};
 
-impl FocusView<'_> {
+impl<'a> FocusView<'a> {
     /// What the focus job walks a new focus's ancestry by: the stopping points
     /// of the ancestry held, however it was committed, as
     /// NVDA compares a new focus with whatever ancestors it holds (`api.py`
@@ -116,6 +116,12 @@ impl FocusView<'_> {
     fn holds(self, control: &Control) -> bool {
         self.entries()
             .any(|held| held.control().is_same_as(control))
+    }
+
+    /// The ancestor that the walk which entered the control `below` of the ancestry went
+    /// on to, `None` where an older walk had entered it.
+    pub(in crate::machinery) fn walked_above(self, below: ControlNumber) -> Option<&'a HeldRead> {
+        self.focus.now.as_ref()?.walked_above(below)
     }
 
     /// Which focus the committed one is, `None` before the first.
@@ -359,6 +365,12 @@ impl Focus {
     /// The focus, `None` before the first commit, for the navigator to be.
     pub(in crate::machinery) fn object(&self) -> Option<HeldRead> {
         Some(self.now.as_ref()?.focus.shared())
+    }
+
+    /// The control `number`, the focus or an ancestor, for the navigator to be.
+    pub(in crate::machinery) fn held(&self, number: ControlNumber) -> Option<HeldRead> {
+        let mut held = self.now.as_ref()?.held();
+        Some(held.find(|held| held.number() == number)?.shared())
     }
 
     /// A focus about to be queued or executed.

@@ -28,7 +28,7 @@ use crate::machinery::commands_and_events::speech::{Span, Speech};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::Corrections;
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::object;
+use crate::machinery::object::{self, Seen};
 use crate::machinery::tracked_controls::ControlNumber;
 
 /// Why a control is spoken, and so which properties are said and cached
@@ -613,16 +613,35 @@ pub(crate) async fn speak_object(
     number: ControlNumber,
     spoken: SpokenAs,
 ) -> Result<(), GaveUp> {
+    let seen = object::presented_now(cx, number).await?;
+    speak_seen(cx, number, spoken, seen).await
+}
+
+/// The same of what was just read of it, `seen`, as a move of the navigator does.
+///
+/// # Errors
+///
+/// That of its text's read.
+pub(crate) async fn speak_seen(
+    cx: &mut Cx,
+    number: ControlNumber,
+    spoken: SpokenAs,
+    seen: Seen,
+) -> Result<(), GaveUp> {
+    let Seen {
+        object,
+        presented,
+        behaviours,
+    } = seen;
     let focus = match spoken {
         SpokenAs::Focus => cx.read_for(|core, number| core.focus_that_is(*number), number),
         SpokenAs::Query => None,
     };
-    let (control, presented, behaviours) = object::presented_now(cx, number).await?;
     let reason = match spoken {
         SpokenAs::Query => Reason::Query,
         SpokenAs::Focus => {
             let alone =
-                presented.says_selected_unless_alone() && cx.is_alone_selected(&control).await;
+                presented.says_selected_unless_alone() && cx.is_alone_selected(&object).await;
             if alone {
                 Reason::FocusAloneSelected
             } else {
@@ -632,7 +651,7 @@ pub(crate) async fn speak_object(
     };
     let content = TextContent::of(behaviours);
     let text = match content {
-        TextContent::Read => cx.object_text(&control).await?,
+        TextContent::Read => cx.object_text(&object).await?,
         TextContent::NotRead => None,
     };
     let old = cx.read_for(|core, number| core.reported_of(*number), number);

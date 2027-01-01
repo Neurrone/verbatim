@@ -58,7 +58,7 @@ pub(super) fn paused(why: PauseWhy) -> ReaderTreeEnd {
 }
 
 /// The answer of a path to `node`, or to none.
-pub(super) fn path(node: Option<NodeRead>) -> StepOutcome {
+pub(in crate::tests) fn path(node: Option<NodeRead>) -> StepOutcome {
     StepOutcome::Done(Done::PathFrom(match node {
         Some(node) => ReaderPathAnswer::Node(node),
         None => ReaderPathAnswer::Missed { at: 0 },

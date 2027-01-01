@@ -315,6 +315,13 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
     )))
 }
 
+/// A control read now: it with its node, what it is presented as, and its behaviours.
+pub(crate) struct Seen {
+    pub(crate) object: ControlRef,
+    pub(crate) presented: Presented,
+    pub(crate) behaviours: Behaviours,
+}
+
 /// What the control `number` of the table is presented as, read now, with its behaviours,
 /// those it has been kept with, and it with its node. What is kept of it is as it was
 /// read before: nothing that a focus is compared with is from this read.
@@ -322,14 +329,8 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
 /// # Errors
 ///
 /// [`Unanswered::NotThere`] once no record holds it, or its node is kept no more.
-pub(crate) async fn presented_now(
-    cx: &mut Cx,
-    number: ControlNumber,
-) -> Result<(ControlRef, Presented, Behaviours), GaveUp> {
-    let held = cx.with(false, |shared| {
-        let kept = shared.core.holders.read(number)?;
-        Some(kept.control().held(()).found(kept.node()?.clone()))
-    });
+pub(crate) async fn presented_now(cx: &mut Cx, number: ControlNumber) -> Result<Seen, GaveUp> {
+    let held = cx.with(false, |shared| shared.core.object_of(number));
     let held = held.ok_or(Unanswered::NotThere)?;
     let read = |subject| Read::<ControlRead>::of(subject).with_node();
     let found = cx.one_of(&held, read).await?;
@@ -338,10 +339,25 @@ pub(crate) async fn presented_now(
         let kept = shared.core.holders.read(number)?;
         Some(kept.control().read_as(control))
     });
-    let node = Some(held.node().clone());
-    let mut control = ruled(cx, read.ok_or(Unanswered::NotThere)?, node.clone()).await?;
-    correct(cx, &mut control, node).await?;
-    Ok((held, control.presented(), control.behaviours()))
+    let read = read.ok_or(Unanswered::NotThere)?;
+    let control = ruled(cx, read, Some(held.node().clone())).await?;
+    Ok(corrected(cx, control, held.node()).await?.1)
+}
+
+/// `control`, whose node is `node`, with the reads that its corrections need made, and
+/// what it is presented as then.
+pub(in crate::machinery) async fn corrected(
+    cx: &mut Cx,
+    mut control: RuledControl,
+    node: &NodeRef,
+) -> Result<(RuledControl, Seen), GaveUp> {
+    correct(cx, &mut control, Some(node.clone())).await?;
+    let seen = Seen {
+        object: control.held(()).found(node.clone()),
+        presented: control.presented(),
+        behaviours: control.behaviours(),
+    };
+    Ok((control, seen))
 }
 
 /// What the control `on` names is presented as after a change of `changed`,

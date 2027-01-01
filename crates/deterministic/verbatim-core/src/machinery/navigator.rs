@@ -12,8 +12,13 @@
 //! does, has its [`ControlNumber`], and finds the control while it is kept, whatever has
 //! become of the focus and wherever the navigator went since.
 
+mod moves;
+
 use verbatim_protocol::peer::PeerGeneration;
 
+pub(crate) use moves::moved;
+
+use super::control::ControlRef;
 use super::focus::{FocusHandle, FocusNode, WhichControl};
 use super::text::HeldRange;
 use super::tracked_controls::{ControlNumber, HeldRead, Tracked, TrackedControls};
@@ -111,6 +116,12 @@ impl Core {
         Some(number)
     }
 
+    /// The control `number`, with its node, while it is kept with one.
+    pub(in crate::machinery) fn object_of(&self, number: ControlNumber) -> Option<ControlRef> {
+        let kept = self.holders.read(number)?;
+        Some(kept.control().held(()).found(kept.node()?.clone()))
+    }
+
     /// The navigator goes to the focus.
     pub(crate) fn navigate_to_focus(&mut self) {
         self.holders.change(Tracked::navigate_to_focus);
@@ -141,7 +152,7 @@ impl Core {
 
 #[cfg(test)]
 mod for_tests {
-    use super::{Core, Navigator, Review, Tracked};
+    use super::{Core, Navigator, Review};
 
     impl Core {
         /// The review position, `None` with no navigator.
@@ -153,14 +164,6 @@ mod for_tests {
         pub(crate) fn navigator_is_focus(&self) -> bool {
             let navigator = self.holders.navigator().now();
             navigator.map(|at| at.object.number()) == self.focus().number()
-        }
-
-        /// The navigator goes to the focus's outermost ancestor.
-        pub(crate) fn navigate_to_outermost(&mut self) {
-            self.holders.change(|all: &mut Tracked| {
-                let above = all.focus.outermost().expect("a focus");
-                all.navigator.set(above);
-            });
         }
     }
 

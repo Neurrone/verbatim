@@ -13,7 +13,7 @@ use crate::control_behaviours::behaviours::Through;
 use crate::features::FocusSlot;
 use crate::machinery::focus::rule_rounds::RuledControl;
 use crate::machinery::jobs::tickets::Ticket;
-use crate::machinery::tracked_controls::{HeldRead, TrackedControls};
+use crate::machinery::tracked_controls::{ControlNumber, HeldRead, TrackedControls};
 
 /// The focus and its ancestors, nearest first, each held in the table. An ancestry
 /// cannot lack its focus.
@@ -206,6 +206,17 @@ impl Ancestry {
     /// What holds its controls, the focus first, then each ancestor, nearest first.
     pub(super) fn held(&self) -> impl DoubleEndedIterator<Item = &HeldRead> {
         iter::once(&self.focus).chain(self.above.iter().map(|above| &above.control))
+    }
+
+    /// The ancestor that the walk which entered the control `below` went on to, if that is
+    /// the next one up.
+    pub(super) fn walked_above(&self, below: ControlNumber) -> Option<&HeldRead> {
+        let place = self.held().position(|held| held.number() == below)?;
+        let above = self.above.get(place)?;
+        match above.reached {
+            ReachedBy::SameWalk => Some(&above.control),
+            ReachedBy::OlderWalk => None,
+        }
     }
 
     /// How each ancestor was reached, nearest first, for a test.

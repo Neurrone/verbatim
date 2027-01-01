@@ -3,37 +3,71 @@
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet};
-use verbatim_protocol::peer::PropertyRead;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::{EventKind, Outcome, PropertyRead, fixtures};
 
 use super::APP;
 use super::behaviours::commits_ancestry;
 use super::caret::{classic_edit, edit_field};
 use super::drain::carets::caret_drained;
+use super::drain::{accepts, reads, win};
 use super::events::property_now;
 use super::inputs::{
-    FOCUS_TEXT, NodeRead, answered, committed_read, first, gains, has, identified, joined, refinds,
-    text_read, walk, with_text_read,
+    FOCUS_TEXT, NodeRead, TIMED_OUT, addressed, answered, committed_read, control_of, first, gains,
+    has, identified, joined, refinds, text_read, walk, with_text_read,
 };
 use super::msaa::items::{focused_as, item};
-use super::msaa::{answers, candidate, client, drawn, msaa_focus, object};
+use super::msaa::{WINDOW, answers, candidate, client, drawn, msaa_focus, object};
 use super::rig::{Did, Rig};
+use super::rules::around::path;
 use super::synth_settings_ring::run_mapped;
-use crate::Core;
-use crate::features::review::navigator::Script::{self, Current, ToFocus};
-use crate::features::{CommandName, ControlRead, SelectionRead};
-use crate::sim::classed;
+use crate::features::review::navigator::Script::{
+    self, Current, FirstChild, Next, Parent, Previous, ToFocus,
+};
+use crate::features::{
+    CommandName, ControlRead, FocusedRead, ParentRead, SelectionRead, StatesRead,
+};
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::sim::{classed, of_an_event};
 
 /// Whether the navigator is on the focus's own entry.
 fn on_focus(rig: &Rig) -> bool {
     rig.reducer.core().navigator_is_focus()
 }
 
-/// The navigator leaves the focus for its outermost ancestor.
+/// The request of a move from an object, and from an element, whose kind may depend on
+/// its parent.
+const MOVE: &str = "ask 40 PathFrom";
+const ELEMENT_MOVE: &str = "ask 40 PathFrom PathFrom";
+
+/// The answer of a move to `there`, a control as a focus is read.
+fn found(there: Option<NodeRead>) -> StepOutcome {
+    path(there.map(|mut read| {
+        of_an_event(&mut read);
+        read
+    }))
+}
+
+/// The command of `script` moves from an object to `there`, or finds none there.
 #[track_caller]
-fn leaves(rig: &mut Rig) {
-    rig.reducer.change_ahead(Core::navigate_to_outermost);
+fn moves(rig: &mut Rig, script: Script, there: Option<NodeRead>) -> Did {
+    assert_eq!(run(rig, script), [MOVE]);
+    rig.answer(APP, answered([found(there)]))
+}
+
+/// The same from an element, to one whose parent has nothing read.
+#[track_caller]
+fn moves_element(rig: &mut Rig, script: Script, there: Option<NodeRead>) -> Did {
+    assert_eq!(run(rig, script), [ELEMENT_MOVE]);
+    rig.answer(APP, answered([found(there), found(None)]))
+}
+
+/// The navigator leaves the focus of [`first`] for its parent, element 2.
+#[track_caller]
+pub(super) fn leaves(rig: &mut Rig) {
+    let parent = identified(2, 1, control_of(2, []));
+    assert_eq!(moves_element(rig, Parent, Some(parent)), ["say c2"]);
     assert!(!on_focus(rig));
 }
 
@@ -59,7 +93,8 @@ fn left_for_above(ids: MsaaIds, read: NodeRead) -> Rig {
     let above = walk(above, ReaderCrossingWalkEnd::Exhausted);
     let did = answers(&mut rig, vec![committed_read(read), above]);
     assert_eq!(did.said().len(), 1);
-    leaves(&mut rig);
+    moves(&mut rig, Parent, Some(object(22, client(7), false))).said();
+    assert!(!on_focus(&rig));
     rig
 }
 
@@ -67,7 +102,7 @@ fn left_for_above(ids: MsaaIds, read: NodeRead) -> Rig {
 #[test]
 fn the_navigator_goes_back_to_a_focus_read_again_as_it_was() {
     let mut rig = left_for_above(client(3), item(20));
-    assert_eq!(focused_as(&mut rig, 22, item(22)), [""; 0]);
+    assert_eq!(focused_as(&mut rig, 23, item(23)), [""; 0]);
     assert_eq!(rig.decided(), ["repeat"]);
     assert!(on_focus(&rig));
 }
@@ -79,7 +114,7 @@ fn the_navigator_stays_where_it_is_at_a_focus_event_refused() {
     let focus = client(0);
     let mut rig = left_for_above(focus, object(20, focus, true));
     assert_eq!(msaa_focus(&mut rig, focus, "Edit"), ["ask 40 Read"]);
-    let again = vec![Done::Read(candidate(22, focus, true))];
+    let again = vec![Done::Read(candidate(23, focus, true))];
     answers(&mut rig, again).nothing();
     assert_eq!(rig.decided(), ["repeat"]);
     assert!(!on_focus(&rig));
@@ -124,18 +159,21 @@ fn answers_read(rig: &mut Rig, number: u64, read: Vec<PropertyRead>) -> Did {
     rig.answer(APP, answered([read]))
 }
 
+/// Every command.
+const ALL: [Script; 6] = [Current, ToFocus, Parent, Next, Previous, FirstChild];
+
 const NONE: [&str; 1] = ["say NoNavigatorObject"];
 
 /// With no focus yet, and once the navigator's reader ended.
 #[test]
 fn with_no_navigator_object_each_command_says_so() {
     let mut rig = Rig::listening_with(&[APP]);
-    for script in [Current, ToFocus] {
+    for script in ALL {
         assert_eq!(run(&mut rig, script), NONE, "{script:?}");
     }
     first(&mut rig);
     rig.outpost_ends(APP).nothing();
-    for script in [Current, ToFocus] {
+    for script in ALL {
         assert_eq!(run(&mut rig, script), NONE, "{script:?}");
     }
 }
@@ -272,4 +310,158 @@ fn what_a_command_reads_is_not_what_a_repeat_is_compared_with() {
     answers_read(&mut rig, 20, control("Other", Role::ListItem, &[])).said();
     assert_eq!(focused_as(&mut rig, 22, item(22)), [""; 0]);
     assert_eq!(rig.decided(), ["repeat"]);
+}
+
+/// The MSAA object `ids`, kept as node `number`, a group of `states`.
+fn group(number: u64, ids: MsaaIds, states: &[State]) -> NodeRead {
+    let read = super::inputs::answers::<FocusedRead>(control("Group", Role::Group, states));
+    addressed(fixtures::node_read(number, WINDOW, read), ids)
+}
+
+/// Commits the MSAA item 20, whose walk reads group 21 above it, unless `held` has it.
+#[track_caller]
+fn in_group() -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(msaa_focus(&mut rig, client(3), "Edit"), ["ask 40 Read"]);
+    drawn(&mut rig, 20, client(3));
+    let above = vec![group(21, client(7), &[State::Expanded])];
+    let above = walk(above, ReaderCrossingWalkEnd::Exhausted);
+    answers(&mut rig, vec![committed_read(item(20)), above]).said();
+    rig
+}
+
+/// Each relation is asked for, and what it gives is said as a focus is
+/// (`globalCommands.py` 1758, 1789, 1818 and 1849); at an edge, and where the program did
+/// not say, the navigator stays, and the message is the command's own (1748, 1779, 1808
+/// and 1839).
+#[test]
+fn a_move_says_the_object_there_or_that_there_is_none() {
+    for (script, relation, edge) in [
+        (Parent, "Parent", "say NoContainingObject"),
+        (Next, "Next", "say NoNextObject"),
+        (Previous, "Previous", "say NoPreviousObject"),
+        (FirstChild, "FirstChild", "say NoObjectsInside"),
+    ] {
+        let mut rig = in_group();
+        for none in [
+            answered([path(None)]),
+            answered([StepOutcome::Failed(TIMED_OUT)]),
+            Outcome::NotResponding,
+        ] {
+            assert_eq!(run(&mut rig, script), [MOVE]);
+            let asked = rig.read.take().expect("a path");
+            assert!(asked.contains(&format!("Move({relation})")), "{asked}");
+            assert_eq!(rig.answer(APP, none), [edge]);
+            assert!(on_focus(&rig));
+        }
+        let states = [State::Focusable, State::Selectable];
+        let read = super::inputs::answers::<ControlRead>(control("A", Role::ListItem, &states));
+        let there = addressed(fixtures::node_read(30, WINDOW, read), client(4));
+        let said = ["say A not Selected"];
+        assert_eq!(moves(&mut rig, script, Some(there)), said, "{script:?}");
+        assert!(!on_focus(&rig));
+        assert_eq!(run(&mut rig, Current), [READ]);
+    }
+}
+
+/// What a change of the states of group 7 says, which are `Expanded` and `Checked` now:
+/// the whole of them, where nothing was said of them, and nothing where an object that is
+/// no ancestor has its event ids (`IAccessibleHandler/__init__.py` 690 to 720,
+/// `NVDAObjects/__init__.py` 1341 to 1356).
+#[track_caller]
+fn group_checked(rig: &mut Rig) -> Vec<String> {
+    (rig.heard(win(EventKind::StateChange, client(7)))).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[WINDOW])]);
+    let did = accepts(rig, &[WINDOW]);
+    if did.all().is_empty() {
+        return Vec::new();
+    }
+    let states = [State::Expanded, State::Checked].into_iter().collect();
+    let values = super::inputs::answers::<StatesRead>([
+        has(PropertyId::Role, PropertyValue::Role(Role::Group)),
+        has(PropertyId::States, PropertyValue::States(states)),
+    ]);
+    let read = addressed(fixtures::node_read(21, WINDOW, values), client(7));
+    answers(rig, vec![Done::Read(read)]).all()
+}
+
+/// The parent that the focus's own walk read is that very ancestor, as NVDA stores it
+/// (`api.py` 145 and 146), so a change of it is told against what the move said. Any other
+/// object of its event ids takes them, and nothing is said of it.
+#[test]
+fn a_change_of_an_ancestor_is_told_against_what_a_move_to_it_said() {
+    let group = |number| Some(group(number, client(7), &[State::Expanded]));
+    // The walk read it, and it was announced as the focus entered it.
+    let mut rig = in_group();
+    moves(&mut rig, Parent, group(22)).said();
+    assert_eq!(group_checked(&mut rig), ["say Checked"]);
+    // The next object of the parent, then the parent again, which is another object.
+    let mut rig = in_group();
+    moves(&mut rig, Parent, group(22)).said();
+    moves(&mut rig, Next, Some(object(30, client(4), false))).said();
+    moves(&mut rig, Previous, group(23)).said();
+    assert_eq!(group_checked(&mut rig), [""; 0]);
+    // A later focus repeats the one below, and has read no parent.
+    let mut rig = in_group();
+    assert_eq!(focused_as(&mut rig, 24, item(24)), [""; 0]);
+    assert_eq!(rig.decided(), ["repeat"]);
+    moves(&mut rig, Parent, group(22)).said();
+    assert_eq!(group_checked(&mut rig), [""; 0]);
+}
+
+/// A group box is entered by the walk, by `container`, and is not the parent
+/// (`NVDAObjects/IAccessible/__init__.py` 2325 to 2341): what the move says is kept of the
+/// parent, and of the group nothing but its announcement.
+#[test]
+fn a_parent_that_is_not_the_ancestor_above_is_an_object_of_its_own() {
+    let mut rig = in_group();
+    let window = group(25, client(8), &[State::Checked]);
+    moves(&mut rig, Parent, Some(window)).said();
+    let of = |rig: &Rig, place: usize| {
+        rig.reducer.core().focus().ancestry_fields()[place]
+            .reported
+            .clone()
+    };
+    let before = of(&rig, 1);
+    assert_eq!(run(&mut rig, Current), [READ]);
+    answers_read(&mut rig, 25, control("Other", Role::Pane, &[])).said();
+    assert_eq!(of(&rig, 1), before);
+    assert!(!before.contains("Checked"), "{before}");
+}
+
+/// An ancestor that the listener read has no node until a move to it, whose own read gives
+/// one: it can then be asked, and moved from, until its reader ends.
+#[test]
+fn a_move_to_an_ancestor_the_listener_read_gives_it_a_node() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    assert_eq!(rig.read(|core| core.focus().kept_ids()), [None, None]);
+    leaves(&mut rig);
+    let kept = rig.read(|core| core.focus().kept_ids());
+    assert!(matches!(kept[..], [Some(_), None]), "{kept:?}");
+    assert_eq!(run(&mut rig, Current), [READ]);
+    answers_read(&mut rig, 2, control("c2", Role::Pane, &[])).said();
+    assert_eq!(
+        moves_element(&mut rig, Parent, None),
+        ["say NoContainingObject"]
+    );
+    rig.outpost_ends(APP).nothing();
+    assert_eq!(run(&mut rig, Parent), NONE);
+}
+
+/// An item of a list of suggestions is one by its parent's automation id
+/// (`NVDAObjects/UIA/__init__.py` 1425 to 1442), which is read in the move's own request.
+#[test]
+fn an_element_moved_to_is_of_a_kind_by_its_parent() {
+    for (id, said) in [("SuggestionsList", "say B"), ("Other", "say B Button")] {
+        let mut rig = Rig::listening_with(&[APP]);
+        first(&mut rig);
+        assert_eq!(run(&mut rig, Next), [ELEMENT_MOVE]);
+        let id = has(PropertyId::AutomationId, PropertyValue::Text(id.to_owned()));
+        let parent = identified(6, 1, super::inputs::answers::<ParentRead>([id]));
+        let button = control("B", Role::Button, &[]);
+        let button = identified(5, 1, super::inputs::answers::<ControlRead>(button));
+        let steps = answered([path(Some(button)), path(Some(parent))]);
+        assert_eq!(rig.answer(APP, steps), [said]);
+    }
 }
