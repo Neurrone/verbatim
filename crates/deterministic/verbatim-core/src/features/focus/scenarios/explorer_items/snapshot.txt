@@ -49,6 +49,7 @@ say Move to focus
 say Inner 1 of 4
 
 step 16: press verbatim+numpad2
+differs docs/parity/focus-announcement.md#table-cell-coordinates
 say Name edit Inner
 
 step 17: press verbatim+numpad5
@@ -65,6 +66,7 @@ step 20: press verbatim+numpad8
 say Items View list
 
 step 21: press verbatim+numpad5
+differs docs/parity/review.md#rows-and-columns-of-a-list-reported-as-the-current-object
 say Items View list read only
 
 step 22: press verbatim+numpad2

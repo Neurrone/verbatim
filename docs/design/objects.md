@@ -198,7 +198,7 @@ A walk holds Core's queue for each of its crossings, as any job holds it while i
 
 `Related`'s probes of a window's API (`Finder::api`) are not kept between candidates: each candidate's step probes again a window that neither its class nor Core's standing verdicts decide, at most one probe per such window per step, so a walk across k candidates in one undecided window makes up to k probes where NVDA's half-second verdict makes one. Keeping them would add a field to `Related`'s answer, as `Ancestors` answers its probes (`execute/walks.rs`); it waits for a measurement.
 
-A static text candidate with a text pattern costs one more batch, `ReadRange { start: Start, end: End }`, for its whole text (927 to 929). The node found is then read by one more batch: `Read<Announced>` and, as in the full tree, the `IsOneOf` against the focus.
+A static text candidate with a text pattern costs one more batch, `ReadRange { start: Start, end: End }`, for its whole text (927 to 929).
 
 Cost of a simple move: one crossing for each question asked, those that find no object included, one more to read the object found, and one for each static text with a text pattern on the way. So a move that finds nothing ends with its last question; and in a plain dialog of classic Windows, a move from one button to the next takes 4 questions and 5 crossings, because the first question finds no sibling and between the buttons lie their two window objects, both layout. The calls into the application are NVDA's for each question (one relation call, the classification's reads), the arrival's reads and one comparison. Each answer changes the nodes Core holds in the outpost, so each batch is followed by one `NodesHeld` write and the outpost's reader wake (`legacy:books/dev/src/reference/performance.md` 606 to 607).
 
@@ -252,9 +252,7 @@ A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (
 
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
-| Where the navigator is | `core.navigator` | `Core::commit` (follow, leave), the peers job (`ended`), the navigator commands (`moved`, `to_focus`); later rows as listed above | the navigator commands; the review row; the lock's port |
-| The review position | `core.navigator`, in `Focus` and `Object` (moved from `Reach::Watched`) | as above, and `review_to` | the location and move-focus commands; the review row |
-| Whether the navigator is the committed focus | the variant `Focus` of `core.navigator`, set from the reader's `IsOneOf` at a move, and by every commit | as above | the speech of a move (`say_about` or `say`); `review_to` |
+| Where the navigator is, and the review position in it | Core's `Navigator`, which holds an entry of the table | each commit, the caret's job, the navigator commands, a run's end | the navigator commands; the review row; the lock's port |
 | `SimpleReviewMode`, `FollowFocus` | `core.settings` | the settings file, the toggles, profiles | the moves; `Core::commit` |
 | `ReportLandmarks`, `ReportTables`, `ReportTableCellCoords` | `core.settings` | the document formatting phase | the classification |
 | A window's `WS_SYSMENU`, the desktop's rectangle | Windows, read by the outpost at each read | none | the classification; the location command |
@@ -269,7 +267,6 @@ No fact is held twice: the review position leaves the focus record as it joins t
 | Decision | Made by | Facts it depends on | Seen, in order |
 |---|---|---|---|
 | Which object is the parent, next, previous or child, and in which API | the outpost's worker running `Related` | the application's tree; each window's class, visibility, hung state and ghost; Core's standing verdicts | yes: the tree and Windows' facts read live in one step; the verdicts sent with the step, as `Ancestors`' are |
-| Whether the object reached is the committed focus | the outpost's worker running `IsOneOf` | both objects, held by the same run | yes: both in one arena, after the `Related` in the same batch; the focus cannot change while the job holds the queue |
 | Whether a window has a system menu, and the desktop's rectangle | the outpost, as a property | the window's style, read from Windows | yes, at the read |
 | Whether to click, and whether the object is in the foreground | Core's shell, running the click | the foreground window, the object's window | yes: both read when the click is made |
 
@@ -283,11 +280,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 
 | Type | Invalid values it can hold | Why the type cannot remove them |
 |---|---|---|
-| `Navigator::Object { node }` | a node of a run that has ended, between the run's end and the peers job | the end is told asynchronously; meanwhile a question answers `ReaderEnded`, which each command treats as its failure, and the peers job then writes `Unheld` |
-| `Navigator::Focus { review: Text }` | a range of a run that has ended, likewise | as above; `ended` writes `Unset` |
-| `Navigator::Object { node }` | a node that has become the committed focus, when `FollowFocus` is off and the focus moves onto it | equality is the reader's to judge; NVDA judges it at each caret move (`review.py` 172), which would cost a comparison at every commit; listed as a difference |
 | `Frame` | none: the first stage is chosen at the push, `Climbing` carries the node it climbs from, and `Child` can only move to `Sibling { then: Climb::No }` | |
-| `Reached` | none | |
 | The new behaviours | an object whose class facts change after the read that chose them | as the focus's behaviours: chosen per read, held by no record |
 | `IsContent`, `SystemMenu` reads | none: a read answers a value, none or its failure | |
 | `Next` | none | |
@@ -298,18 +291,13 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | Rule | What keeps it |
 |---|---|
 | A command reads the navigator before it asks and writes it only from its answer, with no other write between | Core's queue: the front job holds it while it asks (books/dev/src/reference/adr/0007-the-rewrite.md, "Values that go stale across a wait"); `Cx::decide` at the first turn |
-| `left` takes the old focus's node before the commit replaces its reach | `Core::commit` reads `focus.node()` before `focus.commit`, in one function; a unit test keeps the node live after the commit |
-| Every navigator change but `left` and `review_to` starts the review position `Unset` | by construction: `followed`, `moved` and `to_focus` build their variant with `Unset` or the to-focus caret, and no other constructor exists |
 | A click is made only when the object is in the foreground at the click | the click's work reads the foreground itself when it runs |
-| `review_to` writes only for the commit held while the navigator is the focus | a run-time check, as today (`Focus::review_to` in `focus/record.rs`), now in the navigator's record |
-| The `IsOneOf` runs only after its `Related` found a node | the plan's condition on the earlier step (`Condition`, `peer/batch.rs` 916 to 922) |
 | A navigator below the lock screen is never spoken while locked | the check before speech; until the lock's port, no session is locked (`Gate::NOW`) |
 
 ## Threads
 
 | Resource | Used on | Blocks on | Dropped on |
 |---|---|---|---|
-| `core.navigator` and its `NodeRef` | Core's reducer thread (`Core` is `NotSend`) | nothing | Core's thread; the drop changes Core's held view |
 | The COM object or element a navigator node names | the outpost worker that keeps it (`Keeper::Worker`, `peer/ids.rs`) | the application, in `accNavigate`, `AccessibleChildren`, the tree walker, `accDoDefaultAction` | that outpost, once `NodesHeld` leaves it out, on a thread that may block |
 | `GetWindow`, `GetWindowLong`, `IsChild`, `IsHungAppWindow`, `GhostWindowFromHungWindow` | the outpost worker running the step | nothing: none sends the application a message | |
 | The clipboard | a short-lived thread of Core's shell for each call, as held `Blocking` work (`machinery/jobs/work.rs`) | the clipboard's owner | that thread |
@@ -319,10 +307,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 
 | Resource | Owner | Until |
 |---|---|---|
-| The navigator's node | `core.navigator` | the next navigator change, its run's end, or Core's end |
-| The old focus's node kept by `left` | `core.navigator`, sharing the reference's one record with the focus ancestry when the ancestry keeps it (`Object` in `peer/reference.rs`) | as the navigator's node |
 | A simple walk's candidates | the move's job | the next candidate, or the job's end |
-| The review position's anchors | `core.navigator` | the next navigator change, or the run's end |
 
 ## Failures
 
@@ -378,7 +363,7 @@ Walk (`simple.rs`, the machine over a unit tree):
 - A candidate whose relation failed is no node, and the walk goes on (`UIA/__init__.py` 2162 to 2164).
 - A tree that loops is cut at 1,000 nodes, and nothing is said.
 
-Commands (the rig). Object speech is empty until the announcement port builds `getPropertiesSpeech` (`features/announcement.rs` 259 to 262), and `Cx::say` and `Cx::say_about` drop empty speech (`machinery/cx.rs` 280 to 300), so no test of this build asserts object speech or the path it takes: those pass whether the speech is right or wrong. What each observes now:
+Commands (the rig): `tests/navigator.rs` of Core.
 
 - The questions each command sends: the subject, the relation and the steps of each batch, in order, which the rig records.
 - The navigator's record after each command: its variant, and for `Object` which of the rig's answers its node is, by the node's id through a test-only accessor, as `FocusNode::test_node` gives the focus's (`focus/record/kept_facts.rs`; `held` in `tests/focus.rs`).
@@ -389,14 +374,12 @@ The tests:
 
 - Each move's questions, its navigator afterwards, and its edge message, with `SimpleReviewMode` on and off.
 - With `FollowFocus` on, a commit puts the navigator on the focus with its review unset (`api.py` 189 to 190, 332 to 334); with it off, a navigator on the focus stays on the old focus's object with its review position, and the old node stays held (189).
-- A move whose `IsOneOf` matched leaves the navigator `Focus`, and one whose `IsOneOf` did not, `Object` (`eventHandler.py` 196 to 211). Whether its speech is then focus speech the next commit drops (`speech/speech.py` 826 to 830) is tested by the announcement port's build, once object speech is not empty.
 - A caret move writes the review position only while the navigator is the focus (`review.py` 172 to 173).
 - To focus says "Move to focus" and puts the review position at the caret (1669 to 1683); the focus's speech after it is the announcement port's test.
 - Current object, presses two and three (1529 to 1557), with an object with and without a text interface: the spelled text and the clipboard's text; press one's speech is the announcement port's test.
 - Move focus, press 1 "Move focus" and one `TakeFocus`; press 2 the line, or "No caret" (1704 to 1730).
 - Activate: in the foreground with a point, one click at the point and "Activate"; in the foreground with no point, nothing; outside it, the action's name, or "Activate" when the name read failed, the parents tried after an unsupported answer (an MSAA failed action included), and "No action" at the top (1872 to 1903; `IAccessible/__init__.py` 1018 to 1030).
 - Location's three answers (1566 to 1572, `textInfos/__init__.py` 458 to 465, `NVDAObjects/__init__.py` 650 to 672).
-- A run's end makes the navigator `Unheld`, and each command then says "No navigator object" (or "No focus"); with `FollowFocus` off from the start the navigator stays `Unheld` until to focus.
 - Each of the new behaviours is chosen from its `ClassRead` as the table gives, and classifies as it says.
 - The toggles' messages (1496, 1500, 3411, 3415).
 
@@ -411,14 +394,10 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 | Presses `ReviewCommand::Parent`, `NextSibling`, `PreviousSibling`, `FirstChild` | `keys/entry.rs` 207; `crates/deterministic/verbatim-model/src/event.rs` 736 to 753 | the move commands |
 | `ReviewCommand::Activate`, `ReportObject` with its repeat, `ToFocus` | `keys/entry.rs` 208 to 210 | activate; current object with `Core::press_count`; to focus |
 | Gestures `kb:verbatim+numpad5`, `8`, `6`, `4`, `2`, `numpadminus`, `numpadenter` | the old product's binding tables, now gone: a command states its own gestures, of which `hook_rules` (`crates/deterministic/verbatim-core/src/machinery/commands_and_events/commands.rs`) makes the hook's table | NVDA's gestures on the commands, laptop ones added |
-| `state.navigator: Option<Navigator { at: NavigatorAt, text: ReviewText }>` | `state.rs` 116 to 170 | `core.navigator`; `ReviewText`'s flat, at and point forms are the review row's growth of `Review` (`docs/porting/state.md`, "Core: the focus") |
 | The committed focus's snapshot and asked window | `navigator.rs` `found` | the focus's plan; a question's reader and window come from its thing (`machinery/processes/question_subject.rs`) |
 | `details::node_set(ANNOUNCED_SET)` | `navigator.rs` | `Announced`, the announcement's set |
-| Every commit sets `Navigator::on_focus()` | `reduce.rs` 419 | `followed`, under `FollowFocus` |
 | A silent re-take keeps the navigator and drops a review range in the old node | `reduce.rs` 274 to 300 | no re-take: a repeated focus is dropped before any commit (`repeats` in `focus.rs`), and a re-attached focus's review starts unset (`ended`), where the review phase keeps its position ([review](../roadmap/review.md), "Verbatim's work") |
 | A controlled selection moves the navigator | `reduce.rs` 1285, `changes.rs` 509 | `moved`, called by the work of `docs/roadmap/focus.md`, "Selection in a list the focus controls" |
-| An outpost's end drops the navigator | `entries.rs` 888 to 895 | `ended`, giving `Unheld`; re-seeding from the focus is the work of `docs/roadmap/review.md`, "The review cursor on objects that no longer exist" |
-| Review's commands read the navigator and its text | `review_text.rs` 319 to 381 | the review row reads `core.navigator` |
 | The navigator's announcement text: selection, else the caret's line | `editing.rs` 704 to 805 | the text steps on the navigator's held node, as `Cx::focus_text` reads the focus's |
 | `read_values`, a live read used by selection, changes and the focus report | `selection.rs` 232, 257, 305; `changes.rs` 466, 753; `report_focus.rs` 103 | not the navigator's: a typed `Read` |
 | `Message::NoNavigatorObject`, `MoveToFocus`, the edges, `Activate`, `Invoke`, `NoAction` | `reduce.rs` 1155 to 1220, 1624 to 1639, 183 to 203 | the same messages; `Invoke` comes from UI Automation's action name (`UIA/__init__.py` 2386) |
@@ -453,13 +432,10 @@ Each is built and goes into the parity ledger as pending at the build.
 Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 
 - The review position moves from the focus's record into the navigator's.
-- A move decides "the navigator is the focus" by the reader's `IsOneOf` at the move, and speaks through `say_about` or `say` by it; this builds the had-focus mark with no field.
 - A simple walk is cut at 1,000 nodes.
 - `Related`'s probes are not kept between candidates until a measurement; the property `DesktopRect` is added; `Activate` acts on exactly its subject and Core walks the parents.
-- The navigator's record has `Unheld` for both no-navigator causes; the review row adds `FromReview` for a review position whose object is the navigator.
 - The five presentation classes become behaviours. `GenericClient` and `ClassRead`'s child count are built (Claude, 2026-12-11), and so is `Desktop`.
 - Activate's click is a new local `Blocking` kind, `Click`, which judges the foreground when it runs.
-- `On::Navigator`, `Cx::focus_now` and `announcement::speak_object` carry a move's speech; `FocusNode::candidates` gives the focus's node to an `IsOneOf`.
 - To focus reads the caret, so that the review position is fixed there as NVDA's is.
 - The text interface of the current object's presses 2 and 3 is a text pattern or the edit field's behaviour.
 - A command with no navigator says "No navigator object", and every relation failure but `Left` and `Malformed` says the edge's message.

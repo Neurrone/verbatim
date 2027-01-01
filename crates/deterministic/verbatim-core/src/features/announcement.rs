@@ -628,11 +628,7 @@ pub(crate) async fn speak_seen(
     spoken: SpokenAs,
     seen: Seen,
 ) -> Result<(), GaveUp> {
-    let Seen {
-        object,
-        presented,
-        behaviours,
-    } = seen;
+    let (object, presented, behaviours) = seen.into_parts();
     let focus = match spoken {
         SpokenAs::Focus => cx.read_for(|core, number| core.focus_that_is(*number), number),
         SpokenAs::Query => None,

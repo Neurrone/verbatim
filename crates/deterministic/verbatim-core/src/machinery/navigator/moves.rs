@@ -17,7 +17,7 @@ use std::marker::PhantomData;
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{PathAnswer, PathFrom};
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
-use verbatim_protocol::peer::{Identity, NodeRef, Unanswered};
+use verbatim_protocol::peer::{Identity, NodeRef, StepFailed, Unanswered};
 
 use super::Tracked;
 use crate::core::Core;
@@ -109,13 +109,17 @@ async fn stepped(
     };
     let found = match got.get(to) {
         Ok(PathAnswer::Node(found)) => found,
-        Ok(PathAnswer::Missed { .. }) | Err(_) => return Ok(None),
+        Ok(PathAnswer::Missed { .. })
+        | Err(StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_)) => {
+            return Ok(None);
+        }
         // The listener's answer, which no program's outpost gives.
         Ok(PathAnswer::Msaa { .. }) => return Err(Unanswered::Malformed.into()),
     };
     let parent = parent.and_then(|parent| match got.get(parent) {
         Ok(PathAnswer::Node(parent)) => parent.read.automation_id().or_empty().cloned(),
-        Ok(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. }) | Err(_) => None,
+        Ok(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. })
+        | Err(StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_)) => None,
     });
     let node = found.node.clone();
     let own = cx.with(false, |shared| shared.core.own);

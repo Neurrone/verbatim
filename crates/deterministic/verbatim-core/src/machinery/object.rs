@@ -317,9 +317,15 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
 
 /// A control read now: it with its node, what it is presented as, and its behaviours.
 pub(crate) struct Seen {
-    pub(crate) object: ControlRef,
-    pub(crate) presented: Presented,
-    pub(crate) behaviours: Behaviours,
+    object: ControlRef,
+    presented: Presented,
+    behaviours: Behaviours,
+}
+
+impl Seen {
+    pub(crate) fn into_parts(self) -> (ControlRef, Presented, Behaviours) {
+        (self.object, self.presented, self.behaviours)
+    }
 }
 
 /// What the control `number` of the table is presented as, read now, with its behaviours,
