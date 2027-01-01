@@ -491,7 +491,7 @@ fn memory() -> Memory {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     };
-    let clock = Box::new(verbatim_process::clock::now_us);
+    let clock = Box::new(verbatim_win32::clock::now_us);
     Memory::clocked(core, clock).expect("a recorder")
 }
 
@@ -847,7 +847,7 @@ fn the_end_of_a_sound_is_told_to_who_waits_to_quit() {
 
 fn main() -> ExitCode {
     // SAFETY: first thing in `main`, before any thread starts.
-    unsafe { verbatim_process::clock::hand_on() }.expect("the run's clock");
+    unsafe { verbatim_win32::clock::hand_on() }.expect("the run's clock");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|arg| arg == "--pipe-in") {
         return stand_in(&args);

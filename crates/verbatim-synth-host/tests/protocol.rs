@@ -54,7 +54,6 @@ use std::time::Duration;
 use verbatim_audio::{OutputGeneration, PcmFormat};
 use verbatim_model::synth::Values;
 use verbatim_model::{Origin, SpeechMark, TraceId, UtteranceId};
-use verbatim_process::clock::now_us;
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::log::ProcessName;
 use verbatim_process::overlapped::{End, Flow, pipe};
@@ -69,6 +68,7 @@ use verbatim_speech::{
 };
 use verbatim_synth_host::{parse_args, serve};
 use verbatim_synth_onecore::{Waited, wait_for_synthesis};
+use verbatim_win32::clock::now_us;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{
     CreateEventW, CreateSemaphoreW, EVENT_MODIFY_STATE, OpenEventW, OpenSemaphoreW,
@@ -775,7 +775,7 @@ fn main() -> ExitCode {
     // SAFETY: first thing in `main`, before any thread starts: the hosts this
     // binary launches stamp their times on the same clock as the test, as
     // Verbatim's do.
-    unsafe { verbatim_process::clock::hand_on() }.expect("the run's clock");
+    unsafe { verbatim_win32::clock::hand_on() }.expect("the run's clock");
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|arg| arg == "--pipe-in") {
         return stand_in(&args);

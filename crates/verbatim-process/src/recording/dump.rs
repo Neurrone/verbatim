@@ -380,7 +380,7 @@ fn write_snapshot(
 /// slow, or never done, shows which step it was in: the minidump, before the
 /// first line, or the disk.
 fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<()> {
-    let began_us = crate::clock::now_us();
+    let began_us = verbatim_win32::clock::now_us();
     let mut copying_us = 0_u64;
     log::info!(
         Category::Recording,
@@ -424,7 +424,7 @@ fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<
             );
         }
     }
-    let took_us = crate::clock::now_us().saturating_sub(began_us);
+    let took_us = verbatim_win32::clock::now_us().saturating_sub(began_us);
     log::info!(
         Category::Recording,
         copying_ms = copying_us / 1000,
@@ -441,9 +441,9 @@ fn copy_section(traced: &Traced, part: &Path) -> Result<(Copied, (u64, u64), u64
         .section()
         .map()
         .map_err(|error| format!("the section could not be mapped: {error}"))?;
-    let began_us = crate::clock::now_us();
+    let began_us = verbatim_win32::clock::now_us();
     let copied = copy(view.words());
-    let took_us = crate::clock::now_us().saturating_sub(began_us);
+    let took_us = verbatim_win32::clock::now_us().saturating_sub(began_us);
     drop(view);
     let (Some(written), Some(reserved)) = (copied.written(), copied.reserved()) else {
         return Err(format!(

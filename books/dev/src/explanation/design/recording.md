@@ -61,10 +61,10 @@ The compiler keeps the rule: the live function of a call on a `passed` list, of 
 These ways stay open:
 
 - **What the guardian's door and Core's name `before`, Core's one read of its settings file among it, and the folders of old launches' logs**: they run before any recorder exists, and Core's `process` line holds what it read. The guardian's look at a launch's recording folder, and its making of it, run before one too: they ask by `verbatim_recording::before`, whose recorder is the process's as it is at that moment, and have no line.
-- **The recording process's own reads**, by `verbatim_win32::process::Live` and `std::fs`: it has no recorder.
+- **The recording process's own reads**, by `verbatim_win32::system::System` and `std::fs`: it has no recorder.
 - **`Mta::join_in_callback`**: UI Automation's thread joins for each event, inside the event's `callback` line.
 - **`Contained::exit`**, a synthesizer's host's exit: the `host_ended` line holds it.
-- **`verbatim_win32::process::Live`**, which that crate gives `verbatim-live` to wrap: the tier check keeps Core's shell and the guardian from depending on the crate.
+- **`verbatim_win32::system::System`**, whose reads the readers' own APIs pass on: the tier check keeps Core's shell, the readers' binaries and the guardian from depending on the crate.
 - **`verbatim_recording::before::recorder()` kept from before the start**, or a recorder started over a sink that discards its lines (`Recorder::start`): what is written by either is lost, so the first is asked for at each call and never kept.
 - **`recorder::install_off`**, in a process that has installed no recorder: it is how a process that does not record starts, and one that has its recorder is given that one back.
 - **What the GUI does inside wxWidgets' handling of a message**, where no call but `run_event_loop` is open: a slider's `NotifyWinEvent`, which tells of its new value and asks nothing; the hidden frame closed by another program; the tray icon added again as Explorer restarts, which wxWidgets does itself; and an event loop ended by a `WM_QUIT` from outside, which the end of `run_event_loop` shows.

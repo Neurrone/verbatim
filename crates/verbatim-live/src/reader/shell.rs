@@ -52,8 +52,9 @@ use verbatim_reader_rules::shell::{
     self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, SentPlaces, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules::win_event::HookRefusals;
+use verbatim_win32::system::{SystemTurns, system_turns};
 use verbatim_win32::threads::Mta;
-use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
+use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, Sends, Untaken};
 use verbatim_windows_calls::json::Body;
 
 use crate::reader::Started;
@@ -356,7 +357,7 @@ impl<S: Served> Shell<S> {
         let mut left = neutral::Left::default();
         let start = Carrier::<carrier::Start>::of(self.recorder);
         let make_turns = |start| {
-            LiveTurns::of_thread(crate::System, start)
+            system_turns(start)
                 .map_err(|_start| Ending::Defect("the main thread's turns are open already"))
         };
         let mut turns = None;
@@ -475,7 +476,7 @@ impl<S: Served> Shell<S> {
     /// ends at once, holding everything. The main thread's loop is over first,
     /// its `turns` with it, which it has made none of when a start's effect
     /// panicked.
-    fn end<H>(mut self, ending: &Ending, turns: Option<LiveTurns<crate::System>>, held: H) -> ! {
+    fn end<H>(mut self, ending: &Ending, turns: Option<SystemTurns>, held: H) -> ! {
         let end = neutral::exit_code(ending);
         let code = end.code();
         let over = neutral::over(ending, end);
@@ -550,7 +551,7 @@ impl<S: Served> Works<Element, S> for Live<S> {
     /// wait's. No root and no rule reads it: the root learns of a cancelled
     /// call only by its worker's recorded answer.
     fn abandon(&mut self) {
-        let now = Time(verbatim_process::clock::now_us());
+        let now = Time(verbatim_win32::clock::now_us());
         self.lease = Leased::Dropped(Cancelling::begin(&mut self.thread, now));
     }
 }
@@ -714,7 +715,7 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
     /// the wait and the cancels alone: the due is judged by the turn's.
     fn wait(&mut self, until: Option<Time>) -> Woke<Element, S> {
         loop {
-            let now = Time(verbatim_process::clock::now_us());
+            let now = Time(verbatim_win32::clock::now_us());
             let cancel = self.cancel_due(now);
             // The next cancel times the wait only when it comes before the
             // root's due.

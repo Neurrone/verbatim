@@ -239,8 +239,8 @@ fn waiting() -> StampReader {
 
 /// The counter two seconds after now: twice the Core activity limit.
 fn two_seconds_on() -> u64 {
-    let now = u64::try_from(verbatim_process::clock::counter()).unwrap();
-    now + 2 * verbatim_process::clock::frequency().get()
+    let now = u64::try_from(verbatim_win32::clock::counter()).unwrap();
+    now + 2 * verbatim_win32::clock::frequency().get()
 }
 
 /// A bound gesture is raised while Core's thread waits or is in a turn
@@ -311,7 +311,7 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
             panic!("busy: {core:?}");
         };
         assert_eq!(read, since);
-        let frequency = verbatim_process::clock::frequency().get();
+        let frequency = verbatim_win32::clock::frequency().get();
         assert_eq!(counter > since.get() + frequency, past, "{core:?}");
     }
 }

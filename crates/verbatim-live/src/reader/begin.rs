@@ -20,8 +20,9 @@ use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
 
+use verbatim_process::start::{self as starts, Line, Logged};
+
 use super::shell::{start_failed, start_log};
-use crate::start::{Line, Logged};
 
 /// A started reader's link to Core: the pipes it inherited, opened for
 /// overlapped I/O, and the recorder its start handed out, which the shell
@@ -232,7 +233,7 @@ where
     // as `ChildEnd::Crashed`, before Windows Error Reporting would report
     // it, once Core has snapshotted it through its crash link.
     verbatim_process::crash::install_exception_filter();
-    let line = match crate::arguments::<L>() {
+    let line = match starts::arguments::<L>() {
         Ok(line) => line,
         Err(refused) => {
             report_error!("{}", usage.replace("{refused}", &refused.to_string()));
@@ -270,7 +271,7 @@ where
             start_failed();
         }
     };
-    if let Err(error) = verbatim_process::clock::start() {
+    if let Err(error) = verbatim_win32::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         start_failed();
     }
@@ -281,7 +282,7 @@ where
             start_failed();
         }
     };
-    let (recorder, own) = crate::start(
+    let (recorder, own) = starts::start(
         &line,
         recording,
         Build {

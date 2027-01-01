@@ -29,7 +29,7 @@ use verbatim_recording::load::{
     FramesLog, LoadError, LogReader, LogsFolder, Piece, frames_logs, process_of,
 };
 use verbatim_recording_db::{FolderState, SealFolderError, SealedFolder, Sealing, Unsealed};
-use verbatim_win32::process::Live;
+use verbatim_win32::system::System;
 use verbatim_win32::token::Token;
 use verbatim_windows_calls::ended::{RunState, run_state};
 
@@ -51,7 +51,7 @@ enum ProcessState {
 /// recorder.
 fn probe(pid: NonZeroU32, created: u64) -> ProcessState {
     let pid = pid.into();
-    let Ok(state) = run_state(&mut Live, pid, created);
+    let Ok(state) = run_state(&mut System, pid, created);
     match state {
         RunState::Runs(process) => ProcessState::Running(process.into()),
         RunState::Ended => ProcessState::Ended,
@@ -314,7 +314,7 @@ fn finalize_logs(
         };
         outcomes.insert(id, left);
     }
-    let now = verbatim_process::clock::now_us();
+    let now = verbatim_win32::clock::now_us();
     // A recording ends with the Core whose stop was saved, though the guardian's
     // log may go on to the next one's start.
     let last = ran_on.iter().filter_map(|id| id.generation()).min();

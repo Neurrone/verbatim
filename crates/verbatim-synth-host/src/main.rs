@@ -70,7 +70,7 @@ fn main() -> ExitCode {
         fault.is_none(),
         "the synthesizer host's fault: a panic on purpose"
     );
-    if let Err(error) = verbatim_process::clock::start() {
+    if let Err(error) = verbatim_win32::clock::start() {
         report_error!("the run's clock cannot be read: {error}");
         log::finish(verbatim_recording::recorder::quit());
         return ExitCode::FAILURE;

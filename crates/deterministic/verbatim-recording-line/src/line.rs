@@ -66,7 +66,7 @@ pub struct Header {
     /// The performance counter's frequency, in counts a second.
     pub frequency: NonZeroU64,
     /// The run's clock offset, in microseconds, from the performance
-    /// counter's to the Unix epoch's (`verbatim_process::clock`).
+    /// counter's to the Unix epoch's (`verbatim_win32::clock`).
     pub offset: u64,
     /// Where the video starts: in a sealed recording of the `video` level,
     /// the shared clock's reading at its first frame, so that a line at
@@ -76,7 +76,7 @@ pub struct Header {
 
 /// A performance counter reading, `count` at `frequency`, on a clock whose
 /// offset is `offset`: microseconds since the Unix epoch. The one rule by
-/// which the run's clock (`verbatim_process::clock`), a frame's present time
+/// which the run's clock (`verbatim_win32::clock`), a frame's present time
 /// and a recording's header place a counter reading; none for a negative
 /// reading, which no counter gives, or one past the clock's range.
 #[must_use]

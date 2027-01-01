@@ -1,18 +1,16 @@
 //! What Windows says of a process by its id, read with local calls, deciding
-//! nothing: the process opened for limited query ([`QueryHandle`]), its
-//! calls as the recorded API names them ([`Live`]), the one way to them, and a wait for its exit
+//! nothing: the process opened for limited query ([`QueryHandle`]), whose
+//! calls are made through [`System`](crate::system::System) alone, and a wait for its exit
 //! on Windows' thread pool ([`ExitWait`]). Whether a run has ended is
 //! `verbatim_windows_calls::ended`'s to say, over these calls
 //! (`verbatim_process::run`).
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
-use std::convert::Infallible;
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
-use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::{Misses, ProcessApi, ProcessObjects};
+use verbatim_windows_calls::api::WaitedOn;
 use windows::Win32::Foundation::{
     ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
@@ -151,50 +149,18 @@ impl From<QueryHandle> for OwnedHandle {
     }
 }
 
+impl WaitedOn for QueryHandle {
+    /// The duplication's error where there is none.
+    type Exiting = std::io::Result<Exiting>;
+
+    fn exiting(&self) -> Self::Exiting {
+        self.try_clone().map(Into::into)
+    }
+}
+
 impl AsRawHandle for QueryHandle {
     fn as_raw_handle(&self) -> std::os::windows::io::RawHandle {
         self.0.as_raw_handle()
-    }
-}
-
-/// kernel32's process calls, each one call, deciding nothing
-/// (`verbatim_windows_calls::api::ProcessApi`): the process opened for limited
-/// query and closed as its handle drops.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Live;
-
-impl Misses for Live {
-    type Miss = Infallible;
-}
-
-impl ProcessObjects for Live {
-    type Process = QueryHandle;
-}
-
-impl ProcessApi for Live {
-    fn open(&mut self, pid: &verbatim_model::Pid) -> Result<Result<QueryHandle, i32>, Infallible> {
-        Ok(QueryHandle::open(pid.get()))
-    }
-
-    fn exit_code(&mut self, process: &QueryHandle) -> Result<Result<u32, i32>, Infallible> {
-        Ok(process.exit_code())
-    }
-
-    fn created(&mut self, process: &QueryHandle) -> Result<Result<u64, i32>, Infallible> {
-        Ok(process.created())
-    }
-
-    fn image(&mut self, process: &QueryHandle) -> Result<Result<Utf16, i32>, Infallible> {
-        let image = process.image_at_start();
-        Ok(image.map(|image| Utf16::from(image.as_str())))
-    }
-
-    fn has_exited(&mut self, process: &QueryHandle) -> Result<Result<bool, i32>, Infallible> {
-        Ok(process.has_exited())
-    }
-
-    fn integrity(&mut self, process: &QueryHandle) -> Result<Option<u32>, Infallible> {
-        Ok(process.integrity())
     }
 }
 

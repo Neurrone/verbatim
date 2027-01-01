@@ -138,7 +138,7 @@ impl ScenarioRun {
             }
         };
         self.timeline.push_action("fault", fault.word());
-        let requested_us = verbatim_process::clock::now_us();
+        let requested_us = verbatim_win32::clock::now_us();
         faulted_end(&mut control, injected(fault), faulted)?;
         drop(control);
         let late = self.speech.take_to_the_end().map_err(io::Error::other)?;

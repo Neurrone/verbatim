@@ -35,11 +35,10 @@ mod msaa;
 mod program;
 pub use program::{elements, fields};
 pub mod reader;
-mod start;
-mod system;
 mod uia;
 
-pub use start::{Line, Logged, arguments, start};
+pub use verbatim_process::start::{Line, Logged, arguments, start};
+pub use verbatim_win32::system::{SystemCalls, SystemTurns, system, system_turns};
 
 use std::convert::Infallible;
 
@@ -52,46 +51,23 @@ use windows::Win32::UI::Accessibility::{
 use verbatim_ia2::Accessible;
 use verbatim_model::{Pid, ProgramVersion, WindowHandle};
 use verbatim_reader_rules::platform::{Apis, CallbackApis};
-use verbatim_recording::recorder::{Carrier, Recorder, carrier};
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::{ById, IdRequest, InMta, Uia};
 use verbatim_win32::process::QueryHandle;
+use verbatim_win32::system::System;
 use verbatim_win32::threads::{MayBlock, Mta, Sta};
 use verbatim_windows_calls::api::{
-    Ancestor, ClockApi, Ends, GuiThreadOf, LinkApi, LiveTurns, Misses, MsaaObjects, ProcessApi,
-    ProcessObjects, ProgramApi, Recorded, Route, ThreadWindows, UiaObjects, WaitedOn, WindowOwner,
-    WindowsApi,
+    Ancestor, ClockApi, Ends, GuiThreadOf, HookScope, LinkApi, Misses, MsaaObjects, ProcessApi,
+    ProcessObjects, ProgramApi, Recorded, Route, ThreadWindows, UiaObjects, WinEventApi,
+    WinEventSink, WindowOwner, WindowsApi,
 };
 use verbatim_windows_calls::failure::{Call, CallError};
 
-use system::System;
 pub use uia::{Focus, Group};
-
-/// Windows' reads of windows and processes, its clock and its `WinEvent` hook, recorded.
-pub type SystemCalls = Recorded<System>;
-
-/// A thread's turns by the clock of [`SystemCalls`].
-pub type SystemTurns = LiveTurns<System>;
 
 /// Windows as a UI Automation handler calls it, recorded.
 pub type HandlerCalls = Recorded<CallbackCalls>;
-
-/// Windows' reads of windows and processes, each written by `recorder`.
-#[must_use]
-pub fn system(recorder: &'static Recorder) -> SystemCalls {
-    Recorded::new(System, recorder)
-}
-
-/// The calling thread's turns, over the recorder of `start`.
-///
-/// # Errors
-///
-/// As [`LiveTurns::of_thread`]'s.
-pub fn system_turns(
-    start: Carrier<carrier::Start>,
-) -> Result<SystemTurns, Carrier<carrier::Start>> {
-    LiveTurns::of_thread(System, start)
-}
 
 /// Windows on a handler's thread, which `mta` says is in the apartment, each call
 /// written by `recorder`.
@@ -208,10 +184,11 @@ impl Ends for Live {
 /// is a call that may wait for the disk, though the process is in its hands:
 ///
 /// ```compile_fail,E0599
-/// use verbatim_live::{HandlerCalls, Process};
+/// use verbatim_live::HandlerCalls;
+/// use verbatim_win32::process::QueryHandle;
 /// use verbatim_windows_calls::api::{Held, ProgramApi};
 ///
-/// fn in_a_handler(calls: &mut HandlerCalls, process: &Held<Process>) {
+/// fn in_a_handler(calls: &mut HandlerCalls, process: &Held<QueryHandle>) {
 ///     let _ = calls.version(process);
 /// }
 /// ```
@@ -264,19 +241,6 @@ pub struct Object(Accessible);
 #[derive(Clone, Debug)]
 pub struct Ia2(verbatim_ia2::Ia2);
 
-/// A process opened for query, closed when dropped.
-#[derive(Debug)]
-pub struct Process(QueryHandle);
-
-impl WaitedOn for Process {
-    /// The duplication's error where there is none.
-    type Exiting = std::io::Result<verbatim_win32::process::Exiting>;
-
-    fn exiting(&self) -> Self::Exiting {
-        self.0.try_clone().map(Into::into)
-    }
-}
-
 /// A UI Automation cache request.
 #[derive(Clone, Debug)]
 pub struct Request(IdRequest);
@@ -322,7 +286,7 @@ impl MsaaObjects for Live {
 }
 
 impl ProcessObjects for Live {
-    type Process = Process;
+    type Process = QueryHandle;
 }
 
 /// A handler is given elements and opens processes; it has no other object.
@@ -342,15 +306,15 @@ impl UiaObjects for CallbackCalls {
 }
 
 impl ProcessObjects for CallbackCalls {
-    type Process = Process;
+    type Process = QueryHandle;
 }
 
 impl ProgramApi for Live {
     fn version(
         &mut self,
-        process: &Process,
+        process: &QueryHandle,
     ) -> Result<Result<Option<ProgramVersion>, i32>, Infallible> {
-        Ok(process.0.version())
+        Ok(process.version())
     }
 }
 
@@ -395,12 +359,46 @@ fn failed(error: CallError) -> i32 {
     })
 }
 
-/// [`Live`]'s and [`CallbackCalls`]' reads of windows, processes and the
-/// clock are [`System`]'s.
+/// Windows as the listener's hook thread calls it: the `WinEvent` hooks, the windows,
+/// the processes and the clock, and nothing that reaches an application.
+#[derive(Clone, Copy, Debug)]
+struct HookCalls;
+
+impl Misses for HookCalls {
+    type Miss = Infallible;
+}
+
+impl verbatim_windows_calls::api::Live for HookCalls {}
+
+impl ProcessObjects for HookCalls {
+    type Process = QueryHandle;
+}
+
+impl WinEventApi for HookCalls {
+    type Hook = Hook;
+
+    fn set_win_event_hook(
+        &mut self,
+        event: u32,
+        process: HookScope,
+        sink: WinEventSink,
+    ) -> Result<Option<Hook>, Infallible> {
+        // Windows reads process 0 as every process.
+        let process = match process {
+            HookScope::AllProcesses => 0,
+            HookScope::One(process) => process.get(),
+        };
+        Ok(verbatim_ia2::sink_hook::set(event, process, sink).map(|hook| Hook { _hook: hook }))
+    }
+}
+
+/// [`Live`]'s, [`CallbackCalls`]' and [`HookCalls`]' reads of windows, processes and
+/// the clock are [`System`]'s.
 macro_rules! forward {
     ($api:ident { $(fn $method:ident(&mut self $(, $arg:ident: $ty:ty)*) -> $answer:ty;)* }) => {
         forward!(@for Live, $api { $(fn $method($($arg: $ty),*) -> $answer;)* });
         forward!(@for CallbackCalls, $api { $(fn $method($($arg: $ty),*) -> $answer;)* });
+        forward!(@for HookCalls, $api { $(fn $method($($arg: $ty),*) -> $answer;)* });
     };
     (@for $live:ident, $api:ident { $(fn $method:ident($($arg:ident: $ty:ty),*) -> $answer:ty;)* }) => {
         impl $api for $live {
@@ -437,12 +435,12 @@ forward!(WindowsApi {
 });
 
 forward!(ProcessApi {
-    fn open(&mut self, pid: &Pid) -> Result<Result<Process, i32>, Infallible>;
-    fn exit_code(&mut self, process: &Process) -> Result<Result<u32, i32>, Infallible>;
-    fn created(&mut self, process: &Process) -> Result<Result<u64, i32>, Infallible>;
-    fn image(&mut self, process: &Process) -> Result<Result<Utf16, i32>, Infallible>;
-    fn has_exited(&mut self, process: &Process) -> Result<Result<bool, i32>, Infallible>;
-    fn integrity(&mut self, process: &Process) -> Result<Option<u32>, Infallible>;
+    fn open(&mut self, pid: &Pid) -> Result<Result<QueryHandle, i32>, Infallible>;
+    fn exit_code(&mut self, process: &QueryHandle) -> Result<Result<u32, i32>, Infallible>;
+    fn created(&mut self, process: &QueryHandle) -> Result<Result<u64, i32>, Infallible>;
+    fn image(&mut self, process: &QueryHandle) -> Result<Result<Utf16, i32>, Infallible>;
+    fn has_exited(&mut self, process: &QueryHandle) -> Result<Result<bool, i32>, Infallible>;
+    fn integrity(&mut self, process: &QueryHandle) -> Result<Option<u32>, Infallible>;
 });
 
 impl ClockApi for Live {
@@ -454,6 +452,14 @@ impl ClockApi for Live {
 }
 
 impl ClockApi for CallbackCalls {
+    type Unread = Infallible;
+
+    fn now(&mut self) -> Result<u64, Infallible> {
+        System.now()
+    }
+}
+
+impl ClockApi for HookCalls {
     type Unread = Infallible;
 
     fn now(&mut self) -> Result<u64, Infallible> {

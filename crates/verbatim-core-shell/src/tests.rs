@@ -144,7 +144,7 @@ pub(crate) fn folder_of(program: &str) -> std::path::PathBuf {
 
 /// The time now, on the run's clock.
 pub(crate) fn now() -> Time {
-    Time(verbatim_process::clock::now_us())
+    Time(verbatim_win32::clock::now_us())
 }
 
 /// This instant, for a test's bound on a wait and for a speech callback's

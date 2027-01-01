@@ -273,7 +273,7 @@ fn capture(
     let mut slot: u64 = 1;
     loop {
         let due = slot_due(at, slot);
-        let now = verbatim_process::clock::now_us();
+        let now = verbatim_win32::clock::now_us();
         alarm.set(after(Duration::from_micros(due.saturating_sub(now))));
         alarm.wait();
         match stop.try_recv() {
@@ -287,7 +287,7 @@ fn capture(
             return Err(close(encoder, written, Some(error), running));
         }
         written = written.saturating_add(1);
-        let late = verbatim_process::clock::now_us().saturating_sub(due);
+        let late = verbatim_win32::clock::now_us().saturating_sub(due);
         if late > interval {
             lines.write(&VideoLine::VideoLate { slot, late });
         }
@@ -330,8 +330,8 @@ fn write_frame(encoder: &mut Encoder, frame: &[u8]) -> Result<(), String> {
 /// A present time on the performance counter, in microseconds on the
 /// shared clock; none for a negative reading, which no counter gives.
 fn shared_clock(present: i64) -> Option<u64> {
-    use verbatim_process::clock;
-    clock::placed(present, clock::frequency(), clock::offset())
+    use verbatim_win32::clock;
+    verbatim_recording::line::placed(present, clock::frequency(), clock::offset())
 }
 
 /// Starts ffmpeg encoding raw frames of `size` at 15 a second into

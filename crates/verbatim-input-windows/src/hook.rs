@@ -111,7 +111,7 @@ impl HookState {
             stamp,
             // The counter counts from the system's start, so it is never
             // negative.
-            counter: || u64::try_from(verbatim_process::clock::counter()).unwrap_or(0),
+            counter: || u64::try_from(verbatim_win32::clock::counter()).unwrap_or(0),
             records: None,
             core_restart,
         }
@@ -123,9 +123,9 @@ thread_local! {
 }
 
 /// Microseconds since the Unix epoch on the run's shared clock, as
-/// outposts stamp their observations ([`verbatim_process::clock`]).
+/// outposts stamp their observations ([`verbatim_win32::clock`]).
 fn unix_us() -> u64 {
-    verbatim_process::clock::now_us()
+    verbatim_win32::clock::now_us()
 }
 
 /// How the hook thread's loop ended.
@@ -384,7 +384,7 @@ impl KeyReads for LiveReads<'_> {
     }
 
     fn frequency(&self) -> NonZeroU64 {
-        verbatim_process::clock::frequency()
+        verbatim_win32::clock::frequency()
     }
 }
 

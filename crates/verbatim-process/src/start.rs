@@ -11,13 +11,14 @@ use std::num::NonZeroU32;
 use std::path::Path;
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::arguments::rewrite::{Inherited, LineRefused, ListenerLine, OutpostLine};
-use verbatim_process::recording::args::Recording;
-use verbatim_process::recording::start::{Build, Own, Starting};
-use verbatim_process::recording::trace::InheritedSection;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::FileRead;
+
+use crate::arguments::rewrite::{Inherited, LineRefused, ListenerLine, OutpostLine};
+use crate::recording::args::Recording;
+use crate::recording::start::{Build, Own, Starting};
+use crate::recording::trace::InheritedSection;
 
 /// A process's command line, parsed once at its start.
 pub trait Line: Sized {
@@ -97,9 +98,9 @@ pub fn start(
             Category::Recording,
             "this process's id reads as 0; it runs unrecorded"
         );
-        return (verbatim_process::recording::start::install_off(), None);
+        return (crate::recording::start::install_off(), None);
     };
-    verbatim_process::recording::start::start(recording, line.log_id(pid), build, starting)
+    crate::recording::start::start(recording, line.log_id(pid), build, starting)
 }
 
 /// The file at `path`, read whole before the process has a recorder, whose `process`

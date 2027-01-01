@@ -577,7 +577,7 @@ fn serve_as_child() {
         .try_into()
         .expect("two pipes and a window");
     verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
-    verbatim_process::clock::start().expect("the run's clock");
+    verbatim_win32::clock::start().expect("the run's clock");
     let line = [
         "--pipe-in",
         pipe_in,

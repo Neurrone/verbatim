@@ -143,7 +143,7 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
             running: session::nvda_running(),
         }),
         Request::ReadCounter => Ok(ReplyPayload::Counter {
-            count: verbatim_process::clock::counter(),
+            count: verbatim_win32::clock::counter(),
         }),
         Request::WaitForJobProcess {
             pid,

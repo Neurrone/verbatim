@@ -99,7 +99,7 @@ impl Both {
             replayed: Keys::over(
                 KeyDecider::fresh(),
                 (table(), Uses::new()),
-                (verbatim_process::clock::frequency(), cfg!(debug_assertions)),
+                (verbatim_win32::clock::frequency(), cfg!(debug_assertions)),
             ),
         }
     }

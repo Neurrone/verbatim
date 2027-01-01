@@ -130,7 +130,7 @@ impl ScenarioRun {
             )));
         }
         self.timeline.push_action("fault", crash.word());
-        let requested_us = verbatim_process::clock::now_us();
+        let requested_us = verbatim_win32::clock::now_us();
         self.expected_exits.extend(&crashed);
         for &reader in &crashed {
             match self.agent.crash_process(reader)? {

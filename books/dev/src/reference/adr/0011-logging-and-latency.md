@@ -18,7 +18,7 @@ Every process must log without a thread on the event or speech path ever waiting
 
 ## Decisions
 
-- **One clock.** Every stamp is a `Time`, microseconds since the Unix epoch on the run's shared clock: `verbatim_process::clock::now_us`, the performance counter plus one offset the guardian takes and hands to every process in `VERBATIM_CLOCK_OFFSET_US`; the performance counter is the same in every process on Windows 10 and later. No stamp is ever a default.
+- **One clock.** Every stamp is a `Time`, microseconds since the Unix epoch on the run's shared clock: `verbatim_win32::clock::now_us`, the performance counter plus one offset the guardian takes and hands to every process in `VERBATIM_CLOCK_OFFSET_US`; the performance counter is the same in every process on Windows 10 and later. No stamp is ever a default.
 - **One writer thread per process**, lossy, and the trace in spans with one trace id from cause to speech.
 - **The log folder** is `logs\<guardian's pid>` beside the executables, made by the guardian, which keeps the last ten launches and any older one still running (its pid says so; Claude, 2026-12-22), and handed to each process in `VERBATIM_LOG_FOLDER` as `folder:` and its path, or `unmade` (Claude, 2026-12-10). A process's log has no limit of size or age.
 - **Deliberate ends only** drain queued lines: `log::finish()` waits for them, at most 1.1 seconds (Claude, 2026-12-10).

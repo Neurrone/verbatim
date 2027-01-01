@@ -22,7 +22,7 @@
 
 /// What Core reads before it has a recorder, which nothing after its start is to name.
 pub mod before {
-    pub use crate::start::file_read;
+    pub use verbatim_process::start::file_read;
 }
 
 /// What held work asks Windows, on a short-lived thread, whose answer reaches Core's
@@ -119,14 +119,14 @@ pub mod panics {
 /// what it tells the control plane and the audio recorder, and for a speech
 /// callback's time that cannot be placed.
 pub mod run {
-    pub use verbatim_process::clock::{
-        ToldAt, Unplaced, at_us, counter, frequency, hand_on, left_until,
-    };
     pub use verbatim_process::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
     };
     pub use verbatim_process::report_error;
     pub use verbatim_process::scheduling::{
         ThreadPriority, own_priority, prioritize_role, render_audio,
+    };
+    pub use verbatim_win32::clock::{
+        ToldAt, Unplaced, at_us, counter, frequency, hand_on, left_until,
     };
 }

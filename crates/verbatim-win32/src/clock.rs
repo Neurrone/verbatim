@@ -22,7 +22,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use verbatim_log::{self as log, Category};
-pub use verbatim_recording::line::placed;
+use verbatim_recording::line::placed;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 /// The environment variable a launching process hands its offset on in.

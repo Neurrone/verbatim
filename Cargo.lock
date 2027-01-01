@@ -1888,6 +1888,7 @@ dependencies = [
  "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-uia",
+ "verbatim-win32",
  "verbatim-windows-calls",
  "windows",
  "windows-core",
@@ -1998,6 +1999,7 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-recording",
  "verbatim-rule-types",
+ "verbatim-win32",
  "verbatim-windows-calls",
  "windows",
  "workspace-hack",
@@ -2115,6 +2117,7 @@ dependencies = [
  "verbatim-rule-types",
  "verbatim-scenario",
  "verbatim-test-temp",
+ "verbatim-win32",
  "workspace-hack",
 ]
 
@@ -2304,6 +2307,7 @@ dependencies = [
  "verbatim-scenario-replay",
  "verbatim-speech",
  "verbatim-test-log",
+ "verbatim-win32",
  "verbatim-windows-calls",
  "windows",
  "workspace-hack",
@@ -2685,6 +2689,7 @@ dependencies = [
  "verbatim-synth-espeak",
  "verbatim-synth-onecore",
  "verbatim-test-temp",
+ "verbatim-win32",
  "windows",
  "workspace-hack",
 ]

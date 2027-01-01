@@ -67,7 +67,7 @@ fn main() -> ExitCode {
         log::write_panic_line(info);
         std::process::abort();
     }));
-    if let Err(error) = verbatim_process::clock::start() {
+    if let Err(error) = verbatim_win32::clock::start() {
         report_error!("the recording process cannot read the run's clock: {error}");
         return ExitCode::FAILURE;
     }

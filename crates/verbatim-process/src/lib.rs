@@ -76,7 +76,6 @@
 pub mod alarm;
 pub mod arguments;
 pub mod child;
-pub mod clock;
 pub mod crash;
 pub mod error_reporting;
 pub mod event;
@@ -95,6 +94,7 @@ pub mod run;
 pub mod scheduling;
 pub mod session;
 pub mod signal;
+pub mod start;
 pub mod start_fault;
 #[cfg(test)]
 mod testing;

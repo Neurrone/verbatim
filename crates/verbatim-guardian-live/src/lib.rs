@@ -16,7 +16,6 @@
 /// clock, its options, the running Verbatim it asks to exit or ends, the message box
 /// of one that fails, and its log's folder. Its text log alone tells of it.
 pub mod before {
-    pub use verbatim_process::clock::hand_on;
     pub use verbatim_process::guardian::job::{Child, children};
     pub use verbatim_process::guardian::pipe::{
         Client, Created, InstanceWait, Opened, Reply, create, instance_name, open, wait_free,
@@ -25,6 +24,7 @@ pub mod before {
     pub use verbatim_process::session::{Station, current as current_session};
     pub use verbatim_process::start_fault;
     pub use verbatim_process::{make_launch_logs, write_errors_to};
+    pub use verbatim_win32::clock::hand_on;
     pub use verbatim_win32::integrity::ProcessLabel;
 }
 
@@ -86,7 +86,7 @@ pub mod recording {
 
 /// What places a time of the guardian's in a line.
 pub mod clock {
-    pub use verbatim_process::clock::{frequency, offset};
+    pub use verbatim_win32::clock::{frequency, offset};
 }
 
 /// The process's log, and the proof of a thread that may block.

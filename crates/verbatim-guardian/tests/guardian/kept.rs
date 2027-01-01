@@ -9,7 +9,6 @@ use std::path::Path;
 use std::sync::mpsc::channel;
 
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_process::clock::counter;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Cut, Gap, Json, Kind, Profile, Recorded, Sent, StopWhy, Stopped};
 use verbatim_recording::load::{Ending, Folder, Log, Numbered};
@@ -22,6 +21,7 @@ use verbatim_scenario::speech::{Expected, Steps};
 use verbatim_scenario_replay::heard::{Unheard, held_to};
 use verbatim_scenario_replay::keep::{Build, Candidate, Refusal, refusals};
 use verbatim_scenario_replay::whole::{Checks, Of, check};
+use verbatim_win32::clock::counter;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::recorded::recorded;

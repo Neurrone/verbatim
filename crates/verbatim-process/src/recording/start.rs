@@ -165,7 +165,7 @@ fn begin(
                 &header,
                 process,
                 thread_start(role, apartment),
-                (Box::new(crate::clock::now_us), apartment_now),
+                (Box::new(verbatim_win32::clock::now_us), apartment_now),
             )
         });
     match started {
@@ -236,8 +236,8 @@ fn header(build: Build) -> Result<Header, String> {
             display_version: Utf16::new(facts.display_version),
             uia_core: Utf16::from(facts.uia_core.as_str()),
         },
-        frequency: crate::clock::frequency(),
-        offset: crate::clock::offset(),
+        frequency: verbatim_win32::clock::frequency(),
+        offset: verbatim_win32::clock::offset(),
         video: VideoStart::None,
     })
 }

@@ -21,9 +21,11 @@ use verbatim_reader_rules::shell::{
     Ending, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Waits, Woke, exit_code,
     message_time, serve, turn,
 };
-use verbatim_windows_calls::api::{Frames, LiveTurns, Turn, Turns};
+use verbatim_windows_calls::api::{Frames, Turn, Turns};
 
 use super::{Shell, Started};
+use verbatim_win32::system::{SystemTurns, system_turns};
+
 use crate::reader::platform::Element;
 use verbatim_reader_rules::saved::{NotQuiet, Saved, Saves, Unsaved};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
@@ -65,7 +67,7 @@ pub(super) fn shell_and_core(recorder: &'static Recorder) -> (Shell<FromListener
 struct Rig {
     shell: Shell<FromListener>,
     core: Core,
-    turns: LiveTurns<crate::System>,
+    turns: SystemTurns,
     memory: Memory,
 }
 
@@ -74,7 +76,7 @@ fn on_a_shell<T: Send + 'static>(test: impl FnOnce(Rig) -> T + Send + 'static) -
     let runs = || {
         let memory = Memory::start(LISTENER).expect("a recorder");
         let (shell, core) = shell_and_core(memory.recorder);
-        let turns = LiveTurns::of_thread(crate::System, Carrier::of(memory.recorder));
+        let turns = system_turns(Carrier::of(memory.recorder));
         test(Rig {
             shell,
             core,
@@ -87,7 +89,7 @@ fn on_a_shell<T: Send + 'static>(test: impl FnOnce(Rig) -> T + Send + 'static) -
 
 /// When a wait has gone on too long: it fails its test rather than hang it.
 fn bound() -> Time {
-    Time(verbatim_process::clock::now_us() + 10_000_000)
+    Time(verbatim_win32::clock::now_us() + 10_000_000)
 }
 
 /// What `memory` recorded.
@@ -127,7 +129,7 @@ pub(super) fn first_read(shell: &mut Shell<FromListener>) -> Frames {
 fn served<R: Root<Element, Sent = FromListener> + Saves>(
     root: &mut R,
     shell: &mut Shell<FromListener>,
-    turns: LiveTurns<crate::System>,
+    turns: SystemTurns,
 ) -> Ending {
     serve(
         root,
@@ -239,7 +241,7 @@ fn an_undecodable_frame_ends_the_reader() {
 fn a_write_after_cores_close_ends_the_reader_cleanly() {
     let runs = || {
         let (mut shell, core) = shell_and_core(unrecorded());
-        let turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder));
+        let turns = system_turns(Carrier::of(shell.recorder));
         drop(core.reads);
         core_writes(core.writes, &framed(b"send"));
         let mut root = Taking::new();

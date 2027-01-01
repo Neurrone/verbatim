@@ -168,7 +168,9 @@ impl StampWriter {
 
     /// Marks Core's thread busy from now: the performance counter, never 0.
     pub fn busy(&self) {
-        let now = u64::try_from(crate::clock::counter()).unwrap_or(1).max(1);
+        let now = u64::try_from(verbatim_win32::clock::counter())
+            .unwrap_or(1)
+            .max(1);
         // Relaxed: no other data is published through it.
         self.0.store(now, Ordering::Relaxed);
     }

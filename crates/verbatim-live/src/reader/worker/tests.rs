@@ -4,7 +4,6 @@ use verbatim_recording::recorder::route::Route;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::PropertyId;
-use verbatim_process::clock;
 use verbatim_protocol::peer::MsaaNodeRef;
 use verbatim_protocol::peer::batch::{Batch, Op, Read, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::{FromListener, Worked};
@@ -15,13 +14,14 @@ use verbatim_reader_rules::shell::Item;
 use verbatim_reader_rules::worker::{Job, Outcome};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
+use verbatim_win32::clock;
 
 use super::jobs::{Inbox, channel};
 use super::{InTurn, Posted, ToWorker, run, spawn};
 use crate::Lease;
 use verbatim_reader_rules::platform::Runs;
+use verbatim_win32::system::system_turns;
 use verbatim_win32::threads::MayBlock;
-use verbatim_windows_calls::api::LiveTurns;
 
 /// What a worker that could not start tells: the test fails.
 #[expect(clippy::needless_pass_by_value, reason = "the shape `spawn` takes")]
@@ -173,7 +173,7 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
     let (answers, answered) = mpsc::channel();
     let recorder = verbatim_recording::recorder::unrecorded();
     let send = move |item, _: &InTurn<'_>| {
-        let held = LiveTurns::of_thread(crate::System, Carrier::of(recorder)).is_err();
+        let held = system_turns(Carrier::of(recorder)).is_err();
         assert!(held, "the worker's thread holds its own turns");
         answers.send(item).expect("the test waits");
     };

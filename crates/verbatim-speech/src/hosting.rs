@@ -158,7 +158,7 @@ impl<Audio> FromHost<Audio> {
 }
 
 /// The host's stamps on an utterance's start ([`FromHost::FirstAudio`]):
-/// times on the clock every process shares (`verbatim_process::clock` in the
+/// times on the clock every process shares (`verbatim_win32::clock` in the
 /// Windows host), and one duration
 /// measured in the host alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

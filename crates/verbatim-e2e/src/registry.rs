@@ -317,7 +317,7 @@ fn run(def: &ScenarioDef) {
     // When the body ended, so the recording's check can tell that the video
     // reaches it: on the performance counter, which the run's recording
     // places on its clock.
-    let body_end = verbatim_process::clock::counter();
+    let body_end = verbatim_win32::clock::counter();
     let last_said = FailurePoint::now(scenario.timeline()).trace;
     // Where the body failed, with what it failed with: a failed speech
     // assertion records its own point, and any other failure's is the

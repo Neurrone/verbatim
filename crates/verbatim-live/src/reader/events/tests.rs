@@ -30,8 +30,9 @@ use super::{
     Contained, Hearing, HookRefusals, Hooks, NotTaken, Refusing, Serving, forbid_com, sink,
     win_event_sink,
 };
-use crate::System;
+use crate::HookCalls;
 use crate::reader::platform::{Element, WinApis};
+use verbatim_win32::system::{System, system_turns};
 
 /// Callbacks of a reader's, which hand what they hear nowhere.
 fn hearing() -> Hearing<FollowHeard<Element>> {
@@ -137,7 +138,7 @@ fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
     let Ok(desktop) = WindowsApi::desktop(&mut System);
     let desktop = desktop.expect("the desktop window");
     let window = isize::try_from(desktop.get()).expect("a handle");
-    let api = Rc::new(RefCell::new(Recorded::new(System, unrecorded())));
+    let api = Rc::new(RefCell::new(Recorded::new(HookCalls, unrecorded())));
     let sink = win_event_sink(&api, &refusing(&rules()), &hearing);
     let ((), lines) = logged(|| {
         for event in [EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_FOCUS] {
@@ -259,7 +260,7 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             // Told in the item's turn, on the registration thread.
             move |item, _| match item {
                 Item::RegistrationPanicked => {
-                    let held = super::LiveTurns::of_thread(System, Carrier::of(recorder)).is_err();
+                    let held = system_turns(Carrier::of(recorder)).is_err();
                     let _ = told.send(held);
                 }
                 item @ (Item::Completed(..)

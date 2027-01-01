@@ -179,7 +179,7 @@ const HOOK_ALLOWED: &[&str] = &[
     "windows::Win32",
     "verbatim_input",
     "verbatim_model",
-    "verbatim_process::clock",
+    "verbatim_win32::clock",
     // Core's busy stamp, one relaxed load of an atomic.
     "verbatim_process::guardian::page::StampReader",
     // The procedure's and the loop's one catch, which takes no lock, nor

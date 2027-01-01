@@ -40,14 +40,14 @@ use verbatim_reader_rules::shell::Item;
 use verbatim_reader_rules::worker::Worker;
 use verbatim_recording::line::{Apartment, Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, Stamped, carrier};
+use verbatim_win32::system::{SystemTurns, system_turns};
 use verbatim_win32::threads::{MayBlock, Sta};
 use verbatim_windows_calls::api::carrier::AfterTurns;
-use verbatim_windows_calls::api::{LiveTurns, Over, Turn};
+use verbatim_windows_calls::api::{Over, Turn};
 
 use verbatim_process::panics::catching;
 use verbatim_reader_rules::platform::Runs;
 
-use crate::System;
 use crate::reader::platform::{Element, WinApis};
 use crate::reader::shell::Served;
 #[cfg(test)]
@@ -59,7 +59,7 @@ pub mod cancel;
 pub mod jobs;
 
 /// A turn of a thread of a reader's, by which it hands on what it tells.
-pub type InTurn<'t> = Turn<'t, LiveTurns<System>>;
+pub type InTurn<'t> = Turn<'t, SystemTurns>;
 
 /// What the root sends a worker.
 pub type ToWorker<R> = job::ToWorker<Element, R>;
@@ -148,7 +148,7 @@ fn run<R: Served>(
         Ok(platform) => platform,
         Err(error) => return never_began((id, error.to_string()), jobs, unstarted, start),
     };
-    let turns = match LiveTurns::of_thread(System, start) {
+    let turns = match system_turns(start) {
         Ok(turns) => turns,
         Err(start) => {
             let error = "the worker's turns are open already".to_owned();
@@ -209,7 +209,7 @@ fn serve<R: Served>(
     serving: &mut Serving<WinApis>,
     jobs: &Inbox<R>,
     done: &impl Fn(Item<Element, R>, &InTurn<'_>),
-    (recorder, mut turns): (&'static Recorder, LiveTurns<System>),
+    (recorder, mut turns): (&'static Recorder, SystemTurns),
 ) -> AfterTurns {
     while let Some(posted) = jobs.next() {
         let message = match posted {

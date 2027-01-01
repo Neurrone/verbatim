@@ -1,12 +1,13 @@
 //! What Windows says of a process by its id, and whether a run has ended,
 //! by the one rule for "ended" (`verbatim_windows_calls::ended`) over
-//! `verbatim_win32::process::Live`'s local calls, unrecorded:
+//! `verbatim_win32::system::System`'s local calls, unrecorded:
 //! for a held child, whose exit its owner's own line holds, a process's own start and
 //! what a launch asks before its recorder starts.
 
 use verbatim_model::Pid;
 use verbatim_protocol::peer::ProcessRun;
-use verbatim_win32::process::{Live, QueryHandle};
+use verbatim_win32::process::QueryHandle;
+use verbatim_win32::system::System;
 use verbatim_windows_calls::ended as rule;
 pub use verbatim_windows_calls::ended::Exit;
 
@@ -31,10 +32,10 @@ pub enum ProcessRead {
 }
 
 /// What `process`, held open, says of its exit, by the one rule for
-/// "ended" over `Live`'s calls, unrecorded. Local.
+/// "ended" over `System`'s calls, unrecorded. Local.
 #[must_use]
 pub(crate) fn exit(process: &QueryHandle) -> Exit {
-    match rule::exit(&mut Live, process) {
+    match rule::exit(&mut System, process) {
         Ok(exit) => exit,
         Err(never) => match never {},
     }
@@ -68,7 +69,7 @@ pub fn own_run() -> Option<ProcessRun> {
 #[must_use]
 pub fn read_process(pid: Pid) -> ProcessRead {
     use rule::{ProcessState, process_state};
-    let state = match process_state(&mut Live, pid) {
+    let state = match process_state(&mut System, pid) {
         Ok(state) => state,
         Err(never) => match never {},
     };
@@ -84,13 +85,13 @@ pub fn read_process(pid: Pid) -> ProcessRead {
 
 #[cfg(test)]
 mod tests {
-    use super::{Live, ProcessRead, QueryHandle, read_process, rule, this_process};
+    use super::{ProcessRead, QueryHandle, System, read_process, rule, this_process};
     use verbatim_model::Pid;
     use verbatim_windows_calls::ended::RunState;
 
     /// What the process `pid`, created at `created`, is by the one rule.
     fn run_state(pid: Pid, created: u64) -> RunState<QueryHandle> {
-        let Ok(state) = rule::run_state(&mut Live, pid, created);
+        let Ok(state) = rule::run_state(&mut System, pid, created);
         state
     }
 
@@ -134,7 +135,7 @@ mod tests {
             panic!("this process's run does not read as running");
         };
         assert_eq!(
-            verbatim_windows_calls::api::ProcessApi::integrity(&mut Live, &process),
+            verbatim_windows_calls::api::ProcessApi::integrity(&mut System, &process),
             Ok(verbatim_win32::integrity::own_integrity())
         );
         assert!(matches!(

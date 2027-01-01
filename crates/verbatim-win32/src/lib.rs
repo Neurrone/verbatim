@@ -17,6 +17,9 @@
 //!   application is made under a `CheckedLock`.
 //! - [`calls`]: each thread's count of the calls the backends make, and the
 //!   mark of a thread that releases no COM object.
+//! - [`clock`]: the one clock of a run's processes.
+//! - [`system`]: the reads of windows and processes, and the clock, as the recorded API
+//!   names them.
 //! - [`clipboard`]: the clipboard's text, whose read can wait on a program.
 //! - [`duplication`]: Desktop Duplication of the screen, for a video.
 //! - [`machine`]: the Windows a recording is made on.
@@ -59,6 +62,7 @@
 pub mod calls;
 pub mod cancel;
 pub mod clipboard;
+pub mod clock;
 pub mod duplication;
 pub mod held_locks;
 pub mod integrity;
@@ -68,6 +72,7 @@ pub mod process;
 pub mod provider;
 pub mod rename;
 pub mod section;
+pub mod system;
 pub mod threads;
 pub mod token;
 pub mod version;

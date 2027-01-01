@@ -30,6 +30,7 @@ verbatim-model.workspace = true
 # The exit code Verbatim kills a child with, which the check
 # that every outpost shut down cleanly names.
 verbatim-process.workspace = true
+verbatim-win32.workspace = true
 # The run's clock, which the control protocol's frames are stamped on.
 verbatim-protocol.workspace = true
 verbatim-recording.workspace = true

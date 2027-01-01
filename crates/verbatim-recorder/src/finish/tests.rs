@@ -27,7 +27,7 @@ use verbatim_recording::ring::{RingReader, SLOT_BYTES, ring};
 use verbatim_recording::utf16::Utf16;
 use verbatim_test_log::logged;
 use verbatim_test_temp::TempFolder;
-use verbatim_win32::process::Live;
+use verbatim_win32::system::System;
 use verbatim_win32::token::Token;
 use verbatim_windows_calls::ended::{RunState, run_state};
 
@@ -455,7 +455,7 @@ fn a_process_that_cannot_be_opened_leaves_no_log_unfinalized() {
         generation: NonZeroU32::MIN,
     };
     copied_after(&folder, system, 1, Some(Rest::Ended), (0, true));
-    let state = run_state(&mut Live, NonZeroU32::new(4).unwrap().into(), 1);
+    let state = run_state(&mut System, NonZeroU32::new(4).unwrap().into(), 1);
     let finalized = |running| {
         let folder = super::finalize_folder(folder.path(), &GuardianExit::NotHeld, running);
         let Ok(Ready::Unsealed(_, finalized)) = folder else {

@@ -3,10 +3,10 @@
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
-use verbatim_process::clock::ToldAt;
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
+use verbatim_win32::clock::ToldAt;
 
 use super::CoreStatus;
 use crate::protocol::{Frame, JobPlace, LatencyRecord, ReplyPayload};

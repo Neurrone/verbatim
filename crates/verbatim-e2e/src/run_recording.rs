@@ -306,7 +306,7 @@ impl RunFolder {
             .ok_or("has no end line")?;
         if let (Some((header, guardian_last)), Some(body_end)) = (header, body_end) {
             let body_end =
-                verbatim_process::clock::placed(body_end, header.frequency, header.offset)
+                verbatim_recording::line::placed(body_end, header.frequency, header.offset)
                     .ok_or_else(|| format!("the body's end, {body_end}, is no counter reading"))?;
             // A body that ends with Verbatim's own exit ends after the
             // guardian's last line, and the video stops only after the
@@ -410,13 +410,13 @@ pub(crate) mod tests {
             !run.path().join(RECORDING).exists(),
             "the guardian's to make"
         );
-        let launched = verbatim_process::clock::counter();
+        let launched = verbatim_win32::clock::counter();
         std::fs::create_dir(run.path().join(RECORDING)).unwrap();
         for step in &steps {
             folder.mark(&mut agent, Mark::Step(step)).unwrap();
         }
         folder.mark(&mut agent, Mark::End).unwrap();
-        let ended = verbatim_process::clock::counter();
+        let ended = verbatim_win32::clock::counter();
 
         let text = std::fs::read_to_string(run.path().join(RECORDING).join(MARKERS)).unwrap();
         let markers: Vec<Marker> = text

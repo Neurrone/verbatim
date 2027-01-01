@@ -9,7 +9,7 @@
 //! anything: it drops a `WinEvent` that NVDA's callback drops, by the refusals its
 //! thread holds, so that a flood of refused ones costs the root nothing. Each UI Automation handler runs on a thread of the apartment over
 //! [`CallbackCalls`], which has its event's cache and Windows' own facts
-//! and no call into an application; the hook thread runs over [`System`].
+//! and no call into an application; the hook thread runs over [`HookCalls`].
 //! A panic in a UI Automation handler is caught
 //! by the handler (`verbatim_uia`'s `com::guarded`), and one in the
 //! `WinEvent` procedure by it (`verbatim_ia2::sink_hook`): each logs it and
@@ -27,7 +27,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use crate::Charge;
-use crate::{CallbackCalls, Live, System};
+use crate::{CallbackCalls, HookCalls, Live};
 use verbatim_ia2::event_clock;
 use verbatim_ia2::sink_hook::HookThread;
 use verbatim_log::{self as log, Category};
@@ -44,9 +44,10 @@ use verbatim_reader_rules::win_event::{HookRefusals, set_hooks};
 use verbatim_recording::line::{Apartment, Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
+use verbatim_win32::system::{SystemTurns, system_turns};
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
-    EventNumbers, Hands, LiveTurns, MsaaCallback, Over, Recorded, Refusal, Stamped, Turn, UiaSink,
+    EventNumbers, Hands, MsaaCallback, Over, Recorded, Refusal, Stamped, Turn, UiaSink,
     UntilDropped, WinEventApi, WinEventSink,
 };
 
@@ -320,7 +321,7 @@ where
         let (id, recorder) = (self.id, self.recorder);
         let work = move |may_block: &MayBlock| {
             SERVED.with_borrow_mut(|registrars| {
-                let Ok(mut turns) = LiveTurns::of_thread(System, Carrier::of(recorder)) else {
+                let Ok(mut turns) = system_turns(Carrier::of(recorder)) else {
                     log::defect!(
                         Category::Events,
                         "a reader's ask reached the registration thread inside another item's turn; it is kept"
@@ -441,7 +442,7 @@ fn registration_part(saved: Result<Saved, Unsaved>, root: NonZeroU64, recorder: 
 /// The hook thread: a message loop at the event thread's high priority,
 /// whose hooks are the listener's events over the desktop, each set through
 /// the recorded API with a sink that filters what it heard by NVDA's
-/// callback's reads alone, over [`System`], which has no call into an
+/// callback's reads alone, over [`HookCalls`], which has no call into an
 /// application to make, and by the refusals the root sent the thread last.
 /// Dropping it ends the
 /// thread, which removes the hooks. An outpost has none: the listener alone
@@ -515,13 +516,13 @@ pub enum NotTaken {
 /// their sinks share, and then the loop is over, with nothing of it left to be
 /// removed.
 struct HookSide {
-    _hooks: Vec<<Recorded<System> as WinEventApi>::Hook>,
+    _hooks: Vec<<Recorded<HookCalls> as WinEventApi>::Hook>,
     _over: UntilDropped,
     /// What its sinks judge by.
     refusing: Rc<Refusing>,
     /// What the root sent it to judge by next.
     sent: mpsc::Receiver<Stamped<HookRefusals>>,
-    turns: LiveTurns<System>,
+    turns: SystemTurns,
     hearing: Hearing<Listened<Element>>,
 }
 
@@ -535,9 +536,9 @@ impl HookSide {
     ) -> Result<Self, String> {
         // Windows' and the processes' reads alone: no API here can make
         // a call into an application.
-        let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
+        let api = Rc::new(RefCell::new(Recorded::new(HookCalls, hearing.recorder())));
         let over = Carrier::<carrier::Start>::of(hearing.recorder()).until_dropped();
-        let turns = LiveTurns::of_thread(System, Carrier::of(hearing.recorder()))
+        let turns = system_turns(Carrier::of(hearing.recorder()))
             .map_err(|_start| "the hook thread already has its turns".to_owned())?;
         let refusing = Rc::new(Refusing::new(refusals));
         forbid_com();
@@ -591,12 +592,12 @@ pub(super) fn set_unheard(refusals: HookRefusals, hearing: &Hearing<Listened<Ele
 /// The callbacks of the listener's `WinEvent` hooks, on the hook thread,
 /// over its one API.
 struct WinEventCallbacks {
-    api: Rc<RefCell<Recorded<System>>>,
+    api: Rc<RefCell<Recorded<HookCalls>>>,
     hearing: Hearing<Listened<Element>>,
 }
 
 impl Callbacks<Listened<Element>> for WinEventCallbacks {
-    type Api = Recorded<System>;
+    type Api = Recorded<HookCalls>;
 
     fn traces(&self) -> &EventTraces {
         &self.hearing.traces
@@ -653,7 +654,7 @@ impl HookCallbacks<Listened<Element>> for WinEventCallbacks {
 /// over `api`, hands the root one it keeps and `refusing` does not refuse, and writes
 /// one line for each, kept or dropped, under the event's trace.
 fn win_event_sink(
-    api: &Rc<RefCell<Recorded<System>>>,
+    api: &Rc<RefCell<Recorded<HookCalls>>>,
     refusing: &Rc<Refusing>,
     hearing: &Hearing<Listened<Element>>,
 ) -> WinEventSink {

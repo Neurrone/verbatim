@@ -21,7 +21,7 @@ use crate::registration::{self, Of};
 use crate::win_event::{HookRefusals, hooked_tell};
 
 /// Where a reader's callbacks read and hand what they heard, `D`. An API
-/// whose calls no line of a recording holds, as `verbatim_live::System`,
+/// whose calls no line of a recording holds, as `verbatim_win32::system::System`,
 /// does not compile here.
 pub trait Callbacks<D> {
     /// What a callback reads through.
