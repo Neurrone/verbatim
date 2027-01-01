@@ -7,7 +7,7 @@ use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::{HeldView, Id, Keeper, Position, ReaderRef, Token};
 
-use crate::arena::{Lent, Names};
+use crate::arena::{Lent, Names, ReadIn};
 use crate::crew::{Slot, WorkerId};
 use crate::platform::UnopenedElement;
 
@@ -24,21 +24,6 @@ pub struct Kept<E> {
     slot: Slot,
     lent: Lent<E>,
     asked_as: Option<ElementKey>,
-}
-
-/// A node its reader keeps, by the window it was read in, made only by
-/// [`Ids::kept_node`]: the window an event its follow hears is kept in
-/// ([`Lent::of_kept`]).
-#[derive(Debug)]
-pub struct KeptNode {
-    window: NodeWindow,
-}
-
-impl KeptNode {
-    /// The window it was read in.
-    pub(crate) fn window(&self) -> NodeWindow {
-        self.window.clone()
-    }
 }
 
 /// An object let go, which its slot's worker releases.
@@ -63,7 +48,10 @@ pub(crate) enum Released<E> {
 ))]
 enum Backing<E> {
     /// With the slot's worker.
-    Kept(Slot, Option<NodeWindow>),
+    Kept(
+        Slot,
+        #[serde(with = "crate::saved::read_in")] Option<ReadIn>,
+    ),
     /// With the root, which lends it, and the slot releases it. The runtime
     /// id is its event's, by which a later focus event's repeat test asks
     /// it; `None` for one no repeat test asks ([`Ids::keep`]).
@@ -73,15 +61,20 @@ enum Backing<E> {
         Option<ElementKey>,
     ),
     /// Gone, with its window or with the worker that had it.
-    Lost(Option<NodeWindow>),
+    Lost(#[serde(with = "crate::saved::read_in")] Option<ReadIn>),
 }
 
 impl<E> Backing<E> {
     /// Its nearest window.
-    const fn window(&self) -> Option<&NodeWindow> {
+    fn window(&self) -> Option<&NodeWindow> {
+        self.read_in().map(ReadIn::window)
+    }
+
+    /// The window it was read in.
+    const fn read_in(&self) -> Option<&ReadIn> {
         match self {
             Self::Kept(_, window) | Self::Lost(window) => window.as_ref(),
-            Self::Lent(_, lent, _) => Some(&lent.window),
+            Self::Lent(_, lent, _) => Some(lent.window()),
         }
     }
 
@@ -118,10 +111,10 @@ impl<E> Object<E> {
 
     /// Takes its object, `id`, away, as the job that releases it.
     fn lose(&mut self, id: Id) -> Option<(Slot, Released<E>)> {
-        let window = self.backing.window().cloned();
+        let window = self.backing.read_in().cloned();
         match std::mem::replace(&mut self.backing, Backing::Lost(window)) {
             Backing::Kept(slot, _) => Some((slot, Released::Kept(id))),
-            Backing::Lent(slot, lent, _) => Some((slot, Released::Lent(lent.element))),
+            Backing::Lent(slot, lent, _) => Some((slot, Released::Lent(lent.into_element()))),
             Backing::Lost(_) => None,
         }
     }
@@ -170,7 +163,7 @@ impl<E: Clone> Ids<E> {
     pub(crate) fn bring(
         &mut self,
         (slot, worker): (Slot, Option<WorkerId>),
-        (id, window): (Id, Option<NodeWindow>),
+        (id, window): (Id, Option<ReadIn>),
     ) {
         let kept = worker.is_some_and(|worker| id.keeper() == Keeper::Worker(worker));
         let backing = if kept {
@@ -210,7 +203,7 @@ impl<E: Clone> Ids<E> {
             lent,
             asked_as,
         } = kept;
-        let window = Some(lent.window.clone());
+        let window = Some(lent.window().window().clone());
         let backing = Backing::Lent(slot, lent, asked_as);
         self.objects.insert(id, Object::new(backing));
         ReaderRef::sent(id, window)
@@ -242,13 +235,11 @@ impl<E: Clone> Ids<E> {
         self.objects.get(&id)?.backing.window().cloned()
     }
 
-    /// An object kept here, with the nearest window it was read in; `None`
-    /// for one released or read in no window.
+    /// The window an object kept here was read in; `None` for one released or
+    /// read in no window.
     #[must_use]
-    pub fn kept_node(&self, id: Id) -> Option<KeptNode> {
-        Some(KeptNode {
-            window: self.window(id)?,
-        })
+    pub fn read_in(&self, id: Id) -> Option<&ReadIn> {
+        self.objects.get(&id)?.backing.read_in()
     }
 
     /// The slot that has what `ids` name, `None` when all of it is gone.
@@ -322,7 +313,7 @@ impl<E: Clone> Ids<E> {
     pub(crate) fn lose_worker(&mut self, worker: WorkerId) {
         for (id, object) in &mut self.objects {
             if id.keeper() == Keeper::Worker(worker) {
-                object.backing = Backing::Lost(object.backing.window().cloned());
+                object.backing = Backing::Lost(object.backing.read_in().cloned());
             }
         }
     }
@@ -349,6 +340,8 @@ mod tests {
     use verbatim_protocol::peer::fixtures::window;
     use verbatim_protocol::peer::{FromOutpost, Id, Keeper, WorkerId};
 
+    use crate::arena::ReadIn;
+
     use super::{Ids, Released};
     use crate::crew::Crew;
 
@@ -359,11 +352,12 @@ mod tests {
         let mut crew = Crew::<String, FromOutpost>::default();
         let (one, other) = (crew.open(), crew.open());
         let worker = WorkerId::mint(1);
+        let read_in = |number| ReadIn::of_test(window(number));
         let id = |number| Id::mint(Keeper::Worker(worker), number);
         let mut ids = Ids::<String>::default();
-        ids.bring((one, Some(worker)), (id(1), Some(window(30))));
-        ids.bring((one, Some(worker)), (id(2), Some(window(31))));
-        ids.bring((other, Some(worker)), (id(3), Some(window(30))));
+        ids.bring((one, Some(worker)), (id(1), Some(read_in(30))));
+        ids.bring((one, Some(worker)), (id(2), Some(read_in(31))));
+        ids.bring((other, Some(worker)), (id(3), Some(read_in(30))));
 
         ids.lose(|slot, _| slot == other);
         let released = |ids: &mut Ids<String>| -> Vec<Id> {

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad};
 use super::ancestors::walked;
 use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, msaa_verdict, place_in};
-use crate::arena::{Lent, Names};
+use crate::arena::{Lent, Names, ReadIn};
 use crate::node::AnswerPrograms;
 use crate::platform::{
     Ancestor, CallError, Condition, Field, Step, Stepped, UnopenedElement, Value,
@@ -364,7 +364,10 @@ read-with = "uia"
         };
         let names = Names::from([(
             focused,
-            Lent::new(UnopenedElement::of::<Apis>(el("focused")), window.clone()),
+            Lent::of_kept(
+                UnopenedElement::of::<Apis>(el("focused")),
+                &ReadIn::of_test(window.clone()),
+            ),
         )]);
         let script = worker.platform.world();
         let set = [PropertyId::WindowLineCount];

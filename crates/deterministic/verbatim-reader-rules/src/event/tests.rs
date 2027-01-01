@@ -421,8 +421,12 @@ fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
         thread: ThreadId::new(8124).expect("a thread"),
     };
     let (gone, focused) = (Id::mint(Keeper::Root, 1), Id::mint(Keeper::Root, 2));
-    let lent =
-        |name| crate::arena::Lent::new(UnopenedElement::of::<Apis>(el(name)), window.clone());
+    let lent = |name| {
+        crate::arena::Lent::of_kept(
+            UnopenedElement::of::<Apis>(el(name)),
+            &crate::arena::ReadIn::of_test(window.clone()),
+        )
+    };
     let kept = Names::from([(gone, lent("gone")), (focused, lent("kept"))]);
     let found = focus_checked_with(
         PropertyReads::default(),

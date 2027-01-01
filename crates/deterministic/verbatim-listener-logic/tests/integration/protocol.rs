@@ -32,7 +32,7 @@ use verbatim_protocol::peer::{
     ReaderKept, ReaderNodeRef, ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy,
     Spent, Token, Worked, WorkerId,
 };
-use verbatim_reader_rules::arena::Lent;
+use verbatim_reader_rules::arena::{Lent, ReadIn};
 use verbatim_reader_rules::event::{About, CheckedElement, CheckedEvent, Said};
 use verbatim_reader_rules::rig::{Element, Given, unopened};
 use verbatim_reader_rules::run::Run;
@@ -168,7 +168,10 @@ fn focus_found(about: &About, element: &'static str) -> CheckedEvent<Element> {
         rules: RulesGeneration::FIRST,
         about: about.clone(),
         runtime_id: runtime_id(),
-        element: CheckedElement::Placed(Lent::placed(unopened(element), node_window(EDIT))),
+        element: CheckedElement::Placed(Lent::of_kept(
+            unopened(element),
+            &ReadIn::of_test(node_window(EDIT)),
+        )),
         programs: BTreeSet::from([named(KEY)]),
         window: Ok(Some(edit_facts())),
         probe: Some(probe(EDIT, 0)),

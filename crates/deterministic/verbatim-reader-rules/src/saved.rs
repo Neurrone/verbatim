@@ -4,7 +4,8 @@
 //! replay's elements are those ids.
 //!
 //! - A type whose making is guarded has no `Deserialize` of its own: an
-//!   element on its way, a lent element and an MSAA object are restored only
+//!   element on its way, a lent element, the window an object was read in and
+//!   an MSAA object are restored only
 //!   through the `with` modules on their holders, which refuse outside a
 //!   restore's scope ([`restore`]). An element on its way is restored with
 //!   the `stray` the restore supplies.
@@ -363,7 +364,7 @@ pub mod lent {
     use verbatim_protocol::peer::NodeWindow;
 
     use super::{Deserialize, Deserializer, Element, Serialize, Serializer};
-    use crate::arena::Lent;
+    use crate::arena::{Lent, ReadIn};
 
     /// The same, read back.
     #[derive(Deserialize)]
@@ -395,7 +396,41 @@ pub mod lent {
         deserializer: D,
     ) -> Result<Lent<E>, D::Error> {
         let Form { element, window } = Form::deserialize(deserializer)?;
-        Ok(Lent::new(element, window))
+        Ok(Lent::new(element, ReadIn::found(window)))
+    }
+}
+
+/// The window an object was read in, if in any:
+/// `#[serde(with = "crate::saved::read_in")]`.
+pub mod read_in {
+    use verbatim_protocol::peer::NodeWindow;
+
+    use super::{Deserialize, Deserializer, Serialize, Serializer, in_restore};
+    use crate::arena::ReadIn;
+
+    /// Writes it as the window.
+    ///
+    /// # Errors
+    ///
+    /// What the serializer gives.
+    pub fn serialize<S: Serializer>(
+        read_in: &Option<ReadIn>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        read_in.serialize(serializer)
+    }
+
+    /// Reads it back, in a restore's scope alone.
+    ///
+    /// # Errors
+    ///
+    /// Outside a restore's scope, and what the deserializer gives.
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<ReadIn>, D::Error> {
+        let window = Option::<NodeWindow>::deserialize(deserializer)?;
+        in_restore::<D::Error>()?;
+        Ok(window.map(ReadIn::found))
     }
 }
 

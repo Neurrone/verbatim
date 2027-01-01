@@ -14,7 +14,7 @@ use verbatim_rule_types::{ListenerRules, RulesGeneration};
 use verbatim_windows_calls::api::uia::TreeStep;
 
 use super::{About, Programs, Said, named_programs};
-use crate::arena::{Lent, Names};
+use crate::arena::{Lent, Names, ReadIn};
 use crate::node::{AnswerPrograms, judged, nearest_window, place, probe};
 use crate::platform::{
     Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, UnopenedElement,
@@ -220,7 +220,7 @@ impl<E: Clone> EventCheck<E> {
         if let Some((place, _)) = placed {
             named_programs(&mut found.programs, &place, platform.programs());
             let element = found.element.into_element();
-            found.element = CheckedElement::Placed(Lent::new(element, place));
+            found.element = CheckedElement::Placed(Lent::new(element, ReadIn::found(place)));
         }
         if focus {
             focus_reads(&about, platform, &element, &mut found);

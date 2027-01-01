@@ -9,11 +9,12 @@ use serde::{Deserialize, Serialize, Serializer};
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
 use verbatim_protocol::peer::fixtures::{focus_subject, request, text, window};
 use verbatim_protocol::peer::{
-    CancelReason, FromOutpost, Handled, HeldView, Id, Keeper, Outcome as Ending, Position, Spent,
-    WINDOW,
+    CancelReason, Failure, FromOutpost, Handled, HeldView, Id, Keeper, Outcome as Ending, Position,
+    Spent, WINDOW,
 };
+use verbatim_rule_types::RulesGeneration;
 
-use crate::arena::Lent;
+use crate::arena::{Lent, ReadIn};
 use crate::crew::WorkerId;
 use crate::ids::{Ids, Released};
 use crate::job::{Job, Outcome};
@@ -64,17 +65,25 @@ fn filled() -> Outpost {
     reader.finish();
     reader.cancel(request(1), CancelReason::ForegroundStop);
     reader.finish();
-    let kept = reader
-        .ids
-        .keep(slot, Lent::new(unopened("lent"), window(7)), None);
+    let kept = reader.ids.keep(
+        slot,
+        Lent::of_kept(unopened("lent"), &ReadIn::of_test(window(7))),
+        None,
+    );
     let _held = reader.ids.hold(kept);
     let worker = reader.crew.worker(slot).expect("its new worker");
     let at = (slot, Some(worker));
+    reader.ids.bring(
+        at,
+        (
+            Id::mint(Keeper::Worker(worker), 0),
+            Some(ReadIn::of_test(window(8))),
+        ),
+    );
+    let lost = Id::mint(Keeper::Worker(WorkerId::mint(0)), 0);
     reader
         .ids
-        .bring(at, (Id::mint(Keeper::Worker(worker), 0), Some(window(8))));
-    let lost = Id::mint(Keeper::Worker(WorkerId::mint(0)), 0);
-    reader.ids.bring((slot, None), (lost, Some(window(9))));
+        .bring((slot, None), (lost, Some(ReadIn::of_test(window(9)))));
     for number in 2..=WINDOW + 3 {
         reader.end(request(number), Ending::Ended, Spent::NoWorker);
     }
@@ -167,6 +176,45 @@ fn a_root_is_written_only_by_its_own_save() {
     assert!(within_another().is_err(), "after its save");
 }
 
+/// A batch its worker gave back is read back only by a restore, since its outcomes name
+/// windows that its root keeps as read in ([`ReadIn`]).
+#[test]
+fn a_run_is_read_back_only_by_a_restore() {
+    let mut began = run(1);
+    began.fail_next(Failure::Defect);
+    let saved = saving(|serializer| began.returned().serialize(serializer)).expect("saved");
+    let read = restore_part(&saved, |deserializer| {
+        Run::<RulesGeneration>::deserialize(deserializer)
+    });
+    assert!(read.is_ok(), "{read:?}");
+    let outside = serde_json::from_str::<Run<RulesGeneration>>(saved.as_str());
+    assert!(outside.is_err(), "{outside:?}");
+}
+
+/// The window an object its worker keeps was read in is read back only by a restore.
+#[test]
+fn a_window_read_in_is_read_back_only_by_a_restore() {
+    let mut ids = Ids::<String>::default();
+    let slot = Outpost::default().crew.open();
+    let id = Id::mint(Keeper::Worker(WorkerId::mint(0)), 0);
+    ids.bring(
+        (slot, Some(WorkerId::mint(0))),
+        (id, Some(ReadIn::of_test(window(7)))),
+    );
+    let saved = saving(|serializer| ids.serialize(serializer)).expect("saved");
+    let read = restore_part(&saved, |deserializer| {
+        Ids::<String>::deserialize(deserializer)
+    });
+    assert_eq!(
+        read.expect("restored")
+            .window(id)
+            .map(|window| window.handle),
+        Some(window(7).handle)
+    );
+    let outside = serde_json::from_str::<Ids<String>>(saved.as_str());
+    assert!(outside.is_err(), "{outside:?}");
+}
+
 /// An element on its way, as a release waiting holds it, is restored with
 /// the restore's stray; outside a restore, a record holding a lent element
 /// is refused, so no lent element is made but by a restore.
@@ -187,7 +235,11 @@ fn elements_on_their_way_are_restored_only_by_a_restore() {
 
     let mut ids = Ids::default();
     let slot = Outpost::default().crew.open();
-    let kept = ids.keep(slot, Lent::new(unopened("lent"), window(7)), None);
+    let kept = ids.keep(
+        slot,
+        Lent::of_kept(unopened("lent"), &ReadIn::of_test(window(7))),
+        None,
+    );
     let _held = ids.hold(kept);
     let saved = saving(|serializer| ids.serialize(serializer)).expect("saved");
     let outside = serde_json::from_str::<Ids<String>>(saved.as_str());

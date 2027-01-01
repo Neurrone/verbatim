@@ -410,7 +410,7 @@ mod tests {
     use verbatim_windows_calls::object::ObjectId;
 
     use super::{Job, Names, Outcome, OutpostJob};
-    use crate::arena::Lent;
+    use crate::arena::{Lent, ReadIn};
     use crate::crew::WorkerId;
     use crate::platform::{Platform, ReadsBy, ReplayMayBlock, Runs, UnopenedElement};
     use crate::run::AnswerPrograms;
@@ -428,7 +428,7 @@ mod tests {
         let api = Replayed::new(GivenAnswers::default());
         let platform = Platform::new(api, Runs::Outpost(ReadsBy::Calls));
         let mut worker = Worker::new(WorkerId::mint(0), platform, ReplayMayBlock);
-        let lent = Lent::new(element("o1.1"), window(7));
+        let lent = Lent::of_kept(element("o1.1"), &ReadIn::of_test(window(7)));
         let names = Names::from([(Id::mint(Keeper::Root, 0), lent)]);
         job.run(&mut worker, names)
     }

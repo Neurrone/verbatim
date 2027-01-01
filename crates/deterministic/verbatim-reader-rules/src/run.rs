@@ -13,6 +13,7 @@ use verbatim_protocol::peer::batch::{Batch, Done, Op, PointOf, StepOutcome, Step
 use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestHead, RequestNumber, Time};
 use verbatim_rule_types::{RulesGeneration, WindowRules};
 
+use crate::arena::ReadIn;
 use crate::event::Programs;
 pub use crate::node::AnswerPrograms;
 
@@ -86,7 +87,10 @@ pub struct Run<R = Judging> {
     ids: Vec<Id>,
     /// When Core stops awaiting it: a step that acts does not run later.
     pub(crate) deadline: Option<Time>,
-    /// Each step answered so far, in order, with what it found.
+    /// Each step answered so far, in order, with what it found: read back in a
+    /// restore's scope alone, since [`Self::brought`] makes a [`ReadIn`] of each
+    /// window it names.
+    #[serde(deserialize_with = "restored_answers")]
     answered: Vec<(StepOutcome, Found)>,
     /// Every object kept for it. As it finishes, those its outcomes name are
     /// Core's, and the others are released ([`Self::unnamed`]).
@@ -327,7 +331,7 @@ impl<R> Run<R> {
     }
 
     /// Gives the next step its outcome.
-    pub fn answer(&mut self, outcome: StepOutcome) {
+    pub(crate) fn answer(&mut self, outcome: StepOutcome) {
         self.answer_with(outcome, Found::default());
     }
 
@@ -374,8 +378,34 @@ impl<R> Run<R> {
     /// Fails every step still to run, so.
     pub fn fail_rest(&mut self, why: Failure) {
         while self.next().is_some() {
-            self.answer(StepOutcome::Failed(why));
+            self.fail_next(why);
         }
+    }
+
+    /// Fails the next step, so: the one outcome another crate gives a step, which
+    /// names no window.
+    ///
+    /// ```
+    /// use verbatim_protocol::peer::Failure;
+    /// use verbatim_reader_rules::run::Run;
+    ///
+    /// fn stopped(run: &mut Run) {
+    ///     run.fail_next(Failure::Defect);
+    /// }
+    /// ```
+    ///
+    /// Any other could name a window that nothing was read in:
+    ///
+    /// ```compile_fail,E0624
+    /// use verbatim_protocol::peer::batch::StepOutcome;
+    /// use verbatim_reader_rules::run::Run;
+    ///
+    /// fn invented(run: &mut Run, outcome: StepOutcome) {
+    ///     run.answer(outcome);
+    /// }
+    /// ```
+    pub fn fail_next(&mut self, why: Failure) {
+        self.answer(StepOutcome::Failed(why));
     }
 
     /// What the step at `of` found, `None` unless it was done.
@@ -423,12 +453,32 @@ impl<R> Run<R> {
         self.kept
     }
 
+    /// What its outcomes name, each with the window it was read in, `None` for
+    /// one read in no window: what its root keeps of it.
+    pub fn brought(&mut self) -> Vec<(Id, Option<ReadIn>)> {
+        let mut brought = Vec::new();
+        for (outcome, _) in &mut self.answered {
+            outcome.names_ids(&mut |named| {
+                brought.push((named.id(), named.window().map(ReadIn::found)));
+            });
+        }
+        brought
+    }
+
     /// What it answers.
     #[must_use]
     pub fn finish(self) -> Vec<StepOutcome> {
         let answered = self.answered.into_iter();
         answered.map(|(outcome, _)| outcome).collect()
     }
+}
+
+/// Reads the steps' outcomes back, in a restore's scope alone.
+fn restored_answers<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<(StepOutcome, Found)>, D::Error> {
+    crate::saved::in_restore::<D::Error>()?;
+    serde::Deserialize::deserialize(deserializer)
 }
 
 /// A test noted an owner for a run that reads none ([`Run::read_owner`]).

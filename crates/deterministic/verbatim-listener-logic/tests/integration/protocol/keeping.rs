@@ -2,7 +2,7 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::{EventKind, NoAnswer, ReaderChecked, ReaderKept, ReaderTold};
-use verbatim_reader_rules::arena::Lent;
+use verbatim_reader_rules::arena::{Lent, ReadIn};
 use verbatim_reader_rules::event::{CheckedElement, CheckedEvent};
 use verbatim_reader_rules::rig::{Given, unopened};
 
@@ -27,7 +27,10 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     let pane_window = node_window(PANE);
     let pane = CheckedEvent {
         runtime_id: pane_id.clone(),
-        element: CheckedElement::Placed(Lent::placed(unopened("pane"), pane_window)),
+        element: CheckedElement::Placed(Lent::of_kept(
+            unopened("pane"),
+            &ReadIn::of_test(pane_window),
+        )),
         probe: Some(probe(PANE, 0)),
         ..focus_found(&about, "pane")
     };

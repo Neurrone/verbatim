@@ -174,7 +174,7 @@ mod tests {
         ReaderTold, Spent, Token, UiaEvent, WINDOW,
     };
 
-    use crate::arena::{Lent, Names};
+    use crate::arena::{Lent, Names, ReadIn};
     use crate::crew::{Posted, WorkerId};
     use crate::job::Job;
     use crate::platform::UnopenedElement;
@@ -267,7 +267,11 @@ mod tests {
         let element = UnopenedElement::straying("kept".to_owned(), |_| {
             STRAYED.with(|strayed| strayed.set(strayed.get() + 1));
         });
-        let kept = reader.ids.keep(slot, Lent::new(element, window(1)), None);
+        let kept = reader.ids.keep(
+            slot,
+            Lent::of_kept(element, &ReadIn::of_test(window(1))),
+            None,
+        );
         drop(kept);
         assert_eq!(STRAYED.with(Cell::get), 1);
         assert_eq!(reader.ids.all().count(), 0, "its id is never held");
@@ -281,7 +285,7 @@ mod tests {
         let start = [Effect::<String, FromOutpost>::Start(WorkerId::mint(0))];
         assert_eq!(text(&reader.finish()), text(&start));
         let mut keep = |element: &str| {
-            let lent = Lent::new(transit(element), window(1));
+            let lent = Lent::of_kept(transit(element), &ReadIn::of_test(window(1)));
             {
                 let kept = reader.ids.keep(slot, lent, None);
                 reader.ids.hold(kept)
@@ -309,7 +313,7 @@ mod tests {
         let slot = reader.crew.open();
         drop(reader.finish());
         let mut keep = |element: &str| {
-            let lent = Lent::new(transit(element), window(1));
+            let lent = Lent::of_kept(transit(element), &ReadIn::of_test(window(1)));
             let kept = reader.ids.keep(slot, lent, None);
             reader.ids.hold(kept)
         };

@@ -21,6 +21,7 @@ use verbatim_reader_rules::execute::Unanswered;
 use verbatim_reader_rules::job::{Job, Outcome, OutpostJob};
 use verbatim_reader_rules::platform::{CallError, GoneBy};
 use verbatim_reader_rules::rig::Element;
+use verbatim_reader_rules::saved::{Saved, restore_part};
 use verbatim_rule_types::{
     Applications, ForPrograms, FurtherFact, Matcher, ModuleName, Named, OrMissing, RuleId,
     RulesGeneration, WindowFact, WindowRule, WindowRules,
@@ -213,11 +214,16 @@ fn a_run_given_back_goes_on_by_the_rules_of_its_generation() {
         let Job::Steps(mut run) = taken.job else {
             panic!("not a run");
         };
-        run.answer(StepOutcome::Failed(Failure::Defect));
+        run.fail_next(Failure::Defect);
         let run = serde_json::to_value(run.returned()).expect("a run is written");
         (served, taken.worker, run)
     };
-    let read = |run| serde_json::from_value(run).expect("a run is read");
+    let read = |run: serde_json::Value| {
+        restore_part(&Saved::from_text(run.to_string()), |deserializer| {
+            serde::Deserialize::deserialize(deserializer)
+        })
+        .expect("a run is read")
+    };
 
     let (mut served, worker, run) = begun();
     served.complete(worker, Outcome::Ran(read(run)));
@@ -257,7 +263,7 @@ fn a_run_keeps_its_rules_when_its_outpost_is_given_others() {
         panic!("not a run");
     };
     assert_eq!(run.rules(), &std::sync::Arc::new(one_rule()));
-    run.answer(StepOutcome::Failed(Failure::Defect));
+    run.fail_next(Failure::Defect);
     served.complete(taken.worker, Outcome::Ran(run.returned()));
     assert_eq!(served.did(), [gave(READING, Given::Steps(1))]);
     for (number, rules, outcomes) in [(1, one_rule(), 2), (2, third, 1)] {

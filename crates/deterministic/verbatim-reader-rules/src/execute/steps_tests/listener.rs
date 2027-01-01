@@ -5,7 +5,7 @@
 use super::super::calls_tests::{DESKTOP, NOTEPAD, REUSER, facts, notepad};
 use super::windows::path_from;
 use super::{FORM, focus_subject, up_from};
-use crate::arena::{Lent, Names};
+use crate::arena::{Lent, Names, ReadIn};
 use crate::platform::{Ancestor, CallError, Condition, UnopenedElement};
 use crate::run::Run;
 use crate::scripted::{Apis, MayBlock, Script, el, rules::rules, scripted_listener};
@@ -41,7 +41,7 @@ pub(super) fn of_notepad(handle: u64) -> NodeWindow {
 pub(super) fn held(name: &'static str, window: NodeWindow) -> (Names<ObjectId>, Subject<NodeRef>) {
     let id = Id::mint(Keeper::Root, 1);
     let element = UnopenedElement::of::<Apis>(el(name));
-    let names = Names::from([(id, Lent::new(element, window.clone()))]);
+    let names = Names::from([(id, Lent::of_kept(element, &ReadIn::of_test(window.clone())))]);
     let subject = Subject::from(&ReaderRef::<UiaNode>::sent(id, Some(window)));
     (names, subject)
 }

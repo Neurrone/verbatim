@@ -8,8 +8,8 @@ use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::{Results, Vitals};
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
-    CancelReason, Failure, Handled, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef,
-    RequestNumber, Spent, Token,
+    CancelReason, Failure, Handled, HeldView, Id, Outcome as Ending, ReaderRef, RequestNumber,
+    Spent, Token,
 };
 use verbatim_rule_types::{RulesGeneration, WindowRules};
 
@@ -151,9 +151,11 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
         if !unnamed.is_empty() {
             self.crew.give(slot, Job::Release(unnamed, Vec::new()));
         }
-        let mut steps = run.finish();
         let at = (slot, self.crew.worker(slot));
-        steps.names_ids(&mut |named| self.ids.bring(at, (named.id(), named.window())));
+        for brought in run.brought() {
+            self.ids.bring(at, brought);
+        }
+        let steps = run.finish();
         self.end(number, Ending::Result(Results { steps }), spent);
     }
 

@@ -11,46 +11,113 @@ use verbatim_protocol::peer::batch::SelectionEdge;
 use verbatim_protocol::peer::{Id, Keeper, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
 use verbatim_protocol::peer::{NodeApi, NodeWindow};
 
-use crate::crew::WorkerId;
 use crate::execute::SubtreeWalk;
-use crate::ids::KeptNode;
 use crate::platform::{Apis, MsaaObject, UnopenedElement};
 use crate::values::Object;
+use verbatim_protocol::peer::WorkerId;
+
+/// The window a read found a control in. Only this crate makes one, where it
+/// reads: a check of an event ([`crate::event::EventCheck`]) and the outcomes of
+/// a batch ([`crate::run::Run::brought`]). A reader's process keeps it beside
+/// the object's id, so that it pairs an element with no window nothing was read
+/// in ([`Lent::of_kept`]).
+///
+/// A window alone is not one:
+///
+/// ```compile_fail,E0423
+/// use verbatim_protocol::peer::NodeWindow;
+/// use verbatim_reader_rules::arena::ReadIn;
+///
+/// fn found(window: NodeWindow) -> ReadIn {
+///     ReadIn(window)
+/// }
+/// ```
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct ReadIn(NodeWindow);
+
+impl ReadIn {
+    /// `window`, which a read of this crate just found, or a restore reads back.
+    pub(crate) const fn found(window: NodeWindow) -> Self {
+        Self(window)
+    }
+
+    /// `window`, for a test, which reads nothing.
+    #[cfg(any(test, feature = "rig"))]
+    #[must_use]
+    pub const fn of_test(window: NodeWindow) -> Self {
+        Self(window)
+    }
+
+    /// The window.
+    #[must_use]
+    pub const fn window(&self) -> &NodeWindow {
+        &self.0
+    }
+}
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
 /// drops none: it sends each to a worker to release. Its window is one of
 /// two: the one the check that found the element found it in
 /// ([`crate::event::CheckedElement`]), or the one a kept node was read in,
-/// for an element its follow heard ([`Lent::of_kept`]).
+/// for an element its follow heard.
 ///
-/// No other window can be given it.
+/// ```
+/// use verbatim_reader_rules::arena::{Lent, ReadIn};
+/// use verbatim_reader_rules::platform::UnopenedElement;
+///
+/// fn heard(element: UnopenedElement<String>, followed: &ReadIn) -> Lent<String> {
+///     Lent::of_kept(element, followed)
+/// }
+/// ```
+///
+/// It is not lent in a window no read found it in:
+///
+/// ```compile_fail,E0308
+/// use verbatim_protocol::peer::NodeWindow;
+/// use verbatim_reader_rules::arena::Lent;
+/// use verbatim_reader_rules::platform::UnopenedElement;
+///
+/// fn heard(element: UnopenedElement<String>, any: &NodeWindow) -> Lent<String> {
+///     Lent::of_kept(element, any)
+/// }
+/// ```
+///
+/// Nor is a read's own pairing made by another crate:
+///
+/// ```compile_fail,E0624
+/// use verbatim_reader_rules::arena::{Lent, ReadIn};
+/// use verbatim_reader_rules::platform::UnopenedElement;
+///
+/// fn heard(element: UnopenedElement<String>, other: ReadIn) -> Lent<String> {
+///     Lent::new(element, other)
+/// }
+/// ```
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Lent<E> {
     /// The element.
     pub(crate) element: UnopenedElement<E>,
     /// Its nearest window.
-    pub(crate) window: NodeWindow,
+    window: ReadIn,
 }
 
 impl<E> Lent<E> {
     /// `element` in `window`, as one read found them.
-    pub(crate) const fn new(element: UnopenedElement<E>, window: NodeWindow) -> Self {
+    pub(crate) const fn new(element: UnopenedElement<E>, window: ReadIn) -> Self {
         Self { element, window }
     }
 
-    /// `element` in `window`, as a check placed it: what a test's message
-    /// from a worker carries ([`crate::rig`]).
-    #[cfg(feature = "rig")]
+    /// `element`, heard by the follow of a kept node, in the window `of` that
+    /// node was read in.
     #[must_use]
-    pub const fn placed(element: UnopenedElement<E>, window: NodeWindow) -> Self {
-        Self::new(element, window)
+    pub fn of_kept(element: UnopenedElement<E>, of: &ReadIn) -> Self {
+        Self::new(element, of.clone())
     }
 
-    /// `element`, heard by the follow of `node`, in the window `node` was
-    /// read in.
+    /// Its nearest window.
     #[must_use]
-    pub fn of_kept(element: UnopenedElement<E>, node: &KeptNode) -> Self {
-        Self::new(element, node.window())
+    pub const fn window(&self) -> &ReadIn {
+        &self.window
     }
 
     /// Its element, let go of its window.
@@ -262,7 +329,7 @@ impl<P: Apis> Clone for HeldObject<P> {
 
 /// A worker's objects.
 #[derive(Debug)]
-pub struct Arena<P: Apis> {
+pub(crate) struct Arena<P: Apis> {
     worker: WorkerId,
     /// The worker's thread's proof that it may block, which opens what it
     /// is lent.
@@ -371,7 +438,10 @@ impl<P: Apis> Arena<P> {
             None => {
                 let lent = names.get(&id).ok_or(NotHeld::Released)?;
                 let element = lent.element.clone().open(&self.may_block);
-                Ok(HeldObject::Node(Node::lent(element, lent.window.clone())))
+                Ok(HeldObject::Node(Node::lent(
+                    element,
+                    lent.window().window().clone(),
+                )))
             }
         }
     }
@@ -504,12 +574,6 @@ impl<P: Apis> Arena<P> {
     #[must_use]
     pub fn len(&self) -> usize {
         self.held.len()
-    }
-
-    /// Whether it keeps none.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.held.is_empty()
     }
 }
 
