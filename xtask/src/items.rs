@@ -1,8 +1,8 @@
 //! A text reader of the declarations the state checks count
 //! (`xtask/src/shared_state.rs`, `xtask/src/sealing.rs`): the fields of each
 //! struct and enum variant, and each `static`, of a file's product code.
-//! It also tells, for every tool that reads sources, which files are test
-//! modules ([`TestModules`]).
+//! It also tells, for those checks, the ownership check and the coverage gate,
+//! which files are test modules ([`TestModules`]).
 //!
 //! It reads text, outside comments and string literals, with every item
 //! marked `#[cfg(test)]` blanked, and finds an item by a line that starts,
