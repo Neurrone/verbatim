@@ -187,3 +187,17 @@ fn a_readers_own_id_in_a_question_is_a_defect_and_names_nothing() {
     assert_eq!(rig.defects, []);
     assert_eq!(rig.named, [Id::mint(Keeper::Elsewhere, 0)]);
 }
+
+/// A reader's backlog dropped with a request in it leaves what awaits the
+/// request waiting for good, which is logged as a defect.
+#[test]
+fn a_request_dropped_with_its_readers_backlog_is_a_defect() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
+    rig.probe(|cx| ask(cx, APP, 1)).nothing();
+    let number = rig.reducer.core().last_minted();
+    rig.reducer.lose_backlog(rig.generation(APP));
+    rig.defects = vec![Defect::Lost(number)];
+    rig.step(Input::Time).nothing();
+    assert_eq!(rig.defects, []);
+}

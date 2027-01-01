@@ -78,7 +78,7 @@ pub struct Core {
     pub(crate) reducer: ReducerFacts,
     /// The harness's records: its keys, its idle waiters and their round.
     pub(crate) harness: Harness,
-    last_request: NonZeroU64,
+    pub(crate) numbers: Numbers,
 }
 
 /// What beside the settings decides the profile stack, both parts of one moment:
@@ -111,6 +111,21 @@ impl StackedBy {
 /// The number of Core's first request, the one Core starts with: the
 /// synthesizers speech is to run. Every later one is minted after it.
 pub(crate) const SPEECH_REQUEST: RequestNumber = RequestNumber(NonZeroU64::MIN);
+
+/// What numbers requests.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Numbers {
+    last: RequestNumber,
+    _not_send: NotSend,
+}
+
+impl Numbers {
+    /// A new request's number.
+    pub(crate) fn mint(&mut self) -> RequestNumber {
+        self.last = RequestNumber(self.last.0.saturating_add(1));
+        self.last
+    }
+}
 
 impl Core {
     pub(crate) fn new(now: Time, timers: Timers, start: ReducerStart) -> Self {
@@ -149,19 +164,21 @@ impl Core {
             own,
             reducer: ReducerFacts::new(own_integrity, owed, notice),
             harness: Harness::default(),
-            last_request: SPEECH_REQUEST.0,
+            numbers: Numbers {
+                last: SPEECH_REQUEST,
+                _not_send: NotSend::default(),
+            },
         }
     }
 
     /// The last number minted.
     pub(crate) const fn last_minted(&self) -> RequestNumber {
-        RequestNumber(self.last_request)
+        self.numbers.last
     }
 
     /// A new request's number.
     pub(crate) fn mint(&mut self) -> RequestNumber {
-        self.last_request = self.last_request.saturating_add(1);
-        RequestNumber(self.last_request)
+        self.numbers.mint()
     }
 
     /// The time of the step being taken.

@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::TraceId;
@@ -19,7 +20,7 @@ use crate::machinery::commands_and_events::event_data::On;
 use crate::machinery::commands_and_events::events;
 use crate::machinery::focus::FocusHandle;
 use crate::machinery::jobs::queue::SharedTurn;
-use crate::machinery::jobs::tickets::Due;
+use crate::machinery::jobs::tickets::{Due, Notice};
 use crate::machinery::reducer::harness::Answer;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 
@@ -271,19 +272,42 @@ impl Unsent {
 }
 
 /// The requests that wait for a run of a reader to be up, in the order they
-/// were asked. None was sent, so the run is told of none that ends.
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub(crate) struct Backlog(Vec<Unsent>);
+/// were asked. None was sent, so the run is told of none that ends. Each leaves
+/// by a call here; one still in it as it is dropped has no ending, which is a
+/// defect, and the drop has the reducer log it.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct Backlog {
+    waiting: Vec<Unsent>,
+    #[serde(with = "crate::machinery::saved::notices")]
+    drops: Sender<Notice>,
+}
+
+impl Drop for Backlog {
+    fn drop(&mut self) {
+        for lost in &self.waiting {
+            // With the reducer gone there is no one to notice.
+            let _ = self.drops.send(Notice::Lost(lost.number));
+        }
+    }
+}
 
 impl Backlog {
+    /// One in which none waits, whose drop sends `drops` what is lost.
+    pub(crate) const fn new(drops: Sender<Notice>) -> Self {
+        Self {
+            waiting: Vec::new(),
+            drops,
+        }
+    }
+
     /// `unsent` waits behind those that do.
     pub(crate) fn push(&mut self, unsent: Unsent) {
-        self.0.push(unsent);
+        self.waiting.push(unsent);
     }
 
     /// All of them, in order, to be sent to the run that is up.
-    pub(crate) fn into_unsent(self) -> Vec<Unsent> {
-        self.0
+    pub(crate) fn into_unsent(mut self) -> Vec<Unsent> {
+        std::mem::take(&mut self.waiting)
     }
 
     /// Ends the request `number`, if it waits here.
@@ -297,21 +321,20 @@ impl Backlog {
     }
 
     fn take(&mut self, number: RequestNumber) -> Option<Unsent> {
-        let at = self.0.iter().position(|unsent| unsent.number == number)?;
-        Some(self.0.remove(at))
+        let mut waiting = self.waiting.iter();
+        let at = waiting.position(|unsent| unsent.number == number)?;
+        Some(self.waiting.remove(at))
     }
 
     /// Ends all of them, each as it is taken, as the run ended.
     pub(crate) fn reader_gone(self, why: Gone) -> impl Iterator<Item = Ended> {
-        self.0
-            .into_iter()
-            .map(move |unsent| unsent.reader_gone(why))
+        let waiting = self.into_unsent().into_iter();
+        waiting.map(move |unsent| unsent.reader_gone(why))
     }
 
     /// Each of them.
     pub(crate) fn unended(&self) -> impl Iterator<Item = Unended<'_>> {
-        self.0
-            .iter()
-            .map(|unsent| unsent.out.unended(unsent.number))
+        let waiting = self.waiting.iter();
+        waiting.map(|unsent| unsent.out.unended(unsent.number))
     }
 }

@@ -8,18 +8,19 @@ mod pair;
 mod serving;
 
 use std::collections::BTreeMap;
+use std::sync::mpsc::Sender;
 
-use verbatim_protocol::peer::{Id, PeerGeneration, ProcessKey, ProcessRun, RequestNumber};
+use verbatim_protocol::peer::{Id, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Time};
 
 use crate::core::NotSend;
+use crate::machinery::jobs::tickets::{Due, Notice};
 use crate::machinery::requests::{Backlog, Ended, Ending, Pair, RunRequests, Unended};
 use verbatim_model::Pid;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::ReaderOutpostTell;
 
-pub(in crate::machinery) use child::{
-    Bound, Child, ChildProcess, ChildState, Closing, Deadline, Launch,
-};
+use child::{Bound, Closing};
+pub(in crate::machinery) use child::{Child, ChildProcess, ChildState, Deadline, Launch};
 pub use open::{ChildKind, LaunchTicket, Open};
 pub use pair::ToChild;
 pub use serving::{Peers, Serving};
@@ -139,6 +140,40 @@ pub(crate) struct Links {
     _not_send: NotSend,
 }
 
+/// What becomes of a child at a piece of news of it.
+enum Next {
+    /// It is in this state from now on.
+    In(ChildState),
+    /// It leaves its address, or the pool.
+    Leaves,
+}
+
+/// What a child whose program was opened becomes.
+pub(in crate::machinery) enum Opened<'a> {
+    /// It left, as an outpost of the pool took its address: the outpost's
+    /// generation and its pipe, which the program is to be written to before
+    /// any request; and what waited.
+    Assigned(PeerGeneration, &'a Open, Backlog),
+    /// It is to be launched, with what waits for it kept.
+    Launches,
+}
+
+/// What a child whose pipe ends, or whose start is given up, becomes.
+pub(in crate::machinery) enum Closed {
+    /// It had no process, and left: what waited for it.
+    Left(Backlog),
+    /// It is ending: what its process was, and what waited if it was not up.
+    Ending(Box<ChildProcess>, Option<Backlog>),
+}
+
+/// What an ending child whose time is up becomes.
+pub(in crate::machinery) enum Overdue {
+    /// It is to be ended, and stays until it exits or the next bound.
+    End,
+    /// It was ended and did not exit: it left, its pipe ended at this time.
+    Left(Peer, Time),
+}
+
 impl Links {
     /// The child at `peer`'s address; an outpost of the pool has none.
     fn at(&self, peer: Peer) -> Option<&Child> {
@@ -184,14 +219,40 @@ impl Links {
 
     // A child's life.
 
+    /// Has `news` of the child `generation` say what becomes of it, given its
+    /// peer and its state, and do it: the one way a child changes its state.
+    /// `news` cannot forget the next state, and the child stays at its address,
+    /// since nothing else reaches the children meanwhile. `with` is handed to
+    /// `news`, which gives it back for a state it is no news of, as this does
+    /// when there is no such child.
+    fn step<P, T>(
+        &mut self,
+        generation: PeerGeneration,
+        with: P,
+        news: impl FnOnce(P, Peer, ChildState) -> (Next, Result<T, P>),
+    ) -> Result<T, P> {
+        let Some((peer, _)) = self.child(generation) else {
+            return Err(with);
+        };
+        let child = match peer {
+            Peer::Listener => self.listener.take(),
+            Peer::Outpost(run) => self.outposts.remove(&run),
+            Peer::UnassignedOutpost => self.pool.remove(&generation),
+        };
+        let Some(Child { state, .. }) = child else {
+            return Err(with);
+        };
+        let (next, given) = news(with, peer, state);
+        match next {
+            Next::In(state) => self.put(peer, generation, state),
+            Next::Leaves => {}
+        }
+        given
+    }
+
     /// Keeps the child `generation`, now in `state`, at `peer`'s address, which
     /// holds no other, or in the pool.
-    pub(in crate::machinery) fn put(
-        &mut self,
-        peer: Peer,
-        generation: PeerGeneration,
-        state: ChildState,
-    ) {
+    fn put(&mut self, peer: Peer, generation: PeerGeneration, state: ChildState) {
         let child = Child { generation, state };
         match peer {
             Peer::Listener => self.listener = Some(child),
@@ -204,43 +265,240 @@ impl Links {
         }
     }
 
-    /// Takes the child of `generation` out as `news` of it says, with its
-    /// peer; `None`, and it is left as it was, when none is of that
-    /// generation or it is in another state than the news is of.
-    pub(in crate::machinery) fn take<T>(
-        &mut self,
-        generation: PeerGeneration,
-        news: impl FnOnce(ChildState) -> Result<T, ChildState>,
-    ) -> Option<(Peer, T)> {
-        let (peer, _) = self.child(generation)?;
-        let child = match peer {
-            Peer::Listener => self.listener.take(),
-            Peer::Outpost(run) => self.outposts.remove(&run),
-            Peer::UnassignedOutpost => self.pool.remove(&generation),
-        };
-        match news(child?.state) {
-            Ok(held) => Some((peer, held)),
-            Err(state) => {
-                self.put(peer, generation, state);
-                None
-            }
-        }
-    }
-
-    /// Gives the oldest outpost of the pool that is up the program `run`, whose
-    /// address holds no child: its generation and its pipe, which the
-    /// program is to be written to before any request. `None` with none up.
-    #[must_use = "the outpost is written its program"]
-    pub(in crate::machinery) fn assign(
+    /// The outpost `generation` of `run`, whose address is empty, begins: its
+    /// program is being opened. What is lost with its backlog is sent to `drops`.
+    pub(in crate::machinery) fn open(
         &mut self,
         run: ProcessRun,
-    ) -> Option<(PeerGeneration, &Open)> {
+        generation: PeerGeneration,
+        drops: Sender<Notice>,
+        deadline: Deadline,
+    ) {
+        let state = ChildState::Starting {
+            requests: Backlog::new(drops),
+            deadline,
+            launch: Launch::Opening,
+        };
+        self.put(Peer::Outpost(run), generation, state);
+    }
+
+    /// The child `generation` of `peer`, whose address is empty, begins: its
+    /// process is being started. What is lost with its backlog is sent to
+    /// `drops`.
+    pub(in crate::machinery) fn launch(
+        &mut self,
+        peer: Peer,
+        generation: PeerGeneration,
+        drops: Sender<Notice>,
+        deadline: Deadline,
+    ) {
+        let state = ChildState::Starting {
+            requests: Backlog::new(drops),
+            deadline,
+            launch: Launch::Pending,
+        };
+        self.put(peer, generation, state);
+    }
+
+    /// The outpost of `run` whose program is being opened.
+    pub(in crate::machinery) fn opening(&self, run: ProcessRun) -> Option<PeerGeneration> {
+        let child = self.outposts.get(&run)?;
+        matches!(
+            child.state,
+            ChildState::Starting {
+                launch: Launch::Opening,
+                ..
+            }
+        )
+        .then_some(child.generation)
+    }
+
+    /// The program `run` of the outpost `generation` was opened: the oldest
+    /// outpost of the pool that is up takes its address, or with none up it is
+    /// to be launched, given up by what `deadline` makes. `None` when it was not
+    /// opening.
+    #[must_use = "the outpost is written its program, or launched"]
+    pub(in crate::machinery) fn opened(
+        &mut self,
+        run: ProcessRun,
+        generation: PeerGeneration,
+        deadline: impl FnOnce() -> Deadline,
+    ) -> Option<Opened<'_>> {
         let mut pool = self.pool.values();
-        let generation = pool.find(|child| child.up().is_some())?.generation;
-        let child = self.pool.remove(&generation)?;
+        let spare = pool.find(|child| child.up().is_some());
+        let spare = spare.map(|child| child.generation);
+        let news = |(), _, state| match state {
+            ChildState::Starting {
+                requests,
+                launch: Launch::Opening,
+                ..
+            } => {
+                if let Some(spare) = spare {
+                    return (Next::Leaves, Ok(Some((spare, requests))));
+                }
+                let state = ChildState::Starting {
+                    requests,
+                    deadline: deadline(),
+                    launch: Launch::Pending,
+                };
+                (Next::In(state), Ok(None))
+            }
+            state @ (ChildState::Starting { .. } | ChildState::Up(_) | ChildState::Ending(_)) => {
+                (Next::In(state), Err(()))
+            }
+        };
+        let Some((spare, waited)) = self.step(generation, (), news).ok()? else {
+            return Some(Opened::Launches);
+        };
+        let child = self.pool.remove(&spare)?;
         self.outposts.insert(run, child);
-        let (_, _, open) = self.sending(generation)?;
-        Some((generation, open))
+        let (_, _, open) = self.sending(spare)?;
+        Some(Opened::Assigned(spare, open, waited))
+    }
+
+    /// The program of the child `generation` could not be opened: it leaves,
+    /// with what waited for it. `None` when it was not opening.
+    pub(in crate::machinery) fn unopened(
+        &mut self,
+        generation: PeerGeneration,
+    ) -> Option<(Peer, Backlog)> {
+        let news = |(), peer, state| match state {
+            ChildState::Starting {
+                requests,
+                launch: Launch::Opening,
+                ..
+            } => (Next::Leaves, Ok((peer, requests))),
+            state @ (ChildState::Starting { .. } | ChildState::Up(_) | ChildState::Ending(_)) => {
+                (Next::In(state), Err(()))
+            }
+        };
+        self.step(generation, (), news).ok()
+    }
+
+    /// The process `child` of the launch whose pipe is `open` runs. `first`
+    /// makes its requests, its first `Ping` out, given when it is given up.
+    ///
+    /// # Errors
+    ///
+    /// The pipe, when no launch of it is pending.
+    pub(in crate::machinery) fn launched(
+        &mut self,
+        open: Open,
+        child: Pid,
+        first: impl FnOnce(Peer, &Open, Time) -> RunRequests,
+    ) -> Result<(), Open> {
+        let news = |open, peer, state| match state {
+            ChildState::Starting {
+                requests,
+                deadline,
+                launch: Launch::Pending,
+            } => {
+                let link = first(peer, &open, deadline.at);
+                let state = ChildState::Starting {
+                    requests,
+                    deadline,
+                    launch: Launch::Launched(Box::new(ChildProcess { link, child, open })),
+                };
+                (Next::In(state), Ok(()))
+            }
+            state @ (ChildState::Starting { .. } | ChildState::Up(_) | ChildState::Ending(_)) => {
+                (Next::In(state), Err(open))
+            }
+        };
+        self.step(open.generation(), open, news)
+    }
+
+    /// The child `generation` answered its first `Ping`: it is up, probed once
+    /// the time `silent` makes comes, and what waited for it is given. `None`
+    /// when its process was not starting.
+    pub(in crate::machinery) fn answered(
+        &mut self,
+        generation: PeerGeneration,
+        silent: impl FnOnce() -> Due,
+    ) -> Option<(Peer, Backlog)> {
+        let news = |(), peer, state| match state {
+            ChildState::Starting {
+                requests,
+                launch: Launch::Launched(mut run),
+                ..
+            } => {
+                run.link.lives(silent());
+                (Next::In(ChildState::Up(run)), Ok((peer, requests)))
+            }
+            state @ (ChildState::Starting { .. } | ChildState::Up(_) | ChildState::Ending(_)) => {
+                (Next::In(state), Err(()))
+            }
+        };
+        self.step(generation, (), news).ok()
+    }
+
+    /// The pipe of the child `generation` ends at `ended`, or its start is given
+    /// up then. Its exit is awaited until the time `until` makes, if it has a
+    /// process. `None` when it is ending already, or has ended.
+    pub(in crate::machinery) fn closed(
+        &mut self,
+        generation: PeerGeneration,
+        ended: Time,
+        until: impl FnOnce() -> Due,
+    ) -> Option<(Peer, Closed)> {
+        let news = |(), peer, state| {
+            let (run, waited) = match state {
+                ChildState::Starting {
+                    requests,
+                    launch: Launch::Launched(run),
+                    ..
+                } => (run, Some(requests)),
+                ChildState::Up(run) => (run, None),
+                ChildState::Starting {
+                    requests,
+                    launch: Launch::Opening | Launch::Pending,
+                    ..
+                } => return (Next::Leaves, Ok((peer, Closed::Left(requests)))),
+                state @ ChildState::Ending(_) => return (Next::In(state), Err(())),
+            };
+            let bound = Bound::Closed { _until: until() };
+            let state = ChildState::Ending(Closing { ended, bound });
+            (Next::In(state), Ok((peer, Closed::Ending(run, waited))))
+        };
+        self.step(generation, (), news).ok()
+    }
+
+    /// The time of the ending child `generation` is up. One that is to be ended
+    /// has until the time `until` makes to exit. `None` when it is not ending.
+    pub(in crate::machinery) fn overdue(
+        &mut self,
+        generation: PeerGeneration,
+        until: impl FnOnce() -> Due,
+    ) -> Option<Overdue> {
+        let news = |(), peer, state| match state {
+            ChildState::Ending(Closing {
+                ended,
+                bound: Bound::Closed { .. },
+            }) => {
+                let bound = Bound::Terminated { _until: until() };
+                let state = ChildState::Ending(Closing { ended, bound });
+                (Next::In(state), Ok(Overdue::End))
+            }
+            ChildState::Ending(Closing {
+                ended,
+                bound: Bound::Terminated { .. },
+            }) => (Next::Leaves, Ok(Overdue::Left(peer, ended))),
+            state @ (ChildState::Starting { .. } | ChildState::Up(_)) => (Next::In(state), Err(())),
+        };
+        self.step(generation, (), news).ok()
+    }
+
+    /// The ending child `generation` exited: it leaves, its pipe ended at the
+    /// time given. `None` when it is not ending.
+    pub(in crate::machinery) fn exited(
+        &mut self,
+        generation: PeerGeneration,
+    ) -> Option<(Peer, Time)> {
+        let news = |(), peer, state| match state {
+            ChildState::Ending(Closing { ended, .. }) => (Next::Leaves, Ok((peer, ended))),
+            state @ (ChildState::Starting { .. } | ChildState::Up(_)) => (Next::In(state), Err(())),
+        };
+        self.step(generation, (), news).ok()
     }
 
     // Which children there are.

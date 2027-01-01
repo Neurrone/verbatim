@@ -26,6 +26,8 @@ pub(crate) enum Notice {
     Key(KeySeq),
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
+    /// This request, not sent yet, was dropped with the backlog it waited in.
+    Lost(RequestNumber),
 }
 
 /// What a result comes from.
@@ -213,7 +215,7 @@ impl Timers {
         }
     }
 
-    /// Where tickets and answers send the reducer what they notice.
+    /// Where tickets, answers and backlogs send the reducer what they notice.
     pub(crate) fn drops(&self) -> Sender<Notice> {
         self.drops.clone()
     }

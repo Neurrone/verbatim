@@ -1,6 +1,5 @@
-//! A child's life, one value from its start to its exit, and the one place that
-//! takes it apart. News of a child consumes the state it is news of and gives
-//! back what that held; of any other state, it gives the state back unchanged.
+//! A child's life, one value from its start to its exit, and what is asked of
+//! the child in each state. [`Links`](super::Links) alone changes the state.
 
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber, Time};
@@ -80,73 +79,6 @@ pub(in crate::machinery) enum Bound {
     /// Its exit after Core's shell ended it, until a bound past which no
     /// thread of it runs.
     Terminated { _until: Due },
-}
-
-impl ChildState {
-    // News of it.
-
-    /// Its program was opened, or could not be: what waits for it.
-    pub(in crate::machinery) fn opened(self) -> Result<Backlog, Self> {
-        match self {
-            Self::Starting {
-                requests,
-                launch: Launch::Opening,
-                ..
-            } => Ok(requests),
-            Self::Starting { .. } | Self::Up(_) | Self::Ending(_) => Err(self),
-        }
-    }
-
-    /// Its process runs: what waits for it, and when it is given up.
-    pub(in crate::machinery) fn launched(self) -> Result<(Backlog, Deadline), Self> {
-        match self {
-            Self::Starting {
-                requests,
-                deadline,
-                launch: Launch::Pending,
-            } => Ok((requests, deadline)),
-            Self::Starting { .. } | Self::Up(_) | Self::Ending(_) => Err(self),
-        }
-    }
-
-    /// It answered its first `Ping`: what waits for it, and its process.
-    pub(in crate::machinery) fn answered(self) -> Result<(Backlog, Box<ChildProcess>), Self> {
-        match self {
-            Self::Starting {
-                requests,
-                launch: Launch::Launched(run),
-                ..
-            } => Ok((requests, run)),
-            Self::Starting { .. } | Self::Up(_) | Self::Ending(_) => Err(self),
-        }
-    }
-
-    /// Its pipe ends, or its start is given up: its process, if it has one,
-    /// and what waits for it.
-    pub(in crate::machinery) fn closed(self) -> Result<(Option<Box<ChildProcess>>, Backlog), Self> {
-        match self {
-            Self::Starting {
-                requests,
-                launch: Launch::Launched(run),
-                ..
-            } => Ok((Some(run), requests)),
-            Self::Starting {
-                requests,
-                launch: Launch::Opening | Launch::Pending,
-                ..
-            } => Ok((None, requests)),
-            Self::Up(run) => Ok((Some(run), Backlog::default())),
-            Self::Ending(_) => Err(self),
-        }
-    }
-
-    /// It exited, or its time to is up.
-    pub(in crate::machinery) fn exited(self) -> Result<Closing, Self> {
-        match self {
-            Self::Ending(closing) => Ok(closing),
-            Self::Starting { .. } | Self::Up(_) => Err(self),
-        }
-    }
 }
 
 impl Child {

@@ -12,7 +12,7 @@ use super::{
     Backlog, Ended, Ending, Given, Gone, Halt, Owner, Paired, PingEnds, Replied, Reply,
     RunRequests, Unsent,
 };
-use crate::machinery::jobs::tickets::{Timed, Timers};
+use crate::machinery::jobs::tickets::{Notice, Timed, Timers};
 use crate::machinery::saved::round_trip;
 
 /// The run asked.
@@ -94,7 +94,7 @@ fn an_answer_ends_its_request_alone_and_says_who_gave_it() {
 #[test]
 fn a_waiting_request_is_sent_with_its_deadline_after_a_restore_too() {
     let mut timers = timers();
-    let mut waiting = Backlog::default();
+    let mut waiting = Backlog::new(timers.drops());
     for number in [3, 4, 5] {
         waiting.push(unsent(&mut timers, number, 1, number * 10));
     }
@@ -111,4 +111,32 @@ fn a_waiting_request_is_sent_with_its_deadline_after_a_restore_too() {
         Vec::from_iter(sent),
         [(request(4), Some(Time(40))), (request(5), Some(Time(50)))]
     );
+}
+
+#[test]
+fn a_backlog_dropped_says_which_requests_had_no_ending() {
+    let (drops, notices) = channel();
+    let mut timers = Timers::new(drops);
+    let waiting = |timers: &mut Timers| {
+        let mut waiting = Backlog::new(timers.drops());
+        for number in [3, 4, 5] {
+            waiting.push(unsent(timers, number, 1, 9));
+        }
+        waiting
+    };
+    let lost = || {
+        let lost = notices.try_iter().filter_map(|notice| match notice {
+            Notice::Lost(number) => Some(number),
+            Notice::Ticket(_) | Notice::Due(_) | Notice::Key(_) | Notice::Misread(_) => None,
+        });
+        Vec::from_iter(lost)
+    };
+    let mut dropped = waiting(&mut timers);
+    assert!(dropped.let_go(request(3)));
+    assert!(dropped.end(request(4), Ending::TimedOut).is_some());
+    drop(dropped);
+    assert_eq!(lost(), [request(5)]);
+    drop(waiting(&mut timers).into_unsent());
+    assert_eq!(waiting(&mut timers).reader_gone(Gone::Reader).count(), 3);
+    assert_eq!(lost(), []);
 }

@@ -530,6 +530,16 @@ impl Reducer {
         self.core().links.unsettled()
     }
 
+    /// Drops what waits for the starting child `generation`, as a defect of
+    /// Core's would.
+    #[cfg(test)]
+    pub(crate) fn lose_backlog(&self, generation: PeerGeneration) {
+        let core = &mut self.shared.borrow_mut().core;
+        if let Some(waiting) = core.links.waiting(generation) {
+            *waiting = crate::machinery::requests::Backlog::new(core.timers.drops());
+        }
+    }
+
     /// Whether a focus waits: one queued, or the focus job paused while the
     /// committed focus's waiting changes run, as NVDA's queue holds the focus
     /// behind them.

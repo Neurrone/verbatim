@@ -99,6 +99,7 @@ impl Shared {
                 Notice::Key(key) => self.let_go(key),
                 Notice::Ticket(of) => self.unwanted(of),
                 Notice::Misread(number) => self.log_own(Decision::Defect(Defect::Misread(number))),
+                Notice::Lost(number) => self.log_own(Decision::Defect(Defect::Lost(number))),
             }
         }
     }

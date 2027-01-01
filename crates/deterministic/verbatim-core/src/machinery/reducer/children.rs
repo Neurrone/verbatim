@@ -1,9 +1,10 @@
 //! What follows from each piece of news of a child, its crash among them: its
-//! effects, its log lines, its requests' endings, its jobs and the state it is
-//! kept in next. Which state the news is of, and what the child held in it, is
-//! `processes::links`' to say; how one that ended is run again is `peers`'.
+//! effects, its log lines, its requests' endings and its jobs. Which state the
+//! news is of, what the child held in it and the state it is in next are
+//! `processes::links`'; how one that ended is run again is `peers`'.
 
 use verbatim_model::{HANDLING_DEADLINE, Pid};
+use verbatim_protocol::cause::Began;
 use verbatim_protocol::peer::end::{
     ChildEnd, EndWhy, ReaderEnd, SHUTDOWN_LIMIT, SNAPSHOT_LIMIT, TERMINATED_BOUND,
 };
@@ -15,12 +16,12 @@ use super::{
     Unopened, write,
 };
 use crate::machinery::focus;
-use crate::machinery::jobs::tickets::{Timed, after};
+use crate::machinery::jobs::tickets::{Timed, Timers, after};
 use crate::machinery::processes::links::{
-    Bound, ChildKind, ChildProcess, ChildState, Closing, Deadline, Integrity, Launch, LaunchTicket,
-    Open, Peer, ToChild,
+    ChildKind, ChildProcess, Closed, Deadline, Integrity, LaunchTicket, Open, Opened, Overdue,
+    Peer, ToChild,
 };
-use crate::machinery::requests::{Backlog, Ended, Gone, Pair, RunRequests};
+use crate::machinery::requests::{Ended, Gone, Pair, RunRequests};
 use crate::machinery::settings_apps_and_rules::applications;
 
 impl Shared {
@@ -43,18 +44,28 @@ impl Shared {
         self.core.peers.served(peer, self.core.now);
         let generation = PeerGeneration(self.core.mint());
         match peer {
-            Peer::Listener => self.launch(peer, generation, Backlog::default()),
+            Peer::Listener => self.launch(peer, generation),
             Peer::Outpost(run) => {
                 self.effects.push(Effect::Open(generation, run));
-                self.starts(peer, generation, Backlog::default(), Launch::Opening);
+                let drops = self.core.timers.drops();
+                let deadline = start_ends(&mut self.core.timers, self.core.now, generation);
+                self.core.links.open(run, generation, drops, deadline);
             }
             // The pool's rule launches them, at the end of the step.
             Peer::UnassignedOutpost => {}
         }
     }
 
-    /// Has `peer`'s child `generation`, for which `requests` wait, launched.
-    fn launch(&mut self, peer: Peer, generation: PeerGeneration, requests: Backlog) {
+    /// Launches `peer`'s child `generation`, at its empty address or in the pool.
+    fn launch(&mut self, peer: Peer, generation: PeerGeneration) {
+        self.ask_launch(peer, generation);
+        let drops = self.core.timers.drops();
+        let deadline = start_ends(&mut self.core.timers, self.core.now, generation);
+        self.core.links.launch(peer, generation, drops, deadline);
+    }
+
+    /// Asks the shell to launch `peer`'s child `generation`.
+    fn ask_launch(&mut self, peer: Peer, generation: PeerGeneration) {
         let kind = match peer {
             Peer::Listener => ChildKind::Listener,
             Peer::Outpost(_) | Peer::UnassignedOutpost => ChildKind::Outpost,
@@ -63,29 +74,6 @@ impl Shared {
             ticket: LaunchTicket::new(generation),
             kind,
         }));
-        self.starts(peer, generation, requests, Launch::Pending);
-    }
-
-    /// Keeps `peer`'s child `generation` as one that starts now: one not up a
-    /// due time from now is ended.
-    fn starts(
-        &mut self,
-        peer: Peer,
-        generation: PeerGeneration,
-        requests: Backlog,
-        launch: Launch,
-    ) {
-        let at = after(self.core.now, HANDLING_DEADLINE);
-        let deadline = Deadline {
-            at,
-            _timer: self.core.timers.at(at, Timed::Start(generation)),
-        };
-        let state = ChildState::Starting {
-            requests,
-            deadline,
-            launch,
-        };
-        self.core.links.put(peer, generation, state);
     }
 
     /// The pool's rule, run at the end of every step: while Verbatim's own
@@ -98,7 +86,7 @@ impl Shared {
         let pool = Peer::UnassignedOutpost;
         while self.core.peers.runs(pool) && self.core.links.pool().0 < POOL {
             let generation = PeerGeneration(self.core.mint());
-            self.launch(pool, generation, Backlog::default());
+            self.launch(pool, generation);
         }
     }
 
@@ -111,13 +99,9 @@ impl Shared {
         run: ProcessRun,
         integrity: Integrity,
     ) {
-        let peer = Peer::Outpost(run);
-        if self.core.links.serving(peer) != Some(generation) {
+        if self.core.links.opening(run) != Some(generation) {
             return;
         }
-        let Some((_, requests)) = self.core.links.take(generation, ChildState::opened) else {
-            return;
-        };
         self.core.peers.opened(run, integrity);
         // A program that only an outpost's answer named is told of here first:
         // it is recorded as any, so that its exit is watched.
@@ -125,13 +109,16 @@ impl Shared {
         if !self.core.applications.holds(key) {
             self.queue(applications::Job(applications::Told::Started(key)).into());
         }
-        let Some((generation, open)) = self.core.links.assign(run) else {
-            return self.launch(peer, generation, requests);
+        let deadline = || start_ends(&mut self.core.timers, self.core.now, generation);
+        let (spare, open, waited) = match self.core.links.opened(run, generation, deadline) {
+            Some(Opened::Assigned(spare, open, waited)) => (spare, open, waited),
+            Some(Opened::Launches) => return self.ask_launch(Peer::Outpost(run), generation),
+            None => return,
         };
         let rules = self.core.rules.newest().window_rules();
         open.send(&mut self.effects, ToChild::assignment(run, rules), None);
-        for unsent in requests.into_unsent() {
-            self.post(generation, unsent);
+        for unsent in waited.into_unsent() {
+            self.post(spare, unsent);
         }
         self.queue(focus::Job::reattach(run).into());
     }
@@ -140,7 +127,7 @@ impl Shared {
     /// gone, and so is what Core wants of it.
     pub(super) fn unopened(&mut self, generation: PeerGeneration, why: Unopened) {
         // One given up as it was opened has ended already.
-        let Some((peer, requests)) = self.core.links.take(generation, ChildState::opened) else {
+        let Some((peer, requests)) = self.core.links.unopened(generation) else {
             return;
         };
         self.log_own(Decision::NotOpened(peer, generation, why));
@@ -157,62 +144,53 @@ impl Shared {
     /// pending, and any other is ended rather than left running.
     pub(super) fn launched(&mut self, open: Open, child: Pid) {
         let generation = open.generation();
-        let held = self.core.links.take(generation, ChildState::launched);
-        let Some((peer, (requests, deadline))) = held else {
+        // Its deadline is the start's, whose own timer ends it.
+        let launched = self.core.links.launched(open, child, |peer, open, up_by| {
+            let probe = self.core.numbers.mint();
+            // An outpost launched at its program's address is written its
+            // program before any request; the pool's are given one as taken.
+            let first = match peer {
+                // It hears nothing before its rules, so none of its events is
+                // judged by others than those Core holds.
+                Peer::Listener => {
+                    let rules = self.core.rules.for_new_listener().listener_rules();
+                    let rules = ToUnstartedListener::Rules(rules);
+                    Some(ToChild::UnstartedListener(rules))
+                }
+                Peer::Outpost(program) => {
+                    let rules = self.core.rules.newest().window_rules();
+                    Some(ToChild::assignment(program, rules))
+                }
+                Peer::UnassignedOutpost => None,
+            };
+            if let Some(first) = first {
+                open.send(&mut self.effects, first, None);
+            }
+            let now = self.core.now;
+            let cause = self.core.queue.begin_trace(Began::Core(now), now);
+            let ping = (probe, Pair::of(peer).ping());
+            let (link, ping) = RunRequests::of(generation, ping, up_by, (cause.trace(), now));
+            write(open, ping, &mut self.effects);
+            link
+        });
+        if let Err(open) = launched {
             self.effects.push(Effect::ClosePipe(open));
             self.effects.push(Effect::Act(ShellAct::EndChild {
                 generation,
                 why: EndWhy::Unwanted,
             }));
-            return;
-        };
-        let probe = self.core.mint();
-        // An outpost launched at its program's address is written its
-        // program before any request; the pool's are given one as taken.
-        let first = match peer {
-            // It hears nothing before its rules, so none of its events is
-            // judged by others than those Core holds.
-            Peer::Listener => {
-                let rules = self.core.rules.for_new_listener().listener_rules();
-                let rules = ToUnstartedListener::Rules(rules);
-                Some(ToChild::UnstartedListener(rules))
-            }
-            Peer::Outpost(program) => {
-                let rules = self.core.rules.newest().window_rules();
-                Some(ToChild::assignment(program, rules))
-            }
-            Peer::UnassignedOutpost => None,
-        };
-        if let Some(first) = first {
-            open.send(&mut self.effects, first, None);
         }
-        let ping = (probe, Pair::of(peer).ping());
-        let made = (self.own_cause().trace(), self.core.now);
-        // Its deadline is the start's, whose own timer ends it.
-        let (link, ping) = RunRequests::of(generation, ping, deadline.at, made);
-        write(&open, ping, &mut self.effects);
-        let state = ChildState::Starting {
-            requests,
-            deadline,
-            launch: Launch::Launched(Box::new(ChildProcess { link, child, open })),
-        };
-        self.core.links.put(peer, generation, state);
     }
 
     /// The child `generation` answered its first `Ping`: it is up, and sent
     /// what waited for it.
     pub(super) fn ready(&mut self, generation: PeerGeneration) {
-        let held = self.core.links.take(generation, ChildState::answered);
-        let Some((peer, (requests, mut process))) = held else {
+        let at = after(self.core.now, SILENT_FOR);
+        let silent = || self.core.timers.at(at, Timed::Silent(generation));
+        let Some((peer, waited)) = self.core.links.answered(generation, silent) else {
             return;
         };
-        let at = after(self.core.now, SILENT_FOR);
-        let silent = self.core.timers.at(at, Timed::Silent(generation));
-        process.link.lives(silent);
-        self.core
-            .links
-            .put(peer, generation, ChildState::Up(process));
-        for unsent in requests.into_unsent() {
+        for unsent in waited.into_unsent() {
             self.post(generation, unsent);
         }
         if let Peer::Outpost(run) = peer {
@@ -266,28 +244,29 @@ impl Shared {
     /// end, and one that is ending or has ended is left as it is.
     pub(super) fn close(&mut self, generation: PeerGeneration, why: Gone) {
         let ended = self.core.now;
-        let held = self.core.links.take(generation, ChildState::closed);
-        let Some((peer, (process, waiting))) = held else {
+        let at = after(ended, SHUTDOWN_LIMIT);
+        let until = || self.core.timers.at(at, Timed::Ending(generation));
+        let Some((peer, closed)) = self.core.links.closed(generation, ended, until) else {
             return;
         };
-        let Some(process) = process else {
-            self.log_own(Decision::Ended(peer, generation));
-            self.all_ended(waiting.reader_gone(why));
-            return self.exited_at(peer, ended);
+        let (process, waited) = match closed {
+            Closed::Left(waited) => {
+                self.log_own(Decision::Ended(peer, generation));
+                self.all_ended(waited.reader_gone(why));
+                return self.exited_at(peer, ended);
+            }
+            Closed::Ending(process, waited) => (process, waited),
         };
-        let at = after(ended, SHUTDOWN_LIMIT);
-        let bound = Bound::Closed {
-            _until: self.core.timers.at(at, Timed::Ending(generation)),
-        };
-        let state = ChildState::Ending(Closing { ended, bound });
-        self.core.links.put(peer, generation, state);
         let ChildProcess { open, link, .. } = *process;
         self.effects.push(Effect::ClosePipe(open));
         self.log_own(Decision::Ended(peer, generation));
         if peer == Peer::Listener {
             self.listener_ended(generation);
         }
-        self.all_ended(link.reader_gone(why).chain(waiting.reader_gone(why)));
+        self.all_ended(link.reader_gone(why));
+        if let Some(waited) = waited {
+            self.all_ended(waited.reader_gone(why));
+        }
         self.queue(peers::Job(Became::Closed(peer, generation)).into());
     }
 
@@ -324,28 +303,19 @@ impl Shared {
     /// snapshot, at most [`SNAPSHOT_LIMIT`], so the bound on its exit starts
     /// after that.
     pub(super) fn ending_due(&mut self, generation: PeerGeneration) {
-        let held = self.core.links.take(generation, ChildState::exited);
-        let Some((peer, Closing { ended, bound })) = held else {
-            return;
-        };
-        match bound {
-            Bound::Closed { .. } => {
-                let bound = SNAPSHOT_LIMIT.saturating_add(TERMINATED_BOUND);
-                let at = after(self.core.now, bound);
-                let bound = Bound::Terminated {
-                    _until: self.core.timers.at(at, Timed::Ending(generation)),
-                };
-                let state = ChildState::Ending(Closing { ended, bound });
-                self.core.links.put(peer, generation, state);
-                self.effects.push(Effect::Act(ShellAct::EndChild {
-                    generation,
-                    why: EndWhy::Hung,
-                }));
-            }
-            Bound::Terminated { .. } => {
+        let bound = SNAPSHOT_LIMIT.saturating_add(TERMINATED_BOUND);
+        let at = after(self.core.now, bound);
+        let until = || self.core.timers.at(at, Timed::Ending(generation));
+        match self.core.links.overdue(generation, until) {
+            Some(Overdue::End) => self.effects.push(Effect::Act(ShellAct::EndChild {
+                generation,
+                why: EndWhy::Hung,
+            })),
+            Some(Overdue::Left(peer, ended)) => {
                 self.log_own(Decision::Defect(Defect::NeverExited(generation)));
                 self.exited_at(peer, ended);
             }
+            None => {}
         }
     }
 
@@ -360,9 +330,8 @@ impl Shared {
         // but the exit alone ends the record: a child still up is closed
         // here, and one already ending is left as it is.
         self.close(generation, Gone::Reader);
-        let held = self.core.links.take(generation, ChildState::exited);
         // With no ending child of it, the shell releases its resources.
-        let Some((peer, Closing { ended, .. })) = held else {
+        let Some((peer, ended)) = self.core.links.exited(generation) else {
             return;
         };
         if let Peer::Outpost(run) = peer {
@@ -381,5 +350,15 @@ impl Shared {
         for ended in ended {
             self.ended(ended);
         }
+    }
+}
+
+/// When the child `generation`, which starts at `now`, is given up if it is not
+/// up.
+fn start_ends(timers: &mut Timers, now: Time, generation: PeerGeneration) -> Deadline {
+    let at = after(now, HANDLING_DEADLINE);
+    Deadline {
+        at,
+        _timer: timers.at(at, Timed::Start(generation)),
     }
 }

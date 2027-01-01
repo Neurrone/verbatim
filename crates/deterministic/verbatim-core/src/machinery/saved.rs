@@ -4,7 +4,7 @@
 //!
 //! - The drop tokens, [`Ticket`](super::jobs::tickets::Ticket), `Due`, `HeldKey`
 //!   and `Open`, are saved by their numbers; the sender to the reducer they
-//!   hold, and `Timers`' own, are saved as nothing ([`notices`]), and
+//!   hold, and a `Backlog`'s and `Timers`' own, are saved as nothing ([`notices`]), and
 //!   `Open`'s `stray` too ([`stray`]). The restore supplies the reducer's
 //!   new sender and the replay's `stray`.
 //! - The harness's idle waiters' replies are saved as nothing; each is

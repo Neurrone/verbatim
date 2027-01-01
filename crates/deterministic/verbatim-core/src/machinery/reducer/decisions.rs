@@ -658,6 +658,9 @@ pub enum Defect {
     Plan(PlanFault),
     /// A job read this request's answers through another plan's handle.
     Misread(RequestNumber),
+    /// This request waited for its reader to be up, and was dropped with no
+    /// ending, so what awaits it waits for good.
+    Lost(RequestNumber),
     /// This request named an object by a reader's own id, which nothing says
     /// whose it is, and not by what Core holds; it was asked as of one
     /// nowhere.
@@ -713,6 +716,7 @@ impl Defect {
             | Self::StraySleep
             | Self::Plan(_)
             | Self::Misread(_)
+            | Self::Lost(_)
             | Self::Unheld(_)
             | Self::NoLink(_)
             | Self::TooDeep

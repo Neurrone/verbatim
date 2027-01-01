@@ -13,8 +13,9 @@
 //! Nothing here writes to a reader, logs or queues a job: a call gives back
 //! what is to be written ([`Sent`], [`Holds`]) and logged, as values, and
 //! `reducer::requests` does both. What the reducer hears of on its own are the
-//! notices of a time limit dropped and of an answer misread. Which reader is
-//! asked, and when a run starts and ends, is `processes`'.
+//! notices of a time limit dropped, of an answer misread and of a request lost
+//! with its backlog. Which reader is asked, and when a run starts and ends, is
+//! `processes`'.
 
 mod ending;
 mod out;
