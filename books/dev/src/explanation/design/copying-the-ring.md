@@ -101,7 +101,7 @@ Core names a folder that the guardian writes into, which any program of the same
 
 ## The states
 
-**Core's** are one value: off, starting, on, which says whether Core was launched to make it or was asked, stopping, and quitting, where the last words are being said. Stopping has two stages: saving, which waits for every rest to be written and the sound file to be closed, and sealing, which waits for the guardian's answer and holds what the sound file lacks. It holds also what follows it: nothing, a client's answer, or the quit. Whether its sound is recorded is kept only by the sound's tap. A client's request is answered once, by its responder, whose drop answers.
+**Core's** are one value: off, starting, on, which says whether Core was launched to make it or was asked, stopping, and quitting, where the last words are being said. Stopping has two stages: saving, which waits for every rest to be written and the sound file to be closed, and sealing, which waits for the guardian's answer and holds what the sound file lacks. Stopping also holds what follows it: nothing, a client's answer, or the quit. Whether its sound is recorded is kept only by the sound's tap. A client's request is answered once, by its responder, whose drop answers.
 
 **The guardian's** are off, preparing and on. Preparing and on hold the same one value: the folder, level, recording process and copier. The recording process's record says when it is due to be ready, counted from when it exists. Preparing holds also who asked; a launch's `--record` is the same preparing.
 

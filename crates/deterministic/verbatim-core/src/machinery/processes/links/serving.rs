@@ -11,7 +11,7 @@ use crate::machinery::jobs::tickets::{Ticket, after};
 
 /// Core's view of whether a peer is served, changed only in turn, but for
 /// the pool's: its failure is counted at its child's exit, in the step, so that
-/// the reducer's pool rule, at the step's end, finds the failure waited out
+/// the reducer's pool rule, at the step's end, finds the pool waiting
 /// (Claude, 2026-12-08). A failure counted while the end of an earlier wait is
 /// still queued replaces that wait's ticket, whose drop takes the end out of the
 /// queue.
