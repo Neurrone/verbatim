@@ -195,7 +195,7 @@ fn cache(kind: EventKind) -> Vec<UiaPropertyId> {
 
 /// The ids the desktop's focus handler caches the focus with.
 #[must_use]
-pub fn focus_cache() -> Vec<UiaPropertyId> {
+pub(crate) fn focus_cache() -> Vec<UiaPropertyId> {
     cache(EventKind::UiaFocus)
 }
 
@@ -219,7 +219,7 @@ pub fn desktop_parts() -> Vec<Part> {
 /// The handlers of a follow's group on an element, by the follow's group
 /// ([`follow`]).
 #[must_use]
-pub fn follow_parts(group: FollowGroup) -> Vec<Part> {
+pub(crate) fn follow_parts(group: FollowGroup) -> Vec<Part> {
     parts(follow(group))
 }
 

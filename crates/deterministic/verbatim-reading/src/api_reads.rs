@@ -231,7 +231,7 @@ const fn ia2_row(id: PropertyId) -> Option<Ia2Read> {
 /// answers both by it. A fact with a rule for it is read by that instead
 /// ([`crate::facts::PlainRule`]).
 #[must_use]
-pub const fn plain_row(id: PropertyId) -> Option<WindowRead> {
+pub(crate) const fn plain_row(id: PropertyId) -> Option<WindowRead> {
     match rows(id).msaa {
         Some(MsaaRow::OfWindow(fact)) if !matches!(id, PropertyId::ClassName) => Some(fact),
         _ => None,
@@ -285,7 +285,7 @@ const _: () = {
 /// Automation, and the check above holds [`uia`] to agree, so it is logged
 /// as a defect and the property is not read.
 #[must_use]
-pub fn uia_read(property: UiaProperty) -> Option<UiaRead> {
+pub(crate) fn uia_read(property: UiaProperty) -> Option<UiaRead> {
     let read = uia(property.id());
     if read.is_none() {
         log::defect!(Category::Uia, id = ?property.id(),
@@ -297,7 +297,7 @@ pub fn uia_read(property: UiaProperty) -> Option<UiaRead> {
 /// How `property` is read from the cache. Its `None` is a defect arm, as
 /// [`uia_read`]'s is.
 #[must_use]
-pub fn cached_read(property: CachedId) -> Option<CachedRead> {
+pub(crate) fn cached_read(property: CachedId) -> Option<CachedRead> {
     let UiaRead::Cached(_, read) = uia_read(property.into())? else {
         return None;
     };
@@ -319,7 +319,7 @@ pub fn msaa_read(property: MsaaProperty) -> Option<MsaaRead> {
 /// How `IAccessible2` reads `property`. Its `None` is a defect arm, as
 /// [`uia_read`]'s is.
 #[must_use]
-pub fn ia2_read(property: Ia2Property) -> Option<Ia2Read> {
+pub(crate) fn ia2_read(property: Ia2Property) -> Option<Ia2Read> {
     let read = ia2(property.id());
     if read.is_none() {
         log::defect!(Category::Msaa, id = ?property.id(),

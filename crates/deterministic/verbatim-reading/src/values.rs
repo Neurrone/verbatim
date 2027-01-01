@@ -208,7 +208,7 @@ fn read_msaa<P: Apis>(
 /// # Errors
 ///
 /// [`CallError`] when a read of its window's facts was refused.
-pub fn read_plain<P: Apis>(
+pub(crate) fn read_plain<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,
     (facts, says_focus): (&PlainFacts, SaysFocus),
@@ -326,7 +326,7 @@ fn plain_field<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Cal
 ///
 /// [`Unread`] when the element or a window read is no longer there, or a
 /// call was refused.
-pub fn read_element<A: CallbackApis + Witnessed>(
+pub(crate) fn read_element<A: CallbackApis + Witnessed>(
     api: &mut A,
     element: &A::Element,
     nearest: Nearest,
@@ -352,7 +352,7 @@ pub fn read_element<A: CallbackApis + Witnessed>(
 /// # Errors
 ///
 /// The read's own ([`Asked::or_fail`]).
-pub fn cached_runtime_id<A: UiaCacheApi + Witnessed>(
+pub(crate) fn cached_runtime_id<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
 ) -> Call<Option<ElementKey>> {

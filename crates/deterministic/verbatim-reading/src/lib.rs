@@ -49,5 +49,3 @@ mod text;
 pub mod values;
 mod window_classes;
 pub mod worker;
-
-pub use node::nearest_window;

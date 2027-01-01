@@ -579,27 +579,32 @@ struct Notepad;
 impl Answers for Notepad {
     fn answer(&mut self, call: &Call) -> Option<Json> {
         let value = |vt, v| Raw::Variant(Box::new(RawAnswer { vt, v }));
-        let answer = match call {
-            Call::UiaCache(UiaCacheCall::Cached { property, .. }) => {
-                let cached = match *property {
-                    // A `VT_I4 | VT_ARRAY`, two `VT_I4`s, and a `VT_EMPTY`.
-                    uia::RUNTIME_ID => value(
-                        0x2003,
-                        Raw::List([42, 1].into_iter().map(Raw::Int).collect()),
-                    ),
-                    uia::PROCESS_ID => value(3, Raw::Int(8120)),
-                    uia::NATIVE_WINDOW => value(3, Raw::Int(31)),
-                    _ => value(0, Raw::Null),
-                };
-                Json::of(&Ok::<_, CachedFailure>(cached))
-            }
-            Call::Windows(WindowsCall::IsWindow { .. } | WindowsCall::HungApp { .. }) => {
-                Json::of(&false)
-            }
-            Call::Windows(WindowsCall::GhostOf { .. }) => Json::of(&None::<WindowHandle>),
-            Call::Process(ProcessCall::Open { .. }) => Json::of(&Err::<ObjectId, _>(E_FAIL)),
-            other => panic!("a callback makes no such call: {other:?}"),
-        };
+        let answer =
+            match call {
+                Call::UiaCache(UiaCacheCall::Cached { property, .. }) => {
+                    let cached = match *property {
+                        // A `VT_I4 | VT_ARRAY`, two `VT_I4`s, and a `VT_EMPTY`.
+                        uia::RUNTIME_ID => value(
+                            0x2003,
+                            Raw::List([42, 1].into_iter().map(Raw::Int).collect()),
+                        ),
+                        uia::PROCESS_ID => value(3, Raw::Int(8120)),
+                        uia::NATIVE_WINDOW => value(3, Raw::Int(31)),
+                        _ => value(0, Raw::Null),
+                    };
+                    Json::of(&Ok::<_, CachedFailure>(cached))
+                }
+                Call::Windows(
+                    WindowsCall::IsWindow { window } | WindowsCall::HungApp { window },
+                ) if *window == WindowHandle::of::<31>() => Json::of(&false),
+                Call::Windows(WindowsCall::GhostOf { window })
+                    if *window == WindowHandle::of::<31>() =>
+                {
+                    Json::of(&None::<WindowHandle>)
+                }
+                Call::Process(ProcessCall::Open { .. }) => Json::of(&Err::<ObjectId, _>(E_FAIL)),
+                other => panic!("a callback makes no such call: {other:?}"),
+            };
         Some(answer.unwrap())
     }
 

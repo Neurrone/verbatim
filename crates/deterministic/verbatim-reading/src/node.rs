@@ -336,7 +336,7 @@ pub(crate) fn served<P: Apis>(
 /// # Errors
 ///
 /// When a call fails.
-pub fn nearest_window<P: Apis>(
+pub(crate) fn nearest_window<P: Apis>(
     platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Call<Option<WindowHandle>> {

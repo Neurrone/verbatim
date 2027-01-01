@@ -206,7 +206,7 @@ pub type Programs = BTreeSet<Program>;
 /// the answer whose reads `reads` holds read it. An answer that read none names
 /// a window placed for an earlier answer of this reader, whose programs its root
 /// was given with that one.
-pub fn named_programs(programs: &mut Programs, window: &NodeWindow, reads: &AnswerPrograms) {
+pub(crate) fn named_programs(programs: &mut Programs, window: &NodeWindow, reads: &AnswerPrograms) {
     if let ServedBy::Process(key) = window.process {
         programs.extend(reads.read(key).cloned());
     }
