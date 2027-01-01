@@ -53,7 +53,7 @@ The steps in outline, each split into items as it is designed.
   - [x] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
   - [x] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
 - [ ] The protocol and the rules; and the folders of `verbatim-recording` and the protocol.
-- [ ] One window for every change of the recordings' format, after which each scenario is recorded again. `heard` (`crates/deterministic/verbatim-core/src/machinery/focus/reading.rs`) then returns a commit alone: the points that its walk stops at are held until the commit is over only for the recordings made before.
+- [ ] One window for every change of the recordings' format, after which each scenario is recorded again.
 
 ### Faults to mend on the way
 
