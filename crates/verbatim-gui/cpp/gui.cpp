@@ -412,6 +412,56 @@ private:
     wxSlider* slider_;
 };
 
+// A check box that stays one to a screen reader in dark mode, where wxWidgets
+// draws it itself: Windows then takes the window for a button with no state,
+// and tells of no change of it. What Windows gives is used in light mode.
+class CheckBox : public wxCheckBox {
+public:
+    using wxCheckBox::wxCheckBox;
+
+protected:
+    void DoSet3StateValue(wxCheckBoxState value) override {
+        const bool changes = value != DoGet3StateValue();
+        wxCheckBox::DoSet3StateValue(value);
+        if (changes && MSWIsOwnerDrawn()) {
+            wxAccessible::NotifyEvent(wxACC_EVENT_OBJECT_STATECHANGE, this, wxOBJID_CLIENT,
+                                      wxACC_SELF);
+        }
+    }
+};
+
+// A check box's description, with its role and state where wxWidgets draws it,
+// as wxWidgets' own accessible object, which this replaces, gives them
+// (wx/msw/private/accessible.h, wxOwnerDrawnAccessible).
+class CheckBoxAccessible : public Described {
+public:
+    CheckBoxAccessible(CheckBox* check, const wxString& description)
+        : Described(check, description, What::Control), check_(check) {}
+
+    wxAccStatus GetRole(int childId, wxAccRole* role) override {
+        if (childId != wxACC_SELF || !check_->MSWIsOwnerDrawn()) {
+            return wxACC_NOT_IMPLEMENTED;
+        }
+        *role = wxROLE_SYSTEM_CHECKBUTTON;
+        return wxACC_OK;
+    }
+
+    wxAccStatus GetState(int childId, long* state) override {
+        if (childId != wxACC_SELF || !check_->MSWIsOwnerDrawn()) {
+            return wxACC_NOT_IMPLEMENTED;
+        }
+        *state = (check_->IsEnabled() ? 0 : wxACC_STATE_SYSTEM_UNAVAILABLE) |
+                 (check_->IsShown() ? 0 : wxACC_STATE_SYSTEM_INVISIBLE) |
+                 (check_->IsFocusable() ? wxACC_STATE_SYSTEM_FOCUSABLE : 0) |
+                 (check_->HasFocus() ? wxACC_STATE_SYSTEM_FOCUSED : 0) |
+                 (check_->GetValue() ? wxACC_STATE_SYSTEM_CHECKED : 0);
+        return wxACC_OK;
+    }
+
+private:
+    CheckBox* check_;
+};
+
 // Gives each item of a list of check boxes its role and state, as NVDA's own
 // lists do (nvda/source/gui/nvdaControls.py, ListCtrlAccessible).
 class CheckListAccessible : public wxAccessible {
@@ -1077,11 +1127,11 @@ private:
                     const OnEdit& edited) {
         const wxString explains = Text(control.explains);
         if (control.kind == ControlKind::Toggle) {
-            auto* check = new wxCheckBox(parent, wxID_ANY, Text(control.label));
+            auto* check = new CheckBox(parent, wxID_ANY, Text(control.label));
             // A check box has no separate label to be named by; without
             // a name it is announced by wxWidgets' default, "check".
             check->SetName(Text(control.name));
-            check->SetAccessible(new Described(check, explains, Described::What::Control));
+            check->SetAccessible(new CheckBoxAccessible(check, explains));
             sizer->Add(check, 0, wxALL, 3);
             check->Bind(wxEVT_CHECKBOX, [edited](wxCommandEvent& event) {
                 edited(event.IsChecked() ? 1 : 0);
