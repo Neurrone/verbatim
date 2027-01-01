@@ -158,6 +158,9 @@ fn a_step_takes_only_points_an_earlier_step_reads() {
     assert_eq!(shapes.push(wrong_point.clone()), Err(Box::new(wrong_point)));
     let no_step = words(Spot::Step(5, Of::Caret), 1);
     assert_eq!(shapes.push(no_step.clone()), Err(Box::new(no_step)));
+    // Step 2 is this one, which has read no point yet.
+    let own = words(Spot::Step(2, Of::ChunkStart), 1);
+    assert_eq!(shapes.push(own.clone()), Err(Box::new(own)));
     // Ends through a chunk's end, read by step 1, and the text's ends.
     let range = Shape::ReadRange(Ends {
         start: Spot::Start,
