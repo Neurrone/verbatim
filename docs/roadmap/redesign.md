@@ -7,7 +7,7 @@ Core's types, owners and layers made sound before the phases that build on them,
 - The focus is the only owner of what Core knows of a control. Review, say-all, terminals and browse mode each need a control, its text, or what was last said of it without the focus.
 - Many types allow states that cannot be right, and code elsewhere checks for each.
 - Most of Core's modules use each other in loops, so that no part can be understood or searched alone.
-- A focus whose ancestors are not read in time is dropped with nothing said, and the same focus told again is then refused.
+- Each kind of focus took back by hand, on giving up, that it was the last one told. A kind that forgot would have had the same focus refused when told again.
 
 ## Decided
 
@@ -18,7 +18,7 @@ Each by Dickson on 2027-01-01.
 - States that cannot be right are made impossible to write: the main test of each step.
 - Core's source is in three folders and its machinery in six, with no compiler check of their order ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized"). A crate is judged by its boundary and its size, never by the files a change touches; the crates below are approved by that test. Facts about a control leave the focus.
 - Events and objects, focus and announcements, text, and review wait until the table of controls is built. The GUI, synthesizers and rule files may go on beside it.
-- A focus whose ancestors are not read in time is committed, and said without them.
+- When Core stops waiting for a program that does not answer, nothing is said of the focus until [the recovery from hung programs](resilience.md#hung-and-flooding-applications) is built.
 - Every fault found on the way is mended in the redesign, in the step that changes the code it is in, and none before it.
 - The synthesizers' interface is not changed, since the synthesizers become extensions.
 - The tests are part of it: fewer, or easier to write, with no weaker coverage.
@@ -39,7 +39,7 @@ The steps in outline, each split into items as it is designed.
 - [x] `requests` (questions waiting for an answer, each answered once) and `processes` (a child process's life) apart from each other and from the reducer.
 - [x] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.
 - [ ] Exact types for a job's wait, a request and a reader's life. A reader taken out to be given its next state is a token that putting it back uses up, so that it cannot be lost or put over another.
-- [ ] One proposal of a focus with one named ending, which mends the dropped focus.
+- [x] One proposal of a focus with one named ending.
 - [ ] Exact types for where a control came from, for who told an event, and for a fact that is lacking, failed or not asked; a follow belongs to who asked for it.
 - [ ] The table of controls, with a navigator as its second user.
 - [ ] Announcements, commands and settings, with typed messages for the settings dialog.
@@ -59,7 +59,7 @@ The steps in outline, each split into items as it is designed.
 
 Found by reading the code, and not reproduced (Claude, 2027-01-01).
 
-- [ ] A focus whose ancestors are not read in time is dropped with nothing said.
+- [x] A focus whose walk of its ancestors failed by a fault of Verbatim's own was dropped with nothing said. It is said without them.
 - [ ] An MSAA edit field whose parent is missing or cannot be read loses its name: `in_named_combo_box` (`crates/deterministic/verbatim-reading/src/facts/name.rs`) gives up, where NVDA's `accParent` takes it as no parent and reads the field's own name.
 
 ## Exit

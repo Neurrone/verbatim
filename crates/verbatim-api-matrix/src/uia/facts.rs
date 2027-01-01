@@ -810,7 +810,7 @@ fn a_ranges_children_with_a_cache_end_the_process() {
 /// The focus event a window's own element sends names it by the runtime id that
 /// the window's element, asked for by its handle, has: how Core finds a focus
 /// with its own window whose program reports another element focused
-/// (`machinery/focus.rs`, `gain_element`).
+/// (`machinery/focus/reading.rs`, `heard`).
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_windows_element_by_handle_has_the_runtime_id_of_its_own_focus_event() {

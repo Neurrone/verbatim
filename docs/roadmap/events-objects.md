@@ -13,7 +13,7 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 So that a new fact read from an application changes few files. [Changes in few files](few-files.md) has the larger part.
 
 - [ ] NVDA's states that Verbatim lacks, 20 of them, added in one change, with their order, labels and rules of silence, before the first control that needs one, so that a feature then only has its reader answer the state. With them, "has comment" and "dragging" are said, which Verbatim reads and leaves out (`TODO(port)`, `crates/deterministic/verbatim-core/src/features/announcement/speech.rs`).
-- [ ] A UI Automation focus and every other focus share one ending, from where the walk met the held ancestry to the commit; today it is written twice (`gain_element` and `read_and_commit`). Before the first step that judges a focus. With it goes the handling of `PastDue` in reads, which never give it.
+- [x] A UI Automation focus and every other focus share one ending, from where the walk met the held ancestry to the commit (`Proposal`, `crates/deterministic/verbatim-core/src/machinery/focus/proposal.rs`).
 - [ ] Whether a control is presented is a table of behaviours, as its name, role and states are, before the first class that overrides it. The set of behaviours, 64 at most, says so at compile time.
 - [ ] A fact read once for each program has one owner in the readers. Integer window messages are declared once.
 - [x] `Subtree::Uia` goes, with its resumed form and its tests (Dickson, 2026-12-28): the walk below a control by a UI Automation walker, which Core never asks for. `Subtree::Raw` walks UI Automation's children too, and no site of [the typed protocol](../design/typed-protocol.md) needs the other.

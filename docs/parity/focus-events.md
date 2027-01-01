@@ -17,6 +17,14 @@ Verbatim judges both tests in Core, against the last queued focus, as NVDA does.
 - A click on the taskbar or the desktop that brings no focus, then a click back on the item: NVDA says the item again, since it has no such check, and Verbatim says nothing. Neither hears the foreground of the taskbar or the desktop, whose events NVDA drops (`IAccessibleHandler/internalWinEventHandler.py` 164 to 173) and Verbatim's listener too, so nothing ends the check. By source: whether a click on an empty part of either brings a focus was not heard. **Approved** (Dickson, 2026-12-28).
 - Another control's focus that waits with a newer focus on the item, as when Core was held by a slow program through both clicks, is skipped untried, as in NVDA, so it does not end the check: NVDA says the item again and Verbatim says nothing. **Approved** (Dickson, 2026-12-28).
 
+### A focus told again while it is read
+
+NVDA makes a focus the last one queued as it queues it (`nvda/source/eventHandler.py` 171 to 183) and nothing takes that back. So the same focus told again while the first is read is refused as a repeat (`nvda/source/IAccessibleHandler/__init__.py` 762 to 783; `nvda/source/UIAHandler/__init__.py` 902 to 922). The first is still handled once its calls answer, and is then said, unless an error that no one catches ends its event.
+
+Verbatim refuses the second the same way, and reads the first. When the first then gives up, as when its program stops answering, Core forgets that it was told, so a third telling is read, but the second is gone. What users hear: nothing of that control until it is told again, where NVDA says it late.
+
+**Pending**: as built, with no recorded decision. [The recovery from hung programs](../roadmap/resilience.md#hung-and-flooding-applications), which asks for the program's focus once it answers, would say it.
+
 ### A focus told while its window's foreground is read
 
 NVDA judges a foreground once, against its last queued focus, before it builds the foreground's object, and then queues it (`processForegroundWinEvent`, `IAccessibleHandler/__init__.py` 816 to 895: the rules at 842 to 867, the object at 880 to 886, the queue at 894). A UI Automation focus inside that window that its other thread queues in between is not seen, so the foreground runs after it. When Escape closes Notepad's Open dialog in that order, NVDA says "a.txt - Notepad", then "Text editor document", cut, then "a.txt - Notepad" again. When the document's focus is then told again, as Notepad tells it, NVDA says "Text editor document" again, since its last queued focus is by then the foreground's object.
@@ -215,7 +223,7 @@ NVDA waits for every call of a focus's read, and loses the name of File Explorer
 
 Verbatim:
 
-- A walk step that times out, in an application Windows does not report hung, and whose continuation from the parent window times out again, passes Core's due time for a focus read (`HANDLING_DEADLINE`, which every request of the focus's job shares), and the focus is lost ([ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "When an application's call fails"). **Approved**.
+- A walk step that times out, in an application Windows does not report hung, ends the walk, and the focus is said with the ancestors below it. Where Core's due time for a focus read passes first (`HANDLING_DEADLINE`, which every request of the focus's job shares), the focus is lost ([ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), "When an application's call fails"). **Approved**.
 - File Explorer's placeholder element, which can answer its properties after it has left the tree, is spoken without its list and always with its name. No capture of NVDA exists for this case. **Approved** (Dickson, 2026-12-30), since the real item's focus follows.
 
 ### A focus whose outpost ended before its turn
