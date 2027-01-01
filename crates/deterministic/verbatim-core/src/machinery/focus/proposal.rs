@@ -62,7 +62,8 @@ pub(super) enum Proposed {
     Found(#[serde(with = "crate::machinery::saved::held")] NodeRef),
 }
 
-/// What a proposal that did not give up came to. Each is the committed focus now.
+/// What a proposal that did not give up came to. Each is the committed focus now, unless a
+/// focus executed inside its events replaced it.
 #[derive(Debug)]
 pub(in crate::machinery) enum Settled {
     /// It was committed, and its events ran.

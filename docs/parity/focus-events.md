@@ -19,7 +19,7 @@ Verbatim judges both tests in Core, against the last queued focus, as NVDA does.
 
 ### A focus told again while it is read
 
-NVDA makes a focus the last one queued as it queues it (`nvda/source/eventHandler.py` 171 to 183) and nothing takes that back. So the same focus told again while the first is read is refused as a repeat (`nvda/source/IAccessibleHandler/__init__.py` 762 to 783; `nvda/source/UIAHandler/__init__.py` 902 to 922). The first is still handled once its calls answer, and is then said, unless an error that no one catches ends its event.
+NVDA makes a focus the last one queued as it queues it (`nvda/source/eventHandler.py` 171 to 183) and nothing takes that back. So the same focus told again while the first is read is refused as a repeat (`nvda/source/IAccessibleHandler/__init__.py` 762 to 783; `nvda/source/UIAHandler/__init__.py` 902 to 922), but for an item of an MSAA list, which has a child id above 0 and which neither reader refuses so. The first is still handled once its calls answer, and is then said, unless an error that no one catches ends its event.
 
 Verbatim refuses the second the same way, and reads the first. When the first then gives up, as when its program stops answering, Core forgets that it was told, so a third telling is read, but the second is gone. What users hear: nothing of that control until it is told again, where NVDA says it late.
 

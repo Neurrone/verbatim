@@ -51,9 +51,10 @@ enum Asked {
     Focus(Handle<ReadNode<FocusedRead>>),
 }
 
-/// How a failed walk of a focus's ancestors ends: short of the parent in `window`, the last
-/// one reached. An end at the desktop would take a focus inside the same window for a
-/// change of window.
+/// How a failed walk of a focus's ancestors ends: short of a parent, as the last window it
+/// reached or was to go on from, `window`, shows that there is one to lack. Core reads only
+/// that a window is named, not which. An end at the desktop would take a focus inside the
+/// same window for a change of window.
 pub(super) const fn lacks_parent(window: WindowHandle) -> CrossingWalkEnd {
     CrossingWalkEnd::ParentFailed {
         why: NoAnswer::Failed(AppFailure::Unreadable),
