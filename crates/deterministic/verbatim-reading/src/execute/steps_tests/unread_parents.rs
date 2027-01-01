@@ -4,22 +4,23 @@
 
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad, place};
 use super::ancestors::{walk_from_box, walked, walks_on_from_form};
-use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, place_in, up_from};
+use super::paths::reached;
+use super::{BOX, FORM, OWN, WHOLE, always, at, moved, msaa_ids, place_in, up_from};
 use crate::platform::Value;
 use crate::platform::{Ancestor, CallError, Condition, GoneBy};
 use crate::scripted::{Script, el};
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Pid, StateSet, WindowHandle};
-use verbatim_protocol::peer::batch::{BatchStep, Known, Op, Subject};
-use verbatim_protocol::peer::walk::{Ancestors, Steps, UpBy, WalkStop};
+use verbatim_model::{Backend, Pid, StateSet, ThreadId, WindowHandle};
+use verbatim_protocol::peer::batch::{BatchStep, Known, Op, Subject, Verdict};
+use verbatim_protocol::peer::walk::{Ancestors, StepMove, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::{
     ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd as WalkEnd,
 };
 use verbatim_protocol::peer::{
     AppFailure, CoreRef, MsaaNodeRef, NoAnswer, NodeRef, ReaderNodeRef, UiaNode,
 };
-use verbatim_window_facts::{PlainFacts, PlainRead};
+use verbatim_window_facts::{PlainFacts, PlainRead, WindowNow};
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
@@ -209,6 +210,34 @@ const PANEL: (WindowHandle, &str, Pid) = (
     "WindowsForms10.Window.8.app.0.2",
     NOTEPAD,
 );
+
+/// A window whose application is asked for its element may go meanwhile, and its handle
+/// name another's: the element is placed in the window as it is after that call.
+#[test]
+fn a_window_is_read_again_once_its_element_is_fetched() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let start = pane_whose_parent(script, PANE, Ok(None));
+    goes_up(script, PANE, PANEL.0);
+    script.hung(PANEL.0, false);
+    // As it is judged, with its top-level window; the changed one below is as it is once
+    // its element was fetched.
+    place_in(script, PANEL, 50);
+    script.window(FORM.0, facts(FORM.1, NOTEPAD));
+    script.window_element(PANEL.0, OWN, Ok::<_, CallError>(el("panel")));
+    let thread = ThreadId::new(8200).expect("a thread");
+    let changed = facts(PANEL.1, NOTEPAD).map(|now| WindowNow { thread, ..now });
+    script.window(PANEL.0, changed);
+    let by_element = Verdict {
+        window: PANEL.0,
+        backend: Backend::Uia,
+    };
+    let parent = moved(start, StepMove::Parent, &[]);
+    let outcomes = reader.ask_judged(vec![parent], vec![by_element]);
+    let panel = at(reached(&outcomes));
+    assert_eq!((panel.handle, panel.thread), (PANEL.0, thread));
+    assert!(reader.worker.platform.world().done());
+}
 
 /// A window whose own object cannot be fetched is NVDA's plain `Window`
 /// (`nvda/source/NVDAObjects/__init__.py` 262 to 270), named by its title, and

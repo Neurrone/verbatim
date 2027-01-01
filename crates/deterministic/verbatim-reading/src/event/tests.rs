@@ -483,6 +483,20 @@ fn a_probe_older_than_half_a_second_is_made_again() {
     assert_eq!(probed_at(500_001, true), Some(made));
 }
 
+/// An application that changes its window while it answers the probe has its event
+/// judged by the window as it is after the probe, though no kept element was asked.
+#[test]
+fn a_window_changed_during_its_probe_is_judged_as_it_is_after_it() {
+    let window = WindowHandle::of::<31>();
+    let changed = |world: &mut crate::scripted::Script| {
+        let mut now = crate::scripted::window_now();
+        now.raw.control_id = 2;
+        world.window(window, Some(now));
+    };
+    let found = focus_checked(PropertyReads::default(), changed, true);
+    assert_eq!(found.element.window().window.raw.control_id, 2);
+}
+
 /// A menu's opening reads the element's keyboard focus as a focus does, and a
 /// window's opening does not; both probe its window. An active text position's
 /// change does neither, as NVDA's handler does not.

@@ -7,6 +7,7 @@ use verbatim_model::HANDLING_DEADLINE;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 
+use crate::machinery::jobs::tickets::after;
 use crate::machinery::reducer::{PROBED_FOR, SILENT_FOR};
 use crate::tests::APP;
 use crate::tests::effects::{Said, just_under, reply};
@@ -113,6 +114,19 @@ fn a_starting_reader_that_answers_just_in_time_is_up() {
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     rig.pass(just_under(SILENT_FOR)).nothing();
     assert_eq!(rig.pass(Duration::from_micros(1)), ["ask 40 Ping"]);
+}
+
+/// The first `Ping` of a reader's run carries the time by which its start must be
+/// done, counted from its launch and not from when its process ran.
+#[test]
+fn a_readers_first_ping_is_due_when_its_start_must_be_done() {
+    let mut rig = Rig::listening_with(&[]);
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
+    let up_by = after(rig.now, HANDLING_DEADLINE);
+    rig.silent.insert(rig.generation(APP));
+    rig.pass(Duration::from_secs(1)).nothing();
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Ping"]);
+    assert_eq!(rig.deadlines.last(), Some(&Some(up_by)));
 }
 
 /// One that never answers is ended at that deadline, with what waited for it,

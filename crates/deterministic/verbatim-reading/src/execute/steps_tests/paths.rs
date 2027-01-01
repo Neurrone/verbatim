@@ -24,7 +24,7 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
 /// The node the one path a batch answered leads to.
-fn reached(outcomes: &[StepOutcome]) -> &ReaderNodeAnswer<NodeRef> {
+pub(super) fn reached(outcomes: &[StepOutcome]) -> &ReaderNodeAnswer<NodeRef> {
     let [StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Node(node)))] = outcomes else {
         panic!("{outcomes:?}");
     };
