@@ -7,20 +7,20 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use super::batch::{
+use super::super::batch::{
     Batch, Guard, Malformed, Op, Point, PointOf, Redirect, Results, StepOutcome, StepPlace, Verdict,
 };
-use super::failure::{Failure, NotRead, StepFailed, Unanswered};
-use super::properties::NodeApi;
-use super::reference::{CoreRef, Holding, MsaaNodeRef, PlainWindow, Token, UiaNode};
+use super::super::failure::{Failure, NotRead, StepFailed, Unanswered};
+use super::super::properties::NodeApi;
+use super::super::reference::{CoreRef, Holding, MsaaNodeRef, PlainWindow, Token, UiaNode};
+use super::super::subject::{Earlier, Subject, SubjectSeal};
+use super::super::walk::{RawPath, Relation, StepMove, UpBy, WalkStop};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
 use super::step::{
     Ancestors, CrossingWalkAnswer, Found, GivesNodes, Heard, If, PathAnswer, PathFrom, Read,
     ReadMsaaNode, Step,
 };
-use super::subject::{Earlier, Subject, SubjectSeal};
-use super::walk::{RawPath, Relation, StepMove, UpBy, WalkStop};
 use super::walk_steps::HeardAncestors;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Backend, WindowHandle};

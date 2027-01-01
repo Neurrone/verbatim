@@ -5,22 +5,22 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::Probe;
 
-use super::batch::{BatchStep, Conditioned, Done, Malformed, Op, Subject};
-use super::failure::StepFailed;
-use super::matcher::Matcher;
-use super::properties::NodeApi;
-use super::reference::{CoreRef, Holding, IntoCore as _, NodeRef, ReaderRef, UiaNode};
-use super::set::ReadAs;
-use super::step::sealed::Sealed;
-use super::step::{Found, GivesNodes, Step, asked, asked_of_uia};
-use super::walk::{
+use super::super::batch::{BatchStep, Conditioned, Done, Malformed, Op, Subject};
+use super::super::failure::StepFailed;
+use super::super::matcher::Matcher;
+use super::super::properties::NodeApi;
+use super::super::reference::{CoreRef, Holding, IntoCore as _, NodeRef, ReaderRef, UiaNode};
+use super::super::walk::{
     self, Budget, DepthAndPause, NodeReads, RawPath, Resume, UpBy, WalkOrder, WalkStop,
 };
-use super::walk_answers::{
+use super::super::walk_answers::{
     CrossingWalkEnd, HeardWalkEnd, PauseWhy, PausedTree, ReaderCrossingWalkAnswer,
     ReaderCrossingWalkEnd, ReaderPathAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer, TreeNode,
     within,
 };
+use super::set::ReadAs;
+use super::step::sealed::Sealed;
+use super::step::{Found, GivesNodes, Step, asked, asked_of_uia};
 
 /// Declares the steps that start at a subject and read the set `S` of each
 /// node, with their answers' parse.

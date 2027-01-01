@@ -40,7 +40,7 @@
 //! reader has yet is refused in the fourth. A text read with its controls and
 //! formatting is two shapes ([`TextThenFields`]): its answer's own types are in
 //! `crates/deterministic/verbatim-protocol/src/peer/fields.rs`, the form a job asks it in is in
-//! `step.rs` beside them, and its two answers are made in `execute/formatted.rs`.
+//! `questions/step.rs` beside it, and its two answers are made in `execute/formatted.rs`.
 //!
 //! Then its tests: its costliest shapes (`crates/verbatim-reader-live/src/program/tests.rs`),
 //! its case in the contract suite with how two reads of it are compared

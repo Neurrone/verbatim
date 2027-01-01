@@ -5,22 +5,22 @@
 
 use std::marker::PhantomData;
 
-use super::batch::{self, BatchStep, Conditioned, Done, Guard, Malformed, Op};
-use super::identity::Identity;
-use super::program::NodeWindow;
-use super::properties::{NodeApi, ReadSet};
-use super::reference::{
+use super::super::batch::{self, BatchStep, Conditioned, Done, Guard, Malformed, Op};
+use super::super::identity::Identity;
+use super::super::program::NodeWindow;
+use super::super::properties::{NodeApi, ReadSet};
+use super::super::reference::{
     FormattedTextNodeRef, Holding, IntoCore as _, MsaaNodeRef, NodeRef, ReaderNodeRef,
 };
+use super::super::subject::{Can, Slot};
+use super::super::walk_answers::ReaderNodeAnswer;
 use super::set::{PropertySet, ReadAs};
-use super::subject::{Can, Slot};
-use super::walk_answers::ReaderNodeAnswer;
 use verbatim_model::{FormatSet, TextUnit};
 
 mod chosen;
 
-pub use super::batch::written::*;
-pub use super::fields::{
+pub use super::super::batch::written::*;
+pub use super::super::fields::{
     ControlStart, EndEdge, Fields, FormattedChunks, Inner, Piece, StartEdge, TextRun,
 };
 pub use super::walk_steps::{
@@ -30,7 +30,7 @@ pub use super::walk_steps::{
 pub use chosen::Chosen;
 
 /// Keeps [`Step`] and [`Asks`](super::plan::Asks) to the types declared here.
-pub(super) mod sealed {
+pub(in crate::peer) mod sealed {
     /// What only those types are.
     pub trait Sealed {}
 }
@@ -74,7 +74,7 @@ pub trait Step: Sized + sealed::Sealed {
 }
 
 /// A step whose answer holds nodes, references of type `Node`, which a
-/// later step can name as its subject ([`Plan::earlier`](super::Plan::earlier)).
+/// later step can name as its subject ([`Plan::earlier`](super::super::Plan::earlier)).
 pub trait GivesNodes: Step {
     /// The type of reference its nodes are.
     type Node;
@@ -333,7 +333,7 @@ impl<S: ReadAs, N: Slot> Found<S, N> {
     /// The node `read` answers, its properties those `set` asks of a
     /// node of its API: one its API has no read for was not asked, and is
     /// none to the set. Core holds its node only once the rest is right.
-    pub(super) fn parse(
+    pub(in crate::peer) fn parse(
         read: ReaderNodeAnswer<N>,
         set: &S::Asked,
         by: &mut Holding<'_>,

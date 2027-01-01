@@ -177,7 +177,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   place, as its subject (that step's node, or one item of its list) or as a
   text point. In Core it is a `Handle`, typed by its step and marked with its
   plan, so no step names another batch's.
-  [verbatim-protocol](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-protocol/src/peer/plan.rs).
+  [verbatim-protocol](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-protocol/src/peer/questions/plan.rs).
 - **Request table** — Core's record of every request it makes of a
   reader, from its asking to its one ending.
   [Core's links](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/machinery/processes/links.rs).

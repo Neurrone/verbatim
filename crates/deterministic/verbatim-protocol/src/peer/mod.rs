@@ -16,22 +16,25 @@ pub mod ids;
 pub mod matcher;
 pub mod message;
 mod outcome;
-pub mod plan;
 pub mod position;
 mod program;
 pub mod properties;
+/// What Core writes a question with.
+mod questions {
+    pub mod plan;
+    pub mod set;
+    pub mod step;
+    pub mod walk_steps;
+}
 mod read;
 pub mod recording;
 pub mod reference;
 mod rules;
-pub mod set;
-pub mod step;
 pub mod subject;
 pub mod tell;
 mod text_answers;
 pub mod walk;
 pub mod walk_answers;
-pub mod walk_steps;
 pub mod window;
 
 #[cfg(test)]
@@ -44,6 +47,7 @@ pub use message::*;
 pub use position::*;
 pub use program::*;
 pub use properties::*;
+pub use questions::{plan, set, step, walk_steps};
 pub use reference::*;
 pub use tell::*;
 pub use verbatim_windows_calls::failure::{AppFailure, FailureCode, NAMED, NotAFailure};

@@ -4,10 +4,10 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use super::properties::{NodeApi, ReadSet};
-use super::reference::NodeRef;
+use super::super::properties::{NodeApi, ReadSet};
+use super::super::reference::NodeRef;
 
-pub use super::read::{PropertyRead, PropertyReads, SetMismatch, answers_in_order};
+pub use super::super::read::{PropertyRead, PropertyReads, SetMismatch, answers_in_order};
 pub use crate::peer_property_set as property_set;
 use verbatim_model::property::OF_IDENTITY;
 pub use verbatim_model::property::{BesideIdentity, PropertyId, props};
@@ -276,8 +276,8 @@ macro_rules! peer_property_set {
 ///
 /// [`SetMismatch`] when there is none, or it is of another type.
 pub fn take<P: verbatim_model::property::Property>(
-    answer: Option<super::read::Reading>,
-) -> Result<Result<Option<P::Value>, super::AppFailure>, SetMismatch> {
+    answer: Option<super::super::read::Reading>,
+) -> Result<Result<Option<P::Value>, super::super::AppFailure>, SetMismatch> {
     let value = match answer.ok_or(SetMismatch::Missing(P::ID))? {
         Ok(Some(value)) => value,
         Ok(None) => return Ok(Ok(None)),
