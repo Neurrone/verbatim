@@ -53,7 +53,7 @@ The steps in outline, each split into items as it is designed.
   - [x] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
   - [x] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
 - [x] The protocol and the rules: a UI Automation focus always names an element that the listener keeps, and what a failed read says to a rule is settled in one place; and the folders of `verbatim-recording` and the protocol.
-- [ ] One window for every change of the recordings' format, after which each scenario is recorded again.
+- [x] One window for every change of the recordings' format, after which each scenario is recorded again.
 
 ### Faults to mend on the way
 
