@@ -110,8 +110,7 @@ pub fn top<P: Windows>(
 
 /// The windows one [`WindowFacts`] is made from, each read once however many
 /// of its places the window has, so that the facts hold one moment of each. It
-/// is made for one such answer and dropped with it. What else a message holds of
-/// a window, such as its element's place, is read apart.
+/// is made for one such answer and dropped with it.
 #[derive(Default)]
 struct ReadOnce(BTreeMap<WindowHandle, Option<WindowNow>>);
 

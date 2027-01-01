@@ -15,8 +15,9 @@ use crate::machinery::focus::FocusView;
 use crate::machinery::reducer::{Decision, Defect, Refusal};
 use crate::machinery::settings_apps_and_rules::rules::{Generation, ProgramRules};
 
-/// What `tell`, a listener's UI Automation focus, queues, judged against the last queued focus `last` and the committed focus
-/// `focus` in NVDA's order (`UIAHandler/__init__.py` 874 to 958), after the
+/// What `tell`, a listener's UI Automation focus, queues, judged against the last queued
+/// focus `last` and the committed focus `focus` in NVDA's order
+/// (`UIAHandler/__init__.py` 874 to 958), after the
 /// rules of `by`, those its listener judged it by, which judge its window too and
 /// may let it repeat (`shouldAllowDuplicateUIAFocusEvent`);
 /// `Err` is why nothing is queued. What a rule did to let it in joins `did`, whatever

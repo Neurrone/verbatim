@@ -59,7 +59,7 @@ impl ReadIn {
 /// An element its root keeps, as it lends it to a worker. A root opens and
 /// drops none: it sends each to a worker to release. Its window is one of
 /// two: the one the check that found the element found it in
-/// ([`crate::event::CheckedElement`]), or the one a kept node was read in,
+/// ([`crate::event::PlacedElement`]), or the one a kept node was read in,
 /// for an element its follow heard.
 ///
 /// ```
