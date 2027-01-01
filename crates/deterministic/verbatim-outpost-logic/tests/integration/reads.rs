@@ -3,7 +3,7 @@
 
 use crate::served::{READING, Served, gave, kept_by, terminal_told};
 use verbatim_protocol::peer::EventKind;
-use verbatim_reader_rules::rig::Given;
+use verbatim_reader_process::rig::Given;
 
 /// A terminal's change is told as the node its follow follows, whose
 /// screen Core reads, and its element is released.

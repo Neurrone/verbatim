@@ -5,7 +5,7 @@ use verbatim_listener_logic::Input;
 use verbatim_model::objects::objid;
 use verbatim_protocol::peer::fixtures::{rules, window_rules};
 use verbatim_protocol::peer::{CancelReason, EventKind, FromListener, ToListener, WinEvent};
-use verbatim_reader_rules::event::CheckedEvent;
+use verbatim_reading::event::CheckedEvent;
 use verbatim_rule_types::{ListenerRules, RulesGeneration, WindowRules};
 
 use crate::protocol::rig::{Listening, conhost};

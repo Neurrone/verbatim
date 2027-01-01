@@ -20,13 +20,13 @@ use verbatim_protocol::peer::{
     ToListener,
 };
 use verbatim_protocol::peer::{WinEvent, fixtures};
-use verbatim_reader_rules::event::{About, Heard, Object, Said};
-use verbatim_reader_rules::heard::Listened;
-use verbatim_reader_rules::platform::CallError;
-use verbatim_reader_rules::reader::Effect;
-use verbatim_reader_rules::rig::{Element, unopened};
-use verbatim_reader_rules::role::ListenerAnswer;
-use verbatim_reader_rules::shell::{Root, ShellInput, Stop, Unstepped};
+use verbatim_reader_process::heard::Listened;
+use verbatim_reader_process::reader::Effect;
+use verbatim_reader_process::rig::{Element, unopened};
+use verbatim_reader_process::role::ListenerAnswer;
+use verbatim_reader_process::shell::{Root, ShellInput, Stop, Unstepped};
+use verbatim_reading::event::{About, Heard, Object, Said};
+use verbatim_reading::platform::CallError;
 use verbatim_rule_types::{ListenerRules, WindowRules};
 use verbatim_windows_calls::api::At;
 

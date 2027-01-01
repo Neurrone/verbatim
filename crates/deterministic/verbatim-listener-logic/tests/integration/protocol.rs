@@ -32,15 +32,15 @@ use verbatim_protocol::peer::{
     ReaderKept, ReaderNodeRef, ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy,
     Spent, Token, Worked, WorkerId,
 };
-use verbatim_reader_rules::arena::{Lent, ReadIn};
-use verbatim_reader_rules::event::{About, CheckedElement, CheckedEvent, Said};
-use verbatim_reader_rules::rig::{Element, Given, unopened};
-use verbatim_reader_rules::run::Run;
+use verbatim_reader_process::rig::{Element, Given, unopened};
+use verbatim_reading::arena::{Lent, ReadIn};
+use verbatim_reading::event::{About, CheckedElement, CheckedEvent, Said};
+use verbatim_reading::run::Run;
 use verbatim_rule_types::RulesGeneration;
 
 use rig::{Listening, running};
 
-type Did = verbatim_reader_rules::rig::Did<FromListener>;
+type Did = verbatim_reader_process::rig::Did<FromListener>;
 
 /// The plain slot's worker, opened at the start.
 const PLAIN: u64 = 0;

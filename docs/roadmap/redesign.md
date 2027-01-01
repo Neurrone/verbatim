@@ -46,7 +46,8 @@ The steps in outline, each split into items as it is designed.
 - [ ] The crates around Core, in this order, each landing alone:
   - [x] `verbatim-window-facts`, what Windows says of a window; the tables of properties and events go below `verbatim-uia`, which lets go of the readers.
   - [x] `verbatim-core-live` and `verbatim-reader-live`, the doors through which Core's shell and the readers' programs each reach Windows.
-  - [ ] `verbatim-reading`, how a control is read, and `verbatim-reader-process`, how a reader's process lives, in place of `verbatim-reader-rules` and `verbatim-window-classes`; and `verbatim-reader-shell`, what runs a reader's process over Windows, out of `verbatim-reader-live`.
+  - [x] `verbatim-reading`, how a control is read, and `verbatim-reader-process`, how a reader's process lives.
+  - [ ] `verbatim-reader-shell`, what runs a reader's process over Windows, out of `verbatim-reader-live`.
   - [ ] `verbatim-pipes` and `verbatim-process-record` out of `verbatim-process`, the guardian's own calls to `verbatim-guardian-live`, and the reading of the children's pipes (`link/read_set.rs`) to Core's shell, its one user. It moves with the pipes it is built on.
   - [ ] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
   - [ ] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
@@ -58,7 +59,7 @@ The steps in outline, each split into items as it is designed.
 Found by reading the code, and not reproduced (Claude, 2027-01-01).
 
 - [ ] A focus whose ancestors are not read in time is dropped with nothing said.
-- [ ] An MSAA edit field whose parent is missing or cannot be read loses its name: `in_named_combo_box` (`crates/deterministic/verbatim-reader-rules/src/facts/name.rs`) gives up, where NVDA's `accParent` takes it as no parent and reads the field's own name.
+- [ ] An MSAA edit field whose parent is missing or cannot be read loses its name: `in_named_combo_box` (`crates/deterministic/verbatim-reading/src/facts/name.rs`) gives up, where NVDA's `accParent` takes it as no parent and reads the field's own name.
 
 ## Exit
 

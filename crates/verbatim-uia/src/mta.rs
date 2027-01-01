@@ -18,7 +18,7 @@
 //! on it to that thread, so a call from another waits until the maker looks
 //! at its messages, and fails once the maker has ended. That is sound, yet no
 //! answer to wait for: nothing registers for events on an element a worker
-//! made (`verbatim_reader_rules::registration`).
+//! made (`verbatim_reader_process::registration`).
 //!
 //! What this rests on: the apartment lives while any thread is in it, and
 //! UI Automation's first-time setup holds it for the process

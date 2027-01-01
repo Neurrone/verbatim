@@ -20,13 +20,13 @@ use verbatim_protocol::peer::message::{
 use verbatim_protocol::peer::{
     Assignment, EventStamp, FromListener, Id, Keeper, ProcessRun, WinEvent, WinEventTell,
 };
-use verbatim_reader_rules::bench::{Bench, Element};
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::heard::{EventTraces, Listened};
-use verbatim_reader_rules::platform::Runs;
-use verbatim_reader_rules::reader::Effect;
-use verbatim_reader_rules::shell::{self, Item, Left, Stopped};
-use verbatim_reader_rules::win_event::set_hooks;
+use verbatim_reader_process::bench::{Bench, Element};
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_process::heard::{EventTraces, Listened};
+use verbatim_reader_process::reader::Effect;
+use verbatim_reader_process::shell::{self, Item, Left, Stopped};
+use verbatim_reader_process::win_event::set_hooks;
+use verbatim_reading::platform::Runs;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{IoFailure, Kind, Over, Sent, Take, Unwritten};
 use verbatim_recording::memory::Memory;

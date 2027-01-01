@@ -20,19 +20,19 @@ use verbatim_protocol::peer::{
     Addressed, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, Id, Keeper,
     ListenerAsk, ListenerTell, PlainWindow, Time, ToListener, ToUnstartedListener, Worked,
 };
-use verbatim_reader_rules::bench::Element;
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::heard::Listened;
-use verbatim_reader_rules::job::ToWorker;
-use verbatim_reader_rules::job::{Job, Outcome};
-use verbatim_reader_rules::platform::ReplayMayBlock;
-use verbatim_reader_rules::quiet::Saves;
-use verbatim_reader_rules::reader::Effect;
-use verbatim_reader_rules::registration::Registrar;
-use verbatim_reader_rules::role::ListenerAnswer;
-use verbatim_reader_rules::shell::{Item, Root, ShellInput};
-use verbatim_reader_rules::win_event::DesktopHook;
-use verbatim_reader_rules::worker::Worker;
+use verbatim_reader_process::bench::Element;
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_process::heard::Listened;
+use verbatim_reader_process::job::ToWorker;
+use verbatim_reader_process::job::{Job, Outcome};
+use verbatim_reader_process::quiet::Saves;
+use verbatim_reader_process::reader::Effect;
+use verbatim_reader_process::registration::Registrar;
+use verbatim_reader_process::role::ListenerAnswer;
+use verbatim_reader_process::shell::{Item, Root, ShellInput};
+use verbatim_reader_process::win_event::DesktopHook;
+use verbatim_reading::platform::ReplayMayBlock;
+use verbatim_reading::worker::Worker;
 use verbatim_recording::ids::{Dir, PipeId, PipePlace};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
 use verbatim_recording::load::Log;
@@ -453,7 +453,7 @@ fn listening_by(
     let rules = ToUnstartedListener::Rules(rules);
     let rules = serde_json::to_vec(&rules).unwrap();
     drop(root.message(&rules, &mut At(NOW.0).turn()).unwrap());
-    let set = ShellInput::Delivered(verbatim_reader_rules::heard::Listened::HooksSet(hooks));
+    let set = ShellInput::Delivered(verbatim_reader_process::heard::Listened::HooksSet(hooks));
     drop(root.step(set, &mut At(NOW.0).turn()).unwrap());
     root
 }

@@ -8,8 +8,8 @@
 )]
 
 use verbatim_protocol::peer::AppFailure;
-use verbatim_reader_rules::answers;
-use verbatim_reader_rules::platform::Value;
+use verbatim_reading::answers;
+use verbatim_reading::platform::Value;
 use verbatim_recording::raw::{Raw, RawAnswer};
 use verbatim_uia::{Uia, raw_variant};
 use windows::Win32::System::Variant::{

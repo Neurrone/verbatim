@@ -12,8 +12,8 @@ use verbatim_protocol::peer::{
     AppName, EventKind, Id, Keeper, ListenerTell, Outcome, ProcessKey, ProcessRun, Program,
     ReaderRef, ReaderTold, ToListener, WinEvent,
 };
-use verbatim_reader_rules::event::{CheckedElement, CheckedEvent};
-use verbatim_reader_rules::rig::{Given, unopened};
+use verbatim_reader_process::rig::{Given, unopened};
+use verbatim_reading::event::{CheckedElement, CheckedEvent};
 
 use crate::protocol::rig::{Listening, conhost, running};
 use crate::protocol::{

@@ -157,7 +157,7 @@ modules:
 Good first files, in order of increasing intricacy:
 `crates/verbatim-input-windows/src/lib.rs` (a thread, never-blocking
 reports, arc-swap), `crates/verbatim-speech` (two named threads,
-command channels, a cancel generation), `crates/deterministic/verbatim-reader-rules/src/crew.rs`
+command channels, a cancel generation), `crates/deterministic/verbatim-reader-process/src/crew.rs`
 (a reader's workers, one job at a time each, abandoned and replaced when
 Core stops a request the user has left),
 `crates/verbatim-agent/src/tunnel.rs` (overlapped duplex relay).

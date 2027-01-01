@@ -111,7 +111,8 @@ verbatim-test-log = { path = "crates/deterministic/verbatim-test-log" }
 verbatim-test-temp = { path = "crates/verbatim-test-temp" }
 verbatim-outpost-logic = { path = "crates/deterministic/verbatim-outpost-logic" }
 verbatim-process = { path = "crates/verbatim-process" }
-verbatim-reader-rules = { path = "crates/deterministic/verbatim-reader-rules" }
+verbatim-reader-process = { path = "crates/deterministic/verbatim-reader-process" }
+verbatim-reading = { path = "crates/deterministic/verbatim-reading" }
 verbatim-core-live = { path = "crates/verbatim-core-live" }
 verbatim-reader-live = { path = "crates/verbatim-reader-live" }
 verbatim-guardian-live = { path = "crates/verbatim-guardian-live" }
@@ -132,7 +133,6 @@ verbatim-synth-onecore = { path = "crates/verbatim-synth-onecore" }
 verbatim-uia = { path = "crates/verbatim-uia" }
 verbatim-uia-rops = { path = "crates/verbatim-uia-rops" }
 verbatim-win32 = { path = "crates/verbatim-win32" }
-verbatim-window-classes = { path = "crates/deterministic/verbatim-window-classes" }
 verbatim-window-facts = { path = "crates/deterministic/verbatim-window-facts" }
 # What the programs behind `cargo xtask` share.
 xtask = { path = "xtask" }

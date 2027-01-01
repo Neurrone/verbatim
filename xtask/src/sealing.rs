@@ -104,7 +104,8 @@ const REPORTS: &str = "/src/machinery/reducer/reports.rs";
 /// The crates whose product code may hold a worker's id.
 const MINTING: &[&str] = &[
     "verbatim-model",
-    "verbatim-reader-rules",
+    "verbatim-reading",
+    "verbatim-reader-process",
     "verbatim-reader-live",
     "verbatim-outpost-logic",
     "verbatim-listener-logic",
@@ -112,7 +113,7 @@ const MINTING: &[&str] = &[
 ];
 
 /// The one file that mints a worker's id.
-const CREW: &str = "crates/deterministic/verbatim-reader-rules/src/crew.rs";
+const CREW: &str = "crates/deterministic/verbatim-reader-process/src/crew.rs";
 
 /// The crate whose jobs await only their context's waits.
 const JOBS: &str = "verbatim-core";

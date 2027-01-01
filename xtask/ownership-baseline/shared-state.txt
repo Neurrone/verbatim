@@ -32,21 +32,21 @@ crates/deterministic/verbatim-extension-rules/src/built_in.rs: static RULES
 # bench and by every worker's channel.
 # What its threads and callbacks handed its root, until the root takes it, is
 # the bench's too, one list that each sink names.
-crates/deterministic/verbatim-reader-rules/src/bench.rs: Bench.did, Bench.posted, Channel.did, Channel.posted, Handed.0
+crates/deterministic/verbatim-reader-process/src/bench.rs: Bench.did, Bench.posted, Channel.did, Channel.posted, Handed.0
 # reason: the hook thread's refusals, changed between two callbacks by the thread
 # that every one of its hooks' sinks reads them on: Windows calls a sink with nothing of
 # its caller's, so they cannot be passed to it.
-crates/deterministic/verbatim-reader-rules/src/callbacks.rs: Refusing.0
-# reason: a test's count of the elements in transit dropped on their way, which a drop
-# can be told only through the thread.
-crates/deterministic/verbatim-reader-rules/src/platform/strays.rs: static STRAYED
+crates/deterministic/verbatim-reader-process/src/callbacks.rs: Refusing.0
 # reason: the readers' rig's check that a root releases no element as it steps, which a
 # drop can be told only through the thread.
-crates/deterministic/verbatim-reader-rules/src/rig.rs: static RELEASED
+crates/deterministic/verbatim-reader-process/src/rig.rs: static RELEASED
+# reason: a test's count of the elements in transit dropped on their way, which a drop
+# can be told only through the thread.
+crates/deterministic/verbatim-reading/src/platform/strays.rs: static STRAYED
 # reason: serde's derives pass no context to a field, so whether a save or
 # a restore is under way, and the stray a restore supplies, are a scope of
 # the saving thread's, set for the one call and cleared as it ends.
-crates/deterministic/verbatim-reader-rules/src/saved.rs: static SCOPE
+crates/deterministic/verbatim-reading/src/saved.rs: static SCOPE
 # reason: ANOTHER is a second subscriber that only has to exist, and Lines
 # holds a closure's lines for the one thread that runs it: a subscriber must
 # be `Sync`, and `tracing` calls it by shared reference.

@@ -1,6 +1,6 @@
 //! A window's class name, as messages carry it and Core and the readers
 //! judge it. NVDA's rules over class names are
-//! `verbatim-window-classes`'.
+//! `verbatim-reading`'s.
 
 use serde::{Deserialize, Serialize};
 

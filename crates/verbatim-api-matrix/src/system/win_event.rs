@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::rules;
-use verbatim_reader_rules::win_event::HookRefusals;
+use verbatim_reader_process::win_event::HookRefusals;
 use verbatim_rule_types::ListenerRules;
 use verbatim_win32::window::{handle_value, window_class_name};
 use verbatim_windows_calls::api::WindowsApi;

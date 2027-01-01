@@ -6,9 +6,9 @@
 
 use verbatim_protocol::peer::EventKind;
 use verbatim_reader_live::reader::platform::Element;
-use verbatim_reader_rules::event::Heard;
-use verbatim_reader_rules::platform::{Access, Call, Value};
-use verbatim_reader_rules::values::uia;
+use verbatim_reading::event::Heard;
+use verbatim_reading::platform::{Access, Call, Value};
+use verbatim_reading::values::uia;
 
 use crate::common::{Api, Listener, MockApp, OwnWindow, bring_to_front, on_blocking_platform};
 

@@ -7,9 +7,9 @@ use super::super::to_child;
 
 use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::{ToListener, WinEvent};
-use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks, Refusing};
-use verbatim_reader_rules::heard::EventTraces;
-use verbatim_reader_rules::win_event::HookRefusals;
+use verbatim_reader_process::callbacks::{self, Callbacks, HookCallbacks, Refusing};
+use verbatim_reader_process::heard::EventTraces;
+use verbatim_reader_process::win_event::HookRefusals;
 use verbatim_rule_types::ListenerRules;
 use verbatim_windows_calls::api::Refusal;
 

@@ -9,7 +9,7 @@ use verbatim_protocol::peer::batch::{Done, Op, StepOutcome};
 use verbatim_protocol::peer::step::{Ancestors, Step as _};
 use verbatim_protocol::peer::walk::{StepMove, Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::{PropertySet as _, ReaderRef, UiaNode};
-use verbatim_reader_rules::platform::{ReadsBy, Runs};
+use verbatim_reading::platform::{ReadsBy, Runs};
 
 use super::super::step_read_text_with_formatting::headers;
 use crate::common::{Api, Driver, MockApp, Reader, element, path, read, window};

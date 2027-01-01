@@ -293,7 +293,7 @@ fn only_the_crew_mints_a_workers_id() {
     assert_eq!(
         super::worker_mints(&sources),
         [
-            "crates/verbatim-reader-live/src/reader/shell.rs:2: only the reader's crew mints a worker's id, in crates/deterministic/verbatim-reader-rules/src/crew.rs"
+            "crates/verbatim-reader-live/src/reader/shell.rs:2: only the reader's crew mints a worker's id, in crates/deterministic/verbatim-reader-process/src/crew.rs"
         ]
     );
 }

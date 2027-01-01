@@ -555,7 +555,7 @@ fn visible(b: &mut Builder, cx: Cx) -> VisibleRegisters {
 
 /// `Text::difference`: how the selection `new` differs from `old`, with the
 /// text of each part of them that changed, chosen as
-/// [`parts`](verbatim_reader_rules::selection::parts) chooses them. A failure to
+/// [`parts`](verbatim_reading::selection::parts) chooses them. A failure to
 /// compare the two at all is its answer.
 fn compare_selection(
     b: &mut Builder,

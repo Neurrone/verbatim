@@ -2,7 +2,7 @@
 //! application, as one reducer (ADR 0007, "The rewrite", "Where state lives"). It makes the calls NVDA's handlers make as each event is
 //! delivered, on a worker of the event's application, and tells Core.
 //!
-//! Tier: logic. The rewrite's listener, which hears the events of every application, as one reducer whose parts are `verbatim-reader-rules`'s. `Listener::step` runs in the listener process's reducer thread; its workers read and its registration thread registers. Start reading at `Listener::step` and `root::ListenerRoot`, the listener as the shell's neutral half steps it, live and in the replay alike.
+//! Tier: logic. The rewrite's listener, which hears the events of every application, as one reducer whose parts are `verbatim-reader-process`'s. `Listener::step` runs in the listener process's reducer thread; its workers read and its registration thread registers. Start reading at `Listener::step` and `root::ListenerRoot`, the listener as the shell's neutral half steps it, live and in the replay alike.
 //!
 //! - The desktop's follow is one value, `Desktop`; a second is refused.
 //! - Each application heard from through UI Automation has two workers, so a stuck one holds up no other: one makes the calls for its events, the other reads its elements for Core. A plain-slot worker, tied to no application and never closed, runs every batch that reads a window as NVDA's plain `Window`, with calls to Windows alone, so a hung application cannot hold it.
@@ -49,18 +49,18 @@ use verbatim_protocol::peer::{
     ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell,
     Worked,
 };
-use verbatim_reader_rules::arena::Lent;
-use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
-use verbatim_reader_rules::event::{
+use verbatim_reader_process::crew::{Retired, Slot, WorkerId};
+use verbatim_reader_process::job::{Completed, Job, Outcome};
+use verbatim_reader_process::quiet::{NotQuiet, Quiet, Scoped};
+use verbatim_reader_process::reader::{Dump, Effect, Reader};
+use verbatim_reader_process::role::ListenerAsks;
+use verbatim_reader_process::win_event::{DesktopHook, HookRefusals};
+use verbatim_reading::arena::Lent;
+use verbatim_reading::event::{
     About, CheckedElement, CheckedEvent, EventCheck, Heard, Object, Programs, Said,
 };
-use verbatim_reader_rules::job::{Completed, Job, Outcome};
-use verbatim_reader_rules::platform::{Call, CallError, UnopenedElement};
-use verbatim_reader_rules::quiet::{NotQuiet, Quiet, Scoped};
-use verbatim_reader_rules::reader::{Dump, Effect, Reader};
-use verbatim_reader_rules::role::ListenerAsks;
-use verbatim_reader_rules::run::Run;
-use verbatim_reader_rules::win_event::{DesktopHook, HookRefusals};
+use verbatim_reading::platform::{Call, CallError, UnopenedElement};
+use verbatim_reading::run::Run;
 use verbatim_rule_types::{ListenerRules, RulesGeneration, RulesInUse};
 
 /// How many of an application's reading workers may be abandoned to calls
@@ -122,7 +122,7 @@ struct Workers {
     reading: Slot,
     /// The probes of the last half second, by window, saved with the root
     /// as plain data.
-    #[serde(with = "verbatim_reader_rules::saved::pairs")]
+    #[serde(with = "verbatim_reading::saved::pairs")]
     probes: BTreeMap<WindowHandle, Probe>,
 }
 
@@ -157,13 +157,13 @@ fn unreachable(run: &Run) -> Ending<verbatim_protocol::peer::batch::Results> {
     remote = "Self",
     bound(
         serialize = "E: serde::Serialize",
-        deserialize = "E: verbatim_reader_rules::saved::Element"
+        deserialize = "E: verbatim_reading::saved::Element"
     )
 )]
 pub struct Listener<E: Debug> {
     /// First, so a save or a restore outside its scope is refused before
     /// any other record is written or read.
-    #[serde(with = "verbatim_reader_rules::quiet::scope")]
+    #[serde(with = "verbatim_reader_process::quiet::scope")]
     scoped: Scoped,
     reader: Reader<E, FromListener>,
     /// The processes whose events and programs are never told, from the
@@ -181,7 +181,7 @@ pub struct Listener<E: Debug> {
     /// The `Barrier`s, each answered once no work is left.
     barriers: BTreeSet<RequestNumber>,
     /// By the id Windows names in an event.
-    #[serde(with = "verbatim_reader_rules::saved::pairs")]
+    #[serde(with = "verbatim_reading::saved::pairs")]
     apps: BTreeMap<Pid, ListenedApp>,
     /// The worker that reads windows as NVDA's plain `Window`, tied to no
     /// application and never closed, so a hung application cannot hold it.
@@ -220,7 +220,7 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// The token it is saved with, given only when no post holds a job
-    /// ([`Crew::quiet`](verbatim_reader_rules::crew::Crew::quiet)), its
+    /// ([`Crew::quiet`](verbatim_reader_process::crew::Crew::quiet)), its
     /// hooks are set and they judge by its newest rules.
     ///
     /// # Errors

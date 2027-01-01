@@ -3,7 +3,7 @@
 //! call and `Recorded` writes its lines.
 
 use crate::{Charge, Leased, Live};
-use verbatim_reader_rules::platform::{Platform, Runs};
+use verbatim_reading::platform::{Platform, Runs};
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::threads::Sta;
 use verbatim_windows_calls::api::{Held, Recorded};

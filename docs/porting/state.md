@@ -158,7 +158,7 @@ Its built state is [the listener's guide](../../crates/deterministic/verbatim-li
 
 ## An outpost
 
-Built: its program and its requests ([`verbatim-outpost-logic`](../../crates/deterministic/verbatim-outpost-logic/src/lib.rs)), and, shared with the listener in [`verbatim-reader-rules`](../../crates/deterministic/verbatim-reader-rules/src/lib.rs), its workers (`Crew`), the objects Core holds with what backs each (`Ids`), and what a worker keeps of them (`Arena`). Planned:
+Built: its program and its requests ([`verbatim-outpost-logic`](../../crates/deterministic/verbatim-outpost-logic/src/lib.rs)), and, shared with the listener, its workers (`Crew`) and the objects Core holds with what backs each (`Ids`), in [`verbatim-reader-process`](../../crates/deterministic/verbatim-reader-process/src/lib.rs), and what a worker keeps of them (`Arena`), in [`verbatim-reading`](../../crates/deterministic/verbatim-reading/src/lib.rs). Planned:
 
 - The reducer's life: `enum Life { Serving, Releasing { until: Due }, Stopping { reason: StopReason } }`.
 - Two more kinds of backing: `Helper { helper_gen, id } | ObjectModel { source, id }`.

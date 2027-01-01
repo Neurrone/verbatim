@@ -1,0 +1,35 @@
+[package]
+name = "verbatim-reading"
+description = "How a control is read: by which interface, in which order, with which remote program, and what is kept of it for later"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# The platform over a recording of Verbatim's own run, for the replay.
+replay = ["rig"]
+# What the test's side of a reader needs of reading.
+rig = ["verbatim-protocol/fixtures"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+verbatim-log.workspace = true
+verbatim-model.workspace = true
+verbatim-window-facts.workspace = true
+verbatim-protocol.workspace = true
+verbatim-rule-matcher.workspace = true
+verbatim-rule-types.workspace = true
+verbatim-text.workspace = true
+verbatim-windows-calls.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+verbatim-extension-rules.workspace = true
+verbatim-test-log.workspace = true
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
+verbatim-windows-calls = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

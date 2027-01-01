@@ -12,7 +12,7 @@
 //!
 //! A node whose fixture gives it an `ia2` has `IAccessible2` too ([`ia2`]).
 //!
-//! Roles and states are the inverse of the tables in the reader rules'
+//! Roles and states are the inverse of the tables in `verbatim-reading`'s
 //! `values/roles.rs`.
 
 mod handler;
@@ -398,7 +398,7 @@ fn role_to_msaa(role: Role) -> u32 {
     }
 }
 
-/// The inverse of the reader rules' `states_of_msaa`, but for three states that
+/// The inverse of `verbatim-reading`'s `states_of_msaa`, but for three states that
 /// it maps and this leaves out, linked, visited and more than one selectable
 /// item: a node with one says nothing of it through MSAA. Required, invalid
 /// entry and checkable have no MSAA bit.

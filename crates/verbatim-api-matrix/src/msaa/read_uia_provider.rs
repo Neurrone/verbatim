@@ -11,7 +11,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::reference::NodeRef;
-use verbatim_reader_rules::run::Run;
+use verbatim_reading::run::Run;
 use verbatim_rule_types::{ForPrograms, ModuleName, Named, Origin};
 
 use crate::common::{

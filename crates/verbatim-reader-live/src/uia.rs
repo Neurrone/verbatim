@@ -4,7 +4,7 @@ use std::convert::Infallible;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
-use verbatim_reader_rules::platform::Opens;
+use verbatim_reading::platform::Opens;
 use verbatim_recording::raw::{Raw, RawAnswer};
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::utf16::Utf16;

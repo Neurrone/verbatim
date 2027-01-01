@@ -1,5 +1,5 @@
 //! The program that reads one range of a text with its controls and formatting:
-//! the walk the readers make by calls (`verbatim-reader-rules`,
+//! the walk the readers make by calls (`verbatim-reading`,
 //! `execute/formatted/walk.rs` and `stretch.rs`), as one loop with a stack of
 //! its own (`books/dev/src/explanation/design/text-with-formatting.md`, "The remote
 //! program").

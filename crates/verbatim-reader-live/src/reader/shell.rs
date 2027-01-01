@@ -4,7 +4,7 @@
 //! ends and releases, without waiting.
 //! The turn that steps the root and
 //! makes its effects is the neutral half's
-//! (`verbatim_reader_rules::shell`), which the replay runs too. At the end of Core's pipe, an
+//! (`verbatim_reader_process::shell`), which the replay runs too. At the end of Core's pipe, an
 //! undecodable frame or a failed write it stops stepping and ends cleanly:
 //! every registration closed, every
 //! worker ended and waited for, abandoned ones included, its COM call
@@ -43,15 +43,15 @@ use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::platform::{Runs, UnopenedElement};
-use verbatim_reader_rules::quiet::Saves;
-use verbatim_reader_rules::registration::{Asked, AskedOf, Registers};
-use verbatim_reader_rules::shell::workers::{Workers, Works};
-use verbatim_reader_rules::shell::{
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_process::quiet::Saves;
+use verbatim_reader_process::registration::{Asked, AskedOf, Registers};
+use verbatim_reader_process::shell::workers::{Workers, Works};
+use verbatim_reader_process::shell::{
     self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, SentPlaces, Unsent, Waits, Woke,
 };
-use verbatim_reader_rules::win_event::HookRefusals;
+use verbatim_reader_process::win_event::HookRefusals;
+use verbatim_reading::platform::{Runs, UnopenedElement};
 use verbatim_win32::system::{SystemTurns, system_turns};
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, Sends, Untaken};
@@ -367,7 +367,7 @@ impl<S: Served> Shell<S> {
         });
         // After a panic the root is not stepped again: its records are the
         // process's state, and none can be trusted after an unwind.
-        let ending = served.unwrap_or_else(|_| Ending::from(verbatim_reader_rules::job::Unwound));
+        let ending = served.unwrap_or_else(|_| Ending::from(verbatim_reader_process::job::Unwound));
         self.end(&ending, turns, (root, left))
     }
 

@@ -11,8 +11,8 @@
 //! The readers use only the thread and the handlers. Which events
 //! they register for, on the desktop and on a followed focus, is the
 //! protocol's to say ([`verbatim_protocol::peer::tell::event_source`]), and a
-//! change to what a reader hears is made there. The reader rules' `Registrar`
-//! (`verbatim_reader_rules::registration`) registers them: it makes its calls
+//! change to what a reader hears is made there. `verbatim-reader-process`'s `Registrar`
+//! (`verbatim_reader_process::registration`) registers them: it makes its calls
 //! on this thread ([`Registration::run_queued`]) through
 //! [`crate::HandlerGroup`] and [`crate::FocusHandle`], with a client of its
 //! own.

@@ -24,7 +24,7 @@
 //! at the first `system` block, whose list [`super::system`] reads.
 
 use verbatim_model::property::PROPERTIES;
-use verbatim_reader_rules::api_reads::{self, MsaaRead};
+use verbatim_reading::api_reads::{self, MsaaRead};
 
 use super::system::WORD;
 
@@ -174,7 +174,7 @@ impl Row {
     /// call to the object fails as every such call does
     /// ([`MsaaRead::calls_the_object`]). `IAccessible2` reads only an object
     /// that MSAA reached, so its `gone` is the `msaa` column's. How each failure
-    /// becomes the step's outcome is `verbatim-reader-rules`'s unit
+    /// becomes the step's outcome is `verbatim-reading`'s unit
     /// test `a_read_of_any_one_property_of_a_node_gone_is_not_there`.
     #[must_use]
     pub fn gone_is_step_reads(&self, column: usize) -> bool {

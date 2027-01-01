@@ -1,5 +1,5 @@
 //! The outpost's root as its shell steps it, the live shell and the replay
-//! alike (`verbatim_reader_rules::shell`): it holds its program's
+//! alike (`verbatim_reader_process::shell`): it holds its program's
 //! run from its `Assign` for its life, through its process calls, so that
 //! the run's id names no other process.
 
@@ -10,13 +10,13 @@ use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{
     AppName, Assignment, FromOutpost, Time, ToAssignedOutpost, ToUnassignedOutpost,
 };
-use verbatim_reader_rules::quiet::{NotQuiet, Quiet, Quiets};
-use verbatim_reader_rules::reader::Effect;
-use verbatim_reader_rules::registration::FollowHeard;
-use verbatim_reader_rules::saved::{self, Element, Saved, Unrestorable};
-use verbatim_reader_rules::shell::{
+use verbatim_reader_process::quiet::{NotQuiet, Quiet, Quiets};
+use verbatim_reader_process::reader::Effect;
+use verbatim_reader_process::registration::FollowHeard;
+use verbatim_reader_process::shell::{
     Root, ShellInput, Stepped, Stop, Undecoded, decode, message_time, timed,
 };
+use verbatim_reading::saved::{self, Element, Saved, Unrestorable};
 use verbatim_windows_calls::api::{ProcessApi, Turn, Turns, Witnessed};
 
 use crate::held::{Unheld, held_exe, hold_run};
@@ -24,7 +24,7 @@ use crate::{Input, Outpost, Refused, Stage, Untaken};
 
 /// The outpost's root, as the shell steps it, its program's run held
 /// through `A`'s process calls. Its part holds the outpost, its run as its
-/// recording id; it is saved only by its [`Saves`](verbatim_reader_rules::quiet::Saves), with its
+/// recording id; it is saved only by its [`Saves`](verbatim_reader_process::quiet::Saves), with its
 /// own quiet token, and its API is supplied by the restore. Neither it
 /// nor its outpost has a `Serialize` of its own.
 #[derive(Debug)]

@@ -90,7 +90,7 @@ An entered dialog says its name, its role and its text in both ("Dialog text, wh
 
 ### The place and level of an MSAA item
 
-NVDA says an MSAA item's place in its set and its level by the class it gives the item (`NVDAObjects/IAccessible/__init__.py` 2862 to 2886): a Win32 list view's item by its child id and `LVM_GETITEMCOUNT` (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466), and a Win32 tree view's item by its `accValue` as its level and its siblings counted by `TVM_GETNEXTITEM` (`NVDAObjects/IAccessible/sysTreeView32.py` 189 to 214). So a desktop icon is "Recycle Bin 1 of 5", and a Win32 tree view's item says "level 2" first when its level changed. Verbatim reads the same, by the same classes and messages (`crates/deterministic/verbatim-reader-rules/src/lib.rs`).
+NVDA says an MSAA item's place in its set and its level by the class it gives the item (`NVDAObjects/IAccessible/__init__.py` 2862 to 2886): a Win32 list view's item by its child id and `LVM_GETITEMCOUNT` (`NVDAObjects/IAccessible/sysListView32.py` 463 to 466), and a Win32 tree view's item by its `accValue` as its level and its siblings counted by `TVM_GETNEXTITEM` (`NVDAObjects/IAccessible/sysTreeView32.py` 189 to 214). So a desktop icon is "Recycle Bin 1 of 5", and a Win32 tree view's item says "level 2" first when its level changed. Verbatim reads the same, by the same classes and messages (`crates/deterministic/verbatim-reading/src/facts/place.rs`).
 
 An IAccessible2 object's place and level are its group position, with its attribute `level` where that gives none, as NVDA's (`NVDAObjects/IAccessible/__init__.py` 1781 to 1802). NVDA gives no place to an object that answers `IAccessibleTableCell`. Verbatim does not ask for that, and gives none to an object whose role is a cell's, a row header's or a column header's (Claude, 2026-12-25), so a cell with another role in a page's markup could say a place that NVDA leaves out, where its browser gives it one.
 
@@ -100,7 +100,7 @@ Not ported, each a `TODO(port)` in the reader: the encoded descriptions of the Q
 
 NVDA adds draggable, dragging, drop target and sorted to an IAccessible2 object's states by its attributes (`NVDAObjects/IAccessible/__init__.py` 1117 to 1135), and says "draggable" and "sorted ascending" on a focus.
 
-Verbatim reads the attributes of a focus and its ancestors and makes no states of them yet (a `TODO(port)` in `crates/deterministic/verbatim-reader-rules/src/facts/states.rs`), so it says neither.
+Verbatim reads the attributes of a focus and its ancestors and makes no states of them yet (a `TODO(port)` in `crates/deterministic/verbatim-reading/src/facts/states.rs`), so it says neither.
 
 **Approved** (Dickson, 2026-12-25).
 

@@ -15,13 +15,11 @@ use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
 use verbatim_reader_live::reader::platform::end;
 use verbatim_reader_live::{Charge, in_handler, with_client};
-use verbatim_reader_rules::event::Said;
-use verbatim_reader_rules::platform::{
-    Access, Call, CallError, GoneBy, Platform, Runs, Value, cached,
-};
-use verbatim_reader_rules::registration::FollowHeard;
-use verbatim_reader_rules::role::FollowRegistered;
-use verbatim_reader_rules::values::uia;
+use verbatim_reader_process::registration::FollowHeard;
+use verbatim_reader_process::role::FollowRegistered;
+use verbatim_reading::event::Said;
+use verbatim_reading::platform::{Access, Call, CallError, GoneBy, Platform, Runs, Value, cached};
+use verbatim_reading::values::uia;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::others::ShellApi as _;

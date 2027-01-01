@@ -7,11 +7,11 @@ use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::MsaaNodeRef;
 use verbatim_protocol::peer::batch::{Batch, Op, Read, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::{FromListener, Worked};
-use verbatim_reader_rules::arena::Names;
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::job::{Job, Outcome};
-use verbatim_reader_rules::run::Run;
-use verbatim_reader_rules::shell::Item;
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_process::job::{Job, Outcome};
+use verbatim_reader_process::shell::Item;
+use verbatim_reading::arena::Names;
+use verbatim_reading::run::Run;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::clock;
@@ -19,7 +19,7 @@ use verbatim_win32::clock;
 use super::jobs::{Inbox, channel};
 use super::{InTurn, Posted, ToWorker, run, spawn};
 use crate::Lease;
-use verbatim_reader_rules::platform::Runs;
+use verbatim_reading::platform::Runs;
 use verbatim_win32::system::system_turns;
 use verbatim_win32::threads::MayBlock;
 
@@ -322,9 +322,9 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     use std::num::{NonZeroU32, NonZeroU64};
     use std::rc::Rc;
 
-    use verbatim_reader_rules::platform::{Platform, ReadsBy, ReplayMayBlock};
-    use verbatim_reader_rules::saved::Saved;
-    use verbatim_reader_rules::worker::Worker;
+    use verbatim_reading::platform::{Platform, ReadsBy, ReplayMayBlock};
+    use verbatim_reading::saved::Saved;
+    use verbatim_reading::worker::Worker;
     use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
     use verbatim_recording::memory::Memory;

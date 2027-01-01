@@ -1,0 +1,40 @@
+//! What NVDA's classes of windows mean to Verbatim beside the interface each is
+//! read through: which are tree views, and which edit text. Both judge the class a
+//! window is seen as ([`SeenClass`]), which the rules of extensions decide, as they
+//! do the interface.
+
+use verbatim_rule_matcher::SeenClass;
+
+/// Whether a window of `class` is a Win32 tree view, whose outline and menu
+/// items are tree view items to NVDA's static map: it is seen as
+/// `SysTreeView32` (`nvda/source/NVDAObjects/IAccessible/__init__.py`
+/// 2866 to 2868, `_staticMap`).
+pub(crate) fn is_tree_view(class: &SeenClass) -> bool {
+    class.is("SysTreeView32")
+}
+
+/// Whether NVDA gives a window seen as `class` a class that edits text by the
+/// window's class alone (`nvda/source/NVDAObjects/window/__init__.py` 128 to 137,
+/// and for Word's windows and a console's,
+/// `nvda/source/NVDAObjects/IAccessible/__init__.py` 622 to 646 and 731 to 734),
+/// so that it is not asked whether its thread's caret is in it (138 to 148).
+pub(crate) fn edits_text(class: &SeenClass) -> bool {
+    matches!(
+        class.name(),
+        Some(
+            "Edit"
+                | "RichEdit"
+                | "RichEdit20"
+                | "REComboBox20W"
+                | "RICHEDIT50W"
+                | "Scintilla"
+                | "TScintilla"
+                | "AkelEditW"
+                | "AkelEditA"
+                | "_WwG"
+                | "_WwN"
+                | "_WwO"
+                | "ConsoleWindowClass"
+        )
+    )
+}

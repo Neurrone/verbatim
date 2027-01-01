@@ -15,20 +15,20 @@ use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::TRACE;
 use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
 use verbatim_protocol::peer::{FromListener, Time};
-use verbatim_reader_rules::platform::{ReadsBy, Runs};
-use verbatim_reader_rules::reader::Effect;
-use verbatim_reader_rules::shell::{
+use verbatim_reader_process::reader::Effect;
+use verbatim_reader_process::shell::{
     Ending, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Waits, Woke, exit_code,
     message_time, serve, turn,
 };
+use verbatim_reading::platform::{ReadsBy, Runs};
 use verbatim_windows_calls::api::{Frames, Turn, Turns};
 
 use super::{Shell, Started};
 use verbatim_win32::system::{SystemTurns, system_turns};
 
 use crate::reader::platform::Element;
-use verbatim_reader_rules::quiet::{NotQuiet, Saves};
-use verbatim_reader_rules::saved::{Saved, Unsaved};
+use verbatim_reader_process::quiet::{NotQuiet, Saves};
+use verbatim_reading::saved::{Saved, Unsaved};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Kind, Sent, Unwritten};
 use verbatim_recording::memory::Memory;
@@ -396,7 +396,7 @@ fn send_too_large(shell: &mut Shell<FromListener>) {
 #[test]
 fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
     use verbatim_protocol::peer::WorkerId;
-    use verbatim_reader_rules::shell::make;
+    use verbatim_reader_process::shell::make;
     on_a_shell(|rig| {
         // Core's ends stay open.
         let Rig {
@@ -621,7 +621,7 @@ fn a_completed_write_writes_no_line() {
 
 /// A root that panics at its start, holding an element on its way to a
 /// worker, as a root's unwind may drop one.
-struct Panicking(Option<verbatim_reader_rules::platform::UnopenedElement<Element>>);
+struct Panicking(Option<verbatim_reading::platform::UnopenedElement<Element>>);
 
 /// It holds no part: these tests write no checkpoint.
 impl Saves for Panicking {
@@ -667,7 +667,7 @@ impl Root<Element> for Panicking {
 #[test]
 fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panicked() {
     if std::env::var_os(PANICKING_CHILD).is_some() {
-        use verbatim_reader_rules::platform::{Platform, UnopenedElement};
+        use verbatim_reading::platform::{Platform, UnopenedElement};
         use verbatim_window_facts::Windows as _;
         verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
         let recorder = stderr_recorder();

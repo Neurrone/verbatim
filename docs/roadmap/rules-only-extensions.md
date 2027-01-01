@@ -18,7 +18,7 @@ The rest waits for [changes in few files](few-files.md) (Dickson, 2026-12-29). R
 
 ### The crates' names
 
-- [x] The four crates that ended in `-rewrite` have lost the ending, since the code they replaced is deleted (Dickson, 2026-12-29): they are `verbatim-core`, `verbatim-reader-rules`, `verbatim-listener-logic` and `verbatim-outpost-logic`, and every document names them so. A landing of its own, before anything else here and while no other work is open in them.
+- [x] The four crates that ended in `-rewrite` have lost the ending, since the code they replaced is deleted (Dickson, 2026-12-29): they are `verbatim-core`, the readers' shared crate (now `verbatim-reading` and `verbatim-reader-process`), `verbatim-listener-logic` and `verbatim-outpost-logic`, and every document names them so. A landing of its own, before anything else here and while no other work is open in them.
 
 ### The format
 
@@ -33,7 +33,7 @@ The rest waits for [changes in few files](few-files.md) (Dickson, 2026-12-29). R
 Before the corrections in code are moved:
 
 - [x] `WindowNow` (`verbatim-window-facts`) is the one description of a window as read, holding the protocol's own type for each fact.
-- [x] One file for each fact with a rule of its own in `verbatim-reader-rules` (`src/facts/`): a row declares a property, and a rule's file holds its reads for each API and its tests. The compiler refuses a rule that leaves an API out by oversight, and only a row can make a rule's id.
+- [x] One file for each fact with a rule of its own in `verbatim-reading` (`src/facts/`): a row declares a property, and a rule's file holds its reads for each API and its tests. The compiler refuses a rule that leaves an API out by oversight, and only a row can make a rule's id.
 
 ### Loading and reloading
 
@@ -44,7 +44,7 @@ Before the corrections in code are moved:
 ### Matching
 
 - [x] The identity check for a repeated focus ([how it works](../../books/dev/src/explanation/design/focus-in-core.md), "A list item focused twice"): `settings_dialog` hears its list's item once.
-- [x] The relatives NVDA takes by window (`crates/deterministic/verbatim-reader-rules/src/node/windows.rs`): a window reached by a relation, NVDA's usable windows as siblings, and an MSAA parent that skips its own window's object. The desktop is a parent that has none, which `context-menu-has-no-name` asks for.
+- [x] The relatives NVDA takes by window (`crates/deterministic/verbatim-reading/src/node/windows.rs`): a window reached by a relation, NVDA's usable windows as siblings, and an MSAA parent that skips its own window's object. The desktop is a parent that has none, which `context-menu-has-no-name` asks for.
 - [x] A walk past the edge of the program, asked for by Core's rules (`UpBy::ParentPastEdge`): only for a rule about an `ancestor` that none in the application matches, and from the top one of those. It describes the windows above the edge from Windows' state, which Start's search results need. The first of them is the one that the parent below names, since Windows holds no parent or owner of a result's web view. NVDA asks that window itself, by either interface. On a real Start menu both agree with the walk about it: `Windows.UI.Core.CoreComponentInputSource` is not focused while the search box has the focus, when `Windows.UI.Core.CoreWindow` above it is, and is focused once the results page has it. UI Automation then still says that `CoreWindow` is focused, and the walk does not.
 - [ ] The matcher, and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). What else it needs:
   - *The steps, in order:* one gate that every event passes, one statement of where each fact comes from, and the old entry for rules removed, with no change of speech; `refuse` and `allow-any-source` by what an event brings, and what the loader logs; `refuse`, `trust-focus` and `allow-repeat` by the object's facts, and an MSAA object's relatives; `use-inner-window`, which is built and not yet heard in Office; `refuse` at the turn by relatives, from one start, which is built; `silent` and `silent-in-speech`, which are built; `redirect-focus`, and the `active-child` of an element, which are built, with `graphical-table-to-its-selected-cell` left to be tried in its program before it ships, and `tray-toolbar-passes-its-focus` not shipped, since the taskbar of Windows 11 has no such window; the walk past the edge of the program, and the focused window in it; one place that corrects a control, then names, roles, states, level, position and presentation; behaviours; the controls of a dialog's text, which are built; `items-view-value-uia` and a header's text. A header's text by rules changes nothing heard until table cells are said. A path from many starts comes back, as a kind of step of its own, only if timing a rule's relatives over a dialog of 500 controls shows the need (Dickson, 2026-12-30).
@@ -87,11 +87,11 @@ Corrections in code today that have a rule. The code goes in the change that shi
 - [x] The class map and the lists of windows read through each API:
   - the class map and the unwrapping of a class: `windows-forms-class`, `atl-class`, `toolkit-edit-class`, `toolkit-rich-edit-class`, `toolkit-rich-edit-20-class`, `rich-edit-50-class` and `scintilla-class`;
   - the lists: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`, the last in Explorer only.
-- [x] The test for list views in `crates/deterministic/verbatim-reader-rules/src/node/choice.rs`: `list-views-by-msaa`.
+- [x] The test for list views in `crates/deterministic/verbatim-reading/src/node/choice.rs`: `list-views-by-msaa`.
 - [x] The listener's drops by a window's class: `excel-cells-proxied-events`, `ime-candidate-menus` and `desktop-and-taskbar-foreground`.
 - [x] NVDA's rule for Windows Live Messenger's hidden window is not shipped, since the program is not supported (Dickson, 2026-12-29).
 - [ ] `search-fields-are-edit-fields`: no code names its fields any more. It ships with the class `InputFieldWithSuggestions` ([focus](focus.md)), and with it an edit field that has no text pattern says a changed value, as NVDA has it (`nvda/source/NVDAObjects/UIA/__init__.py:2511`).
-- [ ] `scintilla-is-an-edit-field`: waits for the class `Scintilla` ([text](text.md)). Its code, `plain_field` in `crates/deterministic/verbatim-reader-rules/src/values.rs`, says what a hung window is, and no rule is on a plain window.
+- [ ] `scintilla-is-an-edit-field`: waits for the class `Scintilla` ([text](text.md)). Its code, `plain_field` in `crates/deterministic/verbatim-reading/src/values.rs`, says what a hung window is, and no rule is on a plain window.
 - [x] The value of an item of File Explorer, which is its name again: `items-view-value-uia`, for the focus, its ancestors, a dialog's texts and a change of the value. A cell's headers come with [table cells](focus.md).
 - [x] A window that UI Automation names a dialog's class, and Windows Terminal: `dialogs-known-by-class` and `terminals-are-terminals` (not the console's half).
 - [x] The windows whose appearing is heard, and toasts: `notices-are-heard-to-appear` and `toasts-are-heard`.

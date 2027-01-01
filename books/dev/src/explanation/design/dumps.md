@@ -49,7 +49,7 @@ A paused job is a Rust future, which cannot be saved. So Core is saved only when
 
 ### What is saved
 
-Core's state is one value, `Core`, and its records derive their saved form, so a new record costs one derive and cannot be forgotten. What is not plain data is handled in one place, `machinery/saved.rs`: the tokens whose drop answers a request, shared references, a pressed key's command. A reader's forms are in `verbatim_reader_rules::saved`. Objects are saved as their recording ids.
+Core's state is one value, `Core`, and its records derive their saved form, so a new record costs one derive and cannot be forgotten. What is not plain data is handled in one place, `machinery/saved.rs`: the tokens whose drop answers a request, shared references, a pressed key's command. A reader's forms are in `verbatim_reading::saved`, and its root's, written only while it is quiet, in `verbatim_reader_process::quiet`. Objects are saved as their recording ids.
 
 Beside a reducer's own state, a part holds what the replay could otherwise rebuild only from lines before the checkpoint:
 

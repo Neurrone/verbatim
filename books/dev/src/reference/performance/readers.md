@@ -63,11 +63,11 @@ No program measured comes near these rates. VLC 3 raises at most 16 events a sec
 
 ## Event caches
 
-UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). A reader registers its subscriptions on an element as one event handler group, in one `AddEventHandlerGroup` call, as NVDA does (`Registrar` in `crates/deterministic/verbatim-reader-rules/src/registration.rs`).
+UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). A reader registers its subscriptions on an element as one event handler group, in one `AddEventHandlerGroup` call, as NVDA does (`Registrar` in `crates/deterministic/verbatim-reader-process/src/registration.rs`).
 
 ## Remote programs and the instruction limit
 
-UI Automation stops a remote program that executes too many instructions, with `InstructionLimitExceeded`; the limit is not published, and Verbatim keeps every program under 10,000 instructions (`LIMIT` in `crates/deterministic/verbatim-reader-rules/src/programs/table.rs`). Every program is one call into the application.
+UI Automation stops a remote program that executes too many instructions, with `InstructionLimitExceeded`; the limit is not published, and Verbatim keeps every program under 10,000 instructions (`LIMIT` in `crates/deterministic/verbatim-reading/src/programs/table.rs`). Every program is one call into the application.
 
 - The emitter table declares each kind of step's worst case in instructions executed; `crates/verbatim-reader-live/src/program/tests.rs` holds each row to what its costliest shapes build, and a program of the most units a row allows to the limit.
 - The contract suite (`crates/verbatim-api-matrix/src/contract/`) runs each kind of program against the real UI Automation core and mockapp's provider and fails when it executes more instructions than its steps declare; `cargo xtask ci` fails for a row with no case.

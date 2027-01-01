@@ -41,15 +41,15 @@ use verbatim_reader_live::reader::events::{self, Hearing};
 use verbatim_reader_live::reader::platform::{Element, WinPlatform, end, worker};
 use verbatim_reader_live::reader::worker::jobs::Inbox;
 use verbatim_reader_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
-use verbatim_reader_rules::arena::Names;
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::job::OutpostJob;
-use verbatim_reader_rules::platform::{ReadsBy, Runs};
-use verbatim_reader_rules::registration::FollowHeard;
-use verbatim_reader_rules::registration::Following;
-use verbatim_reader_rules::run::{Opened, Run};
-use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::worker::{OpenedFollow, Opening};
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_process::job::OutpostJob;
+use verbatim_reader_process::registration::FollowHeard;
+use verbatim_reader_process::registration::Following;
+use verbatim_reader_process::shell::Item;
+use verbatim_reading::arena::Names;
+use verbatim_reading::platform::{ReadsBy, Runs};
+use verbatim_reading::run::{Opened, Run};
+use verbatim_reading::worker::{OpenedFollow, Opening};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::threads::{MayBlock, Sta};
@@ -70,10 +70,10 @@ pub use walks::{
 pub use worker::{Driver, OnWorker};
 
 /// A job of an outpost's worker, the only reader the matrix runs.
-pub type Job = verbatim_reader_rules::job::Job<Element, FromOutpost>;
+pub type Job = verbatim_reader_process::job::Job<Element, FromOutpost>;
 
 /// What an outpost's worker's job gave.
-pub type Outcome = verbatim_reader_rules::job::Outcome<Element, FromOutpost>;
+pub type Outcome = verbatim_reader_process::job::Outcome<Element, FromOutpost>;
 
 /// Where an outpost's callbacks hand what they heard.
 pub type Deliver = events::Deliver<FollowHeard<Element>>;
@@ -663,7 +663,7 @@ pub fn follow_as(node: &ReaderNodeRef, number: u64) -> Job {
         request(number),
         follow,
         verbatim_protocol::peer::fixtures::TRACE,
-        verbatim_reader_rules::run::AnswerPrograms::default(),
+        verbatim_reading::run::AnswerPrograms::default(),
     )))
 }
 

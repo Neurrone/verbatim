@@ -16,8 +16,8 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::step::{ReadTextWithFormatting, Step as _};
 use verbatim_protocol::peer::walk::StepMove;
-use verbatim_reader_rules::platform::{ReadsBy, Runs};
-use verbatim_reader_rules::programs::run_segment;
+use verbatim_reading::platform::{ReadsBy, Runs};
+use verbatim_reading::programs::run_segment;
 use verbatim_test_log::{Line, logged};
 
 use crate::common::{Driver, Measured, MockApp, Reader, element, path, window};

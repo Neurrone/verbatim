@@ -2,7 +2,7 @@ use crate::{CallbackCalls, Lease};
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::NAMED;
-use verbatim_reader_rules::platform::{Ancestor, CallError, ReadsBy, Runs};
+use verbatim_reading::platform::{Ancestor, CallError, ReadsBy, Runs};
 use verbatim_win32::threads::{Mta, Sta};
 use verbatim_window_facts::{WindowReads, Windows};
 use verbatim_windows_calls::api::Recorded;

@@ -85,9 +85,9 @@ A fact one record owns, kept by other code across a wait or in another record, i
 
 Verbatim's own program gets what NVDA's own app module does for NVDA (`appModules/nvda.py` 198 to 210). Its tray menu is named "Verbatim", as NVDA names its own "NVDA": the menu of Core's own process has a behaviour of its own, `Is::OwnMenu`, whose override names it. A focus on an invisible object of unknown role says nothing, and neither does a change of its states, by two rules of the built-in module `verbatim`, for the application of that name. They silence Verbatim's hidden frame too, whose client object, of role client with no children, is NVDA's `ContentGenericClient`, of unknown role, so pressing the Verbatim menu's key says "Verbatim menu" alone, as NVDA says "NVDA menu".
 
-## The reader rules
+## The rules the readers hold
 
-The rules NVDA writes as class methods, a simple child's parent at child 0 with no call, an MSAA list or tree item's place and level, the relations, are ported in the reader rules (`node.rs` and `values/` in `crates/deterministic/verbatim-reader-rules/src`), run by the reader that reads the object's facts in the same read, so the focus ancestry and every later read get them. An item's place is chosen by the classes NVDA's `_staticMap` chooses, by the window class and the MSAA role, never by the child id alone, so a list view's scroll bar is no item.
+The rules NVDA writes as class methods, a simple child's parent at child 0 with no call, an MSAA list or tree item's place and level, the relations, are ported where a control is read (`node.rs` and `values/` in `crates/deterministic/verbatim-reading/src`), run by the reader that reads the object's facts in the same read, so the focus ancestry and every later read get them. An item's place is chosen by the classes NVDA's `_staticMap` chooses, by the window class and the MSAA role, never by the child id alone, so a list view's scroll bar is no item.
 
 ## A dialog's text
 

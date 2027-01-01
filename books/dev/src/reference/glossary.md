@@ -18,7 +18,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   job again and a fresh worker takes the rest, since a thread stuck in a hung
   application's COM call cannot be safely killed. Core ends a reader with too
   many of them (`MOST_ABANDONED`).
-  [verbatim-reader-rules](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-reader-rules/src/lib.rs).
+  [verbatim-reader-process](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-reader-process/src/lib.rs).
 - **Adapter** — the engine-specific DLL a native synthesizer extension
   ships, implementing Verbatim's C ABI (the `SynthDriver` trait as C
   exports) and loading the engine; the synthesizer host loads only it.
@@ -162,7 +162,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Program builder** — `Builder`: writes a UI Automation remote program, whose
   registers are typed and whose jumps it computes. Which of a batch's steps
   run as one program is the reader's choice
-  ([its programs](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-reader-rules/src/programs/mod.rs)).
+  ([its programs](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-reading/src/programs/mod.rs)).
   [verbatim-uia-rops](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia-rops/src/lib.rs).
 - **Reader** — a process that calls into applications for Core and hears their events: the focus listener, which holds every desktop-wide registration, and one outpost per application.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
@@ -255,7 +255,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   it hears through UI Automation, one for its events' calls and one for
   Core's reads, and one more for reads that call Windows alone. Core's stop
   of a request the user has left abandons and replaces it.
-  [verbatim-reader-rules](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-reader-rules/src/lib.rs).
+  [verbatim-reader-process](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-reader-process/src/lib.rs).
 - **Utterance** — the structured unit of speech (a sequence of spans
   plus source metadata) emitted by the reducer (D12).
   [verbatim-speech](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/lib.rs).

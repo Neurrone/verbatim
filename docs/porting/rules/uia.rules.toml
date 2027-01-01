@@ -83,7 +83,7 @@ automation-id.contains = "ToastView"
 [file.control-rules.action]
 add-behaviours = "spoken-when-shown"
 
-# Waits for facts/suggestions.rs in verbatim-reader-rules to give up what it holds of these fields.
+# Waits for facts/suggestions.rs in verbatim-reading to give up what it holds of these fields.
 # init 1420 to 1421, 2855 to 2858. Without it: a search field with no text pattern does not tell of its suggestions.
 # Not shipped before Core tells of suggestions: until then it brings nothing, and the behaviour silences a changed value,
 # which NVDA says of a field with no text pattern (init 2511 to 2514).

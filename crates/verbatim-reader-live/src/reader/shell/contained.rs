@@ -32,8 +32,8 @@ use verbatim_protocol::peer::fixtures::{self, TRACE};
 use verbatim_protocol::peer::{
     Addressed, FromListener, ListenerAsk, ProcessKey, ToListener, ToUnstartedListener,
 };
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::platform::Runs;
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reading::platform::Runs;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::files::Disk;
 use verbatim_recording::ids::{LogId, ReaderRole};

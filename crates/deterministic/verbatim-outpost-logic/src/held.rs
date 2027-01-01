@@ -2,7 +2,7 @@
 //! process.
 
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_reader_rules::shell::Stop;
+use verbatim_reader_process::shell::Stop;
 use verbatim_window_facts::answers::{ExeName, exe_name};
 use verbatim_windows_calls::api::{ProcessApi, Witnessed};
 use verbatim_windows_calls::ended::{RunState, run_state};

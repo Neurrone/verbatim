@@ -30,8 +30,8 @@
 use std::collections::BTreeSet;
 
 use verbatim_protocol::peer::{HeldView, Id};
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::reader::Dump;
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_process::reader::Dump;
 
 /// What a reader that took Core's word of what it holds, `told`, and is now as
 /// `reader` says, keeps otherwise.
@@ -90,8 +90,8 @@ mod tests {
 
     use verbatim_protocol::peer::batch::Vitals;
     use verbatim_protocol::peer::{Handled, HeldView, Id, Keeper, Position};
-    use verbatim_reader_rules::crew::WorkerId;
-    use verbatim_reader_rules::reader::Dump;
+    use verbatim_reader_process::crew::WorkerId;
+    use verbatim_reader_process::reader::Dump;
 
     use super::{after_a_message, at_the_end, of_workers};
 

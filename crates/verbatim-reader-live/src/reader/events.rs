@@ -1,8 +1,8 @@
 //! What Windows' callbacks give a reader's root: the UI Automation handlers
 //! its registration thread registers ([`Registering`]) and the `WinEvent`
 //! hooks of its hook thread, each building what it heard with the shared
-//! builder and routing (`verbatim_reader_rules::registration`,
-//! `verbatim_reader_rules::event`) and handing it to the root's
+//! builder and routing (`verbatim_reader_process::registration`,
+//! `verbatim_reading::event`) and handing it to the root's
 //! inbox.
 //!
 //! A callback stamps what Windows says now and sends it. A hook's alone decides
@@ -34,13 +34,13 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::{Origin, Tenths};
 use verbatim_process::panics::catching;
 use verbatim_protocol::peer::EventKind;
-use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks, Refusing};
-use verbatim_reader_rules::heard::{EventTraces, Listened};
-use verbatim_reader_rules::job::{Catch, Unwound};
-use verbatim_reader_rules::registration::{Asked, Of, Registers, Registrar, Serving};
-use verbatim_reader_rules::saved::{Saved, Unsaved};
-use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::win_event::{HookRefusals, set_hooks};
+use verbatim_reader_process::callbacks::{self, Callbacks, HookCallbacks, Refusing};
+use verbatim_reader_process::heard::{EventTraces, Listened};
+use verbatim_reader_process::job::{Catch, Unwound};
+use verbatim_reader_process::registration::{Asked, Of, Registers, Registrar, Serving};
+use verbatim_reader_process::shell::Item;
+use verbatim_reader_process::win_event::{HookRefusals, set_hooks};
+use verbatim_reading::saved::{Saved, Unsaved};
 use verbatim_recording::line::{Apartment, Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;

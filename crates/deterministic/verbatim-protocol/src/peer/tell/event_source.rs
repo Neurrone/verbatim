@@ -20,7 +20,7 @@ use super::{Changed, EVENT_KINDS, EventKind, StateBy, Teller};
 pub enum Source {
     /// A `WinEvent`. Its number, and the kind each number is to the hook,
     /// are the readers' hook's one table (`LISTENER_EVENTS`, in
-    /// `verbatim_reader_rules::win_event`).
+    /// `verbatim_reader_process::win_event`).
     WinEvent,
     /// A `WinEvent` of one object only: the system caret's location change,
     /// which the readers' hook keeps for the caret's object alone.

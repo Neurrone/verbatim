@@ -24,10 +24,10 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_reader_live::reader::platform::{Element, WinPlatform};
-use verbatim_reader_rules::answers::value;
-use verbatim_reader_rules::platform::{Access, Call, CallError, Condition, Value, cached};
-use verbatim_reader_rules::role::FollowRegistered;
-use verbatim_reader_rules::values::uia;
+use verbatim_reader_process::role::FollowRegistered;
+use verbatim_reading::answers::value;
+use verbatim_reading::platform::{Access, Call, CallError, Condition, Value, cached};
+use verbatim_reading::values::uia;
 use verbatim_uia::{
     ElementExt as _, Held, InMta, Part, Registration, Scope, Subscription, UIA_CONNECTION_TIMEOUT,
     Uia, Variant,

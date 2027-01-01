@@ -25,8 +25,8 @@ const EXCEPTIONS: [&str; 5] = [
     "crates/deterministic/verbatim-extension-rules/tests/integration/files.rs",
 ];
 
-/// The reducer rigs of Core, the outpost and the listener, and the reader
-/// rules' rig and scripted platform, which may `expect` the two disallowed
+/// The reducer rigs of Core, the outpost and the listener, and the
+/// readers' rig and scripted platform, which may `expect` the two disallowed
 /// lints to name [`PANICKING`] and nothing else of a forbidden module: each
 /// rig's end fails a test with an effect, or a scripted call, left
 /// unasserted unless the test already failed, since a second panic would
@@ -35,8 +35,8 @@ const RIGS: [&str; 5] = [
     "crates/deterministic/verbatim-core/src/tests/rig.rs",
     "crates/deterministic/verbatim-outpost-logic/tests/integration/served/mod.rs",
     "crates/deterministic/verbatim-listener-logic/tests/integration/protocol/rig.rs",
-    "crates/deterministic/verbatim-reader-rules/src/rig.rs",
-    "crates/deterministic/verbatim-reader-rules/src/scripted.rs",
+    "crates/deterministic/verbatim-reader-process/src/rig.rs",
+    "crates/deterministic/verbatim-reading/src/scripted.rs",
 ];
 
 /// The one path of a forbidden module that [`RIGS`] may name.

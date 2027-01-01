@@ -5,7 +5,7 @@
 [[file]]
 applications = "any"
 
-# Waits for the code that knows a Scintilla editor already (facts/role.rs and values.rs in verbatim-reader-rules) to go.
+# Waits for the code that knows a Scintilla editor already (facts/role.rs and values.rs in verbatim-reading) to go.
 # window/scintilla.py 324 to 339, window/__init__.py 136, IAccessible/__init__.py 760 to 769. Notepad++ and other Scintilla
 # editors: "edit multi line" instead of a pane. The name MSAA gives holds all the text. NVDA speaks the window's title in its
 # place; no fact holds a title yet, so no name is spoken. NVDA leaves out a window whose object has IAccessible2; this does not.

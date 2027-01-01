@@ -1,5 +1,5 @@
 //! A reader in the replay: its real root, stepped by the shell's neutral
-//! half (`verbatim_reader_rules::shell`) as its main thread's lines
+//! half (`verbatim_reader_process::shell`) as its main thread's lines
 //! say, over the bench, which is its link; its workers run by the bench
 //! over the recording's answers, its registration thread's stand-in, and
 //! its callbacks given to the shared builders as its shell's threads give
@@ -47,17 +47,17 @@ use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, HeldView, Id, ToAssignedOutpost, ToListener,
 };
-use verbatim_reader_rules::bench::{Bench, Did, Element, Handed, Pair};
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::heard::EventTraces;
-use verbatim_reader_rules::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
-use verbatim_reader_rules::platform::{ReadsBy, Runs};
-use verbatim_reader_rules::reader::Dump;
-use verbatim_reader_rules::rig::Steps;
-use verbatim_reader_rules::role::Role;
-use verbatim_reader_rules::shell::{
+use verbatim_reader_process::bench::{Bench, Did, Element, Handed, Pair};
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_process::heard::EventTraces;
+use verbatim_reader_process::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
+use verbatim_reader_process::reader::Dump;
+use verbatim_reader_process::rig::Steps;
+use verbatim_reader_process::role::Role;
+use verbatim_reader_process::shell::{
     self, Ending, Item, Left, PanickedOn, Reading as PipeReading, Root, SentPlaces, Stopped, Woke,
 };
+use verbatim_reading::platform::{ReadsBy, Runs};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Halt, Kind, Take, Unwritten};
 use verbatim_recording::start::Start;

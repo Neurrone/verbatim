@@ -67,7 +67,7 @@ use windows::Win32::UI::Accessibility::{
 
 use verbatim_ia2::Accessible;
 use verbatim_model::{Pid, ProgramVersion, WindowHandle};
-use verbatim_reader_rules::platform::{Apis, CallbackApis};
+use verbatim_reading::platform::{Apis, CallbackApis};
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::{ById, IdRequest, InMta, Uia};

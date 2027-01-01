@@ -1,7 +1,7 @@
 //! The rig fails a test that leaves an effect, a job or an answer untaken.
 
 use verbatim_protocol::peer::EventKind;
-use verbatim_reader_rules::rig::Given;
+use verbatim_reader_process::rig::Given;
 
 use crate::protocol::rig::Listening;
 use crate::protocol::{Did, KEY, READING, first_event, focused, read, root, token};

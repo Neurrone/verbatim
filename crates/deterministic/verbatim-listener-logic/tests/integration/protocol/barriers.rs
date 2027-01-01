@@ -1,7 +1,7 @@
 //! What a barrier waits for, and when it is not answered.
 
 use verbatim_protocol::peer::{CancelReason, EventKind};
-use verbatim_reader_rules::rig::Given;
+use verbatim_reader_process::rig::Given;
 
 use crate::protocol::rig::Listening;
 use crate::protocol::{

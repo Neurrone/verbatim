@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 verbatim-model.workspace = true
 # The readers' property reads, by which the read rows judge what can miss.
-verbatim-reader-rules.workspace = true
+verbatim-reading.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # The folders that hold the workspace's crates.
 xtask.workspace = true

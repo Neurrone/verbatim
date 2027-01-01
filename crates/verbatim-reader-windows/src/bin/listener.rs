@@ -10,7 +10,7 @@
 
 use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_reader_live::reader::{self, platform::Element, shell};
-use verbatim_reader_rules::platform::Runs;
+use verbatim_reading::platform::Runs;
 
 fn main() {
     let (ignored, started) = reader::listener(env!("VERBATIM_COMMIT"));

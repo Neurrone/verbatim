@@ -4,7 +4,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_reader_rules::shell::{Reading as PipeReading, Woke};
+use verbatim_reader_process::shell::{Reading as PipeReading, Woke};
 use verbatim_recording::line::{Halt, Line};
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_windows_calls::api::{ClockApi, Frames, LiveTurns};

@@ -7,11 +7,11 @@ use std::rc::{Rc, Weak};
 
 use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_protocol::peer::FromListener;
-use verbatim_reader_rules::bench::{Element, Handed};
-use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks, Refusing};
-use verbatim_reader_rules::heard::{EventTraces, Listened};
-use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::win_event::{HookRefusals, HooksFailed, set_hooks};
+use verbatim_reader_process::bench::{Element, Handed};
+use verbatim_reader_process::callbacks::{self, Callbacks, HookCallbacks, Refusing};
+use verbatim_reader_process::heard::{EventTraces, Listened};
+use verbatim_reader_process::shell::Item;
+use verbatim_reader_process::win_event::{HookRefusals, HooksFailed, set_hooks};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Delivered;
 use verbatim_recording::threads;

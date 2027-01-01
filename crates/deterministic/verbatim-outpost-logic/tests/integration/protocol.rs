@@ -16,12 +16,12 @@ use verbatim_protocol::peer::{
     Answer, AppFailure, AppName, CancelReason, Failure, FromOutpost, Outcome as Ending, OutpostAsk,
     OutpostResult, ProcessKey, Program, ReaderRef, UiaNode,
 };
-use verbatim_reader_rules::event::{About, Said};
-use verbatim_reader_rules::execute::Unanswered;
-use verbatim_reader_rules::job::{Job, Outcome, OutpostJob};
-use verbatim_reader_rules::platform::{CallError, GoneBy};
-use verbatim_reader_rules::rig::Element;
-use verbatim_reader_rules::saved::{Saved, restore_part};
+use verbatim_reader_process::job::{Job, Outcome, OutpostJob};
+use verbatim_reader_process::rig::Element;
+use verbatim_reading::event::{About, Said};
+use verbatim_reading::execute::Unanswered;
+use verbatim_reading::platform::{CallError, GoneBy};
+use verbatim_reading::saved::{Saved, restore_part};
 use verbatim_rule_types::{
     Applications, ForPrograms, FurtherFact, Matcher, ModuleName, Named, OrMissing, RuleId,
     RulesGeneration, WindowFact, WindowRule, WindowRules,
@@ -398,7 +398,7 @@ fn come_to(
     stage: Stage,
 ) -> (
     Served,
-    Option<verbatim_reader_rules::rig::Taken<FromOutpost>>,
+    Option<verbatim_reader_process::rig::Taken<FromOutpost>>,
 ) {
     let mut served = Served::new(0);
     let node = served.focused(1, kept_by(READING, 0));
@@ -728,7 +728,7 @@ fn an_unassigned_outpost_answers_more_pings_than_its_window_holds() {
     use verbatim_outpost_logic::Outpost;
     use verbatim_protocol::peer::batch::Vitals;
     use verbatim_protocol::peer::{Handled, Position, ToUnassignedOutpost};
-    use verbatim_reader_rules::reader::Effect;
+    use verbatim_reader_process::reader::Effect;
 
     let mut outpost = Outpost::<Element>::default();
     let started = outpost.start();
@@ -761,7 +761,7 @@ fn an_outpost_takes_only_what_its_state_can() {
     use verbatim_protocol::peer::batch::Vitals;
     use verbatim_protocol::peer::fixtures::RUN;
     use verbatim_protocol::peer::{Assignment, ToAssignedOutpost, ToUnassignedOutpost};
-    use verbatim_reader_rules::reader::Effect;
+    use verbatim_reader_process::reader::Effect;
 
     let mut outpost = Outpost::<Element>::default();
     let started = outpost.start();

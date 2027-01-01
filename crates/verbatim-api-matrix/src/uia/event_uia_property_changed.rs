@@ -11,8 +11,8 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::tell::event_source::FOLLOWED;
 use verbatim_protocol::peer::{Changed, StateBy, UiaEvent};
 use verbatim_reader_live::reader::platform::Element;
-use verbatim_reader_rules::event::Said;
-use verbatim_reader_rules::registration::FollowHeard;
+use verbatim_reader_process::registration::FollowHeard;
+use verbatim_reading::event::Said;
 
 use crate::common::{Child, FOLLOW, MockApp, OwnWindow, Reader, WAIT, property, text};
 

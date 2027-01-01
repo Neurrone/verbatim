@@ -4,7 +4,7 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{BatchStep, Op, Read, ReadSet, Subject};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{Answer, CancelReason, FromListener, Outcome, Spent};
-use verbatim_reader_rules::rig::Given;
+use verbatim_reader_process::rig::Given;
 
 use crate::protocol::{
     Did, NEXT, PLAIN, READING, focused, job_worked, pong, read, read_by, results, root, token,

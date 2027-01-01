@@ -5,12 +5,12 @@ use std::sync::{Arc, mpsc};
 
 use verbatim_reader_live::reader::platform::{WinApis, WinPlatform, end, worker};
 use verbatim_reader_live::reader::worker::Lease;
-use verbatim_reader_rules::arena::Names;
-use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::execute::Segment;
-use verbatim_reader_rules::platform::{Abandoned, ReadsBy, Runs};
-use verbatim_reader_rules::run::Run;
-use verbatim_reader_rules::worker::Worker;
+use verbatim_reader_process::crew::WorkerId;
+use verbatim_reading::arena::Names;
+use verbatim_reading::execute::Segment;
+use verbatim_reading::platform::{Abandoned, ReadsBy, Runs};
+use verbatim_reading::run::Run;
+use verbatim_reading::worker::Worker;
 use verbatim_uia_rops::counting;
 use verbatim_win32::threads::{MayBlock, Sta};
 use verbatim_win32::wake::Wake;

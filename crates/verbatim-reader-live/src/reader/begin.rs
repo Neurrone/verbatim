@@ -15,7 +15,7 @@ use verbatim_process::log::ProcessName;
 use verbatim_process::recording::start::{Build, Own, Starting};
 use verbatim_process::report_error;
 use verbatim_process::start_fault::{self, Taker};
-use verbatim_reader_rules::platform::{ReadsBy, Runs};
+use verbatim_reading::platform::{ReadsBy, Runs};
 use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
@@ -311,7 +311,7 @@ where
 #[cfg(test)]
 mod tests {
     use verbatim_process::arguments::rewrite::OutpostLine;
-    use verbatim_reader_rules::platform::{ReadsBy, Runs};
+    use verbatim_reading::platform::{ReadsBy, Runs};
 
     use super::runs;
 

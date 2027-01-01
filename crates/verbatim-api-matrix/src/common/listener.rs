@@ -10,12 +10,12 @@ use verbatim_protocol::peer::{EventKind, EventThread, FromListener, WinEventTell
 use verbatim_reader_live::reader::events::{Hearing, Hooks, Registering};
 use verbatim_reader_live::reader::platform::Element;
 use verbatim_reader_live::reader::worker::InTurn;
-use verbatim_reader_rules::event::Heard;
-use verbatim_reader_rules::heard::Listened;
-use verbatim_reader_rules::registration::Asked;
-use verbatim_reader_rules::role::ListenerAnswer;
-use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::win_event::HookRefusals;
+use verbatim_reader_process::heard::Listened;
+use verbatim_reader_process::registration::Asked;
+use verbatim_reader_process::role::ListenerAnswer;
+use verbatim_reader_process::shell::Item;
+use verbatim_reader_process::win_event::HookRefusals;
+use verbatim_reading::event::Heard;
 use verbatim_recording::recorder::testing::by;
 use verbatim_rule_types::ListenerRules;
 use verbatim_win32::threads::Mta;

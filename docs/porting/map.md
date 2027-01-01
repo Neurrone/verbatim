@@ -41,15 +41,15 @@ The homes ADR 0007 and the source organization study name, and the ones that fol
 | `appModules/<name>.py` | `extensions/builtin/<name>/`, an app module; discontinued applications are out of scope | scope |
 | `globalCommands.py`: commands an add-on could write through the extension API | global built-in modules, grouped by NVDA's own categories | scope |
 | `globalCommands.py`: review, navigation, say-all's commands, the status bar, previous and next command | Core for now; whether they move is decided later | scope |
-| `UIAHandler/` and `NVDAObjects/UIA/`: registration, events, reads | the parsing and rules in `crates/deterministic/verbatim-reader-rules`, over the calls themselves in `crates/verbatim-uia` and `crates/verbatim-uia-rops` | scope |
-| `IAccessibleHandler/` and `NVDAObjects/IAccessible/`: win events, MSAA and IAccessible2 reads | the parsing and rules in `crates/deterministic/verbatim-reader-rules`, over the calls themselves in `crates/verbatim-ia2` | scope |
+| `UIAHandler/` and `NVDAObjects/UIA/`: registration, events, reads | the parsing and rules in `crates/deterministic/verbatim-reading`, and the registrations in `crates/deterministic/verbatim-reader-process`, over the calls themselves in `crates/verbatim-uia` and `crates/verbatim-uia-rops` | scope |
+| `IAccessibleHandler/` and `NVDAObjects/IAccessible/`: win events, MSAA and IAccessible2 reads | the parsing and rules in `crates/deterministic/verbatim-reading`, and the hooks in `crates/deterministic/verbatim-reader-process`, over the calls themselves in `crates/verbatim-ia2` | scope |
 | `IAccessibleHandler/orderedWinEventLimiter.py` | `machinery/commands_and_events/msaa_events/ordered_win_event_limiter.rs` | rule |
 | `IAccessibleHandler/internalWinEventHandler.py`: the deferral of events until the foreground's window is in front (#3831) | `machinery/commands_and_events/msaa_events/internal_win_event_handler.rs` | rule |
 | `IAccessibleHandler/__init__.py`: `pumpAll` and the events it processes; `processDesktopSwitchWinEvent` | `machinery/commands_and_events/msaa_events.rs`; `machinery/focus/desktop.rs` | rule |
 | `UIAHandler/__init__.py`: `UIAWindowHandleCache` | `machinery/processes/verdicts.rs` | rule |
 | `core.py`: `requestPump` and `CorePump` | `crates/deterministic/verbatim-jobs/src/pump.rs` (the request) and `queue.rs` beside it (when it runs), and `machinery/commands_and_events/pump.rs` (what it sorts) | rule |
 | `winUser.py`: what is read of a window, and `appModuleHandler.py`'s name of a program | `crates/deterministic/verbatim-window-facts`, over the calls themselves in `crates/verbatim-win32` | scope |
-| `NVDAObjects/window/`: window messages, `edit.py`'s `EM_*` reads | the `EM_*` calls in `crates/verbatim-ia2/src/window.rs`, and their rules in `crates/deterministic/verbatim-reader-rules/src/edit.rs` | scope |
+| `NVDAObjects/window/`: window messages, `edit.py`'s `EM_*` reads | the `EM_*` calls in `crates/verbatim-ia2/src/window.rs`, and their rules in `crates/deterministic/verbatim-reading/src/edit.rs` | scope |
 | Overlay classes chosen by predicates (`findOverlayClasses`) | control rules of the application's module, or of `every-program` for a toolkit's class ([the table](extensions.md#from-nvdas-pattern-to-a-rule)); what no rule can say in Core, `behaviours::choose`, with each API's part in that API's module | rule |
 | `NVDAObjects/behaviors.py`: the general behaviours | `control_behaviours/behaviours.rs`, or the feature that owns one (`features/editable_text.rs`) | rule |
 | `NVDAObjects/IAccessible/__init__.py` and its class files | `control_behaviours/iaccessible.rs`, and `control_behaviours/iaccessible/<file>.rs` for each class file | rule |

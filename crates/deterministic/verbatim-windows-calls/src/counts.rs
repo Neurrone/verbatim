@@ -2,7 +2,7 @@
 //!
 //! The crates that make the calls count each that reaches the application's
 //! process, by thread (`verbatim_win32::calls`), and the readers what each piece
-//! of work made (`verbatim_reader_rules::platform`'s `Tally`).
+//! of work made (`verbatim_reading::platform`'s `Tally`).
 
 use serde::{Deserialize, Serialize};
 

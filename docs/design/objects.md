@@ -8,7 +8,7 @@ Every NVDA line cited is of the pinned source (`nvda/source/`, commit 732d1ce2f)
 
 `Related { .. }` below is `PathFrom::Raw` of that one relation (`docs/design/typed-protocol.md`, section 1), whose answer is a node or the relation that gave none, and whose verdicts the batch carries. The rewrite's step list is `crates/deterministic/verbatim-protocol/src/peer/batch.rs` (the `steps!` macro), not `src/batch.rs`, which is the old protocol's list (21 kinds, with `FocusRead` and `Follow`). The peer list has 21 kinds: Read, Test, Related, Ancestors, Descendants, IsOneOf, Activate, TakeFocus, Caret, ReadText, ReadRange, CompareSelection, Select, Locate, MoveBySentence, Visible, Move, FindText, ReadColours, ComparePoints. `TakeFocus` was approved on 2026-12-05.
 
-Executors: `crates/deterministic/verbatim-reader-rules/src/execute.rs` (one arm per step) and `node/relations.rs`, with `node/windows.rs` (the relations); only text steps run in remote programs, by the table in `crates/deterministic/verbatim-reader-rules/src/execute/steps.rs`, whose `PERF(port)` says that the walk kinds run by calls until they gain rows. `Activate` and `Locate` are answered as unsupported, the first in `execute.rs` and the second by `has` in `execute/steps.rs`, each with its `TODO(port)`.
+Executors: `crates/deterministic/verbatim-reading/src/execute.rs` (one arm per step) and `node/relations.rs`, with `node/windows.rs` (the relations); only text steps run in remote programs, by the table in `crates/deterministic/verbatim-reading/src/execute/steps.rs`, whose `PERF(port)` says that the walk kinds run by calls until they gain rows. `Activate` and `Locate` are answered as unsupported, the first in `execute.rs` and the second by `has` in `execute/steps.rs`, each with its `TODO(port)`.
 
 Old code: legacy:old/verbatim-core/src/navigator.rs did parent, first child, next and previous as one `Related` each, reading the announced set, and activate as one `Activate`; review of the navigator's text was `ReadRange` then `ReadText` at the caret. The old `verbatim-uia-rops/src/batch/` had `walk.rs` (a `Descendants` program, about 50 + 20 + the read's properties instructions per child, at most 60 children a run) and `object.rs` (`Read`, `Test`, `IsOneOf`, `Activate`, `Follow` by calls only; its `activate` refused an element with no action so that the dispatcher walked up the parents, 499 to 504). The old code had no simple review.
 
@@ -267,7 +267,7 @@ An object has a text interface when it has a text pattern or the edit field's be
 
 ### Executor changes
 
-The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/deterministic/verbatim-reader-rules/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. A relation asked of a held plain window, such as the desktop, is not ("Another program's window"). Left, each with its real-API matrix row before it is trusted:
+The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/deterministic/verbatim-reading/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. A relation asked of a held plain window, such as the desktop, is not ("Another program's window"). Left, each with its real-API matrix row before it is trusted:
 
 | Change | NVDA | New platform calls | Calls into the application |
 |---|---|---|---|

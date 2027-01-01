@@ -1,6 +1,6 @@
 //! The remote-program contract suite (ADR 0007, "The rewrite"): for each kind of program the
 //! outposts' emitter table allows
-//! (`crates/deterministic/verbatim-reader-rules/src/execute/steps.rs`), a case that
+//! (`crates/deterministic/verbatim-reading/src/execute/steps.rs`), a case that
 //! runs its steps as a program against the real UI Automation core and
 //! mockapp's provider, and reads each step again by calls at once, and
 //! fails unless the two reads are the same, the program ran without
@@ -25,9 +25,9 @@ use crate::common::{Driver, Job, OnWorker, Outcome};
 use verbatim_protocol::peer::batch::{Op, OpKind, StepOutcome, Subject};
 use verbatim_protocol::peer::ids::NamesIds;
 use verbatim_protocol::peer::reference::{ReaderRef, TextNodeRef, UiaNode};
-use verbatim_reader_rules::execute::{Raw, Segment, Unit};
-use verbatim_reader_rules::platform::Abandoned;
-use verbatim_reader_rules::programs::{self, Next, Ran};
+use verbatim_reading::execute::{Raw, Segment, Unit};
+use verbatim_reading::platform::Abandoned;
+use verbatim_reading::programs::{self, Next, Ran};
 use verbatim_windows_calls::api::uia::Endpoint;
 
 use verbatim_reader_live::reader::platform::{Element, Range, WinApis, WinPlatform};

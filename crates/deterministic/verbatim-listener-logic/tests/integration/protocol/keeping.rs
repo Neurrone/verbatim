@@ -2,9 +2,9 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::{EventKind, NoAnswer, ReaderChecked, ReaderKept, ReaderTold};
-use verbatim_reader_rules::arena::{Lent, ReadIn};
-use verbatim_reader_rules::event::{CheckedElement, CheckedEvent};
-use verbatim_reader_rules::rig::{Given, unopened};
+use verbatim_reader_process::rig::{Given, unopened};
+use verbatim_reading::arena::{Lent, ReadIn};
+use verbatim_reading::event::{CheckedElement, CheckedEvent};
 
 use crate::protocol::rig::Listening;
 use crate::protocol::{

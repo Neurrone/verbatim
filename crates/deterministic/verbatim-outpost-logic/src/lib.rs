@@ -2,7 +2,7 @@
 //! (ADR 0007, "The rewrite", "Where state lives"). It answers Core's
 //! batches in the order they arrive, and follows the objects Core names.
 //!
-//! Tier: logic. The rewrite's outpost, one application's reader as one reducer, whose parts are `verbatim-reader-rules`'s. It runs as `Outpost::step` in the outpost process's reducer thread, beside one reading worker; the process's registration thread registers a follow (`OutpostAsks::Register`), so a registration never holds up a read. Start reading at `Outpost::step` and `root::OutpostRoot`, the outpost as the shell's neutral half steps it, live and in the replay alike.
+//! Tier: logic. The rewrite's outpost, one application's reader as one reducer, whose parts are `verbatim-reader-process`'s. It runs as `Outpost::step` in the outpost process's reducer thread, beside one reading worker; the process's registration thread registers a follow (`OutpostAsks::Register`), so a registration never holds up a read. Start reading at `Outpost::step` and `root::OutpostRoot`, the outpost as the shell's neutral half steps it, live and in the replay alike.
 //!
 //! - Core's messages are taken by state (`Stage`): before its program only `Ping`, `Handled` and `Assign`, after it only requests, cancels and held views; either refuses a message of the other state, and the executable decodes each frame by the state.
 //! - A batch that waits its turn or runs is the crew's, a pass of a caret key's wait included: the outpost keeps no wait of its own.
@@ -44,19 +44,19 @@ use verbatim_protocol::peer::{
     ReaderTerminalTell, ReaderTold, ReaderUiaTell, RequestNumber, Spent, ToAssignedOutpost,
     ToUnassignedOutpost, UiaNode, Worked,
 };
-use verbatim_reader_rules::arena::Lent;
-use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
-use verbatim_reader_rules::event::{About, Heard, Object, Said};
-use verbatim_reader_rules::execute::Unanswered;
-use verbatim_reader_rules::job::{Completed, Job, Outcome, OutpostJob};
-use verbatim_reader_rules::platform::CallError;
-use verbatim_reader_rules::quiet::{NotQuiet, Quiet, Scoped};
-use verbatim_reader_rules::reader::{Dump, Effect, Reader};
-use verbatim_reader_rules::registration::Following;
-use verbatim_reader_rules::role::{FollowRegistered, OutpostAsks};
-use verbatim_reader_rules::run::AnswerPrograms;
-use verbatim_reader_rules::run::{Opened, Run};
-use verbatim_reader_rules::worker::{OpenedFollow, Opening};
+use verbatim_reader_process::crew::{Retired, Slot, WorkerId};
+use verbatim_reader_process::job::{Completed, Job, Outcome, OutpostJob};
+use verbatim_reader_process::quiet::{NotQuiet, Quiet, Scoped};
+use verbatim_reader_process::reader::{Dump, Effect, Reader};
+use verbatim_reader_process::registration::Following;
+use verbatim_reader_process::role::{FollowRegistered, OutpostAsks};
+use verbatim_reading::arena::Lent;
+use verbatim_reading::event::{About, Heard, Object, Said};
+use verbatim_reading::execute::Unanswered;
+use verbatim_reading::platform::CallError;
+use verbatim_reading::run::AnswerPrograms;
+use verbatim_reading::run::{Opened, Run};
+use verbatim_reading::worker::{OpenedFollow, Opening};
 use verbatim_rule_types::WindowRules;
 
 /// What an outpost takes besides Core's messages, which it takes by its
@@ -163,21 +163,21 @@ pub const fn hold_nothing(_: &Assignment) -> Result<((), AppName), std::convert:
     remote = "Self",
     bound(
         serialize = "E: serde::Serialize, R: serde::Serialize",
-        deserialize = "E: verbatim_reader_rules::saved::Element, \
+        deserialize = "E: verbatim_reading::saved::Element, \
                        R: serde::de::DeserializeOwned"
     )
 )]
 pub struct Outpost<E: Debug, R = ()> {
     /// First, so a save or a restore outside its scope is refused before
     /// any other record is written or read.
-    #[serde(with = "verbatim_reader_rules::quiet::scope")]
+    #[serde(with = "verbatim_reader_process::quiet::scope")]
     scoped: Scoped,
     reader: Reader<E, FromOutpost>,
     reading: Slot,
     program: Program<R>,
     /// The requests Core awaits that are more than a job, none while it is
     /// unassigned, which is asked none.
-    #[serde(with = "verbatim_reader_rules::saved::pairs")]
+    #[serde(with = "verbatim_reading::saved::pairs")]
     requests: BTreeMap<RequestNumber, Request>,
 }
 
@@ -222,7 +222,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     }
 
     /// The token it is saved with, given only when no post holds a job
-    /// ([`Crew::quiet`](verbatim_reader_rules::crew::Crew::quiet)).
+    /// ([`Crew::quiet`](verbatim_reader_process::crew::Crew::quiet)).
     ///
     /// # Errors
     ///

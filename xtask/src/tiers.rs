@@ -107,7 +107,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
         &[
             "verbatim-core",
             "verbatim-core-shell-logic",
-            "verbatim-reader-rules",
+            // How a control is read, and how a reader's process lives.
+            "verbatim-reading",
+            "verbatim-reader-process",
             "verbatim-outpost-logic",
             "verbatim-listener-logic",
             // The keyboard decision machine.
@@ -115,9 +117,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // The speech pipeline: queueing, presentation by the theme, and
             // the synthesizers' driver trait.
             "verbatim-speech",
-            // NVDA's window-class rules that Core and the readers both
-            // apply.
-            "verbatim-window-classes",
             // Which piece of work runs next, for Core.
             "verbatim-jobs",
             // What Windows says of a window, for the readers and Core's
@@ -262,7 +261,8 @@ pub const NEVER: &[Never] = &[
     Never {
         of: "verbatim-core-shell",
         reaches: &[
-            "verbatim-reader-rules",
+            "verbatim-reading",
+            "verbatim-reader-process",
             "verbatim-uia",
             "verbatim-uia-rops",
             "verbatim-ia2",
@@ -293,7 +293,7 @@ pub const NEVER: &[Never] = &[
     // what is registered in the protocol.
     Never {
         of: "verbatim-uia",
-        reaches: &["verbatim-reader-rules"],
+        reaches: &["verbatim-reading", "verbatim-reader-process"],
     },
 ];
 

@@ -31,13 +31,13 @@ use std::num::NonZeroU64;
 
 use verbatim_log::{self as log, Category};
 
-use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_process::crew::WorkerId;
 
 pub use crate::{Lease, Leased};
-use verbatim_reader_rules::job::{self, Catch, Serving, Taken, Unwound};
-use verbatim_reader_rules::saved::{Saved, Unsaved};
-use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::worker::Worker;
+use verbatim_reader_process::job::{self, Catch, Serving, Taken, Unwound};
+use verbatim_reader_process::shell::Item;
+use verbatim_reading::saved::{Saved, Unsaved};
+use verbatim_reading::worker::Worker;
 use verbatim_recording::line::{Apartment, Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, Stamped, carrier};
 use verbatim_win32::system::{SystemTurns, system_turns};
@@ -46,7 +46,7 @@ use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{Over, Turn};
 
 use verbatim_process::panics::catching;
-use verbatim_reader_rules::platform::Runs;
+use verbatim_reading::platform::Runs;
 
 use crate::reader::platform::{Element, WinApis};
 use crate::reader::shell::Served;

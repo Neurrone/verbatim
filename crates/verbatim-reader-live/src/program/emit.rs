@@ -1,8 +1,8 @@
 //! A program's frame and what its steps share: the text, its points and its units.
 //! Each step's own instructions are in [`super::steps`]. A program reads what the
-//! call gatherer reads ([`Raw`](verbatim_reader_rules::execute::Raw)), call for
+//! call gatherer reads ([`Raw`](verbatim_reading::execute::Raw)), call for
 //! call: each helper here is the program's form of the text adapter's method of its
-//! name (`verbatim-reader-rules`, `text.rs`), so that the two read alike, which the
+//! name (`verbatim-reading`, `text.rs`), so that the two read alike, which the
 //! contract suite checks against the real UI Automation core.
 
 use windows::Win32::UI::Accessibility::{

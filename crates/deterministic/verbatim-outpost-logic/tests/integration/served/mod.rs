@@ -33,16 +33,16 @@ use verbatim_protocol::peer::{
 
 use verbatim_model::{Pid, TextUnit};
 use verbatim_outpost_logic::{Input, Outpost, hold_nothing};
-use verbatim_reader_rules::event::{About, Heard, Object, Said};
-use verbatim_reader_rules::execute::Unanswered;
-use verbatim_reader_rules::job::{Job, Outcome, OutpostJob};
-use verbatim_reader_rules::platform::Call;
-use verbatim_reader_rules::reader::Effect;
-use verbatim_reader_rules::rig::{Desk, Element, MayBlock, Taken, stepping, unopened, unstrayed};
-pub use verbatim_reader_rules::rig::{Did, Given};
-use verbatim_reader_rules::role::{FollowRegistered, OutpostAsks};
-use verbatim_reader_rules::run::{Followed, FollowedElement, Opened};
-use verbatim_reader_rules::worker::OpenedFollow;
+use verbatim_reader_process::job::{Job, Outcome, OutpostJob};
+use verbatim_reader_process::reader::Effect;
+use verbatim_reader_process::rig::{Desk, Element, MayBlock, Taken, stepping, unopened, unstrayed};
+pub use verbatim_reader_process::rig::{Did, Given};
+use verbatim_reader_process::role::{FollowRegistered, OutpostAsks};
+use verbatim_reading::event::{About, Heard, Object, Said};
+use verbatim_reading::execute::Unanswered;
+use verbatim_reading::platform::Call;
+use verbatim_reading::run::{Followed, FollowedElement, Opened};
+use verbatim_reading::worker::OpenedFollow;
 
 /// The reading worker, and the first to replace it.
 pub const READING: u64 = 0;

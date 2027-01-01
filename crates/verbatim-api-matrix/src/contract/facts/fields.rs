@@ -13,9 +13,9 @@ use verbatim_protocol::peer::batch::{Op, Point};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::{ReadTextWithFormatting, Step as _};
 use verbatim_reader_live::fields::{Registers, end, least, piece, walk};
-use verbatim_reader_rules::programs::asked::attributes_of;
-use verbatim_reader_rules::programs::table::LIMIT;
-use verbatim_reader_rules::values::cache_for;
+use verbatim_reading::programs::asked::attributes_of;
+use verbatim_reading::programs::table::LIMIT;
+use verbatim_reading::values::cache_for;
 use verbatim_uia::variant_string;
 use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
 use verbatim_windows_calls::api::program::{
