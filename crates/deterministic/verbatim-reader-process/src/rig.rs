@@ -270,7 +270,7 @@ pub trait Shown<E: Debug>: Role<E> {
 impl<E: Debug> Shown<E> for FromOutpost {
     fn given(job: &OutpostJob) -> Given {
         match job {
-            OutpostJob::Open(opening) => Given::Open(opening.number.0.get()),
+            OutpostJob::Open(opening) => Given::Open(opening.number().0.get()),
         }
     }
 

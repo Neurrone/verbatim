@@ -186,7 +186,7 @@ impl<E: Debug> Role<E> for FromOutpost {
 
     fn request(job: &Self::Job) -> Option<RequestNumber> {
         Some(match job {
-            OutpostJob::Open(opening) => opening.number,
+            OutpostJob::Open(opening) => opening.number(),
         })
     }
 
@@ -198,7 +198,7 @@ impl<E: Debug> Role<E> for FromOutpost {
 
     fn trace(job: &Self::Job) -> TraceId {
         match job {
-            OutpostJob::Open(opening) => opening.trace,
+            OutpostJob::Open(opening) => opening.trace(),
         }
     }
 

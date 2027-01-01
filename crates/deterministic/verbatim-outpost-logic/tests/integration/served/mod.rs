@@ -506,7 +506,7 @@ impl Served {
         let Job::Own(OutpostJob::Open(opening)) = job else {
             panic!("not an opening: {job:?}");
         };
-        assert_eq!(opening.number, request(number));
+        assert_eq!(opening.number(), request(number));
         let opened = opened.map(|focus| Opened {
             followed: focus.map(|(id, window)| Followed {
                 focus: FollowedElement {
@@ -515,7 +515,7 @@ impl Served {
                 },
                 parent: None,
             }),
-            group: opening.follow.group,
+            group: opening.follow().group,
         });
         Outcome::Own(OpenedFollow {
             trace: verbatim_protocol::peer::fixtures::TRACE,

@@ -20,15 +20,15 @@ use crate::saved::{Saved, Unrestorable, Unsaved};
 use verbatim_protocol::peer::WorkerId;
 
 /// A follow to open: what it follows, and the ids it names, which the root
-/// lends the worker.
+/// lends the worker and which are always those of its follow.
 #[derive(serde::Serialize, Debug)]
 pub struct Opening {
     /// Its request.
-    pub number: RequestNumber,
+    number: RequestNumber,
     /// What it follows.
-    pub follow: Follow,
+    follow: Follow,
     /// The trace it is asked for.
-    pub trace: TraceId,
+    trace: TraceId,
     /// The ids it names.
     ids: Vec<Id>,
     /// The programs its outpost knows, to which it adds those it reads.
@@ -54,6 +54,24 @@ impl Opening {
             ids,
             reads,
         }
+    }
+
+    /// Its request.
+    #[must_use]
+    pub const fn number(&self) -> RequestNumber {
+        self.number
+    }
+
+    /// What it follows.
+    #[must_use]
+    pub const fn follow(&self) -> &Follow {
+        &self.follow
+    }
+
+    /// The trace it is asked for.
+    #[must_use]
+    pub const fn trace(&self) -> TraceId {
+        self.trace
     }
 
     /// The ids it names.
