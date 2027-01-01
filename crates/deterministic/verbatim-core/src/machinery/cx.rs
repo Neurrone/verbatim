@@ -26,7 +26,6 @@ use verbatim_settings::gui::ToGui;
 use super::commands_and_events::commands::{Chord, Emulated};
 use super::commands_and_events::event::EventElement;
 use super::commands_and_events::events::Nesting;
-use super::commands_and_events::job_kinds::Kind;
 use super::commands_and_events::msaa_events::{Drain, drain_unsorted};
 use super::commands_and_events::speech::{Marked, Speech};
 use super::control::{ControlRef, NodePlan};
@@ -34,7 +33,7 @@ use super::focus::last_queued_focus::{Joining, ReadObject};
 use super::focus::still_current::{AsOf, JudgesIs, JudgesStill};
 use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusNode};
 use super::jobs::failure::{KeyEffect, NeverSent, WorkFailed, WorkLeft};
-use super::jobs::queue::{Arrival, Awaiting, Jobs, Pause, ReadsTold, SharedTurn, Waits};
+use super::jobs::queue::{Arrival, Jobs, Outside, ReadsTold, SharedTurn};
 use super::jobs::tickets::Ticket;
 use super::jobs::work::{Blocking, WorkDone};
 #[cfg(any(test, feature = "sim"))]
@@ -180,8 +179,9 @@ impl Cx {
         async move {
             drain_unsorted(self).await;
             if flush {
-                self.wait(false, move |_shared, turn, answer| {
-                    turn.borrow_mut().pause(at, Pause::Round, answer);
+                self.wait(false, move |shared, turn, answer| {
+                    turn.borrow_mut().at = Some(at);
+                    shared.jobs.pause(answer);
                 })
                 .await;
             }
@@ -285,7 +285,6 @@ impl Cx {
             let found = read(&shared.core, &of);
             #[cfg(feature = "sim")]
             turn.borrow_mut()
-                .run
                 .reads
                 .made(super::reads::Read::new(at, read, of));
             #[cfg(not(feature = "sim"))]
@@ -455,12 +454,7 @@ impl Cx {
         let job = job.into();
         self.with_turn(true, |shared, turn| {
             let cause = turn.borrow().cause;
-            shared.arrive(Arrival {
-                kind: Kind::Other,
-                job,
-                awaits: Awaiting::Nothing,
-                cause,
-            });
+            shared.arrive(Arrival::other(job, cause));
         });
     }
 
@@ -750,7 +744,7 @@ impl Cx {
         asked: Prepared<A, F>,
     ) -> impl Future<Output = Result<A, F>> {
         self.wait(true, move |shared, turn, answer| {
-            let waits: WaitsFor<F> = (|number, began| Waits::Answer { number, began }, || None);
+            let waits: WaitsFor<F> = (Outside::Answer, || None);
             shared.ask_front(turn, at, about, asked, answer, waits);
         })
     }
@@ -826,12 +820,7 @@ impl Cx {
     /// `processPendingEvents` (`api.py` 388). The focus job begins a second
     /// chain so for the focus's own event, once it read a dialog's text.
     pub(super) fn chain_from(&mut self, start: Time) {
-        self.with_turn(false, |_shared, turn| {
-            let mut turn = turn.borrow_mut();
-            if let Waits::Nothing { chain } = &mut turn.run.waits {
-                *chain = Some(start);
-            }
-        });
+        self.with(false, |shared| shared.jobs.chain_from(start));
     }
 
     /// Runs the waiting items of the watch `of` that were queued before this
@@ -844,8 +833,11 @@ impl Cx {
         of: super::focus::WatchPump,
     ) -> impl Future<Output = ()> {
         let at = Location::caller();
-        self.wait(false, move |_shared, turn, answer| {
-            turn.borrow_mut().pause(at, Pause::Of(of), answer);
+        self.wait(false, move |shared, turn, answer| {
+            turn.borrow_mut().at = Some(at);
+            shared.jobs.pause_for(answer, |waiting| {
+                waiting.arrival.awaits.is_result_of(of.of())
+            });
         })
     }
 

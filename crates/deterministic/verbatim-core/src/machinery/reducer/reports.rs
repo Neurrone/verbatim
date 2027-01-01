@@ -7,7 +7,7 @@ use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 
 use super::status::Status;
 use super::{Readiness, Reducer};
-use crate::machinery::jobs::queue::{Front, WaitPoint, Waits};
+use crate::machinery::jobs::queue::{self, Front, WaitPoint};
 use crate::machinery::processes::links::Address;
 
 /// What a dump shows of the reducer.
@@ -104,15 +104,9 @@ impl Reducer {
         let requests = core.links.requests().into_iter();
         Dump {
             front: front.and_then(Front::point),
-            awaited: front.and_then(|front| match front.turn.borrow().run.waits {
-                Waits::Answer { number, .. } | Waits::CaretPass { number, .. } => Some(number),
-                Waits::Nothing { .. }
-                | Waits::Work { .. }
-                | Waits::Sleep { .. }
-                | Waits::Paused { .. } => None,
-            }),
-            paused: jobs.paused(),
-            waiting: jobs.len(&core.queue),
+            awaited: queue::request_awaited(jobs),
+            paused: jobs.paused().filter_map(Front::point).collect(),
+            waiting: queue::len(jobs),
             requests: requests.map(|(number, _)| number).collect(),
             utterances: core.utterances.awaited(),
             subjects: core.utterances.subjects(),
@@ -138,15 +132,7 @@ impl Reducer {
     pub fn queue_report(&self) -> QueueReport {
         let shared = self.shared.borrow();
         let (core, jobs) = (&shared.core, &shared.jobs);
-        let asked = jobs
-            .front()
-            .and_then(|front| match front.turn.borrow().run.waits {
-                Waits::Answer { number, .. } | Waits::CaretPass { number, .. } => Some(number),
-                Waits::Nothing { .. }
-                | Waits::Work { .. }
-                | Waits::Sleep { .. }
-                | Waits::Paused { .. } => None,
-            });
+        let asked = queue::request_awaited(jobs);
         let asked = asked.map(|number| match core.links.asked_of(number) {
             Some((of, out)) => AskedRequest::Out {
                 number,
@@ -158,14 +144,16 @@ impl Reducer {
             },
             None => AskedRequest::NotFound { number },
         });
-        let pending = jobs.entries().into_iter().map(|(job, waits)| PendingEntry {
-            job: job.to_owned(),
-            waits: waits.map(|point| WaitsAt {
-                file: point.at().file().to_owned(),
-                line: point.at().line(),
-                column: point.at().column(),
-            }),
-        });
+        let pending = queue::entries(jobs)
+            .into_iter()
+            .map(|(job, waits)| PendingEntry {
+                job: job.to_owned(),
+                waits: waits.map(|point| WaitsAt {
+                    file: point.at().file().to_owned(),
+                    line: point.at().line(),
+                    column: point.at().column(),
+                }),
+            });
         let held = core.links.held().into_iter();
         QueueReport {
             pending: pending.collect(),

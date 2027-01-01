@@ -2,14 +2,15 @@
 //! (ADR 0007, "The rewrite", "How a feature's control flow is written"), and the timers.
 //! Dropping a ticket ends what it stands for.
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_model::{KeySeq, TraceId, UtteranceId};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber, Time};
 
+use super::order::{self, TimerNumber};
 use crate::core::NotSend;
 use crate::features::Job;
 
@@ -28,7 +29,7 @@ pub(crate) enum Notice {
 }
 
 /// What a result comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Awaited {
     /// This question or watch.
     Request(RequestNumber),
@@ -41,7 +42,7 @@ pub(crate) enum Awaited {
 /// A result that is to come as a job, held by the record that wants it.
 /// Dropping it cancels the result, even if its job waits in the queue.
 #[must_use]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Ticket {
     of: Awaited,
     #[serde(with = "crate::machinery::saved::notices")]
@@ -77,14 +78,8 @@ impl fmt::Debug for Ticket {
     }
 }
 
-/// A timer's number, never used twice.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-pub(crate) struct TimerNumber(u64);
-
 /// A time the reducer awaits. Dropping it cancels its timer.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[must_use]
 pub(crate) struct Due {
     timer: TimerNumber,
@@ -115,7 +110,7 @@ pub(crate) fn after(now: Time, delay: Duration) -> Time {
 }
 
 /// What a timer does when its time comes.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) enum Timed {
     /// Queues this job, for the trace that asked for it.
     Job(Job, TraceId),
@@ -165,21 +160,54 @@ impl Wake {
     }
 }
 
-/// The timers, each until it fires or its ticket is dropped.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+/// The timers, and where what is dropped says so: a [`Due`] of a timer, a
+/// ticket, a held key or an answer misread.
+#[derive(Debug)]
 pub(crate) struct Timers {
+    timers: order::Timers<Timed>,
+    drops: Sender<Notice>,
+    _not_send: NotSend,
+}
+
+/// The saved form of [`Timers`]: what waits is borrowed as it is saved and owned
+/// as it is restored.
+#[derive(Serialize, Deserialize)]
+struct Form<Waiting> {
     last: u64,
-    waiting: BTreeMap<TimerNumber, (Time, Timed)>,
+    waiting: Waiting,
     #[serde(with = "crate::machinery::saved::notices")]
     drops: Sender<Notice>,
     _not_send: NotSend,
 }
 
+impl Serialize for Timers {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (last, waiting) = self.timers.parts();
+        let form = Form {
+            last,
+            waiting,
+            drops: self.drops(),
+            _not_send: NotSend::default(),
+        };
+        form.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Timers {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let form = Form::deserialize(deserializer)?;
+        Ok(Self {
+            timers: order::Timers::from_parts(form.last, form.waiting),
+            drops: form.drops,
+            _not_send: NotSend::default(),
+        })
+    }
+}
+
 impl Timers {
     pub(crate) fn new(dropped: Sender<Notice>) -> Self {
         Self {
-            last: 0,
-            waiting: BTreeMap::new(),
+            timers: order::Timers::default(),
             drops: dropped,
             _not_send: NotSend::default(),
         }
@@ -193,73 +221,58 @@ impl Timers {
     /// A timer of the reducer's own.
     pub(crate) fn at(&mut self, time: Time, timed: Timed) -> Due {
         Due {
-            timer: self.add(time, timed),
+            timer: self.timers.add(time, timed),
             drops: self.drops(),
         }
     }
 
-    /// Adds a timer, which the caller makes the ticket of.
-    pub(in crate::machinery) fn add(&mut self, time: Time, timed: Timed) -> TimerNumber {
-        self.last = self.last.saturating_add(1);
-        let number = TimerNumber(self.last);
-        self.waiting.insert(number, (time, timed));
-        number
+    /// The ticket of `job`, queued at `time` for the trace `asked`.
+    pub(in crate::machinery) fn job(&mut self, time: Time, job: Job, asked: TraceId) -> Ticket {
+        let timer = self.timers.add(time, Timed::Job(job, asked));
+        Ticket::new(Awaited::Timer(timer), self.drops())
     }
 
     /// Reminds Core's shell at `time`, and not when it asked before.
     pub(in crate::machinery) fn remind(&mut self, time: Time) {
-        self.waiting
-            .retain(|_, (_, timed)| !matches!(timed, Timed::Reminder));
-        self.add(time, Timed::Reminder);
+        self.timers
+            .cancel_each(|timed| matches!(timed, Timed::Reminder));
+        self.timers.add(time, Timed::Reminder);
     }
 
     /// The earliest timer due by `now`, which leaves the table.
     pub(crate) fn fire(&mut self, now: Time) -> Option<(TimerNumber, Timed)> {
-        let (time, timer) = self.earliest()?;
-        if time > now {
-            return None;
-        }
-        self.waiting.remove(&timer).map(|(_, timed)| (timer, timed))
+        self.timers.fire(now)
     }
 
+    /// Cancels `timer`, whose due or ticket was dropped.
     pub(crate) fn cancel(&mut self, timer: TimerNumber) {
-        self.waiting.remove(&timer);
+        self.timers.cancel(timer);
     }
 
     /// When `due` is due, while it waits.
     pub(crate) fn time_of(&self, due: &Due) -> Option<Time> {
-        self.waiting.get(&due.timer).map(|(time, _)| *time)
+        self.timers.time_of(due.timer)
     }
 
     /// How many timers of a job, a direct job, a held key or a pump wait: a
     /// pump's holds the MSAA events heard and not yet sorted.
     pub(crate) fn work(&self) -> usize {
-        let waiting = self.waiting.values();
-        waiting
-            .filter(|(_, timed)| {
-                matches!(
-                    timed,
-                    Timed::Job(..) | Timed::Key(_) | Timed::Direct | Timed::Pump
-                )
-            })
-            .count()
+        let works = |timed: &&Timed| {
+            matches!(
+                timed,
+                Timed::Job(..) | Timed::Key(_) | Timed::Direct | Timed::Pump
+            )
+        };
+        self.timers.waiting().filter(works).count()
     }
 
     /// When the earliest is due, and whether it ends a sleep.
     pub(crate) fn next(&self) -> Option<Wake> {
-        let (time, timer) = self.earliest()?;
-        let sleeps = matches!(self.waiting.get(&timer), Some((_, Timed::Sleep)));
-        Some(if sleeps {
+        let (time, timed) = self.timers.earliest()?;
+        Some(if matches!(timed, Timed::Sleep) {
             Wake::Sleep(time)
         } else {
             Wake::Timer(time)
         })
-    }
-
-    fn earliest(&self) -> Option<(Time, TimerNumber)> {
-        self.waiting
-            .iter()
-            .map(|(timer, (time, _))| (*time, *timer))
-            .min()
     }
 }

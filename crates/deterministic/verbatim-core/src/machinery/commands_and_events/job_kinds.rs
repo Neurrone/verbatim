@@ -7,7 +7,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber};
 
 use super::event_names::{ChangedProperty, Named};
-use super::pump::Urgency;
+use crate::machinery::jobs::order::{Stands, Urgency};
 
 /// Who told an event: the listener, of the desktop, or a watch's follow.
 /// Only events of one teller
@@ -216,15 +216,6 @@ pub(crate) enum Kind {
     Event(Teller, EventKind, Option<MergeKey<'static>>),
     /// Any other.
     Other,
-}
-
-/// Where a job stands that replaces a waiting one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stands {
-    /// In the place of the one it replaces.
-    InItsPlace,
-    /// Behind every entry, as one that replaces none.
-    Behind,
 }
 
 impl Kind {

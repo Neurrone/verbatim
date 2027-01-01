@@ -9,7 +9,7 @@ use std::sync::mpsc::channel;
 
 use super::{Reducer, Shared};
 use crate::core::Core;
-use crate::machinery::jobs::queue::Jobs;
+use crate::machinery::jobs::queue::{self, Jobs};
 use crate::machinery::processes::links::{LaunchTicket, Owner, Watcher};
 use crate::machinery::saved::{Restoring, Saved, Unrestorable};
 
@@ -68,7 +68,7 @@ impl Reducer {
     /// [`NotQuiet`], with what is under way.
     pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
         let shared = self.shared.borrow();
-        let mut busy = shared.jobs.under_way();
+        let mut busy = queue::under_way(&shared.jobs);
         let requests = shared.core.links.requests();
         busy.extend(requests.into_iter().filter_map(|(_, out)| {
             // A closure owner is classed here to compile, so saving one is

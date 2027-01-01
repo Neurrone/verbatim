@@ -21,13 +21,13 @@ use super::requests::tell_held;
 use super::{PROBED_FOR, Shared};
 use crate::features::Job;
 use crate::machinery::commands_and_events::commands::Chord;
-use crate::machinery::commands_and_events::job_kinds::Kind;
 use crate::machinery::commands_and_events::keys::KeyState;
 use crate::machinery::commands_and_events::speech::{Marked, Speech};
 use crate::machinery::focus::{AncestorNode, AncestryEntry, FocusHandle, Subject};
 use crate::machinery::jobs::failure::NeverSent;
-use crate::machinery::jobs::queue::{Arrival, Awaiting, SharedTurn, Turn, Waits};
-use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, after};
+use crate::machinery::jobs::order::TimerNumber;
+use crate::machinery::jobs::queue::{self, Ahead, Arrival, Outside, SharedTurn, Turn};
+use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, after};
 use crate::machinery::processes::links::{Life, Owner, Pair, Paired, Posed, Watcher};
 use crate::machinery::processes::question_subject::Thing;
 
@@ -64,11 +64,14 @@ impl Shared {
             Timed::Sleep => self.slept(by),
             Timed::Direct => {
                 let cause = self.own_cause();
-                if let Some(asked) = self.core.queue.direct_due(by, cause, self.core.now) {
+                if let Some((job, asked)) = self.core.queue.take_direct(by) {
+                    let ready = self.core.now;
+                    let ahead = Ahead { job, cause, ready };
+                    self.jobs.ready_ahead(&mut self.core.queue.order, ahead);
                     self.log_of(cause.trace(), Decision::Joined(vec![asked]));
                 }
             }
-            Timed::Pump => self.core.queue.pump_due(by),
+            Timed::Pump => self.core.queue.order.pump_due(|due| due.timer() == by),
             Timed::Reminder => self.effects.push(Effect::Reminded),
         }
     }
@@ -76,22 +79,18 @@ impl Shared {
     /// The sleep of timer `by` ended: the front job, which sleeps on it, can
     /// go on, its chain of requests ended, as another kind of wait ends it.
     fn slept(&mut self, by: TimerNumber) {
-        let now = self.core.now;
-        let woken = self.jobs.front().and_then(|front| {
-            let mut turn = front.turn.borrow_mut();
-            let (slept_at, wake) = turn.run.waits.take_sleep(by)?;
-            let counted = turn.slept(slept_at, now);
-            Some((wake, turn.trace(), counted))
-        });
-        match woken {
-            Some((wake, trace, counted)) => {
+        let sleeps = |on: &Outside, _| matches!(on, Outside::Sleep(due, _) if due.timer() == by);
+        match self.end_front_wait(sleeps) {
+            Some((Outside::Sleep(_due, wake), began, turn)) => {
+                let counted = turn.borrow_mut().slept(began, self.core.now);
+                let trace = turn.borrow().trace();
                 // The job waits at its sleep, holding the receiver.
                 let _ = wake.send(());
                 self.spoiled(trace, counted);
             }
             // Only the front holds a sleep's timer, and dropping it cancels
             // the timer before any fires.
-            None => self.log_own(Decision::Defect(Defect::StraySleep)),
+            Some(_) | None => self.log_own(Decision::Defect(Defect::StraySleep)),
         }
     }
 
@@ -118,7 +117,7 @@ impl Shared {
             Awaited::Timer(timer) => self.core.timers.cancel(timer),
             Awaited::Utterance(utterance) => self.core.utterances.unwanted(utterance),
         }
-        self.jobs.forget(of);
+        queue::forget(&mut self.jobs, of);
     }
 
     fn ticket(&self, of: Awaited) -> Ticket {
@@ -212,12 +211,7 @@ impl Shared {
     /// Queues `job`, a job of Core's own, which begins its own trace.
     pub(in crate::machinery) fn queue(&mut self, job: Job) {
         let cause = self.own_cause();
-        self.arrive(Arrival {
-            kind: Kind::Other,
-            job,
-            awaits: Awaiting::Nothing,
-            cause,
-        });
+        self.arrive(Arrival::other(job, cause));
     }
 
     /// Has the job of `turn` sleep for `delay`, waiting at `at` for
@@ -231,13 +225,8 @@ impl Shared {
     ) {
         let now = self.core.now;
         let due = self.core.timers.at(after(now, delay), Timed::Sleep);
-        let mut turn = turn.borrow_mut();
-        turn.at = Some(at);
-        turn.run.waits = Waits::Sleep {
-            due,
-            slept_at: now,
-            wake,
-        };
+        turn.borrow_mut().at = Some(at);
+        self.jobs.waits(Outside::Sleep(due, wake), now);
     }
 
     /// Puts `job` in the direct table, to run `delay` from now, ahead of
@@ -263,8 +252,7 @@ impl Shared {
         job: Job,
     ) -> Ticket {
         let at = after(self.core.now, delay);
-        let timer = self.core.timers.add(at, Timed::Job(job, asked));
-        self.ticket(Awaited::Timer(timer))
+        self.core.timers.job(at, job, asked)
     }
 
     /// Sends the running job's key `key`, if the hook holds it, then

@@ -2,7 +2,7 @@
 //! to 67), and the check for one that waits, its `isPendingEvents` (90 to
 //! 109). A focus a job queues is no event here: it joins as every focus does
 //! ([`Cx::queue_focus`]), and its check is
-//! [`Jobs::focus_waits`](crate::machinery::jobs::queue::Jobs::focus_waits).
+//! [`focus_waits`](crate::machinery::jobs::queue::focus_waits).
 
 use super::{Ended, EventJob, Job};
 use crate::machinery::commands_and_events::event::EventObject;
@@ -110,7 +110,9 @@ impl Cx {
     pub fn event_waits<E: Runnable>(&self, on: Option<&On>) -> bool {
         self.with(false, |shared| {
             let focus = &shared.core.focus;
-            shared.jobs.event_waits(|job| job.is(E::KIND, on, focus))
+            crate::machinery::jobs::queue::event_waits(&shared.jobs, |job| {
+                job.is(E::KIND, on, focus)
+            })
         })
     }
 }

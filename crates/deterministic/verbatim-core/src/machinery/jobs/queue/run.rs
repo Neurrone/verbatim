@@ -1,5 +1,5 @@
-//! An entry of the queue and its run: how it was placed, its task, and what its
-//! pause waits for.
+//! An entry of the queue: what it is as it arrives and as it waits, its task,
+//! and what its job waits for.
 
 use std::panic::Location;
 use std::pin::Pin;
@@ -10,13 +10,12 @@ use verbatim_model::KeySeq;
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{RequestNumber, Time};
 
-use super::Resume;
 use crate::features::Job;
 use crate::machinery::commands_and_events::job_kinds::Kind;
 use crate::machinery::commands_and_events::keys::HeldKey;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::jobs::failure::GaveUp;
-use crate::machinery::jobs::tickets::{Awaited, Due, TimerNumber};
+use crate::machinery::jobs::tickets::{Awaited, Due};
 use crate::machinery::reducer::started::About;
 
 /// Where a job waits: its name, and the line of code.
@@ -44,26 +43,6 @@ impl std::fmt::Debug for WaitPoint {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{} at {}", self.job, self.at)
     }
-}
-
-/// An entry's number, counted up as entries arrive.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Default,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub(crate) struct EntryId(pub(super) u64);
-
-impl EntryId {
-    /// Before the first entry's.
-    pub(in crate::machinery) const NONE_YET: Self = Self(0);
 }
 
 /// A job's future. One that gives up says nothing, and its key goes.
@@ -126,6 +105,19 @@ pub(crate) struct Arrival {
     pub(in crate::machinery) cause: Cause,
 }
 
+impl Arrival {
+    /// That of `job`, of no kind that others know and with nothing waiting for
+    /// it, on the trace of `cause`.
+    pub(in crate::machinery) const fn other(job: Job, cause: Cause) -> Self {
+        Self {
+            kind: Kind::Other,
+            job,
+            awaits: Awaiting::Nothing,
+            cause,
+        }
+    }
+}
+
 /// What waits for an arrival's job. A press's job is no result, so a key and
 /// a ticket never wait for the same one.
 #[derive(Debug)]
@@ -141,7 +133,7 @@ pub(crate) enum Awaiting {
 
 impl Awaiting {
     /// Whether the job is a result of `of`.
-    pub(super) fn is_result_of(&self, of: Awaited) -> bool {
+    pub(in crate::machinery) fn is_result_of(&self, of: Awaited) -> bool {
         match self {
             Self::Result(result) => *result == of,
             Self::Nothing | Self::Key(_) => false,
@@ -149,192 +141,65 @@ impl Awaiting {
     }
 }
 
-/// An entry waiting in the queue.
+/// An arrival as it waits in the queue.
 #[derive(Debug)]
 pub(crate) struct Waiting {
-    pub(in crate::machinery) id: EntryId,
+    /// The newest key press as it joined.
     pub(in crate::machinery) latest_key: KeySeq,
     pub(in crate::machinery) arrival: Arrival,
     /// The step that queued it.
     pub(in crate::machinery) joined: Time,
-    /// Where it joined.
-    pub(in crate::machinery) placed: Placed,
 }
 
-/// Where an entry joined: behind every entry, or, a desktop switch, ahead
-/// of them, where NVDA handles it inside its drain.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Placed {
-    Back,
-    Front,
+/// A job of [`Cx::run_ahead_after`](crate::machinery::cx::Cx::run_ahead_after)
+/// whose time came, at the step of `ready`, which began its trace. It starts
+/// with the newest key as it does, not as it was ready.
+#[derive(Debug)]
+pub(crate) struct Ahead {
+    pub(in crate::machinery) job: Job,
+    pub(in crate::machinery) cause: Cause,
+    pub(in crate::machinery) ready: Time,
 }
 
-/// The round: the entries one pump runs, none of which is replaced.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum Round {
-    /// The round that runs, to its last entry: none past it runs before a
-    /// pump.
-    Open { last: EntryId },
-    /// Entries joined while nothing ran, claimed for the coming round,
-    /// which begins at the pump: none of them is replaced meanwhile.
-    Claimed { last: EntryId },
-    /// The pump job is the front: the round closes at its end, holding
-    /// what it queued and what joined while it ran.
-    Pumping,
-}
-
-impl Default for Round {
-    fn default() -> Self {
-        Self::Open {
-            last: EntryId::default(),
-        }
-    }
-}
-
-impl Round {
-    /// Its last entry that runs, `None` while none of it may run yet.
-    pub(super) const fn runs_to(self) -> Option<EntryId> {
-        match self {
-            Self::Open { last } => Some(last),
-            Self::Claimed { .. } | Self::Pumping => None,
-        }
-    }
-
-    /// Whether a newer entry may replace `entry`: only one past it.
-    pub(super) fn past(self, entry: &Waiting) -> bool {
-        match self {
-            Self::Open { last } | Self::Claimed { last } => entry.id > last,
-            Self::Pumping => false,
-        }
-    }
-}
-
-/// The running job.
-pub(crate) struct Run {
-    pub(in crate::machinery) waits: Waits,
-    #[cfg(feature = "sim")]
-    pub(in crate::machinery) reads: crate::machinery::reads::Reads,
-}
-
-/// What the running job awaits. Each wait holds when its chain of requests,
-/// or its blocking work, began, from which the chain's one due time is
-/// counted (ADR 0003); another kind of wait ends the chain (Claude,
-/// 2026-12-04).
-pub(in crate::machinery) enum Waits {
-    /// Nothing: it can be polled. `chain` is when its chain of requests
-    /// began, if it has one, which its next request keeps.
-    Nothing { chain: Option<Time> },
+/// What the running job waits for. A chain of requests has one due time,
+/// counted from its start (ADR 0003); another kind of wait ends the chain
+/// (Claude, 2026-12-04).
+pub(crate) enum Outside {
     /// The answer of this request.
-    Answer { number: RequestNumber, began: Time },
+    Answer(RequestNumber),
     /// The answer of this request, a caret key's pass's read: a command
     /// that joins ends it.
-    CaretPass { number: RequestNumber, began: Time },
-    /// Blocking work, begun at `began`, the work's own start.
-    Work {
-        number: RequestNumber,
-        began: Time,
-        deliver: Worked,
-    },
+    CaretPass(RequestNumber),
+    /// Blocking work, and what hands the job its ending.
+    Work(RequestNumber, Worked),
     /// A timed wait, [`Cx::sleep`](crate::machinery::cx::Cx::sleep), NVDA's
     /// `time.sleep` on its main thread: the job stays the front, and only
-    /// its timer's firing ends the wait, which `due` holds, so dropping the
-    /// job drops the timer. `slept_at` is the step it began sleeping, for
-    /// its figure (ADR 0011, "Logging and latency").
-    Sleep {
-        due: Due,
-        slept_at: Time,
-        wake: Sender<()>,
-    },
-    /// To leave the front, paused, as its poll ends: set by its pause call
-    /// alone, and taken by the reducer as the poll ends, before the entry
-    /// goes back in the queue. The type does not keep it out of the queue,
-    /// so the matches there name it, though it cannot occur.
-    Paused { resume: Resume, runs: Pause },
+    /// its timer's firing ends the wait, which the due holds, so dropping the
+    /// job drops the timer. The sender wakes it.
+    Sleep(Due, Sender<()>),
 }
 
-impl Waits {
-    /// What a job waits for once the request it awaited has its answer:
-    /// nothing, its chain kept for its next request.
-    pub(in crate::machinery) const fn answered(&self) -> Option<Self> {
-        match *self {
-            Self::Answer { began, .. } | Self::CaretPass { began, .. } => {
-                Some(Self::Nothing { chain: Some(began) })
-            }
-            Self::Nothing { .. } | Self::Work { .. } | Self::Sleep { .. } | Self::Paused { .. } => {
-                None
-            }
+impl Outside {
+    /// The request whose answer it is.
+    pub(in crate::machinery) const fn request(&self) -> Option<RequestNumber> {
+        match self {
+            Self::Answer(number) | Self::CaretPass(number) => Some(*number),
+            Self::Work(..) | Self::Sleep(..) => None,
         }
     }
 
-    /// Takes the sleep the job sleeps, when its timer is `by`: when it began
-    /// and what wakes the job, which then waits for nothing, its chain of
-    /// requests ended.
-    pub(in crate::machinery) fn take_sleep(
-        &mut self,
-        by: TimerNumber,
-    ) -> Option<(Time, Sender<()>)> {
-        match std::mem::replace(self, Self::Nothing { chain: None }) {
-            Self::Sleep {
-                due,
-                slept_at,
-                wake,
-            } if due.timer() == by => Some((slept_at, wake)),
-            waits @ (Self::Sleep { .. }
-            | Self::Nothing { .. }
-            | Self::Answer { .. }
-            | Self::CaretPass { .. }
-            | Self::Work { .. }
-            | Self::Paused { .. }) => {
-                *self = waits;
-                None
-            }
-        }
-    }
-
-    /// Takes the blocking work the job awaits, with its number and its
-    /// start, if `ends` says its number and when it began end it: the job
-    /// then waits for nothing, and the caller hands the work's ending to
-    /// what it gives.
-    pub(in crate::machinery) fn take_work(
-        &mut self,
-        ends: impl Fn(RequestNumber, Time) -> bool,
-    ) -> Option<(RequestNumber, Time, Worked)> {
-        match std::mem::replace(self, Self::Nothing { chain: None }) {
-            Self::Work {
-                number,
-                began,
-                deliver,
-            } if ends(number, began) => Some((number, began, deliver)),
-            waits @ (Self::Work { .. }
-            | Self::Nothing { .. }
-            | Self::Answer { .. }
-            | Self::CaretPass { .. }
-            | Self::Sleep { .. }
-            | Self::Paused { .. }) => {
-                *self = waits;
-                None
-            }
-        }
+    /// Whether the job's next request goes on with the chain this is of.
+    pub(in crate::machinery) const fn is_of_a_chain(&self) -> bool {
+        self.request().is_some()
     }
 }
 
-impl std::fmt::Debug for Run {
+impl std::fmt::Debug for Outside {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self.waits {
-            Waits::Nothing { .. } => "Run",
-            Waits::Answer { .. } | Waits::CaretPass { .. } => "Run(awaits an answer)",
-            Waits::Work { .. } => "Run(awaits blocking work)",
-            Waits::Sleep { .. } => "Run(sleeps)",
-            Waits::Paused { .. } => "Run(pauses)",
+        formatter.write_str(match self {
+            Self::Answer(_) | Self::CaretPass(_) => "an answer",
+            Self::Work(..) => "blocking work",
+            Self::Sleep(..) => "a sleep",
         })
     }
-}
-
-/// What a pause runs before its job goes on.
-#[derive(Clone, Copy, Debug)]
-pub(in crate::machinery) enum Pause {
-    /// Every entry of the round: `Cx::drain(Drain::Flush)`.
-    Round,
-    /// Only the waiting results of this watch: the focus job's pump.
-    Of(crate::machinery::focus::WatchPump),
 }

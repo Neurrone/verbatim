@@ -3,20 +3,19 @@
 use std::cell::RefCell;
 use std::panic::Location;
 use std::rc::Rc;
-use std::sync::mpsc::Sender;
 
 use verbatim_model::{KeySeq, TraceId};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::path::{Asks, Unsaid};
 use verbatim_protocol::peer::{Backwards, Spent, Time};
 
-use super::Resume;
-use super::run::{Arrival, Awaiting, Entry, EntryId, Pause, Run, Task, WaitPoint, Waiting, Waits};
+use super::run::{Arrival, Awaiting, Entry, Task, WaitPoint, Waiting};
 use crate::features::Job;
 use crate::machinery::commands_and_events::keys::HeldKey;
 use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
+use crate::machinery::jobs::order::EntryId;
 
-/// A started entry's whole state but its job, which the job, through its
+/// A started entry's whole state but its job and what it waits for, which the job, through its
 /// context, and the reducer, through the entry or a request the job awaits,
 /// share: so a job's calls act on its own turn, and no lookup of the front
 /// can miss it.
@@ -34,18 +33,19 @@ pub(crate) struct Turn {
     pub(in crate::machinery) job: &'static str,
     /// Where it last waited, `None` until it has.
     pub(in crate::machinery) at: Option<&'static Location<'static>>,
-    pub(in crate::machinery) run: Run,
+    #[cfg(feature = "sim")]
+    pub(in crate::machinery) reads: crate::machinery::reads::Reads,
     /// What began its trace.
     pub(in crate::machinery) cause: Cause,
     /// The event that told of the focus its job reads and has not committed: at a
-    /// check it gives way to a newer one too ([`Jobs::newer_focus_waits`]). `None`
+    /// check it gives way to a newer one too ([`newer_focus_waits`]). `None`
     /// for a job that reads for anything else, such as a change, what a committed
     /// focus says, or the focus as Core finds it of its own accord. A focus's job
     /// begins with its own event, which its commit takes; the pump's has each
     /// candidate's while it reads that one ([`ReadsTold`]). Written by those three
     /// alone.
     ///
-    /// [`Jobs::newer_focus_waits`]: super::Jobs::newer_focus_waits
+    /// [`newer_focus_waits`]: super::newer_focus_waits
     uncommitted: Option<Cause>,
     /// The step that queued it.
     pub(in crate::machinery) joined: Time,
@@ -81,15 +81,15 @@ impl Drop for ReadsTold<'_> {
 }
 
 impl Turn {
-    /// The started turn of `waiting`, which began running at `ran`, and its
-    /// job.
-    pub(in crate::machinery) fn started(waiting: Waiting, ran: Time) -> (Self, Job) {
+    /// The started turn of `waiting`, the entry `id`, which began running at
+    /// `ran`, and its job.
+    pub(in crate::machinery) fn started(id: EntryId, waiting: Waiting, ran: Time) -> (Self, Job) {
         let Arrival {
             job, awaits, cause, ..
         } = waiting.arrival;
         let is_told_focus = matches!(&job, Job::Focus(focus) if focus.is_told());
         let turn = Self {
-            id: waiting.id,
+            id,
             latest_key: waiting.latest_key,
             key: match awaits {
                 Awaiting::Key(key) => Some(key),
@@ -98,11 +98,8 @@ impl Turn {
             },
             job: job.name(),
             at: None,
-            run: Run {
-                waits: Waits::Nothing { chain: None },
-                #[cfg(feature = "sim")]
-                reads: crate::machinery::reads::Reads::default(),
-            },
+            #[cfg(feature = "sim")]
+            reads: crate::machinery::reads::Reads::default(),
             cause,
             uncommitted: is_told_focus.then_some(cause),
             joined: waiting.joined,
@@ -125,7 +122,7 @@ impl Turn {
 
     /// Counts what `count` adds to its figures, unless they are spoiled;
     /// the two stamps out of order that spoil them, the first time.
-    pub(super) fn count(
+    fn count(
         &mut self,
         count: impl FnOnce(&mut Asks) -> Result<(), Backwards>,
     ) -> Result<(), Backwards> {
@@ -166,6 +163,15 @@ impl Turn {
         self.count(|asks| asks.started_reader(asked, now))
     }
 
+    /// Counts the time from `since` to `now` in which it was paused.
+    pub(in crate::machinery) fn ran_others(
+        &mut self,
+        since: Time,
+        now: Time,
+    ) -> Result<(), Backwards> {
+        self.count(|asks| asks.ran_others(since, now))
+    }
+
     /// Counts blocking work begun at `began` that ended at `now`.
     pub(in crate::machinery) fn worked(&mut self, began: Time, now: Time) -> Result<(), Backwards> {
         self.count(|asks| asks.worked(began, now))
@@ -199,22 +205,6 @@ impl Turn {
     /// Its trace.
     pub(in crate::machinery) const fn trace(&self) -> TraceId {
         self.cause.trace()
-    }
-
-    /// Its job pauses at `at` while what `pause` runs runs, and goes on
-    /// when `resume` is told: the entry leaves the front as the job's poll
-    /// ends, which it awaits at once.
-    pub(in crate::machinery) fn pause(
-        &mut self,
-        at: &'static Location<'static>,
-        pause: Pause,
-        resume: Sender<()>,
-    ) {
-        self.at = Some(at);
-        self.run.waits = Waits::Paused {
-            resume: Resume(resume),
-            runs: pause,
-        };
     }
 }
 
@@ -254,7 +244,8 @@ mod tests {
     use super::{ReadsTold, Turn};
     use crate::features::probe::Job;
     use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
-    use crate::machinery::jobs::queue::Queue;
+    use crate::machinery::jobs::order::EntryId;
+    use crate::machinery::jobs::queue::{Arrival, Queue};
     use crate::machinery::settings_apps_and_rules::rules::Generation;
 
     const CORE: Origin = Origin::Core(NonZeroU32::MIN);
@@ -269,8 +260,9 @@ mod tests {
     #[test]
     fn a_read_let_go_of_gives_the_jobs_own_event_back() {
         let job = Job::new("probe", |_cx| async { Ok(()) });
-        let entry = Queue::new(CORE).pump_entry(job.into(), cause(1), Time(1));
-        let (mut turn, _) = Turn::started(entry, Time(1));
+        let arrival = Arrival::other(job.into(), cause(1));
+        let entry = Queue::new(CORE).waiting(arrival, Time(1));
+        let (mut turn, _) = Turn::started(EntryId::NONE_YET, entry, Time(1));
         turn.uncommitted = Some(cause(1));
         let turn = Rc::new(RefCell::new(turn));
         let tell = fixtures::win(WinEvent::Focus, fixtures::client(7));

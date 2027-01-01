@@ -19,6 +19,7 @@ use verbatim_protocol::peer::{ListenerAsk, OutpostAsk, PeerGeneration, RequestNu
 
 use super::{Effect, Shared};
 use crate::machinery::dump::DumpAnswer;
+use crate::machinery::jobs::queue;
 use crate::machinery::jobs::tickets::{Due, Timed, after};
 use crate::machinery::processes::links::{Owner, Pair, Paired};
 use crate::machinery::settings_apps_and_rules::rules::reload::{ReloadAnswer, ReloadOf};
@@ -471,8 +472,8 @@ impl Shared {
                 .filter_map(|reader| core.links.pid_of(reader))
                 .collect(),
             queue: usize::from(front.is_some())
-                .saturating_add(self.jobs.paused().len())
-                .saturating_add(self.jobs.len(&core.queue)),
+                .saturating_add(self.jobs.paused().count())
+                .saturating_add(queue::len(&self.jobs)),
             front: front
                 .and_then(crate::machinery::jobs::queue::Front::point)
                 .map(|point| point.job().to_owned()),

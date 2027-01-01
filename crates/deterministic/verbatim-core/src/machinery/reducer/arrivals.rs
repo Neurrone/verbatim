@@ -25,9 +25,10 @@ use crate::machinery::commands_and_events::events as lists;
 use crate::machinery::commands_and_events::job_kinds::{Facts, JobKind, Kind, Teller};
 use crate::machinery::commands_and_events::message;
 use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
-use crate::machinery::commands_and_events::pump::{PUMP_MAX_DELAY, Urgency};
+use crate::machinery::commands_and_events::pump::{PUMP_MAX_DELAY, Unsorted};
 use crate::machinery::focus::last_queued_focus::Joining;
-use crate::machinery::jobs::queue::{Arrival, Awaiting, Placed};
+use crate::machinery::jobs::order::Urgency;
+use crate::machinery::jobs::queue::{self, Arrival, Awaiting};
 use crate::machinery::jobs::tickets::{Awaited, Timed, after};
 use crate::machinery::processes::launches::{EndedBy, ending};
 use crate::machinery::processes::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
@@ -442,13 +443,14 @@ impl Shared {
             return self.log_of(trace, Decision::Refused(Refusal::Unregistered));
         }
         let asks = Facts::of(kind).job.urgency();
-        let runs = self.jobs.round_runs(&self.core.queue);
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
-        let heard = (from, Heard::new(tell, rules, cause));
-        let added = core
-            .queue
-            .add_unsorted(heard, (asks, runs), || core.timers.at(at, Timed::Pump));
+        let timer = || core.timers.at(at, Timed::Pump);
+        let heard = Heard::new(tell, rules, cause);
+        let add = |unsorted| Unsorted::with(unsorted, from, heard);
+        let added = self
+            .jobs
+            .ask_pump_for(&mut core.queue.order, asks, timer, add);
         if added.menu_bar() {
             self.log_of(trace, Decision::Refused(Refusal::MenuBar));
         }
@@ -496,10 +498,8 @@ impl Shared {
             // It replaces none.
             Kind::Command | Kind::Focus | Kind::Other => None,
         };
-        let now = self.core.now;
-        let replaced = self
-            .jobs
-            .join(&mut self.core.queue, arrival, Placed::Back, now);
+        let waiting = self.core.queue.waiting(arrival, self.core.now);
+        let replaced = queue::join(&mut self.jobs, &mut self.core.queue, waiting);
         if let Some(teller) = teller {
             for trace in replaced {
                 self.log_of(trace, Decision::Replaced(teller));
@@ -511,25 +511,21 @@ impl Shared {
     /// waiting entry, where NVDA handles it inside its drain: it runs in
     /// the round that runs, and asks for no pump.
     pub(in crate::machinery) fn arrive_front(&mut self, job: Job, cause: Cause) {
-        let now = self.core.now;
         let arrival = Arrival {
             kind: Kind::Focus,
             job,
             awaits: Awaiting::Nothing,
             cause,
         };
-        // A focus replaces none.
-        let _ = self
-            .jobs
-            .join(&mut self.core.queue, arrival, Placed::Front, now);
+        let waiting = self.core.queue.waiting(arrival, self.core.now);
+        self.jobs.join_first(&mut self.core.queue.order, waiting);
     }
 
     /// Asks for a pump, as `asks` says, NVDA's `requestPump`.
     pub(in crate::machinery) fn ask_pump(&mut self, asks: Urgency) {
-        let runs = self.jobs.round_runs(&self.core.queue);
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
-        core.queue
-            .ask_pump(asks, runs, || core.timers.at(at, Timed::Pump));
+        let timer = || core.timers.at(at, Timed::Pump);
+        self.jobs.ask_pump(&mut core.queue.order, asks, timer);
     }
 }

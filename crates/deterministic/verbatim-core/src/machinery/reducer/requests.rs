@@ -93,12 +93,8 @@ impl Shared {
                 let malformed = delivered.malformed;
                 self.core.verdicts.write(probes, self.core.now);
                 self.refused(from, asked, malformed);
-                let mut turn = turn.borrow_mut();
-                if let Some(answered) = turn.run.waits.answered() {
-                    turn.run.waits = answered;
-                }
-                let counted = turn.delivered(out.sent, self.core.now, spent);
-                drop(turn);
+                self.answered(number);
+                let counted = turn.borrow_mut().delivered(out.sent, self.core.now, spent);
                 self.spoiled(asked, counted);
             }
             Owner::Call(deliver) => {

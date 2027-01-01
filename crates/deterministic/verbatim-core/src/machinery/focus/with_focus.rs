@@ -22,7 +22,7 @@ use super::{Job, MsaaFocus, RetakenAfter, Thing, Unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::jobs::queue::Jobs;
+use crate::machinery::jobs::queue;
 use crate::machinery::jobs::work::{FocusWindow, FocusWindowRead, StartWindow};
 use crate::machinery::reducer::{ByRule, Decision, NoObject};
 use crate::machinery::settings_apps_and_rules::rules::Generation;
@@ -62,7 +62,7 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
 /// here can give up, of which nothing is said, and the startup then reads the
 /// focus.
 fn focus_is_first(cx: &mut Cx) -> bool {
-    if cx.queued(Jobs::focus_waits) {
+    if cx.queued(queue::focus_waits) {
         cx.queue(Job::initial());
         return true;
     }
@@ -150,7 +150,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 /// what was refused as the event came: the committed focus then stays. The object that a
 /// rule gives the focus to is the one compared, as its event's would be.
 pub(super) async fn retake(mut cx: Cx, after: RetakenAfter) -> Result<(), GaveUp> {
-    if cx.queued(Jobs::focus_waits) {
+    if cx.queued(queue::focus_waits) {
         cx.queue(Job::retake(after));
         return Ok(());
     }
@@ -184,7 +184,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
         Ok(window) => object_in(cx, window).await,
         Err(none) => Err(none),
     };
-    if cx.queued(Jobs::focus_waits) {
+    if cx.queued(queue::focus_waits) {
         cx.note(Decision::Skipped);
         return;
     }
@@ -192,7 +192,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
         Ok((object, facts)) => {
             let judged = read_again_judged(cx, facts.as_deref(), &object).await;
             // A focus told during the rules' request is newer too.
-            if cx.queued(Jobs::focus_waits) {
+            if cx.queued(queue::focus_waits) {
                 cx.note(Decision::Skipped);
                 return;
             }

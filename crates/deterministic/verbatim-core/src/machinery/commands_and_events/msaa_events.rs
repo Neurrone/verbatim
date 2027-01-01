@@ -30,7 +30,7 @@ use super::event_data::On;
 use super::event_judging::{self, Arrived, CameToFront};
 use super::events as lists;
 use super::job_kinds::{Kind, Teller};
-use super::pump::{Unsorted, Urgency};
+use super::pump::Unsorted;
 use crate::core::Core;
 use crate::features::{self, FocusSlot};
 use crate::machinery::cx::Cx;
@@ -39,6 +39,7 @@ use crate::machinery::focus::last_queued_focus::MenuStart;
 use crate::machinery::focus::last_queued_focus::{CaretEvents, CaretTarget};
 use crate::machinery::focus::{self, Candidate, Tests, WhichControl};
 use crate::machinery::jobs::failure::{GaveUp, WorkFailed, WorkLeft};
+use crate::machinery::jobs::order::Urgency;
 use crate::machinery::jobs::queue::{Arrival, Awaiting, Entry, Running};
 use crate::machinery::jobs::tickets::after;
 use crate::machinery::jobs::work::{self, ForegroundWindow, WindowRead};
@@ -188,9 +189,8 @@ pub(in crate::machinery) async fn drain_unsorted(cx: &mut Cx) {
             return;
         }
     }
-    let Unsorted::Heard { of, limiter, .. } =
-        cx.with(false, |shared| shared.core.queue.take_unsorted())
-    else {
+    let taken = cx.with(false, |shared| shared.core.queue.order.take_unsorted());
+    let Some((of, limiter)) = taken.map(Unsorted::into_parts) else {
         return;
     };
     // The pump runs on one trace, and the events it takes began others.

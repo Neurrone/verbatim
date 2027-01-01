@@ -17,7 +17,7 @@ use super::kept_facts::FocusNode;
 use crate::control_behaviours::behaviours::Is;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::still_current::AsOf;
-use crate::machinery::jobs::queue::EntryId;
+use crate::machinery::jobs::order::EntryId;
 
 /// The selection last read of the focus's text, by which a change of it is
 /// told; none before the default announcement starts it, as
@@ -115,7 +115,7 @@ impl Cx {
                     focus.api() == NodeApi::Msaa && focus.composed().has(Is::SelectionDetected)
                 }),
                 running: turn.borrow().id,
-                last: core.queue.last(),
+                last: core.queue.order.last(),
             };
             let last = core.focus.watched(of)?.selection.as_mut()?;
             Some(with(last, beside))

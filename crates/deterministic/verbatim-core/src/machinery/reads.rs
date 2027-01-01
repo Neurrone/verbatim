@@ -12,6 +12,12 @@ use crate::core::Core;
 #[derive(Default)]
 pub(super) struct Reads(Vec<Read>);
 
+impl Debug for Reads {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Reads")
+    }
+}
+
 /// One read of Core's records.
 pub(crate) struct Read {
     at: &'static Location<'static>,

@@ -26,7 +26,7 @@ use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::FocusNode;
 use crate::machinery::jobs::failure::GaveUp;
-use crate::machinery::jobs::queue::Jobs;
+use crate::machinery::jobs::queue;
 
 /// `event_caret`: reads the selection of the focused text, with what it gained
 /// and lost since the last one read, and tells it.
@@ -42,7 +42,7 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
     let Some(node) = focus.node() else {
         return Ok(Verdict::Pass);
     };
-    if cx.queued(Jobs::focus_waits) {
+    if cx.queued(queue::focus_waits) {
         return Ok(Verdict::Pass);
     }
     let held = cx.selection(&node, |last, beside| {
@@ -61,7 +61,7 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
         // `processPendingEvents` (1075), then its tests of what waits (1076 to
         // 1080). A desktop switch, which the drain puts ahead, waits as a focus.
         cx.drain(Drain::Only).await;
-        if cx.queued(Jobs::focus_waits) {
+        if cx.queued(queue::focus_waits) {
             return Ok(Verdict::Pass);
         }
         text_waits = cx.event_waits::<ValueChange>(Some(on));

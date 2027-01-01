@@ -4,6 +4,8 @@
 //! job waits for, and which calls are in the way of a newer one
 //! (ADR 0007, "The rewrite", "How a feature's control flow is written").
 
+use std::rc::Rc;
+
 use verbatim_model::{HANDLING_DEADLINE, ThreadId, TraceId, WindowHandle};
 use verbatim_protocol::peer::EventThread;
 use verbatim_protocol::peer::NodeWindow;
@@ -11,7 +13,7 @@ use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered, Win
 
 use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::jobs::failure::WorkLeft;
-use crate::machinery::jobs::queue::Waits;
+use crate::machinery::jobs::queue::{self, Outside};
 use crate::machinery::jobs::tickets::{Due, Timed, after};
 use crate::machinery::processes::links::{CallPlace, GenerationRecord};
 
@@ -89,8 +91,7 @@ impl Shared {
     /// Whether the running job waits for blocking work. It is asked between
     /// polls, as a step ends, when no job may be running.
     fn works(&self) -> bool {
-        let front = self.jobs.front();
-        front.is_some_and(|front| matches!(front.turn.borrow().run.waits, Waits::Work { .. }))
+        matches!(self.jobs.awaited(), Some((Outside::Work(..), _)))
     }
 
     /// Has the next check made while it would judge anything.
@@ -161,31 +162,34 @@ impl Shared {
         let Some(front) = self.jobs.front() else {
             return;
         };
+        let turn = Rc::clone(&front.turn);
         let newer = in_use.is_some_and(|in_use| {
-            let read = front.turn.borrow().uncommitted();
-            let waits = |read| self.jobs.newer_focus_waits(&self.core.queue, read, &in_use);
+            let read = turn.borrow().uncommitted();
+            let waits =
+                |read| queue::newer_focus_waits(&self.jobs, &self.core.queue, read, &in_use);
             read.is_some_and(waits)
         });
         let now = self.core.now;
+        let trace = turn.borrow().trace();
         let lasted = |began, time| after(began, time) <= now;
         let left = |window: &NodeWindow| in_use.is_some_and(|in_use| !in_use.holds(window));
-        let mut turn = front.turn.borrow_mut();
-        let work_over = |_, began| match &focus {
-            Some(focus) => left(focus) && lasted(began, CHECK),
-            None => lasted(began, HANDLING_DEADLINE),
+        let work_over = |on: &Outside, began| {
+            matches!(on, Outside::Work(..))
+                && match &focus {
+                    Some(focus) => left(focus) && lasted(began, CHECK),
+                    None => lasted(began, HANDLING_DEADLINE),
+                }
         };
-        if let Some((number, began, deliver)) = turn.run.waits.take_work(work_over) {
-            let counted = turn.worked(began, self.core.now);
-            let trace = turn.trace();
-            drop(turn);
+        if let Some((Outside::Work(number, deliver), began, _turn)) = self.end_front_wait(work_over)
+        {
+            let counted = turn.borrow_mut().worked(began, now);
             self.spoiled(trace, counted);
             self.log_of(trace, Decision::Left(number));
             deliver(Err(WorkLeft));
-        } else if let Waits::Answer { number, began } | Waits::CaretPass { number, began } =
-            turn.run.waits
+        } else if let Some((Outside::Answer(number) | Outside::CaretPass(number), began)) =
+            self.jobs.awaited()
         {
-            let trace = turn.trace();
-            drop(turn);
+            let number = *number;
             let judged = self.core.links.judged().into_iter();
             let mut own = judged.filter(|(each, _)| *each == number);
             let left = own.next().is_some_and(|(_, window)| left(&window))

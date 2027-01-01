@@ -23,7 +23,7 @@ use crate::machinery::control::NodePlan;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::FocusNode;
 use crate::machinery::jobs::failure::{GaveUp, KeyEffect};
-use crate::machinery::jobs::queue::Jobs;
+use crate::machinery::jobs::queue;
 
 /// NVDA's `caretMoveTimeoutMs`, whose default this is (`editableText.py`
 /// 87, `config/configSpec.py` 364).
@@ -149,17 +149,17 @@ pub async fn has_caret_moved(
     let mut elapsed = Duration::ZERO;
     let mut retries = 0_u32;
     let at = loop {
-        if cx.queued(Jobs::command_waits) {
+        if cx.queued(queue::command_waits) {
             return Ok(Waited {
                 moved: false,
                 at: None,
             });
         }
         cx.drain(Drain::Only).await;
-        if cx.queued(Jobs::switch_waits) {
+        if cx.queued(queue::switch_waits) {
             return Err(Silent::DesktopSwitch);
         }
-        if cx.queued(Jobs::focus_waits) {
+        if cx.queued(queue::focus_waits) {
             return Ok(Waited {
                 moved: true,
                 at: None,

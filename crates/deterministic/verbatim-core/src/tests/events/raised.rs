@@ -631,7 +631,7 @@ fn a_focus_a_job_queues_joins_as_the_last_queued_focus_and_is_committed() {
         let found = cx.ask_node(plan).await?.get(read)?;
         let rules = cx.read(|core| std::sync::Arc::clone(core.rules.newest()));
         cx.queue_focus(ReadObject::of(&found, &rules));
-        let waits = cx.queued(crate::machinery::jobs::queue::Jobs::focus_waits);
+        let waits = cx.queued(crate::machinery::jobs::queue::focus_waits);
         cx.say(format!("waits {waits}"));
         Ok(())
     });

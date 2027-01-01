@@ -41,7 +41,7 @@ use verbatim_protocol::speech::SpeechAsk;
 use super::commands_and_events::job_kinds::Kind;
 use super::commands_and_events::message;
 #[cfg(any(test, feature = "sim"))]
-use super::commands_and_events::pump::Urgency;
+use super::jobs::order::Urgency;
 use super::jobs::queue::Jobs;
 #[cfg(any(test, feature = "sim"))]
 use super::jobs::queue::{Arrival, Awaiting};
@@ -546,7 +546,7 @@ impl Reducer {
     /// behind them.
     #[cfg(test)]
     pub(crate) fn focus_waits(&self) -> bool {
-        self.shared.borrow().jobs.focus_waits()
+        super::jobs::queue::focus_waits(&self.shared.borrow().jobs)
     }
 
     /// Core's records, let go of before the next step.

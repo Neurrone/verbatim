@@ -27,7 +27,7 @@ use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::{CaretFocus, FocusNode, LastSelection, Review};
 use crate::machinery::jobs::failure::GaveUp;
-use crate::machinery::jobs::queue::{Entry, Jobs, Running};
+use crate::machinery::jobs::queue::{self, Entry, Running};
 use crate::machinery::reducer::started::About;
 use crate::machinery::settings_apps_and_rules::settings::{
     AllowSkimReadingInSayAll, DelayedCharacterDescriptions, FollowCaret,
@@ -267,7 +267,7 @@ async fn post_moved(
     (unit, press): (TextUnit, &Pressed),
     at: Option<CaretAt>,
 ) -> Result<(), GaveUp> {
-    if cx.queued(Jobs::command_waits) {
+    if cx.queued(queue::command_waits) {
         return Ok(());
     }
     let at = match at {

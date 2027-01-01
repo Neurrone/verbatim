@@ -13,7 +13,8 @@ use super::inputs::{
 use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, work};
-use crate::machinery::commands_and_events::job_kinds::{Kind, Stands, Teller};
+use crate::machinery::commands_and_events::job_kinds::{Kind, Teller};
+use crate::machinery::jobs::order::Stands;
 use crate::probe::Job;
 use crate::{Cx, Decision, GaveUp, Input, Peer, Wake};
 
