@@ -407,6 +407,21 @@ fn a_reload_is_answered_once_whatever_becomes_of_its_listener() {
     assert_eq!(done(&answers).0, 2);
 }
 
+/// A listener that says it uses rules it was never given is ended, and the reload
+/// that waited for it with it: answered and said once, with no focus read.
+#[test]
+fn a_reload_ends_with_a_listener_whose_word_is_malformed() {
+    let mut rig = ready();
+    let answers = changing(&mut rig);
+    let did = uses(&mut rig, 9, 9);
+    let did = then_said(&mut rig, did).all();
+    assert_eq!(did[0], "close gone");
+    assert!(did[1].starts_with("answer Ok("), "{did:?}");
+    assert_eq!(did[2..], [EXCEL, "launch Listener"]);
+    assert_eq!(done(&answers).0, 2);
+    assert_eq!(rig.decided()[0], "malformed Listener.1 Some(Generation)");
+}
+
 /// No outpost is waited for: one starting is given the newest rules with its
 /// program, one ending is written nothing, and one given its program and not yet
 /// up is written them.

@@ -221,6 +221,34 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
     assert_eq!(read(&settings, true), chosen);
 }
 
+/// Core reads and writes by whether say-all reads at that moment, with the
+/// focus's programs under it.
+#[test]
+fn say_alls_profile_is_in_the_stack_only_while_say_all_reads() {
+    let mut rig = with_programs(&[("notepad", follows(false))]);
+    rig.change(|core| core.add_profile(name("reading"), describes(true), vec![Trigger::SayAll]))
+        .nothing();
+    let read = |rig: &mut Rig| {
+        rig.read(|core| {
+            let describes = core.setting::<DelayedCharacterDescriptions>();
+            (core.setting::<FollowCaret>(), describes)
+        })
+    };
+    commits(&mut rig, 1, &[NOTEPAD], Before::NoFocus);
+    assert_eq!(layers(&mut rig), stack(&["notepad"]));
+    assert_eq!(read(&mut rig), (false, false));
+    super::say_all::reading(&mut rig).nothing();
+    assert_eq!(layers(&mut rig), stack(&["reading", "notepad"]));
+    assert_eq!(read(&mut rig), (false, true));
+    rig.does(|cx| cx.set_setting::<FollowCaret>(true, &Pressed::fixture()))
+        .nothing();
+    assert_eq!(read(&mut rig), (true, true));
+    // The commit's cut stops it, and what was written stayed with its profile.
+    commits(&mut rig, 2, &[NOTEPAD_TOO], Before::Current);
+    assert_eq!(layers(&mut rig), stack(&["notepad"]));
+    assert_eq!(read(&mut rig), (false, false));
+}
+
 #[test]
 fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
     // Each sets what the other leaves to the base, and not as the base has it.
