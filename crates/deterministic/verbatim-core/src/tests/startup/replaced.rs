@@ -477,7 +477,8 @@ fn what_the_hooks_tell_before_the_first_registration_leaves_the_startups_read() 
     assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
     let document = drain::ids(9, objid::CLIENT, 5);
     let role = inputs::has(PropertyId::Role, PropertyValue::Role(Role::Window));
-    let window = fixtures::node_read(21, 9, inputs::control_of(21, [role]));
+    let content = inputs::has(PropertyId::IsContent, PropertyValue::Flag(true));
+    let window = fixtures::node_read(21, 9, inputs::control_of(21, [role, content]));
     assert_eq!(found(&mut rig, 20, document), ["ask 40 Read Ancestors"]);
     let read = vec![
         inputs::committed_read(msaa::object(20, document, true)),

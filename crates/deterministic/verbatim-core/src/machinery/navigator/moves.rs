@@ -32,7 +32,7 @@ use crate::features::{ControlRead, ParentRead};
 use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::{RuledControl, ToRule, ruled};
-use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::jobs::failure::{GaveUp, OrEmpty};
 use crate::machinery::object::{Seen, UnruledControl, corrected};
 use crate::machinery::settings_apps_and_rules::settings::SimpleReviewMode;
 use crate::machinery::tracked_controls::{ControlNumber, HeldRead};
@@ -43,6 +43,17 @@ struct Met {
     node: NodeRef,
     /// The entry that the focus's ancestry has of it, where it is that very object.
     entry: Option<ControlNumber>,
+    answered: Answered,
+}
+
+/// How much of a step's request the program answered.
+#[derive(Clone, Copy)]
+enum Answered {
+    /// All that was asked, if only that it has none or that it failed.
+    Whole,
+    /// The control, but not its parent's automation id in time: asking the program more
+    /// would wait again.
+    NotItsParent,
 }
 
 /// Why a move came to no control, beside that there is none.
@@ -83,6 +94,7 @@ pub(crate) async fn moved(
         control,
         node,
         entry,
+        answered: _,
     } = met;
     let (control, seen) = corrected(cx, control, &node).await?;
     let number = cx.with(true, |shared| {
@@ -148,11 +160,17 @@ async fn stepped(
         // The listener's answer, which no program's outpost gives.
         Ok(PathAnswer::Msaa { .. }) => return Err(Unanswered::Malformed.into()),
     };
-    let parent = parent.and_then(|parent| match got.get(parent) {
-        Ok(PathAnswer::Node(parent)) => parent.read.automation_id().or_empty().cloned(),
+    let parent = parent.map(|parent| match got.get(parent) {
+        Ok(PathAnswer::Node(parent)) => parent.read.automation_id().map(Option::<&_>::cloned),
+        Err(StepFailed::Failed(Failure::Call(why))) => Err(why),
         Ok(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. })
-        | Err(StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_)) => None,
+        | Err(StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_)) => Ok(None),
     });
+    let answered = match parent {
+        Some(Err(AppFailure::TimedOut)) => Answered::NotItsParent,
+        Some(Ok(_) | Err(AppFailure::Unreadable | AppFailure::Code(_))) | None => Answered::Whole,
+    };
+    let parent = parent.and_then(OrEmpty::or_empty);
     let node = found.node.clone();
     let own = cx.with(false, |shared| shared.core.own);
     let control = UnruledControl::of(found, cx).under(parent.as_deref(), own);
@@ -170,6 +188,7 @@ async fn stepped(
         control,
         node,
         entry,
+        answered,
     }))
 }
 

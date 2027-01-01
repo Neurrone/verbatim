@@ -7,13 +7,14 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{EventKind, Outcome, PropertySet, fixtures};
+use verbatim_protocol::peer::{EventKind, Outcome, PropertyReads, PropertySet, fixtures};
 use verbatim_settings::Settings as SettingsFile;
 
 use super::APP;
 use super::drain::{accepts, reads, win};
 use super::inputs::{
-    NodeRead, TIMED_OUT, addressed, answered, answers as properties, committed_read, has, walk,
+    NodeRead, TIMED_OUT, addressed, answered, answers as properties, committed_read, first, has,
+    identified, walk,
 };
 use super::msaa::{WINDOW, answers, client, drawn, msaa_focus};
 use super::rig::Rig;
@@ -159,10 +160,11 @@ fn asks(did: &[String]) -> bool {
     did.first().map(String::as_str) == Some("ask 40 PathFrom")
 }
 
-/// The question that Core asked last: of which control, and for which relation to it.
+/// The question that Core asked last: of which control, and for which relation to it. Of an
+/// element, its parent is asked for in a second step.
 #[track_caller]
 fn question(rig: &Rig) -> (u64, String) {
-    let [asked] = &rig.steps_asked[..] else {
+    let [asked, ..] = &rig.steps_asked[..] else {
         panic!("{:?}", rig.steps_asked);
     };
     let after = |mark: &str| {
@@ -358,6 +360,48 @@ fn a_program_that_does_not_answer_ends_the_walk() {
         } else {
             assert_eq!(did, ["say NoNextObject"]);
         }
+    }
+}
+
+/// The focus is an element, and the command goes to the next, element 5 as `read` makes it:
+/// a button named "B" that is content by UI Automation or not. Its parent is answered so.
+#[track_caller]
+fn next_element(
+    read: fn(u64, u64, PropertyReads) -> NodeRead,
+    content: bool,
+    parent: StepOutcome,
+) -> (Rig, Vec<String>) {
+    let mut rig = simple(Rig::listening_with(&[APP]));
+    first(&mut rig);
+    run_mapped(&mut rig, CommandName::Navigator(Next)).all();
+    let button = properties::<ControlRead>([
+        has(PropertyId::Name, PropertyValue::Text("B".to_owned())),
+        has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+        has(PropertyId::IsContent, PropertyValue::Flag(content)),
+    ]);
+    let button = path(Some(read(5, 1, button)));
+    let did = rig.answer(APP, answered([button, parent])).all();
+    (rig, did)
+}
+
+/// UI Automation's flag judges every element (`NVDAObjects/UIA/__init__.py` 2121 to 2128),
+/// one with no runtime id too.
+#[test]
+fn an_element_with_no_runtime_id_is_passed_over_where_it_is_no_content() {
+    let (_, did) = next_element(fixtures::node_read, true, path(None));
+    assert_eq!(did, ["say B Button"]);
+    let (rig, did) = next_element(fixtures::node_read, false, path(None));
+    assert!(!did.iter().any(|did| did.starts_with("say")), "{did:?}");
+    assert_eq!(question(&rig), (5, "FirstChild".to_owned()));
+}
+
+/// A program that gave the element, but not its parent in time, is asked nothing more: the
+/// element is said where the move ends at it, and else what an edge says.
+#[test]
+fn a_program_that_does_not_answer_for_the_parent_ends_the_walk() {
+    for (content, said) in [(true, "say B Button"), (false, "say NoNextObject")] {
+        let (_, did) = next_element(identified, content, StepOutcome::Failed(TIMED_OUT));
+        assert_eq!(did, [said]);
     }
 }
 

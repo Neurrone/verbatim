@@ -343,6 +343,38 @@ fn a_focused_edit_fields_value_change_skips_the_default() {
     assert!(ran("editable_text::value_change") && !ran("default::value_change"));
 }
 
+/// An entered element that UI Automation counts as no content is there for layout, and is
+/// not said (`NVDAObjects/UIA/__init__.py` 2121 to 2128), whether it has a runtime id or not.
+#[test]
+fn an_entered_element_is_said_by_its_content_flag_with_no_runtime_id_too() {
+    for (content, said) in [(true, &["say c4 List"][..]), (false, &[])] {
+        for has_runtime_id in [true, false] {
+            let (mut rig, _) = commits(control(1, Role::Pane, "Pane", None), "c1");
+            let list = super::inputs::answers::<crate::features::EnteredRead>([
+                has(PropertyId::IsContent, PropertyValue::Flag(content)),
+                has(PropertyId::Name, PropertyValue::Text("c4".to_owned())),
+                has(PropertyId::Role, PropertyValue::Role(Role::List)),
+            ]);
+            let list = if has_runtime_id {
+                identified(4, 1, list)
+            } else {
+                fixtures::node_read(4, 1, list)
+            };
+            focuses(&mut rig, 5, 1).all();
+            let steps = [
+                Done::Read(control(5, Role::Button, "Button", None)),
+                super::inputs::walk(vec![list], ReaderCrossingWalkEnd::Before(0)),
+            ];
+            let steps = super::inputs::answered(steps.map(StepOutcome::Done));
+            rig.answer(Peer::Listener, steps).all();
+            let did = finds(&mut rig, 5, 1).all();
+            let spoken: Vec<_> = did.iter().filter(|did| did.starts_with("say")).collect();
+            let expected = [said, &["say c5 Button"]].concat();
+            assert_eq!(spoken, expected, "{content} {has_runtime_id}");
+        }
+    }
+}
+
 /// A focus's ancestry is read with a list's shortcut alone of an ancestor's
 /// shortcuts, as an entered ancestor's speech says no other, and the focus says
 /// its own shortcut, read as the focus.

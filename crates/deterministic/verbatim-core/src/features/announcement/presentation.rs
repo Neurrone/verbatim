@@ -47,8 +47,7 @@ pub enum Shape {
         /// What its behaviours say it is.
         kind: ObjectKind,
     },
-    /// A plain window, an element that nothing tells from another, or a control
-    /// outside the focus ancestry: no override applies.
+    /// A plain window, or a control outside the focus ancestry: no override applies.
     Unknown,
 }
 

@@ -47,7 +47,8 @@ A walk that passes over controls misses the budget, 10 ms from the key to the sp
 - Core judges every object (Dickson, 2026-12-27), so no batch step is added; "The simple tree" gives the options and the reason.
 - `simpleReviewMode` is in the settings file, as `simple_review_mode`; `followFocus` joins it when the review row builds it.
 - No new waiting request, queue hook or process placement: Core's reducer runs the navigator commands as event-queue jobs. The navigator below the lock screen rides on the pending lock-screen placement.
-- This work is built from NVDA's pinned source, with unit tests of Core's walk and classification whose expected moves and speech cite NVDA's lines. The moves, in both trees, are also recorded in scenarios, beside NVDA's speech.
+- Dickson ruled on 2026-12-09: this work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings.
+- What is so now, beyond that ruling: those unit tests are there, and the moves, in both trees, are also recorded in scenarios, beside NVDA's speech.
 
 The decisions this design makes are Claude's, listed in "Claude's decisions" for Dickson to reverse.
 
@@ -171,9 +172,11 @@ What ends a walk:
 
 - A control that is there for its content, which the navigator goes to.
 - An edge, which says its message. A step that fails is no control there, as NVDA's relations answer `None`, and the walk goes on.
-- A program that does not answer in time, or whose reader ended. The edge's message is said and nothing more is asked, as for a move in the full tree.
+- A program that does not answer in time, or whose reader ended. The edge's message is said and nothing more is asked, as for a move in the full tree. Where it gave a control but not that control's parent in time, a control that is there for its content is still gone to, and one to be passed over ends the walk so.
 - The user having left the window, found by the check made each half second, however fast the program answers, once the move has lasted half a second. Nothing is said.
 - 1,000 controls passed over (Claude, 2026-12-09), as in a program that answers with a loop. It is logged, nothing is said and the navigator stays. NVDA's walk is bounded only by the calls that Python lets one make inside another, about a thousand: it makes one for each control it goes into and one for each it passes beside that, so a run of a thousand hidden siblings ends it too, and a subtree of more controls in shorter runs does not.
+
+  The worst case is a loop of siblings that are there for layout: each costs two questions, what is inside it and what is beside it, so the walk lasts 5 to 9 s at the 2.5 to 4.5 ms a request measured below. The next keys wait for it. Going to another window ends it at the next half-second check. NVDA's walk runs on its main thread, which is held alike.
 
 As in the full tree, the next key does not end a move: it waits for it.
 

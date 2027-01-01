@@ -56,7 +56,7 @@ pub(super) fn ancestor(number: u64, window: u64, focused: bool) -> NodeRead {
         StateSet::new()
     };
     let states = has(PropertyId::States, PropertyValue::States(states));
-    fixtures::node_read(number, window, control_of(number, [states]))
+    fixtures::msaa_read(number, window, control_of(number, [states]))
 }
 
 /// The MSAA object `ids`, read as its event named it, the outpost's node

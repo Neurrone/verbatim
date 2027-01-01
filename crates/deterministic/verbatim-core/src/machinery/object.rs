@@ -275,10 +275,10 @@ impl RuledControl {
                     ObjectKind::Other
                 },
             },
-            NodeApi::Uia if identity.is_some() => Shape::Element {
+            NodeApi::Uia => Shape::Element {
                 content: flag(self.read.is_content()),
             },
-            NodeApi::Uia | NodeApi::Window => Shape::Unknown,
+            NodeApi::Window => Shape::Unknown,
         }
     }
 }

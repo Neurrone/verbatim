@@ -470,7 +470,7 @@ pub(super) const fn committed_read(read: NodeRead) -> Done {
 }
 
 /// `read` as of the MSAA object `ids`: an MSAA node with its address,
-/// holding the child the event named. Its runtime id, which a reader does
+/// holding the child the event named, in place of one read as none. Its runtime id, which a reader does
 /// not ask of an MSAA object, is dropped as it is answered
 /// ([`fixtures::answered_as_read`]).
 pub(super) fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
@@ -482,6 +482,9 @@ pub(super) fn addressed(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
         event: Some(ids.event_ids()),
         held_child: ids.child,
     };
+    read.values
+        .0
+        .retain(|each| each.id != PropertyId::MsaaAddress);
     read.values.0.push(PropertyRead {
         id: PropertyId::MsaaAddress,
         value: Ok(Some(PropertyValue::MsaaAddress(held))),

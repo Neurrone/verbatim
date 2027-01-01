@@ -15,7 +15,7 @@
 
 use verbatim_protocol::peer::walk::StepMove;
 
-use super::{Ended, Met, stepped};
+use super::{Answered, Ended, Met, stepped};
 use crate::features::announcement::presentation::Presentation;
 use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
@@ -100,7 +100,8 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// The control one `step` from `from`, judged.
+    /// The control one `step` from `from`, judged. One to be passed over ends the walk where
+    /// the program did not answer all that was asked about it.
     async fn step(&mut self, from: &At, step: StepMove) -> Result<Option<Judged>, Ended> {
         let met = stepped(self.cx, (from.entry, &from.control), step).await?;
         let Some(met) = met else {
@@ -111,6 +112,10 @@ impl Walk<'_> {
             Presentation::Layout => From::Inside,
             Presentation::Unavailable => From::After,
         };
+        match met.answered {
+            Answered::Whole => {}
+            Answered::NotItsParent => return Err(Ended::Unanswered),
+        }
         self.left = self.left.checked_sub(1).ok_or(GaveUp::TOO_FAR)?;
         let control = met.control.held(()).found(met.node);
         let entry = met.entry;
