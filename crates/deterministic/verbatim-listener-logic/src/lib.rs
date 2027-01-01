@@ -769,17 +769,11 @@ impl<E: Clone + Debug> Listener<E> {
         }
     }
 
-    /// Tells Core that a UI Automation event's window is hung, unless the
-    /// run it names is no longer the one its id is recorded as, since it
-    /// has exited, or its window's top-level window is an ignored process's.
+    /// Tells Core that a UI Automation event's window is hung, unless its
+    /// window's top-level window is an ignored process's.
     fn tell_hung(&mut self, hung: HungTell) {
-        let pid = hung.process.pid();
-        let current = self
-            .apps
-            .get(&pid)
-            .is_some_and(|app| app.key == hung.process);
         let window = Ok(Some(hung.window.clone()));
-        if current && !self.root_ignored(&window) {
+        if !self.root_ignored(&window) {
             self.tell(self.rules.windows.generation, ListenerTell::Hung(hung));
         }
     }
