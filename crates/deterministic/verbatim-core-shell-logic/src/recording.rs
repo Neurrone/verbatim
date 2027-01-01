@@ -66,18 +66,32 @@ pub enum Recording<C, R> {
         #[serde(skip)]
         copying: C,
     },
-    /// The rests are being saved, then the guardian seals.
+    /// It is being saved.
     Stopping {
         /// Its folder.
         folder: Utf16,
-        /// What Core's sound file lacks, once the rests are saved.
-        sound: Option<ShortLog>,
+        /// How far that is.
+        stage: Stage,
         /// What follows it.
         then: Then<R>,
     },
     /// What came of the recording a quit waited for is being said, and Core quits once
-    /// it has been.
+    /// it has been. Where the quit stopped waiting, the rests may still be being saved or
+    /// the guardian sealing. This does not say which, so rests told of twice here would
+    /// ask the guardian twice: Core's shell tells of them once.
     Quitting(LastWords),
+}
+
+/// How far a recording's stop is.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Stage {
+    /// The rests are being saved, and Core's sound file closed.
+    Saving,
+    /// The guardian was asked to seal the folder.
+    Sealing {
+        /// What Core's sound file lacks, if anything.
+        sound: Option<ShortLog>,
+    },
 }
 
 /// How a recording that runs began, which says what the user's exit does with it.
@@ -395,7 +409,7 @@ fn stopping<O: Outside>(outside: &mut O, folder: Utf16, copying: O::Copying, the
     });
     *outside.recording() = Recording::Stopping {
         folder,
-        sound: None,
+        stage: Stage::Saving,
         then,
     };
 }
@@ -445,7 +459,7 @@ fn guardian_answered<O: Outside>(
         (
             Recording::Stopping {
                 folder,
-                sound,
+                stage: Stage::Sealing { sound },
                 then,
             },
             FromGuardian::RecordingStopped(stopped),
@@ -495,13 +509,20 @@ fn rests_saved<O: Outside>(
     by: &impl Sends,
 ) -> Option<Message> {
     let said = match outside.recording() {
-        Recording::Stopping { then, sound, .. } => {
-            *sound = lacks;
+        Recording::Stopping {
+            then,
+            stage: stage @ Stage::Saving,
+            ..
+        } => {
+            *stage = Stage::Sealing { sound: lacks };
             !matches!(then, Then::Nothing)
         }
         // A quit waited for them no longer: the recording is still to be sealed.
         Recording::Quitting(_) => false,
-        Recording::Off | Recording::Starting { .. } | Recording::On { .. } => {
+        Recording::Off
+        | Recording::Starting { .. }
+        | Recording::On { .. }
+        | Recording::Stopping { .. } => {
             outside.defect(Defect::UnaskedRests);
             return None;
         }
