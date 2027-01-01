@@ -143,7 +143,7 @@ enum Control { Local, Remote }
 
 ## Core: the queue
 
-Built in [`machinery/jobs/queue.rs`](../../crates/deterministic/verbatim-core/src/machinery/jobs/queue.rs), with the last queued focus (`LastQueuedFocus`, `machinery/focus/last_queued_focus.rs`) and the MSAA events no pump has sorted, NVDA's one menu slot among them (`Limiter`, `machinery/commands_and_events/msaa_events/ordered_win_event_limiter.rs`).
+Built in [`machinery/jobs/queue.rs`](../../crates/deterministic/verbatim-core/src/machinery/jobs/queue.rs), over [`verbatim-jobs`](../../crates/deterministic/verbatim-jobs/src/lib.rs), which decides what runs next, with the last queued focus (`LastQueuedFocus`, `machinery/focus/last_queued_focus.rs`) and the MSAA events no pump has sorted, NVDA's one menu slot among them (`Limiter`, `machinery/commands_and_events/msaa_events/ordered_win_event_limiter.rs`).
 
 ## Core's process: its other reducers
 

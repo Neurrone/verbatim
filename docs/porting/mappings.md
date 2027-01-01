@@ -241,7 +241,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | `winUser.getForegroundWindow()` | the event's `WindowFacts.foreground`, `None` for 0 ([idioms](idioms-focus.md#live-system-read-at-judgement-time)) |
 | `api.getNavigatorObject()`, `api.setNavigatorObject()` | the navigator record, read through `cx.read`, changed through its transition in `cx.change` |
 | `eventHandler.queueEvent(..)` | `cx.raise::<E>(on)`, or `cx.queue_focus` for a `gainFocus` ([idioms](idioms-focus.md#event-re-raised-or-promoted-to-another-event)) |
-| `eventHandler.isPendingEvents(..)` | `cx.event_waits::<E>(on)`, or `Jobs::focus_waits` for a `gainFocus` ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
+| `eventHandler.isPendingEvents(..)` | `cx.event_waits::<E>(on)`, or `queue::focus_waits` for a `gainFocus` ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | `scriptHandler.isScriptWaiting()` | a predicate over `Jobs` read through `cx.queued` ([idioms](idioms-flow.md#is-anything-of-this-kind-pending)) |
 | `api.processPendingEvents()` | `cx.drain(Drain::Flush(press.may_flush()))`; `processPendingEvents(False)` is `cx.drain(Drain::Only)` ([idioms](idioms-flow.md#nested-pump-inside-a-handler)) |
 | `queueHandler.queueFunction(..)` | `cx.queue(job)`; a callback from a reader or the speech reducer is already a job in the queue |

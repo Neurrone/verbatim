@@ -60,7 +60,7 @@ A record's methods in a sketch (`core.features.navigator.caret_moved()`) are the
 
 Citations of NVDA are to the pinned commit `732d1ce2f`; a path is under `nvda/source/` unless it starts with `nvdaHelper/`, which is under `nvda/`.
 
-Not built, so a sketch that uses one shows only the shape: monitors, with `core.tell(monitor, input)`, which tells one; and `TextInfo`, `make_text_info` and `speak_text_info`. Until the text interface is: a `Plan` of text steps, `cx.say` with `Span`s, and `HeldRange` and `TextPos` ([`text.rs`](../../crates/deterministic/verbatim-core/src/machinery/text.rs)) for a range or a position that your record keeps, as say-all's does, never a type of your own. Whether a focus or a command waits is `Jobs::focus_waits` and `Jobs::command_waits`, read as `cx.queued(Jobs::command_waits)`; a caret key's wait reads both at each pass.
+Not built, so a sketch that uses one shows only the shape: monitors, with `core.tell(monitor, input)`, which tells one; and `TextInfo`, `make_text_info` and `speak_text_info`. Until the text interface is: a `Plan` of text steps, `cx.say` with `Span`s, and `HeldRange` and `TextPos` ([`text.rs`](../../crates/deterministic/verbatim-core/src/machinery/text.rs)) for a range or a position that your record keeps, as say-all's does, never a type of your own. Whether a focus or a command waits is `queue::focus_waits` and `queue::command_waits`, read as `cx.queued(queue::command_waits)`; a caret key's wait reads both at each pass.
 
 ## Undecided
 
