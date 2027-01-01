@@ -24,8 +24,9 @@ pub trait OrEmpty<T> {
     /// ([`Presented`](crate::features::announcement::Presented)).
     /// Verbatim's reader logs the failure and carries it across the pipe, since some
     /// uses tell it from an empty answer: a UI Automation change is given up, the
-    /// focus's record keeps what it last read, and a focus of which NVDA makes no
-    /// object is dropped. Every other use empties it, by this name.
+    /// focus's record keeps what it last read, a focus of which NVDA makes no
+    /// object is dropped, and a rule is told that a fact is unreadable. A use that
+    /// takes the two alike empties it, by this name.
     fn or_empty(self) -> Option<T>;
 }
 

@@ -39,6 +39,7 @@ The steps in outline, each split into items as it is designed.
 - [x] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.
 - [x] Exact types for a request's time limit, which its owner holds, and for a reader's life, whose state only `Links` changes (`crates/deterministic/verbatim-core/src/machinery/processes/links.rs`), by a step that must say what comes next. A type for each kind of reader is for [the extension host phase](extension-host.md). A job's wait and the kinds of reply stay as they are, since other types would move their checks and not end them (Claude, 2027-01-02).
 - [x] One proposal of a focus with one named ending.
+- [x] A fact that is lacking, failed or not asked is told apart where Core keeps it, and what is said of a control always has a role, the unknown one where it could not be read (Claude, 2027-01-02).
 - [ ] Exact types for who told an event. That of where a control came from comes with [the first second source](extension-scope.md#nonstandard-sources-of-accessibility-trees), and a follow belongs to who asked for it from [the second follower](events-objects.md) on (Dickson, 2027-01-02).
 - [ ] The table of controls, with a navigator as its second user.
 - [ ] Announcements, commands and settings, with typed messages for the settings dialog.

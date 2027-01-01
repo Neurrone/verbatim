@@ -251,7 +251,8 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
     Ok(said.join("\n"))
 }
 
-/// The walk of the next container that only the rules make one, with its first part.
+/// The walk of the next container that the reader did not enter
+/// ([`Descendants::unwalked`]), with its first part.
 async fn next_container(
     cx: &mut Cx,
     about: &Thing,
