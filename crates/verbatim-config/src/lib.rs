@@ -375,73 +375,42 @@ mod tests {
         assert_eq!(text, include_str!("defaults.toml"));
     }
 
-    /// A file with a value changed in each section is written back as it was
-    /// read, each section and key in its place.
+    /// A file with every switch of the defaults turned the other way, and with keys
+    /// that the defaults leave out, is written back as it was read, each section and
+    /// key in its place.
     #[test]
     fn a_file_changed_in_every_section_is_written_back_byte_for_byte() {
-        let text = r#"locale = "de"
-log_level = "debug"
-windows_crash_dumps = true
-
-[general]
-play_start_and_exit_sounds = false
-keep_display_on = true
-
-[verbatim_keys]
-caps_lock = true
-insert = false
-numpad_insert = true
-share_modifier = true
-
-[keyboard]
-layout = "laptop"
-speech_interrupt_for_characters = true
-speech_interrupt_for_enter = false
-multi_press_timeout_ms = 500
-
-[uia]
-remote_operations = false
-
-[speech]
-synthesizer = "onecore"
-drop_stale_focus_speech = false
-trim_leading_silence = true
-
-[speech.synth_settings.onecore]
-rate = 60
-
-[speech.spelling.onecore]
-capital_pitch_change = -20
-say_cap_for_capitals = true
-use_spelling_functionality = false
-
-[audio]
-output_device = "default"
-sound_volume = 40
-sound_volume_follows_voice = false
-awake_seconds = 30
-white_noise_volume = 0
-
-[reader]
-speak_typed_characters = "edit_controls"
-speak_typed_words = "off"
-follow_caret = false
-delayed_character_descriptions = false
-say_all_unit = "line"
-speak_terminal_passwords = false
-report_terminal_output = true
-terminal_full_lines = 30
-terminal_last_lines = 30
-report_background_progress_bars = false
-
-[theme]
-id = "calm"
-sounds_during_say_all = false
-speak_sounded_indications = false
-"#;
+        let added = [
+            (
+                "[verbatim_keys]",
+                "caps_lock = true\ninsert = false\nnumpad_insert = true",
+            ),
+            ("[speech]", "synthesizer = \"onecore\""),
+        ];
+        let mut text = "locale = \"de\"\n".to_owned();
+        let mut placed = 0;
+        for line in include_str!("defaults.toml").lines() {
+            let line = match line.split_once(" = ") {
+                Some((key, "true")) => format!("{key} = false"),
+                Some((key, "false")) => format!("{key} = true"),
+                _ if line == "[speech.synth_settings]" => {
+                    placed += 1;
+                    "[speech.synth_settings.onecore]\nrate = 60".to_owned()
+                }
+                _ => line.to_owned(),
+            };
+            text.push_str(&line);
+            text.push('\n');
+            for (_, keys) in added.iter().filter(|(section, _)| *section == line) {
+                placed += 1;
+                text.push_str(keys);
+                text.push('\n');
+            }
+        }
+        assert_eq!(placed, added.len() + 1, "{text}");
         let root = temp_root("every-section");
         let path = root.join(ConfigStore::SETTINGS_FILE);
-        fs::write(&path, text).expect("writes");
+        fs::write(&path, &text).expect("writes");
         save(&mut RealDisk, &root, &read(&root)).expect("saves");
         assert_eq!(fs::read_to_string(&path).expect("reads"), text);
     }

@@ -582,12 +582,8 @@ file! {
     per_profile.speech: SpeechConfig = SpeechConfig::default(), SpeechConfig::keys;
     /// The configuration of sounds and of the audio device.
     per_profile.audio: AudioConfig = AudioConfig::default(), AudioConfig::keys;
-    /// The reader settings the reducer reads, the `[reader]` section:
-    /// typing echo, whether the review cursor follows the caret, say-all's
-    /// reading unit, keeping the display on during say-all, and the
-    /// Terminal settings (speaking passwords, reporting new output, and the
-    /// flood policy's two limits), each with NVDA's default where NVDA has
-    /// the setting ([`ReaderSettings`]).
+    /// The reader settings, the `[reader]` section, each with NVDA's default where NVDA
+    /// has the setting ([`ReaderSettings`]).
     per_profile.reader: ReaderSettings = ReaderSettings::default(), ReaderSettings::keys;
     /// The theme and the settings that go with it.
     per_profile.theme: ThemeConfig = ThemeConfig::default(), ThemeConfig::keys;
