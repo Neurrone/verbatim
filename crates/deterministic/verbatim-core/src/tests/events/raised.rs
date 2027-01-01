@@ -282,7 +282,8 @@ fn speech_of_an_entered_container_is_kept_once_the_focus_has_left_it() {
     let mut rig = Rig::listening_with(&[APP]);
     let role = has(PropertyId::Role, PropertyValue::Role(Role::Group));
     let states = has(PropertyId::States, PropertyValue::States(StateSet::new()));
-    let group = control_of(5, [role, states]);
+    let content = has(PropertyId::IsContent, PropertyValue::Flag(true));
+    let group = control_of(5, [role, states, content]);
     let group = verbatim_protocol::peer::fixtures::node_read(5, 9, group);
     // The window above it is the foreground object.
     let window = ancestor(6, crate::tests::msaa::WINDOW, false);
