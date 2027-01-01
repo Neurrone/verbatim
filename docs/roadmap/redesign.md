@@ -43,7 +43,7 @@ The steps in outline, each split into items as it is designed.
 - [ ] Exact types for where a control came from, for who told an event, and for a fact that is lacking, failed or not asked; a follow belongs to who asked for it.
 - [ ] The table of controls, with a navigator as its second user.
 - [ ] Announcements, commands and settings, with typed messages for the settings dialog.
-- [ ] The crates around Core, in this order, each landing alone:
+- [x] The crates around Core, in this order, each landing alone:
   - [x] `verbatim-window-facts`, what Windows says of a window; the tables of properties and events go below `verbatim-uia`, which lets go of the readers.
   - [x] `verbatim-core-live` and `verbatim-reader-live`, the doors through which Core's shell and the readers each reach Windows.
   - [x] `verbatim-reading`, how a control is read, and `verbatim-reader-process`, how a reader's process lives.
