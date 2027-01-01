@@ -2,22 +2,29 @@
 
 use std::marker::PhantomData;
 
-use verbatim_audio::{AudioError, ListedOutput};
+use verbatim_audio::{AudioError, ListedOutput, ListedOutputs};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::api::passed::DeviceApi as _;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+use windows::Win32::Foundation::{PROPERTYKEY, RPC_E_CHANGED_MODE};
 use windows::Win32::Media::Audio::{
-    DEVICE_STATE_ACTIVE, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eRender,
+    DEVICE_STATE_ACTIVE, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
     CoUninitialize, STGM_READ,
 };
-use windows::core::BSTR;
+use windows::core::{BSTR, GUID};
 
 use crate::device_error;
+
+/// `System.Devices.AudioDevice.RawProcessingSupported`, a boolean of a device's property
+/// store, by the value that Windows' `propkey.h` gives it.
+const RAW_PROCESSING_SUPPORTED: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x8943_b373_388c_4395_b557_bc6d_baff_afdb),
+    pid: 2,
+};
 
 /// That this thread is in COM's apartments until this is dropped.
 struct Joined {
@@ -51,19 +58,20 @@ impl Drop for Joined {
 
 /// The output devices that can be played on now, in Windows' order, as NVDA lists
 /// them (`nvda/source/utils/mmdevice.py`, `getOutputDevices`). It waits for Windows on
-/// the calling thread, and leaves nothing of COM behind on it. `recorder` writes it.
+/// the calling thread, and leaves nothing of COM behind on it. With them goes whether
+/// each, and the default one, can play without effects. `recorder` writes it.
 ///
 /// # Errors
 ///
 /// Windows' reason, where it gives no list or no ID of one in it: with one left out,
 /// the device in use could look unplugged.
-pub fn list_outputs(recorder: &'static Recorder) -> Result<Vec<ListedOutput>, AudioError> {
+pub fn list_outputs(recorder: &'static Recorder) -> Result<ListedOutputs, AudioError> {
     let listed = crate::calls(recorder).list();
     listed.map(|outputs| outputs.0).map_err(|refused| refused.0)
 }
 
 /// [`list_outputs`], as the live call it is.
-pub(crate) fn outputs() -> Result<Vec<ListedOutput>, AudioError> {
+pub(crate) fn outputs() -> Result<ListedOutputs, AudioError> {
     // Left once every object below is released.
     let _joined = Joined::join()?;
     // SAFETY: standard activation of the system device enumerator.
@@ -86,9 +94,52 @@ pub(crate) fn outputs() -> Result<Vec<ListedOutput>, AudioError> {
             String::new()
         });
         let name = Some(name).filter(|name| !name.is_empty());
-        Ok(ListedOutput { id, name })
+        let skips_effects = skips_effects(&device);
+        Ok(ListedOutput {
+            id,
+            name,
+            skips_effects,
+        })
     });
-    listed.collect()
+    let devices = listed.collect::<Result<Vec<_>, AudioError>>()?;
+    // SAFETY: as above.
+    let default = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) };
+    let default_skips_effects = match default {
+        Ok(device) => skips_effects(&device),
+        Err(error) => {
+            // There is none where no device is.
+            if !devices.is_empty() {
+                log::info!(
+                    Category::Audio,
+                    %error, "whether the default output device can play without effects could not be read; it is taken as one that cannot"
+                );
+            }
+            false
+        }
+    };
+    Ok(ListedOutputs {
+        devices,
+        default_skips_effects,
+    })
+}
+
+/// Whether a stream on `device` can play without the effects that Windows or the driver
+/// adds: false too where that cannot be read, which is logged.
+pub(crate) fn skips_effects(device: &IMMDevice) -> bool {
+    let read = || {
+        // SAFETY: a plain COM call on an object this thread owns.
+        let properties = unsafe { device.OpenPropertyStore(STGM_READ) }?;
+        let key = RAW_PROCESSING_SUPPORTED;
+        // SAFETY: as above; the key outlives the call.
+        bool::try_from(&unsafe { properties.GetValue(&raw const key) }?)
+    };
+    read().unwrap_or_else(|error| {
+        log::info!(
+            Category::Audio,
+            %error, "whether an output device can play without effects could not be read; it is taken as one that cannot"
+        );
+        false
+    })
 }
 
 fn id(device: &IMMDevice) -> windows::core::Result<String> {
@@ -132,6 +183,7 @@ mod tests {
     fn each_output_listed_is_found_by_its_id() {
         let recorder = verbatim_recording::recorder::unrecorded();
         let listed = list_outputs(recorder).expect("a list");
+        let listed = listed.devices;
         if listed.is_empty() {
             verbatim_test_temp::not_run::not_run("it needs a sound device");
             return;

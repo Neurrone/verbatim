@@ -443,10 +443,13 @@ fn awake(seconds: i64) -> Act {
 /// That the device of `id` is to be opened, in this `request`.
 fn device(request: u64, id: &str) -> Act {
     let request = verbatim_protocol::peer::fixtures::request(request);
-    let device = verbatim_model::OutputDevice::Chosen(id.to_owned());
+    let output = verbatim_model::OutputChoice {
+        device: verbatim_model::OutputDevice::Chosen(id.to_owned()),
+        ..verbatim_model::OutputChoice::default()
+    };
     act(move || {
-        let device = device.clone();
-        ShellAct::Audio(ToAudio::OpenDevice { request, device })
+        let output = output.clone();
+        ShellAct::Audio(ToAudio::OpenDevice { request, output })
     })
 }
 

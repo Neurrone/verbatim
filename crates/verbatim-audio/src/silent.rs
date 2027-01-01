@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crate::numbers::{count_u64, float_to_u32, u64_to_f64};
 use std::num::NonZeroU32;
 
-use verbatim_model::OutputDevice;
+use verbatim_model::OutputChoice;
 
 use crate::{AudioDevice, AudioError, DEVICE_QUEUE_MS, DeviceEvents, MIX, Until, Waker};
 
@@ -29,7 +29,7 @@ pub struct SilentDevice {
     state: Silent,
     wake: SilentWake,
     /// The one it stands for.
-    output: OutputDevice,
+    output: OutputChoice,
 }
 
 /// Whether a silent device plays.
@@ -67,7 +67,7 @@ impl SilentDevice {
             queued: 0.0,
             state: Silent::Stopped,
             wake,
-            output: OutputDevice::Default,
+            output: OutputChoice::default(),
         }
     }
 
@@ -91,7 +91,7 @@ impl AudioDevice for SilentDevice {
     }
 
     /// Stands for every output device, so none is refused.
-    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+    fn choose(&mut self, output: OutputChoice) -> OutputChoice {
         std::mem::replace(&mut self.output, output)
     }
 

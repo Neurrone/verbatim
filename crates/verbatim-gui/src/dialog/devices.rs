@@ -1,13 +1,13 @@
 //! The control of the audio output device, whose list the system gives as its page is
 //! first shown, and which is kept until the window closes.
 
-use verbatim_audio::ListedOutput;
+use verbatim_audio::{ListedOutput, ListedOutputs};
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{Choice, Words};
 use verbatim_config::pages::Kind;
 use verbatim_model::OutputDevice;
 
-use super::{Dialog, Held, Waiting};
+use super::{Dialog, Held, Waiting, Window};
 
 /// What the page of the audio devices shows of them.
 #[derive(Debug, PartialEq, Eq)]
@@ -46,13 +46,23 @@ impl Held {
     }
 }
 
+impl Window {
+    /// Whether the audio device that its control is at can play without effects.
+    pub(super) fn device_skips_effects(&self) -> bool {
+        let mut controls = self.controls.iter();
+        let devices = controls.find(|held| matches!(held.control.kind, Kind::AudioDevices { .. }));
+        matches!(devices.and_then(|held| held.value()), Some(ConfigValue::Text(device))
+            if self.skip_effects.contains(device))
+    }
+}
+
 impl Dialog {
     /// The page of the audio devices is shown for the first time, with those the system
     /// `listed`; none where it gave an error. The answer is what the page shows, and
     /// none where no window has such a control.
     pub(crate) fn devices_listed(
         &mut self,
-        listed: Option<&[ListedOutput]>,
+        listed: Option<&ListedOutputs>,
     ) -> Option<DevicesShown> {
         let window = self.window.as_mut()?;
         window.controls.iter_mut().find_map(|held| {
@@ -66,7 +76,12 @@ impl Dialog {
             let Some(listed) = listed else {
                 return Some(DevicesShown::NotListed(not_listed));
             };
-            held.list(default, listed);
+            held.list(default, &listed.devices);
+            let can = listed.devices.iter().filter(|output| output.skips_effects);
+            let default = listed
+                .default_skips_effects
+                .then(|| OutputDevice::Default.into());
+            window.skip_effects = can.map(|output| output.id.clone()).chain(default).collect();
             let names = held.options.iter().map(|one| one.label.clone());
             Some(DevicesShown::Listed(names.collect()))
         })

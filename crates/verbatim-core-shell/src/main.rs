@@ -281,7 +281,7 @@ fn main() -> ExitCode {
     // Silent speech goes to none of the machine's devices, so none of them is offered.
     let list_outputs: ListOutputs = match audio {
         Audio::Device => Box::new(move || verbatim_audio_wasapi::list_outputs(recorder)),
-        Audio::Silent => Box::new(|| Ok(Vec::new())),
+        Audio::Silent => Box::new(|| Ok(verbatim_audio::ListedOutputs::default())),
     };
     match menu_loop.run(GuiOutside { tell, list_outputs }, recorder) {
         // Core's thread is ending the process in its exit.

@@ -69,7 +69,7 @@ fn the_settings_take_every_value_of_a_control_and_none_beyond() {
     for control in controls() {
         let taken = |value| assert!(given(&control, value).is_ok(), "{control:?}");
         match &control.kind {
-            Kind::Check => [true, false]
+            Kind::Check | Kind::SkipEffects => [true, false]
                 .map(ConfigValue::Flag)
                 .into_iter()
                 .for_each(taken),

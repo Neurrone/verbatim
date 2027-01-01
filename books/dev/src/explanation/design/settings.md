@@ -152,10 +152,12 @@ Core asks the audio thread for it directly, and only the answer puts it in effec
 - **While one is out,** a Keep that names any device, the file's own among them, is refused for the device alone, as `NotRunning`: the one on its way would replace it unasked (Claude, 2026-12-28).
 - **A value that is no name of a device** refuses the whole Keep, since only a defect sends one (Claude, 2026-12-28).
 - **There is always one answer.** A choice that finds the audio thread's lane full, or the mixer stopped, has not opened.
+- **Whether its effects are left out** is one choice with the device: a Keep that names either or both asks once, and what is said of the device here is said of the two. A refusal names the device, whichever was changed (Claude, 2027-01-01).
 
 **The list of devices** is the Audio page's. The GUI's thread asks Windows for it as the page is first shown, once each time the dialog is opened, and Core has no part in it.
 
 - A device in the settings that is not in the list is shown as the default, and the next OK or Apply asks for that, as in NVDA. A page never shown changes nothing.
+- With each device goes whether it can play without effects, the default one's too. The check box for that (`Kind::SkipEffects`) is on the page only while the device shown there can, which the dialog's state decides and the C++ shows. Hidden, it is passed by Tab and the page is laid out without it; what it holds is kept, and is sent if the user changed it.
 - Where Windows gives an error the control is unavailable, so OK cannot replace the user's device, and the page's explanation says so.
 
 ## Sequences a change must not break

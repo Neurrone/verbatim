@@ -833,6 +833,7 @@ public:
             }
         }
         widgets_.resize(first);
+        explained_.resize(first);
         Start(model.first, model.focus_page);
     }
 
@@ -851,6 +852,7 @@ public:
     void Refresh() {
         const rust::Vec<ControlView> views = g_shell->core.dialog_views();
         ShowViews(widgets_, FocusMove::Disabled, views);
+        ShowOnPages(views);
         for (const CheckList& list : check_lists_) {
             ShowChecks(list, views);
         }
@@ -948,6 +950,32 @@ private:
             if (widget->IsThisEnabled() != view.available) {
                 EnableKeepingFocus(widget, disabled, index, view.available, list());
             }
+        }
+    }
+
+    // Has each control that is built on its page or not, as its view says, with what
+    // explains it, and the page laid out for it. One that goes while it has the focus
+    // hands the focus to the list of categories first.
+    void ShowOnPages(const rust::Vec<ControlView>& views) {
+        // No views once the dialog's state has ended.
+        for (std::size_t index = 0; index < views.size() && index < widgets_.size(); ++index) {
+            wxWindow* widget = widgets_[index];
+            const bool shown = views[index].shown;
+            if (widget == nullptr || widget->IsShown() == shown) {
+                continue;
+            }
+            if (!shown && wxWindow::FindFocus() == widget) {
+                MoveFocus(FocusMove::Hidden, index, [&] {
+                    list()->SetFocus();
+                    widget->Hide();
+                });
+            } else {
+                widget->Show(shown);
+            }
+            if (explained_[index] != nullptr) {
+                explained_[index]->Show(shown);
+            }
+            widget->GetParent()->Layout();
         }
     }
 
@@ -1057,7 +1085,8 @@ private:
         wxWindow* widget = Build(parent, sizer, control,
                                  [this, at](std::int32_t position) { Edited(at, position); });
         if (!control.explains.empty()) {
-            sizer->Add(new ShownText(parent, Text(control.explains)), 0, wxEXPAND | wxALL, 3);
+            explained_[at] = new ShownText(parent, Text(control.explains));
+            sizer->Add(explained_[at], 0, wxEXPAND | wxALL, 3);
         }
         return widget;
     }
@@ -1228,6 +1257,8 @@ private:
     // Each control's widget, by its place among all the pages', once its page
     // is built. A check box of a list has none of its own.
     std::vector<wxWindow*> widgets_;
+    // The shown text that explains each, in the same places, where it has one.
+    std::vector<wxWindow*> explained_;
     std::vector<CheckList> check_lists_;
     std::vector<Named> named_;
     // The names of the audio devices, once the page that lists them is built.

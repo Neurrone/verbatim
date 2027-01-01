@@ -44,7 +44,7 @@ fn run_child(fault: GuiFault) -> ! {
     let _ = handle.tell(ToGui::Menu(MenuAt::Pointer));
     let outside = GuiOutside {
         tell: Box::new(|told| panic!("nothing asks Core for anything: {told:?}")),
-        list_outputs: Box::new(|| Ok(Vec::new())),
+        list_outputs: Box::new(|| Ok(verbatim_audio::ListedOutputs::default())),
     };
     let ended = menu_loop.run(outside, verbatim_recording::recorder::unrecorded());
     panic!("the GUI's loop returned: {ended:?}");

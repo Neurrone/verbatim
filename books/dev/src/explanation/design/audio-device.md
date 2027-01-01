@@ -70,15 +70,23 @@ The thread may block, allocate and free, which the audio thread may not, so it n
 - **The chosen device lost as it plays** is waited for the whole 200 ms, though a new default is named sooner: it may only be changing its format, and another default says nothing of that (Claude, 2026-12-27).
 - **A chosen device that is there and refuses a stream**, as while another program holds it alone, is an open that fails. The default one is not tried, as in NVDA (283 to 299).
 
+### Without effects
+
+With `skip_audio_effects` on, every stream, the white noise's too, is opened as a raw one (`IAudioClient2::SetClientProperties`, `AUDCLNT_STREAMOPTIONS_RAW`), which passes by the effects Windows or the driver adds (Dickson, 2026-12-28). It and the device are one choice ([`OutputChoice`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-model/src/settings.rs)) wherever the device goes, so a change of either or both is one request with one answer.
+
+- **Whether a device can** is the boolean `System.Devices.AudioDevice.RawProcessingSupported` in its property store (`IMMDevice::OpenPropertyStore`), read at each open and for the page's list. One that lacks it, or whose property cannot be read, is taken as one that cannot, and the log says so.
+- **On a device that cannot**, its streams are opened as without the setting.
+- **One that can and then refuses** is an open that fails, with no second try.
+
 ## Its settings
 
-The audio thread is made with three values: the device, the awake time and the white noise's volume. The first two can change while it runs, each by a message from the lane that carries sounds ([`lane.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/lane.rs)). Core asks for both as the settings dialog keeps them. The Audio page lists the devices itself: as it is first shown the GUI's thread asks Windows ([`listing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/listing.rs)), and it keeps the list until the dialog closes. What Core does with the answer about a device is in [The settings and their dialog](settings.md), "Another audio device".
+The audio thread is made with three values: the output, which is the device and whether its effects are left out, the awake time and the white noise's volume. The first two can change while it runs, each by a message from the lane that carries sounds ([`lane.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/lane.rs)). Core asks for both as the settings dialog keeps them. The Audio page lists the devices itself: as it is first shown the GUI's thread asks Windows ([`listing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/listing.rs)), and it keeps the list until the dialog closes. What Core does with the answer about a device is in [The settings and their dialog](settings.md), "Another audio device".
 
-**Another device** cuts speech and starts afresh, while a sound tied to no utterance goes on, on the new device, between two passes (`recover.rs`, `change_over`) (Dickson, 2026-12-28):
+**Another device** cuts speech and starts afresh, while a sound tied to no utterance goes on, on the new device, between two passes (`recover.rs`, `change_over`) (Dickson, 2026-12-28). So does leaving out the effects, or not:
 
 - **What speech plays and what waits of it is lost**, as by an open that fails, so say-all stops. Speech is told before the device is opened, so nothing waits for it. Paused speech is kept, as through any loss, and its resume plays on the device then in use (Dickson, 2026-12-28).
 - **The new device is opened at once, as at the start**: with nothing to play too, so that one that cannot open is told of, and left stopped. The awake time ends with the old stream, and runs again after the next thing said or sound given, or after a sound that goes on from the old device (Claude, 2026-12-28).
-- **If it does not open**, the old one is chosen again, and opened for the next thing said.
+- **If it does not open**, the old one is chosen again, with its effects as they were, and opened for the next thing said.
 - **What is said while it opens** waits, and is heard on whichever device is then in use.
 - **Each choice has one answer**, opened or not, by a token whose drop is the second. The delivery thread gives it, after it has written what became of the streams. A choice that finds its lane full or the mixer stopped is answered at once. Only a failed open is a failure: a device that opens and gives no sound is not looked for.
 

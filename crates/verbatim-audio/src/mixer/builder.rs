@@ -398,7 +398,7 @@ mod tests {
     use crate::{ClockReading, SilentDevice, SilentWake, Until};
     use std::num::NonZeroU32;
     use std::sync::mpsc::Sender;
-    use verbatim_model::OutputDevice;
+    use verbatim_model::OutputChoice;
     use verbatim_settings::Settings;
 
     /// The device is kept awake for the settings file's own time.
@@ -442,7 +442,7 @@ mod tests {
         fn open(&mut self) -> Result<NonZeroU32, AudioError> {
             self.0.open()
         }
-        fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+        fn choose(&mut self, output: OutputChoice) -> OutputChoice {
             self.0.choose(output)
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {

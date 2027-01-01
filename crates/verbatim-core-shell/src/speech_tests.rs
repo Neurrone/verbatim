@@ -424,9 +424,9 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
 fn each_device_asked_for_is_answered_once_the_mixer_stopped_or_not() {
     let mut rig = Rig::start(unrecorded(), None);
     let asks = |rig: &mut Rig, number| {
-        let device = verbatim_model::OutputDevice::Chosen("one".to_owned());
+        let output = verbatim_model::OutputChoice::default();
         let request = request(number);
-        rig.speech.audio(&ToAudio::OpenDevice { request, device });
+        rig.speech.audio(&ToAudio::OpenDevice { request, output });
     };
     let answered = |rig: &mut Rig| match rig.item() {
         Item::Posted(Posted::DeviceOpened { request, opened }) => (request.0.get(), opened),

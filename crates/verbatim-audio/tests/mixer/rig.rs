@@ -15,7 +15,7 @@ use verbatim_audio::{
     OutputNotices, PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundDevice,
     SoundEnded, SoundListener, SoundRecorder, Until, Waker,
 };
-use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
+use verbatim_model::{OutputChoice, OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AudioConfig, AwakeSeconds, PlayerConfig};
 
 use crate::sounds::{assert_frames, level};
@@ -33,8 +33,11 @@ pub(super) const WAIT: Duration = Duration::from_secs(5);
 const CHOSEN: &str = "headphones";
 
 /// The one device a test chooses.
-pub(super) fn chosen() -> OutputDevice {
-    OutputDevice::Chosen(CHOSEN.to_owned())
+pub(super) fn chosen() -> OutputChoice {
+    OutputChoice {
+        device: OutputDevice::Chosen(CHOSEN.to_owned()),
+        ..OutputChoice::default()
+    }
 }
 
 /// What an open that has begun does.
@@ -117,8 +120,8 @@ impl DeviceState {
 #[derive(Clone, Default)]
 pub(super) struct ManualDevice {
     pub(super) state: Arc<(Mutex<DeviceState>, Condvar)>,
-    /// The output device chosen.
-    pub(super) output: OutputDevice,
+    /// The output chosen.
+    pub(super) output: OutputChoice,
     /// What the system has told of the output device in use.
     pub(super) notices: Arc<Mutex<Arc<OutputNotices>>>,
     /// Whether the [`chosen`] device is there, beside the default one.
@@ -254,6 +257,11 @@ impl ManualDevice {
     }
 
     /// How many times the mixer has opened the device.
+    /// The output chosen now.
+    pub(super) fn output(&self) -> OutputChoice {
+        self.notices.lock().unwrap().output().clone()
+    }
+
     pub(super) fn opens(&self) -> u32 {
         self.state.0.lock().unwrap().opens
     }
@@ -420,7 +428,7 @@ impl AudioDevice for ManualDevice {
         Ok(BUFFER)
     }
 
-    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+    fn choose(&mut self, output: OutputChoice) -> OutputChoice {
         let new = Arc::new(OutputNotices::new(output));
         let before = std::mem::replace(&mut *self.notices.lock().unwrap(), new);
         *self.last_open.lock().unwrap() = LastOpen::default();
@@ -690,14 +698,15 @@ pub(super) fn harness_of(
     let made = device.clone();
     // As from a settings file, so that its device is seen to reach the one made.
     let settings = AudioConfig {
-        output_device: device.output.clone(),
+        output_device: device.output.device.clone(),
+        skip_audio_effects: device.output.skip_effects,
         ..AudioConfig::default()
     };
     let chosen = settings.player();
     let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, &chosen, move |player| {
         assert_eq!(
-            player.output_device, made.output,
-            "it is made for the settings' device"
+            player.output, made.output,
+            "it is made for the settings' output"
         );
         Box::new(made)
     });
@@ -854,8 +863,8 @@ impl Harness {
         played.expect("the lane takes it");
     }
 
-    /// Chooses the output device `output`. What it gives is told what became of it.
-    pub(super) fn choose(&mut self, output: OutputDevice) -> Receiver<DeviceOpened> {
+    /// Chooses `output`. What it gives is told what became of it.
+    pub(super) fn choose(&mut self, output: OutputChoice) -> Receiver<DeviceOpened> {
         let (answer, answered) = answer();
         let taken = self.sounds.change_device(output, answer);
         taken.expect("the lane takes it");

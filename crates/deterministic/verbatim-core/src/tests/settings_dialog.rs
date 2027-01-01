@@ -3,8 +3,8 @@
 
 use std::num::NonZeroU64;
 
-use verbatim_model::GestureId;
 use verbatim_model::synth::Setting;
+use verbatim_model::{GestureId, OutputChoice, OutputDevice};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
 use verbatim_settings::dialog::{
@@ -212,6 +212,7 @@ fn a_changed_awake_time_is_told_to_the_audio_thread_and_saved() {
 }
 
 const DEVICE: &str = "audio.output_device";
+const EFFECTS: &str = "audio.skip_audio_effects";
 
 fn text(text: &str) -> ConfigValue {
     ConfigValue::Text(text.to_owned())
@@ -318,6 +319,52 @@ fn a_device_named_while_one_is_out_is_refused_alone() {
         // Nothing is out any more.
         let did = keeps(&mut rig, 3, &[(DEVICE, text("headset"))]);
         assert_eq!(did, ["save", r#"open device Chosen("headset")"#]);
+    }
+}
+
+/// The device and whether its effects are left out are one choice: a keep of the second
+/// alone, or of both, asks for it once, and it is written whole or not at all. A keep that
+/// names both as they are in effect asks for nothing.
+#[test]
+fn the_effects_and_the_device_are_one_choice() {
+    let output = |rig: &mut Rig| file(rig).per_profile.audio.output();
+    let without = [(EFFECTS, Flag(true))];
+    let both = [(DEVICE, text("speakers")), (EFFECTS, Flag(true))];
+    for (named, device) in [
+        (&without[..], OutputDevice::Default),
+        (&both[..], OutputDevice::Chosen("speakers".to_owned())),
+    ] {
+        for opened in [true, false] {
+            let mut rig = runs(None, &[], &AT_START);
+            let before = output(&mut rig);
+            let asked = format!("open device {device:?} without effects");
+            assert_eq!(keeps(&mut rig, 1, named), ["save".to_owned(), asked]);
+            assert_eq!(output(&mut rig), before, "not yet in effect");
+            let did = keeps(&mut rig, 2, &[(EFFECTS, Flag(false))]);
+            let refused = "not running audio.output_device";
+            assert_eq!(did, [format!("save for 2, {refused}")]);
+            assert_eq!(rig.decided(), [format!("refused change 2: {refused}")]);
+            let did = device_answered(&mut rig, opened);
+            let named = ConfigValue::Text(device.clone().into());
+            let could_not = format!("could not use {DEVICE} {named:?}");
+            if opened {
+                assert_eq!(did, ["save for 1"]);
+            } else {
+                assert_eq!(did, [format!("save for 1, {could_not}")]);
+                assert_eq!(rig.decided(), [format!("refused change 1: {could_not}")]);
+            }
+            let asked = OutputChoice {
+                device: device.clone(),
+                skip_effects: true,
+            };
+            let in_effect = if opened { asked } else { before };
+            assert_eq!(output(&mut rig), in_effect);
+            let again = [
+                (DEVICE, ConfigValue::Text(in_effect.device.into())),
+                (EFFECTS, Flag(in_effect.skip_effects)),
+            ];
+            assert_eq!(keeps(&mut rig, 3, &again), ["save for 3"]);
+        }
     }
 }
 

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_input::RaisedGesture;
 #[cfg(test)]
 use verbatim_model::act::Act;
-use verbatim_model::{Earcon, OutputDevice, TraceId};
+use verbatim_model::{Earcon, OutputChoice, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_settings::dialog::{FromDialog, SaveOutcome, WaitingKeep};
@@ -119,13 +119,14 @@ impl<S> Save<S> {
 /// What Core has the audio thread do, outside of what is said and played.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ToAudio {
-    /// Play on this device, and answer the request, once, by a
+    /// Play on this output from here on, and answer the request, once, by a
     /// [`Posted::DeviceOpened`].
     OpenDevice {
         /// The request.
         request: RequestNumber,
-        /// The device.
-        device: OutputDevice,
+        /// The device, and whether its effects are left out.
+        #[serde(flatten)]
+        output: OutputChoice,
     },
     /// Keep the device awake this long, which it cannot refuse: in effect and saved
     /// already.

@@ -133,7 +133,7 @@ pub(crate) fn control(one: &Control, lists: &Lists) -> ffi::DialogControl {
         large_step: 0,
     };
     match &one.kind {
-        Kind::Check => made(ffi::ControlKind::Toggle),
+        Kind::Check | Kind::SkipEffects => made(ffi::ControlKind::Toggle),
         Kind::Choice(_) | Kind::ListOfCore => made(ffi::ControlKind::Choice),
         Kind::AudioDevices { .. } => made(ffi::ControlKind::AudioDevices),
         Kind::Named { change, enter: _ } => ffi::DialogControl {
@@ -166,6 +166,7 @@ pub(crate) fn view(view: View) -> ffi::ControlView {
         has_position: view.position.is_some(),
         position: view.position.unwrap_or(0),
         available: view.available,
+        shown: view.shown,
     }
 }
 

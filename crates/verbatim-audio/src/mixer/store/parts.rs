@@ -183,7 +183,7 @@ impl SourceState {
     }
 
     /// Loses every part held, and all taken up to the newest, since no stream
-    /// opened to play them or another output device was chosen. The loss goes on until
+    /// opened to play them or another output was chosen. The loss goes on until
     /// [`Self::loss_over`].
     pub(crate) fn lose_parts(&mut self) {
         if let Some(through) = self.live.latest.filter(|_| !self.tracked.is_empty()) {

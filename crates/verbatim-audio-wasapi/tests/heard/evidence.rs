@@ -9,7 +9,7 @@ use std::time::Duration;
 use verbatim_audio::{
     AudioDevice, AudioError, ClockReading, LastTry, NoisePlayed, OpenedOn, Until,
 };
-use verbatim_model::OutputDevice;
+use verbatim_model::OutputChoice;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::GetSystemTimes;
@@ -192,7 +192,7 @@ impl<D: AudioDevice> AudioDevice for Logged<D> {
         self.logged(D::open, |buffer| format!("open: {buffer:?}"))
     }
 
-    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+    fn choose(&mut self, output: OutputChoice) -> OutputChoice {
         self.logged(
             |device| device.choose(output),
             |before| format!("choose, before: {before:?}"),

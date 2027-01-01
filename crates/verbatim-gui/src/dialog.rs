@@ -62,6 +62,9 @@ pub(crate) struct Dialog {
 #[derive(Debug)]
 struct Window {
     controls: Vec<Held>,
+    /// The audio devices, each as its control's value, that can play without effects:
+    /// none until they are listed.
+    skip_effects: Vec<String>,
     /// The lists of check boxes among them.
     lists: Vec<Together>,
     /// Those of the running synthesizer's own settings.
@@ -137,8 +140,10 @@ enum Said {
 pub(crate) struct View {
     /// Its value as the widget holds it ([`position`]); none leaves the widget's.
     pub(crate) position: Option<i32>,
-    /// Whether the user can change it.
+    /// Whether the user can change it, if it is shown.
     pub(crate) available: bool,
+    /// Whether it is on its page.
+    pub(crate) shown: bool,
 }
 
 /// What OK or Apply comes to.
@@ -244,7 +249,11 @@ pub(crate) fn options<'a>(control: &'a Control, lists: &'a Lists) -> &'a [Choice
             }
             of.map_or(&[], |(_, options)| options)
         }
-        Kind::Check | Kind::AudioDevices { .. } | Kind::Number { .. } | Kind::Typed { .. } => &[],
+        Kind::Check
+        | Kind::SkipEffects
+        | Kind::AudioDevices { .. }
+        | Kind::Number { .. }
+        | Kind::Typed { .. } => &[],
     }
 }
 
@@ -253,7 +262,7 @@ pub(crate) fn options<'a>(control: &'a Control, lists: &'a Lists) -> &'a [Choice
 /// audio device that is not among them is shown as the first.
 fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32> {
     match (kind, value) {
-        (Kind::Check, ConfigValue::Flag(on)) => Some(i32::from(*on)),
+        (Kind::Check | Kind::SkipEffects, ConfigValue::Flag(on)) => Some(i32::from(*on)),
         (Kind::Choice(_) | Kind::ListOfCore | Kind::Named { .. }, ConfigValue::Text(chosen)) => {
             options
                 .iter()
@@ -277,6 +286,7 @@ fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32>
             .filter(|number| (*least..=*most).contains(number)),
         (
             Kind::Check
+            | Kind::SkipEffects
             | Kind::Choice(_)
             | Kind::ListOfCore
             | Kind::AudioDevices { .. }
@@ -292,7 +302,7 @@ fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32>
 /// user cannot move one that only names what is chosen.
 fn value(kind: &Kind, options: &[Choice], position: i32) -> Option<ConfigValue> {
     match kind {
-        Kind::Check => match position {
+        Kind::Check | Kind::SkipEffects => match position {
             0 => Some(ConfigValue::Flag(false)),
             1 => Some(ConfigValue::Flag(true)),
             _ => None,
@@ -452,6 +462,7 @@ impl Window {
         View {
             position,
             available: position.is_some() && !off,
+            shown: held.control.kind != Kind::SkipEffects || self.device_skips_effects(),
         }
     }
 
@@ -639,6 +650,7 @@ impl Dialog {
             controls: controls
                 .map(|control| Held::shown(control, shown))
                 .collect(),
+            skip_effects: Vec::new(),
             lists: check_list::of(pages),
             own: shown.synthesizer.as_ref().map_or_else(Vec::new, own::of),
             stage: Stage::Open,
@@ -679,6 +691,7 @@ impl Dialog {
             View {
                 position: held.position(value),
                 available: value.is_some(),
+                shown: true,
             }
         });
         views.collect()
@@ -698,6 +711,7 @@ impl Dialog {
                 page: enter.clone(),
             }),
             Kind::Check
+            | Kind::SkipEffects
             | Kind::Choice(_)
             | Kind::ListOfCore
             | Kind::AudioDevices { .. }

@@ -101,6 +101,13 @@ impl SettingAt {
         Self::own("audio.output_device")
     }
 
+    /// Whether the audio thread is asked for a change of it: one of the two that are
+    /// the [`OutputChoice`](verbatim_model::OutputChoice).
+    #[must_use]
+    pub fn is_of_output(&self) -> bool {
+        *self == Self::output_device() || *self == Self::own("audio.skip_audio_effects")
+    }
+
     /// The setting `id` of `synthesizer`'s own, which [`among`](Self::among) finds.
     #[must_use]
     pub fn of_synthesizer(synthesizer: &SynthId, id: &SettingId) -> Self {

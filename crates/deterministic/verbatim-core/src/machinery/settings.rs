@@ -347,7 +347,7 @@ pub struct Settings {
     chosen: Option<Key>,
     /// Whether the application names are held.
     hold: Hold,
-    /// The audio device asked for and not answered yet, if one is.
+    /// The audio output asked for and not answered yet, if one is.
     device_asked: Option<device::DeviceAsked>,
     _not_send: NotSend,
 }

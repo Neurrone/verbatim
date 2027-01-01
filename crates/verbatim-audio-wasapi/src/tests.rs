@@ -6,13 +6,14 @@ use windows::Win32::Media::Audio::{
 };
 
 use super::*;
+use verbatim_model::OutputDevice;
 use verbatim_settings::WhiteNoiseVolume;
 
 /// Whether this machine has an output device; a test that needs one says that it did not
 /// run where there is none, as on GitHub.
 fn has_an_output() -> bool {
     let recorder = verbatim_recording::recorder::unrecorded();
-    let has = !list_outputs(recorder).expect("a list").is_empty();
+    let has = !list_outputs(recorder).expect("a list").devices.is_empty();
     if !has {
         verbatim_test_temp::not_run::not_run("it needs a sound device");
     }
@@ -31,6 +32,14 @@ fn device(player: &PlayerConfig) -> (WasapiEvents, WasapiDevice) {
 fn watcher(device: &WasapiDevice) -> IMMNotificationClient {
     let notices = Arc::clone(&device.notices);
     DeviceWatcher { notices }.into()
+}
+
+/// The device of `id` chosen, with its effects.
+fn on(id: &str) -> OutputChoice {
+    OutputChoice {
+        device: OutputDevice::Chosen(id.to_owned()),
+        ..OutputChoice::default()
+    }
 }
 
 /// Whether the audio thread was woken since it was last asked.
@@ -79,6 +88,37 @@ fn what_a_device_opens_it_closes_by_a_recorded_call() {
         expected.push(r#"["outside device close","noise"]"#);
     }
     assert_eq!(calls, expected);
+}
+
+/// Windows opens every stream, the noise's too, without effects on each device that it says
+/// can play so; and a device that cannot is opened as it is without the choice. Nothing is
+/// played.
+#[test]
+#[ignore = "needs a sound device (Claude, 2027-01-01): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+fn a_stream_is_opened_without_effects_where_the_device_can() {
+    let recorder = verbatim_recording::recorder::unrecorded();
+    let (listed, lines) = verbatim_test_log::logged(|| list_outputs(recorder));
+    assert_eq!(lines.len(), 0, "each device says whether it can: {lines:?}");
+    let listed = listed.expect("a list");
+    assert!(!listed.devices.is_empty(), "a sound device");
+    let the_default = (OutputDevice::Default, listed.default_skips_effects);
+    let devices = listed.devices.into_iter();
+    let devices = devices.map(|one| (OutputDevice::Chosen(one.id), one.skips_effects));
+    for (output, can) in devices.chain([the_default]) {
+        let player = PlayerConfig {
+            output: OutputChoice {
+                device: output.clone(),
+                skip_effects: true,
+            },
+            white_noise_volume: WhiteNoiseVolume::new(10),
+            ..PlayerConfig::default()
+        };
+        let (_events, mut device) = device(&player);
+        let (opened, lines) = verbatim_test_log::logged(|| device.open());
+        assert!(opened.is_ok(), "{output:?}, {can}: {opened:?}");
+        let noise = device.noise.as_mut().expect("the settings have some");
+        assert!(noise.is_open(), "{output:?}, {can}: {lines:?}");
+    }
 }
 
 /// Noise written to a stream that then does not start was given to the device, and is
@@ -141,11 +181,11 @@ fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
 fn only_the_chosen_devices_return_asks_for_one_open_and_wakes() {
     const CHOSEN: &str = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}";
     const OTHER: &str = "{0.0.0.00000000}.{11111111-1111-1111-1111-111111111111}";
-    let chosen = OutputDevice::Chosen(CHOSEN.to_owned());
+    let chosen = on(CHOSEN);
     let (events, mut device) = device(&PlayerConfig::default());
     // Whether it opened does not matter.
     let _ = device.open();
-    assert_eq!(device.choose(chosen), OutputDevice::Default);
+    assert_eq!(device.choose(chosen), OutputChoice::default());
     let _ = device.open();
     assert_eq!(device.opened_on(), OpenedOn::InPlaceOfChosen);
     let watcher = watcher(&device);
@@ -189,7 +229,7 @@ fn a_choice_by_one_device_has_the_other_reopen_once() {
     assert!(sounds.watcher.is_some());
     assert!(speech.watcher.is_none(), "registered once");
     assert!(!sounds.needs_reopen(LastTry::Opened));
-    speech.choose(OutputDevice::Chosen(CHOSEN.to_owned()));
+    speech.choose(on(CHOSEN));
     assert!(!speech.needs_reopen(LastTry::Opened), "it knows");
     assert!(sounds.needs_reopen(LastTry::Opened));
     let _ = sounds.open();

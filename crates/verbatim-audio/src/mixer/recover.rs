@@ -65,7 +65,7 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
     audio.end_pass();
 }
 
-/// Plays from here on on the output device of `choice`, and answers it. All that is held
+/// Plays from here on on the output of `choice`, and answers it. All that is held
 /// and not paused is lost, as where none opened, and told before the device is opened as
 /// at the start, so that what is said meanwhile is kept for it. Once open, it is kept
 /// awake for a sound that goes on, as for one given then. Where it does not open, the one
@@ -74,7 +74,7 @@ pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: Dev
     let DeviceChoice { output, answer } = choice;
     if audio.stream.buffer().is_some() {
         close(audio, device);
-        let why = "another output device was chosen".to_owned();
+        let why = "another output was chosen".to_owned();
         changed(audio, device, Change::Closed(why));
     }
     // With none open either: an awake time still running ends with the device before.
@@ -298,7 +298,7 @@ mod tests {
     use super::*;
     use crate::{DeviceEvents, LastTry, MIX, SilentDevice, SilentWake};
     use rtrb::{Consumer, RingBuffer};
-    use verbatim_model::OutputDevice;
+    use verbatim_model::OutputChoice;
     use verbatim_settings::{AwakeSeconds, PlayerConfig};
 
     /// What a test sees and says of its device.
@@ -336,7 +336,7 @@ mod tests {
             }
             self.0.open()
         }
-        fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+        fn choose(&mut self, output: OutputChoice) -> OutputChoice {
             self.0.choose(output)
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {

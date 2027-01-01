@@ -82,6 +82,8 @@ audio-output-devices-not-listed = The audio output devices could not be listed. 
 audio-sound-volume-follows-voice = Volume of Verbatim sounds follows voice volume
 audio-sound-volume = Volume of Verbatim sounds
 audio-awake-seconds = Time to &keep audio device awake after speech (seconds)
+audio-skip-effects = Skip audio &effects
+audio-skip-effects-explained = Stops effects like an equaliser from applying to Verbatim's audio. May reduce latency on some devices.
 # The boxes after a change of the output device. That of a device that could not be
 # opened says that the original choice remains (Dickson, 2026-12-28).
 audio-device-error-title = Audio Device Error

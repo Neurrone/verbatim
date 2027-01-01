@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use verbatim_audio::{AudioError, ListedOutput};
+use verbatim_audio::{AudioError, ListedOutput, ListedOutputs};
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
     Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
@@ -66,7 +66,7 @@ fn shown(synthesizer: &SynthId) -> Shown {
     let controls = windows.iter().flat_map(Page::controls);
     let values = controls.map(|control| {
         let value = match &control.kind {
-            Kind::Check => ConfigValue::Flag(true),
+            Kind::Check | Kind::SkipEffects => ConfigValue::Flag(true),
             Kind::Choice(options) => ConfigValue::Text(options.get(1).unwrap().value.clone()),
             Kind::AudioDevices { .. } => ConfigValue::Text("default".to_owned()),
             Kind::ListOfCore | Kind::Named { .. } => ConfigValue::Text(synthesizer.0.clone()),
@@ -271,12 +271,16 @@ fn main() {
         if let Outcome::Unlisted = outcome {
             return Err(AudioError::Device("asked to fail".to_owned()));
         }
-        let names = ["Speakers", "Headphones"];
-        let outputs = names.map(|name| ListedOutput {
+        let outputs = [("Speakers", true), ("Headphones", false)];
+        let outputs = outputs.map(|(name, skips_effects)| ListedOutput {
             id: name.to_lowercase(),
             name: Some(name.to_owned()),
+            skips_effects,
         });
-        Ok(outputs.to_vec())
+        Ok(ListedOutputs {
+            devices: outputs.to_vec(),
+            default_skips_effects: true,
+        })
     });
     match gui.run(
         GuiOutside { tell, list_outputs },

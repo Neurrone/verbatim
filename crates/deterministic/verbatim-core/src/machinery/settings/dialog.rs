@@ -42,7 +42,6 @@ use verbatim_settings::dialog::{
 use verbatim_settings::{ConfigValue, Judge, Settings as SettingsFile};
 
 use super::Settings;
-use super::device::Named;
 use super::speech::{SpeechSettings, put_speech};
 use crate::machinery::cx::Cx;
 use crate::machinery::message;
@@ -131,8 +130,6 @@ enum Sent {
     ToFile,
     /// The running synthesizer's setting can have the value.
     ToTry(SettingId, SettingValue),
-    /// The keep names the audio device.
-    ToDevice(Named),
     /// The keep chooses this synthesizer, and names nothing else.
     ToSwitch(SynthId),
     /// It can be neither tried nor kept now.
@@ -160,12 +157,6 @@ fn sent(core: &crate::Core, change: &Change, how: How, alone: bool) -> Sent {
             }
             match core.chosen(change) {
                 Ok(synthesizer) => Sent::ToSwitch(synthesizer),
-                Err(problem) => Sent::Refused(problem),
-            }
-        }
-        (Some(Judge::File), How::Keep) if change.setting == SettingAt::output_device() => {
-            match core.device_named(change) {
-                Ok(named) => Sent::ToDevice(named),
                 Err(problem) => Sent::Refused(problem),
             }
         }
@@ -219,12 +210,10 @@ impl Shared {
         let mut problems = Vec::new();
         let mut judged = Vec::new();
         let mut tries = Vec::new();
-        let mut device = Named::InEffect;
         for change in changes {
             match sent(&self.core, change, how, changes.len() == 1) {
                 Sent::ToSwitch(to) => return self.choose_synthesizer(number, to),
                 Sent::ToTry(id, value) => tries.push((id, value)),
-                Sent::ToDevice(named) => device = named,
                 Sent::ToFile => judged.push(change.clone()),
                 Sent::Refused(problem) => problems.push(problem),
                 Sent::Misrouted(problem) => {
@@ -248,8 +237,9 @@ impl Shared {
                         let kept = runs.keep_tries();
                         put_speech(&mut file, runs.synthesizer(), kept);
                     }
+                    let output = self.core.take_output(&mut file, &judged);
                     self.replace_file(file);
-                    return self.save_with_device(trace, number, device);
+                    return self.save_with_output(trace, number, output);
                 }
                 Ok(_) => {}
                 Err(more) => problems.extend(more),

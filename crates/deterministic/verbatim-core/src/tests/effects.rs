@@ -107,10 +107,15 @@ impl Rig {
                 self.work = Some(number);
                 format!("held {work:?}")
             }
-            Effect::Act(ShellAct::Audio(ToAudio::OpenDevice { request, device })) => {
+            Effect::Act(ShellAct::Audio(ToAudio::OpenDevice { request, output })) => {
                 self.device_asked = Some(request);
                 self.names.works("device", request);
-                format!("open device {device:?}")
+                let effects = if output.skip_effects {
+                    " without effects"
+                } else {
+                    ""
+                };
+                format!("open device {:?}{effects}", output.device)
             }
             Effect::Act(ShellAct::Gui(ToGui::Dialog(told))) => {
                 let told = match *told {

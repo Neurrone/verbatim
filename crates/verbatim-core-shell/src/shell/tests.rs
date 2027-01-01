@@ -671,12 +671,12 @@ fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
 fn what_core_has_the_audio_thread_do_reaches_its_devices() {
     let (mut shell, noted) = super::control_tests::noted_shell();
     let request = verbatim_protocol::peer::fixtures::request(4);
-    let device = verbatim_model::OutputDevice::Default;
+    let output = verbatim_model::OutputChoice::default();
     let seconds = verbatim_config::AwakeSeconds::new(5);
     let effects = [
         Effect::Act(ShellAct::Audio(ToAudio::OpenDevice {
             request,
-            device: device.clone(),
+            output: output.clone(),
         })),
         Effect::Act(ShellAct::Audio(ToAudio::KeepAwake(seconds))),
     ];
@@ -690,7 +690,7 @@ fn what_core_has_the_audio_thread_do_reaches_its_devices() {
         }
     });
     let told = [
-        ToAudio::OpenDevice { request, device },
+        ToAudio::OpenDevice { request, output },
         ToAudio::KeepAwake(seconds),
     ]
     .map(|told| format!("{told:?}"));

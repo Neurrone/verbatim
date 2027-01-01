@@ -1,7 +1,7 @@
 //! The control of the audio output device: the list Windows gives, an answer that
 //! refuses it alone, and one that waits for it while others come.
 
-use verbatim_audio::ListedOutput;
+use verbatim_audio::{ListedOutput, ListedOutputs};
 use verbatim_config::Settings;
 use verbatim_config::pages::pages;
 use verbatim_model::synth::{RunningSynth, SynthId};
@@ -12,6 +12,7 @@ use super::*;
 
 const DEVICE: &str = "audio.output_device";
 const VOLUME: &str = "audio.sound_volume";
+const EFFECTS: &str = "audio.skip_audio_effects";
 
 /// The settings with `device` and `volume`, as Core shows them.
 fn shown(device: &str, volume: i64) -> Shown {
@@ -58,8 +59,12 @@ fn listed(dialog: &mut Dialog) -> Option<DevicesShown> {
     let outputs = outputs.map(|(id, name)| ListedOutput {
         id: id.to_owned(),
         name: name.map(str::to_owned),
+        skips_effects: id == "speakers",
     });
-    dialog.devices_listed(Some(&outputs))
+    dialog.devices_listed(Some(&ListedOutputs {
+        devices: outputs.to_vec(),
+        default_skips_effects: false,
+    }))
 }
 
 /// The window over `device`, with its Audio page.
@@ -73,6 +78,7 @@ fn available(position: i32) -> View {
     View {
         position: Some(position),
         available: true,
+        shown: true,
     }
 }
 
@@ -111,7 +117,7 @@ fn the_default_device_comes_before_those_windows_has() {
     keeps(dialog.ok(), &[to(DEVICE, text("nameless"))]);
 
     let mut dialog = opened("default");
-    let shown = dialog.devices_listed(Some(&[]));
+    let shown = dialog.devices_listed(Some(&ListedOutputs::default()));
     assert_eq!(shown, Some(DevicesShown::Listed(vec![default])));
     assert_eq!(view(&dialog, DEVICE), available(0));
 }
@@ -126,9 +132,43 @@ fn ok_keeps_the_device_where_none_could_be_listed() {
     let unavailable = View {
         position: None,
         available: false,
+        shown: true,
     };
     assert_eq!(view(&dialog, DEVICE), unavailable);
     keeps(dialog.ok(), &[]);
+}
+
+/// The check box that leaves out the effects is there only while the device its page shows
+/// can do so, chosen by the user or by Core, and what the user made of it is kept and sent
+/// while it is not.
+#[test]
+fn skipping_the_effects_is_offered_by_the_device_shown() {
+    let mut dialog = opened("speakers");
+    let offered = |dialog: &Dialog| view(dialog, EFFECTS).shown;
+    assert!(!offered(&dialog), "no device is listed yet");
+    listed(&mut dialog).expect("the page has the devices");
+    assert!(offered(&dialog));
+    dialog.edited(at(EFFECTS), 1);
+    dialog.edited(at(DEVICE), 2);
+    assert!(!offered(&dialog), "the nameless one cannot");
+    dialog.edited(at(DEVICE), 0);
+    assert!(!offered(&dialog), "nor can the default one");
+    let device = to(DEVICE, text("default"));
+    let skips = to(EFFECTS, ConfigValue::Flag(true));
+    let number = keeps(dialog.ok(), &[device.clone(), skips]);
+    let problems = [Problem::CouldNotUse(device)];
+    let taken = dialog.take(&[answer(number, shown("speakers", 100), &problems)]);
+    assert_eq!(taken.failures, [Failure::DeviceNotOpened]);
+    let as_core_has_it = View {
+        position: Some(0),
+        available: true,
+        shown: true,
+    };
+    assert_eq!(view(&dialog, EFFECTS), as_core_has_it);
+
+    let mut dialog = opened("speakers");
+    dialog.devices_listed(None);
+    assert!(!offered(&dialog), "none could be listed");
 }
 
 /// As NVDA saves only the pages it has made.

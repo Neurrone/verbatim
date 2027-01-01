@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{AudioDevice as _, DeviceOpened, Lane, NotPushed, OpenedOn, Until};
-use verbatim_model::{OutputDevice, UtteranceEnding};
+use verbatim_model::{OutputChoice, UtteranceEnding};
 use verbatim_recording::memory::Memory;
 use verbatim_settings::AwakeSeconds;
 
@@ -215,6 +215,31 @@ fn a_choice_that_stands_as_an_open_fails_is_tried() {
     assert_eq!(harness.device.opened_on(), OpenedOn::Chosen);
 }
 
+/// The effects alone are a choice as the device is: what plays is cut, and another stream
+/// opened by it, or the one before, whole, is chosen again.
+#[test]
+fn the_effects_alone_are_another_choice() {
+    for opens in [true, false] {
+        let mut harness = running_on(beside());
+        harness.hold();
+        let before = harness.device.output();
+        let without = OutputChoice {
+            skip_effects: true,
+            ..before.clone()
+        };
+        if !opens {
+            harness.device.refuse_opens(1);
+        }
+        let answered = harness.choose(without.clone());
+        harness.device.release();
+        is_answered(&answered, opens);
+        assert_eq!(harness.next(), lost(1));
+        harness.is_heard(2);
+        let now = if opens { without } else { before };
+        assert_eq!(harness.device.output(), now);
+    }
+}
+
 /// A choice that finds its lane full is answered at once, as one that did not open.
 #[test]
 fn a_choice_that_finds_its_lane_full_is_answered_at_once() {
@@ -258,10 +283,12 @@ fn the_mixer_ends_with_choices_out() {
         ..
     } = harness;
     let (second, not_tried) = answer();
-    sounds.change_device(OutputDevice::Default, second).unwrap();
+    sounds
+        .change_device(OutputChoice::default(), second)
+        .unwrap();
     let ends = told_to_stop(mixer, &mut sounds);
     let (late, refused) = answer();
-    let pushed = sounds.change_device(OutputDevice::Default, late);
+    let pushed = sounds.change_device(OutputChoice::default(), late);
     assert_eq!(pushed, Err(NotPushed::Stopped));
     assert_eq!(told(&refused), DeviceOpened::NotOpened);
     device.let_open();
@@ -292,7 +319,7 @@ fn the_recording_says_what_became_of_a_choice() {
         .collect();
     let expected = [
         r#""the default device""#,
-        "another output device was chosen",
+        "another output was chosen",
         "no render device",
         r#""the chosen device""#,
         "the device was unplugged",

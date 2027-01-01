@@ -126,6 +126,10 @@ pub struct Question {
 pub enum Kind {
     /// A check box.
     Check,
+    /// The check box that leaves out the effects of the audio device, shown only while
+    /// the one that the page's [`AudioDevices`](Self::AudioDevices) is at can do so.
+    /// What it holds is kept while it is not shown.
+    SkipEffects,
     /// One of these.
     Choice(Vec<Choice>),
     /// One of a list that only Core knows, which it shows
@@ -502,6 +506,12 @@ pub fn pages(running: &SynthId) -> Vec<Page> {
                         most: AwakeSeconds::MOST.into(),
                     },
                 ),
+                Control::new(
+                    "audio.skip_audio_effects",
+                    "audio-skip-effects",
+                    Kind::SkipEffects,
+                )
+                .explained("audio-skip-effects-explained"),
             ])],
         },
         keyboard(),

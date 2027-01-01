@@ -39,7 +39,7 @@ use verbatim_audio::{
     SoundDevice, white_noise,
 };
 use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
-use verbatim_model::{OutputDevice, UtteranceEnding, UtteranceId};
+use verbatim_model::{OutputChoice, OutputDevice, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig, WhiteNoiseVolume};
 use windows::Win32::Media::Audio::{
     AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0,
@@ -310,12 +310,20 @@ fn id(device: &IMMDevice) -> String {
     }
 }
 
+/// The device of `id` chosen, with its effects.
+fn chosen(id: &str) -> OutputChoice {
+    OutputChoice {
+        device: OutputDevice::Chosen(id.to_owned()),
+        ..OutputChoice::default()
+    }
+}
+
 /// One quiet sound is played with `output` chosen, and is captured whole from `on`.
 /// `not_on`, when given, plays none of it.
 fn a_sound_is_heard_on(output: &str, on: &IMMDevice, not_on: Option<&IMMDevice>) {
     let calls = Calls::default();
     let player = PlayerConfig {
-        output_device: OutputDevice::Chosen(output.to_owned()),
+        output: chosen(output),
         ..kept_awake(0)
     };
     let builder = mixer(&player, &calls);
@@ -382,7 +390,7 @@ fn a_sound_goes_on_on_a_device_chosen_as_it_plays() {
     });
     let (tell, told) = mpsc::channel();
     let answer = DeviceAnswer::new(move |opened| tell.send(opened).unwrap());
-    let same = OutputDevice::Chosen(id(&default));
+    let same = chosen(&id(&default));
     lane.change_device(same, answer).unwrap();
     let limit = Duration::from_secs(3);
     assert_eq!(told.recv_timeout(limit), Ok(DeviceOpened::Opened));

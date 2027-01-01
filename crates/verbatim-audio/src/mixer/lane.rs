@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rtrb::Producer;
-use verbatim_model::{OutputDevice, UtteranceId};
+use verbatim_model::{OutputChoice, UtteranceId};
 use verbatim_settings::AwakeSeconds;
 
 use super::Shared;
@@ -97,14 +97,14 @@ impl Lane {
 
     /// Plays on `output` from here on, and tells `answer` whether it opened. All that
     /// the mixer holds of speech and is not paused is lost; a sound goes on, on the new
-    /// device. Where it does not open, the device before is played on again.
+    /// device. Where it does not open, the output before is played on again.
     ///
     /// # Errors
     ///
     /// [`NotPushed`]: nothing changes, which `answer` has been told.
     pub fn change_device(
         &mut self,
-        output: OutputDevice,
+        output: OutputChoice,
         answer: DeviceAnswer,
     ) -> Result<(), NotPushed> {
         self.audio

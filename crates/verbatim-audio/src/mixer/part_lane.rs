@@ -115,7 +115,7 @@ pub enum Played<At = Instant> {
     Room(RoomNumber),
     /// A sound outside an utterance, the exit's, played to its end.
     SoundEnded(UtteranceId),
-    /// No stream could be opened to play it, or another output device was chosen:
+    /// No stream could be opened to play it, or another output was chosen:
     /// everything given up to the part `through` is lost, and nothing more of it plays.
     Lost {
         /// The newest part lost.

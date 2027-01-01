@@ -15,7 +15,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use verbatim_model::OutputDevice;
+use verbatim_model::{OutputChoice, OutputDevice};
 
 /// An output device that can be played on now, as the user chooses among them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,13 +24,25 @@ pub struct ListedOutput {
     pub id: String,
     /// What the system calls it; none where it has no name.
     pub name: Option<String>,
+    /// Whether it can play without the effects that the system or its driver adds.
+    pub skips_effects: bool,
 }
 
-/// The output device chosen, and how often the system has told of a change that
+/// The output devices that can be played on now.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ListedOutputs {
+    /// Each of them, in the system's order.
+    pub devices: Vec<ListedOutput>,
+    /// [`ListedOutput::skips_effects`] of whichever is the system's default one; false
+    /// where there is none.
+    pub default_skips_effects: bool,
+}
+
+/// The output chosen, and how often the system has told of a change that
 /// may move what plays: raised on the system's thread, read on the audio thread.
 #[derive(Debug, Default)]
 pub struct OutputNotices {
-    output: OutputDevice,
+    output: OutputChoice,
     /// How often another default device was named.
     defaults: AtomicU64,
     /// How often the chosen device became one that can be played on.
@@ -94,16 +106,16 @@ impl LastOpen {
 impl OutputNotices {
     /// None yet, for `output`.
     #[must_use]
-    pub fn new(output: OutputDevice) -> Self {
+    pub fn new(output: OutputChoice) -> Self {
         Self {
             output,
             ..Self::default()
         }
     }
 
-    /// The output device chosen.
+    /// The output chosen.
     #[must_use]
-    pub const fn output(&self) -> &OutputDevice {
+    pub const fn output(&self) -> &OutputChoice {
         &self.output
     }
 
@@ -127,7 +139,7 @@ impl OutputNotices {
 
     /// Whether `id` is the chosen device's, which is then counted in `notices`.
     fn count_chosen(&self, id: &str, notices: &AtomicU64) -> bool {
-        let OutputDevice::Chosen(chosen) = &self.output else {
+        let OutputDevice::Chosen(chosen) = &self.output.device else {
             return false;
         };
         let is_chosen = chosen.eq_ignore_ascii_case(id);
@@ -154,7 +166,7 @@ impl OutputNotices {
         let defaults = self.defaults.load(Ordering::Acquire);
         let returns = self.returns.load(Ordering::Acquire);
         let losses = self.losses.load(Ordering::Acquire);
-        let (on, found) = match &self.output {
+        let (on, found) = match &self.output.device {
             OutputDevice::Default => (OpenedOn::Default, None),
             OutputDevice::Chosen(id) => match there(id) {
                 Some(found) => (OpenedOn::Chosen, Some(found)),
@@ -195,7 +207,10 @@ mod tests {
     const ID: &str = "{0.0.0.00000000}.{ab}";
 
     fn chosen() -> OutputNotices {
-        OutputNotices::new(OutputDevice::Chosen(ID.to_owned()))
+        OutputNotices::new(OutputChoice {
+            device: OutputDevice::Chosen(ID.to_owned()),
+            ..OutputChoice::default()
+        })
     }
 
     /// Whether another is asked for while the stream `last` opened is open.

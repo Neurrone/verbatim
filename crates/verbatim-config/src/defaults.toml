@@ -30,6 +30,7 @@ output_device = "default"
 sound_volume = 100
 sound_volume_follows_voice = false
 awake_seconds = 30
+skip_audio_effects = false
 white_noise_volume = 0
 
 [reader]

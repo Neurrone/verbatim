@@ -274,7 +274,7 @@ impl Speech {
     /// Has the audio thread do `told`, by the lane of the sounds outside an utterance.
     pub fn audio(&mut self, told: &ToAudio) {
         match told {
-            ToAudio::OpenDevice { request, device } => {
+            ToAudio::OpenDevice { request, output } => {
                 let (core, request) = (self.core.clone(), *request);
                 let answer = DeviceAnswer::new(move |opened| {
                     let opened = match opened {
@@ -285,11 +285,11 @@ impl Speech {
                 });
                 // Core needs nothing of a refusal here: the token was dropped with the
                 // choice, which has told it that the device did not open.
-                if let Err(error) = self.sounds.change_device(device.clone(), answer) {
+                if let Err(error) = self.sounds.change_device(output.clone(), answer) {
                     log::warning!(
                         Category::Speech,
-                        ?device, %error,
-                        "the audio thread could not be asked for another audio device"
+                        ?output, %error,
+                        "the audio thread could not be asked for another audio output"
                     );
                 }
             }

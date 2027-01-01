@@ -58,7 +58,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 pub use verbatim_log::LevelSetting;
 use verbatim_model::synth::{SettingValue, WholeSpeech};
-use verbatim_model::{Bounded, KeyboardLayout, OutputDevice};
+use verbatim_model::{Bounded, KeyboardLayout, OutputChoice, OutputDevice};
 // The types of `reader_settings!`' rows, which Core names by this crate.
 pub use verbatim_model::{SayAllUnit, TerminalLines, TypingEcho};
 
@@ -331,6 +331,9 @@ section! {
         /// it awake.
         awake_seconds: AwakeSeconds = AwakeSeconds::new(30),
             same("audio.audioAwakeTime");
+        /// Whether all that Verbatim plays is played without the effects that Windows
+        /// or the driver adds, wherever the device played on can do so.
+        skip_audio_effects: bool = false, Against::Own;
         /// NVDA's `whiteNoiseVolume` (`nvda/source/config/configSpec.py`), which its
         /// settings dialog does not show: how loud white noise is, from speech or a
         /// sound to the end of the time the audio device is kept awake, for a device
@@ -350,11 +353,30 @@ impl AudioConfig {
         }
     }
 
+    /// The output device, and whether its effects are left out.
+    #[must_use]
+    pub fn output(&self) -> OutputChoice {
+        OutputChoice {
+            device: self.output_device.clone(),
+            skip_effects: self.skip_audio_effects,
+        }
+    }
+
+    /// Has both of them as `output` says.
+    pub fn set_output(&mut self, output: OutputChoice) {
+        let OutputChoice {
+            device,
+            skip_effects,
+        } = output;
+        self.output_device = device;
+        self.skip_audio_effects = skip_effects;
+    }
+
     /// Those of them that the audio device and the audio thread are made from.
     #[must_use]
     pub fn player(&self) -> PlayerConfig {
         PlayerConfig {
-            output_device: self.output_device.clone(),
+            output: self.output(),
             awake_seconds: self.awake_seconds,
             white_noise_volume: self.white_noise_volume,
         }
@@ -363,12 +385,12 @@ impl AudioConfig {
 
 /// What the audio device and the audio thread are made from, part of the
 /// `[audio]` section. It is given to them once, as Verbatim starts; the mixer can
-/// change the device and the awake time after that, each by itself. It goes to
+/// change the output and the awake time after that, each by itself. It goes to
 /// them whole, so a setting added here needs no line on the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerConfig {
-    /// [`AudioConfig::output_device`].
-    pub output_device: OutputDevice,
+    /// [`AudioConfig::output`].
+    pub output: OutputChoice,
     /// [`AudioConfig::awake_seconds`].
     pub awake_seconds: AwakeSeconds,
     /// [`AudioConfig::white_noise_volume`].

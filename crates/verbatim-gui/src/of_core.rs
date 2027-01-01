@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 
-use verbatim_audio::{AudioError, ListedOutput};
+use verbatim_audio::{AudioError, ListedOutputs};
 use verbatim_config::dialog::{FromDialog, PageId, Shown, ToDialog};
 use verbatim_config::pages::{pages, select_synthesizer};
 use verbatim_log::{self as log, Category};
@@ -31,7 +31,7 @@ pub type TellCore = Box<dyn Fn(FromGui) + Send>;
 
 /// Asks Windows for the audio output devices, on the GUI's thread, which waits for the
 /// answer.
-pub type ListOutputs = Box<dyn Fn() -> Result<Vec<ListedOutput>, AudioError> + Send>;
+pub type ListOutputs = Box<dyn Fn() -> Result<ListedOutputs, AudioError> + Send>;
 
 /// All that the GUI calls outside itself, each on its own thread.
 pub struct GuiOutside {
@@ -285,7 +285,7 @@ impl GuiCore {
             );
         });
         let mut dialog = self.of_core.dialog.borrow_mut();
-        let shown = dialog.devices_listed(listed.ok().as_deref());
+        let shown = dialog.devices_listed(listed.ok().as_ref());
         window::devices(shown)
     }
 
@@ -432,7 +432,7 @@ mod tests {
 
     /// The GUI with no window, and what it tells Core.
     fn gui() -> (GuiCore, Receiver<FromGui>) {
-        listing(Box::new(|| Ok(Vec::new())))
+        listing(Box::new(|| Ok(ListedOutputs::default())))
     }
 
     /// The same, whose audio devices `list` gives.
@@ -443,7 +443,7 @@ mod tests {
 
     /// The same, with Core's handle on it.
     fn driven() -> (GuiCore, Receiver<FromGui>, MenuHandle) {
-        held(Box::new(|| Ok(Vec::new())))
+        held(Box::new(|| Ok(ListedOutputs::default())))
     }
 
     fn held(list: ListOutputs) -> (GuiCore, Receiver<FromGui>, MenuHandle) {
@@ -617,10 +617,14 @@ mod tests {
             verbatim_test_log::logged(|| gui.list_audio_devices())
         };
         let (devices, lines) = listed(Box::new(|| {
-            Ok(vec![ListedOutput {
-                id: "id".to_owned(),
-                name: Some("Speakers".to_owned()),
-            }])
+            Ok(ListedOutputs {
+                devices: vec![verbatim_audio::ListedOutput {
+                    id: "id".to_owned(),
+                    name: Some("Speakers".to_owned()),
+                    skips_effects: false,
+                }],
+                default_skips_effects: false,
+            })
         }));
         assert_eq!(devices.names, ["Default output device", "Speakers"]);
         assert_eq!((devices.not_listed.as_str(), lines.len()), ("", 0));

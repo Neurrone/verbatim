@@ -73,10 +73,10 @@ use noise::{Noise, NoiseStream};
 use notices::Notices;
 use verbatim_audio::{
     AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen, LastTry,
-    ListedOutput, MIX, MixerBuilder, NoisePlayed, OpenedOn, OutputNotices, Signal, SoundDevice,
-    Until, Waker, white_noise,
+    ListedOutput, ListedOutputs, MIX, MixerBuilder, NoisePlayed, OpenedOn, OutputNotices, Signal,
+    SoundDevice, Until, Waker, white_noise,
 };
-use verbatim_model::OutputDevice;
+use verbatim_model::OutputChoice;
 use verbatim_settings::PlayerConfig;
 use verbatim_windows_calls::api::passed::DeviceApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
@@ -86,7 +86,8 @@ use windows::Win32::Foundation::{
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-    DEVICE_STATE_ACTIVE, IAudioClient, IAudioClock, IAudioRenderClient, IAudioSessionControl2,
+    AUDCLNT_STREAMOPTIONS_RAW, AudioCategory_Other, AudioClientProperties, DEVICE_STATE_ACTIVE,
+    IAudioClient, IAudioClient2, IAudioClock, IAudioRenderClient, IAudioSessionControl2,
     IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, IMMEndpoint, IMMNotificationClient,
     MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eConsole,
     eRender,
@@ -272,6 +273,25 @@ fn there(enumerator: &IMMDeviceEnumerator, id: &str) -> windows::core::Result<IM
     Ok(device)
 }
 
+/// A client for a stream on `device` that is not initialized yet: one that Windows is told
+/// plays without effects where it `skips_effects`.
+fn client(device: &IMMDevice, skips_effects: bool) -> windows::core::Result<IAudioClient> {
+    // SAFETY: a plain COM call on an object this thread owns.
+    let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }?;
+    if skips_effects {
+        let properties = AudioClientProperties {
+            cbSize: u32::try_from(size_of::<AudioClientProperties>())?,
+            bIsOffload: false.into(),
+            eCategory: AudioCategory_Other,
+            Options: AUDCLNT_STREAMOPTIONS_RAW,
+        };
+        let client: IAudioClient2 = client.cast()?;
+        // SAFETY: as above; `properties` outlives the call, which copies it.
+        unsafe { client.SetClientProperties(&raw const properties) }?;
+    }
+    Ok(client)
+}
+
 /// An open shared-mode stream.
 struct Stream {
     client: IAudioClient,
@@ -314,13 +334,13 @@ pub fn mixer(
     ))
 }
 
-/// The notices of `player`'s output device, which wake the waiter on `events`.
+/// The notices of `player`'s output, which wake the waiter on `events`.
 fn notices(
     events: &WasapiEvents,
     player: &PlayerConfig,
     recorder: &'static Recorder,
 ) -> Arc<Notices> {
-    let output = Arc::new(OutputNotices::new(player.output_device.clone()));
+    let output = Arc::new(OutputNotices::new(player.output.clone()));
     Arc::new(Notices::new(&output, waker(&events.wake), recorder))
 }
 
@@ -339,26 +359,48 @@ impl Misses for Raw<'_> {
 impl Live for Raw<'_> {}
 
 /// The devices listed.
-struct Outputs(Vec<ListedOutput>);
+struct Outputs(ListedOutputs);
 
 impl Told for Outputs {
     fn told(&self) -> serde_json::Value {
-        let told = |one: &ListedOutput| serde_json::json!({ "id": one.id, "name": one.name });
-        self.0.iter().map(told).collect()
+        let ListedOutputs {
+            devices,
+            default_skips_effects,
+        } = &self.0;
+        let told = |one: &ListedOutput| {
+            serde_json::json!({
+                "id": one.id,
+                "name": one.name,
+                "skips_effects": one.skips_effects,
+            })
+        };
+        serde_json::json!({
+            "devices": devices.iter().map(told).collect::<Vec<_>>(),
+            "default_skips_effects": default_skips_effects,
+        })
     }
 }
 
-/// A device about to open a stream on the output device chosen, `output`, read once, so
+/// A device about to open a stream on the output chosen, `output`, read once, so
 /// that its line names the one opened.
 struct Opening<'a> {
     device: &'a mut WasapiDevice,
     output: Arc<OutputNotices>,
 }
 
-/// The device that its settings name.
+/// The device that its settings name, and that its effects are to be left out if they are.
 impl Told for Opening<'_> {
     fn told(&self) -> serde_json::Value {
-        format!("{:?}", self.output.output()).told()
+        let OutputChoice {
+            device,
+            skip_effects,
+        } = self.output.output();
+        let effects = if *skip_effects {
+            " without effects"
+        } else {
+            ""
+        };
+        format!("{device:?}{effects}").told()
     }
 }
 
@@ -509,7 +551,7 @@ pub struct WasapiDevice {
     stream: Option<Stream>,
     /// What plays the settings' white noise, if they have any.
     noise: Option<Noise>,
-    /// The device that the last open was on, or the next is to be, and the notices of
+    /// The output that the last open was on, or the next is to be, and the notices of
     /// it: the one `notices` followed then.
     output: Arc<OutputNotices>,
     notices: Arc<Notices>,
@@ -612,7 +654,9 @@ impl WasapiDevice {
     /// Opens a shared-mode stream on `chosen`, the chosen render device if it is there,
     /// else on the current default one, with the frames its buffer holds beside the
     /// silent one ([`Playback`]). A chosen one that is there and refuses is not
-    /// replaced by the default one, as in NVDA.
+    /// replaced by the default one, as in NVDA. Its effects are left out where the choice
+    /// says so and the device can; one that can and then refuses is an open that failed,
+    /// with no second try (Dickson, 2026-12-28).
     ///
     /// A failure may clear with no notification from Windows, so none is waited
     /// for: an active device refuses a stream while another program holds it in
@@ -633,8 +677,8 @@ impl WasapiDevice {
             None => unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
                 .map_err(|error| device_error("find the default render device", &error))?,
         };
-        // SAFETY: as above.
-        let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
+        let skips_effects = self.output.output().skip_effects && listing::skips_effects(&device);
+        let client = client(&device, skips_effects)
             .map_err(|error| device_error("activate audio client", &error))?;
         let (sample_rate, channels) = (MIX.sample_rate.get(), MIX.channels.get());
         // Four bytes a sample; neither product comes near its type's end.
@@ -694,7 +738,7 @@ impl WasapiDevice {
             .map_err(|error| device_error("read the clock's frequency", &error))?;
         self.lowering = self.lowering.answered(never_lowered(&device));
         if let Some(noise) = &mut self.noise {
-            noise.open(&device);
+            noise.open(&device, skips_effects);
         }
         Ok((
             Stream {
@@ -819,7 +863,7 @@ impl AudioDevice for WasapiDevice {
         opened.map(|frames| frames.0).map_err(|refused| refused.0)
     }
 
-    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+    fn choose(&mut self, output: OutputChoice) -> OutputChoice {
         let output = Arc::new(OutputNotices::new(output));
         self.notices.follow(&output);
         self.last_open = LastOpen::default();

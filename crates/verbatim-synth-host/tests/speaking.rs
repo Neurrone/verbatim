@@ -36,7 +36,7 @@ use verbatim_core_shell::speech::reducing::{self, ForSpeech};
 use verbatim_core_shell::speech::telling::Told;
 use verbatim_model::synth::{SynthRequest, Wanted};
 use verbatim_model::{
-    KeySeq, Origin, OutputDevice, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
+    KeySeq, Origin, OutputChoice, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::port_queue::Poster;
@@ -189,7 +189,7 @@ impl AudioDevice for Unplugged {
         }
     }
 
-    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+    fn choose(&mut self, output: OutputChoice) -> OutputChoice {
         self.device.choose(output)
     }
 

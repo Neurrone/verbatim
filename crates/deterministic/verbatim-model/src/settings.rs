@@ -126,6 +126,18 @@ impl From<OutputDevice> for String {
     }
 }
 
+/// How speech and sounds are played: on which device, and whether with its effects. It
+/// is one choice, which a stream is opened by, and which holds or is refused whole.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputChoice {
+    /// The device.
+    pub device: OutputDevice,
+    /// Whether the effects that Windows or the driver adds are left out, wherever the
+    /// device played on can do so. Written only where they are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_effects: bool,
+}
+
 choices! {
     /// Which keyboard layout's gesture bindings are active: NVDA's desktop
     /// (numpad-based) and laptop (no numpad assumed, shift and control chords

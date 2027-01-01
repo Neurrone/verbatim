@@ -283,6 +283,7 @@ fn another_owners_setting_is_its_own_and_goes_with_its_owner() {
     let unavailable = View {
         position: None,
         available: false,
+        shown: true,
     };
     assert_eq!(dialog.views()[last.0], unavailable);
     assert!(view(&dialog, SOUNDS).available);

@@ -6,7 +6,7 @@ use std::num::{NonZeroU16, NonZeroUsize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use verbatim_model::{OutputDevice, SpeechMark};
+use verbatim_model::{OutputChoice, SpeechMark};
 
 use super::choice::DeviceAnswer;
 use super::part_lane::{OutputGeneration, Played, RoomNumber};
@@ -142,9 +142,9 @@ pub(crate) struct NewVoice {
     pub(crate) gain: f32,
 }
 
-/// The output device to change over to, and what is told of it.
+/// The output to change over to, and what is told of it.
 pub(crate) struct DeviceChoice {
-    pub(crate) output: OutputDevice,
+    pub(crate) output: OutputChoice,
     pub(crate) answer: DeviceAnswer,
 }
 

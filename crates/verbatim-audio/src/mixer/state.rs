@@ -121,7 +121,7 @@ pub(crate) enum Change {
     /// One opened, its buffer of this many frames, on this device.
     Opened(NonZeroU32, OpenedOn),
     /// It was let go of, for this reason. What is held goes on in the next, but where
-    /// another output device was chosen, which loses it.
+    /// another output was chosen, which loses it.
     Closed(String),
     /// It failed before it had played, for this reason: what wanted to play is lost.
     Unplayed(String),

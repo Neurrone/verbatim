@@ -16,7 +16,7 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
-use verbatim_model::{OutputDevice, Tenths};
+use verbatim_model::{OutputChoice, Tenths};
 use verbatim_recording::memory::Memory;
 use verbatim_settings::PlayerConfig;
 
@@ -53,8 +53,8 @@ impl AudioDevice for Drained {
         Ok(BUFFER)
     }
 
-    fn choose(&mut self, _: OutputDevice) -> OutputDevice {
-        OutputDevice::Default
+    fn choose(&mut self, _: OutputChoice) -> OutputChoice {
+        OutputChoice::default()
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {

@@ -71,10 +71,10 @@ pub use mixer::{
     SoundEnded, SoundListener, records_of,
 };
 pub use noise::white_noise;
-pub use output::{LastOpen, LastTry, ListedOutput, OpenedOn, OutputNotices};
+pub use output::{LastOpen, LastTry, ListedOutput, ListedOutputs, OpenedOn, OutputNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
-use verbatim_model::OutputDevice;
+use verbatim_model::OutputChoice;
 pub use wav::{SoundClosed, SoundRecorder};
 
 /// The sample rate and channels of interleaved audio, neither of them zero: of
@@ -280,9 +280,9 @@ pub trait AudioDevice {
     /// [`AudioError::Device`] when no stream opened, for whatever reason.
     fn open(&mut self) -> Result<NonZeroU32, AudioError>;
 
-    /// Makes `output` the device this is made for, and returns the one before. Asked
+    /// Makes `output` what this is made for, and returns the one before. Asked
     /// with no stream open, and opens none: the next [`open`](Self::open) is on it.
-    fn choose(&mut self, output: OutputDevice) -> OutputDevice;
+    fn choose(&mut self, output: OutputChoice) -> OutputChoice;
 
     /// Frames written but not yet played.
     ///

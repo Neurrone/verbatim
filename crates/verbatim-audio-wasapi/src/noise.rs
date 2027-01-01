@@ -15,9 +15,8 @@ use windows::Win32::Media::Audio::{
     AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient, IAudioRenderClient, IMMDevice,
     WAVE_FORMAT_PCM, WAVEFORMATEX,
 };
-use windows::Win32::System::Com::CLSCTX_ALL;
 
-use super::{Asked, Closing, UNITS_PER_MS, calls, device_error};
+use super::{Asked, Closing, UNITS_PER_MS, calls, client, device_error};
 
 /// How much noise the stream is asked to hold, in milliseconds: NVDA's `BUFFER_MS`.
 const HELD_MS: i64 = 400;
@@ -58,9 +57,12 @@ impl Noise {
         }
     }
 
-    /// Opens a stream on `device`, stopped.
-    pub(crate) fn open(&mut self, device: &IMMDevice) {
-        self.stream = NoiseStream::open(device).inspect_err(failed).ok();
+    /// Opens a stream on `device`, stopped, which plays without the device's effects where
+    /// it `skips_effects`.
+    pub(crate) fn open(&mut self, device: &IMMDevice, skips_effects: bool) {
+        self.stream = NoiseStream::open(device, skips_effects)
+            .inspect_err(failed)
+            .ok();
     }
 
     /// Closes the stream, if one is open.
@@ -97,6 +99,10 @@ impl Noise {
 
 #[cfg(test)]
 impl Noise {
+    pub(crate) fn is_open(&self) -> bool {
+        self.stream.is_some()
+    }
+
     /// Starts the open stream unknown to it, so that its own start fails.
     pub(crate) fn start_unseen(&self) {
         let stream = self.stream.as_ref().expect("it is open");
@@ -113,9 +119,8 @@ fn failed(error: &impl std::fmt::Display) {
 }
 
 impl NoiseStream {
-    fn open(device: &IMMDevice) -> windows::core::Result<Self> {
-        // SAFETY: a plain COM call on an object this thread owns.
-        let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }?;
+    fn open(device: &IMMDevice, skips_effects: bool) -> windows::core::Result<Self> {
+        let client = client(device, skips_effects)?;
         // NVDA's own format, so that Windows makes of it for the device what it
         // makes of NVDA's: one channel of 16 bits.
         let format = WAVEFORMATEX {
@@ -127,7 +132,7 @@ impl NoiseStream {
             wBitsPerSample: 16,
             cbSize: 0,
         };
-        // SAFETY: as above; `format` outlives the call, which copies it.
+        // SAFETY: a plain COM call on an object this thread owns; `format` outlives the call, which copies it.
         unsafe {
             client.Initialize(
                 AUDCLNT_SHAREMODE_SHARED,

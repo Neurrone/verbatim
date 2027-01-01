@@ -203,6 +203,7 @@ mod tests {
             ("audio", "sound_volume"),
             ("audio", "sound_volume_follows_voice"),
             ("audio", "awake_seconds"),
+            ("audio", "skip_audio_effects"),
             ("audio", "white_noise_volume"),
             ("theme", "id"),
             ("theme", "sounds_during_say_all"),

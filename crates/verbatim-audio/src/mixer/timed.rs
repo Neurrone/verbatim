@@ -17,7 +17,7 @@ use rtrb::Producer;
 
 use super::choice::Tried;
 use super::state::DeviceReport;
-use verbatim_model::OutputDevice;
+use verbatim_model::OutputChoice;
 
 use crate::{AudioDevice, AudioError, ClockReading, LastTry, NoisePlayed, OpenedOn, Signal, Until};
 
@@ -94,7 +94,7 @@ impl AudioDevice for Timed {
     }
 
     /// Not timed: it asks nothing of the system.
-    fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+    fn choose(&mut self, output: OutputChoice) -> OutputChoice {
         self.device.choose(output)
     }
 
@@ -169,7 +169,7 @@ mod tests {
             hold();
             SilentDevice::waking(SilentWake::default()).open()
         }
-        fn choose(&mut self, output: OutputDevice) -> OutputDevice {
+        fn choose(&mut self, output: OutputChoice) -> OutputChoice {
             hold();
             output
         }
@@ -242,7 +242,7 @@ mod tests {
             let mut device = Timed::new(Box::new(Slow), (reports, channel().0), delivery);
             device.limit = limit;
             device.open().unwrap();
-            device.choose(OutputDevice::Default);
+            device.choose(OutputChoice::default());
             device.queued_frames().unwrap();
             device.write(&[]).unwrap();
             device.start().unwrap();

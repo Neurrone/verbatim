@@ -129,7 +129,10 @@ pub(crate) mod ffi {
         /// A control of a page that has the focus can no longer be used: its place is
         /// among all the pages' own.
         Disabled,
-        /// As that, but one of the synthesizer's own controls, whose places start again
+        /// A control of a page that has the focus is shown no more: its place is as
+        /// [`Disabled`](Self::Disabled)'s.
+        Hidden,
+        /// As `Disabled`, but one of the synthesizer's own controls, whose places start again
         /// from 0.
         OwnDisabled,
     }
@@ -252,8 +255,10 @@ pub(crate) mod ffi {
         has_position: bool,
         /// Its value: 1 or 0, an option's place or a slider's value.
         position: i32,
-        /// Whether the user can change it.
+        /// Whether the user can change it, if it is shown.
         available: bool,
+        /// Whether it is on its page, with what explains it.
+        shown: bool,
     }
 
     /// A button of the settings dialog that ends or keeps what was changed.
