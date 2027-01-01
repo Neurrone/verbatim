@@ -54,6 +54,14 @@ A text read through UI Automation that goes after its parent's children were lis
 
 **Approved** (Dickson, 2026-12-31): Verbatim goes on saying the dialog without the text that went.
 
+A UI Automation control in the dialog whose control type cannot be read is left out by Verbatim, with any text in it, and the dialog is said with its other texts. NVDA fails as it makes the object of such a control (`NVDAObjects/UIA/__init__.py` 1222). It then goes through the children one by one and fails at the same control again, which nothing catches (2220 to 2232 and 2185 to 2196, `NVDAObjects/__init__.py` 734 to 747), so it says nothing of the dialog. By the code of both; no recording holds such a dialog.
+
+| Case | NVDA | Verbatim |
+|---|---|---|
+| A dialog named Save holds the text "Save the file?" and a group whose type cannot be read, with the text "Name" in it | nothing | "Save dialog Save the file?" |
+
+**Pending** (Claude, 2027-01-02): Dickson rules; recommended, since the rest of the dialog's text is worth hearing.
+
 ### A value that is not a finite number
 
 NVDA rounds a UI Automation control's range value with Python's `round` (`NVDAObjects/UIA/__init__.py` 2370 to 2375, and for a progress bar 2939 to 2950), which raises for infinity or not a number. `getObjectPropertiesSpeech` catches only `NotImplementedError` (`speech/speech.py` 745 to 750), so `executeEvent` logs the exception and drops the rest of the event (`eventHandler.py` 358 to 359). On a focus, NVDA has said the containers entered by then (417 to 419) and says nothing of the control.
@@ -77,6 +85,16 @@ NVDA catches no failure of a UI Automation control's value, of the range a progr
 | The focused slider's value, "50", changes to one that cannot be read, then to "50" | nothing | nothing |
 
 **Approved** (Dickson, 2026-12-25), as for a value that is not a finite number. NVDA's side is read in its source and not heard.
+
+### A count of selected items that fails
+
+Both readers leave "selected" out of a focus that is the only item selected in its container. Where the container cannot be had, both say the focus with "selected". Where the container is there and the count of what is selected in it fails, NVDA catches nothing (`NVDAObjects/UIA/__init__.py` 1718 to 1722 and 1727 to 1746; `speech/speech.py` 797 to 816), so it says nothing of the focus. Verbatim says it with "selected".
+
+| Case | NVDA | Verbatim |
+|---|---|---|
+| Focus on the selected tab General, whose count of selected tabs cannot be read | nothing | "General tab selected" |
+
+**Pending** (Claude, 2027-01-02): Dickson rules; recommended as for "A value or a shortcut whose read fails". NVDA's side is read in its source and not heard.
 
 ### Entered containers
 

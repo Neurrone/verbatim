@@ -56,8 +56,9 @@ impl Cells {
     /// reached by the walk that found it.
     ///
     /// What came of the time the job has for a commit's dialogs, which this is
-    /// taken from, and whether the focus is the only one selected: not, as in NVDA,
-    /// when its container or the count could not be read, so that it is said.
+    /// taken from, and whether the focus is the only one selected: not when its container
+    /// could not be read, as in NVDA, nor when the count could not be, for which NVDA says
+    /// nothing of the focus.
     // TODO(port): the tables are said, an unchanged row or column within one table
     // left out, by the roadmap's "Table cells", which tells an ancestor's answer by
     // its identity.

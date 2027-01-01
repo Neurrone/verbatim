@@ -36,7 +36,7 @@ pub async fn focus_entered(cx: &mut Cx, on: &On, ancestor: &Entered) -> Result<V
     let presented = ancestor.presented();
     if matches!(
         presented.role(),
-        Some(Role::MenuBar | Role::Menu | Role::MenuItem)
+        Role::MenuBar | Role::Menu | Role::MenuItem
     ) {
         cx.stop_all_speech();
         return Ok(Verdict::Pass);

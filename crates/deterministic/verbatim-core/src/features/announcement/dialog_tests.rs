@@ -1,7 +1,6 @@
 use verbatim_model::{Role, State, StateSet};
-use verbatim_protocol::peer::NodeApi;
 
-use super::{AskedName, Descendants, Facts, Judged, Words};
+use super::{AskedName, Descendants, Facts, Judged, Of, Words};
 use crate::machinery::focus::rule_rounds::MadeOf;
 
 /// One child: its name, role and states, and its container's place.
@@ -14,9 +13,8 @@ fn tree(rows: &[Row]) -> Descendants<&'static str> {
         let facts = Facts {
             role: Some(role),
             states: states.iter().copied().fold(StateSet::new(), StateSet::with),
-            api: NodeApi::Uia,
+            of: Of::Element { textless: false },
             automation_id: None,
-            textless: false,
         };
         let is = Judged::new(MadeOf::chosen(facts.chosen(None)), AskedName::NotAsked);
         tree.push(facts, is, parent, name);
@@ -44,7 +42,7 @@ fn a_label_gives_its_text_without_its_name() {
         own: Some("Copying the files".to_owned()),
         ..Words::default()
     };
-    assert_eq!(words.said(Some(Role::Label)), ["Copying the files"]);
+    assert_eq!(words.said(Role::Label), ["Copying the files"]);
 }
 
 /// An edit field gives text only when it is read-only and has one line.
@@ -155,7 +153,7 @@ fn an_objects_own_text_is_said_after_a_name_it_lacks_and_its_basic_text_without_
             description: Some(" ".to_owned()),
             own: own.map(str::to_owned),
         };
-        words.said(Some(role))
+        words.said(role)
     };
     assert_eq!(
         said(Role::EditableText, Some("C:\\Windows")),
@@ -166,12 +164,12 @@ fn an_objects_own_text_is_said_after_a_name_it_lacks_and_its_basic_text_without_
         assert_eq!(said(Role::EditableText, own), ["Path value"], "{own:?}");
     }
     assert_eq!(
-        Words::default().said(Some(Role::StaticText)),
+        Words::default().said(Role::StaticText),
         Vec::<String>::new()
     );
     let nameless = Words {
         own: Some("text".to_owned()),
         ..Words::default()
     };
-    assert_eq!(nameless.said(Some(Role::Link)), ["text"]);
+    assert_eq!(nameless.said(Role::Link), ["text"]);
 }

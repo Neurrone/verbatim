@@ -54,16 +54,18 @@ fn is_suggestion(read: &ClassRead) -> bool {
 /// requires of one, would be taken as not checked.
 pub(super) fn suggestion_item(presented: &mut Presented) {
     let mut states = presented.states();
-    let own: &[(State, State)] = match presented.role() {
-        Some(Role::ToggleButton) => &[
+    let own: &[(State, State)] = if presented.role() == Role::ToggleButton {
+        &[
             (State::Pressed, State::Checked),
             (State::HalfPressed, State::Mixed),
-        ],
-        Some(Role::RadioButton) => &[
+        ]
+    } else if presented.role() == Role::RadioButton {
+        &[
             (State::Checkable, State::Selectable),
             (State::Checked, State::Selected),
-        ],
-        _ => &[],
+        ]
+    } else {
+        &[]
     };
     for (from, to) in own {
         if states.contains(*from) {
@@ -71,10 +73,10 @@ pub(super) fn suggestion_item(presented: &mut Presented) {
             states.insert(*to);
         }
     }
-    if matches!(presented.role(), Some(Role::ToggleButton | Role::CheckBox)) {
+    if matches!(presented.role(), Role::ToggleButton | Role::CheckBox) {
         states.insert(State::Checkable);
     }
-    presented.set_role(Some(Role::ListItem));
+    presented.set_role(Role::ListItem);
     presented.set_states(states);
 }
 

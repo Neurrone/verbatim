@@ -81,18 +81,31 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
     let blank = |text: Option<&str>| text.is_none_or(|text| text.trim().is_empty());
     // TODO(port): a landmark or region is layout when landmarks are not
     // reported (916 to 919), with that setting.
-    let found = match presented.role {
+    let role = presented.role;
+    let unnamed = presented.name.as_ref().is_none_or(Name::is_blank);
+    let is_layout = if role == Role::StaticText {
         // TODO(port): NVDA reads the static text's whole text
         // (`makeTextInfo(POSITION_ALL)`); its name stands for it here.
-        Some(Role::StaticText) => {
-            if presented.name.as_ref().is_none_or(Name::is_blank) {
-                Presentation::Layout
-            } else {
-                Presentation::Content
-            }
-        }
-        Some(
-            Role::Unknown
+        unnamed
+    } else {
+        says_nothing(role) || (is_container(role) && unnamed && blank(presented.description()))
+    };
+    let found = if is_layout {
+        Presentation::Layout
+    } else {
+        Presentation::Content
+    };
+    match shape {
+        Shape::Element { content } => uia::presentation(found, content),
+        Shape::Object { .. } | Shape::Unknown => found,
+    }
+}
+
+/// Whether a control of `role` is there for layout whatever it says (931 to 946).
+const fn says_nothing(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Unknown
             | Role::Pane
             | Role::TextFrame
             | Role::RootPane
@@ -104,35 +117,25 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
             | Role::TitleBar
             | Role::Label
             | Role::Whitespace
-            | Role::Border,
-        )
-        | None => Presentation::Layout,
-        Some(role) => {
-            let unnamed = presented.name.as_ref().is_none_or(Name::is_blank)
-                && blank(presented.description());
-            let container = matches!(
-                role,
-                Role::Window
-                    | Role::Panel
-                    | Role::PropertyPage
-                    | Role::Group
-                    | Role::OptionPane
-                    | Role::InternalFrame
-                    | Role::Form
-                    | Role::TableBody
-                    | Role::Region
-            );
-            if unnamed && container {
-                Presentation::Layout
-            } else {
-                Presentation::Content
-            }
-        }
-    };
-    match shape {
-        Shape::Element { content } => uia::presentation(found, content),
-        Shape::Object { .. } | Shape::Unknown => found,
-    }
+            | Role::Border
+    )
+}
+
+/// Whether a control of `role` is there for layout where it has neither a name nor a
+/// description (956 to 968).
+const fn is_container(role: Role) -> bool {
+    matches!(
+        role,
+        Role::Window
+            | Role::Panel
+            | Role::PropertyPage
+            | Role::Group
+            | Role::OptionPane
+            | Role::InternalFrame
+            | Role::Form
+            | Role::TableBody
+            | Role::Region
+    )
 }
 
 /// NVDA's `isPresentableFocusAncestor`, by [`whatever_it_says`] or else by its
@@ -145,7 +148,7 @@ pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
         Presentation::Layout | Presentation::Unavailable => false,
         Presentation::Content => !matches!(
             presented.role,
-            Some(Role::TreeItem | Role::ListItem | Role::ProgressBar | Role::EditableText)
+            Role::TreeItem | Role::ListItem | Role::ProgressBar | Role::EditableText
         ),
     }
 }
@@ -160,7 +163,7 @@ pub(crate) fn whatever_it_says(presented: &Presented, shape: Shape) -> Option<bo
     }
     match shape {
         // `ia2Web.py` 187 to 192: a page's row, whose cells say it.
-        Shape::Object { page: true, .. } if presented.role == Some(Role::Row) => Some(false),
+        Shape::Object { page: true, .. } if presented.role == Role::Row => Some(false),
         Shape::Object {
             role,
             at,

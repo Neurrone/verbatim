@@ -324,7 +324,7 @@ impl Makes {
             Self::Text(SpokenText::Description, made) => {
                 presented.set_description(text(presented.description(), made));
             }
-            Self::Role(role) => presented.set_role(Some(*role)),
+            Self::Role(role) => presented.set_role(*role),
             Self::State(state, change) => {
                 let mut states: StateSet = presented.states();
                 match change {

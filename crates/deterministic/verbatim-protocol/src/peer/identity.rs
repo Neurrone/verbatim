@@ -6,7 +6,9 @@ use super::read::{PropertyReads, Reading};
 use super::reference::{ReaderMsaaNodeRef, ReaderNodeRef};
 use std::num::NonZeroI32;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{ElementKey, EventIds, HeldIds, Ia2Key, MsaaIds, objid};
+use verbatim_model::objects::{
+    CHILDID_SELF, ElementKey, EventIds, HeldIds, Ia2Key, MsaaIds, objid,
+};
 use verbatim_model::property::{OF_IDENTITY, PropertyValue};
 use verbatim_windows_calls::failure::AppFailure;
 
@@ -290,6 +292,13 @@ impl Identity {
     #[must_use]
     pub fn may_repeat_item(&self, last: &Self) -> bool {
         last.held_child().is_some_and(|child| child > 0) && self.has_ids_of(last)
+    }
+
+    /// Whether it is an MSAA object that its parent answers for, by a child id other than
+    /// 0, as its reader holds it. One that an event alone named is not known to be.
+    #[must_use]
+    pub fn is_simple_child(&self) -> bool {
+        self.held_child().is_some_and(|child| child != CHILDID_SELF)
     }
 
     /// The child id its reader holds an MSAA object by, `None` for one an event

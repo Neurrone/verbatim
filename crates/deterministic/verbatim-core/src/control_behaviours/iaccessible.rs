@@ -135,7 +135,7 @@ fn is_client(msaa: Option<EventIds>) -> bool {
 
 /// NVDA's `ContentGenericClient.role` (2291).
 pub(super) fn generic_client(presented: &mut Presented) {
-    presented.set_role(Some(Role::Unknown));
+    presented.set_role(Role::Unknown);
 }
 
 /// MSAA's overrides of `isPresentableFocusAncestor` for the object at `at`

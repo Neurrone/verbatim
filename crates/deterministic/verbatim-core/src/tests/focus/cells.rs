@@ -150,8 +150,10 @@ fn selected(count: Option<u32>) -> StepOutcome {
 }
 
 /// The one selected item of its container says no "selected" on its focus; one of
-/// several does, and so does one whose container is not told or fails, as in NVDA
-/// (`speech/speech.py` 797 to 816, `NVDAObjects/UIA/__init__.py` 1718 to 1745).
+/// several does, and so does one whose container is not told, as in NVDA
+/// (`speech/speech.py` 797 to 816, `NVDAObjects/UIA/__init__.py` 1718 to 1745). One whose
+/// count fails does too (`docs/parity/focus-announcement.md`, "A count of selected items
+/// that fails").
 #[test]
 fn a_focus_that_is_the_only_one_selected_says_no_selected() {
     let mut failed = answers::<SelectionRead>([]);

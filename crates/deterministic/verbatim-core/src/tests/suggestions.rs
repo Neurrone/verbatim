@@ -261,11 +261,11 @@ fn an_events_control_outside_the_ancestry_is_judged_by_its_parents_read() {
     };
     let missed = Done::PathFrom(ReaderPathAnswer::Missed { at: 0 });
     for (above, role) in [
-        (parent("SuggestionsList"), "say Some(ListItem)"),
-        (parent("Results"), "say Some(Button)"),
-        (StepOutcome::Done(missed), "say Some(Button)"),
-        (StepOutcome::Failed(TIMED_OUT), "say Some(Button)"),
-        (StepOutcome::NotThere(Missing::Object), "say Some(Button)"),
+        (parent("SuggestionsList"), "say ListItem"),
+        (parent("Results"), "say Button"),
+        (StepOutcome::Done(missed), "say Button"),
+        (StepOutcome::Failed(TIMED_OUT), "say Button"),
+        (StepOutcome::NotThere(Missing::Object), "say Button"),
     ] {
         let mut rig = super::events::rig(&[
             (|cx, on, data| Box::pin(raises(cx, on, data))) as EntryScript,

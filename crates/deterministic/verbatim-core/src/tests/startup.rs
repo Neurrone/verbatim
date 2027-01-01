@@ -206,11 +206,19 @@ fn a_window_that_goes_during_its_read_at_startup_is_read_once_more() {
     assert_eq!(rig.decided(), [ended]);
 }
 
-/// A UI Automation window's focus, whose read of whether its text can be selected
-/// fails: NVDA makes no object of it
-/// (`nvda/source/NVDAObjects/UIA/__init__.py` 1484), so no focus is committed.
+/// A UI Automation window's focus, whose read of its type or of whether its text can be
+/// selected fails: NVDA makes no object of it
+/// (`nvda/source/NVDAObjects/UIA/__init__.py` 1222 and 1484), so no focus is committed.
 #[test]
-fn a_programs_focus_whose_text_selection_is_not_read_is_not_committed() {
+fn a_programs_focus_of_which_nvda_makes_no_object_is_not_committed() {
+    for unread in [PropertyId::ControlType, PropertyId::TextCanBeSelected] {
+        is_not_committed(unread);
+    }
+}
+
+/// The program's focus is not committed where the read of `unread` fails.
+#[track_caller]
+fn is_not_committed(unread: PropertyId) {
     let mut rig = reading("RAIL_WINDOW");
     let role = super::inputs::has(PropertyId::Role, PropertyValue::Role(Role::Button));
     let candidate = super::inputs::answers::<crate::features::CandidateRead>([role]);
@@ -220,7 +228,7 @@ fn a_programs_focus_whose_text_selection_is_not_read_is_not_committed() {
         ["ask 40 Read Ancestors"]
     );
     let failed = PropertyRead {
-        id: PropertyId::TextCanBeSelected,
+        id: unread,
         value: Err(verbatim_protocol::peer::AppFailure::TimedOut),
     };
     let read = super::inputs::identified(20, 9, super::inputs::control_of(20, [failed]));

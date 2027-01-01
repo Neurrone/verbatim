@@ -38,7 +38,7 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
 /// is (493).
 pub(in crate::control_behaviours) fn region(presented: &mut Presented) {
     if presented.name().is_some() {
-        presented.set_role(Some(Role::Region));
+        presented.set_role(Role::Region);
     }
 }
 
@@ -51,6 +51,6 @@ pub(in crate::control_behaviours) fn switch(presented: &mut Presented) {
         states.remove(State::Checked);
         states.insert(State::On);
     }
-    presented.set_role(Some(Role::Switch));
+    presented.set_role(Role::Switch);
     presented.set_states(states);
 }

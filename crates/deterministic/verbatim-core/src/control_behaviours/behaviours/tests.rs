@@ -323,7 +323,7 @@ fn a_later_override_wins_and_the_desktops_names_it() {
     let presented = Presented::told(&read, Judged::UNREAD);
     assert_eq!(
         (presented.role(), presented.value()),
-        (Some(Role::MenuItem), Some("2"))
+        (Role::MenuItem, Some("2"))
     );
 }
 
@@ -401,8 +401,8 @@ fn a_pages_region_is_one_only_with_a_name() {
         present_by(&mut presented, set(&[Is::Region]), super::PRESENT);
         presented.role()
     };
-    assert_eq!(role_of(Some("News")), Some(Role::Region));
-    assert_eq!(role_of(None), Some(Role::Landmark));
+    assert_eq!(role_of(Some("News")), Role::Region);
+    assert_eq!(role_of(None), Role::Landmark);
 }
 
 /// A switch is on or not, neither pressed nor checked.
@@ -412,7 +412,7 @@ fn a_pages_switch_has_its_own_states() {
     let shown = |states: &[State], is: &[Is]| {
         let states = states.iter().fold(StateSet::new(), |set, &it| set.with(it));
         let mut presented = crate::features::announcement::Presented::default();
-        presented.set_role(Some(Role::ToggleButton));
+        presented.set_role(Role::ToggleButton);
         presented.set_states(states);
         present_by(&mut presented, set(is), super::PRESENT);
         (
@@ -427,12 +427,9 @@ fn a_pages_switch_has_its_own_states() {
         State::Pressed,
     ];
     let switch = shown(&on, &[Is::Switch]);
-    assert_eq!(
-        switch,
-        (Some(Role::Switch), vec![State::Focused, State::On])
-    );
+    assert_eq!(switch, (Role::Switch, vec![State::Focused, State::On]));
     let off = shown(&[State::Checkable], &[Is::Switch]);
-    assert_eq!(off, (Some(Role::Switch), vec![]));
+    assert_eq!(off, (Role::Switch, vec![]));
 }
 
 /// NVDA's `ContentGenericClient` (`NVDAObjects/IAccessible/__init__.py`
@@ -476,5 +473,5 @@ fn a_childless_generic_client_is_one_and_its_role_is_unknown() {
     }
     let mut presented = Presented::read(&read(Role::Pane), &Placed::TOLD);
     present_by(&mut presented, set(&[Is::GenericClient]), super::PRESENT);
-    assert_eq!(presented.role(), Some(Role::Unknown));
+    assert_eq!(presented.role(), Role::Unknown);
 }

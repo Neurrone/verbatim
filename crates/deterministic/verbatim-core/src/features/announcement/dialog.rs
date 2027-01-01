@@ -10,7 +10,7 @@ use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{Branch, Found, NodePlace, Subtree};
 use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, Pause};
-use verbatim_protocol::peer::{Matcher, NodeApi, NodeRef, NonEmpty, property_set, props};
+use verbatim_protocol::peer::{Identity, Matcher, NodeApi, NodeRef, NonEmpty, property_set, props};
 
 use super::{Presented, ReadTexts};
 use crate::control_behaviours::behaviours::{self, Behaviours, ClassRead, Is};
@@ -146,7 +146,7 @@ pub struct Descendants<N = NodeRef> {
 pub(crate) enum Walk {
     /// The first, through the dialog itself.
     Dialog,
-    /// One through a container that only the rules make one.
+    /// One through a container that the reader did not enter ([`Descendants::unwalked`]).
     Container {
         /// The container's place among the nodes of all of them.
         of: usize,
@@ -174,7 +174,7 @@ pub(crate) struct Child<N = NodeRef> {
     /// What it is by its behaviours and the rules.
     is: Judged,
     /// The role and the states that these leave it.
-    role: Option<Role>,
+    role: Role,
     states: StateSet,
     /// Whether NVDA descends into it.
     descent: Descent,
@@ -255,7 +255,10 @@ impl<'a, N> Text<'a, N> {
     /// Whether its element says that it has no text pattern: its text would be
     /// asked for nothing.
     pub(crate) const fn textless(&self) -> bool {
-        self.child.read.textless
+        match self.child.read.of {
+            Of::Element { textless } => textless,
+            Of::Object { .. } | Of::PageObject | Of::Window => false,
+        }
     }
 
     /// The next sibling, whose label it is when that has its name, `name`,
@@ -302,14 +305,17 @@ impl<N> Descendants<N> {
         }
     }
 
-    /// The next container that only the rules make one, which the reader did not enter by
-    /// what the application said of it, with its node to walk from: each once. None is
-    /// farther down than a walk goes, so that a tree that loops ends.
+    /// The next container that the reader did not enter by what the application said of it,
+    /// with its node to walk from, each once: one that only the rules make a container, or
+    /// an MSAA object whose role failed. None is farther down than a walk goes, so that a
+    /// tree that loops ends, and none is an object that can have no children.
     pub(crate) fn unwalked(&mut self) -> Option<(Walk, &N)> {
         while let Some(child) = self.nodes.get(self.looked_at) {
             let place = self.looked_at;
             self.looked_at = place.saturating_add(1);
-            let is_unwalked = child.descent.enters() && !is_container(&child.read);
+            let is_unwalked = child.descent.enters()
+                && !is_container(&child.read)
+                && !child.read.of.is_childless();
             if is_unwalked && self.levels_above(place) < Depth::MAX.get() {
                 let walk = Walk::Container {
                     of: place,
@@ -358,14 +364,53 @@ impl Descendants {
 /// empty one.
 #[derive(Debug)]
 struct Facts {
+    /// `None` for one that failed, by which the reader entered nothing.
     role: Option<Role>,
     states: StateSet,
-    /// The API its node was read through.
-    api: NodeApi,
+    of: Of,
     /// Its automation id, by which its children may be suggestions.
     automation_id: Option<String>,
-    /// Whether it says that it has no text pattern.
-    textless: bool,
+}
+
+/// The API that a descendant's node was read through, with what that alone tells of it.
+#[derive(Clone, Copy, Debug)]
+enum Of {
+    /// UI Automation.
+    Element {
+        /// Whether it says that it has no text pattern.
+        textless: bool,
+    },
+    /// MSAA.
+    Object {
+        /// Whether its parent answers for it, by a child id other than 0: it has no
+        /// children (`IAccessible._get_children`, `NVDAObjects/IAccessible/__init__.py` 1372
+        /// to 1374). One that nothing tells from another is taken for a whole object, whose
+        /// walk then finds nothing.
+        simple_child: bool,
+    },
+    /// `IAccessible2`, which only a whole object has.
+    PageObject,
+    /// A plain window.
+    Window,
+}
+
+impl Of {
+    const fn api(self) -> NodeApi {
+        match self {
+            Self::Element { .. } => NodeApi::Uia,
+            Self::Object { .. } => NodeApi::Msaa,
+            Self::PageObject => NodeApi::Ia2,
+            Self::Window => NodeApi::Window,
+        }
+    }
+
+    /// Whether it is known to have no children, so that nothing is asked for them.
+    const fn is_childless(self) -> bool {
+        match self {
+            Self::Object { simple_child } => simple_child,
+            Self::Element { .. } | Self::PageObject | Self::Window => false,
+        }
+    }
 }
 
 impl Facts {
@@ -374,9 +419,17 @@ impl Facts {
         Self {
             role: read.role().or_empty().copied(),
             states: read.states().or_empty().copied().unwrap_or_default(),
-            api: NodeApi::of_held(&node.node),
+            of: match NodeApi::of_held(&node.node) {
+                NodeApi::Uia => Of::Element {
+                    textless: read.text_pattern().or_empty() == Some(&false),
+                },
+                NodeApi::Msaa => Of::Object {
+                    simple_child: (node.identity.as_ref()).is_some_and(Identity::is_simple_child),
+                },
+                NodeApi::Ia2 => Of::PageObject,
+                NodeApi::Window => Of::Window,
+            },
             automation_id: read.automation_id().or_empty().cloned(),
-            textless: read.text_pattern().or_empty() == Some(&false),
         }
     }
 
@@ -385,18 +438,30 @@ impl Facts {
     /// and does not descend for. One that is a `Dialog` by its window's class matters only
     /// with the focus in it, and is then an ancestor of the focus, which Core holds.
     fn chosen(&self, parent: Option<&str>) -> Behaviours {
-        behaviours::of(&ClassRead::of_role(self.api, self.role).under(parent))
+        behaviours::of(&ClassRead::of_role(self.of.api(), self.role).under(parent))
+    }
+
+    /// Whether `role`, as it is presented, only stands for a type that NVDA does not read
+    /// as unknown: it makes no object of a UI Automation element whose type fails
+    /// (`NVDAObjects/UIA/__init__.py` 1222), so nothing in one is text.
+    fn is_untyped(&self, role: Role) -> bool {
+        self.role.is_none()
+            && role == Role::Unknown
+            && match self.of {
+                Of::Element { .. } | Of::Window => true,
+                Of::Object { .. } | Of::PageObject => false,
+            }
     }
 }
 
 /// Whether the reader enters one that reads as `read` ([`walk`]).
 fn is_container(read: &Facts) -> bool {
-    descends(read.role, read.states)
+    read.role.is_some_and(|role| descends(role, read.states))
 }
 
 /// Whether `getDialogText` descends into a child of `role` with `states`.
-fn descends(role: Option<Role>, states: StateSet) -> bool {
-    is_shown(states) && role.is_some_and(|role| CONTAINERS.contains(&role))
+fn descends(role: Role, states: StateSet) -> bool {
+    is_shown(states) && CONTAINERS.contains(&role)
 }
 
 impl<N> Descendants<N> {
@@ -409,7 +474,8 @@ impl<N> Descendants<N> {
             .presents(read.role, read.states, ReadTexts::default());
         let (role, states) = (presented.role(), presented.states());
         let is_reached = above.is_none_or(Descent::enters);
-        let descent = if !(is_reached && descends(role, states)) {
+        let enters = descends(role, states) && !read.is_untyped(role);
+        let descent = if !(is_reached && enters) {
             Descent::None
         } else if is.made.behaviours().has(Is::Dialog) {
             Descent::IntoDialog
@@ -477,23 +543,21 @@ impl<N> Descendants<N> {
         let before = |child: &Child<N>| self.nodes.get(child.before?);
         // A text after a grouping is its description (147 to 155).
         let one = before(child);
-        let two = one.filter(|one| one.role == Some(Role::Graphic));
+        let two = one.filter(|one| one.role == Role::Graphic);
         let grouping = two.map_or(one, before);
-        if grouping.is_some_and(|grouping| grouping.role == Some(Role::Group)) {
+        if grouping.is_some_and(|grouping| grouping.role == Role::Group) {
             return None;
         }
         let after = child.after.and_then(|after| self.nodes.get(after));
         let next = after.filter(|after| {
             !matches!(
                 after.role,
-                Some(
-                    Role::Graphic
-                        | Role::StaticText
-                        | Role::Separator
-                        | Role::Window
-                        | Role::Pane
-                        | Role::Button
-                )
+                Role::Graphic
+                    | Role::StaticText
+                    | Role::Separator
+                    | Role::Window
+                    | Role::Pane
+                    | Role::Button
             )
         });
         Some(Text { child, next })
@@ -508,16 +572,11 @@ fn is_shown(states: StateSet) -> bool {
 /// Whether `getDialogText` takes text from a child of `role` with `states`:
 /// a visible, available static text, label or link, or read-only single-line
 /// edit field (106 to 107 and 130 to 146).
-fn gives_text(role: Option<Role>, states: StateSet) -> bool {
-    if !is_shown(states) {
-        return false;
-    }
+fn gives_text(role: Role, states: StateSet) -> bool {
     let has = |state| states.contains(state);
-    match role {
-        Some(Role::StaticText | Role::Label | Role::Link) => true,
-        Some(Role::EditableText) => has(State::ReadOnly) && !has(State::Multiline),
-        Some(_) | None => false,
-    }
+    let is_text = matches!(role, Role::StaticText | Role::Label | Role::Link)
+        || (role == Role::EditableText && has(State::ReadOnly) && !has(State::Multiline));
+    is_shown(states) && is_text
 }
 
 /// What a text is said by.
@@ -538,11 +597,11 @@ impl Words {
     /// What is said of a text of `role`, in order (172 to 187): its own
     /// text, after its name when the name is not in it, as in a static
     /// text's or a label's it is; and its basic text when it has none, or a blank one.
-    fn said(self, role: Option<Role>) -> Vec<String> {
+    fn said(self, role: Role) -> Vec<String> {
         let basic = self.basic();
         let Self { name, own, .. } = self;
         let mut said = match own.filter(|own| !is_blank(own)) {
-            Some(own) if matches!(role, Some(Role::StaticText | Role::Label)) => vec![own],
+            Some(own) if matches!(role, Role::StaticText | Role::Label) => vec![own],
             Some(own) => vec![name.unwrap_or_default(), own],
             None => vec![basic],
         };

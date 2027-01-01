@@ -22,6 +22,7 @@ use super::proposal::Pump;
 use super::record::{Kept, MOST_ANCESTORS, Walk};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::commands_and_events::event::{Event, EventElement};
+use crate::machinery::commands_and_events::event_data::with_type_told;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::object::UnruledControl;
@@ -208,7 +209,8 @@ pub(super) async fn heard(
     // the listener does not read.
     let stop = held.stop(MOST_ANCESTORS);
     let heard = cx.read_focus_event::<FocusedRead, EnteredRead>(event.object(), stop);
-    let heard = heard.await?;
+    let mut heard = heard.await?;
+    heard.element.read = with_type_told(heard.element.read, event.cached());
     if let Some(why) = heard.element.read.unmade() {
         return Err(why.into());
     }

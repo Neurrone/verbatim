@@ -19,7 +19,7 @@ fn set(states: &[State]) -> StateSet {
 fn named(name: &str, role: Role, states: &[State]) -> Presented {
     Presented {
         name: Some(crate::features::announcement::Name::read(name.to_owned())),
-        role: Some(role),
+        role,
         states: set(states),
         ..Presented::default()
     }
@@ -50,7 +50,7 @@ fn a_button_says_its_name_then_its_role_without_focusable_or_focused() {
 #[test]
 fn a_landmark_says_its_kind() {
     let main = Presented {
-        role: Some(Role::Section),
+        role: Role::Section,
         landmark: Some(Landmark::Main),
         ..Presented::default()
     };
@@ -92,7 +92,7 @@ fn a_silent_role_is_said_on_focus_only_with_no_name_or_value() {
     let item = named("alpha", Role::ListItem, &[]);
     assert_eq!(says(&item, Reason::Focus), [Span::label("alpha")]);
     let nameless = Presented {
-        role: Some(Role::ListItem),
+        role: Role::ListItem,
         ..Presented::default()
     };
     assert_eq!(says(&nameless, Reason::Focus), [Span::role(Role::ListItem)]);
@@ -106,7 +106,7 @@ fn an_empty_text_says_what_a_missing_one_does() {
     use crate::features::announcement::Name;
     for role in [Role::ListItem, Role::Button, Role::List, Role::StaticText] {
         let missing = Presented {
-            role: Some(role),
+            role,
             ..Presented::default()
         };
         let empty = Presented {

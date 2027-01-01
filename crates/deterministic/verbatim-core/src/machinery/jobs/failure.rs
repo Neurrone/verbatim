@@ -16,12 +16,16 @@ pub trait OrEmpty<T> {
     /// made the call: a UI Automation property read through
     /// `_getUIACacheablePropertyValue_handlesCOMErrors`
     /// (`nvda/source/NVDAObjects/UIA/__init__.py` 1155 to 1170) and an
-    /// MSAA name, value, description, shortcut, role or states read
+    /// MSAA name, value, description, shortcut or states read
     /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 973 to 984, 1044
     /// to 1087, 1174 to 1185) each answer empty when the call fails.
-    /// Verbatim's reader carries the failure across the pipe, so that Core
-    /// can log it with the job that used it, and this rule empties it where
-    /// the value is used; every such use calls it by name.
+    /// A failed MSAA role is 0 there, the unknown role
+    /// (1053 to 1057), which a control is then presented as
+    /// ([`Presented`](crate::features::announcement::Presented)).
+    /// Verbatim's reader logs the failure and carries it across the pipe, since some
+    /// uses tell it from an empty answer: a UI Automation change is given up, the
+    /// focus's record keeps what it last read, and a focus of which NVDA makes no
+    /// object is dropped. Every other use empties it, by this name.
     fn or_empty(self) -> Option<T>;
 }
 

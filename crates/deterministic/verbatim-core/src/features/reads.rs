@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_model::Role;
 use verbatim_model::property::{Plain, PropertyValue};
 use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
@@ -106,7 +107,11 @@ impl Placed {
             }
             | Place::Entered {
                 list_shortcut: read,
-            } => read.as_ref().ok().and_then(Option::as_ref),
+            } => read
+                .as_ref()
+                .map(Option::as_ref)
+                .map_err(|why| *why)
+                .or_empty(),
             Place::Told => None,
         }
     }
@@ -114,7 +119,7 @@ impl Placed {
     /// The level read, none for a place that reads none.
     #[must_use]
     pub fn level(&self) -> Option<u32> {
-        self.level_read()?.ok().flatten()
+        self.level_read()?.or_empty()
     }
 
     /// The level's read, `None` for a place that reads none.
@@ -336,6 +341,26 @@ impl FocusedRead {
         }
     }
 
+    /// The same read, as if the application had answered so for its role and its control
+    /// type.
+    pub(crate) fn typed(
+        self,
+        role: Result<Option<Role>, AppFailure>,
+        control_type: Result<Option<i32>, AppFailure>,
+    ) -> Self {
+        let mut control = self.control.into_fields();
+        (control.role, control.control_type) = (role, control_type);
+        Self {
+            control: ControlRead::new(control),
+            ..self
+        }
+    }
+
+    /// What is read of any control, as the focus or an event's.
+    pub(crate) const fn control(&self) -> &ControlRead {
+        &self.control
+    }
+
     /// The properties of both.
     const ALL: [PropertyId; ControlRead::PROPERTIES.len() + FocusAloneRead::PROPERTIES.len()] = {
         let mut all = [PropertyId::Name; _];
@@ -348,13 +373,15 @@ impl FocusedRead {
 
     /// Why NVDA makes no object of the focus, and so drops it
     /// (`UIAHandler/__init__.py` 931 to 945): a failure it does not catch as it
-    /// chooses the object's classes, the text selection's
-    /// (`NVDAObjects/UIA/__init__.py` 1484).
-    // TODO(port): the class name's, the control type's and the framework's,
-    // which are judged as the focus arrives from its tell alone
-    // (`commands_and_events::event_data::told`).
+    /// chooses the object's classes, the control type's or the text selection's
+    /// (`NVDAObjects/UIA/__init__.py` 1222 and 1484). A focus that an event told has the
+    /// type that came with it
+    /// ([`with_type_told`](crate::machinery::commands_and_events::event_data::with_type_told)).
+    // TODO(port): the class name's and the framework's, which are judged as the focus
+    // arrives from its tell alone (`commands_and_events::event_data::told`).
     pub(crate) fn unmade(&self) -> Option<StepFailed> {
-        let failed = self.alone.text_can_be_selected().err()?;
+        let of_type = self.control.control_type().err();
+        let failed = of_type.or_else(|| self.alone.text_can_be_selected().err())?;
         Some(StepFailed::Failed(Failure::Call(failed)))
     }
 }

@@ -3,6 +3,7 @@
 //! are the requests.
 
 mod after_commit;
+mod failed_roles;
 mod ruled;
 
 use verbatim_model::objects::{HeldIds, Probe, ProviderAnswer};

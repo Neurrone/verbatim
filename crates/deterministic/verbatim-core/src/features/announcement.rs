@@ -128,10 +128,13 @@ impl Name {
 
 /// What an event presents a control as: what was read of it, with what
 /// rules and behaviours override. Computed for each event, never kept.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Presented {
     name: Option<Name>,
-    role: Option<Role>,
+    /// The unknown role where it could not be read or was not told, as NVDA's getter takes
+    /// a failed `accRole` for 0 (`NVDAObjects/IAccessible/__init__.py` 1053 to 1057 and
+    /// `IAccessibleHandler/__init__.py` 299 to 304).
+    role: Role,
     value: Option<String>,
     /// None when it reports none, as NVDA's `NVDAObject.states` is an empty
     /// set.
@@ -189,6 +192,26 @@ impl ReadTexts {
     }
 }
 
+/// Nothing told of a control, for a test to add to.
+#[cfg(test)]
+impl Default for Presented {
+    fn default() -> Self {
+        Self {
+            name: None,
+            role: Role::Unknown,
+            value: None,
+            states: StateSet::new(),
+            plain: BTreeMap::new(),
+            shortcut: None,
+            position: None,
+            level: None,
+            landmark: None,
+            presentation: None,
+            announced_as_container: None,
+        }
+    }
+}
+
 impl Presented {
     /// What `read`, with what its place `placed` read, presents of a
     /// control with `behaviours`: what was read, described by `text` when it is
@@ -224,7 +247,7 @@ impl Presented {
         let said = |text: Option<String>| text.filter(|text| !text.is_empty());
         let mut presented = Self {
             name: said(texts.name).map(Name::read),
-            role,
+            role: role.unwrap_or(Role::Unknown),
             value: said(texts.value),
             states,
             plain: BTreeMap::new(),
@@ -262,7 +285,7 @@ impl Presented {
         };
         Self {
             name: said(read.name()).map(Name::read),
-            role: read.role().or_empty().copied(),
+            role: read.role().or_empty().copied().unwrap_or(Role::Unknown),
             value: said(read.value()),
             states: read.states().or_empty().copied().unwrap_or_default(),
             plain: read.plain(),
@@ -287,7 +310,7 @@ impl Presented {
     }
 
     /// Overrides its role.
-    pub(crate) fn set_role(&mut self, role: Option<Role>) {
+    pub(crate) const fn set_role(&mut self, role: Role) {
         self.role = role;
     }
 
@@ -309,7 +332,7 @@ impl Presented {
 
     /// Its role.
     #[must_use]
-    pub const fn role(&self) -> Option<Role> {
+    pub const fn role(&self) -> Role {
         self.role
     }
 

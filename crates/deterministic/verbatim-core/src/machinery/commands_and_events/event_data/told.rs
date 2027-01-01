@@ -10,7 +10,7 @@ use super::run::{kept, kept_behaviours, reported};
 use super::{Bare, DescriptionChange, NameChange, On, StateChange, ValueChange};
 use crate::control_behaviours::behaviours::{self, ClassRead, Judged, UiaFacts};
 use crate::features::announcement::Presented;
-use crate::features::{FocusRead, FocusReadFields};
+use crate::features::{FocusRead, FocusReadFields, FocusedRead};
 use crate::machinery::commands_and_events::event::{Event, EventObject};
 use crate::machinery::commands_and_events::event_names::{ChangedProperty, Named, nvda_events};
 use crate::machinery::commands_and_events::events::{self, Ended, Start};
@@ -244,6 +244,14 @@ impl<T> Carried<T> {
         }
     }
 
+    /// The value that was read with the event, where Core's own `read` of it failed.
+    fn or_told(self, read: Result<Option<T>, AppFailure>) -> Result<Option<T>, AppFailure> {
+        match self {
+            Self::Read(told) => read.or(Ok(told)),
+            Self::Nothing | Self::Failed(_) => read,
+        }
+    }
+
     /// The value, the event given up when its read failed.
     fn or_fail(self) -> Result<Option<T>, Unclassed> {
         match self {
@@ -262,6 +270,17 @@ fn carried<P: Property>(told: &Cached) -> Carried<P::Value> {
         // `Cached` holds each value as its property's kind, so it is taken.
         Some(Ok(value)) => Carried::Read(value.clone().and_then(P::take)),
     }
+}
+
+/// `read`, of the focus that an event `told`, with the type that came with the event where
+/// Core's own read of it failed: NVDA keeps the control type that its element was made with
+/// (`NVDAObjects/UIA/__init__.py` 1898 to 1902).
+pub(crate) fn with_type_told(read: FocusedRead, told: &Cached) -> FocusedRead {
+    let (role, control_type) = (read.control().role(), read.control().control_type());
+    let role = carried::<props::Role>(told).or_told(role.map(Option::<&_>::copied));
+    let control_type = control_type.map(Option::<&_>::copied);
+    let control_type = carried::<props::ControlType>(told).or_told(control_type);
+    read.typed(role, control_type)
 }
 
 /// What an event of `kind`, telling the change `told` when it is a

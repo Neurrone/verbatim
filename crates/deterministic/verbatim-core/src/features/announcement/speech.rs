@@ -43,8 +43,7 @@ impl Presented {
     /// selected in its container (`speech/speech.py` 805 to 813).
     pub(crate) fn says_selected_unless_alone(&self) -> bool {
         let needed = [State::Selectable, State::Focusable, State::Selected];
-        needed.into_iter().all(|state| self.states.contains(state))
-            && !drops_selected(self.role.unwrap_or(Role::Unknown))
+        needed.into_iter().all(|state| self.states.contains(state)) && !drops_selected(self.role)
     }
 }
 
@@ -165,14 +164,14 @@ impl Part {
     // TODO(port): `reportObjectDescriptions`, `reportKeyboardShortcuts` and
     // `reportObjectPositionInformation` (983 to 991) once the settings file's
     // format carries them.
-    fn is_allowed(self, reason: Reason, text: TextContent, role: Option<Role>) -> bool {
+    fn is_allowed(self, reason: Reason, text: TextContent, role: Role) -> bool {
         let entered = reason == Reason::FocusEntered;
         match self {
             Self::Name | Self::Role | Self::States | Self::Plain(_) | Self::Position => true,
             // A control entered never has its text read (`speech/speech.py` 878).
             Self::Value => !entered && text == TextContent::NotRead,
             // #15826: a container's shortcut is kept only for a list.
-            Self::KeyboardShortcut => !entered || role == Some(Role::List),
+            Self::KeyboardShortcut => !entered || role == Role::List,
             Self::Level => !entered,
         }
     }
@@ -223,21 +222,18 @@ pub(super) fn properties_speech(
     let presented = values.presented;
     let mut spans = Vec::new();
     let name = values.name().filter(|it| !it.is_empty());
-    // The role judged by: `_role`, or the unknown role.
-    let judged = presented.role.unwrap_or(Role::Unknown);
+    let role = presented.role;
     let value = presented
         .value
         .clone()
-        .filter(|it| values.has(Part::Value) && !it.is_empty() && !silent_value(judged));
+        .filter(|it| values.has(Part::Value) && !it.is_empty() && !silent_value(role));
     let on_focus = reason.is_of_focus();
     let mut first = None;
     for part in &values.parts {
         match part {
             Part::Name => spans.extend(name.map(Name::span)),
             Part::Role => {
-                if let Some(role) = presented.role
-                    && (!on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role))
-                {
+                if !on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role) {
                     if let Some(landmark) = presented.landmark {
                         spans.push(Span::message(Message::Landmark(landmark)));
                         spans.push(Span::role(Role::Landmark));
@@ -250,7 +246,7 @@ pub(super) fn properties_speech(
             Part::States => {
                 let lost = matches!(reason, Reason::Change(_)).then_some(values.lost);
                 let has = presented.states;
-                spans.extend(label_states(judged, has, reason, values.states, lost));
+                spans.extend(label_states(role, has, reason, values.states, lost));
             }
             Part::Plain(plain) => {
                 let value = presented.plain.get(plain).filter(|it| !it.is_empty());
@@ -272,7 +268,7 @@ pub(super) fn properties_speech(
             }
             Part::Level => {
                 if let Some(level) = presented.level {
-                    let tree = matches!(judged, Role::TreeItem | Role::ListItem);
+                    let tree = matches!(role, Role::TreeItem | Role::ListItem);
                     if tree && Some(level) != level_first {
                         spans.insert(0, Span::level(level));
                         first = Some(level);

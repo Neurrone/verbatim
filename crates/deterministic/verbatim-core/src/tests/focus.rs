@@ -4,6 +4,7 @@
 mod cells;
 mod commits;
 mod detached;
+mod failed_roles;
 mod gave_up;
 mod kept;
 mod refused;
