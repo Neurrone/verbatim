@@ -588,10 +588,9 @@ mod tests {
         (control, release)
     }
 
-    /// The connection's end answers a fault; any frame, which only the
-    /// end may be answered by, fails the step, one answering another request
-    /// too; and a Core the fault does not end
-    /// fails it within the read's bound, saying so, rather than waiting on.
+    /// Only the connection's end answers a fault: any frame before it fails the
+    /// step, one answering another request too, and a Core the fault does not
+    /// end fails it within the read's bound, saying so, rather than waiting on.
     #[test]
     fn a_fault_is_answered_by_the_connections_end_alone_within_a_bound() {
         let bound = Duration::from_millis(200);
