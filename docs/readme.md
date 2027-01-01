@@ -71,6 +71,7 @@ captures and troubleshooting.
   reducer](roadmap/speech-reducer.md), [the GUI](roadmap/gui.md), [changes in few
   files](roadmap/few-files.md), [rules-only
   extensions](roadmap/rules-only-extensions.md),
+  [the redesign of Core and the crates around it](roadmap/redesign.md),
   [events and objects](roadmap/events-objects.md), [focus and
   announcements](roadmap/focus.md), [text, editing and native
   lists](roadmap/text.md), [keys and commands](roadmap/keys.md), [review,

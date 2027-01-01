@@ -2,7 +2,7 @@
 
 The rewrite is the plan: Verbatim is rebuilt on main, and the product before it is kept on the `legacy` branch with a `pre-rewrite` tag. The old product's code is deleted from main; each of its features returns in the piece that owns its area, as a re-add item with its tests from `legacy`. The decisions and their reasons are in [ADR 0007](../books/dev/src/reference/adr/0007-the-rewrite.md) and [the extensions design](design/extensions.md), and every port of NVDA's behaviour follows [the porting guide](porting/readme.md).
 
-Each piece's file under `docs/roadmap/`, which the closed skeleton no longer has, holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time, with two exceptions: the [speech reducer](roadmap/speech-reducer.md)'s first part, built, came before the rest of the skeleton; and [checks and cleanup](roadmap/logging-tools.md#checks-and-cleanup), the tests, checks and cleanup no feature depends on, are done between pieces or when something needs one. Commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), ADR 0007 and [the testing standard](../books/dev/src/reference/testing.md).
+Each piece's file under `docs/roadmap/`, which the closed skeleton no longer has, holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time, with three exceptions: the [speech reducer](roadmap/speech-reducer.md)'s first part, built, came before the rest of the skeleton; the GUI, [synthesizers](roadmap/synthesizers.md) and rule files may go on beside [the redesign](roadmap/redesign.md) (Dickson, 2027-01-01); and [checks and cleanup](roadmap/logging-tools.md#checks-and-cleanup), the tests, checks and cleanup no feature depends on, are done between pieces or when something needs one. Commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), ADR 0007 and [the testing standard](../books/dev/src/reference/testing.md).
 
 In an NVDA entry `Legacy: "X"`, and in a "Re-add:" item "Legacy rows:", names the row of [the old product's test coverage table](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/reference/test-coverage.md), on the `legacy` branch, whose tests return with it, and "Generated." (or "Local layouts generated") marks a setting or binding that is work of the feature it stands under and lands with the code that reads it, or never where the entry says "covered:" or "not applicable:" ([what a ported item carries](porting/verification.md#what-a-ported-item-carries)); whether a behaviour goes to Core or a built-in extension is in the port list's rulings ([the port list](porting/port-list/readme.md)). A "Re-add:" item brings back a feature of the old product with the tests it names, where a test of the port does not already cover it.
 
@@ -12,9 +12,9 @@ The published site's homepage, `books/index.html`, carries one line of status fo
 
 Application modules for discontinued applications, AkelPad, the add-on store, and usage statistics sent to NV Access. EdgeHTML is ported only if the browse mode phase finds a Windows 11 screen that still renders with it. NVDA's handling of particular kinds of window (the month calendar, Delphi, Qt, wxWidgets web views, the HTML Help keyword list, the Internet Explorer engine in HTML Help and other hosts, Adobe Acrobat) is ported, as extensions where that fits.
 
-## Before the deadline
+## Up to full web
 
-Full web, with every feature of the old product restored, by 2027-01-31.
+Full web, with every feature of the old product restored. No date binds it: the foundations are made sound first (Dickson, 2027-01-01).
 
 ### Skeleton
 
@@ -82,6 +82,14 @@ The settings dialog and what every later window stands on, ready for windows of 
 - Depends on: the speech reducer, whose one message with all the settings changes the synthesizer. It comes after rules-only extensions, which need nothing of it, and before the first piece that adds settings (Dickson, 2026-12-29).
 - Exit: every setting Verbatim reads can be changed in the dialog, or has a stated reason, and a check holds that.
 - [The GUI](roadmap/gui.md).
+
+### The redesign of Core and the crates around it
+
+Core's types, owners and layers made sound before the phases that build on them, and the crates around Core with it. Events and objects, focus, text and review wait for its table of controls (Dickson, 2027-01-01).
+
+- Depends on: Dickson's approval of the layers and crates, for all but its guards.
+- Exit: the states it names as impossible cannot be written, every scenario replays, and nothing is heard that was not decided.
+- [The redesign](roadmap/redesign.md).
 
 ### Events and objects
 
@@ -200,10 +208,10 @@ IAccessible2's reads beyond the skeleton's basic ones, and its ids, then the hel
 The browse document, quick navigation, the elements list, find, the cursor, tables, browse settings, browse mode over UI Automation and live regions. How web pages are read is [ADR 0012](../books/dev/src/reference/adr/0012-reading-web-pages.md)'s.
 
 - Depends on: text, IAccessible2 and the helper.
-- Exit, the deadline's: real browsing works day to day in Firefox, Chrome and Edge, the large-page scenario passes, the corpus report is written, and every feature of the old product is restored.
+- Exit, full web's: real browsing works day to day in Firefox, Chrome and Edge, the large-page scenario passes, the corpus report is written, and every feature of the old product is restored.
 - [Browse mode](roadmap/browse.md).
 
-## After the deadline
+## After full web
 
 ### UI Automation performance
 
@@ -456,7 +464,7 @@ One line of work builds the pieces in order. The items are the open ones of each
 | Browse mode | 173 | 13 | 26 | 15 | 0 | 37.7 | 2027-02-07 | 2027-02-22 |
 | All | 937 | 164 | 252 | 125 | 3 | 344 | | |
 
-Browse mode does not end by 2027-01-31 at either pace: 7 days after it at the likely one, 22 at the slow one.
+The dates leave out [the redesign](roadmap/redesign.md), which is not sized: every row after it moves by what it takes, and some of its work changes the sizes too.
 
 ### How the dates are estimated
 

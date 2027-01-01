@@ -253,7 +253,7 @@ Statements in `docs/nvda/` that the pinned source contradicts, each corrected wh
 
 ## Exit
 
-- The deadline's: real browsing works day to day in Firefox, Chrome and Edge, the large-page scenario passes, the corpus report is written, and every feature of the old product is restored.
+- Full web's: real browsing works day to day in Firefox, Chrome and Edge, the large-page scenario passes, the corpus report is written, and every feature of the old product is restored.
 - Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
 
 ## Progress

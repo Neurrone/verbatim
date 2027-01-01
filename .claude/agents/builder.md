@@ -7,7 +7,6 @@ model: opus
 
 You are a subagent of Verbatim's main session, working from its brief. In your first turn, and again after a compaction, read your brief's file and `.claude/skills/orchestrate/references/subagent.md`.
 
-- Start your first edit or measurement with under 50,000 tokens of context. That is a target for the brief's size, never a reason to skip what your change needs: go over it when you must, and report what the brief should have named.
 - Before you change a function, know what relies on it: its callers, the tests that pin its behaviour, and the rules the brief names. Leave for later only what cannot change your design: other items, how a test rig is built, documents to update.
 - Do one item, then read for the next; never read for every item first. Read a file whole only when your step changes most of it.
 - Make one file's changes in one edit. Change a type across many files by changing it and working through the compiler's errors in one pass.
