@@ -6,14 +6,14 @@
 //! running or not (measured 2026-12-19).
 
 use std::io;
-use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+use std::os::windows::io::AsRawHandle as _;
 use std::time::Duration;
 
 use verbatim_extension_rules::seen_by_built_in_rules;
 
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 use windows::Win32::UI::Controls::{
     EM_GETEXTENDEDSTYLE, EM_GETLINE, EM_GETSEL, EM_LINEFROMCHAR, EM_LINEINDEX, ES_EX_ALLOWEOL_CR,
@@ -313,19 +313,8 @@ impl ClassicEdit {
         want: u32,
         timeout: Duration,
     ) -> io::Result<(u32, Option<String>)> {
-        // SAFETY: a query-and-wait open of a plain process id; owned below.
-        let process = unsafe {
-            OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-                false,
-                self.pid,
-            )
-        }
-        .map_err(|error| {
-            io::Error::other(format!("process {} cannot be watched: {error}", self.pid))
-        })?;
-        // SAFETY: a handle just opened, owned here alone.
-        let process = unsafe { OwnedHandle::from_raw_handle(process.0) };
+        let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+        let process = crate::process::open_existing_process(self.pid, access)?;
         let handle = HANDLE(process.as_raw_handle());
         let events = Events {
             ranges: &CARET_EVENTS,

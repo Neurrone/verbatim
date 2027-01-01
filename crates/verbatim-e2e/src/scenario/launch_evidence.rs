@@ -159,25 +159,27 @@ pub(super) fn describe_process(
     (stem, what): (&str, &str),
     read: &ProcessDiagnostics,
 ) -> (Vec<String>, String) {
-    let state = match read.state {
-        ProcessState::Running => "running".to_owned(),
-        ProcessState::Exited {
+    let state = match &read.state {
+        Ok(ProcessState::Running) => "running".to_owned(),
+        Ok(ProcessState::Exited {
             exit_code: Some(code),
-        } => format!("exited with code {code}"),
-        ProcessState::Exited { exit_code: None } => "exited".to_owned(),
+        }) => format!("exited with code {code}"),
+        Ok(ProcessState::Exited { exit_code: None }) => "exited".to_owned(),
+        Err(error) => format!("state could not be read: {error}"),
     };
-    let time = match (read.user_us, read.kernel_us) {
-        (Some(user), Some(kernel)) => format!(
+    let time = match &read.processor {
+        Ok(time) => format!(
             "processor time {} ms in user mode and {} ms in kernel mode",
-            Tenths(user),
-            Tenths(kernel)
+            Tenths(time.user_us),
+            Tenths(time.kernel_us)
         ),
-        _ => "processor time could not be read".to_owned(),
+        Err(error) => format!("processor time could not be read: {error}"),
     };
-    let forms = if read.modules_error.is_some() {
-        "System.Windows.Forms unknown, since the modules could not be read".to_owned()
-    } else {
-        read.modules
+    let forms = match &read.modules {
+        Err(error) => {
+            format!("System.Windows.Forms unknown, since the modules could not be read: {error}")
+        }
+        Ok(modules) => modules
             .iter()
             .find_map(|module| {
                 let name = Path::new(module).file_name()?.to_str()?;
@@ -193,22 +195,23 @@ pub(super) fn describe_process(
                     None
                 }
             })
-            .unwrap_or_else(|| "System.Windows.Forms not loaded".to_owned())
+            .unwrap_or_else(|| "System.Windows.Forms not loaded".to_owned()),
     };
     let mut lines = vec![
         format!("process {pid}: {state}"),
         time.clone(),
         forms.clone(),
     ];
-    if let Some(error) = &read.modules_error {
-        lines.push(format!("modules: {error}"));
-    } else {
-        lines.push(format!("modules, {} in load order:", read.modules.len()));
-        lines.extend(read.modules.iter().cloned());
+    match &read.modules {
+        Err(error) => lines.push(format!("modules: {error}")),
+        Ok(modules) => {
+            lines.push(format!("modules, {} in load order:", modules.len()));
+            lines.extend(modules.iter().cloned());
+        }
     }
-    lines.push(match &read.dump_error {
-        None => format!("minidump: {stem}-{pid}.dmp"),
-        Some(error) => format!("minidump: {error}"),
+    lines.push(match &read.dump {
+        Ok(()) => format!("minidump: {stem}-{pid}.dmp"),
+        Err(error) => format!("minidump: {error}"),
     });
     lines.push(format!(
         "read, the minidump included, in {} ms",
@@ -220,6 +223,8 @@ pub(super) fn describe_process(
 
 #[cfg(test)]
 mod tests {
+    use verbatim_agent::protocol::ProcessorTime;
+
     use super::*;
 
     /// A launched process is described by its state, its processor time,
@@ -230,15 +235,16 @@ mod tests {
     fn a_launched_process_is_described_with_its_windows_forms_image() {
         let forms = r"C:\Windows\assembly\NativeImages_v4.0.30319_64\System.Windows.Forms\0f8d\System.Windows.Forms.ni.dll";
         let read = ProcessDiagnostics {
-            state: ProcessState::Running,
-            user_us: Some(31_250_125),
-            kernel_us: Some(1_500_000),
-            modules: vec![
+            state: Ok(ProcessState::Running),
+            processor: Ok(ProcessorTime {
+                user_us: 31_250_125,
+                kernel_us: 1_500_000,
+            }),
+            modules: Ok(vec![
                 r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe".to_owned(),
                 forms.to_owned(),
-            ],
-            modules_error: None,
-            dump_error: None,
+            ]),
+            dump: Ok(()),
             elapsed_us: 41_870_450,
         };
         let (lines, summary) = describe_process(
@@ -264,6 +270,43 @@ mod tests {
         assert_eq!(
             summary,
             format!("launched process 14224: running, {time}, {loaded}")
+        );
+    }
+
+    /// A process that the agent could not open is not told as exited: its
+    /// state is the reason.
+    #[test]
+    fn a_process_that_was_not_read_is_described_by_the_reason() {
+        let refused = "process 14224 could not be opened: Access is denied.";
+        let read = ProcessDiagnostics {
+            state: Err(refused.to_owned()),
+            processor: Err(refused.to_owned()),
+            modules: Err("no modules".to_owned()),
+            dump: Err("no dump".to_owned()),
+            elapsed_us: 1_000,
+        };
+        let (lines, summary) = describe_process(
+            14224,
+            (LAUNCHED_PROCESS_FILE_STEM, "launched process"),
+            &read,
+        );
+        let state = format!("state could not be read: {refused}");
+        let time = format!("processor time could not be read: {refused}");
+        let forms = "System.Windows.Forms unknown, since the modules could not be read: no modules";
+        assert_eq!(
+            lines,
+            vec![
+                format!("process 14224: {state}"),
+                time.clone(),
+                forms.to_owned(),
+                "modules: no modules".to_owned(),
+                "minidump: no dump".to_owned(),
+                "read, the minidump included, in 1.0 ms".to_owned(),
+            ]
+        );
+        assert_eq!(
+            summary,
+            format!("launched process 14224: {state}, {time}, {forms}")
         );
     }
 }

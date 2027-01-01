@@ -22,8 +22,8 @@ mod request;
 mod window;
 
 pub use diagnostics::{
-    DiskQueue, MemoryLoad, ProcessDiagnostics, ProcessLoad, ProcessorLoad, RunnerLoad,
-    RunningService, WaitChain, WaitNode, WaitNodeKind, WaitNodeStatus, WaitThread,
+    DiskQueue, MemoryLoad, ProcessDiagnostics, ProcessLoad, ProcessorLoad, ProcessorTime,
+    RunnerLoad, RunningService, WaitChain, WaitNode, WaitNodeKind, WaitNodeStatus, WaitThread,
 };
 pub use reply::{
     EventOutcome, Frame, KillOutcome, KillReach, LaunchEnd, LaunchedProcessEnd, ProcessExit,

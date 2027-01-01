@@ -39,7 +39,9 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -81,7 +83,8 @@ pub(crate) fn keep_with_launch(pid: u32, handles: impl IntoIterator<Item = Owned
 /// checked to run the image it was listed with, so the pid names the
 /// process found: the owner's own Windows Terminal, which the Verbatim
 /// under test is told to ignore. The portable copy a scenario launches is
-/// in the agent's jobs, and so is left out.
+/// in the agent's jobs, and so is left out. So is one that cannot be opened,
+/// with a warning in the log when it still runs.
 ///
 /// # Errors
 ///
@@ -104,14 +107,17 @@ pub(crate) fn foreign_terminal_processes() -> io::Result<Vec<(u32, OwnedHandle)>
         .chain(consoles.map(|(pid, _, _)| (*pid, CONSOLE)));
     let mut held = Vec::new();
     for (pid, image) in wanted {
-        let Some(handle) =
-            open_process(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION)
-        else {
-            continue; // It exited since the list was read.
+        let access = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
+        let handle = match open_process(pid, access) {
+            Ok(Some(handle)) => handle,
+            // It exited since the list was read.
+            Ok(None) => continue,
+            // Such as one run as administrator, which stops no launch.
+            Err(error) => {
+                tracing::warn!(pid, %error, "a terminal that the agent did not launch is left out of those Verbatim ignores");
+                continue;
+            }
         };
-        // SAFETY: the handle was just returned by OpenProcess and is owned
-        // here alone.
-        let handle = unsafe { OwnedHandle::from_raw_handle(handle.0) };
         if image_name_of(&handle).is_some_and(|name| name.eq_ignore_ascii_case(image)) {
             held.push((pid, handle));
         }
@@ -243,18 +249,15 @@ fn job_has_processes(job: &OwnedHandle) -> bool {
 /// entry five minutes or more after the first launch that found its child,
 /// and everything in its job, finished).
 ///
-/// A pid that cannot be opened at all is one whose process object is gone or
-/// that never named a live process. Where it was in a launched child's job, its
-/// exit code is the job record's, whose own handle kept the process until it was
-/// recorded. Any other is reported as exited with no exit code, rather than an
-/// error: from a test's
-/// perspective "I can no longer see this process" and "it exited" are the
-/// same fact.
+/// A pid that names no process is one whose process object is gone or that
+/// never named a process. Where it was in a launched child's job, its exit
+/// code is the job record's, whose own handle kept the process until it was
+/// recorded. Any other is reported as exited with no exit code.
 ///
 /// # Errors
 ///
-/// Returns an error if the process can be opened but its exit code cannot
-/// be read.
+/// Returns an error if the process cannot be opened for any other reason, or
+/// its exit code cannot be read: neither says that it exited.
 pub(crate) fn status(pid: u32) -> io::Result<ProcessState> {
     {
         let launched = LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -264,20 +267,21 @@ pub(crate) fn status(pid: u32) -> io::Result<ProcessState> {
             return read_exit_code(HANDLE(entry.child.as_raw_handle()));
         }
     }
-    state_of(pid, open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION))
+    state_of(
+        pid,
+        open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?.as_ref(),
+    )
 }
 
-/// What `handle`, just opened of `pid` and closed here, says of it, or its
-/// job's record where Windows no longer has it ([`status`]).
-fn state_of(pid: u32, handle: Option<HANDLE>) -> io::Result<ProcessState> {
+/// What `handle`, open on `pid`, says of it, or its job's record where
+/// Windows no longer has it ([`status`]).
+fn state_of(pid: u32, handle: Option<&OwnedHandle>) -> io::Result<ProcessState> {
     let Some(handle) = handle else {
         return Ok(ProcessState::Exited {
             exit_code: crate::jobs::exit_code(pid),
         });
     };
-    let result = read_exit_code(handle);
-    close(handle);
-    result
+    read_exit_code(HANDLE(handle.as_raw_handle()))
 }
 
 /// Decodes a `PROCESSENTRY32W::szExeFile` fixed-size, nul-terminated,
@@ -318,13 +322,53 @@ fn already_exited(handle: HANDLE) -> bool {
     matches!(read_exit_code(handle), Ok(ProcessState::Exited { .. }))
 }
 
-/// Opens `pid` with `access`, returning `None` when the pid does not name
-/// a live process rather than treating that as an error — the common case
-/// callers here need to distinguish from a genuine failure.
-fn open_process(pid: u32, access: PROCESS_ACCESS_RIGHTS) -> Option<HANDLE> {
-    // SAFETY: `pid` is a plain OS process id; the result is checked before
-    // any use, and closed by every caller.
-    unsafe { OpenProcess(access, false, pid) }.ok()
+/// Opens process `pid` with `access`, as everything in this crate opens one:
+/// its handle, or `None` when no process has the id.
+///
+/// # Errors
+///
+/// Returns an error naming the process and the cause when it is not opened for
+/// any other reason, such as its mandatory label refusing the access, which is
+/// not the process's end.
+pub(crate) fn open_process(
+    pid: u32,
+    access: PROCESS_ACCESS_RIGHTS,
+) -> io::Result<Option<OwnedHandle>> {
+    // SAFETY: `OpenProcess` fails safely on any pid.
+    let result = unsafe { OpenProcess(access, false, pid) };
+    // SAFETY: the handle was just returned open, and nothing else owns it.
+    opened(
+        pid,
+        result.map(|handle| unsafe { OwnedHandle::from_raw_handle(handle.0) }),
+    )
+}
+
+/// [`open_process`], of a process that must be there.
+///
+/// # Errors
+///
+/// As [`open_process`], and when no process has the id.
+pub(crate) fn open_existing_process(
+    pid: u32,
+    access: PROCESS_ACCESS_RIGHTS,
+) -> io::Result<OwnedHandle> {
+    open_process(pid, access)?.ok_or_else(|| {
+        io::Error::other(format!(
+            "process {pid} could not be opened: no process has that id"
+        ))
+    })
+}
+
+/// What `OpenProcess` answered of `pid` in `result`, as [`open_process`] tells
+/// it: `ERROR_INVALID_PARAMETER` is the one code for a pid with no process.
+fn opened(pid: u32, result: windows::core::Result<OwnedHandle>) -> io::Result<Option<OwnedHandle>> {
+    match result {
+        Ok(handle) => Ok(Some(handle)),
+        Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => Ok(None),
+        Err(error) => Err(io::Error::other(format!(
+            "process {pid} could not be opened: {error}"
+        ))),
+    }
 }
 
 fn read_exit_code(handle: HANDLE) -> io::Result<ProcessState> {
@@ -348,8 +392,7 @@ fn read_exit_code(handle: HANDLE) -> io::Result<ProcessState> {
 }
 
 fn close(handle: HANDLE) {
-    // SAFETY: `handle` was returned by a successful `OpenProcess` call
-    // above and is not used again after this point.
+    // SAFETY: the caller opened `handle`, and does not use it again.
     unsafe {
         let _ = CloseHandle(handle);
     }
@@ -377,16 +420,16 @@ pub(crate) fn exit_state(handle: HANDLE) -> io::Result<ProcessState> {
 ///
 /// # Errors
 ///
-/// Returns an error if the wait fails, or the exit code cannot be read.
+/// Returns an error if the process cannot be opened for any other reason, the
+/// wait fails, or the exit code cannot be read.
 pub fn wait_for_exit(pid: u32, timeout: Duration) -> io::Result<ProcessState> {
-    let Some(handle) = open_process(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION)
-    else {
+    let access = PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
+    let Some(process) = open_process(pid, access)? else {
         return status(pid);
     };
     let milliseconds = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1);
-    // SAFETY: `handle` is open with SYNCHRONIZE access, and closed below.
-    let waited = unsafe { WaitForSingleObject(handle, milliseconds) };
-    close(handle);
+    // SAFETY: `process` is open with SYNCHRONIZE access for the call.
+    let waited = unsafe { WaitForSingleObject(HANDLE(process.as_raw_handle()), milliseconds) };
     if waited != WAIT_OBJECT_0 && waited != WAIT_TIMEOUT {
         return Err(io::Error::last_os_error());
     }
@@ -395,7 +438,38 @@ pub fn wait_for_exit(pid: u32, timeout: Duration) -> io::Result<ProcessState> {
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::Foundation::ERROR_ACCESS_DENIED;
+    use windows::core::Error;
+
     use super::*;
+
+    #[test]
+    fn only_a_pid_with_no_process_is_answered_as_gone() {
+        let answered = |code: windows::Win32::Foundation::WIN32_ERROR| {
+            opened(7, Err(Error::from_hresult(code.to_hresult())))
+        };
+        let gone = answered(ERROR_INVALID_PARAMETER);
+        assert!(matches!(gone, Ok(None)), "{gone:?}");
+        let refused = answered(ERROR_ACCESS_DENIED)
+            .expect_err("a refused open is an error, not the process's end");
+        let message = refused.to_string();
+        assert!(
+            message.contains("process 7 could not be opened: "),
+            "{message}"
+        );
+    }
+
+    /// The System process runs as long as Windows does. Opening it to wait on
+    /// is refused without administrator rights, and no refusal is its end.
+    #[test]
+    fn a_process_that_cannot_be_opened_is_not_reported_as_exited() {
+        const SYSTEM: u32 = 4;
+        let answer = wait_for_exit(SYSTEM, Duration::ZERO);
+        assert!(
+            !matches!(answer, Ok(ProcessState::Exited { .. })),
+            "{answer:?}"
+        );
+    }
 
     /// The longest a test waits for a child to start or exit.
     pub(super) const WAIT: Duration = Duration::from_secs(10);

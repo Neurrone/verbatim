@@ -11,7 +11,7 @@ use super::window::WindowCondition;
 /// fail at the start instead of at the first message one of them cannot read.
 /// Raise it by one with any change to a message: one added, removed or
 /// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 58;
+pub const AGENT_PROTOCOL_VERSION: u32 = 59;
 
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -23,8 +23,8 @@ use windows::Win32::System::JobObjects::{
     SetInformationJobObject,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    ResetEvent, SetEvent,
+    CreateEventW, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResetEvent,
+    SetEvent,
 };
 
 use crate::protocol::{ProcessExit, ProcessState};
@@ -242,20 +242,11 @@ fn exit_of(
     }
 }
 
-/// Opens `pid` to read its image name and exit code later.
+/// Opens `pid` to read its image name and exit code later; `None` when it
+/// cannot be opened, so that neither is known.
 fn open(pid: u32) -> Option<OwnedHandle> {
-    // SAFETY: a query-and-wait open of a plain process id; the handle is
-    // owned below.
-    let handle = unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            false,
-            pid,
-        )
-    }
-    .ok()?;
-    // SAFETY: a handle just opened, owned here alone.
-    Some(unsafe { OwnedHandle::from_raw_handle(handle.0) })
+    let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+    crate::process::open_process(pid, access).ok()?
 }
 
 /// A handle to the event set at every exit in the job of the launched

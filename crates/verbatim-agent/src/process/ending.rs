@@ -1,18 +1,18 @@
 //! Ending what the agent launched: a process, a launch's job, or every launch.
 
 use std::io;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::AsRawHandle;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::JobObjects::TerminateJobObject;
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-    TerminateProcess, WaitForSingleObject,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+    WaitForSingleObject,
 };
 
 use super::{LAUNCHED, already_exited, close, exe_file_name, job_has_processes, open_process};
@@ -26,7 +26,7 @@ use crate::protocol::{
 /// exited, even if something it started was still running. Two distinct "already gone" cases are both reported
 /// as [`KillOutcome::AlreadyExited`] rather than an error — the tolerance
 /// the harness needs when a test's own cleanup races the target's
-/// normal exit: a pid that cannot be opened at all, and a pid that opens
+/// normal exit: a pid that names no process, and a pid that opens
 /// fine but has already exited (Windows keeps a process object, and its
 /// pid, alive as a zombie for a short window after exit as long as a
 /// handle references it, and `TerminateProcess` on one of those fails
@@ -34,9 +34,9 @@ use crate::protocol::{
 ///
 /// # Errors
 ///
-/// Returns an error if the process can be opened, is still running, but
-/// `TerminateProcess` itself fails for a reason other than the exit race
-/// above.
+/// Returns an error if the process exists but cannot be opened, or is still
+/// running but `TerminateProcess` itself fails for a reason other than the
+/// exit race above.
 pub fn kill(pid: u32, reach: KillReach) -> io::Result<KillOutcome> {
     {
         let launched = LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -132,24 +132,20 @@ fn wait_on(handle: HANDLE, timeout: Duration) -> io::Result<bool> {
 
 /// Terminates `pid`, which this agent did not launch, opening it afresh.
 fn kill_opened(pid: u32) -> io::Result<KillOutcome> {
-    let Some(handle) = open_process(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION)
-    else {
+    let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+    let Some(process) = open_process(pid, access)? else {
         return Ok(KillOutcome::AlreadyExited);
     };
+    let handle = HANDLE(process.as_raw_handle());
     if already_exited(handle) {
-        close(handle);
         return Ok(KillOutcome::AlreadyExited);
     }
-    // SAFETY: `handle` was just opened above with PROCESS_TERMINATE access
-    // and is closed unconditionally below.
-    let result = unsafe { TerminateProcess(handle, 1) };
-    let outcome = match result {
+    // SAFETY: `handle` is open with terminate access until `process` drops.
+    match unsafe { TerminateProcess(handle, 1) } {
         Ok(()) => Ok(KillOutcome::Terminated),
         Err(_) if already_exited(handle) => Ok(KillOutcome::AlreadyExited),
         Err(error) => Err(io::Error::other(error)),
-    };
-    close(handle);
-    outcome
+    }
 }
 
 /// The processes whose parent is `pid`, with their image names.
@@ -183,14 +179,13 @@ pub fn child_processes(pid: u32) -> io::Result<Vec<ProcessInfo>> {
 }
 
 /// Whether process `pid` is in the job of a child [`launch`](super::launching::launch) started: one
-/// of the agent's own launches, or something one of them started.
+/// of the agent's own launches, or something one of them started. A process
+/// that cannot be opened is in none, whatever the cause: each caller then
+/// leaves it alone, or counts its window as foreign.
 pub(crate) fn in_launched_job(pid: u32) -> bool {
-    let Some(process) = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
-        return false;
-    };
-    let found = held_in_launched_job(process);
-    close(process);
-    found
+    open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION).is_ok_and(|process| {
+        process.is_some_and(|process| held_in_launched_job(HANDLE(process.as_raw_handle())))
+    })
 }
 
 /// Whether the process `process`, open with at least limited query access,
@@ -226,28 +221,9 @@ fn held_in_launched_job(process: HANDLE) -> bool {
 /// Returns an error if the process exists but cannot be opened, or the
 /// termination or the wait fails.
 pub fn end_launched_process(pid: u32, timeout: Duration) -> io::Result<LaunchedProcessEnd> {
-    // SAFETY: OpenProcess fails safely on an invalid pid; a handle it
-    // returns is owned below.
-    let opened = unsafe {
-        OpenProcess(
-            PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-            false,
-            pid,
-        )
-    };
-    let process = match opened {
-        // SAFETY: the handle was just returned open, and nothing else owns
-        // it.
-        Ok(handle) => unsafe { OwnedHandle::from_raw_handle(handle.0) },
-        // A pid that names no process.
-        Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => {
-            return Ok(LaunchedProcessEnd::Exited);
-        }
-        Err(error) => {
-            return Err(io::Error::other(format!(
-                "process {pid} could not be opened to end it: {error}"
-            )));
-        }
+    let access = PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION;
+    let Some(process) = open_process(pid, access)? else {
+        return Ok(LaunchedProcessEnd::Exited);
     };
     let handle = HANDLE(process.as_raw_handle());
     if !held_in_launched_job(handle) {

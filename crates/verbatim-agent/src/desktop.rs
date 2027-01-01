@@ -19,17 +19,14 @@ use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::io;
 use std::mem::size_of;
-use std::path::Path;
+use std::os::windows::io::AsRawHandle;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::FILETIME;
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
-use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
-};
+use windows::Win32::System::Threading::{GetProcessTimes, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, FindWindowExW, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE,
@@ -39,8 +36,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendMessageTimeoutW, SetForegroundWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND,
     WS_EX_NOACTIVATE, WS_MINIMIZEBOX,
 };
-use windows::core::{BOOL, PWSTR, w};
+use windows::core::{BOOL, w};
 
+use crate::process::{image_name_of, open_process};
 use crate::protocol::{
     ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SWITCH_WAIT_LIMIT, TASKBAR_LIMIT,
     TaskbarCommand, WindowCondition, WindowInfo,
@@ -699,28 +697,24 @@ fn whole_milliseconds(length: Duration) -> u32 {
 
 /// How long process `pid` has run; `None` when it cannot be read.
 fn process_age(pid: u32) -> Option<Duration> {
-    // SAFETY: a query-only open that fails safely; the handle is closed
-    // below.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()??;
     let (mut created, mut exited, mut kernel, mut user) = (
         FILETIME::default(),
         FILETIME::default(),
         FILETIME::default(),
         FILETIME::default(),
     );
-    // SAFETY: `handle` is open with query access; the out-parameters are
+    // SAFETY: `process` is open with query access; the out-parameters are
     // locals.
     let read = unsafe {
         GetProcessTimes(
-            handle,
+            HANDLE(process.as_raw_handle()),
             &raw mut created,
             &raw mut exited,
             &raw mut kernel,
             &raw mut user,
         )
     };
-    // SAFETY: the handle opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
     read.ok()?;
     // SAFETY: no preconditions.
     let now = unsafe { GetSystemTimeAsFileTime() };
@@ -736,29 +730,7 @@ fn process_age(pid: u32) -> Option<Duration> {
 
 /// `pid`'s executable file name, such as `notepad.exe`.
 pub(crate) fn image_name(pid: u32) -> Option<String> {
-    let mut buffer = [0u16; 1024];
-    let mut length = u32::try_from(buffer.len()).ok()?;
-    // SAFETY: a query-only open that fails safely; the handle is closed
-    // below.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-    // SAFETY: `handle` is open with query access; the buffer outlives the
-    // call, which writes at most `length` units.
-    let read = unsafe {
-        QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            PWSTR(buffer.as_mut_ptr()),
-            &raw mut length,
-        )
-    };
-    // SAFETY: the handle opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
-    read.ok()?;
-    let path = String::from_utf16_lossy(&buffer[..usize::try_from(length).ok()?]);
-    Path::new(&path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .map(str::to_owned)
+    image_name_of(&open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()??)
 }
 
 #[cfg(test)]

@@ -5,17 +5,18 @@
 
 use std::ffi::c_void;
 use std::io;
+use std::os::windows::io::AsRawHandle;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::{
-    CreateRemoteThread, LPTHREAD_START_ROUTINE, OpenProcess, PROCESS_CREATE_THREAD,
-    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
-    PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
+    CreateRemoteThread, LPTHREAD_START_ROUTINE, PROCESS_CREATE_THREAD, PROCESS_QUERY_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_VM_OPERATION,
+    PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 use windows::core::{PCSTR, s, w};
 
-use super::{already_exited, close};
+use super::{already_exited, open_process};
 use crate::protocol::KillOutcome;
 
 /// The access violation's code, which the crash raises.
@@ -41,13 +42,11 @@ pub fn crash(pid: u32) -> io::Result<KillOutcome> {
         | PROCESS_VM_OPERATION
         | PROCESS_VM_READ
         | PROCESS_VM_WRITE;
-    // SAFETY: `OpenProcess` fails safely on any pid; a handle it returns
-    // is closed below.
-    let Some(handle) = opened(pid, unsafe { OpenProcess(access, false, pid) })? else {
+    let Some(process) = open_process(pid, access)? else {
         return Ok(KillOutcome::AlreadyExited);
     };
+    let handle = HANDLE(process.as_raw_handle());
     if already_exited(handle) {
-        close(handle);
         return Ok(KillOutcome::AlreadyExited);
     }
     let started = raise_status().and_then(|start| {
@@ -67,7 +66,7 @@ pub fn crash(pid: u32) -> io::Result<KillOutcome> {
         }
         .map_err(io::Error::other)
     });
-    let outcome = match started {
+    match started {
         Ok(thread) => {
             // SAFETY: the thread's handle, which nothing else holds.
             let _ = unsafe { CloseHandle(thread) };
@@ -75,9 +74,7 @@ pub fn crash(pid: u32) -> io::Result<KillOutcome> {
         }
         Err(_) if already_exited(handle) => Ok(KillOutcome::AlreadyExited),
         Err(error) => Err(error),
-    };
-    close(handle);
-    outcome
+    }
 }
 
 /// Suspends every thread process `pid` has, by `ntdll`'s `NtSuspendProcess`,
@@ -104,23 +101,17 @@ pub fn resume_all(pid: u32) -> io::Result<KillOutcome> {
 /// Calls `ntdll`'s `function`, which suspends or resumes every thread of the
 /// process whose handle it takes, on `pid`.
 fn all_threads(pid: u32, function: PCSTR) -> io::Result<KillOutcome> {
-    // SAFETY: `OpenProcess` fails safely on any pid; a handle it returns
-    // is closed below.
-    let handle = opened(pid, unsafe {
-        OpenProcess(PROCESS_SUSPEND_RESUME, false, pid)
-    })?;
-    let Some(handle) = handle else {
+    let Some(process) = open_process(pid, PROCESS_SUSPEND_RESUME)? else {
         return Ok(KillOutcome::AlreadyExited);
     };
     let called = of_ntdll(function).and_then(|function| {
         // SAFETY: the function takes the handle alone, open with the access
         // it needs, and gives an `NTSTATUS`.
-        let status = unsafe { function(handle) };
+        let status = unsafe { function(HANDLE(process.as_raw_handle())) };
         windows::Win32::Foundation::NTSTATUS(status)
             .ok()
             .map_err(io::Error::other)
     });
-    close(handle);
     called.map(|()| KillOutcome::Terminated)
 }
 
@@ -139,21 +130,6 @@ fn of_ntdll(function: PCSTR) -> io::Result<OfProcess> {
     Ok(unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, OfProcess>(found) })
 }
 
-/// What opening process `pid` answered: its handle, `None` when the pid
-/// names no process (`ERROR_INVALID_PARAMETER`, the one code
-/// `OpenProcess` gives a pid with no process), or an error naming any
-/// other cause, such as access refused by the process's mandatory label,
-/// which is not the process's end.
-fn opened(pid: u32, result: windows::core::Result<HANDLE>) -> io::Result<Option<HANDLE>> {
-    match result {
-        Ok(handle) => Ok(Some(handle)),
-        Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => Ok(None),
-        Err(error) => Err(io::Error::other(format!(
-            "process {pid} could not be opened to crash it: {error}"
-        ))),
-    }
-}
-
 /// `ntdll`'s `RtlRaiseStatus`, as a thread's start.
 fn raise_status() -> io::Result<LPTHREAD_START_ROUTINE> {
     // SAFETY: `ntdll` is loaded in every process; the name is a valid
@@ -170,31 +146,4 @@ fn raise_status() -> io::Result<LPTHREAD_START_ROUTINE> {
             unsafe extern "system" fn(*mut c_void) -> u32,
         >(function)
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER};
-    use windows::core::Error;
-
-    use super::opened;
-
-    #[test]
-    fn only_a_pid_with_no_process_is_answered_as_gone() {
-        let gone = opened(
-            7,
-            Err(Error::from_hresult(ERROR_INVALID_PARAMETER.to_hresult())),
-        );
-        assert!(matches!(gone, Ok(None)), "{gone:?}");
-        let refused = opened(
-            7,
-            Err(Error::from_hresult(ERROR_ACCESS_DENIED.to_hresult())),
-        )
-        .expect_err("a refused open is an error, not the process's end");
-        let message = refused.to_string();
-        assert!(
-            message.contains("process 7 could not be opened to crash it"),
-            "{message}"
-        );
-    }
 }

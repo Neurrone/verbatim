@@ -8,8 +8,8 @@ use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+    CreateEventW, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, SetEvent,
+    WaitForMultipleObjects, WaitForSingleObject,
 };
 
 use crate::protocol::ProcessState;
@@ -32,17 +32,8 @@ impl ProcessWatch {
     /// Returns an error if the process cannot be opened or the thread not
     /// started.
     pub(crate) fn new(pid: u32, ended: impl FnOnce() + Send + 'static) -> io::Result<Self> {
-        // SAFETY: a query-and-wait open of a plain process id; owned below.
-        let process = unsafe {
-            OpenProcess(
-                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-                false,
-                pid,
-            )
-        }
-        .map_err(|error| io::Error::other(format!("process {pid} cannot be watched: {error}")))?;
-        // SAFETY: a handle just opened, owned here alone.
-        let process = unsafe { OwnedHandle::from_raw_handle(process.0) };
+        let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+        let process = crate::process::open_existing_process(pid, access)?;
         // SAFETY: an unnamed manual-reset event, not set; owned below.
         let stop = unsafe { CreateEventW(None, true, false, None) }.map_err(io::Error::other)?;
         // SAFETY: as above.

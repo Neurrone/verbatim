@@ -23,13 +23,12 @@ use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_VM_READ,
+    GetProcessTimes, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
 };
 use windows::core::{BOOL, s, w};
 
-use crate::process;
-use crate::protocol::{ProcessDiagnostics, ProcessState};
+use crate::process::{self, open_existing_process};
+use crate::protocol::{ProcessDiagnostics, ProcessorTime};
 use crate::wait_chain::answer_within;
 
 /// The minidump's contents: the threads with their stacks, as every
@@ -80,52 +79,47 @@ pub fn diagnostics_within(
 #[must_use]
 pub fn diagnostics(pid: u32, dump_path: &str) -> ProcessDiagnostics {
     let started = Instant::now();
-    let state = process::status(pid).unwrap_or(ProcessState::Exited { exit_code: None });
-    let (user_us, kernel_us) = processor_time(pid).unzip();
-    let (modules, modules_error) = match modules(pid) {
-        Ok(modules) => (modules, None),
-        Err(error) => (Vec::new(), Some(error)),
-    };
-    let dump_error = write_dump(pid, dump_path).err();
     ProcessDiagnostics {
-        state,
-        user_us,
-        kernel_us,
-        modules,
-        modules_error,
-        dump_error,
+        state: process::status(pid).map_err(|error| error.to_string()),
+        processor: processor_time(pid),
+        modules: modules(pid),
+        dump: write_dump(pid, dump_path),
         elapsed_us: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
     }
 }
 
-/// The processor time `pid` has spent in user and in kernel mode, in
-/// microseconds; `None` when it cannot be opened or read.
-fn processor_time(pid: u32) -> Option<(u64, u64)> {
-    // SAFETY: opens the process for querying; closed below.
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+/// The processor time `pid` has spent.
+///
+/// # Errors
+///
+/// Returns why it cannot be read.
+fn processor_time(pid: u32) -> Result<ProcessorTime, String> {
+    let process = open_existing_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)
+        .map_err(|error| error.to_string())?;
     let mut created = FILETIME::default();
     let mut exited = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
-    // SAFETY: `handle` is open with query access; the out-parameters are
+    // SAFETY: `process` is open with query access; the out-parameters are
     // locals.
-    let read = unsafe {
+    unsafe {
         GetProcessTimes(
-            handle,
+            HANDLE(process.as_raw_handle()),
             &raw mut created,
             &raw mut exited,
             &raw mut kernel,
             &raw mut user,
         )
-    };
-    // SAFETY: the handle opened above, closed once.
-    let _ = unsafe { CloseHandle(handle) };
-    read.ok()?;
+    }
+    .map_err(|error| error.to_string())?;
     // Filetime ticks are 100 nanoseconds.
     let microseconds = |time: FILETIME| {
         ((u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)) / 10
     };
-    Some((microseconds(user), microseconds(kernel)))
+    Ok(ProcessorTime {
+        user_us: microseconds(user),
+        kernel_us: microseconds(kernel),
+    })
 }
 
 /// The full path of each module `pid` has loaded, in load order.
@@ -179,16 +173,15 @@ fn write_dump(pid: u32, path: &str) -> Result<(), String> {
     };
     let file = std::fs::File::create(path)
         .map_err(|error| format!("the minidump's file {path} could not be made: {error}"))?;
-    // SAFETY: opens the process for reading its memory; closed below.
-    let process = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid) }
-        .map_err(|error| format!("the process could not be opened: {error}"))?;
+    let process = open_existing_process(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)
+        .map_err(|error| error.to_string())?;
     let written = {
         // SAFETY: `process` is open with the access the call needs, the
         // file's handle is open for writing for the call, and the three
         // optional parameters are null.
         unsafe {
             write(
-                process,
+                HANDLE(process.as_raw_handle()),
                 pid,
                 HANDLE(file.as_raw_handle()),
                 DUMP_TYPE,
@@ -198,12 +191,10 @@ fn write_dump(pid: u32, path: &str) -> Result<(), String> {
             )
         }
     };
-    let error = std::io::Error::last_os_error();
-    // SAFETY: the handle opened above, closed once.
-    let _ = unsafe { CloseHandle(process) };
     if written.as_bool() {
         Ok(())
     } else {
+        let error = std::io::Error::last_os_error();
         Err(format!("the minidump could not be written: {error}"))
     }
 }
@@ -237,6 +228,7 @@ mod tests {
 
     use super::*;
     use crate::process::test_child::{self, Role};
+    use crate::protocol::ProcessState;
 
     /// Held by each test that writes a dump, since a dump is refused while
     /// another is written.
@@ -284,18 +276,15 @@ mod tests {
         let dump = std::fs::read(&path).expect("reads the minidump");
         drop(dir);
         let exe = test_child::exe();
-        assert_eq!(read.state, ProcessState::Running);
-        assert!(read.user_us.is_some(), "user time read");
-        assert!(read.kernel_us.is_some(), "kernel time read");
+        assert_eq!(read.state, Ok(ProcessState::Running));
+        assert!(read.processor.is_ok(), "{:?}", read.processor);
+        let modules = read.modules.expect("the modules are read");
         assert_eq!(
-            read.modules
-                .first()
-                .map(|module| module.to_ascii_lowercase()),
+            modules.first().map(|module| module.to_ascii_lowercase()),
             Some(exe.to_string_lossy().to_ascii_lowercase()),
             "the executable is the first module"
         );
-        assert_eq!(read.modules_error, None);
-        assert_eq!(read.dump_error, None);
+        assert_eq!(read.dump, Ok(()));
         assert_eq!(&dump[..4], b"MDMP", "a minidump");
     }
 

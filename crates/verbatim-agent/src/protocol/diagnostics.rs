@@ -108,25 +108,30 @@ pub enum WaitNodeStatus {
 }
 
 /// What a launched process was doing, for
-/// [`Request::ProcessDiagnostics`](super::request::Request::ProcessDiagnostics).
+/// [`Request::ProcessDiagnostics`](super::request::Request::ProcessDiagnostics):
+/// each part, or why it was not read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProcessDiagnostics {
     /// Whether it still runs, or its exit code.
-    pub state: ProcessState,
-    /// The processor time it has spent in user mode, in microseconds;
-    /// `None` when it could not be read.
-    pub user_us: Option<u64>,
-    /// The processor time it has spent in kernel mode, in microseconds.
-    pub kernel_us: Option<u64>,
+    pub state: Result<ProcessState, String>,
+    /// The processor time it has spent.
+    pub processor: Result<ProcessorTime, String>,
     /// The full path of each module it has loaded, in load order.
-    pub modules: Vec<String>,
-    /// Why its modules could not be read, when they could not.
-    pub modules_error: Option<String>,
-    /// Why the minidump could not be written; `None` when it was.
-    pub dump_error: Option<String>,
+    pub modules: Result<Vec<String>, String>,
+    /// That the minidump was written, or why it was not.
+    pub dump: Result<(), String>,
     /// How long the reading took, the minidump's writing included, in
     /// microseconds.
     pub elapsed_us: u64,
+}
+
+/// The processor time a process has spent, for [`ProcessDiagnostics`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessorTime {
+    /// In user mode, in microseconds.
+    pub user_us: u64,
+    /// In kernel mode, in microseconds.
+    pub kernel_us: u64,
 }
 
 /// The machine's load, for [`Request::RunnerLoad`]: each part, or why it

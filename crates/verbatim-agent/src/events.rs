@@ -15,8 +15,7 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{
-    CreateEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    WaitForMultipleObjects,
+    CreateEventW, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForMultipleObjects,
 };
 use windows::core::HSTRING;
 
@@ -58,17 +57,8 @@ pub(crate) fn wait(name: &str, pid: u32, timeout: Duration) -> io::Result<EventO
         .unwrap_or_else(PoisonError::into_inner)
         .remove(name)
         .ok_or_else(|| io::Error::other(format!("no event named {name:?} was created")))?;
-    // SAFETY: a query-and-wait open of a plain process id; owned below.
-    let process = unsafe {
-        OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
-            false,
-            pid,
-        )
-    }
-    .map_err(|error| io::Error::other(format!("process {pid} cannot be waited on: {error}")))?;
-    // SAFETY: a handle just opened, owned here alone.
-    let process = unsafe { OwnedHandle::from_raw_handle(process.0) };
+    let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+    let process = crate::process::open_existing_process(pid, access)?;
     // A process of the launched process's job that fails, such as the
     // recording process or Core, ends the wait too: the event cannot come.
     let job = crate::jobs::exit_event(pid);

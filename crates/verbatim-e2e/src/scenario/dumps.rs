@@ -129,11 +129,7 @@ pub(super) fn process_dump(
     {
         Ok(read) => {
             let (process, summary) = describe_process(pid, (stem, what), &read);
-            let written = match read.dump_error {
-                None => Ok(()),
-                Some(error) => Err(error),
-            };
-            (process, summary, written)
+            (process, summary, read.dump)
         }
         Err(error) => {
             let why = format!("the {what} {pid} could not be read: {error}");
