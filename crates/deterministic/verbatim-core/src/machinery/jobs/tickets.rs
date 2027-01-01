@@ -10,9 +10,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_model::{KeySeq, TraceId, UtteranceId};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber, Time};
 
-use super::order::{self, TimerNumber};
 use crate::core::NotSend;
 use crate::features::Job;
+use verbatim_jobs::TimerNumber;
 
 /// What the reducer hears of on its own thread: a ticket or a held key
 /// dropped, or an answer misread.
@@ -164,7 +164,7 @@ impl Wake {
 /// ticket, a held key or an answer misread.
 #[derive(Debug)]
 pub(crate) struct Timers {
-    timers: order::Timers<Timed>,
+    timers: verbatim_jobs::Timers<Timed>,
     drops: Sender<Notice>,
     _not_send: NotSend,
 }
@@ -197,7 +197,7 @@ impl<'de> Deserialize<'de> for Timers {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let form = Form::deserialize(deserializer)?;
         Ok(Self {
-            timers: order::Timers::from_parts(form.last, form.waiting),
+            timers: verbatim_jobs::Timers::from_parts(form.last, form.waiting),
             drops: form.drops,
             _not_send: NotSend::default(),
         })
@@ -207,7 +207,7 @@ impl<'de> Deserialize<'de> for Timers {
 impl Timers {
     pub(crate) fn new(dropped: Sender<Notice>) -> Self {
         Self {
-            timers: order::Timers::default(),
+            timers: verbatim_jobs::Timers::default(),
             drops: dropped,
             _not_send: NotSend::default(),
         }

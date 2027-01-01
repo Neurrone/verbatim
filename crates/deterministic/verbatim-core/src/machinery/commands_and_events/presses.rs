@@ -10,11 +10,11 @@ use super::commands::{self, Emulated, Refused, Resolved};
 use super::job_kinds::Kind;
 use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER, Went};
 use crate::machinery::jobs::failure::NeverSent;
-use crate::machinery::jobs::order::Urgency;
 use crate::machinery::jobs::queue::{Arrival, Awaiting};
 use crate::machinery::jobs::tickets::{Timed, after};
 use crate::machinery::processes::links::Life;
 use crate::machinery::reducer::{Effect, PROBED_FOR, SILENT_FOR, Shared, Tell};
+use verbatim_jobs::Urgency;
 
 impl Shared {
     pub(in crate::machinery) fn pressed(&mut self, press: Press, resolved: Resolved) {

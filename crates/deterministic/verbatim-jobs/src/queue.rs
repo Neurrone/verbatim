@@ -516,8 +516,8 @@ impl<J, A, F, O> Jobs<J, A, F, O> {
         began
     }
 
-    /// The next wait of the job that runs goes on with the chain begun at
-    /// `began`.
+    /// The next wait of the job that runs goes on with the chain that began at
+    /// `start`.
     pub const fn chain_from(&mut self, start: Time) {
         if let Slot::Runs(Asks::Nothing(chain)) = &mut self.front {
             *chain = Some(start);

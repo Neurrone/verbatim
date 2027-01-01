@@ -39,7 +39,6 @@ use crate::machinery::focus::last_queued_focus::MenuStart;
 use crate::machinery::focus::last_queued_focus::{CaretEvents, CaretTarget};
 use crate::machinery::focus::{self, Candidate, Tests, WhichControl};
 use crate::machinery::jobs::failure::{GaveUp, WorkFailed, WorkLeft};
-use crate::machinery::jobs::order::Urgency;
 use crate::machinery::jobs::queue::{Arrival, Awaiting, Entry, Running};
 use crate::machinery::jobs::tickets::after;
 use crate::machinery::jobs::work::{self, ForegroundWindow, WindowRead};
@@ -47,6 +46,7 @@ use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::started::About;
 use crate::machinery::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use crate::machinery::settings_apps_and_rules::settings::ReportBackgroundProgressBars;
+use verbatim_jobs::Urgency;
 
 pub(crate) mod internal_win_event_handler;
 pub(crate) mod ordered_win_event_limiter;

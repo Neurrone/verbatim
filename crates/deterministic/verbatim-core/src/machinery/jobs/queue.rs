@@ -1,5 +1,5 @@
 //! Core's list of its own work: what a job is as it waits and as it runs, and
-//! what Core asks of those that wait. Which runs next is [`order`]'s. Its
+//! what Core asks of those that wait. Which runs next is [`verbatim_jobs`]'. Its
 //! records, [`Queue`], are in Core, and the jobs themselves, [`Jobs`], in the
 //! reducer's `Shared` (ADR 0007, "The rewrite", "How a feature's control flow is
 //! written"). Core's records change only in a job at the front.
@@ -12,7 +12,6 @@ use verbatim_model::{KeySeq, Origin, TraceId, TraceIds};
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::{PeerGeneration, Time};
 
-use super::order::{self, EntryId, TimerNumber};
 use super::tickets::{Awaited, Due};
 use crate::core::NotSend;
 use crate::features::Job;
@@ -23,6 +22,7 @@ use crate::machinery::commands_and_events::msaa_events::internal_win_event_handl
 use crate::machinery::commands_and_events::pump::Unsorted;
 use crate::machinery::focus::last_queued_focus::LastQueuedFocus;
 use crate::machinery::reducer::{Busy, InUse};
+use verbatim_jobs::{EntryId, TimerNumber};
 
 pub(crate) use run::{Ahead, Arrival, Awaiting, Outside, Task, Waiting};
 pub use run::{Entry, Running, WaitPoint};
@@ -43,7 +43,7 @@ enum Direct {
 #[derive(Debug)]
 pub struct Queue {
     /// Which entries run next, and the pump with the MSAA events it will sort.
-    pub(in crate::machinery) order: order::Queue<Unsorted, Due>,
+    pub(in crate::machinery) order: verbatim_jobs::Queue<Unsorted, Due>,
     /// The ids of the traces Core begins
     /// (ADR 0011, "Logging and latency").
     traces: TraceIds,
@@ -93,7 +93,7 @@ impl<'de> Deserialize<'de> for Queue {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let form = Form::deserialize(deserializer)?;
         Ok(Self {
-            order: order::Queue::from_parts(form.last, form.round, form.pump, form.order),
+            order: verbatim_jobs::Queue::from_parts(form.last, form.round, form.pump, form.order),
             traces: form.traces,
             last_focus: form.last_focus,
             direct: form.direct,
@@ -107,13 +107,13 @@ impl<'de> Deserialize<'de> for Queue {
 /// the waiting entries, the one at the front and those paused under it. What
 /// Core asks of them stands below, each a question that looks into what they
 /// are.
-pub(crate) type Jobs = order::Jobs<Waiting, Ahead, Front, Outside>;
+pub(crate) type Jobs = verbatim_jobs::Jobs<Waiting, Ahead, Front, Outside>;
 
 impl Queue {
     /// An empty queue, the traces it begins of `origin`.
     pub(crate) fn new(origin: Origin) -> Self {
         Self {
-            order: order::Queue::default(),
+            order: verbatim_jobs::Queue::default(),
             traces: TraceIds::new(origin),
             last_focus: LastQueuedFocus::default(),
             direct: Vec::new(),

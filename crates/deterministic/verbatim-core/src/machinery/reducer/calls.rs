@@ -25,11 +25,11 @@ use crate::machinery::commands_and_events::keys::KeyState;
 use crate::machinery::commands_and_events::speech::{Marked, Speech};
 use crate::machinery::focus::{AncestorNode, AncestryEntry, FocusHandle, Subject};
 use crate::machinery::jobs::failure::NeverSent;
-use crate::machinery::jobs::order::TimerNumber;
 use crate::machinery::jobs::queue::{self, Ahead, Arrival, Outside, SharedTurn, Turn};
 use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, after};
 use crate::machinery::processes::links::{Life, Owner, Pair, Paired, Posed, Watcher};
 use crate::machinery::processes::question_subject::Thing;
+use verbatim_jobs::TimerNumber;
 
 impl Shared {
     // Timers and dropped tickets.

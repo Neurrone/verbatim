@@ -13,7 +13,7 @@ use super::run::{Arrival, Awaiting, Entry, Task, WaitPoint, Waiting};
 use crate::features::Job;
 use crate::machinery::commands_and_events::keys::HeldKey;
 use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
-use crate::machinery::jobs::order::EntryId;
+use verbatim_jobs::EntryId;
 
 /// A started entry's whole state but its job and what it waits for, which the job, through its
 /// context, and the reducer, through the entry or a request the job awaits,
@@ -244,9 +244,9 @@ mod tests {
     use super::{ReadsTold, Turn};
     use crate::features::probe::Job;
     use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
-    use crate::machinery::jobs::order::EntryId;
     use crate::machinery::jobs::queue::{Arrival, Queue};
     use crate::machinery::settings_apps_and_rules::rules::Generation;
+    use verbatim_jobs::EntryId;
 
     const CORE: Origin = Origin::Core(NonZeroU32::MIN);
 

@@ -8,6 +8,9 @@
 //! things as a container does and looks into none: a question about what waits
 //! is asked by its user, over [`Jobs::waiting`].
 //!
+//! Logic tier, on its user's one thread: it reads no clock, starts nothing, and
+//! takes only the type of a time from the protocol.
+//!
 //! [`Jobs`] holds four: `J`, a job that waits; `A`, one that runs ahead of
 //! those; `F`, one started; and `O`, what a started one waits for. [`Queue`]
 //! holds two, which are saved with it: `B`, what was heard for the next pump to

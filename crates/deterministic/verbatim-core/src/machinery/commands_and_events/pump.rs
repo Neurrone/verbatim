@@ -1,7 +1,7 @@
 //! What NVDA's pump sorts: the unsorted events, the MSAA events Core has heard
 //! and no pump has yet sorted, in NVDA's limiter with #3831's deferral, both
 //! `IAccessibleHandler`'s ([`msaa_events`](super::msaa_events)). When a pump
-//! runs is decided by [`order`](crate::machinery::jobs::order), whose request
+//! runs is decided by [`verbatim_jobs`], whose request
 //! for one holds these, so that none is heard without one.
 
 use std::time::Duration;

@@ -19,7 +19,6 @@ use crate::machinery::commands_and_events::msaa_events;
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::machinery::cx::{Cx, Worked};
 use crate::machinery::jobs::failure::{GaveUp, KeyEffect};
-use crate::machinery::jobs::order::{self, EntryId};
 use crate::machinery::jobs::queue::{
     self, Ahead, Arrival, Entry, Front, Outside, SharedTurn, Task, Turn, Waiting,
 };
@@ -29,6 +28,7 @@ use crate::machinery::processes::links::{Deliver, Halt, Owner, Posed};
 use crate::machinery::processes::question_subject::{Reader, Thing};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
+use verbatim_jobs::EntryId;
 
 /// How many calls jobs may make in one step before the `sim` build takes it for
 /// endless.
@@ -40,7 +40,7 @@ const MOST_CALLS: u32 = 10_000;
 pub(in crate::machinery) type WaitsFor<F> = (fn(RequestNumber) -> Outside, fn() -> Option<F>);
 
 /// What runs next.
-type Next = order::Next<Waiting, Ahead, Front>;
+type Next = verbatim_jobs::Next<Waiting, Ahead, Front>;
 
 impl Reducer {
     /// Runs jobs until the front one waits for something outside, or none

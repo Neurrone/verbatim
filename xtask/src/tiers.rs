@@ -118,6 +118,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // NVDA's window-class rules that Core and the readers both
             // apply.
             "verbatim-window-classes",
+            // Which piece of work runs next, for Core.
+            "verbatim-jobs",
             // What Windows says of a window, for the readers and Core's
             // shell.
             "verbatim-window-facts",

@@ -7,7 +7,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber};
 
 use super::event_names::{ChangedProperty, Named};
-use crate::machinery::jobs::order::{Stands, Urgency};
+use verbatim_jobs::{Stands, Urgency};
 
 /// Who told an event: the listener, of the desktop, or a watch's follow.
 /// Only events of one teller

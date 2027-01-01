@@ -33,7 +33,7 @@ impl User {
     fn next(&mut self) -> Ran {
         let timers = &mut self.timers;
         let timer = || {
-            *timers += 1;
+            *timers = timers.saturating_add(1);
             *timers
         };
         match self.jobs.next(&mut self.queue, timer) {
@@ -66,7 +66,7 @@ impl User {
     fn asks(&mut self, asks: Urgency) {
         let timers = &mut self.timers;
         let timer = || {
-            *timers += 1;
+            *timers = timers.saturating_add(1);
             *timers
         };
         self.jobs.ask_pump(&mut self.queue, asks, timer);

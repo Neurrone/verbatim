@@ -47,7 +47,7 @@ The homes ADR 0007 and the source organization study name, and the ones that fol
 | `IAccessibleHandler/internalWinEventHandler.py`: the deferral of events until the foreground's window is in front (#3831) | `machinery/commands_and_events/msaa_events/internal_win_event_handler.rs` | rule |
 | `IAccessibleHandler/__init__.py`: `pumpAll` and the events it processes; `processDesktopSwitchWinEvent` | `machinery/commands_and_events/msaa_events.rs`; `machinery/focus/desktop.rs` | rule |
 | `UIAHandler/__init__.py`: `UIAWindowHandleCache` | `machinery/processes/verdicts.rs` | rule |
-| `core.py`: `requestPump` and `CorePump` | `machinery/commands_and_events/pump.rs` (the request) and `machinery/jobs/queue.rs` (when it runs) | rule |
+| `core.py`: `requestPump` and `CorePump` | `crates/deterministic/verbatim-jobs/src/pump.rs` (the request) and `queue.rs` beside it (when it runs), and `machinery/commands_and_events/pump.rs` (what it sorts) | rule |
 | `winUser.py`: what is read of a window, and `appModuleHandler.py`'s name of a program | `crates/deterministic/verbatim-window-facts`, over the calls themselves in `crates/verbatim-win32` | scope |
 | `NVDAObjects/window/`: window messages, `edit.py`'s `EM_*` reads | the `EM_*` calls in `crates/verbatim-ia2/src/window.rs`, and their rules in `crates/deterministic/verbatim-reader-rules/src/edit.rs` | scope |
 | Overlay classes chosen by predicates (`findOverlayClasses`) | control rules of the application's module, or of `every-program` for a toolkit's class ([the table](extensions.md#from-nvdas-pattern-to-a-rule)); what no rule can say in Core, `behaviours::choose`, with each API's part in that API's module | rule |

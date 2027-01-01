@@ -27,7 +27,6 @@ use crate::machinery::commands_and_events::message;
 use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
 use crate::machinery::commands_and_events::pump::{PUMP_MAX_DELAY, Unsorted};
 use crate::machinery::focus::last_queued_focus::Joining;
-use crate::machinery::jobs::order::Urgency;
 use crate::machinery::jobs::queue::{self, Arrival, Awaiting};
 use crate::machinery::jobs::tickets::{Awaited, Timed, after};
 use crate::machinery::processes::launches::{EndedBy, ending};
@@ -36,6 +35,7 @@ use crate::machinery::settings_apps_and_rules::applications;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 use crate::machinery::settings_apps_and_rules::settings::ReportBackgroundProgressBars;
 use crate::machinery::settings_apps_and_rules::settings::speech::{self, SpeechSettings};
+use verbatim_jobs::Urgency;
 
 impl Shared {
     /// Takes a message of the listener's: an answer, or what it tells

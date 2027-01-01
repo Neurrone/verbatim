@@ -2025,6 +2025,7 @@ dependencies = [
  "verbatim-core",
  "verbatim-extension-rules",
  "verbatim-input",
+ "verbatim-jobs",
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-rule-matcher",
@@ -2319,6 +2320,15 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-rule-types",
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-jobs"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "verbatim-protocol",
  "workspace-hack",
 ]
 

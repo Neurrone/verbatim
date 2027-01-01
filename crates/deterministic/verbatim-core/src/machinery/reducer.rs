@@ -40,8 +40,6 @@ use verbatim_protocol::speech::SpeechAsk;
 #[cfg(any(test, feature = "sim"))]
 use super::commands_and_events::job_kinds::Kind;
 use super::commands_and_events::message;
-#[cfg(any(test, feature = "sim"))]
-use super::jobs::order::Urgency;
 use super::jobs::queue::Jobs;
 #[cfg(any(test, feature = "sim"))]
 use super::jobs::queue::{Arrival, Awaiting};
@@ -53,6 +51,8 @@ use super::settings_apps_and_rules::rules::reload::Reload;
 use super::settings_apps_and_rules::rules::{self, BuiltInModules};
 use super::settings_apps_and_rules::settings::speech::SpeechSettings;
 use crate::core::{Core, NotSend, SPEECH_REQUEST};
+#[cfg(any(test, feature = "sim"))]
+use verbatim_jobs::Urgency;
 
 pub use self::check::InUse;
 
