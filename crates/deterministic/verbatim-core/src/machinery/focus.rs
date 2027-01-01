@@ -71,12 +71,11 @@ pub(super) use candidate::Candidate;
 pub(in crate::machinery) use candidate::{
     Again, MsaaFocus, Tests, Unforced, candidate, parents_of, window_api,
 };
-pub(in crate::machinery) use commit::NewFocus;
+pub(in crate::machinery) use commit::{Committed, NewFocus};
 pub use finding::CaretFocus;
 pub(in crate::machinery) use instance::Instance;
 pub(crate) use instance::WhichControl;
-use proposal::Proposal;
-pub(in crate::machinery) use proposal::Settled;
+use proposal::{Proposal, Settled};
 pub(in crate::machinery) use subject::MenuItem;
 pub(crate) use subject::Subject;
 pub(crate) use text::FocusText;
@@ -304,9 +303,9 @@ impl Cx {
         self.descend()?;
         let executed = Proposal::execute(self, node).await;
         self.leave();
-        let executed = Refocused::of(&executed?);
+        let (Settled::Committed(committed) | Settled::Unsaid(committed)) = executed?;
         self.log(Decision::Refocused(self.running()));
-        Err(Ended::Refocused(executed))
+        Err(Ended::Refocused(Refocused::of(committed)))
     }
 }
 

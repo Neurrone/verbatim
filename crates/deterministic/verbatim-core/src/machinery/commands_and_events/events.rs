@@ -25,7 +25,7 @@ use crate::features;
 use crate::features::announcement::Rewrite;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::{Left, OfChange, refused_change};
-use crate::machinery::focus::{Settled, WhichControl};
+use crate::machinery::focus::{Committed, WhichControl};
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::{Entry as Queued, Running};
 use crate::machinery::reducer::started::About;
@@ -194,12 +194,12 @@ pub enum Ended {
 
 /// A proof that [`Cx::focus_now`] committed a focus: no handler can make one.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Refocused(());
+pub struct Refocused(Committed);
 
 impl Refocused {
-    /// That of the focus that `_settled` shows to be the committed one.
-    pub(in crate::machinery) const fn of(_settled: &Settled) -> Self {
-        Self(())
+    /// That of the commit that `committed` proves.
+    pub(in crate::machinery) const fn of(committed: Committed) -> Self {
+        Self(committed)
     }
 }
 

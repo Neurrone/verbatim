@@ -99,10 +99,9 @@ fn an_item_focused_again_with_nothing_between_is_said_once() {
 }
 
 /// The list's focus, which finds its item, and the item's own, in one drain but
-/// in a run each, so both join before the first is committed.
-#[test]
-fn an_items_two_focuses_queued_together_are_said_once() {
-    let mut rig = Rig::listening_with(&[APP]);
+/// in a run each, so both join, as nodes 20 and 21, before the first is read.
+#[track_caller]
+fn both_queued(rig: &mut Rig) {
     assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
     let between = win(EventKind::StateChange, client(5));
     rig.heard(win(EventKind::MsaaFocus, client(0))).nothing();
@@ -110,11 +109,17 @@ fn an_items_two_focuses_queued_together_are_said_once() {
     rig.heard(win(EventKind::MsaaFocus, client(ITEM))).nothing();
     let did = rig.answer(APP, activated());
     assert_eq!(did, ["say Ok(None)", &reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), ["ask 40 Read"]);
+    assert_eq!(accepts(rig, &[9]), ["ask 40 Read"]);
     let tried = vec![Done::Read(candidate(20, client(ITEM), true))];
-    assert_eq!(answers(&mut rig, tried), [reads(&[9])]);
-    assert_eq!(accepts(&mut rig, &[9]), ["ask 40 Read"]);
-    drawn(&mut rig, 21, client(ITEM));
+    assert_eq!(answers(rig, tried), [reads(&[9])]);
+    assert_eq!(accepts(rig, &[9]), ["ask 40 Read"]);
+    drawn(rig, 21, client(ITEM));
+}
+
+#[test]
+fn an_items_two_focuses_queued_together_are_said_once() {
+    let mut rig = Rig::listening_with(&[APP]);
+    both_queued(&mut rig);
     let did = answers_focus(&mut rig, item(20));
     assert_eq!(did.lines.last().map(String::as_str), Some(MSAA_READ));
     assert_eq!(did.said(), SAID);
@@ -261,15 +266,21 @@ fn an_item_whose_first_focus_joined_after_a_key_is_said_once_after_it() {
     unsaid_again(&mut rig, 21);
 }
 
-/// The first focus's job had no answer, so nothing was said of it, though
-/// the control that stays committed, another item, reads the same.
-#[test]
-fn an_item_whose_first_focus_had_no_answer_is_said() {
+/// Core with another item said, the twin, which reads as the item does.
+fn on_twin() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     let twin = client(4);
     assert_eq!(msaa_focus(&mut rig, twin, "Edit"), ["ask 40 Read"]);
     drawn(&mut rig, 19, twin);
     assert_eq!(answers_focus(&mut rig, item(19)).said(), SAID);
+    rig
+}
+
+/// The first focus's job had no answer, so nothing was said of it, though
+/// the control that stays committed, another item, reads the same.
+#[test]
+fn an_item_whose_first_focus_had_no_answer_is_said() {
+    let mut rig = on_twin();
     let ids = client(ITEM);
     assert_eq!(msaa_focus(&mut rig, ids, "Edit"), ["ask 40 Read"]);
     drawn(&mut rig, 20, ids);
@@ -277,4 +288,16 @@ fn an_item_whose_first_focus_had_no_answer_is_said() {
     let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotResponding))";
     assert_eq!(rig.decided(), [gave_up]);
     said_again(&mut rig);
+}
+
+/// The second focus joined as one that the first may stand for, which then gives up: it is
+/// not compared with the twin, which stays committed.
+#[test]
+fn an_item_whose_first_focus_gave_up_as_the_second_waited_is_said() {
+    let mut rig = on_twin();
+    both_queued(&mut rig);
+    assert_eq!(rig.answer(APP, Outcome::NotThere), [MSAA_READ]);
+    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotThere))";
+    assert_eq!(rig.decided(), [gave_up]);
+    assert_eq!(answers_focus(&mut rig, item(21)).said(), SAID);
 }

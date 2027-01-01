@@ -499,7 +499,7 @@ impl LastQueuedFocus {
     }
 
     /// The job of the focus queued as `gave_up` gave up.
-    pub(in crate::machinery) fn gave_up(&mut self, gave_up: Instance) {
+    pub(super) fn gave_up(&mut self, gave_up: Instance) {
         self.0 = self.0.take().map(|(instance, focus)| {
             if instance == gave_up {
                 (instance, QueuedFocus::GaveUp(focus.into_object()))

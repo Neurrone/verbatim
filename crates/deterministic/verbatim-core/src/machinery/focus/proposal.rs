@@ -1,10 +1,13 @@
 //! One focus, from when it joins Core's queue, or a handler executes it, to its one
 //! ending.
 //!
-//! Only this module makes a [`Redirected`], the one value a commit is made from, and
-//! only a [`Proposal`]'s way to its ending makes one, so that no other job commits a focus
-//! or gives one up.
+//! Only a [`Proposal`]'s way to its ending makes a [`Redirected`], and only that gives the
+//! [`FromProposal`] that `Shared::commit_focus` takes, so that no other job commits a focus.
+//! Two ways round it stay open to the files of `focus`, since Rust lets a module name only
+//! those around it as its users: `Focus::commit`, the record's own write, and
+//! `LastQueuedFocus::gave_up`, which only [`Proposal::settle`] calls.
 
+use std::convert::Infallible;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -17,7 +20,7 @@ use verbatim_protocol::peer::{
     CoreRef, EventKind, MsaaNodeRef, NodeRef, NodeWindow, NotRead, Token, UiaFocusTell, Unanswered,
 };
 
-use super::commit::{Commit, NewFocus, corrected};
+use super::commit::{Commit, Committed, NewFocus, corrected};
 use super::gaining::commit_and_run;
 use super::last_queued_focus::{FoundBy, MayRepeat, Started};
 use super::reading::{ToRead, heard, read};
@@ -63,18 +66,18 @@ pub(super) enum Proposed {
 }
 
 /// What a proposal that did not give up came to. Each is the committed focus now, unless a
-/// focus executed inside its events replaced it.
-#[derive(Debug)]
-pub(in crate::machinery) enum Settled {
+/// focus executed inside its events replaced it. `R` is what a repeat comes to,
+/// [`Infallible`] for a focus that is compared with none.
+pub(super) enum Settled<R> {
     /// It was committed, and its events ran.
-    Committed,
+    Committed(Committed),
     /// It was committed and nothing was said of it, since a read that its announcement
     /// needs had no answer, as that of its text.
     // TODO(port): the recovery from hung programs says it once its program answers.
-    Unsaid,
+    Unsaid(Committed),
     /// It is on the control of the committed focus and reads the same, so that one stands
     /// for it.
-    Repeats,
+    Repeats(R),
 }
 
 impl Proposed {
@@ -98,7 +101,9 @@ impl Proposed {
 
     /// It and its ancestors up to the ancestry held, read as the commit of `instance`.
     /// `None` when another commit replaced that ancestry meanwhile. With it, the nodes of
-    /// that ancestry to hold until the commit is over, which only [`heard`] gives.
+    /// that ancestry to hold until the commit is over, which only [`heard`] gives: those
+    /// of a UI Automation focus are held so long only because the recordings have when each
+    /// node was let go, and those made before have it then.
     async fn read(
         &self,
         cx: &mut Cx,
@@ -175,22 +180,30 @@ impl Proposal {
 
     /// Runs it at its turn in the queue.
     pub(super) async fn run(self, mut cx: Cx) -> Result<(), GaveUp> {
-        self.settle(&mut cx, Pump::Due).await.map(|_settled| ())
+        match self.settle(&mut cx, Pump::Due, Some(())).await? {
+            Settled::Committed(_) | Settled::Unsaid(_) | Settled::Repeats(()) => Ok(()),
+        }
     }
 
     /// Proposes `node` and runs it now, as [`Cx::focus_now`] does: it joins no queue, so
     /// the last queued focus stays, and the committed focus's waiting changes are not run.
-    pub(super) async fn execute(cx: &mut Cx, node: NodeRef) -> Result<Settled, GaveUp> {
+    /// It is committed whatever it repeats.
+    pub(super) async fn execute(cx: &mut Cx, node: NodeRef) -> Result<Settled<Infallible>, GaveUp> {
         let proposal = cx.with(false, |shared| {
             Self::new(&mut shared.core.focus, Proposed::Found(node))
         });
-        proposal.settle(cx, Pump::Skipped).await
+        proposal.settle(cx, Pump::Skipped, None).await
     }
 
     /// Its one ending. One that gave up leaves the focus told again to be read, and is no
     /// repeat.
-    async fn settle(self, cx: &mut Cx, pump: Pump) -> Result<Settled, GaveUp> {
-        let settled = self.committed(cx, pump).await;
+    async fn settle<R: Copy>(
+        self,
+        cx: &mut Cx,
+        pump: Pump,
+        repeat: Option<R>,
+    ) -> Result<Settled<R>, GaveUp> {
+        let settled = self.committed(cx, pump, repeat).await;
         if settled.is_err() {
             cx.with(false, |shared| {
                 shared.core.queue.last_focus.gave_up(self.instance);
@@ -203,21 +216,27 @@ impl Proposal {
     /// NVDA's `doPreGainFocus` does as the event runs (`eventHandler.py` 386, `api.py` 80
     /// to 150): read again when another commit replaced that ancestry meanwhile. One that
     /// repeats the committed focus ([`Focus::repeated`]) is not committed, unless a rule
-    /// lets it repeat.
-    async fn committed(&self, cx: &mut Cx, mut pump: Pump) -> Result<Settled, GaveUp> {
+    /// lets it repeat, and comes to `repeat`; without one it is not compared.
+    async fn committed<R: Copy>(
+        &self,
+        cx: &mut Cx,
+        mut pump: Pump,
+        repeat: Option<R>,
+    ) -> Result<Settled<R>, GaveUp> {
         loop {
             let Some((commit, _held)) = self.of.read(cx, self.instance, &mut pump).await? else {
                 continue;
             };
             let focused = Redirected::of(cx, commit).await?;
-            if let Some(last) = focused.on_control_of(cx, self.of.may_repeat()).await?
+            if let Some(repeat) = repeat
+                && let Some(last) = focused.on_control_of(cx, self.of.may_repeat()).await?
                 && focused.repeats(cx, last).await?
             {
                 if let Some((by, came)) = focused.handed.by_rule() {
                     cx.note(Decision::ByRule(by, Ruled::Redirected(came)));
                 }
                 cx.note(Decision::Repeat);
-                return Ok(Settled::Repeats);
+                return Ok(Settled::Repeats(repeat));
             }
             // The control it went to may be inside where the reporter was not.
             if !pump.run(cx, focused.commit.met).await {
@@ -277,6 +296,10 @@ pub(super) struct Redirected {
     commit: Commit,
     handed: Handed,
 }
+
+/// A proof that a commit is a [`Proposal`]'s: [`Redirected::corrected`] alone makes one.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct FromProposal(());
 
 /// Whether a rule gave a focus to another control.
 enum Handed {
@@ -419,16 +442,22 @@ impl Redirected {
 
     /// Its commit, each control's kind chosen by its parent, and what a rule did with it, to
     /// be logged once it is committed.
-    pub(super) fn corrected(self, cx: &Cx) -> (Commit, Option<(ByRule, Redirection)>) {
-        (corrected(cx, self.commit), self.handed.by_rule())
+    pub(super) fn corrected(
+        self,
+        cx: &Cx,
+    ) -> (Commit, Option<(ByRule, Redirection)>, FromProposal) {
+        let commit = corrected(cx, self.commit);
+        (commit, self.handed.by_rule(), FromProposal(()))
     }
 }
 
 #[cfg(test)]
 impl Cx {
     /// Commits `node` as [`Self::focus_now`] does, and says what that came to.
-    pub(crate) async fn focus_settles(&mut self, node: NodeRef) -> Result<String, GaveUp> {
-        let settled = Proposal::execute(self, node).await?;
-        Ok(format!("{settled:?}"))
+    pub(crate) async fn focus_settles(&mut self, node: NodeRef) -> Result<&'static str, GaveUp> {
+        Ok(match Proposal::execute(self, node).await? {
+            Settled::Committed(_) => "Committed",
+            Settled::Unsaid(_) => "Unsaid",
+        })
     }
 }

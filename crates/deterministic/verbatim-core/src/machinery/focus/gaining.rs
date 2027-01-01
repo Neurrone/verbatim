@@ -35,11 +35,11 @@ use crate::machinery::reducer::{Decision, Ruled};
 ///
 /// `None`, with nothing committed, when the ancestry its walk was given was replaced, so
 /// that the walk starts again.
-pub(super) async fn commit_and_run(
+pub(super) async fn commit_and_run<R>(
     cx: &mut Cx,
     focused: Redirected,
-) -> Result<Option<Settled>, Left> {
-    let (commit, redirected) = focused.corrected(cx);
+) -> Result<Option<Settled<R>>, Left> {
+    let (commit, redirected, from) = focused.corrected(cx);
     let cells = Cells::of(&commit);
     let (commit, silenced) = commit.ruled(cx).await?;
     let is_silent = silenced.is_some();
@@ -48,8 +48,10 @@ pub(super) async fn commit_and_run(
     } else {
         cells
     };
-    let committed = cx.with_turn(true, |shared, turn| shared.commit_focus(turn, commit));
-    let Some((lent, expired)) = committed else {
+    let committed = cx.with_turn(true, |shared, turn| {
+        shared.commit_focus(turn, (commit, from))
+    });
+    let Some((committed, lent, expired)) = committed else {
         return Ok(None);
     };
     if let Some((by, came)) = redirected {
@@ -92,7 +94,7 @@ pub(super) async fn commit_and_run(
             None => data,
         };
         if run_gaining(cx, &on, data, behaviours).await == Gaining::Ended {
-            return Ok(Some(Settled::Committed));
+            return Ok(Some(Settled::Committed(committed)));
         }
     }
     let (focus, data, behaviours) = gained;
@@ -116,9 +118,9 @@ pub(super) async fn commit_and_run(
     let failed = ran == Gaining::GaveUp && !is_silent;
     Ok(Some(
         if failed && reported(cx, &on).is_some_and(|said| said.is_empty()) {
-            Settled::Unsaid
+            Settled::Unsaid(committed)
         } else {
-            Settled::Committed
+            Settled::Committed(committed)
         },
     ))
 }

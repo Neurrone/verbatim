@@ -16,6 +16,7 @@ use verbatim_rule_types::FocusKind;
 
 use super::finding::{NodeFound, SoughtFocus};
 use super::last_queued_focus::Started;
+use super::proposal::FromProposal;
 use super::record::{Held, Kept, Next, Reach, Watched};
 use super::rule_rounds::{Left, RuledControl, gained};
 use super::still_current::AsOf;
@@ -246,6 +247,10 @@ impl Commit<RuledControl> {
     }
 }
 
+/// A proof that a focus was committed: [`Shared::commit_focus`] alone makes one.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::machinery) struct Committed(FromProposal);
+
 /// What the commit lends the lists, with each control's behaviours.
 pub(super) struct Lent {
     pub(super) gained: (FocusHandle, Gained, Behaviours),
@@ -280,8 +285,8 @@ impl Shared {
     pub(super) fn commit_focus(
         &mut self,
         turn: &SharedTurn,
-        commit: Commit<RuledControl>,
-    ) -> Option<(Lent, Vec<UtteranceId>)> {
+        (commit, from): (Commit<RuledControl>, FromProposal),
+    ) -> Option<(Committed, Lent, Vec<UtteranceId>)> {
         let trace = turn.borrow().trace();
         let never_ending = commit.never_ending();
         let Some(next) = self.core.focus.next(&commit) else {
@@ -300,12 +305,12 @@ impl Shared {
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
             NodeFound::Unanswered => Reach::Unanswered(None),
         };
-        let committed = self.core.commit(next, commit, reach);
+        let (lent, expired) = self.core.commit(next, commit, reach);
         if ended {
             self.core.focus.detach();
         }
         turn.borrow_mut().committed();
-        Some(committed)
+        Some((Committed(from), lent, expired))
     }
 
     /// The focus `focus` that a write commits, watched.

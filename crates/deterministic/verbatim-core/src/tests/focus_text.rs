@@ -414,7 +414,7 @@ fn a_focus_whose_text_has_no_answer_ends_as_unsaid() {
         let read = step::Read::<Nothing>::of(focus_subject::<NodeRef>());
         let found = cx.ask(&at(APP, 1), read.with_node()).await?;
         let settled = cx.focus_settles(found.node).await?;
-        cx.say(settled.as_str());
+        cx.say(settled);
         Ok(())
     }
     let document = || NodeRead {

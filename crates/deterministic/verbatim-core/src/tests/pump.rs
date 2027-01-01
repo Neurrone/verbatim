@@ -3,14 +3,16 @@
 //! script.
 
 use std::any::Any;
+use std::cell::Cell;
 use std::convert::Infallible;
 
+use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{EventKind, UiaEvent};
+use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
 use verbatim_protocol::peer::{RequestNumber, fixtures, step};
 
 use super::APP;
@@ -74,7 +76,7 @@ async fn asks(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
 
 /// Finds the application's focused node, then executes a focus on it.
 async fn refocus(cx: &mut Cx) -> Result<Infallible, Ended> {
-    let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
+    let read = step::Read::<Nothing>::of(focus_subject::<NodeRef>());
     let found = cx.ask(&super::effects::at(APP, 1), read.with_node()).await;
     let found = found.map_err(GaveUp::from)?;
     cx.focus_now(found.node).await
@@ -583,4 +585,50 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     );
     assert_eq!(watched(&mut rig), [EventKind::UiaTextChanged]);
     assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// Another focus is committed once a focus inside the old one has run the old one's waiting
+/// changes: read again, it runs those of the new one too, before its own commit.
+#[test]
+fn a_focus_whose_commit_was_stale_runs_the_waiting_changes_of_the_focus_that_overtook_it() {
+    thread_local! {
+        static WATCHED: Cell<Option<(NodeRef, crate::Ticket)>> = const { Cell::new(None) };
+    }
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let old = rig.last(APP);
+    let asked = rig.probe(move |mut cx: Cx| async move {
+        let read = step::Read::<Nothing>::of(focus_subject::<NodeRef>());
+        let of = cx
+            .ask(&super::effects::at(APP, 1), read.with_node())
+            .await?;
+        cx.watch(&of.node.clone(), FollowGroup::Base, probe::watched)
+            .keep(move |_core, watch| WATCHED.set(Some((of.node, watch))));
+        Ok(())
+    });
+    assert_eq!(asked, ["ask 40 Read"]);
+    assert_eq!(found_104(&mut rig), ["ask 40 Follow"]);
+    let new = rig.last(APP);
+    assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+    item(&mut rig, old, EventKind::UiaTextChanged).nothing();
+    let inside = ReaderCrossingWalkEnd::Before(0);
+    assert_eq!(hears(&mut rig, 4, 1, &[], inside), ["ask 40 Read"]);
+    assert_eq!(watched(&mut rig), [EventKind::UiaTextChanged]);
+    rig.carried = 2;
+    let overtaking = WATCHED.take();
+    rig.reducer
+        .change_ahead(|core| core.commit_focus_fixture(overtaking, fixtures::window(1)));
+    let cut = item(&mut rig, new, EventKind::UiaTextSelectionChanged);
+    assert_eq!(cut, ["cancel 40 Withdrawn"]);
+    assert_eq!(finds(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
+    assert_eq!(rig.decided(), ["not focused Walk"]);
+    assert_eq!(hears(&mut rig, 4, 1, &[], inside), ["ask 40 Read"]);
+    // What the test's own watch told.
+    let element = format!(
+        "{:?} of {:?}",
+        super::inputs::ids(&[7])[0],
+        rig.generation(APP)
+    );
+    let ran = probe::Happened::new(EventKind::UiaTextSelectionChanged, Some(element));
+    assert_eq!(rig.reducer.core().features.probe.told(), [ran]);
 }

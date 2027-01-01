@@ -23,7 +23,7 @@ NVDA makes a focus the last one queued as it queues it (`nvda/source/eventHandle
 
 Verbatim refuses the second the same way, and reads the first. When the first then gives up, as when its program stops answering, Core forgets that it was told, so a third telling is read, but the second is gone. What users hear: nothing of that control until it is told again, where NVDA says it late.
 
-**Pending**: as built, with no recorded decision. [The recovery from hung programs](../roadmap/resilience.md#hung-and-flooding-applications), which asks for the program's focus once it answers, would say it.
+**Approved** (Dickson, 2027-01-02) until [the recovery from hung programs](../roadmap/resilience.md#hung-and-flooding-applications), which asks for the program's focus once it answers and would say it, is built.
 
 ### A focus told while its window's foreground is read
 

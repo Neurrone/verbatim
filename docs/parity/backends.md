@@ -52,7 +52,7 @@ Verbatim, in the rewrite's Core: reads them the same way, but every request the 
 
 What users hear: when the ancestors take longer, nothing of that focus. NVDA announces the focus late, when its calls answer or when its watchdog cancels only calls for an MSAA parent, whose ancestors it then lacks. It says nothing when the call cancelled is one that it does not catch. Nothing is said until [the recovery from hung programs](../roadmap/resilience.md#hung-and-flooding-applications) is built (Dickson, 2027-01-01).
 
-**Approved** (Dickson, 2026-12-16).
+**Approved** (Dickson, 2026-12-16; with this text, 2027-01-02).
 
 ### Two UIA events of one element in one flush
 
@@ -87,13 +87,13 @@ Verbatim's readers do the same (`Finder::above` and `Finder::step_up`, `crates/d
 - An application that does not answer in time is asked nothing more, so the walk ends there. NVDA takes UI Automation's time-out as any failure, and goes on by window. What users hear: the containers read before it, and not those above.
 - An MSAA parent that names no window is left out, and the walk goes on by window. NVDA first takes the window at the parent's location on the screen (`nvda/source/NVDAObjects/IAccessible/__init__.py` 813 to 819), so it can say that parent; but where another window covers that place, it takes the wrong one. To be built when a real program shows NVDA saying something useful by it.
 - A window above read through UI Automation whose own element cannot be fetched ends the walk. NVDA's call for it is unguarded (`nvda/source/NVDAObjects/UIA/__init__.py` 1554 to 1557), so the focus event fails before anything is said. What users hear: the focus and the containers below that window, where NVDA says nothing.
-- A walk that fails in another call than one for a parent, as when a window's object cannot be fetched to compare with (`Finder::met`, `crates/deterministic/verbatim-reading/src/node.rs`), loses the containers it had read. NVDA compares with objects it holds and goes on. What users hear: the focus without its containers, which the next focus there can say. **Pending**: as built, with no recorded decision.
+- A walk that fails in another call than one for a parent, as when a window's object cannot be fetched to compare with (`Finder::met`, `crates/deterministic/verbatim-reading/src/node.rs`), loses the containers it had read. NVDA compares with objects it holds and goes on. What users hear: the focus without its containers, which the next focus there can say. **Approved** for now (Dickson, 2027-01-02).
 
 However a walk fails, a focus in a child window of the window that held the last one is no change of window, so older speech that is still current goes on and the window in front is not read again. NVDA is the same: going on by window, its walk meets the last focus's ancestors above the desktop (`nvda/source/api.py` 111 to 147, `nvda/source/eventHandler.py` 402 to 413). For a control of the top-level window itself, the desktop is next in both, and older speech is stopped.
 
 No capture shows these.
 
-**Approved** (Dickson, 2026-12-27), but for the one marked pending.
+**Approved** (Dickson, 2026-12-27), but for the one approved apart, above.
 
 ### Which correction wins, and which hooks a refusal stops
 

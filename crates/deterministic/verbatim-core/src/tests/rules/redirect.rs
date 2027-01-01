@@ -91,6 +91,18 @@ fn the_control_that_gets_the_focus_is_said_in_place_of_the_one_that_reported_it(
     assert_eq!(moved.collect::<Vec<_>>(), [REDIRECTED]);
 }
 
+/// The walk from the target fails: it has the focus all the same, without its ancestors, and
+/// not with those of the control that reported it.
+#[test]
+fn a_control_whose_ancestors_are_not_read_gets_the_focus_without_them() {
+    let mut rig = list_to_item(&[TO_ACTIVE]);
+    let [item, _] = item_read();
+    let did = rig.answer(APP, inputs::answered([item, failed()])).said();
+    assert_eq!(did, ["say Red"]);
+    assert_eq!(rig.decided(), [REDIRECTED]);
+    assert_eq!(rig.read(|core| core.focus().reads().len()), 1);
+}
+
 /// A silence is judged on the control that the focus goes to, and not on the reporter.
 #[test]
 fn a_silence_is_of_the_control_that_gets_the_focus() {
