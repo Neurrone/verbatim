@@ -187,7 +187,8 @@ enum IdleAnswer {
     Idle,
     /// Its own deadline passed with this outstanding.
     NotIdle(Outstanding),
-    /// It refused the request, for this reason.
+    /// It refused the request, for this reason, or gave a reply that is no
+    /// answer to it, which this names.
     Refused(String),
 }
 
@@ -385,9 +386,16 @@ impl SpeechCollector {
                 to,
                 answer: IdleAnswer::NotIdle(outstanding),
             },
-            Frame::Reply { to, .. } => Absorbed::Reply {
+            Frame::Reply {
+                to,
+                payload: ReplyPayload::Idle,
+            } => Absorbed::Reply {
                 to,
                 answer: IdleAnswer::Idle,
+            },
+            Frame::Reply { to, payload: other } => Absorbed::Reply {
+                to,
+                answer: IdleAnswer::Refused(format!("it answered {other:?}")),
             },
             Frame::Error { to, message } => Absorbed::Reply {
                 to,

@@ -2,7 +2,8 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use verbatim_model::TraceId;
+use verbatim_control::protocol::StatusInfo;
+use verbatim_model::{Pid, TraceId};
 
 use super::*;
 
@@ -195,7 +196,7 @@ fn fails(run: impl FnOnce()) -> String {
 /// Each wait on Verbatim that runs out marks its failure waited out, so
 /// the run dumps Verbatim; speech that differs, an utterance that ended
 /// otherwise than expected, a resume where a pause was, or a question
-/// refused does not.
+/// refused or given another's answer does not.
 #[test]
 fn every_wait_that_runs_out_is_marked_waited_out() {
     type Wait = Box<dyn FnOnce(&mut SpeechCollector)>;
@@ -280,6 +281,20 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
             Box::new(|speech| speech.await_idle_answer(1, Instant::now() + HANG)),
         ),
         (
+            "idle, answered with its status",
+            vec![Frame::Reply {
+                to: 1,
+                payload: ReplyPayload::Status(StatusInfo {
+                    pid: Pid::of::<1>(),
+                    version: String::new(),
+                    active_synth: None,
+                    outposts: Vec::new(),
+                    ready: true,
+                }),
+            }],
+            Box::new(|speech| speech.await_idle_answer(1, Instant::now() + HANG)),
+        ),
+        (
             "a mismatch",
             vec![queued(1, "b")],
             Box::new(|speech| speech.expect_sequence(&["a"])),
@@ -311,6 +326,7 @@ fn every_wait_that_runs_out_is_marked_waited_out() {
             ("idle, never answered", true),
             ("idle, answered that it is not", true),
             ("idle, refused", false),
+            ("idle, answered with its status", false),
             ("a mismatch", false),
             ("an ending otherwise than expected", false),
         ]
