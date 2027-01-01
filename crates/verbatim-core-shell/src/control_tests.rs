@@ -5,9 +5,9 @@
 use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
-use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, carrier, testing::by};
+use verbatim_settings::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 use verbatim_windows_calls::api::{Hands, Turn};
 
 use verbatim_control::client::Client;
@@ -433,7 +433,7 @@ pub(super) fn starting_shell() -> (CoreShell<System, Noting>, String) {
 /// keyboard hook not installed, and the GUI's loop, not run: what is posted to it
 /// is taken while the loop is held.
 pub(super) fn attached(start: ShellStart) -> (CoreShell<System, Attached>, verbatim_gui::MenuLoop) {
-    let settings = verbatim_config::Settings::default();
+    let settings = verbatim_settings::Settings::default();
     let (menu, menu_loop) = verbatim_gui::menu();
     let folder = super::tests::readers();
     let devices = AttachedStart {

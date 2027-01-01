@@ -3,10 +3,10 @@
 
 use std::borrow::Cow;
 
-use verbatim_config::Settings;
-use verbatim_config::dialog::{ExtensionId, Owner, PageId};
-use verbatim_config::pages::{Part, pages};
 use verbatim_model::synth::SynthId;
+use verbatim_settings::Settings;
+use verbatim_settings::dialog::{ExtensionId, Owner, PageId};
+use verbatim_settings::pages::{Part, pages};
 
 use super::*;
 

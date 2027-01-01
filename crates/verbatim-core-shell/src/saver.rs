@@ -19,13 +19,15 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use crate::shell::{Item, OutsideInbox};
-use verbatim_config::dialog::{SaveOutcome, WaitingKeep};
-use verbatim_config::{Disk, FirstAct, Loaded, Settings, Write, first_act};
+use verbatim_config::{FirstAct, Loaded, Write, first_act};
 use verbatim_core::Posted;
 use verbatim_log::Category;
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::{Carrier, HandOff, Hands as _, Recorder, carrier};
+use verbatim_recording::writing::Disk;
+use verbatim_settings::Settings;
+use verbatim_settings::dialog::{SaveOutcome, WaitingKeep};
 
 /// The saver's thread, by name.
 const THREAD: &str = "verbatim-settings-saver";
@@ -188,12 +190,12 @@ fn tell(waiting: Vec<Waits>, written: SaveOutcome) {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use verbatim_config::dialog::{ChangeNumber, SaveFailure};
     use verbatim_config::{ConfigStore, ScriptedDisk};
     use verbatim_core_live::link::{RootPort, Woke};
     use verbatim_recording::line::{Kind, Sent};
     use verbatim_recording::recorder::testing::TestLines;
     use verbatim_recording::recorder::unrecorded;
+    use verbatim_settings::dialog::{ChangeNumber, SaveFailure};
 
     use super::*;
     use crate::shell::{CoreInbox, ToCore};

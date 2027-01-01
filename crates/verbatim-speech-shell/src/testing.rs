@@ -11,7 +11,6 @@
 use std::num::NonZeroU32;
 
 use verbatim_audio::{MIX, PcmFormat, Sound};
-use verbatim_config::{Indication, IndicationSetting, Presentation, SoundSource, Theme};
 use verbatim_core_live::speech::ToldAt;
 use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
 use verbatim_protocol::peer::RequestNumber;
@@ -20,6 +19,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{ActiveTheme, Renderer};
+use verbatim_themes::{Indication, IndicationSetting, Presentation, SoundSource, Theme};
 
 /// How loud a test's sound is.
 pub const LOUD: i16 = 24_000;
@@ -45,7 +45,7 @@ pub fn asking(request: RequestNumber, synths: &[&str]) -> FromCore {
         asked: SynthRequest {
             first: wanted.next().expect("a synthesizer"),
             fallbacks: wanted.collect(),
-            whole: verbatim_config::Settings::default()
+            whole: verbatim_settings::Settings::default()
                 .per_profile
                 .speech
                 .whole(),

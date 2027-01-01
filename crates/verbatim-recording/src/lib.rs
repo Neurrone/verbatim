@@ -85,6 +85,7 @@ pub mod recorder;
 pub mod ring;
 pub use verbatim_windows_calls::utf16;
 pub mod video;
+pub mod writing;
 
 #[cfg(test)]
 mod api_tests;

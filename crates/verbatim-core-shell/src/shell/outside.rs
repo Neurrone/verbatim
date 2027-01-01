@@ -4,7 +4,6 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::gui::{MenuAt, MenuPosted, ToGui};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core::Exit;
 use verbatim_core::{ForClient, Reply, ShellAct, Tell, Ticketed, ToChild};
@@ -19,6 +18,7 @@ use verbatim_input::{TableGeneration, ToHook};
 use verbatim_log::{Category, SpanKind};
 use verbatim_model::{HookForeground, Pid, TraceId};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_settings::gui::{MenuAt, MenuPosted, ToGui};
 use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{

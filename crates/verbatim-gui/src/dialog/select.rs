@@ -1,9 +1,9 @@
 //! Select Synthesizer's state, part of the state of the settings dialog's window, which
 //! it is modal over.
 
-use verbatim_config::ConfigValue;
-use verbatim_config::dialog::{Change, ChangeNumber, FromDialog, How, Problem, Shown};
-use verbatim_config::pages::Page;
+use verbatim_settings::ConfigValue;
+use verbatim_settings::dialog::{Change, ChangeNumber, FromDialog, How, Problem, Shown};
+use verbatim_settings::pages::Page;
 
 use super::{Dialog, Failure, Held, Stage, Then, could_not_use, next};
 

@@ -304,7 +304,7 @@ fn main() -> ExitCode {
 /// `settings` name, each file read through the recorder. The language is the
 /// process's own too, for the GUI's words.
 fn renderer(
-    settings: &verbatim_config::Settings,
+    settings: &verbatim_settings::Settings,
     folder: &Path,
     recorder: &'static Recorder,
 ) -> Renderer {

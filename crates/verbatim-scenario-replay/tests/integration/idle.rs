@@ -4,7 +4,6 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 
-use verbatim_config::Settings;
 use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::{Recorded, finalize};
@@ -17,6 +16,7 @@ use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_recording::start::{CoreStart, FileRead, Start};
 use verbatim_recording::threads::{CORE, MAIN};
 use verbatim_recording_db::FolderState;
+use verbatim_settings::Settings;
 use verbatim_speech::Renderer;
 use verbatim_windows_calls::api;
 use verbatim_windows_calls::utf16::Utf16;

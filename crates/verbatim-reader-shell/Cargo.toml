@@ -29,7 +29,7 @@ verbatim-pipes = { workspace = true, features = ["test-support"] }
 verbatim-reader-live = { workspace = true, features = ["test-support"] }
 verbatim-window-facts.workspace = true
 verbatim-process = { workspace = true, features = ["test-support"] }
-verbatim-config.workspace = true
+verbatim-settings.workspace = true
 verbatim-core-shell-logic.workspace = true
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-faults.workspace = true

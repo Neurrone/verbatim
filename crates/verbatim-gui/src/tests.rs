@@ -3,9 +3,9 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
-use verbatim_config::dialog::{PageId, Shown, ToDialog};
-use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
 use verbatim_model::synth::{RunningSynth, SynthId};
+use verbatim_settings::dialog::{PageId, Shown, ToDialog};
+use verbatim_settings::gui::{MenuEnded, MenuPosted, ToGui};
 
 use crate::bridge::ffi::BoxRead;
 use crate::faults::tests::run_again;

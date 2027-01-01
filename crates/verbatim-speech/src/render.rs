@@ -11,14 +11,14 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize, Serializer};
-use verbatim_config::themes::{self, LoadedTheme};
-use verbatim_config::{ConfigStore, Indication, Rendering, Settings};
 use verbatim_i18n::{FluentLanguageLoader, Language};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, Piece, SegmentContent, SpeechPriority, TraceId, Utterance,
     UtteranceId, UtteranceSegment,
 };
+use verbatim_settings::{Rendering, Settings};
+use verbatim_themes::{Indication, LoadedTheme, SOUNDS_DIR, THEMES_DIR, find_theme};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{FilesApi, HandOff, Hands};
 use verbatim_windows_calls::utf16::under;
@@ -262,8 +262,8 @@ impl Renderer {
         });
         let (language, left_out) = read.unzip();
         let id = &settings.per_profile.theme.id;
-        let themes = under(folder, ConfigStore::THEMES_DIR);
-        let loaded = themes::find_theme(files, &themes, id).unwrap_or_else(|error| {
+        let themes = under(folder, THEMES_DIR);
+        let loaded = find_theme(files, &themes, id).unwrap_or_else(|error| {
             log::warning!(
                 Category::Speech,
                 %error, theme = id, "the configured theme cannot be loaded; using the default theme"
@@ -273,7 +273,7 @@ impl Renderer {
         for problem in &loaded.problems {
             log::warning!(Category::Speech, theme = %loaded.theme.id, %problem, "theme problem");
         }
-        let sounds = under(folder, ConfigStore::SOUNDS_DIR);
+        let sounds = under(folder, SOUNDS_DIR);
         let theme = ActiveTheme::load(files, &loaded, &sounds);
         let renderer = Self::new(theme, language);
         let loaded = renderer.loader.current_languages();

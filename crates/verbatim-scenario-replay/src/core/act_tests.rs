@@ -5,11 +5,6 @@
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_config::dialog::{
-    ChangeNumber, Notice, Problem, SaveFailure, SettingAt, ToDialog, WaitingKeep,
-};
-use verbatim_config::gui::{MenuAt, ToGui};
-use verbatim_config::{AwakeSeconds, Settings};
 use verbatim_core::{
     BuiltInModules, ChildKind, ClipboardText, Effect, Held, HeldDone, HeldWork, Input,
     LaunchTicket, ModulesTicket, Posted, ReadClipboard, Reducer, ReducerStart, Save, ShellAct,
@@ -26,6 +21,11 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Recorder, carrier};
+use verbatim_settings::dialog::{
+    ChangeNumber, Notice, Problem, SaveFailure, SettingAt, ToDialog, WaitingKeep,
+};
+use verbatim_settings::gui::{MenuAt, ToGui};
+use verbatim_settings::{AwakeSeconds, Settings};
 use verbatim_windows_calls::api::desk::{Desk, NO_PROCESS, Process};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{HandOff as _, ProcessApi as _, Recorded};

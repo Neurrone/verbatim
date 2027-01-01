@@ -86,7 +86,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
         &mut shell.devices,
         verbatim_input::ToHook::HookTable(verbatim_input::HookTable {
             generation: table,
-            rules: verbatim_core::commands::hook_rules(&verbatim_config::Settings::default()),
+            rules: verbatim_core::commands::hook_rules(&verbatim_settings::Settings::default()),
         }),
     );
     let quiet = quiet();

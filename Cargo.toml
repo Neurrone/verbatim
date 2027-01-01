@@ -61,7 +61,7 @@ jieba-rs = "0.11"
 unicode-width = "0.2"
 toml = "1"
 # A theme's exported manifest gets its id replaced with the author's
-# comments and key order kept (verbatim-config).
+# comments and key order kept (verbatim-themes).
 toml_edit = "0.25"
 # The VT parser under the simulated terminal of the tests (verbatim-term-sim).
 vte = "0.15"
@@ -133,6 +133,7 @@ verbatim-speech = { path = "crates/verbatim-speech" }
 verbatim-speech-shell = { path = "crates/verbatim-speech-shell" }
 verbatim-synth-espeak = { path = "crates/verbatim-synth-espeak" }
 verbatim-synth-onecore = { path = "crates/verbatim-synth-onecore" }
+verbatim-themes = { path = "crates/verbatim-themes" }
 verbatim-uia = { path = "crates/verbatim-uia" }
 verbatim-uia-rops = { path = "crates/verbatim-uia-rops" }
 verbatim-win32 = { path = "crates/verbatim-win32" }

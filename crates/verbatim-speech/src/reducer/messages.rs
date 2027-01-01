@@ -367,11 +367,11 @@ pub enum ToPlane {
 mod tests {
     use std::num::NonZeroU64;
 
-    use verbatim_config::SpeechConfig;
     use verbatim_model::UtteranceId;
     use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
     use verbatim_protocol::peer::RequestNumber;
     use verbatim_protocol::speech::SpeechAsk;
+    use verbatim_settings::SpeechConfig;
 
     use super::{FromCore, ToSpeech};
 

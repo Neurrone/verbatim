@@ -40,3 +40,17 @@ impl From<Written> for Settings {
         FileRead::from(file).settings
     }
 }
+
+/// Where in its file `error` is: the first line `toml` writes of it, without
+/// the rest, which quotes the file. A log's line holds it at the default
+/// level.
+#[must_use]
+pub fn place(error: &toml::de::Error) -> String {
+    let said = error.to_string();
+    let first = said.lines().next().unwrap_or_default();
+    if first.starts_with("TOML parse error at line ") {
+        first.to_owned()
+    } else {
+        "TOML parse error".to_owned()
+    }
+}

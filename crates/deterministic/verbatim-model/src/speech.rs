@@ -206,7 +206,7 @@ pub enum SegmentContent {
     /// A change of formatting at this point of text being read: a spelling
     /// or grammar error starting or ending, or a font or color. How
     /// it is reported, if at all, is the theme's indication for it
-    /// (`verbatim_config::Indication`).
+    /// (`verbatim_themes::Indication`).
     Format(TextFormat),
 }
 
@@ -451,7 +451,7 @@ macro_rules! phrases {
             SpeakTypedWords(crate::TypingEcho),
             /// A terminal's output was too much to read, and this many lines of it
             /// were skipped: "skipped 120 lines". A theme can also mark it with a
-            /// sound (`verbatim_config::Indication::SkippedLines`).
+            /// sound (`verbatim_themes::Indication::SkippedLines`).
             SkippedLines(u32),
             /// Terminal output was skipped past what the terminal's history keeps,
             /// so how many lines is known only to be more than this many: "skipped

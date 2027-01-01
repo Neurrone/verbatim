@@ -6,9 +6,9 @@ use std::cell::RefCell;
 use std::convert::Infallible;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
-use verbatim_config::gui::MenuEnded;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
+use verbatim_settings::gui::MenuEnded;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows, live};
@@ -545,7 +545,7 @@ fn a_hand_off_on_another_route_than_its_recorded_one_is_a_miss() {
 /// another thread may not.
 #[test]
 fn a_setting_added_is_no_departure_to_the_dialog_or_to_speech() {
-    let told = crate::judge::told_by_file(&verbatim_config::Settings::default(), None).unwrap();
+    let told = crate::judge::told_by_file(&verbatim_settings::Settings::default(), None).unwrap();
     let dialog = "/Gui/Dialog/Show/shown/values";
     let speech = "/ApplySpeech/asked";
     for (route, holder, departs) in [

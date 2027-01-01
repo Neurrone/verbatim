@@ -35,7 +35,7 @@ macro_rules! roles {
 
         impl Role {
             /// Every role, in declaration order: the roles of the indication
-            /// catalogue (`verbatim_config::Indication`).
+            /// catalogue (`verbatim_themes::Indication`).
             pub const ALL: [Self; [$(Self::$role,)+].len()] = [$(Self::$role,)+];
         }
     };

@@ -29,7 +29,6 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
 verbatim-agent.workspace = true
-verbatim-config.workspace = true
 verbatim-control.workspace = true
 verbatim-speech.workspace = true
 verbatim-process.workspace = true
@@ -37,6 +36,7 @@ verbatim-process-record.workspace = true
 verbatim-recording-db.workspace = true
 verbatim-scenario.workspace = true
 verbatim-scenario-replay.workspace = true
+verbatim-settings.workspace = true
 verbatim-test-temp.workspace = true
 verbatim-win32.workspace = true
 windows.workspace = true

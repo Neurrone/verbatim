@@ -232,7 +232,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   replacement words, and voice styles; verbosity, speech, and sounds in
   one model. The built-in default theme is complete; every other theme
   holds only its differences.
-  [verbatim-config](settings-format.md).
+  [verbatim-themes](settings-format.md).
 - **Trace id** — the name of one event, key or input of Verbatim's own with
   everything it causes, in every process: who began it and its number there,
   `listener-1.2:481` (`verbatim_model::TraceId`). It only labels: no rule decides

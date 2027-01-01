@@ -434,7 +434,7 @@ pub enum ActionName {
 /// semantically so the active theme decides how it is reported: a sound
 /// played immediately on its own mixer source, words spoken, both, or
 /// nothing. Each is an indication of the
-/// catalogue's Events category (`verbatim_config::Indication::of_earcon`).
+/// catalogue's Events category (`verbatim_themes::Indication::of_earcon`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Earcon {
     /// A deadline expired inside a cross-process accessibility call: the

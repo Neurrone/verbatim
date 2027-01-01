@@ -5,7 +5,6 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
 use serde_json::json;
-use verbatim_config::Rendering;
 use verbatim_model::synth::{SettingId, SynthId, Unstarted};
 use verbatim_model::{CallerUtteranceId, Earcon, SpeechMark, TraceId};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
@@ -13,6 +12,7 @@ use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::{Stamped, unrecorded};
+use verbatim_settings::Rendering;
 use verbatim_speech::hosting::ToHost;
 use verbatim_speech::reducer::{Control, Effect, HostNumber, Record, ToHosts, ToPlane};
 use verbatim_speech::thread;

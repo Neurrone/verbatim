@@ -5,7 +5,6 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_config::Rendering;
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_core::{ControlInput, Effect, Idleness, Input, Saying, Sounded, Span, Tell};
@@ -15,6 +14,7 @@ use verbatim_protocol::path::Unsaid;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_recording::recorder::testing::by;
+use verbatim_settings::Rendering;
 
 use super::control_tests::{reducer, shell, starting_shell, taken};
 use super::{CoreShell, Devices};

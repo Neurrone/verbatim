@@ -5,9 +5,9 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 
 use verbatim_audio::{AudioError, ListedOutputs};
-use verbatim_config::dialog::{FromDialog, PageId, Shown, ToDialog};
-use verbatim_config::pages::{pages, select_synthesizer};
 use verbatim_log::{self as log, Category};
+use verbatim_settings::dialog::{FromDialog, PageId, Shown, ToDialog};
+use verbatim_settings::pages::{pages, select_synthesizer};
 
 use crate::bridge::ffi;
 use crate::dialog::{Asked, ControlAt, Dialog, Failure, Next, SelectView, window};
@@ -415,13 +415,13 @@ impl GuiCore {
 mod tests {
     use std::sync::mpsc::{Receiver, channel};
 
-    use verbatim_config::Settings;
+    use verbatim_settings::Settings;
 
     use std::num::NonZeroU64;
 
-    use verbatim_config::ConfigValue;
-    use verbatim_config::dialog::{Change, ChangeNumber, Choice, Notice, SettingAt, Words};
-    use verbatim_config::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
+    use verbatim_settings::ConfigValue;
+    use verbatim_settings::dialog::{Change, ChangeNumber, Choice, Notice, SettingAt, Words};
+    use verbatim_settings::gui::{MenuAt, MenuEnded, MenuPosted, ToGui};
 
     use verbatim_model::synth::{RunningSynth, SynthId};
 
@@ -820,7 +820,7 @@ mod tests {
     /// refused then.
     #[test]
     fn a_notice_is_a_box_that_leaves_the_windows_as_they_are() {
-        use verbatim_config::dialog::SaveFailure;
+        use verbatim_settings::dialog::SaveFailure;
         let (gui, heard) = gui();
         let file = ToDialog::Notice(Notice::SettingsFileFailed);
         let later = told(&gui, &[file]);

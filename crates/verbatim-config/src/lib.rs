@@ -1,20 +1,11 @@
-//! Configuration.
+//! The settings file, `settings.toml` beside the executable, whose types are
+//! `verbatim-settings`': this crate reads and writes it ([`Loaded`], [`save`],
+//! [`first_act`]).
 //!
-//! Verbatim is portable: everything lives next to `verbatim.exe`.
-//! `settings.toml` is the configuration, whose types are
-//! `verbatim-settings`', re-exported here: this crate reads and writes it
-//! ([`Loaded`], [`save`], [`first_act`]). The crate root also holds the theme
-//! types, and [`themes`] the theme files.
-//!
-//! Writes are atomic: a temporary file, flushed, then renamed over the target.
-//!
-//! Tier: vocabulary. It has no thread: Core's main thread reads the file once and gives what the read gave to [`Loaded::of`], as the replay does with the recorded read, and Core's saver thread does every write of it while Core runs (`verbatim-core-shell`'s `saver`); nothing writes a theme yet. Start reading at `store.rs`, then `theme.rs` and `themes.rs`.
+//! Tier: vocabulary. It has no thread: Core's main thread reads the file once and gives what the read gave to [`Loaded::of`], as the replay does with the recorded read, and Core's saver thread does every write of it while Core runs (`verbatim-core-shell`'s `saver`). Start reading at `store.rs`.
 //!
 //! - What a read of the file gives is [`Loaded`]: its settings, no file, or an error, never defaults that look valid. [`first_act`] keeps a file that could not be used as `settings.toml.corrupted.bak` and writes the defaults only once it is kept, as NVDA does; it writes them for a missing file, and never touches one that loaded. Until a file was loaded, kept or written, one Verbatim never read may stand there, a good one another program held or one that came since: [`Standing`] says so, and a save keeps it first or writes nothing.
 //! - A field added to the schema later reads as its default until the file is saved.
-//! - An installed theme's id has one source, its directory's name; a package's id is its manifest's, which `export_theme` writes from the directory's name.
-//! - A theme stores only where it differs from the built-in default, which cannot be changed; what loading a theme finds wrong is listed as `ThemeProblem`s, never refused, and an indication whose sound is unavailable is spoken instead.
-//! - `import_theme` takes only the manifest and WAV files with plain names, within fixed limits, unpacks into a staging directory beside the themes and renames it into place, so a failure installs nothing.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -37,17 +28,9 @@
     )
 )]
 
-pub use verbatim_settings::*;
-
-mod files;
-#[cfg(any(test, feature = "fixtures"))]
-mod package;
 mod store;
-mod theme;
-pub mod themes;
 
 pub use store::*;
-pub use theme::*;
 
 /// The names of what sits beside the executable.
 #[derive(Debug)]
@@ -58,12 +41,6 @@ impl ConfigStore {
     pub const SETTINGS_FILE: &'static str = "settings.toml";
     /// File name of the copy kept of a settings file that could not be loaded.
     pub const BACKUP_FILE: &'static str = "settings.toml.corrupted.bak";
-    /// Folder name of the user's themes folder next to the executable: one
-    /// directory per theme, named by its id ([`themes`]).
-    pub const THEMES_DIR: &'static str = "themes";
-    /// Folder name of the shared sounds next to the executable, which the
-    /// built-in default theme plays and any theme may name.
-    pub const SOUNDS_DIR: &'static str = "sounds";
 }
 
 #[cfg(test)]
@@ -77,6 +54,9 @@ mod tests {
     use std::fs;
     use std::io;
     use std::path::Path;
+
+    use verbatim_recording::writing::RealDisk;
+    use verbatim_settings::*;
 
     use super::*;
 

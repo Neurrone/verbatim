@@ -2,10 +2,10 @@
 //! first shown, and which is kept until the window closes.
 
 use verbatim_audio::{ListedOutput, ListedOutputs};
-use verbatim_config::ConfigValue;
-use verbatim_config::dialog::{Choice, Words};
-use verbatim_config::pages::Kind;
 use verbatim_model::OutputDevice;
+use verbatim_settings::ConfigValue;
+use verbatim_settings::dialog::{Choice, Words};
+use verbatim_settings::pages::Kind;
 
 use super::{Dialog, Held, Waiting, Window};
 

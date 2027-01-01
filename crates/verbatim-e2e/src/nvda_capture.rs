@@ -587,7 +587,7 @@ mod tests {
             .lines()
             .filter_map(|line| line.trim().strip_prefix("rate = "))
             .collect();
-        let verbatims = verbatim_config::E2E_RATE.to_string();
+        let verbatims = verbatim_settings::E2E_RATE.to_string();
         assert_eq!(rates, [verbatims.as_str()]);
     }
 

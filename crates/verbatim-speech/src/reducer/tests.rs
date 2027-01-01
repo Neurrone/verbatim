@@ -22,13 +22,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use verbatim_audio::{Sound, SoundId};
-use verbatim_config::SpeechConfig;
 use verbatim_model::{
     CallerUtteranceId, KeySeq, Origin, SpeechMark, SpeechPriority, TraceId, Utterance,
     UtteranceEnding, UtteranceId,
 };
 use verbatim_protocol::peer::{RequestNumber, Time};
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgress};
+use verbatim_settings::SpeechConfig;
 
 use super::*;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};

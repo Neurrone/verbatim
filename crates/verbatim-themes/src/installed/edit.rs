@@ -1,10 +1,12 @@
 //! Writing one of the user's themes, for tests alone while no page of Verbatim's does:
-//! one that does brings a disk that records (`settings_disk`).
+//! one that does brings a disk that records.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{RealDisk, Theme};
+use verbatim_recording::writing::{RealDisk, replace};
+
+use crate::Theme;
 
 use super::{MANIFEST, ThemeError, is_valid_theme_id, theme_to_toml};
 
@@ -26,7 +28,7 @@ pub fn save_theme(themes_dir: &Path, theme: &Theme) -> Result<PathBuf, ThemeErro
     let dir = themes_dir.join(&theme.id);
     fs::create_dir_all(&dir).map_err(|error| ThemeError::Io(dir.clone(), error))?;
     let text = theme_to_toml(theme).map_err(ThemeError::Serialize)?;
-    crate::store::write_atomic(&mut RealDisk, &dir.join(MANIFEST), text.as_bytes())
+    replace(&mut RealDisk, &dir.join(MANIFEST), text.as_bytes())
         .map_err(|(path, error)| ThemeError::Io(path, error))?;
     Ok(dir)
 }
@@ -34,10 +36,30 @@ pub fn save_theme(themes_dir: &Path, theme: &Theme) -> Result<PathBuf, ThemeErro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::themes::LoadedTheme;
-    use crate::themes::package::export_theme;
-    use crate::themes::tests::temp_root;
+    use crate::LoadedTheme;
+    use crate::installed::package::export_theme;
+    use crate::installed::tests::{proofreading, temp_root};
     use verbatim_recording::files::Disk;
+
+    /// The new manifest is whole beside the old one before it takes its place.
+    #[test]
+    fn a_manifest_is_replaced_by_a_rename() {
+        let root = temp_root("replaced");
+        let themes = root.join("themes");
+        let dir = save_theme(&themes, &proofreading()).expect("saves");
+        let manifest = dir.join(MANIFEST);
+        let written = fs::read(&manifest).expect("reads");
+        // No file can take the place of a folder.
+        fs::remove_file(&manifest).expect("removes");
+        fs::create_dir(&manifest).expect("a folder");
+        let failed = save_theme(&themes, &proofreading());
+        assert!(
+            matches!(&failed, Err(ThemeError::Io(path, _)) if *path == manifest),
+            "{failed:?}"
+        );
+        let beside = dir.join("theme.toml.tmp");
+        assert_eq!(fs::read(beside).expect("reads"), written);
+    }
 
     #[test]
     fn the_default_theme_is_never_written() {

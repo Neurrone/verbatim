@@ -3,7 +3,6 @@
 //! the middle; and each way that recording can be broken, which the replay tells.
 
 use serde_json::json;
-use verbatim_config::Rendering;
 use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Recorded, Sent, Take};
 use verbatim_recording::load::{Log, Numbered};
@@ -11,6 +10,7 @@ use verbatim_recording::recorder::carrier::HookStamp;
 use verbatim_recording::recorder::route::Route;
 use verbatim_scenario_replay::judge::Judge;
 use verbatim_scenario_replay::speech::{Alone, replay_alone};
+use verbatim_settings::Rendering;
 use verbatim_speech::reducer::HostNumber;
 use verbatim_speech::thread;
 

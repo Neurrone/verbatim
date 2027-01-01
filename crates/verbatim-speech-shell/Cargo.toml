@@ -13,8 +13,7 @@ runs = ["verbatim-synth-host"]
 # An event's sound that never ends, and what the tests of Core with speech share;
 # only a dev-dependency turns it on.
 test-support = [
-    "dep:verbatim-config",
-    "verbatim-config/fixtures",
+    "dep:verbatim-themes",
     "verbatim-recording/test-support",
 ]
 
@@ -23,7 +22,6 @@ serde.workspace = true
 serde_json.workspace = true
 verbatim-audio.workspace = true
 verbatim-audio-wasapi.workspace = true
-verbatim-config = { workspace = true, optional = true }
 verbatim-core-live.workspace = true
 verbatim-log.workspace = true
 verbatim-model.workspace = true
@@ -31,15 +29,17 @@ verbatim-protocol.workspace = true
 verbatim-recording.workspace = true
 verbatim-settings.workspace = true
 verbatim-speech.workspace = true
+verbatim-themes = { workspace = true, optional = true }
 verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-verbatim-config = { workspace = true, features = ["fixtures"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-settings = { workspace = true, features = ["fixtures"] }
 verbatim-speech = { workspace = true, features = ["test-support"] }
 verbatim-test-log.workspace = true
+verbatim-themes.workspace = true
 
 [lints]
 workspace = true

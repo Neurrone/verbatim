@@ -134,9 +134,9 @@ pub(super) fn sound_files(theme: &Theme) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::themes::edit::save_theme;
-    use crate::themes::find_theme;
-    use crate::themes::tests::{proofreading, temp_root};
+    use crate::find_theme;
+    use crate::installed::edit::save_theme;
+    use crate::installed::tests::{proofreading, temp_root};
     use verbatim_recording::files::Disk;
 
     const CALM: &[u8] = b"id = \"calm\"\nname = \"Calm\"\n";

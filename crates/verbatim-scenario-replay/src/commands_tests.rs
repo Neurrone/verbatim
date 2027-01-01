@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use serde_json::Value;
 use verbatim_audio::Sound;
-use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
 use verbatim_model::{
     Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
@@ -17,11 +16,13 @@ use verbatim_recording::load::{Lacks, Log};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
+use verbatim_settings::Rendering;
 use verbatim_speech::reducer::{FromCore, Say, ToSpeech};
 use verbatim_speech::thread::{
     Began, CUT, END, Ended, FAILED, Played, SOUND, START, UNPLAYED, Unplayed,
 };
 use verbatim_speech::{ActiveTheme, Renderer};
+use verbatim_themes::{Indication, IndicationSetting, Presentation, SoundSource, Theme};
 use verbatim_windows_calls::api::route::Route;
 
 use crate::judge::Judge;

@@ -1,9 +1,9 @@
 //! What the C++ layer builds the settings dialog from: its pages with their words
 //! looked up, each control's state, and the words of what went wrong.
 
-use verbatim_config::dialog::{PageId, SaveFailure, Shown, Words};
-use verbatim_config::pages::{Control, Kind, Page, Part, Question};
 use verbatim_log::{self as log, Category};
+use verbatim_settings::dialog::{PageId, SaveFailure, Shown, Words};
+use verbatim_settings::pages::{Control, Kind, Page, Part, Question};
 
 use super::{DevicesShown, Failure, Lists, SelectView, View, options};
 use crate::bridge::ffi;
@@ -262,9 +262,9 @@ pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_config::dialog::{Choice, SettingAt};
-    use verbatim_config::pages::{CheckList, pages, select_synthesizer};
     use verbatim_model::synth::SynthId;
+    use verbatim_settings::dialog::{Choice, SettingAt};
+    use verbatim_settings::pages::{CheckList, pages, select_synthesizer};
     use verbatim_test_log::logged;
 
     use super::*;

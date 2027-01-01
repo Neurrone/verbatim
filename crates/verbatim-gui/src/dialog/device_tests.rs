@@ -2,9 +2,9 @@
 //! refuses it alone, and one that waits for it while others come.
 
 use verbatim_audio::{ListedOutput, ListedOutputs};
-use verbatim_config::Settings;
-use verbatim_config::pages::pages;
 use verbatim_model::synth::{RunningSynth, SynthId};
+use verbatim_settings::Settings;
+use verbatim_settings::pages::pages;
 use verbatim_test_log::logged;
 
 use super::tests::{answer, at, view};

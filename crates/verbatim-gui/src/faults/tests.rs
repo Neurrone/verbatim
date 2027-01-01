@@ -9,9 +9,9 @@ use std::io::Read as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::process::{Command, Stdio};
 
-use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_faults::{Fault, arm};
 use verbatim_process_record::panics::{Policy, install};
+use verbatim_settings::gui::{MenuAt, ToGui};
 
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::WaitForSingleObject;

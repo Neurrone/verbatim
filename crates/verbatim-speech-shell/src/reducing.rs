@@ -544,12 +544,12 @@ mod tests {
     use std::io::Write as _;
 
     use verbatim_audio::{Mixer, MixerBuilder, OutputGeneration, RoomNumber};
-    use verbatim_config::Settings;
     use verbatim_core_live::speech::{End, Flow, pipe, put_frame};
     use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
     use verbatim_model::{KeySeq, UtteranceSegment};
     use verbatim_protocol::peer::RequestNumber;
     use verbatim_protocol::speech::SpeechAsk;
+    use verbatim_settings::Settings;
     use verbatim_speech::hosting::FromHost;
     use verbatim_speech::reducer::{FromCore, Say};
     use verbatim_windows_calls::api::{At, Opened};

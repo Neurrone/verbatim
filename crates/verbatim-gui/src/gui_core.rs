@@ -5,9 +5,9 @@ use std::cell::RefCell;
 use std::time::Instant;
 
 use crossbeam_channel::{Receiver, TryRecvError};
-use verbatim_config::gui::{MenuAt, ToGui};
 use verbatim_log::{self as log, Category};
 use verbatim_model::Tenths;
+use verbatim_settings::gui::{MenuAt, ToGui};
 
 use crate::bridge::ffi;
 use crate::description::FieldDescription;

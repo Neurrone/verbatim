@@ -13,11 +13,11 @@ use std::fmt::{self, Display};
 
 use serde::Deserialize as _;
 use serde_json::Value;
-use verbatim_config::Settings;
 use verbatim_core::Save;
 use verbatim_model::synth::SynthId;
 use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::Over;
+use verbatim_settings::Settings;
 use verbatim_windows_calls::api::{Asked, Call};
 
 use crate::tables::TableDiffers;
@@ -322,8 +322,8 @@ impl Judge {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
-    use verbatim_config::Settings;
     use verbatim_model::synth::{SynthId, ids};
+    use verbatim_settings::Settings;
 
     use super::{same, same_but_for_added, told_by_file};
 

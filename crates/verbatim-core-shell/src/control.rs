@@ -1,7 +1,6 @@
 //! The control plane's requests as Core's shell takes them:
 //! what the plane forwards, and each of Core's answers as the protocol's reply.
 
-use verbatim_config::gui::MenuPosted;
 use verbatim_control::plane::{Answer, Broadcast, CoreStatus, Responder};
 use verbatim_control::protocol::ReplyPayload;
 use verbatim_core::{Answered, ForClient, Reply, Started, Status};
@@ -9,6 +8,7 @@ use verbatim_core_live::process::this_process;
 use verbatim_core_live::run::ToldAt;
 use verbatim_core_shell_logic::inbox;
 use verbatim_protocol::peer::Time;
+use verbatim_settings::gui::MenuPosted;
 use verbatim_speech::reducer::Say;
 
 use crate::Steps;

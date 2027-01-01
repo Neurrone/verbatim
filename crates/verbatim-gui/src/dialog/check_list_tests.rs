@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use verbatim_config::Settings;
+use verbatim_settings::Settings;
 
 use super::tests::{OFF, ON, answer, at, change, keep, open, shown, view};
 use super::*;

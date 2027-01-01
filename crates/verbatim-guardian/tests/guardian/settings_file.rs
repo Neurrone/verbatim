@@ -5,9 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use verbatim_config::dialog::Notice;
 use verbatim_recording::line::{Kind, Sent};
 use verbatim_recording::load::Folder;
+use verbatim_settings::dialog::Notice;
 use verbatim_windows_calls::api::route::Route;
 
 use super::Names;

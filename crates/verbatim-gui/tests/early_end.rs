@@ -10,8 +10,8 @@
 
 use std::time::Instant;
 
-use verbatim_config::gui::MenuEnded;
 use verbatim_gui::{GuiOutside, LoopEnd, menu};
+use verbatim_settings::gui::MenuEnded;
 
 /// An end posted before the GUI runs, as Core's exit can post it while
 /// wxWidgets starts, is taken from the main loop once it runs, never inside

@@ -6,11 +6,12 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
 use verbatim_audio::{Sound, SoundId};
-use verbatim_config::{Presentation, SoundSource, SoundVolume, Theme};
 use verbatim_model::{Message, Origin, Role, SegmentContent, TextFormat};
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::testing::by;
+use verbatim_settings::SoundVolume;
 use verbatim_test_temp::TempFolder;
+use verbatim_themes::{Presentation, SoundSource, Theme, save_theme};
 use verbatim_windows_calls::api::{FilesObjects, FolderRead, Misses};
 use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
@@ -37,7 +38,7 @@ fn folder(name: &str, strings: &str) -> TempFolder {
             setting.sound = Some(SoundSource::File("ding.wav".to_owned()));
             setting
         });
-    themes::save_theme(&folder.join(ConfigStore::THEMES_DIR), &theme).expect("saves");
+    save_theme(&folder.join(THEMES_DIR), &theme).expect("saves");
     folder
 }
 
@@ -91,10 +92,7 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
 #[test]
 fn a_renderer_speaks_the_folders_language_and_theme() {
     let folder = folder("reads", "message-no-caret = Keine Einfügemarke\n");
-    let file = folder
-        .join(ConfigStore::THEMES_DIR)
-        .join("marked")
-        .join("ding.wav");
+    let file = folder.join(THEMES_DIR).join("marked").join("ding.wav");
     wav(&file, 7);
     let renderer = Renderer::read(&mut Disk, &folder, &settings());
     let (text, line) = said(&renderer);
@@ -118,7 +116,7 @@ fn a_renderer_speaks_the_folders_language_and_theme() {
 #[test]
 fn a_sound_is_as_loud_as_its_rendering_says() {
     let folder = folder("follows", "message-no-caret = Kein\n");
-    let sounds = folder.join(ConfigStore::SOUNDS_DIR);
+    let sounds = folder.join(SOUNDS_DIR);
     fs::create_dir(&sounds).expect("the shared sounds");
     for name in ["ding.wav", "start.wav"] {
         wav(&sounds.join(name), 7);
@@ -158,7 +156,7 @@ fn a_sound_is_as_loud_as_its_rendering_says() {
 #[test]
 fn say_alls_reading_is_told_of_in_the_utterance_and_heard_by_the_option() {
     let folder = folder("say-all", "message-no-caret = Kein\n");
-    let sounds = folder.join(ConfigStore::SOUNDS_DIR);
+    let sounds = folder.join(SOUNDS_DIR);
     fs::create_dir(&sounds).expect("the shared sounds");
     wav(&sounds.join("ding.wav"), 7);
     let renderer = Renderer::read(&mut Disk, &folder, &settings());
@@ -169,7 +167,7 @@ fn say_alls_reading_is_told_of_in_the_utterance_and_heard_by_the_option() {
     ] {
         let error = SegmentContent::Format(TextFormat::SpellingError);
         let segments = vec![UtteranceSegment::new(error)];
-        let options = verbatim_config::ThemeOptions {
+        let options = verbatim_settings::ThemeOptions {
             sounds_during_say_all: during,
             speak_sounded_indications: false,
         };
@@ -245,10 +243,10 @@ fn what_the_locale_folder_holds_unused_is_one_warning() {
 #[test]
 fn a_renderer_read_back_renders_alike() {
     let folder = folder("saved", "message-no-caret = Keine Einfügemarke\n");
-    fs::create_dir(folder.join(ConfigStore::SOUNDS_DIR)).expect("the shared sounds");
+    fs::create_dir(folder.join(SOUNDS_DIR)).expect("the shared sounds");
     for (at, name) in ["ding.wav", "start.wav", "exit.wav"].iter().enumerate() {
         let value = i16::try_from(at).expect("few");
-        wav(&folder.join(ConfigStore::SOUNDS_DIR).join(name), value);
+        wav(&folder.join(SOUNDS_DIR).join(name), value);
     }
     let mut renderer = Renderer::read(&mut Disk, &folder, &settings());
     let started = renderer.event(Earcon::Start, TRACE, Rendering::fixture(), &by());
@@ -299,13 +297,10 @@ impl FilesApi for Held<'_> {
 #[test]
 fn the_shared_sound_plays_only_where_the_theme_has_no_such_file() {
     let folder = folder("own-or-shared", "message-no-caret = Kein\n");
-    let shared = folder.join(ConfigStore::SOUNDS_DIR);
+    let shared = folder.join(SOUNDS_DIR);
     fs::create_dir_all(&shared).expect("the shared folder is made");
     wav(&shared.join("ding.wav"), 9);
-    let own = folder
-        .join(ConfigStore::THEMES_DIR)
-        .join("marked")
-        .join("ding.wav");
+    let own = folder.join(THEMES_DIR).join("marked").join("ding.wav");
     let sounds = || {
         let (text, _) = said(&Renderer::read(&mut Disk, &folder, &settings()));
         text.contains("sound: spelling-error")

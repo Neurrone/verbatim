@@ -119,8 +119,8 @@ use std::fmt;
 
 use bridge::ffi;
 use gui_thread::GuiThread;
-use verbatim_config::gui::MenuAt;
 use verbatim_recording::recorder::Recorder;
+use verbatim_settings::gui::MenuAt;
 
 pub(crate) use gui_core::GuiCore;
 pub use menu_loop::{Ending, LoopEnd, MenuHandle, MenuLoop, menu};

@@ -13,6 +13,7 @@ fixtures = []
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 verbatim-log.workspace = true
 verbatim-model.workspace = true
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }

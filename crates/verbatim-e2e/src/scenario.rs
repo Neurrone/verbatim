@@ -21,7 +21,7 @@
 //! live state. In runner-direct mode (the default; see [`REMOTE_ENV`]),
 //! [`ScenarioRun::launch`] copies Verbatim's executables into
 //! `target/e2e-stage` under the workspace root and writes
-//! [`verbatim_config::Settings::for_e2e`]'s fixed settings there, then
+//! [`verbatim_settings::Settings::for_e2e`]'s fixed settings there, then
 //! launches that staged copy. In remote mode the same settings are written
 //! through the agent in the folder of the path [`VERBATIM_EXE_ENV`] names
 //! on the agent's machine, where the developer copied the stage.

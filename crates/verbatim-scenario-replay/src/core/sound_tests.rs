@@ -5,7 +5,6 @@
 use std::rc::Rc;
 
 use verbatim_audio::Sound;
-use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
 use verbatim_core::Effect;
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::Shell as _;
@@ -16,8 +15,10 @@ use verbatim_protocol::peer::Time;
 use verbatim_recording::line::{Backtrace, Kind, PanicCatch};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Waits, carrier};
+use verbatim_settings::Rendering;
 use verbatim_speech::reducer::{FromCore, Say};
 use verbatim_speech::{ActiveTheme, Renderer};
+use verbatim_themes::{Indication, IndicationSetting, Presentation, SoundSource, Theme};
 use verbatim_windows_calls::api::route::Route;
 
 use super::Core;

@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_config::Rendering;
 use verbatim_control::client::Client;
 use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{Asked, Frame, Read, ReplyPayload, Request};
@@ -22,6 +21,7 @@ use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
 use verbatim_recording::recorder::testing::{TestLines, by};
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier, unrecorded};
+use verbatim_settings::Rendering;
 use verbatim_speech::Handed;
 use verbatim_speech::reducer::{FromCore, Measured, Say, SpeechReducer, ToSpeech};
 use verbatim_speech_shell::testing::{LOUD, asking, exits_by_sound, lines, memory};
@@ -80,7 +80,7 @@ impl Rig {
             .expect("the plane");
         let start = SpeechStart::new(
             &built,
-            &verbatim_config::PlayerConfig::default(),
+            &verbatim_settings::PlayerConfig::default(),
             (Audio::Silent, record),
         );
         let inboxes = Inboxes {
@@ -342,7 +342,7 @@ fn what_is_asked_of_the_audio_thread_is_done_and_a_devices_answer_is_cores_item(
             .device_opened(verbatim_protocol::peer::fixtures::request(2), opened);
         assert_eq!(answered(&mut rig), (2, opened));
     }
-    let awake = ToAudio::KeepAwake(verbatim_config::AwakeSeconds::new(5));
+    let awake = ToAudio::KeepAwake(verbatim_settings::AwakeSeconds::new(5));
     let ((), log) = verbatim_test_log::logged(|| audio(&mut rig.speech, &awake));
     assert!(log.is_empty(), "{log:?}");
 }

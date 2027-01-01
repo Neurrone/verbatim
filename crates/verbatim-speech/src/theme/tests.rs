@@ -2,11 +2,12 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_audio::PcmFormat;
-use verbatim_config::{SoundVolume, ThemeOptions, Tone, VoiceStyle};
 use verbatim_model::{
     BulletStyle, LineStyle, Message, Origin, Role, SegmentContent, SpeechPriority, State,
     TextFormat, TraceId, Utterance, UtteranceId, UtteranceSegment,
 };
+use verbatim_settings::{SoundVolume, ThemeOptions};
+use verbatim_themes::{Tone, VoiceStyle};
 
 use super::*;
 use crate::render::Renderer;

@@ -3,7 +3,7 @@
 use std::fmt;
 
 use serde_json::Value;
-use verbatim_config::{Settings, nvda};
+use verbatim_settings::{Settings, nvda};
 
 use crate::text;
 

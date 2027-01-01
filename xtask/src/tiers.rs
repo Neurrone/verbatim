@@ -88,6 +88,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // The settings file's own types, which Core holds.
             "verbatim-settings",
             "verbatim-config",
+            "verbatim-themes",
             "verbatim-i18n",
             "verbatim-audio",
             "verbatim-text",
@@ -266,6 +267,7 @@ pub const NEVER: &[Never] = &[
         reaches: &[
             "verbatim-config",
             "verbatim-settings",
+            "verbatim-themes",
             "verbatim-core",
             "verbatim-speech",
             "verbatim-synth-espeak",

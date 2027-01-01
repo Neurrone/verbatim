@@ -30,14 +30,14 @@
 
 use std::num::NonZeroU64;
 
-use verbatim_config::ConfigValue;
-use verbatim_config::dialog::{
+use verbatim_log::{self as log, Category};
+use verbatim_model::synth::ids;
+use verbatim_settings::ConfigValue;
+use verbatim_settings::dialog::{
     Change, ChangeNumber, Choice, FromDialog, How, Notice, Problem, SaveFailure, SettingAt, Shown,
     ToDialog, Words,
 };
-use verbatim_config::pages::{Control, Kind, Page, Question};
-use verbatim_log::{self as log, Category};
-use verbatim_model::synth::ids;
+use verbatim_settings::pages::{Control, Kind, Page, Question};
 
 use check_list::Together;
 pub(crate) use devices::DevicesShown;

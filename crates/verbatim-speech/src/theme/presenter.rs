@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use verbatim_audio::Sound;
-use verbatim_config::{Indication, Rendering};
 use verbatim_i18n::{
     FluentLanguageLoader, capital_letter, cell_column, cell_row, character_description,
     character_name, format_text, level, message_text, negated_state_name, phrase_text,
@@ -12,7 +11,9 @@ use verbatim_i18n::{
 use verbatim_model::{
     Phrase, Piece, SegmentContent, SelectionText, TextFormat, Utterance, UtteranceId,
 };
+use verbatim_settings::Rendering;
 use verbatim_text::{composed, is_capital, is_letter_or_digit, is_line_break};
+use verbatim_themes::Indication;
 
 use super::ActiveTheme;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};

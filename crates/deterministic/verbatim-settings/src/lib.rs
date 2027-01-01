@@ -2,8 +2,8 @@
 //! [`Settings`], each section, its defaults and its keys' names.
 //!
 //! Tier: vocabulary. It has no thread and does no file work, so that Core,
-//! whose profile stack's base is the whole file, can hold it: reading,
-//! writing and TOML are `verbatim-config`'s, which re-exports these types.
+//! whose profile stack's base is the whole file, can hold it: reading
+//! and writing are `verbatim-config`'s.
 //! Start reading at [`Settings`].
 //!
 //! - The file's format is a public contract: a key's name, its values and its
@@ -67,7 +67,7 @@ use crate::keys::WrittenKeys;
 pub use crate::keys::{KeysChoice, VerbatimKeys};
 pub use crate::named::Judge;
 use crate::nvda::{Against, MANY, Nvda, Ours, TYPING_ECHO, Values, same};
-pub use crate::read::FileRead;
+pub use crate::read::{FileRead, place};
 
 // What will read the settings that nothing does, each the mark of its rows.
 const TYPING: &str = "typed characters and words (docs/roadmap/keys.md)";

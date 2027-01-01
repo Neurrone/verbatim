@@ -589,7 +589,7 @@ fn puts_tables_in_force<D: super::devices::Devices>(mut shell: CoreShell<System,
     for _ in 0..2 {
         assert_eq!(shell.devices.table_generation(), expected);
         expected = expected.next();
-        let rules = hook_rules(&verbatim_config::Settings::default());
+        let rules = hook_rules(&verbatim_settings::Settings::default());
         let table = Effect::KeyTable(Box::new(rules));
         let now = verbatim_protocol::peer::Time(0);
         let applied = crate::tests::started(shell.recorder, |turn| {
@@ -608,7 +608,7 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     const RENAME: &str = "rename settings.toml.tmp settings.toml";
     let (mut shell, _fault) = super::control_tests::unheard_shell();
     let disk = verbatim_config::ScriptedDisk::default();
-    let loaded = verbatim_config::Loaded::File(verbatim_config::Settings::default().into());
+    let loaded = verbatim_config::Loaded::File(verbatim_settings::Settings::default().into());
     let started = crate::saver::Saver::start(disk.clone(), "root".into(), loaded, shell.recorder);
     shell.saver = started.unwrap();
     disk.hold(RENAME);
@@ -635,10 +635,10 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
 #[test]
 fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
     let (mut shell, _noted) = super::control_tests::noted_shell();
-    let setting = verbatim_config::dialog::SettingAt::output_device();
-    let keep = verbatim_config::dialog::WaitingKeep::ButDevice {
-        number: verbatim_config::dialog::ChangeNumber(std::num::NonZeroU64::MIN),
-        device: Box::new(verbatim_config::dialog::Problem::NotRunning(setting)),
+    let setting = verbatim_settings::dialog::SettingAt::output_device();
+    let keep = verbatim_settings::dialog::WaitingKeep::ButDevice {
+        number: verbatim_settings::dialog::ChangeNumber(std::num::NonZeroU64::MIN),
+        device: Box::new(verbatim_settings::dialog::Problem::NotRunning(setting)),
     };
     let save = Effect::Act(ShellAct::Save(Save::new(
         Box::default(),
@@ -654,7 +654,7 @@ fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
     let [
         Input::Posted(Posted::Saved {
             keeps,
-            written: verbatim_config::dialog::SaveOutcome::Written,
+            written: verbatim_settings::dialog::SaveOutcome::Written,
         }),
     ] = &taken[..]
     else {
@@ -669,7 +669,7 @@ fn what_core_has_the_audio_thread_do_reaches_its_devices() {
     let (mut shell, noted) = super::control_tests::noted_shell();
     let request = verbatim_protocol::peer::fixtures::request(4);
     let output = verbatim_model::OutputChoice::default();
-    let seconds = verbatim_config::AwakeSeconds::new(5);
+    let seconds = verbatim_settings::AwakeSeconds::new(5);
     let effects = [
         Effect::Act(ShellAct::Audio(ToAudio::OpenDevice {
             request,
@@ -798,7 +798,7 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
 
 /// A renderer whose theme finds each of its sound files.
 pub(super) fn sounding() -> verbatim_speech::Renderer {
-    let theme = verbatim_config::Theme::builtin_default();
+    let theme = verbatim_themes::Theme::builtin_default();
     let sound = |_: &str| verbatim_audio::Sound::tone(440, 1).ok().map(Ok);
     let theme = verbatim_speech::ActiveTheme::new(theme, sound);
     verbatim_speech::Renderer::new(theme, None)

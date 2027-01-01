@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use verbatim_config::themes::{MANIFEST, parse_theme};
+use verbatim_themes::{MANIFEST, parse_theme};
 
 use crate::scenario::{Reference, Scenario};
 use crate::speech::{self, Both, Expected, Steps};

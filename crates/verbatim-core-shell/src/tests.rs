@@ -48,7 +48,7 @@ impl Wiring {
         Self {
             machine: TestMachine::new(
                 DecisionConfig::of_test(),
-                hook_rules(&verbatim_config::Settings::default()).gestures,
+                hook_rules(&verbatim_settings::Settings::default()).gestures,
             ),
             reducer: Reducer::new(Time(1_000), ReducerStart::of_test()),
             last_key: KeySeq::NONE_YET,

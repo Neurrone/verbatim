@@ -6,9 +6,9 @@
 
 use std::cell::RefCell;
 
-use verbatim_config::dialog::{PageId, Shown, ToDialog};
 use verbatim_gui::{GuiOutside, LoopEnd, menu};
 use verbatim_model::synth::{RunningSynth, SynthId};
+use verbatim_settings::dialog::{PageId, Shown, ToDialog};
 use windows::Win32::Foundation::{HWND, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetActiveWindow, GetFocus, SetFocus, SetKeyboardState, VK_LBUTTON,

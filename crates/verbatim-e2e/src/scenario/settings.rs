@@ -4,8 +4,11 @@ use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use verbatim_config::{ConfigStore, RealDisk, Settings};
+use verbatim_config::ConfigStore;
+use verbatim_recording::writing::RealDisk;
 use verbatim_scenario::scenario::{Saved, SettingsFile};
+use verbatim_settings::Settings;
+use verbatim_themes::THEMES_DIR;
 
 use crate::agent_client::AgentClient;
 
@@ -40,7 +43,7 @@ fn theme_files(theme: Option<&Path>) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
     let Some(theme) = theme else {
         return Ok(Vec::new());
     };
-    let under = Path::new(ConfigStore::THEMES_DIR).join(theme.file_name().unwrap_or_default());
+    let under = Path::new(THEMES_DIR).join(theme.file_name().unwrap_or_default());
     fs::read_dir(theme)
         .map_err(|error| io::Error::other(format!("the theme {}: {error}", theme.display())))?
         .map(|file| {
@@ -53,7 +56,7 @@ fn theme_files(theme: Option<&Path>) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
 /// Makes the themes folder of the Verbatim in `dir` hold the theme in the folder
 /// `theme` alone, or nothing, whatever an earlier run left there.
 pub(super) fn stage_theme(dir: &Path, theme: Option<&Path>) -> io::Result<()> {
-    let themes = dir.join(ConfigStore::THEMES_DIR);
+    let themes = dir.join(THEMES_DIR);
     if themes.exists() {
         fs::remove_dir_all(themes)?;
     }
@@ -106,7 +109,7 @@ pub(super) fn write_remote_settings(
         &format!(r"{exe_dir}\{}", ConfigStore::SETTINGS_FILE),
         &contents,
     )?;
-    agent.delete_folder(&format!(r"{exe_dir}\{}", ConfigStore::THEMES_DIR))?;
+    agent.delete_folder(&format!(r"{exe_dir}\{THEMES_DIR}"))?;
     for (path, contents) in theme_files(given.theme)? {
         agent.write_file(&format!(r"{exe_dir}\{}", path.display()), &contents)?;
     }
@@ -138,10 +141,11 @@ const ESPEAK_ID: &str = "espeak";
 
 #[cfg(test)]
 mod tests {
-    use verbatim_config::themes::find_theme;
-    use verbatim_config::{FileRead, Loaded};
+    use verbatim_config::Loaded;
     use verbatim_recording::files::Disk;
     use verbatim_scenario::scenario::Scenario;
+    use verbatim_settings::FileRead;
+    use verbatim_themes::find_theme;
 
     use super::*;
     use crate::scenario::tests::temp_dir;
@@ -207,7 +211,7 @@ mod tests {
         let settings = run(Some(&theme), &[]);
 
         let stage = temp_dir("a-stage");
-        let themes = stage.join(ConfigStore::THEMES_DIR);
+        let themes = stage.join(THEMES_DIR);
         fs::create_dir_all(themes.join("loud")).expect("an earlier run's theme");
         fs::write(themes.join("loud").join("old.wav"), "").expect("an earlier run's sound");
         stage_theme(&stage, Some(&theme)).expect("stages");

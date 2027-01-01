@@ -2,9 +2,6 @@
 //! Core's first step to its exit sound: `[audio] sound_volume`, or the voice's
 //! volume where sounds follow it.
 
-use verbatim_config::{
-    Indication, IndicationSetting, Presentation, Settings, SoundSource, Theme, Tone,
-};
 use verbatim_core::commands::Pressed;
 use verbatim_core::{Posted, Span, probe};
 use verbatim_model::synth::{RunningSynth, Setting, SettingId, SettingValue, SynthId};
@@ -13,7 +10,9 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::speech::SpeechAnswer;
 use verbatim_recording::recorder::testing::by;
+use verbatim_settings::Settings;
 use verbatim_speech::{ActiveTheme, Renderer};
+use verbatim_themes::{Indication, IndicationSetting, Presentation, SoundSource, Theme, Tone};
 
 use super::*;
 use crate::ExitRead;
@@ -75,7 +74,7 @@ fn gains(follows_voice: bool, answer: Input, inputs: Vec<Input>) -> Vec<f64> {
 /// The same, and what the shell did, in order.
 fn heard(follows_voice: bool, answer: Input, inputs: Vec<Input>) -> (Vec<f64>, Vec<String>) {
     let mut settings = Settings::default();
-    settings.per_profile.audio.sound_volume = verbatim_config::SoundVolume::new(90);
+    settings.per_profile.audio.sound_volume = verbatim_settings::SoundVolume::new(90);
     settings.per_profile.audio.sound_volume_follows_voice = follows_voice;
     let mut shell = Noting::new(ExitRead::Code(0), false);
     shell.renderer = renderer();

@@ -12,9 +12,9 @@ mod settings_file;
 
 use std::fmt;
 
-use verbatim_config::Theme;
-use verbatim_config::themes::is_valid_theme_id;
 use verbatim_input::keys::vk_from_name;
+use verbatim_themes::Theme;
+use verbatim_themes::is_valid_theme_id;
 
 pub use action::{Action, CoreFault, Fault, ReaderCrash, Reload};
 pub use application::{Application, Playlist};

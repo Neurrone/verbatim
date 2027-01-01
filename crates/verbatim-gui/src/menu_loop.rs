@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded, unbounded};
 
-use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
 use verbatim_recording::recorder::Recorder;
+use verbatim_settings::gui::{MenuEnded, MenuPosted, ToGui};
 
 use crate::bridge::ffi;
 use crate::gui_core::GuiCore;

@@ -1,8 +1,8 @@
 //! Select Synthesizer's state, over the settings dialog's.
 
-use verbatim_config::Settings;
-use verbatim_config::pages::{pages, select_synthesizer};
 use verbatim_model::synth::{RunningSynth, SynthId};
+use verbatim_settings::Settings;
+use verbatim_settings::pages::{pages, select_synthesizer};
 
 use super::*;
 

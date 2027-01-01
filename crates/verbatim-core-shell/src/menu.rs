@@ -5,8 +5,8 @@
 use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
-use verbatim_config::gui::{MenuEnded, ToGui};
 use verbatim_gui::{Ending, MenuHandle};
+use verbatim_settings::gui::{MenuEnded, ToGui};
 use verbatim_windows_calls::api::{MenuApi, MenuObjects, Misses};
 
 /// The GUI's handle.
@@ -73,7 +73,7 @@ mod tests {
 
     use std::time::Duration;
 
-    use verbatim_config::gui::MenuEnded;
+    use verbatim_settings::gui::MenuEnded;
 
     use verbatim_recording::memory::Memory;
     use verbatim_windows_calls::api::{MenuApi, Recorded};

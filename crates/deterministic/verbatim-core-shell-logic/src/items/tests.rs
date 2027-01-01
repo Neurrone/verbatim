@@ -199,11 +199,11 @@ impl Noting {
 }
 
 pub(crate) fn reducer() -> verbatim_core::Reducer {
-    reducer_of(verbatim_config::Settings::default())
+    reducer_of(verbatim_settings::Settings::default())
 }
 
 /// Core with the settings file `settings`.
-pub(crate) fn reducer_of(settings: verbatim_config::Settings) -> verbatim_core::Reducer {
+pub(crate) fn reducer_of(settings: verbatim_settings::Settings) -> verbatim_core::Reducer {
     let start = verbatim_core::ReducerStart {
         settings,
         ..verbatim_core::ReducerStart::of_test()

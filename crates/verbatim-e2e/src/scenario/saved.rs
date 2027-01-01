@@ -1,7 +1,7 @@
 //! `until saved`: that the settings file holds a setting at a value. The file
 //! itself is the evidence, read by the agent as it does the caret, each time
 //! Windows reports it changed: the reader's saver replaces it whole
-//! (`crates/verbatim-config/src/store.rs`, `write_atomic`).
+//! (`crates/verbatim-recording/src/writing.rs`, `replace`).
 
 use std::io;
 use std::path::Path;
@@ -88,8 +88,9 @@ fn wait_for_saved(
 
 #[cfg(test)]
 mod tests {
-    use verbatim_config::{RealDisk, Settings};
+    use verbatim_recording::writing::RealDisk;
     use verbatim_scenario::scenario::{Evidence, Scenario};
+    use verbatim_settings::Settings;
     use verbatim_test_temp::TempFolder;
 
     use super::*;

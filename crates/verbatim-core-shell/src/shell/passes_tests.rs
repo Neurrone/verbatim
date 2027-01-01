@@ -9,9 +9,9 @@ use std::time::Duration;
 use verbatim_audio::{
     AudioTap, MIX, Mixer, MixerBuilder, OutputGeneration, PassRecorder, PcmFormat, Sound,
 };
-use verbatim_config::PlayerConfig;
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
+use verbatim_settings::PlayerConfig;
 use verbatim_test_temp::TempFolder;
 use verbatim_windows_calls::utf16::Utf16;
 

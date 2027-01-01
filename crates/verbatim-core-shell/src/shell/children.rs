@@ -5,7 +5,6 @@ use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::{Duration, Instant};
 
-use verbatim_config::gui::MenuEnded;
 use verbatim_control::plane::Finished;
 use verbatim_core_live::guardian::{ExitingSignal, StampReader, StampWriter};
 use verbatim_core_live::link::{PipeWriter, Woke};
@@ -21,6 +20,7 @@ use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{CoreEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::{Hands, Sends};
+use verbatim_settings::gui::MenuEnded;
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{HandOff, Signalled};

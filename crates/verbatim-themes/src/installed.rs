@@ -146,7 +146,7 @@ impl fmt::Display for ThemeError {
                     f,
                     "theme parse error in {}: {}",
                     path.display(),
-                    crate::store::place(error)
+                    verbatim_settings::place(error)
                 )
             }
             Self::Serialize(error) => write!(f, "theme serialize error: {error}"),
@@ -494,7 +494,7 @@ mod tests {
         let link = Indication::Role(Role::Link);
         let too_high = |indication| ThemeProblem::GainTooHigh { indication };
         assert_eq!(problems, [too_high(None), too_high(Some(link))]);
-        let full = crate::SoundVolume::new(100);
+        let full = verbatim_settings::SoundVolume::new(100);
         let gain = crate::sound_gain(&theme, &theme.setting(link), full);
         assert!((gain - 16.0).abs() < 1e-6, "{gain}");
         let written = theme_to_toml(&theme).expect("TOML");

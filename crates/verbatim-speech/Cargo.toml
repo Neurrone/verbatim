@@ -11,12 +11,13 @@ serde.workspace = true
 serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-audio.workspace = true
-verbatim-config.workspace = true
 verbatim-i18n.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true
 verbatim-recording.workspace = true
+verbatim-settings.workspace = true
 verbatim-text.workspace = true
+verbatim-themes.workspace = true
 verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
@@ -24,14 +25,15 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # A reducer that judges a host hung after another time than the product's, for
 # tests with real hosts, an utterance as it is handed on, and what a real
 # synthesizer is given to say; only a dev-dependency turns it on.
-test-support = ["verbatim-config/fixtures"]
+test-support = ["verbatim-settings/fixtures"]
 
 [dev-dependencies]
-verbatim-config = { workspace = true, features = ["fixtures"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-settings = { workspace = true, features = ["fixtures"] }
 verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true
+verbatim-themes = { workspace = true, features = ["fixtures"] }
 hound.workspace = true
 
 [lints]

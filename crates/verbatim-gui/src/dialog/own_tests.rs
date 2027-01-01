@@ -1,10 +1,10 @@
 //! The running synthesizer's own settings in the dialog, and what becomes of them
 //! and of the others when another synthesizer runs.
 
-use verbatim_config::Settings;
-use verbatim_config::dialog::PageId;
-use verbatim_config::pages::pages;
 use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId};
+use verbatim_settings::Settings;
+use verbatim_settings::dialog::PageId;
+use verbatim_settings::pages::pages;
 use verbatim_test_log::logged;
 
 use super::*;

@@ -4,8 +4,8 @@
 //! `Test_getSpellingCharAddCapNotification` (131 to 262).
 //! Copyright (C) 2021-2024 NV Access Limited, Cyrille Bougot, Leonard de Ruijter.
 
-use verbatim_config::{PitchChange, SpellingConfig};
 use verbatim_model::{Phrase, SelectionText, SpeechMark};
+use verbatim_settings::{PitchChange, SpellingConfig};
 
 use super::*;
 

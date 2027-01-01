@@ -1,11 +1,11 @@
 //! The controls of the running synthesizer's own settings, made from what it
 //! describes of them. Each is tried as it is changed, so that it is heard.
 
-use verbatim_config::ConfigValue;
-use verbatim_config::dialog::{Change, ChangeNumber, Choice, SettingAt, Words};
-use verbatim_config::pages::{Control, Kind};
 use verbatim_log::{self as log, Category};
 use verbatim_model::synth::{RunningSynth, Setting};
+use verbatim_settings::ConfigValue;
+use verbatim_settings::dialog::{Change, ChangeNumber, Choice, SettingAt, Words};
+use verbatim_settings::pages::{Control, Kind};
 
 use super::Held;
 

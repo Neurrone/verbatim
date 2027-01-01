@@ -313,12 +313,12 @@ fn same<T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use verbatim_config::Settings;
     use verbatim_core_shell_logic::start::KeysStart;
     use verbatim_input::{FromHook, GestureMap, HookRules};
     use verbatim_model::ModifierKeys;
     use verbatim_recording::line::Json;
     use verbatim_recording::recorder::{Carrier, carrier};
+    use verbatim_settings::Settings;
 
     use super::*;
 

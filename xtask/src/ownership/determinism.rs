@@ -118,8 +118,9 @@ const DISK_METHODS: [&str; 10] = [
 /// The code outside the covered crates that Core's shell and the replay of its
 /// recording both run at the start: what it reads of the disk, it reads
 /// through `FilesApi`. It may write.
-const READ_THROUGH_FILES: [&str; 5] = [
+const READ_THROUGH_FILES: [&str; 6] = [
     "crates/verbatim-config/src",
+    "crates/verbatim-themes/src",
     "crates/verbatim-i18n/src",
     "crates/verbatim-speech/src/render.rs",
     "crates/verbatim-speech/src/theme.rs",
@@ -143,7 +144,7 @@ const DISK_CALLS: [&str; 10] = [
 /// The one file of [`READ_THROUGH_FILES`] that reads the disk itself: a
 /// theme's package, unpacked within its limits without being held whole, which
 /// nothing that is replayed does.
-const READS_ITSELF: &str = "crates/verbatim-config/src/package.rs";
+const READS_ITSELF: &str = "crates/verbatim-themes/src/package.rs";
 
 /// The lint flags `.cargo/config.toml` may not pass.
 const LINT_FLAGS: [&str; 8] = [

@@ -10,6 +10,7 @@ license.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 verbatim-config.workspace = true
+verbatim-settings.workspace = true
 verbatim-control-protocol.workspace = true
 verbatim-core.workspace = true
 verbatim-extension-rules.workspace = true
@@ -25,6 +26,7 @@ verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 [dev-dependencies]
+verbatim-themes.workspace = true
 verbatim-test-log.workspace = true
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }

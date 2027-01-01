@@ -4,8 +4,8 @@
 
 use std::ops::Range;
 
-use verbatim_config::dialog::{Problem, Words};
-use verbatim_config::pages::{Page, Part};
+use verbatim_settings::dialog::{Problem, Words};
+use verbatim_settings::pages::{Page, Part};
 
 use super::{Failure, Said, Waiting, Window};
 

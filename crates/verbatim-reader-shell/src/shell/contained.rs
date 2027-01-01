@@ -21,7 +21,6 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use verbatim_config::Settings;
 use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_pipes::overlapped::{End, Flow, pipe};
@@ -49,6 +48,7 @@ use verbatim_recording::utf16::Utf16;
 use verbatim_scenario_replay::alone::{ReaderReplayed, replay_reader};
 use verbatim_scenario_replay::recording::Process;
 use verbatim_scenario_replay::whole::{Checks, Listed, Of, check};
+use verbatim_settings::Settings;
 use verbatim_speech::Renderer;
 use verbatim_windows_calls::api;
 

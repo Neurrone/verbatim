@@ -22,7 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-agent.workspace = true
-verbatim-config = { workspace = true, features = ["fixtures"] }
+verbatim-config.workspace = true
 verbatim-control.workspace = true
 # Whether a Verbatim runs, which an NVDA run refuses (nvda_run.rs).
 verbatim-guardian-live.workspace = true
@@ -36,19 +36,21 @@ verbatim-process-record.workspace = true
 verbatim-win32.workspace = true
 # The run's clock, which the control protocol's frames are stamped on.
 verbatim-protocol.workspace = true
-verbatim-recording.workspace = true
+# `RealDisk`, by which the run's settings file is written (scenario/settings.rs).
+verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-recording-db.workspace = true
 # Scenario files and the comparison with a snapshot (scenario_file.rs), and
 # NVDA's speech files (nvda_run.rs).
 verbatim-scenario.workspace = true
 # The module a reload step writes the rules of (scenario/reload.rs).
 verbatim-rule-types.workspace = true
+verbatim-settings.workspace = true
+verbatim-themes.workspace = true
 # The pinned releases' SHA-256 (portable.rs).
 sha2 = "0.11"
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-verbatim-recording = { workspace = true, features = ["test-support"] }
 # The suite's test binary takes libtest's command line with its own `main`,
 # so it can print the end-of-run summary after every test
 # (tests/e2e.rs).

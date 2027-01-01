@@ -2,9 +2,7 @@
 //! the start's file work, which only the saver of Core's process does.
 //!
 //! Portions derive from NVDA (Copyright (C) NV Access Limited and
-//! contributors, GPL 2 or later): the flushed temporary file renamed over the
-//! target from `nvda/source/fileUtils.py` 20 to 43 (`FaultTolerantFile`), and
-//! the bad file kept as a backup from `nvda/source/config/__init__.py` 545 to
+//! contributors, GPL 2 or later): the bad file kept as a backup from `nvda/source/config/__init__.py` 545 to
 //! 562, which Verbatim also does before any later save, while the bad file stands.
 
 use std::fs;
@@ -15,8 +13,9 @@ use std::path::{Path, PathBuf};
 use serde::{Serialize, Serializer};
 use verbatim_log::Category;
 use verbatim_recording::recorder::Recorder;
+use verbatim_recording::writing::{Disk, replace};
 use verbatim_settings::dialog::{Notice, SaveFailure, SaveOutcome};
-use verbatim_settings::{FileRead, Settings};
+use verbatim_settings::{FileRead, Settings, place};
 use verbatim_windows_calls::api::passed::SettingsApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 
@@ -126,19 +125,6 @@ impl std::error::Error for LoadError {
     }
 }
 
-/// Where in its file `error` is: the first line `toml` writes of it, without
-/// the rest, which quotes the file. A log's line holds it at the default
-/// level.
-pub(crate) fn place(error: &toml::de::Error) -> String {
-    let said = error.to_string();
-    let first = said.lines().next().unwrap_or_default();
-    if first.starts_with("TOML parse error at line ") {
-        first.to_owned()
-    } else {
-        "TOML parse error".to_owned()
-    }
-}
-
 /// Why the settings were not written.
 #[derive(Debug)]
 pub enum SaveError {
@@ -163,86 +149,6 @@ impl std::error::Error for SaveError {
             Self::Io(_, error) => Some(error),
             Self::Serialize(error) => Some(error),
         }
-    }
-}
-
-/// The disk as the settings' writer uses it: the machine's own ([`settings_disk`]), or a test's
-/// `ScriptedDisk`.
-pub trait Disk: Send + 'static {
-    /// A file being written, closed when dropped.
-    type File;
-
-    /// Makes the file at `path`, empty, in place of any there.
-    ///
-    /// # Errors
-    ///
-    /// The disk's.
-    fn create(&mut self, path: &Path) -> io::Result<Self::File>;
-
-    /// Writes `contents` to `file`.
-    ///
-    /// # Errors
-    ///
-    /// The disk's.
-    fn write(&mut self, file: &mut Self::File, contents: &[u8]) -> io::Result<()>;
-
-    /// Has the disk hold what was written to `file`.
-    ///
-    /// # Errors
-    ///
-    /// The disk's.
-    fn flush(&mut self, file: &mut Self::File) -> io::Result<()>;
-
-    /// Renames `from` as `to`, in place of any file there.
-    ///
-    /// # Errors
-    ///
-    /// The disk's.
-    fn rename(&mut self, from: &Path, to: &Path) -> io::Result<()>;
-
-    /// Makes the folder at `path`, and nothing where there is one.
-    ///
-    /// # Errors
-    ///
-    /// The disk's.
-    fn create_dir_all(&mut self, path: &Path) -> io::Result<()>;
-}
-
-#[cfg(not(any(test, feature = "fixtures")))]
-use raw::RealDisk;
-
-/// The machine's own disk, for a test or a tool that writes files with no recorder.
-#[cfg(any(test, feature = "fixtures"))]
-pub use raw::RealDisk;
-
-mod raw {
-    /// The machine's own disk.
-    #[derive(Clone, Copy, Debug)]
-    pub struct RealDisk;
-}
-
-impl Disk for RealDisk {
-    type File = fs::File;
-
-    fn create(&mut self, path: &Path) -> io::Result<fs::File> {
-        fs::File::create(path)
-    }
-
-    fn write(&mut self, file: &mut fs::File, contents: &[u8]) -> io::Result<()> {
-        file.write_all(contents)
-    }
-
-    fn flush(&mut self, file: &mut fs::File) -> io::Result<()> {
-        file.sync_all()
-    }
-
-    fn rename(&mut self, from: &Path, to: &Path) -> io::Result<()> {
-        // On Windows it replaces a file already there.
-        fs::rename(from, to)
-    }
-
-    fn create_dir_all(&mut self, path: &Path) -> io::Result<()> {
-        fs::create_dir_all(path)
     }
 }
 
@@ -340,23 +246,24 @@ impl<'a> SettingsApi for Raw<'a> {
     type Flushed = Flushed<'a>;
 
     fn create(&mut self, Place(path): Place<'a>) -> io::Result<Open> {
-        RealDisk.create(path).map(Open)
+        fs::File::create(path).map(Open)
     }
 
     fn write(&mut self, Contents(Open(file), bytes): Contents<'a>) -> io::Result<()> {
-        RealDisk.write(file, bytes)
+        file.write_all(bytes)
     }
 
     fn flush(&mut self, Flushed(Open(file)): Flushed<'a>) -> io::Result<()> {
-        RealDisk.flush(file)
+        file.sync_all()
     }
 
     fn rename(&mut self, Place(from): Place<'a>, Place(to): Place<'a>) -> io::Result<()> {
-        RealDisk.rename(from, to)
+        // On Windows it replaces a file already there.
+        fs::rename(from, to)
     }
 
     fn make_folder(&mut self, Place(path): Place<'a>) -> io::Result<()> {
-        RealDisk.create_dir_all(path)
+        fs::create_dir_all(path)
     }
 }
 
@@ -368,31 +275,12 @@ impl<'a> SettingsApi for Raw<'a> {
 /// [`SaveError`]; the file there is then left whole.
 pub fn save<D: Disk>(disk: &mut D, root: &Path, settings: &Settings) -> Result<(), SaveError> {
     let text = toml::to_string_pretty(settings).map_err(SaveError::Serialize)?;
-    write_atomic(
+    replace(
         disk,
         &root.join(ConfigStore::SETTINGS_FILE),
         text.as_bytes(),
     )
     .map_err(|(path, error)| SaveError::Io(path, error))
-}
-
-/// Writes `contents` to `path` through a temporary file, flushed, closed and
-/// renamed over it, so that a power loss leaves the old file or the new one.
-/// A failure gives the file that failed with the error.
-pub(crate) fn write_atomic<D: Disk>(
-    disk: &mut D,
-    path: &Path,
-    contents: &[u8],
-) -> Result<(), (PathBuf, io::Error)> {
-    let mut temp = path.to_path_buf();
-    temp.set_extension("toml.tmp");
-    let written = disk.create(&temp).and_then(|mut file| {
-        disk.write(&mut file, contents)?;
-        disk.flush(&mut file)
-    });
-    written.map_err(|error| (temp.clone(), error))?;
-    disk.rename(&temp, path)
-        .map_err(|error| (path.to_path_buf(), error))
 }
 
 /// What stands as the settings file of a folder, as its one writer knows it.
@@ -539,7 +427,7 @@ pub fn first_act<D: Disk>(disk: &mut D, root: &Path, loaded: &Loaded) -> (Standi
         Loaded::Missing | Loaded::Unreadable(_) => (Standing::Unread, true),
     };
     let defaults = writes.then(|| standing.write(disk, root, Settings::default()));
-    let themes = disk.create_dir_all(&root.join(ConfigStore::THEMES_DIR));
+    let themes = disk.create_dir_all(&root.join(verbatim_themes::THEMES_DIR));
     if let Err(error) = &themes {
         verbatim_log::warning!(
             Category::Processes,

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use super::Disk;
+use verbatim_recording::writing::Disk;
 
 /// How long a test waits for the writer to come to a call.
 const LIMIT: Duration = Duration::from_secs(5);

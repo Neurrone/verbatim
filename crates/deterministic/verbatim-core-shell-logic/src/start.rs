@@ -5,9 +5,9 @@
 
 use std::num::NonZeroU32;
 
-use verbatim_config::{Begins, FileRead, Settings};
+use verbatim_config::Begins;
 #[cfg(doc)]
-use verbatim_config::{ConfigValue, Loaded};
+use verbatim_config::Loaded;
 use verbatim_core::commands::hook_rules;
 use verbatim_core::{Integrity, Reducer, ReducerStart};
 use verbatim_input::{HookTable, ToHook};
@@ -15,6 +15,9 @@ use verbatim_log::Category;
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{Message, Pid};
 use verbatim_protocol::peer::{ProcessRun, Time};
+#[cfg(doc)]
+use verbatim_settings::ConfigValue;
+use verbatim_settings::{FileRead, Settings};
 use verbatim_windows_calls::api::{Hands, ProcessApi, Turn, Turns, Witnessed};
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -291,11 +294,12 @@ mod tests {
     use verbatim_windows_calls::utf16::Utf16;
 
     use super::{BadReadyName, ready_name, warn_of_values};
-    use verbatim_config::{FileRead, Loaded};
+    use verbatim_config::Loaded;
     use verbatim_core::{Effect, Input, Integrity};
     use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Wanted};
     use verbatim_protocol::peer::{ProcessRun, Time};
     use verbatim_protocol::speech::SpeechAsk;
+    use verbatim_settings::FileRead;
 
     /// The read of a settings file that holds `text`.
     fn read(text: &str) -> Loaded {

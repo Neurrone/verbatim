@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{Disk as _, Loaded, Standing, Written, first_act, save};
-use crate::{ConfigStore, ScriptedDisk, Settings};
+use crate::{ConfigStore, ScriptedDisk};
+use verbatim_settings::Settings;
 
 const WRITE: [&str; 4] = [
     "create settings.toml.tmp",
@@ -264,7 +265,7 @@ fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
 
     use verbatim_test_temp::TempFolder;
 
-    use super::RealDisk;
+    use verbatim_recording::writing::RealDisk;
 
     const GOOD: &str = "locale = \"de\"\n";
     let root = TempFolder::new("config-held");
@@ -295,7 +296,7 @@ fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), GOOD);
     let read = Loaded::of(&root, std::fs::read(&file));
     assert_eq!(*read.begins().settings(), changed);
-    assert!(root.join(ConfigStore::THEMES_DIR).is_dir());
+    assert!(root.join(verbatim_themes::THEMES_DIR).is_dir());
 }
 
 /// Each call that the start's file work and a save make on the machine's own disk is
@@ -335,7 +336,7 @@ fn each_call_on_the_disk_is_a_line() {
         [
             serde_json::json!([
                 "outside settings make_folder",
-                path(ConfigStore::THEMES_DIR)
+                path(verbatim_themes::THEMES_DIR)
             ]),
             serde_json::json!(["outside settings create", temporary]),
             serde_json::json!(["outside settings write", { "bytes": DEFAULTS.len() }]),

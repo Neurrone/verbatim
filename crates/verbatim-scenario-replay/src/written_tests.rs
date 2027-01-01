@@ -16,7 +16,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use verbatim_config::Settings;
 use verbatim_core::{ChildKind, Integrity, Posted};
 use verbatim_core_shell_logic::inbox::LaunchedChild;
 use verbatim_core_shell_logic::modules::LoadedModules;
@@ -35,6 +34,7 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Recorder, Stamp, Stamped, carrier};
 use verbatim_recording::start::{CoreStart, FileRead, Start};
 use verbatim_recording::threads::{CORE, MAIN, SPEECH};
+use verbatim_settings::Settings;
 use verbatim_speech::Renderer;
 use verbatim_speech::reducer::ToSpeech;
 use verbatim_windows_calls::api::route::Route;

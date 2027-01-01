@@ -19,14 +19,14 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_audio::{AudioError, Sound, SoundId};
-use verbatim_config::themes::LoadedTheme;
-use verbatim_config::{
-    Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme, ThemeProblem,
-    sound_gain,
-};
 use verbatim_i18n::FluentLanguageLoader;
 use verbatim_log::{self as log, Category};
 use verbatim_model::Earcon;
+use verbatim_settings::Rendering;
+use verbatim_themes::LoadedTheme;
+use verbatim_themes::{
+    Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeProblem, sound_gain,
+};
 use verbatim_windows_calls::api::FilesApi;
 
 use presenter::words_with;

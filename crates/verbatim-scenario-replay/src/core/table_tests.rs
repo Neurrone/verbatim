@@ -36,7 +36,7 @@ const MENU: &str = "kb:v+verbatim";
 
 /// Core's rules but for the menu's gesture, as before Core had its command.
 fn without_menu() -> HookRules {
-    let HookRules { config, gestures } = hook_rules(&verbatim_config::Settings::default());
+    let HookRules { config, gestures } = hook_rules(&verbatim_settings::Settings::default());
     let kept = gestures
         .iter()
         .filter(|(gesture, _)| gesture.as_str() != MENU);
@@ -136,7 +136,7 @@ fn a_recording_from_before_a_command_replays_with_a_note_naming_it() {
 #[test]
 fn a_recorded_configuration_that_differs_is_a_note_naming_it() {
     const ENTER: &str = "interrupt_for_enter";
-    let settings = verbatim_config::Settings::default();
+    let settings = verbatim_settings::Settings::default();
     let table = HookTable::first(hook_rules(&settings));
     let whole = serde_json::json!({ "HookTable": table });
     // Each field of it, with the value this build has.

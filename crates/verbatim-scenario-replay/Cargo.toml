@@ -22,6 +22,7 @@ verbatim-reading = { workspace = true, features = ["replay"] }
 verbatim-recording.workspace = true
 verbatim-recording-db.workspace = true
 verbatim-scenario.workspace = true
+verbatim-settings.workspace = true
 verbatim-speech.workspace = true
 # How a test says that it did not run.
 verbatim-test-temp.workspace = true
@@ -35,7 +36,9 @@ verbatim-audio.workspace = true
 # `sim` feature makes.
 verbatim-core = { workspace = true, features = ["sim"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-settings = { workspace = true, features = ["fixtures"] }
 verbatim-speech = { workspace = true, features = ["test-support"] }
+verbatim-themes.workspace = true
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 
 [lints]
