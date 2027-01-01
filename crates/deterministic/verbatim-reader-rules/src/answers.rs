@@ -17,6 +17,7 @@ pub use verbatim_windows_calls::failure::{Api, failure};
 
 use crate::platform::{CallError, Value};
 use crate::shell::Stop;
+use verbatim_window_facts::answers::{ExeName, exe_name};
 
 /// `VT_EMPTY`.
 const VT_EMPTY: u16 = 0;
@@ -147,8 +148,6 @@ fn floats(items: &[Raw]) -> Option<Vec<f64>> {
         .collect()
 }
 
-pub mod windows;
-
 #[cfg(test)]
 mod tests;
 
@@ -183,7 +182,7 @@ impl Unheld {
 }
 
 /// The file name of the program an outpost holds as `held`, read once for
-/// its log and as the program's name; one Windows does not give is [`windows::ExeName::Unread`].
+/// its log and as the program's name; one Windows does not give is [`ExeName::Unread`].
 ///
 /// # Errors
 ///
@@ -191,8 +190,8 @@ impl Unheld {
 pub fn held_exe<A: ProcessApi + Witnessed>(
     api: &mut A,
     held: &A::Process,
-) -> Result<windows::ExeName, verbatim_windows_calls::api::Missed> {
-    windows::exe_name(api, held).map_err(Into::into)
+) -> Result<ExeName, verbatim_windows_calls::api::Missed> {
+    exe_name(api, held).map_err(Into::into)
 }
 
 /// Holds the program's run an outpost was assigned, `run`, by the one rule

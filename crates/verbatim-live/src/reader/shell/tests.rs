@@ -664,7 +664,8 @@ impl Root<Element> for Panicking {
 #[test]
 fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panicked() {
     if std::env::var_os(PANICKING_CHILD).is_some() {
-        use verbatim_reader_rules::platform::{Platform, UnopenedElement, Windows as _};
+        use verbatim_reader_rules::platform::{Platform, UnopenedElement};
+        use verbatim_window_facts::Windows as _;
         verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
         let recorder = stderr_recorder();
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");

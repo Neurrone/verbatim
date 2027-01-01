@@ -12,10 +12,9 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Apis, Platform, Runs, missed};
 use crate::answers::{self, Api};
-use crate::platform::{
-    Access, Call, CallError, Condition, GoneBy, Read, TextLength, Value, Windows as _, element_key,
-};
+use crate::platform::{Access, Call, CallError, Condition, GoneBy, TextLength, Value, element_key};
 use crate::values::Asked;
+use verbatim_window_facts::{Read, Windows as _};
 
 /// A property from an element's cache, its failure decoded once and opened by
 /// saying what it costs ([`Asked`]). One the element's request did not hold is

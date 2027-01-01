@@ -5,13 +5,13 @@ use crate::api_reads::{CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::facts::header_text::Headers;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
-    WindowNow, WindowReads,
 };
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
 use verbatim_model::property::{Number, PropertyValue};
 use verbatim_model::{CellPosition, LiveSetting, Pid, Role, State, TableCounts, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, UiaProperty};
+use verbatim_window_facts::{WindowNow, WindowReads};
 use verbatim_windows_calls::api::program::ReadOnly;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};

@@ -1,6 +1,6 @@
 //! Tests of the fact's reads.
 
-use crate::platform::{CallError, GoneBy, WindowNow};
+use crate::platform::{CallError, GoneBy};
 use crate::scripted::{el, scripted};
 use crate::values::tests::msaa_values::msaa;
 use crate::values::tests::{O, WINDOW, facts};
@@ -8,6 +8,7 @@ use crate::values::{Object, Source, read};
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::ReadSet;
+use verbatim_window_facts::WindowNow;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 
 #[test]

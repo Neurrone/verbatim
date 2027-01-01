@@ -18,10 +18,11 @@ use super::windows::{Own, given, navigation};
 use super::{Asks, Crossing, Finder, Inside, Parent, Relative, Taken, WayUp, judged, probe};
 use crate::arena::Node;
 use crate::platform::{
-    Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, GoneBy, MsaaObject, Read,
-    Step, Stepped, Value, Windows as _, or_none,
+    Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, GoneBy, MsaaObject, Step,
+    Stepped, Value, or_none,
 };
 use crate::values::{Object, SaysFocus, own_window, uia};
+use verbatim_window_facts::{Read, Windows as _};
 use verbatim_windows_calls::api::msaa::numbers::role;
 
 impl<P: Apis> Finder<'_, P> {

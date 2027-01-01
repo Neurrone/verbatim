@@ -9,13 +9,11 @@ use std::sync::Arc;
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad};
 use super::ancestors::walked;
 use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, msaa_verdict, place_in};
-use crate::answers::windows::AskedProvider;
 use crate::arena::{Lent, Names};
 use crate::crew::WorkerId;
 use crate::node::AnswerPrograms;
 use crate::platform::{
-    Ancestor, CallError, Condition, Field, PlainFacts, PlainRead, Step, Stepped, UnopenedElement,
-    Value,
+    Ancestor, CallError, Condition, Field, Step, Stepped, UnopenedElement, Value,
 };
 use crate::run::Run;
 use crate::scripted::rules::{rules, rules_of};
@@ -40,6 +38,8 @@ use verbatim_protocol::peer::{
     ProcessRun, Program, ProgramOf, ReaderNodeRef, ReaderRef, Time, UiaNode,
 };
 use verbatim_rule_types::WindowRules;
+use verbatim_window_facts::answers::AskedProvider;
+use verbatim_window_facts::{PlainFacts, PlainRead};
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::msaa::{MsaaCall, NavDir};
 use verbatim_windows_calls::api::uia::TreeStep;

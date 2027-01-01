@@ -3,8 +3,8 @@
 use std::time::{Duration, Instant};
 
 use verbatim_model::WindowHandle;
-use verbatim_reader_rules::answers::windows::Readability;
 use verbatim_win32::window::ghost_of;
+use verbatim_window_facts::answers::Readability;
 
 /// How long Windows may take to call a window hung once its thread handles no
 /// message, about 5 seconds, or to take that back: with room for a slow
@@ -14,7 +14,7 @@ const TURNS_WITHIN: Duration = Duration::from_secs(20);
 /// How the readers judge `window` now.
 pub fn readability(window: WindowHandle) -> Readability {
     let mut system = verbatim_live::system(verbatim_recording::recorder::unrecorded());
-    let Ok(judged) = verbatim_reader_rules::answers::windows::readability(&mut system, window);
+    let Ok(judged) = verbatim_window_facts::answers::readability(&mut system, window);
     judged
 }
 

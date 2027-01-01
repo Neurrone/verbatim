@@ -309,7 +309,7 @@ impl ProfileName {
 }
 
 /// The name every reader gives Verbatim's own program, whose file is
-/// `verbatim-core.exe` (`app_name` in `verbatim_reader_rules::answers::windows`)
+/// `verbatim-core.exe` (`app_name` in `verbatim_window_facts::answers`)
 /// and in which `verbatim-gui` runs. NVDA's is `nvda`
 /// (`appModuleHandler.py` 150 to 153).
 const VERBATIM: &str = "verbatim";

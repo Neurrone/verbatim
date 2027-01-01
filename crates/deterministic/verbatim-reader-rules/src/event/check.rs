@@ -13,7 +13,7 @@ use verbatim_protocol::peer::{AppFailure, EventKind, Id, MergeKey, Merged, NoAns
 use verbatim_rule_types::{ListenerRules, RulesGeneration};
 use verbatim_windows_calls::api::uia::TreeStep;
 
-use super::{About, Programs, Said, acceptance, named_programs};
+use super::{About, Programs, Said, named_programs};
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, judged, nearest_window, place, probe};
 use crate::platform::{
@@ -21,6 +21,7 @@ use crate::platform::{
     Value, Walked,
 };
 use crate::values::uia;
+use verbatim_window_facts::acceptance;
 
 /// The calls to make as an event is delivered.
 #[derive(serde::Serialize, Debug)]

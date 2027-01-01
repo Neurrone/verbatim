@@ -50,8 +50,9 @@ use crate::arena::{self, Arena, Held, HeldObject, Names, Node, NotHeld, WindowNo
 use crate::event::named_programs;
 use crate::node::{Crossing, Finder, PlainNow, Reached};
 use crate::platform::Apis;
-use crate::platform::{Abandoned, CallError, PlainFacts, PlainRead, Platform, Windows as _};
+use crate::platform::{Abandoned, CallError, Platform};
 use crate::run::{Followed, FollowedElement, Found, Of, Opened, Run};
+use verbatim_window_facts::{PlainFacts, PlainRead, Windows as _};
 use verbatim_windows_calls::api::Missed;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 

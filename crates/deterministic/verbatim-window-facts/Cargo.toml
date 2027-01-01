@@ -1,0 +1,24 @@
+[package]
+name = "verbatim-window-facts"
+description = "What Windows says of a window: how its raw answers become the facts the readers and Core's shell judge a window by"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+verbatim-log.workspace = true
+verbatim-model.workspace = true
+verbatim-protocol.workspace = true
+verbatim-windows-calls.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
+verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-test-log.workspace = true
+verbatim-windows-calls = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

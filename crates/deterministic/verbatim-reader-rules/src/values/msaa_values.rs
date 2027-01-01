@@ -5,12 +5,13 @@ use super::{read_window, rect, seen};
 use crate::api_reads::{Ia2Read, MsaaRead, MsaaRow, ia2_read, msaa_read};
 use crate::facts::place::Place;
 use crate::platform::{
-    Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Platform, Read, TextField, Value,
+    Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Platform, TextField, Value,
 };
 use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::property::{Attributes, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::{Ia2Property, MsaaProperty};
+use verbatim_window_facts::Read;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;

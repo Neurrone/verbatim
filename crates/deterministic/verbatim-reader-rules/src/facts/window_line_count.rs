@@ -79,7 +79,7 @@ fn window_line_count<P: Apis>(
     if verbatim_window_classes::edits_text(window.class()) {
         return Ok(None);
     }
-    let caret = crate::answers::windows::blinking_caret(platform.api(), window.now.thread)
+    let caret = verbatim_window_facts::answers::blinking_caret(platform.api(), window.now.thread)
         .map_err(|miss| CallError::Missed(miss.into()))?;
     if caret != Some(window.handle) {
         return Ok(None);

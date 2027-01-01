@@ -39,6 +39,7 @@ verbatim-speech.workspace = true
 verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true
 verbatim-uia = { workspace = true, features = ["test-support"] }
+verbatim-window-facts.workspace = true
 
 [lints]
 workspace = true

@@ -1920,6 +1920,7 @@ dependencies = [
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
+ "verbatim-window-facts",
  "verbatim-windows-calls",
  "windows",
  "workspace-hack",
@@ -2082,12 +2083,12 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-recording-line",
  "verbatim-rule-types",
  "verbatim-speech",
  "verbatim-test-log",
+ "verbatim-window-facts",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2332,6 +2333,7 @@ dependencies = [
  "verbatim-reader-rules",
  "verbatim-rule-matcher",
  "verbatim-rule-types",
+ "verbatim-window-facts",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2362,6 +2364,7 @@ dependencies = [
  "verbatim-uia",
  "verbatim-uia-rops",
  "verbatim-win32",
+ "verbatim-window-facts",
  "verbatim-windows-calls",
  "windows",
  "workspace-hack",
@@ -2469,6 +2472,7 @@ dependencies = [
  "verbatim-test-log",
  "verbatim-text",
  "verbatim-window-classes",
+ "verbatim-window-facts",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2826,6 +2830,20 @@ name = "verbatim-window-classes"
 version = "0.1.0"
 dependencies = [
  "verbatim-rule-matcher",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-window-facts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "verbatim-log",
+ "verbatim-model",
+ "verbatim-protocol",
+ "verbatim-recording",
+ "verbatim-test-log",
+ "verbatim-windows-calls",
  "workspace-hack",
 ]
 

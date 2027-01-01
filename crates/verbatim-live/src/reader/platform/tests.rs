@@ -2,8 +2,9 @@ use crate::{CallbackCalls, Lease};
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::NAMED;
-use verbatim_reader_rules::platform::{Ancestor, CallError, ReadsBy, Runs, WindowReads, Windows};
+use verbatim_reader_rules::platform::{Ancestor, CallError, ReadsBy, Runs};
 use verbatim_win32::threads::{Mta, Sta};
+use verbatim_window_facts::{WindowReads, Windows};
 use verbatim_windows_calls::api::Recorded;
 
 use super::{WinPlatform, end, worker};
@@ -199,7 +200,7 @@ fn mean(mut work: impl FnMut()) -> std::time::Duration {
 #[ignore = "needs the desktop, with another process's window in front"]
 fn measure_a_followed_events_local_calls() {
     use std::hint::black_box;
-    use verbatim_reader_rules::event::acceptance;
+    use verbatim_window_facts::acceptance;
 
     std::thread::spawn(|| {
         let mta = Mta::join().expect("the apartment");

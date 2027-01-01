@@ -6,7 +6,7 @@ use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad, place}
 use super::ancestors::{walk_from_box, walked, walks_on_from_form};
 use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, place_in, up_from};
 use crate::platform::Value;
-use crate::platform::{Ancestor, CallError, Condition, GoneBy, PlainFacts, PlainRead};
+use crate::platform::{Ancestor, CallError, Condition, GoneBy};
 use crate::scripted::{Script, el};
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -19,6 +19,7 @@ use verbatim_protocol::peer::walk_answers::{
 use verbatim_protocol::peer::{
     AppFailure, CoreRef, MsaaNodeRef, NoAnswer, NodeRef, ReaderNodeRef, UiaNode,
 };
+use verbatim_window_facts::{PlainFacts, PlainRead};
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;

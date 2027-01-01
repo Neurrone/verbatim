@@ -138,9 +138,10 @@ fn taking_the_focus_sets_it_by_the_subjects_api_and_fails_with_its_call() {
 #[test]
 fn a_window_that_is_not_there_is_no_object() {
     let mut reader = Reader::new();
-    reader
-        .script()
-        .window(WindowHandle::of::<99>(), None::<crate::platform::WindowNow>);
+    reader.script().window(
+        WindowHandle::of::<99>(),
+        None::<verbatim_window_facts::WindowNow>,
+    );
     let window = Subject::<MsaaNodeRef>::window(WindowHandle::of::<99>()).into();
     let outcomes = reader.ask(vec![read(window, Vec::new())]);
     assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
@@ -297,7 +298,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found() {
 /// window's, its window served by no program, and its walk ends at the top.
 #[test]
 fn a_plain_window_is_read_with_calls_to_windows_alone() {
-    use crate::platform::{PlainFacts, PlainRead};
+    use verbatim_window_facts::{PlainFacts, PlainRead};
     for (window, class, text) in [
         (DESKTOP, "#32769", ""),
         (
@@ -359,8 +360,8 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
 /// is answered and none fails the focus.
 #[test]
 fn a_plain_window_answers_every_property_both_apis_read() {
-    use crate::platform::{PlainFacts, PlainRead};
     use verbatim_model::property::PROPERTIES;
+    use verbatim_window_facts::{PlainFacts, PlainRead};
     let set: Vec<PropertyId> = PROPERTIES
         .iter()
         .filter(|property| property.apis.uia.is_some() && property.apis.msaa)
@@ -414,7 +415,7 @@ fn a_plain_window_answers_every_property_both_apis_read() {
 /// window of another class, whose style's same bit says something else.
 #[test]
 fn a_plain_window_of_an_edit_class_is_an_edit_field() {
-    use crate::platform::{PlainFacts, PlainRead};
+    use verbatim_window_facts::{PlainFacts, PlainRead};
     let window = WindowHandle::of::<50>();
     let field = Role::EditableText;
     for (class, multiline, role, states) in [
@@ -458,7 +459,7 @@ fn a_plain_window_of_an_edit_class_is_an_edit_field() {
 /// class, so both ask Windows no more than one does.
 #[test]
 fn a_plain_windows_role_and_states_share_one_read() {
-    use crate::platform::{PlainFacts, PlainRead};
+    use verbatim_window_facts::{PlainFacts, PlainRead};
     let window = WindowHandle::of::<50>();
     let asked = |set: Vec<PropertyId>| {
         let mut reader = Reader::new();
@@ -485,7 +486,7 @@ fn a_plain_windows_role_and_states_share_one_read() {
 /// found a node, as a walk of an application's nodes that meets one does.
 #[test]
 fn a_plain_walk_ends_before_a_plain_window_core_knows() {
-    use crate::platform::{PlainFacts, PlainRead};
+    use verbatim_window_facts::{PlainFacts, PlainRead};
     let (child, form) = (WindowHandle::of::<50>(), WindowHandle::of::<60>());
     let mut reader = Reader::new();
     let plain = |reader: &mut Reader, window, first| {
@@ -538,7 +539,7 @@ fn multi_line() -> StateSet {
 /// parent that is not the desktop, and a step that needs an object is refused.
 #[test]
 fn a_plain_windows_steps_end_as_nvdas_plain_window() {
-    use crate::platform::{PlainFacts, PlainRead};
+    use verbatim_window_facts::{PlainFacts, PlainRead};
     let window = WindowHandle::of::<50>();
     let mut reader = Reader::new();
     let script = reader.script();

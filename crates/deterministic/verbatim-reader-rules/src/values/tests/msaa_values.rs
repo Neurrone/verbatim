@@ -1,7 +1,7 @@
 //! The values read from an MSAA object.
 
 use super::{WINDOW, facts, shown, text};
-use crate::platform::{Ancestor, CallError, Field, TextField, Value, WindowNow};
+use crate::platform::{Ancestor, CallError, Field, TextField, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::{Object, Source, read};
 use verbatim_model::objects::{EventIds, HeldIds, objid};
@@ -10,6 +10,7 @@ use verbatim_model::window::RawWindow;
 use verbatim_model::{Pid, Rect, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
+use verbatim_window_facts::WindowNow;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::api::msaa::numbers::role;
 

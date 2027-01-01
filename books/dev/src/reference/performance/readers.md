@@ -8,7 +8,7 @@ A reader's callback (`verbatim-live`) makes no call into an application: its sen
 
 - Its API, `CallbackCalls`: the thread's join of the apartment, with no client and no lock.
 - The follow's window's acceptance facts (`verbatim_reader_rules::event::acceptance`): seven window reads (`WinPlatform::window`: `IsWindow`, the class, the owner thread and process with its top-level window and root owner, `IsWindowVisible`, a topmost read and a hidden-frame read) of the window, its parent, its top-level window and its root owner; three `GetAncestor` calls and the desktop window; and what is in front (`Front::read`: `GetForegroundWindow`, `GetAncestor` and `GetGUIThreadInfo`).
-- The sender's own window's hang check (`verbatim_reader_rules::answers::windows::hang_state`: the ghost lookup and `IsHungAppWindow`).
+- The sender's own window's hang check (`verbatim_window_facts::answers::hang_state`: the ghost lookup and `IsHungAppWindow`).
 - Its process's read (`verbatim_process::run::read_process`: `OpenProcess`, `GetExitCodeProcess`, `GetProcessTimes`, `QueryFullProcessImageNameW` and `CloseHandle`).
 - A window read of the nearest window for each nearest-window property its kind caches.
 

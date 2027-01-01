@@ -131,6 +131,7 @@ verbatim-uia = { path = "crates/verbatim-uia" }
 verbatim-uia-rops = { path = "crates/verbatim-uia-rops" }
 verbatim-win32 = { path = "crates/verbatim-win32" }
 verbatim-window-classes = { path = "crates/deterministic/verbatim-window-classes" }
+verbatim-window-facts = { path = "crates/deterministic/verbatim-window-facts" }
 # What the programs behind `cargo xtask` share.
 xtask = { path = "xtask" }
 

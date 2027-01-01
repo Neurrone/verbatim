@@ -8,13 +8,12 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use verbatim_model::{EditSelection, WindowHandle};
-use verbatim_reader_rules::platform::{
-    LineCount, LineStart, PlainFacts, PlainRead, WindowNow, Windows as _,
-};
+use verbatim_reader_rules::platform::{LineCount, LineStart};
 use verbatim_win32::window::{
     ghost_of, hung_app, hung_window_from_ghost, input_desktop_opens, thread_and_process,
     window_class_name, window_text,
 };
+use verbatim_window_facts::{PlainFacts, PlainRead, WindowNow, Windows as _};
 use verbatim_windows_calls::api::Ancestor;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::utf16::Utf16;

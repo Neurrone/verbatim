@@ -27,7 +27,7 @@ use verbatim_windows_calls::api::{
 
 use verbatim_windows_calls::object::ObjectId;
 
-use crate::platform::Read;
+use verbatim_window_facts::Read;
 
 /// `IA2_EVENT_DOCUMENT_LOAD_COMPLETE`, numbered, as the three after it are, by its
 /// place among the members of `IA2EventID` from 0x101

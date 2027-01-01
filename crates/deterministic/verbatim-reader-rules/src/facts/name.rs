@@ -1,11 +1,12 @@
 //! What an object is called.
 
 use super::{ObjectSays, OfObject, OfPlain};
-use crate::platform::{Apis, Call, Field, MsaaObject, Platform, TextField, Value, Windows as _};
+use crate::platform::{Apis, Call, Field, MsaaObject, Platform, TextField, Value};
 use crate::values::{Msaa, Plain};
 use verbatim_model::objects::{CHILDID_SELF, objid};
 use verbatim_model::property::props;
 use verbatim_model::{Role, WindowHandle};
+use verbatim_window_facts::Windows as _;
 
 /// A combo box's name is not its edit field's too, whose own name NVDA drops.
 impl OfObject for props::Name {

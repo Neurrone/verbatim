@@ -4,9 +4,9 @@
 #![expect(unsafe_code, reason = "the test makes a window and destroys it")]
 
 use verbatim_model::WindowHandle;
-use verbatim_reader_rules::answers::windows::{Readability, readability};
 use verbatim_recording::recorder::unrecorded;
 use verbatim_win32::window::handle_value;
+use verbatim_window_facts::answers::{Readability, readability};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE,
 };

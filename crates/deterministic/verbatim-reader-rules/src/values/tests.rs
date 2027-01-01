@@ -5,7 +5,7 @@
 
 use super::{Nearest, WindowSet, WindowsMet, cache_for, read_among, read_element};
 use crate::api_reads::{UiaRead, uia as uia_of};
-use crate::platform::{Ancestor, Call, CallError, Field, GoneBy, ReadsBy, Value, WindowNow};
+use crate::platform::{Ancestor, Call, CallError, Field, GoneBy, ReadsBy, Value};
 use crate::scripted::{
     Apis, Script, Scripted, el, scripted, scripted_reading, uia_gone, window_now,
 };
@@ -15,6 +15,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, CachedId, NodeRef, PropertyReads, ReadSet, UiaProperty};
+use verbatim_window_facts::WindowNow;
 use verbatim_windows_calls::api::msaa::Ia2Call;
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::program::{

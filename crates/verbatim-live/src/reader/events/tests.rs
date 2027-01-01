@@ -225,11 +225,12 @@ fn a_registrations_lines_show_the_trace_that_asked() {
 fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     use std::sync::mpsc;
 
-    use verbatim_reader_rules::platform::{ReadsBy, Runs, Windows as _};
+    use verbatim_reader_rules::platform::{ReadsBy, Runs};
     use verbatim_reader_rules::role::ListenerAnswer;
     use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_recording::line::Kind;
     use verbatim_recording::memory::Memory;
+    use verbatim_window_facts::Windows as _;
 
     use super::Registering;
     use crate::reader::platform::{end, worker};

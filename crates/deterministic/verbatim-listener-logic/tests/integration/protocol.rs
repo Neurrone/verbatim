@@ -33,10 +33,11 @@ use verbatim_protocol::peer::{
     Spent, Token, Worked, WorkerId,
 };
 use verbatim_reader_rules::arena::Lent;
-use verbatim_reader_rules::event::{About, CheckedElement, CheckedEvent, Foreground, Front, Said};
+use verbatim_reader_rules::event::{About, CheckedElement, CheckedEvent, Said};
 use verbatim_reader_rules::rig::{Element, Given, unopened};
 use verbatim_reader_rules::run::Run;
 use verbatim_rule_types::RulesGeneration;
+use verbatim_window_facts::{Foreground, Front};
 
 use rig::{Listening, running};
 

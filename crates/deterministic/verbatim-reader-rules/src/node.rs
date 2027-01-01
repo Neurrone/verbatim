@@ -38,14 +38,14 @@ use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeWindow, ProcessKey, Program, ProgramOf, ServedBy};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use crate::answers::windows::{AskedProvider, CONSOLE_WINDOW_CLASS};
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Field, GoneBy, PlainFacts, PlainRead, Platform, Read,
-    SeenWindow, Value, Windows, or_none,
+    Ancestor, Call, CallError, Condition, Field, GoneBy, Platform, SeenWindow, Value, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, SaysFocus, own_window, uia};
+use verbatim_window_facts::answers::{AskedProvider, CONSOLE_WINDOW_CLASS};
+use verbatim_window_facts::{PlainFacts, PlainRead, Read, Windows, top};
 
 /// The ids of `window`'s client object, which a window subject read
 /// through MSAA names.
@@ -236,19 +236,6 @@ impl<P: Apis> Taken<P> {
 fn windows() -> Condition {
     let none = Condition::Property(uia::NATIVE_WINDOW, ConditionValue::I4(0));
     Condition::Not(Box::new(none))
-}
-
-/// The window at the top above another. The desktop has none above it, and is
-/// its own top.
-pub(crate) fn top<P: Windows>(
-    platform: &mut P,
-    window: WindowHandle,
-    which: Ancestor,
-) -> Result<Option<WindowHandle>, P::Miss> {
-    if let Some(above) = platform.ancestor(window, which)? {
-        return Ok(Some(above));
-    }
-    Ok(platform.desktop()?.filter(|desktop| *desktop == window))
 }
 
 /// The programs one answer knows, by process id, so that it reads each

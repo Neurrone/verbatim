@@ -1,26 +1,25 @@
 //! The facts of windows and processes, composed from Windows' raw answers:
-//! [`WindowsApi`] and
-//! [`ProcessApi`] make each call and decide nothing, and these functions
-//! decide what the answers mean, for the readers' `Platform` and Core's
-//! shell alike, live and in the replay. Each takes its API as
+//! [`WindowsApi`] and [`ProcessApi`] make each call and decide nothing, and
+//! these functions decide what the answers mean, for the readers' platform and
+//! Core's shell alike, live and in the replay. Each takes its API as
 //! [`Witnessed`]. Whether a process has ended is
 //! [`verbatim_windows_calls::ended`]'s to say.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::ThreadId;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::{RawWindow, ServingProcess};
+use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
-use verbatim_windows_calls::api::{GuiThreadOf, ProcessApi, WindowOwner, WindowsApi, Witnessed};
+use verbatim_windows_calls::api::uia::{Probe as ProbeRaw, Probed, probed};
+use verbatim_windows_calls::api::{
+    Ancestor, GuiThreadOf, ProcessApi, ThreadWindows, WindowOwner, WindowsApi, Witnessed,
+};
 use verbatim_windows_calls::ended::{ProcessState, process_state};
+use verbatim_windows_calls::failure::{CallError, GoneBy};
 use verbatim_windows_calls::utf16::Utf16;
 
-use verbatim_model::{Pid, WindowHandle};
-
-use crate::platform::{
-    Ancestor, CallError, GoneBy, PlainFacts, PlainRead, Style, ThreadWindows, WindowNow,
-};
+use crate::window::{PlainFacts, PlainRead, Style, WindowNow};
 
 /// The class of a console window, whose provider is its console host.
 pub const CONSOLE_WINDOW_CLASS: &str = "ConsoleWindowClass";
@@ -142,9 +141,6 @@ pub fn program<A: ProcessApi + Witnessed>(
         ProcessState::Ended => None,
     })
 }
-
-pub use verbatim_windows_calls::api::uia::Probe as ProbeRaw;
-use verbatim_windows_calls::api::uia::{Probed, probed};
 
 /// What a window answered when it was asked for its provider: a [`ProviderAnswer`]
 /// that no rule gave.
@@ -337,7 +333,7 @@ pub fn hang_state<A: WindowsApi + Witnessed>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn window_facts<A: WindowsApi + Witnessed>(
+pub(crate) fn window_facts<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
 ) -> Result<Option<WindowNow>, A::Miss> {
@@ -384,7 +380,7 @@ pub fn window_facts<A: WindowsApi + Witnessed>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn may_be_group_box<A: WindowsApi + Witnessed>(
+pub(crate) fn may_be_group_box<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
 ) -> Result<bool, A::Miss> {
@@ -433,7 +429,7 @@ const INVALID_WINDOW_HANDLE: i32 = 0x8007_0578_u32.cast_signed();
 /// # Errors
 ///
 /// A read's miss.
-pub fn plain<A: WindowsApi + Witnessed>(
+pub(crate) fn plain<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
 ) -> Result<PlainRead, A::Miss> {
@@ -477,7 +473,7 @@ pub fn ancestor<A: WindowsApi + Witnessed>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn foreground_thread<A: WindowsApi + Witnessed>(
+pub(crate) fn foreground_thread<A: WindowsApi + Witnessed>(
     api: &mut A,
 ) -> Result<Option<ThreadWindows>, A::Miss> {
     api.gui_thread(&GuiThreadOf::Foreground)
@@ -489,11 +485,12 @@ mod tests {
         ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, PROVIDER_ANSWER,
     };
 
-    use verbatim_windows_calls::api::WindowsCall;
+    use verbatim_recording::recorder::unrecorded;
+    use verbatim_test_log::{kinds, logged};
+    use verbatim_windows_calls::api::Recorded;
+    use verbatim_windows_calls::api::desk::{Desk, Window};
 
     use super::*;
-    use crate::scripted::{Scripted, scripted};
-    use verbatim_test_log::{kinds, logged};
 
     #[test]
     fn a_program_is_named_by_its_file_without_its_last_ending() {
@@ -563,72 +560,64 @@ mod tests {
 
     const WINDOW: WindowHandle = WindowHandle::of::<0x20>();
 
-    /// A window that `IsWindow` finds, whose reads `failing` then fail with
-    /// `code`, and whose others are a shown, disabled edit's on top.
-    fn window_failing(failing: &[WindowsCall], code: i32) -> Scripted {
-        let window = WINDOW;
+    /// A window that `IsWindow` finds, a shown, disabled edit on top, whose
+    /// reads then fail as `failing` has them.
+    fn window_failing(failing: impl Fn(&mut Window)) -> Recorded<Desk> {
         let owner = WindowOwner {
             thread: ThreadId::new(5).unwrap(),
             process: Pid::of::<7>(),
         };
-        let shown = Ok::<isize, i32>(0x1800_0000);
-        let text = |text: &str| Ok::<_, i32>(Utf16::from(text));
-        let mut platform = scripted();
-        let world = platform.world();
-        for call in failing {
-            world.windows_call(call.clone(), &Err::<(), i32>(code));
-        }
-        world
-            .windows_call(WindowsCall::IsWindow { window }, &true)
-            .windows_call(WindowsCall::ClassName { window }, &text("Edit"))
-            .windows_call(WindowsCall::Owner { window }, &Some(owner))
-            .windows_call(WindowsCall::Visible { window }, &true)
-            .windows_call(WindowsCall::ExStyle { window }, &Ok::<u32, i32>(0x8))
-            .windows_call(WindowsCall::Style { window }, &shown)
-            .windows_call(WindowsCall::ControlId { window }, &0)
-            .windows_call(WindowsCall::Text { window }, &text("Name"));
-        platform
+        let mut window = Window {
+            style: Ok(0x1800_0000),
+            ex_style: Ok(0x8),
+            text: Ok("Name"),
+            ..Window::top("Edit", owner, WINDOW)
+        };
+        failing(&mut window);
+        Recorded::new(Desk::new().with(WINDOW, window), unrecorded())
     }
+
+    /// Has one read of a window fail.
+    type Failing = fn(&mut Window);
 
     /// A window whose class, style or text read fails as an invalid handle
     /// after `IsWindow` ended between the reads: it is none, or gone, and
     /// never a window of an empty class, a style of 0 or an empty text.
     #[test]
     fn a_window_whose_read_fails_after_it_exists_is_gone() {
-        let window = WINDOW;
-        let gone =
-            |call: &WindowsCall| window_failing(std::slice::from_ref(call), INVALID_WINDOW_HANDLE);
-        let style = WindowsCall::Style { window };
-        for call in [
-            WindowsCall::ClassName { window },
-            WindowsCall::ExStyle { window },
-            style.clone(),
+        const GONE: i32 = INVALID_WINDOW_HANDLE;
+        let style: (&str, Failing) = ("style", |window| window.style = Err(GONE));
+        for (read, failing) in [
+            ("class", (|window| window.class = Err(GONE)) as Failing),
+            ("extended style", |window| window.ex_style = Err(GONE)),
+            style,
         ] {
-            let facts = window_facts(gone(&call).api(), window).unwrap();
-            assert!(facts.is_none(), "{call:?}: {facts:?}");
+            let facts = window_facts(&mut window_failing(failing), WINDOW).unwrap();
+            assert!(facts.is_none(), "{read}: {facts:?}");
         }
-        for call in [style, WindowsCall::Text { window }] {
-            let read = plain(gone(&call).api(), window).unwrap();
-            assert!(matches!(read, PlainRead::Gone), "{call:?}");
+        for (read, failing) in [style, ("text", |window| window.text = Err(GONE))] {
+            let answer = plain(&mut window_failing(failing), WINDOW).unwrap();
+            assert!(matches!(answer, PlainRead::Gone), "{read}");
         }
     }
 
     #[test]
     fn a_window_read_that_fails_otherwise_answers_as_nvdas() {
-        let window = WINDOW;
-        let failing = [
-            WindowsCall::ClassName { window },
-            WindowsCall::ExStyle { window },
-            WindowsCall::Style { window },
-            WindowsCall::Text { window },
-        ];
-        let denied = || window_failing(&failing, 0x8007_0005_u32.cast_signed());
-        let facts = window_facts(denied().api(), window).unwrap().unwrap();
+        const DENIED: i32 = 0x8007_0005_u32.cast_signed();
+        let denied = || {
+            window_failing(|window| {
+                window.class = Err(DENIED);
+                window.ex_style = Err(DENIED);
+                window.style = Err(DENIED);
+                window.text = Err(DENIED);
+            })
+        };
+        let facts = window_facts(&mut denied(), WINDOW).unwrap().unwrap();
         assert_eq!(
             (facts.raw.class, facts.topmost, facts.style),
             (Class::Unnamed, false, Style::of(0))
         );
-        let PlainRead::Found(plain) = plain(denied().api(), window).unwrap() else {
+        let PlainRead::Found(plain) = plain(&mut denied(), WINDOW).unwrap() else {
             panic!("a window whose reads were refused is not gone");
         };
         assert_eq!(

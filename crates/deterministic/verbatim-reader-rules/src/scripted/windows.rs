@@ -1,11 +1,11 @@
 //! The answers a test scripts for calls on windows and processes.
 
-use crate::answers::windows::AskedProvider;
 use serde::Serialize;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ProgramVersion, ThreadId, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, ProcessRun, Program};
+use verbatim_window_facts::answers::AskedProvider;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall};
 use verbatim_windows_calls::api::program::{Header, ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_windows_calls::api::uia::{
@@ -21,9 +21,9 @@ use super::{
     ACCESS_DENIED, CONSOLE, DISABLED, ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE_CODE,
     INVALID_PARAMETER, MULTILINE, Script, TOPMOST, VISIBLE, id_of,
 };
-use crate::platform::{
-    Ancestor, Call as Answer, CallError, PlainRead, Style, ThreadWindows, WindowNow,
-};
+use crate::platform::{Ancestor, Call as Answer, CallError};
+use verbatim_window_facts::{PlainRead, Style, WindowNow};
+use verbatim_windows_calls::api::ThreadWindows;
 
 /// A visible window of an application, which a test changes what it is about
 /// in with `..window_now()`.
@@ -168,15 +168,6 @@ impl Script {
         };
         let call = Call::Uia(UiaCall::ProviderProbe { window });
         self.put(fact, &call, &probe);
-        self
-    }
-
-    /// `call`'s own answer, for one that no fact of a window gives, such as a
-    /// read that fails; no read need make the call.
-    #[track_caller]
-    pub(crate) fn windows_call(&mut self, call: WindowsCall, answer: &impl Serialize) -> &mut Self {
-        let fact = self.world_fact(format!("{call:?}"));
-        self.put(fact, &Call::Windows(call), answer);
         self
     }
 

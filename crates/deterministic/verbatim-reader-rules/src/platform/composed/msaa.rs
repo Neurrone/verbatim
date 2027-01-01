@@ -14,8 +14,9 @@ use verbatim_windows_calls::api::{Missed, MsaaObjects, Unmade};
 
 use super::{Acquired, Apis, Platform, unmade_error};
 use crate::answers::{self, Api};
-use crate::platform::{Call, CallError, CallErrorExt as _, Field, Read, Step, Stepped, Value};
+use crate::platform::{Call, CallError, CallErrorExt as _, Field, Step, Stepped, Value};
 use crate::values::roles::states_of_msaa;
+use verbatim_window_facts::Read;
 
 /// An MSAA object, plain or `IAccessible2`, with how it was acquired. Only
 /// [`Platform::msaa_object`] makes one from a call's answer, which asks for

@@ -5,7 +5,7 @@ use super::super::calls_tests::{
     DESKTOP, NOTEPAD, NOTEPAD_TOP, REUSER, Reader, facts, notepad, place, read,
 };
 use super::{BOX, FORM, WHOLE, always, at, msaa_ids, place_in, read_first, up_from};
-use crate::platform::{Ancestor, Condition, Field, PlainFacts, PlainRead, TextField};
+use crate::platform::{Ancestor, Condition, Field, TextField};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el};
 use crate::values::uia;
@@ -27,6 +27,7 @@ use verbatim_protocol::peer::{
     Time, UiaNode,
 };
 use verbatim_test_log::{kinds, logged};
+use verbatim_window_facts::{PlainFacts, PlainRead};
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::uia::{ConditionValue, TreeStep};
@@ -135,7 +136,7 @@ pub(super) fn walks_on_from_form(script: &mut Script, probes: bool) {
     script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     if probes {
         script.now(Time(0));
-        let none = crate::answers::windows::AskedProvider::NoProvider;
+        let none = verbatim_window_facts::answers::AskedProvider::NoProvider;
         script.provider(WindowHandle::of::<50>(), Ok::<_, CallError>(none));
         script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
     }

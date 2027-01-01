@@ -73,10 +73,9 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Program, ProgramOf, RequestNumber};
-use verbatim_reader_rules::answers::windows::{self as compose, Readability};
-use verbatim_reader_rules::event::owned_acceptance;
-use verbatim_reader_rules::platform::{Ancestor, PlainRead, ThreadWindows, WindowNow};
-use verbatim_windows_calls::api::{Missed, ProcessApi, WindowsApi, Witnessed};
+use verbatim_window_facts::answers::{self as compose, Readability};
+use verbatim_window_facts::{WindowReads, owned_acceptance};
+use verbatim_windows_calls::api::{Ancestor, Missed, ProcessApi, WindowsApi, Witnessed};
 use verbatim_windows_calls::ended::{RunState, run_state};
 
 /// The reads, each failing only with its miss ([`Self::Miss`]).
@@ -254,7 +253,8 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
         window: WindowHandle,
         ignored: &dyn Fn(Pid) -> bool,
     ) -> Result<WindowRead, A::Miss> {
-        let Some((facts, owner)) = owned_acceptance(self, window)? else {
+        let Some((facts, owner)) = owned_acceptance(&mut WindowReads::new(&mut self.0), window)?
+        else {
             return Ok(WindowRead::Gone);
         };
         let served = |process| match process {
@@ -375,7 +375,8 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Composing<A> {
             Readability::Ghosted | Readability::Hung => return Ok(FocusWindowRead::Hung(focus)),
             Readability::Readable => {}
         }
-        let Some((facts, owner)) = owned_acceptance(self, focus)? else {
+        let Some((facts, owner)) = owned_acceptance(&mut WindowReads::new(&mut self.0), focus)?
+        else {
             return Ok(FocusWindowRead::Gone);
         };
         let pid = match facts.window.process {
@@ -392,40 +393,6 @@ impl<A: WindowsApi + ProcessApi + Witnessed> Composing<A> {
             owner: self.owner(owner, (pid, &program))?,
             program,
         })
-    }
-}
-
-/// The readers' window facts over the same reads, for acceptance's rule,
-/// each miss passed on as `A`'s.
-impl<A: WindowsApi + Witnessed> verbatim_reader_rules::platform::Windows for Composing<A> {
-    type Miss = A::Miss;
-
-    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowNow>, A::Miss> {
-        compose::window_facts(&mut self.0, window)
-    }
-
-    fn plain(&mut self, window: WindowHandle) -> Result<PlainRead, A::Miss> {
-        compose::plain(&mut self.0, window)
-    }
-
-    fn ancestor(
-        &mut self,
-        window: WindowHandle,
-        which: Ancestor,
-    ) -> Result<Option<WindowHandle>, A::Miss> {
-        compose::ancestor(&mut self.0, window, which)
-    }
-
-    fn desktop(&mut self) -> Result<Option<WindowHandle>, A::Miss> {
-        self.0.desktop()
-    }
-
-    fn foreground(&mut self) -> Result<Option<WindowHandle>, A::Miss> {
-        self.0.foreground()
-    }
-
-    fn foreground_thread(&mut self) -> Result<Option<ThreadWindows>, A::Miss> {
-        compose::foreground_thread(&mut self.0)
     }
 }
 

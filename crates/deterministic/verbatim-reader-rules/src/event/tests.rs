@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use verbatim_protocol::peer::fixtures::raw_window;
 
 use verbatim_log::LineKind;
-use verbatim_model::class::Class;
 use verbatim_model::objects::{Probe, ProviderAnswer};
-use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, Cached, NoAnswer, PropertyReads, Time, UiaEvent};
 use verbatim_test_log::{kinds, logged};
@@ -14,14 +12,12 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::check::has_focus;
-use super::{About, CheckedEvent, EventCheck, Said, acceptance};
+use super::{About, CheckedEvent, EventCheck, Said};
 use crate::arena::Names;
-use crate::platform::{
-    Access, Ancestor, CallError, Condition, GoneBy, PlainRead, ThreadWindows, UnopenedElement,
-    Value, WindowNow, Windows,
-};
+use crate::platform::{Access, Ancestor, CallError, Condition, GoneBy, UnopenedElement, Value};
 use crate::scripted::{Apis, MayBlock, el, scripted};
 use crate::values::uia;
+use verbatim_window_facts::WindowNow;
 
 /// The check of an event of "sender", in process 8120, that says `said`: with
 /// the rules of no module, nothing cached and no probe.
@@ -173,7 +169,7 @@ fn focus_checked_with(
     if !probes.contains_key(&WindowHandle::of::<31>()) {
         world.provider(
             WindowHandle::of::<31>(),
-            Ok::<_, CallError>(crate::answers::windows::AskedProvider::Provider),
+            Ok::<_, CallError>(verbatim_window_facts::answers::AskedProvider::Provider),
         );
     }
     if reads_focus {
@@ -364,7 +360,7 @@ fn a_probe_older_than_half_a_second_is_made_again() {
         in_notepad(world, "RichEditD2DPT", Pid::of::<8120>());
         world.now(Time(now));
         if asked {
-            let provider = crate::answers::windows::AskedProvider::Provider;
+            let provider = verbatim_window_facts::answers::AskedProvider::Provider;
             world.provider(window, Ok::<_, CallError>(provider));
         }
         has_the_focus(world);
@@ -394,7 +390,7 @@ fn what_a_check_asks_is_by_its_kind() {
         in_notepad(world, "RichEditD2DPT", Pid::of::<8120>());
         if probes {
             world.now(Time(0));
-            let provider = crate::answers::windows::AskedProvider::Provider;
+            let provider = verbatim_window_facts::answers::AskedProvider::Provider;
             world.provider(WindowHandle::of::<31>(), Ok::<_, CallError>(provider));
         }
         if reads_focus {
@@ -454,89 +450,6 @@ fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
     assert_eq!(found.keyboard_focus, Some(Ok(true)));
 }
 
-/// Windows whose answers change with every read, which counts the reads of
-/// each window: `child`, a child of `top`, its own root owner and in front.
-struct Changing {
-    reads: BTreeMap<WindowHandle, usize>,
-}
-
-const TOP: WindowHandle = WindowHandle::of::<0x10>();
-const CHILD: WindowHandle = WindowHandle::of::<0x20>();
-
-impl Windows for Changing {
-    type Miss = std::convert::Infallible;
-
-    fn window(&mut self, window: WindowHandle) -> Result<Option<WindowNow>, Self::Miss> {
-        let read = self.reads.entry(window).or_default();
-        *read += 1;
-        Ok(Some(WindowNow {
-            raw: raw_window(&format!("read {read}")),
-            process: ServingProcess::Process(Pid::of::<8120>()),
-            program: Pid::of::<8120>(),
-            thread: ThreadId::new(7).unwrap(),
-            visible: true,
-            topmost: false,
-            style: crate::platform::Style(0),
-        }))
-    }
-
-    fn ancestor(
-        &mut self,
-        window: WindowHandle,
-        which: Ancestor,
-    ) -> Result<Option<WindowHandle>, Self::Miss> {
-        Ok(match which {
-            Ancestor::Parent => (window == CHILD).then_some(TOP),
-            Ancestor::Root | Ancestor::RootOwner => Some(TOP),
-        })
-    }
-
-    fn desktop(&mut self) -> Result<Option<WindowHandle>, Self::Miss> {
-        Ok(None)
-    }
-
-    fn foreground(&mut self) -> Result<Option<WindowHandle>, Self::Miss> {
-        Ok(Some(TOP))
-    }
-
-    fn foreground_thread(&mut self) -> Result<Option<ThreadWindows>, Self::Miss> {
-        Ok(None)
-    }
-
-    fn plain(&mut self, _: WindowHandle) -> Result<PlainRead, Self::Miss> {
-        panic!("an acceptance reads no plain window")
-    }
-}
-
-/// One acceptance reads each window once, so every place a window has in it
-/// is of one moment: a top-level window in front, and a child of one.
-#[test]
-fn an_acceptance_reads_each_window_once() {
-    for window in [TOP, CHILD] {
-        let mut windows = Changing {
-            reads: BTreeMap::new(),
-        };
-        let Ok(facts) = acceptance(&mut windows, window);
-        let facts = facts.expect("a window that exists");
-        assert!(
-            windows.reads.values().all(|reads| *reads == 1),
-            "{:?}",
-            windows.reads
-        );
-        let first = Class::of("read 1");
-        let front = facts.foreground.expect("a window in front");
-        assert_eq!(
-            [
-                facts.window.raw.class,
-                facts.root.raw.class,
-                facts.root_owner.raw.class,
-                front.class
-            ],
-            [first.clone(), first.clone(), first.clone(), first]
-        );
-    }
-}
-
 /// A focus's check makes the same calls with rules as with none, though those of one
 /// program are among them: the program's name came with the event, or is what
 /// the check reads to place the element. The refusals ask for a window's class, its
@@ -549,9 +462,9 @@ fn an_acceptance_reads_each_window_once() {
 /// probe's, the acceptance's and the placing's.
 #[test]
 fn a_focus_is_checked_with_no_call_for_the_rules() {
-    use crate::answers::windows::AskedProvider;
     use crate::scripted::rules::{FOR_EVERY_PROGRAM, listener_rules_of};
     use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
+    use verbatim_window_facts::answers::AskedProvider;
 
     const OF_ANOTHER: &str = r#"
 applications = ["explorer"]

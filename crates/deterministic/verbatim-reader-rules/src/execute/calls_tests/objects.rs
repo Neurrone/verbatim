@@ -1,6 +1,5 @@
 //! A node's reads: its failures, its identity, `IAccessible2` and its children.
 
-use crate::answers::windows::AskedProvider;
 use crate::values::uia;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds, objid};
@@ -8,6 +7,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Done, Op, ReadSet, Redirect, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::{element_key, focus_subject};
 use verbatim_protocol::peer::{AppFailure, MsaaNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, Time};
+use verbatim_window_facts::answers::AskedProvider;
 use verbatim_windows_calls::api::msaa::numbers::role;
 
 use super::{

@@ -213,7 +213,7 @@ fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
     let client = O.held_at(0);
     let styled = |class: &str, style: u32| {
         let mut facts = facts(class, false);
-        facts.style = crate::platform::Style(style);
+        facts.style = verbatim_window_facts::Style(style);
         Some(facts)
     };
     for (class, style, ids, multiline) in [
@@ -268,7 +268,7 @@ fn a_classic_lists_style_says_whether_several_items_can_be_selected() {
         ("ListBox", role::GROUPING, 0x800, false),
     ] {
         let mut facts = facts(class, false);
-        facts.style = crate::platform::Style(style);
+        facts.style = verbatim_window_facts::Style(style);
         let mut script = scripted();
         script
             .world()

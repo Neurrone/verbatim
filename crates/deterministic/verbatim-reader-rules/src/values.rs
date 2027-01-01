@@ -8,7 +8,6 @@ pub(crate) mod msaa_values;
 pub(crate) mod roles;
 pub(crate) mod uia_values;
 
-use crate::answers::windows::thread_focus;
 use crate::api_reads::{
     MsaaRead, MsaaRow, WindowRead, cached_read, msaa_read, plain_row, uia_read,
 };
@@ -16,7 +15,7 @@ use crate::facts::PlainRule;
 use crate::facts::header_text::Headers;
 use crate::platform::{
     Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy, MsaaObject,
-    PlainFacts, Platform, Read, SeenWindow, Value, WindowNow, Windows,
+    Platform, SeenWindow, Value,
 };
 use ::verbatim_log::{self as log};
 use verbatim_log::Category;
@@ -29,6 +28,8 @@ use verbatim_protocol::peer::{
     PropertyReads, ReadSet, UiaProperty,
 };
 use verbatim_rule_matcher::Answer;
+use verbatim_window_facts::answers::thread_focus;
+use verbatim_window_facts::{PlainFacts, Read, WindowNow, Windows, top};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Missed, UiaCacheApi, Witnessed};
 
@@ -609,7 +610,7 @@ fn class_above<P: Windows>(
     let miss = |miss: P::Miss| CallError::Missed(miss.into());
     let above = match ancestor {
         Ancestor::Parent => platform.ancestor(window, ancestor),
-        Ancestor::Root | Ancestor::RootOwner => crate::node::top(platform, window, ancestor),
+        Ancestor::Root | Ancestor::RootOwner => top(platform, window, ancestor),
     };
     let Some(above) = above.map_err(miss)? else {
         // Windows answers a window gone so too, which fails the read.

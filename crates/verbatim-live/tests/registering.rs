@@ -22,9 +22,7 @@ use verbatim_live::reader::events::{Hearing, Registering};
 use verbatim_live::reader::platform::{Element, WinApis, end, worker};
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::FromOutpost;
-use verbatim_reader_rules::platform::{
-    CallbackApis as _, ReadsBy, Runs, UnopenedElement, Windows as _,
-};
+use verbatim_reader_rules::platform::{CallbackApis as _, ReadsBy, Runs, UnopenedElement};
 use verbatim_reader_rules::registration::{Asked, FollowHeard, Following};
 use verbatim_reader_rules::run::{Followed, FollowedElement};
 use verbatim_reader_rules::shell::Item;
@@ -33,6 +31,7 @@ use verbatim_recording::line::{Kind, Line, Origin, ThreadRole};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::threads;
 use verbatim_win32::threads::Sta;
+use verbatim_window_facts::Windows as _;
 
 /// A recorder of an outpost's log, in memory, kept for the test binary's
 /// life, so that the test's threads read it.

@@ -3,7 +3,7 @@
 use super::super::calls_tests::{DESKTOP, Reader, read};
 use super::{caret, element, moved, read_first, read_text, reads};
 use crate::platform::{Ancestor, Condition};
-use crate::platform::{CallError, Value, WindowNow};
+use crate::platform::{CallError, Value};
 use crate::scripted::{el, window_now};
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::window::ServingProcess;
@@ -17,6 +17,7 @@ use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
 use verbatim_protocol::peer::{CoreRef, Time, UiaNode};
+use verbatim_window_facts::WindowNow;
 use verbatim_windows_calls::api::uia::ConditionValue;
 use verbatim_windows_calls::api::uia::{TextUnit as UiaTextUnit, TreeStep};
 

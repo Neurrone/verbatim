@@ -39,14 +39,13 @@ use verbatim_windows_calls::counts::{CallCounts, CallKind};
 use verbatim_windows_calls::ended::{RunState, run_state};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::{
-    Ancestor, Call, CallError, Opens, PlainRead, Read, ThreadWindows, WindowNow, WindowReads,
-    Windows,
-};
-use crate::answers::windows::{self as facts, AskedProvider};
+use super::{Ancestor, Call, CallError, Opens};
 use crate::answers::{self, Api};
 use crate::execute::Segment;
 use crate::node::AnswerPrograms;
+use verbatim_window_facts::answers::{self as facts, AskedProvider};
+use verbatim_window_facts::{PlainRead, Read, WindowNow, WindowReads, Windows};
+use verbatim_windows_calls::api::ThreadWindows;
 
 pub use edit::{LineCount, LineStart};
 pub(crate) use msaa::ChildPlaces;

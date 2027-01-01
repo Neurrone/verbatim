@@ -30,7 +30,7 @@ Verbatim routes them to the console host's outpost, and drops them when the host
 
 NVDA names a process from a snapshot of all processes, which opens none (`appModuleHandler.py`, `getAppNameFromProcessID`), so a program that denies it access still gets its application module.
 
-Verbatim: a name is read from the opened process, so a program Windows lets it not open, such as one of the system's or of another account's, has only the rules for every program (`program` in `verbatim_reader_rules::answers::windows`).
+Verbatim: a name is read from the opened process, so a program Windows lets it not open, such as one of the system's or of another account's, has only the rules for every program (`program` in `verbatim_window_facts::answers`).
 
 What users hear: in such a program, what the rules for that program alone correct is said uncorrected, where NVDA's application module for it still applies. By source: no such program has been heard.
 

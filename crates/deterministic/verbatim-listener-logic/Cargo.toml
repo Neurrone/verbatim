@@ -20,6 +20,7 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 serde_json.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-reader-rules = { workspace = true, features = ["rig"] }
+verbatim-window-facts.workspace = true
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 
 [lints]

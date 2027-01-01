@@ -876,7 +876,7 @@ mod tests {
     use verbatim_model::WindowHandle;
 
     use super::scripted;
-    use crate::platform::Windows as _;
+    use verbatim_window_facts::Windows as _;
 
     /// A call the test did not script fails it.
     #[test]

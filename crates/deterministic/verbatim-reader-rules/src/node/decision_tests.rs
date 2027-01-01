@@ -13,8 +13,8 @@ use super::choice::{
     Above, Api, ApiChoice, Focused, Into, WalkStep, after_failed_parent, api_of, into_window,
     names_a_list, redirected, walk_step,
 };
-use crate::answers::windows::AskedProvider;
 use crate::platform::Value;
+use verbatim_window_facts::answers::AskedProvider;
 
 /// A console's provider is used only when its text area shows one
 /// visible range whose font name is a string, NVDA's formatted console
@@ -30,8 +30,9 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
     use verbatim_windows_calls::utf16::Utf16;
 
     use super::{AUTOMATION_ID_TEXT_AREA, probe};
-    use crate::platform::{CallError, Condition, GoneBy, WindowNow};
+    use crate::platform::{CallError, Condition, GoneBy};
     use crate::scripted::{Scripted, el, scripted, scripted_listener, window_now};
+    use verbatim_window_facts::WindowNow;
     use verbatim_windows_calls::api::uia::numbers::attribute::FONT_NAME;
 
     let console = WindowHandle::of::<40>();

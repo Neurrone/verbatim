@@ -383,7 +383,7 @@ fn an_ia2_client_object_takes_no_window_class_behaviour() {
         };
         script.object_ids(el("edit"), held);
         let mut facts = facts("Edit", NOTEPAD).expect("its facts");
-        facts.style = crate::platform::Style(0x4);
+        facts.style = verbatim_window_facts::Style(0x4);
         script.window(EDIT, Some(facts));
         script.ancestor(EDIT, Ancestor::Root, Some(NOTEPAD_TOP));
         script.ancestor(EDIT, Ancestor::RootOwner, Some(NOTEPAD_TOP));

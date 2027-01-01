@@ -38,6 +38,7 @@ verbatim-speech.workspace = true
 verbatim-uia = { workspace = true, features = ["test-support"] }
 verbatim-uia-rops.workspace = true
 verbatim-win32.workspace = true
+verbatim-window-facts.workspace = true
 verbatim-windows-calls.workspace = true
 windows.workspace = true
 

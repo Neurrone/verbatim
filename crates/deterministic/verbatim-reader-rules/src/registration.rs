@@ -32,15 +32,12 @@ use verbatim_windows_calls::api::{
 };
 
 use crate::answers::{self, Api};
-use crate::event::{
-    Brought, FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, uia_heard,
-};
-use crate::platform::{
-    Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy, WindowReads,
-};
+use crate::event::{Brought, FOLLOWED, Heard, Listened, NotHeard, uia_cache, uia_heard};
+use crate::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy};
 use crate::role::FollowRegistered;
 use crate::run::Followed;
 use crate::saved::{Saved, Unrestorable, Unsaved};
+use verbatim_window_facts::{WindowReads, acceptance};
 
 /// An outpost's follow to register: the events of each of its elements, judged by
 /// its nearest window, for a group, under the follow's number.

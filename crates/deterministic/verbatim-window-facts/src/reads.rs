@@ -1,14 +1,16 @@
 //! The reads of windows, processes and the clock alone, none of them a call
-//! into an application: the [`Platform`](super::Platform)'s, and the hook
-//! thread's, which must stay responsive and so is given no API that could
-//! make a counted call.
+//! into an application: the readers' platform's, and those of the hook thread
+//! and of Core's shell, which must stay responsive and so are given no API that
+//! could make a counted call.
 
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{Program, Time};
-use verbatim_windows_calls::api::{ClockApi, Misses, ProcessApi, WindowsApi, Witnessed};
+use verbatim_windows_calls::api::{
+    Ancestor, ClockApi, Misses, ProcessApi, ThreadWindows, WindowsApi, Witnessed,
+};
 
-use super::{Ancestor, PlainRead, ThreadWindows, WindowNow, Windows};
-use crate::answers::windows as facts;
+use crate::answers;
+use crate::window::{PlainRead, WindowNow, Windows};
 
 /// The window, process and clock reads over `A`, each miss, which only the
 /// replay gives and it lists, passed on as `A`'s miss.
@@ -40,7 +42,7 @@ impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> + Witne
     ///
     /// The miss of `A`, a replay's alone.
     pub fn program(&mut self, process: Pid) -> Result<Option<Program>, A::Miss> {
-        facts::program(self.0, process)
+        answers::program(self.0, process)
     }
 
     /// Whether a window is one NVDA steps to among windows, its
@@ -60,7 +62,7 @@ impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> + Witne
     ///
     /// The miss of `A`, a replay's alone.
     pub fn hung(&mut self, window: WindowHandle) -> Result<bool, A::Miss> {
-        facts::hang_state(self.0, window).map(facts::Readability::is_hung)
+        answers::hang_state(self.0, window).map(answers::Readability::is_hung)
     }
 }
 
@@ -95,13 +97,14 @@ impl<A: WindowsApi + Witnessed> WindowReads<'_, A> {
         self.0.top_child(&window)
     }
 
-    /// Whether `window` may be a group box ([`facts::may_be_group_box`]).
+    /// Whether `window` may be a group box by its class, its style and its
+    /// visibility.
     ///
     /// # Errors
     ///
     /// The miss of `A`, a replay's alone.
     pub fn may_be_group_box(&mut self, window: WindowHandle) -> Result<bool, A::Miss> {
-        facts::may_be_group_box(self.0, window)
+        answers::may_be_group_box(self.0, window)
     }
 }
 
@@ -109,7 +112,7 @@ impl<A: WindowsApi + Witnessed> Windows for WindowReads<'_, A> {
     type Miss = A::Miss;
 
     fn window(&mut self, window: WindowHandle) -> Result<Option<WindowNow>, A::Miss> {
-        facts::window_facts(self.0, window)
+        answers::window_facts(self.0, window)
     }
 
     fn ancestor(
@@ -117,7 +120,7 @@ impl<A: WindowsApi + Witnessed> Windows for WindowReads<'_, A> {
         window: WindowHandle,
         which: Ancestor,
     ) -> Result<Option<WindowHandle>, A::Miss> {
-        facts::ancestor(self.0, window, which)
+        answers::ancestor(self.0, window, which)
     }
 
     fn desktop(&mut self) -> Result<Option<WindowHandle>, A::Miss> {
@@ -129,10 +132,10 @@ impl<A: WindowsApi + Witnessed> Windows for WindowReads<'_, A> {
     }
 
     fn foreground_thread(&mut self) -> Result<Option<ThreadWindows>, A::Miss> {
-        facts::foreground_thread(self.0)
+        answers::foreground_thread(self.0)
     }
 
     fn plain(&mut self, window: WindowHandle) -> Result<PlainRead, A::Miss> {
-        facts::plain(self.0, window)
+        answers::plain(self.0, window)
     }
 }

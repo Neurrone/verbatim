@@ -17,10 +17,10 @@ use verbatim_rule_types::{
 };
 
 use super::composed::{Apis, Platform};
-use super::{Ancestor, Call, CallError, Read, WindowNow, Windows as _};
+use super::{Ancestor, Call, CallError};
 use crate::event::About;
-use crate::node::top;
 use crate::win_event::log_refusal;
+use verbatim_window_facts::{Read, WindowNow, Windows as _, top};
 
 /// A window as read now, with the class the rules have it seen as, which only
 /// [`Platform`] makes.
@@ -372,17 +372,18 @@ impl<A: Apis> Platform<A> {
 
 #[cfg(test)]
 mod tests {
-    use crate::answers::windows::AskedProvider;
     use verbatim_model::objects::ProviderAnswer;
     use verbatim_model::window::ServingProcess;
     use verbatim_model::{Backend, Pid, ProgramVersion, WindowHandle};
     use verbatim_protocol::peer::fixtures::raw_window;
     use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, Time};
+    use verbatim_window_facts::answers::AskedProvider;
 
-    use super::{Ancestor, WindowNow};
+    use super::Ancestor;
     use crate::node::AnswerPrograms;
     use crate::scripted::rules::rules_of;
     use crate::scripted::{Scripted, scripted, scripted_listener, window_now};
+    use verbatim_window_facts::WindowNow;
 
     const WINDOW: WindowHandle = WindowHandle::of::<31>();
     const PARENT: WindowHandle = WindowHandle::of::<30>();

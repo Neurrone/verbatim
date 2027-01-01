@@ -20,10 +20,10 @@ use super::choice::Api;
 use super::{Asks, Crossing, Finder, Parent, Relative, client_ids};
 use crate::arena::Node;
 use crate::platform::{
-    Ancestor, Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Read, Value,
-    Windows as _,
+    Ancestor, Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Value,
 };
 use crate::values::Object;
+use verbatim_window_facts::{Read, Windows as _};
 use verbatim_windows_calls::api::msaa::numbers::role;
 
 /// Which of a window's own MSAA objects a step into the window reaches, by
@@ -156,7 +156,7 @@ impl<P: Apis> Finder<'_, P> {
     }
 
     /// The first window in `direction` from `window` that NVDA would step to
-    /// ([`WindowReads::usable`](crate::platform::reads::WindowReads::usable)):
+    /// ([`WindowReads::usable`](verbatim_window_facts::WindowReads::usable)):
     /// among its siblings, or among its children from the first or the last
     /// (`NVDAObjects/window/__init__.py` 255 to 285). Every call is to
     /// Windows alone.

@@ -6,7 +6,7 @@ use super::{
     IS_CONTROL_ELEMENT, LIST, POSITION_IN_SET, WINDOW, element, facts, one, readings, shown, text,
 };
 use crate::api_reads::{UiaConversion, UiaRow, rows};
-use crate::platform::{Ancestor, GoneBy, Value, WindowNow};
+use crate::platform::{Ancestor, GoneBy, Value};
 use crate::scripted::el;
 use crate::values::{Nearest, Unread, own_window, read_element, uia};
 use verbatim_model::property::{PROPERTIES, PropertyId, PropertyValue, props};
@@ -14,6 +14,7 @@ use verbatim_model::window::RawWindow;
 use verbatim_model::{CellPosition, LiveSetting, Rect, TableCounts, WindowHandle};
 use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::{AppFailure, CachedId};
+use verbatim_window_facts::WindowNow;
 
 /// No text but the value is ever missing: an element that gives none has an
 /// empty one. Each is asked by the id that has the property's own name.
