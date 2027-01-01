@@ -20,9 +20,9 @@ use verbatim_protocol::peer::end::{CRASH_EXIT_BOUND, ENDED_BY_CORE, SNAPSHOT_LIM
 use verbatim_win32::process::{ExitWait, Exiting, Met};
 use verbatim_win32::threads::MayBlock;
 
-use crate::crash::{Coming, CrashLink, Snapshot, handing_on};
 use crate::job::ProcessHandle;
 use crate::launch::ReaderJob;
+use verbatim_process_record::crash::{Coming, CrashLink, Snapshot, handing_on};
 
 /// What a watch, its callback and an ender share of a child.
 #[derive(Debug)]

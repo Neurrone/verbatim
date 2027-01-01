@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use verbatim_log::{self as log, Category};
 use verbatim_process::job::ProcessHandle;
 use verbatim_process::links::recorder::{RecorderStart, RecordingEnd, wait_end};
-use verbatim_process::recording::args::RecordingLevel;
+use verbatim_process_record::recording::args::RecordingLevel;
 use verbatim_recording::account::{By, Join};
 use verbatim_recording::video::VideoEnd;
 use verbatim_recording_db::FolderState;

@@ -3,7 +3,7 @@
 //! (`reader`'s docs), and is a miss where it holds none.
 //!
 //! The replay depends on no Windows-tier crate, so it catches with
-//! `std::panic::catch_unwind` rather than `verbatim_process::panics`'
+//! `std::panic::catch_unwind` rather than `verbatim_process_record::panics`'
 //! `catching`, whose mark only Verbatim's own panic hook reads. It learns a
 //! panic's location from a hook it sets once, which writes the location in
 //! the form the live hook records it and then runs the hook set before it,
@@ -88,7 +88,7 @@ thread_local! {
 /// Sets the hook once.
 static HOOKED: Once = Once::new();
 
-/// Writes where `info`'s panic is, as `verbatim_process::panics`' hook
+/// Writes where `info`'s panic is, as `verbatim_process_record::panics`' hook
 /// writes it in the recording's `panic` line.
 fn located(info: &PanicHookInfo<'_>) {
     let location = info.location().map(|location| {

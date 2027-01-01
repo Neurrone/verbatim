@@ -753,7 +753,7 @@ fn output(child: std::process::Child) -> Output {
 /// as the guardian, Core and the recording process do.
 fn write_errors_to_folder() {
     let folder = std::env::var_os(FOLDER).unwrap();
-    crate::write_errors_to(std::path::Path::new(&folder)).unwrap();
+    crate::launch_logs::write_errors_to(std::path::Path::new(&folder)).unwrap();
 }
 
 /// The default level's filter.

@@ -33,6 +33,7 @@ verbatim-config.workspace = true
 verbatim-control.workspace = true
 verbatim-core-shell-logic.workspace = true
 verbatim-process.workspace = true
+verbatim-process-record.workspace = true
 verbatim-recording-db.workspace = true
 verbatim-scenario.workspace = true
 verbatim-scenario-replay.workspace = true

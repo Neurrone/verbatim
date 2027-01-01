@@ -120,7 +120,7 @@ The name's reason says how the process ended. `crashed-then-ended` is one that c
 
 ### The crash link
 
-A minidump needs the crashed process to stay until it is saved. Each child therefore shares a crash link with its parent: a page, an event `asked`, an event `taken` and a handle on which it can only wait for its parent. One implementation, `verbatim_process::crash`, serves the guardian with Core and Core with its readers.
+A minidump needs the crashed process to stay until it is saved. Each child therefore shares a crash link with its parent: a page, an event `asked`, an event `taken` and a handle on which it can only wait for its parent. One implementation, `verbatim_process_record::crash`, serves the guardian with Core and Core with its readers.
 
 1. The child's exception filter, or its panic hook where a panic ends the process, writes what happened in the page and sets `asked`.
 2. The parent snapshots the process and sets `taken`. The minidump is written later, from the snapshot.

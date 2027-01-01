@@ -140,7 +140,8 @@ fn append_to(path: &Path) -> std::io::Result<fs::File> {
 /// guardian [`launch_log_dir`], where the end-to-end harness reads it.
 /// Append mode so a crashed child's log and its replacement's both survive
 /// in one file.
-pub(super) fn child_log_handle(exe_path: &Path, name: &ProcessName) -> Option<OwnedHandle> {
+#[must_use]
+pub fn child_log_handle(exe_path: &Path, name: &ProcessName) -> Option<OwnedHandle> {
     let dir = log::launch_folder(exe_path.parent()?)?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
         verbatim_log::warning!(

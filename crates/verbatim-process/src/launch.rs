@@ -8,10 +8,10 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandl
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::crash::{CrashLink, Snapshot};
-use crate::recording::trace::Traced;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Pid, ReaderGeneration};
+use verbatim_process_record::crash::{CrashLink, Snapshot};
+use verbatim_process_record::recording::trace::Traced;
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_recording::extra::DumpedProcess;
 use verbatim_recording::ids::ReaderRole;
@@ -38,11 +38,11 @@ use windows::core::PWSTR;
 use verbatim_win32::inheriting::set_inheritable;
 use verbatim_win32::values::{raw, usize_from, win32_error};
 
-use crate::launch_logs::child_log_handle;
 use crate::links::arguments;
-use crate::log::ProcessName;
 use crate::watch::CrashWatch;
 use crate::{ChildSpec, Contained};
+use verbatim_process_record::launch_logs::child_log_handle;
+use verbatim_process_record::log::ProcessName;
 use verbatim_win32::command_line::quote;
 
 /// The child's ends of two pipes the caller made, for

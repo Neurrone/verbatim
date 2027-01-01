@@ -41,7 +41,7 @@ pub(super) const ARTIFACTS_FOLDER: &str = "dumps";
 
 /// The sizes of the sections a `check dump` run traces Core and each reader
 /// on, in bytes, which a debug build's parent reads from
-/// [`verbatim_process::recording::trace::TEST_RING_BYTES`]: 512 KiB of each
+/// [`verbatim_process_record::recording::trace::TEST_RING_BYTES`]: 512 KiB of each
 /// the panic slots', leaving Core a ring of about 768 KiB and a reader one of
 /// about 256 KiB, against the 64 MiB of normal use. The text box's outpost
 /// wraps its ring, and Core its own, so both replay from a checkpoint.

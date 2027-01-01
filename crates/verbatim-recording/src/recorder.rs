@@ -868,7 +868,7 @@ pub enum Waits {
 }
 
 /// Writes the installed recorder's `panic` line, from the process's panic
-/// hook (`verbatim_process::panics`) alone, the one other reader of the
+/// hook (`verbatim_process_record::panics`) alone, the one other reader of the
 /// installed recorder besides [`quit`], waiting for the lock as `waits`
 /// says. `backtrace` is called only while the process records, before the
 /// lock is taken, so a process that does not record captures none. The
@@ -886,7 +886,7 @@ pub fn panicked(
     }
 }
 
-/// The token a deliberate end hands `verbatim_process::log::finish`, made
+/// The token a deliberate end hands `verbatim_process_record::log::finish`, made
 /// only by [`quit`] once the installed recorder has stopped with its
 /// `stopped` line, so that the line is written before the log's end.
 #[derive(Debug)]

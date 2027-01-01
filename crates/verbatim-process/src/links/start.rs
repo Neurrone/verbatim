@@ -16,9 +16,9 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::FileRead;
 
 use crate::links::arguments::rewrite::{Inherited, LineRefused, ListenerLine, OutpostLine};
-use crate::recording::args::Recording;
-use crate::recording::start::{Build, Own, Starting};
-use crate::recording::trace::InheritedSection;
+use verbatim_process_record::recording::args::Recording;
+use verbatim_process_record::recording::start::{Build, Own, Starting};
+use verbatim_process_record::recording::trace::InheritedSection;
 
 /// A process's command line, parsed once at its start.
 pub trait Line: Sized {
@@ -98,9 +98,12 @@ pub fn start(
             Category::Recording,
             "this process's id reads as 0; it runs unrecorded"
         );
-        return (crate::recording::start::install_off(), None);
+        return (
+            verbatim_process_record::recording::start::install_off(),
+            None,
+        );
     };
-    crate::recording::start::start(recording, line.log_id(pid), build, starting)
+    verbatim_process_record::recording::start::start(recording, line.log_id(pid), build, starting)
 }
 
 /// The file at `path`, read whole before the process has a recorder, whose `process`

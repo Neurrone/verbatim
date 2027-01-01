@@ -11,8 +11,8 @@ use verbatim_recording::recorder::unrecorded;
 
 use super::*;
 use crate::ExitRead;
-use crate::crash::{Asked, CrashReason};
 use crate::launch::{JobEnd, create_job, spawn_listed};
+use verbatim_process_record::crash::{Asked, CrashReason};
 
 /// How long a test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);

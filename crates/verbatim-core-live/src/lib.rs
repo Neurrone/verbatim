@@ -88,16 +88,18 @@ pub mod link {
 pub mod launch {
     pub use verbatim_pipes::overlapped::{End, Flow, pipe};
     pub use verbatim_pipes::transport::EVENT_PIPE_BUFFER;
-    pub use verbatim_process::crash::CrashLink;
     pub use verbatim_process::links::arguments::rewrite::{ListenerLine, OutpostLine};
     pub use verbatim_process::links::arguments::{GENERATION, OutpostOptions, Pipes};
-    pub use verbatim_process::recording::args::{
-        CoreRecording, GenerationRecording, Recorded, Recording, Refused, set_once,
-    };
-    pub use verbatim_process::recording::start::{Build, Own, Starting};
-    pub use verbatim_process::recording::trace::{self, DUMPS, InheritedSection, SectionValue};
     pub use verbatim_process::{
         ChildEnds, ChildSpec, EndRefused, Kept, ReaderGiven, launch_reader,
+    };
+    pub use verbatim_process_record::crash::CrashLink;
+    pub use verbatim_process_record::recording::args::{
+        CoreRecording, GenerationRecording, Recorded, Recording, Refused, set_once,
+    };
+    pub use verbatim_process_record::recording::start::{Build, Own, Starting};
+    pub use verbatim_process_record::recording::trace::{
+        self, DUMPS, InheritedSection, SectionValue,
     };
 }
 
@@ -110,11 +112,13 @@ pub mod hosts {
 /// Core's shell's dumps (`books/dev/src/explanation/design/dumps.md`, "Dumps"):
 /// what a dump holds, where it goes and the one thread that writes each.
 pub mod dump {
-    pub use verbatim_process::crash::{Asked, Coming, DumpWriter, Minidump, Stacks, WriterEnd};
-    pub use verbatim_process::recording::copier::Copier;
-    pub use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
-    pub use verbatim_process::recording::trace::Traced;
     pub use verbatim_process::watch::CrashWatch;
+    pub use verbatim_process_record::crash::{
+        Asked, Coming, DumpWriter, Minidump, Stacks, WriterEnd,
+    };
+    pub use verbatim_process_record::recording::copier::Copier;
+    pub use verbatim_process_record::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
+    pub use verbatim_process_record::recording::trace::Traced;
     pub use verbatim_win32::section::View;
 }
 
@@ -139,11 +143,11 @@ pub mod process {
 /// Core's side of its guardian's page, its crash handshake, and whether
 /// Windows Error Reporting handles its crashes.
 pub mod guardian {
-    pub use verbatim_process::crash::{
-        CRASH, CrashReason, handshake, install_exception_filter, park_forever, take as take_crash,
-    };
     pub use verbatim_process::links::page::{
         ExitingSignal, GuardianLink, StampReader, StampWriter, Started, Stops,
+    };
+    pub use verbatim_process_record::crash::{
+        CRASH, CrashReason, handshake, install_exception_filter, park_forever, take as take_crash,
     };
     pub use verbatim_win32::error_reporting;
     pub use verbatim_win32::inheriting::LinkMiss;
@@ -151,7 +155,7 @@ pub mod guardian {
 
 /// The process's one panic hook and its one catch.
 pub mod panics {
-    pub use verbatim_process::panics::{Policy, install};
+    pub use verbatim_process_record::panics::{Policy, install};
     pub use verbatim_win32::catching::{Panicked, catching};
 }
 
@@ -162,7 +166,7 @@ pub mod panics {
 /// what it tells the control plane and the audio recorder, and for a speech
 /// callback's time that cannot be placed.
 pub mod run {
-    pub use verbatim_process::log::{
+    pub use verbatim_process_record::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
     };
     pub use verbatim_win32::clock::{

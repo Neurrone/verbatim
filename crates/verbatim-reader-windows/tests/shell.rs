@@ -38,9 +38,9 @@ use verbatim_pipes::overlapped::{End, Flow, pipe};
 use verbatim_pipes::transport::{BlockingReader, BlockingWriter, read_frame};
 use verbatim_process::links::arguments::rewrite::{ListenerLine, OutpostLine};
 use verbatim_process::links::arguments::{OutpostOptions, Pipes};
-use verbatim_process::log::ProcessName;
-use verbatim_process::recording::args::Recording;
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
+use verbatim_process_record::log::ProcessName;
+use verbatim_process_record::recording::args::Recording;
 use verbatim_win32::run::{ProcessRead, read_process};
 
 /// How long the test waits for what it is owed before it fails.
@@ -247,7 +247,8 @@ fn an_outpost_answers_pings_before_and_after_its_program() {
 #[test]
 fn an_outpost_with_a_bad_crash_link_warns_and_runs() {
     let exe = Path::new(env!("CARGO_BIN_EXE_verbatim-outpost"));
-    let logs = verbatim_process::launch_log_dir(exe.parent().expect("its folder"));
+    let logs =
+        verbatim_process_record::launch_logs::launch_log_dir(exe.parent().expect("its folder"));
     // Each of a generation, and so a log, of its own.
     for (peer, crash, why) in [
         (41, "--crash 1,2,3", "a malformed --crash argument"),

@@ -670,7 +670,7 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
     if std::env::var_os(PANICKING_CHILD).is_some() {
         use verbatim_reading::platform::{Platform, UnopenedElement};
         use verbatim_window_facts::Windows as _;
-        verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
+        verbatim_process_record::panics::install(verbatim_process_record::panics::Policy::Ends);
         let recorder = stderr_recorder();
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
         let api = with_client(Charge::Unleased(mta), recorder).expect("a client");

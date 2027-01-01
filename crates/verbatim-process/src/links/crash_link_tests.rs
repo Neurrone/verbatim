@@ -22,12 +22,12 @@ use windows::Win32::System::Threading::{GetCurrentProcess, PROCESS_SYNCHRONIZE};
 use windows::Win32::System::WindowsProgramming::PUBLIC_OBJECT_BASIC_INFORMATION;
 
 use crate::ChildSpec;
-use crate::crash::{CRASH, CrashLink, CrashPage, CrashReason};
 use crate::launch::{ChildEnds, Kept, ReaderGiven, launch_kept};
 use crate::links::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
 use crate::links::arguments::{OutpostOptions, Pipes};
-use crate::log::ProcessName;
-use crate::recording::args::Recording;
+use verbatim_process_record::crash::{CRASH, CrashLink, CrashPage, CrashReason};
+use verbatim_process_record::log::ProcessName;
+use verbatim_process_record::recording::args::Recording;
 
 const GENERATION: ReaderGeneration = ReaderGeneration {
     core: NonZeroU32::MIN,

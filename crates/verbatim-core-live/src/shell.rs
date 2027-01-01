@@ -70,9 +70,9 @@ impl ShellApi for Shell {
                 }
                 Ok(())
             }
-            TestFault::Crash => verbatim_process::crash::raise_access_violation(),
+            TestFault::Crash => verbatim_process_record::crash::raise_access_violation(),
             TestFault::FastFail => std::process::abort(),
-            TestFault::Hang => verbatim_process::crash::park_forever(),
+            TestFault::Hang => verbatim_process_record::crash::park_forever(),
         }
     }
 

@@ -19,7 +19,7 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 - [ ] The installer carries the event recorder, `verbatim-event-record`, so a user can record what an application raises while Verbatim runs (Dickson, 2026-12-28). `verbatim-recorder`, which records a run's screen and sound, is another program.
 - [ ] No content in logs at default levels ([security model](../design/security-model.md), L3), tested by scanning a full suite run's logs for planted text. Built: every scenario fails on its own random document text at the default level; a full suite run has not been scanned.
 - [ ] A run's video goes on after a UAC prompt, a lock or a change of resolution, at the first of which it ends today.
-- [ ] The clean-up of old launches' logs leaves a folder whose name is no process id, such as one kept by hand, which it deletes today (`crates/verbatim-process/src/launch_logs.rs`).
+- [ ] The clean-up of old launches' logs leaves a folder whose name is no process id, such as one kept by hand, which it deletes today (`crates/verbatim-process-record/src/launch_logs.rs`).
 
 ### Logging, the log viewer and support tools
 

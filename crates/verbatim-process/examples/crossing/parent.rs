@@ -115,7 +115,9 @@ pub(super) fn parent(settings: &Settings) {
         &ChildSpec {
             exe: &exe,
             arguments: &arguments,
-            log_name: &verbatim_process::log::ProcessName::outpost(std::num::NonZeroU64::MIN),
+            log_name: &verbatim_process_record::log::ProcessName::outpost(
+                std::num::NonZeroU64::MIN,
+            ),
         },
         ChildEnds { commands, messages },
     )
@@ -136,9 +138,11 @@ pub(super) fn parent(settings: &Settings) {
     if !matches!(exited, verbatim_process::ExitRead::Exited(0)) {
         fail(&format!(
             "the child exited with {exited:?}; its log is {}",
-            verbatim_process::launch_log_dir(exe.parent().unwrap_or(Path::new(".")))
-                .join("crossing-child.log")
-                .display()
+            verbatim_process_record::launch_logs::launch_log_dir(
+                exe.parent().unwrap_or(Path::new("."))
+            )
+            .join("crossing-child.log")
+            .display()
         ));
     }
     report(settings, &core.rounds[settings.warmup..]);

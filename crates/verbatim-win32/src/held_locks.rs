@@ -11,7 +11,7 @@
 //! event handlers is not counted, so nothing checks it. A check that finds a slot filled writes a
 //! message naming what was made and every lock held to standard error and
 //! the log, then panics with a payload of its own type ([`LockHeldAcrossCall`]); in
-//! debug builds `verbatim_process::panics` aborts the process when the
+//! debug builds `verbatim_process_record::panics` aborts the process when the
 //! payload is this one ([`abort_if_lock_check`]), in the panic hook before
 //! anything unwinds, or at the catch that takes it in a process with no
 //! hook, so no caught panic hides it.

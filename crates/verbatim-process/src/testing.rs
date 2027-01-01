@@ -1,15 +1,22 @@
-//! What this crate's unit tests share: a process that only runs.
+//! What the unit tests share of this crate and of `verbatim-process-record`, whose
+//! tests crash and snapshot a process that this one starts: one that only runs.
+
+// Only a test's build has it.
+#![allow(clippy::expect_used)]
 
 use std::ffi::OsStr;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
-use crate::crash::Snapshot;
 use crate::job::{GenerationJob, ProcessHandle};
-use verbatim_recording::recorder::unrecorded;
 
 /// A program that only runs, for longer than any test, and its arguments.
-pub(crate) fn only_runs() -> (PathBuf, &'static OsStr) {
+///
+/// # Panics
+///
+/// Windows names no folder of its own.
+#[must_use]
+pub fn only_runs() -> (PathBuf, &'static OsStr) {
     let system = std::env::var_os("SystemRoot").expect("SystemRoot");
     let exe = Path::new(&system).join("System32").join("PING.EXE");
     (exe, "-n 120 127.0.0.1".as_ref())
@@ -17,14 +24,23 @@ pub(crate) fn only_runs() -> (PathBuf, &'static OsStr) {
 
 /// A process that only runs, started as the guardian starts Core, until its job
 /// is dropped.
-pub(crate) struct Target {
-    pub(crate) job: GenerationJob,
-    pub(crate) process: ProcessHandle,
-    pub(crate) pid: NonZeroU32,
+pub struct Target {
+    /// Its job.
+    pub job: GenerationJob,
+    /// Its process, with every right its creation gave.
+    pub process: ProcessHandle,
+    /// Its id.
+    pub pid: NonZeroU32,
 }
 
 impl Target {
-    pub(crate) fn start() -> Self {
+    /// A new one.
+    ///
+    /// # Panics
+    ///
+    /// It could not be started.
+    #[must_use]
+    pub fn start() -> Self {
         let job = GenerationJob::create().expect("a job");
         let (exe, arguments) = only_runs();
         let (process, pid) = job.start(&exe, arguments, &[]).expect("started");
@@ -33,10 +49,5 @@ impl Target {
             process,
             pid: NonZeroU32::new(pid).expect("a process id"),
         }
-    }
-
-    pub(crate) fn snapshot(&self) -> Snapshot {
-        Snapshot::capture(self.process.handle(), self.pid.get(), unrecorded())
-            .expect("the snapshot")
     }
 }

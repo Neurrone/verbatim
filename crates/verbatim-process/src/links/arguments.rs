@@ -61,12 +61,12 @@ pub mod rewrite {
     use std::ffi::{OsStr, OsString};
 
     use super::{GENERATION, IGNORE_PIDS_ARG, OutpostOptions, Pipes};
-    use crate::crash::CRASH;
     use crate::links::inherited::{InheritedLink, InheritedPipes};
-    use crate::log::ProcessName;
-    use crate::recording::args::Recording;
-    use crate::recording::trace::{InheritedSection, SectionValue};
     use verbatim_model::{Origin, Pid, ReaderGeneration};
+    use verbatim_process_record::crash::CRASH;
+    use verbatim_process_record::log::ProcessName;
+    use verbatim_process_record::recording::args::Recording;
+    use verbatim_process_record::recording::trace::{InheritedSection, SectionValue};
     use verbatim_recording::ids::{LogId, ReaderRole};
 
     /// The flag of an outpost whose workers read by plain calls.
@@ -167,7 +167,7 @@ pub mod rewrite {
         }
 
         /// The command line, given the child's pipe ends, its crash
-        /// link's argument ([`crate::crash::CrashLink::argument`]) and its
+        /// link's argument ([`verbatim_process_record::crash::CrashLink::argument`]) and its
         /// recording.
         #[must_use]
         pub fn command_line(
@@ -243,7 +243,7 @@ pub mod rewrite {
         }
 
         /// The command line, given the child's pipe ends, its crash
-        /// link's argument ([`crate::crash::CrashLink::argument`]) and its
+        /// link's argument ([`verbatim_process_record::crash::CrashLink::argument`]) and its
         /// recording.
         #[must_use]
         pub fn command_line(
@@ -378,9 +378,9 @@ mod tests {
 
     use super::rewrite::{ListenerLine, OutpostLine};
     use super::*;
-    use crate::recording::args::Recording;
-    use crate::recording::trace::{InheritedSection, SectionValue};
     use verbatim_model::ReaderGeneration;
+    use verbatim_process_record::recording::args::Recording;
+    use verbatim_process_record::recording::trace::{InheritedSection, SectionValue};
     use verbatim_recording::ids::{LogId, ReaderRole};
 
     const PIPES: Pipes = Pipes {
@@ -459,7 +459,7 @@ mod tests {
                 listener(Vec::new(), false),
                 (
                     recorded(SectionValue::raw(7), r"C:\rec"),
-                    recorded(InheritedSection::named(7), r"C:\rec"),
+                    recorded(InheritedSection::of_value(7), r"C:\rec"),
                 ),
                 r" --trace 7 --recording-folder C:\rec",
             ),
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(
             logged(&outpost(true, false)),
             (
-                crate::log::ProcessName::outpost(GENERATION_7.peer),
+                verbatim_process_record::log::ProcessName::outpost(GENERATION_7.peer),
                 "outpost-2.7".to_owned()
             )
         );
@@ -508,7 +508,7 @@ mod tests {
                 outpost(true, false),
                 (
                     recorded(SectionValue::raw(7), "runs"),
-                    recorded(InheritedSection::named(7), "runs"),
+                    recorded(InheritedSection::of_value(7), "runs"),
                 ),
                 " --trace 7 --recording-folder runs",
             ),

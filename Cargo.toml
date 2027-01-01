@@ -112,6 +112,7 @@ verbatim-test-temp = { path = "crates/verbatim-test-temp" }
 verbatim-outpost-logic = { path = "crates/deterministic/verbatim-outpost-logic" }
 verbatim-pipes = { path = "crates/verbatim-pipes" }
 verbatim-process = { path = "crates/verbatim-process" }
+verbatim-process-record = { path = "crates/verbatim-process-record" }
 verbatim-reader-process = { path = "crates/deterministic/verbatim-reader-process" }
 verbatim-reading = { path = "crates/deterministic/verbatim-reading" }
 verbatim-core-live = { path = "crates/verbatim-core-live" }

@@ -1,7 +1,7 @@
 //! A dump's format (`books/dev/src/explanation/design/dumps.md`, "Dumps"): its
 //! name ([`DumpName`]), its folder's files' names, the record of what its writer
 //! observed, `dump.json`, and which entries of a dumps folder a writer prunes.
-//! The writing is `verbatim_process::recording::dump`'s.
+//! The writing is `verbatim_process_record::recording::dump`'s.
 //!
 //! A dump is what was saved at one moment under one name: a folder of that name, a
 //! minidump beside it ([`minidump_file`]), or both, which count as one

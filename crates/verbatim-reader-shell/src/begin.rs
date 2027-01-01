@@ -13,8 +13,8 @@ use verbatim_model::{Origin, Pid};
 use verbatim_process::links::arguments::OutpostOptions;
 use verbatim_process::links::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
 use verbatim_process::links::start_fault::{self, Taker};
-use verbatim_process::log::ProcessName;
-use verbatim_process::recording::start::{Build, Own, Starting};
+use verbatim_process_record::log::ProcessName;
+use verbatim_process_record::recording::start::{Build, Own, Starting};
 use verbatim_reading::platform::{ReadsBy, Runs};
 use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
@@ -92,7 +92,7 @@ impl StartFault {
     pub(crate) fn raise(self, copied: impl FnOnce()) {
         match self {
             Self::None => {}
-            Self::Crash => verbatim_process::crash::raise_access_violation(),
+            Self::Crash => verbatim_process_record::crash::raise_access_violation(),
             Self::FastFail => std::process::abort(),
             Self::Panic => {
                 // Its end ends the process.
@@ -101,7 +101,7 @@ impl StartFault {
             Self::CaughtPanicThenCrash => {
                 copied();
                 let _caught = verbatim_win32::catching::catching("start fault", panic_on_purpose);
-                verbatim_process::crash::raise_access_violation()
+                verbatim_process_record::crash::raise_access_violation()
             }
         }
     }
@@ -227,12 +227,12 @@ where
 {
     // The process's one panic hook: a panic outside a catch ends the
     // reader at once with `ReaderEnd::Panicked`.
-    verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
+    verbatim_process_record::panics::install(verbatim_process_record::panics::Policy::Ends);
     // The process's unhandled-exception filter: a native crash on any
     // thread ends the reader with the exception's code, which Core parses
     // as `ChildEnd::Crashed`, before Windows Error Reporting would report
     // it, once Core has snapshotted it through its crash link.
-    verbatim_process::crash::install_exception_filter();
+    verbatim_process_record::crash::install_exception_filter();
     let line = match starts::arguments::<L>() {
         Ok(line) => line,
         Err(refused) => {

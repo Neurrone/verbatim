@@ -107,7 +107,7 @@ pub(super) fn pinging() -> (
     let spec = ChildSpec {
         exe: std::path::Path::new(r"C:\Windows\System32\ping.exe"),
         arguments: &arguments,
-        log_name: &verbatim_process::log::ProcessName::outpost(std::num::NonZeroU64::MIN),
+        log_name: &verbatim_process_record::log::ProcessName::outpost(std::num::NonZeroU64::MIN),
     };
     let ends = ChildEnds {
         commands: theirs_in,

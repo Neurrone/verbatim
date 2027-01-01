@@ -14,7 +14,7 @@ use verbatim_agent::protocol::EventOutcome;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
-use verbatim_process::recording::trace::TEST_RING_BYTES;
+use verbatim_process_record::recording::trace::TEST_RING_BYTES;
 use verbatim_scenario::scenario::SettingsFile;
 
 use super::collected::crash_dumps;

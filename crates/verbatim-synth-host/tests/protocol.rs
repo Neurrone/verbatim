@@ -56,8 +56,8 @@ use verbatim_model::synth::Values;
 use verbatim_model::{Origin, SpeechMark, TraceId, UtteranceId};
 use verbatim_pipes::overlapped::{End, Flow, pipe};
 use verbatim_pipes::transport::{EventReader, EventWriter, Taken, put_frame};
-use verbatim_process::log::ProcessName;
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
+use verbatim_process_record::log::ProcessName;
 use verbatim_speech::hosting::{
     FromHost, PIPE_BUFFER, Samples, ToHost, decode_from_host, encode_to_host,
 };

@@ -432,7 +432,7 @@ fn play_core(
 /// The child's run of `case`: the listener's root served over the real
 /// shell, recording into `folder`, with the case's fault point armed.
 fn child(case: Case, folder: &Path) -> ! {
-    verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
+    verbatim_process_record::panics::install(verbatim_process_record::panics::Policy::Ends);
     let recorder = install_recorder(folder);
     focus::make_own_window();
     let armed = match case {

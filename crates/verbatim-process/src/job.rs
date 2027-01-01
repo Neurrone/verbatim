@@ -104,8 +104,12 @@ impl GenerationJob {
     }
 
     /// A test's job, with no line written of it.
-    #[cfg(test)]
-    pub(crate) fn create() -> io::Result<Self> {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::recorded`].
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn create() -> io::Result<Self> {
         Self::recorded(NonZeroU32::MIN, verbatim_recording::recorder::unrecorded())
     }
 

@@ -38,7 +38,7 @@ fn process(id: LogId, words: usize, clock: impl Fn() -> u64 + Send + Sync + 'sta
     }
 }
 
-/// A dump being written, as `verbatim_process::recording::dump` writes one:
+/// A dump being written, as `verbatim_process_record::recording::dump` writes one:
 /// one section after another.
 struct Dump {
     folder: TempFolder,

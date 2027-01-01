@@ -1,7 +1,7 @@
 //! Core's one panic path (ADR 0010, "The guardian"): a panic
 //! anywhere in Core ends Core, and the guardian restarts it.
 //!
-//! The process's one panic hook is `verbatim_process::panics`'
+//! The process's one panic hook is `verbatim_process_record::panics`'
 //! `Policy::Core`, installed first in `main` with [`release_panicked`]:
 //!
 //! - On Core's thread, which runs under `catching`, the hook runs the

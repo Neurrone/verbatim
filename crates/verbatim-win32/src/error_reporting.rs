@@ -7,7 +7,7 @@
 //! A process inherits its parent's mode. The guardian chooses its own with
 //! [`keep_away`], and Core and each reader theirs where they install their
 //! exception filter
-//! (`verbatim_process::crash::install_exception_filter`).
+//! (`verbatim_process_record::crash::install_exception_filter`).
 //! Core, once it has read the settings, and each reader, told by its command
 //! line, which Core writes, then [`follow`] the setting
 //! `windows_crash_dumps`. The synthesizer host and the recording process

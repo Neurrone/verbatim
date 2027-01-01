@@ -125,8 +125,9 @@ impl SectionValue {
     }
 
     /// A value no section's, for a test of the line.
-    #[cfg(test)]
-    pub(crate) const fn raw(value: usize) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub const fn raw(value: usize) -> Self {
         Self(value)
     }
 
@@ -140,7 +141,7 @@ impl SectionValue {
 /// The child's side: the section its own line's `--trace` names, which it
 /// inherited. Neither `Clone` nor `Copy`, and made only by the parse of
 /// that line, so it is taken once, by [`Self::take`], and the type, not a
-/// flag, keeps the handle to one owner, as [`crate::InheritedPipes`] does.
+/// flag, keeps the handle to one owner, as `verbatim_process`'s `InheritedPipes` does.
 #[derive(Debug, PartialEq, Eq)]
 pub struct InheritedSection(usize);
 
@@ -149,6 +150,13 @@ impl InheritedSection {
     /// read it.
     pub(crate) const fn named(value: usize) -> Self {
         Self(value)
+    }
+
+    /// The section `value` names, for a test of a reader's line.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub const fn of_value(value: usize) -> Self {
+        Self::named(value)
     }
 
     /// The handle's raw value, which a log or a test reads.

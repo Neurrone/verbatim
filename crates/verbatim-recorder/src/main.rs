@@ -33,7 +33,7 @@ use verbatim_log::Category;
 use verbatim_log::report_error;
 use verbatim_process::links::recorder::{RecorderCommand, RecorderStart};
 use verbatim_process::links::start_fault;
-use verbatim_process::log;
+use verbatim_process_record::log;
 use verbatim_recording::recorder;
 
 /// A debug build's start fault, under `recorder:`.

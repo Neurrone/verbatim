@@ -291,8 +291,8 @@ mod tests {
     use super::{
         Answer, Asked, Claim, CrashReason, LINK, Linked, SNAPSHOT_WAIT, WaitMiss, claim, take,
     };
-    use crate::ExitRead;
-    use crate::job::{Access, ProcessHandle, start_outside_jobs};
+    use verbatim_process::ExitRead;
+    use verbatim_process::job::{Access, ProcessHandle, start_outside_jobs};
     use verbatim_win32::signal::Signal;
 
     /// Which process of the test this one is.

@@ -31,6 +31,7 @@ verbatim-model.workspace = true
 verbatim-pipes.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-process = { workspace = true, features = ["test-support"] }
+verbatim-process-record.workspace = true
 verbatim-win32.workspace = true
 
 [lints]

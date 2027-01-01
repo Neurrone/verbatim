@@ -1,7 +1,7 @@
 //! The link between the guardian and one Core (ADR 0010, "The guardian"): the Core page, one small unnamed section the
 //! guardian creates for each Core and Core inherits, holding Core's busy
 //! stamp; the events of each Core's run; and the `--guardian` argument that
-//! hands them to Core. Core's crash link ([`crate::crash`]) is made with it
+//! hands them to Core. Core's crash link ([`verbatim_process_record::crash`]) is made with it
 //! and handed over by its own argument, as every child's is.
 //!
 //! The guardian's side is [`CoreLink`], made anew for each Core, so a set
@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use windows::Win32::System::Threading::SetEvent;
 
 use super::requests::{CoreEnd, CoreRequests};
-use crate::crash::CrashLink;
 use verbatim_model::CoreThread;
+use verbatim_process_record::crash::CrashLink;
 use verbatim_win32::inheriting::{LinkMiss, listed, take_listed};
 use verbatim_win32::section::{Section, Shared, Typed};
 use verbatim_win32::signal::Signal;

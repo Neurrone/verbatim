@@ -122,7 +122,7 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 - Test: `verbatim-guardian`'s `logs::a_launch_s_folder_holds_every_log`, locally, once in one whole run under heavy load on 2026-12-28.
 - How: Core's log has "Core has quit; the process ends" and no "the log ends" after it.
-- Cause: the log's writer did not write the line within the 1.1 seconds Core waits for it (`finish` in `crates/verbatim-process/src/log.rs`). The guardian saw Core's exit 1.30 s after the line before, and no launch of the run whose log was kept wrote a line for 0.76 s of that. What held the writer is not shown.
+- Cause: the log's writer did not write the line within the 1.1 seconds Core waits for it (`finish` in `crates/verbatim-process-record/src/log.rs`). The guardian saw Core's exit 1.30 s after the line before, and no launch of the run whose log was kept wrote a line for 0.76 s of that. What held the writer is not shown.
 - Fix: none; the bound is what keeps a stuck disk from holding a quit. A recurrence is matched to this entry by more than 1.1 s between "Core has quit" and the guardian's "Core exited". Less than that is not this entry.
 
 ## Readers' exits not seen by Core's exit bound

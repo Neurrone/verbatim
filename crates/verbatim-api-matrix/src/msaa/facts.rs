@@ -464,7 +464,8 @@ impl ShellChild {
             ))
         };
         let exe = std::env::current_exe().expect("this test binary");
-        let log_name = verbatim_process::log::ProcessName::outpost(std::num::NonZeroU64::MIN);
+        let log_name =
+            verbatim_process_record::log::ProcessName::outpost(std::num::NonZeroU64::MIN);
         let spec = verbatim_process::ChildSpec {
             exe: &exe,
             arguments: &arguments,
@@ -552,7 +553,7 @@ impl ShellChild {
             code,
             verbatim_protocol::peer::end::ReaderEnd::PipeClosed.code(),
             "the child's exit: {code:#x}, its output in {:?}",
-            verbatim_process::log::launch_folder(
+            verbatim_process_record::log::launch_folder(
                 std::env::current_exe()
                     .expect("this test binary")
                     .parent()
@@ -575,7 +576,7 @@ fn serve_as_child() {
         .collect::<Vec<_>>()
         .try_into()
         .expect("two pipes and a window");
-    verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
+    verbatim_process_record::panics::install(verbatim_process_record::panics::Policy::Ends);
     verbatim_win32::clock::start().expect("the run's clock");
     let line = [
         "--pipe-in",

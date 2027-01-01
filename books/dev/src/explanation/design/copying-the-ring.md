@@ -1,6 +1,6 @@
 # Copying the ring to files
 
-How a recording gets from a process's memory into files, and how one starts and stops while Verbatim runs. [Recording and replay](recording.md) says what is recorded and how it replays; the decisions, with the options weighed, are in [ADR 0009](../../reference/adr/0009-recording-and-replay.md). The code is `verbatim_recording::copying`, `verbatim_recording::load::load_frames`, `verbatim_process::recording::copier`, `verbatim_core_shell_logic::recording` and `crates/verbatim-guardian/src/recording.rs`.
+How a recording gets from a process's memory into files, and how one starts and stops while Verbatim runs. [Recording and replay](recording.md) says what is recorded and how it replays; the decisions, with the options weighed, are in [ADR 0009](../../reference/adr/0009-recording-and-replay.md). The code is `verbatim_recording::copying`, `verbatim_recording::load::load_frames`, `verbatim_process_record::recording::copier`, `verbatim_core_shell_logic::recording` and `crates/verbatim-guardian/src/recording.rs`.
 
 Every process writes its lines only to its ring, by the same code, recording or not. While it records, one background thread appends the ring's bytes to a file. **No writer waits for that thread, wakes it or shares a lock with it**, so neither it nor a stuck disk can delay a key, an event or speech (Dickson, 2026-12-22). Where the ring overwrites what was not yet copied, the recording ends in that process, and says so.
 

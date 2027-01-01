@@ -408,7 +408,7 @@ pub fn launch_folder(exe_dir: &Path) -> Option<PathBuf> {
     match LOG.get().and_then(|log| log.folder.as_ref()) {
         Some(LogFolder::Folder(path)) => Some(path.clone()),
         Some(LogFolder::Unmade) => None,
-        None => Some(crate::launch_log_dir(exe_dir)),
+        None => Some(crate::launch_logs::launch_log_dir(exe_dir)),
     }
 }
 

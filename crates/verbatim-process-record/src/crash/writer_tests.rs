@@ -22,10 +22,11 @@ use windows::Win32::System::Threading::{THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY
 
 use super::*;
 use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot, Stacks};
-use crate::job::{Access, ProcessHandle};
 use crate::recording::dump::{Destination, Kind, Named, ToCopy};
 use crate::recording::trace::Traced;
-use crate::testing::Target;
+use crate::testing::snapshot_of;
+use verbatim_process::job::{Access, ProcessHandle};
+use verbatim_process::testing::Target;
 
 /// How long a test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);
@@ -33,16 +34,17 @@ const BOUND: Duration = Duration::from_secs(10);
 /// The generation the tests' Core is of.
 const GENERATION: NonZeroU32 = NonZeroU32::MIN;
 
-impl Target {
-    /// Its minidump, as of a crash that left `record`.
-    fn minidump(&self, record: Option<CrashRecord>) -> Minidump {
-        Minidump {
-            name: CrashDump::new(DumpedProcess::core(self.pid, GENERATION), DumpReason::Crash),
-            stacks: Stacks::Taken {
-                snapshot: self.snapshot(),
-                record,
-            },
-        }
+/// The minidump of `target`, as of a crash that left `record`.
+fn minidump_of(target: &Target, record: Option<CrashRecord>) -> Minidump {
+    Minidump {
+        name: CrashDump::new(
+            DumpedProcess::core(target.pid, GENERATION),
+            DumpReason::Crash,
+        ),
+        stacks: Stacks::Taken {
+            snapshot: snapshot_of(target),
+            record,
+        },
     }
 }
 
@@ -208,7 +210,7 @@ fn an_unreadable_exception_address_still_leaves_a_minidump() {
     let mut writer = DumpWriter::new(unrecorded());
 
     let dumps = TempFolder::new("writer-bad-address");
-    let dump = kept(dumps.path(), Some(target.minidump(Some(record))));
+    let dump = kept(dumps.path(), Some(minidump_of(&target, Some(record))));
     let written = sent(&mut writer, dump).recv_timeout(BOUND).unwrap();
     let minidump = written.minidump.as_ref().expect("a minidump").as_ref();
     assert_minidump(minidump.unwrap());
@@ -225,7 +227,7 @@ fn an_unreadable_exception_address_still_leaves_a_minidump() {
     let dump = Dump::of(
         &Destination::Recording(recording.to_path_buf()),
         named,
-        Some(target.minidump(Some(record))),
+        Some(minidump_of(&target, Some(record))),
         Vec::new(),
     );
     let written = sent(&mut writer, dump.unwrap()).recv_timeout(BOUND);
@@ -254,7 +256,7 @@ fn a_minidump_that_cannot_be_written_leaves_the_trace() {
     let folder = TempFolder::new("writer-no-minidump");
     refuse_files(folder.path(), &["/deny", "*S-1-1-0:(WD)"]);
     let mut writer = DumpWriter::new(unrecorded());
-    let dump = kept(folder.path(), Some(target.minidump(None)));
+    let dump = kept(folder.path(), Some(minidump_of(&target, None)));
     let written = sent(&mut writer, dump).recv_timeout(BOUND).unwrap();
     refuse_files(folder.path(), &["/remove:d", "*S-1-1-0"]);
     let why = written.minidump.as_ref().expect("a minidump").as_ref();
@@ -270,7 +272,7 @@ fn a_minidump_that_cannot_be_written_leaves_the_trace() {
 fn a_minidump_of_a_clone_ended_from_outside_fails_and_leaves_the_trace() {
     let target = Target::start();
     let folder = TempFolder::new("writer-ended-clone");
-    let minidump = target.minidump(None);
+    let minidump = minidump_of(&target, None);
     let Stacks::Taken { snapshot, .. } = &minidump.stacks else {
         panic!("a snapshot taken");
     };
@@ -299,7 +301,7 @@ fn the_newest_dumps_keep_their_minidump_and_their_trace() {
     let mut writer = DumpWriter::new(unrecorded());
     let names: Vec<String> = (0..=KEPT)
         .map(|_| {
-            let dump = kept(folder.path(), Some(target.minidump(None)));
+            let dump = kept(folder.path(), Some(minidump_of(&target, None)));
             trace_name(&sent(&mut writer, dump).recv_timeout(BOUND).unwrap())
         })
         .collect();
@@ -441,7 +443,7 @@ fn a_stuck_capture_costs_its_own_minidump_alone() {
     };
     let first = sent(&mut writer, kept(folder.path(), Some(minidump)));
     let target = Target::start();
-    let next = kept(folder.path(), Some(target.minidump(None)));
+    let next = kept(folder.path(), Some(minidump_of(&target, None)));
     let next = sent(&mut writer, next);
     let first = first.recv_timeout(BOUND).unwrap();
     let missed = first.minidump.as_ref().expect("a minidump").as_ref();

@@ -467,8 +467,9 @@ unsafe extern "system" fn snapshot_callback(
 mod tests {
     use verbatim_test_temp::TempFolder;
 
-    use crate::job::JobList;
-    use crate::testing::Target;
+    use crate::testing::snapshot_of;
+    use verbatim_process::job::JobList;
+    use verbatim_process::testing::Target;
 
     /// A process in a generation job, started as the guardian starts Core
     /// and so held with the rights its creation gave, is snapshotted, and
@@ -477,7 +478,7 @@ mod tests {
     #[test]
     fn a_process_in_its_job_is_snapshotted_and_dumped() {
         let target = Target::start();
-        let snapshot = target.snapshot();
+        let snapshot = snapshot_of(&target);
         let clone = snapshot.clone_pid().expect("the clone's pid");
         let JobList::Read(pids) = target.job.processes() else {
             panic!("the job's list");
@@ -487,7 +488,7 @@ mod tests {
             "the clone {clone} broke away from the job: {pids:?}"
         );
         assert!(
-            matches!(target.process.exit(), crate::ExitRead::Running),
+            matches!(target.process.exit(), verbatim_process::ExitRead::Running),
             "the snapshot leaves the process running"
         );
         let folder = TempFolder::new("snapshot");
@@ -504,7 +505,7 @@ mod tests {
         use super::{CloneEnd, ExceptionAt, MinidumpError, end_clone};
 
         let target = Target::start();
-        let snapshot = target.snapshot();
+        let snapshot = snapshot_of(&target);
         let clone = snapshot.clone_handle().expect("the clone's handle");
         assert_eq!(end_clone(clone), Ok(CloneEnd::Ended));
         assert_eq!(end_clone(clone), Ok(CloneEnd::AlreadyEnded));
@@ -536,7 +537,7 @@ mod tests {
         };
 
         let target = Target::start();
-        let snapshot = target.snapshot();
+        let snapshot = snapshot_of(&target);
         let clone = snapshot.clone_handle().expect("the clone's handle");
         let mut held = HANDLE::default();
         // SAFETY: this process's pseudo-handle; no precondition.
@@ -574,7 +575,7 @@ mod tests {
             // The owner: snapshots a process of its own, prints the clone's
             // pid, and dies holding the snapshot.
             let target = Target::start();
-            let snapshot = target.snapshot();
+            let snapshot = snapshot_of(&target);
             println!("clone={}", snapshot.clone_pid().expect("the clone's pid"));
             std::mem::forget(snapshot);
             std::process::exit(0);
@@ -601,7 +602,10 @@ mod tests {
         // Its death, not its output's end, which a process it started may
         // hold open.
         owner.wait().expect("the owner ended");
-        let ended = match crate::job::ProcessHandle::open(clone, crate::job::Access::Watch) {
+        let ended = match verbatim_process::job::ProcessHandle::open(
+            clone,
+            verbatim_process::job::Access::Watch,
+        ) {
             Ok(process) => process
                 .wait_exit(std::time::Duration::from_secs(5))
                 .expect("the wait"),

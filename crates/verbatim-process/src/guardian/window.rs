@@ -123,7 +123,7 @@ impl GuardianWindow {
     /// may end the moment the procedure does: it clears the screen reader
     /// flag, writes the recording's `stopped` line and the log's last lines,
     /// and ends the process. The log's wait is bounded well within the 5
-    /// seconds Windows gives the message (`verbatim_process::log::finish`).
+    /// seconds Windows gives the message (`verbatim_process_record::log::finish`).
     ///
     /// # Errors
     ///

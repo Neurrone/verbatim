@@ -40,6 +40,7 @@ verbatim-pipes = { workspace = true, features = ["test-support"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 # Tests read and make processes, pipes and events to check the shell against.
 verbatim-process = { workspace = true, features = ["test-support"] }
+verbatim-process-record.workspace = true
 verbatim-win32.workspace = true
 # The disk the saver's tests script.
 verbatim-config = { workspace = true, features = ["fixtures"] }

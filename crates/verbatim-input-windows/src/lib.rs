@@ -490,7 +490,7 @@ impl InputHook {
         let (ready_tx, ready_rx) = mpsc::channel::<io::Result<u32>>();
 
         // Marked as the keyboard hook's, so the panic hook runs no
-        // handshake on it (`verbatim_process::panics`).
+        // handshake on it (`verbatim_process_record::panics`).
         let join = KeyHookThread::spawn("verbatim-input-hook", move |thread| {
             hook_thread(&thread, effects, records, &ready_tx)
         })?;

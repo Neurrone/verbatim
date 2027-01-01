@@ -19,12 +19,14 @@ use std::time::{Duration, Instant};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, KeyLines as _};
 
-use verbatim_process::crash::{DumpWriter, WriterEnd};
 use verbatim_process::job::start_outside_jobs;
-use verbatim_process::recording::args::Recording;
-use verbatim_process::recording::dump::{Destination, Dump, Kind as DumpKind, Named, ToCopy};
-use verbatim_process::recording::start::{Build, Starting, start};
-use verbatim_process::recording::trace::{SectionValue, Traced};
+use verbatim_process_record::crash::{DumpWriter, WriterEnd};
+use verbatim_process_record::recording::args::Recording;
+use verbatim_process_record::recording::dump::{
+    Destination, Dump, Kind as DumpKind, Named, ToCopy,
+};
+use verbatim_process_record::recording::start::{Build, Starting, start};
+use verbatim_process_record::recording::trace::{SectionValue, Traced};
 use verbatim_recording::blob::Hash;
 use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, SlotRecord, ring_file};
 use verbatim_recording::files::Disk;
@@ -71,7 +73,7 @@ fn argument(key: &str) -> Option<String> {
 /// The section this child's line names after `--`, which the test harness
 /// takes as filters that match nothing, taken as a traced process's parse
 /// takes it; none when the line names none.
-fn inherited() -> Option<verbatim_process::recording::trace::InheritedSection> {
+fn inherited() -> Option<verbatim_process_record::recording::trace::InheritedSection> {
     let line: Vec<OsString> = std::env::args_os()
         .skip_while(|argument| argument != "--")
         .skip(1)
@@ -319,7 +321,7 @@ fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
     let spec = ChildSpec {
         exe: &exe,
         arguments: &|_, _| arguments.clone(),
-        log_name: &verbatim_process::log::ProcessName::outpost(NonZeroU64::MIN),
+        log_name: &verbatim_process_record::log::ProcessName::outpost(NonZeroU64::MIN),
     };
     let ends = ChildEnds {
         commands: theirs_in,

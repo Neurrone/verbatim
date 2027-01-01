@@ -1,7 +1,24 @@
-//! Contained child processes: what Core launches outposts, the focus
-//! listener, and synthesizer hosts with.
+//! The life of a program Verbatim starts: its start in a job, what it and its starter
+//! reach each other by, the watch over it, and its end.
 //!
-//! A child is created inside a job object
+//! - `launch`: Core's start of a reader and of a synthesizer host ([`launch_reader`],
+//!   [`launch_host`]), each [`Contained`] or [`Kept`] by its job.
+//! - [`job`]: the guardian's start of a Core in its generation's job and of the
+//!   recording process outside it, and the handles of processes that they, the
+//!   guardian and a launch hold.
+//! - [`links`]: the lines programs are started with, the handles they inherit, and
+//!   what those handles are: the Core page, the requests' pipe and the recording
+//!   process's.
+//! - [`watch`]: Core's wait for a reader's ask to be snapshotted, and the end of one
+//!   that hangs or lingers.
+//! - [`start_fault`](links::start_fault): a test's fault at a program's start, which
+//!   each takes only under its own prefix.
+//! - [`instance`]: whether a Verbatim runs in this session.
+//!
+//! What is kept of a program to be read after its run, its log, recording and dumps, is
+//! `verbatim-process-record`'s, which this crate gives each child.
+//!
+//! A child of Core's is created inside a job object
 //! (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so it is contained from its first
 //! instruction. A synthesizer host's dies with Core's job handle, whatever
 //! ends Core; a reader's ([`launch_reader`]) does not kill on close, so that
@@ -12,32 +29,20 @@
 //! launching a child cannot leave it outside a job, running or suspended.
 //! It talks to Core over two pipes the caller makes, typically with
 //! [`verbatim_pipes::overlapped::pipe`], whose child ends it inherits; it inherits exactly
-//! those and its log file, never another child's handles, so two launches
+//! those, what its links name and its log file, never another child's handles, so two launches
 //! running at once cannot keep each other's pipes open. Those handles are
 //! made non-inheritable and are inheritable only for the duration of the
 //! `CreateProcessW` call that launches the child, so another process
 //! creation elsewhere in Core that inherits every inheritable handle can
 //! pick them up only if it runs at that same moment; Core creates
-//! processes only through this module today, every one with a handle list.
+//! processes only through this crate today, every one with a handle list.
 //! The child makes its copies non-inheritable as it takes them
-//! ([`inherited_pipe_handles`]), so no process it creates can hold its
+//! ([`inherited_pipe_handles`](links::inherited::inherited_pipe_handles)), so no process it creates can hold its
 //! pipes open after it exits either. Each child's
 //! standard output and error go to a log file named for it in this
 //! launch's log directory.
 //!
-//! What every end of Core's children shares lives here too: the launch arguments
-//! ([`arguments`]) and a child's start ([`start`]).
-//!
-//! The [`panics`] module holds each process's one panic hook.
-//! The [`crash`] module saves a crashed process's call stacks from its
-//! parent: the link between the two, the exception filter, the snapshot and
-//! the one thread that writes a process's dumps.
-//! The [`start_fault`] module reads a test's start fault, which each
-//! process takes only under its own prefix.
-//!
-//! Tier: Windows-specific. It starts one thread of its own, the dump thread of a process that dumps, `crash::DumpWriter`'s. Start reading at `launch`.
-//!
-//! - A launch's log folder keeps the newest ten launches and any older one still running; each child appends to one file named for it, so a crashed child and its replacement share it.
+//! Tier: Windows-specific. Its one thread is a watch's ender, which ends a child that hangs or lingers; a watch's callback runs on Windows' thread pool. Start reading at `launch`.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -61,18 +66,13 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
-pub mod crash;
 pub mod guardian;
 pub mod instance;
 pub mod job;
 mod launch;
-mod launch_logs;
 pub mod links;
-pub mod log;
-pub mod panics;
-pub mod recording;
-#[cfg(test)]
-mod testing;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 pub mod watch;
 
 use std::ffi::OsString;
@@ -85,7 +85,7 @@ use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::JobObjects::TerminateJobObject;
 use windows::Win32::System::Threading::WaitForSingleObject;
 
-use log::ProcessName;
+use verbatim_process_record::log::ProcessName;
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::system::System;
@@ -99,7 +99,6 @@ pub use launch::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use launch::{launch_kept, launch_with_ends};
-pub use launch_logs::{launch_log_dir, make_launch_logs, write_errors_to};
 
 /// What to launch.
 pub struct ChildSpec<'a> {
@@ -110,7 +109,7 @@ pub struct ChildSpec<'a> {
     /// it writes messages to.
     pub arguments: &'a dyn Fn(usize, usize) -> OsString,
     /// The child's name in the log, which names its log file too,
-    /// `<name>.log` in [`launch_log_dir`].
+    /// `<name>.log` in its launch's log folder.
     pub log_name: &'a ProcessName,
 }
 

@@ -143,7 +143,7 @@ pub unsafe fn inherited_pipe_handles(
 }
 
 /// Takes and installs the crash link a reader's launch line named, as
-/// [`crate::crash::take`] does. It is safe because `link` is consumed: its value comes only
+/// [`verbatim_process_record::crash::take`] does. It is safe because `link` is consumed: its value comes only
 /// from the parse of the reader's own launch line, which names handles its
 /// launcher made for it alone, and no copy of it exists to take them again.
 ///
@@ -154,7 +154,7 @@ pub fn take_inherited_link(link: InheritedLink) -> Result<(), LinkMiss> {
     // SAFETY: the values the reader's launch line names, made for this
     // process alone; `link` held them and is consumed here, so this is their
     // one take, and each is checked to name an open handle not taken yet.
-    unsafe { crate::crash::take(Some(&link.into_value())) }
+    unsafe { verbatim_process_record::crash::take(Some(&link.into_value())) }
 }
 
 #[cfg(test)]

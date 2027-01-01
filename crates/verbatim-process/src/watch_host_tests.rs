@@ -28,8 +28,8 @@ use windows::core::PWSTR;
 
 use super::{CrashLink, CrashWatch, Snapshot};
 use crate::ExitRead;
-use crate::crash::{CrashReason, handshake, take};
 use crate::job::ProcessHandle;
+use verbatim_process_record::crash::{CrashReason, handshake, take};
 
 /// How long the test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);

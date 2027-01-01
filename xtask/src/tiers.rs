@@ -163,6 +163,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-reader-shell",
             // Messages over pipes, and the one queue a thread waits on.
             "verbatim-pipes",
+            // What is kept of a process to be read after its run, and the life of a
+            // program Verbatim starts, in that order.
+            "verbatim-process-record",
             "verbatim-process",
             // The rewrite's two reader binaries, in no role, so that it may
             // reach both roles' logic crates for their executables while
@@ -404,7 +407,14 @@ pub const DOORS: &[Door] = &[
         through: Some(READER_LIVE),
         named: &[
             ("verbatim-pipes", "its two pipes and its threads' queues"),
-            ("verbatim-process", "the process's start and end"),
+            (
+                "verbatim-process",
+                "the process's line and what it inherits",
+            ),
+            (
+                "verbatim-process-record",
+                "its log, its recorder and its crash handshake",
+            ),
             ("verbatim-win32", "its threads' apartments, clock and waits"),
             ("windows", "the codes those answer"),
         ],

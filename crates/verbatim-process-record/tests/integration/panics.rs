@@ -1,4 +1,4 @@
-//! The one panic hook (`verbatim_process::panics`), in a child process:
+//! The one panic hook (`verbatim_process_record::panics`), in a child process:
 //! each test runs this executable again as a child, which installs the hook
 //! and panics, and judges the child's exit and standard error.
 //!
@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use verbatim_recording::recorder::testing::TestLines as _;
 
-use verbatim_process::panics::{Policy, install};
+use verbatim_process_record::panics::{Policy, install};
 use verbatim_protocol::peer::end::{CoreEnd, ReaderEnd};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
