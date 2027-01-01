@@ -2,7 +2,7 @@
 
 use super::roles::role_of_msaa;
 use super::{read_window, rect, seen};
-use crate::api_reads::{Ia2Read, MsaaRead, MsaaRow, ia2_read, msaa_read};
+use crate::api_reads::{Ia2Read, MsaaRead, ia2_read, msaa_read};
 use crate::facts::place::Place;
 use crate::platform::{
     Apis, Call, CallError, CallErrorExt as _, Field, MsaaObject, Platform, TextField, Value,
@@ -15,6 +15,7 @@ use verbatim_window_facts::Read;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
+use verbatim_windows_calls::property_rows::MsaaRow;
 
 pub(crate) struct Msaa<'a, P: Apis> {
     pub(crate) platform: &'a mut Platform<P>,

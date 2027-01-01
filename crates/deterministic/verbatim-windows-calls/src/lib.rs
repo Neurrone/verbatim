@@ -3,7 +3,7 @@
 //! ([`api`]), and the values the calls carry and a recording keeps of them:
 //! raw values ([`raw`]), strings from outside ([`utf16`]), an object's
 //! recording id ([`object`]), the names of its processes and pipes ([`ids`]), blobs ([`blob`]), counts of calls ([`counts`]), an answer's JSON text
-//! ([`json`]), why a call has no answer ([`failure`]) and a process's start ([`start`]), with the one rule for whether a process has ended ([`ended`]). Split out of
+//! ([`json`]), why a call has no answer ([`failure`]), how each property is read plainly by the calls ([`property_rows`]) and a process's start ([`start`]), with the one rule for whether a process has ended ([`ended`]). Split out of
 //! `verbatim-protocol` so that a change to the messages does not rebuild
 //! what only makes calls. It holds no Windows code: the wrapper crates
 //! implement its traits.
@@ -53,6 +53,7 @@ pub mod gone;
 pub mod ids;
 pub mod json;
 pub mod object;
+pub mod property_rows;
 pub mod raw;
 pub mod start;
 pub mod utf16;

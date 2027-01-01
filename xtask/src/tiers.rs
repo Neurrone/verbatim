@@ -33,9 +33,9 @@
 //!   depends directly on no Windows-tier crate and no Windows binding but the
 //!   crate it goes through, [`LIVE`] or [`GUARDIAN_LIVE`], and those it names
 //!   with a reason, and no other crate depends on the crate it goes through.
-//! - A program, or the GUI, which runs in Core's, reaches none of the crates
-//!   its row of [`NEVER`] names, by its normal dependencies, which are those it
-//!   is built from.
+//! - A crate with a row in [`NEVER`], such as a program's, reaches none of the
+//!   crates the row names, by its normal dependencies, which are those it is
+//!   built from.
 //!
 //! It also derives the crates the determinism rule covers,
 //! from the graph with
@@ -215,22 +215,21 @@ pub struct Door {
     pub named: &'static [(&'static str, &'static str)],
 }
 
-/// What a program, or the GUI, must never be built from, by any path of normal
-/// dependencies.
+/// What a crate must never be built from, by any path of normal dependencies.
 #[derive(Clone, Copy, Debug)]
 pub struct Never {
-    /// The crate that holds the program's binaries, or the GUI's, which is a
-    /// thread of Core's program.
-    pub program: &'static str,
+    /// The crate: one that holds a program's binaries, the GUI's, which is a
+    /// thread of Core's program, or a library's.
+    pub of: &'static str,
     /// The crates it must not reach.
     pub reaches: &'static [&'static str],
 }
 
-/// What each program must never reach, so that each builds and holds only what
-/// its own work needs.
+/// What each crate must never reach, so that each program builds and holds only
+/// what its own work needs, and each library depends only on what is below it.
 pub const NEVER: &[Never] = &[
     Never {
-        program: "verbatim-reader-windows",
+        of: "verbatim-reader-windows",
         reaches: &[
             "verbatim-config",
             "verbatim-settings",
@@ -241,29 +240,29 @@ pub const NEVER: &[Never] = &[
         ],
     },
     Never {
-        program: "verbatim-synth-host",
+        of: "verbatim-synth-host",
         reaches: &["verbatim-core"],
     },
     // An engine is linked into its host alone, so that its crash costs that
     // process and no other
     // (`books/dev/src/explanation/architecture.md`, D18).
     Never {
-        program: "verbatim-core-shell",
+        of: "verbatim-core-shell",
         reaches: &["verbatim-synth-espeak", "verbatim-synth-onecore"],
     },
     Never {
-        program: "verbatim-guardian",
+        of: "verbatim-guardian",
         reaches: &["verbatim-synth-espeak", "verbatim-synth-onecore"],
     },
     Never {
-        program: "verbatim-recorder",
+        of: "verbatim-recorder",
         reaches: &["verbatim-synth-espeak", "verbatim-synth-onecore"],
     },
     // The GUI meets every other reducer, the keyboard's and speech's among
     // them, in posted messages alone
     // (`books/dev/src/explanation/architecture.md`, D4).
     Never {
-        program: "verbatim-gui",
+        of: "verbatim-gui",
         reaches: &[
             "verbatim-core",
             "verbatim-input",
@@ -271,9 +270,16 @@ pub const NEVER: &[Never] = &[
             "verbatim-speech",
         ],
     },
+    // The readers call UI Automation through its wrapper, so what the two
+    // share stands below both: how a property is read in the calls' crate, and
+    // what is registered in the protocol.
+    Never {
+        of: "verbatim-uia",
+        reaches: &["verbatim-reader-rules"],
+    },
 ];
 
-/// Each crate that a row of `never` names and its program reaches in `graph`,
+/// Each crate that a row of `never` names and its own crate reaches in `graph`,
 /// with the path, and each name of a row that is no workspace member.
 #[must_use]
 pub fn never_offences(graph: &Graph, never: &[Never]) -> Vec<String> {
@@ -283,22 +289,22 @@ pub fn never_offences(graph: &Graph, never: &[Never]) -> Vec<String> {
     };
     let mut offences = Vec::new();
     for row in never {
-        for name in std::iter::once(&row.program).chain(row.reaches) {
+        for name in std::iter::once(&row.of).chain(row.reaches) {
             if id(name).is_none() {
                 offences.push(format!(
                     "NEVER names {name}, which is not a workspace member"
                 ));
             }
         }
-        let Some(program) = id(row.program) else {
+        let Some(of) = id(row.of) else {
             continue;
         };
-        let built_from = graph.built_from(program);
+        let built_from = graph.built_from(of);
         for name in row.reaches {
             if let Some(path) = id(name).and_then(|id| built_from.get(id)) {
                 offences.push(format!(
                     "{} must never reach {name}: {}",
-                    row.program,
+                    row.of,
                     graph.path_names(path)
                 ));
             }

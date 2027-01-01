@@ -8,9 +8,7 @@ pub(crate) mod msaa_values;
 pub(crate) mod roles;
 pub(crate) mod uia_values;
 
-use crate::api_reads::{
-    MsaaRead, MsaaRow, WindowRead, cached_read, msaa_read, plain_row, uia_read,
-};
+use crate::api_reads::{MsaaRead, cached_read, msaa_read, plain_row, uia_read};
 use crate::facts::PlainRule;
 use crate::facts::header_text::Headers;
 use crate::platform::{
@@ -32,6 +30,7 @@ use verbatim_window_facts::answers::thread_focus;
 use verbatim_window_facts::{PlainFacts, Read, WindowNow, Windows, top};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Missed, UiaCacheApi, Witnessed};
+use verbatim_windows_calls::property_rows::{MsaaRow, WindowRead};
 
 pub use asked::Asked;
 pub(crate) use asked::alone;

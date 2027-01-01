@@ -1,6 +1,6 @@
 //! The facts whose read is a rule of its own, a file for each with its reads for
 //! every API and its tests. A plain read, UI Automation's ids and a conversion or one
-//! call of MSAA's, is said in the property's line of `api_reads/rows.rs` instead.
+//! call of MSAA's, is said in the property's line of `verbatim_windows_calls::property_rows` instead.
 //!
 //! A new fact with a rule is a property of `verbatim_model::property`, a line of
 //! `facts!` below and a file here. The line says of each API how the fact is

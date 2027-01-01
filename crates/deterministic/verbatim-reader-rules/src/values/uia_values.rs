@@ -1,7 +1,7 @@
 //! Each property's value read from a UI Automation element.
 
 use super::{Asked, Nearest, cached, class_above, facts, own_window_read, rect, uia};
-use crate::api_reads::{CachedRead, UiaConversion, UiaRead, uia_read};
+use crate::api_reads::{CachedRead, UiaRead, uia_read};
 use crate::facts::header_text::Headers;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
@@ -15,6 +15,7 @@ use verbatim_window_facts::{WindowNow, WindowReads};
 use verbatim_windows_calls::api::program::ReadOnly;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
+use verbatim_windows_calls::property_rows::UiaConversion;
 use verbatim_windows_calls::raw::Raw;
 
 /// `value` as a text that no element is without, empty for one that gives

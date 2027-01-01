@@ -7,6 +7,7 @@
 //! holds it, in `held`, with the turn between the two.
 
 mod event_kinds;
+pub mod event_source;
 mod held;
 
 use std::borrow::Cow;

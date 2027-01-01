@@ -22,17 +22,14 @@ use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
 use verbatim_model::objects::{ElementKey, FollowGroup, RuntimeId};
 use verbatim_model::{TraceId, WindowHandle};
-use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{EventKind, RequestNumber, Teller};
+use verbatim_protocol::peer::{EventKind, RequestNumber};
 
-use crate::event_source::{Source as KindSource, source};
-use verbatim_windows_calls::api::{
-    Handled, Missed, Route, TreeScope, UiaCallback, UiaEventApi, Witnessed,
-};
+use verbatim_protocol::peer::tell::event_source::{FOLLOWED, desktop, follow};
+use verbatim_windows_calls::api::{Handled, Missed, Route, UiaCallback, UiaEventApi, Witnessed};
 
 use crate::answers::{self, Api};
-use crate::event::{Brought, FOLLOWED, Heard, Listened, NotHeard, uia_cache, uia_heard};
+use crate::event::{Brought, Heard, Listened, NotHeard, uia_cache, uia_heard};
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy};
 use crate::role::FollowRegistered;
 use crate::run::Followed;
@@ -317,76 +314,34 @@ fn cache(kind: EventKind) -> Vec<UiaPropertyId> {
     ids
 }
 
-/// The handler of UI Automation's events of `kind` over `scope`; `None` for
-/// a kind that comes from no one event or property of UI Automation's.
-fn event_part(kind: EventKind, scope: TreeScope) -> Option<Part> {
-    let handled = match source(kind) {
-        KindSource::Uia(event) => Handled::Event { event, scope },
-        KindSource::UiaPropertyOf(property) => Handled::Properties {
-            properties: vec![property],
-            scope,
-        },
-        KindSource::UiaNotification => Handled::Notification { scope },
-        KindSource::UiaActiveTextPosition => Handled::ActiveTextPosition { scope },
-        KindSource::WinEvent
-        | KindSource::WinEventOfObject
-        | KindSource::TerminalSignals
-        | KindSource::HungWindow => return None,
-    };
-    Some(Part {
-        kind,
-        handled,
-        cache: cache(kind),
-    })
-}
-
 /// The ids the desktop's focus handler caches the focus with.
 #[must_use]
 pub fn focus_cache() -> Vec<UiaPropertyId> {
     cache(EventKind::UiaFocus)
 }
 
-/// The handlers of the desktop's group, the listener's: every kind the
-/// table says its global group tells, over the desktop's subtree, as NVDA's
-/// `_registerGlobalEventHandlers` (`UIAHandler/__init__.py` 592 to 640). UI
-/// Automation's proxies are told not to raise what any handler here or of a
-/// follow hears (`verbatim_uia`'s `proxy`).
-#[must_use]
-pub fn desktop_parts() -> Vec<Part> {
-    EVENT_KINDS
-        .iter()
-        .filter(|kind| kind.entry().teller == Teller::ListenerGlobalGroup)
-        .filter_map(|kind| event_part(*kind, TreeScope::Subtree))
-        .collect()
+/// Each of `heard` as a handler of the plan, with what its kind's events are
+/// cached with.
+fn parts(heard: Vec<(EventKind, Handled)>) -> Vec<Part> {
+    let parts = heard.into_iter().map(|(kind, handled)| Part {
+        kind,
+        handled,
+        cache: cache(kind),
+    });
+    parts.collect()
 }
 
-/// The handlers of a follow's group on an element, by the follow's group:
-/// the followed properties' changes in every group; the caret's in all but
-/// a console's, whose text and caret changes reach the outpost another
-/// way; and the text's only in the extended group.
-// TODO(port): a terminal's signals (`Source::TerminalSignals`), with the
-// terminal phase.
+/// The handlers of the desktop's group, the listener's ([`desktop`]).
+#[must_use]
+pub fn desktop_parts() -> Vec<Part> {
+    parts(desktop())
+}
+
+/// The handlers of a follow's group on an element, by the follow's group
+/// ([`follow`]).
 #[must_use]
 pub fn follow_parts(group: FollowGroup) -> Vec<Part> {
-    let properties = Part {
-        kind: EventKind::UiaPropertyChanged,
-        handled: Handled::Properties {
-            properties: FOLLOWED.iter().map(|(id, _)| *id).collect(),
-            scope: TreeScope::Element,
-        },
-        cache: cache(EventKind::UiaPropertyChanged),
-    };
-    let caret = event_part(EventKind::UiaTextSelectionChanged, TreeScope::Element);
-    let text = event_part(EventKind::UiaTextChanged, TreeScope::Element);
-    let (caret, text) = match group {
-        FollowGroup::Base => (caret, None),
-        FollowGroup::Extended | FollowGroup::Terminal { console: false } => (caret, text),
-        FollowGroup::Terminal { console: true } => (None, None),
-    };
-    std::iter::once(properties)
-        .chain(caret)
-        .chain(text)
-        .collect()
+    parts(follow(group))
 }
 
 /// What a registration's elements were given, kept until it is removed.

@@ -3,10 +3,10 @@
 //! asks for a line here of each property of the table
 //! ([`verbatim_model::property`]).
 
+use crate::api::msaa::TextField;
+use crate::api::uia::UiaPropertyId;
+use crate::api::uia::numbers::property;
 use verbatim_model::property::{PropertyId, ValueKind};
-use verbatim_windows_calls::api::msaa::TextField;
-use verbatim_windows_calls::api::uia::UiaPropertyId;
-use verbatim_windows_calls::api::uia::numbers::property;
 
 /// How the APIs read a property by no rule of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

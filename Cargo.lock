@@ -2790,7 +2790,6 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
- "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-win32",
  "verbatim-windows-calls",

@@ -6,8 +6,7 @@
 mod kept_windows;
 mod objects;
 
-use crate::api_reads::{MsaaRead, MsaaRow, msaa};
-use crate::event_source::{Source as KindSource, source};
+use crate::api_reads::{MsaaRead, msaa};
 use crate::facts::ObjectRule;
 use crate::values::uia;
 use verbatim_model::objects::{HeldIds, MsaaIds, objid};
@@ -22,11 +21,13 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::tell::EVENT_KINDS;
+use verbatim_protocol::peer::tell::event_source::{Source as KindSource, source};
 use verbatim_protocol::peer::{
     AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef,
     Time, UiaProperty,
 };
 use verbatim_windows_calls::api::msaa::numbers::role;
+use verbatim_windows_calls::property_rows::MsaaRow;
 
 use crate::arena::Names;
 use crate::crew::WorkerId;

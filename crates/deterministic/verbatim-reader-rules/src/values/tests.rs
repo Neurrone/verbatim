@@ -1,7 +1,7 @@
 //! The conversions of the properties' rows and NVDA's role and state rules, read
 //! from an element's cache or an MSAA object's fields over a scripted
 //! platform: each conversion as the table describes it
-//! (`crate::api_reads::UiaConversion`), each answer asserted whole.
+//! (`verbatim_windows_calls::property_rows::UiaConversion`), each answer asserted whole.
 
 use super::{Nearest, WindowSet, WindowsMet, cache_for, read_among, read_element};
 use crate::api_reads::{UiaRead, uia as uia_of};

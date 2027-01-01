@@ -21,7 +21,7 @@ use verbatim_model::{
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     AppFailure, Cached, CachedId, Changed, EventKind, EventStamp, HungTell, NodeWindow, ProcessKey,
-    Program, ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaForRules, UiaProperty,
+    Program, ProgramOf, PropertyReads, ServedBy, Time, UiaEvent, UiaForRules, UiaProperty,
     WinEventTell,
 };
 
@@ -662,46 +662,6 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> +
         cached,
         trace,
     }))
-}
-
-/// Makes [`FOLLOWED`], and asks for a row of every [`Changed`].
-macro_rules! followed {
-    ($($changed:tt: $($property:expr),+;)+) => {
-        /// The properties an outpost follows on the focus, and only there, each by
-        /// UI Automation's id, with the property Core is told of when it changes:
-        /// name, value (of the `Value` or the `RangeValue` pattern, either telling the
-        /// one value a control has, as `NVDAObjects/UIA/__init__.py` 2370 to 2375), the
-        /// state-bearing toggle, enabled, and expand/collapse properties, the help
-        /// text (a description change), the `ControllerFor` relation (suggestions
-        /// opened or closed), and the item status, which Core uses for nothing yet, as
-        /// only NVDA's app modules act on it. NVDA's local group follows them all but
-        /// the range value (`localEventHandlerGroupUIAPropertyIds`,
-        /// `UIAHandler/__init__.py` 247), which it follows desktop-wide, for progress
-        /// bars anywhere.
-        /// The one list: the outpost's registration reads it live, the replay's
-        /// delivery of a recorded property change reads it, and through
-        /// `verbatim_uia::followed_properties` UI Automation's proxy is told not to
-        /// raise these from `WinEvent`s and the event recorder records them.
-        pub const FOLLOWED: [(UiaPropertyId, Changed); [$($($property),+),+].len()] =
-            [$($(($property, $changed)),+),+];
-
-        /// Not called: a change with no row does not compile here.
-        #[expect(unused_parens, clippy::unnested_or_patterns, reason = "each is a row's own")]
-        const _: fn(Changed) = |changed| match changed {
-            $($changed)|+ => (),
-        };
-    };
-}
-
-followed! {
-    (Changed::Name): uia::NAME;
-    (Changed::Value): uia::VALUE, uia::RANGE_VALUE;
-    (Changed::States(StateBy::ToggleState)): uia::TOGGLE_STATE;
-    (Changed::States(StateBy::IsEnabled)): uia::IS_ENABLED;
-    (Changed::States(StateBy::ExpandState)): uia::EXPAND_STATE;
-    (Changed::Description): uia::HELP_TEXT;
-    (Changed::Suggestions): uia::CONTROLLER_FOR;
-    (Changed::ItemStatus): uia::ITEM_STATUS;
 }
 
 #[cfg(test)]

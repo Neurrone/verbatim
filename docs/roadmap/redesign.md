@@ -44,7 +44,7 @@ The steps in outline, each split into items as it is designed.
 - [ ] The table of controls, with a navigator as its second user.
 - [ ] Announcements, commands and settings, with typed messages for the settings dialog.
 - [ ] The crates around Core, in this order, each landing alone:
-  - [ ] `verbatim-window-facts`, what Windows says of a window; the tables of properties and events go below `verbatim-uia`, which lets go of the readers.
+  - [x] `verbatim-window-facts`, what Windows says of a window; the tables of properties and events go below `verbatim-uia`, which lets go of the readers.
   - [ ] `verbatim-core-live` and `verbatim-reader-live` in place of `verbatim-live`.
   - [ ] `verbatim-reading`, how a control is read, and `verbatim-reader-process`, how a reader's process lives, in place of `verbatim-reader-rules`.
   - [ ] `verbatim-pipes` and `verbatim-process-record` out of `verbatim-process`, and the guardian's own calls to `verbatim-guardian-live`.

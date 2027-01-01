@@ -11,8 +11,8 @@ use super::*;
 /// [`LISTENER_EVENTS`] would never be heard.
 #[test]
 fn the_hook_tells_each_of_the_hooks_kinds_and_no_other() {
-    use crate::event_source::{Source, source};
     use std::collections::BTreeSet;
+    use verbatim_protocol::peer::tell::event_source::{Source, source};
     use verbatim_protocol::peer::{Teller, tell::EVENT_KINDS};
     let hooked = BTreeSet::from(LISTENER_EVENTS.map(|(_, told)| told.kind()));
     for kind in EVENT_KINDS {

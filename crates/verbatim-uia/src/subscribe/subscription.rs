@@ -13,11 +13,11 @@ use super::{
 use crate::focus::FocusCallback;
 
 /// The properties an outpost follows on the focus, by UI Automation's id:
-/// the reader rules' one list (`verbatim_reader_rules::event::FOLLOWED`),
+/// the event table's one list (`verbatim_protocol::peer::tell::event_source::FOLLOWED`),
 /// in its order.
 #[must_use]
 pub fn followed_properties() -> Vec<UIA_PROPERTY_ID> {
-    verbatim_reader_rules::event::FOLLOWED
+    verbatim_protocol::peer::tell::event_source::FOLLOWED
         .iter()
         .map(|(property, _)| UIA_PROPERTY_ID(property.0))
         .collect()

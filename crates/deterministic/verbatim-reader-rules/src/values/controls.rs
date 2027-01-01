@@ -9,10 +9,10 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::uia_values::{Told, Uia};
 use super::{alone, answers, cache_for};
-use crate::api_reads::rows;
 use crate::facts::header_text::Headers;
 use crate::platform::{Apis, Call, CallError, Platform};
 use verbatim_protocol::peer::PropertyReads;
+use verbatim_windows_calls::property_rows::rows;
 
 /// What is read of each control of a text.
 #[derive(Debug)]

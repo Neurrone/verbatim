@@ -18,24 +18,22 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_reader_rules::registration::{desktop_parts, follow_parts};
+use verbatim_protocol::peer::tell::event_source::{desktop, follow};
 use verbatim_windows_calls::api::Handled;
 
 use crate::com::take_i32_safearray;
 
 /// The events Verbatim registers for that UIA's proxies are told not to
 /// raise from `WinEvent`s, each with its property, 0 for an event that is no
-/// property's change: what the registration plan's handlers hear, the
+/// property's change: what the readers' registration is made from, the
 /// desktop's and those of a follow with every part, so that no kind is
 /// registered and left out here.
 fn ignored_events() -> Vec<(UIA_EVENT_ID, UIA_PROPERTY_ID)> {
-    let parts = desktop_parts()
-        .into_iter()
-        .chain(follow_parts(FollowGroup::Extended));
-    parts
-        .flat_map(|part| {
+    let heard = desktop().into_iter().chain(follow(FollowGroup::Extended));
+    heard
+        .flat_map(|(_, handled)| {
             let event = |event| vec![(event, UIA_PROPERTY_ID(0))];
-            match part.handled {
+            match handled {
                 Handled::Event { event: id, .. } => event(UIA_EVENT_ID(id)),
                 Handled::Properties { properties, .. } => properties
                     .into_iter()

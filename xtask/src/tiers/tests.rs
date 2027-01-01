@@ -321,7 +321,7 @@ fn a_roles_crate_may_reach_no_other_roles() {
 /// program. A name that is no member would check nothing, so it is an offence.
 #[test]
 fn a_program_reaches_nothing_its_row_names() {
-    let never = |program, reaches| [Never { program, reaches }];
+    let never = |of, reaches| [Never { of, reaches }];
     let mut graph = graph(ALL, &[], &[("outpost", "win32"), ("win32", "core")]);
     assert_eq!(
         never_offences(&graph, &never("outpost", &["listener", "core"])),

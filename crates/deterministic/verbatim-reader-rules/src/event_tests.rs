@@ -5,6 +5,7 @@ use crate::values::uia;
 use verbatim_model::ThreadId;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::tell::event_source::FOLLOWED;
 use verbatim_protocol::peer::{
     AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
 };
@@ -114,7 +115,7 @@ fn a_change_is_not_cached_with_what_changed() {
     use verbatim_protocol::peer::tell::EventKind;
     let mut cache = super::uia_cache(EventKind::UiaPropertyChanged);
     assert_eq!(cache, super::uia_cache(EventKind::UiaMenuOpened));
-    cache.retain(|cached| super::FOLLOWED.iter().any(|(each, _)| each == cached));
+    cache.retain(|cached| FOLLOWED.iter().any(|(each, _)| each == cached));
     cache.sort_by_key(|cached| cached.0);
     assert_eq!(cache, [NAME, TOGGLE_STATE]);
 }

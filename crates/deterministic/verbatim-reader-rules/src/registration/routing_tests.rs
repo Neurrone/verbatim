@@ -15,10 +15,11 @@ use verbatim_windows_calls::raw::{Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Desktop, heard};
-use crate::event::{FOLLOWED, Heard, Listened, Said, uia_cache};
+use crate::event::{Heard, Listened, Said, uia_cache};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::uia::{DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, NAME, RANGE_VALUE, RUNTIME_ID};
+use verbatim_protocol::peer::tell::event_source::FOLLOWED;
 use verbatim_protocol::peer::{AppFailure, UiaEvent};
 use verbatim_windows_calls::object::ObjectId;
 

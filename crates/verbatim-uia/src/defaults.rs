@@ -6,8 +6,8 @@
 //! every property.
 
 use verbatim_model::property::PROPERTIES;
-use verbatim_reader_rules::api_reads::rows;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::property_rows::rows;
 use windows::Win32::UI::Accessibility::{
     UIA_AnnotationTypesPropertyId, UIA_DragIsGrabbedPropertyId,
     UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_GridColumnCountPropertyId,

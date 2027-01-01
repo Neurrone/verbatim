@@ -19,9 +19,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::facts::{CacheRule, ElementRule, Ia2Rule, ObjectRule};
 
-mod rows;
-
-pub use rows::{MsaaRow, Rows, UiaConversion, UiaRow, WindowRead, rows};
+use verbatim_windows_calls::property_rows::{MsaaRow, UiaConversion, UiaRow, WindowRead, rows};
 
 /// How UI Automation reads a property: from the element's cache and the
 /// windows' own facts alone, or by a read of its own that calls into the
