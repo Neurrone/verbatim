@@ -118,4 +118,4 @@ Both readers read it through UI Automation. What each says of it (`address_bar`)
 - Backspace over the "q" typed next. NVDA: "q". Verbatim: nothing. Edge then refuses to compare the selection held with the one now: NVDA logs an error, whose sound a test version of NVDA plays, and Verbatim takes the two for no selection of one text, which is silent.
 - Escape. NVDA: the sound of suggestions closing, then "collapsed" (`InputFieldWithSuggestions`, `NVDAObjects/behaviors.py` 205). Verbatim: "collapsed".
 
-**Pending** (Claude, 2027-01-01): temporary, until `UIAWeb`, which has these roles ([browse mode](../roadmap/browse.md)), `NVDAObject.event_selection` and `InputFieldWithSuggestions` ([the focus phase](../roadmap/focus.md)) and `EditableText.caret_backspaceCharacter` ([text](../roadmap/text.md)) are built.
+**Approved** (Dickson, 2027-01-01): temporary, until `UIAWeb`, which has these roles ([browse mode](../roadmap/browse.md)), `NVDAObject.event_selection` and `InputFieldWithSuggestions` ([the focus phase](../roadmap/focus.md)) and `EditableText.caret_backspaceCharacter` ([text](../roadmap/text.md)) are built.
