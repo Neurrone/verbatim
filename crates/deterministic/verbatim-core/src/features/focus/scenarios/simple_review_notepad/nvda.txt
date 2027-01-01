@@ -1,0 +1,24 @@
+# NVDA's speech for simple_review_notepad.
+
+step 1: press verbatim+numpad8
+say verbatim-e2e-simple_review_notepad-{run}.txt - Notepad window
+
+step 2: press verbatim+numpadminus
+say Move to focus
+say Text editor document alpha beta gamma
+
+step 3: press verbatim+numpad6
+say tab control
+
+step 4: press verbatim+numpad6
+say menu bar
+
+step 5: press verbatim+numpad6
+say Formatting button Alt, O
+
+step 6: press verbatim+numpadminus
+say Move to focus
+say Text editor document alpha beta gamma
+
+step 7: press verbatim+numpad4
+say Close button Closes the window

@@ -1,0 +1,22 @@
+# Simple review, object navigation that passes over what is there for layout alone, from
+# the text in Notepad.
+parity docs/parity/review.md#navigation-tree-shape
+local-only its windows are those of Windows 11, which GitHub's Windows Server runner is not (books/dev/src/reference/testing.md, One target, one code path)
+setting reader.simple_review_mode true
+fixture notepad text=two-lines.txt
+
+body
+press verbatim+numpad8
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad4
+  until handled

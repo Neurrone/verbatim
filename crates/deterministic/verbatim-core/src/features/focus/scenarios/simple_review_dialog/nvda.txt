@@ -1,0 +1,68 @@
+# NVDA's speech for simple_review_dialog.
+
+step 1: press control+tab
+say View property page You can apply this view (such as Details or Icons) to all folders of this type.
+say Folder views grouping
+say Reset Folders button Alt+ r
+
+step 2: press verbatim+numpad6
+say graphic
+
+step 3: press verbatim+numpad6
+say Advanced settings:
+
+step 4: press verbatim+numpad6
+say Advanced settings: tree view
+
+step 5: press verbatim+numpad6
+say Vertical scroll bar 0 Used to change the vertical viewing area
+
+step 6: press verbatim+numpad6
+say Restore Defaults button Alt+ d
+
+step 7: press verbatim+numpad6
+say You can apply this view (such as Details or Icons) to all folders of this type.
+
+step 8: press verbatim+numpad6
+say No next
+
+step 9: press verbatim+numpadminus
+say Move to focus
+say Reset Folders button Alt+ r
+
+step 10: press verbatim+numpad4
+say Apply to Folders button unavailable Alt+ l
+
+step 11: press verbatim+numpad4
+say Folder views grouping
+
+step 12: press verbatim+numpad4
+say No previous
+
+step 13: press verbatim+numpadminus
+say Move to focus
+say Reset Folders button Alt+ r
+
+step 14: press verbatim+numpad2
+say No objects inside
+
+step 15: press verbatim+numpad8
+say View property page You can apply this view (such as Details or Icons) to all folders of this type.
+
+step 16: press verbatim+numpad2
+say Folder views grouping
+
+step 17: press verbatim+numpad8
+say View property page You can apply this view (such as Details or Icons) to all folders of this type.
+
+step 18: press verbatim+numpad8
+say File Explorer Options dialog
+
+step 19: press verbatim+numpad8
+say File Explorer Options window
+
+step 20: press verbatim+numpad8
+say Desktop window
+
+step 21: press verbatim+numpad8
+say No containing object

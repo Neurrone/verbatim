@@ -6,9 +6,25 @@ Deliberate differences in object navigation, the navigator and review cursor, an
 
 NVDA's default is simple review on, a filtered tree ([Focus and the navigator](../nvda/focus-and-navigator.md)).
 
-Verbatim: simple review is off by default, where NVDA's is on; both the full tree and simple review are ported, chosen by `simpleReviewMode` with NVDA's name, and next and previous in flow use the simple tree in either setting, as NVDA's do. Core classifies each object, with no new batch step, and `followFocus` comes with NVDA's name and default when the review row builds them.
+Verbatim: simple review is off by default, where NVDA's is on. The setting `simple_review_mode`, and a command that NVDA gives no key either, choose between the two trees. Next and previous in flow are to use the simple tree in either setting, as NVDA's do, and `followFocus` comes with NVDA's name and default when the review row builds them.
 
 **Approved** (Dickson, 2026-12-09).
+
+### A simple review move over very many objects
+
+With simple review on, NVDA passes over every object that is there for layout until it finds one to say, however many there are. Only a chain of more than a thousand, each inside the other, ends the move with an error, and NVDA says nothing (`_findSimpleNext`, `NVDAObjects/__init__.py` 988 to 1018). By source: not heard yet.
+
+Verbatim ends the move after passing over 1,000 objects, says nothing and stays.
+
+**Pending** (Claude, 2027-01-02). Recommended: as built, since a program that answers with a loop of objects would otherwise hold the reader for good.
+
+### Text that only a text pattern has
+
+With simple review on, NVDA passes over a static text that is blank. It judges one with UI Automation's text pattern by the whole text of that pattern (`NVDAObjects/UIA/__init__.py` 1802 to 1814). By source: not heard yet.
+
+Verbatim judges every static text by its name, value and description, so one that has text in its pattern alone is passed over.
+
+**Pending** (Claude, 2027-01-02). Recommended: as built until an application is found with such a text, since reading the pattern asks the application once more for every static text on the way.
 
 ### Navigator object that can no longer be asked
 

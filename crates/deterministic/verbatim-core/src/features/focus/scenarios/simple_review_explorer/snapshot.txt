@@ -1,0 +1,57 @@
+# Verbatim's expected speech for simple_review_explorer.
+
+step 1: press downarrow
+say alpha 2 of 4
+
+step 2: press verbatim+numpad6
+say beta not selected 3 of 4
+
+step 3: press verbatim+numpad6
+say gamma not selected 4 of 4
+
+step 4: press verbatim+numpad6
+say No next
+
+step 5: press verbatim+numpadminus
+say Move to focus
+say alpha 2 of 4
+
+step 6: press verbatim+numpad4
+say Inner not selected 1 of 4
+
+step 7: press verbatim+numpad4
+say Size split button collapsed
+
+step 8: press verbatim+numpadminus
+say Move to focus
+say alpha 2 of 4
+
+step 9: press verbatim+numpad2
+differs docs/parity/focus-announcement.md#table-cell-coordinates
+say Name edit alpha
+
+step 10: press verbatim+numpad2
+say No objects inside
+
+step 11: press verbatim+numpadminus
+say Move to focus
+say alpha 2 of 4
+
+step 12: press verbatim+numpad8
+say Items View list
+
+step 13: press verbatim+numpad6
+say tab control
+
+step 14: press verbatim+numpad6
+say Back button unavailable Alt+Left 1 of 4
+
+step 15: press verbatim+numpadminus
+say Move to focus
+say alpha 2 of 4
+
+step 16: press verbatim+numpad8
+say Items View list
+
+step 17: press verbatim+numpad8
+say verbatim-e2e-simple_review_explorer-explorer-folder-{run} - File Explorer window

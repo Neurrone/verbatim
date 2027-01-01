@@ -19,7 +19,8 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 ## NVDA repeats Notepad's title as it comes forward
 
-- Run: one NVDA run (`cargo xtask scenario nvda`, run token `mxbbslpk`, 2026-12-06) of a scenario that brought Notepad forward from File Explorer; NVDA's other runs of it that day said the title once. No scenario run with NVDA has that step now; `windows_in_turn` brings other windows forward.
+- Run: one NVDA run (`cargo xtask scenario nvda`, run token `mxbbslpk`, 2026-12-06) of a scenario that brought Notepad forward from File Explorer; NVDA's other runs of it that day said the title once. Again on 2027-01-02, in 4 of 10 runs that brought Notepad forward: 2 of 2 from File Explorer Options, and 2 of 8 from File Explorer. Then NVDA also takes the window, and not its text, for the focus: "to focus" says the window's title, and next from there "No next". Each scenario of simple review therefore has one window, in front before NVDA starts.
+- The same with File Explorer's folder window, 2027-01-02: 2 of 6 runs from File Explorer Options, and 1 of 6 from Notepad.
 - How: in the step that brings Notepad forward, NVDA queued Notepad's window title, then "Text editor document alpha beta", then the title again, all within 10 ms of each other and 44 ms after the window came forward. The second title cut the document's line, so the step's speech was the title twice.
 - Cause: not yet known. NVDA's log is not at debug level and shows only a 0.5 s freeze 30 s earlier, so which event made NVDA say the title again is not shown.
 - Fix: none yet. A recurrence in a reference run is read with NVDA's log at debug level.

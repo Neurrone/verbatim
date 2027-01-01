@@ -38,7 +38,7 @@ These are alike and stay apart, since taking one for the other says something wr
 
 ### NVDA's review and navigation
 
-- [ ] `toggleSimpleReviewMode`: Toggles simple review mode on and off. `nvda/source/globalCommands.py:1493`. Traversal: typed-protocol site 14.
+- [x] `toggleSimpleReviewMode`: Toggles simple review mode on and off. `nvda/source/globalCommands.py:1493`. Traversal: typed-protocol site 14.
 - [ ] `navigatorObject_current`: Reports the current navigator object. Pressing twice spells this information, and pressing three times Copies name and value of this object to the clipboard. `nvda/source/globalCommands.py:1515`. Legacy: "Report current object". The second and third presses read the selection or the caret's line for any object with a text interface (`nvda/source/globalCommands.py:1530` to 1557). The first press is built; spelling and copying are left.
 - [ ] `reportReviewCursorLocation`: Reports information about the location of the text at the review cursor, or location of the navigator object if the text gives no place, and "No location information" only when that is missing too. `nvda/source/globalCommands.py:1584`. Legacy: "Review location".
 - [ ] `reportCurrentNavigatorObjectLocation`: Reports information about the location of the current navigator object. `nvda/source/globalCommands.py:1595`.
@@ -83,7 +83,7 @@ These are alike and stay apart, since taking one for the other says something wr
 - [ ] `navigatorObject_nextInFlow`: Moves to the next object in a flattened view of the object navigation hierarchy. Local layouts generated. `nvda/source/globalCommands.py:4616`. Traversal: typed-protocol site 16.
 - [ ] `navigatorObject_previousInFlow`: Moves to the previous object in a flattened view of the object navigation hierarchy. Local layouts generated. `nvda/source/globalCommands.py:4654`. Traversal: typed-protocol site 16.
 - [ ] Local layouts for `review_currentLine` (its command is above): `kb(laptop):shift+NVDA+ز` (ar), `kb(laptop):NVDA+shift+.` (fa), `kb(laptop):nvda+shift+;` (fr), `kb(laptop):NVDA+shift+ю` (ru), `kb(laptop):NVDA+shift+ю` (uk); the `gestures.ini` file of each NVDA locale folder. port: key layouts are matched for familiarity. Generated.
-- [ ] Setting `reviewCursor.simpleReviewMode`, `boolean(default=True)`. `nvda/source/config/configSpec.py:295`. port: review cursor. Generated.
+- [x] Setting `reviewCursor.simpleReviewMode`, `boolean(default=True)`. `nvda/source/config/configSpec.py:295`. port: review cursor. Generated.
 - [ ] Setting `reviewCursor.followFocus`, `boolean(default=True)`. `nvda/source/config/configSpec.py:296`. port: review cursor. Generated.
 - [ ] Setting `reviewCursor.followCaret`, `boolean(default=True)`. `nvda/source/config/configSpec.py:297`. port: review cursor. Legacy: "Follow caret toggle". Generated.
 - [ ] Setting `speech.sayAllReadingUnit`, `featureFlag(optionsEnum="SayAllReadingUnitFlag", behaviorOfDefault="sentence")`. `nvda/source/config/configSpec.py:53`. port: say all settings. Legacy: "Say all settings". Generated.

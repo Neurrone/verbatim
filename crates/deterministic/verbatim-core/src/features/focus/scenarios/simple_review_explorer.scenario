@@ -1,0 +1,45 @@
+# Simple review, object navigation that passes over what is there for layout alone, from
+# an item in File Explorer, whose window holds many panes, out of its list. Before the
+# list stands the folders' tree, whose scroll bar says how many folders the machine has,
+# so no step goes there.
+parity docs/parity/review.md#navigation-tree-shape
+parity docs/parity/focus-announcement.md#table-cell-coordinates
+local-only its windows are those of Windows 11, which GitHub's Windows Server runner is not (books/dev/src/reference/testing.md, One target, one code path)
+setting reader.simple_review_mode true
+fixture explorer-folder files=items
+
+body
+press downarrow
+  until focus alpha
+press verbatim+numpad6
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad2
+  until handled
+press verbatim+numpad2
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
