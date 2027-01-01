@@ -412,8 +412,10 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
         let mut rig = Rig::listening_with(&[APP]);
         let mut read = crate::tests::inputs::control(1, 1);
         for answer in &mut read.values.0 {
-            if answer.id == PropertyId::Name {
-                answer.value = name.clone();
+            match answer.id {
+                PropertyId::Name => answer.value = name.clone(),
+                PropertyId::Role => answer.value = Ok(Some(PropertyValue::Role(Role::Button))),
+                _ => {}
             }
         }
         let ancestry = crate::tests::inputs::walk(
@@ -427,8 +429,7 @@ fn a_focus_whose_name_read_failed_is_said_unnamed() {
         let mut did = crate::tests::inputs::focuses(&mut rig, 1, 1);
         did.push(rig.answer(Peer::Listener, crate::tests::inputs::answered(steps)));
         did.push(crate::tests::inputs::finds(&mut rig, 1, 1));
-        // With no name and no value, a focus of no role says the unknown one.
-        let unnamed = [&crate::tests::inputs::FOUND[..5], &["say Unknown"]].concat();
+        let unnamed = [&crate::tests::inputs::FOUND[..5], &["say Button"]].concat();
         assert_eq!(did, unnamed, "{name:?}");
         let held = held(&mut rig);
         reported.push(held.ancestry[0].reported.clone());

@@ -16,6 +16,7 @@ use crate::tests::APP;
 use crate::tests::inputs::{NodeRead, answered, control_of, finds, focus_tell, identified, walk};
 use crate::tests::msaa::{client, drawn, ia2, msaa_focus, object, object_committed};
 use crate::tests::rig::{Did, Rig};
+use crate::tests::rules::controls::{begins, content, focused, said};
 use crate::tests::rules::telling;
 
 /// The read of `id`, failed.
@@ -81,32 +82,87 @@ fn an_entered_landmark_whose_role_fails_is_said() {
     assert_eq!(did.said(), ["say Landmark(Navigation) Landmark", "say c21"]);
 }
 
-/// The focus that the listener told as a button, and then read without its type, is a
-/// button still, to what is said and to what is kept.
-#[test]
-fn a_uia_focus_whose_type_fails_later_has_the_type_its_event_told() {
+/// A UI Automation focus that the listener told with a type, `told`, and then read
+/// without `unread`: what Core said, and what it keeps of the read.
+#[track_caller]
+fn uia_gains(told: (Role, i32), unread: &[PropertyId]) -> (Vec<String>, String) {
     let mut rig = Rig::listening_with(&[APP]);
     let ListenerTell::UiaFocus(mut tell) = focus_tell(1, 1, None) else {
         panic!("a focus");
     };
     for (id, value) in [
-        (PropertyId::Role, PropertyValue::Role(Role::Button)),
-        (PropertyId::ControlType, PropertyValue::Integer(50_000)),
+        (PropertyId::Role, PropertyValue::Role(told.0)),
+        (PropertyId::ControlType, PropertyValue::Integer(told.1)),
     ] {
         tell.cached = fixtures::recached(&tell.cached, id, Ok(Some(value)));
     }
     let asked = rig.heard(ListenerTell::UiaFocus(tell));
     assert_eq!(asked, ["ask Listener Read Ancestors"]);
-    let unread = [failed(PropertyId::Role), failed(PropertyId::ControlType)];
+    let read = identified(1, 1, control_of(1, []));
     let steps = [
-        Done::Read(identified(1, 1, control_of(1, unread))),
+        Done::Read(unread.iter().fold(read, |read, id| with(read, failed(*id)))),
         walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
     let steps = answered(steps.map(StepOutcome::Done));
     assert_eq!(rig.answer(Peer::Listener, steps), ["ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 1, 1).said(), ["say c1 Button"]);
+    let said = finds(&mut rig, 1, 1).said();
     let focus = super::held(&mut rig).ancestry.swap_remove(0);
-    let read = focus.read;
+    (said, focus.read)
+}
+
+/// The focus that the listener told as a button, and then read without its type, is a
+/// button still, to what is said and to what is kept.
+#[test]
+fn a_uia_focus_whose_type_fails_later_has_the_type_its_event_told() {
+    let unread = [PropertyId::Role, PropertyId::ControlType];
+    let (said, read) = uia_gains((Role::Button, 50_000), &unread);
+    assert_eq!(said, ["say c1 Button"]);
     assert!(read.contains("role: Ok(Some(Button))"), "{read}");
     assert!(read.contains("control_type: Ok(Some(50000))"), "{read}");
+}
+
+/// A check box whose states failed with its type may be checked, so it is not said as a
+/// check box, which would say that it is not. Its control type is kept as it was told.
+#[test]
+fn a_uia_focus_whose_states_fail_with_its_type_is_said_with_no_role() {
+    let unread = [
+        PropertyId::Role,
+        PropertyId::ControlType,
+        PropertyId::States,
+        PropertyId::Value,
+        PropertyId::Name,
+    ];
+    let (said, read) = uia_gains((Role::CheckBox, 50_002), &unread[..4]);
+    assert_eq!(said, ["say c1"]);
+    assert!(read.contains("role: Err(Unreadable)"), "{read}");
+    assert!(read.contains("control_type: Ok(Some(50002))"), "{read}");
+    let (said, _) = uia_gains((Role::CheckBox, 50_002), &unread);
+    assert_eq!(said, ["say Unknown"]);
+}
+
+/// An ancestor whose type fails is not announced but by a rule, and then has no role to
+/// tell: with a name that is said before its states, and with none it is unknown.
+#[test]
+fn an_entered_uia_control_whose_type_fails_is_said_by_a_rule_alone() {
+    let announced = [(
+        "uia-class-name = \"Row\"",
+        "set.announced-as-container = true",
+    )];
+    let said_of = |rules: &[(&str, &str)], also: &[PropertyId]| {
+        let mut rig = Rig::listening_with(&[APP]);
+        begins(&mut rig, rules);
+        let states = StateSet::new().with(State::Expanded);
+        let row = content(2, "Row");
+        let row = telling(row, PropertyId::States, PropertyValue::States(states));
+        let unread = [PropertyId::Role, PropertyId::ControlType];
+        let unread = unread.iter().chain(also);
+        let row = unread.fold(row, |row, id| with(row, failed(*id)));
+        said(&focused(&mut rig, vec![row])).join("; ")
+    };
+    assert_eq!(said_of(&[], &[]), "c1");
+    assert_eq!(said_of(&announced, &[]), "c2 Expanded; c1");
+    assert_eq!(
+        said_of(&announced, &[PropertyId::Name]),
+        "Unknown Expanded; c1"
+    );
 }

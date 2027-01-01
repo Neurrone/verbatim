@@ -63,6 +63,27 @@ fn a_landmark_says_its_kind() {
     }
 }
 
+/// A landmark with a name is said too where its role is silent or could not be read: a role
+/// text is never silent (`speech/speech.py` 2045 to 2056), and a control entered is said as
+/// the focus is (892 to 894).
+#[test]
+fn a_named_landmark_says_its_kind_whatever_its_role() {
+    for role in [Role::ListItem, Role::Unknown] {
+        let navigation = Presented {
+            landmark: Some(Landmark::Navigation),
+            ..named("Site", role, &[])
+        };
+        for reason in [Reason::Focus, Reason::FocusEntered] {
+            let said = [
+                Span::label("Site"),
+                Span::message(Message::Landmark(Landmark::Navigation)),
+                Span::role(Role::Landmark),
+            ];
+            assert_eq!(says(&navigation, reason), said, "{role:?} {reason:?}");
+        }
+    }
+}
+
 /// A read-only text says so after its role: its own Value pattern's answer or
 /// its document's is one state (`_getReadOnlyState`,
 /// `NVDAObjects/UIA/__init__.py` 2105 to 2119), which NVDA drops for every role

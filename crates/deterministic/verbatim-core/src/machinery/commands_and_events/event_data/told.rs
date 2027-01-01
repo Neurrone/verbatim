@@ -275,10 +275,21 @@ fn carried<P: Property>(told: &Cached) -> Carried<P::Value> {
 /// `read`, of the focus that an event `told`, with the type that came with the event where
 /// Core's own read of it failed: NVDA keeps the control type that its element was made with
 /// (`NVDAObjects/UIA/__init__.py` 1898 to 1902).
+///
+/// The role stands in only where the states were read. The reader makes the states of a
+/// control with a toggle state, or that can be selected, by its type, so they fail with it,
+/// and the role said without them would be false: a check box that is checked would be
+/// "not checked". A value that fails with the type is only left out, and the control type,
+/// which the rules of extensions see, says nothing by itself and is true.
 pub(crate) fn with_type_told(read: FocusedRead, told: &Cached) -> FocusedRead {
-    let (role, control_type) = (read.control().role(), read.control().control_type());
-    let role = carried::<props::Role>(told).or_told(role.map(Option::<&_>::copied));
-    let control_type = control_type.map(Option::<&_>::copied);
+    let control = read.control();
+    let role = control.role().map(Option::<&_>::copied);
+    let role = if control.states().is_ok() {
+        carried::<props::Role>(told).or_told(role)
+    } else {
+        role
+    };
+    let control_type = control.control_type().map(Option::<&_>::copied);
     let control_type = carried::<props::ControlType>(told).or_told(control_type);
     read.typed(role, control_type)
 }

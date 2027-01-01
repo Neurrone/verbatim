@@ -96,6 +96,29 @@ Both readers leave "selected" out of a focus that is the only item selected in i
 
 **Pending** (Claude, 2027-01-02): Dickson rules; recommended as for "A value or a shortcut whose read fails". NVDA's side is read in its source and not heard.
 
+### A focus whose type cannot be read after its event told it
+
+NVDA keeps the control type that came with the focus event (`NVDAObjects/UIA/__init__.py` 1898 to 1902) and reads each state by itself (`_get_states` there), so it says the role and the states though the type can no longer be read. Verbatim reads the type again with the rest, and uses the one that the event told where that read fails. But the states of a control that has a toggle state, or that can be selected, are made by the type, so they fail with it. The role alone would then say a checked check box as "not checked", so such a control is said without its role and states. In both cases its value, which is also read by the type, is left out.
+
+| Case | NVDA | Verbatim |
+|---|---|---|
+| Focus on the checked check box Wrap, whose type and states fail | "Wrap check box checked" | "Wrap" |
+| The same with no name | "check box checked" | "unknown" |
+| Focus on the slider Volume at 50, whose type fails and whose states are read | "Volume slider 50" | "Volume slider" |
+
+**Pending** (Claude, 2027-01-02): Dickson rules; recommended, since nothing false is said. Seen in no application; NVDA's side is read in its source and not heard.
+
+### A container whose type cannot be read
+
+NVDA makes no object of a UI Automation control whose control type cannot be read (`NVDAObjects/UIA/__init__.py` 1222). Where such a control is a new container of the focus, NVDA fails as it goes up from the focus (`NVDAObjects/UIA/__init__.py` 2154, `api.py` 145), which is caught only as the whole event is given up (`eventHandler.py` 358 to 359), so it says nothing of the focus either. Verbatim says the focus, and the container only where a rule of an extension has it announced: by its name and states, or as "unknown" before its states where it has neither a name nor a value.
+
+| Case | NVDA | Verbatim |
+|---|---|---|
+| Focus on the button OK in a container whose type fails | nothing | "OK button" |
+| The same, the container expanded, with no name and announced by a rule | nothing | "unknown expanded", then "OK button" |
+
+**Pending** (Claude, 2027-01-02): Dickson rules; recommended, since the focus is worth hearing. Seen in no application; NVDA's side is read in its source and not heard.
+
 ### Entered containers
 
 An entered dialog says its name, its role and its text in both ("Dialog text, which NVDA reads on entering a dialog" above). Three other containers differ:

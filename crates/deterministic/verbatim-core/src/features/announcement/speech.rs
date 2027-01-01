@@ -233,7 +233,13 @@ pub(super) fn properties_speech(
         match part {
             Part::Name => spans.extend(name.map(Name::span)),
             Part::Role => {
-                if !on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role) {
+                // A landmark has a role text, which is said whatever its role
+                // (`speech/speech.py` 2045 to 2056).
+                if presented.landmark.is_some()
+                    || !on_focus
+                    || (name.is_none() && value.is_none())
+                    || !silent_on_focus(role)
+                {
                     if let Some(landmark) = presented.landmark {
                         spans.push(Span::message(Message::Landmark(landmark)));
                         spans.push(Span::role(Role::Landmark));
