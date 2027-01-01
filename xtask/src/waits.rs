@@ -1,8 +1,8 @@
 //! The `cargo xtask ci` check that test code waits for evidence, never for
 //! time: it fails on a fixed sleep or a retry loop anywhere in test code.
 //!
-//! Test code is every file [`is_test_file`] names and every item marked
-//! `#[cfg(test)]`, found by matching its braces. A fixed sleep is one of
+//! Test code is every file [`is_test_file`] names and every item marked as it
+//! ([`requires_test`]), found by matching its braces. A fixed sleep is one of
 //! [`SLEEPS`] outside comments, in strings too, so a script a test writes is
 //! checked as well. A retry loop is a loop variable, binding or constant
 //! with a retry or an attempt among its words (`for attempt in`, `let mut
@@ -136,8 +136,8 @@ pub(crate) fn collect_rust_files(folder: &Path, files: &mut Vec<PathBuf>) -> Res
     Ok(())
 }
 
-/// For each line of `source`, whether it lies in an item marked
-/// `#[cfg(test)]` ([`cfg_test_marks`]), outside comments and strings.
+/// For each line of `source`, whether it lies in an item marked as
+/// test code ([`cfg_test_marks`]), outside comments and strings.
 pub(crate) fn cfg_test_lines(source: &str) -> Vec<bool> {
     let code: Vec<String> = source
         .lines()
@@ -147,14 +147,14 @@ pub(crate) fn cfg_test_lines(source: &str) -> Vec<bool> {
 }
 
 /// For each line of `code`, already stripped of comments and strings,
-/// whether it lies in an item marked `#[cfg(test)]`: from the attribute to
-/// the item's end ([`item_end`]), or, for a field or a variant on one line,
+/// whether it lies in an item marked as test code ([`requires_test`]): from the
+/// attribute to the item's end ([`item_end`]), or, for a field or a variant on one line,
 /// to the end of that line ([`one_line_field`]).
 pub(crate) fn cfg_test_marks(code: &[String]) -> Vec<bool> {
     let mut marked = vec![false; code.len()];
     let mut index = 0;
     while index < code.len() {
-        if code[index].trim() == "#[cfg(test)]" {
+        if requires_test(&code[index]) {
             let end = one_line_field(code, index).unwrap_or_else(|| item_end(code, index));
             marked[index..end].fill(true);
             index = end;
@@ -163,6 +163,29 @@ pub(crate) fn cfg_test_marks(code: &[String]) -> Vec<bool> {
         }
     }
     marked
+}
+
+/// Whether `line` is an attribute that only a test build meets:
+/// `#[cfg(test)]`, or a `#[cfg(all(...))]` with `test` itself among its
+/// conditions. One inside an `any` or a `not` requires nothing.
+pub(crate) fn requires_test(line: &str) -> bool {
+    let attribute = line.trim().strip_prefix("#[cfg(");
+    let Some(condition) = attribute.and_then(|rest| rest.strip_suffix(")]")) else {
+        return false;
+    };
+    let all = condition.strip_prefix("all(");
+    let all = all.and_then(|rest| rest.strip_suffix(')'));
+    let mut depth = 0_i64;
+    let separates = |character: char| {
+        match character {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        character == ',' && depth == 0
+    };
+    let mut conditions = all.unwrap_or(condition).split(separates);
+    conditions.any(|condition| condition.trim() == "test")
 }
 
 /// The line after a field or a variant that the attributes on line `start`
@@ -316,6 +339,29 @@ mod tests {
             cfg_test_lines(source),
             [true, true, false, true, true, true, false]
         );
+    }
+
+    /// Of the conditions that name `test`, only those no other build meets
+    /// mark test code.
+    #[test]
+    fn a_condition_marks_test_code_only_when_it_requires_test() {
+        for marks in [
+            "#[cfg(test)]",
+            "    #[cfg(all(test, windows))]",
+            "#[cfg(all(any(unix, windows), test))]",
+        ] {
+            assert!(requires_test(marks), "{marks}");
+        }
+        for other in [
+            "#[cfg(any(test, windows))]",
+            "#[cfg(not(test))]",
+            "#[cfg(all(any(unix, test, windows), windows))]",
+            "#[cfg(all(not(test), windows))]",
+            "#[cfg(windows)]",
+            "mod test;",
+        ] {
+            assert!(!requires_test(other), "{other}");
+        }
     }
 
     #[test]

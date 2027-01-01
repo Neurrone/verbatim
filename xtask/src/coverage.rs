@@ -406,7 +406,7 @@ pub fn gate_summary(crates: &[&str], without_code: &[&str], lines: &Lines) -> (S
 
 /// Crate `name`'s lines of `lines` with its test code left out: only the
 /// files of its `src` folder, but files of test modules, and in the rest
-/// the lines of items marked `#[cfg(test)]`.
+/// the lines of items marked as test code.
 fn product_lines(root: &Path, name: &str, lines: &Lines) -> Result<Lines, String> {
     let folder = folder_of(root, name)?;
     let prefix = format!("{folder}/src/");

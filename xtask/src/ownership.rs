@@ -353,7 +353,7 @@ fn findings(source: &str, checked: &Checked) -> Vec<String> {
     found
 }
 
-/// Blanks each item of `code` marked `#[cfg(test)]`, a test module inline
+/// Blanks each item of `code` marked as test code, a test module inline
 /// or declared in a file of its own, or a test-only function.
 fn blank_test_modules(code: &mut [String]) {
     let marked = cfg_test_marks(code);
