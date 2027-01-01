@@ -20,11 +20,7 @@ pub use crate::hosting::ToHost;
 use crate::hosting::{self, Samples};
 use crate::render::Handed;
 use verbatim_model::synth::{SettingId, SynthId, Unstarted};
-
-/// The number of a host the reducer asked for, never reused. Its process is
-/// Core's shell's, its pipe the reducer's shell's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct HostNumber(pub u64);
+pub use verbatim_protocol::speech::HostNumber;
 
 /// One input of the reducer's: a `take` line of its thread's.
 #[derive(Debug)]

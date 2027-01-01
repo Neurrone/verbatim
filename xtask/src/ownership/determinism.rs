@@ -90,6 +90,15 @@ const FORBIDDEN_CALLS: [&str; 9] = [
     "TestRunner::default",
 ];
 
+/// The files outside the covered crates that the live process and the replay both run as
+/// a reducer's path, each held to the rule by itself ([`held_findings`]), since Clippy
+/// holds only whole crates: the turn of speech's thread.
+const HELD: [&str; 1] = ["crates/verbatim-speech/src/thread.rs"];
+
+/// The types a file of [`HELD`] may not name, which Clippy refuses a covered crate: the
+/// maps of random order, and the numbers whose functions are the platform's library's.
+const HELD_TYPES: [&str; 5] = ["HashMap", "HashSet", "RandomState", "f32", "f64"];
+
 /// The methods of a path that ask the disk, for [`READ_THROUGH_FILES`]: a
 /// covered crate's `clippy.toml` names them, by the path's type. A theme's missing sound was once found by `is_file`, so the
 /// replay of a run without it could not know that it was missing.
@@ -174,6 +183,11 @@ pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String
             for finding in determinism_findings(&path, &source) {
                 note(format!("{path}:{finding}"));
             }
+        }
+    }
+    for path in HELD {
+        for finding in held_findings(path, &read(path)?) {
+            note(format!("{path}:{finding}"));
         }
     }
     for place in READ_THROUGH_FILES {
@@ -364,6 +378,22 @@ fn determinism_findings(path: &str, source: &str) -> Vec<String> {
         for forbidden in FORBIDDEN_CALLS {
             if names_call(line, forbidden) {
                 found.push(format!("{}: names `{forbidden}`", index + 1));
+            }
+        }
+    }
+    found
+}
+
+/// The determinism rule's findings in the source `source` of the file of [`HELD`] at
+/// `path`, with what Clippy finds in a covered crate.
+fn held_findings(path: &str, source: &str) -> Vec<String> {
+    let mut found = determinism_findings(path, source);
+    found.extend(disk_findings(path, source));
+    for (index, line) in source.lines().enumerate() {
+        let line = strip_strings(&strip_comments(line));
+        for named in HELD_TYPES {
+            if names(&line, named) {
+                found.push(format!("{}: names `{named}`", index + 1));
             }
         }
     }
@@ -567,6 +597,21 @@ mod tests {
             ]
         );
         assert_eq!(disk_findings("crates/x/src/tests.rs", source), [""; 0]);
+    }
+
+    /// A file held by itself is refused what Clippy refuses a covered crate too.
+    #[test]
+    fn a_held_file_names_no_random_map_no_float_and_no_clock() {
+        let source = "use std::collections::HashMap;\nfn a(at: f64, path: &Path) {\n    let at = std::time::Instant::now();\n    path.exists();\n}\n";
+        assert_eq!(
+            held_findings(HELD[0], source),
+            [
+                "3: names `std::time::Instant::now`",
+                "4: calls `exists`",
+                "1: names `HashMap`",
+                "2: names `f64`"
+            ]
+        );
     }
 
     /// A path in a forbidden module of `std` is found in a `use` tree or

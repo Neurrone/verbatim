@@ -1,8 +1,9 @@
-//! Core's shell's door to Windows: every item of `verbatim-win32`,
-//! `verbatim-pipes`, `verbatim-process` and `verbatim-process-record` it names, each by
-//! name, so that the door is this one list (the
-//! tier check's `DOORS`), and its acts on its own process, its harness and the
-//! keyboard ([`acts`]).
+//! The door to Windows of Core's shell and of speech's: every item of `verbatim-win32`,
+//! `verbatim-pipes`, `verbatim-process` and `verbatim-process-record` they name, each by
+//! name, so that the door is this one file (the tier check's `DOORS`), in two lists:
+//! [`speech`] is all that `verbatim-speech-shell` may name, and the rest is Core's shell's,
+//! which `cargo xtask ci`'s check of sealed records holds each to. Core's shell's acts on
+//! its own process, its harness and the keyboard ([`acts`]) are made here too.
 //!
 //! What something outside Verbatim decides is a recorded call
 //! (`verbatim_windows_calls::api`): an item here that makes one, such as a launch, the
@@ -23,14 +24,14 @@
 //!   its `process` line holds.
 //!
 //! The items taken by a crate that `DOORS` names beside this door (Core's
-//! port and the hook's post to it, speech's queue, the control plane's completions)
+//! port and the hook's post to it, the control plane's completions)
 //! are listed here too, since Core's shell hands them on.
 //!
 //! It is a crate of its own, though a small one, because the tier check works by crate:
 //! without it Core's shell would depend on the four crates whole, and could make any of
 //! their calls with no line.
 //!
-//! Tier: Windows-specific, in no role. Only Core's shell and the API matrix may depend on it. It has no
+//! Tier: Windows-specific, in no role. Only Core's shell, speech's and the API matrix may depend on it. It has no
 //! thread of its own but the one a test's fault panics on; what an item does, and on which thread, is said where it is
 //! defined.
 
@@ -74,6 +75,22 @@ pub mod held {
     pub use verbatim_win32::clipboard;
 }
 
+/// All that `verbatim-speech-shell` may name of this door, and none else: its port, its
+/// hosts' launch, processes and pipes, its clock, its turns and its threads.
+pub mod speech {
+    pub use verbatim_pipes::link::{PipeWriter, Unsent};
+    pub use verbatim_pipes::overlapped::{Completion, End, Flow, pipe};
+    pub use verbatim_pipes::port_queue::{PortQueue, Poster, Received, port_queue};
+    pub use verbatim_pipes::transport::{PortReader, Reading, Took, put_frame};
+    pub use verbatim_process::{ChildEnds, ChildSpec, Contained, ExitRead, launch_host};
+    pub use verbatim_process_record::log::ProcessName;
+    pub use verbatim_win32::clock::{ToldAt, at_us};
+    pub use verbatim_win32::process::{ExitWait, Exiting};
+    pub use verbatim_win32::scheduling::{ThreadPriority, prioritize_role, render_audio};
+    pub use verbatim_win32::short_lived;
+    pub use verbatim_win32::system::{SystemTurns, system_turns};
+}
+
 /// Core's ports, its I/O thread's reads and its writes to its children.
 pub mod link {
     pub use verbatim_pipes::link::{
@@ -102,12 +119,6 @@ pub mod launch {
     pub use verbatim_process_record::recording::trace::{
         self, DUMPS, InheritedSection, SectionValue,
     };
-}
-
-/// A synthesizer host's launch, its process and its pipes' frames.
-pub mod hosts {
-    pub use verbatim_pipes::transport::{Took, put_frame};
-    pub use verbatim_process::{ChildEnds, ChildSpec, Contained, ExitRead, launch_host};
 }
 
 /// Core's shell's dumps (`books/dev/src/explanation/design/dumps.md`, "Dumps"):
@@ -173,7 +184,6 @@ pub mod run {
     pub use verbatim_win32::clock::{
         ToldAt, Unplaced, at_us, counter, frequency, hand_on, left_until,
     };
-    pub use verbatim_win32::scheduling::{
-        ThreadPriority, own_priority, prioritize_role, render_audio,
-    };
+    pub use verbatim_win32::scheduling::{ThreadPriority, own_priority, prioritize_role};
+    pub use verbatim_win32::short_lived;
 }

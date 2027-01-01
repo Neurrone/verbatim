@@ -12,9 +12,9 @@ use verbatim_core_live::link::Poster;
 pub use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, TableInForce};
 use verbatim_recording::recorder::Recorder;
+use verbatim_speech_shell::reducing::ForSpeech;
 
 use crate::shell::ToCore;
-use crate::speech::reducing::ForSpeech;
 
 /// Installs the keyboard hook on its own thread, which runs at `Highest`
 /// priority, deciding keys with `table`, whose line is written

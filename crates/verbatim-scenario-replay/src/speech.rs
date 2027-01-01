@@ -1,5 +1,5 @@
 //! Speech's thread in the replay: the speech reducer, stepped by the body its
-//! live thread runs (`verbatim_core_shell_logic::speech`) at each input's
+//! live thread runs (`verbatim_speech::thread`) at each input's
 //! recorded place and time. Whatever it hands on, and each line it writes, is
 //! held against its thread's next line, and nothing of it is carried out.
 //!
@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core_shell_logic::speech;
 use verbatim_model::UtteranceId;
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Checkpoint, Kind, Part, Recorded, Sent, Take};
@@ -27,11 +26,12 @@ use verbatim_speech::hosting::ToHost;
 use verbatim_speech::reducer::{
     Control, HostNumber, Record, SpeechReducer, ToHosts, ToPlane, ToSpeech,
 };
+use verbatim_speech::thread;
 use verbatim_windows_calls::api::{ReplayedTurns, Stamp, Stamped, Untaken};
 
 use crate::caught::catching;
 use crate::commands;
-use crate::core::{Item, Line};
+use crate::core::Item;
 use crate::judge::Judge;
 use crate::recording::{Process, Role};
 use crate::turns;
@@ -117,7 +117,7 @@ impl Speech {
                 Err(why) => return world.borrow_mut().stops(why),
             }
         };
-        let ran = catching(|| speech::turn(reducer, &mut self.outside, &mut self.turns, woken));
+        let ran = catching(|| thread::turn(reducer, &mut self.outside, &mut self.turns, woken));
         // A read the recording lacks is judged where it is made.
         let caught = ran.err();
         if world.borrow_mut().unwound(caught.as_ref()) {
@@ -219,9 +219,7 @@ fn taken(
 
 /// Each effect's line is held against the recording's as it is written, and what
 /// comes of it is the recording's own input.
-impl speech::Outside for Replaying {
-    type Parts = Line;
-
+impl thread::Outside for Replaying {
     fn observe(&mut self, line: impl FnOnce() -> Result<Recorded, serde_json::Error>) {
         match line() {
             Ok(line) => self.world.borrow_mut().observed(&line),
@@ -229,10 +227,10 @@ impl speech::Outside for Replaying {
         }
     }
 
-    fn core(&mut self, told: Stamped<Item>) {
+    fn core(&mut self, told: Stamped<verbatim_protocol::speech::FromSpeech>) {
         // One with no line is listed as it is made.
         if let Stamp::Line(number) = told.stamp() {
-            self.told.push((number, told));
+            self.told.push((number, told.map(Item::Speech)));
         }
     }
 

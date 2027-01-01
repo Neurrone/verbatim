@@ -16,25 +16,21 @@ use verbatim_model::synth::SynthId;
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
-use verbatim_recording_line::line::Recorded;
-use verbatim_speech::hosting::ToHost;
-use verbatim_speech::reducer::{
-    Control, Effect, HostNumber, Input, Record, SpeechReducer, ToHosts, ToPlane, ToSpeech,
-};
+use verbatim_recording::line::Recorded;
 use verbatim_windows_calls::api::{Hands, Opened, Stamped, Turn, Turns, Untaken};
 
-use crate::inbox::{Item, Parts};
+use crate::hosting::ToHost;
+use crate::reducer::{
+    Control, Effect, HostNumber, Input, Record, SpeechReducer, ToHosts, ToPlane, ToSpeech,
+};
 
 /// What is outside speech's thread. None of it waits.
 pub trait Outside {
-    /// The live parts of an item of Core's inbox, of which speech's have none.
-    type Parts: Parts;
-
     /// Writes the `speech` line that `line` gives.
     fn observe(&mut self, line: impl FnOnce() -> Result<Recorded, serde_json::Error>);
 
-    /// Gives Core's inbox `told`, whose line is written.
-    fn core(&mut self, told: Stamped<Item<Self::Parts>>);
+    /// Gives Core `told`, whose line is written.
+    fn core(&mut self, told: Stamped<FromSpeech>);
 
     /// Tells the control plane `told`, whose line is written.
     fn plane(&mut self, told: ToPlane);
@@ -133,7 +129,7 @@ fn core(outside: &mut impl Outside, told: FromSpeech, by: &impl Hands) {
         let line = json!({"utterance": utterance, "mark": mark, "at": reached.0});
         outside.observe(|| Recorded::of("mark", &line));
     }
-    outside.core(by.send(Item::Speech(told)));
+    outside.core(by.send(told));
 }
 
 /// The `speech` line of what the plane is told.

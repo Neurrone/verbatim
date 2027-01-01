@@ -60,7 +60,7 @@ fn a_host_is_served_until_the_exits_words_end() {
     // Its theme has no sound file, so the exit's words are said.
     shell.facts.renderer = verbatim_speech::Renderer::builtin();
     let one = verbatim_protocol::peer::fixtures::request(1);
-    let asked = crate::speech::tests::asking(one, &["espeak"]);
+    let asked = verbatim_speech_shell::testing::asking(one, &["espeak"]);
     shell.devices.speak(asked, &by());
     assert!(!shell.table.awaiting(), "no reader's exit is awaited");
     let after = crate::tests::after_turns(memory.recorder);
@@ -68,7 +68,7 @@ fn a_host_is_served_until_the_exits_words_end() {
     let bound = crate::tests::instant() + std::time::Duration::from_secs(20);
     shell.wind_down(Exit::asked(Leaving::Quit, trace), bound, &after);
     assert!(crate::tests::instant() < bound, "it ends at the words' end");
-    let lines = crate::speech::tests::lines(&memory);
+    let lines = verbatim_speech_shell::testing::lines(&memory);
     let hosts = lines.iter().filter(|(what, _)| what == "host_started");
     assert_eq!(hosts.count(), 1, "{lines:?}");
     let (what, last) = lines.last().expect("the end's line");

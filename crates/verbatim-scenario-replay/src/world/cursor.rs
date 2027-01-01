@@ -17,9 +17,9 @@ use std::io;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core_shell_logic::speech::is_shells;
 use verbatim_recording::ids::{PipePlace, ThreadNo};
 use verbatim_recording::line::{Json, Kind, Over, Recorded, Sent, Typed, Unwritten};
+use verbatim_speech::thread::is_shells;
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{Asked, Call, Refusal, Registration};
 use verbatim_windows_calls::object::ObjectId;

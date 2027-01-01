@@ -14,25 +14,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
-use verbatim_core_live::hosts::{ChildEnds, ChildSpec, Contained, ExitRead, launch_host};
-use verbatim_core_live::launch::{End, Flow, pipe};
-use verbatim_core_live::link::Poster;
-use verbatim_core_live::process::{ExitWait, Exiting};
-use verbatim_core_live::run::ProcessName;
-use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
-use verbatim_core_shell_logic::speech::{self, HostEnded, HostStarted};
+use verbatim_core_live::speech::{
+    ChildEnds, ChildSpec, Contained, End, ExitRead, ExitWait, Exiting, Flow, Poster, ProcessName,
+    launch_host, pipe, short_lived,
+};
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
 use verbatim_model::synth::SynthId;
+use verbatim_protocol::not_ended::{Child, NotEnded};
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{
     Carrier, Hands as _, Observed, Recorder, SpeechLines as _, carrier,
 };
 use verbatim_speech::hosting::PIPE_BUFFER;
 use verbatim_speech::reducer::{HostNumber, ToHosts, ToSpeech};
+use verbatim_speech::thread::{self, HostEnded, HostStarted};
 
-use super::links::HostEnds;
-use super::reducing::{ForSpeech, post};
+use crate::links::HostEnds;
+use crate::reducing::{ForSpeech, post};
 
 /// What Core's thread takes about a host, for [`HostChildren::take`].
 #[derive(Debug)]
@@ -153,7 +152,7 @@ impl HostChildren {
         };
         let (exe, inbox, recorder) = (self.exe.clone(), Arc::clone(&self.inbox), self.recorder);
         let name = format!("verbatim-launch-host-{}", host.0);
-        crate::short_lived::start(&name, move || match start(&exe, synthesizer, recorder) {
+        short_lived::start(&name, move || match start(&exe, synthesizer, recorder) {
             Ok(launched) => {
                 reply.answered();
                 inbox(HostItem(About::Launched(host, launched)));
@@ -175,7 +174,7 @@ impl HostChildren {
             pid: contained.pid,
             synth: synthesizer.clone(),
         };
-        self.line(speech::HOST_STARTED, &line);
+        self.line(thread::HOST_STARTED, &line);
         self.held.insert(
             host,
             Held {
@@ -267,7 +266,7 @@ impl HostChildren {
             synth: held.synthesizer,
             why: why.to_owned(),
         };
-        self.line(speech::HOST_ENDED, &line);
+        self.line(thread::HOST_ENDED, &line);
         self.tell(ToSpeech::Exited { host, code });
     }
 
@@ -354,7 +353,7 @@ mod tests {
     #[test]
     fn a_host_windows_will_not_end_is_told() {
         let memory = Memory::of_core().unwrap();
-        let (speech, _queue) = crate::speech::reducing::port().unwrap();
+        let (speech, _queue) = crate::reducing::port().unwrap();
         let mut hosts =
             HostChildren::new(PathBuf::new(), Arc::new(|_| {}), speech, memory.recorder);
         let mut pids = Vec::new();
@@ -407,7 +406,7 @@ mod tests {
     #[test]
     fn what_comes_of_a_host_after_speechs_end_is_no_defect() {
         let recorder = verbatim_recording::recorder::unrecorded();
-        let (speech, queue) = crate::speech::reducing::port().unwrap();
+        let (speech, queue) = crate::reducing::port().unwrap();
         let hosts = HostChildren::new(PathBuf::new(), Arc::new(|_| {}), speech.clone(), recorder);
         let host = HostNumber(1);
         let reply = Reply {

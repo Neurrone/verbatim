@@ -6,8 +6,15 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::synth::{RunningSynth, SynthRequest, Unstarted};
 use verbatim_model::{CallerUtteranceId, SpeechMark, UtteranceId};
+use verbatim_windows_calls::api::HandOff;
+use verbatim_windows_calls::api::route::Route;
 
 use crate::peer::{RequestNumber, Time};
+
+/// The number of a synthesizer's host that the speech reducer asked for, never
+/// reused. Its process is held by Core's thread, its pipe by speech's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct HostNumber(pub u64);
 
 /// What Core asks of speech, beside the utterances it says.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +48,14 @@ pub enum FromSpeech {
     /// not have the name of one of its, which could be read back as that one.
     #[serde(untagged)]
     Answer(SpeechAnswer),
+}
+
+/// Speech hands it over as it is, and Core's side makes it an item of its inbox,
+/// whose line is the same.
+impl HandOff for FromSpeech {
+    fn route(&self) -> Route {
+        Route::SpeechToCore
+    }
 }
 
 /// What speech tells Core's reducer: all that a step of its takes from speech.

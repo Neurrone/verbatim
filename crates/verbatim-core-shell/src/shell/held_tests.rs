@@ -93,7 +93,7 @@ fn work_whose_thread_cannot_start_is_answered_as_failed() {
     // More stack than a process has addresses.
     let threads = std::thread::Builder::new().stack_size(usize::MAX >> 1);
     let ((), log) = verbatim_test_log::logged(|| {
-        crate::short_lived::start_by(threads, "no stack", move || {
+        verbatim_core_live::run::short_lived::start_by(threads, "no stack", move || {
             drop(reply);
             panic!("it cannot start");
         });

@@ -21,7 +21,7 @@ A thread's inputs are opened one at a time through its one `Turns` value. Openin
 - **An input's line comes before its step,** and a second input cannot be opened while a turn is open.
 - **A turn's time is its line's own time.** The recorder reads it as it writes the line, so the time has one owner. Only a later step of the same turn reads the clock, which has its own line.
 - **A due that has come is stepped before the input**, and has its own line, so the replay never works out whether it was.
-- **No other time reaches a reducer.** Core's shell, `verbatim-core-live`, `verbatim-reader-live` and `verbatim-reader-shell` may not call `Instant::now` or `SystemTime::now` without a stated reason, by a lint. What Core's shell needs of the clock outside a turn comes as types that no reducer takes: the time left until a due, and `ToldAt`.
+- **No other time reaches a reducer.** Core's shell, `verbatim-speech-shell`, `verbatim-core-live`, `verbatim-reader-live` and `verbatim-reader-shell` may not call `Instant::now` or `SystemTime::now` without a stated reason, by a lint. What Core's shell needs of the clock outside a turn comes as types that no reducer takes: the time left until a due, and `ToldAt`.
 - **A read inside a job or a callback is a call,** not a step's time, since a job may need the time in its middle.
 
 ## What only the live run has
@@ -111,8 +111,8 @@ The readers' shared bodies are plain functions on concrete types, with no more s
 - **A call marked `reads` that acts.**
 - **A recorder that writes nothing.** The types say that a call has a line, not that the line is kept.
 - **A carrier made by code that was given the recorder.** The types say what a carrier may write, not who holds it.
-- **The raw clock** in Core's shell, `verbatim-core-live`, `verbatim-reader-live` and `verbatim-reader-shell`: a lint, not a type.
-- **Raw Windows calls in the crates that Core's shell uses beside `verbatim-core-live`**, for audio, the control pipe, the GUI and the hook, which `DOORS` in `xtask/src/tiers.rs` names.
+- **The raw clock** in Core's shell, `verbatim-speech-shell`, `verbatim-core-live`, `verbatim-reader-live` and `verbatim-reader-shell`: a lint, not a type.
+- **Raw Windows calls in the crates that Core's shell and speech's use beside `verbatim-core-live`**, for audio, the control pipe, the GUI and the hook, which `DOORS` in `xtask/src/tiers.rs` names.
 - **A field that is skipped with a default.** The compiler says nothing. No check holds that every hand-off reads back whole: one reads back what a reader's threads hand its root in a real dump (`items_read_back`), and a unit test most items of Core's inbox, and neither sees a field that was never written.
 - **A caller that swallows a miss.** The cursor has listed it already.
 

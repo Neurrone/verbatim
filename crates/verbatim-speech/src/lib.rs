@@ -4,7 +4,11 @@
 //! - [`Renderer`], on its caller's thread: a theme and a language make an
 //!   utterance a [`SpeechSequence`] of words and sounds.
 //! - [`reducer`]: the decisions of speech's thread, one pure step, whose module
-//!   docs say how it works. Core's shell runs it.
+//!   docs say how it works. `verbatim-speech-shell` runs it.
+//! - [`thread`]: what speech's thread does with each input, live and replayed: one
+//!   step of the reducer, then what it gives, each written before [`thread::Outside`]
+//!   carries it out. The replay's carries out nothing. The determinism rule holds this
+//!   file alone of the crate.
 //! - [`hosting`]: the messages between it and a synthesizer's host, which holds
 //!   the engine behind [`SynthDriver`].
 //!
@@ -43,6 +47,7 @@ pub mod reducer;
 mod render;
 pub mod ssml;
 mod theme;
+pub mod thread;
 mod trim;
 
 pub use driver::{

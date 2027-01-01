@@ -32,6 +32,7 @@ verbatim-model.workspace = true
 verbatim-protocol.workspace = true
 verbatim-recording.workspace = true
 verbatim-speech.workspace = true
+verbatim-speech-shell.workspace = true
 verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
@@ -45,6 +46,7 @@ verbatim-win32.workspace = true
 # The disk the saver's tests script.
 verbatim-config = { workspace = true, features = ["fixtures"] }
 verbatim-speech = { workspace = true, features = ["test-support"] }
+verbatim-speech-shell = { workspace = true, features = ["test-support"] }
 # The replay of speech's thread over the recording of a test's run of it.
 verbatim-scenario-replay.workspace = true
 verbatim-faults.workspace = true

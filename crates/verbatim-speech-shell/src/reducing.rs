@@ -13,7 +13,7 @@
 //! - **A recording holds every input.** The thread's inputs are opened by its
 //!   [`LiveTurns`] alone, one [`Turn`](verbatim_windows_calls::api::Turn) each, so each has its `take` line, whose
 //!   time is the step's. What it hands on has its line before it is carried
-//!   out, by [`speech::turn`], which the replay runs too: a `send`, or a
+//!   out, by [`thread::turn`], which the replay runs too: a `send`, or a
 //!   `speech` line. Its state is in a checkpoint, at Core's word.
 //! - A post that the port refuses, as only a system out of memory has it do,
 //!   ends Core by a panic ([`post`]), which the guardian starts again.
@@ -26,18 +26,21 @@ use std::convert::Infallible;
 use std::fmt;
 use std::io;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{NotPushed, PartControl, PartLane, PcmFormat, Played, PlayedListener};
 use verbatim_audio::{SoundEnded, SoundListener};
-use verbatim_core_live::link::{PortQueue, Poster, Received, port_queue};
-use verbatim_core_live::run::{ThreadPriority, ToldAt, at_us, prioritize_role};
-use verbatim_core_shell_logic::speech;
+use verbatim_core_live::speech::{
+    PortQueue, Poster, Received, SystemTurns, ThreadPriority, ToldAt, at_us, port_queue,
+    prioritize_role, system_turns,
+};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
+use verbatim_protocol::speech::FromSpeech;
 use verbatim_recording::line::{PartName, Recorded};
 use verbatim_recording::recorder::{Carrier, Hands, Parts as _, Recorder, Stamped, carrier};
 use verbatim_recording::threads::SPEECH;
@@ -45,12 +48,12 @@ use verbatim_speech::hosting::{Samples, ToHost};
 use verbatim_speech::reducer::{
     Control, HostNumber, Record, SpeechReducer, ToHosts, ToPlane, ToSpeech,
 };
+use verbatim_speech::thread::{self, Outside};
 use verbatim_windows_calls::api::{Over, Untaken};
 
-use super::dropping::Dropping;
-use super::links::{Found, HostEnds, Links};
-use super::telling::{Lines, Told, plane};
-use crate::shell::{self, Item};
+use crate::dropping::Dropping;
+use crate::links::{Found, HostEnds, Links};
+use crate::telling::{Lines, Told};
 
 /// What is posted to speech's port.
 #[derive(Debug)]
@@ -205,7 +208,7 @@ pub fn listeners(
 /// `played` with its time on the run's clock. A first frame heard at a time
 /// that cannot be placed there has none.
 fn on_the_runs_clock(played: Played<Instant>) -> Played<Time> {
-    let on_clock = |at: Instant| super::placed(at, "what the audio thread did");
+    let on_clock = |at: Instant| crate::placed(at, "what the audio thread did");
     match played {
         Played::Started {
             generation,
@@ -250,7 +253,7 @@ fn on_the_runs_clock(played: Played<Instant>) -> Played<Time> {
 pub fn start(
     queue: PortQueue<ForSpeech>,
     (lane, control): (PartLane, PartControl),
-    told: Box<dyn Told>,
+    told: Arc<dyn Told>,
     recorder: &'static Recorder,
     reducer: fn() -> SpeechReducer,
 ) -> io::Result<JoinHandle<()>> {
@@ -260,7 +263,7 @@ pub fn start(
             prioritize_role("speech", ThreadPriority::Highest);
             let shell = SpeechShell {
                 links: Links::new(recorder),
-                lines: Lines(Carrier::of(recorder)),
+                lines: Lines::new(recorder),
                 queue,
                 lane,
                 control,
@@ -274,7 +277,7 @@ pub fn start(
                 dropping: Dropping::default(),
             };
             // A new thread's turns are opened once, here.
-            let Ok(turns) = verbatim_core_live::system::system_turns(Carrier::of(recorder)) else {
+            let Ok(turns) = system_turns(Carrier::of(recorder)) else {
                 log::defect!(Category::Speech, "speech's turns are open already");
                 return;
             };
@@ -289,7 +292,7 @@ struct SpeechShell {
     queue: PortQueue<ForSpeech>,
     lane: PartLane,
     control: PartControl,
-    told: Box<dyn Told>,
+    told: Arc<dyn Told>,
     part: Carrier<carrier::Part>,
     /// What Core's exit is told by, once Core quits.
     quitting: Option<ToldEnds>,
@@ -321,13 +324,9 @@ fn now() -> Time {
 }
 
 impl SpeechShell {
-    fn run(
-        mut self,
-        mut reducer: SpeechReducer,
-        mut turns: verbatim_core_live::system::SystemTurns,
-    ) {
+    fn run(mut self, mut reducer: SpeechReducer, mut turns: SystemTurns) {
         while let Some(woken) = self.wait(&reducer, now) {
-            let Ok(()) = speech::turn(&mut reducer, &mut self, &mut turns, woken);
+            let Ok(()) = thread::turn(&mut reducer, &mut self, &mut turns, woken);
         }
         self.lines.dropped(self.dropping.over());
         let _after = turns.over(&Over::Ended);
@@ -486,19 +485,17 @@ impl SpeechShell {
     }
 }
 
-impl speech::Outside for SpeechShell {
-    type Parts = shell::Live;
-
+impl Outside for SpeechShell {
     fn observe(&mut self, line: impl FnOnce() -> Result<Recorded, serde_json::Error>) {
         self.lines.observe(line);
     }
 
-    fn core(&mut self, told: Stamped<Item>) {
+    fn core(&mut self, told: Stamped<FromSpeech>) {
         self.told.core(told);
     }
 
     fn plane(&mut self, told: ToPlane) {
-        plane(told, &*self.told);
+        self.told.plane(told);
     }
 
     fn host(&mut self, host: HostNumber, message: &ToHost) {
@@ -546,15 +543,11 @@ impl speech::Outside for SpeechShell {
 mod tests {
     use std::io::Write as _;
 
-    use speech::Outside as _;
     use verbatim_audio::{Mixer, MixerBuilder, OutputGeneration, RoomNumber};
     use verbatim_config::Settings;
-    use verbatim_control::plane::Broadcast;
-    use verbatim_control::protocol::LatencyRecord;
-    use verbatim_core_live::hosts::put_frame;
+    use verbatim_core_live::speech::{End, Flow, pipe, put_frame};
     use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
     use verbatim_model::{KeySeq, UtteranceSegment};
-    use verbatim_pipes::overlapped::{End, Flow, pipe};
     use verbatim_protocol::peer::RequestNumber;
     use verbatim_protocol::speech::SpeechAsk;
     use verbatim_speech::hosting::FromHost;
@@ -571,13 +564,11 @@ mod tests {
     struct Noted(Sender<String>);
 
     impl Told for Noted {
-        fn core(&self, _: Stamped<Item>) {}
+        fn core(&self, _: Stamped<FromSpeech>) {}
         fn hosts(&self, _: ToHosts) {}
-        fn broadcast(&self, broadcast: Broadcast) {
-            let _ = self.0.send(format!("{broadcast:?}"));
+        fn plane(&self, told: ToPlane) {
+            let _ = self.0.send(format!("{told:?}"));
         }
-        fn latency(&self, _: LatencyRecord) {}
-        fn synthesizer(&self, _: String) {}
     }
 
     /// A shell on this thread, its mixer not started, and what it tells.
@@ -609,11 +600,11 @@ mod tests {
         let (told, noted) = std::sync::mpsc::channel();
         let shell = SpeechShell {
             links: Links::new(recorder),
-            lines: Lines(Carrier::of(recorder)),
+            lines: Lines::new(recorder),
             queue,
             lane,
             control,
-            told: Box::new(Noted(told)),
+            told: Arc::new(Noted(told)),
             part: Carrier::of(recorder),
             quitting: None,
             over: None,
@@ -674,7 +665,7 @@ mod tests {
         let (mut shell, _mixer, _noted) = shell_on(queue, Box::new(|_| {}));
         let mut reducer = SpeechReducer::new();
         let step = |shell: &mut SpeechShell, reducer: &mut SpeechReducer, woken| {
-            let Ok(()) = speech::turn(reducer, shell, &mut At(START), woken);
+            let Ok(()) = thread::turn(reducer, shell, &mut At(START), woken);
         };
         let given = |item| Untaken::items([by().send(item)]);
         let synthesizer = SynthId::new("scripted");
@@ -754,7 +745,7 @@ mod tests {
                 panic!("no item: {posted:?}");
             };
             shell.keep(beside);
-            let Ok(()) = speech::turn(&mut reducer, shell, &mut At(1), Untaken::items([item]));
+            let Ok(()) = thread::turn(&mut reducer, shell, &mut At(1), Untaken::items([item]));
         };
         let tell = move |ended| told.send(ended).unwrap();
         given(&mut shell, ForSpeech::quitting(tell, &by()));

@@ -1,0 +1,63 @@
+# The root's settings, repeated since Clippy reads only the nearest file, with
+# the raw clock, files and processes banned, as verbatim-core-shell's has them.
+
+# Tests may panic, since a panic is how a test fails
+# (`docs/design/lints-and-unsafe.md`, section 1).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "a fixed sleep guesses at time: wait for evidence, a due or a timer; code that paces work on purpose says why in an `#[expect]`" },
+    { path = "std::time::Instant::now", reason = "a time reaches a reducer only by its turn (books/dev/src/explanation/design/replay.md, 'Turns and time'): a wait's bound says so in an `#[expect]`" },
+    { path = "std::time::SystemTime::now", reason = "a time reaches a reducer only by its turn (books/dev/src/explanation/design/replay.md, 'Turns and time'): a wait's bound says so in an `#[expect]`" },
+    { path = "std::fs::canonicalize", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::copy", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::create_dir", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::create_dir_all", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::exists", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::metadata", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::read", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::read_dir", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::read_to_string", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::remove_dir", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::remove_dir_all", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::remove_file", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::rename", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::symlink_metadata", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::write", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::File::open", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::File::create", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::OpenOptions::open", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::hard_link", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::read_link", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::set_permissions", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::soft_link", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::File::create_new", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::fs::DirBuilder::create", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::canonicalize", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::exists", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::is_dir", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::is_file", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::is_symlink", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::metadata", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::read_dir", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::read_link", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::symlink_metadata", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::path::Path::try_exists", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "std::process::Command::new", reason = "a file or a process is reached by a recorded call, of an `api!` list (books/dev/src/explanation/design/recording.md, 'What is a call')" },
+    { path = "verbatim_audio::MixerBuilder::start_with_sounds", reason = "a sound is played only by `Speech::play`, whose `EventSound` has written the line its replay is held against" },
+]
+
+# One way to log.
+# `tracing::event` is not listed, since Clippy reports it through
+# verbatim-log's own calls; a crate that does not depend on `tracing`
+# cannot name it.
+disallowed-macros = [
+    { path = "tracing::error", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::warn", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::info", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::debug", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::trace", reason = "log through verbatim-log, whose calls name a category" },
+]

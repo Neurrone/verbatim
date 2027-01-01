@@ -3,6 +3,7 @@
 
 use std::num::NonZeroU64;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
@@ -20,14 +21,15 @@ use verbatim_recording::line::PartName;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::FromCore;
+use verbatim_speech_shell::children::HostItem;
+use verbatim_speech_shell::{Speech, SpeechStart};
 use verbatim_windows_calls::api::{Held, MenuApi, Recorded};
 
 use super::to_core::{Inboxes, Item};
 use crate::harness::Keyboard;
 use crate::keys::KeysStart;
 use crate::menu::{Gui, GuiEnding};
-use crate::speech::children::HostItem;
-use crate::speech::{Speech, SpeechStart};
+use crate::speech::{self, ToOthers};
 use verbatim_core::{Posted, ToAudio};
 
 /// The keyboard hook and speech, as Core's shell holds them: [`Attached`]
@@ -255,7 +257,7 @@ impl Attached {
             menu,
         } = start;
         let core = inboxes.core;
-        let speech = Speech::start(speech, inboxes)?;
+        let speech = Speech::start(speech, Arc::new(ToOthers::new(inboxes)), core.recorder())?;
         let (view, reader) = ForegroundView::new();
         // The table's line first, then the hook, which is given it.
         let first = keys.tell(before);
@@ -295,6 +297,18 @@ impl Attached {
     }
 }
 
+/// Whether `sound` is to have no end, as a test armed it; panics where one armed
+/// that.
+#[cfg(test)]
+fn never_ends(sound: &EventSound) -> bool {
+    use verbatim_faults::{Fault, hit};
+    let indication = sound.cue().indication.clone();
+    let sound = (std::thread::current().id(), indication);
+    let panics = hit(Fault::SoundPanics, &sound);
+    assert!(!panics, "the sound's panic point, {}", sound.1);
+    hit(Fault::SoundNeverEnds, &sound)
+}
+
 impl Devices for Attached {
     type MenuEnding = MenuEnding;
 
@@ -327,11 +341,16 @@ impl Devices for Attached {
     }
 
     fn play(&mut self, sound: EventSound) {
+        #[cfg(test)]
+        if never_ends(&sound) {
+            self.speech.play_endless(&sound);
+            return;
+        }
         self.speech.play(&sound);
     }
 
     fn audio(&mut self, told: ToAudio) {
-        self.speech.audio(&told);
+        speech::audio(&mut self.speech, &told);
     }
 
     fn parts(&self) -> Vec<PartName> {

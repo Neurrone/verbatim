@@ -2,10 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
-use verbatim_protocol::peer::PeerGeneration;
-use verbatim_speech::reducer::HostNumber;
 use verbatim_windows_calls::api::HandOff;
 use verbatim_windows_calls::api::route::Route;
+
+use crate::peer::PeerGeneration;
+use crate::speech::HostNumber;
 
 /// A child of Core's that Windows would not end, written by the thread it refused.
 /// Core decides nothing by it, so the replay passes over it: it is there for whoever

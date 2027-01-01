@@ -8,11 +8,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::de::DeserializeOwned;
 use verbatim_core_shell_logic::inbox::Control;
-use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
-use verbatim_core_shell_logic::speech::{
-    AUDIO_DROPPED, DroppedAudio, HOST_ENDED, HOST_STARTED, HostEnded, HostStarted, UNPLAYED,
-    Unplayed,
-};
+use verbatim_protocol::not_ended::{Child, NotEnded};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit};
 use verbatim_recording::date::civil;
 use verbatim_recording::ids::LogId;
@@ -20,6 +16,10 @@ use verbatim_recording::line::{
     ExitLine, GenerationLine, Got, KeysUnrecorded, Kind, Recorded, Returned, Sent, Typed,
 };
 use verbatim_recording::load::Log;
+use verbatim_speech::thread::{
+    AUDIO_DROPPED, DroppedAudio, HOST_ENDED, HOST_STARTED, HostEnded, HostStarted, UNPLAYED,
+    Unplayed,
+};
 use verbatim_windows_calls::api::{Call, Injected, ShellCall, route::Route};
 
 use crate::core::Item;

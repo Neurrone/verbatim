@@ -24,17 +24,17 @@ use verbatim_core_live::launch::{GenerationRecording, Recorded, Recording, Secti
 use verbatim_core_live::launch::{ListenerLine, OutpostLine};
 use verbatim_core_live::launch::{OutpostOptions, Pipes};
 use verbatim_core_live::run::ProcessName;
+use verbatim_core_live::run::short_lived;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Message, Pid, ReaderGeneration};
+use verbatim_protocol::not_ended::{Child, NotEnded};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::ReaderRole;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::shell::{Item, OutsideInbox};
-use crate::short_lived;
 use verbatim_core_shell_logic::inbox::LaunchedChild;
-use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 
 /// A launched child's resources, handed to Core's thread by move.
 #[derive(Debug)]

@@ -1,6 +1,6 @@
 # The root's settings, repeated since Clippy reads only the nearest file, with
-# the raw clock banned. verbatim-core-shell, verbatim-core-live, verbatim-reader-live
-# and verbatim-reader-shell keep the same.
+# the raw clock banned. verbatim-core-shell, verbatim-speech-shell, verbatim-core-live,
+# verbatim-reader-live and verbatim-reader-shell keep the same.
 
 # Tests may panic, since a panic is how a test fails
 # (`docs/design/lints-and-unsafe.md`, section 1).

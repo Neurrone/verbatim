@@ -1,37 +1,35 @@
-//! Speech as Core's thread holds it, with speech's own thread, the mixer, the
-//! control plane and, where a test asks for one, eSpeak NG's real host.
+//! Speech as Core's thread holds it, and what it tells Core's inbox and the control
+//! plane: with speech's own thread, the mixer and, where a test asks for one, eSpeak
+//! NG's real host.
 
-use std::sync::Mutex;
-use std::sync::mpsc::Receiver;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use serde_json::json;
-use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
+use verbatim_config::Rendering;
 use verbatim_control::client::Client;
-use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
-use verbatim_control::protocol::{Asked, Frame, LatencyRecord, Read, ReplyPayload, Request};
+use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
+use verbatim_control::protocol::{Asked, Frame, Read, ReplyPayload, Request};
 use verbatim_core_live::link::{RootPort, Woke};
-use verbatim_core_shell_logic::speech;
-use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Unstarted, Wanted};
-use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceSegment};
-use verbatim_protocol::cause::{Began, Cause, SeenKey};
-use verbatim_protocol::peer::RequestNumber;
-use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgress};
-use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::testing::{TestLines, by};
-use verbatim_recording::recorder::{Recorder, unrecorded};
-use verbatim_speech::reducer::{
-    Control, Effect, HostNumber, Measured, Record, Say, SpeechReducer, ToHosts, ToPlane,
+use verbatim_model::synth::{SettingId, SynthId, Unstarted};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceEnding, UtteranceSegment,
 };
-use verbatim_speech::{ActiveTheme, Handed, Renderer};
+use verbatim_protocol::cause::{Began, Cause, SeenKey};
+use verbatim_protocol::peer::Time;
+use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
+use verbatim_recording::recorder::testing::{TestLines, by};
+use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier, unrecorded};
+use verbatim_speech::Handed;
+use verbatim_speech::reducer::{FromCore, Measured, Say, SpeechReducer, ToSpeech};
+use verbatim_speech_shell::testing::{LOUD, asking, exits_by_sound, lines, memory};
+use verbatim_speech_shell::{Audio, SYNTH_HOST_EXE, SpeechStart};
 use verbatim_test_temp::TempFolder;
-use verbatim_windows_calls::api::{At, Untaken};
 
-use super::telling::Told;
 use super::*;
-use crate::shell::{CoreInbox, Item};
-use verbatim_core::Posted;
+use crate::shell::CoreInbox;
 
 #[path = "speech/again_tests.rs"]
 mod again;
@@ -47,19 +45,11 @@ fn trace(number: u64) -> TraceId {
     format!("core-1:{number}").parse().expect("a trace id")
 }
 
-/// A recorder on the run's clock, by whose lines speech's thread steps.
-fn memory() -> Memory {
-    let core = LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    };
-    let clock = Box::new(|| clock::ToldAt::now().micros());
-    Memory::clocked(core, clock).expect("a recorder")
-}
-
 /// Core's inbox and a control plane of the test's own, and speech on them.
 struct Rig {
     speech: Speech,
+    /// What speech tells by.
+    told: Arc<ToOthers>,
     port: RootPort<ToCore>,
     /// What came by the last wait and is not taken yet.
     pipe: String,
@@ -88,14 +78,21 @@ impl Rig {
         let unhooked = crate::harness::Keyboard::Unhooked;
         let plane = ControlPlane::start(&pipe, unhooked, Box::new(status), unrecorded())
             .expect("the plane");
-        let start = SpeechStart::new(&built, &PlayerConfig::default(), (Audio::Silent, record));
+        let start = SpeechStart::new(
+            &built,
+            &verbatim_config::PlayerConfig::default(),
+            (Audio::Silent, record),
+        );
         let inboxes = Inboxes {
             core: &core,
             plane: &plane.inbox(),
         };
-        let speech = Speech::start(start, inboxes).expect("speech");
+        let told = Arc::new(ToOthers::new(inboxes));
+        let around: Arc<dyn Around> = Arc::<ToOthers>::clone(&told);
+        let speech = Speech::start(start, around, recorder).expect("speech");
         Self {
             speech,
+            told,
             port,
             pipe,
             _plane: plane,
@@ -159,25 +156,6 @@ impl Rig {
     }
 }
 
-/// What asks speech for the first of `synths` that can start.
-pub(crate) fn asking(request: RequestNumber, synths: &[&str]) -> FromCore {
-    let mut wanted = synths.iter().map(|synth| Wanted {
-        synthesizer: SynthId::new(*synth),
-        settings: Vec::new(),
-    });
-    FromCore::Asked(SpeechAsk::ApplySpeech {
-        request,
-        asked: SynthRequest {
-            first: wanted.next().expect("a synthesizer"),
-            fallbacks: wanted.collect(),
-            whole: verbatim_config::Settings::default()
-                .per_profile
-                .speech
-                .whole(),
-        },
-    })
-}
-
 /// Core's utterance `id` of `text`, on the trace 17 and measured from a key.
 fn say(id: CallerUtteranceId, text: &str) -> FromCore {
     let words = vec![UtteranceSegment::text(text)];
@@ -212,19 +190,6 @@ fn subscribed(pipe: &str) -> (Client, Receiver<Frame>) {
         }
     });
     (asks, frames)
-}
-
-/// Each `speech` line in `memory`: what it says and its item.
-pub(crate) fn lines(memory: &Memory) -> Vec<(String, serde_json::Value)> {
-    let written = memory.written().expect("a log").into_iter();
-    let speech = written.filter(|(kind, _)| *kind == "speech");
-    speech
-        .map(|(_, content)| {
-            let mut line: serde_json::Value = serde_json::from_str(&content).expect("JSON");
-            let what = line["what"].as_str().expect("what").to_owned();
-            (what, line["item"].take())
-        })
-        .collect()
 }
 
 /// The synthesizer Core asked for first cannot start, so the next runs, which
@@ -293,26 +258,8 @@ fn a_synthesizer_that_starts_speaks_and_core_the_plane_and_the_recording_are_tol
     assert_eq!(hosts.len(), 2, "{lines:?}");
 }
 
-/// How loud a test's sound is, and how many frames it has, at the mixer's rate.
-const LOUD: i16 = 24_000;
+/// How many frames a test's sound has, at the mixer's rate.
 const SOUND_FRAMES: usize = 14_400;
-
-/// The exit reported by a sound of `frames` frames at half its volume.
-fn exits_by_sound(frames: usize) -> Renderer {
-    let mut theme = Theme::new("sounded", "Sounded");
-    theme.gain = 50;
-    theme.indications.insert(
-        Indication::Exit,
-        IndicationSetting {
-            report: Presentation::Sound,
-            sound: Some(SoundSource::File("exit.wav".to_owned())),
-            ..IndicationSetting::default()
-        },
-    );
-    let mono = verbatim_audio::PcmFormat::mono(verbatim_audio::MIX.sample_rate);
-    let sound = |_: &str| Some(verbatim_audio::Sound::from_pcm(mono, vec![LOUD; frames]));
-    Renderer::new(ActiveTheme::new(theme, sound), None)
-}
 
 /// Core's exit waits until its sound has played to its end, the end of an
 /// earlier one being no answer; it plays at the volume its line has; and that it
@@ -378,295 +325,89 @@ fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
     assert_eq!(sounds, [("sound", Some("exit")); 2]);
 }
 
-/// An event's sound that the mixer refuses is told as a fault, by the number its
-/// line has, and not as played, and is not waited for.
+/// What Core asks of the audio thread is carried out, and the answer about a device,
+/// opened or not, is an item of Core's inbox by the request's number.
 #[test]
-#[expect(
-    clippy::used_underscore_binding,
-    reason = "the mixer is stopped under speech, as nothing else does"
-)]
-fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
-    let memory = memory();
-    let mut rig = Rig::start(memory.recorder, None);
-    let stopped = MixerBuilder::silent(&PlayerConfig::default())
-        .start()
-        .expect("a mixer");
-    drop(std::mem::replace(&mut rig.speech._mixer, stopped));
-    let sound = exits_by_sound(480)
-        .event(Earcon::Exit, TRACE, Rendering::fixture(), &by())
-        .sound;
-    let sound = sound.expect("a sound");
-    // Told of its end, though it is not waited for.
-    let (told, ended) = channel();
-    let tell = move |ended| told.send(ended).expect("the test waits");
-    let quitting = ForSpeech::quitting(tell, &Carrier::of(memory.recorder));
-    rig.speech.posts.send(quitting).expect("posted");
-    rig.speech.leaving = Some(BTreeSet::new());
-    rig.speech.play(&sound);
-    assert!(!rig.speech.awaits_events(), "it is not waited for");
-    assert_eq!(ended.recv_timeout(BOUND), Ok(sound.id()));
-    let unplayed = json!({
-        "utterance": sound.id(),
-        "indication": "exit",
-        "why": "the mixer has stopped",
-    });
-    assert_eq!(lines(&memory), [("unplayed".to_owned(), unplayed)]);
-}
-
-/// The audio device Core asks for is answered in its inbox: opened by the mixer, and
-/// not opened at once where the mixer has stopped, so that no keep of the settings
-/// dialog waits for ever.
-#[test]
-#[expect(
-    clippy::used_underscore_binding,
-    reason = "the mixer is stopped under speech, as nothing else does"
-)]
-fn each_device_asked_for_is_answered_once_the_mixer_stopped_or_not() {
+fn what_is_asked_of_the_audio_thread_is_done_and_a_devices_answer_is_cores_item() {
     let mut rig = Rig::start(unrecorded(), None);
-    let asks = |rig: &mut Rig, number| {
-        let output = verbatim_model::OutputChoice::default();
-        let request = request(number);
-        rig.speech.audio(&ToAudio::OpenDevice { request, output });
-    };
     let answered = |rig: &mut Rig| match rig.item() {
         Item::Posted(Posted::DeviceOpened { request, opened }) => (request.0.get(), opened),
         other => panic!("{other:?}"),
     };
-    asks(&mut rig, 1);
+    let (request, output) = (request(1), verbatim_model::OutputChoice::default());
+    audio(&mut rig.speech, &ToAudio::OpenDevice { request, output });
     assert_eq!(answered(&mut rig), (1, true));
-    let stopped = MixerBuilder::silent(&PlayerConfig::default())
-        .start()
-        .expect("a mixer");
-    drop(std::mem::replace(&mut rig.speech._mixer, stopped));
-    let ((), log) = verbatim_test_log::logged(|| asks(&mut rig, 2));
-    assert_eq!(log.len(), 1, "{log:?}");
-    // The first answer that comes is this one's, so the other had no second.
-    assert_eq!(answered(&mut rig), (2, false));
-}
-
-/// How long the device is kept awake is told to the mixer, and one that has stopped
-/// leaves a warning, since the time holds from the next start.
-#[test]
-#[expect(
-    clippy::used_underscore_binding,
-    reason = "the mixer is stopped under speech, as nothing else does"
-)]
-fn an_awake_time_the_mixer_cannot_take_is_a_warning() {
-    let mut rig = Rig::start(unrecorded(), None);
-    let told = ToAudio::KeepAwake(verbatim_config::AwakeSeconds::new(5));
-    let ((), log) = verbatim_test_log::logged(|| rig.speech.audio(&told));
+    for opened in [false, true] {
+        rig.told
+            .device_opened(verbatim_protocol::peer::fixtures::request(2), opened);
+        assert_eq!(answered(&mut rig), (2, opened));
+    }
+    let awake = ToAudio::KeepAwake(verbatim_config::AwakeSeconds::new(5));
+    let ((), log) = verbatim_test_log::logged(|| audio(&mut rig.speech, &awake));
     assert!(log.is_empty(), "{log:?}");
-    let stopped = MixerBuilder::silent(&PlayerConfig::default())
-        .start()
-        .expect("a mixer");
-    drop(std::mem::replace(&mut rig.speech._mixer, stopped));
-    let ((), log) = verbatim_test_log::logged(|| rig.speech.audio(&told));
-    let [warned] = &log[..] else {
-        panic!("{log:?}");
-    };
-    assert!(warned.message.contains("at the next start"), "{warned:?}");
 }
 
-/// Everything told of the plane, in order, as its `Debug` text.
-#[derive(Default)]
-struct Noted(Mutex<Vec<String>>);
-
-impl Noted {
-    fn note(&self, what: String) {
-        self.0.lock().expect("unpoisoned").push(what);
-    }
-}
-
-impl Told for Noted {
-    fn core(&self, told: verbatim_recording::recorder::Stamped<Item>) {
-        self.note(format!("core {:?}", told.item()));
-    }
-    fn hosts(&self, asked: ToHosts) {
-        self.note(format!("hosts {asked:?}"));
-    }
-    fn broadcast(&self, broadcast: Broadcast) {
-        self.note(format!("{:?}", broadcast.frame()));
-    }
-    fn latency(&self, _: LatencyRecord) {
-        self.note("latency".to_owned());
-    }
-    fn synthesizer(&self, id: String) {
-        self.note(format!("synthesizer {id}"));
-    }
-}
-
-/// What tells beyond speech's thread, as its shell does, and does nothing else.
-struct Telling<'a>(&'a Lines, &'a dyn Told);
-
-impl speech::Outside for Telling<'_> {
-    type Parts = crate::shell::Live;
-
-    fn observe(
-        &mut self,
-        line: impl FnOnce() -> Result<verbatim_recording::line::Recorded, serde_json::Error>,
-    ) {
-        self.0.observe(line);
-    }
-    fn core(&mut self, told: verbatim_recording::recorder::Stamped<Item>) {
-        self.1.core(told);
-    }
-    fn plane(&mut self, told: ToPlane) {
-        telling::plane(told, self.1);
-    }
-    fn host(&mut self, _: HostNumber, _: &verbatim_speech::hosting::ToHost) {}
-    fn read_on(&mut self, _: HostNumber) {}
-    fn hosts(&mut self, _: ToHosts) {}
-    fn lane(&mut self, _: Record) {}
-    fn control(&mut self, _: Control) {}
-    fn ended(&mut self, _: UtteranceId) {}
-    fn stepped(&mut self) {}
-}
-
-fn tell(lines: &Lines, effect: Effect, to: &dyn Told) {
-    speech::carry_out(&mut Telling(lines, to), effect, &by());
-}
-
-/// Each start, mark and ending of an utterance, a sound and each fault is
-/// written as a `speech` line while the process records.
+/// What speech tells Core is an item of Core's inbox, and each start, ending, pause and
+/// sound a frame of the control plane's, in order; what could not start, and a setting
+/// refused, are the recording's alone.
 #[test]
-fn what_speech_tells_is_written_as_speech_lines() {
-    let memory = memory();
-    let lines = Lines(Carrier::of(memory.recorder));
-    let told = Noted::default();
-    let (trace, at) = (trace(1), Time(5));
-    let utterance = CORES;
-    tell(
-        &lines,
-        Effect::Plane(ToPlane::Started {
-            utterance,
-            trace,
-            at,
-        }),
-        &told,
-    );
+fn what_speech_tells_comes_to_cores_inbox_and_the_planes_frames() {
+    let mut rig = Rig::start(unrecorded(), None);
+    let (_client, frames) = subscribed(&rig.pipe);
+    let (trace, at, utterance) = (trace(1), Time(5), CORES);
+    let started = ToPlane::Started {
+        utterance,
+        trace,
+        at,
+    };
+    rig.told.plane(started);
     let mark = FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
         utterance: CallerUtteranceId::FIRST,
         mark: SpeechMark(3),
         reached: at,
     }));
-    tell(&lines, Effect::Core(mark), &told);
-    for ending in [
+    rig.told.core(by().send(mark.clone()));
+    let item = rig.item();
+    assert!(
+        matches!(&item, Item::Speech(told) if *told == mark),
+        "{item:?}"
+    );
+    let endings = [
         UtteranceEnding::Completed,
         UtteranceEnding::Cancelled,
         UtteranceEnding::Failed("why".to_owned()),
-    ] {
-        tell(
-            &lines,
-            Effect::Plane(ToPlane::Ended {
-                utterance,
-                trace,
-                ending,
-                at,
-            }),
-            &told,
-        );
-    }
-    lines.sound("start", clock::ToldAt::now(), &told);
-    lines.unplayed(utterance, "exit", "why");
-    tell(
-        &lines,
-        Effect::Plane(ToPlane::Unstarted(Unstarted {
-            synthesizer: SynthId::new("espeak"),
-            step: "launch".to_owned(),
-            why: "why".to_owned(),
-        })),
-        &told,
-    );
-    tell(
-        &lines,
-        Effect::Plane(ToPlane::SettingRefused {
-            synthesizer: SynthId::new("espeak"),
-            setting: SettingId::new("rate"),
-            why: "why".to_owned(),
-        }),
-        &told,
-    );
-    let mut written = self::lines(&memory);
-    // The one stamped as it is told.
-    let sounded = &mut written[5].1["at"];
-    assert!(sounded.as_u64().is_some_and(|at| at > 0), "{sounded}");
-    *sounded = json!(0);
-    let expected = [
-        ("start", json!({"utterance": 1, "at": 5})),
-        ("mark", json!({"utterance": 1, "mark": 3, "at": 5})),
-        (
-            "end",
-            json!({"utterance": 1, "ending": "Completed", "at": 5}),
-        ),
-        (
-            "cut",
-            json!({"utterance": 1, "ending": "Cancelled", "at": 5}),
-        ),
-        (
-            "failed",
-            json!({"utterance": 1, "ending": {"Failed": "why"}, "at": 5}),
-        ),
-        ("sound", json!({"indication": "start", "at": 0})),
-        (
-            "unplayed",
-            json!({"utterance": 1, "indication": "exit", "why": "why"}),
-        ),
-        (
-            "unstarted",
-            json!({"synthesizer": "espeak", "step": "launch", "why": "why"}),
-        ),
-        (
-            "setting_refused",
-            json!({"synthesizer": "espeak", "setting": "rate", "why": "why"}),
-        ),
     ];
-    assert_eq!(
-        written,
-        expected.map(|(what, item)| (what.to_owned(), item))
-    );
-    let told = told.0.into_inner().expect("unpoisoned");
-    let kinds = told
-        .iter()
-        .map(|told| told.split([' ', '{']).next().unwrap());
-    let kinds: Vec<_> = kinds.collect();
-    let ends = ["SpeechEnded"; 3];
-    assert_eq!(kinds[..2], ["SpeechStarted", "core"]);
-    assert_eq!(kinds[2..5], ends);
-    assert_eq!(kinds[5..], ["Sound"]);
-}
-
-/// An input taken once the reducer's timer was due writes when that was, and one
-/// taken before it, or the timer itself, writes nothing.
-#[test]
-fn an_input_taken_after_the_timer_was_due_says_so() {
-    let host = HostNumber(1);
-    let late = |after: Option<i64>| {
-        let memory = memory();
-        let by = Carrier::<carrier::Inbox>::of(memory.recorder);
-        let (observed, told) = (Lines(Carrier::of(memory.recorder)), Noted::default());
-        let mut shell = Telling(&observed, &told);
-        let mut reducer = SpeechReducer::new();
-        let asked = Untaken::items([by.send(ToSpeech::Core(asking(request(1), &["espeak"])))]);
-        let Ok(()) = speech::turn(&mut reducer, &mut shell, &mut At(1), asked);
-        let due = reducer.wake().expect("a launch is waited for").0;
-        let (at, woken) = match after {
-            Some(after) => (
-                due.saturating_add_signed(after),
-                Untaken::items([by.send(ToSpeech::Launched(host))]),
-            ),
-            None => (due, Untaken::due(due)),
-        };
-        let Ok(()) = speech::turn(&mut reducer, &mut shell, &mut At(at), woken);
-        let mut written = lines(&memory);
-        written.retain(|(what, _)| what == speech::OVERDUE);
-        (written, due)
-    };
-    for after in [0, 1] {
-        let (written, due) = late(Some(after));
-        let expected = [("overdue".to_owned(), json!({"due": due}))];
-        assert_eq!(written, expected, "{after}");
+    for ending in endings.clone() {
+        rig.told.plane(ToPlane::Ended {
+            utterance,
+            trace,
+            ending,
+            at,
+        });
     }
-    for in_time in [Some(-1), None] {
-        assert_eq!(late(in_time).0, [], "{in_time:?}");
+    rig.told.plane(ToPlane::Unstarted(Unstarted {
+        synthesizer: SynthId::new("espeak"),
+        step: "launch".to_owned(),
+        why: "why".to_owned(),
+    }));
+    rig.told.plane(ToPlane::SettingRefused {
+        synthesizer: SynthId::new("espeak"),
+        setting: SettingId::new("rate"),
+        why: "why".to_owned(),
+    });
+    rig.told.sounded("start", ToldAt::now());
+    rig.told.plane(ToPlane::Paused { paused: true, at });
+    let next = || frames.recv_timeout(BOUND).expect("a frame");
+    let frame = next();
+    let is = matches!(frame, Frame::SpeechStarted { utterance, .. } if utterance == CORES);
+    assert!(is, "{frame:?}");
+    for ending in endings {
+        assert_eq!(next(), Frame::SpeechEnded { utterance, ending });
     }
+    let frame = next();
+    let is = matches!(&frame, Frame::Sound { indication, .. } if indication == "start");
+    assert!(is, "{frame:?}");
+    let frame = next();
+    let is = matches!(frame, Frame::SpeechPaused { paused: true, .. });
+    assert!(is, "{frame:?}");
 }

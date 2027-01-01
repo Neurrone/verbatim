@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-core-live"
-description = "Core's shell's door to Windows: the list of what it may name of the wrapper crates, and its own acts, each recorded"
+description = "The door to Windows of Core's shell and of speech's: a list for each of what it may name of the wrapper crates, and Core's shell's own acts, each recorded"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

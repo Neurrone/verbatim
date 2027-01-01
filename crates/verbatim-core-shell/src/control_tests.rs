@@ -28,15 +28,14 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_protocol::speech::FromSpeech;
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::FromCore;
+use verbatim_speech_shell::{Audio, SpeechStart};
 use verbatim_test_log::logged;
 
 use crate::control::MENU_ENDED;
-use crate::harness::Audio;
 use crate::shell::{
     Attached, AttachedStart, CoreShell, Detached, Devices, Dumps, Inboxes, Item, ShellStart, Stop,
     Unstarted, Watched, test_pipe,
 };
-use crate::speech::SpeechStart;
 use crate::windows::{System, system};
 use crate::{Shell, Taken, Waits};
 
@@ -317,7 +316,7 @@ impl Devices for Noting {
         let _ = plane.post(Broadcast::speech_started(said.handed.id(), Time(0)));
     }
 
-    fn host(&mut self, item: crate::speech::children::HostItem) {
+    fn host(&mut self, item: verbatim_speech_shell::children::HostItem) {
         panic!("no test has a host: {item:?}");
     }
 

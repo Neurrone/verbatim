@@ -322,3 +322,24 @@ fn a_given_struct_is_open_in_its_file_alone_and_kept_by_nothing() {
         );
     }
 }
+
+/// Each shell names its own list of the door they share: neither the other's, nor the
+/// door renamed, whole or by a list of several modules, which would hide it.
+#[test]
+fn a_shell_names_only_its_own_list_of_the_shared_door() {
+    let lines = [
+        "use verbatim_core_live::speech::{Poster, pipe};",
+        "use verbatim_core_live::launch::launch_reader;",
+        "use verbatim_core_live::speech_of::x;",
+        "use verbatim_core_live as door;",
+        "use verbatim_core_live::{held, speech};",
+    ];
+    let sources = BTreeMap::from([("a.rs".to_owned(), lines.join("\n"))]);
+    let at = |lines: &[u32]| -> Vec<String> {
+        let says = "names more of verbatim_core_live than its crate's own list";
+        let lines = lines.iter();
+        lines.map(|line| format!("a.rs:{line}: {says}")).collect()
+    };
+    assert_eq!(other_list(&sources, true), at(&[2, 3, 4, 5]));
+    assert_eq!(other_list(&sources, false), at(&[1, 4, 5]));
+}

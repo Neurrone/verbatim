@@ -2,13 +2,17 @@
 //! eSpeak NG's real host and the mixer, from its start and from a checkpoint in
 //! the middle; and each way that recording can be broken, which the replay tells.
 
+use serde_json::json;
 use verbatim_config::Rendering;
+use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Recorded, Sent, Take};
 use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::carrier::HookStamp;
 use verbatim_recording::recorder::route::Route;
 use verbatim_scenario_replay::judge::Judge;
 use verbatim_scenario_replay::speech::{Alone, replay_alone};
+use verbatim_speech::reducer::HostNumber;
+use verbatim_speech::thread;
 
 use super::*;
 
@@ -205,7 +209,7 @@ fn say_overdue(lines: &mut Vec<Numbered>, at: usize, due: u64) {
     say_after(
         lines,
         at,
-        Recorded::of(speech::OVERDUE, &json!({"due": due})),
+        Recorded::of(thread::OVERDUE, &json!({"due": due})),
     );
 }
 
@@ -221,7 +225,7 @@ fn say_after(lines: &mut Vec<Numbered>, at: usize, said: serde_json::Result<Reco
 fn dropped_audio_is_passed_over(mut log: Log) {
     let read: Is = |line| sends(line, Route::SpeechToAudio, "Frames");
     let at = log.lines.iter().position(read).expect("audio");
-    let run = speech::DroppedAudio {
+    let run = thread::DroppedAudio {
         utterance: None,
         why: "no such rate".to_owned(),
         pieces: 2,
@@ -230,7 +234,7 @@ fn dropped_audio_is_passed_over(mut log: Log) {
     say_after(
         &mut log.lines,
         at,
-        Recorded::of(speech::AUDIO_DROPPED, &run),
+        Recorded::of(thread::AUDIO_DROPPED, &run),
     );
     assert_eq!(told(&again(log, false).judge), Vec::<&String>::new());
 }

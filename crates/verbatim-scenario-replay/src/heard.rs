@@ -13,7 +13,6 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Display};
 
 use serde::Deserialize;
-use verbatim_core_shell_logic::speech::{CUT, END, Ended, FAILED, Played, SOUND};
 use verbatim_protocol::peer::recording::RecordingLevel;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Recorded};
@@ -23,6 +22,7 @@ use verbatim_recording::start::Start;
 use verbatim_scenario::held::{Held, Level, Run, Said, ends_with_the_reader};
 use verbatim_scenario::scenario::{Scenario, Step};
 use verbatim_scenario::speech::{Expected, Steps};
+use verbatim_speech::thread::{CUT, END, Ended, FAILED, Played, SOUND};
 
 use crate::recording::utterance_of;
 

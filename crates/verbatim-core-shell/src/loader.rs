@@ -13,12 +13,12 @@ use std::convert::Infallible;
 use std::path::PathBuf;
 
 use verbatim_core::ModulesTicket;
+use verbatim_core_live::run::short_lived;
 use verbatim_core_shell_logic::modules::LoadedModules;
 use verbatim_recording::files::disk;
 use verbatim_windows_calls::api::FilesApi;
 
 use crate::shell::{Item, OutsideInbox};
-use crate::short_lived;
 
 /// Why a read that gave nothing failed, as Core says it; the log says more.
 pub(crate) const UNFINISHED: &str = "the reading of the modules stopped before its end";

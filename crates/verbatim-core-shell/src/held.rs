@@ -10,6 +10,7 @@ use std::io::Error;
 
 use verbatim_core::{Held, HeldDone, HeldWork, Posted};
 use verbatim_core_live::held::clipboard::clipboard;
+use verbatim_core_live::run::short_lived;
 use verbatim_core_shell_logic::act::Written;
 use verbatim_core_shell_logic::held;
 use verbatim_log::{self as log, Category, SpanKind};
@@ -18,7 +19,6 @@ use verbatim_recording::recorder::Carrier;
 use verbatim_recording::threads;
 
 use crate::shell::{Item, OutsideInbox};
-use crate::short_lived;
 
 /// Does `work`, which its `line` hands to its thread, answering on `inbox`.
 pub(crate) fn start(work: HeldWork, line: Written, inbox: OutsideInbox) {

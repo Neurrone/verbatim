@@ -2086,6 +2086,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-scenario-replay",
  "verbatim-speech",
+ "verbatim-speech-shell",
  "verbatim-test-console",
  "verbatim-test-log",
  "verbatim-test-temp",
@@ -2223,7 +2224,6 @@ dependencies = [
  "verbatim-agent",
  "verbatim-config",
  "verbatim-control",
- "verbatim-core-shell-logic",
  "verbatim-guardian-live",
  "verbatim-i18n",
  "verbatim-log",
@@ -2235,6 +2235,7 @@ dependencies = [
  "verbatim-recording-db",
  "verbatim-scenario",
  "verbatim-scenario-replay",
+ "verbatim-speech",
  "verbatim-test-temp",
  "verbatim-win32",
  "verbatim-windows-calls",
@@ -2766,6 +2767,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-speech-shell"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verbatim-audio",
+ "verbatim-audio-wasapi",
+ "verbatim-config",
+ "verbatim-core-live",
+ "verbatim-log",
+ "verbatim-model",
+ "verbatim-protocol",
+ "verbatim-recording",
+ "verbatim-settings",
+ "verbatim-speech",
+ "verbatim-test-log",
+ "verbatim-windows-calls",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-synth-espeak"
 version = "0.1.0"
 dependencies = [
@@ -2785,9 +2807,6 @@ dependencies = [
  "libtest-mimic",
  "serde_json",
  "verbatim-audio",
- "verbatim-control",
- "verbatim-core",
- "verbatim-core-shell",
  "verbatim-log",
  "verbatim-model",
  "verbatim-pipes",
@@ -2798,6 +2817,7 @@ dependencies = [
  "verbatim-scenario-replay",
  "verbatim-settings",
  "verbatim-speech",
+ "verbatim-speech-shell",
  "verbatim-synth-espeak",
  "verbatim-synth-onecore",
  "verbatim-test-temp",
@@ -2858,6 +2878,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-settings",
  "verbatim-speech",
+ "verbatim-speech-shell",
  "verbatim-text",
  "verbatim-uia",
  "verbatim-win32",

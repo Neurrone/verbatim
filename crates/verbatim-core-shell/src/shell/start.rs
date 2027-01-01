@@ -6,12 +6,12 @@ use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
 use verbatim_speech::Renderer;
+use verbatim_speech_shell::SpeechStart;
 
 use crate::harness::{Fault, Keyboard, ReadyEvent};
 use crate::keys::KeysStart;
 use crate::launch::Launcher;
 use crate::saver::Saver;
-use crate::speech::SpeechStart;
 use crate::windows::IgnoredProcesses;
 
 /// Everything Core's run takes at its start, by value: what its shell starts

@@ -28,12 +28,6 @@ use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, MIX, Mixer, MixerBuilder, PcmFormat, SilentDevice,
     SilentWake, SoundEnded, SoundListener, Until,
 };
-use verbatim_control::plane::Broadcast;
-use verbatim_control::protocol::LatencyRecord;
-use verbatim_core_shell::shell::Item;
-use verbatim_core_shell::speech::children::{HostChildren, HostInbox, HostItem};
-use verbatim_core_shell::speech::reducing::{self, ForSpeech};
-use verbatim_core_shell::speech::telling::Told;
 use verbatim_model::synth::{SynthRequest, Wanted};
 use verbatim_model::{
     KeySeq, Origin, OutputChoice, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
@@ -46,10 +40,15 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamped, carrier};
 use verbatim_scenario_replay::speech::replay_alone;
 use verbatim_settings::{PlayerConfig, SpeechConfig};
-use verbatim_speech::reducer::{FromCore, HostNumber, Say, SpeechReducer, ToHosts, ToSpeech};
+use verbatim_speech::reducer::{
+    FromCore, HostNumber, Say, SpeechReducer, ToHosts, ToPlane, ToSpeech,
+};
 use verbatim_speech::{
     Setting, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId, SynthSink,
 };
+use verbatim_speech_shell::Told;
+use verbatim_speech_shell::children::{HostChildren, HostInbox, HostItem};
+use verbatim_speech_shell::reducing::{self, ForSpeech};
 use verbatim_synth_host::{parse_args, serve};
 use verbatim_win32::event::{Event, wait_any};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -276,22 +275,19 @@ struct Teller {
 }
 
 impl Told for Teller {
-    fn core(&self, told: Stamped<Item>) {
+    fn core(&self, told: Stamped<FromSpeech>) {
         let _ = self.heard.send(match told.item() {
-            Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied { running, .. })) => {
+            FromSpeech::Answer(SpeechAnswer::SpeechApplied { running, .. }) => {
                 Heard::Applied(running.synthesizer.clone())
             }
-            Item::Speech(FromSpeech::NoSpeech(tried)) => Heard::NoSpeech(
+            FromSpeech::NoSpeech(tried) => Heard::NoSpeech(
                 tried.len(),
                 tried.iter().all(|one| one.why.starts_with("launch ")),
             ),
-            Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended {
-                utterance,
-            }))) => Heard::Ended(utterance.id()),
-            Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
-                ..
-            }))) => return,
-            other => panic!("speech told Core {other:?}"),
+            FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended { utterance })) => {
+                Heard::Ended(utterance.id())
+            }
+            FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark { .. })) => return,
         });
     }
 
@@ -304,39 +300,25 @@ impl Told for Teller {
         let _ = self.hosts.send(HostItem::asked(asked));
     }
 
-    fn broadcast(&self, broadcast: Broadcast) {
-        let shown = format!("{broadcast:?}");
-        for id in (1..=9).map(UtteranceId) {
-            for ending in [UtteranceEnding::Completed, UtteranceEnding::Cancelled] {
-                if shown == format!("{:?}", Broadcast::speech_ended(id, ending.clone())) {
-                    let _ = self.heard.send(Heard::How(id, ending));
-                }
+    /// Tells of Core's utterances alone, and of each pause.
+    fn plane(&self, told: ToPlane) {
+        let heard = match told {
+            ToPlane::Started { utterance, .. } if utterance.caller().is_some() => {
+                Heard::Started(utterance)
             }
-            let failed = UtteranceEnding::Failed(String::new());
-            let failed = format!("{:?}", Broadcast::speech_ended(id, failed));
-            let (before, _) = failed.split_once("\"\"").expect("a why");
-            let why = shown
-                .strip_prefix(before)
-                .and_then(|why| why.split('"').nth(1));
-            if let Some(why) = why {
-                let ending = UtteranceEnding::Failed(why.to_owned());
-                let _ = self.heard.send(Heard::How(id, ending));
-            }
-            if shown.contains("SpeechStarted") && shown.contains(&format!("UtteranceId({})", id.0))
-            {
-                let _ = self.heard.send(Heard::Started(id));
-            }
-        }
-        if shown.contains("SpeechPaused") {
-            let _ = self
-                .heard
-                .send(Heard::Paused(shown.contains("paused: true")));
-        }
+            ToPlane::Ended {
+                utterance, ending, ..
+            } if utterance.caller().is_some() => Heard::How(utterance, ending),
+            ToPlane::Paused { paused, .. } => Heard::Paused(paused),
+            ToPlane::Started { .. }
+            | ToPlane::Ended { .. }
+            | ToPlane::Latency(_)
+            | ToPlane::Synthesizer(_)
+            | ToPlane::Unstarted(_)
+            | ToPlane::SettingRefused { .. } => return,
+        };
+        let _ = self.heard.send(heard);
     }
-
-    fn latency(&self, _: LatencyRecord) {}
-
-    fn synthesizer(&self, _: String) {}
 }
 
 /// Speech as Core runs it. Core's thread is one that takes the hosts' items
@@ -383,7 +365,7 @@ impl Rig {
         });
         let (tell, heard) = channel();
         let told = Teller { heard: tell, hosts };
-        reducing::start(queue, lane, Box::new(told), recorder, reducer).expect("speech's thread");
+        reducing::start(queue, lane, Arc::new(told), recorder, reducer).expect("speech's thread");
         Self {
             speech,
             sounds,

@@ -11,12 +11,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::Value;
-use verbatim_core_shell_logic::speech::{
-    Began, CUT, END, Ended, FAILED, Played, SOUND, START, UNPLAYED, Unplayed,
-};
 use verbatim_model::UtteranceId;
 use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::line::{Kind, Line, Sent};
+use verbatim_speech::thread::{
+    Began, CUT, END, Ended, FAILED, Played, SOUND, START, UNPLAYED, Unplayed,
+};
 use verbatim_speech::{Reported, SoundTold};
 use verbatim_windows_calls::api::route::Route;
 

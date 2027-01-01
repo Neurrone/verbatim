@@ -119,7 +119,6 @@ verbatim-core-live = { path = "crates/verbatim-core-live" }
 verbatim-reader-live = { path = "crates/verbatim-reader-live" }
 verbatim-reader-shell = { path = "crates/verbatim-reader-shell" }
 verbatim-guardian-live = { path = "crates/verbatim-guardian-live" }
-verbatim-core-shell = { path = "crates/verbatim-core-shell" }
 verbatim-core-shell-logic = { path = "crates/deterministic/verbatim-core-shell-logic" }
 verbatim-recording-line = { path = "crates/deterministic/verbatim-recording-line" }
 verbatim-recording = { path = "crates/verbatim-recording" }
@@ -131,6 +130,7 @@ verbatim-scenario = { path = "crates/verbatim-scenario" }
 verbatim-scenario-replay = { path = "crates/verbatim-scenario-replay" }
 verbatim-settings = { path = "crates/deterministic/verbatim-settings" }
 verbatim-speech = { path = "crates/verbatim-speech" }
+verbatim-speech-shell = { path = "crates/verbatim-speech-shell" }
 verbatim-synth-espeak = { path = "crates/verbatim-synth-espeak" }
 verbatim-synth-onecore = { path = "crates/verbatim-synth-onecore" }
 verbatim-uia = { path = "crates/verbatim-uia" }

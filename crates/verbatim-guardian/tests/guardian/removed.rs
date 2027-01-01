@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::time::Instant;
 
-use verbatim_core_shell_logic::speech::is_shells;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     End, Exit, Kind, Line, Origin, Over, Part as Saved, Released, Returned, Sent, StopWhy, Take,
@@ -20,6 +19,7 @@ use verbatim_scenario_replay::parts::{Part, split};
 use verbatim_scenario_replay::recording::{Process, Role};
 use verbatim_scenario_replay::report::{Verdict, verdict};
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
+use verbatim_speech::thread::is_shells;
 
 use super::at_once::each;
 

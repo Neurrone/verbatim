@@ -28,6 +28,10 @@
 //! ([`CREW`]) mints a worker's id, so that no worker is numbered twice in a
 //! reader's life.
 //!
+//! Each of the two shells that share one door to Windows ([`DOOR`]) names only its own
+//! list of it ([`other_list`]), which the tier check cannot tell, since it sees crates:
+//! so speech's names no launch of a reader, no clipboard and no key sending.
+//!
 //! In Core's product code ([`JOBS`]), only a job's context ([`CONTEXT`])
 //! makes a future: no other file implements `Future` or `IntoFuture` or
 //! reaches into `std::future` or `core::future` by any path, so a
@@ -41,11 +45,12 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::items::{Item, crate_sources, items, product_code, words};
+use crate::tiers::{CORE_SHELL, SPEECH_SHELL};
 
 use kept::lends_kept_facts;
 
 /// The crates checked.
-const SEALED: &[&str] = &["verbatim-core", "verbatim-core-shell"];
+const SEALED: &[&str] = &["verbatim-core", CORE_SHELL, SPEECH_SHELL];
 
 /// The folder of the reducer's own files.
 const MACHINERY: &str = "/src/machinery/";
@@ -101,6 +106,12 @@ const JUDGES: &str = "/src/machinery/cx.rs";
 /// number, in its own step, so that no job keeps the number.
 const REPORTS: &str = "/src/machinery/reducer/reports.rs";
 
+/// The door to Windows that Core's shell and speech's share, as code names it.
+const DOOR: &str = "verbatim_core_live";
+
+/// The module of [`DOOR`] that is speech's list; the rest is Core's shell's.
+const SPEECHS_LIST: &str = "speech";
+
 /// The crates whose product code may hold a worker's id.
 const MINTING: &[&str] = &[
     "verbatim-model",
@@ -131,6 +142,11 @@ pub fn check(root: &Path) -> Result<(), String> {
             let _ = writeln!(report, "sealing: {finding}");
         }
     }
+    for (krate, speechs) in [(CORE_SHELL, false), (SPEECH_SHELL, true)] {
+        for finding in other_list(&crate_sources(root, krate)?, speechs) {
+            let _ = writeln!(report, "sealing: {finding}");
+        }
+    }
     for krate in MINTING {
         for finding in worker_mints(&crate_sources(root, krate)?) {
             let _ = writeln!(report, "sealing: {finding}");
@@ -144,6 +160,29 @@ pub fn check(root: &Path) -> Result<(), String> {
     } else {
         Err(report)
     }
+}
+
+/// The lines of product code in `sources` that name [`DOOR`] and not, next, a module of
+/// its crate's own list, which is speech's where `speechs`: the door renamed, or opened
+/// by a list of several modules, is found too, since it hides which.
+fn other_list(sources: &BTreeMap<String, String>, speechs: bool) -> Vec<String> {
+    let mut found = Vec::new();
+    for (path, source) in sources {
+        for (index, text) in product_code(source).iter().enumerate() {
+            let own = text.split(DOOR).skip(1).all(|after| {
+                let module = after.strip_prefix("::").unwrap_or_default();
+                let module = words(module).next().filter(|next| module.starts_with(next));
+                module.is_some_and(|module| (module == SPEECHS_LIST) == speechs)
+            });
+            if !own {
+                found.push(format!(
+                    "{path}:{}: names more of {DOOR} than its crate's own list",
+                    index + 1
+                ));
+            }
+        }
+    }
+    found
 }
 
 /// The lines of product code in `sources` that mint a worker's id outside

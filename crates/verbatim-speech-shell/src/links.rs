@@ -9,15 +9,16 @@ use std::io;
 use std::os::windows::io::OwnedHandle;
 
 use serde::Serialize;
-use verbatim_core_live::hosts::{Took, put_frame};
-use verbatim_core_live::link::{Completion, PipeWriter, PortQueue, PortReader, Reading, Unsent};
+use verbatim_core_live::speech::{
+    Completion, PipeWriter, PortQueue, PortReader, Reading, Took, Unsent, put_frame,
+};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::{Carrier, HandOff, Hands as _, Recorder, Stamped, carrier};
 use verbatim_speech::hosting::{self, Samples, ToHost, decode_from_host, encode_to_host};
 use verbatim_speech::reducer::{Chunk, HostNumber, ToSpeech};
 
-use super::reducing::ForSpeech;
+use crate::reducing::ForSpeech;
 
 /// Core's ends of a host's two pipes.
 #[derive(Debug)]

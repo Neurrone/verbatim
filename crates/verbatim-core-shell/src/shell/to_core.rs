@@ -13,12 +13,12 @@ use verbatim_model::{Pid, UtteranceId};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Sends, Stamped, carrier};
+use verbatim_speech_shell::children::HostItem;
 use verbatim_windows_calls::json::Body;
 
 use super::read_set::{Arrived, Decode};
 use crate::Lost;
 use crate::launch::Resources;
-use crate::speech::children::HostItem;
 use verbatim_core_shell_logic::table::Settles;
 
 /// How a child of `kind` has its frames decoded, as its pair's, on the I/O

@@ -25,6 +25,7 @@ verbatim-reading = { workspace = true, features = ["replay", "rig"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-settings = { workspace = true, features = ["fixtures"] }
 verbatim-speech = { workspace = true, features = ["test-support"] }
+verbatim-speech-shell = { workspace = true, features = ["test-support"] }
 verbatim-text = { workspace = true, features = ["serde"] }
 verbatim-uia = { workspace = true, features = ["test-support"] }
 verbatim-win32 = { workspace = true, features = ["test-support"] }

@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use verbatim_core_live::process::start_fault;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::utf16::Utf16;
+use verbatim_speech_shell::Audio;
 use verbatim_windows_calls::api::{ShellApi as _, TestFault};
 
 pub use verbatim_core_live::Acts;
@@ -62,30 +63,19 @@ impl ReadyEvent {
     }
 }
 
-/// Where speech is played.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Audio {
-    /// The default audio device.
-    Device,
-    /// A silent device, in real time.
-    Silent,
-}
-
-impl Audio {
-    /// Parses [`TEST_AUDIO`]: unset is the device, `null` is silent.
-    ///
-    /// # Errors
-    ///
-    /// Any other value, a harness's mistake, which ends Core's start.
-    pub fn parse(value: Option<OsString>) -> Result<Self, String> {
-        match value {
-            None => Ok(Self::Device),
-            Some(value) if value == "null" => Ok(Self::Silent),
-            Some(value) => Err(format!(
-                "{TEST_AUDIO} is \"{}\"; only \"null\" is understood",
-                value.display()
-            )),
-        }
+/// Where speech is played, by [`TEST_AUDIO`]: unset is the device, `null` is silent.
+///
+/// # Errors
+///
+/// Any other value, a harness's mistake, which ends Core's start.
+pub fn audio(value: Option<OsString>) -> Result<Audio, String> {
+    match value {
+        None => Ok(Audio::Device),
+        Some(value) if value == "null" => Ok(Audio::Silent),
+        Some(value) => Err(format!(
+            "{TEST_AUDIO} is \"{}\"; only \"null\" is understood",
+            value.display()
+        )),
     }
 }
 
@@ -132,7 +122,7 @@ pub const CONTROL_PIPE: &str = "VERBATIM_CONTROL_PIPE";
 /// # Errors
 ///
 /// A value that is empty or not Unicode, a harness's mistake that ends the
-/// start, as [`Audio::parse`]'s does, rather than serve the user's pipe.
+/// start, as [`audio`]'s does, rather than serve the user's pipe.
 pub fn control_pipe(value: Option<OsString>) -> Result<String, String> {
     match value.map(OsString::into_string) {
         None => Ok(verbatim_control::protocol::PIPE_NAME.to_owned()),
@@ -230,7 +220,7 @@ fn act(acts: &mut Acts, fault: TestFault) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Audio, Fault, Keyboard, control_pipe, keyboard_in};
+    use super::{Audio, Fault, Keyboard, audio, control_pipe, keyboard_in};
 
     /// Core takes its own start faults, none of another process's, and
     /// refuses a fault under `core:` it has not, such as one now raised
@@ -253,10 +243,10 @@ mod tests {
 
     #[test]
     fn test_audio_is_the_device_silent_or_refused() {
-        assert_eq!(Audio::parse(None), Ok(Audio::Device));
-        assert_eq!(Audio::parse(Some("null".into())), Ok(Audio::Silent));
+        assert_eq!(audio(None), Ok(Audio::Device));
+        assert_eq!(audio(Some("null".into())), Ok(Audio::Silent));
         assert_eq!(
-            Audio::parse(Some("quiet".into())),
+            audio(Some("quiet".into())),
             Err("VERBATIM_TEST_AUDIO is \"quiet\"; only \"null\" is understood".to_owned())
         );
     }

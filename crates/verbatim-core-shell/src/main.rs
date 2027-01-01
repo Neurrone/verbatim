@@ -52,13 +52,12 @@ use verbatim_core_live::process::own_run;
 use verbatim_core_live::process::{end_without_detach, own_integrity, windows_build};
 use verbatim_core_live::run::{self as log, LogFolder};
 use verbatim_core_shell::first;
-use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
+use verbatim_core_shell::harness::{self, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::{Launcher, announcement};
 use verbatim_core_shell::loader::Loader;
 use verbatim_core_shell::saver::Saver;
 use verbatim_core_shell::shell::{Dumps, Item, RunStart, ShellStart, Unstarted, run_core};
-use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_core_shell_logic::modules::LoadedModules;
@@ -71,6 +70,7 @@ use verbatim_recording::files::disk;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder};
 use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_speech::Renderer;
+use verbatim_speech_shell::{Audio, SpeechStart};
 
 /// The guardian's executable, which a user runs (ADR 0010, "The guardian"), `verbatim-guardian.exe` until it is renamed
 /// `verbatim.exe` (`docs/roadmap/resilience.md`).
@@ -174,7 +174,7 @@ fn main() -> ExitCode {
         arguments.generation,
     );
     let keys = KeysStart::new(settings);
-    let audio = match Audio::parse(first::variable(&read, harness::TEST_AUDIO)) {
+    let audio = match harness::audio(first::variable(&read, harness::TEST_AUDIO)) {
         Ok(audio) => audio,
         Err(error) => cannot_start(&error),
     };

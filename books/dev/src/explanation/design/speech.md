@@ -14,7 +14,7 @@ Terms used here:
 
 ## Threads
 
-- **Speech's thread**, `verbatim-speech`, takes every fact of speech in one order from one completion port, steps the reducer with each, and carries out what the step gives ([`reducing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/speech/reducing.rs)). It waits only on that port.
+- **Speech's thread**, `verbatim-speech`, takes every fact of speech in one order from one completion port, steps the reducer with each, and carries out what the step gives ([`reducing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech-shell/src/reducing.rs)). It waits only on that port.
 - **The audio thread** mixes and plays. A **delivery thread** beside it posts what it did to speech's port.
 - **The sounds' thread** plays the sounds tied to no utterance, on a stream of its own, and posts each one's end there too ([The audio device](audio-device.md), "The sounds tied to no utterance").
 - **Core's thread** launches the hosts, holds their processes and learns of their exits. Speech's thread holds their pipes.
@@ -145,7 +145,7 @@ NVDA does the same unless it is said. The reducer's cases are in [`reducer/tests
 Speech's thread is recorded and replayed as Core's is ([Recording and replay](recording.md)). Three things make its decisions repeatable:
 
 - Every input has a line that holds it whole, and is read back as the reducer's own type. A step's time is its input's.
-- What a step gives is written before it is carried out, by the one body that the live thread and the replay both run ([`speech.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core-shell-logic/src/speech.rs)). An effect with no line does not compile.
+- What a step gives is written before it is carried out, by the one body that the live thread and the replay both run ([`thread.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/thread.rs)). An effect with no line does not compile.
 - The reducer's state is plain data. It holds hosts by number and no handle, so a checkpoint can hold it after any step.
 
 The hosts and the audio thread are not run again: what they told speech is taken from the recording. The reducer decides on a chunk of audio by its rate, its length and how much of its start is silent, never by its samples, so the recording leaves those out.

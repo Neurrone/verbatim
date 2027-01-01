@@ -1,8 +1,8 @@
 //! The audio of synthesizers that speech's shell drops, told in the recording a run
 //! at a time, so that a synthesizer whose every piece is refused fills no ring.
 
-use verbatim_core_shell_logic::speech::DroppedAudio;
 use verbatim_model::UtteranceId;
+use verbatim_speech::thread::DroppedAudio;
 
 /// The run under way, if the last audio given was dropped.
 #[derive(Debug, Default)]

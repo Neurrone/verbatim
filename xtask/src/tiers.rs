@@ -29,7 +29,7 @@
 //! behind a feature no member enables is checked too.
 //! - A role's crates ([`ROLES`]) reach no other role's, the rule of
 //!   one-way dependencies.
-//! - A door ([`DOORS`]), the readers' binaries, Core's shell or the guardian,
+//! - A door ([`DOORS`]), the readers' binaries, Core's shell, speech's or the guardian,
 //!   depends directly on no Windows-tier crate and no Windows binding but the
 //!   crate it goes through, [`CORE_LIVE`], [`READER_SHELL`] or [`GUARDIAN_LIVE`], and those it names
 //!   with a reason, and no other crate depends on the crate it goes through. What
@@ -176,6 +176,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // The recording process: a run recording's folder, its video,
             // finalizing and sealing.
             "verbatim-recorder",
+            // Speech's thread with its outside, which Core's shell starts: the hosts'
+            // processes, their pipes and the mixer.
+            "verbatim-speech-shell",
             "verbatim-synth-espeak",
             "verbatim-synth-host",
             "verbatim-synth-onecore",
@@ -210,8 +213,15 @@ pub const TIERS: &[(Tier, &[&str])] = &[
 /// The roles' crates, each role's apart from every other's.
 pub const ROLES: &[&[&str]] = &[&["verbatim-outpost-logic"], &["verbatim-listener-logic"]];
 
-/// The crate that is Core's shell's only door to Windows.
+/// The crate that is the only door to Windows of Core's shell and of speech's, with a
+/// list for each, which [`crate::sealing`] holds each to.
 pub const CORE_LIVE: &str = "verbatim-core-live";
+
+/// Core's shell.
+pub const CORE_SHELL: &str = "verbatim-core-shell";
+
+/// Speech's thread with its outside.
+pub const SPEECH_SHELL: &str = "verbatim-speech-shell";
 
 /// The crate that runs a reader's process, which its binaries go through.
 pub const READER_SHELL: &str = "verbatim-reader-shell";
@@ -283,6 +293,19 @@ pub const NEVER: &[Never] = &[
             "verbatim-uia",
             "verbatim-uia-rops",
             "verbatim-ia2",
+        ],
+    },
+    // Speech tells what it has to tell in its own types, and Core's shell makes it an
+    // item of Core's inbox, so that a synthesizer's host is tested with no Core.
+    Never {
+        of: SPEECH_SHELL,
+        reaches: &[
+            "verbatim-core",
+            "verbatim-control",
+            "verbatim-gui",
+            "verbatim-input-windows",
+            "verbatim-synth-espeak",
+            "verbatim-synth-onecore",
         ],
     },
     Never {
@@ -400,7 +423,7 @@ pub const LIVE_TESTED_BY: &[Tester] = &[
     },
 ];
 
-/// The doors: the readers' binaries and what runs their processes, Core's shell and the
+/// The doors: the readers' binaries and what runs their processes, Core's shell, speech's and the
 /// guardian, and the readers' calls and the guardian's. Only they,
 /// and [`LIVE_TESTED_BY`], depend on the crate they go through.
 pub const DOORS: &[Door] = &[
@@ -438,14 +461,20 @@ pub const DOORS: &[Door] = &[
         ],
     },
     Door {
-        name: "verbatim-core-shell",
+        name: CORE_SHELL,
         through: Some(CORE_LIVE),
         named: &[
             ("verbatim-audio-wasapi", OUTSIDE),
             ("verbatim-control", OUTSIDE),
             ("verbatim-gui", OUTSIDE),
             ("verbatim-input-windows", OUTSIDE),
+            (SPEECH_SHELL, "its calls go through the same door"),
         ],
+    },
+    Door {
+        name: SPEECH_SHELL,
+        through: Some(CORE_LIVE),
+        named: &[("verbatim-audio-wasapi", OUTSIDE)],
     },
     Door {
         name: "verbatim-guardian",
