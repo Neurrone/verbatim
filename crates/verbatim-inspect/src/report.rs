@@ -432,7 +432,7 @@ mod tests {
     use verbatim_model::property::Attributes;
     use verbatim_model::{Pid, Rect, WindowHandle};
     use verbatim_protocol::peer::{
-        AppFailure, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Unanswered,
+        AppFailure, PeerGeneration, ProcessKey, ProcessRun, RequestNumber,
     };
     use verbatim_rule_types::{Behaviour, ModuleName, Origin, Presentation, RuleId, Transform};
 
