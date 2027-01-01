@@ -257,11 +257,6 @@ impl ManualDevice {
     }
 
     /// How many times the mixer has opened the device.
-    /// The output chosen now.
-    pub(super) fn output(&self) -> OutputChoice {
-        self.notices.lock().unwrap().output().clone()
-    }
-
     pub(super) fn opens(&self) -> u32 {
         self.state.0.lock().unwrap().opens
     }

@@ -215,6 +215,11 @@ fn a_choice_that_stands_as_an_open_fails_is_tried() {
     assert_eq!(harness.device.opened_on(), OpenedOn::Chosen);
 }
 
+/// What the device of `harness` is made for now.
+fn output(harness: &Harness) -> OutputChoice {
+    harness.device.notices.lock().unwrap().output().clone()
+}
+
 /// The effects alone are a choice as the device is: what plays is cut, and another stream
 /// opened by it, or the one before, whole, is chosen again.
 #[test]
@@ -222,7 +227,7 @@ fn the_effects_alone_are_another_choice() {
     for opens in [true, false] {
         let mut harness = running_on(beside());
         harness.hold();
-        let before = harness.device.output();
+        let before = output(&harness);
         let without = OutputChoice {
             skip_effects: true,
             ..before.clone()
@@ -236,7 +241,7 @@ fn the_effects_alone_are_another_choice() {
         assert_eq!(harness.next(), lost(1));
         harness.is_heard(2);
         let now = if opens { without } else { before };
-        assert_eq!(harness.device.output(), now);
+        assert_eq!(output(&harness), now);
     }
 }
 
