@@ -656,7 +656,7 @@ mod tests {
                 "another thread of Core's panicked; the process ends thread=verbatim-input-hook",
             ),
         ];
-        let panic = "2026-12-20T10:00:00.000000Z thread 'verbatim-core' panicked at crates\\verbatim-reader-live\\src\\core_shell\\mod.rs:68:37:";
+        let panic = "2026-12-20T10:00:00.000000Z thread 'verbatim-core' panicked at crates\\verbatim-core-live\\src\\shell.rs:63:37:";
         let kept = [
             guardian("Core exited abnormally pid=10 exit=Ended(Panicked) then=Restart"),
             guardian("Core exited abnormally pid=9 exit=Crashed(3221225477) then=Restart"),

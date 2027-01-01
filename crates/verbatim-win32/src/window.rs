@@ -83,7 +83,7 @@ pub fn desktop_window() -> Option<isize> {
 }
 
 /// The window's class name, empty when it names no window: every class has a name.
-/// For the tools and tests; [`class_name_read`] says why a read failed.
+/// For the tools and tests: it does not say why a read failed.
 #[must_use]
 pub fn window_class_name(handle: isize) -> String {
     let mut buffer = [0u16; 256];
@@ -103,17 +103,10 @@ pub fn window_thread(handle: isize) -> Option<ThreadId> {
     ThreadId::new(unsafe { GetWindowThreadProcessId(hwnd(handle), None) })
 }
 
-/// The window's style (`GWL_STYLE`), zero for one that names no window.
-#[must_use]
-pub fn style(handle: isize) -> isize {
-    // SAFETY: a local read of the window's style; any handle is tolerated.
-    unsafe { GetWindowLongPtrW(hwnd(handle), GWL_STYLE) }
-}
-
 /// The window's control id (`GetDlgCtrlID`), zero for one with none and for
 /// one that names no window.
 #[must_use]
-pub fn control_id(handle: isize) -> i32 {
+pub(crate) fn control_id(handle: isize) -> i32 {
     // SAFETY: a local read of the window; any handle is tolerated, failing.
     unsafe { GetDlgCtrlID(hwnd(handle)) }
 }
@@ -142,21 +135,21 @@ pub fn related(handle: isize, command: GET_WINDOW_CMD) -> Option<isize> {
 /// The window before `handle` among its siblings (`GetWindow` with
 /// `GW_HWNDPREV`), `None` for none.
 #[must_use]
-pub fn previous(handle: isize) -> Option<isize> {
+pub(crate) fn previous(handle: isize) -> Option<isize> {
     related(handle, GW_HWNDPREV)
 }
 
 /// The window after `handle` among its siblings (`GetWindow` with
 /// `GW_HWNDNEXT`), `None` for none.
 #[must_use]
-pub fn next(handle: isize) -> Option<isize> {
+pub(crate) fn next(handle: isize) -> Option<isize> {
     related(handle, GW_HWNDNEXT)
 }
 
 /// The first of `handle`'s child windows (`GetWindow` with `GW_CHILD`),
 /// `None` for none.
 #[must_use]
-pub fn top_child(handle: isize) -> Option<isize> {
+pub(crate) fn top_child(handle: isize) -> Option<isize> {
     related(handle, GW_CHILD)
 }
 
@@ -170,7 +163,10 @@ fn ancestor(handle: isize, flags: GET_ANCESTOR_FLAGS) -> Option<isize> {
 
 /// `GetAncestor` of `handle` by `which`, `None` for none.
 #[must_use]
-pub fn ancestor_by(handle: isize, which: verbatim_windows_calls::api::Ancestor) -> Option<isize> {
+pub(crate) fn ancestor_by(
+    handle: isize,
+    which: verbatim_windows_calls::api::Ancestor,
+) -> Option<isize> {
     use verbatim_windows_calls::api::Ancestor;
     let flags = match which {
         Ancestor::Parent => GA_PARENT,
@@ -207,7 +203,7 @@ fn clear_last_error() {
 /// # Errors
 ///
 /// The failure, as said.
-pub fn class_name_read(handle: isize) -> Result<String, i32> {
+pub(crate) fn class_name_read(handle: isize) -> Result<String, i32> {
     let mut buffer = [0u16; 256];
     clear_last_error();
     // SAFETY: GetClassNameW writes at most the local buffer's length and
@@ -225,7 +221,7 @@ pub fn class_name_read(handle: isize) -> Result<String, i32> {
 /// # Errors
 ///
 /// The failure, as said.
-pub fn ex_style_read(handle: isize) -> Result<u32, i32> {
+pub(crate) fn ex_style_read(handle: isize) -> Result<u32, i32> {
     clear_last_error();
     // SAFETY: GetWindowLongW reads a window's style word; an invalid
     // handle fails it, setting the last error.
@@ -242,7 +238,7 @@ pub fn ex_style_read(handle: isize) -> Result<u32, i32> {
 /// # Errors
 ///
 /// The failure, as said.
-pub fn style_read(handle: isize) -> Result<isize, i32> {
+pub(crate) fn style_read(handle: isize) -> Result<isize, i32> {
     clear_last_error();
     // SAFETY: a local read of the window's style; an invalid handle fails
     // it, setting the last error.
@@ -259,7 +255,7 @@ pub fn style_read(handle: isize) -> Result<isize, i32> {
 /// # Errors
 ///
 /// The failure, as said.
-pub fn text_read(handle: isize) -> Result<String, i32> {
+pub(crate) fn text_read(handle: isize) -> Result<String, i32> {
     let mut buffer = [0u16; WINDOW_TEXT_UNITS];
     clear_last_error();
     // SAFETY: the buffer outlives the call, which writes at most its length.

@@ -180,7 +180,7 @@ const PROCESS_CONSOLE_HOST_PROCESS: u32 = 49;
 /// whose answer carries flags in its two low bits. A local call: it sends
 /// the console nothing. Read only by [`serving`]'s rule.
 #[must_use]
-pub fn console_host_of(client: Pid) -> Option<Pid> {
+pub(crate) fn console_host_of(client: Pid) -> Option<Pid> {
     // SAFETY: OpenProcess with a query-only right fails safely; the handle
     // is closed below.
     let handle =

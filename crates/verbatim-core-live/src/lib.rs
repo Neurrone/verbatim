@@ -77,7 +77,7 @@ pub mod held {
 pub mod link {
     pub use verbatim_process::link::{
         Arrived, Decode, PipeWriter, ReadControl, ReadSet, RootPort, SleepTimer, Slept, Unsent,
-        Woke, decode, encode, framed,
+        Woke, decode, framed,
     };
     pub use verbatim_process::overlapped::Completion;
     pub use verbatim_process::overlapped::Wakes;
