@@ -10,7 +10,7 @@ use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::{ProcessRun, RequestNumber, Time};
 
 use crate::features::Features;
-use crate::machinery::commands_and_events::commands::Presses;
+use crate::machinery::commands_and_events::commands::{Presses, SayAllAtPress, say_all_reads};
 use crate::machinery::commands_and_events::keys::UnsentKeys;
 use crate::machinery::commands_and_events::speech::Utterances;
 use crate::machinery::focus::Focus;
@@ -24,7 +24,7 @@ use crate::machinery::reducer::harness::Harness;
 use crate::machinery::reducer::{ReducerFacts, ReducerStart};
 use crate::machinery::settings_apps_and_rules::applications::Applications;
 use crate::machinery::settings_apps_and_rules::rules::Generations;
-use crate::machinery::settings_apps_and_rules::settings::Settings;
+use crate::machinery::settings_apps_and_rules::settings::{AppName, Settings};
 
 /// Makes the type that holds it one a job cannot take out of Core's records.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -79,6 +79,33 @@ pub struct Core {
     /// The harness's records: its keys, its idle waiters and their round.
     pub(crate) harness: Harness,
     last_request: NonZeroU64,
+}
+
+/// What beside the settings decides the profile stack, both parts of one moment:
+/// Core makes one in [`Core::stacked_by`] alone. It is read anew for each setting,
+/// and kept only as the settings' hold.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct StackedBy {
+    /// The program names of the committed focus's ancestry, the focus's first.
+    names: Vec<AppName>,
+    /// Whether say-all reads, for its trigger.
+    say_all: bool,
+}
+
+impl StackedBy {
+    pub(crate) fn names(&self) -> &[AppName] {
+        &self.names
+    }
+
+    pub(crate) const fn say_all(&self) -> bool {
+        self.say_all
+    }
+
+    /// One that no Core gives, for a test of the settings alone.
+    #[cfg(test)]
+    pub(crate) const fn fixture(names: Vec<AppName>, say_all: bool) -> Self {
+        Self { names, say_all }
+    }
 }
 
 /// The number of Core's first request, the one Core starts with: the
@@ -153,6 +180,14 @@ impl Core {
     /// job reads, once, at its first turn (`Cx::decide`).
     pub(crate) fn verdict_on(&self, window: WindowHandle) -> Option<Backend> {
         self.verdicts.standing(window, self.now)
+    }
+
+    /// What decides the profile stack now.
+    pub(crate) fn stacked_by(&self) -> StackedBy {
+        StackedBy {
+            names: self.focus.app_names().cloned().collect(),
+            say_all: matches!(say_all_reads(self), SayAllAtPress::Running(_)),
+        }
     }
 
     /// The press count.

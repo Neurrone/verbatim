@@ -25,7 +25,6 @@ use super::{
 };
 use crate::control_behaviours::behaviours::Behaviours;
 use crate::features::{FocusSlot, FocusedRead};
-use crate::machinery::commands_and_events::commands::{self, SayAllAtPress};
 use crate::machinery::commands_and_events::event_data::{Entered, Gained, Silence};
 use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
@@ -400,11 +399,10 @@ impl crate::Core {
         commit: Commit<RuledControl>,
         reach: Reach,
     ) -> (Lent, Vec<UtteranceId>) {
-        let before = (self.focus.focused()).map(|_| self.focus.app_names().cloned().collect());
+        let before = (self.focus.focused()).map(|_| self.stacked_by());
         let lent = self.focus.commit(next, commit, reach);
-        let say_all = matches!(commands::say_all_reads(self), SayAllAtPress::Running(_));
         if let Some(focus) = self.focus.app_names().next() {
-            self.settings.committed(before, focus, say_all);
+            self.settings.committed(before, focus);
         }
         let expired = self.focus.expired(&self.utterances, &self.foreground);
         (lent, expired)

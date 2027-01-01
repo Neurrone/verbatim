@@ -24,6 +24,7 @@ use super::inputs::windowed;
 use super::inputs::{control, finds, focuses};
 use super::rig::Rig;
 use crate::commands::{Pressed, SkimReading};
+use crate::core::StackedBy;
 use crate::machinery::settings_apps_and_rules::settings::{
     AllowSkimReadingInSayAll, AppName, DelayedCharacterDescriptions, FollowCaret, Hold, Profile,
     ProfileName, Settings, Trigger,
@@ -174,10 +175,11 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
     let mut settings = Settings::new(base);
     let ancestry = [told("notepad"), told("explorer")];
     let read = |settings: &Settings, say_all| {
-        let follows = settings.get::<FollowCaret>(say_all, ancestry.iter());
-        let describes = settings.get::<DelayedCharacterDescriptions>(say_all, ancestry.iter());
-        let skim = settings.get::<AllowSkimReadingInSayAll>(say_all, ancestry.iter());
-        let stack = settings.stack(say_all, ancestry.iter());
+        let by = StackedBy::fixture(ancestry.to_vec(), say_all);
+        let follows = settings.get::<FollowCaret>(&by);
+        let describes = settings.get::<DelayedCharacterDescriptions>(&by);
+        let skim = settings.get::<AllowSkimReadingInSayAll>(&by);
+        let stack = settings.stack(&by);
         (stack, (follows, describes), skim)
     };
     // The base is the file's; a key it has no field for is NVDA's default.
@@ -488,10 +490,8 @@ fn the_layers_are_held_while_the_focus_is_in_verbatims_own_windows() {
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     // The settings window, opened from Notepad, keeps Notepad's profile.
     commits(&mut rig, 2, &[VERBATIM], Before::Stale);
-    let held = Hold::Held {
-        names: vec![told("notepad"), told("explorer")],
-        say_all: false,
-    };
+    let names = vec![told("notepad"), told("explorer")];
+    let held = Hold::Held(StackedBy::fixture(names, false));
     assert_eq!(hold(&mut rig), held);
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     // Another of its windows keeps the hold.
@@ -526,22 +526,18 @@ fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_ancestry() {
 fn say_alls_trigger_is_held_the_same_way() {
     let mut settings = Settings::new(SettingsFile::default());
     settings.add(name("reading"), follows(false), vec![Trigger::SayAll]);
-    let notepad = vec![told("notepad")];
-    let verbatim = [told("verbatim")];
+    let notepad = |say_all| StackedBy::fixture(vec![told("notepad")], say_all);
+    let verbatim = |say_all| StackedBy::fixture(vec![told("verbatim")], say_all);
     // Say-all read as the focus entered Verbatim's window: its profile stays
     // though say-all has since stopped.
-    settings.committed(Some(notepad.clone()), &told("verbatim"), true);
-    let held = Hold::Held {
-        names: notepad.clone(),
-        say_all: true,
-    };
-    assert_eq!(settings.hold(), &held);
-    assert_eq!(settings.stack(false, verbatim.iter()), stack(&["reading"]));
+    settings.committed(Some(notepad(true)), &told("verbatim"));
+    assert_eq!(settings.hold(), &Hold::Held(notepad(true)));
+    assert_eq!(settings.stack(&verbatim(false)), stack(&["reading"]));
     // And it did not: it stays out though say-all has since begun.
     let mut settings = Settings::new(SettingsFile::default());
     settings.add(name("reading"), follows(false), vec![Trigger::SayAll]);
-    settings.committed(Some(notepad), &told("verbatim"), false);
-    assert_eq!(settings.stack(true, verbatim.iter()), stack(&[]));
+    settings.committed(Some(notepad(false)), &told("verbatim"));
+    assert_eq!(settings.stack(&verbatim(true)), stack(&[]));
 }
 
 #[test]
@@ -553,10 +549,7 @@ fn the_hold_takes_whether_say_all_reads_from_its_record() {
     // Its settings window, opened from Notepad as say-all reads, whose
     // commit's cut then stops it.
     commits(&mut rig, 2, &[VERBATIM], Before::Current);
-    let held = Hold::Held {
-        names: vec![told("notepad")],
-        say_all: true,
-    };
+    let held = Hold::Held(StackedBy::fixture(vec![told("notepad")], true));
     assert_eq!(hold(&mut rig), held);
 }
 

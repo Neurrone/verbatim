@@ -24,10 +24,8 @@ use verbatim_settings::dialog::WaitingKeep;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
 
-use crate::core::NotSend;
-use crate::machinery::commands_and_events::commands::{
-    Pressed, SayAllAtPress, SkimReading, hook_rules,
-};
+use crate::core::{NotSend, StackedBy};
+use crate::machinery::commands_and_events::commands::{Pressed, SkimReading, hook_rules};
 use crate::machinery::cx::Cx;
 use crate::machinery::reducer::{Effect, Save, Shared, ShellAct, ToAudio};
 
@@ -331,8 +329,8 @@ pub(crate) enum Hold {
     #[default]
     FromAncestry,
     /// The committed focus is in Verbatim's own program: those of the last
-    /// ancestry outside it, focus first, and whether say-all read then.
-    Held { names: Vec<AppName>, say_all: bool },
+    /// ancestry outside it, and whether say-all read then.
+    Held(StackedBy),
 }
 
 /// The settings: the base, the profiles with their triggers, the user's
@@ -573,22 +571,18 @@ impl Settings {
     }
 
     /// What enters each layer over the base, newest first, with repeats:
-    /// the choice, say-all when `say_all` reads, then each application name
-    /// of `ancestry`, the focus's first, unless the hold holds others.
-    fn order<'a>(
-        hold: &'a Hold,
-        say_all: bool,
-        ancestry: impl Iterator<Item = &'a AppName> + 'a,
-    ) -> impl Iterator<Item = Enters<'a>> + 'a {
-        let (say_all, names): (bool, Box<dyn Iterator<Item = &'a AppName>>) = match hold {
-            Hold::FromAncestry => (say_all, Box::new(ancestry)),
-            Hold::Held { names, say_all } => (*say_all, Box::new(names.iter())),
+    /// the choice, say-all when it reads, then each application name, the
+    /// focus's first, all of `by` unless the hold holds another.
+    fn order<'a>(hold: &'a Hold, by: &'a StackedBy) -> impl Iterator<Item = Enters<'a>> + 'a {
+        let by = match hold {
+            Hold::FromAncestry => by,
+            Hold::Held(held) => held,
         };
-        let apps = names.filter_map(|name| match name {
+        let apps = by.names().iter().filter_map(|name| match name {
             AppName::Read(app) => Some(Enters::App(app)),
             AppName::NotRead => None,
         });
-        let said = say_all.then_some(Enters::SayAll);
+        let said = by.say_all().then_some(Enters::SayAll);
         std::iter::once(Enters::Chosen).chain(said).chain(apps)
     }
 
@@ -603,33 +597,24 @@ impl Settings {
 
     /// The layers' keys over the base, newest first, with repeats, in
     /// [`order`](Self::order).
-    fn keys<'a>(
-        &'a self,
-        say_all: bool,
-        ancestry: impl Iterator<Item = &'a AppName> + 'a,
-    ) -> impl Iterator<Item = Key> + 'a {
-        Self::order(&self.hold, say_all, ancestry).filter_map(|enters| self.key(enters))
+    fn keys<'a>(&'a self, by: &'a StackedBy) -> impl Iterator<Item = Key> + 'a {
+        Self::order(&self.hold, by).filter_map(|enters| self.key(enters))
     }
 
     /// The layers over the base, newest first, with repeats.
     fn layers<'a>(
         &'a self,
-        say_all: bool,
-        ancestry: impl Iterator<Item = &'a AppName> + 'a,
+        by: &'a StackedBy,
     ) -> impl Iterator<Item = (&'a ProfileName, &'a Profile)> + 'a {
-        let keys = self.keys(say_all, ancestry);
+        let keys = self.keys(by);
         keys.map(|key| self.profiles.get(key))
     }
 
     /// The stack's names, newest first, each once, for a test.
     #[cfg(test)]
-    pub(crate) fn stack<'a>(
-        &'a self,
-        say_all: bool,
-        ancestry: impl Iterator<Item = &'a AppName> + 'a,
-    ) -> Vec<ProfileName> {
+    pub(crate) fn stack(&self, by: &StackedBy) -> Vec<ProfileName> {
         let mut stack: Vec<ProfileName> = Vec::new();
-        for (name, _) in self.layers(say_all, ancestry) {
+        for (name, _) in self.layers(by) {
             if !stack.contains(name) {
                 stack.push(name.clone());
             }
@@ -638,28 +623,16 @@ impl Settings {
     }
 
     /// `S` as the stack gives it, newest first, then the base.
-    pub(crate) fn get<'a, S: Setting>(
-        &'a self,
-        say_all: bool,
-        ancestry: impl Iterator<Item = &'a AppName> + 'a,
-    ) -> S::Value {
-        let mut layers = self.layers(say_all, ancestry);
+    pub(crate) fn get<S: Setting>(&self, by: &StackedBy) -> S::Value {
+        let mut layers = self.layers(by);
         let set = layers.find_map(|(_, profile)| S::of(profile));
         set.unwrap_or_else(|| S::of_base(&self.base))
     }
 
     /// Writes `value` into the stack's newest layer, or gives the base's file with it
     /// when there is none.
-    fn write<'a, S: Filed>(
-        &mut self,
-        say_all: bool,
-        ancestry: impl Iterator<Item = &'a AppName>,
-        value: S::Value,
-    ) -> Wrote {
-        // The names as borrowed for this read only, not for `'a`, so that the
-        // profiles can be written after it.
-        #[expect(clippy::map_identity, reason = "the map shortens the borrow")]
-        let top = self.keys(say_all, ancestry.map(|name| name)).next();
+    fn write<S: Filed>(&mut self, by: &StackedBy, value: S::Value) -> Wrote {
+        let top = self.keys(by).next();
         let Some(key) = top else {
             let mut file = Box::new(self.file().clone());
             *S::slot_of_file(&mut file) = value;
@@ -669,24 +642,18 @@ impl Settings {
         Wrote::Profile
     }
 
-    /// The focus commit moved the focus from an ancestry whose names were
-    /// `before`, when one was committed, to one whose focus's program is
-    /// `focus`, with say-all as `say_all`: the hold begins as the focus
-    /// enters Verbatim's own program from outside it, and ends as it
-    /// leaves.
-    pub(crate) fn committed(
-        &mut self,
-        before: Option<Vec<AppName>>,
-        focus: &AppName,
-        say_all: bool,
-    ) {
+    /// The focus commit moved the focus from where the stack was decided by
+    /// `before`, when one was committed, to one whose program is `focus`: the
+    /// hold begins as the focus enters Verbatim's own program from outside it,
+    /// and ends as it leaves.
+    pub(crate) fn committed(&mut self, before: Option<StackedBy>, focus: &AppName) {
         self.hold = match (std::mem::take(&mut self.hold), before) {
             _ if !is_verbatim(focus) => Hold::FromAncestry,
-            (held @ Hold::Held { .. }, _) => held,
-            (Hold::FromAncestry, Some(names))
-                if names.first().is_some_and(|it| !is_verbatim(it)) =>
+            (held @ Hold::Held(_), _) => held,
+            (Hold::FromAncestry, Some(before))
+                if before.names().first().is_some_and(|it| !is_verbatim(it)) =>
             {
-                Hold::Held { names, say_all }
+                Hold::Held(before)
             }
             // A first focus inside it, with none outside before: the ancestry.
             (Hold::FromAncestry, _) => Hold::FromAncestry,
@@ -713,20 +680,13 @@ impl crate::Core {
     /// Read where it is used, never kept.
     #[must_use]
     pub fn setting<S: Setting>(&self) -> S::Value {
-        self.settings
-            .get::<S>(self.say_all_reads(), self.focus.app_names())
+        self.settings.get::<S>(&self.stacked_by())
     }
 
     /// The names of the profile stack now, newest first, for a test.
     #[cfg(test)]
     pub(crate) fn stack(&self) -> Vec<ProfileName> {
-        self.settings
-            .stack(self.say_all_reads(), self.focus.app_names())
-    }
-
-    /// Whether say-all reads, for its trigger.
-    fn say_all_reads(&self) -> bool {
-        matches!(self.features.say_all.reads(), SayAllAtPress::Running(_))
+        self.settings.stack(&self.stacked_by())
     }
 
     /// Writes `value` of `S` into the top of the stack, unless the stack
@@ -734,12 +694,11 @@ impl crate::Core {
     /// reads, so no profile takes a copy of a lower layer's
     /// (`config/__init__.py` 1355 to 1366 and 1442 to 1446).
     fn set_setting<S: Filed>(&mut self, value: S::Value) -> Wrote {
-        if self.setting::<S>() == value {
+        let by = self.stacked_by();
+        if self.settings.get::<S>(&by) == value {
             return Wrote::Unchanged;
         }
-        let say_all = self.say_all_reads();
-        self.settings
-            .write::<S>(say_all, self.focus.app_names(), value)
+        self.settings.write::<S>(&by, value)
     }
 
     /// Adds a profile, for a test: no profile is loaded

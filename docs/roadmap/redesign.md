@@ -37,7 +37,7 @@ The steps in outline, each split into items as it is designed.
 - [x] Core's source in three folders, and its machinery in six, that say what they hold, each file moved whole.
 - [x] `verbatim-jobs`: which piece of Core's work runs next, a crate that names nothing of Core.
 - [x] `requests` (questions waiting for an answer, each answered once) and `processes` (a child process's life) apart from each other and from the reducer.
-- [ ] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.
+- [x] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.
 - [ ] Exact types for a job's wait, a request and a reader's life. A reader taken out to be given its next state is a token that putting it back uses up, so that it cannot be lost or put over another.
 - [ ] One proposal of a focus with one named ending, which mends the dropped focus.
 - [ ] Exact types for where a control came from, for who told an event, and for a fact that is lacking, failed or not asked; a follow belongs to who asked for it.
