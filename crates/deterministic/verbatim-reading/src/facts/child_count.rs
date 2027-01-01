@@ -2,7 +2,7 @@
 
 use super::{ObjectSays, OfObject};
 use crate::platform::{Apis, Call};
-use crate::values::{Msaa, seen};
+use crate::values::Msaa;
 use verbatim_model::property::props;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 
@@ -19,7 +19,7 @@ impl OfObject for props::ChildCount {
     fn read<P: Apis>(from: &mut Msaa<'_, P>) -> Call<Option<u32>> {
         const NEXT: u64 = 1;
         const CHILD: u64 = 4;
-        let window = seen(from.platform, from.window)?;
+        let window = from.window.seen(from.platform)?;
         // NVDA asks by the child id of the event.
         if !crate::window_classes::is_tree_view(window.class()) || from.child_id()? <= 0 {
             return Ok(None);
@@ -27,15 +27,21 @@ impl OfObject for props::ChildCount {
         let Some(item) = from.tree_item()? else {
             return Ok(None);
         };
-        let mut next =
-            from.platform
-                .message(from.window, IntegerMessage::TreeViewNextItem, CHILD, item)?;
+        let mut next = from.platform.message(
+            from.window.handle(),
+            IntegerMessage::TreeViewNextItem,
+            CHILD,
+            item,
+        )?;
         let mut count: u32 = 0;
         while next != 0 {
             count = count.saturating_add(1);
-            next =
-                from.platform
-                    .message(from.window, IntegerMessage::TreeViewNextItem, NEXT, next)?;
+            next = from.platform.message(
+                from.window.handle(),
+                IntegerMessage::TreeViewNextItem,
+                NEXT,
+                next,
+            )?;
         }
         Ok(Some(count))
     }

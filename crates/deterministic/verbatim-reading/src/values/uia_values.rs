@@ -1,6 +1,6 @@
 //! Each property's value read from a UI Automation element.
 
-use super::{Asked, Nearest, cached, class_above, facts, own_window_read, rect, uia};
+use super::{Asked, AskedWindow, Nearest, cached, class_above, facts, own_window_read, rect, uia};
 use crate::api_reads::{CachedRead, UiaRead, uia_read};
 use crate::facts::header_text::Headers;
 use crate::platform::{
@@ -224,19 +224,19 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 .filter(|landmark| *landmark != 0)
                 .map(PropertyValue::Integer),
             UiaConversion::NearestWindowParentClass => {
-                let window = self.nearest_window()?;
+                let mut window = AskedWindow::of(self.nearest_window()?);
                 class_above(
                     &mut WindowReads::new(&mut *self.api),
-                    window,
+                    &mut window,
                     Ancestor::Parent,
                 )?
                 .map(PropertyValue::Text)
             }
             UiaConversion::NearestWindowTopLevelClass => {
-                let window = self.nearest_window()?;
+                let mut window = AskedWindow::of(self.nearest_window()?);
                 class_above(
                     &mut WindowReads::new(&mut *self.api),
-                    window,
+                    &mut window,
                     Ancestor::Root,
                 )?
                 .map(PropertyValue::Text)

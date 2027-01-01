@@ -15,14 +15,16 @@ use super::choice::{
     walk_step,
 };
 use super::windows::{Own, given, navigation};
-use super::{Asks, Crossing, Finder, Inside, Parent, Relative, Taken, WayUp, judged, probe};
+use super::{
+    Asks, Crossing, Finder, Inside, Parent, Relative, Taken, WayUp, judged, placed, probe,
+};
 use crate::arena::Node;
 use crate::platform::{
     Ancestor, Apis, Call, CallError, CallErrorExt as _, Condition, Field, GoneBy, MsaaObject, Step,
     Stepped, Value, or_none,
 };
 use crate::values::{Object, SaysFocus, own_window, uia};
-use verbatim_window_facts::{Read, Windows as _};
+use verbatim_window_facts::{Read, WindowNow, Windows as _};
 use verbatim_windows_calls::api::msaa::numbers::role;
 
 impl<P: Apis> Finder<'_, P> {
@@ -427,7 +429,7 @@ impl<P: Apis> Finder<'_, P> {
                 Parent::Node(node) => Some(node),
                 Parent::Plain(window)
                 | Parent::Unread(window)
-                | Parent::Msaa(window)
+                | Parent::Msaa(window, _)
                 | Parent::Unheld(window) => {
                     log::handled!(
                         Category::Uia,
@@ -480,39 +482,57 @@ impl<P: Apis> Finder<'_, P> {
         if self.platform.desktop()? == Some(window) {
             return Ok(Parent::Desktop(window));
         }
-        let api = self.api(window, asks, crossing)?;
+        let (api, read) = self.api(window, asks, crossing)?;
         let reached = reached.map(|object| match &object {
             Object::Uia(_) => (Backend::Uia, object),
             Object::Msaa(_) => (Backend::Msaa, object),
         });
-        let object = match into_window(api, reached, crossing.stops_at_msaa) {
+        // What `api` read of the window places the object, unless the application is
+        // asked for it first, which lets the window go.
+        let (object, read) = match into_window(api, reached, crossing.stops_at_msaa) {
             Into::Plain => return Ok(Parent::Plain(window)),
-            Into::Stop => return Ok(Parent::Msaa(window)),
-            Into::Reached(reached) => reached,
+            Into::Stop => {
+                let served = match read {
+                    Some(now) => self.server(&now)?,
+                    None => self.served_at(window)?,
+                };
+                return Ok(Parent::Msaa(window, served));
+            }
+            Into::Reached(reached) => (reached, read),
             Into::Element => match self.platform.connecting() {
-                Some(mut to) => Object::Uia(to.window_element(window, cache)?),
+                Some(mut to) => (Object::Uia(to.window_element(window, cache)?), None),
                 None => return Ok(Parent::Unheld(window)),
             },
             Into::Object => {
-                let object = match crossing.client.take() {
-                    Some((of, client)) if of == window && own == Own::Client => Some(client),
-                    Some(_) | None => given(
-                        self.platform.object(own.ids(window)),
-                        "a window's object not fetched: the window is plain",
-                    )?,
+                let (object, read) = match crossing.client.take() {
+                    Some((of, client)) if of == window && own == Own::Client => {
+                        (Some(client), read)
+                    }
+                    Some(_) | None => {
+                        let object = given(
+                            self.platform.object(own.ids(window)),
+                            "a window's object not fetched: the window is plain",
+                        )?;
+                        (object, None)
+                    }
                 };
                 let Some(object) = object else {
                     return Ok(Parent::Unread(window));
                 };
-                Object::Msaa(object)
+                (Object::Msaa(object), read)
             }
         };
-        Ok(Parent::Node(self.node_in(object, window)?))
+        let Some(now) = read else {
+            return Ok(Parent::Node(self.node_in(object, window)?));
+        };
+        let (window, class) = placed(self.platform, window, now)?;
+        Ok(Parent::Node(Node::read(object, window, class)))
     }
 
     /// The API of `window` ([`api_of`]) for a step that asks `asks`, from its hung state and class,
     /// read by local calls, Core's verdicts and the probes made already; a
-    /// probe it makes is kept for Core to write.
+    /// probe it makes is kept for Core to write. With it comes the window as it was last
+    /// read for it, `None` where it was not.
     ///
     /// # Errors
     ///
@@ -523,7 +543,7 @@ impl<P: Apis> Finder<'_, P> {
         window: WindowHandle,
         asks: Asks,
         crossing: &mut Crossing<'_, P>,
-    ) -> Call<Api> {
+    ) -> Call<(Api, Option<WindowNow>)> {
         let unasked = match asks {
             Asks::Up(Inside {
                 from,
@@ -542,23 +562,24 @@ impl<P: Apis> Finder<'_, P> {
         } else {
             judged(self.platform, window)?
         };
-        let by_rules = judged.as_ref().and_then(|(_, backend)| *backend);
-        Ok(match api_of(window, plain, by_rules, crossing.verdicts) {
+        let (seen, by_rules) = judged.unzip();
+        let by_rules = by_rules.flatten();
+        let api = match api_of(window, plain, by_rules, crossing.verdicts) {
             ApiChoice::Plain => Api::Plain,
             ApiChoice::Of(backend) => Api::Of(backend),
             ApiChoice::Probe => {
                 let made = crossing.probes.iter().find(|made| made.window == window);
-                let answer = if let Some(made) = made {
-                    made.answer
+                if let Some(made) = made {
+                    Api::Of(made.answer.backend())
                 } else {
-                    let (seen, _) = judged.ok_or(CallError::Gone(GoneBy::Check))?;
-                    let probe = probe(self.platform, &seen)?;
+                    let seen = seen.ok_or(CallError::Gone(GoneBy::Check))?;
+                    let (probe, now) = probe(self.platform, &seen)?;
                     crossing.probes.push(probe);
-                    probe.answer
-                };
-                Api::Of(answer.backend())
+                    return Ok((Api::Of(probe.answer.backend()), Some(now)));
+                }
             }
-        })
+        };
+        Ok((api, seen.map(|seen| seen.now)))
     }
 
     /// What is one step up from `last`, the last a walk took, which has taken
@@ -647,10 +668,7 @@ impl<P: Apis> Finder<'_, P> {
                 node: inside.plain(self.plain(at)?),
             },
             Parent::Top | Parent::Desktop(_) => Above::Top,
-            Parent::Msaa(at) => Above::Msaa {
-                at,
-                process: self.served_at(at)?,
-            },
+            Parent::Msaa(at, process) => Above::Msaa { at, process },
             Parent::Unheld(at) => Above::Unheld {
                 at,
                 process: self.served_at(at)?,

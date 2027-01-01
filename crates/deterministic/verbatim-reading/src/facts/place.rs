@@ -2,7 +2,7 @@
 
 use super::{ObjectSays, OfObject};
 use crate::platform::{Apis, Call, Field, TextField, Value};
-use crate::values::{Msaa, beside, seen};
+use crate::values::{Msaa, beside};
 use verbatim_model::Role;
 use verbatim_model::property::props;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
@@ -67,7 +67,7 @@ impl<P: Apis> Msaa<'_, P> {
         // One that failed is 0 (1046 to 1061), no list's item, and leaves an
         // `IAccessible2` object its own place.
         let role = beside(self.role_field())?;
-        let window = seen(self.platform, self.window)?;
+        let window = self.window.seen(self.platform)?;
         let class = window.class().name();
         let list_item = match role {
             Some(role) if class == Some("SysListView32") => LIST_VIEW_ROLES.contains(&role),
@@ -91,9 +91,12 @@ impl<P: Apis> Msaa<'_, P> {
     /// and the list's `LVM_GETITEMCOUNT`.
     fn list_view_place(&mut self) -> Call<Place> {
         let index = u32::try_from(self.child_id()?).ok();
-        let total = self
-            .platform
-            .message(self.window, IntegerMessage::ListViewItemCount, 0, 0)?;
+        let total = self.platform.message(
+            self.window.handle(),
+            IntegerMessage::ListViewItemCount,
+            0,
+            0,
+        )?;
         Ok(Place {
             index,
             total: u32::try_from(total).ok(),
@@ -131,7 +134,7 @@ impl<P: Apis> Msaa<'_, P> {
         while at > 0 {
             index = index.saturating_add(1);
             at = self.platform.message(
-                self.window,
+                self.window.handle(),
                 IntegerMessage::TreeViewNextItem,
                 PREVIOUS,
                 at,
@@ -141,9 +144,12 @@ impl<P: Apis> Msaa<'_, P> {
         let mut at = item;
         while at > 0 {
             total = total.saturating_add(1);
-            at = self
-                .platform
-                .message(self.window, IntegerMessage::TreeViewNextItem, NEXT, at)?;
+            at = self.platform.message(
+                self.window.handle(),
+                IntegerMessage::TreeViewNextItem,
+                NEXT,
+                at,
+            )?;
         }
         Ok(Place {
             index: Some(index),

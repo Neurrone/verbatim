@@ -46,7 +46,7 @@ impl OfObject for props::WindowLineCount {
         if !from.is_client()? {
             return Ok(None);
         }
-        let window = seen(from.platform, from.window)?;
+        let window = from.window.seen(from.platform)?;
         if window.class().is("DirectUIHWND") && from.role_field()? == Some(role::TEXT) {
             return Ok(None);
         }

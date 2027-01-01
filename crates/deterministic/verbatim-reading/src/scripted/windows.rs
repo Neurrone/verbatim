@@ -243,6 +243,13 @@ impl Script {
         }
     }
 
+    /// How often the code read `window` whole, which is a read of its class among others.
+    pub(crate) fn whole_reads(&self, window: WindowHandle) -> usize {
+        let class = format!("class_name\",{}]", window.get());
+        let made = self.made().iter();
+        made.filter(|call| call.ends_with(&class)).count()
+    }
+
     /// `window`'s facts, none for a window that does not exist.
     #[track_caller]
     pub(crate) fn window(&mut self, window: WindowHandle, facts: Option<WindowNow>) -> &mut Self {

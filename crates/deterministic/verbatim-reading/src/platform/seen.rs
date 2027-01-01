@@ -159,14 +159,23 @@ impl<A: Apis> Platform<A> {
         let Some(now) = self.window(window)? else {
             return Ok(None);
         };
+        self.seen_as(window, now).map(Some)
+    }
+
+    /// `window`, read before as `now`, with the class it is seen as.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::seen_window`]'s.
+    pub(crate) fn seen_as(&mut self, window: WindowHandle, now: WindowNow) -> Call<SeenWindow> {
         let rules = self.job_rules()?;
         let name = self.owner_of(&now)?;
         match judge(&rules, name.as_ref()).seen(KnownWindow::Read(&now.raw)) {
-            WindowOutcome::Judged(class) => Ok(Some(SeenWindow {
+            WindowOutcome::Judged(class) => Ok(SeenWindow {
                 handle: window,
                 now,
                 class,
-            })),
+            }),
             WindowOutcome::Open(open) => Err(unanswerable(open)),
         }
     }
@@ -585,7 +594,7 @@ read-with = "uia"
             assert_eq!(chosen(&mut platform), None, "{case}");
             let seen = platform.seen_window(WINDOW).expect("seen").expect("there");
             let probe = crate::node::probe(&mut platform, &seen).expect("a probe");
-            assert_eq!(probe.answer, answer, "{case}");
+            assert_eq!(probe.0.answer, answer, "{case}");
             assert!(platform.world().done(), "{case}: {platform:?}");
         }
     }

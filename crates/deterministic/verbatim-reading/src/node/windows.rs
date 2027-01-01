@@ -60,7 +60,7 @@ impl<P: Apis> Parent<P> {
             Self::Desktop(window) | Self::Plain(window) | Self::Unread(window) => {
                 Some(Relative::Window(window))
             }
-            Self::Msaa(window) => Some(Relative::Msaa(window)),
+            Self::Msaa(window, _) => Some(Relative::Msaa(window)),
             Self::Unheld(window) => Some(Relative::Unheld(window)),
         }
     }
@@ -238,7 +238,7 @@ impl<P: Apis> Finder<'_, P> {
                 self.api(each, asks, crossing),
                 "a skipped window's API read",
             )?;
-            if api != Some(Api::Of(Backend::Msaa)) {
+            if !matches!(api, Some((Api::Of(Backend::Msaa), _))) {
                 return Ok(None);
             }
         }

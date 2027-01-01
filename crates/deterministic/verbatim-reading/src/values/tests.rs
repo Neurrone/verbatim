@@ -170,6 +170,33 @@ fn a_window_gone_fails_a_read_of_its_facts() {
     }
 }
 
+/// A window with none above it is asked again whether it exists, whatever it said
+/// before, since Windows answers a window gone so too. What it says then is what the
+/// rest of the read takes.
+#[test]
+fn a_window_that_goes_during_a_read_is_not_one_with_none_above() {
+    let set = [
+        PropertyId::ClassName,
+        PropertyId::ParentWindowClass,
+        PropertyId::RawWindow,
+    ];
+    let set = WindowSet::of(&ReadSet::<NodeRef>::of(&set)).expect("the window's facts");
+    for gone in [true, false] {
+        let mut script = scripted();
+        let world = script.world();
+        world.window(WINDOW, Some(facts("Edit", true)));
+        world.ancestor(WINDOW, Ancestor::Parent, None);
+        world.window(WINDOW, (!gone).then(|| facts("Edit", true)));
+        let read = read::<Apis>(&mut script, WINDOW, Source::Window(&set));
+        if gone {
+            assert_eq!(read, Err(CallError::Gone(GoneBy::Check)));
+        } else {
+            assert_eq!(read.expect("a read").0.len(), 3);
+            assert_eq!(script.world().whole_reads(WINDOW), 2);
+        }
+    }
+}
+
 /// Two nodes in one window ask Windows once for its facts, and each its own
 /// properties; a node in another window asks for that one's.
 #[test]

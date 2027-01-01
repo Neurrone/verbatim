@@ -5,7 +5,7 @@ use crate::platform::{Apis, Call, CallbackApis, Platform, Value};
 use crate::values::roles::{
     IA2_STATE_DEFUNCT, role_of_msaa, states_of_ia2, states_of_msaa, transform_role_states,
 };
-use crate::values::{Cached, Msaa, Plain, PlainField, Uia, answered, beside, number_of, seen, uia};
+use crate::values::{Cached, Msaa, Plain, PlainField, Uia, answered, beside, number_of, uia};
 use verbatim_model::property::props;
 use verbatim_model::{Role, State, StateSet};
 use verbatim_windows_calls::api::Witnessed;
@@ -243,7 +243,7 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(None);
         };
         let state = self.platform.message(
-            self.window,
+            self.window.handle(),
             IntegerMessage::TreeViewItemState,
             item.cast_unsigned(),
             STATE_IMAGE,
@@ -303,7 +303,7 @@ impl<P: Apis> Msaa<'_, P> {
         if !self.is_client()? {
             return Ok(false);
         }
-        let window = seen(self.platform, self.window)?;
+        let window = self.window.seen(self.platform)?;
         let is_edit = window
             .class()
             .name()
@@ -322,7 +322,7 @@ impl<P: Apis> Msaa<'_, P> {
         let Some(role @ (role::LIST | role::GROUPING)) = beside(self.role_field())? else {
             return Ok(false);
         };
-        let window = seen(self.platform, self.window)?;
+        let window = self.window.seen(self.platform)?;
         let style = window.now.style;
         Ok(if window.class().is("SysListView32") {
             style.list_view_takes_several()

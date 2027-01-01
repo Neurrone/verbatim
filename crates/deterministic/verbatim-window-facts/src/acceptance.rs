@@ -155,7 +155,34 @@ pub fn owned_acceptance<P: Windows>(
     platform: &mut P,
     window: WindowHandle,
 ) -> Result<Option<(Box<WindowFacts>, Pid)>, P::Miss> {
-    let mut windows = ReadOnce::default();
+    accepted(platform, window, ReadOnce::default())
+}
+
+/// The same of `window`, which its caller read as `own` the moment before, with no call
+/// into an application since, so that it is not read again.
+///
+/// # Errors
+///
+/// `P`'s miss, a replay's alone.
+pub fn owned_acceptance_of<P: Windows>(
+    platform: &mut P,
+    window: WindowHandle,
+    own: WindowNow,
+) -> Result<Option<(Box<WindowFacts>, Pid)>, P::Miss> {
+    accepted(
+        platform,
+        window,
+        ReadOnce(BTreeMap::from([(window, Some(own))])),
+    )
+}
+
+/// The facts of `window` and its owner, each window read once, those in `windows`
+/// already.
+fn accepted<P: Windows>(
+    platform: &mut P,
+    window: WindowHandle,
+    mut windows: ReadOnce,
+) -> Result<Option<(Box<WindowFacts>, Pid)>, P::Miss> {
     let Some(own) = windows.window(platform, window)? else {
         return Ok(None);
     };

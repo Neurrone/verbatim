@@ -49,7 +49,7 @@ use crate::platform::{
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, SaysFocus, own_window, uia};
 use verbatim_window_facts::answers::{AskedProvider, CONSOLE_WINDOW_CLASS};
-use verbatim_window_facts::{PlainFacts, PlainRead, Read, Windows, top};
+use verbatim_window_facts::{PlainFacts, PlainRead, Read, WindowNow, Windows, top};
 
 /// The ids of `window`'s client object, which a window subject read
 /// through MSAA names.
@@ -187,9 +187,9 @@ pub(crate) enum Parent<P: Apis> {
     /// The desktop, this window, NVDA's plain `Window` (`NVDAObjects/window/__init__.py` 409 to 413),
     /// at which a walk up ends.
     Desktop(WindowHandle),
-    /// The client object of this window, read through MSAA, which the
-    /// listener's walk does not read.
-    Msaa(WindowHandle),
+    /// The client object of this window, which this process serves, read through MSAA,
+    /// which the listener's walk does not read.
+    Msaa(WindowHandle, ServedBy),
     /// This window, read through UI Automation, which the listener reached by its
     /// handle alone: it holds no element of it, and only a new connection to its
     /// application gives one.
@@ -291,15 +291,25 @@ pub fn place<P: Apis>(
     platform: &mut Platform<P>,
     handle: WindowHandle,
 ) -> Call<(NodeWindow, RawWindow)> {
-    let facts = platform
+    let now = platform
         .window(handle)?
         .ok_or(CallError::Gone(GoneBy::Check))?;
+    placed(platform, handle, now)
+}
+
+/// The same of a window that was read as `now` the moment before: with no call into an
+/// application since, which would let the window go, or its handle name another.
+fn placed<P: Apis>(
+    platform: &mut Platform<P>,
+    handle: WindowHandle,
+    now: WindowNow,
+) -> Call<(NodeWindow, RawWindow)> {
     let mut above = |which| -> Call<WindowHandle> {
         top(platform, handle, which)?.ok_or(CallError::Gone(GoneBy::Check))
     };
     let top_level = above(Ancestor::Root)?;
     let root_owner = above(Ancestor::RootOwner)?;
-    let programs = WindowPrograms::read(platform, facts.process, facts.program)?;
+    let programs = WindowPrograms::read(platform, now.process, now.program)?;
     let desktop = platform.desktop()? == Some(handle);
     let window = NodeWindow {
         handle,
@@ -307,9 +317,9 @@ pub fn place<P: Apis>(
         root_owner,
         process: programs.serves(desktop),
         program: programs.owns(),
-        thread: facts.thread,
+        thread: now.thread,
     };
-    Ok((window, facts.raw))
+    Ok((window, now.raw))
 }
 
 /// The program that serves a window and the one that owns it, which for a console
@@ -492,15 +502,18 @@ fn console_formatted<P: Apis>(
     }
 }
 
-/// A provider probe of `window`, timed from its start: one call into its
-/// application, which a busy one does not answer in time. A provider NVDA
+/// A provider probe of `window`, timed from its start, with the window as it was after
+/// it: one call into its application, which a busy one does not answer in time. A provider NVDA
 /// does not use is none. A window that the rules decide once its program's
 /// version is known is not asked.
 ///
 /// # Errors
 ///
 /// When the window has gone, or the call is refused.
-pub(crate) fn probe<P: Apis>(platform: &mut Platform<P>, seen: &SeenWindow) -> Call<Probe> {
+pub(crate) fn probe<P: Apis>(
+    platform: &mut Platform<P>,
+    seen: &SeenWindow,
+) -> Call<(Probe, WindowNow)> {
     let window = seen.handle;
     let began_us = platform.now().map_err(Into::into)?.0;
     let answer = if let Some(backend) = platform.backend_by_version(seen)? {
@@ -515,15 +528,16 @@ pub(crate) fn probe<P: Apis>(platform: &mut Platform<P>, seen: &SeenWindow) -> C
         };
         asked.into()
     };
-    Ok(Probe {
+    let now = platform
+        .window(window)?
+        .ok_or(CallError::Gone(GoneBy::Check))?;
+    let probe = Probe {
         window,
-        thread: platform
-            .window(window)?
-            .ok_or(CallError::Gone(GoneBy::Check))?
-            .thread,
+        thread: now.thread,
         answer,
         began_us,
-    })
+    };
+    Ok((probe, now))
 }
 
 /// Finds the objects steps name.
@@ -712,9 +726,6 @@ impl<P: Apis> Finder<'_, P> {
     /// A window's own MSAA object, not fetched until a step needs it; not
     /// there when no window has its handle.
     pub(crate) fn msaa_window(&mut self, window: WindowHandle) -> Call<WindowNode> {
-        self.platform
-            .window(window)?
-            .ok_or(CallError::Gone(GoneBy::Check))?;
         let (window, class) = place(self.platform, window)?;
         Ok(WindowNode { window, class })
     }
@@ -769,10 +780,15 @@ impl<P: Apis> Finder<'_, P> {
         }
     }
 
-    /// The process that serves a window, as a message names it.
+    /// The process that serves a window read as `now`, as a message names it.
+    fn server(&mut self, now: &WindowNow) -> Read<ServedBy> {
+        Ok(served(server_of(self.platform, now.process)?.as_ref()))
+    }
+
+    /// The same of `window`, read now.
     fn served_at(&mut self, window: WindowHandle) -> Read<ServedBy> {
         match self.platform.window(window)? {
-            Some(facts) => Ok(served(server_of(self.platform, facts.process)?.as_ref())),
+            Some(now) => self.server(&now),
             // A window gone names no process.
             None => Ok(ServedBy::Unreadable),
         }

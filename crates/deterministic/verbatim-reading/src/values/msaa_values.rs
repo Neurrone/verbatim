@@ -1,7 +1,7 @@
 //! Each property's value read from an MSAA object.
 
 use super::roles::role_of_msaa;
-use super::{read_window, rect, seen};
+use super::{AskedWindow, read_window, rect};
 use crate::api_reads::{Ia2Read, MsaaRead, ia2_read, msaa_read};
 use crate::facts::place::Place;
 use crate::platform::{
@@ -20,7 +20,8 @@ use verbatim_windows_calls::property_rows::MsaaRow;
 pub(crate) struct Msaa<'a, P: Apis> {
     pub(crate) platform: &'a mut Platform<P>,
     pub(crate) object: &'a MsaaObject<P>,
-    pub(crate) window: WindowHandle,
+    /// Its window, asked once per read of the object.
+    pub(crate) window: AskedWindow,
     /// `accRole` as this read of the object made it, once: the role and
     /// the states are each judged beside the other.
     pub(crate) role_field: Option<Call<Option<i32>>>,
@@ -68,7 +69,7 @@ impl<P: Apis> Msaa<'_, P> {
         if !matches!(role, Some(role::OUTLINEITEM | role::MENUITEM)) {
             return Ok(false);
         }
-        let window = seen(self.platform, self.window)?;
+        let window = self.window.seen(self.platform)?;
         Ok(crate::window_classes::is_tree_view(window.class()))
     }
 
@@ -87,7 +88,7 @@ impl<P: Apis> Msaa<'_, P> {
         Msaa {
             platform: self.platform,
             object,
-            window,
+            window: AskedWindow::of(window),
             role_field: None,
             state_field: None,
             place: None,
@@ -155,7 +156,7 @@ impl<P: Apis> Msaa<'_, P> {
             return Ok(None);
         }
         let mapped = self.platform.message(
-            self.window,
+            self.window.handle(),
             IntegerMessage::TreeViewItemOfChild,
             u64::from(child.cast_unsigned()),
             0,
@@ -178,7 +179,7 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(match msaa_read(property).ok_or(CallError::Defect)? {
             MsaaRead::Rule(rule) => rule.read(self)?,
             MsaaRead::Row(MsaaRow::OfWindow(fact)) => {
-                read_window(self.platform, self.window, fact)?
+                read_window(self.platform, &mut self.window, fact)?
             }
             MsaaRead::Row(MsaaRow::Text(field)) => self.text(field)?.map(PropertyValue::Text),
             MsaaRead::Row(MsaaRow::Location) => {

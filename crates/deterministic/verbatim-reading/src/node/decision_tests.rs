@@ -65,7 +65,7 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
     let answer = |platform: &mut Scripted| {
         let seen = platform.seen_window(console);
         let seen = seen.expect("judged").expect("a window");
-        probe(platform, &seen).expect("a probe").answer
+        probe(platform, &seen).expect("a probe").0.answer
     };
 
     let mut formatted = scripted();

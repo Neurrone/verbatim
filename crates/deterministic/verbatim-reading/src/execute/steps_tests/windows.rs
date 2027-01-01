@@ -236,6 +236,7 @@ fn listeners_path(
     let (names, start) = super::listener::held("pane", super::listener::of_notepad(34));
     names_inner(script);
     script.hung(INNER, false);
+    let before = script.whole_reads(INNER);
     script.window(INNER, facts(class, NOTEPAD));
     if asks_top {
         script.ancestor(INNER, Ancestor::Root, Some(INNER));
@@ -250,6 +251,10 @@ fn listeners_path(
     };
     let to = reached(&run.finish());
     assert!(worker.platform.world().done(), "{:?}", worker.platform);
+    // Read as it is judged, and as its own top-level window, and not again to say which
+    // process serves it.
+    let reads = worker.platform.world().whole_reads(INNER) - before;
+    assert_eq!(reads, 1 + usize::from(asks_top), "{class}");
     to
 }
 
@@ -484,6 +489,9 @@ fn a_window_objects_siblings_are_the_usable_windows_beside_it() {
                 To::Object(USABLE)
             };
             assert_eq!(reached(&outcomes), expected, "{step:?}");
+            // As it is judged, and once its application gave the object, which places it.
+            let reads = reader.script().whole_reads(USABLE);
+            assert_eq!(reads, if ends { 0 } else { 2 }, "{step:?}");
         }
     }
 }
@@ -678,6 +686,9 @@ fn a_role_the_walk_read_is_not_asked_for_again() {
         object: el("box_window"),
     };
     assert_eq!(reader.script().times(role), 1);
+    // As it is judged, and as its own top-level window, and not again to place the object
+    // that was reached before.
+    assert_eq!(reader.script().whole_reads(FORM.0), 2);
 }
 
 /// What a case scripts.

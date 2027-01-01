@@ -25,7 +25,7 @@ use crate::platform::{
     Value, Walked,
 };
 use crate::values::uia;
-use verbatim_window_facts::owned_acceptance;
+use verbatim_window_facts::{WindowNow, owned_acceptance, owned_acceptance_of};
 
 /// The calls to make as an event is delivered.
 #[derive(serde::Serialize, Debug)]
@@ -402,11 +402,11 @@ fn in_window<P: Apis>(
     let focus = matches!(kind, EventKind::UiaFocus | EventKind::UiaMenuOpened);
     // NVDA tests whether neither of these two is of a native element
     // (`UIAHandler/__init__.py` 1063 to 1204).
-    let probe = if matches!(
+    let (probe, read) = if matches!(
         kind,
         EventKind::UiaNotification | EventKind::UiaActiveTextPosition
     ) {
-        None
+        (None, None)
     } else {
         standing_probe(probes, platform, window)
             .map_err(|error| NoWindow::Unread(error.into_message("the event's probe")))?
@@ -417,7 +417,10 @@ fn in_window<P: Apis>(
     } else {
         Vec::new()
     };
-    let (window, programs) = window_found(platform, window)
+    // What the probe's step read of the window is its facts' too, unless an application
+    // was asked since, which lets the window go.
+    let read = read.filter(|_| kept.is_empty());
+    let (window, programs) = window_found(platform, window, read)
         .map_err(|error| NoWindow::Unread(error.into_message("an event's window facts")))?
         .ok_or(NoWindow::Ended)?;
     let keyboard_focus = if focus {
@@ -435,13 +438,18 @@ fn in_window<P: Apis>(
 }
 
 /// The facts of `window` and its programs, by which an element in it is judged and
-/// placed: one read of each window, so that the two say the same of it. `None` for a
-/// window that does not exist.
+/// placed: one read of each window, so that the two say the same of it, `window`'s being
+/// `read` where that was read the moment before. `None` for a window that does not exist.
 fn window_found<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,
+    read: Option<WindowNow>,
 ) -> Call<Option<(Box<WindowFacts>, WindowPrograms)>> {
-    let Some((facts, owner)) = owned_acceptance(platform, window)? else {
+    let found = match read {
+        Some(own) => owned_acceptance_of(platform, window, own)?,
+        None => owned_acceptance(platform, window)?,
+    };
+    let Some((facts, owner)) = found else {
         return Ok(None);
     };
     let programs = WindowPrograms::read(platform, facts.window.process, owner)?;
@@ -483,33 +491,33 @@ fn focus_read<P: Apis>(
 
 /// The probe of a window no rule decides: one of `probes` begun
 /// in the last half second stands, as NVDA's `isUIAWindow` keeps its
-/// answers.
+/// answers. With it comes the window as it was last read for it, unless an application
+/// was asked since.
 fn standing_probe<P: Apis>(
     probes: &BTreeMap<WindowHandle, Probe>,
     platform: &mut Platform<P>,
     window: WindowHandle,
-) -> Call<Option<Probe>> {
-    let judged = judged(platform, window)?;
-    if let Some((_, Some(_))) = judged {
-        return Ok(None);
+) -> Call<(Option<Probe>, Option<WindowNow>)> {
+    // A window gone has no probe: its facts, read next, say it is gone.
+    let Some((seen, by_rules)) = judged(platform, window)? else {
+        return Ok((None, None));
+    };
+    if by_rules.is_some() {
+        return Ok((None, Some(seen.now)));
     }
     let began_us = platform.now().map_err(Into::into)?.0;
     let standing = probes.get(&window);
     let standing = standing.filter(|probe| probe_stands(probe.began_us, began_us));
     if let Some(standing) = standing {
-        return Ok(Some(*standing));
+        return Ok((Some(*standing), Some(seen.now)));
     }
-    // A window gone has no probe: its facts, read next, say it is gone.
-    let Some((seen, None)) = judged else {
-        return Ok(None);
-    };
     match probe(platform, &seen) {
-        Ok(probe) => Ok(Some(probe)),
-        Err(CallError::Gone(_)) => Ok(None),
+        Ok((probe, now)) => Ok((Some(probe), Some(now))),
+        Err(CallError::Gone(_)) => Ok((None, None)),
         Err(error @ CallError::Missed(_)) => Err(error),
         Err(error @ (CallError::Failed(_) | CallError::Refused | CallError::Defect)) => {
             let _ = error.into_message("a checked event's probe");
-            Ok(None)
+            Ok((None, None))
         }
     }
 }

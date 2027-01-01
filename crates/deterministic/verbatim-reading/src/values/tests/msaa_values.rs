@@ -86,8 +86,6 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
     script
         .world()
         .object_ids(el("o"), ids)
-        .window(WindowHandle::of::<256>(), Some(facts("Button", false)))
-        .window(WindowHandle::of::<256>(), Some(facts("Button", false)))
         .window(
             WindowHandle::of::<256>(),
             Some(WindowNow {
@@ -137,6 +135,7 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
             Ok(Some(PropertyValue::MsaaAddress(ids))),
         ]
     );
+    assert_eq!(script.world().whole_reads(WINDOW), 1);
 }
 
 /// An object's window has the keyboard focus when it is the focus window of the

@@ -3,6 +3,7 @@
 //! roles and states.
 
 mod asked;
+mod asked_window;
 mod controls;
 pub(crate) mod msaa_values;
 pub(crate) mod roles;
@@ -34,6 +35,7 @@ use verbatim_windows_calls::property_rows::{MsaaRow, WindowRead};
 
 pub use asked::Asked;
 pub(crate) use asked::alone;
+pub(crate) use asked_window::AskedWindow;
 pub(crate) use controls::{ControlReads, WindowsMet};
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use msaa_values::{Msaa, beside};
@@ -158,10 +160,13 @@ pub(crate) fn read_among<P: Apis>(
         Source::Stated(object, state, set) => {
             read_msaa(platform, window, (object, Some(state)), set, met)
         }
-        Source::Window(set) => answers(set.0.iter().copied(), |fact| match fact {
-            WindowAnswer::Fact(fact) => read_window(platform, window, fact),
-            WindowAnswer::Address => Ok(Some(client_address(window))),
-        }),
+        Source::Window(set) => {
+            let mut asked = AskedWindow::of(window);
+            answers(set.0.iter().copied(), |fact| match fact {
+                WindowAnswer::Fact(fact) => read_window(platform, &mut asked, fact),
+                WindowAnswer::Address => Ok(Some(client_address(window))),
+            })
+        }
     };
     read.map_err(CallError::from)
 }
@@ -175,11 +180,11 @@ fn read_msaa<P: Apis>(
     met: &mut WindowsMet,
 ) -> Result<PropertyReads, Unread> {
     // One reader for the whole set, so that a field two of its
-    // properties judge is read once.
+    // properties judge, and what Windows says of its window, are read once.
     let mut msaa = Msaa {
         platform,
         object,
-        window,
+        window: AskedWindow::of(window),
         role_field: None,
         state_field: state.map(|state| Ok(Some(state))),
         place: None,
@@ -214,10 +219,11 @@ pub(crate) fn read_plain<P: Apis>(
     (facts, says_focus): (&PlainFacts, SaysFocus),
     set: impl IntoIterator<Item = CommonProperty>,
 ) -> Call<PropertyReads> {
-    // One reader for the whole set, so that its edit field is read once.
+    // One reader for the whole set, so that its edit field and what Windows says of
+    // its window are read once.
     let mut plain = Plain {
         platform,
-        window,
+        window: AskedWindow::of(window),
         facts,
         says_focus,
         field: None,
@@ -228,7 +234,7 @@ pub(crate) fn read_plain<P: Apis>(
             return rule.read(&mut plain);
         }
         match plain_row(id) {
-            Some(fact) => read_window(plain.platform, window, fact),
+            Some(fact) => read_window(plain.platform, &mut plain.window, fact),
             None => Ok(None),
         }
     });
@@ -238,7 +244,7 @@ pub(crate) fn read_plain<P: Apis>(
 /// A window's properties as NVDA's plain `Window` reads them ([`read_plain`]).
 pub(crate) struct Plain<'a, P: Apis> {
     pub(crate) platform: &'a mut Platform<P>,
-    pub(crate) window: WindowHandle,
+    window: AskedWindow,
     /// What the window's style and text say.
     pub(crate) facts: &'a PlainFacts,
     says_focus: SaysFocus,
@@ -266,10 +272,10 @@ impl<P: Apis> Plain<'_, P> {
         if self.says_focus == SaysFocus::No {
             return Ok(false);
         }
-        match self.platform.seen_window(self.window)? {
-            Some(seen) => has_focus(self.platform, self.window, seen.now.thread),
-            None => Ok(false),
-        }
+        let Some(thread) = self.window.if_there(self.platform)?.map(|now| now.thread) else {
+            return Ok(false);
+        };
+        has_focus(self.platform, self.window.handle(), thread)
     }
 
     /// The edit field it is to NVDA, if one.
@@ -277,7 +283,7 @@ impl<P: Apis> Plain<'_, P> {
         if let Some(field) = self.field {
             return Ok(field);
         }
-        let read = plain_field(self.platform, self.window)?;
+        let read = plain_field(self.platform, &mut self.window)?;
         self.field = Some(read);
         Ok(read)
     }
@@ -303,8 +309,8 @@ pub(crate) enum PlainField {
 // TODO(port): a window of another class that holds its thread's caret, NVDA's
 // `DisplayModelEditableText` (149 to 157; `docs/parity/focus-events.md`,
 // "Reads of the focus NVDA makes itself").
-fn plain_field<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<PlainField> {
-    let Some(seen) = platform.seen_window(window)? else {
+fn plain_field<P: Apis>(platform: &mut Platform<P>, window: &mut AskedWindow) -> Call<PlainField> {
+    let Some(seen) = window.seen_if_there(platform)? else {
         return Ok(PlainField::NoField);
     };
     Ok(match seen.class().name() {
@@ -589,9 +595,7 @@ pub(crate) fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<
 ///
 /// As [`facts`]'s.
 pub(crate) fn seen<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) -> Call<SeenWindow> {
-    platform
-        .seen_window(window)?
-        .ok_or(CallError::Gone(GoneBy::Check))
+    AskedWindow::of(window).seen(platform)
 }
 
 /// The class name of `window`'s `ancestor`, its parent or its top-level
@@ -603,17 +607,18 @@ pub(crate) fn seen<P: Apis>(platform: &mut Platform<P>, window: WindowHandle) ->
 /// [`CallError::Gone`] when `window` does not exist.
 fn class_above<P: Windows>(
     platform: &mut P,
-    window: WindowHandle,
+    window: &mut AskedWindow,
     ancestor: Ancestor,
 ) -> Call<Option<String>> {
     let miss = |miss: P::Miss| CallError::Missed(miss.into());
+    let handle = window.handle();
     let above = match ancestor {
-        Ancestor::Parent => platform.ancestor(window, ancestor),
-        Ancestor::Root | Ancestor::RootOwner => top(platform, window, ancestor),
+        Ancestor::Parent => platform.ancestor(handle, ancestor),
+        Ancestor::Root | Ancestor::RootOwner => top(platform, handle, ancestor),
     };
     let Some(above) = above.map_err(miss)? else {
         // Windows answers a window gone so too, which fails the read.
-        return facts(platform, window).map(|_| None);
+        return window.read_again(platform).map(|()| None);
     };
     let above = platform.window(above).map_err(miss)?;
     Ok(above.map(|above| above.raw.class.into_text()))
@@ -633,27 +638,29 @@ fn has_focus<P: Apis>(
 /// `fact` of `window`, read from the window alone.
 fn read_window<P: Apis>(
     platform: &mut Platform<P>,
-    window: WindowHandle,
+    window: &mut AskedWindow,
     fact: WindowRead,
 ) -> Call<Option<PropertyValue>> {
     Ok(match fact {
-        WindowRead::Handle => Some(PropertyValue::Window(window)),
+        WindowRead::Handle => Some(PropertyValue::Window(window.handle())),
         // A window gone fails the read, as its probe's does: it is never
         // read as one with no class or process.
-        WindowRead::Process => match facts(platform, window)?.process {
+        WindowRead::Process => match window.facts(platform)?.process {
             ServingProcess::Process(pid) => Some(PropertyValue::Process(pid)),
             ServingProcess::UnreadConsole => {
                 return Err(CallError::Failed(AppFailure::Unreadable));
             }
         },
         WindowRead::Class => Some(PropertyValue::Text(
-            facts(platform, window)?.raw.class.into_text(),
+            window.facts(platform)?.raw.class.clone().into_text(),
         )),
-        WindowRead::Shown => Some(PropertyValue::Flag(facts(platform, window)?.visible)),
+        WindowRead::Shown => Some(PropertyValue::Flag(window.facts(platform)?.visible)),
         WindowRead::SystemMenu => Some(PropertyValue::Flag(
-            facts(platform, window)?.style.system_menu(),
+            window.facts(platform)?.style.system_menu(),
         )),
-        WindowRead::Raw => Some(PropertyValue::RawWindow(facts(platform, window)?.raw)),
+        WindowRead::Raw => Some(PropertyValue::RawWindow(
+            window.facts(platform)?.raw.clone(),
+        )),
         WindowRead::ParentClass => {
             class_above(platform, window, Ancestor::Parent)?.map(PropertyValue::Text)
         }
@@ -663,12 +670,12 @@ fn read_window<P: Apis>(
         // Asked of the window's own thread, where NVDA asks the one in front:
         // Core refuses a focus that is not in front anyway.
         WindowRead::Focused => {
-            let thread = facts(platform, window)?.thread;
-            let focused = has_focus(platform, window, thread)?;
+            let thread = window.facts(platform)?.thread;
+            let focused = has_focus(platform, window.handle(), thread)?;
             Some(PropertyValue::Flag(focused))
         }
         WindowRead::ProgramVersion => {
-            let owner = facts(platform, window)?.program;
+            let owner = window.facts(platform)?.program;
             let program = platform.program(owner).map_err(CallError::Missed)?;
             let unreadable = CallError::Failed(AppFailure::Unreadable);
             let Some(run) = program.and_then(|program| program.key.run()) else {
@@ -681,8 +688,9 @@ fn read_window<P: Apis>(
         }
         // A window gone has no probe, and fails the read.
         WindowRead::Provider => {
-            let window = seen(platform, window)?;
-            Some(PropertyValue::Probe(crate::node::probe(platform, &window)?))
+            let window = window.seen(platform)?;
+            let (probe, _) = crate::node::probe(platform, &window)?;
+            Some(PropertyValue::Probe(probe))
         }
     })
 }

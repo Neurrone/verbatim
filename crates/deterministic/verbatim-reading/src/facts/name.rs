@@ -38,7 +38,8 @@ impl<P: Apis> Msaa<'_, P> {
         if self.role_beside()? != Some(Role::EditableText) {
             return Ok(false);
         }
-        let Some(mut above) = object_above(self.platform, self.object, self.window)? else {
+        let Some(mut above) = object_above(self.platform, self.object, self.window.handle())?
+        else {
             return Ok(false);
         };
         let mut role = self.role_above(&above)?;

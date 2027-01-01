@@ -216,7 +216,6 @@ fn a_window_that_ends_before_its_facts_are_read_is_no_window() {
     let world = script.world();
     world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
     world.window(WindowHandle::of::<31>(), None);
-    world.now(Time(0));
     let found = event(Said::Focus).run(&mut script, &Names::new(), &MayBlock);
     assert!(script.world().done(), "{script:?}");
     let CheckedEvent::InNoWindow(unplaced) = found else {
@@ -516,7 +515,8 @@ fn what_a_check_asks_is_by_its_kind() {
 }
 
 /// A focus's check reads whether each kept element with its runtime id
-/// still has the keyboard focus, each answered by its id.
+/// still has the keyboard focus, each answered by its id. The application was asked
+/// then, so the window is read anew for its facts, not taken as it was after the probe.
 #[test]
 fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
     use verbatim_model::{ThreadId, WindowHandle};
@@ -552,10 +552,17 @@ fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
                 Access::DefaultIfLacking,
                 Ok(Value::Bool(false)),
             );
+            // As it is after the probe, and once the kept elements were asked.
+            for control_id in [1, 2] {
+                let mut now = crate::scripted::window_now();
+                now.raw.control_id = control_id;
+                world.window(WindowHandle::of::<31>(), Some(now));
+            }
         },
         true,
         (&kept, BTreeMap::new()),
     );
+    assert_eq!(found.element.window().window.raw.control_id, 2);
     assert_eq!(
         found.kept,
         [(gone, Err(NoAnswer::Gone)), (focused, Ok(false))]
@@ -641,7 +648,11 @@ event = "refuse"
             let found = check.run(&mut script, &Names::new(), &MayBlock);
             let probe = in_its_window(found).probe;
             assert_eq!(probe.is_some(), provider.is_some(), "{class}");
-            script.world().made().to_vec()
+            let world = script.world();
+            (
+                world.made().to_vec(),
+                world.whole_reads(WindowHandle::of::<31>()),
+            )
         };
     let uia = Some(AskedProvider::Provider);
     let none = Some(AskedProvider::NoProvider);
@@ -653,16 +664,16 @@ event = "refuse"
         ("TEdit", None, None, on_window),
         ("RichEditD2DPT", uia, None, &[]),
     ] {
-        let made = calls(&every, class, provider, named);
-        let without = calls(without, class, provider, named);
+        let (made, whole_reads) = calls(&every, class, provider, named);
+        let (without, _) = calls(without, class, provider, named);
         assert_eq!(made, without, "{class} {named:?}");
-        // One each for the judging, the probe and the acceptance.
-        let class_reads = made.iter().filter(|call| call.contains("class_name\",31"));
-        let expected = 2 + usize::from(provider.is_some());
-        assert_eq!(class_reads.count(), expected, "{class} {named:?}: {made:?}");
+        // One for the judging and one after a probe, the last of them the acceptance's
+        // too.
+        let expected = 1 + usize::from(provider.is_some());
+        assert_eq!(whole_reads, expected, "{class} {named:?}: {made:?}");
     }
-    let mut made = calls(&every, "Fruit", none, Some("explorer"));
-    for call in calls(&[], "Fruit", none, Some("explorer")) {
+    let (mut made, _) = calls(&every, "Fruit", none, Some("explorer"));
+    for call in calls(&[], "Fruit", none, Some("explorer")).0 {
         let at = made.iter().position(|each| *each == call);
         made.remove(at.unwrap_or_else(|| panic!("{call} is not made")));
     }
