@@ -36,8 +36,8 @@ impl Tracked {
 
 impl Holders {
     /// Changes the records, then removes from the table what none of them holds any
-    /// more. What it gives back is `Send`, as no
-    /// [`HeldControl`](super::HeldControl) is, so none leaves them.
+    /// more. What it gives back is `Send`, as no [`HeldControl`](super::HeldControl) is.
+    /// `change` is not to put one in a variable of its caller, which still compiles.
     pub(in crate::machinery) fn change<T: Send>(
         &mut self,
         change: impl FnOnce(&mut Tracked) -> T,

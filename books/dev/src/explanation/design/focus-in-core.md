@@ -30,7 +30,7 @@ Each control that Core tracks is one entry of a table, `TrackedControls` (`machi
 
 - **An entry goes with its last holder.** A record holds one by a token that counts itself (`HeldControl`, or `HeldRead` for a control that was read whole). `Holders::change` is the one way to change a record that holds any, and removes what nobody holds as it returns. So a request sent later in the same step already tells the reader that the node is gone.
 - **A node goes with its entry, or as its reader's run ends.** The run's end takes the node from every entry that it gave one. What was read and said stays, so a focus that is attached again says nothing twice.
-- **What only names a control keeps nothing.** An event, a job or an utterance has its `ControlNumber`, which finds the control while it is kept. A token is not `Send`, so that no job can hold one over a wait.
+- **What only names a control keeps nothing.** An event, a job or an utterance has its `ControlNumber`, which finds the control while it is kept. A token is not `Send`, and `Holders::change` gives back only what is, so a job gets none as its answer.
 - **A saved state has each holder as a number.** A restore refuses a state in which a number that is held has no entry.
 
 Each ancestor gets a number as it enters the ancestry, and keeps it while later commits keep the ancestor: this stands for the object that NVDA's walk makes.

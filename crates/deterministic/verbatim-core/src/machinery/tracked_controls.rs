@@ -35,8 +35,9 @@ use crate::machinery::saved::{self, Held};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(crate) struct ControlNumber(NonZeroU64);
 
-/// Keeps an entry of the table while it lives. The table alone makes one, and a job
-/// cannot take it out of Core's records, so none outlives a wait outside them.
+/// Keeps an entry of the table while it lives. The table alone makes one. It belongs in
+/// Core's records alone, and is not `Send`, so that [`Holders::change`] gives none back;
+/// the compiler does not stop a change that puts one in a variable of its caller.
 #[derive(Debug)]
 pub(crate) struct HeldControl {
     number: ControlNumber,

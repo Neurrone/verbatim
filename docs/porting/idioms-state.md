@@ -37,7 +37,7 @@ Part of [the porting guide](readme.md). NVDA's recurring patterns, each as NVDA'
 ### Module or class-level mutable state
 
 - NVDA: keeps state in a module global, a class attribute shared by instances, or an app module's attributes. `NVDAObjects/behaviors.py:42`, 553 and 786; `NVDAObjects/window/edit.py:1069`; `winConsoleHandler.py:28`; `speech/speech.py:85`; `NVDAHelper/__init__.py:69`; `appModules/totalcmd.py:13`; `appModules/winamp.py:47`; `appModules/vipmud.py:30`; `appModules/calculator.py:46`; `appModules/soffice.py:455`; `appModules/outlook.py:375`; `appModules/explorer.py:78`.
-- Verbatim: no statics. A field of the record that owns the fact (`core.focus`, `Features`, `Application`, the last where NVDA's slot is process-wide in effect). In an extension, the instance's memory, one per process, which loses sharing across an application's processes: a difference the parity ledger states.
+- Verbatim: no statics. A field of the record that owns the fact (the focus's record, `Features`, `Application`, the last where NVDA's slot is process-wide in effect). In an extension, the instance's memory, one per process, which loses sharing across an application's processes: a difference the parity ledger states.
 - Trap: a static in a process that serves several applications or generations shares state across owners.
 
 ### Global map keyed by an owner, or state per application
@@ -132,7 +132,7 @@ enum CustomProperty { Resolved(PropertyId), Unavailable(RegisterError) }
 ### Registration or monitor bound to the focus
 
 - NVDA: starts a registration or monitor on gain focus and stops it on lose focus, often with a side list of registered objects. `appModules/mirc.py:15`; `NVDAObjects/UIA/__init__.py:1623`; `UIAHandler/__init__.py:697`; `displayModel.py:199` and 296; `winConsoleHandler.py:83`.
-- Verbatim: the focus's watch is the machinery's: the focus job's commit opens it and puts its ticket in the committed focus's record, `core.focus`, replacing the old value and so dropping the old ticket, whose `Cancel` goes in the same step ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Where state lives"); the registration's state lives only in the outpost's `Request::Following`. Its group is `FollowGroup::Base`. A feature takes the watch's items as events about `On::Focus`, through its entries in the kinds' lists in `features/events.rs`, and never opens a watch: `cx.watch` exists only for the machinery's tests and the replay.
+- Verbatim: the focus's watch is the machinery's: the focus job's commit opens it and puts its ticket in the committed focus's record, replacing the old value and so dropping the old ticket, whose `Cancel` goes in the same step ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Where state lives"); the registration's state lives only in the outpost's `Request::Following`. Its group is `FollowGroup::Base`. A feature takes the watch's items as events about `On::Focus`, through its entries in the kinds' lists in `features/events.rs`, and never opens a watch: `cx.watch` exists only for the machinery's tests and the replay.
 - Trap: add and remove calls paired by hand in two processes leave a registration behind when a lose focus is missed.
 
 ```rust
