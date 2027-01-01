@@ -14,7 +14,7 @@ use std::num::NonZeroU32;
 use verbatim_model::property::Plain;
 use verbatim_model::{Message, Role, State, StateSet};
 
-use super::{Name, Presented, Reason, Said, TextContent, difference};
+use super::{Name, Presented, Reason, TextContent, difference};
 use crate::machinery::commands_and_events::event_names::ChangedProperty;
 use crate::machinery::commands_and_events::speech::Span;
 
@@ -63,20 +63,15 @@ pub(super) struct Values<'a> {
 }
 
 impl<'a> Values<'a> {
-    /// What is fetched of `presented` to say `said` of it for `reason`, whose text
+    /// What is fetched of `presented` to say it for `reason`, whose text
     /// is or is not read, with the description left out when it is the name, but
     /// for a change (`speech/speech.py` 752 to 757).
-    pub(super) fn fetch(
-        presented: &'a Presented,
-        reason: Reason,
-        text: TextContent,
-        said: Said,
-    ) -> Self {
-        let allowed = |part: &Part| match said {
-            Said::Object | Said::ObjectSelectedAlone => {
+    pub(super) fn fetch(presented: &'a Presented, reason: Reason, text: TextContent) -> Self {
+        let allowed = |part: &Part| match reason {
+            Reason::Change(changed) => *part == Part::of(changed),
+            Reason::Focus | Reason::FocusAloneSelected | Reason::FocusEntered => {
                 part.is_allowed(reason, text, presented.role)
             }
-            Said::Only(changed) => *part == Part::of(changed),
         };
         let mut values = Self {
             presented,
@@ -87,7 +82,7 @@ impl<'a> Values<'a> {
         let description = presented.description().filter(|it| !it.is_empty());
         let named_alike = (values.name().zip(description))
             .is_some_and(|(name, description)| name.is_read(description));
-        if named_alike && reason != Reason::Change {
+        if named_alike && !matches!(reason, Reason::Change(_)) {
             values.leave_out(Part::Plain(Plain::Description));
         }
         values
@@ -234,7 +229,7 @@ pub(super) fn properties_speech(
         .value
         .clone()
         .filter(|it| values.has(Part::Value) && !it.is_empty() && !silent_value(judged));
-    let on_focus = matches!(reason, Reason::Focus | Reason::FocusEntered);
+    let on_focus = reason.is_of_focus();
     let mut first = None;
     for part in &values.parts {
         match part {
@@ -253,7 +248,7 @@ pub(super) fn properties_speech(
             }
             Part::Value => spans.extend(value.clone().map(Span::value)),
             Part::States => {
-                let lost = (reason == Reason::Change).then_some(values.lost);
+                let lost = matches!(reason, Reason::Change(_)).then_some(values.lost);
                 let has = presented.states;
                 spans.extend(label_states(judged, has, reason, values.states, lost));
             }
@@ -380,7 +375,7 @@ fn positive_states(role: Role, states: StateSet, reason: Reason, positive: State
     said.remove(State::Offscreen);
     said.remove(State::Invisible);
     said.remove(State::Focused);
-    if reason != Reason::Change {
+    if !matches!(reason, Reason::Change(_)) {
         said.remove(State::Linked);
         if drops_selected(role) && states.contains(State::Selectable) {
             said.remove(State::Selected);
@@ -408,10 +403,10 @@ fn negative_states(
 ) -> StateSet {
     let mut said = StateSet::new();
     let focused = states.contains(State::Focused);
-    let on_focus = matches!(reason, Reason::Focus | Reason::FocusEntered);
+    let on_focus = reason.is_of_focus();
     if states.contains(State::Selectable)
         && states.contains(State::Focusable)
-        && (on_focus || (reason == Reason::Change && focused))
+        && (on_focus || (matches!(reason, Reason::Change(_)) && focused))
         && matches!(
             role,
             Role::ListItem
@@ -430,7 +425,7 @@ fn negative_states(
         Role::CheckBox | Role::RadioButton | Role::CheckMenuItem
     ) || states.contains(State::Checkable))
         && !states.contains(State::Mixed)
-        && (reason != Reason::Change || focused)
+        && (!matches!(reason, Reason::Change(_)) || focused)
     {
         said.insert(State::Checked);
     }

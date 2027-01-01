@@ -5,8 +5,12 @@ use verbatim_model::property::Plain;
 use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
 use super::{Position, Values, label_states, negative_states, properties_speech, shortcut_spans};
-use crate::features::announcement::{Presented, Reason, Said, TextContent};
+use crate::features::announcement::{Presented, Reason, TextContent};
+use crate::machinery::commands_and_events::event_names::ChangedProperty;
 use crate::machinery::commands_and_events::speech::Span;
+
+/// The reason of a change of states.
+const CHANGE: Reason = Reason::Change(ChangedProperty::States);
 
 fn set(states: &[State]) -> StateSet {
     states.iter().copied().collect()
@@ -24,7 +28,7 @@ fn named(name: &str, role: Role, states: &[State]) -> Presented {
 /// What a whole object says for `reason`, with nothing cached and no level
 /// put first.
 fn says(presented: &Presented, reason: Reason) -> Vec<Span> {
-    let values = Values::fetch(presented, reason, TextContent::NotRead, Said::Object);
+    let values = Values::fetch(presented, reason, TextContent::NotRead);
     properties_speech(reason, &values, None).0
 }
 
@@ -112,7 +116,13 @@ fn an_empty_text_says_what_a_missing_one_does() {
             shortcut: Some(String::new()),
             ..missing.clone()
         };
-        for reason in [Reason::Focus, Reason::FocusEntered, Reason::Change] {
+        let changes = [
+            ChangedProperty::Name,
+            ChangedProperty::Value,
+            ChangedProperty::Description,
+        ];
+        let whole = [Reason::Focus, Reason::FocusEntered];
+        for reason in whole.into_iter().chain(changes.map(Reason::Change)) {
             assert_eq!(says(&empty, reason), says(&missing, reason), "{role:?}");
         }
     }
@@ -187,7 +197,7 @@ fn a_position_is_said_only_within_its_set() {
 fn a_tree_items_level_is_put_first_only_when_it_changes() {
     let mut item = named("leaf", Role::TreeItem, &[]);
     item.level = Some(2);
-    let values = Values::fetch(&item, Reason::Focus, TextContent::NotRead, Said::Object);
+    let values = Values::fetch(&item, Reason::Focus, TextContent::NotRead);
     let (said, first) = properties_speech(Reason::Focus, &values, None);
     assert_eq!(said, [Span::level(2), Span::label("leaf")]);
     assert_eq!(first, Some(2));
@@ -263,7 +273,7 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     assert_eq!(said(Role::Switch, &[State::On]), [Span::state(State::On)]);
     assert_eq!(said(Role::Switch, &[]), [Span::lacks(State::On)]);
     let (on, off) = (set(&[State::On]), StateSet::new());
-    let turned_off = label_states(Role::Switch, off, Reason::Change, off, Some(on));
+    let turned_off = label_states(Role::Switch, off, CHANGE, off, Some(on));
     assert_eq!(turned_off, [Span::lacks(State::On)]);
     // "Editable" is said of what can take the focus and is no edit field (31,
     // 32, 92 and 93), and the other states `IAccessible2` adds of anything.
@@ -284,7 +294,7 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     assert_eq!(said(Role::Button, &[State::Linked]), []);
     let linked = set(&[State::Linked]);
     let before = Some(StateSet::new());
-    let gained = label_states(Role::Button, linked, Reason::Change, linked, before);
+    let gained = label_states(Role::Button, linked, CHANGE, linked, before);
     assert_eq!(gained, [Span::state(State::Linked)]);
 }
 
@@ -302,7 +312,7 @@ fn each_state_with_words_for_its_absence_has_a_rule_that_says_them() {
         focused.insert(State::Focused);
         let lost = Some(set(&[state]));
         negative_states(role, states, Reason::Focus, None).contains(state)
-            || negative_states(role, focused, Reason::Change, lost).contains(state)
+            || negative_states(role, focused, CHANGE, lost).contains(state)
     };
     for state in State::ALL {
         let said = Role::ALL
@@ -318,19 +328,13 @@ fn each_state_with_words_for_its_absence_has_a_rule_that_says_them() {
 fn a_change_says_the_states_gained_and_the_negatives_lost() {
     let now = set(&[State::Focused, State::Focusable]);
     let lost = set(&[State::Checked]);
-    let said = label_states(
-        Role::CheckBox,
-        now,
-        Reason::Change,
-        StateSet::new(),
-        Some(lost),
-    );
+    let said = label_states(Role::CheckBox, now, CHANGE, StateSet::new(), Some(lost));
     assert_eq!(said, [Span::lacks(State::Checked)]);
     // Not focused: nothing.
     let said = label_states(
         Role::CheckBox,
         StateSet::new(),
-        Reason::Change,
+        CHANGE,
         StateSet::new(),
         Some(lost),
     );
@@ -350,11 +354,11 @@ fn a_half_state_lost_says_not_pressed_or_not_checked() {
         (Role::CheckBox, State::Mixed, State::Checked),
     ] {
         let lost = Some(set(&[half]));
-        let said = label_states(role, focused, Reason::Change, StateSet::new(), lost);
+        let said = label_states(role, focused, CHANGE, StateSet::new(), lost);
         assert_eq!(said, [Span::lacks(whole)], "{role:?}");
         let gained = set(&[whole]);
         let now = set(&[State::Focused, State::Focusable, whole]);
-        let said = label_states(role, now, Reason::Change, gained, lost);
+        let said = label_states(role, now, CHANGE, gained, lost);
         assert_eq!(said, [Span::state(whole)], "{role:?}");
     }
 }

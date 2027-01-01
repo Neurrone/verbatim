@@ -9,7 +9,7 @@ use verbatim_model::Role;
 use verbatim_model::property::props;
 
 use super::presentation::presentable;
-use super::{Reason, Said, speak, speak_focus};
+use super::{Reason, speak, speak_focus};
 use crate::machinery::commands_and_events::event_data::{
     Carried, ChangeOf, Changing, Entered, Gained, On, Selection, SelectionAdd, SelectionRemove,
     SelectionWithin, StateChange,
@@ -42,7 +42,7 @@ pub async fn focus_entered(cx: &mut Cx, on: &On, ancestor: &Entered) -> Result<V
         return Ok(Verdict::Pass);
     }
     if presentable(presented, ancestor.shape()) {
-        speak(cx, on, presented, Reason::FocusEntered, Said::Object);
+        speak(cx, on, presented, Reason::FocusEntered);
     }
     Ok(Verdict::Pass)
 }
@@ -58,13 +58,8 @@ const fn in_focus(on: &On) -> bool {
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
 pub async fn state_change(cx: &mut Cx, on: &On, change: &StateChange) -> Result<Verdict, Ended> {
     if in_focus(on) {
-        speak(
-            cx,
-            on,
-            change.presented(),
-            Reason::Change,
-            Said::Only(ChangedProperty::States),
-        );
+        let reason = Reason::Change(ChangedProperty::States);
+        speak(cx, on, change.presented(), reason);
     }
     Ok(Verdict::Pass)
 }
@@ -121,8 +116,7 @@ pub async fn value_change<P: SaidAlone>(
     change: &ChangeOf<P>,
 ) -> Result<Verdict, Ended> {
     if matches!(on, On::Focus(_)) {
-        let said = Said::Only(P::CHANGED);
-        speak(cx, on, change.presented(), Reason::Change, said);
+        speak(cx, on, change.presented(), Reason::Change(P::CHANGED));
     }
     Ok(Verdict::Pass)
 }

@@ -8,7 +8,6 @@ use super::Values;
 use super::{
     Heard, LastReported, Name, Presented, Reason, Reported, TextContent, heard, states_changed,
 };
-use crate::features::announcement::Said;
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::commands_and_events::event_names::ChangedProperty;
 
@@ -108,16 +107,10 @@ fn save() -> Presented {
     }
 }
 
-/// Caches what an announcement for `reason` saying `said` of
-/// `presented` fetches, with text read or not.
-fn remember(
-    reported: &mut Reported,
-    presented: &Presented,
-    reason: Reason,
-    said: Said,
-    text: TextContent,
-) {
-    reported.remember(&Values::fetch(presented, reason, text, said));
+/// Caches what an announcement of `presented` for `reason`
+/// fetches, with text read or not.
+fn remember(reported: &mut Reported, presented: &Presented, reason: Reason, text: TextContent) {
+    reported.remember(&Values::fetch(presented, reason, text));
 }
 
 /// NVDA's `getObjectPropertiesSpeech` drops a description equal to the
@@ -127,8 +120,8 @@ fn remember(
 #[test]
 fn a_focus_caches_no_description_that_is_its_name_and_a_change_does() {
     let mut reported = Reported::default();
-    let (focus, object, plain) = (Reason::Focus, Said::Object, TextContent::NotRead);
-    remember(&mut reported, &save(), focus, object, plain);
+    let (focus, plain) = (Reason::Focus, TextContent::NotRead);
+    remember(&mut reported, &save(), focus, plain);
     assert_eq!(
         heard(Some(&reported), ChangedProperty::Description, &save()),
         Heard::New
@@ -141,8 +134,8 @@ fn a_focus_caches_no_description_that_is_its_name_and_a_change_does() {
         plain: [(Plain::Description, "Keep".to_owned())].into(),
         ..save()
     };
-    remember(&mut reported, &other, focus, object, plain);
-    remember(&mut reported, &save(), focus, object, plain);
+    remember(&mut reported, &other, focus, plain);
+    remember(&mut reported, &save(), focus, plain);
     assert_eq!(
         heard(Some(&reported), ChangedProperty::Description, &other),
         Heard::Already
@@ -150,8 +143,7 @@ fn a_focus_caches_no_description_that_is_its_name_and_a_change_does() {
     remember(
         &mut reported,
         &save(),
-        Reason::Change,
-        Said::Only(ChangedProperty::Description),
+        Reason::Change(ChangedProperty::Description),
         plain,
     );
     assert_eq!(
@@ -166,13 +158,7 @@ fn a_focus_caches_no_description_that_is_its_name_and_a_change_does() {
 #[test]
 fn a_focus_whose_text_is_read_caches_no_value_and_a_change_does() {
     let mut reported = Reported::default();
-    remember(
-        &mut reported,
-        &save(),
-        Reason::Focus,
-        Said::Object,
-        TextContent::Read,
-    );
+    remember(&mut reported, &save(), Reason::Focus, TextContent::Read);
     assert_eq!(
         heard(Some(&reported), ChangedProperty::Value, &save()),
         Heard::New
@@ -180,8 +166,7 @@ fn a_focus_whose_text_is_read_caches_no_value_and_a_change_does() {
     remember(
         &mut reported,
         &save(),
-        Reason::Change,
-        Said::Only(ChangedProperty::Value),
+        Reason::Change(ChangedProperty::Value),
         TextContent::Read,
     );
     assert_eq!(
@@ -189,13 +174,7 @@ fn a_focus_whose_text_is_read_caches_no_value_and_a_change_does() {
         Heard::Already
     );
     let mut plain = Reported::default();
-    remember(
-        &mut plain,
-        &save(),
-        Reason::Focus,
-        Said::Object,
-        TextContent::NotRead,
-    );
+    remember(&mut plain, &save(), Reason::Focus, TextContent::NotRead);
     assert_eq!(
         heard(Some(&plain), ChangedProperty::Value, &save()),
         Heard::Already

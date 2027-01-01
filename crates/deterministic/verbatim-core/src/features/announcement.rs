@@ -29,19 +29,30 @@ use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::Corrections;
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
 
-/// Why an object is spoken, which picks the properties said and cached
+/// Why a control is spoken, and so which properties are said and cached
 /// (NVDA's `OutputReason`, `controlTypes/outputReason.py` 9 to 31). A reason
 /// joins with its first caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
-    /// The focus moved to it.
+    /// It is spoken as a focus is, whole.
     Focus,
+    /// The same, but it is the only item selected in its container, so nothing
+    /// is said of that (`speech/speech.py` 797 to 816).
+    FocusAloneSelected,
     /// The focus entered it, an ancestor of the new focus.
     FocusEntered,
-    /// A property of it changed.
-    Change,
-    /// Nothing is said: what would be is cached.
-    OnlyCache,
+    /// This property of it changed, and is said alone.
+    Change(ChangedProperty),
+}
+
+impl Reason {
+    /// Whether it is one of NVDA's two reasons of a focus, `FOCUS` and `FOCUSENTERED`.
+    const fn is_of_focus(self) -> bool {
+        match self {
+            Self::Focus | Self::FocusAloneSelected | Self::FocusEntered => true,
+            Self::Change(_) => false,
+        }
+    }
 }
 
 /// A control's name as presented: as read, or a phrase of Verbatim's own
@@ -508,26 +519,14 @@ fn difference(of: StateSet, without: StateSet) -> StateSet {
     left
 }
 
-/// Which properties of a change an announcement says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Said {
-    /// The whole object.
-    Object,
-    /// The whole object but "selected": the focus, the only item selected in its
-    /// container, which says nothing of it (`speech/speech.py` 797 to 816).
-    ObjectSelectedAlone,
-    /// The property changed alone.
-    Only(ChangedProperty),
-}
-
-/// Speaks `presented` of the control `on`, for `reason`, saying `said`, and
+/// Speaks of `presented`, of the control `on`, what `reason` says, and
 /// remembers what it said in the control's `Reported`: NVDA's `speakObject`
 /// for a whole object and `speakObjectProperties` for one property
 /// (`speech/speech.py` 850 to 934), with no text: [`speak_focus`] says a
 /// focus's.
-pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: Said) {
+pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason) {
     let text = text_content(cx, on);
-    let spans = object_speech(cx, (on, text), presented, reason, said);
+    let spans = object_speech(cx, (on, text), presented, reason);
     utter(cx, on, reason, Speech::from(spans));
 }
 
@@ -541,9 +540,9 @@ pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason, said: 
 ///
 /// The text's read, which has no answer: nothing is said.
 pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), GaveUp> {
-    let said = match focus.announce() {
-        Announce::Whole => Said::Object,
-        Announce::SelectedAlone => Said::ObjectSelectedAlone,
+    let reason = match focus.announce() {
+        Announce::Whole => Reason::Focus,
+        Announce::SelectedAlone => Reason::FocusAloneSelected,
         Announce::LeftOut => return Ok(()),
     };
     let content = text_content(cx, on);
@@ -555,10 +554,9 @@ pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), Gav
         _ => None,
     };
     let presented = focus.presented();
-    let on_text = (on, content);
-    let mut spans = object_speech(cx, on_text, presented, Reason::Focus, said);
+    let mut spans = object_speech(cx, (on, content), presented, reason);
     spans.extend(text.as_ref().map(focus_text::speech));
-    utter(cx, on, Reason::Focus, Speech::from(spans));
+    utter(cx, on, reason, Speech::from(spans));
     Ok(())
 }
 
@@ -575,27 +573,15 @@ fn text_content(cx: &mut Cx, on: &On) -> TextContent {
 /// reason of a focus (`speech/speech.py` 826 to 830 and 892 to 894);
 /// anything else plain.
 fn utter(cx: &mut Cx, on: &On, reason: Reason, speech: Speech) {
-    match (reason, on) {
-        (Reason::Focus | Reason::FocusEntered, On::Focus(focus)) => cx.say_about(focus, speech),
-        (Reason::Focus | Reason::FocusEntered, On::Ancestor(ancestor)) => {
-            cx.say_about_ancestor(ancestor, speech);
-        }
-        (Reason::Focus | Reason::FocusEntered, On::Element(_))
-        | (Reason::Change | Reason::OnlyCache, _) => cx.say(speech),
+    match on {
+        On::Focus(focus) if reason.is_of_focus() => cx.say_about(focus, speech),
+        On::Ancestor(ancestor) if reason.is_of_focus() => cx.say_about_ancestor(ancestor, speech),
+        On::Focus(_) | On::Ancestor(_) | On::Element(_) => cx.say(speech),
     }
 }
 
-/// Remembers `said` of `presented` as said of the control `on`, with nothing
-/// spoken: NVDA's `ONLYCACHE`, which allows the properties a focus does
-/// (`speech/speech.py` 937 to 1022 and 770 to 776). A control outside the
-/// focus ancestry keeps nothing.
-pub fn remember(cx: &mut Cx, on: &On, presented: &Presented, said: Said) {
-    let text = text_content(cx, on);
-    let _nothing = object_speech(cx, (on, text), presented, Reason::OnlyCache, said);
-}
-
 /// NVDA's `getObjectPropertiesSpeech` (`speech/speech.py` 693 to 841) for
-/// what `said` allows: the values fetched cached in the control's
+/// what `reason` allows: the values fetched cached in the control's
 /// `Reported`, then for a change only what changed against that cache,
 /// then `getPropertiesSpeech` with the tree level last put first, given
 /// whether the control's text is read in place of its value
@@ -605,11 +591,10 @@ fn object_speech(
     (on, text): (&On, TextContent),
     presented: &Presented,
     reason: Reason,
-    said: Said,
 ) -> Vec<Span> {
     let entry = on.ancestry_entry();
     let old = reported(cx, on);
-    let mut values = Values::fetch(presented, reason, text, said);
+    let mut values = Values::fetch(presented, reason, text);
     if let Some(entry) = entry {
         let mut now = old.clone().unwrap_or_default();
         now.remember(&values);
@@ -619,17 +604,14 @@ fn object_speech(
             }
         });
     }
-    if reason == Reason::OnlyCache {
-        return Vec::new();
-    }
-    if reason == Reason::Change
+    if matches!(reason, Reason::Change(_))
         && let Some(old) = &old
     {
         old.unchanged(&mut values);
     }
     // Once it is cached, so that a later "not selected" is a change
     // (`speech/speech.py` 814 and 815).
-    if said == Said::ObjectSelectedAlone {
+    if reason == Reason::FocusAloneSelected {
         values.leave_out_selected();
     }
     let level_first = cx.read(|core| core.features.announcement.level_first());
