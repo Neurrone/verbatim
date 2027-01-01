@@ -43,7 +43,7 @@ use crate::features::announcement::presentation::{Presentation, presentation};
 use crate::features::announcement::{ObjectKind, Presented, Reported, Shape};
 use crate::features::{
     AncestryRead, ControlRead, DescriptionRead, FailedReads, FocusRead, FocusReadFields, NameRead,
-    ParentRead, Placed, StatesRead, ValueRead,
+    ParentRead, Placed, StatesRead, ValueRead, role_kept,
 };
 
 /// A control as it was read: which it is, what was read of it, raw, and what its
@@ -427,14 +427,10 @@ pub(in crate::machinery) async fn presented_after(
                 .into_fields();
             let states = caught(api, now.states)?;
             write(cx, (&at, &node), |read| {
+                // The role that they are said by.
+                let held = read.role.or_empty();
+                read.role = role_kept(api, now.role, states.as_ref().map(Option::as_ref), held);
                 read.states = states;
-                // By which they are said. A UI Automation element whose role
-                // could not be read keeps the one it had, as NVDA keeps the
-                // control type its element was made with
-                // (`NVDAObjects/UIA/__init__.py` 1898 to 1902).
-                if now.role.is_ok() || api != NodeApi::Uia {
-                    read.role = now.role;
-                }
             })
             .await?
         }
@@ -580,6 +576,10 @@ pub(in crate::machinery) fn behaviours_at(
 /// no correction made yet; `None` for a focus whose node was not found. An
 /// ancestor no program's reader keeps has nothing to read, and what was kept
 /// of it differs from nothing said, so the read fails.
+///
+/// An element that an event brought is read here by tests alone: no event of one runs a
+/// handler that reads it yet. The first that does, as an alert or a tool tip will, keeps by
+/// [`role_kept`] the role that came with its event, which this read does not look at.
 pub(crate) async fn uncorrected(
     cx: &mut Cx,
     on: &On,

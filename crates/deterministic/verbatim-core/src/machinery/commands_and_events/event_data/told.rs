@@ -2,7 +2,7 @@
 
 use verbatim_model::property::{Property, props};
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, tell};
+use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, tell};
 use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
 use super::carrying::Carrying;
@@ -10,7 +10,7 @@ use super::run::{kept, kept_behaviours, reported};
 use super::{Bare, DescriptionChange, NameChange, On, StateChange, ValueChange};
 use crate::control_behaviours::behaviours::{self, ClassRead, Judged, UiaFacts};
 use crate::features::announcement::Presented;
-use crate::features::{FocusRead, FocusReadFields, FocusedRead};
+use crate::features::{FocusRead, FocusReadFields, FocusedRead, role_kept};
 use crate::machinery::commands_and_events::event::{Event, EventObject};
 use crate::machinery::commands_and_events::event_names::{ChangedProperty, Named, nvda_events};
 use crate::machinery::commands_and_events::events::{self, Ended, Start};
@@ -244,6 +244,14 @@ impl<T> Carried<T> {
         }
     }
 
+    /// The value, none where it was not read.
+    fn if_read(self) -> Option<T> {
+        match self {
+            Self::Read(value) => value,
+            Self::Nothing | Self::Failed(_) => None,
+        }
+    }
+
     /// The value that was read with the event, where Core's own `read` of it failed.
     fn or_told(self, read: Result<Option<T>, AppFailure>) -> Result<Option<T>, AppFailure> {
         match self {
@@ -273,22 +281,14 @@ fn carried<P: Property>(told: &Cached) -> Carried<P::Value> {
 }
 
 /// `read`, of the focus that an event `told`, with the type that came with the event where
-/// Core's own read of it failed: NVDA keeps the control type that its element was made with
-/// (`NVDAObjects/UIA/__init__.py` 1898 to 1902).
-///
-/// The role stands in only where the states were read. The reader makes the states of a
-/// control with a toggle state, or that can be selected, by its type, so they fail with it,
-/// and the role said without them would be false: a check box that is checked would be
-/// "not checked". A value that fails with the type is only left out, and the control type,
-/// which the rules of extensions see, says nothing by itself and is true.
+/// Core's own read of it failed, the role as [`role_kept`] has it. A value that fails with
+/// the type is only left out, and the control type, which the rules of extensions see, says
+/// nothing by itself and is true.
 pub(crate) fn with_type_told(read: FocusedRead, told: &Cached) -> FocusedRead {
     let control = read.control();
     let role = control.role().map(Option::<&_>::copied);
-    let role = if control.states().is_ok() {
-        carried::<props::Role>(told).or_told(role)
-    } else {
-        role
-    };
+    let made_with = carried::<props::Role>(told).if_read();
+    let role = role_kept(NodeApi::Uia, role, control.states(), made_with);
     let control_type = control.control_type().map(Option::<&_>::copied);
     let control_type = carried::<props::ControlType>(told).or_told(control_type);
     read.typed(role, control_type)
@@ -305,10 +305,7 @@ fn becomes(kind: EventKind, told: Option<tell::Changed>) -> Becomes {
 
 /// A read of the role alone, as `told` carries it.
 fn role_told(told: &Cached) -> FocusRead {
-    let role = match carried::<props::Role>(told) {
-        Carried::Read(role) => role,
-        Carried::Failed(_) | Carried::Nothing => None,
-    };
+    let role = carried::<props::Role>(told).if_read();
     FocusRead::new(FocusReadFields {
         role: Ok(role),
         ..FocusReadFields::unread()

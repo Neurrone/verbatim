@@ -37,3 +37,23 @@ fn a_cells_missing_span_is_one() {
         assert_eq!(span::<EnteredRead>(rows, columns), expected);
     }
 }
+
+/// An MSAA object whose role fails is unknown, whatever it was before: NVDA keeps the type
+/// of an element alone (`NVDAObjects/IAccessible/__init__.py` 1053 to 1057).
+#[test]
+fn an_msaa_object_keeps_no_role() {
+    let why = AppFailure::Unreadable;
+    let states = StateSet::new();
+    for (api, kept) in [
+        (NodeApi::Uia, Ok(Some(Role::Button))),
+        (NodeApi::Msaa, Err(why)),
+        (NodeApi::Ia2, Err(why)),
+    ] {
+        let states = Ok::<_, AppFailure>(Some(&states));
+        assert_eq!(
+            role_kept(api, Err(why), states, Some(Role::Button)),
+            kept,
+            "{api:?}"
+        );
+    }
+}

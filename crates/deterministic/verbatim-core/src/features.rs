@@ -31,7 +31,7 @@ use crate::machinery::reducer::started::About;
 use crate::machinery::settings_apps_and_rules::{applications, rules};
 use crate::settings::{dialog, speech};
 
-pub(crate) use reads::{AncestryRead, FailedReads};
+pub(crate) use reads::{AncestryRead, FailedReads, role_kept};
 pub use reads::{
     CandidateRead, CandidateReadFields, CellRead, CellReadFields, CellSpan, ControlRead,
     ControlReadFields, DescriptionRead, DescriptionReadFields, EnteredRead, EnteredReadFields,

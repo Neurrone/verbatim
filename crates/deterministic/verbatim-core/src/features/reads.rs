@@ -4,9 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::Role;
 use verbatim_model::property::{Plain, PropertyValue};
 use verbatim_model::window::RawWindow;
+use verbatim_model::{Role, StateSet};
 use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
 use verbatim_protocol::peer::{
     AppFailure, Failure, NodeApi, PropertySet, StepFailed, property_set, props,
@@ -622,6 +622,26 @@ macro_rules! kept {
             ),
         )
     };
+}
+
+/// The role of a control of `api` read as `now` beside its `states`, which has the type it
+/// was `made_with` where that read failed: NVDA keeps the control type that an element was
+/// made with (`NVDAObjects/UIA/__init__.py` 1898 to 1902). An MSAA object has none to keep.
+///
+/// It stands in only where the states were read. The reader makes the states of a control
+/// with a toggle state, or that can be selected, by its type, so they fail with it, and the
+/// role said without them would be false: a check box that is checked would be "not
+/// checked".
+pub(crate) fn role_kept<E>(
+    api: NodeApi,
+    now: Result<Option<Role>, AppFailure>,
+    states: Result<Option<&StateSet>, E>,
+    made_with: Option<Role>,
+) -> Result<Option<Role>, AppFailure> {
+    match (api, states, made_with) {
+        (NodeApi::Uia, Ok(_), Some(role)) => now.or(Ok(Some(role))),
+        _ => now,
+    }
 }
 
 /// The span an ancestry read `$read` gives, one row or column where it gives
