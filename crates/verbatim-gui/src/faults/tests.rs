@@ -52,13 +52,19 @@ fn run_child(fault: GuiFault) -> ! {
 
 /// Runs `fault`'s case in a child, giving its exit code and standard error.
 fn child(fault: GuiFault) -> (u32, String) {
+    run_again(
+        "faults::tests::child_runs_its_case",
+        CHILD,
+        &format!("{fault:?}"),
+    )
+}
+
+/// Runs `test` alone in this executable again, with the environment variable `name`
+/// set to `value`, giving its exit code and standard error.
+pub(crate) fn run_again(test: &str, name: &str, value: &str) -> (u32, String) {
     let mut child = Command::new(std::env::current_exe().expect("this test's executable"))
-        .args([
-            "--exact",
-            "faults::tests::child_runs_its_case",
-            "--nocapture",
-        ])
-        .env(CHILD, format!("{fault:?}"))
+        .args(["--exact", test, "--nocapture"])
+        .env(name, value)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()

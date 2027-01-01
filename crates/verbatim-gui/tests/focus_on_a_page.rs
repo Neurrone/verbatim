@@ -60,7 +60,8 @@ struct Seen {
     pressed: i32,
     /// Where it is once the keyboard gave it the focus.
     tabbed: i32,
-    /// It has the focus after the dialog was maximized with the focus on it, and restored.
+    /// The list of pages has the focus after the dialog was maximized with the focus on
+    /// it, and restored.
     kept: bool,
 }
 
@@ -88,6 +89,7 @@ fn seen() -> Seen {
     focus(first, false);
     focus(last, false);
     let tabbed = top(last);
+    focus(first, false);
     for command in [SC_MAXIMIZE, SC_RESTORE] {
         let command = WPARAM(usize::try_from(command).expect("a small number"));
         // SAFETY: as above, and the message has no pointer.
@@ -98,7 +100,7 @@ fn seen() -> Seen {
         pressed,
         tabbed,
         // SAFETY: no arguments.
-        kept: unsafe { GetFocus() } == last,
+        kept: unsafe { GetFocus() } == first,
     }
 }
 

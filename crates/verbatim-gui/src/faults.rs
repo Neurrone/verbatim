@@ -8,7 +8,7 @@ use verbatim_faults::{Fault, hit};
 use crate::bridge::ffi;
 use crate::gui_thread::GuiThread;
 
-mod tests;
+pub(crate) mod tests;
 
 /// How the GUI thread fails, the fault point's subject.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

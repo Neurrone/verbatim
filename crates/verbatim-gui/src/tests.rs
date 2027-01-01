@@ -8,6 +8,7 @@ use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
 use verbatim_model::synth::{RunningSynth, SynthId};
 
 use crate::bridge::ffi::BoxRead;
+use crate::faults::tests::run_again;
 use crate::gui_core::{Act, exit_chosen, native_modal_returned, native_modal_shown};
 use crate::gui_thread::GuiThread;
 use crate::lifecycle::{Frame, Lifecycle};
@@ -89,8 +90,18 @@ fn a_menu_handle_after_its_loop_has_gone_is_answered_at_once() {
 /// A check box is read as one, with its state, while wxWidgets draws it, and keeps the
 /// state once Windows does again, as on a change from dark mode to light. It is read as
 /// the settings dialog asks for the audio devices, which is on the GUI thread.
+///
+/// It is read in a child, this executable again: the other tests are of a GUI whose
+/// event loop does not run, and would show real windows beside one that does.
 #[test]
 fn a_check_box_keeps_its_role_and_state_whichever_draws_it() {
+    const CHILD: &str = "VERBATIM_GUI_CHECK_BOX_TEST_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let test = "tests::a_check_box_keeps_its_role_and_state_whichever_draws_it";
+        let (code, error) = run_again(test, CHILD, "1");
+        assert_eq!(code, 0, "{error}");
+        return;
+    }
     let (handle, menu_loop) = menu();
     let shown = Shown {
         values: Vec::new(),
