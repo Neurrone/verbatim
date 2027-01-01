@@ -529,7 +529,8 @@ pub struct Arrived<E> {
 
 impl<E> Arrived<E> {
     /// What a handler for `kind` is called back with; `None` for an invocation it
-    /// drops, which is logged.
+    /// drops: the change of a property that is not followed, or one of a kind that no
+    /// handler is registered for, which is logged.
     #[must_use]
     pub fn of(kind: EventKind, callback: UiaCallback<E>) -> Option<Self> {
         let (sender, brought) = match callback {
