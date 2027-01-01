@@ -9,7 +9,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use verbatim_model::window::Same;
-use verbatim_protocol::peer::batch::Subject;
+use verbatim_protocol::peer::batch::{Known, Subject};
 use verbatim_protocol::peer::step::Ancestors;
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
@@ -96,13 +96,14 @@ impl Proposed {
     }
 
     /// It and its ancestors up to the ancestry held, read as the commit of `instance`.
-    /// `None` when another commit replaced that ancestry meanwhile.
+    /// `None` when another commit replaced that ancestry meanwhile. With it, the nodes of
+    /// that ancestry to hold until the commit is over, which only [`heard`] gives.
     async fn read(
         &self,
         cx: &mut Cx,
         instance: Instance,
         pump: &mut Pump,
-    ) -> Result<Option<Commit>, GaveUp> {
+    ) -> Result<Option<(Commit, Vec<Known>)>, GaveUp> {
         let node = match self {
             Self::Told(event) => return heard(cx, instance, event, pump).await,
             Self::Started(node, by) => ToRead::Started(node, *by),
@@ -112,7 +113,8 @@ impl Proposed {
             }
             Self::Found(node) => ToRead::Focus(node.clone()),
         };
-        read(cx, instance, node).await.map(Some)
+        let commit = read(cx, instance, node).await?;
+        Ok(Some((commit, Vec::new())))
     }
 }
 
@@ -203,7 +205,7 @@ impl Proposal {
     /// lets it repeat.
     async fn committed(&self, cx: &mut Cx, mut pump: Pump) -> Result<Settled, GaveUp> {
         loop {
-            let Some(commit) = self.of.read(cx, self.instance, &mut pump).await? else {
+            let Some((commit, _held)) = self.of.read(cx, self.instance, &mut pump).await? else {
                 continue;
             };
             let focused = Redirected::of(cx, commit).await?;
@@ -267,9 +269,9 @@ impl Pump {
 }
 
 /// A focus as it is committed: read, and given by the rules to the control that they say
-/// gets it, whose commit this then is. Only the step that asks the
-/// rules makes one, so nothing is committed, or left unsaid, for the control that merely
-/// reported the focus. It is made once for each try, so a focus is moved once.
+/// gets it, whose commit this then is. Only the step that asks the rules makes one, so
+/// nothing is committed, or left unsaid, for the control that merely reported the focus. It
+/// is made once for each try, so a focus is moved once.
 pub(super) struct Redirected {
     commit: Commit,
     handed: Handed,
@@ -301,10 +303,9 @@ impl Handed {
 }
 
 impl Redirected {
-    /// The focus read as `commit`, or the control that a rule
-    /// gives it to, as NVDA executes the event on `focusRedirect` (`eventHandler.py` 329
-    /// to 331). It stays where no rule finds one, and where the one found no longer answers
-    /// or is not known to be in the same program.
+    /// The focus read as `commit`, or the control that a rule gives it to, as NVDA
+    /// executes the event on `focusRedirect` (`eventHandler.py` 329 to 331). It stays where
+    /// the one found no longer answers or is not known to be in the same program.
     ///
     /// # Errors
     ///

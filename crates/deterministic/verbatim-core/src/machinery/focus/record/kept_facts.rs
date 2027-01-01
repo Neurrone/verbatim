@@ -76,7 +76,7 @@ pub(in crate::machinery::focus) struct Reattach {
 #[derive(Debug)]
 pub(in crate::machinery::focus) struct Walk {
     /// The ancestry's stopping points, for the walk.
-    pub(super) before: Vec<Known>,
+    pub(in crate::machinery::focus) before: Vec<Known>,
     /// The place of each.
     pub(in crate::machinery::focus) held: AsOf<Focus, Held>,
 }
