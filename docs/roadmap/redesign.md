@@ -16,7 +16,7 @@ Each by Dickson on 2027-01-01.
 - A healthy codebase matters more than a count of tokens or a date. No date binds the redesign.
 - Core may be rewritten whole, and crates renamed, merged and split. It is replaced part by part where it stands, with no second Core beside it. A part whose design changes is written new, and replaces the old in one change.
 - States that cannot be right are made impossible to write: the main test of each step.
-- Core's source is in three folders and its machinery in six, with no compiler check of their order ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized"). Which of Core's folders become crates is being designed, judged by the boundary and not by the files a change touches, and brought to Dickson. Facts about a control leave the focus.
+- Core's source is in three folders and its machinery in six, with no compiler check of their order ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized"). A crate is judged by its boundary and its size, never by the files a change touches; the crates below are approved by that test. Facts about a control leave the focus.
 - Events and objects, focus and announcements, text, and review wait until the table of controls is built. The GUI, synthesizers and rule files may go on beside it.
 - A focus whose ancestors are not read in time is committed, and said without them.
 - Every fault found on the way is mended in the redesign, in the step that changes the code it is in, and none before it.
@@ -25,17 +25,17 @@ Each by Dickson on 2027-01-01.
 
 ## Waiting for Dickson
 
-- The layers of the crates around Core, and what goes in each crate, after a detailed walkthrough. Nothing that depends on them is built before.
+- Whether two more parts become crates, once each is tried: how speech renders Core's words and sounds, and the readers' calls into applications apart from what runs a reader's process.
 - Each change to the messages between processes, one message at a time.
 - Whether a UI Automation text that cannot be read counts as empty everywhere, as [the rules' design](../design/extension-rules.md) says. Today it is unreadable as its event arrives, and empty in the rules' own request.
 
 ## The work
 
-The steps in outline. The walkthrough may change them, and each is split into items once it is approved.
+The steps in outline, each split into items as it is designed.
 
 - [ ] Guards: what the replay compares has pinned names; the replay checks for facts carried over a wait; tests compare values rather than the debug text of internal types.
 - [x] Core's source in three folders, and its machinery in six, that say what they hold, each file moved whole.
-- [ ] `jobs` apart from what it runs, with its own state that other code reaches only by calls.
+- [ ] `verbatim-jobs`: which piece of Core's work runs next, a crate that names nothing of Core.
 - [ ] `requests` (questions waiting for an answer, each answered once) and `processes` (a child process's life) apart from each other and from the reducer.
 - [ ] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.
 - [ ] Exact types for a job's wait, a request and a reader's life.
@@ -43,7 +43,14 @@ The steps in outline. The walkthrough may change them, and each is split into it
 - [ ] Exact types for where a control came from, for who told an event, and for a fact that is lacking, failed or not asked; a follow belongs to who asked for it.
 - [ ] The table of controls, with a navigator as its second user.
 - [ ] Announcements, commands and settings, with typed messages for the settings dialog.
-- [ ] The readers, the protocol, the rules, the shells and the crates below them.
+- [ ] The crates around Core, in this order, each landing alone:
+  - [ ] `verbatim-window-facts`, what Windows says of a window; the tables of properties and events go below `verbatim-uia`, which lets go of the readers.
+  - [ ] `verbatim-core-live` and `verbatim-reader-live` in place of `verbatim-live`.
+  - [ ] `verbatim-reading`, how a control is read, and `verbatim-reader-process`, how a reader's process lives, in place of `verbatim-reader-rules`.
+  - [ ] `verbatim-pipes` and `verbatim-process-record` out of `verbatim-process`, and the guardian's own calls to `verbatim-guardian-live`.
+  - [ ] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
+  - [ ] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
+- [ ] The protocol and the rules.
 - [ ] One window for every change of the recordings' format, after which each scenario is recorded again.
 
 ### Faults to mend on the way
