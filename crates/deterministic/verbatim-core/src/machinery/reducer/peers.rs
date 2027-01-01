@@ -5,11 +5,11 @@
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun, Time};
 
-use super::links::Peer;
+use super::Shared;
+use super::started::About;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::queue::{Entry, Running};
-use crate::machinery::reducer::Shared;
-use crate::machinery::reducer::started::About;
+use crate::machinery::processes::links::Peer;
 use verbatim_control_protocol::JobPlace;
 
 /// What became of a peer, which the reducer alone says.

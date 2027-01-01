@@ -6,45 +6,16 @@
 
 use std::rc::Rc;
 
-use verbatim_model::{HANDLING_DEADLINE, ThreadId, WindowHandle};
-use verbatim_protocol::peer::EventThread;
+use verbatim_model::HANDLING_DEADLINE;
 use verbatim_protocol::peer::NodeWindow;
-use verbatim_protocol::peer::{RequestNumber, WinEventTell};
+use verbatim_protocol::peer::RequestNumber;
 
 use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::jobs::failure::WorkLeft;
 use crate::machinery::jobs::queue::{self, Outside};
 use crate::machinery::jobs::tickets::{Due, Timed, after};
+use crate::machinery::processes::windows_in_use::InUse;
 use crate::machinery::requests::Ending;
-
-/// Which windows are in use, as Windows says when the shell answers a check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InUse {
-    root_owner: WindowHandle,
-    thread: ThreadId,
-}
-
-impl InUse {
-    /// What is in use with `root_owner` the root owner of the window in front,
-    /// a ghost taken as the hung window it stands for, and `thread` the thread
-    /// with the keyboard focus, or that window's own when no window has it.
-    #[must_use]
-    pub const fn new(root_owner: WindowHandle, thread: ThreadId) -> Self {
-        Self { root_owner, thread }
-    }
-
-    /// Whether `window` is in use.
-    pub(in crate::machinery) fn holds(&self, window: &NodeWindow) -> bool {
-        window.root_owner == self.root_owner || window.thread == self.thread
-    }
-
-    /// Whether the window that `tell` names is in use, by what the event says of
-    /// it, before anything is read: a window that another owns, or a child, by its
-    /// thread alone.
-    pub(in crate::machinery) fn holds_event(&self, tell: &WinEventTell) -> bool {
-        tell.ids.window == self.root_owner || tell.thread == EventThread::Known(self.thread)
-    }
-}
 
 /// The next check.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -105,14 +76,8 @@ impl Shared {
         // Stopping a call loses the objects its worker has, the focus's too.
         let spared = focus.filter(|window| in_use.holds(window));
         let spared = spared.and_then(|_| self.core.focus.reader());
-        let now = self.core.now;
-        let mut stopped = Vec::new();
-        for (reader, up) in self.core.links.all_up() {
-            if Some(reader) != spared {
-                let in_use = |window: &NodeWindow| in_use.holds(window);
-                stopped.extend(up.in_the_way(in_use, CHECK, now));
-            }
-        }
+        let links = &mut self.core.links;
+        let stopped = links.in_the_way(in_use, spared, CHECK, self.core.now);
         for (number, trace) in stopped {
             self.log_of(trace, Decision::Left(number));
             self.end(number, Ending::InTheWay);
@@ -169,27 +134,5 @@ impl Shared {
             }
         }
         // Nothing else it may await is judged.
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use verbatim_model::ThreadId;
-    use verbatim_model::WindowHandle;
-    use verbatim_protocol::peer::fixtures::window;
-
-    use super::InUse;
-
-    /// A window is in use by its root owner or its thread, which Windows
-    /// always names: two windows whose threads it did not name were once
-    /// taken for one thread's.
-    #[test]
-    fn a_window_is_in_use_by_its_root_owner_or_its_named_thread() {
-        let thread = |id| ThreadId::new(id).expect("a thread");
-        let mut other = window(7);
-        other.thread = thread(3);
-        assert!(!InUse::new(WindowHandle::of::<9>(), thread(4)).holds(&other));
-        assert!(InUse::new(WindowHandle::of::<9>(), thread(3)).holds(&other));
-        assert!(InUse::new(WindowHandle::of::<7>(), thread(4)).holds(&other));
     }
 }

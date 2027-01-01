@@ -511,18 +511,19 @@ pub use machinery::jobs::work::{
 #[cfg(any(test, feature = "sim"))]
 pub use machinery::processes::links::AppOutpost;
 pub use machinery::processes::links::{
-    ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
+    ChildKind, Integrity, LaunchTicket, Open, Peer, Serving, ToChild,
 };
 #[cfg(test)]
 pub use machinery::processes::question_subject::Thing;
+pub use machinery::processes::windows_in_use::InUse;
 pub use machinery::reducer::harness::{
     Answer, Answered, ControlInput, ForClient, HarnessNumber, Idleness, Reply,
 };
 pub use machinery::reducer::started::Started;
 pub use machinery::reducer::status::Status;
 pub use machinery::reducer::{
-    ActTicket, Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept,
-    NotQuiet, PlanFault, Posted, Quiet, Reducer, ReducerStart, Restored, Save, Saying, Severity,
+    ActTicket, Busy, Decision, Defect, Dump, Effect, Exit, Input, Leaving, NotKept, NotQuiet,
+    PlanFault, Posted, Quiet, Reducer, ReducerStart, Restored, Save, Saying, Sending, Severity,
     ShellAct, Sounded, Spent, Stepped, Tell, Ticketed, ToAudio, Unopened, WatchEnd,
 };
 pub use machinery::saved::{AnswerSink, RestoredStray, Restoring, Saved, Unrestorable, Unsaved};

@@ -17,8 +17,8 @@ use verbatim_settings::Rendering;
 
 use super::Leaving;
 use super::acts::{Posted, ShellAct, Tell};
-use super::check::InUse;
 use super::harness::{self, ControlInput, HarnessNumber};
+use super::sending::Sending;
 #[cfg(any(test, feature = "sim"))]
 use crate::features::probe;
 use crate::machinery::commands_and_events::commands::{Chord, Resolved};
@@ -27,7 +27,8 @@ use crate::machinery::commands_and_events::speech::Speech;
 use crate::machinery::jobs::work::{Work, WorkAnswered};
 #[cfg(test)]
 use crate::machinery::jobs::{failure::WorkFailed, work::WorkDone};
-use crate::machinery::processes::links::{Integrity, LaunchTicket, Open, Sending};
+use crate::machinery::processes::links::{Integrity, LaunchTicket, Open};
+use crate::machinery::processes::windows_in_use::InUse;
 use crate::machinery::settings_apps_and_rules::rules::BuiltInModules;
 use crate::machinery::settings_apps_and_rules::rules::reload::ModulesTicket;
 use verbatim_protocol::path::Unsaid;

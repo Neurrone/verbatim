@@ -21,7 +21,8 @@ use crate::machinery::commands_and_events::msaa_events::internal_win_event_handl
 };
 use crate::machinery::commands_and_events::pump::Unsorted;
 use crate::machinery::focus::last_queued_focus::LastQueuedFocus;
-use crate::machinery::reducer::{Busy, InUse};
+use crate::machinery::processes::windows_in_use::InUse;
+use crate::machinery::reducer::Busy;
 use verbatim_jobs::{EntryId, TimerNumber};
 
 pub(crate) use run::{Ahead, Arrival, Awaiting, Outside, Task, Waiting};

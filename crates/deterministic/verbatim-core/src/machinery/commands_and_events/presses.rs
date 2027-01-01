@@ -4,7 +4,6 @@
 use verbatim_model::KeySeq;
 use verbatim_model::stroke::SentTransition;
 use verbatim_protocol::cause::{Began, Cause};
-use verbatim_protocol::peer::PeerGeneration;
 
 use super::commands::{self, Emulated, Refused, Resolved};
 use super::job_kinds::Kind;
@@ -12,7 +11,7 @@ use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER, Went};
 use crate::machinery::jobs::failure::NeverSent;
 use crate::machinery::jobs::queue::{Arrival, Awaiting};
 use crate::machinery::jobs::tickets::{Timed, after};
-use crate::machinery::reducer::{Effect, PROBED_FOR, SILENT_FOR, Shared, Tell};
+use crate::machinery::reducer::{Effect, Shared, Tell};
 use verbatim_jobs::Urgency;
 
 impl Shared {
@@ -135,23 +134,6 @@ impl Shared {
     pub(in crate::machinery) fn let_go(&mut self, key: KeySeq) {
         let sent = self.core.keys.let_go(key);
         self.send_keys(sent);
-    }
-
-    /// Counts a message of `from`'s, which shows that it lives.
-    pub(in crate::machinery) fn count(&mut self, from: PeerGeneration) {
-        if let Some(linked) = self.core.links.linked(from) {
-            linked.count();
-        }
-        if let Some(up) = self.core.links.up(from) {
-            up.heard(|ping| {
-                let (within, timed) = match ping {
-                    None => (SILENT_FOR, Timed::Silent(from)),
-                    Some(ping) => (PROBED_FOR, Timed::Request(ping)),
-                };
-                let at = after(self.core.now, within);
-                self.core.timers.at(at, timed)
-            });
-        }
     }
 }
 

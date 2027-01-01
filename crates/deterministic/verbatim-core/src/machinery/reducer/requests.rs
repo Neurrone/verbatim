@@ -5,9 +5,7 @@
 use verbatim_model::TraceId;
 use verbatim_protocol::cause::Began;
 use verbatim_protocol::peer::batch::Malformed;
-use verbatim_protocol::peer::{
-    HeldView, PeerGeneration, ProcessKey, RequestNumber, Time, Unanswered,
-};
+use verbatim_protocol::peer::{HeldView, PeerGeneration, RequestNumber, Time, Unanswered};
 
 use super::acts::Tell;
 use super::decisions::{Decision, Defect, PlanFault, WatchEnd};
@@ -15,7 +13,7 @@ use super::inputs::Effect;
 use super::{Readiness, Shared};
 use crate::machinery::focus;
 use crate::machinery::jobs::tickets::{Awaited, Timed};
-use crate::machinery::processes::links::{ChildState, Open, Peer};
+use crate::machinery::processes::links::{Open, Peer};
 use crate::machinery::processes::question_subject::Reader;
 use crate::machinery::requests::{
     Ended, Ending, Given, Gone, Halt, Holds, Owner, Pair, Paired, Posed, Probes, Replied, Sent,
@@ -123,27 +121,10 @@ impl Shared {
     /// The run of `reader` to ask, with its peer, which is started if it is
     /// a program's that is not run.
     fn run_of(&mut self, reader: Reader) -> Result<(PeerGeneration, Peer), Gone> {
-        let peer = match reader {
-            // No outpost can be opened in a process no one can open.
-            Reader::None | Reader::Program(ProcessKey::Unopenable(_)) => {
-                return Err(Gone::Program);
-            }
-            // A generation whose pipe is closed keeps nothing, whether or
-            // not its child has exited yet.
-            Reader::Run(run) => {
-                let child = self.core.links.child(run);
-                let open = child.filter(|(_, child)| !child.ending());
-                return open.map(|(peer, _)| (run, peer)).ok_or(Gone::Program);
-            }
-            Reader::Program(ProcessKey::Run(run)) => Peer::Outpost(run),
-            Reader::Plain => Peer::Listener,
-        };
-        // Its ending child is no one's to wait for: the address's next run
-        // starts at its exit, and serves the next request.
-        if self.core.links.ends(peer) {
-            return Err(Gone::Reader);
-        }
+        let peer = self.core.links.asked(reader)?;
         self.run_peer(peer);
+        // An ending child is no one's to wait for: its address's next run
+        // starts at its exit, and serves the next request.
         let run = self.core.links.serving(peer).ok_or(Gone::Reader)?;
         Ok((run, peer))
     }
@@ -208,10 +189,8 @@ impl Shared {
     /// whose reader ended when its child has no pipe.
     pub(in crate::machinery) fn post(&mut self, generation: PeerGeneration, unsent: Unsent) {
         let now = self.core.now;
-        if let Some((_, child)) = self.core.links.child(generation)
-            && let ChildState::Starting { requests, .. } = &mut child.state
-        {
-            return requests.push(unsent);
+        if let Some(waiting) = self.core.links.waiting(generation) {
+            return waiting.push(unsent);
         }
         // The wait for its reader to start, if it waited, counts for the
         // job that awaits it.

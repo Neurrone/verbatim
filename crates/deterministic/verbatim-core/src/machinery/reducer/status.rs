@@ -59,16 +59,16 @@ fn outposts(links: &Links, peers: &Peers) -> Vec<OutpostStatus> {
     for (program, child) in links.programs() {
         let state = match child {
             ChildState::Starting {
-                launch: Launch::Launched(launched),
+                launch: Launch::Launched(run),
                 ..
             } => OutpostState::Starting {
-                outpost: Some(launched.child),
+                outpost: Some(run.child),
             },
             ChildState::Starting {
                 launch: Launch::Opening | Launch::Pending,
                 ..
             } => OutpostState::Starting { outpost: None },
-            ChildState::Up { child, .. } => OutpostState::Ready { outpost: *child },
+            ChildState::Up(run) => OutpostState::Ready { outpost: run.child },
             ChildState::Ending(_) => OutpostState::Restarting,
         };
         outposts.insert(program, state);

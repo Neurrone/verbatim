@@ -11,7 +11,7 @@ use verbatim_protocol::peer::{EventKind, PeerGeneration};
 
 use super::msaa_events::internal_win_event_handler::{Defer, DeferTries, Deferral, InFront};
 use super::msaa_events::ordered_win_event_limiter::{Added, Heard, Limiter};
-use crate::machinery::reducer::InUse;
+use crate::machinery::processes::windows_in_use::InUse;
 
 /// `PUMP_MAX_DELAY` (`core.py` 55): a delayed pump runs at most this long
 /// after its timer starts.

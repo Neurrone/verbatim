@@ -4,21 +4,25 @@
 //!
 //! Its files hold an input's arrival, a job's calls, the sending and ending of
 //! the requests (`machinery::requests`), the runner, and what is told of them to the
-//! log and to the control plane. The queue itself is `jobs::queue`; what acts on
-//! the same records for the readers' lives is `processes::launches`, and for a
-//! key press `commands_and_events::presses`.
+//! log and to the control plane. The queue itself is `jobs::queue`; what
+//! follows from news of a reader is `children`, for its record in
+//! `machinery::processes`, and from a key press `commands_and_events::presses`.
 
 mod acts;
 mod arrivals;
 mod calls;
 mod check;
+mod children;
 mod decisions;
 pub(crate) mod harness;
 mod inputs;
+pub(crate) mod peers;
 mod quiet;
+mod readiness;
 mod reports;
 mod requests;
 pub(super) mod runner;
+mod sending;
 pub(crate) mod started;
 pub(crate) mod status;
 
@@ -52,8 +56,6 @@ use crate::core::{Core, NotSend, SPEECH_REQUEST};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_jobs::Urgency;
 
-pub use self::check::InUse;
-
 #[cfg(test)]
 pub(crate) use verbatim_protocol::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
@@ -64,8 +66,10 @@ pub use decisions::{
 };
 pub use inputs::{Effect, Input, Saying, Sounded, Unopened};
 pub use quiet::{Busy, NotQuiet, Quiet, Restored};
+pub(crate) use readiness::Readiness;
 pub use reports::Dump;
 pub(in crate::machinery) use requests::write;
+pub use sending::Sending;
 
 /// How long a peer may be silent before it is probed.
 pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
@@ -296,22 +300,6 @@ impl ReducerFacts {
 /// (`books/dev/src/explanation/design/focus-in-core.md`, "Spare outposts").
 pub(in crate::machinery) const POOL: usize = 2;
 
-/// Whether Core has said it is ready.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) enum Readiness {
-    /// Not yet: whether its keyboard hook is installed, and whether a
-    /// listener has answered the `Barrier` that follows its desktop
-    /// registration. Its other facts are read from Core's records as it is
-    /// checked.
-    Waiting { hooked: bool, registered: bool },
-    /// Every fact but the committed focus has held, so the startup focus job
-    /// was queued, once. Its other facts are read from Core's records as it
-    /// is checked.
-    Focusing,
-    /// It has.
-    Said,
-}
-
 /// How Core leaves when it quits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Leaving {
@@ -348,8 +336,9 @@ impl Shared {
         self.core.reducer.lifetime = Lifetime::Quitting(leaving);
         // Its reply's drop answers it, as abandoned.
         self.core.reducer.reload = Reload::Idle;
+        let launching = self.core.links.launches_pending();
         for generation in self.core.links.generations() {
-            if !self.core.links.launching(generation) {
+            if !launching.contains(&generation) {
                 self.close(generation, Gone::Reader);
             }
         }

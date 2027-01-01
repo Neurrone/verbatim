@@ -25,7 +25,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::focus;
 use crate::machinery::focus::desktop;
 use crate::machinery::jobs::queue::{Entry, Running};
-use crate::machinery::processes::peers;
+use crate::machinery::reducer::peers;
 use crate::machinery::reducer::started::About;
 use crate::machinery::settings_apps_and_rules::{applications, rules};
 use crate::settings::{dialog, speech};

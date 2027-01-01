@@ -1,10 +1,6 @@
-//! A child Core's shell opens: its launch's ticket, its open pipe, and the
-//! sending of one message.
+//! A child Core's shell opens: its launch's ticket, and its open pipe.
 
 use verbatim_protocol::peer::PeerGeneration;
-
-use super::pair::ToChild;
-use crate::machinery::reducer::Effect;
 
 /// What kind of process a launch starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -34,7 +30,7 @@ impl LaunchTicket {
         self.0
     }
 
-    /// Its child runs: its pipe is open, until [`Effect::ClosePipe`]
+    /// Its child runs: its pipe is open, until [`Effect::ClosePipe`](crate::Effect::ClosePipe)
     /// takes it. `stray` is what a drop of the pipe undischarged does
     /// ([`Open`]).
     #[must_use]
@@ -57,7 +53,7 @@ impl LaunchTicket {
 }
 
 /// A launched child's open pipe, made only from its launch's ticket and
-/// taken by the one [`Effect::ClosePipe`] that closes it, so that no pipe
+/// taken by the one [`Effect::ClosePipe`](crate::Effect::ClosePipe) that closes it, so that no pipe
 /// is closed twice or before its child runs.
 ///
 /// Its one way out is [`Open::close`], as its pipe is closed. Dropped
@@ -88,97 +84,6 @@ impl Open {
     pub fn close(mut self) -> PeerGeneration {
         self.stray = None;
         self.generation
-    }
-
-    /// Has Core's shell send its child `message`, unless `window`, the
-    /// window of the request it asks, is hung: the one way an
-    /// [`Effect::Send`] is made, pushed onto `effects` in the same call, its
-    /// [`Sending`] made by nothing else and copied by nothing. So a send is
-    /// made only while the pipe is open: once [`Effect::ClosePipe`] has
-    /// taken the `Open`, nothing can make one for its child. What the types
-    /// leave open is a reorder: a send already made, moved behind the close
-    /// in the list, which Core never does, as it only appends to its
-    /// effects.
-    ///
-    /// ```
-    /// # use std::num::NonZeroU64;
-    /// # use verbatim_core::{Effect, LaunchTicket, ToChild};
-    /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
-    /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
-    /// let open = LaunchTicket::fixture(generation).launched(|_| {});
-    /// let mut effects = Vec::new();
-    /// let ping = ToChild::Unassigned(verbatim_protocol::peer::fixtures::ping(2));
-    /// open.send(&mut effects, ping, None);
-    /// effects.push(Effect::ClosePipe(open));
-    /// ```
-    ///
-    /// A send after the close does not compile, nor does a copy of an earlier send
-    /// made again after the close, nor a send made without its `Open`.
-    pub fn send(
-        &self,
-        effects: &mut Vec<Effect>,
-        message: ToChild,
-        window: Option<verbatim_model::WindowHandle>,
-    ) {
-        let sending = Sending {
-            generation: self.generation,
-            message,
-            window,
-        };
-        effects.push(Effect::Send(sending));
-    }
-}
-
-/// What an [`Effect::Send`] sends, which only [`Open::send`] makes: the
-/// child, its message, and the window of the request it asks, if any.
-pub struct Sending {
-    generation: PeerGeneration,
-    message: ToChild,
-    window: Option<verbatim_model::WindowHandle>,
-}
-
-impl Sending {
-    /// The child's generation, whose pipe Core's shell writes to.
-    #[must_use]
-    pub const fn generation(&self) -> PeerGeneration {
-        self.generation
-    }
-
-    /// The message.
-    #[must_use]
-    pub const fn message(&self) -> &ToChild {
-        &self.message
-    }
-
-    /// The window of the request it asks, which is not written if hung.
-    #[must_use]
-    pub const fn window(&self) -> Option<verbatim_model::WindowHandle> {
-        self.window
-    }
-
-    /// Its child's generation, its message and its window, for the shell
-    /// that sends it.
-    #[must_use]
-    pub fn into_parts(
-        self,
-    ) -> (
-        PeerGeneration,
-        ToChild,
-        Option<verbatim_model::WindowHandle>,
-    ) {
-        (self.generation, self.message, self.window)
-    }
-}
-
-impl std::fmt::Debug for Sending {
-    /// As the three fields of the tuple variant it replaced, so that a log
-    /// of `Effect::Send` reads `Send(generation, message, window)`.
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "{:?}, {:?}, {:?}",
-            self.generation, self.message, self.window
-        )
     }
 }
 

@@ -7,7 +7,9 @@ use verbatim_protocol::peer::{CoreRef, NodeRef, Object, PeerGeneration, Token};
 use verbatim_protocol::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
 use verbatim_rule_types::ProgramName;
 
+use super::links::{Links, Peer};
 use crate::machinery::commands_and_events::event::{Event, EventElement, EventMsaa, EventObject};
+use crate::machinery::requests::Gone;
 
 /// An event's object as a question about it sees it: the element the reader
 /// that told the event keeps, if it names one.
@@ -45,6 +47,25 @@ pub(in crate::machinery) enum Reader {
     Plain,
     /// None reads it.
     None,
+}
+
+impl Links {
+    /// The peer that `reader` names to be asked, whether or not its child runs
+    /// yet; else why none is there.
+    pub(in crate::machinery) fn asked(&mut self, reader: Reader) -> Result<Peer, Gone> {
+        match reader {
+            // No outpost can be opened in a process no one can open.
+            Reader::None | Reader::Program(ProcessKey::Unopenable(_)) => Err(Gone::Program),
+            // A generation whose pipe is closed keeps nothing, whether or
+            // not its child has exited yet.
+            Reader::Run(run) => {
+                let open = self.child(run).filter(|(_, child)| !child.ending());
+                open.map(|(peer, _)| peer).ok_or(Gone::Program)
+            }
+            Reader::Program(ProcessKey::Run(run)) => Ok(Peer::Outpost(run)),
+            Reader::Plain => Ok(Peer::Listener),
+        }
+    }
 }
 
 impl From<&NodeWindow> for Thing {
