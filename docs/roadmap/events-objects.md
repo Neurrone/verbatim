@@ -28,7 +28,7 @@ Corrections in code that no rule covers yet. Each goes in the change that ships 
 
 - [ ] `read_place` in `crates/deterministic/verbatim-reader-rules/src/facts/place.rs`: items of the window classes `ATL:SysListView32` and `TPTShellList` have a place in their list. No rule covers it.
 - [ ] `plain_field` in `crates/deterministic/verbatim-reader-rules/src/values.rs`: `AkelEditW`, `AkelEditA` and `TScintilla` are edit fields. `scintilla-class` covers the last; AkelPad's has a rule that is not shipped, since AkelPad is out of scope (`akel-edit-is-an-edit-field` in `docs/porting/rules/not-shipped.rules.toml`).
-- [ ] `is_word_document` in `crates/deterministic/verbatim-core/src/objects/behaviours.rs`: a Word document is known by the class `_WwG` or by its automation id, and an input method's caret events on it are dropped. No rule covers it.
+- [ ] `is_word_document` in `crates/deterministic/verbatim-core/src/control_behaviours/behaviours.rs`: a Word document is known by the class `_WwG` or by its automation id, and an input method's caret events on it are dropped. No rule covers it.
 
 Decided, and not wired into the rewrite:
 
@@ -134,7 +134,7 @@ Decided, and not wired into the rewrite:
 - [ ] Class `Toast_win8`: Windows 8 toasts. `nvda/source/NVDAObjects/UIA/__init__.py:2811`. not applicable: Windows 8 toasts (`ToastContentHost`, `NVDAObjects/UIA/__init__.py:1276`); Verbatim supports Windows 11 only.
 - [ ] Class `WpfTextView`: a WPF text view, its name and state changes ignored. `nvda/source/NVDAObjects/UIA/__init__.py:2841`. Reading a text attribute makes it raise them too, so no read may follow from them (`nvda/source/NVDAObjects/UIA/__init__.py:2842`).
 - [ ] Class `SuggestionsList`: a suggestion list, its count spoken when its layout changes. `nvda/source/NVDAObjects/UIA/__init__.py:2861`. Legacy: "Selection and controlled lists". Earlier speech is stopped before each count, since the Microsoft Store's search raises the change over and over; without this, "5 suggestions" queues up (`nvda/source/NVDAObjects/UIA/__init__.py:2867` to 2882).
-- [ ] Class `SuggestionListItem`: a suggestion, spoken when selected. `nvda/source/NVDAObjects/UIA/__init__.py:2885`. Legacy: "Selection and controlled lists". Its role and states are built (`suggestion_item`, `crates/deterministic/verbatim-core/src/objects/uia.rs`). A check box with no Toggle pattern is said "not checked" there, found by reading only: every check box is made checkable, where NVDA makes one so only by its toggle state (`nvda/source/NVDAObjects/UIA/__init__.py:2067` to 2086).
+- [ ] Class `SuggestionListItem`: a suggestion, spoken when selected. `nvda/source/NVDAObjects/UIA/__init__.py:2885`. Legacy: "Selection and controlled lists". Its role and states are built (`suggestion_item`, `crates/deterministic/verbatim-core/src/control_behaviours/uia.rs`). A check box with no Toggle pattern is said "not checked" there, found by reading only: every check box is made checkable, where NVDA makes one so only by its toggle state (`nvda/source/NVDAObjects/UIA/__init__.py:2067` to 2086).
 - [x] `UIA.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/UIA/__init__.py:1628`.
 - [ ] `UIA.event_UIA_controllerFor`: notices a changed controlled element. `nvda/source/NVDAObjects/UIA/__init__.py:2505`. Legacy: "Selection and controlled lists".
 - [ ] `UIA.event_UIA_elementSelected`: speaks the item selected. `nvda/source/NVDAObjects/UIA/__init__.py:2508`. Legacy: "Selection and controlled lists".

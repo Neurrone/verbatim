@@ -130,7 +130,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   windows and events too ([extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md)).
 - **Menu slot** — the one waiting entry of Core's event queue for MSAA
   menu start, menu end, popup start and popup end, which keeps the newest
-  of them, whichever application raised it ([the limiter](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/handlers/iaccessible_handler/ordered_win_event_limiter.rs)).
+  of them, whichever application raised it ([the limiter](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/machinery/commands_and_events/msaa_events/ordered_win_event_limiter.rs)).
 - **Message position** — a message's place in the count of those a reader has
   sent Core. Core's held view, which names the ids Core holds, says up to
   which position Core has handled them, so the reader releases only objects

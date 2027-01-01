@@ -222,7 +222,7 @@ Verbatim:
 
 NVDA reads every object in its own process, so a focus its pump queued is always spoken when its turn comes: closing a dialog, NVDA says "Untitled - Notepad" then "Text editor document".
 
-Verbatim: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. The same control told again is normally said, but a later foreground of the same window is refused as a focus within it (`drops_foreground`, `crates/deterministic/verbatim-core/src/machinery/focus/last_focus.rs`), so the focus is said only when the application tells one again or the user moves it.
+Verbatim: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. The same control told again is normally said, but a later foreground of the same window is refused as a focus within it (`drops_foreground`, `crates/deterministic/verbatim-core/src/machinery/focus/last_queued_focus.rs`), so the focus is said only when the application tells one again or the user moves it.
 
 **Approved** (Dickson, 2026-12-30) until [the recovery from hung programs](../roadmap/resilience.md#hung-and-flooding-applications) reads the focus again once the new reader is up.
 

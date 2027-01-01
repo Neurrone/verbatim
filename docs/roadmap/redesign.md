@@ -27,7 +27,7 @@ Each by Dickson on 2027-01-01.
 
 - The layers of the crates around Core, and what goes in each crate, after a detailed walkthrough. Nothing that depends on them is built before.
 - Each change to the messages between processes, one message at a time.
-- Whether a UI Automation text that cannot be read counts as empty wherever a rule asks of it, as [the rules' design](../design/extension-rules.md) says, and whether `any-of` goes on past a part that cannot be judged. Two shipped rules, of Calculator and of the touch keyboard, can fail to silence a change today.
+- Whether a UI Automation text that cannot be read counts as empty everywhere, as [the rules' design](../design/extension-rules.md) says. Today it is unreadable as its event arrives, and empty in the rules' own request.
 
 ## The work
 
@@ -35,9 +35,9 @@ The steps in outline. The walkthrough may change them, and each is split into it
 
 - [ ] Guards: what the replay compares has pinned names; the replay checks for facts carried over a wait; tests compare values rather than the debug text of internal types.
 - [x] Core's machinery in six folders that say what they hold, each file moved whole.
-- [ ] `jobs`: its files split by what they do, such as `queue.rs`.
-- [ ] `requests` and `processes`: the requests to the readers, and the links to them, split the same way.
-- [ ] Two cures of the settings and the rules.
+- [ ] `jobs` apart from what it runs, with its own state that other code reaches only by calls.
+- [ ] `requests` (questions waiting for an answer, each answered once) and `processes` (a child process's life) apart from each other and from the reducer.
+- [ ] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.
 - [ ] Exact types for a job's wait, a request and a reader's life.
 - [ ] One proposal of a focus with one named ending, which mends the dropped focus.
 - [ ] Exact types for where a control came from, for who told an event, and for a fact that is lacking, failed or not asked; a follow belongs to who asked for it.
@@ -52,7 +52,6 @@ Found by reading the code, and not reproduced (Claude, 2027-01-01).
 
 - [ ] A focus whose ancestors are not read in time is dropped with nothing said.
 - [ ] An MSAA edit field whose parent is missing or cannot be read loses its name: `in_named_combo_box` (`crates/deterministic/verbatim-reader-rules/src/facts/name.rs`) gives up, where NVDA's `accParent` takes it as no parent and reads the field's own name.
-- [ ] A rule's `any-of` stops at a part that cannot be judged (`some`, `crates/deterministic/verbatim-rule-matcher/src/truth.rs`), so a later part that holds is not asked.
 
 ## Exit
 
