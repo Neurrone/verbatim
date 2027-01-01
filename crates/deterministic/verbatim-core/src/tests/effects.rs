@@ -490,9 +490,12 @@ impl Rig {
     }
 
     /// A program to open for its outpost: it is opened, unless it is to be
-    /// found gone.
+    /// found gone, or the test answers.
     fn open(&mut self, generation: PeerGeneration, run: ProcessRun) -> String {
         self.names.serves(generation, Peer::Outpost(run));
+        if self.held_opens.contains(&run.pid.get()) {
+            return format!("open {}", run.pid.get());
+        }
         let opened = if self.unopenable.contains(&run.pid.get()) {
             Input::Unopened(generation, crate::Unopened::Gone)
         } else {

@@ -108,6 +108,8 @@ pub(super) struct Rig {
     pub(super) shell: VecDeque<Input>,
     /// The programs whose opening the shell finds gone.
     pub(super) unopenable: BTreeSet<u32>,
+    /// The programs whose opening the shell leaves for the test to answer.
+    pub(super) held_opens: BTreeSet<u32>,
     /// The integrity level the shell reads of a program as it opens it, by
     /// its id, where it is not [`INTEGRITY`](super::INTEGRITY).
     pub(super) levels: BTreeMap<u32, crate::Integrity>,
@@ -464,6 +466,7 @@ impl Rig {
             owed: Vec::new(),
             shell: VecDeque::new(),
             unopenable: BTreeSet::new(),
+            held_opens: BTreeSet::new(),
             levels: BTreeMap::new(),
             lingering: BTreeSet::new(),
             pooled: BTreeSet::new(),

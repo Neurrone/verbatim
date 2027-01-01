@@ -9,7 +9,7 @@ use std::time::Duration;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{SpeechMark, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
-use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd, SNAPSHOT_LIMIT};
 use verbatim_protocol::peer::step::Caret;
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
 use verbatim_rule_types::ProgramName;
@@ -19,6 +19,7 @@ use crate::commands::{Refused, Resolved, SayAllAtPress, SayAllMode};
 use crate::features::gui;
 use crate::machinery::commands_and_events::commands::{self, Unbound};
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::reducer::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 use crate::machinery::settings_apps_and_rules::settings::{Profile, ProfileName, Trigger};
 use crate::sim::Key;
 use crate::tests::control::await_idle;
@@ -33,7 +34,7 @@ use crate::tests::settings_dialog;
 use crate::tests::speech_settings;
 use crate::tests::speech_tries;
 use crate::tests::switching;
-use crate::tests::{APP, rig};
+use crate::tests::{APP, OTHER, rig};
 use crate::{
     Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Posted, Pressed, Restoring, Speech,
     TextPos, probe,
@@ -289,6 +290,38 @@ fn a_child_closing_then_starting_and_the_pool() {
     restore_into(&kept, &mut restored, &[r#""Starting""#], restoring());
     let minute = Duration::from_mins(1);
     alike(kept.pass(minute), restored.pass(minute)).clear();
+    ends_alike(&mut kept, &mut restored);
+}
+
+/// A program's outpost whose program is being opened, its level unread, and a
+/// child its shell was told to end.
+#[test]
+fn a_program_being_opened_and_a_child_ended_for_hanging() {
+    let make = || {
+        let mut rig = Rig::listening_with(&[APP]);
+        let hangs = rig.generation(APP);
+        rig.lingering.insert(hangs);
+        assert_eq!(rig.step(Input::PipeEnded(hangs)), ["close gone"]);
+        assert_eq!(rig.pass(SHUTDOWN_LIMIT), ["end gone Hung"]);
+        rig.held_opens.insert(50);
+        assert_eq!(rig.serve(OTHER), ["open 50"]);
+        rig
+    };
+    let holds = [r#""Terminated""#, r#""Opening""#, r#""level":null"#];
+    let (mut kept, mut restored) = twins(make, &holds);
+    let opened = |rig: &mut Rig| {
+        let level = crate::Integrity::Level(crate::tests::INTEGRITY);
+        rig.step(Input::Opened(rig.generation(OTHER), OTHER.run(), level))
+    };
+    let launched = alike(opened(&mut kept), opened(&mut restored));
+    assert_eq!(launched, ["launch Outpost"]);
+    for rig in [&mut kept, &mut restored] {
+        let hangs = *rig.lingering.iter().next().expect("one hangs");
+        rig.defects.push(crate::Defect::NeverExited(hangs));
+    }
+    let bound = SNAPSHOT_LIMIT + TERMINATED_BOUND;
+    let again = alike(kept.pass(bound), restored.pass(bound));
+    assert_eq!(again, ["open 40", "launch Outpost"]);
     ends_alike(&mut kept, &mut restored);
 }
 

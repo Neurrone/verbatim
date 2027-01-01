@@ -2,6 +2,8 @@
 //! each lives.
 
 mod exits;
+mod lives;
+mod pings;
 mod registration;
 
 use std::time::Duration;
