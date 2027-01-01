@@ -17,7 +17,6 @@ use verbatim_win32::values::raw;
 
 use super::link::CRASH;
 use super::record::{CrashPage, CrashReason};
-use crate::inherited::InheritedLink;
 
 /// How long a crashing thread waits for the parent's snapshot.
 const SNAPSHOT_WAIT: Duration = Duration::from_secs(2);
@@ -70,21 +69,6 @@ pub unsafe fn take(argument: Option<&str>) -> Result<(), LinkMiss> {
         verbatim_log::report_error!("the crash link was taken twice; the first is kept");
     }
     Ok(())
-}
-
-/// Takes and installs the crash link a reader's launch line named, as
-/// [`take`] does. It is safe because `link` is consumed: its value comes only
-/// from the parse of the reader's own launch line, which names handles its
-/// launcher made for it alone, and no copy of it exists to take them again.
-///
-/// # Errors
-///
-/// Why the link could not be taken; the process then runs unlinked.
-pub fn take_inherited(link: InheritedLink) -> Result<(), LinkMiss> {
-    // SAFETY: the values the reader's launch line names, made for this
-    // process alone; `link` held them and is consumed here, so this is their
-    // one take, and each is checked to name an open handle not taken yet.
-    unsafe { take(Some(&link.into_value())) }
 }
 
 /// Installs the process's unhandled-exception filter: a native
@@ -308,7 +292,7 @@ mod tests {
         Answer, Asked, Claim, CrashReason, LINK, Linked, SNAPSHOT_WAIT, WaitMiss, claim, take,
     };
     use crate::ExitRead;
-    use crate::guardian::job::{Access, ProcessHandle, start_outside_jobs};
+    use crate::job::{Access, ProcessHandle, start_outside_jobs};
     use verbatim_win32::signal::Signal;
 
     /// Which process of the test this one is.

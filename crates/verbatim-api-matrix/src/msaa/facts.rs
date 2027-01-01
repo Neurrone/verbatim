@@ -587,9 +587,10 @@ fn serve_as_child() {
     ]
     .map(std::ffi::OsString::from)
     .to_vec();
-    let (inherited, _) =
-        verbatim_process::arguments::rewrite::OutpostLine::parse(line).expect("a reader's pipes");
-    let pipes = verbatim_process::take_inherited_pipes(inherited.pipes).expect("the pipes");
+    let (inherited, _) = verbatim_process::links::arguments::rewrite::OutpostLine::parse(line)
+        .expect("a reader's pipes");
+    let pipes = verbatim_process::links::inherited::take_inherited_pipes(inherited.pipes)
+        .expect("the pipes");
     let window = verbatim_model::WindowHandle::new(window.parse().expect("a window's handle"))
         .expect("a window");
     let started = verbatim_reader_shell::Started::over(pipes, unrecorded(), TRACE.origin());

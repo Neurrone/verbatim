@@ -4,7 +4,7 @@
 //!
 //! Started with `--pipe-in <handle> --pipe-out <handle>`, and
 //! `--classic-uia` when its workers read by plain calls rather than remote
-//! programs (`verbatim_process::arguments::rewrite::OutpostLine`), both
+//! programs (`verbatim_process::links::arguments::rewrite::OutpostLine`), both
 //! handles overlapped pipe ends it inherited. It starts with no program and
 //! hooks nothing. It reaches
 //! Windows through `verbatim-reader-shell` alone.

@@ -2,9 +2,9 @@
 //! replaces, another launch, or a program that is not Verbatim.
 
 use verbatim_process::ExitRead;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::guardian::pipe::{self, Opened};
 use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken, unbiased_now};
+use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
 use super::copies::{copied_without_readers, synthesizer_host};

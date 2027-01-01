@@ -19,6 +19,7 @@
 //! - [`calls`]: each thread's count of the calls the backends make, and the
 //!   mark of a thread that releases no COM object.
 //! - [`clock`]: the one clock of a run's processes.
+//! - [`command_line`]: an argument quoted for a command line.
 //! - [`system`]: the reads of windows and processes, and the clock, as the recorded API
 //!   names them.
 //! - [`clipboard`]: the clipboard's text, whose read can wait on a program.
@@ -80,6 +81,7 @@ pub mod cancel;
 pub mod catching;
 pub mod clipboard;
 pub mod clock;
+pub mod command_line;
 pub mod duplication;
 pub mod ending;
 pub mod error_reporting;

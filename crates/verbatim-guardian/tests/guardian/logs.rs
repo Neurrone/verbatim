@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_log::VERBATIM_LOG;
 use verbatim_process::ExitRead;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{FramesLog, load_recorded};

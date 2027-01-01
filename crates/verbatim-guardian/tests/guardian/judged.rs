@@ -9,7 +9,7 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::Path;
 
 use serde_json::Value;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{GenerationLine, Kind};

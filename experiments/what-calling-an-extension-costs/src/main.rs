@@ -131,7 +131,7 @@ fn run() -> Res<()> {
         ["--host", commands, messages, lane, compiled] => {
             // SAFETY: the two handles the launch made for this process alone.
             let (commands, messages) = unsafe {
-                verbatim_process::inherited_pipe_handles(commands.parse()?, messages.parse()?)
+                verbatim_process::links::inherited::inherited_pipe_handles(commands.parse()?, messages.parse()?)
             }?;
             let lane = match lane {
                 "0" => host::Lane::Normal,

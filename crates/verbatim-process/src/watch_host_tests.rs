@@ -26,16 +26,17 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::WindowsProgramming::PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
 use windows::core::PWSTR;
 
-use super::{CrashLink, CrashReason, CrashWatch, Snapshot, handshake, take};
+use super::{CrashLink, CrashWatch, Snapshot};
 use crate::ExitRead;
-use crate::guardian::job::ProcessHandle;
+use crate::crash::{CrashReason, handshake, take};
+use crate::job::ProcessHandle;
 
 /// How long the test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);
 
 /// This test, run again as the host.
 const THIS: &str =
-    "crash::host_tests::a_process_under_a_hosts_limits_is_snapshotted_and_starts_none";
+    "watch::host_tests::a_process_under_a_hosts_limits_is_snapshotted_and_starts_none";
 
 /// What the host's link follows on its line, a filter that names no test.
 const LINK: &str = "link=";
@@ -203,7 +204,7 @@ fn a_process_under_a_hosts_limits_is_snapshotted_and_starts_none() {
     };
     let job = crate::ReaderJob::new(job, pid, std::sync::Arc::new(|_, _| {}));
     let watch = CrashWatch::start(link, (process, job, pid), |process, pid| {
-        Snapshot::capture(process, pid, unrecorded())
+        Snapshot::capture(process.handle(), pid, unrecorded())
     })
     .expect("a watch");
     assert!(ends.wait_exit(BOUND).expect("the wait"), "it ends");
@@ -213,7 +214,7 @@ fn a_process_under_a_hosts_limits_is_snapshotted_and_starts_none() {
         "{exit:?}"
     );
     let coming = watch.close().expect("it asked");
-    let (snapshot, record) = coming.resolve().expect("the snapshot");
+    let (snapshot, record) = coming.resolved().expect("the snapshot");
     assert_eq!(record.expect("a record").reason, CrashReason::Panicked);
     let folder = TempFolder::new("host-limits");
     let path = folder.join("host.dmp");

@@ -25,7 +25,7 @@ use windows::Win32::System::Threading::{
 
 use super::calls::{Ended, calls};
 use crate::ExitRead;
-use crate::guardian::raw;
+use verbatim_win32::values::raw;
 
 /// The system's time now, as a `FILETIME`'s 100-nanosecond count, the unit
 /// of a process's creation time: what a launch records just before it

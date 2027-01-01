@@ -161,7 +161,7 @@ fn stand_in(args: &[String]) -> ExitCode {
     // SAFETY: the values of the pipe ends made for this process, which
     // inherited them and uses them nowhere else.
     let (commands, replies) =
-        unsafe { verbatim_process::inherited_pipe_handles(pipe_in, pipe_out) }
+        unsafe { verbatim_process::links::inherited::inherited_pipe_handles(pipe_in, pipe_out) }
             .expect("the inherited pipes");
     serve(commands, replies, |_| {
         if synth.starts_with("dies") {

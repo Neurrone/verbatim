@@ -17,7 +17,7 @@ use verbatim_control::client::{Client, ok_or_error};
 use verbatim_control::protocol::{
     Frame, ModuleReload, ReloadOf, ReloadOutcome, ReplyPayload, Request, RuleMessage,
 };
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_rule_types::ModuleName;
 
 #[path = "../../../build-support/copied_folder.rs"]

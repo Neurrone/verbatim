@@ -234,7 +234,7 @@ fn a_keys_record_is_pushed_before_its_posts_to_core() {
 
 /// A stamp no Core's thread writes, which reads waiting.
 fn waiting() -> StampReader {
-    verbatim_process::guardian::page::StampWriter::private().1
+    verbatim_process::links::page::StampWriter::private().1
 }
 
 /// The counter two seconds after now: twice the Core activity limit.
@@ -250,7 +250,7 @@ fn two_seconds_on() -> u64 {
 #[test]
 fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
     let (ring, mut records, memory) = recording();
-    let (stamp, reader) = verbatim_process::guardian::page::StampWriter::private();
+    let (stamp, reader) = verbatim_process::links::page::StampWriter::private();
     let mut state = hook_state((
         Recorded::ports(&Arc::default()),
         in_force(&[("kb:escape", KeyUse::Swallowed)]),

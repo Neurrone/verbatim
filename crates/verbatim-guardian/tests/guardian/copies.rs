@@ -20,7 +20,7 @@
 
 use std::path::{Path, PathBuf};
 
-use verbatim_process::guardian::job::{Child, ProcessHandle, children};
+use verbatim_process::job::{Child, ProcessHandle, children};
 
 use super::{GUARDIAN, Guardian, Names, core};
 

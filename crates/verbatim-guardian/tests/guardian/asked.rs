@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_protocol::peer::recording::{ShortLog, VideoOf};
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::line::Exit;

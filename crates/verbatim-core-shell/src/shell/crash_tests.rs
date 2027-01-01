@@ -9,9 +9,10 @@ use verbatim_recording::recorder::testing::by;
 
 use verbatim_core::{ChildKind, Effect, Input, LaunchTicket, Open, Posted, ShellAct};
 use verbatim_core_live::launch::Kept;
-use verbatim_process::crash::{CrashLink, CrashWatch, Snapshot};
-use verbatim_process::guardian::job::{Access, ProcessHandle};
-use verbatim_process::start_fault::VARIABLE;
+use verbatim_process::crash::{CrashLink, Snapshot};
+use verbatim_process::job::{Access, ProcessHandle};
+use verbatim_process::links::start_fault::VARIABLE;
+use verbatim_process::watch::CrashWatch;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_recording::dump::{DUMP_FILE, DumpRecord};
@@ -264,7 +265,7 @@ fn hold_its_snapshot(child: &mut Kept, snapshots: bool) -> Sender<()> {
     let (go, gone): (Sender<()>, Receiver<()>) = channel();
     let capture = move |process: &ProcessHandle, pid: u32| {
         let snapshot = if snapshots {
-            Snapshot::capture(process, pid, unrecorded())
+            Snapshot::capture(process.handle(), pid, unrecorded())
         } else {
             Err(0)
         };

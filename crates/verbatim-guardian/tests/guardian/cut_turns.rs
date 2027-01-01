@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::Request;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_scenario_replay::parts::{Part, split};

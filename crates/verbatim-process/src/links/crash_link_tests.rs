@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::mem::ManuallyDrop;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+use std::time::Duration;
 
 use verbatim_model::ReaderGeneration;
 use verbatim_pipes::overlapped::{End, Flow, pipe};
@@ -20,12 +21,11 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::Threading::{GetCurrentProcess, PROCESS_SYNCHRONIZE};
 use windows::Win32::System::WindowsProgramming::PUBLIC_OBJECT_BASIC_INFORMATION;
 
-use super::super::record::{CrashPage, CrashReason};
-use super::{CRASH, CrashLink};
 use crate::ChildSpec;
-use crate::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
-use crate::arguments::{OutpostOptions, Pipes};
+use crate::crash::{CRASH, CrashLink, CrashPage, CrashReason};
 use crate::launch::{ChildEnds, Kept, ReaderGiven, launch_kept};
+use crate::links::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
+use crate::links::arguments::{OutpostOptions, Pipes};
 use crate::log::ProcessName;
 use crate::recording::args::Recording;
 
@@ -37,7 +37,7 @@ const GENERATION: ReaderGeneration = ReaderGeneration {
 /// How a line is made with a link's argument, and parsed.
 type Reader<'a> = (
     &'a dyn Fn(&str) -> OsString,
-    &'a dyn Fn(Vec<OsString>) -> Result<Inherited, crate::arguments::rewrite::LineRefused>,
+    &'a dyn Fn(Vec<OsString>) -> Result<Inherited, crate::links::arguments::rewrite::LineRefused>,
 );
 
 /// Each reader's line names its link, and the link taken from the line's
@@ -86,18 +86,23 @@ fn a_links_argument_on_each_readers_line_is_taken_back_handle_for_handle() {
         let [section, asked, answered, parent] = taken.expect("the link is taken");
         let page = Typed::<CrashPage>::map(&Section::of(section)).expect("the page");
         page.write(7, CrashReason::Panicked);
-        let record = link.page().read().expect("the record");
+        let record = link.childs_page().read().expect("the record");
         assert_eq!(record.reason, CrashReason::Panicked);
         // SAFETY: the link's first event.
         let asked = unsafe { Signal::owned(asked) };
         // SAFETY: the link's second event.
         let answered = unsafe { Signal::owned(answered) };
         asked.set().expect("asked");
-        assert!(link.asked().is_set() && !link.taken().is_set());
+        assert!(link.asked().is_set() && !answered_now(&link));
         answered.set().expect("answered");
-        assert!(link.taken().is_set());
+        assert!(answered_now(&link));
         assert!(same_object(&parent, &own_process()));
     }
+}
+
+/// Whether `link`'s child is answered already.
+fn answered_now(link: &CrashLink) -> bool {
+    link.answered_within(Duration::ZERO).expect("the wait")
 }
 
 /// This process, by a handle of its own.

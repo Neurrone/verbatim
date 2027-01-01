@@ -38,8 +38,8 @@ use std::sync::Arc;
 
 use verbatim_log::Category;
 use verbatim_log::report_error;
+use verbatim_process::links::start_fault;
 use verbatim_process::log;
-use verbatim_process::start_fault;
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{SynthDriver, SynthError};
 use verbatim_synth_host::{parse_args, serve};
@@ -79,7 +79,8 @@ fn main() -> ExitCode {
     // process, which inherited them and uses them nowhere else;
     // `inherited_pipe_handles` checks that they are distinct open pipes, so
     // a malformed command line fails here.
-    let pipes = unsafe { verbatim_process::inherited_pipe_handles(pipe_in, pipe_out) };
+    let pipes =
+        unsafe { verbatim_process::links::inherited::inherited_pipe_handles(pipe_in, pipe_out) };
     let Ok((commands, replies)) = pipes.inspect_err(|error| report_error!("{error}")) else {
         log::finish(verbatim_recording::recorder::quit());
         return ExitCode::from(2);

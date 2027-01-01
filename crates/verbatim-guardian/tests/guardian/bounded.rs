@@ -6,7 +6,7 @@ use std::sync::mpsc::{RecvTimeoutError, SendError, channel, sync_channel};
 use std::time::Duration;
 
 use verbatim_control::client::Client;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 
 use super::{BOUND, bound};
 

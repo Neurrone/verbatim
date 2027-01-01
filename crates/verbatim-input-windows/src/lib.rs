@@ -166,7 +166,7 @@ use verbatim_input::state::RaisedGesture;
 use verbatim_input::{HookTable, KeyDecider, TableGeneration};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
-use verbatim_process::guardian::page::StampReader;
+use verbatim_process::links::page::StampReader;
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::catching::KeyHookThread;
 use verbatim_win32::scheduling::{ThreadPriority, prioritize_role};

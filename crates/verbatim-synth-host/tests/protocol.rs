@@ -204,7 +204,7 @@ fn stand_in(args: &[String]) -> ExitCode {
     // SAFETY: the test passes the values of the pipe ends it created for
     // this process, which inherited them and uses them nowhere else.
     let (commands, replies) =
-        unsafe { verbatim_process::inherited_pipe_handles(pipe_in, pipe_out) }
+        unsafe { verbatim_process::links::inherited::inherited_pipe_handles(pipe_in, pipe_out) }
             .expect("the inherited pipes");
     // SAFETY: opening named objects the test created.
     let gate = unsafe { OpenSemaphoreW(SYNCHRONIZATION_SYNCHRONIZE, false, &gate_name(&script)) }

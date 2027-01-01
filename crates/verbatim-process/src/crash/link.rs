@@ -5,6 +5,7 @@
 
 use std::io;
 use std::os::windows::io::OwnedHandle;
+use std::time::Duration;
 
 use verbatim_win32::inheriting::listed;
 use verbatim_win32::process::own_to_wait_on;
@@ -88,9 +89,21 @@ impl CrashLink {
         &self.page
     }
 
-    /// Set once the child is answered.
-    pub(super) const fn taken(&self) -> &Signal {
-        &self.taken
+    /// The page, for a test that stands for the child.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn childs_page(&self) -> &CrashPage {
+        &self.page
+    }
+
+    /// Waits at most `within` for the child to be answered, and says whether it
+    /// was.
+    ///
+    /// # Errors
+    ///
+    /// The wait's error.
+    pub fn answered_within(&self, within: Duration) -> io::Result<bool> {
+        self.taken.wait(within)
     }
 
     /// The handles the child inherits, in the order [`Self::argument`] names
@@ -112,7 +125,3 @@ impl CrashLink {
         format!("{CRASH} {}", listed(&self.inherited()))
     }
 }
-
-#[cfg(test)]
-#[path = "link_tests.rs"]
-mod tests;

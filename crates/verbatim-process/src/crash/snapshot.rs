@@ -32,13 +32,13 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{BOOL, HSTRING};
 
+use super::coming::Coming;
 use super::record::{CrashRecord, ExceptionAt};
-use super::watch;
-use crate::guardian::job::ProcessHandle;
 use crate::recording::dump::calls;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::extra::CrashDump;
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::process::QueryHandle;
 use verbatim_win32::values::win32_error;
 use verbatim_windows_calls::api::Told;
 use verbatim_windows_calls::api::passed::DumpApi as _;
@@ -97,7 +97,7 @@ pub enum Stacks {
         record: Option<CrashRecord>,
     },
     /// Coming from the watch of a child that asked.
-    Coming(watch::Coming),
+    Coming(Coming),
 }
 
 impl Stacks {
@@ -158,7 +158,7 @@ impl Snapshot {
     ///
     /// The capture's error code.
     pub fn capture(
-        process: &ProcessHandle,
+        process: &QueryHandle,
         pid: u32,
         recorder: &'static Recorder,
     ) -> Result<Self, u32> {
@@ -175,7 +175,7 @@ impl Snapshot {
         // creation gave; `snapshot` is a local, owned below on success.
         let code = unsafe {
             PssCaptureSnapshot(
-                HANDLE(process.handle().as_raw_handle()),
+                HANDLE(process.as_raw_handle()),
                 CAPTURE,
                 Some(CONTEXT_ALL),
                 &raw mut snapshot,
@@ -358,7 +358,7 @@ impl Freed<'_> {
 
 /// A process to snapshot, with every right its creation gave, and its id.
 pub(crate) struct Captured<'a> {
-    process: &'a ProcessHandle,
+    process: &'a QueryHandle,
     pid: u32,
 }
 
@@ -467,7 +467,7 @@ unsafe extern "system" fn snapshot_callback(
 mod tests {
     use verbatim_test_temp::TempFolder;
 
-    use crate::guardian::job::JobList;
+    use crate::job::JobList;
     use crate::testing::Target;
 
     /// A process in a generation job, started as the guardian starts Core
@@ -601,10 +601,7 @@ mod tests {
         // Its death, not its output's end, which a process it started may
         // hold open.
         owner.wait().expect("the owner ended");
-        let ended = match crate::guardian::job::ProcessHandle::open(
-            clone,
-            crate::guardian::job::Access::Watch,
-        ) {
+        let ended = match crate::job::ProcessHandle::open(clone, crate::job::Access::Watch) {
             Ok(process) => process
                 .wait_exit(std::time::Duration::from_secs(5))
                 .expect("the wait"),

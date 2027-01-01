@@ -4,7 +4,7 @@
 //!
 //! Started with `--pipe-in <handle> --pipe-out <handle>
 //! [--ignore-pids <pid,pid>]`
-//! (`verbatim_process::arguments::rewrite::ListenerLine`), both handles
+//! (`verbatim_process::links::arguments::rewrite::ListenerLine`), both handles
 //! overlapped pipe ends it inherited. It reaches Windows through
 //! `verbatim-reader-shell` alone.
 

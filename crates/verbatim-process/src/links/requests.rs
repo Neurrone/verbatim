@@ -10,7 +10,7 @@
 //! else gives it.
 
 use std::io;
-use std::os::windows::io::OwnedHandle;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use verbatim_log::{self as log, Category};
@@ -21,8 +21,6 @@ use verbatim_protocol::peer::recording::{
 };
 use verbatim_win32::event::wait_any;
 use verbatim_win32::threads::MayBlock;
-
-use super::window::Waitable;
 
 /// How much a read asks for: a request and its folder's path.
 const READ_SIZE: usize = 4096;
@@ -159,9 +157,9 @@ impl CoreRequests {
     /// What the guardian waits on for Core's next request; none once the pipe is
     /// closed, when no more can come.
     #[must_use]
-    pub fn waitable(&self) -> Option<Waitable<'_>> {
+    pub fn waitable(&self) -> Option<&(impl AsRawHandle + use<>)> {
         let open = self.0.as_ref()?;
-        Some(Waitable::of(&**open.reader.event()))
+        Some(&**open.reader.event())
     }
 
     /// Every request there is, in order, waiting for none. It closes the pipe

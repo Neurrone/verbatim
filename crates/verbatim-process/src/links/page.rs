@@ -18,13 +18,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use windows::Win32::System::Threading::SetEvent;
 
-use super::raw;
 use super::requests::{CoreEnd, CoreRequests};
 use crate::crash::CrashLink;
 use verbatim_model::CoreThread;
 use verbatim_win32::inheriting::{LinkMiss, listed, take_listed};
 use verbatim_win32::section::{Section, Shared, Typed};
 use verbatim_win32::signal::Signal;
+use verbatim_win32::values::raw;
 use verbatim_win32::values::win32_error;
 
 /// The flag of Core's link.

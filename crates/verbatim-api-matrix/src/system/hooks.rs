@@ -17,7 +17,7 @@ use verbatim_input_windows::{
 };
 use verbatim_model::WindowHandle;
 use verbatim_pipes::port_queue::{PortQueue, Received, port_queue};
-use verbatim_process::guardian::page::StampWriter;
+use verbatim_process::links::page::StampWriter;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Stamped;

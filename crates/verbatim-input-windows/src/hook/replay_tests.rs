@@ -85,7 +85,7 @@ impl Both {
         let told = Arc::new(Mutex::new(Vec::new()));
         let (publisher, view) = ForegroundView::new();
         let ports = KeyPorts::of(Told(Arc::clone(&told), post));
-        let stamp = verbatim_process::guardian::page::StampWriter::private().1;
+        let stamp = verbatim_process::links::page::StampWriter::private().1;
         let mut state = hook_state((ports, TableInForce::new(table()).1, view, stamp));
         state.records = Some(ring);
         set(&mut state);

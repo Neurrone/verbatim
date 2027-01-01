@@ -407,7 +407,7 @@ impl Guardian<'_> {
         // After Core's own handles, so that a Core that has ended wakes the guardian
         // as that first.
         let requests = phase.core().and_then(|core| core.link.requests.waitable());
-        waited.extend(requests.map(|requests| (Wake::Requests, requests)));
+        waited.extend(requests.map(|requests| (Wake::Requests, Waitable::of(requests))));
         if let Some((due, process, ready)) = self.options.recording.preparing() {
             waited.push((Wake::Recorder, Waitable::process(process)));
             waited.push((Wake::Recorder, Waitable::signal(ready)));

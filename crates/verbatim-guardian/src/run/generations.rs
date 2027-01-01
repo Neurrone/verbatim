@@ -314,7 +314,7 @@ impl Guardian<'_> {
         let (process, pid) = (&core.process, core.pid.get());
         let recorder = self.options.recording.log();
         let (Answered { record, snapshot }, told) = core.link.crash.answer(
-            || Snapshot::capture(process, pid, recorder),
+            || Snapshot::capture(process.handle(), pid, recorder),
             |answered| answered,
         );
         log::defect!(
@@ -357,7 +357,7 @@ impl Guardian<'_> {
             (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
             (Crash::Clear, End::Hung(reason)) => {
                 let recorder = self.options.recording.log();
-                let snapshot = Snapshot::capture(&process, pid.get(), recorder);
+                let snapshot = Snapshot::capture(process.handle(), pid.get(), recorder);
                 minidump(snapshot, None, (pid, generation), reason.dumped())
             }
             (Crash::Clear, End::Replaced) => None,

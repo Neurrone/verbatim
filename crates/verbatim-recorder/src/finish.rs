@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
-use verbatim_process::guardian::job::ProcessHandle;
+use verbatim_process::job::ProcessHandle;
 use verbatim_recording::account::{
     ACCOUNT, Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed,
 };

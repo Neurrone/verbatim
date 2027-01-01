@@ -16,10 +16,10 @@ use std::time::Duration;
 use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
-use super::args::RecordingLevel;
-use crate::arguments::quote;
-use crate::guardian::job::{ProcessHandle, launch_outside_jobs};
+use crate::job::{ProcessHandle, launch_outside_jobs};
+use crate::recording::args::RecordingLevel;
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::command_line::quote;
 use verbatim_win32::signal::Signal;
 
 /// The recording process's flag of its folder.

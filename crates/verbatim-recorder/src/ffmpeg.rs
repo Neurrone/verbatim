@@ -10,7 +10,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use verbatim_process::KillOnClose;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 
 /// A running ffmpeg, ended with its job.
 pub struct Ffmpeg {

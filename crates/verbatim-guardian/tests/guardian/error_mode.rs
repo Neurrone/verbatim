@@ -7,7 +7,7 @@
 use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle as _;
 
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::Folder;
 use verbatim_recording::start::Start;

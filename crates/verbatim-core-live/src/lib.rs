@@ -54,12 +54,12 @@ pub use shell::{Acts, acts};
 
 /// What Core reads before it has a recorder, which nothing after its start is to name.
 pub mod before {
-    pub use verbatim_process::start::file_read;
+    pub use verbatim_process::links::start::file_read;
 }
 
 /// The process's command line, parsed once, and its recorder, started once.
 pub mod start {
-    pub use verbatim_process::start::{Line, Logged, arguments, start};
+    pub use verbatim_process::links::start::{Line, Logged, arguments, start};
 }
 
 /// Windows' reads of windows and processes and the run's clock, each call with its line.
@@ -88,9 +88,9 @@ pub mod link {
 pub mod launch {
     pub use verbatim_pipes::overlapped::{End, Flow, pipe};
     pub use verbatim_pipes::transport::EVENT_PIPE_BUFFER;
-    pub use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
-    pub use verbatim_process::arguments::{GENERATION, OutpostOptions, Pipes};
     pub use verbatim_process::crash::CrashLink;
+    pub use verbatim_process::links::arguments::rewrite::{ListenerLine, OutpostLine};
+    pub use verbatim_process::links::arguments::{GENERATION, OutpostOptions, Pipes};
     pub use verbatim_process::recording::args::{
         CoreRecording, GenerationRecording, Recorded, Recording, Refused, set_once,
     };
@@ -110,26 +110,25 @@ pub mod hosts {
 /// Core's shell's dumps (`books/dev/src/explanation/design/dumps.md`, "Dumps"):
 /// what a dump holds, where it goes and the one thread that writes each.
 pub mod dump {
-    pub use verbatim_process::crash::{
-        Asked, Coming, CrashWatch, DumpWriter, Minidump, Stacks, WriterEnd,
-    };
+    pub use verbatim_process::crash::{Asked, Coming, DumpWriter, Minidump, Stacks, WriterEnd};
     pub use verbatim_process::recording::copier::Copier;
     pub use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
     pub use verbatim_process::recording::trace::Traced;
+    pub use verbatim_process::watch::CrashWatch;
     pub use verbatim_win32::section::View;
 }
 
 /// Core's end of the pipe it asks its guardian for a recording on.
 pub mod recording {
-    pub use verbatim_process::guardian::requests::CoreEnd;
+    pub use verbatim_process::links::requests::CoreEnd;
 }
 
 /// A process's end and the waits on it, Core's own integrity level and
 /// Windows' build, each read once at its start and carried in its recorded start facts, and the
 /// parse of a test's start fault.
 pub mod process {
-    pub use verbatim_process::run::own_run;
-    pub use verbatim_process::start_fault;
+    pub use verbatim_process::links::run::own_run;
+    pub use verbatim_process::links::start_fault;
     pub use verbatim_win32::ending::end_without_detach;
     pub use verbatim_win32::integrity::own_integrity;
     pub use verbatim_win32::machine::windows_build;
@@ -143,7 +142,7 @@ pub mod guardian {
     pub use verbatim_process::crash::{
         CRASH, CrashReason, handshake, install_exception_filter, park_forever, take as take_crash,
     };
-    pub use verbatim_process::guardian::page::{
+    pub use verbatim_process::links::page::{
         ExitingSignal, GuardianLink, StampReader, StampWriter, Started, Stops,
     };
     pub use verbatim_win32::error_reporting;

@@ -61,21 +61,19 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
-pub mod arguments;
 pub mod crash;
 pub mod guardian;
-mod inherited;
 pub mod instance;
+pub mod job;
 mod launch;
 mod launch_logs;
+pub mod links;
 pub mod log;
 pub mod panics;
 pub mod recording;
-pub mod run;
-pub mod start;
-pub mod start_fault;
 #[cfg(test)]
 mod testing;
+pub mod watch;
 
 use std::ffi::OsString;
 use std::io;
@@ -95,7 +93,6 @@ use verbatim_win32::threads::MayBlock;
 use verbatim_win32::values::wait_milliseconds;
 use verbatim_windows_calls::ended::{self, Exit};
 
-pub use inherited::{InheritedLink, InheritedPipes, inherited_pipe_handles, take_inherited_pipes};
 pub use launch::{
     ChildEnds, EndRefused, Kept, KillOnClose, ReaderGiven, ReaderJob, command_line, launch_host,
     launch_reader,
@@ -277,78 +274,5 @@ impl Drop for Contained {
         }
         // SAFETY: the job handle this value owns, open until this returns.
         let _ = unsafe { TerminateJobObject(HANDLE(self.job.as_raw_handle()), 0) };
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use windows::Win32::Foundation::{GetHandleInformation, HANDLE_FLAG_INHERIT};
-
-    use super::*;
-    use std::os::windows::io::IntoRawHandle;
-    use verbatim_pipes::overlapped;
-    use verbatim_win32::event::Event;
-    use verbatim_win32::inheriting::set_inheritable;
-
-    /// Whether `handle` is inheritable.
-    fn is_inheritable(handle: &OwnedHandle) -> bool {
-        let mut flags = 0u32;
-        // SAFETY: an open handle; the call only reads its flags.
-        unsafe { GetHandleInformation(HANDLE(handle.as_raw_handle()), &raw mut flags) }
-            .expect("its flags");
-        flags & HANDLE_FLAG_INHERIT.0 != 0
-    }
-
-    /// A reader's line, parsed, names its pipes once: the safe take of
-    /// what it names wraps two open pipes, and refuses values that name
-    /// the same handle or no pipe, before wrapping either. The ends arrive
-    /// inheritable and are not once taken, so no process the child creates can
-    /// hold its pipes open after it exits.
-    #[test]
-    fn a_readers_line_takes_only_the_open_pipes_it_names() {
-        use arguments::rewrite::OutpostLine;
-        let line = |text: String| {
-            let (inherited, _) =
-                OutpostLine::parse(text.split(' ').map(std::ffi::OsString::from).collect())
-                    .expect("a reader's line");
-            inherited.pipes
-        };
-        let (_core_in, child_in) =
-            overlapped::pipe(overlapped::Flow::Outbound, 0, overlapped::End::Overlapped)
-                .expect("a pipe");
-        let (_core_out, child_out) =
-            overlapped::pipe(overlapped::Flow::Inbound, 0, overlapped::End::Overlapped)
-                .expect("a pipe");
-        let named = |handle: &OwnedHandle| handle.as_raw_handle() as usize;
-        let same = take_inherited_pipes(line(format!(
-            "--pipe-in {} --pipe-out {} --generation 1.2",
-            named(&child_in),
-            named(&child_in)
-        )))
-        .expect_err("one handle named twice");
-        assert!(same.to_string().contains("the same"), "{same}");
-        let event = Event::new().expect("an event");
-        let not_a_pipe = take_inherited_pipes(line(format!(
-            "--pipe-in {} --pipe-out {} --generation 1.2",
-            named(&child_in),
-            event.as_raw_handle() as usize
-        )))
-        .expect_err("an event is no pipe");
-        assert!(
-            not_a_pipe.to_string().contains("not an open pipe"),
-            "{not_a_pipe}"
-        );
-        let inherited = [&child_in, &child_out].map(|end| HANDLE(end.as_raw_handle()));
-        // SAFETY: two open handles of this test's, which creates no process.
-        unsafe { set_inheritable(&inherited, true) }.expect("made inheritable, as inherited");
-        assert!(is_inheritable(&child_in) && is_inheritable(&child_out));
-        let given = line(format!(
-            "--pipe-in {} --pipe-out {} --generation 1.2",
-            child_in.into_raw_handle() as usize,
-            child_out.into_raw_handle() as usize
-        ));
-        let (reader, writer) = take_inherited_pipes(given).expect("taken");
-        assert!(!is_inheritable(&reader));
-        assert!(!is_inheritable(&writer));
     }
 }

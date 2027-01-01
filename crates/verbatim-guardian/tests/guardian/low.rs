@@ -14,7 +14,7 @@ use std::time::Duration;
 use verbatim_agent::low::{LOW, LowTest};
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{InjectedFault, Request};
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
 use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GENERIC_READ, GENERIC_WRITE};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_NONE, OPEN_EXISTING,

@@ -5,7 +5,7 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use crate::crash::Snapshot;
-use crate::guardian::job::{GenerationJob, ProcessHandle};
+use crate::job::{GenerationJob, ProcessHandle};
 use verbatim_recording::recorder::unrecorded;
 
 /// A program that only runs, for longer than any test, and its arguments.
@@ -36,6 +36,7 @@ impl Target {
     }
 
     pub(crate) fn snapshot(&self) -> Snapshot {
-        Snapshot::capture(&self.process, self.pid.get(), unrecorded()).expect("the snapshot")
+        Snapshot::capture(self.process.handle(), self.pid.get(), unrecorded())
+            .expect("the snapshot")
     }
 }

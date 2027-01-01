@@ -8,7 +8,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandl
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::crash::{CrashLink, CrashWatch, Snapshot};
+use crate::crash::{CrashLink, Snapshot};
 use crate::recording::trace::Traced;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Pid, ReaderGeneration};
@@ -38,10 +38,12 @@ use windows::core::PWSTR;
 use verbatim_win32::inheriting::set_inheritable;
 use verbatim_win32::values::{raw, usize_from, win32_error};
 
-use crate::inherited::to_io;
 use crate::launch_logs::child_log_handle;
+use crate::links::arguments;
 use crate::log::ProcessName;
-use crate::{ChildSpec, Contained, arguments};
+use crate::watch::CrashWatch;
+use crate::{ChildSpec, Contained};
+use verbatim_win32::command_line::quote;
 
 /// The child's ends of two pipes the caller made, for
 /// [`launch_host`] and [`launch_reader`]: typically the other ends of
@@ -395,7 +397,7 @@ fn kept(launch: Launch<'_, ReaderGiven>, recorder: &'static Recorder) -> io::Res
             .and_then(|process| {
                 let child = (process.into(), job.try_clone()?, pid);
                 CrashWatch::start(link, child, move |process, pid| {
-                    Snapshot::capture(process, pid, recorder)
+                    Snapshot::capture(process.handle(), pid, recorder)
                 })
             })
             .map_err(|error| {
@@ -476,12 +478,10 @@ fn spawn_contained(
     // Best-effort: a failed log open leaves the child unredirected, never
     // unspawned.
     let log = child_log_handle(spec.exe, spec.log_name);
-    let spawned = spawn_in_job(&command_line, &job, pipe_ends, also, log);
-    if let Some(log) = log {
-        // The child inherited its own copy; drop ours whether or not the
-        // spawn succeeded.
-        close_handle(log);
-    }
+    let spawned = spawn_in_job(&command_line, &job, pipe_ends, also, log.as_ref().map(raw));
+    // The child inherited its own copy; drop ours whether or not the spawn
+    // succeeded.
+    drop(log);
     // The child has inherited its pipe ends; close ours so end of stream is
     // seen when it exits.
     close_handle(child_in);
@@ -524,7 +524,7 @@ impl KillOnClose {
                 process,
             )
         }
-        .map_err(to_io)
+        .map_err(io::Error::other)
     }
 }
 
@@ -532,7 +532,7 @@ impl KillOnClose {
 pub(super) fn create_job(end: JobEnd) -> io::Result<OwnedHandle> {
     // SAFETY: CreateJobObjectW with null attributes and name creates an
     // unnamed job; the returned handle is validated before use.
-    let job = unsafe { CreateJobObjectW(None, PWSTR::null()).map_err(to_io)? };
+    let job = unsafe { CreateJobObjectW(None, PWSTR::null()).map_err(io::Error::other)? };
     if job.is_invalid() {
         return Err(io::Error::other(
             "CreateJobObjectW returned an invalid handle",
@@ -565,17 +565,17 @@ pub(super) fn create_job(end: JobEnd) -> io::Result<OwnedHandle> {
             (&raw const limits).cast(),
             u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).unwrap_or(0),
         )
-        .map_err(to_io)?;
+        .map_err(io::Error::other)?;
     }
     Ok(job)
 }
 
 /// The command line that starts `exe` with `arguments`: the executable
 /// quoted, then the arguments as given, each already quoted
-/// ([`arguments::quote`]).
+/// ([`quote`]).
 #[must_use]
 pub fn command_line(exe: &Path, arguments: &OsStr) -> OsString {
-    let mut line = arguments::quote(exe.as_os_str());
+    let mut line = quote(exe.as_os_str());
     line.push(" ");
     line.push(arguments);
     line
@@ -656,7 +656,7 @@ pub(super) fn spawn_listed(
     // below, which ends with the delete.
     unsafe {
         InitializeProcThreadAttributeList(Some(attributes), 2, None, &raw mut size)
-            .map_err(to_io)?;
+            .map_err(io::Error::other)?;
     }
     let result = (|| {
         // SAFETY: `attributes` is initialized; `inherited` outlives the
@@ -672,7 +672,7 @@ pub(super) fn spawn_listed(
                 None,
             )
         }
-        .map_err(to_io)?;
+        .map_err(io::Error::other)?;
         if !jobs.is_empty() {
             // SAFETY: as above, for `jobs`, one handle.
             unsafe {
@@ -686,7 +686,7 @@ pub(super) fn spawn_listed(
                     None,
                 )
             }
-            .map_err(to_io)?;
+            .map_err(io::Error::other)?;
         }
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = u32::try_from(size_of::<STARTUPINFOEXW>()).unwrap_or(0);
@@ -732,7 +732,7 @@ pub(super) fn spawn_listed(
         // Best effort: the caller closes these handles next anyway.
         // SAFETY: the same handles, no longer to be inherited.
         let _ = unsafe { set_inheritable(&inherited, false) };
-        created.map_err(to_io)?;
+        created.map_err(io::Error::other)?;
         close_handle(info.hThread);
         Ok(Spawned {
             process: info.hProcess,

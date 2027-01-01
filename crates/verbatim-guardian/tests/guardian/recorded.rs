@@ -7,7 +7,7 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
+use verbatim_process::job::{Access, Child, ProcessHandle, children};
 use verbatim_recording::account::{ACCOUNT, Account};
 use verbatim_recording::closes::closes;
 use verbatim_recording::copying::{LOGS, frames_file};

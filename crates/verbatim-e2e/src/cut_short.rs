@@ -193,7 +193,7 @@ fn keep_from(
 /// its own: the caller's step bounds it.
 fn finalize(recorder: &Path, folder: &Path) -> Result<(), String> {
     let output = Command::new(recorder)
-        .arg(verbatim_process::recording::link::FINALIZE)
+        .arg(verbatim_process::links::recorder::FINALIZE)
         .arg(folder)
         .stdin(Stdio::null())
         .output()

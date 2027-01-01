@@ -11,7 +11,7 @@ use verbatim_win32::section::Shared;
 /// memory, as a new section is, is a valid page: no crash.
 #[derive(Debug)]
 #[repr(C)]
-pub(super) struct CrashPage {
+pub struct CrashPage {
     /// The thread that claimed the crash record.
     thread: AtomicU32,
     /// Why it crashed: [`CrashReason`]'s code.
@@ -27,7 +27,7 @@ unsafe impl Shared for CrashPage {}
 
 impl CrashPage {
     /// Writes the record of `thread`, whose set of `asked` comes after.
-    pub(super) fn write(&self, thread: u32, reason: CrashReason) {
+    pub fn write(&self, thread: u32, reason: CrashReason) {
         self.thread.store(thread, Ordering::Release);
         self.reason.store(reason.code(), Ordering::Release);
         self.pointers.store(reason.pointers(), Ordering::Release);
@@ -39,7 +39,7 @@ impl CrashPage {
     /// # Errors
     ///
     /// [`UnwrittenRecord`] for a record the child did not write whole.
-    pub(super) fn read(&self) -> Result<CrashRecord, UnwrittenRecord> {
+    pub fn read(&self) -> Result<CrashRecord, UnwrittenRecord> {
         CrashRecord::parse(
             self.thread.load(Ordering::Acquire),
             self.reason.load(Ordering::Acquire),

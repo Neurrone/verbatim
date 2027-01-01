@@ -20,7 +20,7 @@ pub(super) fn child(settings: &Settings) {
     // SAFETY: the two values are the handles the parent's launch made this
     // process inherit, and nothing else in it uses them.
     let (commands, messages) =
-        unsafe { verbatim_process::inherited_pipe_handles(pipe_in, pipe_out) }
+        unsafe { verbatim_process::links::inherited::inherited_pipe_handles(pipe_in, pipe_out) }
             .unwrap_or_else(|error| fail(&format!("the inherited pipes: {error}")));
     set_priority(ThreadPriority::Highest);
     let total = settings.warmup + settings.rounds;

@@ -15,7 +15,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::FileRead;
 
-use crate::arguments::rewrite::{Inherited, LineRefused, ListenerLine, OutpostLine};
+use crate::links::arguments::rewrite::{Inherited, LineRefused, ListenerLine, OutpostLine};
 use crate::recording::args::Recording;
 use crate::recording::start::{Build, Own, Starting};
 use crate::recording::trace::InheritedSection;

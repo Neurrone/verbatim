@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::os::windows::fs::OpenOptionsExt;
-use std::os::windows::io::{AsRawHandle, IntoRawHandle};
+use std::os::windows::io::{AsRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 
 use verbatim_log::{Category, VERBATIM_LOG};
@@ -12,7 +12,6 @@ use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 use windows::Win32::System::Console::{STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
 
-use crate::inherited::to_io;
 use crate::log::{self, ProcessName};
 
 /// How many Verbatim launches keep their log directories: this one and the
@@ -98,7 +97,8 @@ pub fn write_errors_to(folder: &Path) -> std::io::Result<()> {
     let file = append_to(&folder.join(VERBATIM_LOG))?;
     // SAFETY: a file handle just opened, given up below, so it stays open
     // for the process's life.
-    unsafe { SetStdHandle(STD_ERROR_HANDLE, HANDLE(file.as_raw_handle())) }.map_err(to_io)?;
+    unsafe { SetStdHandle(STD_ERROR_HANDLE, HANDLE(file.as_raw_handle())) }
+        .map_err(std::io::Error::other)?;
     let _ = file.into_raw_handle();
     Ok(())
 }
@@ -115,7 +115,7 @@ pub fn write_errors_to(folder: &Path) -> std::io::Result<()> {
 /// The call's error.
 pub(crate) fn take_standard_output_away() -> std::io::Result<()> {
     // SAFETY: changes this process's own table of standard handles alone.
-    unsafe { SetStdHandle(STD_OUTPUT_HANDLE, HANDLE::default()) }.map_err(to_io)
+    unsafe { SetStdHandle(STD_OUTPUT_HANDLE, HANDLE::default()) }.map_err(std::io::Error::other)
 }
 
 /// Opens the log file at `path`, created if needed, for appending alone:
@@ -140,7 +140,7 @@ fn append_to(path: &Path) -> std::io::Result<fs::File> {
 /// guardian [`launch_log_dir`], where the end-to-end harness reads it.
 /// Append mode so a crashed child's log and its replacement's both survive
 /// in one file.
-pub(super) fn child_log_handle(exe_path: &Path, name: &ProcessName) -> Option<HANDLE> {
+pub(super) fn child_log_handle(exe_path: &Path, name: &ProcessName) -> Option<OwnedHandle> {
     let dir = log::launch_folder(exe_path.parent()?)?;
     if let Err(error) = std::fs::create_dir_all(&dir) {
         verbatim_log::warning!(
@@ -150,7 +150,7 @@ pub(super) fn child_log_handle(exe_path: &Path, name: &ProcessName) -> Option<HA
         return None;
     }
     match append_to(&dir.join(format!("{}.log", name.as_str()))) {
-        Ok(file) => Some(HANDLE(file.into_raw_handle())),
+        Ok(file) => Some(file.into()),
         Err(error) => {
             verbatim_log::warning!(Category::General, %error, "could not open a child log file");
             None

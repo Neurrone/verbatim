@@ -22,7 +22,7 @@ use verbatim_recording::ring::RingReader;
 use verbatim_win32::section::{Section, View};
 
 use super::copier::Copier;
-use crate::arguments::quote;
+use verbatim_win32::command_line::quote;
 
 /// A process's section: its ring, its start region and its panic slots
 /// (Decisions: 64 MiB, kept for now and refined in real use).

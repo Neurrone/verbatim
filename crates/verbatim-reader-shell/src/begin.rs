@@ -10,17 +10,17 @@ use std::os::windows::io::OwnedHandle;
 use verbatim_log::report_error;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Origin, Pid};
-use verbatim_process::arguments::OutpostOptions;
-use verbatim_process::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
+use verbatim_process::links::arguments::OutpostOptions;
+use verbatim_process::links::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
+use verbatim_process::links::start_fault::{self, Taker};
 use verbatim_process::log::ProcessName;
 use verbatim_process::recording::start::{Build, Own, Starting};
-use verbatim_process::start_fault::{self, Taker};
 use verbatim_reading::platform::{ReadsBy, Runs};
 use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
 
-use verbatim_process::start::{self as starts, Line, Logged};
+use verbatim_process::links::start::{self as starts, Line, Logged};
 
 use super::shell::{start_failed, start_log};
 
@@ -67,7 +67,7 @@ impl Started {
 
 /// A fault a debug build's reader takes at its first turn, armed at its
 /// start under its own prefix of `VERBATIM_TEST_FAULT`
-/// ([`verbatim_process::start_fault`]): `crash`, `fast-fail`, `panic` or
+/// ([`verbatim_process::links::start_fault`]): `crash`, `fast-fail`, `panic` or
 /// `caught-panic-crash`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StartFault {
@@ -223,7 +223,7 @@ fn begin<L>(
     start: impl FnOnce(&L::Rest) -> Start<Vec<u8>>,
 ) -> (L::Rest, Started)
 where
-    L: Line<Refused = verbatim_process::arguments::rewrite::LineRefused> + Piped,
+    L: Line<Refused = verbatim_process::links::arguments::rewrite::LineRefused> + Piped,
 {
     // The process's one panic hook: a panic outside a catch ends the
     // reader at once with `ReaderEnd::Panicked`.
@@ -249,7 +249,10 @@ where
         line,
     ) = line.split();
     // Straight after the parse, so that a crash from here on is saved.
-    let linked = crash.map_or(Ok(()), verbatim_process::crash::take_inherited);
+    let linked = crash.map_or(
+        Ok(()),
+        verbatim_process::links::inherited::take_inherited_link,
+    );
     verbatim_win32::error_reporting::follow(line.windows_crash_dumps());
     start_log(&line.log_name());
     if let Err(miss) = linked {
@@ -275,7 +278,7 @@ where
         report_error!("the run's clock cannot be read: {error}");
         start_failed();
     }
-    let pipes = match verbatim_process::take_inherited_pipes(pipes) {
+    let pipes = match verbatim_process::links::inherited::take_inherited_pipes(pipes) {
         Ok(pipes) => pipes,
         Err(error) => {
             report_error!("the reader cannot take its pipes: {error}");
@@ -310,7 +313,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use verbatim_process::arguments::rewrite::OutpostLine;
+    use verbatim_process::links::arguments::rewrite::OutpostLine;
     use verbatim_reading::platform::{ReadsBy, Runs};
 
     use super::runs;

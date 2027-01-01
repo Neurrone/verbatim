@@ -16,12 +16,12 @@
 /// clock, its options, the running Verbatim it asks to exit or ends, the message box
 /// of one that fails, and its log's folder. Its text log alone tells of it.
 pub mod before {
-    pub use verbatim_process::guardian::job::{Child, children};
     pub use verbatim_process::guardian::pipe::{
         Client, Created, InstanceWait, Opened, Reply, create, instance_name, open, wait_free,
     };
     pub use verbatim_process::guardian::window::show_message;
-    pub use verbatim_process::start_fault;
+    pub use verbatim_process::job::{Child, children};
+    pub use verbatim_process::links::start_fault;
     pub use verbatim_process::{make_launch_logs, write_errors_to};
     pub use verbatim_win32::clock::hand_on;
     pub use verbatim_win32::integrity::ProcessLabel;
@@ -31,7 +31,7 @@ pub mod before {
 /// The processes the guardian starts, watches and ends, and its own end.
 pub mod process {
     pub use verbatim_process::ExitRead;
-    pub use verbatim_process::guardian::job::{
+    pub use verbatim_process::job::{
         Access, GenerationJob, InJob, JobList, ProcessHandle, system_time,
     };
     pub use verbatim_win32::ending::end_without_detach;
@@ -45,10 +45,10 @@ pub mod instance {
 
 /// The guardian's side of its link to a Core.
 pub mod core {
-    pub use verbatim_process::arguments::GENERATION;
     pub use verbatim_process::crash::Answered;
-    pub use verbatim_process::guardian::page::CoreLink;
-    pub use verbatim_process::guardian::requests::{Asked, Request};
+    pub use verbatim_process::links::arguments::GENERATION;
+    pub use verbatim_process::links::page::CoreLink;
+    pub use verbatim_process::links::requests::{Asked, Request};
 }
 
 /// The guardian's window, its one wait, the clock it judges by and the screen reader
@@ -74,12 +74,12 @@ pub mod dump {
 
 /// The guardian's own recorder, the recording process and what a Core is told of both.
 pub mod recording {
+    pub use verbatim_process::guardian::folder::{OfLog, folders};
+    pub use verbatim_process::links::recorder::RecorderLink;
     pub use verbatim_process::recording::args::{
         CoreRecording, GenerationRecording, Record, Recorded, RecordingLevel,
     };
     pub use verbatim_process::recording::copier::Copier;
-    pub use verbatim_process::recording::folder::{OfLog, folders};
-    pub use verbatim_process::recording::link::RecorderLink;
     pub use verbatim_process::recording::start::{Build, Starting, start_over};
     pub use verbatim_win32::signal::Signal;
 }

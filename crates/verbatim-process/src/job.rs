@@ -29,8 +29,8 @@ use windows::Win32::System::JobObjects::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, PROCESS_CREATION_FLAGS};
 
-use super::raw;
 use crate::launch::{JobEnd, create_job, spawn_listed};
+use verbatim_win32::values::raw;
 
 pub use process::{Access, Child, ProcessHandle, children, handle_value, system_time};
 

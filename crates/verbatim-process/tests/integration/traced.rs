@@ -20,7 +20,7 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, KeyLines as _};
 
 use verbatim_process::crash::{DumpWriter, WriterEnd};
-use verbatim_process::guardian::job::start_outside_jobs;
+use verbatim_process::job::start_outside_jobs;
 use verbatim_process::recording::args::Recording;
 use verbatim_process::recording::dump::{Destination, Dump, Kind as DumpKind, Named, ToCopy};
 use verbatim_process::recording::start::{Build, Starting, start};

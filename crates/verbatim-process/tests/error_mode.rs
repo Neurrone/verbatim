@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use verbatim_process::guardian::job::start_outside_jobs;
+use verbatim_process::job::start_outside_jobs;
 use verbatim_win32::error_reporting;
 use windows::Win32::System::Diagnostics::Debug::{
     GetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX,

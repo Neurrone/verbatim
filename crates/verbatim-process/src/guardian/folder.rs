@@ -1,6 +1,7 @@
 //! A recording's folder, as the guardian and a launch reach it: each look and each
 //! making is a call of `RecordingFolderApi`, written by the recorder it is asked with.
 
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -11,7 +12,38 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::api::passed::RecordingFolderApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 
-use super::args::FolderRefused;
+/// Why a recording's folder cannot be used.
+#[derive(Debug)]
+pub enum FolderRefused {
+    /// It exists and holds something.
+    NotEmpty(PathBuf),
+    /// It does not exist, and neither does its parent.
+    NoParent(PathBuf),
+    /// It could not be read.
+    Unread(PathBuf, std::io::Error),
+}
+
+impl fmt::Display for FolderRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotEmpty(path) => {
+                write!(f, "the recording's folder {} is not empty", path.display())
+            }
+            Self::NoParent(path) => write!(
+                f,
+                "the recording's folder {} does not exist, and neither does its parent",
+                path.display()
+            ),
+            Self::Unread(path, error) => {
+                write!(
+                    f,
+                    "the recording's folder {} cannot be read: {error}",
+                    path.display()
+                )
+            }
+        }
+    }
+}
 
 /// The calls on a recording's folder, each written by `recorder`.
 #[must_use]

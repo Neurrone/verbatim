@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 pub use verbatim_protocol::peer::recording::RecordingLevel;
 
 use super::trace::{InheritedSection, SectionValue};
-use crate::arguments::quote;
+use verbatim_win32::command_line::quote;
 
 /// A launch's recording, as its flags give it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,39 +99,6 @@ impl Record {
             }
         };
         Ok((record, rest))
-    }
-}
-
-/// Why a recording's folder cannot be used.
-#[derive(Debug)]
-pub enum FolderRefused {
-    /// It exists and holds something.
-    NotEmpty(PathBuf),
-    /// It does not exist, and neither does its parent.
-    NoParent(PathBuf),
-    /// It could not be read.
-    Unread(PathBuf, std::io::Error),
-}
-
-impl fmt::Display for FolderRefused {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotEmpty(path) => {
-                write!(f, "the recording's folder {} is not empty", path.display())
-            }
-            Self::NoParent(path) => write!(
-                f,
-                "the recording's folder {} does not exist, and neither does its parent",
-                path.display()
-            ),
-            Self::Unread(path, error) => {
-                write!(
-                    f,
-                    "the recording's folder {} cannot be read: {error}",
-                    path.display()
-                )
-            }
-        }
     }
 }
 

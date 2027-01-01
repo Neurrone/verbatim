@@ -4,12 +4,12 @@
 use std::io;
 use std::os::windows::io::{FromRawHandle as _, OwnedHandle};
 
-use verbatim_win32::inheriting::set_inheritable;
+use verbatim_win32::inheriting::{LinkMiss, set_inheritable};
 use verbatim_win32::values::raw;
 use windows::Win32::Foundation::{GetHandleInformation, HANDLE};
 use windows::Win32::Storage::FileSystem::{FILE_TYPE_PIPE, GetFileType};
 
-use crate::arguments;
+use crate::links::arguments;
 
 /// The values of the two pipe ends a reader inherited, as the parse of its
 /// launch line names them (`arguments::rewrite`): neither `Clone` nor
@@ -32,7 +32,7 @@ impl InheritedPipes {
 /// The value of the crash link a reader inherited, as the parse of its launch
 /// line names it, unchecked, since a reader whose link is malformed runs
 /// without it: as [`InheritedPipes`], made by that parse alone and taken once
-/// ([`crate::crash::take_inherited`]).
+/// ([`take_inherited_link`]).
 #[derive(Debug, PartialEq, Eq)]
 pub struct InheritedLink {
     /// The value, as the line gave it.
@@ -142,6 +142,90 @@ pub unsafe fn inherited_pipe_handles(
     Ok((reader, writer))
 }
 
-pub(super) fn to_io(error: windows::core::Error) -> io::Error {
-    io::Error::other(error)
+/// Takes and installs the crash link a reader's launch line named, as
+/// [`crate::crash::take`] does. It is safe because `link` is consumed: its value comes only
+/// from the parse of the reader's own launch line, which names handles its
+/// launcher made for it alone, and no copy of it exists to take them again.
+///
+/// # Errors
+///
+/// Why the link could not be taken; the process then runs unlinked.
+pub fn take_inherited_link(link: InheritedLink) -> Result<(), LinkMiss> {
+    // SAFETY: the values the reader's launch line names, made for this
+    // process alone; `link` held them and is consumed here, so this is their
+    // one take, and each is checked to name an open handle not taken yet.
+    unsafe { crate::crash::take(Some(&link.into_value())) }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::{GetHandleInformation, HANDLE_FLAG_INHERIT};
+
+    use super::*;
+    use std::os::windows::io::{AsRawHandle as _, IntoRawHandle as _};
+    use verbatim_pipes::overlapped;
+    use verbatim_win32::event::Event;
+    use verbatim_win32::inheriting::set_inheritable;
+
+    /// Whether `handle` is inheritable.
+    fn is_inheritable(handle: &OwnedHandle) -> bool {
+        let mut flags = 0u32;
+        // SAFETY: an open handle; the call only reads its flags.
+        unsafe { GetHandleInformation(HANDLE(handle.as_raw_handle()), &raw mut flags) }
+            .expect("its flags");
+        flags & HANDLE_FLAG_INHERIT.0 != 0
+    }
+
+    /// A reader's line, parsed, names its pipes once: the safe take of
+    /// what it names wraps two open pipes, and refuses values that name
+    /// the same handle or no pipe, before wrapping either. The ends arrive
+    /// inheritable and are not once taken, so no process the child creates can
+    /// hold its pipes open after it exits.
+    #[test]
+    fn a_readers_line_takes_only_the_open_pipes_it_names() {
+        use crate::links::arguments::rewrite::OutpostLine;
+        let line = |text: String| {
+            let (inherited, _) =
+                OutpostLine::parse(text.split(' ').map(std::ffi::OsString::from).collect())
+                    .expect("a reader's line");
+            inherited.pipes
+        };
+        let (_core_in, child_in) =
+            overlapped::pipe(overlapped::Flow::Outbound, 0, overlapped::End::Overlapped)
+                .expect("a pipe");
+        let (_core_out, child_out) =
+            overlapped::pipe(overlapped::Flow::Inbound, 0, overlapped::End::Overlapped)
+                .expect("a pipe");
+        let named = |handle: &OwnedHandle| handle.as_raw_handle() as usize;
+        let same = take_inherited_pipes(line(format!(
+            "--pipe-in {} --pipe-out {} --generation 1.2",
+            named(&child_in),
+            named(&child_in)
+        )))
+        .expect_err("one handle named twice");
+        assert!(same.to_string().contains("the same"), "{same}");
+        let event = Event::new().expect("an event");
+        let not_a_pipe = take_inherited_pipes(line(format!(
+            "--pipe-in {} --pipe-out {} --generation 1.2",
+            named(&child_in),
+            event.as_raw_handle() as usize
+        )))
+        .expect_err("an event is no pipe");
+        assert!(
+            not_a_pipe.to_string().contains("not an open pipe"),
+            "{not_a_pipe}"
+        );
+        let inherited = [&child_in, &child_out].map(|end| HANDLE(end.as_raw_handle()));
+        // SAFETY: two open handles of this test's, which creates no process.
+        unsafe { set_inheritable(&inherited, true) }.expect("made inheritable, as inherited");
+        assert!(is_inheritable(&child_in) && is_inheritable(&child_out));
+        let given = line(format!(
+            "--pipe-in {} --pipe-out {} --generation 1.2",
+            child_in.into_raw_handle() as usize,
+            child_out.into_raw_handle() as usize
+        ));
+        let (reader, writer) = take_inherited_pipes(given).expect("taken");
+        assert!(!is_inheritable(&reader));
+        assert!(!is_inheritable(&writer));
+    }
 }

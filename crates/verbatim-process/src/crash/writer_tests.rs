@@ -22,7 +22,7 @@ use windows::Win32::System::Threading::{THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY
 
 use super::*;
 use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot, Stacks};
-use crate::guardian::job::{Access, ProcessHandle};
+use crate::job::{Access, ProcessHandle};
 use crate::recording::dump::{Destination, Kind, Named, ToCopy};
 use crate::recording::trace::Traced;
 use crate::testing::Target;
@@ -117,7 +117,7 @@ fn a_dumps_steps_are_lines_and_its_writers_own_log_loads_from_it() {
     let own = Section::new(1 << 20).expect("a section");
     let (sink, store) = ring(own.map().expect("a view"), SLOT_BYTES).expect("a ring");
     let memory = Memory::teeing(log, Box::new(sink), Box::new(store)).expect("a recorder");
-    let snapshot = Snapshot::capture(&target.process, target.pid.get(), memory.recorder);
+    let snapshot = Snapshot::capture(target.process.handle(), target.pid.get(), memory.recorder);
     let minidump = Minidump {
         name: CrashDump::new(
             DumpedProcess::core(target.pid, GENERATION),
@@ -411,7 +411,7 @@ fn a_panic_on_the_dump_thread_answers_every_dump_by_its_drop() {
     drop(release);
     let answered = Err(RecvTimeoutError::Disconnected);
     assert_eq!(queued.recv_timeout(BOUND).map(drop), answered);
-    let (stuck, _never) = crate::crash::watch::tests::stuck();
+    let (stuck, _never) = crate::crash::coming::stuck();
     let minidump = Minidump {
         name: CrashDump::new(
             DumpedProcess::core(NonZeroU32::MIN, GENERATION),
@@ -431,7 +431,7 @@ fn a_panic_on_the_dump_thread_answers_every_dump_by_its_drop() {
 fn a_stuck_capture_costs_its_own_minidump_alone() {
     let folder = TempFolder::new("writer-stuck");
     let mut writer = DumpWriter::new(unrecorded());
-    let (stuck, held) = crate::crash::watch::tests::stuck();
+    let (stuck, held) = crate::crash::coming::stuck();
     let minidump = Minidump {
         name: CrashDump::new(
             DumpedProcess::core(NonZeroU32::MIN, GENERATION),

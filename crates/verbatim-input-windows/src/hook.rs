@@ -38,7 +38,7 @@ use verbatim_input::state::{Act, PressReport, VK_MASK, Verdict};
 use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
-use verbatim_process::guardian::page::StampReader;
+use verbatim_process::links::page::StampReader;
 use verbatim_win32::catching::{Panicked, catching};
 
 use crate::records::{Filled, Unrecorded};

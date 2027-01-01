@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_process::arguments::GENERATION;
+use verbatim_process::links::arguments::GENERATION;
 use verbatim_recording::closes::closes;
 use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, PART, ring_file};
 use verbatim_recording::ids::{LogId, ReaderRole};

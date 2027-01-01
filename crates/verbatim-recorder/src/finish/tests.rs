@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use verbatim_log::LineKind;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::job::{Access, ProcessHandle};
+use verbatim_process::links::recorder::{RecorderLink, RecorderStart};
 use verbatim_process::recording::args::RecordingLevel;
-use verbatim_process::recording::link::{RecorderLink, RecorderStart};
 use verbatim_recording::copying::{Copying, LOGS, Rest, copy, frames_file, save_rest};
 use verbatim_recording::finalize::{Recorded, finalize};
 use verbatim_recording::ids::LogId;
