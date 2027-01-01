@@ -6,7 +6,8 @@ use verbatim_protocol::peer::walk::{Steps, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Identity, NodeRef, Unanswered};
 
-use super::{Ancestry, Focus, SEAL};
+use super::{Focus, SEAL};
+use crate::core::Core;
 use crate::machinery::control::{ControlRef, NodePlan, Reached};
 use crate::machinery::cx::Judging;
 use crate::machinery::focus::WatchPump;
@@ -62,13 +63,10 @@ impl<T> AsOf<Focus, T> {
 pub(in crate::machinery::focus) struct Next(pub(super) AsOf<Focus, ()>);
 
 /// The proof of a reattach's bump, made only by [`Focus::next_reattach`]
-/// as it bumps and takes the detached ancestry, which it carries to
-/// [`Focus::reattach`] in the same step, so a reattach has no ancestry to miss.
+/// as it bumps, and spent by [`Focus::reattach`] in the same step: the focus to be
+/// attached again.
 #[derive(Debug)]
-pub(in crate::machinery::focus) struct Reattach {
-    pub(super) at: AsOf<Focus, ()>,
-    pub(super) ancestry: Box<Ancestry>,
-}
+pub(in crate::machinery::focus) struct Reattach(pub(super) AsOf<Focus, ControlRef<()>>);
 
 /// What the focus job walks a focus's ancestry by, read once: the ancestry's
 /// stopping points for the walk, with the place in the held ancestry of the
@@ -102,8 +100,9 @@ impl Walk {
 /// committed since, by its identity. A kept focus with no identity is the
 /// focus only while still.
 impl<N> JudgesIs<ControlRef<N>> for Focus {
-    fn is(&self, kept: &AsOf<Self, ControlRef<N>>, _: &Judging) -> bool {
-        self.generation.still(kept, &SEAL) || self.is_focus(kept.control().identity())
+    fn is(core: &Core, kept: &AsOf<Self, ControlRef<N>>, _: &Judging) -> bool {
+        let focus = core.focus();
+        focus.is_still(kept) || focus.is_focus(kept.control().identity())
     }
 }
 
@@ -111,8 +110,8 @@ impl<N> JudgesIs<ControlRef<N>> for Focus {
 macro_rules! judges_still {
     ($($kind:ty),*) => {$(
         impl JudgesStill<$kind> for Focus {
-            fn still(&self, kept: &AsOf<Self, $kind>, _: &Judging) -> bool {
-                self.generation.still(kept, &SEAL)
+            fn still(core: &Core, kept: &AsOf<Self, $kind>, _: &Judging) -> bool {
+                core.focus().is_still(kept)
             }
         }
     )*};
@@ -183,8 +182,8 @@ impl Next {
 impl Reattach {
     /// As [`Next::found`], of the focus attached again.
     pub(in crate::machinery::focus) fn found(&self, node: NodeRef) -> FocusNode {
-        let focus = self.ancestry.focus.control.held(());
-        self.at.restamp(focus.found(node), &SEAL)
+        let Self(focus) = self;
+        focus.restamp(focus.control().found(node), &SEAL)
     }
 }
 

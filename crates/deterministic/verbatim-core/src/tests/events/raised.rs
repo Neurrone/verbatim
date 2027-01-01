@@ -31,7 +31,7 @@ use crate::{
 /// The focus or an ancestor of it, the nearest 1.
 pub(super) fn entry(rig: &mut Rig, place: usize) -> On {
     rig.read(move |core| {
-        let mut nodes = core.focus.ancestry_behaviours().into_iter();
+        let mut nodes = core.focus().ancestry_behaviours().into_iter();
         let (node, _) = nodes.nth(place).expect("an entry there");
         On::from(node)
     })
@@ -393,7 +393,7 @@ fn a_waiting_event_is_found_by_its_object_after_another_commit() {
         Box::pin(async move {
             let entries = cx.read_for(
                 |core, &()| {
-                    let nodes = core.focus.ancestry_behaviours().into_iter();
+                    let nodes = core.focus().ancestry_behaviours().into_iter();
                     nodes.map(|(node, _)| On::from(node)).collect::<Vec<_>>()
                 },
                 (),

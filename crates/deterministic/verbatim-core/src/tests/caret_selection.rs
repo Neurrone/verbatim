@@ -461,15 +461,15 @@ fn a_focus_not_announced_tells_nothing() {
     value_run(&mut rig);
     rig.does(|cx| {
         cx.change(|core| {
-            let node = core.focus.node().expect("a focus");
-            core.focus.unannounced(&node);
+            let node = core.focus().node().expect("a focus");
+            core.unannounced(&node);
         });
     })
     .nothing();
     caret_drained(&mut rig).nothing();
     value_run(&mut rig);
     let announced = rig.probe(|mut cx| async move {
-        let node = cx.read(|core| core.focus.node()).expect("a focus");
+        let node = cx.read(|core| core.focus().node()).expect("a focus");
         let _ = cx.focus_text(&node).await;
         Ok(())
     });

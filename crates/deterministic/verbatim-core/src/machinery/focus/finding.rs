@@ -170,7 +170,7 @@ impl Shared {
     /// nothing for such a key: however long the program is silent, a command and
     /// a focus elsewhere run at once, and that focus's commit ends the search.
     pub(in crate::machinery) fn look_again(&mut self, trace: TraceId) {
-        if let Some(sought) = self.core.focus.to_search() {
+        if let Some(sought) = self.core.focus().to_search() {
             self.search(trace, sought, Asked::Focus);
         }
     }
@@ -202,7 +202,7 @@ impl Shared {
                 })
             }
         };
-        self.core.focus.searched_by(Some(ticket));
+        (self.core.holders).change(|all| all.focus.searched_by(Some(ticket)));
     }
 }
 
@@ -231,7 +231,7 @@ impl Searched {
             }
             NodeFound::Unfound => {
                 let window = sought.control().window().handle;
-                let above = cx.read(|core| core.focus.window_above());
+                let above = cx.read(|core| core.focus().window_above());
                 if asked == Asked::Focus && above != Some(window) {
                     cx.with_turn(true, |shared, turn| {
                         let trace = turn.borrow().trace();
@@ -243,7 +243,9 @@ impl Searched {
                 }
             }
             NodeFound::Unanswered | NodeFound::ReaderEnded => {
-                cx.with(true, |shared| shared.core.focus.searched_by(None));
+                cx.with(true, |shared| {
+                    (shared.core.holders).change(|all| all.focus.searched_by(None));
+                });
             }
         }
         Ok(())
@@ -265,7 +267,7 @@ enum Says {
 /// has gone already: a check box ticked by it says "checked" from whichever of
 /// the two comes first, and once.
 fn says_changes(cx: &mut Cx) -> Says {
-    let Some(handle) = cx.read(|core| core.focus.handle()) else {
+    let Some(handle) = cx.read(|core| core.focus().handle()) else {
         return Says::Changes;
     };
     let on = || On::Focus(handle.clone());
@@ -306,15 +308,17 @@ impl Cx {
             return Ok(None);
         }
         // The key before this one may have found it.
-        if let Some(node) = self.read(|core| core.focus.node()) {
+        if let Some(node) = self.read(|core| core.focus().node()) {
             return Ok(Some(node));
         }
         // This search takes the place of one that is out for a key before it.
-        self.with(true, |shared| shared.core.focus.searched_by(None));
+        self.with(true, |shared| {
+            (shared.core.holders).change(|all| all.focus.searched_by(None));
+        });
         let (own, window) = (sought.control().told_by(), sought.control().window());
         let mut found = by_focus(self, window.into(), Some(own)).await?;
         if matches!(found, NodeFound::Unfound) {
-            let above = self.read(|core| core.focus.window_above());
+            let above = self.read(|core| core.focus().window_above());
             found = by_window(self, window.into(), own, window.handle, above).await?;
         }
         Ok(match found {

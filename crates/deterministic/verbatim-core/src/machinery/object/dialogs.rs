@@ -19,7 +19,7 @@ use crate::machinery::control::{ControlRef, Reached, text_subject};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::{Left, OnWalk, RuledControl, Walked, in_force};
 use crate::machinery::focus::still_current::AsOf;
-use crate::machinery::focus::{Focus, Place};
+use crate::machinery::focus::{Focus, FocusView, Place};
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
@@ -56,7 +56,7 @@ impl Undescribed {
     /// but for the reads that `failed` just now; `None` with none told of when its text
     /// is already kept.
     pub(super) fn at(
-        focus: &Focus,
+        focus: FocusView<'_>,
         at: &AsOf<Focus, Place>,
         failed: Option<&FailedReads>,
     ) -> Option<Self> {
@@ -156,7 +156,7 @@ pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
         return Described::NothingToRead;
     };
     let dialog = cx.with(false, |shared| {
-        Undescribed::at(&shared.core.focus, &at, None)
+        Undescribed::at(shared.core.focus(), &at, None)
     });
     let Some(dialog) = dialog else {
         return Described::NothingToRead;
@@ -166,9 +166,8 @@ pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
         Ok(text) => {
             // An ancestry held no longer takes no text.
             return Described::Read(cx.with(true, |shared| {
-                let focus = &mut shared.core.focus;
-                focus.write_text(&at, Some(text))?;
-                Some(focus.entry(&at)?.control().presented())
+                super::write_text_in(shared, &at, Some(text))?;
+                Some(shared.core.focus().entry(&at)?.control().presented())
             }));
         }
         Err(NoText::Late(why)) => {
@@ -289,7 +288,7 @@ async fn take(
 ) -> Result<bool, NoText> {
     let chosen = below.chosen(walk, &nodes);
     let walked = cx.with(false, |shared| {
-        let focus = &shared.core.focus;
+        let focus = shared.core.focus();
         let walked = nodes.iter().zip(chosen).map(|(branch, chosen)| {
             let held = focus.held_that_is(branch.node.identity.as_ref());
             let is = held.map(|held| Walked::Held(held.made_of()));

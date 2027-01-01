@@ -28,6 +28,7 @@ use crate::machinery::commands_and_events::speech::{Span, Speech};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::Corrections;
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::object;
 
 /// Why a control is spoken, and so which properties are said and cached
 /// (NVDA's `OutputReason`, `controlTypes/outputReason.py` 9 to 31). A reason
@@ -621,11 +622,7 @@ fn object_speech(
     if let Some(entry) = entry {
         let mut now = old.clone().unwrap_or_default();
         now.remember(&values);
-        cx.change(move |core| {
-            if let Some(reported) = core.focus.reported_mut(&entry) {
-                *reported = now;
-            }
-        });
+        cx.change(move |core| object::report_at(core, &entry, now));
     }
     if matches!(reason, Reason::Change(_))
         && let Some(old) = &old

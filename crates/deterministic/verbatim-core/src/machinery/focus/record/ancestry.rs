@@ -1,7 +1,7 @@
 //! The focus ancestry, what it holds of its reader, and what a report tells of
 //! it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 
 use verbatim_control_protocol as protocol;
@@ -11,54 +11,44 @@ use verbatim_protocol::peer::NodeRef;
 use super::{Instance, LastSelection, Review};
 use crate::control_behaviours::behaviours::Through;
 use crate::features::FocusSlot;
-use crate::features::announcement::Reported;
-use crate::machinery::control::Reached;
 use crate::machinery::focus::rule_rounds::RuledControl;
-use crate::machinery::focus::{Subject, WhichControl};
 use crate::machinery::jobs::tickets::Ticket;
-use crate::machinery::object::Control;
+use crate::machinery::tracked_controls::{ControlNumber, HeldRead, TrackedControls};
 
-/// The focus and its ancestors, nearest first. An ancestry cannot lack its
-/// focus. What was read of them stands apart from their nodes, so that it is
-/// kept when their reader ends.
+/// The focus and its ancestors, nearest first, each held in the table. An ancestry
+/// cannot lack its focus.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Ancestry {
-    pub(super) focus: AncestryEntry,
+    #[serde(with = "crate::machinery::saved::held")]
+    pub(super) focus: HeldRead,
+    /// The focus queued or executed that it is of: the last that repeated it, or else
+    /// the one committed. A reattach, being no focus of its own, keeps it.
+    instance: Instance,
     /// Its ancestors.
-    above: Vec<AncestryEntry>,
+    #[serde(with = "crate::machinery::saved::held")]
+    above: Vec<HeldRead>,
     /// Whether its walk ended at [`MOST_ANCESTORS`](super::MOST_ANCESTORS), so
     /// that the desktop is above its outermost entry, whatever that one's window.
     pub(super) limited: bool,
-    /// `None` once the reader that kept one of them ended: it is detached.
-    pub(super) nodes: Option<Nodes>,
+    /// `None` once the reader that kept one of its nodes ended: it is detached, and the
+    /// table keeps none of them.
+    live: Option<Live>,
 }
 
-/// What a live ancestry holds of its reader, and what goes with that.
+/// What goes with the nodes of a live ancestry.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(super) struct Nodes {
-    /// The focus's.
-    pub(super) reach: Reach,
-    /// The ancestors', nearest first. One past its end is not kept.
-    above: Vec<Kept>,
+struct Live {
+    /// Whether the focus's was found.
+    reach: Reach,
     /// The late results begun for this focus, one place each.
-    pub(super) late: BTreeMap<FocusSlot, Ticket>,
+    late: BTreeMap<FocusSlot, Ticket>,
 }
 
-/// An ancestor's node, by which a later walk meets an MSAA ancestor, which
-/// has no runtime id, by NVDA's equality (`api.py` 98 to 147).
+/// Whether the program's node of the focus was found, with what goes with it if it was.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery::focus) enum Kept {
-    /// The program's outpost keeps it as this node.
-    Node(#[serde(with = "crate::machinery::saved::held")] NodeRef),
-    /// It was read by the listener, which keeps nothing for Core.
-    Unkept,
-}
-
-/// Whether the program's node of the focus was found.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery::focus) enum Reach {
+pub(in crate::machinery::focus) enum Reach<W = Watched> {
     /// It was, and is watched.
-    Watched(Watched),
+    Watched(W),
     /// Its program reports another element focused.
     Unfound,
     /// Its program stopped answering before it was found, so the next key asks
@@ -67,32 +57,17 @@ pub(in crate::machinery::focus) enum Reach {
     Unanswered(Option<Ticket>),
 }
 
-/// The focus's node, with what is kept of it while it is watched.
+/// The same with the node itself, until the record takes the one and the table the other.
+pub(in crate::machinery::focus) type FoundNow = Reach<(NodeRef, Watched)>;
+
+/// What is kept of the focus while its node is watched.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery::focus) struct Watched {
-    #[serde(with = "crate::machinery::saved::held")]
-    pub(in crate::machinery::focus) node: NodeRef,
     pub(in crate::machinery::focus) watch: Ticket,
     /// The review position in it.
     pub(in crate::machinery::focus) review: Review,
     /// The selection last read of its text, from its announcement on.
     pub(in crate::machinery::focus) selection: Option<LastSelection>,
-}
-
-/// One control of the ancestry, and what was said of it.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) struct AncestryEntry {
-    /// Which object it is. Another commit that keeps it keeps this, as a
-    /// reattach does, being no focus of its own.
-    instance: Instance,
-    /// It as it was read, with what the rules made of it.
-    pub(super) control: RuledControl,
-    pub(super) reported: Reported,
-    /// Whether the walk of a later focus met it, so that an MSAA event of it is
-    /// no longer the ancestor's: NVDA's walk made a second object of it, which
-    /// took its place in `liveNVDAObjectTable`, though the first stays the
-    /// focus ancestor (`api.py` 111 to 135).
-    pub(super) met_again: bool,
 }
 
 /// What was read of one control of the ancestry, as a report tells it, a failed
@@ -139,100 +114,126 @@ pub(super) fn entry_report(entry: &RuledControl) -> protocol::AncestryEntry {
     }
 }
 
+impl FoundNow {
+    /// The node, and the rest.
+    pub(super) fn apart(self) -> (Option<NodeRef>, Reach) {
+        match self {
+            Self::Watched((node, watched)) => (Some(node), Reach::Watched(watched)),
+            Self::Unfound => (None, Reach::Unfound),
+            Self::Unanswered(search) => (None, Reach::Unanswered(search)),
+        }
+    }
+}
+
 impl Ancestry {
-    /// The ancestry of `focus`, reached by `reach`: above it what its walk took,
-    /// `walked`, nearest first, then what `held` has from the place `met` on,
-    /// where the walk met it. `most` is whether the walk took the most ancestors.
-    /// This alone joins the two lists, so that a node stays at its entry's place.
-    /// The late results stay with a focus that is the same control.
+    /// The ancestry of `focus`, committed as `instance` and reached by `reach`: above it
+    /// what its walk took, `walked`, nearest first, then what `held` has from the place
+    /// `met` on, where the walk met it. `most` is whether the walk took the most
+    /// ancestors. `same` is whether `held` is of the same control, whose late results
+    /// then stay.
     pub(super) fn join(
-        (focus, reach): (AncestryEntry, Reach),
-        walked: Vec<(AncestryEntry, Kept)>,
+        (focus, instance, reach): (HeldRead, Instance, Reach),
+        walked: Vec<HeldRead>,
         most: bool,
-        held: Option<Self>,
+        (held, same): (Option<Self>, bool),
         met: Option<usize>,
     ) -> Self {
-        let (mut above, mut kept): (Vec<_>, Vec<_>) = walked.into_iter().unzip();
+        let mut above = walked;
         let mut limited = most;
         let mut late = BTreeMap::new();
         if let Some(held) = held {
-            // A focus that was itself in the ancestry held is met first, and
-            // NVDA's walk goes no further.
-            let is_focus = |held: &AncestryEntry| held.control.is_same_as(&focus.control);
-            let met_again = !held.entries().any(is_focus);
-            let same = is_focus(&held.focus);
             if let Some(met) = met {
                 limited = held.limited;
-                let mut entries = iter::once(held.focus).chain(held.above).skip(met);
-                above.extend(entries.next().map(|mut entry| {
-                    entry.met_again |= met_again;
-                    entry
-                }));
-                above.extend(entries);
+                above.extend(iter::once(held.focus).chain(held.above).skip(met));
             }
-            if let Some(nodes) = held.nodes {
-                // The old focus's node, its watch dropped, stays its entry's
-                // if the new ancestry keeps it.
-                let node = match nodes.reach {
-                    Reach::Watched(watched) => Kept::Node(watched.node),
-                    Reach::Unfound | Reach::Unanswered(_) => Kept::Unkept,
-                };
-                if let Some(met) = met {
-                    kept.extend(iter::once(node).chain(nodes.above).skip(met));
-                }
-                if same {
-                    late = after_a_repeat(nodes.late);
-                }
+            if same && let Some(live) = held.live {
+                late = after_a_repeat(live.late);
             }
         }
-        let nodes = Some(Nodes {
-            reach,
-            above: kept,
-            late,
-        });
         Self {
             focus,
+            instance,
             above,
             limited,
-            nodes,
+            live: Some(Live { reach, late }),
         }
     }
 
-    /// Whether its focus, if queued as `last`, reads as `control` and its node was found.
-    pub(super) fn is_repeated(&self, last: Instance, control: &Control) -> bool {
-        self.focus.instance() == last
-            && matches!(self.reach(), Some(Reach::Watched(_)))
-            && self.focus.control.reads_the_same(control)
+    /// The focus queued or executed that it is of.
+    pub(super) const fn instance(&self) -> Instance {
+        self.instance
     }
 
     /// Its focus stands for the later focus `instance` too, which was the same
     /// and is not committed: the late results go as at a commit of the same
     /// control.
     pub(super) fn repeated_as(&mut self, instance: Instance) {
-        self.focus.instance = instance;
-        if let Some(nodes) = &mut self.nodes {
-            nodes.late = after_a_repeat(std::mem::take(&mut nodes.late));
+        self.instance = instance;
+        if let Some(live) = &mut self.live {
+            live.late = after_a_repeat(std::mem::take(&mut live.late));
         }
     }
 
-    /// Its entries, the focus first, then each ancestor, nearest first.
-    pub(super) fn entries(&self) -> impl DoubleEndedIterator<Item = &AncestryEntry> {
+    /// What holds its controls, the focus first, then each ancestor, nearest first.
+    pub(super) fn held(&self) -> impl DoubleEndedIterator<Item = &HeldRead> {
         iter::once(&self.focus).chain(&self.above)
     }
 
-    /// The same, to change.
-    pub(super) fn entries_mut(&mut self) -> impl Iterator<Item = &mut AncestryEntry> {
-        iter::once(&mut self.focus).chain(&mut self.above)
+    /// The outermost of them.
+    pub(super) fn outermost(&self) -> &HeldRead {
+        self.above.last().unwrap_or(&self.focus)
+    }
+
+    /// Whether it is live: its reader runs.
+    pub(super) const fn is_live(&self) -> bool {
+        self.live.is_some()
     }
 
     /// Whether its focus's node was found, `None` while it is detached.
     pub(super) fn reach(&self) -> Option<&Reach> {
-        self.nodes.as_ref().map(|nodes| &nodes.reach)
+        self.live.as_ref().map(|live| &live.reach)
     }
 
-    /// The node of the entry at `place`, while one is kept.
-    pub(super) fn node(&self, place: usize) -> Option<&NodeRef> {
-        self.nodes.as_ref()?.each().nth(place)?
+    /// The same, to change what goes with it.
+    pub(super) fn reach_mut(&mut self) -> Option<&mut Reach> {
+        self.live.as_mut().map(|live| &mut live.reach)
+    }
+
+    /// The late results kept for its focus, `None` while it is detached.
+    pub(super) fn late_mut(&mut self) -> Option<&mut BTreeMap<FocusSlot, Ticket>> {
+        self.live.as_mut().map(|live| &mut live.late)
+    }
+
+    /// The late results kept, by slot, for a test.
+    #[cfg(any(test, feature = "sim"))]
+    pub(super) fn late(&self) -> impl Iterator<Item = FocusSlot> {
+        self.live.iter().flat_map(|live| live.late.keys().copied())
+    }
+
+    /// Its focus is reached as `found` from now on: the table takes the node, and it the
+    /// rest. One detached is live again, with no late results.
+    pub(super) fn reached(&mut self, controls: &mut TrackedControls, found: FoundNow) {
+        let (node, reach) = found.apart();
+        controls.kept_as(&self.focus, node);
+        if let Some(live) = &mut self.live {
+            live.reach = reach;
+        } else {
+            let late = BTreeMap::new();
+            self.live = Some(Live { reach, late });
+        }
+    }
+
+    /// It is detached: its controls keep no node, and its watch and its late results go.
+    pub(super) fn detach(&mut self, controls: &mut TrackedControls) {
+        for held in iter::once(&self.focus).chain(&self.above) {
+            controls.kept_as(held, None);
+        }
+        self.live = None;
+    }
+
+    /// Whether it holds one of `controls`.
+    pub(super) fn holds_any(&self, controls: &BTreeSet<ControlNumber>) -> bool {
+        self.held().any(|held| controls.contains(&held.number()))
     }
 }
 
@@ -242,81 +243,8 @@ fn after_a_repeat(mut late: BTreeMap<FocusSlot, Ticket>) -> BTreeMap<FocusSlot, 
     late
 }
 
-impl Nodes {
-    /// Those of a focus attached again, reached by `reach`: its ancestors keep
-    /// none.
-    pub(super) const fn reattached(reach: Reach) -> Self {
-        Self {
-            reach,
-            above: Vec::new(),
-            late: BTreeMap::new(),
-        }
-    }
-
-    /// Each node kept, by the places of the ancestry's entries.
-    pub(super) fn each(&self) -> impl Iterator<Item = Option<&NodeRef>> {
-        let focus = match &self.reach {
-            Reach::Watched(watched) => Some(&watched.node),
-            Reach::Unfound | Reach::Unanswered(_) => None,
-        };
-        let above = self.above.iter().map(|kept| match kept {
-            Kept::Node(node) => Some(node),
-            Kept::Unkept => None,
-        });
-        iter::once(focus).chain(above)
-    }
-}
-
-impl Reach {
-    /// The focus's node, as a handle to it has it.
-    pub(super) fn found(&self) -> Reached {
-        match self {
-            Self::Watched(watched) => Some(watched.node.clone()).into(),
-            Self::Unfound => Reached::NoNode,
-            Self::Unanswered(_) => Reached::Unanswered,
-        }
-    }
-}
-
-impl AncestryEntry {
-    /// The object `instance`, read as `control`, of which nothing was said yet.
-    pub(super) fn new(instance: Instance, control: RuledControl) -> Self {
-        Self {
-            instance,
-            control,
-            reported: Reported::default(),
-            met_again: false,
-        }
-    }
-
-    /// Which object it is.
-    pub(super) const fn instance(&self) -> Instance {
-        self.instance
-    }
-
-    /// Which control it is.
-    pub(crate) fn which(&self) -> WhichControl {
-        WhichControl::object(self.instance, self.control.identity.clone())
-    }
-
-    /// It as what an utterance is about.
-    pub(in crate::machinery) fn subject(&self) -> Subject {
-        Subject::new(self.which(), self.control.lasting.menu_item.clone())
-    }
-
-    /// It as it was read.
-    pub(crate) const fn control(&self) -> &RuledControl {
-        &self.control
-    }
-
-    /// What was last said of it.
-    pub(crate) const fn reported(&self) -> &Reported {
-        &self.reported
-    }
-}
-
 /// An ancestry entry's fields, as
-/// [`Focus::ancestry_fields`](super::Focus::ancestry_fields) gives them.
+/// [`FocusView::ancestry_fields`](super::FocusView::ancestry_fields) gives them.
 #[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct EntryFields {

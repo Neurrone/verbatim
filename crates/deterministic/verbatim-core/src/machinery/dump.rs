@@ -186,7 +186,7 @@ impl Shared {
     pub(super) fn dump_tree(&mut self, locations: bool, reply: Reply<DumpAnswer>) {
         let Some(window) = self
             .core
-            .focus
+            .focus()
             .focused()
             .map(|focus| focus.window().clone())
         else {
@@ -194,7 +194,7 @@ impl Shared {
             return;
         };
         let about = Thing::from(&window);
-        let api = self.core.focus.top_level_api();
+        let api = self.core.focus().top_level_api();
         let api = api.filter(|_| !matches!(about.reader, Reader::None | Reader::Plain));
         let Some(api) = api else {
             self.answer_dump(reply, Err(TreeNotDumped::NoProgram));

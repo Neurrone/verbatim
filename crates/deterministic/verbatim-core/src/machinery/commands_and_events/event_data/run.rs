@@ -62,8 +62,10 @@ impl Runnable for Entered {
             // tell its API by.
             let shape = match on.ancestry_entry() {
                 Some(at) => {
-                    let shape =
-                        cx.read_for(|core, at| Some(core.focus.entry(at)?.control().shape()), at);
+                    let shape = cx.read_for(
+                        |core, at| Some(core.focus().entry(at)?.control().shape()),
+                        at,
+                    );
                     shape.ok_or(Unanswered::NotThere)?
                 }
                 None => Shape::Unknown,

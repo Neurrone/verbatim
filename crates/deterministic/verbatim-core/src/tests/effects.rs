@@ -376,6 +376,7 @@ impl Rig {
             self.owed.push((to, said));
             return None;
         }
+        self.listed.push(ask.held.ids.iter().copied().collect());
         self.named.clear();
         names(&mut ask.ask).names_ids(&mut |named| self.named.push(named.id()));
         self.judged = judged;

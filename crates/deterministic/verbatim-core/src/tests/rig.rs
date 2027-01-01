@@ -131,6 +131,8 @@ pub(super) struct Rig {
     /// request is being noted.
     pub(super) focus_reads: BTreeMap<RequestNumber, Vec<bool>>,
     pub(super) focus_reads_of: Vec<bool>,
+    /// The ids each request listed as held, in the order sent.
+    pub(super) listed: Vec<Vec<Id>>,
     /// Each request's deadline, in the order sent.
     pub(super) deadlines: Vec<Option<Time>>,
     /// Where the last walk up the tree asked for stops.
@@ -477,6 +479,7 @@ impl Rig {
             deadlines: Vec::new(),
             until: None,
             steps_asked: Vec::new(),
+            listed: Vec::new(),
             descended: None,
             ends_at: None,
             verdicts: None,

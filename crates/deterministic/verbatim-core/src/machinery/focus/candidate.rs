@@ -430,7 +430,7 @@ async fn unrepeated<N>(cx: &mut Cx, let_in: &mut Unrefused<'_, N>) -> Result<Aga
     let identity = let_in.object().identity.as_ref();
     let is_repeat = cx.with(false, |shared| {
         let core = &shared.core;
-        core.queue.last_focus.repeated_by(identity, &core.focus)
+        core.queue.last_focus.repeated_by(identity, core.focus())
     });
     if !is_repeat {
         Ok(Again::AskedAtTurn)

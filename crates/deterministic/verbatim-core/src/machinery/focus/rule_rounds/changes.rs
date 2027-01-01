@@ -81,7 +81,7 @@ pub(in crate::machinery) async fn refused_change(
     let OfChange { at, came } = change;
     let in_force = cx.with(false, |shared| Arc::clone(shared.core.rules.newest()));
     let changing = cx.with(false, |shared| {
-        let focus = &shared.core.focus;
+        let focus = shared.core.focus();
         let control = focus.entry(&at)?.control();
         let (by, named, happened, brought, mut held) = match came {
             Came::Told(event) => {

@@ -12,6 +12,7 @@ use verbatim_protocol::peer::{AppFailure, EventKind, Outcome};
 use super::{MSAA_READ, answers, candidate, client, drawn, msaa_focus, msaa_tell, object};
 use crate::Input;
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::reducer::NoObject;
 use crate::tests::APP;
 use crate::tests::drain::{accepts, holding, reads, win};
 use crate::tests::inputs::{self, NodeRead, activated, addressed, committed_read, has, says, walk};
@@ -96,6 +97,44 @@ fn an_item_focused_again_with_nothing_between_is_said_once() {
     unsaid_again(&mut rig, 21);
     unsaid_again(&mut rig, 22);
     assert!(rig.idle());
+}
+
+/// The item read with no identity.
+fn unnamed(number: u64) -> NodeRead {
+    let failed = Err(AppFailure::TimedOut);
+    with(item(number), PropertyId::MsaaAddress, failed)
+}
+
+/// Speech of a focus that nothing tells from another stays once that focus, told again
+/// meanwhile, is an ancestor: NVDA asks whether it is one (`isAncestorOfCurrentFocus`,
+/// `eventHandler.py` 208 to 218), and a repeat is no other control.
+#[test]
+fn speech_of_an_item_with_no_identity_told_twice_stays_when_the_focus_goes_inside_it() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focused_as(&mut rig, 20, unnamed(20)), SAID);
+    assert_eq!(focused_as(&mut rig, 21, unnamed(21)), [""; 0]);
+    assert_eq!(rig.decided(), ["repeat"]);
+    assert_eq!(msaa_focus(&mut rig, client(7), "Edit"), ["ask 40 Read"]);
+    drawn(&mut rig, 22, client(7));
+    let inside = walk(Vec::new(), ReaderCrossingWalkEnd::Before(0));
+    let read = committed_read(object(22, client(7), true));
+    let did = answers(&mut rig, vec![read, inside]).all().concat();
+    assert!(!did.contains("drop stale"), "{did}");
+}
+
+/// Speech of a focus that nothing tells from another is kept at the commit after it
+/// while that focus is the foreground object too, as it is where the window in front could
+/// not be read (`eventHandler.py` 404 to 408): NVDA asks `is` before `==`
+/// (`isForegroundObject`, 240 to 242).
+#[test]
+fn speech_of_the_foreground_object_with_no_identity_stays() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focused_as(&mut rig, 20, unnamed(20)), SAID);
+    assert_eq!(std::mem::take(&mut rig.no_foreground), [NoObject::Gone]);
+    assert_eq!(msaa_focus(&mut rig, client(7), "Edit"), ["ask 40 Read"]);
+    drawn(&mut rig, 22, client(7));
+    let did = answers_focus(&mut rig, object(22, client(7), true)).all();
+    assert!(!did.concat().contains("drop stale"), "{did:?}");
 }
 
 /// The list's focus, which finds its item, and the item's own, in one drain but

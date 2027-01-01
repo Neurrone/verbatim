@@ -13,9 +13,7 @@ use crate::features::Features;
 use crate::machinery::commands_and_events::commands::{Presses, SayAllAtPress, say_all_reads};
 use crate::machinery::commands_and_events::keys::UnsentKeys;
 use crate::machinery::commands_and_events::speech::Utterances;
-use crate::machinery::focus::Focus;
 use crate::machinery::focus::desktop::DesktopReturn;
-use crate::machinery::focus::foreground_object::Foreground;
 use crate::machinery::jobs::queue::Queue;
 use crate::machinery::jobs::tickets::Timers;
 use crate::machinery::processes::links::{Links, Peers};
@@ -25,6 +23,7 @@ use crate::machinery::reducer::{ReducerFacts, ReducerStart};
 use crate::machinery::settings_apps_and_rules::applications::Applications;
 use crate::machinery::settings_apps_and_rules::rules::Generations;
 use crate::machinery::settings_apps_and_rules::settings::{AppName, Settings};
+use crate::machinery::tracked_controls::Holders;
 
 /// Makes the type that holds it one a job cannot take out of Core's records.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -45,10 +44,9 @@ pub struct Core {
     pub(crate) peers: Peers,
     /// The features' records.
     pub features: Features,
-    /// The focus's record, the machinery's own.
-    pub(crate) focus: Focus,
-    /// The foreground object, the machinery's own.
-    pub(crate) foreground: Foreground,
+    /// The table of the controls kept, with the records that hold them: the focus's and
+    /// the foreground object's.
+    pub(crate) holders: Holders,
     /// The input desktop's record: the return to the user's desktop.
     pub(crate) desktop: DesktopReturn,
     /// The applications' records, the machinery's own.
@@ -147,8 +145,7 @@ impl Core {
             _not_send: NotSend::default(),
             peers: Peers::default(),
             features: Features::default(),
-            focus: Focus::default(),
-            foreground: Foreground::default(),
+            holders: Holders::default(),
             desktop: DesktopReturn::default(),
             applications: Applications::default(),
             presses: Presses::default(),
@@ -202,7 +199,7 @@ impl Core {
     /// What decides the profile stack now.
     pub(crate) fn stacked_by(&self) -> StackedBy {
         StackedBy {
-            names: self.focus.app_names().cloned().collect(),
+            names: self.focus().app_names().cloned().collect(),
             say_all: matches!(say_all_reads(self), SayAllAtPress::Running(_)),
         }
     }

@@ -473,7 +473,7 @@ impl<'a> Rounds<'a> {
         (identity, own_window, own_node): (Option<Identity>, &NodeWindow, Option<NodeRef>),
     ) -> Self {
         let (is_focus, in_its_window, held) = cx.with(false, |shared| {
-            let focus = &shared.core.focus;
+            let focus = shared.core.focus();
             let Some(focused) = focus.focused() else {
                 return (false, false, None);
             };

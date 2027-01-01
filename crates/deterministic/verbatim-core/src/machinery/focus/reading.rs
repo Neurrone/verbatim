@@ -19,7 +19,7 @@ use super::commit::{Commit, NewFocus};
 use super::finding::{NodeFound, ProgramFocus, by_focus, by_window};
 use super::last_queued_focus::{Started, Swapped};
 use super::proposal::Pump;
-use super::record::{Kept, MOST_ANCESTORS, Walk};
+use super::record::{MOST_ANCESTORS, Walk};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::commands_and_events::event::{Event, EventElement};
 use crate::machinery::commands_and_events::event_data::with_type_told;
@@ -70,7 +70,7 @@ pub(super) async fn read(
     instance: Instance,
     focus: ToRead<'_>,
 ) -> Result<Commit, GaveUp> {
-    let held = cx.read(|core| core.focus.held());
+    let held = cx.read(|core| core.focus().held());
     let mut plan = Plan::new();
     let mut whole =
         |node: &NodeRef| Asked::Focus(plan.add(ReadStep::of(Subject::from(node)).with_node()));
@@ -137,9 +137,9 @@ pub(super) async fn read(
 }
 
 /// The ancestor `found`, with the node its reader keeps of it.
-fn kept(found: Found<EnteredRead>, cx: &Cx) -> (UnruledControl, Kept) {
-    let node = Kept::Node(found.node.clone());
-    (UnruledControl::of(found, cx), node)
+fn kept(found: Found<EnteredRead>, cx: &Cx) -> (UnruledControl, Option<NodeRef>) {
+    let node = found.node.clone();
+    (UnruledControl::of(found, cx), Some(node))
 }
 
 /// `found`, if NVDA would have made an object of what was read.
@@ -160,7 +160,7 @@ fn made<N>(found: Found<FocusedRead, N>) -> Result<Found<FocusedRead, N>, GaveUp
 async fn plain_above(
     cx: &mut Cx,
     held: &Walk,
-    walked: &mut Vec<(UnruledControl, Kept)>,
+    walked: &mut Vec<(UnruledControl, Option<NodeRef>)>,
     mut end: CrossingWalkEnd,
 ) -> Result<CrossingWalkEnd, GaveUp> {
     while let CrossingWalkEnd::PlainFrom(window) = end {
@@ -204,7 +204,7 @@ pub(super) async fn heard(
     event: &Event<EventElement>,
     pump: &mut Pump,
 ) -> Result<Option<(Commit, Vec<Known>)>, GaveUp> {
-    let held = cx.read(|core| core.focus.held());
+    let held = cx.read(|core| core.focus().held());
     // The read, its walk stopping at the ancestry held or at a window that
     // the listener does not read.
     let stop = held.stop(MOST_ANCESTORS);
@@ -223,7 +223,7 @@ pub(super) async fn heard(
     };
     let mut walked: Vec<_> = nodes
         .into_iter()
-        .map(|found| (UnruledControl::of(found, cx), Kept::Unkept))
+        .map(|found| (UnruledControl::of(found, cx), None))
         .collect();
     // The program's focus, with the walk on from a window that the
     // listener's stopped at (ADR 0003, "A UI Automation focus read").
@@ -261,7 +261,7 @@ pub(super) async fn heard(
         let above = walked.first().map(|(control, _)| control.window().handle);
         let above = above.or_else(|| {
             cx.with(false, |shared| {
-                let entry = shared.core.focus.entry_met(&held.held, met)?;
+                let entry = shared.core.focus().entry_met(&held.held, met)?;
                 Some(entry.control().window().handle)
             })
         });
@@ -289,7 +289,7 @@ pub(super) async fn heard(
 /// higher and meets nothing.
 fn completed_walk(
     cx: &mut Cx,
-    walked: &mut Vec<(UnruledControl, Kept)>,
+    walked: &mut Vec<(UnruledControl, Option<NodeRef>)>,
     window: WindowHandle,
     completed: Result<Completed<(), EnteredRead>, Unanswered>,
 ) -> Result<(CrossingWalkEnd, Option<ProgramFocus>), GaveUp> {

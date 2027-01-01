@@ -44,6 +44,26 @@ fn a_reader_keeps_what_core_names_and_nothing_else() {
     assert_eq!(rig.kept(APP), ids(&[]));
 }
 
+/// A commit lets go of the focus that it replaces as it writes, so the next request of
+/// the same step already lists that one as gone.
+#[test]
+fn a_request_sent_after_a_commit_in_the_same_step_lists_the_old_focus_as_gone() {
+    let mut rig = Rig::with(&[APP]);
+    let asked = rig.probe(|mut cx: Cx| async move {
+        for _ in 0..2 {
+            let node = node(&mut cx).await;
+            commit(&mut cx, node);
+        }
+        ask(cx, APP, 1).await
+    });
+    assert_eq!(asked, ["ask 40 Read"]);
+    rig.answer(APP, found(1)).all();
+    let before = rig.listed.len();
+    let did = rig.answer(APP, found(2)).all();
+    assert_eq!(did[..2], ["ask 40 Follow", "ask 40 Activate"]);
+    assert_eq!(rig.listed[before..], [ids(&[1, 2]), ids(&[2])]);
+}
+
 /// An event's element is kept while its job waits, and not once a newer one
 /// replaces it.
 #[test]

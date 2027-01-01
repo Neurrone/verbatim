@@ -64,13 +64,12 @@ pub(super) async fn commit_and_run<R>(
         gained,
         entered,
         level,
-        outermost,
     } = lent;
     if !expired.is_empty() {
         cx.with(true, |shared| shared.drop_stale_speech(expired));
     }
     if level == Level::One {
-        foreground_steps(cx, outermost).await;
+        foreground_steps(cx).await;
     }
     // What Core says of its start, owed to the first focus, after its cancel
     // and before its speech.

@@ -33,6 +33,7 @@ use super::focus::rule_rounds::{RuledControl, ToRule, ruled};
 use super::focus::still_current::AsOf;
 use super::focus::{Focus, MenuItem, Place};
 use super::jobs::failure::{GaveUp, OrEmpty as _};
+use super::reducer::Shared;
 use super::settings_apps_and_rules::rules::Generation;
 use super::settings_apps_and_rules::settings::AppName;
 use crate::control_behaviours::behaviours::{self, Behaviours, ClassFacts, ClassRead, Is, Judged};
@@ -299,7 +300,7 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
         Some(at) => {
             let (control, _) = control.into_parts();
             let read = cx.with(false, |shared| {
-                Some(shared.core.focus.entry(&at)?.control().read_as(control))
+                Some(shared.core.focus().entry(&at)?.control().read_as(control))
             });
             read.ok_or(Unanswered::NotThere)?
         }
@@ -343,7 +344,7 @@ pub(in crate::machinery) async fn presented_after(
         return Ok(Some((control.presented(), behaviours)));
     };
     let kept = cx.with(false, |shared| {
-        let focus = &shared.core.focus;
+        let focus = shared.core.focus();
         Some((focus.entry(&at)?.control().api(), focus.node_at(&at)?))
     });
     let (api, kept) = kept.ok_or(Unanswered::NotThere)?;
@@ -398,7 +399,7 @@ pub(in crate::machinery) async fn presented_after(
     let mut walked = None;
     if changed == ChangedProperty::Description {
         let dialog = cx.with(false, |shared| {
-            Undescribed::at(&shared.core.focus, &at, Some(&failed))
+            Undescribed::at(shared.core.focus(), &at, Some(&failed))
         });
         if let Some(dialog) = dialog {
             walked = dialogs::text(cx, &dialog).await?;
@@ -408,7 +409,7 @@ pub(in crate::machinery) async fn presented_after(
         }
     }
     let presented = cx.with(false, |shared| {
-        let control = shared.core.focus.entry(&at)?.control();
+        let control = shared.core.focus().entry(&at)?.control();
         // A description that could not be read is none, whatever the record
         // keeps, unless the text was read now.
         let text = match changed {
@@ -436,11 +437,13 @@ async fn write(
     (at, node): (&AsOf<Focus, Place>, &ControlRef),
     now: impl FnOnce(&mut FocusReadFields),
 ) -> Result<FailedReads, Unanswered> {
-    let read = cx.with(false, |shared| shared.core.focus.read_again(at, now));
+    let read = cx.with(false, |shared| shared.core.focus().read_again(at, now));
     let (read, failed) = read.ok_or(Unanswered::NotThere)?;
     let control = ruled(cx, read, Some(node.node().clone())).await?;
-    cx.with(true, |shared| shared.core.focus.write(at, control))
-        .ok_or(Unanswered::NotThere)?;
+    cx.with(true, |shared| {
+        (shared.core.holders).change(|all| all.focus.write(&mut all.controls, at, control))
+    })
+    .ok_or(Unanswered::NotThere)?;
     Ok(failed)
 }
 
@@ -455,8 +458,13 @@ fn write_text(
     at: &AsOf<Focus, Place>,
     text: Option<String>,
 ) -> Result<(), Unanswered> {
-    cx.with(true, |shared| shared.core.focus.write_text(at, text))
+    cx.with(true, |shared| write_text_in(shared, at, text))
         .ok_or(Unanswered::NotThere)
+}
+
+/// The same in Core's state, `None` once its commit is no longer held.
+fn write_text_in(shared: &mut Shared, at: &AsOf<Focus, Place>, text: Option<String>) -> Option<()> {
+    (shared.core.holders).change(|all| all.focus.write_text(&mut all.controls, at, text))
 }
 
 /// A changed value or changed states as `read` through `api`. One of a UI
@@ -477,13 +485,22 @@ fn caught<T>(
 
 /// What was said of the ancestry entry `at` names.
 pub(in crate::machinery) fn reported_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Reported> {
-    Some(core.focus.entry(at)?.reported().clone())
+    Some(core.focus().entry(at)?.reported().clone())
+}
+
+/// `now` was last said of the ancestry entry `at` names, if its commit is held.
+pub(crate) fn report_at(core: &mut Core, at: &AsOf<Focus, Place>, now: Reported) {
+    core.holders.change(|all| {
+        if let Some(reported) = all.focus.reported_mut(&mut all.controls, at) {
+            *reported = now;
+        }
+    });
 }
 
 /// What the ancestry entry `at` names is presented as, from what the ancestry
 /// kept.
 pub(crate) fn presented_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Presented> {
-    Some(core.focus.entry(at)?.control().presented())
+    Some(core.focus().entry(at)?.control().presented())
 }
 
 /// The behaviours the focus ancestry keeps of the entry `at` names, while its
@@ -492,7 +509,7 @@ pub(in crate::machinery) fn behaviours_at(
     core: &Core,
     at: &AsOf<Focus, Place>,
 ) -> Option<Behaviours> {
-    Some(core.focus.entry(at)?.control().behaviours())
+    Some(core.focus().entry(at)?.control().behaviours())
 }
 
 /// One read of the control `on` names, with its node when a job holds it, and
@@ -512,7 +529,7 @@ pub(crate) async fn uncorrected(
             cx.one(&node, read).await?
         }
         On::Ancestor(at) => {
-            let kept = cx.read_for(|core, at| core.focus.node_at(at), at.clone());
+            let kept = cx.read_for(|core, at| core.focus().node_at(at), at.clone());
             let kept = kept.and_then(|kept| kept.if_found());
             cx.one_of(&kept.ok_or(Unanswered::NotThere)?, read).await?
         }

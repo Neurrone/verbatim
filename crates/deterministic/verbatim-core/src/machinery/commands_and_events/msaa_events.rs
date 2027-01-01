@@ -37,7 +37,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::focus::desktop;
 use crate::machinery::focus::last_queued_focus::MenuStart;
 use crate::machinery::focus::last_queued_focus::{CaretEvents, CaretTarget};
-use crate::machinery::focus::{self, Candidate, Tests, WhichControl};
+use crate::machinery::focus::{self, Candidate, Tests, WhichFocus};
 use crate::machinery::jobs::failure::{GaveUp, WorkFailed, WorkLeft};
 use crate::machinery::jobs::queue::{Arrival, Awaiting, Entry, Running};
 use crate::machinery::jobs::tickets::after;
@@ -278,7 +278,7 @@ pub(in crate::machinery) async fn drain_unsorted(cx: &mut Cx) {
 /// is detached, does nothing compare, and none is read.
 fn fake_focus(cx: &mut Cx, heard: &Heard) {
     cx.with(false, |shared| shared.fate(heard.cause(), Decision::Faked));
-    let Some(focus) = cx.with(false, |shared| shared.core.focus.live_commit()) else {
+    let Some(focus) = cx.with(false, |shared| shared.core.focus().live_commit()) else {
         cx.note(Decision::NotFocused(NotKept::Late(FocusSlot::FakeFocus)));
         return;
     };
@@ -339,7 +339,7 @@ impl Seen {
 async fn caret_events(
     cx: &mut Cx,
     target: CaretTarget,
-    to: &WhichControl,
+    to: &WhichFocus,
 ) -> Result<CaretEvents, NotRead> {
     let window = match target {
         CaretTarget::Judged(does) => return Ok(does),

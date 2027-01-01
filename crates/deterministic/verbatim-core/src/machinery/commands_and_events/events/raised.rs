@@ -9,7 +9,7 @@ use crate::machinery::commands_and_events::event::EventObject;
 use crate::machinery::commands_and_events::event_data::{On, RunKind, Runnable};
 use crate::machinery::commands_and_events::event_names::Named;
 use crate::machinery::cx::Cx;
-use crate::machinery::focus::{AncestryEntry, Focus, WhichControl};
+use crate::machinery::focus::{FocusView, WhichControl, WhichFocus};
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::reducer::{Decision, Dropped};
 
@@ -24,7 +24,7 @@ pub(super) enum RaisedOn {
 
 impl RaisedOn {
     /// `on`, raised while `focus` is the focus's record.
-    fn of(on: On, focus: &Focus) -> Self {
+    fn of(on: On, focus: FocusView<'_>) -> Self {
         match on {
             On::Element(object) => Self::Element(object),
             on @ (On::Focus(_) | On::Ancestor(_)) => Self::Ancestry(which(&on, focus)),
@@ -41,7 +41,7 @@ impl RaisedOn {
         match self {
             Self::Element(object) => Some(On::Element(object)),
             Self::Ancestry(which) => {
-                let found = |core: &crate::core::Core, which: &_| core.focus.find(which);
+                let found = |core: &crate::core::Core, which: &_| core.focus().find(which);
                 cx.read_for(found, which).map(On::from)
             }
         }
@@ -50,20 +50,33 @@ impl RaisedOn {
 
 /// Which control `on` is, as `focus`, the focus's record, stands: two are
 /// compared with no call.
-fn which(on: &On, focus: &Focus) -> WhichControl {
+fn which(on: &On, focus: FocusView<'_>) -> WhichControl {
     match on {
         On::Focus(handle) => focus.which(handle),
-        On::Ancestor(at) => {
-            (focus.entry(at)).map_or(WhichControl::told(None), AncestryEntry::which)
-        }
+        On::Ancestor(at) => (focus.which_at(at)).unwrap_or(WhichControl::told(None)),
         On::Element(object) => WhichControl::told(object.identity()),
+    }
+}
+
+/// Which focus queued `on` is, for an event sent to one. An ancestor that was the focus
+/// is told by its identity alone, where NVDA has one object of it: only caret events are
+/// sent to a focus, and the one question of whether one waits names no control, so
+/// nothing is heard of the difference.
+fn which_queued(on: &On, focus: FocusView<'_>) -> WhichFocus {
+    match on {
+        On::Focus(handle) => focus.queued(handle),
+        On::Ancestor(at) => {
+            let entry = focus.entry(at);
+            WhichFocus::told(entry.and_then(|entry| entry.control().identity.clone()))
+        }
+        On::Element(object) => WhichFocus::told(object.identity()),
     }
 }
 
 impl Job {
     /// Whether it is an event named `named`, about `on` when given, `focus`
     /// the focus's record.
-    fn is(&self, named: Named, on: Option<&On>, focus: &Focus) -> bool {
+    fn is(&self, named: Named, on: Option<&On>, focus: FocusView<'_>) -> bool {
         let named_so = match &self.0 {
             EventJob::On(event) => event.named() == named,
             EventJob::Focus(event, _) => event.named() == named,
@@ -73,7 +86,7 @@ impl Job {
             && on.is_none_or(|on| {
                 let of = match &self.0 {
                     EventJob::On(event) => which(event.object(), focus),
-                    EventJob::Focus(_, to) => to.clone(),
+                    EventJob::Focus(_, to) => return to.is(&which_queued(on, focus)),
                     EventJob::Raised(_, RaisedOn::Ancestry(which)) => which.clone(),
                     EventJob::Raised(_, RaisedOn::Element(object)) => {
                         WhichControl::told(object.identity())
@@ -95,7 +108,7 @@ impl Cx {
     /// The native lists use it first, for a group's collapse
     /// (`sysListView32.py` 436).
     pub fn raise<E: Runnable>(&mut self, on: On) {
-        let on = self.with(false, |shared| RaisedOn::of(on, &shared.core.focus));
+        let on = self.with(false, |shared| RaisedOn::of(on, shared.core.focus()));
         self.queue(Job(EventJob::Raised(E::RUNS, on)));
     }
 
@@ -109,7 +122,7 @@ impl Cx {
     #[must_use]
     pub fn event_waits<E: Runnable>(&self, on: Option<&On>) -> bool {
         self.with(false, |shared| {
-            let focus = &shared.core.focus;
+            let focus = shared.core.focus();
             crate::machinery::jobs::queue::event_waits(&shared.jobs, |job| {
                 job.is(E::KIND, on, focus)
             })

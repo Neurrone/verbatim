@@ -18,13 +18,13 @@ use verbatim_protocol::peer::{Identity, PeerGeneration};
 
 use super::WatchPump;
 use super::finding::CaretFocus;
-use super::foreground_object::Foreground;
-use super::instance::{Instance, Instances, WhichControl};
+use super::foreground_object::ForegroundView;
+use super::instance::{Instance, Instances, WhichControl, WhichFocus};
 use super::rule_rounds::{RuledControl, ToRule};
 use super::still_current::{AsOf, FactOwner, Generation};
 use super::subject::Subject;
 use crate::control_behaviours::behaviours::Composed;
-use crate::core::{Core, NotSend};
+use crate::core::NotSend;
 #[cfg(any(test, feature = "sim"))]
 use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
@@ -35,12 +35,12 @@ use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::dump::TopLevelApi;
 use crate::machinery::settings_apps_and_rules::settings::AppName;
 use crate::machinery::text::HeldRange;
+use crate::machinery::tracked_controls::{ControlNumber, HeldRead, ReadControl, TrackedControls};
 
 use ancestry::Ancestry;
-pub(crate) use ancestry::AncestryEntry;
 #[cfg(test)]
 pub(crate) use ancestry::EntryFields;
-pub(super) use ancestry::{Kept, Reach, Watched};
+pub(super) use ancestry::{FoundNow, Reach, Watched};
 pub use kept_facts::{AncestorNode, FocusCommit, FocusHandle, FocusNode, Held, Place, SoughtFocus};
 pub(super) use kept_facts::{MOST_ANCESTORS, Next, Walk};
 pub(crate) use selection::LastSelection;
@@ -55,12 +55,10 @@ const SEAL: Seal = Seal(());
 
 impl FactOwner for Focus {
     type Seal = Seal;
-    fn record(core: &Core) -> &Self {
-        &core.focus
-    }
 }
 
-/// The focus's record: the committed focus's lifecycle and its generation.
+/// The focus's record: the committed focus's lifecycle and its generation. What was read
+/// of its controls is in the table, so it is read as a [`FocusView`].
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Focus {
     /// The committed focus, `None` before the first commit.
@@ -104,27 +102,42 @@ impl Default for Focus {
     }
 }
 
-impl Focus {
+/// The focus's record with the table that its controls are in, to read.
+#[derive(Clone, Copy, Debug)]
+pub struct FocusView<'a> {
+    focus: &'a Focus,
+    controls: &'a TrackedControls,
+}
+
+impl<'a> FocusView<'a> {
+    pub(in crate::machinery) const fn of(focus: &'a Focus, controls: &'a TrackedControls) -> Self {
+        Self { focus, controls }
+    }
+
     /// The committed focus's node, while it is found and its reader runs.
     #[must_use]
-    pub fn node(&self) -> Option<FocusNode> {
+    pub fn node(self) -> Option<FocusNode> {
         self.handle()?.node()
     }
 
     /// The committed focus as it was read, also after its reader ended.
-    pub(crate) fn focused(&self) -> Option<&RuledControl> {
-        self.now.as_ref().map(|ancestry| &ancestry.focus.control)
+    pub(crate) fn focused(self) -> Option<&'a RuledControl> {
+        Some(
+            self.controls
+                .read(&self.focus.now.as_ref()?.focus)
+                .control(),
+        )
     }
 
     /// The committed focus as an event's control.
-    pub(in crate::machinery) fn handle(&self) -> Option<FocusHandle> {
+    pub(in crate::machinery) fn handle(self) -> Option<FocusHandle> {
         Some(self.stamp(self.node_at(&self.stamp(Place(0)))?))
     }
 
     /// The committed focus as a caret key reads it, `None` when it has no
     /// node to read or to look for.
     #[must_use]
-    pub fn caret_focus(&self) -> Option<CaretFocus> {
+    pub fn caret_focus(self) -> Option<CaretFocus> {
         CaretFocus::of(self.handle()?)
     }
 
@@ -139,7 +152,7 @@ impl Focus {
     // focus as its speech is made, and never cancels one that never had it
     // (`eventHandler.py` 196 to 206, 211); every handle is taken as
     // announced here.
-    pub(in crate::machinery) fn mark(&self, focus: &FocusHandle) -> Option<Subject> {
+    pub(in crate::machinery) fn mark(self, focus: &FocusHandle) -> Option<Subject> {
         let item = focus.control().menu_item().cloned();
         let subject = Subject::new(self.which(focus), item);
         Some(subject).filter(|subject| self.current(subject))
@@ -147,12 +160,35 @@ impl Focus {
 
     /// Which control `focus` is of: the object of its commit while that is held,
     /// else its identity alone.
-    pub(in crate::machinery) fn which(&self, focus: &FocusHandle) -> WhichControl {
+    pub(in crate::machinery) fn which(self, focus: &FocusHandle) -> WhichControl {
         let identity = focus.control().identity().cloned();
-        match self.entry(&focus.at()) {
-            Some(entry) => WhichControl::object(entry.instance(), identity),
+        match self.held_at(&focus.at()) {
+            Some(held) => WhichControl::object(held.number(), identity),
             None => WhichControl::told(identity),
         }
+    }
+
+    /// The same of the focus queued or executed that it is of.
+    pub(in crate::machinery) fn queued(self, focus: &FocusHandle) -> WhichFocus {
+        let held = self.queued_as().filter(|_| self.is_still(focus));
+        held.unwrap_or_else(|| WhichFocus::told(focus.control().identity().cloned()))
+    }
+
+    /// Which control the ancestry entry `at` names is, while its commit is held.
+    pub(in crate::machinery) fn which_at(self, at: &AsOf<Focus, Place>) -> Option<WhichControl> {
+        Some(self.which_held(self.held_at(at)?))
+    }
+
+    /// The ancestry entry `at` as what an utterance is about, while its commit is held.
+    pub(in crate::machinery) fn subject_at(self, at: &AsOf<Focus, Place>) -> Option<Subject> {
+        let menu_item = self.entry(at)?.control().lasting.menu_item.clone();
+        Some(Subject::new(self.which_at(at)?, menu_item))
+    }
+
+    /// Which control `held` is.
+    fn which_held(self, held: &HeldRead) -> WhichControl {
+        let identity = self.controls.read(held).control().identity.clone();
+        WhichControl::object(held.number(), identity)
     }
 
     /// The focus utterances whose subject the ancestry just committed no longer
@@ -163,9 +199,9 @@ impl Focus {
     /// the commit's foreground steps write it, as NVDA's removal runs before
     /// `setForegroundObject`.
     pub(in crate::machinery) fn expired(
-        &self,
+        self,
         utterances: &Utterances,
-        foreground: &Foreground,
+        foreground: ForegroundView<'_>,
     ) -> Vec<UtteranceId> {
         utterances.expired(|subject| self.current(subject) || foreground.is(subject.which()))
     }
@@ -173,9 +209,9 @@ impl Focus {
     /// Whether a focus utterance's subject is current: its control is the
     /// focus or an ancestor (`eventHandler.py` 229 to 232 and 237 to 238), or an
     /// item of the menu that is the focus ([`Subject::is_item_of`]).
-    fn current(&self, subject: &Subject) -> bool {
-        let is = |entry: &AncestryEntry| entry.which().is(subject.which());
-        self.entries().any(is)
+    fn current(self, subject: &Subject) -> bool {
+        let is = |held| self.which_held(held).is(subject.which());
+        self.held_controls().any(is)
             || self
                 .focused()
                 .is_some_and(|focus| subject.is_item_of(focus))
@@ -183,8 +219,8 @@ impl Focus {
 
     /// The committed focus's watch, as the focus job's pump runs its items,
     /// kept to judge by `still` once the pump is done.
-    pub(in crate::machinery) fn watch_mark(&self) -> Option<AsOf<Self, WatchPump>> {
-        match self.now.as_ref()?.reach()? {
+    pub(in crate::machinery) fn watch_mark(self) -> Option<AsOf<Focus, WatchPump>> {
+        match self.focus.now.as_ref()?.reach()? {
             Reach::Watched(watched) => Some(self.stamp(WatchPump(watched.watch.of()))),
             Reach::Unfound | Reach::Unanswered(_) => None,
         }
@@ -194,61 +230,56 @@ impl Focus {
     /// one way back from a kept value to what the record holds. A value of one
     /// commit says nothing of another's ancestry, where NVDA holds the object
     /// and asks it.
-    fn of<T>(&self, stamp: &AsOf<Self, T>) -> Option<&Ancestry> {
-        let still = self.generation.still(stamp, &SEAL);
-        self.now.as_deref().filter(|_| still)
+    fn ancestry_of<T>(self, stamp: &AsOf<Focus, T>) -> Option<&'a Ancestry> {
+        let still = self.is_still(stamp);
+        self.focus.now.as_deref().filter(|_| still)
     }
 
-    /// The same, to change.
-    fn of_mut<T>(&mut self, stamp: &AsOf<Self, T>) -> Option<&mut Ancestry> {
-        let still = self.generation.still(stamp, &SEAL);
-        self.now.as_deref_mut().filter(|_| still)
+    /// Whether the commit that `stamp` was stamped with is held.
+    fn is_still<T>(self, stamp: &AsOf<Focus, T>) -> bool {
+        self.focus.generation.still(stamp, &SEAL)
     }
 
     /// The ancestry entry `at` names, while its commit is held.
-    pub(crate) fn entry(&self, at: &AsOf<Self, Place>) -> Option<&AncestryEntry> {
-        self.of(at)?.entries().nth(at.open(&SEAL).0)
+    pub(crate) fn entry(self, at: &AsOf<Focus, Place>) -> Option<&'a ReadControl> {
+        Some(self.controls.read(self.held_at(at)?))
     }
 
-    /// The same, to change: only this folder's writes do.
-    fn entry_mut(&mut self, at: &AsOf<Self, Place>) -> Option<&mut AncestryEntry> {
-        self.of_mut(at)?.entries_mut().nth(at.open(&SEAL).0)
-    }
-
-    /// The node of the focus `of`, with what is kept of it, while it is held
-    /// and watched.
-    pub(in crate::machinery::focus) fn watched<T>(
-        &mut self,
-        of: &AsOf<Self, T>,
-    ) -> Option<&mut Watched> {
-        match &mut self.of_mut(of)?.nodes.as_mut()?.reach {
-            Reach::Watched(watched) => Some(watched),
-            Reach::Unfound | Reach::Unanswered(_) => None,
-        }
+    /// What holds it.
+    fn held_at(self, at: &AsOf<Focus, Place>) -> Option<&'a HeldRead> {
+        self.ancestry_of(at)?.held().nth(at.open(&SEAL).0)
     }
 
     /// The entries of the ancestry held, the focus first, then each ancestor,
     /// nearest first, also after its reader ended.
-    fn entries(&self) -> impl Iterator<Item = &AncestryEntry> {
-        self.now.iter().flat_map(|ancestry| ancestry.entries())
+    fn entries(self) -> impl Iterator<Item = &'a ReadControl> {
+        self.held_controls()
+            .map(move |held| self.controls.read(held))
+    }
+
+    /// What holds them.
+    fn held_controls(self) -> impl Iterator<Item = &'a HeldRead> {
+        let ancestry = self.focus.now.iter();
+        ancestry.flat_map(|ancestry| ancestry.held())
     }
 
     /// The control in the ancestry held now, the focus or an ancestor, that `identity`
     /// names, by its rules, the nearest where two are one; `None` when none is.
     pub(in crate::machinery) fn held_that_is(
-        &self,
+        self,
         identity: Option<&Identity>,
-    ) -> Option<&RuledControl> {
-        let mut controls = self.entries().map(|entry| &entry.control);
+    ) -> Option<&'a RuledControl> {
+        let mut controls = self.entries().map(ReadControl::control);
         controls.find(|control| Identity::same(control.identity.as_ref(), identity))
     }
 
     /// The control `which` in the ancestry held now: the entry that is that very
     /// object, else the nearest of its identity; `None` when none is.
-    pub(in crate::machinery) fn find(&self, which: &WhichControl) -> Option<AncestryNode> {
-        let object = |entry: &AncestryEntry| which.is_object(entry.instance());
-        let place = (self.entries().position(object))
-            .or_else(|| self.entries().position(|entry| entry.which().is(which)))?;
+    pub(in crate::machinery) fn find(self, which: &WhichControl) -> Option<AncestryNode> {
+        let object = |held: &HeldRead| which.is_object(held.number());
+        let same = |held| self.which_held(held).is(which);
+        let place = (self.held_controls().position(object))
+            .or_else(|| self.held_controls().position(same))?;
         Some(match place {
             0 => AncestryNode::Focus(self.handle()?),
             ancestor => AncestryNode::Ancestor(self.stamp(Place(ancestor))),
@@ -258,52 +289,53 @@ impl Focus {
     /// The control at the ancestry entry `at`, the focus or an ancestor, while its
     /// commit is held, with the node its program's outpost keeps of it.
     pub(in crate::machinery) fn node_at(
-        &self,
-        at: &AsOf<Self, Place>,
+        self,
+        at: &AsOf<Focus, Place>,
     ) -> Option<ControlRef<Reached>> {
-        let (ancestry, place) = (self.of(at)?, at.open(&SEAL).0);
-        let node = match (place, ancestry.reach()) {
-            (0, Some(reach)) => reach.found(),
-            _ => ancestry.node(place).cloned().into(),
+        let (ancestry, entry) = (self.ancestry_of(at)?, self.entry(at)?);
+        let node = match (at.open(&SEAL).0, ancestry.reach()) {
+            (0, Some(Reach::Unanswered(_))) => Reached::Unanswered,
+            _ => entry.node().cloned().into(),
         };
-        Some(self.entry(at)?.control.held(node))
+        Some(entry.control().held(node))
     }
 
     /// The nearest window of the focus's nearest ancestor.
-    pub(super) fn window_above(&self) -> Option<WindowHandle> {
-        Some(self.entries().nth(1)?.control.window().handle)
+    pub(super) fn window_above(self) -> Option<WindowHandle> {
+        Some(self.entries().nth(1)?.control().window().handle)
     }
 
     /// The entry a walk given the ancestry `held` met at `met`, `None` once
     /// another ancestry is held: the commit of that walk is then refused.
     pub(super) fn entry_met(
-        &self,
-        held: &AsOf<Self, Held>,
+        self,
+        held: &AsOf<Focus, Held>,
         met: Option<usize>,
-    ) -> Option<&AncestryEntry> {
+    ) -> Option<&'a ReadControl> {
         self.entries_met(held, met).next()
     }
 
     /// The same entry and each above it, nearest first.
     pub(super) fn entries_met(
-        &self,
-        held: &AsOf<Self, Held>,
+        self,
+        held: &AsOf<Focus, Held>,
         met: Option<usize>,
-    ) -> impl Iterator<Item = &AncestryEntry> {
-        let entries = met.and_then(|met| Some(self.of(held)?.entries().skip(met)));
-        entries.into_iter().flatten()
+    ) -> impl Iterator<Item = &'a ReadControl> {
+        let held = met.and_then(|met| Some(self.ancestry_of(held)?.held().skip(met)));
+        let held = held.into_iter().flatten();
+        held.map(move |held| self.controls.read(held))
     }
 
     /// Each control of the ancestry, the focus then its ancestors, nearest
     /// first, with its behaviours and their facts, also after the focus's
     /// reader ended: what commands are found among as a key is pressed.
-    pub(crate) fn ancestry_behaviours(&self) -> Vec<(AncestryNode, &Composed)> {
+    pub(crate) fn ancestry_behaviours(self) -> Vec<(AncestryNode, &'a Composed)> {
         let Some(focus) = self.handle() else {
             return Vec::new();
         };
         let above = (1..).map(|place| AncestryNode::Ancestor(self.stamp(Place(place))));
         let nodes = iter::once(AncestryNode::Focus(focus)).chain(above);
-        let composed = self.entries().map(|entry| entry.control.composed());
+        let composed = self.entries().map(|entry| entry.control().composed());
         nodes.zip(composed).collect()
     }
 
@@ -312,53 +344,23 @@ impl Focus {
     /// commit is no longer held. A property whose read
     /// failed keeps what it was last read as; the change is said by the failure.
     pub(in crate::machinery) fn read_again(
-        &self,
-        at: &AsOf<Self, Place>,
+        self,
+        at: &AsOf<Focus, Place>,
         now: impl FnOnce(&mut FocusReadFields),
     ) -> Option<(ToRule, FailedReads)> {
-        let control = &self.entry(at)?.control;
+        let control = self.entry(at)?.control();
         let mut fields = control.read.copied();
         now(&mut fields);
         let (now, failed) = FocusRead::new(fields).or_held(&control.read);
         Some((control.read_as(control.reading(now)), failed))
     }
 
-    /// Writes the ancestry entry `at` names as it was read again and judged. `None` once
-    /// its commit is no longer held. This is the one write of it after the
-    /// commit.
-    pub(in crate::machinery) fn write(
-        &mut self,
-        at: &AsOf<Self, Place>,
-        control: RuledControl,
-    ) -> Option<()> {
-        self.entry_mut(at)?.control = control;
-        Some(())
-    }
-
-    /// Writes `text` as the text that describes the dialog the ancestry entry `at`
-    /// names; `None` drops the one held, as its own description was read. Answers
-    /// `None` once its commit is no longer held.
-    pub(in crate::machinery) fn write_text(
-        &mut self,
-        at: &AsOf<Self, Place>,
-        text: Option<String>,
-    ) -> Option<()> {
-        self.entry_mut(at)?.control.set_text(text);
-        Some(())
-    }
-
-    /// What was last said of the ancestry entry `at` names, for the announcement
-    /// to write as it speaks.
-    pub(crate) fn reported_mut(&mut self, at: &AsOf<Self, Place>) -> Option<&mut Reported> {
-        self.entry_mut(at).map(|entry| &mut entry.reported)
-    }
-
     /// What was read of the committed focus, then of each ancestor, nearest
     /// first, also after its reader ended.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub fn reads(&self) -> Vec<&FocusRead> {
-        self.entries().map(|entry| &entry.control.read).collect()
+    pub fn reads(self) -> Vec<&'a FocusRead> {
+        self.entries().map(|entry| &entry.control().read).collect()
     }
 
     /// Each ancestry entry's every field, focus first, as the tests compare the
@@ -366,17 +368,21 @@ impl Focus {
     /// its place read, behaviours and what was said of it, the read and the last
     /// three as their `Debug` text.
     #[cfg(test)]
-    pub(crate) fn ancestry_fields(&self) -> Vec<EntryFields> {
+    pub(crate) fn ancestry_fields(self) -> Vec<EntryFields> {
         self.entries()
             .map(|entry| EntryFields {
-                identity: entry.control.identity.as_ref().map(|it| format!("{it:?}")),
-                window: entry.control.window().handle.get(),
-                app: format!("{:?}", entry.control.app()),
-                read: format!("{:?}", entry.control.read),
-                text: entry.control.text.clone(),
-                placed: format!("{:?}", entry.control.placed),
-                composed: format!("{:?}", entry.control.composed()),
-                reported: format!("{:?}", entry.reported),
+                identity: entry
+                    .control()
+                    .identity
+                    .as_ref()
+                    .map(|it| format!("{it:?}")),
+                window: entry.control().window().handle.get(),
+                app: format!("{:?}", entry.control().app()),
+                read: format!("{:?}", entry.control().read),
+                text: entry.control().text.clone(),
+                placed: format!("{:?}", entry.control().placed),
+                composed: format!("{:?}", entry.control().composed()),
+                reported: format!("{:?}", entry.reported()),
             })
             .collect()
     }
@@ -384,47 +390,43 @@ impl Focus {
     /// The reference each ancestor of a live ancestry holds, nearest first, by
     /// its id: `None` for one the listener read.
     #[cfg(test)]
-    pub(crate) fn kept_ids(&self) -> Vec<Option<verbatim_protocol::peer::Id>> {
-        let ancestry = self.now.iter().filter(|ancestry| ancestry.nodes.is_some());
-        let places = ancestry.flat_map(|held| (1..held.entries().count()).map(|at| held.node(at)));
-        places.map(|node| Some(node?.id())).collect()
+    pub(crate) fn kept_ids(self) -> Vec<Option<verbatim_protocol::peer::Id>> {
+        let above = self.entries().skip(1).filter(|_| !self.detached());
+        above.map(|entry| Some(entry.node()?.id())).collect()
     }
 
     /// The generation of the commit held, live or detached, for a dump.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub fn generation(&self) -> Option<&Generation<Self>> {
-        self.now.as_ref().map(|_| &self.generation)
+    pub fn generation(self) -> Option<&'a Generation<Focus>> {
+        self.focus.now.as_ref().map(|_| &self.focus.generation)
     }
 
     /// The committed focus as an event's control, for a replay's test to
     /// speak about it as its announcement does.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub fn focus_handle(&self) -> Option<FocusHandle> {
+    pub fn focus_handle(self) -> Option<FocusHandle> {
         self.handle()
     }
 
     /// Whether the committed focus's reader ended.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub fn detached(&self) -> bool {
-        (self.now.as_ref()).is_some_and(|ancestry| ancestry.nodes.is_none())
+    pub fn detached(self) -> bool {
+        (self.focus.now.as_ref()).is_some_and(|ancestry| !ancestry.is_live())
     }
 
     /// The late results kept for the committed focus, by slot.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub fn late(&self) -> Vec<FocusSlot> {
-        let nodes = self
-            .now
-            .iter()
-            .filter_map(|ancestry| ancestry.nodes.as_ref());
-        nodes.flat_map(|nodes| nodes.late.keys().copied()).collect()
+    pub fn late(self) -> Vec<FocusSlot> {
+        let ancestry = self.focus.now.iter();
+        ancestry.flat_map(|ancestry| ancestry.late()).collect()
     }
 
     /// The reader of the committed focus's node.
-    pub(in crate::machinery) fn reader(&self) -> Option<PeerGeneration> {
+    pub(in crate::machinery) fn reader(self) -> Option<PeerGeneration> {
         Some(self.node()?.control().node().object().of())
     }
 
@@ -433,9 +435,10 @@ impl Focus {
     /// focus's, or its nearest ancestor's when the focus is a plain window.
     /// Only entries a walk reads count, each by the API Core read it
     /// through. `None` with no focus, or an ancestry of plain windows alone.
-    pub(in crate::machinery) fn top_level_api(&self) -> Option<TopLevelApi> {
+    pub(in crate::machinery) fn top_level_api(self) -> Option<TopLevelApi> {
         let top = self.focused()?.window().top_level;
-        let walked = |AncestryEntry { control, .. }: &AncestryEntry| {
+        let walked = |entry: &ReadControl| {
+            let control = entry.control();
             Some((TopLevelApi::of(control.api())?, control.window().handle))
         };
         let mut entries = self.entries().filter_map(walked);
@@ -447,36 +450,63 @@ impl Focus {
     /// The committed focus, as the control plane's focus report shows it,
     /// by the number of its commit: read only by the reducer's report, in
     /// its own step (the sealing check), so that no job keeps the number.
-    pub(in crate::machinery) fn control_report(&self) -> CommittedFocus {
-        let Some(ancestry) = &self.now else {
+    pub(in crate::machinery) fn control_report(self) -> CommittedFocus {
+        let Some(ancestry) = &self.focus.now else {
             return CommittedFocus::None;
         };
         let reported = FocusAncestry {
-            focus: Box::new(ancestry::entry_report(&ancestry.focus.control)),
-            ancestors: (ancestry.entries().skip(1))
-                .map(|entry| ancestry::entry_report(&entry.control))
+            focus: Box::new(ancestry::entry_report(
+                self.controls.read(&ancestry.focus).control(),
+            )),
+            ancestors: (self.entries().skip(1))
+                .map(|entry| ancestry::entry_report(entry.control()))
                 .collect(),
         };
         // The record's start is the first generation and each commit and
         // reattach the next, so the first commit reports 1, as the control
         // protocol's number has always counted.
-        let commit = self.generation.number(&SEAL).get() - 1;
-        match ancestry.nodes {
-            Some(_) => CommittedFocus::Live {
+        let commit = self.focus.generation.number(&SEAL).get() - 1;
+        if ancestry.is_live() {
+            CommittedFocus::Live {
                 commit,
                 ancestry: reported,
-            },
-            None => CommittedFocus::Detached {
+            }
+        } else {
+            CommittedFocus::Detached {
                 commit,
                 ancestry: reported,
-            },
+            }
         }
     }
 
     /// The program names of the ancestry held, the focus's first, then each
     /// ancestor's, nearest first: the stack's application layers.
-    pub(crate) fn app_names(&self) -> impl Iterator<Item = &AppName> {
-        self.entries().map(|entry| entry.control.app())
+    pub(crate) fn app_names(self) -> impl Iterator<Item = &'a AppName> {
+        self.entries().map(|entry| entry.control().app())
+    }
+
+    /// `value`, as of the commit held.
+    const fn stamp<T>(self, value: T) -> AsOf<Focus, T> {
+        self.focus.stamp(value)
+    }
+
+    /// The committed focus's node with its review position, read together
+    /// from one commit, while the node is found and its reader runs.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn review(self) -> Option<(FocusNode, Review)> {
+        let node = self.node()?;
+        match self.focus.now.as_ref()?.reach()? {
+            Reach::Watched(watched) => Some((node, watched.review.clone())),
+            Reach::Unfound | Reach::Unanswered(_) => None,
+        }
+    }
+}
+
+impl Focus {
+    /// It with the table, to read.
+    const fn view<'a>(&'a self, controls: &'a TrackedControls) -> FocusView<'a> {
+        FocusView::of(self, controls)
     }
 
     /// `value`, as of the commit held.
@@ -484,16 +514,67 @@ impl Focus {
         self.generation.stamp(value, &SEAL)
     }
 
-    /// The committed focus's node with its review position, read together
-    /// from one commit, while the node is found and its reader runs.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub fn review(&self) -> Option<(FocusNode, Review)> {
-        let node = self.node()?;
-        match self.now.as_ref()?.reach()? {
-            Reach::Watched(watched) => Some((node, watched.review.clone())),
+    /// The ancestry that `stamp` was stamped with, while its commit is held, to change.
+    fn of_mut<T>(&mut self, stamp: &AsOf<Self, T>) -> Option<&mut Ancestry> {
+        let still = self.generation.still(stamp, &SEAL);
+        self.now.as_deref_mut().filter(|_| still)
+    }
+
+    /// The ancestry entry `at` names, while its commit is held, to change.
+    fn entry_mut<'a>(
+        &self,
+        controls: &'a mut TrackedControls,
+        at: &AsOf<Self, Place>,
+    ) -> Option<&'a mut ReadControl> {
+        let number: ControlNumber = self.view(controls).held_at(at)?.number();
+        controls.read_mut(number)
+    }
+
+    /// What is kept of the focus `of`, while it is held and watched.
+    pub(in crate::machinery::focus) fn watched<T>(
+        &mut self,
+        of: &AsOf<Self, T>,
+    ) -> Option<&mut Watched> {
+        match self.of_mut(of)?.reach_mut()? {
+            Reach::Watched(watched) => Some(watched),
             Reach::Unfound | Reach::Unanswered(_) => None,
         }
+    }
+
+    /// Writes the ancestry entry `at` names as it was read again and judged. `None` once
+    /// its commit is no longer held. This is the one write of it after the
+    /// commit.
+    pub(in crate::machinery) fn write(
+        &self,
+        controls: &mut TrackedControls,
+        at: &AsOf<Self, Place>,
+        control: RuledControl,
+    ) -> Option<()> {
+        *self.entry_mut(controls, at)?.control_mut() = control;
+        Some(())
+    }
+
+    /// Writes `text` as the text that describes the dialog the ancestry entry `at`
+    /// names; `None` drops the one held, as its own description was read. Answers
+    /// `None` once its commit is no longer held.
+    pub(in crate::machinery) fn write_text(
+        &self,
+        controls: &mut TrackedControls,
+        at: &AsOf<Self, Place>,
+        text: Option<String>,
+    ) -> Option<()> {
+        self.entry_mut(controls, at)?.control_mut().set_text(text);
+        Some(())
+    }
+
+    /// What was last said of the ancestry entry `at` names, for the announcement
+    /// to write as it speaks.
+    pub(in crate::machinery) fn reported_mut<'a>(
+        &self,
+        controls: &'a mut TrackedControls,
+        at: &AsOf<Self, Place>,
+    ) -> Option<&'a mut Reported> {
+        Some(self.entry_mut(controls, at)?.reported_mut())
     }
 
     /// Writes `review` as the review position of the committed focus, if
@@ -520,53 +601,56 @@ impl Focus {
 mod tests {
     use verbatim_protocol::peer::{NodeApi, fixtures};
 
-    use super::{AncestryEntry, Focus, Place, Reach};
+    use super::{Place, Reach};
     use crate::machinery::commands_and_events::commands::AncestryNode;
     use crate::machinery::focus::WhichControl;
-    use crate::machinery::focus::commit::fixture_commit;
+    use crate::machinery::focus::commit::{Commit, fixture_commit};
+    use crate::machinery::focus::rule_rounds::RuledControl;
     use crate::machinery::settings_apps_and_rules::rules::Generation;
+    use crate::machinery::tracked_controls::Tracked;
+
+    fn one(all: &mut Tracked, api: NodeApi, above: usize) -> Commit<RuledControl> {
+        let window = || (api, fixtures::window(1));
+        let above = (0..above).map(|_| window()).collect();
+        fixture_commit(
+            (all, crate::tests::OWN, &Generation::none()),
+            window(),
+            above,
+        )
+    }
 
     /// A walk's ancestry is the commit's it was held from: a commit made since
     /// refuses it, so the job walks again.
     #[test]
     fn a_commit_refuses_an_ancestry_held_before_the_last_commit() {
-        let one = |focus: &mut Focus| {
-            fixture_commit(
-                (focus, crate::tests::OWN, &Generation::none()),
-                (NodeApi::Uia, fixtures::window(1)),
-                Vec::new(),
-            )
-        };
-        let mut focus = Focus::default();
-        let stale = one(&mut focus);
-        let first = one(&mut focus);
-        let next = focus.next(&first).expect("its ancestry is the one held");
-        let _lent = focus.commit(next, first, Reach::Unfound);
-        assert!(focus.next(&stale).is_none());
-        let fresh = one(&mut focus);
-        assert!(focus.next(&fresh).is_some());
+        let mut all = Tracked::default();
+        let stale = one(&mut all, NodeApi::Uia, 0);
+        let first = one(&mut all, NodeApi::Uia, 0);
+        let next = all
+            .focus
+            .next(&first)
+            .expect("its ancestry is the one held");
+        let _lent = all.commit(next, first, Reach::Unfound);
+        assert!(all.focus.next(&stale).is_none());
+        let fresh = one(&mut all, NodeApi::Uia, 0);
+        assert!(all.focus.next(&fresh).is_some());
     }
 
     /// Of two entries of one identity, a control is found as the entry that is
     /// its very object, and as the nearest once neither is.
     #[test]
     fn a_control_is_found_as_its_own_object_before_another_of_its_identity() {
-        let window = || (NodeApi::Window, fixtures::window(1));
-        let mut focus = Focus::default();
-        let commit = fixture_commit(
-            (&mut focus, crate::tests::OWN, &Generation::none()),
-            window(),
-            vec![window(), window()],
-        );
-        let next = focus.next(&commit).expect("its ancestry is the one held");
-        let _lent = focus.commit(next, commit, Reach::Unfound);
+        let mut all = Tracked::default();
+        let commit = one(&mut all, NodeApi::Window, 2);
+        let next = (all.focus.next(&commit)).expect("its ancestry is the one held");
+        let _lent = all.commit(next, commit, Reach::Unfound);
+        let focus = all.focus();
         let place = |found: Option<AncestryNode>| match found.expect("an entry") {
             AncestryNode::Focus(_) => 0,
             AncestryNode::Ancestor(at) => at.place(),
         };
         for at in 0..3 {
-            let entry = focus.entry(&focus.stamp(Place(at)));
-            let which = entry.map(AncestryEntry::which).expect("an entry");
+            let which = focus.which_at(&focus.stamp(Place(at))).expect("an entry");
             assert_eq!(place(focus.find(&which)), at);
         }
         let identity = focus.focused().expect("a focus").identity.clone();

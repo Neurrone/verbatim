@@ -308,7 +308,7 @@ impl Cx {
     {
         let at = Location::caller();
         self.read_for(
-            |core, (_, kept): &JudgedAt<AsOf<O, T>>| O::record(core).is(kept, &Judging(())),
+            |core, (_, kept): &JudgedAt<AsOf<O, T>>| O::is(core, kept, &Judging(())),
             (at, kept.clone()),
         )
     }
@@ -327,7 +327,7 @@ impl Cx {
     {
         let at = Location::caller();
         self.read_for(
-            |core, (_, kept): &JudgedAt<AsOf<O, T>>| O::record(core).still(kept, &Judging(())),
+            |core, (_, kept): &JudgedAt<AsOf<O, T>>| O::still(core, kept, &Judging(())),
             (at, kept.clone()),
         )
     }

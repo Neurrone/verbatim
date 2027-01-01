@@ -6,7 +6,7 @@
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Role, State};
+use verbatim_model::{Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
@@ -407,13 +407,19 @@ fn button(child: i32, number: u64) -> (NodeRead, i32, u64) {
 /// object.
 #[track_caller]
 fn in_containers() -> Rig {
+    in_these_containers((button(1, 20), containers()))
+}
+
+/// The same of `focus` and its ancestors.
+#[track_caller]
+fn in_these_containers((focus, above): ((NodeRead, i32, u64), Vec<NodeRead>)) -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     rig.in_front = Some(crate::tests::rig::in_front(
         fixtures::window_of_class(WINDOW, "#32770"),
         crate::tests::rig::named(ProcessKey::Run(fixtures::RUN)),
     ));
     let end = ReaderCrossingWalkEnd::Exhausted;
-    commits(&mut rig, button(1, 20), containers(), end);
+    commits(&mut rig, focus, above, end);
     assert_eq!(provider(&mut rig, false, 0), [READ]);
     let front = fixtures::node_read(50, WINDOW, PropertyReads::default());
     let did = answers(&mut rig, vec![Done::Read(addressed(front, client(5)))]);
@@ -495,6 +501,16 @@ fn the_outermost_ancestors_states_are_said_when_the_window_in_front_was_not_read
     let end = ReaderCrossingWalkEnd::Before(1);
     commits(&mut rig, button(2, 21), Vec::new(), end);
     assert_eq!(unavailable(&mut rig), [4, 5]);
+    // The foreground object and the outermost ancestor are one entry, held by both.
+    let entries = |rig: &mut Rig| rig.read(|core| core.holders.controls().len());
+    assert_eq!(entries(&mut rig), 4);
+    commits(
+        &mut rig,
+        button(3, 22),
+        Vec::new(),
+        ReaderCrossingWalkEnd::ProcessBoundary,
+    );
+    assert_eq!(entries(&mut rig), 2);
 }
 
 /// A reattach finds the focus's node alone: what an ancestor's event says is
@@ -548,6 +564,56 @@ fn a_container_two_focuses_share_is_silent() {
     commits(&mut rig, (read, 3, 30), Vec::new(), end);
     let did = told(&mut rig, EventKind::StateChange, client(4));
     assert_eq!(did, [READ]);
+}
+
+/// An ancestor entered again under a foreground object of its ids is silent, where the
+/// focus between had an ancestry cut below it: NVDA's ancestry always reaches the
+/// desktop, so its walk meets the ancestor that it holds and makes an object that is none
+/// (`api.py` 109 to 139), and its foreground object, made last, had the ids (`eventHandler.py`
+/// 402 to 413, `NVDAObjects/IAccessible/__init__.py` 861). Those below it, objects that
+/// this walk made, say their states.
+#[test]
+fn an_ancestor_entered_again_under_the_foreground_object_is_silent() {
+    let below = |read| {
+        super::inputs::windowed(read, |window| {
+            window.top_level = WindowHandle::of::<1>();
+        })
+    };
+    let all = || containers().into_iter().map(below).collect::<Vec<_>>();
+    let on = |child, number| {
+        let (read, child, number) = button(child, number);
+        (below(read), child, number)
+    };
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    let mut rig = in_these_containers((on(1, 20), all()));
+    let cut = ReaderCrossingWalkEnd::ProcessBoundary;
+    commits(&mut rig, on(2, 21), Vec::new(), cut);
+    assert_eq!(unavailable(&mut rig), [0; 0]);
+    commits(&mut rig, on(1, 22), all(), end);
+    let mut rig = texts_fail(rig);
+    assert_eq!(unavailable(&mut rig), [3, 4]);
+}
+
+/// Of two ancestors of the same event ids, the outermost is meant, since NVDA makes their
+/// objects from the focus outward (`api.py` 109 to 147) and the newest has the ids
+/// (`NVDAObjects/IAccessible/__init__.py` 861).
+#[test]
+fn of_two_ancestors_of_the_same_ids_the_outermost_is_meant() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    let mut twice = containers();
+    let (number, ids) = (30, client(3));
+    twice.push(control(
+        (number, ids),
+        (Role::Pane, "#32770"),
+        &[],
+        Vec::new(),
+    ));
+    commits(&mut rig, button(1, 20), twice, end);
+    let mut rig = texts_fail(rig);
+    assert_eq!(told(&mut rig, EventKind::StateChange, ids), [READ]);
+    let asked = rig.read.take().expect("a read was asked");
+    assert!(asked.contains("number: 30 }"), "{asked}");
 }
 
 /// A change of a control the focus has left, and one queued before the focus

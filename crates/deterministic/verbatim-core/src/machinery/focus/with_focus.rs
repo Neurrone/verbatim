@@ -66,7 +66,7 @@ fn focus_is_first(cx: &mut Cx) -> bool {
         cx.queue(Job::initial());
         return true;
     }
-    cx.with(false, |shared| shared.core.focus.focused().is_some())
+    cx.with(false, |shared| shared.core.focus().focused().is_some())
 }
 
 /// NVDA's `_fakeFocus`: run only while the commit held when it was queued
@@ -226,7 +226,7 @@ async fn read_again(cx: &mut Cx, after: &RetakenAfter) {
 /// control asked is the one that has the focus, also where another reported it.
 async fn in_open_menu(cx: &mut Cx) -> bool {
     let menu = cx.with(false, |shared| {
-        let focus = &shared.core.focus;
+        let focus = shared.core.focus();
         focus
             .focused()
             .filter(|focused| is_in_menu(focused))
@@ -322,7 +322,7 @@ pub(super) async fn compared<'a>(
     (facts, object): (Option<&'a WindowFacts>, &'a Found<CandidateRead>),
 ) -> Result<Compared<'a>, Left> {
     let is_focus = |cx: &Cx, identity: Option<&Identity>| {
-        cx.with(false, |shared| shared.core.focus.is_focus(identity))
+        cx.with(false, |shared| shared.core.focus().is_focus(identity))
     };
     if is_focus(cx, object.identity.as_ref()) {
         return Ok(Compared::Same(object.node.clone()));

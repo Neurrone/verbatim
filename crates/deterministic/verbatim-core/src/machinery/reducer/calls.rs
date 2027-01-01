@@ -22,7 +22,7 @@ use crate::features::Job;
 use crate::machinery::commands_and_events::commands::Chord;
 use crate::machinery::commands_and_events::keys::KeyState;
 use crate::machinery::commands_and_events::speech::{Marked, Speech};
-use crate::machinery::focus::{AncestorNode, AncestryEntry, FocusHandle, Subject};
+use crate::machinery::focus::{AncestorNode, FocusHandle, Subject};
 use crate::machinery::jobs::failure::NeverSent;
 use crate::machinery::jobs::queue::{self, Ahead, Arrival, Outside, SharedTurn, Turn};
 use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, after};
@@ -159,7 +159,7 @@ impl Shared {
         focus: &FocusHandle,
         speech: Speech,
     ) {
-        let subject = self.core.focus.mark(focus);
+        let subject = self.core.focus().mark(focus);
         self.say_of(turn, subject, speech);
     }
 
@@ -185,8 +185,7 @@ impl Shared {
         ancestor: &AncestorNode,
         speech: Speech,
     ) {
-        let entry = self.core.focus.entry(ancestor);
-        let subject = entry.map(AncestryEntry::subject);
+        let subject = self.core.focus().subject_at(ancestor);
         self.say_of(turn, subject, speech);
     }
 

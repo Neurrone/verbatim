@@ -275,7 +275,7 @@ impl Shared {
     /// Has `said` said: owed to the first focus, whose commit cuts what was
     /// said before it, or once one is committed in the queue's turn.
     pub(in crate::machinery) fn say_in_turn(&mut self, said: SegmentContent) {
-        if self.core.focus.focused().is_some() {
+        if self.core.focus().focused().is_some() {
             self.queue(message::Job(said).into());
         } else {
             self.core.reducer.owed.push(said);

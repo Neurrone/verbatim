@@ -27,7 +27,7 @@ impl Shared {
         if self.core.reducer.readiness == Readiness::Focusing
             && self.core.reducer.speech_settings.runs()
             && self.up()
-            && self.core.focus.focused().is_some()
+            && self.core.focus().focused().is_some()
         {
             self.core.reducer.readiness = Readiness::Said;
             self.effects.push(Effect::Ready);

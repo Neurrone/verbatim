@@ -232,7 +232,7 @@ fn an_edit_control_of_a_renamed_class_is_an_edit_control() {
     use crate::control_behaviours::behaviours::Is;
     let mut rig = focused_edit("TEdit", false);
     let kept = rig.read(|core| {
-        let kept = core.focus.ancestry_behaviours().into_iter().next();
+        let kept = core.focus().ancestry_behaviours().into_iter().next();
         kept.map(|(_, kept)| kept.behaviours().has(Is::EditableText))
     });
     assert_eq!(kept, Some(true));

@@ -193,7 +193,7 @@ fn select_job(focus: &OnFocus<'_>, press: Pressed) -> Option<super::Job> {
 /// The key has gone already, so its own change is not known.
 async fn select(mut cx: Cx, on: CaretFocus) -> Result<(), GaveUp> {
     // A key before this one found it, and its caret events tell this change.
-    if cx.read(|core| core.focus.node()).is_some() {
+    if cx.read(|core| core.focus().node()).is_some() {
         return Ok(());
     }
     match cx.caret_node(on).await? {

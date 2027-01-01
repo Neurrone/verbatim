@@ -483,7 +483,7 @@ impl Reducer {
     pub fn hook_view(&self) -> Option<HookForeground> {
         let core = self.core();
         let own = core.reducer.own_integrity;
-        let (window, served) = core.foreground.in_front()?;
+        let (window, served) = core.holders.foreground().in_front()?;
         let holds_keys = match served {
             ServedBy::Process(ProcessKey::Run(run)) => matches!(
                 (self.integrity(run), own),

@@ -25,10 +25,11 @@ use super::gaining::commit_and_run;
 use super::last_queued_focus::{FoundBy, MayRepeat, Started};
 use super::reading::{ToRead, heard, read};
 use super::rule_rounds::{lets_repeat, redirected};
-use super::{Focus, Instance, pumped_watch};
+use super::{Instance, pumped_watch};
 use crate::machinery::commands_and_events::event::{Event, EventElement};
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::GaveUp;
+use crate::machinery::object::Control;
 use crate::machinery::processes::question_subject::window_of;
 use crate::machinery::reducer::started::{About, place_of_node};
 use crate::machinery::reducer::{ByRule, Decision, Redirection, Ruled, Stayed};
@@ -125,12 +126,9 @@ impl Proposed {
 }
 
 impl Proposal {
-    /// A proposal of `of`, which gets its instance here.
-    pub(super) fn new(focus: &mut Focus, of: Proposed) -> Self {
-        Self {
-            instance: focus.new_instance(),
-            of,
-        }
+    /// A proposal of `of`, queued or executed as `instance`.
+    pub(super) const fn new(instance: Instance, of: Proposed) -> Self {
+        Self { instance, of }
     }
 
     /// What it is queued as.
@@ -190,7 +188,7 @@ impl Proposal {
     /// It is committed whatever it repeats.
     pub(super) async fn execute(cx: &mut Cx, node: NodeRef) -> Result<Settled<Infallible>, GaveUp> {
         let proposal = cx.with(false, |shared| {
-            Self::new(&mut shared.core.focus, Proposed::Found(node))
+            Self::new(shared.core.new_instance(), Proposed::Found(node))
         });
         proposal.settle(cx, Pump::Skipped, None).await
     }
@@ -387,7 +385,7 @@ impl Redirected {
                 return Ok(None);
             }
         };
-        let known = cx.read_for(|core, last| core.focus.known_as(*last), last);
+        let known = cx.read_for(|core, last| core.focus().known_as(*last), last);
         let Some((node, known)) = self.commit.focus.node().zip(known) else {
             return Ok(None);
         };
@@ -420,7 +418,7 @@ impl Redirected {
     async fn repeats(&self, cx: &mut Cx, last: Instance) -> Result<bool, GaveUp> {
         let (instance, new) = (self.commit.instance, &self.commit.focus);
         if !cx.with(false, |shared| {
-            shared.core.focus.is_repeated(last, new.control())
+            shared.core.focus().is_repeated(last, new.control())
         }) {
             return Ok(false);
         }
@@ -436,7 +434,8 @@ impl Redirected {
         }
         // Judged once more, since a rule may have asked, and waited.
         Ok(cx.with(true, |shared| {
-            shared.core.focus.repeated(last, (instance, new.control()))
+            let control: (_, &Control) = (instance, new.control());
+            (shared.core.holders).change(|all| all.focus.repeated(&all.controls, last, control))
         }))
     }
 

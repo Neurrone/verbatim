@@ -66,7 +66,7 @@ impl Shared {
         }
         let focus = self
             .core
-            .focus
+            .focus()
             .focused()
             .map(|focus| focus.window().clone());
         self.give_up(in_use, focus.clone());
@@ -75,7 +75,7 @@ impl Shared {
         };
         // Stopping a call loses the objects its worker has, the focus's too.
         let spared = focus.filter(|window| in_use.holds(window));
-        let spared = spared.and_then(|_| self.core.focus.reader());
+        let spared = spared.and_then(|_| self.core.focus().reader());
         let links = &mut self.core.links;
         let stopped = links.in_the_way(in_use, spared, CHECK, self.core.now);
         for (number, trace) in stopped {

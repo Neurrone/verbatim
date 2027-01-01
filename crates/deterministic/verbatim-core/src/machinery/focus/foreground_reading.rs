@@ -14,16 +14,25 @@ use crate::machinery::reducer::{Decision, NoObject};
 
 /// NVDA's `doPreGainFocus` at a difference level of 1 or less
 /// (`eventHandler.py` 395 to 413): the object in front read live,
-/// `objectInForeground`, else `outermost`, the ancestry's entry below the
-/// desktop or the focus; written as the foreground object; then
+/// `objectInForeground`, else the outermost control of the ancestry, its entry below
+/// the desktop or the focus; written as the foreground object; then
 /// `event_foreground`'s `cancelSpeech` (`NVDAObjects/__init__.py` 1382 to 1388).
-pub(super) async fn foreground_steps(cx: &mut Cx, outermost: ControlRef<()>) {
+pub(super) async fn foreground_steps(cx: &mut Cx) {
     let read = object_in_foreground(cx).await;
     match read {
-        Ok(found) => cx.change(move |core| core.foreground.set_read(found)),
+        Ok(found) => cx.change(move |core| {
+            (core.holders).change(|all| all.foreground.set_read(&mut all.controls, found));
+        }),
         Err(why) => {
             cx.note(Decision::NoForeground(why));
-            cx.change(move |core| core.foreground.set_outermost(outermost));
+            // Only the focus's job commits, so it is the ancestry that it committed.
+            cx.change(|core| {
+                core.holders.change(|all| {
+                    if let Some(outermost) = all.focus.outermost() {
+                        all.foreground.set_shared(outermost);
+                    }
+                });
+            });
         }
     }
     cx.stop_all_speech();

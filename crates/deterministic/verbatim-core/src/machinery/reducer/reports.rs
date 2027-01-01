@@ -123,7 +123,7 @@ impl Reducer {
     /// between two steps.
     #[must_use]
     pub fn focus_report(&self) -> CommittedFocus {
-        self.core().focus.control_report()
+        self.core().focus().control_report()
     }
 
     /// Core's queue, its front's request and the ids it holds, for the

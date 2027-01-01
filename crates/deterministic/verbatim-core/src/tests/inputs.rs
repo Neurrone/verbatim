@@ -549,7 +549,7 @@ pub(super) fn change_read(rig: &Rig, id: PropertyId, value: Reading) -> Outcome<
 /// for the nearest: what a control whose role did not change answers.
 pub(super) fn role_held(rig: &Rig, place: usize) -> PropertyRead {
     let core = rig.reducer.core();
-    let reads = core.focus.reads();
+    let reads = core.focus().reads();
     let role = reads[place].role().expect("a role read").copied();
     PropertyRead {
         id: PropertyId::Role,

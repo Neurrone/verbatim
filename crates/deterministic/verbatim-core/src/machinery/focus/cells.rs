@@ -63,7 +63,7 @@ impl Cells {
     // left out, by the roadmap's "Table cells", which tells an ancestor's answer by
     // its identity.
     pub(super) async fn read(self, cx: &mut Cx, counted: bool) -> (DialogTexts, bool) {
-        let Some(node) = cx.read(|core| core.focus.node()) else {
+        let Some(node) = cx.read(|core| core.focus().node()) else {
             return (DialogTexts::NoneRead, false);
         };
         // An MSAA object's selection container is its IAccessible2 table alone

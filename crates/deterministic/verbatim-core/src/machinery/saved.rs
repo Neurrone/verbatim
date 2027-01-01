@@ -19,6 +19,9 @@
 //!   only from the protocol's `RestoredObjects`, the table read back.
 //! - A generation of the rules, which an event and Core's own record share,
 //!   is saved by its number, into one table of those the save met, whole.
+//! - What holds a control of the [table](super::tracked_controls), a `HeldControl`, is
+//!   saved as its number, and counts on its entry again after a restore, which fails
+//!   where there is none ([`controls`]).
 //! - A press ([`Pressed`](super::commands_and_events::commands::Pressed)), with its command by
 //!   name, and a kept fact's stamp, [`AsOf`](super::focus::still_current::AsOf) and
 //!   [`Generation`](super::focus::still_current::Generation), have no serde of their own:
@@ -50,6 +53,7 @@ use verbatim_rule_types::RulesGeneration;
 use super::jobs::tickets::Notice;
 use super::reducer::harness::{Answered, Idleness, Reply};
 use super::settings_apps_and_rules::rules::Generation;
+use super::tracked_controls::Restored as RestoredControls;
 use crate::core::{Core, NotSend};
 
 /// The saved form of Core's root: JSON, the objects its references share
@@ -139,6 +143,7 @@ enum Scope {
     Restoring {
         objects: RestoredObjects,
         rules: BTreeMap<RulesGeneration, Arc<Generation>>,
+        controls: RestoredControls,
         notices: Sender<Notice>,
         supplied: Restoring,
     },
@@ -279,13 +284,19 @@ fn restored_form<T>(
         rules: (form.rules.into_iter())
             .map(|each| (each.number(), Arc::new(each)))
             .collect(),
+        controls: RestoredControls::default(),
         notices,
         supplied,
     };
-    let (restored, _left) = scoped(restoring, || {
+    let (restored, left) = scoped(restoring, || {
         read(&mut serde_json::Deserializer::from_str(form.core.get()))
     })
     .map_err(Unrestorable)?;
+    let Some(Scope::Restoring { controls, .. }) = left else {
+        let taken = serde::de::Error::custom("a restore's scope was taken");
+        return Err(Unrestorable(taken));
+    };
+    (controls.checked()).map_err(|why| Unrestorable(serde::de::Error::custom(why)))?;
     Ok(restored)
 }
 
@@ -302,6 +313,19 @@ pub(crate) fn restoring<E: serde::de::Error>() -> Result<(), E> {
     in_scope(|scope| match scope {
         Some(Scope::Restoring { .. }) => Ok(()),
         Some(Scope::Saving { .. }) | None => Err(E::custom("restored only by Core's reducer")),
+    })
+}
+
+/// What `with` makes of the controls that the restore met so far, its entries of the
+/// table and their holders.
+pub(super) fn controls<T, E: serde::de::Error>(
+    with: impl FnOnce(&mut RestoredControls) -> T,
+) -> Result<T, E> {
+    in_scope(|scope| match scope {
+        Some(Scope::Restoring { controls, .. }) => Ok(with(controls)),
+        Some(Scope::Saving { .. }) | None => {
+            Err(E::custom("a control is restored only by Core's reducer"))
+        }
     })
 }
 
@@ -658,15 +682,25 @@ pub(crate) mod pairs {
 #[track_caller]
 pub(crate) fn round_trip<T: Serialize + for<'de> Deserialize<'de>>(value: &T) -> T {
     let saved = saved_form(|serializer| value.serialize(serializer)).expect("saved");
-    let (notices, _unread) = std::sync::mpsc::channel();
-    let supplied = Restoring::new(Arc::new(|_| {}), Arc::new(|_, _| {}));
-    let restored = restored_form(&saved, notices, supplied, |deserializer| {
-        T::deserialize(deserializer)
-    })
-    .expect("restored");
+    let restored: T = restore_changed(value, str::to_owned).expect("restored");
     let again = saved_form(|serializer| restored.serialize(serializer)).expect("saved again");
     assert_eq!(again, saved, "saved again, the same");
     restored
+}
+
+/// `value` saved, and restored from what `change` makes of the saved form.
+#[cfg(test)]
+pub(crate) fn restore_changed<T: Serialize + for<'de> Deserialize<'de>>(
+    value: &T,
+    change: impl FnOnce(&str) -> String,
+) -> Result<T, Unrestorable> {
+    let saved = saved_form(|serializer| value.serialize(serializer)).expect("saved");
+    let saved = Saved::from_text(change(saved.as_str()));
+    let (notices, _unread) = std::sync::mpsc::channel();
+    let supplied = Restoring::new(Arc::new(|_| {}), Arc::new(|_, _| {}));
+    restored_form(&saved, notices, supplied, |deserializer| {
+        T::deserialize(deserializer)
+    })
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ use crate::machinery::commands_and_events::acceptance::Background;
 use crate::machinery::commands_and_events::event_judging::CameToFront;
 use crate::machinery::commands_and_events::job_kinds::Kind;
 use crate::machinery::focus::proposal::{Proposal, Proposed};
-use crate::machinery::focus::{Again, Focus, Instance, Job, MsaaFocus, WhichControl};
+use crate::machinery::focus::{Again, FocusView, Instance, Job, MsaaFocus, WhichFocus};
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::jobs::queue::{Arrival, Awaiting};
 use crate::machinery::reducer::{Decision, Refusal, Shared};
@@ -431,7 +431,7 @@ impl LastQueuedFocus {
                 background,
             } => {
                 let (queued, token) =
-                    arrival::judge((last, &core.focus), &tell, &rules, background, did)?;
+                    arrival::judge((last, core.focus()), &tell, &rules, background, did)?;
                 (queued, Proposed::told((tell, rules), token))
             }
             Joining::Foreground { ids, object: read } => {
@@ -461,7 +461,7 @@ impl LastQueuedFocus {
                 (object(read.object), of)
             }
         };
-        let proposal = Proposal::new(&mut core.focus, of);
+        let proposal = Proposal::new(core.new_instance(), of);
         core.queue.last_focus.write(proposal.instance(), queued);
         Ok(proposal)
     }
@@ -517,7 +517,7 @@ impl LastQueuedFocus {
     }
 
     fn write_committed(core: &mut Core, object: Option<QueuedObject>) {
-        let committed = core.focus.instance().zip(object);
+        let committed = core.focus().instance().zip(object);
         core.queue.last_focus.0 = committed
             .map(|(instance, object)| (instance, QueuedFocus::Object(object, Repeatable::Ended)));
     }
@@ -582,7 +582,7 @@ impl LastQueuedFocus {
     /// tell's own keyboard focus answers, once that object is committed and
     /// while it reads the same (`docs/parity/focus-events.md`, "A focus told
     /// again on the object Core read itself").
-    fn uia_repeat(&self, tell: &UiaFocusTell, committed: &Focus) -> bool {
+    fn uia_repeat(&self, tell: &UiaFocusTell, committed: FocusView<'_>) -> bool {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => {
                 tell.checked.kept.of(token) == Some(Ok(true))
@@ -600,7 +600,11 @@ impl LastQueuedFocus {
     /// Whether an MSAA object read as `identity` repeats it, NVDA's
     /// `isDuplicateIAccessibleEvent` (`NVDAObjects/IAccessible/__init__.py`
     /// 863 to 872), judged by the built [`Identity::repeats`].
-    pub(crate) fn repeated_by(&self, identity: Option<&Identity>, committed: &Focus) -> bool {
+    pub(crate) fn repeated_by(
+        &self,
+        identity: Option<&Identity>,
+        committed: FocusView<'_>,
+    ) -> bool {
         let last = match self.focus() {
             Some(QueuedFocus::Object(object, _)) => object.identity.as_ref(),
             Some(QueuedFocus::GaveUp(object)) => {
@@ -673,7 +677,7 @@ impl LastQueuedFocus {
 
     /// Where an MSAA caret event goes, and the control it is sent to, as NVDA
     /// queues `caret` on the object itself; `None` when none is queued.
-    pub(crate) fn caret_target(&self) -> Option<(CaretTarget, WhichControl)> {
+    pub(crate) fn caret_target(&self) -> Option<(CaretTarget, WhichFocus)> {
         self.0.as_ref().map(|(instance, focus)| {
             let (caret, identity) = match focus {
                 QueuedFocus::Element {
@@ -683,13 +687,13 @@ impl LastQueuedFocus {
                     (object.caret.clone(), object.identity.clone())
                 }
             };
-            (caret, WhichControl::object(*instance, identity))
+            (caret, WhichFocus::object(*instance, identity))
         })
     }
 
     /// The window of the focus `to` was asked what it does with an MSAA caret
     /// event, which is `does`: kept, unless another focus was queued meanwhile.
-    pub(in crate::machinery) fn caret_judged(&mut self, to: &WhichControl, does: CaretEvents) {
+    pub(in crate::machinery) fn caret_judged(&mut self, to: &WhichFocus, does: CaretEvents) {
         if let Some((instance, focus)) = &mut self.0
             && to.is_object(*instance)
         {
@@ -704,7 +708,7 @@ impl LastQueuedFocus {
     /// Makes `object` the last queued focus of `core` by no rule, for a test.
     #[cfg(test)]
     pub(crate) fn set(core: &mut Core, object: QueuedObject) {
-        let instance = core.focus.new_instance();
+        let instance = core.new_instance();
         let queued = QueuedFocus::Object(object, Repeatable::Ended);
         core.queue.last_focus.write(instance, queued);
     }

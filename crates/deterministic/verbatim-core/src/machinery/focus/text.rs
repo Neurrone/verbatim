@@ -56,9 +56,11 @@ impl Cx {
     ) -> Result<Option<FocusText>, GaveUp> {
         // `initAutoSelectDetection` (`editableText.py` 406 to 427).
         self.with(true, |shared| {
-            if let Some(watched) = shared.core.focus.watched(focus) {
-                watched.selection = Some(LastSelection::STARTED);
-            }
+            shared.core.holders.change(|all| {
+                if let Some(watched) = all.focus.watched(focus) {
+                    watched.selection = Some(LastSelection::STARTED);
+                }
+            });
         });
         let formats = self.read(Core::setting::<ReportFormats>);
         let mut plan = focus.plan();

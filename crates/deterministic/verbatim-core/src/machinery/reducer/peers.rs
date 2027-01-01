@@ -56,7 +56,7 @@ impl Entry for Job {
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
             cx.with_turn(true, |shared, turn| match self.0 {
-                Became::Closed(_, generation) => shared.core.focus.ended(generation),
+                Became::Closed(_, generation) => shared.core.holders.reader_ended(generation),
                 Became::Exited(peer, ended) => {
                     let trace = turn.borrow().trace();
                     shared.peer_ended(trace, (peer, ended));

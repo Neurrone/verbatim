@@ -498,7 +498,7 @@ pub use machinery::commands_and_events::speech::{Marked, Span, Speech};
 pub use machinery::control::{ControlRef, KeptNode, NodePlan};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::dump::DumpAnswer;
-pub use machinery::focus::{AncestorNode, Focus, FocusHandle, FocusNode, Review};
+pub use machinery::focus::{AncestorNode, Focus, FocusHandle, FocusNode, FocusView, Review};
 pub use machinery::jobs::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed, WorkLeft};
 pub use machinery::jobs::queue::{Entry, WaitPoint};
 pub use machinery::jobs::tickets::{Ticket, Wake};

@@ -91,11 +91,11 @@ impl LastSelection {
 }
 
 #[cfg(test)]
-impl Focus {
+impl crate::Core {
     /// The selection of the focus `of` as a commit leaves it, and as it stays
     /// when a rule stops its announcement.
     pub(crate) fn unannounced(&mut self, of: &FocusNode) {
-        self.watched(of).expect("the focus").selection = None;
+        (self.holders).change(|all| all.focus.watched(of).expect("the focus").selection = None);
     }
 }
 
@@ -103,7 +103,7 @@ impl Cx {
     /// Runs `with` on what is kept of the selection of the focus `of`, with
     /// what stands beside it: `None` when its changes are not told, or it is no
     /// longer the focus.
-    pub(crate) fn selection<T, R>(
+    pub(crate) fn selection<T, R: Send>(
         &mut self,
         of: &AsOf<Focus, T>,
         with: impl FnOnce(&mut LastSelection, Beside) -> R,
@@ -111,14 +111,16 @@ impl Cx {
         self.with_turn(true, |shared, turn| {
             let core = &mut shared.core;
             let beside = Beside {
-                classic: core.focus.focused().is_some_and(|focus| {
+                classic: core.focus().focused().is_some_and(|focus| {
                     focus.api() == NodeApi::Msaa && focus.composed().has(Is::SelectionDetected)
                 }),
                 running: turn.borrow().id,
                 last: core.queue.order.last(),
             };
-            let last = core.focus.watched(of)?.selection.as_mut()?;
-            Some(with(last, beside))
+            core.holders.change(|all| {
+                let last = all.focus.watched(of)?.selection.as_mut()?;
+                Some(with(last, beside))
+            })
         })
     }
 }

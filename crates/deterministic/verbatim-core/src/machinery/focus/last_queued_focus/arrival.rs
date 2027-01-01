@@ -11,7 +11,7 @@ use crate::machinery::commands_and_events::acceptance::Background;
 use crate::machinery::commands_and_events::event;
 use crate::machinery::commands_and_events::event_data::{Unclassed, class_cached};
 use crate::machinery::commands_and_events::event_judging::{self, Arrived};
-use crate::machinery::focus::Focus;
+use crate::machinery::focus::FocusView;
 use crate::machinery::reducer::{Decision, Defect, Refusal};
 use crate::machinery::settings_apps_and_rules::rules::{Generation, ProgramRules};
 
@@ -23,7 +23,7 @@ use crate::machinery::settings_apps_and_rules::rules::{Generation, ProgramRules}
 /// `Err` is why nothing is queued. What a rule did to let it in joins `did`, whatever
 /// comes of it.
 pub(super) fn judge(
-    (last, focus): (&LastQueuedFocus, &Focus),
+    (last, focus): (&LastQueuedFocus, FocusView<'_>),
     tell: &UiaFocusTell,
     by: &Generation,
     background: Background,

@@ -49,8 +49,8 @@ use verbatim_protocol::peer::{NodeRef, NodeWindow, ProcessKey, ProcessRun};
 #[cfg(test)]
 pub(crate) use record::EntryFields;
 
-pub use record::{AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, Review};
-pub(crate) use record::{AncestryEntry, LastSelection, Place};
+pub use record::{AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, FocusView, Review};
+pub(crate) use record::{LastSelection, Place};
 
 use super::commands_and_events::event::EventElement;
 use super::commands_and_events::events::{Ended, Refocused};
@@ -71,10 +71,12 @@ pub(super) use candidate::Candidate;
 pub(in crate::machinery) use candidate::{
     Again, MsaaFocus, Tests, Unforced, candidate, parents_of, window_api,
 };
+#[cfg(test)]
+pub(in crate::machinery) use commit::fixture_control;
 pub(in crate::machinery) use commit::{Committed, NewFocus};
 pub use finding::CaretFocus;
 pub(in crate::machinery) use instance::Instance;
-pub(crate) use instance::WhichControl;
+pub(crate) use instance::{WhichControl, WhichFocus};
 use proposal::{Proposal, Settled};
 pub(in crate::machinery) use subject::MenuItem;
 pub(crate) use subject::Subject;
@@ -226,7 +228,7 @@ impl Entry for Job {
 /// UI Automation's identity of an MSAA focus's window is not the object's.
 /// Nothing is spoken, announced or told to the profiles.
 async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
-    let detached = cx.read_for(|core, run| core.focus.detached_on(*run), run);
+    let detached = cx.read_for(|core, run| core.focus().detached_on(*run), run);
     let Some((detached, api)) = detached else {
         return Ok(());
     };
@@ -260,7 +262,7 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
 /// judged after it by `still`, ADR 0003's narrow ordering rule, which has no
 /// NVDA counterpart.
 fn pumped_watch(core: &Core) -> Option<AsOf<Focus, WatchPump>> {
-    core.focus.watch_mark()
+    core.focus().watch_mark()
 }
 
 /// The committed focus's watch, as the focus job's pump runs its items: the

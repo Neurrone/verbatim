@@ -34,8 +34,6 @@ pub trait FactOwner: Sized {
     /// What only the owner's record module makes: every stamp, opening and
     /// judgement of the owner's kept values takes it.
     type Seal;
-    /// The owner's record in Core.
-    fn record(core: &Core) -> &Self;
 }
 
 /// The owner's count of its writes of the fact: one private field of the
@@ -195,12 +193,12 @@ fn short<T>() -> &'static str {
 /// Implemented only for the `T` that carry an identity. Its `Judging` is
 /// made only in `machinery/cx.rs`, so only `Cx::is` calls it.
 pub trait JudgesIs<T>: FactOwner {
-    /// Whether `kept` is the owner's current value.
-    fn is(&self, kept: &AsOf<Self, T>, _: &Judging) -> bool;
+    /// Whether `kept` is the owner's current value in `core`.
+    fn is(core: &Core, kept: &AsOf<Self, T>, _: &Judging) -> bool;
 }
 
 /// What `Cx::still` asks: whether the owner has written nothing since.
 pub trait JudgesStill<T>: FactOwner {
-    /// Whether the owner wrote nothing since `kept`'s stamp.
-    fn still(&self, kept: &AsOf<Self, T>, _: &Judging) -> bool;
+    /// Whether the owner in `core` wrote nothing since `kept`'s stamp.
+    fn still(core: &Core, kept: &AsOf<Self, T>, _: &Judging) -> bool;
 }

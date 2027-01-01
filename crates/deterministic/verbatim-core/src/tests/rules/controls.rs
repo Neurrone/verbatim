@@ -256,7 +256,7 @@ fn a_rule_corrects_what_a_behaviour_overrides() {
         let _ = rig.answer(APP, Outcome::NotThere).all();
         let _ = rig.decided();
         let presented = rig.read(|core| {
-            let focus = core.focus.focus_handle().expect("a focus");
+            let focus = core.focus().focus_handle().expect("a focus");
             let presented = crate::machinery::object::presented_at(core, &focus.at());
             presented.and_then(|it| it.value().map(str::to_owned))
         });
@@ -683,7 +683,7 @@ fn a_change_told_while_the_rules_ask_waits_its_turn() {
 /// The name that the control `above` steps above the focus is held with, itself at none.
 fn held_name(rig: &mut Rig, above: usize) -> Option<String> {
     rig.read(move |core| {
-        let (at, _) = core.focus.ancestry_behaviours().swap_remove(above);
+        let (at, _) = core.focus().ancestry_behaviours().swap_remove(above);
         let at = match at {
             AncestryNode::Focus(focus) => focus.at(),
             AncestryNode::Ancestor(at) => at,
@@ -696,7 +696,7 @@ fn held_name(rig: &mut Rig, above: usize) -> Option<String> {
 /// The behaviours of the control `above` steps above the focus, itself at none.
 fn behaviours(rig: &mut Rig, above: usize) -> Vec<Is> {
     rig.read(move |core| {
-        let held = core.focus.ancestry_behaviours();
+        let held = core.focus().ancestry_behaviours();
         let (_, composed) = held.get(above).expect("it is held");
         composed.behaviours().iter().collect()
     })
@@ -750,7 +750,7 @@ fn a_control_keeps_the_behaviours_it_was_read_with() {
     assert_eq!(said(&renamed_by(&mut rig, watch, "c2")), ["c2"]);
     assert_eq!(behaviours(&mut rig, 0), [Is::TreeViewItem]);
     let told = rig.read(|core| {
-        let focus = core.focus.focused().map(RuledControl::changed_by);
+        let focus = core.focus().focused().map(RuledControl::changed_by);
         focus
             .expect("a focus")
             .into_iter()

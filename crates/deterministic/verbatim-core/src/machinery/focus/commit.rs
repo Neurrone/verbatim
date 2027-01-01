@@ -17,7 +17,7 @@ use verbatim_rule_types::FocusKind;
 use super::finding::{NodeFound, SoughtFocus};
 use super::last_queued_focus::Started;
 use super::proposal::FromProposal;
-use super::record::{Held, Kept, Next, Reach, Watched};
+use super::record::{FocusView, FoundNow, Held, Next, Reach, Watched};
 use super::rule_rounds::{Left, RuledControl, gained};
 use super::still_current::AsOf;
 use super::{
@@ -27,7 +27,6 @@ use super::{
 use crate::control_behaviours::behaviours::Behaviours;
 use crate::features::{FocusSlot, FocusedRead};
 use crate::machinery::commands_and_events::event_data::{Entered, Gained, Silence};
-use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::jobs::queue::SharedTurn;
@@ -39,6 +38,7 @@ use crate::machinery::requests::Watcher;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::settings_apps_and_rules::settings::AppName;
+use crate::machinery::tracked_controls::Tracked;
 
 /// What a commit writes, its controls as they were read until the rules have judged them
 /// ([`Commit::ruled`]).
@@ -46,8 +46,10 @@ pub(super) struct Commit<C = UnruledControl> {
     /// Which focus it commits.
     pub(super) instance: Instance,
     pub(super) focus: NewFocus<C>,
-    /// The ancestors walked, nearest first, each with its node.
-    pub(super) walked: Vec<(C, Kept)>,
+    /// The ancestors walked, nearest first, each with the node by which a later walk
+    /// meets an MSAA one, which has no runtime id, by NVDA's equality (`api.py` 98 to
+    /// 147): `None` for one that the listener read, which keeps nothing for Core.
+    pub(super) walked: Vec<(C, Option<NodeRef>)>,
     /// The place in the held ancestry of the entry the walk met.
     pub(super) met: Option<usize>,
     /// Where the walk ended.
@@ -174,7 +176,7 @@ impl Commit {
             walked: self
                 .walked
                 .into_iter()
-                .map(|(control, kept)| (under(control), kept))
+                .map(|(control, node)| (under(control), node))
                 .collect(),
             ..self
         }
@@ -190,11 +192,7 @@ impl Commit {
         self,
         cx: &mut Cx,
     ) -> Result<(Commit<RuledControl>, Option<(ByRule, Silence)>), Left> {
-        let node = |kept: &Kept| match kept {
-            Kept::Node(node) => Some(node.clone()),
-            Kept::Unkept => None,
-        };
-        let made = gained(cx, self.focus, self.walked, node).await?;
+        let made = gained(cx, self.focus, self.walked, Option::clone).await?;
         let commit = Commit {
             instance: self.instance,
             focus: made.focus,
@@ -258,10 +256,6 @@ pub(super) struct Lent {
     pub(super) entered: Vec<(AncestorNode, Entered, Behaviours)>,
     /// NVDA's focus difference level, as the foreground steps judge it.
     pub(super) level: Level,
-    /// The ancestry's outermost entry, NVDA's `ancestors[1]` with the focus
-    /// its last fallback: the foreground object when the window in front
-    /// cannot be read.
-    pub(super) outermost: ControlRef<()>,
 }
 
 /// NVDA's focus difference level (`api.py` 120 to 139), as far as the
@@ -289,7 +283,8 @@ impl Shared {
     ) -> Option<(Committed, Lent, Vec<UtteranceId>)> {
         let trace = turn.borrow().trace();
         let never_ending = commit.never_ending();
-        let Some(next) = self.core.focus.next(&commit) else {
+        let next = (self.core.holders).change(|all| all.focus.next(&commit));
+        let Some(next) = next else {
             self.log_of(trace, Decision::NotFocused(NotKept::Walk));
             return None;
         };
@@ -307,7 +302,7 @@ impl Shared {
         };
         let (lent, expired) = self.core.commit(next, commit, reach);
         if ended {
-            self.core.focus.detach();
+            (self.core.holders).change(|all| all.focus.detach(&mut all.controls));
         }
         turn.borrow_mut().committed();
         Some((Committed(from), lent, expired))
@@ -319,16 +314,16 @@ impl Shared {
         trace: TraceId,
         focus: &FocusNode,
         selection: Option<LastSelection>,
-    ) -> Reach {
+    ) -> FoundNow {
         let node = focus.control().node().clone();
         let watcher = Watcher::Focus(focus.handle());
         let watch = self.watch(trace, &node, FollowGroup::Base, watcher);
-        Reach::Watched(Watched {
-            node,
+        let watched = Watched {
             watch,
             review: Review::Unset,
             selection,
-        })
+        };
+        Reach::Watched((node, watched))
     }
 
     /// The focus of the commit `detached`, held detached, is attached again
@@ -336,11 +331,13 @@ impl Shared {
     /// ([`compared`](super::with_focus::compared)); nothing changes once another
     /// commit replaced it.
     pub(super) fn reattach(&mut self, trace: TraceId, detached: &FocusHandle, node: NodeRef) {
-        let Some(next) = self.core.focus.next_reattach(detached) else {
+        let next =
+            (self.core.holders).change(|all| all.focus.next_reattach(&all.controls, detached));
+        let Some(next) = next else {
             return;
         };
         let reach = self.reach(trace, &next.found(node), Some(LastSelection::STARTED));
-        self.core.focus.reattach(next, reach);
+        (self.core.holders).change(|all| all.focus.reattach(&mut all.controls, next, reach));
     }
 
     /// The search for the node of the focus `sought` ended with `node`, or
@@ -352,17 +349,22 @@ impl Shared {
         sought: &SoughtFocus,
         node: Option<NodeRef>,
     ) -> Option<FocusNode> {
-        if !self.core.focus.still_sought(sought) {
+        if !self.core.focus().still_sought(sought) {
             return None;
         }
         let Some(node) = node else {
-            self.core.focus.sought_ends(Reach::Unfound);
+            self.sought_ends(Reach::Unfound);
             return None;
         };
         let found = sought.found(node);
         let reach = self.reach(trace, &found, Some(LastSelection::STARTED));
-        self.core.focus.sought_ends(reach);
+        self.sought_ends(reach);
         Some(found)
+    }
+
+    /// The search for the focus's node ended as `found`.
+    fn sought_ends(&mut self, found: FoundNow) {
+        (self.core.holders).change(|all| all.focus.sought_ends(&mut all.controls, found));
     }
 
     /// Keeps a late result about the focus `of` in `slot`, or drops it.
@@ -373,8 +375,8 @@ impl Shared {
         slot: FocusSlot,
         ticket: Ticket,
     ) {
-        if let Err(ticket) = self.core.focus.keep(of, slot, ticket) {
-            drop(ticket);
+        let kept = (self.core.holders).change(|all| all.focus.keep(of, slot, ticket));
+        if !kept {
             self.log_of(trace, Decision::NotFocused(NotKept::Late(slot)));
         }
     }
@@ -384,7 +386,7 @@ impl Shared {
     /// NVDA's `handleCaretMove` returns for an object no longer the
     /// navigator (`review.py` 165 to 176).
     pub(super) fn review_to(&mut self, trace: TraceId, of: &FocusNode, review: Review) {
-        match self.core.focus.review_to(of, review) {
+        match (self.core.holders).change(|all| all.focus.review_to(of, review)) {
             Ok(()) | Err(Review::Unset) => {}
             Err(Review::Text { .. }) => {
                 self.log_of(trace, Decision::NotFocused(NotKept::Review));
@@ -402,21 +404,27 @@ impl crate::Core {
         &mut self,
         next: Next,
         commit: Commit<RuledControl>,
-        reach: Reach,
+        found: FoundNow,
     ) -> (Lent, Vec<UtteranceId>) {
-        let before = (self.focus.focused()).map(|_| self.stacked_by());
-        let lent = self.focus.commit(next, commit, reach);
-        if let Some(focus) = self.focus.app_names().next() {
+        let before = (self.focus().focused()).map(|_| self.stacked_by());
+        let lent = self.holders.change(|all| all.commit(next, commit, found));
+        if let Some(focus) = self.holders.focus().app_names().next() {
             self.settings.committed(before, focus);
         }
-        let expired = self.focus.expired(&self.utterances, &self.foreground);
+        let foreground = self.holders.foreground();
+        let expired = self.focus().expired(&self.utterances, foreground);
         (lent, expired)
     }
 
-    /// The focus's record.
+    /// The focus's record, with what the table has of its controls.
     #[must_use]
-    pub const fn focus(&self) -> &Focus {
-        &self.focus
+    pub const fn focus(&self) -> FocusView<'_> {
+        self.holders.focus()
+    }
+
+    /// The number of a focus about to be queued or executed.
+    pub(in crate::machinery) fn new_instance(&mut self) -> Instance {
+        self.holders.change(|all| all.focus.new_instance())
     }
 
     /// Commits a focus no reader read, for a test or a replay: an ancestry of
@@ -430,21 +438,19 @@ impl crate::Core {
     #[cfg(any(test, feature = "sim"))]
     #[expect(clippy::expect_used, reason = "every property is answered")]
     pub fn commit_focus_fixture(&mut self, reach: Option<(NodeRef, Ticket)>, window: NodeWindow) {
-        let commit = fixture_commit(
-            (&mut self.focus, self.own, self.rules.newest()),
-            (NodeApi::Uia, window),
-            Vec::new(),
-        );
+        let commit = self.fixture(((NodeApi::Uia, window), Vec::new()));
         let reach = match reach {
-            Some((node, watch)) => Reach::Watched(Watched {
-                node,
-                watch,
-                review: Review::Unset,
-                selection: None,
-            }),
+            Some((node, watch)) => {
+                let watched = Watched {
+                    watch,
+                    review: Review::Unset,
+                    selection: None,
+                };
+                Reach::Watched((node, watched))
+            }
             None => Reach::Unfound,
         };
-        let next = self.focus.next(&commit);
+        let next = self.holders.change(|all| all.focus.next(&commit));
         let next = next.expect("the ancestry it was given is the one held, in this step");
         // A fixture's commit drops no stale speech: no job's speech awaits it.
         let _expired = self.commit(next, commit, reach);
@@ -464,15 +470,35 @@ impl crate::Core {
         focus: (NodeApi, NodeWindow),
         ancestors: Vec<(NodeApi, NodeWindow)>,
     ) {
-        let commit = fixture_commit(
-            (&mut self.focus, self.own, self.rules.newest()),
-            focus,
-            ancestors,
-        );
-        let next = self.focus.next(&commit);
+        let commit = self.fixture((focus, ancestors));
+        let next = self.holders.change(|all| all.focus.next(&commit));
         let next = next.expect("the ancestry it was given is the one held, in this step");
         // A fixture's commit drops no stale speech: no job's speech awaits it.
         let _expired = self.commit(next, commit, Reach::Unfound);
+    }
+
+    /// [`fixture_commit`] of the focus and its ancestors `of`.
+    #[cfg(any(test, feature = "sim"))]
+    fn fixture(&mut self, of: FixtureAncestry) -> Commit<RuledControl> {
+        let (own, rules) = (self.own, self.rules.newest());
+        (self.holders).change(|all| fixture_commit((all, own, rules), of.0, of.1))
+    }
+}
+
+/// A fixture's focus and its ancestors, nearest first, each with its API and window.
+#[cfg(any(test, feature = "sim"))]
+type FixtureAncestry = ((NodeApi, NodeWindow), Vec<(NodeApi, NodeWindow)>);
+
+impl Tracked {
+    /// The write of `commit` that `next` allowed, its focus reached as `found`.
+    pub(super) fn commit(
+        &mut self,
+        next: Next,
+        commit: Commit<RuledControl>,
+        found: FoundNow,
+    ) -> Lent {
+        let beside = (&mut self.controls, &self.foreground);
+        self.focus.commit(beside, next, commit, found)
     }
 }
 
@@ -481,36 +507,15 @@ impl crate::Core {
 /// each of its API in its window, with nothing read and no identity but a plain
 /// window's.
 #[cfg(any(test, feature = "sim"))]
-#[expect(clippy::expect_used, reason = "every property is answered")]
 pub(super) fn fixture_commit(
-    (focus, own, rules): (&mut Focus, ProcessRun, &Generation),
+    (all, own, rules): (&mut Tracked, ProcessRun, &Generation),
     focused: (NodeApi, NodeWindow),
     ancestors: Vec<(NodeApi, NodeWindow)>,
 ) -> Commit<RuledControl> {
-    let entry = |(api, mut window): (NodeApi, NodeWindow)| {
-        // No listener told this window's program: it names none.
-        if let ProgramOf::Owner(program) = &mut window.program {
-            program.name = AppName::NotRead;
-        }
-        let nothing = FocusedRead::PROPERTIES.iter().map(|id| PropertyRead {
-            id: *id,
-            value: Ok(None),
-        });
-        let read = FocusedRead::parse(PropertyReads(nothing.collect()));
-        let read = read.expect("every property answered");
-        let found = Found {
-            node: api,
-            identity: (api == NodeApi::Window).then(|| Identity::window(window.handle)),
-            window,
-            read,
-        };
-        RuledControl::fixture(UnruledControl::made(found, own, rules))
-    };
-    let walked = ancestors
-        .into_iter()
-        .map(|each| (entry(each), Kept::Unkept));
+    let entry = |of| fixture_control(of, own, rules);
+    let walked = ancestors.into_iter().map(|each| (entry(each), None));
     Commit {
-        instance: focus.new_instance(),
+        instance: all.focus.new_instance(),
         walked: walked.collect(),
         focus: NewFocus {
             control: entry(focused),
@@ -519,15 +524,41 @@ pub(super) fn fixture_commit(
         },
         met: None,
         end: CrossingWalkEnd::Exhausted,
-        held: focus.held().held,
+        held: all.focus().held().held,
     }
+}
+
+/// One control of it.
+#[cfg(any(test, feature = "sim"))]
+#[expect(clippy::expect_used, reason = "every property is answered")]
+pub(in crate::machinery) fn fixture_control(
+    (api, mut window): (NodeApi, NodeWindow),
+    own: ProcessRun,
+    rules: &Generation,
+) -> RuledControl {
+    // No listener told this window's program: it names none.
+    if let ProgramOf::Owner(program) = &mut window.program {
+        program.name = AppName::NotRead;
+    }
+    let nothing = FocusedRead::PROPERTIES.iter().map(|id| PropertyRead {
+        id: *id,
+        value: Ok(None),
+    });
+    let read = FocusedRead::parse(PropertyReads(nothing.collect()));
+    let found = Found {
+        node: api,
+        identity: (api == NodeApi::Window).then(|| Identity::window(window.handle)),
+        window,
+        read: read.expect("every property answered"),
+    };
+    RuledControl::fixture(UnruledControl::made(found, own, rules))
 }
 
 /// `commit`, each control's kind chosen by its parent, and what is above each menu
 /// item kept with it.
 pub(super) fn corrected(cx: &Cx, commit: Commit) -> Commit {
     cx.with(false, |shared| {
-        let met = shared.core.focus.entries_met(&commit.held, commit.met);
+        let met = shared.core.focus().entries_met(&commit.held, commit.met);
         let met: Vec<_> = met.map(|entry| &**entry.control()).collect();
         let parent = met.first().and_then(|entry| entry.automation_id());
         let own = shared.core.own;

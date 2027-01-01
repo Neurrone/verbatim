@@ -25,7 +25,7 @@ use crate::features;
 use crate::features::announcement::Rewrite;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::{Left, OfChange, refused_change};
-use crate::machinery::focus::{Committed, WhichControl};
+use crate::machinery::focus::{Committed, WhichFocus};
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::{Entry as Queued, Running};
 use crate::machinery::reducer::started::About;
@@ -418,7 +418,7 @@ impl Cx {
     /// any is committed.
     #[must_use]
     pub fn focus(&self) -> Option<On> {
-        self.with(false, |shared| shared.core.focus.handle().map(On::Focus))
+        self.with(false, |shared| shared.core.focus().handle().map(On::Focus))
     }
 
     /// Goes one level deeper for a nested event, giving the event it is
@@ -681,7 +681,7 @@ pub struct Job(EventJob);
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum EventJob {
     On(Box<Event<On>>),
-    Focus(Box<Event<()>>, WhichControl),
+    Focus(Box<Event<()>>, WhichFocus),
     /// One [`Cx::raise`] queued: its kind and its object, whose data is read at
     /// its turn.
     Raised(RunKind, RaisedOn),
@@ -697,9 +697,9 @@ impl Job {
     /// (`IAccessibleHandler/__init__.py` 634 to 667): at its turn every
     /// focus queued before it has been committed or refused, and it runs on
     /// the committed focus if that is the control it was sent to
-    /// ([`Focus::is_control`](crate::machinery::focus::Focus::is_control)), as NVDA's caret
+    /// ([`FocusView::is_control`](crate::machinery::focus::FocusView::is_control)), as NVDA's caret
     /// handlers act only on the focus object.
-    pub(in crate::machinery) fn on_focus(event: Event<()>, to: WhichControl) -> Self {
+    pub(in crate::machinery) fn on_focus(event: Event<()>, to: WhichFocus) -> Self {
         Self(EventJob::Focus(Box::new(event), to))
     }
 }
@@ -735,8 +735,8 @@ impl Queued for Job {
                 Box::pin(told(cx, event))
             }
             EventJob::Focus(event, to) => {
-                let focus = |core: &crate::core::Core, to: &WhichControl| {
-                    let focus = &core.focus;
+                let focus = |core: &crate::core::Core, to: &WhichFocus| {
+                    let focus = core.focus();
                     focus.handle().filter(|_| focus.is_control(to))
                 };
                 let Some(focus) = cx.read_for(focus, to) else {
@@ -751,7 +751,7 @@ impl Queued for Job {
 }
 
 /// `event`, about the focus or the ancestor of it that the ids of its MSAA
-/// object name ([`Focus::named_by`](crate::machinery::focus::Focus::named_by)), if a
+/// object name ([`FocusView::named_by`](crate::machinery::focus::FocusView::named_by)), if a
 /// handler acts on its kind there. The drain made an object of the ids, as
 /// `winEventToNVDAEvent` does, where NVDA finds the object it holds already
 /// (`IAccessibleHandler/__init__.py` 583 to 594, 681 to 691).
@@ -778,14 +778,14 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
         return event;
     }
     let ids = object.ids().event_ids();
-    let named = |core: &Core, ids: &EventIds| core.focus.named_by(*ids, &core.foreground);
+    let named = |core: &Core, ids: &EventIds| core.focus().named_by(*ids);
     match cx.read_for(named, ids) {
         Some(AncestryNode::Ancestor(_)) if focus_alone => event,
         // Its text changed, and nothing of it is said.
         Some(_)
             if event.named() == Named::Change(ChangedProperty::Value)
                 && cx.read(|core| {
-                    core.focus
+                    core.focus()
                         .focused()
                         .is_some_and(|focus| focus.composed().has(Is::UnportedText))
                 }) =>

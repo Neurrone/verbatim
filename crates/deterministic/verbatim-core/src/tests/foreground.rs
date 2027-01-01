@@ -51,7 +51,7 @@ fn the_window_in_front_is_the_foreground_object_whose_speech_is_kept() {
     ];
     assert_eq!(did, read);
     assert_eq!(reads_in_front(&mut rig, 3), ["stop all speech", "say c3"]);
-    assert!(rig.read(|core| core.foreground.is_set()));
+    assert!(rig.read(|core| core.holders.foreground().is_set()));
     // A walk that ends at a process boundary in the same top-level window
     // commits at a deeper level: no foreground steps, and control 3's
     // speech, though off the ancestry, is the foreground object's.
@@ -103,7 +103,7 @@ fn a_window_in_front_gone_leaves_the_outermost_entry_the_foreground_object() {
     assert_eq!(did, cut);
     let gone = crate::machinery::reducer::NoObject::Gone;
     assert_eq!(std::mem::take(&mut rig.no_foreground), [gone]);
-    assert!(rig.read(|core| core.foreground.is_set()));
+    assert!(rig.read(|core| core.holders.foreground().is_set()));
     let did = gains(
         &mut rig,
         4,
