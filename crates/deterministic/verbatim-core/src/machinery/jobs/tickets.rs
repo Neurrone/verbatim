@@ -14,8 +14,8 @@ use crate::core::NotSend;
 use crate::features::Job;
 use verbatim_jobs::TimerNumber;
 
-/// What the reducer hears of on its own thread: a ticket or a held key
-/// dropped, or an answer misread.
+/// What the reducer hears of on its own thread: a ticket, a timer's [`Due`], a
+/// held key or a request in its backlog dropped, or an answer misread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Notice {
     /// A record's ticket was dropped.
@@ -163,7 +163,7 @@ impl Wake {
 }
 
 /// The timers, and where what is dropped says so: a [`Due`] of a timer, a
-/// ticket, a held key or an answer misread.
+/// ticket, a held key or a backlog; and an answer misread.
 #[derive(Debug)]
 pub(crate) struct Timers {
     timers: verbatim_jobs::Timers<Timed>,
