@@ -6,11 +6,11 @@ use std::time::Duration;
 use std::{io, mem};
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::link::{PipeWriter, RootPort, Unsent, Woke, WriterState};
-use verbatim_process::overlapped::{
+use verbatim_pipes::link::{PipeWriter, RootPort, Unsent, Woke, WriterState};
+use verbatim_pipes::overlapped::{
     Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
 };
-use verbatim_process::port_queue::Poster;
+use verbatim_pipes::port_queue::Poster;
 use verbatim_rule_types::ModuleName;
 
 use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, Keyboard, NO_HOOK, injecting};

@@ -1,5 +1,4 @@
-//! What this crate's unit tests share: a process that only runs, and a frame of
-//! plain bytes.
+//! What this crate's unit tests share: a process that only runs.
 
 use std::ffi::OsStr;
 use std::num::NonZeroU32;
@@ -7,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use crate::crash::Snapshot;
 use crate::guardian::job::{GenerationJob, ProcessHandle};
-use crate::transport::put_frame;
 use verbatim_recording::recorder::unrecorded;
 
 /// A program that only runs, for longer than any test, and its arguments.
@@ -40,15 +38,4 @@ impl Target {
     pub(crate) fn snapshot(&self) -> Snapshot {
         Snapshot::capture(&self.process, self.pid.get(), unrecorded()).expect("the snapshot")
     }
-}
-
-/// The frame of `body`.
-pub(crate) fn framed(body: &[u8]) -> Vec<u8> {
-    let mut frame = Vec::new();
-    put_frame(&mut frame, |buffer| {
-        buffer.extend_from_slice(body);
-        Ok(())
-    })
-    .expect("framed");
-    frame
 }

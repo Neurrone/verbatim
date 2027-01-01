@@ -161,6 +161,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // process over them, both in no role, as their binaries.
             "verbatim-reader-live",
             "verbatim-reader-shell",
+            // Messages over pipes, and the one queue a thread waits on.
+            "verbatim-pipes",
             "verbatim-process",
             // The rewrite's two reader binaries, in no role, so that it may
             // reach both roles' logic crates for their executables while
@@ -297,6 +299,12 @@ pub const NEVER: &[Never] = &[
             "verbatim-speech",
         ],
     },
+    // A message is bytes in its frame: what one means is its pair's to say, in the
+    // protocol, and no wrapper of a Windows call names it.
+    Never {
+        of: "verbatim-pipes",
+        reaches: &["verbatim-protocol"],
+    },
     // The readers call UI Automation through its wrapper, so what the two
     // share stands below both: how a property is read in the calls' crate, and
     // what is registered in the protocol.
@@ -395,7 +403,8 @@ pub const DOORS: &[Door] = &[
         name: READER_SHELL,
         through: Some(READER_LIVE),
         named: &[
-            ("verbatim-process", "the process's start, pipes and end"),
+            ("verbatim-pipes", "its two pipes and its threads' queues"),
+            ("verbatim-process", "the process's start and end"),
             ("verbatim-win32", "its threads' apartments, clock and waits"),
             ("windows", "the codes those answer"),
         ],

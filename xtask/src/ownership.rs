@@ -190,8 +190,8 @@ const HOOK_ALLOWED: &[&str] = &[
     "verbatim_win32::catching::catching",
     // Core's port and speech's: a post is one system call and its item's
     // memory, and what a port refuses is given back.
-    "verbatim_process::port_queue::Poster",
-    "verbatim_process::port_queue::Unposted",
+    "verbatim_pipes::port_queue::Poster",
+    "verbatim_pipes::port_queue::Unposted",
     // Its key and pause toggle, posted to speech's completion port.
     "verbatim_speech::reducer::ToSpeech",
     // A post's stamp, its key's number and place. It holds no recorder, so

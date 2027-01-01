@@ -24,8 +24,8 @@ use std::time::Duration;
 use verbatim_config::Settings;
 use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_listener_logic::root::ListenerRoot;
-use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
+use verbatim_pipes::overlapped::{End, Flow, pipe};
+use verbatim_pipes::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
 use verbatim_protocol::peer::batch::{Batch, BatchStep, ListenerBatch, Op, Read, ReadSet, Subject};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::{self, TRACE};
@@ -474,7 +474,7 @@ fn child(case: Case, folder: &Path) -> ! {
             |place: &u32| *place == 3,
             1,
         )),
-        Case::RefusedPost => Some(verbatim_process::port_queue::refused::<
+        Case::RefusedPost => Some(verbatim_pipes::port_queue::refused::<
             super::Posting<verbatim_protocol::peer::FromListener>,
         >(1)),
         Case::End => Some(verbatim_faults::arm(

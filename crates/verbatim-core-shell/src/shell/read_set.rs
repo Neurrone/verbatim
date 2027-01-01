@@ -4,22 +4,23 @@ use std::collections::BTreeMap;
 use std::io;
 use std::os::windows::io::OwnedHandle;
 
+use verbatim_core_live::link::{
+    Completion, Parts, PortReader, Poster, Reading, RootPort, Undecoded, Wakes as _, Woke,
+};
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{PeerGeneration, UndecodedFrame};
 use verbatim_recording::ids::Places;
 use verbatim_recording::recorder::HandOff;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
 
-use super::root_port::{RootPort, Woke};
-use super::{Decode, Undecoded};
-use crate::overlapped::{Completion, Wakes as _};
-use crate::port_queue::Poster;
-use crate::transport::{PortReader, Reading};
+/// How a pipe's frames are decoded: as the message of the pair its peer
+/// writes, turned into the one type Core's inbox takes.
+pub(super) type Decode<M> = fn(Parts<'_>) -> Result<M, Undecoded>;
 
 /// An item of Core's I/O thread's inbox: what has it read a peer's message
 /// pipe, or stop.
 #[derive(Debug)]
-pub enum ReadControl<M> {
+pub(super) enum ReadControl<M> {
     /// Read this peer's message pipe, Core's end, opened for overlapped
     /// I/O, decoding each frame by its peer's pair, where it is read, and
     /// writing each message's `receive` line at its place while Core
@@ -47,16 +48,16 @@ pub enum Arrived<M, E> {
 
 /// Core's inbox has gone, so nothing read can be handed on.
 #[derive(Debug)]
-pub struct CoreGone;
+struct CoreGone;
 
 /// The message pipes Core's I/O thread reads, by generation: its own
 /// record, written only by it, from its inbox's [`ReadControl`] items and
 /// each pipe's end. Every frame read is decoded once, by its pipe's
 /// [`Decode`], and sent to Core's inbox as an [`Arrived`] in the order
 /// read, a pipe's end after its last frame.
-pub struct ReadSet<M, E, T> {
+pub(super) struct ReadSet<M, E, T> {
     /// By port key, which is never used twice.
-    pub(super) pipes: BTreeMap<usize, Pipe<M>>,
+    pipes: BTreeMap<usize, Pipe<M>>,
     out: Poster<T>,
     /// What writes each message's `receive` line.
     messages: Carrier<carrier::Pipe>,
@@ -67,7 +68,7 @@ pub struct ReadSet<M, E, T> {
 }
 
 /// A pipe of a [`ReadSet`].
-pub(super) enum Pipe<M> {
+enum Pipe<M> {
     /// Read, its frames decoded by `decode` and handed on.
     Reading {
         generation: PeerGeneration,
@@ -85,7 +86,7 @@ impl<M: HandOff + Send, E: HandOff, T: From<Arrived<M, E>> + Send + 'static> Rea
     /// An empty set, handing what it reads to `out`, Core's inbox, a
     /// pipe's end as the item `ended` makes, and recording to `recorder`.
     #[must_use]
-    pub const fn new(
+    pub(super) const fn new(
         out: Poster<T>,
         recorder: &'static Recorder,
         ended: fn(PeerGeneration) -> E,
@@ -100,8 +101,8 @@ impl<M: HandOff + Send, E: HandOff, T: From<Arrived<M, E>> + Send + 'static> Rea
     }
 
     /// Whether it reads `generation`'s pipe.
-    #[must_use]
-    pub fn holds(&self, generation: PeerGeneration) -> bool {
+    #[cfg(test)]
+    fn holds(&self, generation: PeerGeneration) -> bool {
         self.pipes.values().any(
             |pipe| matches!(pipe, Pipe::Reading { generation: held, .. } if *held == generation),
         )
@@ -112,7 +113,7 @@ impl<M: HandOff + Send, E: HandOff, T: From<Arrived<M, E>> + Send + 'static> Rea
     /// # Errors
     ///
     /// Returns the error if the port's wait fails.
-    pub fn serve(mut self, port: &mut RootPort<ReadControl<M>>) -> io::Result<()> {
+    pub(super) fn serve(mut self, port: &mut RootPort<ReadControl<M>>) -> io::Result<()> {
         loop {
             let turned = match port.wait(None)? {
                 Woke::Item(item) => self.control(port, item),
@@ -130,7 +131,7 @@ impl<M: HandOff + Send, E: HandOff, T: From<Arrived<M, E>> + Send + 'static> Rea
     /// # Errors
     ///
     /// [`CoreGone`] once Core's inbox has gone.
-    pub fn control(
+    fn control(
         &mut self,
         port: &mut RootPort<ReadControl<M>>,
         item: ReadControl<M>,
@@ -190,7 +191,7 @@ impl<M: HandOff + Send, E: HandOff, T: From<Arrived<M, E>> + Send + 'static> Rea
     /// # Errors
     ///
     /// [`CoreGone`] once Core's inbox has gone.
-    pub fn io(
+    fn io(
         &mut self,
         port: &RootPort<ReadControl<M>>,
         completion: &Completion,
@@ -284,3 +285,7 @@ impl<M: HandOff + Send, E: HandOff, T: From<Arrived<M, E>> + Send + 'static> Rea
             .map_err(|_gone| CoreGone)
     }
 }
+
+#[cfg(test)]
+#[path = "read_set_tests.rs"]
+mod tests;

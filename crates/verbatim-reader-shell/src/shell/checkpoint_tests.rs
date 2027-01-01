@@ -13,8 +13,8 @@ use std::time::Duration;
 use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_log::LineKind;
-use verbatim_process::link::encode;
-use verbatim_process::transport::BlockingWriter;
+use verbatim_pipes::link::encode;
+use verbatim_pipes::transport::BlockingWriter;
 use verbatim_protocol::peer::fixtures::{ask, request};
 use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
 use verbatim_protocol::peer::{FromListener, ProcessKey, ProcessRun};

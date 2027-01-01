@@ -46,7 +46,7 @@ Two channel families appear:
 A third queue is not a channel: Core's thread, speech's, a reader's
 main thread, the control plane's and the I/O thread's each take their
 inputs from an I/O completion port
-(`crates/verbatim-process/src/port_queue.rs`), so the items every
+(`crates/verbatim-pipes/src/port_queue.rs`), so the items every
 thread posts arrive in one order, and a post never waits.
 
 Vocabulary that matters when reading call sites:
@@ -131,7 +131,7 @@ modules:
   thread then reads an end in one of three ways: blocking on it
   alone, through a completion port shared with other ends (the
   relay), or by waiting on its event with others
-  (`crates/verbatim-process/src/transport.rs`; the control
+  (`crates/verbatim-pipes/src/transport.rs`; the control
   plane's pipe and the agent tunnel each document the same reason,
   `crates/verbatim-control/src/plane/pipe.rs`,
   `crates/verbatim-agent/src/tunnel.rs`). A blocked read is ended by

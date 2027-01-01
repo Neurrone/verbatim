@@ -1,9 +1,8 @@
-//! The rewrite's transport between Core and its readers
-//! (ADR 0007, "The rewrite", "How Core asks the readers"): one completion port per
+//! What a thread that exchanges messages by pipes is built from (ADR 0007, "The
+//! rewrite", "How Core asks the readers"): one completion port per
 //! thread with an inbox ([`RootPort`]), a pipe's writing end owned by one
-//! thread ([`PipeWriter`]), the codec of the peer messages ([`encode`],
-//! [`decode`]), and the set of message pipes Core's I/O thread reads
-//! ([`ReadSet`]).
+//! thread ([`PipeWriter`]), and the codec of a message ([`encode`],
+//! [`decode`]).
 //!
 //! Nothing here merges, ranks or drops a message: a writer writes every
 //! frame it is given, first in, first out, and a reader's coalescing is its
@@ -15,7 +14,6 @@
 //! what a key caused is taken behind the key.
 
 mod pipe_writer;
-mod read_set;
 mod root_port;
 
 use std::io;
@@ -28,7 +26,6 @@ use verbatim_windows_calls::json::Body;
 use crate::transport::{Parts, put_frame};
 
 pub use pipe_writer::{PipeWriter, Unsent, WriterState};
-pub use read_set::{Arrived, CoreGone, ReadControl, ReadSet};
 pub use root_port::{RootPort, SleepTimer, Slept, Woke};
 
 /// A frame whose body did not decode as the message expected: why, quoting
@@ -72,10 +69,6 @@ pub fn decode<M: DeserializeOwned>(parts: Parts<'_>) -> Result<M, Undecoded> {
         .map_err(|error| Undecoded(error.to_string()))?;
     serde_json::from_slice(body).map_err(|error| Undecoded(json_error(&error)))
 }
-
-/// How a pipe's frames are decoded: as the message of the pair its peer
-/// writes, turned into the one type Core's inbox takes.
-pub type Decode<M> = fn(Parts<'_>) -> Result<M, Undecoded>;
 
 #[cfg(test)]
 mod tests;

@@ -8,9 +8,9 @@ use std::os::windows::io::OwnedHandle;
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 
-use verbatim_process::link::WriterState;
-use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_process::transport::{BlockingWriter, put_frame, put_frame_with_raw};
+use verbatim_pipes::link::WriterState;
+use verbatim_pipes::overlapped::{End, Flow, pipe};
+use verbatim_pipes::transport::{BlockingWriter, put_frame, put_frame_with_raw};
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::fixtures::TRACE;
 use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
@@ -21,10 +21,10 @@ use verbatim_reader_process::shell::{
     message_time, serve, turn,
 };
 use verbatim_reading::platform::{ReadsBy, Runs};
+use verbatim_win32::system::{SystemTurns, system_turns};
 use verbatim_windows_calls::api::{Frames, Turn, Turns};
 
 use super::{Shell, Started};
-use verbatim_win32::system::{SystemTurns, system_turns};
 
 use verbatim_reader_live::platform::Element;
 use verbatim_reader_live::{Charge, with_client};
@@ -304,7 +304,7 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
 fn a_frame_core_writes_is_recorded_as_its_body() {
     let message = ToListener::Ask(verbatim_protocol::peer::fixtures::ask(1, ListenerAsk::Ping));
     let replayed = serde_json::to_vec(&message).expect("written");
-    let frame = verbatim_process::link::encode(&message).expect("framed");
+    let frame = verbatim_pipes::link::encode(&message).expect("framed");
     let (body, lines) = on_a_shell(move |rig| {
         let Rig {
             mut shell,
@@ -349,7 +349,7 @@ fn a_completion_for_no_pipe_of_the_readers_ends_nothing() {
         // A wake under a key of no pipe the shell reads or writes.
         let (stray, _others) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let stray = shell.port.associate(stray).expect("associated");
-        verbatim_process::overlapped::Wakes::wake(shell.port.queue(), &stray).expect("posted");
+        verbatim_pipes::overlapped::Wakes::wake(shell.port.queue(), &stray).expect("posted");
         core_writes(core.writes, &framed(b"ok"));
         let ending = served(&mut root, &mut shell, turns);
         (ending, root.stepped)
@@ -599,9 +599,9 @@ fn a_completed_write_writes_no_line() {
         let mut left = Left::default();
         turn(&mut root, &mut shell, &mut turns, woke, &mut left).expect("the read goes on");
         let core = std::thread::spawn(move || {
-            let reads = verbatim_process::transport::BlockingReader::new(reads);
+            let reads = verbatim_pipes::transport::BlockingReader::new(reads);
             let mut reads = std::io::BufReader::new(reads.expect("a reader"));
-            let read = verbatim_process::transport::read_frame(&mut reads);
+            let read = verbatim_pipes::transport::read_frame(&mut reads);
             assert!(read.expect("a frame").is_some(), "the reader's message");
             drop(writes);
         });

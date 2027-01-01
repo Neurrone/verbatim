@@ -1,7 +1,7 @@
 //! The private pipe between the guardian and one Core, which Core asks to start
 //! and to stop a recording on ([`verbatim_protocol::peer::recording`]). It is
 //! two pipes with no name, one each way, in the frames of
-//! [`crate::transport`], made anew for each Core and handed over with the rest of
+//! [`verbatim_pipes::transport`], made anew for each Core and handed over with the rest of
 //! its link ([`super::page`]), so that only that Core holds the far end.
 //!
 //! The guardian never waits on it: it reads what is there as its one wait
@@ -14,6 +14,8 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use verbatim_log::{self as log, Category};
+use verbatim_pipes::overlapped::{End, Flow, pipe};
+use verbatim_pipes::transport::{EVENT_PIPE_BUFFER, EventReader, EventWriter, Taken, put_frame};
 use verbatim_protocol::peer::recording::{
     FromGuardian, RecordingLevel, Started, Stopped, ToGuardian,
 };
@@ -21,8 +23,6 @@ use verbatim_win32::event::wait_any;
 use verbatim_win32::threads::MayBlock;
 
 use super::window::Waitable;
-use crate::overlapped::{End, Flow, pipe};
-use crate::transport::{EVENT_PIPE_BUFFER, EventReader, EventWriter, Taken, put_frame};
 
 /// How much a read asks for: a request and its folder's path.
 const READ_SIZE: usize = 4096;
@@ -225,7 +225,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::transport::{BlockingReader, BlockingWriter, read_frame};
+    use verbatim_pipes::transport::{BlockingReader, BlockingWriter, read_frame};
 
     /// Core's end of a new pipe, as Core uses it, and the guardian's.
     fn joined() -> (CoreRequests, BlockingWriter, BufReader<BlockingReader>) {

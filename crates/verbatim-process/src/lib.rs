@@ -11,7 +11,7 @@
 //! Creation and containment are one step: a Core that dies while
 //! launching a child cannot leave it outside a job, running or suspended.
 //! It talks to Core over two pipes the caller makes, typically with
-//! [`overlapped::pipe`], whose child ends it inherits; it inherits exactly
+//! [`verbatim_pipes::overlapped::pipe`], whose child ends it inherits; it inherits exactly
 //! those and its log file, never another child's handles, so two launches
 //! running at once cannot keep each other's pipes open. Those handles are
 //! made non-inheritable and are inheritable only for the duration of the
@@ -35,13 +35,8 @@
 //! The [`start_fault`] module reads a test's start fault, which each
 //! process takes only under its own prefix.
 //!
-//! Tier: Windows-specific. It starts one thread of its own, the dump thread of a process that dumps, `crash::DumpWriter`'s; each caller owns the thread that reads or writes an end. Start reading at `launch`, then `transport` and `overlapped`.
+//! Tier: Windows-specific. It starts one thread of its own, the dump thread of a process that dumps, `crash::DumpWriter`'s. Start reading at `launch`.
 //!
-//! - Pipes have no name: a named pipe would need a descriptor, a label, the first-instance flag and a rule for the moment before the child opens its end, in which another process of the same user could connect first.
-//! - Both ends are overlapped and none is wrapped in a `std::fs::File`, which aborts on an overlapped handle; a buffer is always asked for, since a zero buffer makes every write wait for its reader.
-//! - A frame is written with one write and at most one write is in flight per pipe, so a frame never costs its reader a second wake and frames never interleave; a started frame is never cancelled, and a child never exits with a write in flight, since a frame cut part-way would make every later frame on a byte-mode pipe misread.
-//! - An operation on a port-served end that completes at once is handled where it was issued, so it costs no wake; `PortReader::read_on` alone posts one for it, so that what waits on a `PortQueue` goes first.
-//! - A thread that only moves messages, microseconds per wake, runs at `Highest` (`verbatim_win32::scheduling`), since a thread made ready at normal priority waits out a running normal-priority thread's quantum.
 //! - A launch's log folder keeps the newest ten launches and any older one still running; each child appends to one file named for it, so a crashed child and its replacement share it.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -73,18 +68,14 @@ mod inherited;
 pub mod instance;
 mod launch;
 mod launch_logs;
-pub mod link;
 pub mod log;
-pub mod overlapped;
 pub mod panics;
-pub mod port_queue;
 pub mod recording;
 pub mod run;
 pub mod start;
 pub mod start_fault;
 #[cfg(test)]
 mod testing;
-pub mod transport;
 
 use std::ffi::OsString;
 use std::io;
@@ -295,6 +286,7 @@ mod tests {
 
     use super::*;
     use std::os::windows::io::IntoRawHandle;
+    use verbatim_pipes::overlapped;
     use verbatim_win32::event::Event;
     use verbatim_win32::inheriting::set_inheritable;
 

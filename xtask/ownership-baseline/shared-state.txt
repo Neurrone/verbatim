@@ -114,6 +114,12 @@ crates/verbatim-input-windows/src/hook.rs: static HOOK_STATE
 # reason: the counts of keys the hook answered with its state out of reach, so they
 # cannot be in that state; they are the hand-off to Core's thread, and copy no fact.
 crates/verbatim-input-windows/src/records.rs: static UNRECORDED
+# reason: only under `test-support`, the count of wakes the system pool's
+# thread posted, which nothing else tells a test: Windows resets the timer as
+# the pool takes its signal, and reading the port would take the wake.
+crates/verbatim-pipes/src/link/root_port.rs: SleepWakes.posted
+crates/verbatim-pipes/src/overlapped/new_pipe.rs: static ROOT
+crates/verbatim-pipes/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
 # reason: the panic hook and the exception filter are called with nothing of
 # their caller's, so the crash link and the one claim are set once.
 crates/verbatim-process/src/crash/child.rs: static CLAIMED, static LINK
@@ -132,10 +138,6 @@ crates/verbatim-process/src/guardian/requests.rs: Asked.to, Open.answers
 # into values, and the handlers, are handed over through thread-local and
 # once-set values.
 crates/verbatim-process/src/guardian/window.rs: static ON_CONSOLE, static ON_END, static TOLD
-# reason: only under `test-support`, the count of wakes the system pool's
-# thread posted, which nothing else tells a test: Windows resets the timer as
-# the pool takes its signal, and reading the port would take the wake.
-crates/verbatim-process/src/link/root_port.rs: SleepWakes.posted
 # reason: the log's hand-offs, set once at the process's start: the
 # writer's sender, which every thread that logs posts to; the bytes queued
 # and lines dropped, counted by those threads against the bound; the
@@ -143,8 +145,6 @@ crates/verbatim-process/src/link/root_port.rs: SleepWakes.posted
 # the hand-off itself, and the writer owns the lines (logging-latency
 # design 3.1).
 crates/verbatim-process/src/log.rs: Sink.failed, Writer.failed, Writer.guard, static LOG, static ON_ERROR
-crates/verbatim-process/src/overlapped/new_pipe.rs: static ROOT
-crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
 # reason: a test's alone: the focus handler runs on a thread with nothing of the
 # test's, so its window and Core's word are left where the handler finds them.
 crates/verbatim-reader-live/src/focus_of_test.rs: static CAME, static OWN, static REGISTERED

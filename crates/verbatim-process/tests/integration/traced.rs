@@ -306,7 +306,7 @@ fn child_starts_traced() {
 #[test]
 fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
     use std::os::windows::io::{AsRawHandle as _, OwnedHandle};
-    use verbatim_process::overlapped::{End, Flow, pipe};
+    use verbatim_pipes::overlapped::{End, Flow, pipe};
     use verbatim_process::{ChildEnds, ChildSpec, ReaderGiven, launch_kept};
     use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::WaitForSingleObject;

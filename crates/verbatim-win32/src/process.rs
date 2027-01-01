@@ -48,7 +48,7 @@ impl QueryHandle {
         Ok(Self(unsafe { OwnedHandle::from_raw_handle(handle.0) }))
     }
 
-    /// This process, by a handle of its own with the rights [`Self::open`]
+    /// This process, by a handle of its own with the rights `Self::open`
     /// asks for. Local.
     ///
     /// # Errors

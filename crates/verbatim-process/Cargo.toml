@@ -1,25 +1,24 @@
 [package]
 name = "verbatim-process"
-description = "Contained child processes (job objects, inherited pipes, per-launch child logs) and the calling process's session"
+description = "Contained child processes (job objects, inherited pipes, per-launch child logs)"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [features]
-# What a test of a port's owner reads of its sleep timer, and the fault that
-# refuses its posts.
-test-support = ["dep:verbatim-faults", "verbatim-recording/test-support"]
+# What a test launches and reads that no product does.
+test-support = ["verbatim-recording/test-support"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-verbatim-faults = { workspace = true, optional = true }
 verbatim-log.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 verbatim-model.workspace = true
+verbatim-pipes.workspace = true
 verbatim-protocol.workspace = true
 verbatim-recording.workspace = true
 verbatim-win32.workspace = true
@@ -28,7 +27,6 @@ windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-verbatim-faults.workspace = true
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-test-temp.workspace = true
 verbatim-win32 = { workspace = true, features = ["test-support"] }

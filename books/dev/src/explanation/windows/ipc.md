@@ -44,7 +44,7 @@ The objects themselves:
 `\\.\pipe\name` — the standard Windows local RPC substrate, Verbatim's
 control-plane transport, and, without a name, the transport between
 verbatim.exe and its child processes
-(`crates/verbatim-process/src/overlapped.rs`). Byte- or message-oriented duplex channels with
+(`crates/verbatim-pipes/src/overlapped.rs`). Byte- or message-oriented duplex channels with
 server/client roles:
 
 - The server calls `CreateNamedPipe` (choosing message vs. byte mode,
@@ -70,7 +70,7 @@ server/client roles:
   mode and frames itself, as Verbatim does: the control plane sends
   newline-delimited JSON (`crates/deterministic/verbatim-control-protocol/src/lib.rs`),
   and the processes' pipes a length header before each message
-  (`crates/verbatim-process/src/transport.rs`).
+  (`crates/verbatim-pipes/src/transport.rs`).
 
 Pipes are also reachable over SMB (`\\server\pipe\...`); a local-only
 service must not rely on obscurity — bind ACLs accordingly (Verbatim's

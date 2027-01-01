@@ -6,10 +6,10 @@ use std::os::windows::io::OwnedHandle;
 use std::path::Path;
 use std::time::Duration;
 
-use verbatim_process::link::{PipeWriter, RootPort, Woke};
-use verbatim_process::overlapped::{Completions, End, Flow, Port, Wakes as _, pipe};
-use verbatim_process::port_queue::Poster;
-use verbatim_process::transport::{EVENT_PIPE_BUFFER, PortReader, Reading};
+use verbatim_pipes::link::{PipeWriter, RootPort, Woke};
+use verbatim_pipes::overlapped::{Completions, End, Flow, Port, Wakes as _, pipe};
+use verbatim_pipes::port_queue::Poster;
+use verbatim_pipes::transport::{EVENT_PIPE_BUFFER, PortReader, Reading};
 use verbatim_process::{ChildEnds, ChildSpec, launch_with_ends};
 use verbatim_win32::scheduling::ThreadPriority;
 

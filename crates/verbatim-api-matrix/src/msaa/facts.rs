@@ -442,7 +442,7 @@ impl verbatim_reader_process::shell::Root<verbatim_reader_live::platform::Elemen
 struct ShellChild {
     app: MockApp,
     child: verbatim_process::Contained,
-    commands: Option<verbatim_process::transport::BlockingWriter>,
+    commands: Option<verbatim_pipes::transport::BlockingWriter>,
     /// Each message the child writes, decoded, with when it was read.
     messages: mpsc::Receiver<(Instant, FromOutpost)>,
 }
@@ -451,7 +451,7 @@ impl ShellChild {
     /// Starts mockapp and the child, which runs the test `test`, and waits
     /// for the first job's answer.
     fn start(test: &str) -> Self {
-        use verbatim_process::overlapped::{End, Flow, pipe};
+        use verbatim_pipes::overlapped::{End, Flow, pipe};
         let app = MockApp::start(Api::Msaa);
         let (commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let (messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
@@ -476,18 +476,17 @@ impl ShellChild {
         };
         let child = verbatim_process::launch_with_ends(&spec, ends).expect("the child starts");
         let (read, messages_read) = mpsc::channel();
-        let reader = verbatim_process::transport::BlockingReader::new(messages).expect("a reader");
+        let reader = verbatim_pipes::transport::BlockingReader::new(messages).expect("a reader");
         std::thread::spawn(move || {
             let mut reader = std::io::BufReader::new(reader);
-            while let Ok(Some(frame)) = verbatim_process::transport::read_frame(&mut reader) {
-                let message = verbatim_process::link::decode(frame.parts()).expect("a message");
+            while let Ok(Some(frame)) = verbatim_pipes::transport::read_frame(&mut reader) {
+                let message = verbatim_pipes::link::decode(frame.parts()).expect("a message");
                 if read.send((Instant::now(), message)).is_err() {
                     return;
                 }
             }
         });
-        let commands =
-            verbatim_process::transport::BlockingWriter::new(commands).expect("a writer");
+        let commands = verbatim_pipes::transport::BlockingWriter::new(commands).expect("a writer");
         let started = Self {
             app,
             child,
@@ -515,7 +514,7 @@ impl ShellChild {
     fn send(&mut self, body: &[u8]) {
         use std::io::Write as _;
         let mut frame = Vec::new();
-        verbatim_process::transport::put_frame(&mut frame, |framed| {
+        verbatim_pipes::transport::put_frame(&mut frame, |framed| {
             framed.extend_from_slice(body);
             Ok(())
         })

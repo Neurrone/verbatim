@@ -37,7 +37,7 @@ fn main() {
         ForegroundView, InputHook, KeyPorts, RecordsHalfFull, TableInForce,
     };
     use verbatim_model::GestureId;
-    use verbatim_process::port_queue::{Received, port_queue};
+    use verbatim_pipes::port_queue::{Received, port_queue};
     use verbatim_recording::recorder::Stamped;
     use verbatim_recording::recorder::unrecorded;
 

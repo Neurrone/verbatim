@@ -22,7 +22,7 @@
 //! is finished whole, and only then is a cancelled part stopped, so
 //! the pipe never holds part of a frame.
 //!
-//! Tier: Windows-specific. `verbatim-synth-host.exe` runs one synthesizer in its own process (decision D18); the speech reducer has Core's thread start one for the synthesizer that is to run (`verbatim-core-shell`, `speech::children`), contained in a kill-on-close job, and the two talk over a pair of inherited overlapped pipes, each message a frame of `verbatim_process::transport`, with the protocol in `verbatim_speech::hosting`. The host renders nothing: Core's mixer plays the audio, so recording, device recovery and mixing stay in one place (decision D17). It must sit next to `verbatim.exe` and, for eSpeak NG, `espeak-ng-data`. Start reading at `serve`; the library lets a test run the host with a scripted driver through the same code.
+//! Tier: Windows-specific. `verbatim-synth-host.exe` runs one synthesizer in its own process (decision D18); the speech reducer has Core's thread start one for the synthesizer that is to run (`verbatim-core-shell`, `speech::children`), contained in a kill-on-close job, and the two talk over a pair of inherited overlapped pipes, each message a frame of `verbatim_pipes::transport`, with the protocol in `verbatim_speech::hosting`. The host renders nothing: Core's mixer plays the audio, so recording, device recovery and mixing stay in one place (decision D17). It must sit next to `verbatim.exe` and, for eSpeak NG, `espeak-ng-data`. Start reading at `serve`; the library lets a test run the host with a scripted driver through the same code.
 //!
 //! - It has one thread, the main thread, which waits only on events: the command pipe is read through a `transport::EventReader`, and a write the pipe cannot take at once waits on the write's completion and the command event together, which is the backpressure that paces the driver.
 //! - Every frame about a part names it, so the driver writes the next `Speak` right behind a `Cancel` and drops the cancelled part's late frames. Cancellation is the arrival of the command itself, never a timer; a `Cancel` of a part already ended does nothing, so a cancel crossing its part's `Done` never stops the next.
@@ -64,7 +64,7 @@ use std::time::Instant;
 use verbatim_audio::{OutputGeneration, PcmFormat};
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::synth::values_of;
-use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame, put_frame_with_raw};
+use verbatim_pipes::transport::{EventReader, EventWriter, Taken, put_frame, put_frame_with_raw};
 use verbatim_speech::hosting::{
     Framing, FromHost, HostTiming, ToHost, decode_to_host, put_from_host, put_pcm,
 };

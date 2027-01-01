@@ -5,7 +5,7 @@ use std::convert::Infallible;
 use std::io;
 use std::sync::{Mutex, PoisonError};
 
-use verbatim_process::overlapped::{
+use verbatim_pipes::overlapped::{
     Completion, Completions, InFlight, PipeIo, Port, PortFile, Reads, Started, Writes,
 };
 

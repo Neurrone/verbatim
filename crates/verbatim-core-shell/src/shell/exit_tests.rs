@@ -2,8 +2,8 @@
 //! dropped: a key pressed as Verbatim quits among them, so that the replay tells it
 //! from one Core lost.
 
+use super::read_set::Arrived;
 use verbatim_core::{Exit, Leaving, Posted};
-use verbatim_core_live::link::Arrived;
 use verbatim_input::FromHook;
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::memory::Memory;

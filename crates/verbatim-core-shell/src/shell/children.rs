@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use verbatim_config::gui::MenuEnded;
 use verbatim_control::plane::Finished;
 use verbatim_core_live::guardian::{ExitingSignal, StampReader, StampWriter};
-use verbatim_core_live::link::{PipeWriter, ReadControl, Woke};
+use verbatim_core_live::link::{PipeWriter, Woke};
 use verbatim_core_live::process::{ExitWait, Exiting, end_without_detach};
 use verbatim_core_live::recording;
 use verbatim_core_live::run::{counter, frequency};
@@ -29,6 +29,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::devices::Devices;
 use super::dumping::{Dumping, DumpsFinished, DumpsTo, Ended};
+use super::read_set::ReadControl;
 use super::to_core::{
     Aside, Exit, Item, ToCore, Woken, Writer, WritingEnd, decode_of, pipe_places, write,
 };

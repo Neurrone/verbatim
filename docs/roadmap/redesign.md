@@ -48,7 +48,8 @@ The steps in outline, each split into items as it is designed.
   - [x] `verbatim-core-live` and `verbatim-reader-live`, the doors through which Core's shell and the readers each reach Windows.
   - [x] `verbatim-reading`, how a control is read, and `verbatim-reader-process`, how a reader's process lives.
   - [x] `verbatim-reader-shell`, what runs a reader's process over Windows, out of `verbatim-reader-live`.
-  - [ ] `verbatim-pipes` and `verbatim-process-record` out of `verbatim-process`, the guardian's own calls to `verbatim-guardian-live`, and the reading of the children's pipes (`link/read_set.rs`) to Core's shell, its one user. It moves with the pipes it is built on.
+  - [x] `verbatim-pipes` out of `verbatim-process`, whose safe forms of single Windows calls go to `verbatim-win32`, and the reading of the children's pipes to Core's shell, its one user.
+  - [ ] `verbatim-process-record` out of `verbatim-process`, and the guardian's own calls to `verbatim-guardian-live`.
   - [ ] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
   - [ ] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
 - [ ] The protocol and the rules; and the folders of `verbatim-recording`, `verbatim-audio`, `verbatim-recorder` and the rest of Core's shell, which stay crates.

@@ -45,7 +45,7 @@ use crate::{ChildSpec, Contained, arguments};
 
 /// The child's ends of two pipes the caller made, for
 /// [`launch_host`] and [`launch_reader`]: typically the other ends of
-/// [`overlapped::pipe`](crate::overlapped::pipe)s, whose Verbatim ends the caller keeps.
+/// [`overlapped::pipe`](verbatim_pipes::overlapped::pipe)s, whose Verbatim ends the caller keeps.
 pub struct ChildEnds {
     /// The end the child reads commands from.
     pub commands: OwnedHandle,

@@ -1,0 +1,28 @@
+[package]
+name = "verbatim-pipes"
+description = "Messages over pipes between Verbatim's processes, and the one queue a thread waits on"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# What a test of a port's owner reads of its sleep timer, and the fault that
+# refuses its posts.
+test-support = ["dep:verbatim-faults"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+verbatim-faults = { workspace = true, optional = true }
+verbatim-log.workspace = true
+verbatim-win32.workspace = true
+verbatim-windows-calls.workspace = true
+windows.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-faults.workspace = true
+
+[lints]
+workspace = true

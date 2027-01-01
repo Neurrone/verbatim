@@ -4,7 +4,7 @@
 //! and the effects the reducer gives, applied in order.
 //!
 //! The shell I/O thread, started with it at `Highest` priority, reads every
-//! child's message pipe (`verbatim_core_live::link::ReadSet`), decodes each
+//! child's message pipe (`read_set`), decodes each
 //! frame once, as its child's pair's message, and posts it and each pipe's
 //! end to Core's inbox. Core's thread writes every pipe itself, through each
 //! child's `PipeWriter`.
@@ -28,6 +28,7 @@ mod devices;
 mod dumping;
 mod outside;
 mod overrun;
+mod read_set;
 mod recording;
 mod sending;
 mod start;
@@ -51,7 +52,7 @@ use crate::saver::Saver;
 use crate::windows::HeldProcess;
 use verbatim_core_live::launch::Kept;
 use verbatim_core_live::link::Completion;
-use verbatim_core_live::link::{Poster, ReadControl, ReadSet, RootPort};
+use verbatim_core_live::link::{Poster, RootPort};
 use verbatim_core_live::process::end_without_detach;
 use verbatim_core_live::run::{ThreadPriority, prioritize_role};
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
@@ -72,6 +73,7 @@ pub use inbox::Stop;
 pub use children::Watched;
 pub use devices::{Attached, AttachedStart, Detached, Devices, MenuEnding};
 pub use dumping::{Dumps, NOTHING_TRACED};
+use read_set::{ReadControl, ReadSet};
 #[cfg(test)]
 pub(crate) use start::test_pipe;
 pub use start::{RunStart, ShellStart, Unstarted};

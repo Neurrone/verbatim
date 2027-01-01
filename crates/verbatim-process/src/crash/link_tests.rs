@@ -7,6 +7,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 
 use verbatim_model::ReaderGeneration;
+use verbatim_pipes::overlapped::{End, Flow, pipe};
 use verbatim_recording::ids::ReaderRole;
 use verbatim_win32::inheriting::{set_inheritable, take_listed};
 use verbatim_win32::section::{Section, Typed};
@@ -26,7 +27,6 @@ use crate::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
 use crate::arguments::{OutpostOptions, Pipes};
 use crate::launch::{ChildEnds, Kept, ReaderGiven, launch_kept};
 use crate::log::ProcessName;
-use crate::overlapped::{End, Flow, pipe};
 use crate::recording::args::Recording;
 
 const GENERATION: ReaderGeneration = ReaderGeneration {

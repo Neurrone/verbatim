@@ -15,6 +15,7 @@ verbatim-audio = { workspace = true, features = ["test-support"] }
 verbatim-config = { workspace = true, features = ["fixtures"] }
 verbatim-core = { workspace = true, features = ["sim"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
+verbatim-pipes = { workspace = true, features = ["test-support"] }
 verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-reader-live = { workspace = true, features = ["test-support"] }

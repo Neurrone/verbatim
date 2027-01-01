@@ -554,7 +554,7 @@ mod tests {
     use verbatim_core_live::hosts::put_frame;
     use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
     use verbatim_model::{KeySeq, UtteranceSegment};
-    use verbatim_process::overlapped::{End, Flow, pipe};
+    use verbatim_pipes::overlapped::{End, Flow, pipe};
     use verbatim_protocol::peer::RequestNumber;
     use verbatim_protocol::speech::SpeechAsk;
     use verbatim_speech::hosting::FromHost;

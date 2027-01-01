@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 
 use verbatim_input::{DecidedKey, FromHook, KeySpeechEffect, SpeechPost};
 use verbatim_model::KeySeq;
-use verbatim_process::port_queue::{Poster, Unposted};
+use verbatim_pipes::port_queue::{Poster, Unposted};
 use verbatim_recording::recorder::Stamped;
 use verbatim_recording::recorder::carrier::HookStamp;
 use verbatim_speech::reducer::ToSpeech;
@@ -419,7 +419,7 @@ mod tests {
         GestureMap, KeyEvent, KeyRead, KeySource, KeyUse, TableGeneration, TestMachine,
     };
     use verbatim_model::CoreReading;
-    use verbatim_process::port_queue::{PortQueue, Received, port_queue};
+    use verbatim_pipes::port_queue::{PortQueue, Received, port_queue};
     use verbatim_recording::recorder::Stamp;
 
     use super::*;

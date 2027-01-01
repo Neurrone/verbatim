@@ -38,7 +38,7 @@ use verbatim_model::synth::{SynthRequest, Wanted};
 use verbatim_model::{
     KeySeq, Origin, OutputChoice, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
-use verbatim_process::port_queue::Poster;
+use verbatim_pipes::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgress};
 use verbatim_recording::ids::LogId;

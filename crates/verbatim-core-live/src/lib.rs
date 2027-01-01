@@ -1,5 +1,5 @@
-//! Core's shell's door to Windows: every item of `verbatim-win32` and
-//! `verbatim-process` it names, each by name, so that the door is this one list (the
+//! Core's shell's door to Windows: every item of `verbatim-win32`,
+//! `verbatim-pipes` and `verbatim-process` it names, each by name, so that the door is this one list (the
 //! tier check's `DOORS`), and its acts on its own process, its harness and the
 //! keyboard ([`acts`]).
 //!
@@ -26,7 +26,7 @@
 //! are listed here too, since Core's shell hands them on.
 //!
 //! It is a crate of its own, though a small one, because the tier check works by crate:
-//! without it Core's shell would depend on the two crates whole, and could make any of
+//! without it Core's shell would depend on the three crates whole, and could make any of
 //! their calls with no line.
 //!
 //! Tier: Windows-specific, in no role. Only Core's shell and the API matrix may depend on it. It has no
@@ -75,28 +75,27 @@ pub mod held {
 
 /// Core's ports, its I/O thread's reads and its writes to its children.
 pub mod link {
-    pub use verbatim_process::link::{
-        Arrived, Decode, PipeWriter, ReadControl, ReadSet, RootPort, SleepTimer, Slept, Unsent,
-        Woke, decode, framed,
+    pub use verbatim_pipes::link::{
+        PipeWriter, RootPort, SleepTimer, Slept, Undecoded, Unsent, Woke, decode, framed,
     };
-    pub use verbatim_process::overlapped::Completion;
-    pub use verbatim_process::overlapped::Wakes;
-    pub use verbatim_process::port_queue::{PortQueue, Poster, Received, Unposted, port_queue};
-    pub use verbatim_process::transport::{PortReader, Reading};
+    pub use verbatim_pipes::overlapped::Completion;
+    pub use verbatim_pipes::overlapped::Wakes;
+    pub use verbatim_pipes::port_queue::{PortQueue, Poster, Received, Unposted, port_queue};
+    pub use verbatim_pipes::transport::{Parts, PortReader, Reading};
 }
 
 /// The launch of a reader: its pipes, its line and its job.
 pub mod launch {
+    pub use verbatim_pipes::overlapped::{End, Flow, pipe};
+    pub use verbatim_pipes::transport::EVENT_PIPE_BUFFER;
     pub use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
     pub use verbatim_process::arguments::{GENERATION, OutpostOptions, Pipes};
     pub use verbatim_process::crash::CrashLink;
-    pub use verbatim_process::overlapped::{End, Flow, pipe};
     pub use verbatim_process::recording::args::{
         CoreRecording, GenerationRecording, Recorded, Recording, Refused, set_once,
     };
     pub use verbatim_process::recording::start::{Build, Own, Starting};
     pub use verbatim_process::recording::trace::{self, DUMPS, InheritedSection, SectionValue};
-    pub use verbatim_process::transport::EVENT_PIPE_BUFFER;
     pub use verbatim_process::{
         ChildEnds, ChildSpec, EndRefused, Kept, ReaderGiven, launch_reader,
     };
@@ -104,7 +103,7 @@ pub mod launch {
 
 /// A synthesizer host's launch, its process and its pipes' frames.
 pub mod hosts {
-    pub use verbatim_process::transport::{Took, put_frame};
+    pub use verbatim_pipes::transport::{Took, put_frame};
     pub use verbatim_process::{ChildEnds, ChildSpec, Contained, ExitRead, launch_host};
 }
 

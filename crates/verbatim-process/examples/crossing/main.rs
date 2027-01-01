@@ -68,9 +68,9 @@ mod report;
 use std::os::windows::io::OwnedHandle;
 use std::thread;
 
-use verbatim_process::link::{PipeWriter, RootPort, Woke};
-use verbatim_process::overlapped::PortFile;
-use verbatim_process::transport::put_frame;
+use verbatim_pipes::link::{PipeWriter, RootPort, Woke};
+use verbatim_pipes::overlapped::PortFile;
+use verbatim_pipes::transport::put_frame;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 use child::child;

@@ -17,6 +17,7 @@ test = false
 [dependencies]
 verbatim-log.workspace = true
 verbatim-audio.workspace = true
+verbatim-pipes.workspace = true
 verbatim-process.workspace = true
 verbatim-win32.workspace = true
 verbatim-recording.workspace = true

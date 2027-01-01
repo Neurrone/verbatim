@@ -32,7 +32,7 @@ use std::thread;
 use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::link::RootPort;
+use verbatim_pipes::link::RootPort;
 use verbatim_recording::recorder::Recorder;
 
 use crate::protocol::{Asked, OutpostStatus};

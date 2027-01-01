@@ -92,7 +92,7 @@ pub fn take_inherited(link: InheritedLink) -> Result<(), LinkMiss> {
 /// exception's code, so its parent reads it as a crash; a second
 /// crashing thread parks (ADR 0010, "The guardian"). An end that runs
 /// no filter, a fast fail, is kept from Windows Error Reporting by the
-/// process's error mode, set here too ([`crate::error_reporting`]).
+/// process's error mode, set here too ([`verbatim_win32::error_reporting`]).
 pub fn install_exception_filter() {
     use windows::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
     verbatim_win32::error_reporting::keep_away();

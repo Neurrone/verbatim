@@ -1908,6 +1908,7 @@ dependencies = [
  "verbatim-input-windows",
  "verbatim-log",
  "verbatim-model",
+ "verbatim-pipes",
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-reader-live",
@@ -1997,7 +1998,7 @@ dependencies = [
  "verbatim-input",
  "verbatim-log",
  "verbatim-model",
- "verbatim-process",
+ "verbatim-pipes",
  "verbatim-protocol",
  "verbatim-recording",
  "verbatim-rule-types",
@@ -2047,6 +2048,7 @@ dependencies = [
  "verbatim-input",
  "verbatim-log",
  "verbatim-model",
+ "verbatim-pipes",
  "verbatim-process",
  "verbatim-recording",
  "verbatim-win32",
@@ -2075,6 +2077,7 @@ dependencies = [
  "verbatim-input-windows",
  "verbatim-log",
  "verbatim-model",
+ "verbatim-pipes",
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-recording",
@@ -2318,6 +2321,7 @@ dependencies = [
  "verbatim-input",
  "verbatim-log",
  "verbatim-model",
+ "verbatim-pipes",
  "verbatim-process",
  "verbatim-recording",
  "verbatim-scenario-replay",
@@ -2424,6 +2428,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-pipes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verbatim-faults",
+ "verbatim-log",
+ "verbatim-win32",
+ "verbatim-windows-calls",
+ "windows",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-process"
 version = "0.1.0"
 dependencies = [
@@ -2432,9 +2450,9 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "verbatim-faults",
  "verbatim-log",
  "verbatim-model",
+ "verbatim-pipes",
  "verbatim-protocol",
  "verbatim-recording",
  "verbatim-test-temp",
@@ -2506,6 +2524,7 @@ dependencies = [
  "verbatim-listener-logic",
  "verbatim-log",
  "verbatim-model",
+ "verbatim-pipes",
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-reader-live",
@@ -2532,6 +2551,7 @@ dependencies = [
  "verbatim-listener-logic",
  "verbatim-model",
  "verbatim-outpost-logic",
+ "verbatim-pipes",
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-reader-shell",
@@ -2735,6 +2755,7 @@ dependencies = [
  "verbatim-core-shell",
  "verbatim-log",
  "verbatim-model",
+ "verbatim-pipes",
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-recording",
@@ -2791,6 +2812,7 @@ dependencies = [
  "verbatim-config",
  "verbatim-core",
  "verbatim-input",
+ "verbatim-pipes",
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-reader-live",

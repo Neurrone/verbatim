@@ -29,13 +29,13 @@ use std::time::Duration;
 
 use verbatim_log::{Category, SpanKind, under};
 use verbatim_model::TraceId;
+use verbatim_pipes::link::{PipeWriter, RootPort, Woke as PortWoke, framed};
+use verbatim_pipes::overlapped::Wakes as _;
+use verbatim_pipes::port_queue::{Poster, Unposted};
+use verbatim_pipes::transport::{PortReader, Reading as PortReading};
 use verbatim_process::crash::{CrashReason, handshake};
-use verbatim_process::link::{PipeWriter, RootPort, Woke as PortWoke, framed};
 use verbatim_process::log;
-use verbatim_process::overlapped::Wakes as _;
-use verbatim_process::port_queue::{Poster, Unposted};
 use verbatim_process::recording::start::Own;
-use verbatim_process::transport::{PortReader, Reading as PortReading};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::recording::ToReader;
@@ -377,7 +377,7 @@ impl<S: Served> Shell<S> {
     /// None for what is settled.
     fn completed(
         &mut self,
-        completion: &verbatim_process::overlapped::Completion,
+        completion: &verbatim_pipes::overlapped::Completion,
     ) -> Option<Woke<Element, S>> {
         if self.writer.owns(completion) {
             let failed = self.writer.complete(completion).err()?;
@@ -574,13 +574,13 @@ impl<S: Served> Link<Element, S> for Shell<S> {
             by.pipe_send(at);
         }
         self.writer.send(frame).map_err(|unsent| match unsent {
-            verbatim_process::link::Unsent::Failed(error) => {
+            verbatim_pipes::link::Unsent::Failed(error) => {
                 if let Some(at) = at {
                     by.unwritten(at, &error);
                 }
                 Unsent::Failed(error)
             }
-            verbatim_process::link::Unsent::Ended => Unsent::AfterEnd,
+            verbatim_pipes::link::Unsent::Ended => Unsent::AfterEnd,
         })
     }
 

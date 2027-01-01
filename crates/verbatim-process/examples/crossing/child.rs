@@ -5,9 +5,9 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 use std::{io, thread};
 
-use verbatim_process::link::{PipeWriter, RootPort, Woke};
-use verbatim_process::overlapped::{Completions, Port, Wakes as _};
-use verbatim_process::transport::{PortReader, Reading};
+use verbatim_pipes::link::{PipeWriter, RootPort, Woke};
+use verbatim_pipes::overlapped::{Completions, Port, Wakes as _};
+use verbatim_pipes::transport::{PortReader, Reading};
 use verbatim_win32::scheduling::{ThreadPriority, prioritize_current_thread};
 
 use crate::floor::{FloorReader, FloorWriter, READ_KEY, WRITE_KEY};

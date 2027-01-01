@@ -360,7 +360,7 @@ fn a_writes_completion_ends_no_wait() {
 /// by which the replay takes them: what a key caused is stepped behind it.
 #[test]
 fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
-    use verbatim_core_live::link::Arrived;
+    use super::read_set::Arrived;
     use verbatim_recording::line::{Kind, Take};
     use verbatim_recording::recorder::carrier::HookStamp;
     let memory = verbatim_recording::memory::Memory::of_core().expect("a memory recorder");

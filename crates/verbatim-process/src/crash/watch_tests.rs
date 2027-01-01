@@ -97,7 +97,7 @@ pub(in crate::crash) fn stuck() -> (Coming, Sender<()>) {
 /// pipe stands for its job, which Windows refuses as no job.
 #[test]
 fn a_hung_child_windows_will_not_end_is_told() {
-    use crate::overlapped::{End, Flow, pipe};
+    use verbatim_pipes::overlapped::{End, Flow, pipe};
     let ((process, job, pid), _watched) = target();
     let (no_job, _other) = pipe(Flow::Outbound, 0, End::Synchronous).expect("a pipe");
     let (tell, told) = channel();
