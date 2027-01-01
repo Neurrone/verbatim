@@ -1,6 +1,6 @@
 # The settings dialog's Keyboard page, which Control+Shift+Tab reaches from the first: in the list of the Verbatim keys the two
 # checked by default are unchecked, Apply is refused with none checked, and Insert is
-# checked again. Then the laptop layout is kept by Apply with no restart. The laptop
+# checked again. The controls after the list say their explanations. Then the laptop layout is kept by Apply with no restart. The laptop
 # layout's key for the settings ring then runs there and then, which the keyboard hook
 # takes only by the table it was given at the change. It is the one scenario in the laptop
 # layout (docs/roadmap/keys.md).
@@ -16,7 +16,8 @@ start-reader
   until handled
 press verbatim+v
   then press p
-  then press s
+  until handled
+press s
   until focus General
 press control+shift+tab
   then press tab
@@ -37,6 +38,13 @@ press enter
   until focus insert
 press space
   until handled
+press tab
+  until focus Share the Verbatim key with another screen reader
+press tab
+  until focus Speech interrupt for typed characters
+press tab
+  then press tab
+  until focus Multiple key press timeout (ms):
 press alt+k
   until focus Keyboard layout:
 press downarrow

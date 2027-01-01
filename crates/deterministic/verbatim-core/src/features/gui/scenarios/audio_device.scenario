@@ -2,7 +2,8 @@
 # one that is not there, so the page shows the default one and Apply asks for that, as in
 # NVDA, though the user changed nothing but the volume. A run's silent audio offers the
 # default device alone. Once the audio thread has opened it, it is saved, and what is said
-# next, as the focus moves, is heard on it.
+# next, as the focus moves, is heard on it. Before Apply, the time the device is kept awake
+# is a typed number whose explanation is its text field's.
 reference none Verbatim's own dialog, which NVDA has with other pages and words
 setting audio.output_device gone
 start body
@@ -13,7 +14,8 @@ start-reader
   until handled
 press verbatim+v
   then press p
-  then press s
+  until handled
+press s
   until focus General
 press a
   then press tab
@@ -24,6 +26,8 @@ press tab
   until focus Volume of Verbatim sounds
 press downarrow
   until handled
+press tab
+  until focus Time to keep audio device awake after speech (seconds)
 press alt+a
   until saved audio.output_device default
 press tab

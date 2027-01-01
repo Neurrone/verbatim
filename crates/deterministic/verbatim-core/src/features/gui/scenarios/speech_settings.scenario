@@ -1,5 +1,6 @@
 # The settings dialog's Speech page: a rate tried, then kept by the same Apply as a capital
-# pitch that is typed, which nothing but the field itself tells of. Then the page's button
+# pitch that is typed, which nothing but the field itself tells of, with the controls that
+# have explanations between them. Then the page's button
 # opens Select Synthesizer over the dialog: Escape closes it back to the button, and Windows
 # OneCore voices chosen in it speak as the focus comes back there, with the new
 # synthesizer's own settings after it. Verbatim then quits with the settings dialog open.
@@ -18,19 +19,26 @@ start-reader
   until handled
 press verbatim+v
   then press p
-  then press s
+  until handled
+press s
   until focus General
 press downarrow
   then press alt+r
   until focus Rate:
 press downarrow
   until handled
+press alt+i
+  until focus Inflection:
 press alt+o
   then press tab
-  then press tab
+  until focus Delayed phonetic descriptions when moving by character (all synthesizers)
+press tab
   until focus Capital pitch change percentage
 type 50
   until handled
+press tab
+  then press tab
+  until focus Use spelling functionality if supported
 press alt+a
   until saved speech.spelling.espeak.capital_pitch_change 50
 press tab

@@ -44,11 +44,11 @@ say Keyboard property page
 say Keyboard layout: combo box desktop collapsed The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below. Alt+ k
 
 step 13: press control+shift+tab
-say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
+say Audio property page The output device where Verbatim plays audio. Use the Speech page to configure speech volume.
 say Audio output device: combo box Default output device collapsed Alt+ d
 
 step 14: press tab
-say Volume of Verbatim sounds follows voice volume check box not checked
+say Volume of Verbatim sounds follows voice volume check box not checked Sounds use the synthesizer's volume instead of the volume below.
 
 step 15: press tab
 say Volume of Verbatim sounds slider 100
@@ -63,11 +63,11 @@ say Settings... s
 
 step 18: press s
 say Verbatim Settings: Audio dialog
-say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
+say Audio property page The output device where Verbatim plays audio. Use the Speech page to configure speech volume.
 say Volume of Verbatim sounds slider 99
 
 step 19: press shift+tab
-say Volume of Verbatim sounds follows voice volume check box not checked
+say Volume of Verbatim sounds follows voice volume check box not checked Sounds use the synthesizer's volume instead of the volume below.
 
 step 20: press verbatim+v
 say Verbatim menu
@@ -75,8 +75,8 @@ say Verbatim menu
 step 21: press s
 cut Configuration saved
 say Verbatim Settings: Audio dialog
-say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
-say Volume of Verbatim sounds follows voice volume check box not checked
+say Audio property page The output device where Verbatim plays audio. Use the Speech page to configure speech volume.
+say Volume of Verbatim sounds follows voice volume check box not checked Sounds use the synthesizer's volume instead of the volume below.
 
 step 22: quit-reader
 sound exit

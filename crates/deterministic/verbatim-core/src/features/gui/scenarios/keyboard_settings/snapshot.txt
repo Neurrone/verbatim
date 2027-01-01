@@ -4,59 +4,72 @@ step 1: start-reader
 sound start
 say Text edit multi line alpha
 
-step 2: press verbatim+v, then press p, then press s
+step 2: press verbatim+v, then press p
 cut Verbatim menu
 cut Preferences subMenu p
+say Settings... s
+
+step 3: press s
 say Verbatim Settings: General dialog
 say Categories: list Alt+ c
 say General 1 of 4
 
-step 3: press control+shift+tab, then press tab
+step 4: press control+shift+tab, then press tab
 cut Keyboard 4 of 4
 say Keyboard property page
 say Keyboard layout: combo box desktop collapsed The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below. Alt+ k
 
-step 4: press tab
-say Select Verbatim Modifier Keys list Alt+ s
+step 5: press tab
+say Select Verbatim Modifier Keys list Hold one of the checked keys with other keys to give Verbatim commands. At least one must be checked. Alt+ s
 say caps lock check box not checked
 
-step 5: press downarrow
+step 6: press downarrow
 say numpad insert check box checked
 
-step 6: press space
+step 7: press space
 say not checked
 
-step 7: press downarrow
+step 8: press downarrow
 say insert check box checked
 
-step 8: press space
+step 9: press space
 say not checked
 
-step 9: press alt+a
+step 10: press alt+a
 say Invalid configuration dialog At least one key must be used as the Verbatim key. Category: "Keyboard" Option: "Select Verbatim Modifier Keys"
 say OK button
 
-step 10: press enter
+step 11: press enter
 say Verbatim Settings: Keyboard dialog
 say Keyboard property page
-say Select Verbatim Modifier Keys list Alt+ s
+say Select Verbatim Modifier Keys list Hold one of the checked keys with other keys to give Verbatim commands. At least one must be checked. Alt+ s
 say insert check box not checked
 
-step 11: press space
+step 12: press space
 say checked
 
-step 12: press alt+k
+step 13: press tab
+say Share the Verbatim key with another screen reader check box not checked Check this only while another screen reader is running. With none running, a Verbatim key also does its usual action, such as turning Caps Lock on or off. Alt+ h
+
+step 14: press tab
+say Speech interrupt for typed characters check box checked Typing stops speech, and pressing Shift alone pauses it. When this is off, neither affects speech. Alt+ i
+
+step 15: press tab, then press tab
+cut Speech interrupt for Enter key check box checked Alt+ n
+say Multiple key press timeout (ms): edit How quickly you must press a key again for it to count as a double press. Raise this if your double presses are missed. Alt+ m selected 500
+
+step 16: press alt+k
 say Keyboard layout: combo box desktop collapsed The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below. Alt+ k
 
-step 13: press downarrow
+step 17: press downarrow
 say laptop
 
-step 14: press alt+a
+step 18: press alt+a
 say Categories: list Alt+ c
 say Keyboard 4 of 4
 
-step 15: press verbatim+control+shift+rightarrow
+step 19: press verbatim+control+shift+rightarrow
 say Pitch 50
 
-step 16: quit-reader
+step 20: quit-reader
 sound exit

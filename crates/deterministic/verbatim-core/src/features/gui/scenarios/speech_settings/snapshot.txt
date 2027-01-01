@@ -4,64 +4,76 @@ step 1: start-reader
 sound start
 say Text edit multi line alpha
 
-step 2: press verbatim+v, then press p, then press s
+step 2: press verbatim+v, then press p
 cut Verbatim menu
 cut Preferences subMenu p
+say Settings... s
+
+step 3: press s
 say Verbatim Settings: General dialog
 say Categories: list Alt+ c
 say General 1 of 4
 
-step 3: press downarrow, then press alt+r
+step 4: press downarrow, then press alt+r
 cut Speech 2 of 4
-say Speech property page
+say Speech property page Changes to the voice settings are heard at once, and Cancel undoes them. Each synthesizer keeps its own settings.
 say Rate: slider 100 Alt+ r
 
-step 4: press downarrow
+step 5: press downarrow
 say 99
 
-step 5: press alt+o, then press tab, then press tab
-cut Volume: slider 100 Alt+ o
-cut Delayed descriptions for characters on cursor movement check box not checked Alt+ d
-say Capital pitch change percentage edit selected 30
+step 6: press alt+i
+say Inflection: slider 80 How much the voice rises and falls as it speaks. Alt+ i
 
-step 6: type 50
+step 7: press alt+o, then press tab
+cut Volume: slider 100 Alt+ o
+say Delayed phonetic descriptions when moving by character (all synthesizers) check box not checked Says the letter's phonetic description after one second, such as Bravo for b. Alt+ d
+
+step 8: press tab
+say Capital pitch change percentage edit How much higher the voice says a capital letter. A negative number makes it lower, and 0 leaves it unchanged. selected 30
+
+step 9: type 50
 say selection removed
 
-step 7: press alt+a
+step 10: press tab, then press tab
+cut Say cap before capitals check box not checked Alt+ c
+say Use spelling functionality if supported check box checked Lets the synthesizer say a single letter as a letter, not as a word, such as the letter a. Turn this off only if letters sound wrong. Alt+ s
+
+step 11: press alt+a
 say Categories: list Alt+ c
 say Speech 2 of 4
 
-step 8: press tab
-say Speech property page
+step 12: press tab
+say Speech property page Changes to the voice settings are heard at once, and Cancel undoes them. Each synthesizer keeps its own settings.
 say Synthesizer grouping
 say edit read only multi line eSpeak NG
 
-step 9: press tab, then press enter
+step 13: press tab, then press enter
 cut Change... button Alt+ h
 say Select Synthesizer dialog
 say Synthesizer: combo box eSpeak NG collapsed Alt+ s
 
-step 10: press escape
+step 14: press escape
 say Verbatim Settings: Speech dialog
-say Speech property page
+say Speech property page Changes to the voice settings are heard at once, and Cancel undoes them. Each synthesizer keeps its own settings.
 say Synthesizer grouping
 say Change... button Alt+ h
 
-step 11: press enter
+step 15: press enter
 say Select Synthesizer dialog
 say Synthesizer: combo box eSpeak NG collapsed Alt+ s
 
-step 12: press downarrow
+step 16: press downarrow
 say Windows OneCore voices
 
-step 13: press enter
+step 17: press enter
 say Verbatim Settings: Speech dialog
-say Speech property page
+say Speech property page Changes to the voice settings are heard at once, and Cancel undoes them. Each synthesizer keeps its own settings.
 say Synthesizer grouping
 say Change... button Alt+ h
 
-step 14: press tab
+step 18: press tab
 say Voice: combo box Microsoft David collapsed Alt+ v
 
-step 15: quit-reader
+step 19: quit-reader
 sound exit

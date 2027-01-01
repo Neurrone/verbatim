@@ -107,6 +107,7 @@ fn running(synthesizer: &SynthId) -> RunningSynth {
                 at: 0,
             },
             Setting::standard_number("rate", "setting-rate", 50),
+            Setting::standard_number("inflection", "setting-inflection", 80),
         ],
     };
     if onecore {

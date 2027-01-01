@@ -4,34 +4,40 @@ step 1: start-reader
 sound start
 say Text edit multi line alpha
 
-step 2: press verbatim+v, then press p, then press s
+step 2: press verbatim+v, then press p
 cut Verbatim menu
 cut Preferences subMenu p
+say Settings... s
+
+step 3: press s
 say Verbatim Settings: General dialog
 say Categories: list Alt+ c
 say General 1 of 4
 
-step 3: press a, then press tab
+step 4: press a, then press tab
 cut Audio 3 of 4
-say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
+say Audio property page The output device where Verbatim plays audio. Use the Speech page to configure speech volume.
 say Audio output device: combo box Default output device collapsed Alt+ d
 
-step 4: press tab
-say Volume of Verbatim sounds follows voice volume check box not checked
-
 step 5: press tab
+say Volume of Verbatim sounds follows voice volume check box not checked Sounds use the synthesizer's volume instead of the volume below.
+
+step 6: press tab
 say Volume of Verbatim sounds slider 100
 
-step 6: press downarrow
+step 7: press downarrow
 say 99
 
-step 7: press alt+a
+step 8: press tab
+say Time to keep audio device awake after speech (seconds) edit Raise this if the first words are cut off after silence, common with Bluetooth headphones. A longer time may use more battery. Use 0 to disable. Alt+ k selected 30
+
+step 9: press alt+a
 say Categories: list Alt+ c
 say Audio 3 of 4
 
-step 8: press tab
-say Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
+step 10: press tab
+say Audio property page The output device where Verbatim plays audio. Use the Speech page to configure speech volume.
 say Audio output device: combo box Default output device collapsed Alt+ d
 
-step 9: quit-reader
+step 11: quit-reader
 sound exit
