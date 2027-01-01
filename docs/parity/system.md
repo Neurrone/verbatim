@@ -111,7 +111,7 @@ NVDA's settings dialog can be maximized and minimized (`gui/settingsDialogs.py` 
 
 Verbatim's has both buttons too. Chosen again in the menu, a minimized dialog is restored, maximized if it was, with the focus on the control that had it. It is restored too before a box or Select Synthesizer opens over it, since the focus comes back to it when that closes.
 
-**Pending** (Claude, 2027-01-01).
+**Approved** (Dickson, 2027-01-01), with no second copy of the dialog opened.
 
 ### The Speech page's label and texts
 
