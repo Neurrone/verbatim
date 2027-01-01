@@ -13,7 +13,7 @@ use verbatim_protocol::peer::batch::{Done, StepOutcome, StepPlace};
 use verbatim_protocol::peer::fixtures::{focus_subject, request};
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
-use verbatim_reader_live::reader::platform::end;
+use verbatim_reader_live::platform::end;
 use verbatim_reader_live::{Charge, in_handler, with_client};
 use verbatim_reader_process::registration::FollowHeard;
 use verbatim_reader_process::role::FollowRegistered;

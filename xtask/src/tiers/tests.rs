@@ -118,7 +118,7 @@ fn a_product_crates_feature_is_classed() {
     assert_eq!(
         declares("core", "bench"),
         [
-            "core's feature bench is in neither TEST_FEATURES nor PRODUCT_FEATURES: add it in xtask/src/tiers.rs"
+            "core's feature bench is in neither TEST_FEATURES nor PRODUCT_FEATURES: add it in xtask/src/tiers/features.rs"
         ]
     );
 }
@@ -131,17 +131,22 @@ fn a_door_reaches_windows_only_through_its_live_crate() {
     const DOOR: &[Door] = &[
         Door {
             name: "listener",
-            through: READER_LIVE,
+            through: Some(READER_LIVE),
             named: &[("outpost", "a reason")],
         },
         Door {
+            name: READER_LIVE,
+            through: None,
+            named: &[("win32", "a reason"), ("windows", "a reason")],
+        },
+        Door {
             name: "shell",
-            through: CORE_LIVE,
+            through: Some(CORE_LIVE),
             named: &[],
         },
         Door {
             name: "guardian",
-            through: GUARDIAN_LIVE,
+            through: Some(GUARDIAN_LIVE),
             named: &[],
         },
     ];
@@ -204,6 +209,8 @@ fn a_door_reaches_windows_only_through_its_live_crate() {
             ("outpost", GUARDIAN_LIVE),
             ("guardian", READER_LIVE),
             ("guardian", "win32"),
+            (READER_LIVE, "win32"),
+            (READER_LIVE, "outpost"),
         ],
     );
     assert_eq!(
@@ -218,6 +225,7 @@ fn a_door_reaches_windows_only_through_its_live_crate() {
             "outpost depends on verbatim-guardian-live, which only guardian may",
             "outpost depends on verbatim-reader-live, which only listener may",
             "shell depends on verbatim-reader-live, which only listener may",
+            "verbatim-reader-live depends on outpost: its calls into Windows go through the crates it names alone",
         ]
     );
     // A test tool of one crate is none of another's.

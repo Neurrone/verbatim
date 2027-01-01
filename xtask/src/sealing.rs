@@ -107,6 +107,7 @@ const MINTING: &[&str] = &[
     "verbatim-reading",
     "verbatim-reader-process",
     "verbatim-reader-live",
+    "verbatim-reader-shell",
     "verbatim-outpost-logic",
     "verbatim-listener-logic",
     "verbatim-core",

@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-reader-windows"
-description = "The rewrite's two reader binaries, which reach Windows through verbatim-reader-live alone"
+description = "The rewrite's two reader binaries, which reach Windows through verbatim-reader-shell alone"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 
 [dependencies]
 verbatim-listener-logic.workspace = true
-verbatim-reader-live.workspace = true
+verbatim-reader-shell.workspace = true
 verbatim-outpost-logic.workspace = true
 verbatim-recording.workspace = true
 verbatim-reading.workspace = true

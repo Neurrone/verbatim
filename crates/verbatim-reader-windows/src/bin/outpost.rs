@@ -7,20 +7,20 @@
 //! programs (`verbatim_process::arguments::rewrite::OutpostLine`), both
 //! handles overlapped pipe ends it inherited. It starts with no program and
 //! hooks nothing. It reaches
-//! Windows through `verbatim-reader-live` alone.
+//! Windows through `verbatim-reader-shell` alone.
 //!
-//! The crate `verbatim-reader-windows` holds the rewrite's two reader binaries, this and `listener.rs`. Each `main` starts its reader through `verbatim-reader-live` (`reader::outpost` or `reader::listener`), makes its role's root and runs the reader shell over it, on the process's main thread. Tier: Windows-specific. It depends on no Windows crate and no Windows binding but `verbatim-reader-live` (`xtask/src/tiers.rs`, `DOORS`), and is in no role, so it reaches both roles' logic crates while neither reaches it. Its tests launch the two binaries over pipes (`tests/shell.rs`).
+//! The crate `verbatim-reader-windows` holds the rewrite's two reader binaries, this and `listener.rs`. Each `main` starts its reader through `verbatim-reader-shell` (`outpost` or `listener`), makes its role's root and runs the reader shell over it, on the process's main thread. Tier: Windows-specific. It depends on no Windows-tier crate and no Windows binding but `verbatim-reader-shell` (`xtask/src/tiers.rs`, `DOORS`), and is in no role, so it reaches both roles' logic crates while neither reaches it. Its tests launch the two binaries over pipes (`tests/shell.rs`).
 
 use verbatim_outpost_logic::root::OutpostRoot;
-use verbatim_reader_live::reader::{self, platform::Element, shell};
+use verbatim_reader_shell::{Element, shell};
 use verbatim_recording::recorder::Recorder;
 
 fn main() {
-    let (runs, started) = reader::outpost(env!("VERBATIM_COMMIT"));
+    let (runs, started) = verbatim_reader_shell::outpost(env!("VERBATIM_COMMIT"));
     // The root and the callbacks make plain calls whatever the mode. The
     // root holds its program's run through the recorded process calls.
     let make = |recorder: &'static Recorder| {
-        OutpostRoot::<Element, _>::new(verbatim_reader_live::system(recorder))
+        OutpostRoot::<Element, _>::new(verbatim_reader_shell::system(recorder))
     };
     shell::run(make, started, runs)
 }

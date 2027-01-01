@@ -31,8 +31,10 @@
 //!   one-way dependencies.
 //! - A door ([`DOORS`]), the readers' binaries, Core's shell or the guardian,
 //!   depends directly on no Windows-tier crate and no Windows binding but the
-//!   crate it goes through, [`CORE_LIVE`], [`READER_LIVE`] or [`GUARDIAN_LIVE`], and those it names
-//!   with a reason, and no other crate depends on the crate it goes through.
+//!   crate it goes through, [`CORE_LIVE`], [`READER_SHELL`] or [`GUARDIAN_LIVE`], and those it names
+//!   with a reason, and no other crate depends on the crate it goes through. What
+//!   runs a reader's process is a door through [`READER_LIVE`], which is held to
+//!   the wrappers it names.
 //! - A crate with a row in [`NEVER`], such as a program's, reaches none of the
 //!   crates the row names, by its normal dependencies, which are those it is
 //!   built from.
@@ -48,6 +50,8 @@ use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
+
+use self::features::test_feature_offences;
 
 use crate::waits::CRATE_FOLDERS;
 
@@ -153,9 +157,10 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // Core's shell's door to Windows, a list of exports and its acts,
             // apart from the readers', whose code it must not hold.
             "verbatim-core-live",
-            // The readers' door to Windows: the API traits over Windows and
-            // the readers' Windows half, in no role, as their binaries.
+            // The readers' calls into applications, and what runs a reader's
+            // process over them, both in no role, as their binaries.
             "verbatim-reader-live",
+            "verbatim-reader-shell",
             "verbatim-process",
             // The rewrite's two reader binaries, in no role, so that it may
             // reach both roles' logic crates for their executables while
@@ -201,7 +206,10 @@ pub const ROLES: &[&[&str]] = &[&["verbatim-outpost-logic"], &["verbatim-listene
 /// The crate that is Core's shell's only door to Windows.
 pub const CORE_LIVE: &str = "verbatim-core-live";
 
-/// The crate that is the readers' only door to Windows.
+/// The crate that runs a reader's process, which its binaries go through.
+pub const READER_SHELL: &str = "verbatim-reader-shell";
+
+/// The crate that makes every call of a reader's into an application.
 pub const READER_LIVE: &str = "verbatim-reader-live";
 
 /// The crate that is the guardian's only door to Windows.
@@ -214,8 +222,9 @@ pub const GUARDIAN_LIVE: &str = "verbatim-guardian-live";
 pub struct Door {
     /// The crate.
     pub name: &'static str,
-    /// The crate its calls go through.
-    pub through: &'static str,
+    /// The crate its calls go through, or `None` for one that makes them itself
+    /// by the crates it names.
+    pub through: Option<&'static str>,
     /// The Windows-tier crates and bindings it may still depend on, each
     /// with its reason.
     pub named: &'static [(&'static str, &'static str)],
@@ -295,6 +304,11 @@ pub const NEVER: &[Never] = &[
         of: "verbatim-uia",
         reaches: &["verbatim-reading", "verbatim-reader-process"],
     },
+    // A call into an application says nothing of the process that makes it.
+    Never {
+        of: READER_LIVE,
+        reaches: &["verbatim-reader-process"],
+    },
 ];
 
 /// Each crate that a row of `never` names and its own crate reaches in `graph`,
@@ -352,6 +366,15 @@ pub const LIVE_TESTED_BY: &[Tester] = &[
         name: "verbatim-api-matrix",
         runs: READER_LIVE,
     },
+    Tester {
+        name: "verbatim-api-matrix",
+        runs: READER_SHELL,
+    },
+    // It holds no code, and turns the crate's test feature on.
+    Tester {
+        name: "verbatim-test-features",
+        runs: READER_LIVE,
+    },
     // It sends keys by Core's shell's acts.
     Tester {
         name: "verbatim-api-matrix",
@@ -359,17 +382,38 @@ pub const LIVE_TESTED_BY: &[Tester] = &[
     },
 ];
 
-/// The doors: the readers' binaries, Core's shell and the guardian. Only they,
+/// The doors: the readers' binaries and what runs their processes, Core's shell and the
+/// guardian, and the readers' calls. Only they,
 /// and [`LIVE_TESTED_BY`], depend on the crate they go through.
 pub const DOORS: &[Door] = &[
     Door {
         name: "verbatim-reader-windows",
-        through: READER_LIVE,
+        through: Some(READER_SHELL),
         named: &[],
     },
     Door {
+        name: READER_SHELL,
+        through: Some(READER_LIVE),
+        named: &[
+            ("verbatim-process", "the process's start, pipes and end"),
+            ("verbatim-win32", "its threads' apartments, clock and waits"),
+            ("windows", "the codes those answer"),
+        ],
+    },
+    Door {
+        name: READER_LIVE,
+        through: None,
+        named: &[
+            ("verbatim-ia2", "the calls of MSAA and window messages"),
+            ("verbatim-uia", "the calls of UI Automation"),
+            ("verbatim-uia-rops", "its remote programs"),
+            ("verbatim-win32", "the calls about windows and processes"),
+            ("windows", "the types those take and answer"),
+        ],
+    },
+    Door {
         name: "verbatim-core-shell",
-        through: CORE_LIVE,
+        through: Some(CORE_LIVE),
         named: &[
             ("verbatim-audio-wasapi", OUTSIDE),
             ("verbatim-control", OUTSIDE),
@@ -379,7 +423,7 @@ pub const DOORS: &[Door] = &[
     },
     Door {
         name: "verbatim-guardian",
-        through: GUARDIAN_LIVE,
+        through: Some(GUARDIAN_LIVE),
         named: &[],
     },
 ];
@@ -404,7 +448,7 @@ pub fn door_offences(
         let door = doors.iter().find(|door| door.name == name);
         for dep in graph.edges.get(id).map_or(&[][..], Vec::as_slice) {
             let dep_name = graph.name(dep);
-            let through = |door: &&Door| door.through == dep_name;
+            let through = |door: &&Door| door.through == Some(dep_name);
             if doors.iter().any(|door| through(&door)) {
                 let tests = tested_by
                     .iter()
@@ -431,7 +475,7 @@ pub fn door_offences(
             if windows && !door.named.iter().any(|(named, _)| *named == dep_name) {
                 offences.push(format!(
                     "{name} depends on {dep_name}: its calls into Windows go through {}",
-                    door.through
+                    door.through.unwrap_or("the crates it names alone")
                 ));
             }
         }
@@ -908,63 +952,7 @@ fn outside_offences(metadata: &Value) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
-/// The features only tests and the replay turn on.
-const TEST_FEATURES: &[&str] = &["fixtures", "replay", "rig", "sim", "test-support"];
-
-/// The features the product may turn on.
-const PRODUCT_FEATURES: &[&str] = &["default", "serde"];
-
-/// Each product crate of `metadata` that turns a test feature on for the
-/// product, by a dependency or by a feature of its own that is no test's, its
-/// own test feature or another crate's
-/// (ADR 0007, "The rewrite", "Verification"), and each that declares a feature
-/// neither list has, which would otherwise be turned on unchecked.
-fn test_feature_offences(metadata: &Value, tiers: &[(Tier, &[&str])]) -> Vec<String> {
-    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
-    let test = |value: &Value| {
-        value
-            .as_str()
-            .is_some_and(|name| TEST_FEATURES.contains(&name))
-    };
-    let mut found = Vec::new();
-    for package in list(&metadata["packages"]) {
-        let name = package["name"].as_str().unwrap_or_default();
-        if tier_of(tiers, name).is_none_or(|tier| tier == Tier::Tool) {
-            continue;
-        }
-        let declared = package["features"].as_object();
-        for (feature, turned_on) in declared.into_iter().flatten() {
-            let feature = feature.as_str();
-            if TEST_FEATURES.contains(&feature) {
-                continue;
-            }
-            for entry in list(turned_on).iter().filter_map(Value::as_str) {
-                // Another crate's is named after it: `crate/feature`, or
-                // `crate?/feature` for an optional one.
-                let named = entry.rsplit_once('/').map_or(entry, |(_, named)| named);
-                if TEST_FEATURES.contains(&named) {
-                    found.push(format!(
-                        "{name} turns the test feature {entry} on by its feature {feature}"
-                    ));
-                }
-            }
-            if !PRODUCT_FEATURES.contains(&feature) {
-                found.push(format!(
-                    "{name}'s feature {feature} is in neither TEST_FEATURES nor PRODUCT_FEATURES: add it in xtask/src/tiers.rs"
-                ));
-            }
-        }
-        for dependency in list(&package["dependencies"]) {
-            if dependency["kind"] != "dev" && list(&dependency["features"]).iter().any(test) {
-                found.push(format!(
-                    "{name} turns a test feature of {} on for the product",
-                    dependency["name"].as_str().unwrap_or_default()
-                ));
-            }
-        }
-    }
-    found
-}
+mod features;
 
 #[cfg(test)]
 mod tests;

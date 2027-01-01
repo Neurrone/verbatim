@@ -3,9 +3,9 @@
 use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, mpsc};
 
-use verbatim_reader_live::reader::platform::{WinApis, WinPlatform, end, worker};
-use verbatim_reader_live::reader::worker::Lease;
+use verbatim_reader_live::platform::{WinApis, WinPlatform, end, worker};
 use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_shell::worker::Lease;
 use verbatim_reading::arena::Names;
 use verbatim_reading::execute::Segment;
 use verbatim_reading::platform::{Abandoned, ReadsBy, Runs};
@@ -40,7 +40,7 @@ pub type Driver =
 pub struct OnWorker {
     jobs: Option<mpsc::Sender<Given>>,
     /// Set after each job is sent and after `jobs` is dropped, as the
-    /// product's channel is (`verbatim_reader_live::reader::worker::jobs`).
+    /// product's channel is (`verbatim_reader_shell::worker::jobs`).
     wake: Arc<Wake>,
     thread: Option<std::thread::JoinHandle<()>>,
 }

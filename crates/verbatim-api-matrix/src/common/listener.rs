@@ -7,14 +7,14 @@ use std::time::Instant;
 
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::{EventKind, EventThread, FromListener, WinEventTell};
-use verbatim_reader_live::reader::events::{Hearing, Hooks, Registering};
-use verbatim_reader_live::reader::platform::Element;
-use verbatim_reader_live::reader::worker::InTurn;
+use verbatim_reader_live::platform::Element;
 use verbatim_reader_process::heard::Listened;
 use verbatim_reader_process::registration::Asked;
 use verbatim_reader_process::role::ListenerAnswer;
 use verbatim_reader_process::shell::Item;
 use verbatim_reader_process::win_event::HookRefusals;
+use verbatim_reader_shell::events::{Hearing, Hooks, Registering};
+use verbatim_reader_shell::worker::InTurn;
 use verbatim_reading::event::Heard;
 use verbatim_recording::recorder::testing::by;
 use verbatim_rule_types::ListenerRules;

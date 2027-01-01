@@ -1,0 +1,44 @@
+[package]
+name = "verbatim-reader-shell"
+description = "What runs a reader's process over Windows: its start, its threads and its link to Core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+verbatim-log.workspace = true
+verbatim-model.workspace = true
+verbatim-protocol.workspace = true
+verbatim-process.workspace = true
+verbatim-reader-live.workspace = true
+verbatim-reader-process.workspace = true
+verbatim-reading.workspace = true
+verbatim-recording.workspace = true
+verbatim-win32.workspace = true
+verbatim-windows-calls.workspace = true
+windows.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[dev-dependencies]
+verbatim-reader-live = { workspace = true, features = ["test-support"] }
+verbatim-window-facts.workspace = true
+verbatim-process = { workspace = true, features = ["test-support"] }
+verbatim-config.workspace = true
+verbatim-core-shell-logic.workspace = true
+verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-faults.workspace = true
+verbatim-listener-logic.workspace = true
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
+verbatim-reader-process = { workspace = true, features = ["rig"] }
+verbatim-reading = { workspace = true, features = ["rig"] }
+verbatim-rule-types.workspace = true
+verbatim-scenario-replay.workspace = true
+verbatim-speech.workspace = true
+verbatim-test-log.workspace = true
+verbatim-test-temp.workspace = true
+
+[lints]
+workspace = true

@@ -15,15 +15,15 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::mpsc;
-use verbatim_reader_live::reader::worker::InTurn;
+use verbatim_reader_shell::worker::InTurn;
 use verbatim_recording::recorder::{Carrier, carrier};
 
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::FromOutpost;
-use verbatim_reader_live::reader::events::{Hearing, Registering};
-use verbatim_reader_live::reader::platform::{Element, WinApis, end, worker};
+use verbatim_reader_live::platform::{Element, WinApis, end, worker};
 use verbatim_reader_process::registration::{Asked, FollowHeard, Following};
 use verbatim_reader_process::shell::Item;
+use verbatim_reader_shell::events::{Hearing, Registering};
 use verbatim_reading::platform::{CallbackApis as _, ReadsBy, Runs, UnopenedElement};
 use verbatim_reading::run::{Followed, FollowedElement};
 use verbatim_recording::ids::{LogId, ReaderRole};
@@ -77,7 +77,8 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
     let memory = memory();
     let recorder = memory.recorder;
     let number = verbatim_protocol::peer::fixtures::request(1);
-    verbatim_uia::start_registering_thread(recorder).expect("the registering thread");
+    verbatim_reader_live::threads::start_registering_thread(recorder)
+        .expect("the registering thread");
     let started = lines(memory);
     let (root, answered, strayed) = std::thread::spawn(move || {
         let sta = Sta::join().expect("the apartment");

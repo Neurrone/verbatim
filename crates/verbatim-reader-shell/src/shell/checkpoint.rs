@@ -14,7 +14,7 @@
 //! and never at the next turn, which the defect's error sound would wake. The
 //! replay never decides one.
 
-use crate::reader::worker::Posted;
+use crate::worker::Posted;
 use verbatim_log::Category;
 use verbatim_reader_process::crew::WorkerId;
 use verbatim_reader_process::quiet::{NotQuiet, RootPart, Saves, ShellFacts};

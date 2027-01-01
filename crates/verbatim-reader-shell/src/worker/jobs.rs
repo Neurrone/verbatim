@@ -14,8 +14,8 @@ use std::sync::mpsc::{self, Receiver, SendError, Sender, TryRecvError};
 use verbatim_log::{self as log, Category};
 use verbatim_win32::wake::Wake;
 
-use crate::reader::shell::{Served, end_for_what_is_lost};
-use crate::reader::worker::Posted;
+use crate::shell::{Served, end_for_what_is_lost};
+use crate::worker::Posted;
 
 /// The one sending end of a worker's channel, whose drop posts the end, at
 /// which the worker ends once it has taken what was posted before. Nothing
@@ -123,7 +123,7 @@ mod tests {
     use verbatim_protocol::peer::FromListener;
 
     use super::{Inbox, channel};
-    use crate::reader::worker::Posted;
+    use crate::worker::Posted;
 
     /// Whether `inbox`'s wait ends, on a thread of its own, within a bound.
     fn wakes(inbox: Inbox<FromListener>) -> bool {

@@ -5,7 +5,7 @@
 //! changes a hidden window's application raises (run 51590861278).
 
 use verbatim_protocol::peer::EventKind;
-use verbatim_reader_live::reader::platform::Element;
+use verbatim_reader_live::platform::Element;
 use verbatim_reading::event::Heard;
 use verbatim_reading::platform::{Access, Call, Value};
 use verbatim_reading::values::uia;

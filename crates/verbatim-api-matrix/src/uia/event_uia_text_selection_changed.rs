@@ -5,7 +5,7 @@ use std::sync::{Arc, mpsc};
 
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{EventKind, RequestNumber};
-use verbatim_reader_live::reader::platform::Element;
+use verbatim_reader_live::platform::Element;
 use verbatim_reader_process::registration::FollowHeard;
 
 use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT};

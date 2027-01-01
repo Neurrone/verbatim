@@ -6,30 +6,18 @@
 //! none came, the child gives the handler the focus of a window of its own
 //! there, so a case hears one inside the call either way. The listener lets that
 //! one go, so the window's comes again once Core knows that the registration is
-//! made ([`registered`]), in a case whose Core asks for that.
+//! made ([`focus_of_test::registered`]), in a case whose Core asks for that.
 
-use std::cell::Cell;
 use std::num::NonZeroU64;
-use std::sync::OnceLock;
 
 use verbatim_process::guardian::window::GuardianWindow;
 use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_reader_live::focus_of_test;
 use verbatim_recording::line::Kind;
 use verbatim_scenario_replay::recording::Process;
 use verbatim_windows_calls::api::{Asked, Call, Callback, Registration, UiaCallback};
 
 use super::Recorded;
-
-/// The window of this child, none in any other process.
-static OWN: OnceLock<isize> = OnceLock::new();
-
-/// Set as Core has the listener's word that its registration is made.
-static REGISTERED: OnceLock<()> = OnceLock::new();
-
-thread_local! {
-    /// Whether a focus came on this thread, as one inside its registration does.
-    static CAME: Cell<bool> = const { Cell::new(false) };
-}
 
 /// Makes the child's window, hidden, on a thread of its own that serves it
 /// until the process ends.
@@ -43,48 +31,7 @@ pub(super) fn make_own_window() {
             let _ = window.messages();
         }
     });
-    let window = window.recv().expect("the child's window");
-    let made = OWN.set(window);
-    assert!(made.is_ok(), "a child has one window");
-}
-
-/// Core has the listener's word that its registration is made: the window's focus
-/// comes again now.
-pub(super) fn registered() {
-    let set = REGISTERED.set(());
-    assert!(set.is_ok(), "Core asks for it once");
-}
-
-/// The focus handler was called on this thread.
-pub(crate) fn came() {
-    CAME.set(true);
-}
-
-/// In a child, gives the focus handler `focus`, just registered on `uia`, the
-/// focus of the child's window: on this thread, inside the recorded call that
-/// registers it, where UI Automation gave it none there; then once
-/// [`registered`], on a thread the recorder does not know, as
-/// UI Automation gives each later one.
-pub(crate) fn focus_own_window(
-    uia: &verbatim_uia::Uia,
-    request: &verbatim_uia::IdRequest,
-    focus: &verbatim_uia::FocusHandle,
-) {
-    let Some(window) = OWN.get() else {
-        return;
-    };
-    let element = uia
-        .window_element_by(*window, request)
-        .expect("the child's window has an element");
-    if !CAME.get() {
-        focus.call(&element).expect("the handler answers");
-    }
-    let call = focus.call_elsewhere(&element);
-    let call = call.expect("another thread has them");
-    std::thread::spawn(move || {
-        let () = REGISTERED.wait();
-        call().expect("the handler answers");
-    });
+    focus_of_test::own(window.recv().expect("the child's window"));
 }
 
 /// The focuses a log holds, and what tells apart, when none came inside the

@@ -8,26 +8,20 @@
 //! so another crate can hold, clone and drop one, never reach inside it. Its
 //! code is safe: every unsafe call is in the wrapper crates it calls.
 //!
-//! It is the one crate through which the readers' programs reach `verbatim-win32`,
-//! `verbatim-process` and the wrappers of applications' calls. What something outside
+//! It is the one crate that makes a reader's calls into applications, and through which the
+//! readers reach the wrappers of them. What something outside
 //! Verbatim decides is a recorded call, and its live types are given to another crate
-//! recorded alone ([`with_client`], [`in_handler`], [`system`](fn@system)). What writes no call line here:
+//! recorded alone ([`with_client`], [`in_handler`], [`on_hook_thread`], [`system`](fn@system)).
+//! What it passes on that writes no call line:
 //!
-//! - its link to Core, its ports and its threads' inboxes, and the waits on them, with the
-//!   clock reading that times each: what they bring and take is a hand-off, which has its
-//!   own line, and a due is judged by its turn's recorded reading;
-//! - a handler's thread's joining of the apartment, which is inside its event's
-//!   `callback` line;
-//! - the cancelling of a stuck call and the wait for its worker's thread, with the clock
-//!   they are timed by: no root and no rule reads them, and the worker's recorded answer
-//!   says what became of its call (`reader::worker::cancel`);
-//! - how long an event waited for the hook's thread, which the text log alone tells;
-//! - its log, its panic hook, exception filter and error mode, its crash link, its clock's
-//!   start, its threads' priorities and its own end: the process's own set-up;
-//! - what it reads before it has a recorder, its command line among it, which its
-//!   `process` line holds.
+//! - [`threads`]: the registering thread's start and its queue, and the hook thread's start
+//!   and wake. What its caller asks of either is a hand-off, which has its own line;
+//! - the clock Windows stamps its events by ([`threads::event_clock`]), which the text log
+//!   alone tells;
+//! - a worker's thread's leave to have its calls cancelled ([`platform::worker`]), which is
+//!   the process's own set-up.
 //!
-//! Tier: Windows-specific, in no role. Only the readers' binaries and the API matrix may depend on it, so the readers' logic crates and Core's shell never reach applications. Start reading at `lib.rs` for `Live`, then the `reader` module for the readers' Windows half; its threads are the readers' workers, the registration thread and the callback and hook threads described in their modules. A reader's panic hook is `verbatim_process::panics`' `Policy::Ends`, installed first by `reader::begin`; its main thread's serving, each worker's job and each registration item run under `catching` (`books/dev/src/explanation/design/containment.md`, "A panic in a reader"). A worker is a thread in a single-threaded apartment, which answers its messages while it waits for a job (`reader::worker::jobs`); the main, registration, callback and hook threads are never in one, and the registration thread registers only on elements it found itself. Every worker enables cancellation of its COM calls, and the main thread cancels an abandoned worker's call at once and every 50 ms until its thread ends, and every worker's at the clean end, from its wait's timeouts with no thread of its own (`reader::worker::cancel`). Between two turns the main thread writes the reader's root part when one is due and the root is quiet, then posts each worker holding its lease and the registration thread an unstamped `Checkpoint` item at which each writes its own part (`reader::shell::checkpoint`).
+//! Tier: Windows-specific, in no role. Only `verbatim-reader-shell` and the API matrix may depend on it, so the readers' logic crates and Core's shell never reach applications, and it names nothing of a reader's process. A worker, the registration thread, a callback and the hook thread, which `verbatim-reader-shell` starts or asks for and its docs describe, each call it on their own. Start reading at `lib.rs` for `Live`.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -49,10 +43,12 @@
 )]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "test-support")]
+pub mod focus_of_test;
 mod msaa;
+pub mod platform;
 mod program;
 pub use program::{elements, fields};
-pub mod reader;
 mod uia;
 
 pub use verbatim_win32::system::system;
@@ -93,6 +89,23 @@ pub fn in_handler(mta: Mta, recorder: &'static Recorder) -> HandlerCalls {
     Recorded::new(CallbackCalls::new(mta), recorder)
 }
 
+/// Windows as the listener's hook thread calls it, recorded.
+pub type HookThreadCalls = Recorded<HookCalls>;
+
+/// Windows on the listener's hook thread, each call written by `recorder`.
+#[must_use]
+pub const fn on_hook_thread(recorder: &'static Recorder) -> HookThreadCalls {
+    Recorded::new(HookCalls(()), recorder)
+}
+
+/// The threads on which a reader registers for events and hears its `WinEvent`s, which the
+/// wrappers of the calls made there run.
+pub mod threads {
+    pub use verbatim_ia2::event_clock;
+    pub use verbatim_ia2::sink_hook::HookThread;
+    pub use verbatim_uia::{Registration, start_registering_thread};
+}
+
 /// Windows on this thread, whose apartment `charge` proves, with a client of its own,
 /// each call written by `recorder`.
 ///
@@ -102,7 +115,7 @@ pub fn in_handler(mta: Mta, recorder: &'static Recorder) -> HandlerCalls {
 pub fn with_client(
     charge: Charge,
     recorder: &'static Recorder,
-) -> std::io::Result<reader::platform::WinApis> {
+) -> std::io::Result<platform::WinApis> {
     Live::new(charge).map(|live| Recorded::new(live, recorder))
 }
 
@@ -377,9 +390,10 @@ fn failed(error: CallError) -> i32 {
 }
 
 /// Windows as the listener's hook thread calls it: the `WinEvent` hooks, the windows,
-/// the processes and the clock, and nothing that reaches an application.
+/// the processes and the clock, and nothing that reaches an application. Another crate is
+/// given it recorded alone ([`on_hook_thread`]).
 #[derive(Clone, Copy, Debug)]
-struct HookCalls;
+pub struct HookCalls(());
 
 impl Misses for HookCalls {
     type Miss = Infallible;
@@ -490,7 +504,7 @@ impl ClockApi for HookCalls {
 pub enum Charge {
     /// A worker's lease: its calls are made while the root holds it. A
     /// worker is in a single-threaded apartment of its own
-    /// (`reader::worker`).
+    /// (`verbatim-reader-shell`'s `worker`).
     Worker(Sta, Leased),
     /// A thread whose calls are always made, in the multithreaded
     /// apartment: the registration thread's.

@@ -8,7 +8,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{MsaaIds, objid};
-use verbatim_reader_live::reader::platform::{end, worker};
+use verbatim_reader_live::platform::{end, worker};
 use verbatim_reading::platform::{ReadsBy, Runs};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;

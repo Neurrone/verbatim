@@ -3,7 +3,7 @@
 //! reader's clean shutdown").
 //!
 //! Every worker enables cancellation of its outgoing COM calls as its
-//! platform is made ([`crate::reader::platform::worker`]). Its call is
+//! platform is made ([`verbatim_reader_live::platform::worker`]). Its call is
 //! cancelled when the root abandons it, and again every [`RECANCEL`] until
 //! its thread ends ([`Cancelling`]); and at the reader's clean end, every
 //! worker's, the same way, until each has ended ([`end_all`]). A cancel

@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use verbatim_protocol::peer::batch::{Op, Subject};
 use verbatim_protocol::peer::walk::StepMove;
-use verbatim_reader_live::reader::platform;
-use verbatim_reader_live::reader::worker::Lease;
+use verbatim_reader_live::platform;
 use verbatim_reader_process::crew::WorkerId;
+use verbatim_reader_shell::worker::Lease;
 use verbatim_reading::arena::Names;
 use verbatim_reading::platform::{Apis, Platform, ReadsBy, ReplayMayBlock, Runs};
 use verbatim_reading::worker::{Progress, Worker};

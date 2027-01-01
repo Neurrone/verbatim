@@ -17,6 +17,7 @@ verbatim-core = { workspace = true, features = ["sim"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
 verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
+verbatim-reader-live = { workspace = true, features = ["test-support"] }
 verbatim-reader-process = { workspace = true, features = ["replay", "rig"] }
 verbatim-reading = { workspace = true, features = ["replay", "rig"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }

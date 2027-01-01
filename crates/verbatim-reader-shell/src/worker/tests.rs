@@ -18,7 +18,7 @@ use verbatim_win32::clock;
 
 use super::jobs::{Inbox, channel};
 use super::{InTurn, Posted, ToWorker, run, spawn};
-use crate::Lease;
+use verbatim_reader_live::Lease;
 use verbatim_reading::platform::Runs;
 use verbatim_win32::system::system_turns;
 use verbatim_win32::threads::MayBlock;
@@ -30,7 +30,7 @@ fn unstarted(_: WorkerId, error: String, _: Inbox<FromListener>, _: &Carrier<car
 }
 
 /// Two reads of the desktop window's client object's name.
-fn reads() -> Job<crate::reader::platform::Element, FromListener> {
+fn reads() -> Job<verbatim_reader_live::platform::Element, FromListener> {
     use verbatim_model::objects::objid::CLIENT as OBJID_CLIENT;
     let ids = MsaaIds {
         window: verbatim_win32::window::desktop_window()
@@ -54,7 +54,7 @@ fn reads() -> Job<crate::reader::platform::Element, FromListener> {
 fn ran(
     held: bool,
 ) -> (
-    Outcome<crate::reader::platform::Element, FromListener>,
+    Outcome<verbatim_reader_live::platform::Element, FromListener>,
     Worked,
 ) {
     let (lease, leased) = Lease::new();
@@ -355,8 +355,8 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     MayBlock::spawn("cached".to_owned(), move |may_block| {
         let sta = verbatim_win32::threads::Sta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
-        let platform =
-            crate::reader::platform::worker(sta, runs, leased, recorder).expect("a platform");
+        let platform = verbatim_reader_live::platform::worker(sta, runs, leased, recorder)
+            .expect("a platform");
         let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
         drop(
             worker
@@ -375,7 +375,7 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
                 .expect("an outpost\'s")
                 .window_element(desktop, &NAME),
         );
-        crate::reader::platform::end(worker.end()).leave();
+        verbatim_reader_live::platform::end(worker.end()).leave();
         drop(lease);
     })
     .expect("a thread")

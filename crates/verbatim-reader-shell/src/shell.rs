@@ -12,7 +12,7 @@
 //! DLLs' detach code. An abandoned worker's COM call is cancelled at its
 //! abandonment and again every 50 ms until its thread ends, each repeat a
 //! timeout of the main thread's wait
-//! (`crate::reader::worker::cancel`). A panic in a turn of the main
+//! (`crate::worker::cancel`). A panic in a turn of the main
 //! thread is caught, around them all (`verbatim_process::panics::catching`),
 //! and ends the reader the same clean way with `ReaderEnd::Panicked`; the
 //! root is not stepped again
@@ -43,6 +43,7 @@ use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
+use verbatim_reader_live::platform::Element;
 use verbatim_reader_process::crew::WorkerId;
 use verbatim_reader_process::quiet::Saves;
 use verbatim_reader_process::registration::{Asked, AskedOf, Registers};
@@ -57,13 +58,12 @@ use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, Sends, Untaken};
 use verbatim_windows_calls::json::Body;
 
-use crate::reader::Started;
-use crate::reader::begin::StartFault;
-use crate::reader::events::{Hearing, Hooks, Registering, forbid_com};
-use crate::reader::platform::Element;
-use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
-use crate::reader::worker::jobs::{self, Jobs};
-use crate::reader::worker::{self, InTurn, Lease, Posted, ToWorker};
+use crate::Started;
+use crate::begin::StartFault;
+use crate::events::{Hearing, Hooks, Registering, forbid_com};
+use crate::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
+use crate::worker::jobs::{self, Jobs};
+use crate::worker::{self, InTurn, Lease, Posted, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, PipePlace};
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
 
@@ -100,7 +100,7 @@ impl Served for FromListener {
         hearing: &Hearing<Self::Delivered>,
     ) -> Result<Hooks, String> {
         #[cfg(test)]
-        return Ok(crate::reader::events::set_unheard(refusals, hearing));
+        return Ok(crate::events::set_unheard(refusals, hearing));
         #[cfg(not(test))]
         Hooks::start(refusals, hearing)
     }
@@ -311,7 +311,7 @@ impl<S: Served> Shell<S> {
         // responsive dropped (`CallbackApis::blocking`), running with its client
         // made before the root, so that its first registration waits for no
         // start.
-        verbatim_uia::start_registering_thread(recorder)?;
+        verbatim_reader_live::threads::start_registering_thread(recorder)?;
         let telling = inbox.clone();
         let registering = Registering::start(&hearing, move |item, turn| {
             telling.send(item, turn);

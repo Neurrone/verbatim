@@ -33,6 +33,7 @@ verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true
 verbatim-core-live.workspace = true
 verbatim-reader-live.workspace = true
+verbatim-reader-shell.workspace = true
 verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-rule-types.workspace = true

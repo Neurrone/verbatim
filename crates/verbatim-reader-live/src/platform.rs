@@ -25,7 +25,7 @@ pub type WinPlatform = Platform<WinApis>;
 /// of its own, with a client of its own, running its steps as `runs` says,
 /// its counted calls made while `leased`'s lease is held, each recorded to
 /// `recorder`. The thread's outgoing COM calls may be cancelled from
-/// another thread from here on (`crate::reader::worker::cancel`).
+/// another thread from here on, as `verbatim-reader-shell`'s `worker::cancel` does.
 ///
 /// # Errors
 ///

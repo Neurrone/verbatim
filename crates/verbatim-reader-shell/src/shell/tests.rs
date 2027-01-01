@@ -26,7 +26,8 @@ use verbatim_windows_calls::api::{Frames, Turn, Turns};
 use super::{Shell, Started};
 use verbatim_win32::system::{SystemTurns, system_turns};
 
-use crate::reader::platform::Element;
+use verbatim_reader_live::platform::Element;
+use verbatim_reader_live::{Charge, with_client};
 use verbatim_reader_process::quiet::{NotQuiet, Saves};
 use verbatim_reading::saved::{Saved, Unsaved};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
@@ -672,8 +673,7 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
         verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
         let recorder = stderr_recorder();
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
-        let live = crate::Live::new(crate::Charge::Unleased(mta)).expect("a client");
-        let api = verbatim_windows_calls::api::Recorded::new(live, recorder);
+        let api = with_client(Charge::Unleased(mta), recorder).expect("a client");
         let mut platform = Platform::new(api, Runs::Outpost(ReadsBy::Calls));
         let desktop = platform
             .desktop()
@@ -684,9 +684,9 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
             .expect("an outpost\'s")
             .window_element(desktop, &[])
             .expect("the desktop's element");
-        let in_flight = UnopenedElement::of::<crate::reader::platform::WinApis>(element);
+        let in_flight = UnopenedElement::of::<verbatim_reader_live::platform::WinApis>(element);
         // The thread stays in the apartment, as the shell's does.
-        let _in_apartment = crate::reader::platform::end(platform);
+        let _in_apartment = verbatim_reader_live::platform::end(platform);
         let (shell, core) = shell_and_core(recorder);
         // Core's ends stay open, so the reader ends by its panic alone.
         std::mem::forget(core);
@@ -696,7 +696,7 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
     let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
         .args([
             "--exact",
-            "reader::shell::tests::a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panicked",
+            "shell::tests::a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panicked",
             "--nocapture",
             "--test-threads=1",
         ])

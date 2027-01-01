@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_reader_live::reader::platform::{Element, WinPlatform};
+use verbatim_reader_live::platform::{Element, WinPlatform};
 use verbatim_reader_process::role::FollowRegistered;
 use verbatim_reading::answers::value;
 use verbatim_reading::platform::{Access, Call, CallError, Condition, Value, cached};

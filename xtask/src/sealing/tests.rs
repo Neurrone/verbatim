@@ -281,19 +281,16 @@ fn only_the_crew_mints_a_workers_id() {
     let test = "#[cfg(test)]\nmod tests {\n    const W: WorkerId = WorkerId::mint(1);\n}\n";
     let sources = BTreeMap::from([
         (super::CREW.to_owned(), mint.clone()),
+        ("crates/verbatim-reader-shell/src/shell.rs".to_owned(), mint),
         (
-            "crates/verbatim-reader-live/src/reader/shell.rs".to_owned(),
-            mint,
-        ),
-        (
-            "crates/verbatim-reader-live/src/reader/worker.rs".to_owned(),
+            "crates/verbatim-reader-shell/src/worker.rs".to_owned(),
             test.to_owned(),
         ),
     ]);
     assert_eq!(
         super::worker_mints(&sources),
         [
-            "crates/verbatim-reader-live/src/reader/shell.rs:2: only the reader's crew mints a worker's id, in crates/deterministic/verbatim-reader-process/src/crew.rs"
+            "crates/verbatim-reader-shell/src/shell.rs:2: only the reader's crew mints a worker's id, in crates/deterministic/verbatim-reader-process/src/crew.rs"
         ]
     );
 }

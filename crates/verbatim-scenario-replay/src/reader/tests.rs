@@ -1,6 +1,6 @@
 //! A reader's failed writes to Core in the replay: each stops the replayed
 //! reader where its log says the live one stopped, over the lines the live
-//! shell writes (`verbatim-reader-live`'s shell tests show it writes them).
+//! shell writes (`verbatim-reader-shell`'s shell tests show it writes them).
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;

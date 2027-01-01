@@ -54,8 +54,8 @@ use verbatim_windows_calls::api;
 
 use self::focus::{Heard, told_focus};
 use super::{Shell, Started};
-use crate::reader::platform::Element;
-use crate::reader::worker::cancel::WorkerThread;
+use crate::worker::cancel::WorkerThread;
+use verbatim_reader_live::platform::Element;
 
 pub(crate) mod focus;
 
@@ -402,7 +402,7 @@ fn play_core(
         if let Some(answer) = message.get("Answer") {
             // Only a `Barrier` is answered so.
             if answer.to_string().contains("\"Idle\"") {
-                focus::registered();
+                verbatim_reader_live::focus_of_test::registered();
             }
             match asks.next() {
                 Some(ask) => send(&mut core, &ask),
@@ -516,7 +516,7 @@ fn child(case: Case, folder: &Path) -> ! {
             recorder,
             own: None,
             origin: TRACE.origin(),
-            fault: crate::reader::begin::StartFault::None,
+            fault: crate::begin::StartFault::None,
         },
         Runs::Listener,
     )
@@ -778,7 +778,7 @@ fn told_a_later_focus(ran: &Ran, early: NonZeroU64) {
 fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
     let ran = run(
         Case::Plain,
-        "reader::shell::contained::a_callback_delivered_inside_its_registration_call_replays_inside_it",
+        "shell::contained::a_callback_delivered_inside_its_registration_call_replays_inside_it",
     );
     let early = ran.heard.inside();
     went_past(&ran, None);
@@ -794,7 +794,7 @@ fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
 fn a_contained_worker_panic_replays_past_it() {
     let ran = run(
         Case::Job,
-        "reader::shell::contained::a_contained_worker_panic_replays_past_it",
+        "shell::contained::a_contained_worker_panic_replays_past_it",
     );
     assert_eq!(ran.panics, 1);
     went_past(&ran, Some("a clock read"));
@@ -816,7 +816,7 @@ fn a_contained_worker_panic_replays_past_it() {
 fn a_worker_ends_as_its_channel_closes_live_and_replayed() {
     let recorded = record(
         Case::Read,
-        "reader::shell::contained::a_worker_ends_as_its_channel_closes_live_and_replayed",
+        "shell::contained::a_worker_ends_as_its_channel_closes_live_and_replayed",
     );
     assert_eq!(recorded.code, Some(ReaderEnd::PipeClosed.code()));
     let log = recorded.log();
@@ -883,7 +883,7 @@ fn a_worker_that_could_not_start_ends_the_reader_past_a_job_sent_to_it() {
     unstarted(
         Case::UnstartedJob,
         "Job",
-        "reader::shell::contained::a_worker_that_could_not_start_ends_the_reader_past_a_job_sent_to_it",
+        "shell::contained::a_worker_that_could_not_start_ends_the_reader_past_a_job_sent_to_it",
     );
 }
 
@@ -892,7 +892,7 @@ fn a_worker_that_could_not_start_ends_the_reader_past_a_job_sent_to_it() {
 fn a_job_for_a_worker_that_ended_without_a_word_is_a_defect() {
     let recorded = record(
         Case::EndedSilently,
-        "reader::shell::contained::a_job_for_a_worker_that_ended_without_a_word_is_a_defect",
+        "shell::contained::a_job_for_a_worker_that_ended_without_a_word_is_a_defect",
     );
     assert_eq!(recorded.code, Some(ReaderEnd::Defect.code()));
 }
@@ -903,7 +903,7 @@ fn a_worker_that_could_not_start_ends_the_reader_past_an_end_sent_to_it() {
     unstarted(
         Case::UnstartedEnd,
         "End",
-        "reader::shell::contained::a_worker_that_could_not_start_ends_the_reader_past_an_end_sent_to_it",
+        "shell::contained::a_worker_that_could_not_start_ends_the_reader_past_an_end_sent_to_it",
     );
 }
 
@@ -913,7 +913,7 @@ fn a_worker_that_could_not_start_ends_the_reader_past_an_end_sent_to_it() {
 fn a_contained_registration_panic_replays_past_it() {
     let ran = run(
         Case::Registration,
-        "reader::shell::contained::a_contained_registration_panic_replays_past_it",
+        "shell::contained::a_contained_registration_panic_replays_past_it",
     );
     assert_eq!(ran.panics, 1);
     went_past(&ran, Some("CacheRequest"));
@@ -927,7 +927,7 @@ fn a_contained_registration_panic_replays_past_it() {
 fn a_post_the_main_threads_port_refuses_ends_the_reader() {
     let recorded = record(
         Case::RefusedPost,
-        "reader::shell::contained::a_post_the_main_threads_port_refuses_ends_the_reader",
+        "shell::contained::a_post_the_main_threads_port_refuses_ends_the_reader",
     );
     assert_eq!(
         recorded.code,
@@ -943,7 +943,7 @@ fn a_post_the_main_threads_port_refuses_ends_the_reader() {
 fn a_contained_main_thread_panic_ends_the_reader_where_it_ended_live() {
     let ran = run(
         Case::MainThread,
-        "reader::shell::contained::a_contained_main_thread_panic_ends_the_reader_where_it_ended_live",
+        "shell::contained::a_contained_main_thread_panic_ends_the_reader_where_it_ended_live",
     );
     assert_eq!(ran.panics, 1);
     went_past(&ran, None);
@@ -963,7 +963,7 @@ fn a_contained_main_thread_panic_ends_the_reader_where_it_ended_live() {
 fn a_panic_in_the_clean_end_is_not_taken_for_the_last_turns() {
     let ran = run(
         Case::End,
-        "reader::shell::contained::a_panic_in_the_clean_end_is_not_taken_for_the_last_turns",
+        "shell::contained::a_panic_in_the_clean_end_is_not_taken_for_the_last_turns",
     );
     assert_eq!(ran.panics, 1);
     went_past(&ran, Some("Uia"));
@@ -979,7 +979,7 @@ fn a_panic_in_the_clean_end_is_not_taken_for_the_last_turns() {
 fn a_contained_callback_panic_replays_past_it() {
     let ran = run(
         Case::Callback,
-        "reader::shell::contained::a_contained_callback_panic_replays_past_it",
+        "shell::contained::a_contained_callback_panic_replays_past_it",
     );
     let panicked = ran.heard.inside();
     assert_eq!(ran.panics, 1);

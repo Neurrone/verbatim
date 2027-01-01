@@ -9,7 +9,7 @@ use verbatim_reader_process::heard::Listened;
 use verbatim_reading::platform::UnopenedElement;
 use verbatim_reading::run::{Followed, FollowedElement};
 
-use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, UiaCallback, WindowsApi};
+use verbatim_windows_calls::api::{MsaaCallback, UiaApi as _, UiaCallback, WindowsApi};
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{FollowGroup, objid};
@@ -30,8 +30,8 @@ use super::{
     Contained, Hearing, HookRefusals, Hooks, NotTaken, Refusing, Serving, forbid_com, sink,
     win_event_sink,
 };
-use crate::HookCalls;
-use crate::reader::platform::{Element, WinApis};
+use verbatim_reader_live::platform::{Element, WinApis};
+use verbatim_reader_live::{Charge, on_hook_thread, with_client};
 use verbatim_win32::system::{System, system_turns};
 
 /// Callbacks of a reader's, which hand what they hear nowhere.
@@ -50,8 +50,7 @@ fn traces(lines: &[Line]) -> Vec<Option<TraceId>> {
 fn a_dropped_events_line_shows_the_events_trace() {
     let lines = MayBlock::spawn("calling back".to_owned(), |_| {
         let mta = Mta::join().expect("the apartment");
-        let live = crate::Live::new(crate::Charge::Unleased(mta)).expect("a client");
-        let mut api = Recorded::new(live, unrecorded());
+        let mut api = with_client(Charge::Unleased(mta), unrecorded()).expect("a client");
         let cache = api.cache_request(&Vec::new()).unwrap().unwrap();
         let sender = api.root_element(&cache).unwrap().expect("the root");
         drop(cache);
@@ -67,7 +66,7 @@ fn a_dropped_events_line_shows_the_events_trace() {
             }
         });
         drop(sender);
-        crate::reader::platform::end_api(api).leave();
+        verbatim_reader_live::platform::end_api(api).leave();
         lines
     })
     .expect("a thread")
@@ -138,7 +137,7 @@ fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
     let Ok(desktop) = WindowsApi::desktop(&mut System);
     let desktop = desktop.expect("the desktop window");
     let window = isize::try_from(desktop.get()).expect("a handle");
-    let api = Rc::new(RefCell::new(Recorded::new(HookCalls, unrecorded())));
+    let api = Rc::new(RefCell::new(on_hook_thread(unrecorded())));
     let sink = win_event_sink(&api, &refusing(&rules()), &hearing);
     let ((), lines) = logged(|| {
         for event in [EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_FOCUS] {
@@ -173,8 +172,7 @@ fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
 fn a_registrations_lines_show_the_trace_that_asked() {
     let lines = MayBlock::spawn("registering".to_owned(), |may_block| {
         let mta = Mta::join().expect("the apartment");
-        let live = crate::Live::new(crate::Charge::Unleased(mta)).expect("a client");
-        let mut api = Recorded::new(live, unrecorded());
+        let mut api = with_client(Charge::Unleased(mta), unrecorded()).expect("a client");
         let cache = api.cache_request(&Vec::new()).unwrap().unwrap();
         let focused = api.focused(&cache).unwrap().expect("the focused element");
         let key = api.runtime_id(&focused).unwrap().expect("its runtime id");
@@ -205,7 +203,7 @@ fn a_registrations_lines_show_the_trace_that_asked() {
         });
         assert!(matches!(told, Some(Item::Answered(_))), "{told:?}");
         let api = serving.end().expect("no item panicked");
-        crate::reader::platform::end_api(api).leave();
+        verbatim_reader_live::platform::end_api(api).leave();
         lines
     })
     .expect("a thread")
@@ -234,7 +232,7 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     use verbatim_window_facts::Windows as _;
 
     use super::Registering;
-    use crate::reader::platform::{end, worker};
+    use verbatim_reader_live::platform::{end, worker};
 
     let memory = Memory::start(LogId::Reader {
         role: ReaderRole::Listener,
@@ -300,7 +298,7 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
         let before = lines().len();
         assert!(held, "the thread holds its own turns");
         registering.ask(Asked::register(()), &by);
-        let (lease, leased) = crate::Lease::new();
+        let (lease, leased) = verbatim_reader_live::Lease::new();
         let joined = Sta::join().expect("the apartment");
         let mut platform =
             worker(joined, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a client");
@@ -405,8 +403,11 @@ const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
 fn an_element_released_on_a_refusing_thread_ends_the_process() {
     if std::env::var_os(RELEASING).is_some() {
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
-        let live = crate::Live::new(crate::Charge::Unleased(mta)).expect("a client");
-        let mut api = Recorded::new(live, verbatim_recording::recorder::unrecorded());
+        let mut api = with_client(
+            Charge::Unleased(mta),
+            verbatim_recording::recorder::unrecorded(),
+        )
+        .expect("a client");
         let request = api.cache_request(&Vec::new()).unwrap().unwrap();
         let first = api
             .root_element(&request)
@@ -423,7 +424,7 @@ fn an_element_released_on_a_refusing_thread_ends_the_process() {
     let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
         .args([
             "--exact",
-            "reader::events::tests::an_element_released_on_a_refusing_thread_ends_the_process",
+            "events::tests::an_element_released_on_a_refusing_thread_ends_the_process",
             "--nocapture",
             "--test-threads=1",
         ])
@@ -441,7 +442,7 @@ fn an_element_released_on_a_refusing_thread_ends_the_process() {
         );
         assert!(
             stderr.lines().any(|line| line
-                == "a COM object was released on the thread \"reader::events::tests::an_element_released_on_a_refusing_thread_ends_the_process\", which must stay responsive"),
+                == "a COM object was released on the thread \"events::tests::an_element_released_on_a_refusing_thread_ends_the_process\", which must stay responsive"),
             "{stderr}"
         );
         assert!(!stdout.contains("the release was let through"), "{stdout}");

@@ -4,7 +4,7 @@ What the readers' work costs: an event a reader's callback hears, and the remote
 
 ## An event a reader's callback hears
 
-A reader's callback (`verbatim-reader-live`) makes no call into an application: its sender's properties come from the event's cache, and a follow's window is the one its registration was given ([verbatim-reader-live's callbacks](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-reader-live/src/reader/events.rs)). Each event of a followed element still makes these local calls, to Windows in this process or the kernel:
+A reader's callback (`verbatim-reader-shell`) makes no call into an application: its sender's properties come from the event's cache, and a follow's window is the one its registration was given ([verbatim-reader-shell's callbacks](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-reader-shell/src/events.rs)). Each event of a followed element still makes these local calls, to Windows in this process or the kernel:
 
 - Its API, `CallbackCalls`: the thread's join of the apartment, with no client and no lock.
 - The follow's window's acceptance facts (`verbatim_window_facts::acceptance`): seven window reads (`WinPlatform::window`: `IsWindow`, the class, the owner thread and process with its top-level window and root owner, `IsWindowVisible`, a topmost read and a hidden-frame read) of the window, its parent, its top-level window and its root owner; three `GetAncestor` calls and the desktop window; and what is in front (`GetForegroundWindow`, `GetAncestor` and `GetGUIThreadInfo`).
@@ -12,7 +12,7 @@ A reader's callback (`verbatim-reader-live`) makes no call into an application: 
 - Its process's read (`verbatim_process::run::read_process`: `OpenProcess`, `GetExitCodeProcess`, `GetProcessTimes`, `QueryFullProcessImageNameW` and `CloseHandle`).
 - A window read of the nearest window for each nearest-window property its kind caches.
 
-Measured on this machine on 2026-12-07 in a release build by `measure_a_followed_events_local_calls` (`crates/verbatim-reader-live/src/reader/platform/tests.rs`, ignored, its comment giving the command), on Notepad's document window and process, each part the mean of 20,000 runs after 1,000 to warm up, over three runs: the acceptance facts 17.3 to 18.9 µs, the hang check 0.85 to 1.9 µs and the process read 29.2 to 30.2 µs, about 48 to 51 µs an event on the callback's thread. Making the API took 30 ns (2026-12-16, one run).
+Measured on this machine on 2026-12-07 in a release build by `measure_a_followed_events_local_calls` (`crates/verbatim-reader-live/src/platform/tests.rs`, ignored, its comment giving the command), on Notepad's document window and process, each part the mean of 20,000 runs after 1,000 to warm up, over three runs: the acceptance facts 17.3 to 18.9 µs, the hang check 0.85 to 1.9 µs and the process read 29.2 to 30.2 µs, about 48 to 51 µs an event on the callback's thread. Making the API took 30 ns (2026-12-16, one run).
 
 ## A notification before a focus
 

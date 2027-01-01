@@ -144,7 +144,7 @@ fn a_failed_attempt_is_not_made_again_at_the_next_turn() {
 /// Waits until the registration thread has made everything queued before.
 fn registrations_settled() {
     let (done, settled) = mpsc::channel();
-    verbatim_uia::Registration::run_queued(Box::new(move |_| {
+    verbatim_reader_live::threads::Registration::run_queued(Box::new(move |_| {
         let _ = done.send(());
     }))
     .expect("the registration thread");

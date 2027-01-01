@@ -6,14 +6,14 @@
 //! [--ignore-pids <pid,pid>]`
 //! (`verbatim_process::arguments::rewrite::ListenerLine`), both handles
 //! overlapped pipe ends it inherited. It reaches Windows through
-//! `verbatim-reader-live` alone.
+//! `verbatim-reader-shell` alone.
 
 use verbatim_listener_logic::root::ListenerRoot;
-use verbatim_reader_live::reader::{self, platform::Element, shell};
+use verbatim_reader_shell::{Element, shell};
 use verbatim_reading::platform::Runs;
 
 fn main() {
-    let (ignored, started) = reader::listener(env!("VERBATIM_COMMIT"));
+    let (ignored, started) = verbatim_reader_shell::listener(env!("VERBATIM_COMMIT"));
     // The processes Core ignores, from the command line, which the
     // listener's `Start` holds. Its rules, Core's first message, start it.
     let make = move |_recorder| ListenerRoot::<Element>::new(ignored);

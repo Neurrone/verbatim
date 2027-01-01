@@ -1,20 +1,19 @@
 [package]
 name = "verbatim-reader-live"
-description = "The readers' door to Windows: the API traits over Windows and applications, each method one call, and the readers' Windows half"
+description = "The readers' door to Windows: the API traits over Windows and applications, each method one call"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# The focus of a test's own window, `focus_of_test`, for a test of what runs a reader.
+test-support = ["verbatim-uia/test-support"]
+
 [dependencies]
-serde.workspace = true
-serde_json.workspace = true
-verbatim-log.workspace = true
 verbatim-ia2.workspace = true
+verbatim-log.workspace = true
 verbatim-model.workspace = true
-verbatim-protocol.workspace = true
-verbatim-process.workspace = true
-verbatim-reader-process.workspace = true
 verbatim-reading.workspace = true
 verbatim-recording.workspace = true
 verbatim-uia.workspace = true
@@ -25,21 +24,9 @@ windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-verbatim-process = { workspace = true, features = ["test-support"] }
-verbatim-config.workspace = true
-verbatim-core-shell-logic.workspace = true
-verbatim-recording = { workspace = true, features = ["test-support"] }
-verbatim-faults.workspace = true
-verbatim-listener-logic.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
-verbatim-reader-process = { workspace = true, features = ["rig"] }
 verbatim-reading = { workspace = true, features = ["rig"] }
-verbatim-rule-types.workspace = true
-verbatim-scenario-replay.workspace = true
-verbatim-speech.workspace = true
-verbatim-test-log.workspace = true
-verbatim-test-temp.workspace = true
-verbatim-uia = { workspace = true, features = ["test-support"] }
+verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-window-facts.workspace = true
 
 [lints]

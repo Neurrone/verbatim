@@ -685,8 +685,8 @@ impl UiaEventApi for Live {
         let ids: std::sync::Arc<[i32]> = request.0.ids().into();
         let recorder = self.recorder();
         let callback = std::sync::Arc::new(move |raw: &IUIAutomationElement| {
-            #[cfg(test)]
-            crate::reader::shell::contained::focus::came();
+            #[cfg(feature = "test-support")]
+            crate::focus_of_test::came();
             let made = arrived(raw, &ids, recorder, |sender| UiaCallback::Focus { sender });
             if let Some(made) = made {
                 sink.deliver(made);
@@ -695,9 +695,9 @@ impl UiaEventApi for Live {
         let added = self
             .uia
             .add_focus_handler(&request.0, callback, logged(Route::Desktop));
-        #[cfg(test)]
+        #[cfg(feature = "test-support")]
         if let Ok(focus) = &added {
-            crate::reader::shell::contained::focus::focus_own_window(&self.uia, &request.0, focus);
+            crate::focus_of_test::focus_own_window(&self.uia, &request.0, focus);
         }
         code(added.map(Focus))
     }

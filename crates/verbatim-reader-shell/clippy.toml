@@ -1,0 +1,28 @@
+# The root's settings, repeated since Clippy reads only the nearest file, with
+# the raw clock banned. verbatim-core-shell, verbatim-core-live, verbatim-reader-live
+# and verbatim-reader-shell keep the same.
+
+# Tests may panic, since a panic is how a test fails
+# (`docs/design/lints-and-unsafe.md`, section 1).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "a fixed sleep guesses at time: wait for evidence, a due or a timer; code that paces work on purpose says why in an `#[expect]`" },
+    { path = "std::time::Instant::now", reason = "a time reaches a reducer only by its turn (books/dev/src/explanation/design/replay.md, 'Turns and time'): a wait's bound says so in an `#[expect]`" },
+    { path = "std::time::SystemTime::now", reason = "a time reaches a reducer only by its turn (books/dev/src/explanation/design/replay.md, 'Turns and time'): a wait's bound says so in an `#[expect]`" },
+]
+
+# One way to log.
+# `tracing::event` is not listed, since Clippy reports it through
+# verbatim-log's own calls; a crate that does not depend on `tracing`
+# cannot name it.
+disallowed-macros = [
+    { path = "tracing::error", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::warn", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::info", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::debug", reason = "log through verbatim-log, whose calls name a category" },
+    { path = "tracing::trace", reason = "log through verbatim-log, whose calls name a category" },
+]

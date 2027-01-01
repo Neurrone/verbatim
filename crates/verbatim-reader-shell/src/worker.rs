@@ -33,7 +33,7 @@ use verbatim_log::{self as log, Category};
 
 use verbatim_reader_process::crew::WorkerId;
 
-pub use crate::{Lease, Leased};
+pub use verbatim_reader_live::{Lease, Leased};
 use verbatim_reader_process::job::{self, Catch, Serving, Taken, Unwound};
 use verbatim_reader_process::shell::Item;
 use verbatim_reading::saved::{Saved, Unsaved};
@@ -48,12 +48,12 @@ use verbatim_windows_calls::api::{Over, Turn};
 use verbatim_process::panics::catching;
 use verbatim_reading::platform::Runs;
 
-use crate::reader::platform::{Element, WinApis};
-use crate::reader::shell::Served;
+use crate::shell::Served;
 #[cfg(test)]
-use crate::reader::shell::contained::StartFails;
+use crate::shell::contained::StartFails;
 use cancel::WorkerThread;
 use jobs::{Inbox, Jobs};
+use verbatim_reader_live::platform::{Element, WinApis};
 
 pub mod cancel;
 pub mod jobs;
@@ -134,7 +134,7 @@ fn run<R: Served>(
     let _ = recorder.thread(&name, "worker", Apartment::Sta);
     let start = Carrier::of(recorder);
     #[cfg(test)]
-    match crate::reader::shell::contained::start_fails(id) {
+    match crate::shell::contained::start_fails(id) {
         Some(StartFails::Saying) => {
             let error = "a worker's start fails at its fault point".to_owned();
             return never_began((id, error), jobs, unstarted, start);
@@ -143,7 +143,7 @@ fn run<R: Served>(
         None => {}
     }
     let platform = Sta::joined(recorder)
-        .and_then(|sta| crate::reader::platform::worker(sta, runs, leased, recorder));
+        .and_then(|sta| verbatim_reader_live::platform::worker(sta, runs, leased, recorder));
     let platform = match platform {
         Ok(platform) => platform,
         Err(error) => return never_began((id, error.to_string()), jobs, unstarted, start),
@@ -159,7 +159,7 @@ fn run<R: Served>(
     // The loop is over, and its line written, with every object still held.
     let _after = serve(id, &mut serving, &jobs, done, (recorder, turns));
     // Its objects are let go here, before it leaves the apartment.
-    crate::reader::platform::end(serving.end()).leave();
+    verbatim_reader_live::platform::end(serving.end()).leave();
 }
 
 /// The end of a worker's thread that took no turn, for `error`: its one word,

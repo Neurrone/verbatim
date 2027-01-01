@@ -154,12 +154,15 @@ crates/verbatim-process/src/overlapped/new_pipe.rs: static ROOT
 # keyboard hook thread's mark, set once at its start (`panics.rs`' docs).
 crates/verbatim-process/src/panics.rs: static KEY_HOOK, static MARK
 crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
+# reason: a test's alone: the focus handler runs on a thread with nothing of the
+# test's, so its window and Core's word are left where the handler finds them.
+crates/verbatim-reader-live/src/focus_of_test.rs: static CAME, static OWN, static REGISTERED
 # reason: the table of registrars on verbatim-uia's registering
 # thread, a thread-local that thread alone reads, holds each reader's
 # registrar between the work items queued to it, which are boxed closures
 # that cannot carry it from one to the next; it copies no fact.
 # The hook thread's one API is shared by its hooks' sinks, which name it.
-crates/verbatim-reader-live/src/reader/events.rs: WinEventCallbacks.api, static SERVED
+crates/verbatim-reader-shell/src/events.rs: WinEventCallbacks.api, static SERVED
 # reason: why a copier's copying ended,
 # which it alone sets and its process looks at; the copier may be stuck in a
 # write, so no message or lock that either waits for can carry it. How far it
