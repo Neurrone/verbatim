@@ -32,7 +32,7 @@ use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::jobs::queue::SharedTurn;
 use crate::machinery::jobs::tickets::Ticket;
 use crate::machinery::object::{Control, UnruledControl};
-use crate::machinery::reducer::{ByRule, Decision, NotKept, Shared};
+use crate::machinery::reducer::{ByRule, Decision, Defect, NotKept, Shared};
 use crate::machinery::requests::Watcher;
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::settings_apps_and_rules::rules::Generation;
@@ -282,6 +282,9 @@ impl Shared {
         (commit, from): (Commit<RuledControl>, FromProposal),
     ) -> Option<(Committed, Lent, Vec<UtteranceId>)> {
         let trace = turn.borrow().trace();
+        if self.core.focus().lost_its_node() {
+            self.log_of(trace, Decision::Defect(Defect::FocusLostItsNode));
+        }
         let never_ending = commit.never_ending();
         let next = (self.core.holders).change(|all| all.focus.next(&commit));
         let Some(next) = next else {

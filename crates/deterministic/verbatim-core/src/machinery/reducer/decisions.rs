@@ -701,6 +701,9 @@ pub enum Defect {
     /// one of the wrong kind, which the listener's rule gives every one:
     /// the focus is dropped.
     Uncached,
+    /// The focus that a commit replaces was watched, and the table had no node of it, so
+    /// it was read as having none.
+    FocusLostItsNode,
 }
 
 impl Defect {
@@ -725,7 +728,8 @@ impl Defect {
             | Self::AcceptanceMissed
             | Self::LimiterLost
             | Self::ForegroundFailed
-            | Self::Uncached => true,
+            | Self::Uncached
+            | Self::FocusLostItsNode => true,
             #[cfg(feature = "sim")]
             Self::Carried(..) | Self::DecidedLate(..) => true,
         }

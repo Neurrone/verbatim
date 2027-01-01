@@ -31,6 +31,12 @@ NVDA: each MSAA object made takes its event ids in `liveNVDAObjectTable` (`NVDAO
 
 Verbatim: the same. The ancestors enter Core's table of controls in that order, and the newest made with the ids is meant. No difference.
 
+### A state change of an ancestor that the focus went back into
+
+NVDA: where the window in front cannot be read, the outermost ancestor is the foreground object (`eventHandler.py` 404 to 408). The ancestry always reaches the desktop, so a later focus inside that ancestor meets it there, and the walk makes a second object of it that takes its event ids and is no ancestor (`api.py` 109 to 139, `NVDAObjects/IAccessible/__init__.py` 861). From then on its state changes are silent.
+
+Verbatim: the same, also where the focus between the two had its walk cut at a process boundary below that ancestor, so that Core's ancestry did not hold it. No difference.
+
 ### Selection in a list the focus controls
 
 NVDA speaks the first suggestion, which the Settings app selects itself as its list opens, with the name its event's element carried, which Settings has not set yet: "list item 1 of 22".

@@ -22,6 +22,7 @@ use super::msaa::{WINDOW, answers, client, drawn, ia2, msaa_focus, provider};
 use super::rig::{Did, Rig};
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::jobs::work::FocusWindowRead;
 use crate::machinery::reducer::NoObject;
 use crate::sim::in_window_of;
 
@@ -430,10 +431,15 @@ fn in_these_containers((focus, above): ((NodeRead, i32, u64), Vec<NodeRead>)) ->
 
 /// The same, the window in front gone as it is read.
 #[track_caller]
-fn in_containers_with_no_front() -> Rig {
+pub(super) fn in_containers_with_no_front() -> Rig {
+    in_these_containers_with_no_front((button(1, 20), containers()))
+}
+
+/// The same of `focus` and its ancestors.
+#[track_caller]
+fn in_these_containers_with_no_front((focus, above): ((NodeRead, i32, u64), Vec<NodeRead>)) -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
-    let end = ReaderCrossingWalkEnd::Exhausted;
-    commits(&mut rig, button(1, 20), containers(), end);
+    commits(&mut rig, focus, above, ReaderCrossingWalkEnd::Exhausted);
     assert_eq!(std::mem::take(&mut rig.no_foreground), [NoObject::Gone]);
     texts_fail(rig)
 }
@@ -513,6 +519,22 @@ fn the_outermost_ancestors_states_are_said_when_the_window_in_front_was_not_read
     assert_eq!(entries(&mut rig), 2);
 }
 
+/// An outermost ancestor that becomes the foreground object as its focus is committed
+/// says its states, though the one before it, read live, had its ids: no object was made
+/// after it (`eventHandler.py` 404 to 408).
+#[test]
+fn an_outermost_ancestor_that_becomes_the_foreground_object_says_its_states() {
+    let mut rig = in_containers();
+    let cut = ReaderCrossingWalkEnd::ProcessBoundary;
+    commits(&mut rig, button(2, 21), Vec::new(), cut);
+    rig.in_front = Some(FocusWindowRead::Gone);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    commits(&mut rig, button(1, 22), containers(), end);
+    assert_eq!(std::mem::take(&mut rig.no_foreground), [NoObject::Gone]);
+    let mut rig = texts_fail(rig);
+    assert_eq!(unavailable(&mut rig), [3, 4, 5]);
+}
+
 /// A reattach finds the focus's node alone: what an ancestor's event says is
 /// not read, since no reader keeps a node of the ancestor, and the focus's own
 /// is read by its new node.
@@ -569,9 +591,10 @@ fn a_container_two_focuses_share_is_silent() {
 /// An ancestor entered again under a foreground object of its ids is silent, where the
 /// focus between had an ancestry cut below it: NVDA's ancestry always reaches the
 /// desktop, so its walk meets the ancestor that it holds and makes an object that is none
-/// (`api.py` 109 to 139), and its foreground object, made last, had the ids (`eventHandler.py`
-/// 402 to 413, `NVDAObjects/IAccessible/__init__.py` 861). Those below it, objects that
-/// this walk made, say their states.
+/// (`api.py` 109 to 139). The foreground object is one made last, which had the ids
+/// (`eventHandler.py` 402 to 413, `NVDAObjects/IAccessible/__init__.py` 861), or that
+/// ancestor itself, where the window in front could not be read. Those below it, objects
+/// that this walk made, say their states.
 #[test]
 fn an_ancestor_entered_again_under_the_foreground_object_is_silent() {
     let below = |read| {
@@ -585,13 +608,17 @@ fn an_ancestor_entered_again_under_the_foreground_object_is_silent() {
         (below(read), child, number)
     };
     let end = ReaderCrossingWalkEnd::Exhausted;
-    let mut rig = in_these_containers((on(1, 20), all()));
-    let cut = ReaderCrossingWalkEnd::ProcessBoundary;
-    commits(&mut rig, on(2, 21), Vec::new(), cut);
-    assert_eq!(unavailable(&mut rig), [0; 0]);
-    commits(&mut rig, on(1, 22), all(), end);
-    let mut rig = texts_fail(rig);
-    assert_eq!(unavailable(&mut rig), [3, 4]);
+    for mut rig in [
+        in_these_containers((on(1, 20), all())),
+        in_these_containers_with_no_front((on(1, 20), all())),
+    ] {
+        let cut = ReaderCrossingWalkEnd::ProcessBoundary;
+        commits(&mut rig, on(2, 21), Vec::new(), cut);
+        assert_eq!(unavailable(&mut rig), [0; 0]);
+        commits(&mut rig, on(1, 22), all(), end);
+        let mut rig = texts_fail(rig);
+        assert_eq!(unavailable(&mut rig), [3, 4]);
+    }
 }
 
 /// Of two ancestors of the same event ids, the outermost is meant, since NVDA makes their

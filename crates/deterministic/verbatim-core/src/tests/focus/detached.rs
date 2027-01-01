@@ -1,6 +1,7 @@
 //! A focus whose reader ended: kept, then attached again at the new one.
 
 use crate::tests::inputs::NodeRead;
+use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
@@ -10,7 +11,9 @@ use verbatim_protocol::peer::{
 };
 
 use super::{Held, ended, entered, gained, held, judged, keeps_a_call, kept, live};
-use crate::tests::inputs::{control, first, focuses, gains, hears, identified, reacted, refinds};
+use crate::tests::inputs::{
+    control, first, focuses, gains, hears, identified, ids, reacted, refinds,
+};
 use crate::tests::rig::{Did, Rig};
 use crate::tests::things::asks;
 use crate::tests::{APP, OTHER};
@@ -194,23 +197,25 @@ fn a_detached_focus_another_element_replaced_stays_detached() {
     }
 }
 
-/// `window`, as a window of the other application.
-fn of_other(mut window: NodeWindow) -> NodeWindow {
+/// `window`, as a window of the other application, in the top-level window `top`.
+fn of_other(mut window: NodeWindow, top: u64) -> NodeWindow {
+    window.top_level = fixtures::window(top).handle;
+    window.root_owner = window.top_level;
     window.process = ServedBy::Process(ProcessKey::Run(OTHER.run()));
     window.program = ProgramOf::Owner(fixtures::program(OTHER.run()));
     window
 }
 
 /// The same control as control 1, with its runtime id, in the other
-/// application's window 5, read with the node `number`: as the listener
-/// reads it, or, with no other property, as its program finds it focused.
-fn other_control(number: u64, found: bool) -> NodeRead {
+/// application's window 5, in the top-level window `top`, read with the node `number`: as
+/// the listener reads it, or, with no other property, as its program finds it focused.
+fn other_control(number: u64, top: u64, found: bool) -> NodeRead {
     let read = if found {
         identified(1, 5, crate::sim::no_properties())
     } else {
         control(1, 5)
     };
-    let window = read.node.window().map(of_other);
+    let window = read.node.window().map(|window| of_other(window, top));
     NodeRead {
         node: ReaderNodeRef::Uia(ReaderRef::sent(Id::mint(Keeper::Root, number), window)),
         ..read
@@ -218,33 +223,37 @@ fn other_control(number: u64, found: bool) -> NodeRead {
 }
 
 /// The listener tells of a UI Automation focus on [`other_control`], by
-/// the token 7, while the reattach job waits at the front: the focus job
-/// runs once the reattach job's question is withdrawn at the handling
-/// deadline, and the listener and the other application answer its reads,
-/// with no ancestors.
-fn focuses_the_other(rig: &mut Rig) -> Did {
+/// the token 7, in the top-level window `top`, which is in front.
+fn focuses_the_other(rig: &mut Rig, top: u64) -> Did {
     let mut tell = fixtures::focus(7);
-    let window = of_other(fixtures::window(5));
+    let window = of_other(fixtures::window(5), top);
     tell.element = ReaderTold::Element {
         token: ReaderRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
         runtime_id: fixtures::element_key(&[42, 1]),
     };
     tell.process = ProcessKey::Run(OTHER.run());
-    tell.window = fixtures::window_of_class(5, "RAIL_WINDOW");
+    tell.window = crate::tests::drain::window(5, top, top);
     let facts = &mut tell.window;
-    for facet in [&mut facts.window, &mut facts.root, &mut facts.root_owner] {
-        facet.process = verbatim_model::window::ServingProcess::Process(OTHER.run().pid);
+    facts.window = fixtures::window_of_class(5, "RAIL_WINDOW").window;
+    let others = ServingProcess::Process(OTHER.run().pid);
+    facts.window.process = others;
+    if top == 5 {
+        facts.root = facts.window.clone();
+        facts.root_owner = facts.window.clone();
     }
-    rig.heard(ListenerTell::UiaFocus(tell)).nothing();
-    let mut did = rig.pass(verbatim_model::HANDLING_DEADLINE);
-    let ancestry = crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+    rig.heard(ListenerTell::UiaFocus(tell))
+}
+
+/// The listener and the other application answer the reads of [`focuses_the_other`], with
+/// no ancestors, the walk ended as `end`.
+fn reads_the_other(rig: &mut Rig, top: u64, end: ReaderCrossingWalkEnd) -> Did {
     let steps = vec![
-        StepOutcome::Done(Done::Read(other_control(7, false))),
-        StepOutcome::Done(ancestry),
+        StepOutcome::Done(Done::Read(other_control(7, top, false))),
+        StepOutcome::Done(crate::tests::inputs::walk(Vec::new(), end)),
     ];
     let read = crate::tests::inputs::answered(steps);
-    did.push(rig.answer(Peer::Listener, read));
-    let steps = vec![StepOutcome::Done(Done::Read(other_control(101, true)))];
+    let mut did = rig.answer(Peer::Listener, read);
+    let steps = vec![StepOutcome::Done(Done::Read(other_control(101, top, true)))];
     did.push(rig.answer(OTHER, crate::tests::inputs::answered(steps)));
     did
 }
@@ -270,7 +279,14 @@ fn a_reattach_answered_after_another_commit_changes_nothing() {
         "stop all speech",
         "say c1",
     ];
-    assert_eq!(focuses_the_other(&mut rig), committed);
+    focuses_the_other(&mut rig, 5).nothing();
+    let mut did = rig.pass(verbatim_model::HANDLING_DEADLINE);
+    did.push(reads_the_other(
+        &mut rig,
+        5,
+        ReaderCrossingWalkEnd::Exhausted,
+    ));
+    assert_eq!(did, committed);
     rig.outpost_ends(OTHER).nothing();
     let detached = held(&mut rig);
     assert!(detached.detached);
@@ -316,6 +332,28 @@ fn the_end_of_another_reader_leaves_the_focus_as_it_was() {
         assert_eq!(rig.decided(), logged, "{ends:?}");
         assert_eq!(rig.ended(), ending, "{ends:?}");
     }
+}
+
+/// The foreground object, kept from a focus of the one application, has a node of its
+/// outpost; the focus is in a window of the other inside the same top-level window, which
+/// its walk does not leave. The end of the one's outpost takes that node, and the focus
+/// stays live.
+#[test]
+fn the_end_of_the_foreground_objects_reader_leaves_a_focus_of_another_program() {
+    let mut rig = crate::tests::classic::in_containers_with_no_front();
+    rig.up(OTHER);
+    let top = crate::tests::msaa::WINDOW;
+    let mut did = focuses_the_other(&mut rig, top);
+    let cut = ReaderCrossingWalkEnd::ProcessBoundary;
+    did.push(reads_the_other(&mut rig, top, cut));
+    assert_eq!(did.said(), ["say c1"]);
+    // The focus's entry, and the foreground object's, with its node.
+    assert_eq!(rig.read(|core| core.holders.controls().len()), 2);
+    assert_eq!(rig.kept(APP), ids(&[5]));
+    let before = held(&mut rig);
+    assert!(before.node.is_some() && !before.detached);
+    rig.outpost_ends(APP).nothing();
+    assert_eq!(held(&mut rig), before);
 }
 
 #[test]

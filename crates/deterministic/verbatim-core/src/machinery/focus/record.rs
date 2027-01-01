@@ -599,7 +599,7 @@ impl Focus {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_protocol::peer::{NodeApi, fixtures};
+    use verbatim_protocol::peer::{HeldObjects, IntoCore as _, NodeApi, PeerGeneration, fixtures};
 
     use super::{Place, Reach};
     use crate::machinery::commands_and_events::commands::AncestryNode;
@@ -634,6 +634,31 @@ mod tests {
         assert!(all.focus.next(&stale).is_none());
         let fresh = one(&mut all, NodeApi::Uia, 0);
         assert!(all.focus.next(&fresh).is_some());
+    }
+
+    /// A detach takes the node of the focus and of each ancestor itself, and does not leave
+    /// them to the end of their reader's run, whose job may run later than the commit that
+    /// found that the run ended.
+    #[test]
+    fn a_detach_takes_the_nodes_of_the_ancestry() {
+        let mut all = Tracked::default();
+        let commit = one(&mut all, NodeApi::Uia, 2);
+        let next = (all.focus.next(&commit)).expect("its ancestry is the one held");
+        let _lent = all.commit(next, commit, Reach::Unfound);
+        let run = PeerGeneration(fixtures::request(4));
+        for held in all.focus.now.iter().flat_map(|ancestry| ancestry.held()) {
+            let node = fixtures::node(9, 1).into_core(&mut HeldObjects::of(run).holding(None));
+            all.controls.kept_as(held, Some(node));
+        }
+        let nodes = |all: &Tracked| {
+            let entries = all.focus().entries();
+            entries
+                .map(|entry| entry.node().is_some())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(nodes(&all), [true; 3]);
+        all.focus.detach(&mut all.controls);
+        assert_eq!(nodes(&all), [false; 3]);
     }
 
     /// Of two entries of one identity, a control is found as the entry that is

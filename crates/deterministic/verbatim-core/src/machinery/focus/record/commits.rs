@@ -164,6 +164,12 @@ impl FocusView<'_> {
             .then(|| (self.stamp(focus.held(Reached::NoNode)), api))
     }
 
+    /// Whether the focus is watched and has no node, a defect: both are written together.
+    pub(in crate::machinery::focus) fn lost_its_node(self) -> bool {
+        let reach = self.focus.now.as_deref().and_then(Ancestry::reach);
+        matches!(reach, Some(Reach::Watched(_))) && self.node().is_none()
+    }
+
     /// Whether `sought` is still the focus held, its node not found.
     pub(in crate::machinery::focus) fn still_sought(self, sought: &SoughtFocus) -> bool {
         let reach = self.ancestry_of(sought).and_then(Ancestry::reach);
