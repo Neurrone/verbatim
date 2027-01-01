@@ -24,8 +24,9 @@
 //! file holds none that did not run: the synthesizer, its own settings and the audio
 //! device (`books/dev/src/explanation/design/settings.md`, "How a change is made").
 //!
-//! The command that saves the settings ([`Cx::save_configuration`]) waits for the
-//! saver's word as a keep does, and is told of it by speech or by a box.
+//! The command that saves the settings ([`Cx::save_configuration`]), which the menu's
+//! item is too, waits for the saver's word as a keep does, and is told of it by speech
+//! or by a box.
 //!
 //! [`Posted::Saved`]: crate::Posted::Saved
 
@@ -209,6 +210,7 @@ impl Shared {
                 how,
             } => self.change(trace, number, &changes, how),
             FromDialog::Cancel => self.cancel_tries(),
+            FromDialog::SaveConfiguration => self.save_configuration(),
         }
     }
 
@@ -283,6 +285,12 @@ impl Shared {
         }
     }
 
+    /// The command that saves the settings, and the menu's item.
+    fn save_configuration(&mut self) {
+        let waits = WaitingKeep::Command(SavingCommand::SaveConfiguration);
+        self.save(Some(waits));
+    }
+
     /// What NVDA's `onSaveConfigurationCommand` tells of its save
     /// (`nvda/source/gui/__init__.py` 241 to 262): a message in the queue's turn, or a
     /// box, whose words are by the cause.
@@ -301,8 +309,7 @@ impl Cx {
     /// Has the settings file saved as it is now, though nothing changed, and the user
     /// told what became of that: a save that failed before is tried again so.
     pub fn save_configuration(&mut self) {
-        let waits = WaitingKeep::Command(SavingCommand::SaveConfiguration);
-        self.with(true, |shared| shared.save(Some(waits)));
+        self.with(true, Shared::save_configuration);
     }
 }
 

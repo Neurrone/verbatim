@@ -5,7 +5,8 @@
 //! [`ToDialog`] comes back when it is ready: an [`Open`](FromDialog::Open) is
 //! answered by [`ToDialog::Show`], a [`Change`](FromDialog::Change) by one
 //! [`ToDialog::Answer`] of its number, and [`Cancel`](FromDialog::Cancel) by
-//! nothing. A [`Try`](How::Try) that another follows before speech has answered may
+//! nothing. A [`SaveConfiguration`](FromDialog::SaveConfiguration) is told of by speech or
+//! by a [`ToDialog::Notice`]. A [`Try`](How::Try) that another follows before speech has answered may
 //! have none of its own: the answer of a later one settles it. A [`ToDialog::Notice`] answers
 //! nothing: it is a box of Core's own.
 
@@ -17,7 +18,7 @@ use verbatim_model::synth::RunningSynth;
 
 use crate::ConfigValue;
 
-/// What the settings dialog tells Core.
+/// What the settings dialog tells Core, and the menu's items about the settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FromDialog {
     /// The user asks for this page.
@@ -37,6 +38,8 @@ pub enum FromDialog {
     },
     /// The dialog closes without keeping what was tried.
     Cancel,
+    /// The menu's Save configuration: what the command that saves the settings does.
+    SaveConfiguration,
 }
 
 /// What Core tells the settings dialog.

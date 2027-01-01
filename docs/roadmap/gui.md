@@ -35,7 +35,7 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 - [x] The settings file that fails to load: kept as a backup, the defaults used, and NVDA's Configuration File Error box shown.
 - [x] After a voice change the other speech controls refresh from the driver, as NVDA's (`nvda/source/gui/settingsDialogs.py:1601`).
 - [x] Protocol change 14, the GUI's rewiring: it talks to other reducers only by posted messages of plain serializable types.
-- [ ] A menu item is one row of a table; today one is written in seven places.
+- [x] A menu item is one row of a table.
 - [x] `verbatim-windows-calls` does not depend on `verbatim-settings`. An edit of a setting made cargo check 42 of Verbatim's crates again by that dependency, and 18 without it. So what Core tells the GUI is an act of Core's (`ShellAct::Gui`), not a recorded call.
 - [x] The hidden frame's window property, which nothing read, is gone.
 - [ ] Verbatim's dialogs open in the centre of the screen, as NVDA's do (`CentreOnScreen`, `nvda/source/gui/settingsDialogs.py` 280, and again at 562 once the size is set). Ours call wxWidgets' `Centre()` (`crates/verbatim-gui/cpp/gui.cpp`), which goes by the parent window; the parent is the hidden frame, for which NVDA centres on the screen too (`nvda/source/gui/message.py` 987 to 991). Whoever builds it compares each dialog's place and size on the screen with NVDA's.
@@ -60,8 +60,8 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 - [x] Settings panel `AudioPanel` (Audio). `nvda/source/gui/settingsDialogs.py:3688`. port: settings panel. Built: the output device, the sounds' volume and whether it follows the voice, and the awake time. Audio ducking comes with [the audio themes](audio-themes.md), the sound split and its modes with [positional sound](positional-sound.md).
 - [x] Dialog `NVDASettingsDialog` (NVDA Settings). `nvda/source/gui/settingsDialogs.py:6666`. port: settings dialog. Built: the four pages above, and the page's name in the title. The other pages come with their features, and the profile in the title with [the profiles](profiles.md).
 - [x] Menu item `Settings...` (NVDA settings). `nvda/source/gui/__init__.py:656`. port: the Verbatim menu.
-- [ ] Menu item `Preferences`. `nvda/source/gui/__init__.py:674`. port: the Verbatim menu. Missing: the submenu; Settings is on the menu itself.
-- [ ] Menu item `Save configuration` (Write the current configuration to nvda.ini). `nvda/source/gui/__init__.py:834`. port: settings persistence. Missing: the item; the command is built.
+- [x] Menu item `Preferences`. `nvda/source/gui/__init__.py:674`. port: the Verbatim menu.
+- [x] Menu item `Save configuration` (Write the current configuration to nvda.ini). `nvda/source/gui/__init__.py:834`. port: settings persistence.
 
 ## Verification
 

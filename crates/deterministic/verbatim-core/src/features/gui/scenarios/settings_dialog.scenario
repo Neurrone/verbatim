@@ -4,12 +4,13 @@
 # its explanation and a slider, the Audio page's paragraph, said as Control+Shift+Tab, which
 # goes from the first page to the last and then to the one before it, enters it and not again
 # within it, and the menu's item while the dialog is open at the Audio page, which focuses it
-# again where the user was, so that Shift+Tab then still moves. Verbatim then quits with the
-# dialog open.
+# again where the user was, so that Shift+Tab then still moves. Last, the menu's Save
+# configuration, which says what its command does, cut as the focus returns from the menu
+# to the dialog, whose title is then said. Verbatim then quits with the dialog open.
 #
 # Apply comes before any change, since it asks before it keeps a detailed logging level,
 # and the sound of the exit is heard only while its check box is checked. The menu's item is
-# reached by the arrow key first and by its letter the second time.
+# reached by the arrow keys first and by the letters the second time.
 #
 # What it leaves out, since what is said there differs from run to run as the events
 # fall: closing by Enter or Escape, after which the text box's title is said or not ("The
@@ -26,6 +27,8 @@ start-reader
 press verbatim+v
   until handled
 press downarrow
+  until handled
+press rightarrow
   until handled
 press enter
   until focus General
@@ -52,10 +55,15 @@ press tab
 press downarrow
   until handled
 press verbatim+v
+  then press p
   then press s
   until focus Volume of Verbatim sounds
 press shift+tab
   until focus Volume of Verbatim sounds follows voice volume
+press verbatim+v
+  until handled
+press s
+  until handled
 quit-reader
   until exit
 check exit-code 0

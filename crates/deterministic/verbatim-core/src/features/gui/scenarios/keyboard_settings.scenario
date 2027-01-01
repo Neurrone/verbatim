@@ -15,6 +15,7 @@ body
 start-reader
   until handled
 press verbatim+v
+  then press p
   then press s
   until focus General
 press control+shift+tab

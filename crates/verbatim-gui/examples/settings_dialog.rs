@@ -263,6 +263,8 @@ fn main() {
             let shown = values.lock().unwrap().clone();
             let _ = core.tell(ToDialog::Show { page, shown }.into());
         }
+        // Only the menu says it, and the example shows none.
+        FromGui::Dialog(FromDialog::SaveConfiguration) => {}
         FromGui::Blocked => eprintln!("refused, since a message box is up"),
     });
     let list_outputs = Box::new(move || {

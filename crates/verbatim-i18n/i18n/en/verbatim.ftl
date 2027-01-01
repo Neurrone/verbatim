@@ -21,7 +21,9 @@ start-failed = Couldn't start Verbatim.
 ## The Verbatim menu and tray icon.
 
 tray-tooltip = Verbatim
+menu-preferences = &Preferences
 menu-settings = &Settings...
+menu-save-configuration = &Save configuration
 menu-exit = E&xit
 
 ## The settings dialog.

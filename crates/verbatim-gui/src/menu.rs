@@ -19,13 +19,21 @@ enum Row {
     /// A line between the rows before it and those after.
     Separator,
     /// A menu of its own, with its rows.
-    #[expect(dead_code, reason = "Preferences, the first one, comes next")]
     Submenu(Label, &'static [Self]),
 }
 
-/// The menu.
+/// The menu: NVDA's (`gui/__init__.py` 645 to 674, 743 to 752, 800 to 838), less the
+/// items and submenus of what Verbatim does not have.
 const MENU: &[Row] = &[
-    Row::Item(|| verbatim_i18n::t!("menu-settings"), settings),
+    Row::Submenu(
+        || verbatim_i18n::t!("menu-preferences"),
+        &[Row::Item(|| verbatim_i18n::t!("menu-settings"), settings)],
+    ),
+    Row::Separator,
+    Row::Item(
+        || verbatim_i18n::t!("menu-save-configuration"),
+        save_configuration,
+    ),
     Row::Separator,
     Row::Item(|| verbatim_i18n::t!("menu-exit"), exit),
 ];
@@ -34,6 +42,12 @@ const MENU: &[Row] = &[
 pub(crate) fn settings(gui: &GuiCore) {
     gui.lifecycle.borrow_mut().settings_asked();
     gui.of_core.ask_for_settings();
+}
+
+/// Save configuration: Core saves the settings, as its command does. A message box that
+/// is up does not refuse it, as none refuses NVDA's (`gui/__init__.py` 237 to 241).
+fn save_configuration(gui: &GuiCore) {
+    gui.of_core.ask_to_save();
 }
 
 /// Exit: Core is asked to shut down, or the user told why it cannot be.

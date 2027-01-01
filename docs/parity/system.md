@@ -17,7 +17,7 @@ Verbatim:
 
 NVDA's menu's Exit, with `askToExit` on, its default (`config/configSpec.py` 26), shows its Exit dialog, and NVDA exits only from that dialog; with it off, Exit exits at once (`gui/__init__.py` 331 to 340).
 
-Verbatim's Exit, the last item of its menu after Settings, cuts speech, plays the exit sound and exits at once, with no Exit dialog. The Exit dialog and `askToExit` are items of [the phase of Verbatim's own windows](../roadmap/own-windows.md).
+Verbatim's Exit, the last item of its menu, cuts speech, plays the exit sound and exits at once, with no Exit dialog. The Exit dialog and `askToExit` are items of [the phase of Verbatim's own windows](../roadmap/own-windows.md).
 
 **Pending** (Claude, 2026-12-10).
 

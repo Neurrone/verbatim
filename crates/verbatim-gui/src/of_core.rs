@@ -20,7 +20,7 @@ use crate::lifecycle::OpenSettings;
 pub enum FromGui {
     /// The user chose the menu's Exit.
     Quit,
-    /// What the settings dialog says, or its menu item.
+    /// What the settings dialog says, or an item of the menu about the settings.
     Dialog(FromDialog),
     /// The settings dialog or Exit was refused, since a message box is up.
     Blocked,
@@ -78,6 +78,11 @@ impl OfCore {
     pub(super) fn ask_for_settings(&self) {
         let page = PageId::settings();
         self.say(Some(FromDialog::Open { page }));
+    }
+
+    /// The menu's Save configuration item.
+    pub(super) fn ask_to_save(&self) {
+        self.say(Some(FromDialog::SaveConfiguration));
     }
 
     /// Whether something waits until the menu or a box has closed.
