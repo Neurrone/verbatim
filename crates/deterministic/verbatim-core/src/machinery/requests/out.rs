@@ -307,7 +307,7 @@ impl TryFrom<SavedUnsent> for Unsent {
 }
 
 /// The requests that wait for a run of a reader to be up, in the order they
-/// were asked. None was sent, so none that ends is told of.
+/// were asked. None was sent, so the run is told of none that ends.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Waiting(Vec<Unsent>);
 

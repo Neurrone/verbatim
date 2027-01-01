@@ -33,7 +33,7 @@ fn unsent(timers: &mut Timers, number: u64, handle: u64, due: u64) -> Unsent {
     Unsent { number, ask, out }
 }
 
-/// A run whose first ping, request 2, was answered, with the requests
+/// A run whose first ping, request 2, has ended, with the requests
 /// `numbers` out to it, each about the window of its number.
 fn out(timers: &mut Timers, numbers: &[u64]) -> RunRequests {
     let ping = (request(2), Paired::UnassignedPing);

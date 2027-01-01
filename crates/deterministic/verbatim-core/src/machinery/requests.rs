@@ -3,14 +3,18 @@
 //! What a job asks is [`Posed`], which is turned to the run of a reader it goes
 //! to as an [`Unsent`]. Until that run is up it is one of its [`Waiting`]; from
 //! then on it is one of its [`RunRequests`]. Both tables are private: a request
-//! leaves one only by a call that is given its [`Ending`], or the end of the
-//! whole run, and gives back an [`Ended`], which says what its awaiter is given,
-//! or by the call that lets go of one nobody awaits any more.
+//! ends by its run's answer, by a call given its [`Ending`] or with its whole
+//! run, each of which gives back an [`Ended`], or is let go of, when nobody
+//! awaits it any more.
 //!
-//! Nothing here sends, logs or queues. Each call is given the time, and gives
-//! back what is to be written ([`Sent`], [`Holds`]) and what is to be logged, as
-//! values; `reducer::requests` does both. Which reader is asked, and when a run
-//! starts and ends, is `processes`'.
+//! The running job takes its outcome as its request ends, here; every other
+//! awaiter is given its own from the [`Ended`], by `reducer::requests`.
+//!
+//! Nothing here writes to a reader, logs or queues a job: a call gives back
+//! what is to be written ([`Sent`], [`Holds`]) and logged, as values, and
+//! `reducer::requests` does both. What the reducer hears of on its own are the
+//! notices of a time limit dropped and of an answer misread. Which reader is
+//! asked, and when a run starts and ends, is `processes`'.
 
 mod ending;
 mod out;
