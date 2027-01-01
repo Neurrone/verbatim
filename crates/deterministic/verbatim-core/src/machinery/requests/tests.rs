@@ -9,7 +9,8 @@ use verbatim_protocol::peer::{
 
 use super::out::Out;
 use super::{
-    Backlog, Ended, Ending, Given, Gone, Halt, Owner, Paired, Replied, Reply, RunRequests, Unsent,
+    Backlog, Ended, Ending, Given, Gone, Halt, Owner, Paired, PingEnds, Replied, Reply,
+    RunRequests, Unsent,
 };
 use crate::machinery::jobs::tickets::{Timed, Timers};
 use crate::machinery::saved::round_trip;
@@ -22,10 +23,10 @@ fn run() -> PeerGeneration {
 /// The ping `number`, about window `handle`, until `due`.
 fn unsent(timers: &mut Timers, number: u64, handle: u64, due: u64) -> Unsent {
     let number = request(number);
-    let mut out = Out::new(Owner::Ping(run()), Time(0), TRACE);
+    let ends = PingEnds::At(timers.at(Time(due), Timed::Request(number)));
+    let mut out = Out::new(Owner::Ping(run(), ends), Time(0), TRACE);
     out.program = Some(ProcessKey::Run(RUN));
     out.window = Some(window(handle));
-    out.due = Some(timers.at(Time(due), Timed::Request(number)));
     let ask = Paired::UnassignedPing;
     Unsent {
         number,

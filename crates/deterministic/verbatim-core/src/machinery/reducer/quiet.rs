@@ -11,7 +11,7 @@ use super::{Reducer, Shared};
 use crate::core::Core;
 use crate::machinery::jobs::queue::{self, Jobs};
 use crate::machinery::processes::links::LaunchTicket;
-use crate::machinery::requests::{Owner, Watcher};
+use crate::machinery::requests::{Owner, StepsFor, Watcher};
 use crate::machinery::saved::{Restoring, Saved, Unrestorable};
 
 /// The reducer's word that Core is quiet: between steps, after the last
@@ -74,15 +74,15 @@ impl Reducer {
             // A closure owner is classed here to compile, so saving one is
             // never reached.
             let awaiter = match each.owner {
-                Owner::Front(..) => Busy::AwaitedByFront,
-                Owner::Call(_) => Busy::AwaitedByCall,
-                Owner::Control(_) => Busy::AwaitedByControl,
+                Owner::Steps(StepsFor::Front(..), _) => Busy::AwaitedByFront,
+                Owner::Steps(StepsFor::Call(_), _) => Busy::AwaitedByCall,
+                Owner::Steps(StepsFor::Control(_), _) => Busy::AwaitedByControl,
                 #[cfg(test)]
                 Owner::Watch(Watcher::Test(_)) => Busy::AwaitedByTestWatch,
                 Owner::Watch(Watcher::Focus(_))
-                | Owner::Ping(_)
-                | Owner::Registration(_)
-                | Owner::Barrier(_) => return None,
+                | Owner::Ping(..)
+                | Owner::Registration(..)
+                | Owner::Barrier(..) => return None,
             };
             Some(awaiter)
         }));

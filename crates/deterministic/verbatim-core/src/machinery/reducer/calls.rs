@@ -27,7 +27,9 @@ use crate::machinery::jobs::failure::NeverSent;
 use crate::machinery::jobs::queue::{self, Ahead, Arrival, Outside, SharedTurn, Turn};
 use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, after};
 use crate::machinery::processes::question_subject::Thing;
-use crate::machinery::requests::{Ending, Gone, Owner, Pair, Paired, Posed, Watcher};
+use crate::machinery::requests::{
+    Ending, Gone, Owner, Pair, Paired, PingEnds, Posed, StepsFor, Watcher,
+};
 use verbatim_jobs::TimerNumber;
 
 impl Shared {
@@ -44,7 +46,7 @@ impl Shared {
             Timed::Silent(generation) => {
                 if let Some(pair) = self.core.links.pair(generation) {
                     let at = after(self.core.now, PROBED_FOR);
-                    let owner = Owner::Ping(generation);
+                    let owner = |run, due| Owner::Ping(run, PingEnds::At(due));
                     let ping = self.post_own(generation, pair.ping(), owner, at);
                     if let Some(up) = self.core.links.up(generation) {
                         up.probed(ping);
@@ -293,14 +295,13 @@ impl Shared {
         let posed = Posed::new(
             asked,
             about.window,
-            number,
+            (number, after(self.core.now, HANDLING_DEADLINE)),
             drops,
             || None,
             then,
-            Owner::Call,
+            StepsFor::Call,
         );
-        let due = after(self.core.now, HANDLING_DEADLINE);
-        self.ask((about.reader, trace), posed, Some(due));
+        self.ask((about.reader, trace), posed);
         self.ticket(Awaited::Request(number))
     }
 
@@ -329,7 +330,7 @@ impl Shared {
             if !plain {
                 let about = Thing::from(node);
                 let posed = Posed::watch(Follow::of(element, group), about.window, number, watcher);
-                self.ask((about.reader, trace), posed, None);
+                self.ask((about.reader, trace), posed);
             }
         }
         self.ticket(Awaited::Request(number))
@@ -341,7 +342,7 @@ impl Shared {
     pub(in crate::machinery) fn ask_registration(&mut self, listener: PeerGeneration) {
         let at = after(self.core.now, HANDLING_DEADLINE);
         let barrier = Paired::Listener(ListenerAsk::Barrier);
-        self.post_own(listener, barrier, Owner::Registration(listener), at);
+        self.post_own(listener, barrier, Owner::Registration, at);
     }
 
     /// Ends the step: sends what is owed the peers, and says when to wake.

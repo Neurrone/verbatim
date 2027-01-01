@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::ending::{Ended, Ending, Gone};
-use super::out::{CallPlace, Out, Owner, Unended, Unsent, Watcher};
+use super::out::{CallPlace, Out, Owner, PingEnds, Unended, Unsent, Watcher};
 use super::pair::Paired;
 use super::question::Replied;
 use crate::machinery::jobs::tickets::{Due, after};
@@ -104,7 +104,7 @@ impl RunRequests {
             deadline: Some(up_by),
             trace,
         };
-        let out = Out::new(Owner::Ping(run), now, trace);
+        let out = Out::new(Owner::Ping(run, PingEnds::WithStart), now, trace);
         let sent = requests.insert(head, ping, out);
         (requests, sent)
     }
@@ -260,8 +260,9 @@ impl RunRequests {
             Life::Heard(silent) => *silent = due(None),
             Life::Probed(ping) => {
                 let due = due(Some(*ping));
-                if let Some(out) = self.out.get_mut(ping) {
-                    out.due = Some(due);
+                let out = self.out.get_mut(ping);
+                if let Some(Owner::Ping(_, ends)) = out.map(|out| &mut out.owner) {
+                    *ends = PingEnds::At(due);
                 }
             }
         }

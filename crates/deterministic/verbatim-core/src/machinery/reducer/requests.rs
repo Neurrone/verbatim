@@ -12,7 +12,7 @@ use super::decisions::{Decision, Defect, PlanFault, WatchEnd};
 use super::inputs::Effect;
 use super::{Readiness, Shared};
 use crate::machinery::focus;
-use crate::machinery::jobs::tickets::{Awaited, Timed};
+use crate::machinery::jobs::tickets::{Awaited, Due, Timed};
 use crate::machinery::processes::links::{Open, Peer};
 use crate::machinery::processes::question_subject::Reader;
 use crate::machinery::requests::{
@@ -130,13 +130,8 @@ impl Shared {
     }
 
     /// Asks `reader` what the running job posed, on the trace `trace`, which the
-    /// request takes. It is awaited until `due`, or for as long as it lasts.
-    pub(in crate::machinery) fn ask(
-        &mut self,
-        (reader, trace): (Reader, TraceId),
-        posed: Posed,
-        due: Option<Time>,
-    ) {
+    /// request takes.
+    pub(in crate::machinery) fn ask(&mut self, (reader, trace): (Reader, TraceId), posed: Posed) {
         let (run, peer) = match self.run_of(reader) {
             Ok(to) => to,
             Err(why) => {
@@ -146,7 +141,7 @@ impl Shared {
         };
         let number = posed.number;
         let timers = &mut self.core.timers;
-        let limit = || due.map(|at| (at, timers.at(at, Timed::Request(number))));
+        let limit = |at| timers.at(at, Timed::Request(number));
         let Turned { unheld, unsent } = posed.to(
             (run, Pair::of(peer)),
             peer.program(),
@@ -167,21 +162,19 @@ impl Shared {
     }
 
     /// Asks for the reducer itself, on a trace it begins here, awaited until
-    /// `at`.
+    /// `at` by what `owner` makes of the run and that time's timer.
     pub(in crate::machinery) fn post_own(
         &mut self,
         generation: PeerGeneration,
         ask: Paired,
-        owner: Owner,
+        owner: impl FnOnce(PeerGeneration, Due) -> Owner,
         at: Time,
     ) -> RequestNumber {
         let number = self.core.mint();
         let timer = self.core.timers.at(at, Timed::Request(number));
+        let owner = owner(generation, timer);
         let made = (self.own_cause().trace(), self.core.now);
-        self.post(
-            generation,
-            Unsent::own((number, at, timer), ask, owner, made),
-        );
+        self.post(generation, Unsent::own((number, at), ask, owner, made));
         number
     }
 

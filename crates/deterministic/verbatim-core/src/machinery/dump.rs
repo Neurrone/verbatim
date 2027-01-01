@@ -25,7 +25,7 @@ use super::jobs::tickets::after;
 use super::processes::question_subject::{Reader, Thing};
 use super::reducer::Shared;
 use super::reducer::harness::{Answer, ForClient, Reply};
-use super::requests::{Owner, Posed};
+use super::requests::{Posed, StepsFor};
 
 /// A tree dump's answer: the tree as the control protocol tells it, or why
 /// there is none. Each read in it is kept as read, so that a report shows a
@@ -257,15 +257,14 @@ impl Shared {
         let posed = Posed::new(
             walk,
             about.window,
-            number,
+            (number, after(self.core.now, HANDLING_DEADLINE)),
             drops,
             || None,
             deliver,
-            Owner::Control,
+            StepsFor::Control,
         );
-        let due = after(self.core.now, HANDLING_DEADLINE);
         let trace = self.own_cause().trace();
-        self.ask((about.reader, trace), posed, Some(due));
+        self.ask((about.reader, trace), posed);
     }
 }
 

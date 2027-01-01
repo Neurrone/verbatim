@@ -8,7 +8,7 @@ use verbatim_protocol::peer::{
     Time, Unanswered,
 };
 
-use super::out::{Out, Owner};
+use super::out::{Out, Owner, StepsFor};
 use super::question::Replied;
 use crate::features::Job;
 use crate::machinery::jobs::queue::SharedTurn;
@@ -161,13 +161,13 @@ impl Out {
         let program = self.program;
         let bare = |reply: Result<(Replied, _), Halt>| reply.map(|(replied, _)| replied);
         let given = match self.owner {
-            Owner::Front(deliver, turn) => Given::Front(deliver(steps(program, reply)).1, turn),
-            Owner::Call(deliver) => Given::Call(deliver(steps(program, reply))),
-            Owner::Control(deliver) => Given::Control(deliver(steps(program, reply))),
+            // The due time is dropped after the outcome is handed on, so that
+            // the reducer hears of an answer misread before it.
+            Owner::Steps(to, _due) => to.give(steps(program, reply)),
             Owner::Watch(_) => Given::Watch(bare(reply)),
-            Owner::Ping(run) => Given::Ping(run, bare(reply)),
-            Owner::Registration(run) => Given::Registration(run, bare(reply)),
-            Owner::Barrier(run) => Given::Barrier(run, bare(reply)),
+            Owner::Ping(run, _) => Given::Ping(run, bare(reply)),
+            Owner::Registration(run, _) => Given::Registration(run, bare(reply)),
+            Owner::Barrier(run, _) => Given::Barrier(run, bare(reply)),
         };
         Ended {
             number,
@@ -175,6 +175,17 @@ impl Out {
             sent: self.sent,
             answered,
             given,
+        }
+    }
+}
+
+impl StepsFor {
+    /// Hands on what its steps ended with.
+    pub(super) fn give(self, reply: Result<(Results, Holding<'_>), Halt>) -> Given {
+        match self {
+            Self::Front(deliver, turn) => Given::Front(deliver(reply).1, turn),
+            Self::Call(deliver) => Given::Call(deliver(reply)),
+            Self::Control(deliver) => Given::Control(deliver(reply)),
         }
     }
 }

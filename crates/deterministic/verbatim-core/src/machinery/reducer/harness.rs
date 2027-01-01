@@ -412,9 +412,9 @@ impl Shared {
             return;
         }
         let at = after(self.core.now, HANDLING_DEADLINE);
-        let mut numbers = readers.into_iter().map(|(generation, ask)| {
-            self.post_own(generation, ask, Owner::Barrier(generation), at)
-        });
+        let mut numbers = readers
+            .into_iter()
+            .map(|(generation, ask)| self.post_own(generation, ask, Owner::Barrier, at));
         let Some(from) = numbers.next() else {
             return;
         };

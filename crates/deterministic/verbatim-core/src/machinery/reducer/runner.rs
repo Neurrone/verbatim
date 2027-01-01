@@ -27,7 +27,7 @@ use crate::machinery::jobs::work::{Blocking, WorkAnswered};
 use crate::machinery::processes::question_subject::{Reader, Thing};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
-use crate::machinery::requests::{Ending, Owner, Posed};
+use crate::machinery::requests::{Ending, Posed, StepsFor};
 use verbatim_jobs::{EntryId, Idle, Out};
 
 /// How many calls jobs may make in one step before the `sim` build takes it for
@@ -240,24 +240,23 @@ impl Shared {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
         let asked = asked.with_verdicts(|| self.core.walk_verdicts());
+        turn.borrow_mut().at = Some(at);
+        let waited = self.jobs.waits_on(waits(number), self.core.now);
+        let Some(began) = self.in_turn(turn, waited) else {
+            return;
+        };
         let posed = Posed::new(
             asked,
             about.window,
-            number,
+            (number, after(began, HANDLING_DEADLINE)),
             drops,
             aborted,
             move |outcome| {
                 let _ = answer.send(outcome);
             },
-            |deliver| Owner::Front(deliver, Rc::clone(turn)),
+            |deliver| StepsFor::Front(deliver, Rc::clone(turn)),
         );
-        turn.borrow_mut().at = Some(at);
-        let asked = self.jobs.waits_on(waits(number), self.core.now);
-        let Some(began) = self.in_turn(turn, asked) else {
-            return;
-        };
-        let due = after(began, HANDLING_DEADLINE);
-        self.ask_at(turn, about.reader, posed, due);
+        self.ask_at(turn, about.reader, posed);
     }
 
     /// Sends the key of the job of `turn` for a caret key's wait, unless
@@ -312,15 +311,15 @@ impl Shared {
 
     /// Asks for the job of `turn`, unless its chain's due time has passed
     /// or it is a caret pass's and a command waits already.
-    fn ask_at(&mut self, turn: &SharedTurn, reader: Reader, posed: Posed, due: Time) {
+    fn ask_at(&mut self, turn: &SharedTurn, reader: Reader, posed: Posed) {
         let trace = turn.borrow().trace();
         let why = if let Some(number) = self.withdrawn() {
             self.log_of(trace, Decision::Aborted(number));
             Ending::Withdrawn
-        } else if due <= self.core.now {
+        } else if posed.overdue(self.core.now) {
             Ending::TimedOut
         } else {
-            return self.ask((reader, trace), posed, Some(due));
+            return self.ask((reader, trace), posed);
         };
         let number = posed.number;
         // It is handed on by this alone, and no time is counted for it.

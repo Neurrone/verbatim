@@ -11,36 +11,78 @@ use verbatim_protocol::peer::{
     ProcessKey, RequestNumber, Taken, Time, Unanswered,
 };
 
-use super::ending::{Ended, Ending, Halt, Probes};
-use super::out::{Out, Owner, Unsent, Watcher};
+use super::ending::{Ended, Ending, Given, Halt, Probes};
+use super::out::{Out, Owner, StepsFor, Unsent, Watcher};
 use super::pair::{Pair, Paired};
 use crate::machinery::jobs::tickets::{Due, Notice};
 
 /// What a job asks a reader, naming what Core holds, before the reader is
-/// found: one plan for every pair. Core's own asks, a `Ping` and a `Barrier`,
-/// are made as their pair's message from the start, so that none can name a
-/// pair that does not take it.
-enum Question {
-    /// Steps from the shared list.
-    Steps(Batch),
+/// found, with who awaits it: one plan for every pair. Core's own asks, a
+/// `Ping` and a `Barrier`, are made as their pair's message from the start, so
+/// that none can name a pair that does not take it.
+enum Asks {
+    /// Steps from the shared list, or why there are none.
+    Steps(Result<Batch, Malformed>, StepsFor, Time),
     /// Follow a node, an outpost's standing ask.
-    Follow(Follow),
+    Follow(Follow, Watcher),
 }
 
-impl Question {
-    /// The question turned to the run `run`, as the message of its pair `pair`,
-    /// with what it held ([`Addressed::to`]); `None` for one the pair does not
-    /// take.
-    fn to(self, run: PeerGeneration, pair: Pair) -> (Option<Paired>, Taken) {
+/// Who awaits a question that is not out, which has no timer yet.
+enum Awaiter {
+    /// What awaits steps, until this time.
+    Steps(StepsFor, Time),
+    /// A watch, which lasts.
+    Watch(Watcher),
+}
+
+impl Asks {
+    /// Who awaits it.
+    fn awaiter(self) -> Awaiter {
         match self {
-            Self::Steps(batch) => {
-                let (batch, taken) = Addressed::to(run, batch);
-                (pair.steps(batch), taken)
+            Self::Steps(_, to, by) => Awaiter::Steps(to, by),
+            Self::Follow(_, watcher) => Awaiter::Watch(watcher),
+        }
+    }
+
+    /// The question turned to the run `run`, as the message of its pair `pair`,
+    /// with what it held ([`Addressed::to`]), `None` for one the pair does not
+    /// take; and who awaits it.
+    fn to(
+        self,
+        run: PeerGeneration,
+        pair: Pair,
+    ) -> (Result<(Option<Paired>, Taken), Malformed>, Awaiter) {
+        match self {
+            Self::Steps(batch, to, by) => {
+                let asked = batch.map(|batch| {
+                    let (batch, taken) = Addressed::to(run, batch);
+                    (pair.steps(batch), taken)
+                });
+                (asked, Awaiter::Steps(to, by))
             }
-            Self::Follow(follow) => {
+            Self::Follow(follow, watcher) => {
                 let (follow, taken) = Addressed::to(run, follow);
-                (pair.follow(follow), taken)
+                (Ok((pair.follow(follow), taken)), Awaiter::Watch(watcher))
             }
+        }
+    }
+}
+
+impl Awaiter {
+    /// Ends its question, the request `number`, which no run was asked, as
+    /// `ending` says, at `now` for the trace `trace`.
+    fn end(self, number: RequestNumber, (trace, now): (TraceId, Time), ending: Ending) -> Ended {
+        let halt = ending.halt();
+        let given = match self {
+            Self::Steps(to, _) => to.give(Err(halt)),
+            Self::Watch(_) => Given::Watch(Err(halt)),
+        };
+        Ended {
+            number,
+            trace,
+            sent: now,
+            answered: None,
+            given,
         }
     }
 }
@@ -86,10 +128,9 @@ pub(crate) type Deliver<T> =
 /// what it names until it is turned to the reader it goes to.
 pub(crate) struct Posed {
     pub(in crate::machinery) number: RequestNumber,
-    asked: Result<Question, Malformed>,
     /// The window of the thing it is about.
     window: Option<NodeWindow>,
-    owner: Owner,
+    asks: Asks,
 }
 
 /// Why a question is not sent to the reader it was turned to.
@@ -111,18 +152,18 @@ pub(crate) struct Turned {
 }
 
 impl Posed {
-    /// The request `number` that asks `asked` about a thing in `window`, whose
-    /// outcome `deliver` hands on to the owner `owner` makes of it. A caret
-    /// pass's withdrawal by a command is what `withdrawn` gives; for any other
-    /// request, which none withdraws so, it breaks the protocol.
+    /// The request `number` that asks `asked` about a thing in `window`, awaited
+    /// until `by`, whose outcome `deliver` hands on to the awaiter `to` makes of
+    /// it. A caret pass's withdrawal by a command is what `withdrawn` gives; for
+    /// any other request, which none withdraws so, it breaks the protocol.
     pub(crate) fn new<T, A: 'static, F: From<Unanswered> + 'static>(
         asked: Prepared<A, F>,
         window: Option<NodeWindow>,
-        number: RequestNumber,
+        (number, by): (RequestNumber, Time),
         notices: Sender<Notice>,
         withdrawn: fn() -> Option<F>,
         deliver: impl FnOnce(Result<A, F>) -> T + Send + 'static,
-        owner: impl FnOnce(Deliver<T>) -> Owner,
+        to: impl FnOnce(Deliver<T>) -> StepsFor,
     ) -> Self {
         let (asked, parse) = asked.into_batch();
         let deliver: Deliver<T> = Box::new(move |answered| {
@@ -136,9 +177,9 @@ impl Posed {
                 Err(Unanswered::Malformed.into())
             };
             let outcome = match answered {
-                Ok((results, mut by)) => {
+                Ok((results, mut holding)) => {
                     let made = results.probes();
-                    match parse(results, misread, &mut by) {
+                    match parse(results, misread, &mut holding) {
                         Ok(outcome) => {
                             probes = Ok(made);
                             outcome
@@ -157,9 +198,8 @@ impl Posed {
         });
         Self {
             number,
-            asked: asked.map(Question::Steps),
             window,
-            owner: owner(deliver),
+            asks: Asks::Steps(asked, to(deliver), by),
         }
     }
 
@@ -172,62 +212,69 @@ impl Posed {
     ) -> Self {
         Self {
             number,
-            asked: Ok(Question::Follow(follow)),
             window,
-            owner: Owner::Watch(watcher),
+            asks: Asks::Follow(follow, watcher),
+        }
+    }
+
+    /// Whether its time is up at `now`; never for a watch, which lasts.
+    pub(crate) fn overdue(&self, now: Time) -> bool {
+        match &self.asks {
+            Asks::Steps(_, _, by) => *by <= now,
+            Asks::Follow(..) => false,
         }
     }
 
     /// Ends it at `now`, for the trace `trace`, before it is asked of any reader.
-    pub(crate) fn unasked(self, (trace, now): (TraceId, Time), ending: Ending) -> Ended {
-        let out = Out::new(self.owner, now, trace);
-        out.end(self.number, ending)
+    pub(crate) fn unasked(self, made: (TraceId, Time), ending: Ending) -> Ended {
+        self.asks.awaiter().end(self.number, made, ending)
     }
 
     /// Turns it to the run `run`, whose messages are of `pair` and whose
     /// objects are of `program`, if of one alone, asked at `now` on the trace
-    /// `trace`. `limit` makes its time limit, `None` for one that lasts, and is
-    /// called only for a request that is to be sent.
+    /// `trace`. `limit` makes the timer of steps, and is called only for those
+    /// that are to be sent.
     pub(crate) fn to(
         self,
         (run, pair): (PeerGeneration, Pair),
         program: Option<ProcessKey>,
         (trace, now): (TraceId, Time),
-        limit: impl FnOnce() -> Option<(Time, Due)>,
+        limit: impl FnOnce(Time) -> Due,
     ) -> Turned {
         let number = self.number;
-        let mut out = Out::new(self.owner, now, trace);
-        let mut unheld = false;
-        let asked = self
-            .asked
-            .map_err(Unsendable::Malformed)
-            .and_then(|question| {
-                let (ask, taken) = question.to(run, pair);
-                unheld = taken.unheld;
-                out.names = taken.holds;
-                ask.ok_or(Unsendable::Unpaired)
-            });
-        let named = || out.names.iter().find_map(|object| object.window().cloned());
+        let (asked, awaiter) = self.asks.to(run, pair);
+        let (ask, unheld, names) = match asked {
+            Ok((ask, taken)) => (ask.ok_or(Unsendable::Unpaired), taken.unheld, taken.holds),
+            Err(why) => (Err(Unsendable::Malformed(why)), false, Vec::new()),
+        };
+        let ask = match ask {
+            Ok(ask) => ask,
+            Err(why) => {
+                let ended = awaiter.end(number, (trace, now), Ending::NotAskable);
+                let unsent = Err((why, ended));
+                return Turned { unheld, unsent };
+            }
+        };
+        let (deadline, owner) = match awaiter {
+            Awaiter::Steps(to, by) => (Some(by), Owner::Steps(to, limit(by))),
+            Awaiter::Watch(watcher) => (None, Owner::Watch(watcher)),
+        };
+        let mut out = Out::new(owner, now, trace);
+        let named = || names.iter().find_map(|object| object.window().cloned());
         // A plain window is read with no call into its application, so
         // no hang check judges it.
         out.window = self
             .window
             .or_else(named)
             .filter(|window| !window.process.is_plain());
-        out.program = program.or_else(|| out.names.first()?.program());
-        let unsent = match asked {
-            Ok(ask) => {
-                let deadline;
-                (deadline, out.due) = limit().unzip();
-                Ok(Unsent {
-                    number,
-                    deadline,
-                    ask,
-                    out,
-                })
-            }
-            Err(why) => Err((why, out.end(number, Ending::NotAskable))),
-        };
+        out.program = program.or_else(|| names.first()?.program());
+        out.names = names;
+        let unsent = Ok(Unsent {
+            number,
+            deadline,
+            ask,
+            out,
+        });
         Turned { unheld, unsent }
     }
 }

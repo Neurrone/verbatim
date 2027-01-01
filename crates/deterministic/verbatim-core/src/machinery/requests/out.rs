@@ -60,29 +60,43 @@ impl Watcher {
     }
 }
 
-/// Who awaits a request. A closure has no saved form, so the owners that
-/// hold one are skipped, and the reducer gives its quiet token only while
-/// none is out ([`Reducer::quiet`](crate::machinery::reducer::Reducer::quiet)).
+/// Who awaits a request, and until when, unless it lasts or another timer ends
+/// it. A closure has no saved form, so the owner that holds one is skipped, and
+/// the reducer gives its quiet token only while none is out
+/// ([`Reducer::quiet`](crate::machinery::reducer::Reducer::quiet)).
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Owner {
-    /// The running job, whose turn its answer ends.
+    /// What awaits steps.
     #[serde(skip)]
-    Front(Deliver<()>, SharedTurn),
-    /// The record with its ticket.
-    #[serde(skip)]
-    Call(Deliver<Job>),
-    /// The same, of a watch.
+    Steps(StepsFor, Due),
+    /// The record with its ticket, of a watch, which lasts.
     Watch(Watcher),
     /// The reducer, of a peer it probes.
-    Ping(PeerGeneration),
+    Ping(PeerGeneration, PingEnds),
     /// The reducer, of the listener's first `Barrier`, which it answers
     /// once its desktop registration is made: a fact of Core's readiness.
-    Registration(PeerGeneration),
+    Registration(PeerGeneration, Due),
     /// The reducer, of a reader asked whether it is idle.
-    Barrier(PeerGeneration),
-    /// A control request, answered as its ending arrives.
-    #[serde(skip)]
+    Barrier(PeerGeneration, Due),
+}
+
+/// Who awaits steps.
+pub(crate) enum StepsFor {
+    /// The running job, whose turn their answer ends.
+    Front(Deliver<()>, SharedTurn),
+    /// The record with its ticket.
+    Call(Deliver<Job>),
+    /// A control request, answered as their ending arrives.
     Control(Deliver<Answer>),
+}
+
+/// What ends a ping that its run does not answer.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) enum PingEnds {
+    /// The start's own timer, of a run's first.
+    WithStart,
+    /// Its own.
+    At(Due),
 }
 
 impl Owner {
@@ -90,21 +104,33 @@ impl Owner {
     /// ping, which is liveness, nor a barrier, which asks for idleness.
     pub(crate) const fn is_work(&self) -> bool {
         match self {
-            Self::Front(..) | Self::Call(_) | Self::Registration(_) => true,
-            Self::Watch(_) | Self::Ping(_) | Self::Barrier(_) | Self::Control(_) => false,
+            Self::Steps(StepsFor::Front(..) | StepsFor::Call(_), _) | Self::Registration(..) => {
+                true
+            }
+            Self::Steps(StepsFor::Control(_), _)
+            | Self::Watch(_)
+            | Self::Ping(..)
+            | Self::Barrier(..) => false,
         }
     }
 
     /// The reader asked whether it is idle, of a barrier alone.
     pub(crate) const fn barrier(&self) -> Option<PeerGeneration> {
         match self {
-            Self::Barrier(reader) => Some(*reader),
-            Self::Front(..)
-            | Self::Call(_)
-            | Self::Watch(_)
-            | Self::Ping(_)
-            | Self::Registration(_)
-            | Self::Control(_) => None,
+            Self::Barrier(reader, _) => Some(*reader),
+            Self::Steps(..) | Self::Watch(_) | Self::Ping(..) | Self::Registration(..) => None,
+        }
+    }
+
+    /// When Core stops waiting for its request; `None` for one that lasts, or
+    /// that its run's start ends.
+    const fn due(&self) -> Option<&Due> {
+        match self {
+            Self::Steps(_, due)
+            | Self::Ping(_, PingEnds::At(due))
+            | Self::Registration(_, due)
+            | Self::Barrier(_, due) => Some(due),
+            Self::Watch(_) | Self::Ping(_, PingEnds::WithStart) => None,
         }
     }
 }
@@ -112,13 +138,13 @@ impl Owner {
 impl fmt::Debug for Owner {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::Front(..) => "front",
-            Self::Call(_) => "call",
+            Self::Steps(StepsFor::Front(..), _) => "front",
+            Self::Steps(StepsFor::Call(_), _) => "call",
+            Self::Steps(StepsFor::Control(_), _) => "control",
             Self::Watch(_) => "watch",
-            Self::Ping(_) => "ping",
-            Self::Registration(_) => "registration",
-            Self::Barrier(_) => "barrier",
-            Self::Control(_) => "control",
+            Self::Ping(..) => "ping",
+            Self::Registration(..) => "registration",
+            Self::Barrier(..) => "barrier",
         })
     }
 }
@@ -135,8 +161,6 @@ pub(super) struct Out {
     pub(super) window: Option<NodeWindow>,
     /// When it was sent, or made, while it waits for its peer.
     pub(super) sent: Time,
-    /// When Core stops waiting for it; `None` for one that lasts.
-    pub(super) due: Option<Due>,
     /// The trace of the work that asked it, which its message carries.
     pub(super) trace: TraceId,
 }
@@ -149,8 +173,8 @@ pub(super) struct CallPlace {
 }
 
 impl Out {
-    /// One that `owner` awaits, which is about nothing and lasts, made at `now`
-    /// for the trace `trace`.
+    /// One that `owner` awaits, which is about nothing, made at `now` for the
+    /// trace `trace`.
     pub(super) const fn new(owner: Owner, now: Time, trace: TraceId) -> Self {
         Self {
             owner,
@@ -158,7 +182,6 @@ impl Out {
             program: None,
             window: None,
             sent: now,
-            due: None,
             trace,
         }
     }
@@ -171,10 +194,14 @@ impl Out {
         })
     }
 
-    /// Its window, unless it has no due time, as a watch has none: its
-    /// worker absorbs the wait.
-    pub(super) fn judged_by(&self) -> Option<&NodeWindow> {
-        self.window.as_ref().filter(|_| self.due.is_some())
+    /// Its window, unless it is a watch, whose worker absorbs the wait.
+    pub(super) const fn judged_by(&self) -> Option<&NodeWindow> {
+        match self.owner {
+            Owner::Watch(_) => None,
+            Owner::Steps(..) | Owner::Ping(..) | Owner::Registration(..) | Owner::Barrier(..) => {
+                self.window.as_ref()
+            }
+        }
     }
 
     /// It, the request `number`, as one that has not ended.
@@ -183,7 +210,7 @@ impl Out {
             number,
             owner: &self.owner,
             window: self.judged_by(),
-            due: self.due.as_ref(),
+            due: self.owner.due(),
         }
     }
 }
@@ -195,7 +222,7 @@ pub(crate) struct Unended<'a> {
     pub(in crate::machinery) owner: &'a Owner,
     /// The window a check judges it by.
     pub(in crate::machinery) window: Option<&'a NodeWindow>,
-    /// When Core stops waiting for it; `None` for one that lasts.
+    /// When Core stops waiting for it, if a timer of its own says.
     pub(in crate::machinery) due: Option<&'a Due>,
 }
 
@@ -203,7 +230,7 @@ pub(crate) struct Unended<'a> {
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Unsent {
     pub(super) number: RequestNumber,
-    /// The time its message carries, at which `out.due` fires.
+    /// The time its message carries, at which its owner's time fires.
     pub(super) deadline: Option<Time>,
     /// The ask, as the pair of the address it waits at takes it.
     pub(super) ask: Paired,
@@ -211,29 +238,26 @@ pub(crate) struct Unsent {
 }
 
 impl Unsent {
-    /// The reducer's own ask `ask`, which `owner` awaits until `limit`, made at
-    /// `now` on the trace `trace`.
+    /// The reducer's own ask `ask`, the request `number`, which `owner` awaits
+    /// until `at`, made at `now` on the trace `trace`.
     pub(crate) fn own(
-        (number, at, timer): (RequestNumber, Time, Due),
+        (number, at): (RequestNumber, Time),
         ask: Paired,
         owner: Owner,
         (trace, now): (TraceId, Time),
     ) -> Self {
-        let mut out = Out::new(owner, now, trace);
-        out.due = Some(timer);
-        let deadline = Some(at);
         Self {
             number,
-            deadline,
+            deadline: Some(at),
             ask,
-            out,
+            out: Out::new(owner, now, trace),
         }
     }
 
     /// The running job's turn, when it was made and its trace, for one that
     /// the running job awaits.
     pub(crate) const fn front(&self) -> Option<(&SharedTurn, Time, TraceId)> {
-        if let Owner::Front(_, turn) = &self.out.owner {
+        if let Owner::Steps(StepsFor::Front(_, turn), _) = &self.out.owner {
             Some((turn, self.out.sent, self.out.trace))
         } else {
             None
