@@ -3,7 +3,8 @@
 # in its tree a group closed and opened by an arrow key, and a check item off and
 # on again by Space. Nothing is applied: the dialog's cleanup is its Cancel. Each
 # key after a Space waits for what the Space brought to be said, since two Spaces
-# at once leave a box as it was.
+# at once leave a box as it was. Last the navigator object, from a button: its edges,
+# the windows beside its own, and its parents up to the desktop.
 local-only its tree and pages are those of Windows 11, which GitHub's Windows Server runner is not (books/dev/src/reference/testing.md, One target, one code path)
 fixture folder-options
 
@@ -34,3 +35,47 @@ press space
   then press space
   then press shift+tab
   until focus Reset Folders
+press verbatim+numpad5
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpad2
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad5
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad5
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad5
+  until handled
+press verbatim+numpadminus
+  until handled

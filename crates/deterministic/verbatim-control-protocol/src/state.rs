@@ -15,7 +15,6 @@ use verbatim_rule_types::{Behaviour, Change, ModuleName, Presentation, RuleId, T
 use super::FieldRead;
 
 /// The committed focus, for [`Request::DumpFocus`](super::Request::DumpFocus).
-/// The navigator is the committed focus until object navigation is built.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CommittedFocus {
     /// None is committed yet.

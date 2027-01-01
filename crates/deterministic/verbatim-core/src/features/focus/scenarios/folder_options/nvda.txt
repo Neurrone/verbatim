@@ -44,3 +44,71 @@ cut Always show icons, never thumbnails-OFF
 cut Always show icons, never thumbnails-ON
 say Folder views grouping
 say Reset Folders button Alt+ r
+
+step 12: press verbatim+numpad5
+say Reset Folders button focused Alt+ r
+
+step 13: press verbatim+numpad6
+say No next
+
+step 14: press verbatim+numpad4
+say No previous
+
+step 15: press verbatim+numpad2
+say No objects inside
+
+step 16: press verbatim+numpad8
+say Reset Folders window Alt+ r
+
+step 17: press verbatim+numpad5
+say Reset Folders window focused Alt+ r
+
+step 18: press verbatim+numpad6
+say window
+
+step 19: press verbatim+numpad4
+say Reset Folders window Alt+ r
+
+step 20: press verbatim+numpad4
+say Apply to Folders window unavailable Alt+ l
+
+step 21: press verbatim+numpad4
+say Folder views window
+
+step 22: press verbatim+numpad4
+say No previous
+
+step 23: press verbatim+numpadminus
+say Move to focus
+say Reset Folders button Alt+ r
+
+step 24: press verbatim+numpad8
+say Reset Folders window Alt+ r
+
+step 25: press verbatim+numpad8
+say View property page You can apply this view (such as Details or Icons) to all folders of this type.
+
+step 26: press verbatim+numpad5
+say View property page You can apply this view (such as Details or Icons) to all folders of this type.
+
+step 27: press verbatim+numpad8
+say View window
+
+step 28: press verbatim+numpad8
+say File Explorer Options dialog
+
+step 29: press verbatim+numpad8
+say File Explorer Options window
+
+step 30: press verbatim+numpad8
+say Desktop window
+
+step 31: press verbatim+numpad8
+say No containing object
+
+step 32: press verbatim+numpad5
+say Desktop window
+
+step 33: press verbatim+numpadminus
+say Move to focus
+say Reset Folders button Alt+ r

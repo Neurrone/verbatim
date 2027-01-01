@@ -2,8 +2,12 @@
 # one held. The last item's focus is found by its one trace id in every process's
 # lines. No folder is opened: File Explorer gives its loading text, "Working on
 # it...", the focus for a moment at each folder load, and whether a reader says it
-# is chance.
+# is chance. Last the navigator object, from an item: the items beside it, its name's
+# cell, which is a text box, and its parents up to the desktop, then a focus again,
+# which is the last thing said.
 parity docs/parity/focus-announcement.md#focus-announcement-content-and-property-order
+parity docs/parity/focus-announcement.md#table-cell-coordinates
+parity docs/parity/review.md#rows-and-columns-of-a-list-reported-as-the-current-object
 local-only on GitHub's runner File Explorer's list item focus never reached Verbatim's speech as the folder window opened (run 48535634044); it runs there once it passes there repeatedly (docs/flaky-tests.md)
 fixture explorer-folder files=items
 
@@ -18,4 +22,68 @@ press uparrow
   until focus alpha
 press uparrow
   until focus Inner
+press verbatim+numpad5
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad6
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpad4
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad2
+  until handled
+press verbatim+numpad5
+  until handled
+press verbatim+numpad2
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad5
+  until handled
+press verbatim+numpad2
+  until handled
+press verbatim+numpadminus
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpad8
+  until handled
+press verbatim+numpadminus
+  until handled
+press downarrow
+  until focus alpha
 check traced

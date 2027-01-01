@@ -41,7 +41,7 @@ The steps in outline, each split into items as it is designed.
 - [x] One proposal of a focus with one named ending.
 - [x] A fact that is lacking, failed or not asked is told apart where Core keeps it, and what is said of a control always has a role, the unknown one where it could not be read (Claude, 2027-01-02).
 - [ ] Exact types for who told an event. That of where a control came from comes with [the first second source](extension-scope.md#nonstandard-sources-of-accessibility-trees), and a follow belongs to who asked for it from [the second follower](events-objects.md) on (Dickson, 2027-01-02).
-- [ ] The table of controls, with a navigator as its second user.
+- [x] The table of controls, with a navigator as its second user.
 - [ ] Announcements, commands and settings, with typed messages for the settings dialog.
 - [x] The crates around Core, in this order, each landing alone:
   - [x] `verbatim-window-facts`, what Windows says of a window; the tables of properties and events go below `verbatim-uia`, which lets go of the readers.

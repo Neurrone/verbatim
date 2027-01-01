@@ -53,60 +53,21 @@ The decisions this design makes are Claude's, listed in "Claude's decisions" for
 
 ## The navigator's record
 
-NVDA keeps the navigator object as one global (`globalVars.navigatorObject`), written by `setNavigatorObject` (`api.py` 317 to 356), which also drops the review position (332 to 334); `setFocusObject` calls it for every focus while `followFocus` is on (189 to 190). The review position belongs to the navigator: `getReviewPosition` makes one from the navigator when none is stored (235 to 244).
+NVDA keeps the navigator object as one global, written by `setNavigatorObject` (`api.py` 317 to 356), which also drops the review position (332 to 334); `setFocusObject` calls it for every focus while `followFocus` is on (189 to 190).
 
-Core keeps each control that the focus's ancestry or the foreground object holds as one entry of a table, with what was read and last said of it and its node ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "The table of controls"). An entry goes with the last record that holds it, and its node also as its reader's run ends.
+Core's record is `Navigator` in `machinery/navigator.rs`: none before the first focus, else a holder of one entry of the table of controls, with the review position in it ([Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), "The table of controls"). Each write is made in the job at the front of Core's queue:
 
-The rewrite keeps the review position in the committed focus's record today (`Reach` and `Review` in `machinery/focus/record.rs` and `NodeFound` in `machinery/focus/finding.rs`), beside its watch and apart from its node, which the table has, since without object navigation the navigator is the committed focus (`docs/porting/state.md`, "Core: the focus"). This design moves it: the navigator gets its own record, `core.navigator`, in a new `machinery/navigator.rs`, and the review position lives in it, in each variant where one is valid.
+- Each commit of a focus, and a focus that repeats the committed one, has the navigator hold the focus's own entry. So "the navigator is on the focus" is stored nowhere: both hold one number.
+- A move holds the entry of the ancestor in one case: a move to the parent, where the walk that entered the control below went on to that ancestor, and the program, asked now, says that it is the parent. NVDA's walk stores that very object as `parent`. Every other move makes an entry, which takes the event ids from an older one, as NVDA's new object does, so that a change of it is not said as an ancestor's.
+- Each write leaves the review position unset, and only the caret's job sets it, while the navigator is on the focus. The end of the reader's run unsets it.
 
-```rust
-/// NVDA's navigator object (`api.py` 294 to 356), with the review position
-/// in it, NVDA's `reviewPosition` (235 to 244).
-pub enum Navigator {
-    /// None held: before a commit sets it, or after its node's reader ended.
-    Unheld,
-    /// The committed focus, whichever commit holds it; its review position
-    /// is in the focus's node.
-    Focus { review: Review },
-    /// An object a command reached, which is not the committed focus.
-    Object { node: NodeRef, review: Review },
-}
-```
+What was last said of a control is in its entry, whoever said it, so an ancestor's change is told against what a move to it said. A move speaks for the reason of a focus: as focus speech, which a later focus drops once it is stale, where the object is the focus, and else as plain speech (`eventHandler.py` 196 to 218).
 
-`Unheld` is one variant for both of its causes, since no rule treats them differently: every command finding it says "No navigator object" (or "No focus"), and `followed` and `to_focus` leave it.
-
-The review position's object kept apart from the navigator (`docs/roadmap/focus.md`, "The navigator apart from the focus") is NVDA's pair of globals: `setReviewPosition` clears the navigator (`api.py` 275 to 278), and `getNavigatorObject` then derives it from the review position's object, or the object at its start (296 to 308). The record holds that with one more variant, added by the review row with its first writer, flat review or document review: `Navigator::FromReview { range: Box<HeldRange> }`, in which no navigator object is held and a command that needs one asks the reader for the range's object (NVDA's `NVDAObjectAtStart`) at its turn, then writes it by `moved`. So the review position and its object are one fact, never two that must agree. This build has no writer for it, so it does not build it.
-
-`Review` is the type that exists (`Unset | Text { range: Box<HeldRange> }`, `Review` in `focus/record.rs`), moved; `Reach::Watched` loses its `review` field, and `FocusView::review`, `Focus::review_to` and `Shared::review_to` (`FocusView::review` and `Focus::review_to` in `focus/record.rs` and `Shared::review_to` in `focus.rs`) move to the navigator's record. `Cx::review_to(&FocusNode, Review)` keeps its signature and its rule: it writes only while the navigator is `Focus` and the focus held is the commit the `FocusNode` names, as NVDA's `handleCaretMove` returns for an object that is not the navigator (`review.py` 172 to 173).
-
-The record's transitions, each a method, each made only in a job at the front of Core's queue:
-
-| Transition | NVDA | Who makes it |
-|---|---|---|
-| `followed()`: any variant becomes `Focus { review: Unset }` | `setFocusObject` with `followFocus` on (`api.py` 189 to 190), `setNavigatorObject` dropping the review (332 to 334) | `Core::commit` (`focus.rs`), when `FollowFocus` is on |
-| `left(held: Option<NodeRef>)`: `Focus { review }` becomes `Object { node, review }` with the old focus's node, or `Unheld` when the old focus had none; any other variant stays, `Unheld` included, so with `FollowFocus` off from the start the navigator stays `Unheld` until to focus | `followFocus` off: the navigator stays the old focus object, its review position untouched (189) | `Core::commit`, when `FollowFocus` is off, given the old focus's node before the commit replaces it |
-| `moved(node, Reached)`, with `enum Reached { TheFocus, Other }` made from the `IsOneOf`'s answer: `Focus { review: Unset }` for `TheFocus`, else `Object { node, review: Unset }` | `setNavigatorObject(obj)` (317 to 334) | the navigator commands' jobs |
-| `to_focus(review)`: `Focus { review }` | `setNavigatorObject(focus)` then `setReviewPosition` at the caret (`globalCommands.py` 1669 to 1676) | to focus |
-| `ended(run)`: `Object` of the run becomes `Unheld`; `Focus` with a range of the run becomes `Focus { review: Unset }` | none: NVDA keeps a dead object, whose calls fail | the peers job (`machinery/reducer/peers.rs`), beside `focus.ended` |
-| `review_to(of, review)` | `handleCaretMove`'s `setReviewPosition` (`review.py` 159 to 190), and review's commands later | the caret job (`editable_text.rs` 166); the review row |
-
-Later writers, each NVDA's call of `setNavigatorObject`, use `moved` or `to_focus` and are their own rows' work: say-all's object reading (`speech/sayAll.py` 193), the selection in a list the focus controls (`NVDAObjects/__init__.py` 1329; `docs/roadmap/focus.md`, "Selection in a list the focus controls"), the lock's save and restore (`docs/porting/state.md`, `Lock`), the status bar (`globalCommands.py` 2997), the mouse (`globalCommands.py` 1440) and the application modules.
-
-Why one record with several writers: every write is a transition of this one record in Core's front job, as NVDA's single global has some twenty callers of `setNavigatorObject`; no writer copies the record or judges another's copy.
-
-The had-focus mark (`eventHandler.py` 196 to 211, 234 to 235) needs no record. NVDA appends a `FocusLossCancellableSpeechCommand` to object speech with reason `FOCUS` (`speech/speech.py` 826 to 830), which a later focus drops only for an object that had focus when it was spoken (`previouslyHadFocus`) and is neither the focus nor its ancestor (208 to 218); navigation makes a new object each move, whose mark is set only when it equals the focus at that moment (196 to 211). So a move speaks the object reached as focus speech when the reader found it equal to the focus, which the next commit judges (`Core::expired`, `focus.rs`), and as plain speech otherwise, which no commit drops. The roadmap item's mark (`docs/roadmap/focus.md`, "The navigator apart from the focus") is therefore built by this rule, with no field.
-
-The path: `On` has no navigator variant (`machinery/commands_and_events/event_data.rs`), and a global command is given no `FocusHandle` (only a focus-scoped one is, `OnFocus::focus`, `machinery/commands_and_events/commands.rs`). The build adds:
-
-- `On::Navigator(NavigatorObject)`, an object a navigator command reached, which `On::ancestry_entry` maps to no ancestry entry, so the announcement writes no `Reported` for it;
-- `Cx::focus_now(&FocusNode) -> Option<FocusHandle>`, made by `FocusView::handle` (`focus/record.rs`) at the job's turn and only while the commit the `FocusNode` names is held, so a command cannot name another commit;
-- `announcement::speak_object(cx, &On, &Presented, Reason)`, which utters as `speak` does (`announcement.rs` 273 to 278) and caches nothing.
-
-A move that reached the focus speaks through `On::Focus(cx.focus_now(..))` and `speak_object`, so `utter` chooses `say_about`; any other move speaks through `On::Navigator` and plain `say`. NVDA's `_speakObjectPropertiesCache` is per object instance (`speech/speech.py` 770 to 773), and a move makes a new instance whose cache starts empty, so `speak_object` caching nothing gives NVDA's speech. To focus speaks NVDA's focus instance itself (1683), so it uses `speak`, which writes the focus's `Reported`. The current object on a navigator that is `Focus` uses `speak` too; where that `Focus` came from a move onto the focus, NVDA writes the moved-to instance's cache and Verbatim the focus's, a difference listed below.
+Later writers, each NVDA's call of `setNavigatorObject`, are their own rows' work: say-all's object reading, the selection in a list the focus controls, the lock's save and restore, the status bar, the mouse and the application modules. With `followFocus` off a commit leaves the navigator's entry alone, which stays as long as it is held. Flat review and document review set a review position whose object the navigator is derived from (`api.py` 275 to 308): a variant that the review row adds with its first writer.
 
 ## Commands
 
-Each is a global command (`Scope::Global`) in a new `features/navigator.rs`, with NVDA's gestures, the layout ones included, as `GestureId::as_str` spells them, and `Flags::safe_on_lock_screen` for the scripts in NVDA's safe list (`utils/security.py` 110 to 123: current, location, to focus, move focus, parent, next, previous, first child, next and previous in flow, activate). Each reads the navigator with `Cx::decide` at its first turn (books/dev/src/reference/adr/0007-the-rewrite.md, "How a feature's control flow is written"), asks, then writes the navigator once from its answer. A command finding `Unheld`, or `Focus` while the committed focus has no node (`Reach::Unfound`, or a detached one), says "No navigator object" (1520, 1743, 1774, 1803, 1833), except move focus, which says "No focus" (1700).
+Each is a global command (`Scope::Global`) in `features/review/navigator.rs`. Built: the current object's first press, to focus, parent, next, previous and first child, in the full tree. On the lock screen each of NVDA's safe list (`utils/security.py` 110 to 123) is to run, which comes with the secure screens. With no navigator object, or one whose node is kept no more, each says "No navigator object".
 
 | Command | NVDA | Gestures (NVDA's) | What the job does |
 |---|---|---|---|
@@ -118,7 +79,7 @@ Each is a global command (`Scope::Global`) in a new `features/navigator.rs`, wit
 | Previous in flow | 4644 to 4675 | `NVDA+numpad9`, laptop `shift+NVDA+[`, and the 15 local layouts | simple tree always: previous then its deepest simple last child, else the simple parent |
 | Current object | 1504 to 1563 | `NVDA+numpad5`, laptop `NVDA+shift+o` | press 1: object speech, reason `QUERY`; press 2: spelled; press 3: copied |
 | Location | 1567 to 1665 | `NVDA+shift+numpadDelete`, laptop `NVDA+shift+delete` | press 1: the review position's point, else the object's edges; press 2: the object's edges |
-| To focus | 1658 to 1683 | `NVDA+numpadMinus`, laptop `NVDA+backspace` | navigator to the focus, review at its caret, "Move to focus" and the focus spoken |
+| To focus | 1658 to 1683 | `NVDA+numpadMinus`, laptop `NVDA+backspace` | navigator to the focus, review unset, which is the caret once it is used, "Move to focus" and the focus spoken |
 | Move focus | 1685 to 1730 | `NVDA+shift+numpadMinus`, laptop `NVDA+shift+backspace` | press 1: "Move focus" and `TakeFocus`; press 2: caret to the review position, the line spoken |
 | Activate | 1852 to 1903 | `NVDA+numpadEnter`, laptop `NVDA+enter` | a click at the review position's start for an object in the foreground; else the navigator's default action, else its parents' |
 | Toggle simple review | 1488 to 1502 | none | writes `SimpleReviewMode`, says the new state |
@@ -170,11 +131,7 @@ NVDA refuses a navigator, review position or move target below the lock screen w
 
 ### The full tree
 
-One batch per move, asked about the navigator: `Related<Announced> { subject, relation }`, and, when the navigator is an `Object` and the committed focus's node is of the same reader run, `IsOneOf { subject: Item { of: 0, index: 0 }, candidates }` conditioned on the `Related` having found a node. The focus's node is sealed (`FocusNode`'s fields are private, `focus/record/kept_facts.rs`), so the candidates come from a new sealed constructor, `FocusNode::candidates(&self) -> Candidates`, giving `Candidates::Equal(node, [])` (`peer/batch.rs` 595) without lending the node itself. A navigator on the focus is asked through the focus's plan (`FocusNode::plan`, `focus/record/kept_facts.rs`), so the focus's subject stays sealed; it needs no comparison, since nothing one step from the focus is the focus. The answer's node becomes the navigator by `moved(node, Reached::TheFocus)` when the `IsOneOf` matched, else `Reached::Other`.
-
-`Announced` is the announcement's set (`ControlRead`, `features/reads.rs`, with what the announcement port adds: position and keyboard shortcut), so a navigator object and a focus are presented from one read set. NVDA's text content (`speech/speech.py` 904 to 922) is read after by the text steps on the held node, as the focus's is (`Cx::focus_text`).
-
-Cost: one crossing; NVDA's calls (one relation call, the reads of the set) and one comparison (`node.rs` `same`, 732 to 738: UI Automation's `CompareElements`, or for two MSAA objects that are not one COM object up to the window, identity and three field reads, 754 to 777).
+A move is one request: a `PathFrom` of the one relation, which reads what is then said too, and for an element a second from its answer to its parent, whose automation id its kind may depend on. An edge, a relation that fails and a program that does not answer all say the edge's message, and the navigator stays. `sought` in `machinery/navigator/moves.rs` is which control a move comes to, and simple review's filter goes there. A move at a top-level window may call into another program, as NVDA's does.
 
 ### The simple tree
 

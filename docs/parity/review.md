@@ -10,6 +10,38 @@ Verbatim: simple review is off by default, where NVDA's is on; both the full tre
 
 **Approved** (Dickson, 2026-12-09).
 
+### Navigator object that can no longer be asked
+
+With no navigator object each navigator command says "No navigator object" in both readers. NVDA has none only when it was set to none, so it nearly never says it (`globalCommands.py` 1516 to 1522): it keeps the object of a program that has closed. Its current object then says "button invisible" of an MSAA button and nothing of a UI Automation element, next "No next", previous "No previous", first child "No objects inside" and parent "No containing object" (captured 2027-01-02, NVDA alpha-58022).
+
+Verbatim says "No navigator object" for every command where the program's reader ended, where the focus's element could not be found ([backends](backends.md), "Focus elements an outpost cannot find"), and before the first focus, where NVDA has the desktop. Until the reader of a closed program has ended, a move says its edge, as NVDA's.
+
+**Pending** (Claude, 2027-01-02). Recommended: as built, since it says what is the matter, where NVDA says a dead control's role or nothing.
+
+### Report of the current object, pressed again
+
+NVDA spells the object on the second press and copies its text on the third (`globalCommands.py` 1534 to 1565). Neither press was captured; the first says "Reset Folders button focused Alt+ r" in both readers.
+
+Verbatim reports it again on each press.
+
+**Pending** (Claude, 2027-01-02). Recommended: until spelling and writing the clipboard are built, as the roadmap has it ([review](../roadmap/review.md)).
+
+### Rows and columns of a list reported as the current object
+
+NVDA says how many rows and columns a list or table has where the user asks what it is (`speech/speech.py` 991 to 993): "Items View list read only with 4 rows and 4 columns" of File Explorer's list.
+
+Verbatim leaves the counts out: "Items View list read only".
+
+**Pending** (Claude, 2027-01-02). Recommended: with the cells' rows and columns ([focus announcement](focus-announcement.md), "Table cell coordinates"), which need the same table facts read.
+
+### Navigator commands on the lock screen
+
+NVDA runs the navigator commands on the lock screen and refuses only an object below it, with "Action unavailable while Windows is locked" (`gui/blockAction.py` 62 to 66, `utils/security.py` 71 to 124, `api.py` 317 to 331).
+
+Verbatim refuses them all there.
+
+**Pending** (Claude, 2027-01-02). Recommended: until secure screens are built.
+
 ### Capitals when spelling
 
 NVDA marks a capital with three settings for each synthesizer: a pitch change, 30 by default, a beep (2,000 Hz for 50 ms), off by default, and "cap" before the letter, off by default (`_getSpellingCharAddCapNotification`, `speech/speech.py` 389 to 434; `config/configSpec.py` 56 to 58).
