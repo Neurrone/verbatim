@@ -18,7 +18,7 @@ use verbatim_model::Pid;
 use verbatim_protocol::peer::ReaderOutpostTell;
 
 pub(in crate::machinery) use child::{
-    Bound, Child, ChildState, Closing, Deadline, Launch, Running,
+    Bound, Child, ChildProcess, ChildState, Closing, Deadline, Launch,
 };
 pub use open::{ChildKind, LaunchTicket, Open};
 pub use pair::ToChild;

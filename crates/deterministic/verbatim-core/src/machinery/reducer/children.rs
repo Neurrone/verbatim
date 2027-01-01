@@ -17,8 +17,8 @@ use super::{
 use crate::machinery::focus;
 use crate::machinery::jobs::tickets::{Timed, after};
 use crate::machinery::processes::links::{
-    Bound, ChildKind, ChildState, Closing, Deadline, Integrity, Launch, LaunchTicket, Open, Peer,
-    Running, ToChild,
+    Bound, ChildKind, ChildProcess, ChildState, Closing, Deadline, Integrity, Launch, LaunchTicket,
+    Open, Peer, ToChild,
 };
 use crate::machinery::requests::{Backlog, Ended, Gone, Pair, RunRequests};
 use crate::machinery::settings_apps_and_rules::applications;
@@ -194,7 +194,7 @@ impl Shared {
         let state = ChildState::Starting {
             requests,
             deadline,
-            launch: Launch::Launched(Box::new(Running { link, child, open })),
+            launch: Launch::Launched(Box::new(ChildProcess { link, child, open })),
         };
         self.core.links.put(peer, generation, state);
     }
@@ -203,13 +203,15 @@ impl Shared {
     /// what waited for it.
     pub(super) fn ready(&mut self, generation: PeerGeneration) {
         let held = self.core.links.take(generation, ChildState::answered);
-        let Some((peer, (requests, mut run))) = held else {
+        let Some((peer, (requests, mut process))) = held else {
             return;
         };
         let at = after(self.core.now, SILENT_FOR);
         let silent = self.core.timers.at(at, Timed::Silent(generation));
-        run.link.lives(silent);
-        self.core.links.put(peer, generation, ChildState::Up(run));
+        process.link.lives(silent);
+        self.core
+            .links
+            .put(peer, generation, ChildState::Up(process));
         for unsent in requests.into_unsent() {
             self.post(generation, unsent);
         }
@@ -265,10 +267,10 @@ impl Shared {
     pub(super) fn close(&mut self, generation: PeerGeneration, why: Gone) {
         let ended = self.core.now;
         let held = self.core.links.take(generation, ChildState::closed);
-        let Some((peer, (run, waiting))) = held else {
+        let Some((peer, (process, waiting))) = held else {
             return;
         };
-        let Some(run) = run else {
+        let Some(process) = process else {
             self.log_own(Decision::Ended(peer, generation));
             self.all_ended(waiting.reader_gone(why));
             return self.exited_at(peer, ended);
@@ -279,7 +281,7 @@ impl Shared {
         };
         let state = ChildState::Ending(Closing { ended, bound });
         self.core.links.put(peer, generation, state);
-        let Running { open, link, .. } = *run;
+        let ChildProcess { open, link, .. } = *process;
         self.effects.push(Effect::ClosePipe(open));
         self.log_own(Decision::Ended(peer, generation));
         if peer == Peer::Listener {

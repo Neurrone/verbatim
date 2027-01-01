@@ -27,7 +27,7 @@ pub(in crate::machinery) enum ChildState {
         launch: Launch,
     },
     /// It takes requests.
-    Up(Box<Running>),
+    Up(Box<ChildProcess>),
     /// Its pipe is closed, and its exit awaited.
     Ending(Closing),
 }
@@ -50,12 +50,12 @@ pub(in crate::machinery) enum Launch {
     Pending,
     /// Its process runs, and is asked whether it is up: its link holds that
     /// first `Ping`.
-    Launched(Box<Running>),
+    Launched(Box<ChildProcess>),
 }
 
 /// A child's process, from its launch until its pipe's end.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery) struct Running {
+pub(in crate::machinery) struct ChildProcess {
     /// What it was asked, and its messages, counted from its first.
     pub(in crate::machinery) link: RunRequests,
     /// Its own process.
@@ -110,7 +110,7 @@ impl ChildState {
     }
 
     /// It answered its first `Ping`: what waits for it, and its process.
-    pub(in crate::machinery) fn answered(self) -> Result<(Backlog, Box<Running>), Self> {
+    pub(in crate::machinery) fn answered(self) -> Result<(Backlog, Box<ChildProcess>), Self> {
         match self {
             Self::Starting {
                 requests,
@@ -123,7 +123,7 @@ impl ChildState {
 
     /// Its pipe ends, or its start is given up: its process, if it has one,
     /// and what waits for it.
-    pub(in crate::machinery) fn closed(self) -> Result<(Option<Box<Running>>, Backlog), Self> {
+    pub(in crate::machinery) fn closed(self) -> Result<(Option<Box<ChildProcess>>, Backlog), Self> {
         match self {
             Self::Starting {
                 requests,
@@ -151,7 +151,7 @@ impl ChildState {
 
 impl Child {
     /// Its process, and what waits for it to be up.
-    const fn parts(&self) -> (Option<&Running>, Option<&Backlog>) {
+    const fn parts(&self) -> (Option<&ChildProcess>, Option<&Backlog>) {
         match &self.state {
             ChildState::Starting {
                 requests,
@@ -169,7 +169,7 @@ impl Child {
     }
 
     /// The same, to change.
-    pub(super) const fn parts_mut(&mut self) -> (Option<&mut Running>, Option<&mut Backlog>) {
+    pub(super) const fn parts_mut(&mut self) -> (Option<&mut ChildProcess>, Option<&mut Backlog>) {
         match &mut self.state {
             ChildState::Starting {
                 requests,
@@ -201,7 +201,7 @@ impl Child {
     }
 
     /// Its process, once it is up.
-    pub(super) const fn up(&self) -> Option<&Running> {
+    pub(super) const fn up(&self) -> Option<&ChildProcess> {
         match &self.state {
             ChildState::Up(run) => Some(run),
             ChildState::Starting { .. } | ChildState::Ending(_) => None,
