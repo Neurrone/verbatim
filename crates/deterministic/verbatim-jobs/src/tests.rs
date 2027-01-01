@@ -353,6 +353,23 @@ fn what_a_pumps_job_leaves_unsorted_is_for_the_next_pump() {
     }
 }
 
+/// A job that ends in its pause is not the pump's, which may take it still.
+#[test]
+fn a_pumps_job_takes_what_it_sorts_after_a_pause_and_asks_for_no_other() {
+    let mut user = User::default();
+    user.hears("heard");
+    assert!(matches!(user.starts(), Ok(Next::Pumps(_))));
+    user.joins("queued");
+    let (resume, _resumed) = channel();
+    assert!(user.jobs.pause(resume).is_ok());
+    assert_eq!(user.stops("pump"), None);
+    assert_eq!(user.runs(), Ran::Started("queued"));
+    assert_eq!(user.next(), Ran::Resumed("pump"));
+    assert_eq!(user.queue.take_unsorted(), Some(vec!["heard"]));
+    user.ends();
+    assert_eq!((user.runs(), user.timers), (Ran::Nothing, 0));
+}
+
 #[test]
 fn a_newer_job_stands_in_the_olders_place_or_behind_every_entry() {
     for (stands, left) in [
