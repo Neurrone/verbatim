@@ -16,7 +16,7 @@ Each by Dickson on 2027-01-01.
 - A healthy codebase matters more than a count of tokens or a date. No date binds the redesign.
 - Core may be rewritten whole, and crates renamed, merged and split. It is replaced part by part where it stands, with no second Core beside it. A part whose design changes is written new, and replaces the old in one change.
 - States that cannot be right are made impossible to write: the main test of each step.
-- Crates may be split by layer, which [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md) refused: an engine crate, and a crate of pure code for controls, below Core. Layers replace the ADR's four folders, and facts about a control leave the focus. The ADR is changed with the step that does so.
+- The queue and its jobs are a folder in Core, not a crate. A crate for controls is decided once its types settle, when the table of controls is built with the navigator. Core's machinery is in six folders, with no compiler check of their order ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized"). Facts about a control leave the focus.
 - Events and objects, focus and announcements, text, and review wait until the table of controls is built. The GUI, synthesizers and rule files may go on beside it.
 - A focus whose ancestors are not read in time is committed, and said without them.
 - Every fault found on the way is mended in the redesign, in the step that changes the code it is in, and none before it.
@@ -25,7 +25,7 @@ Each by Dickson on 2027-01-01.
 
 ## Waiting for Dickson
 
-- The layers, and what goes in each and in each crate, after a detailed walkthrough. Nothing that depends on them is built before.
+- The layers of the crates around Core, and what goes in each crate, after a detailed walkthrough. Nothing that depends on them is built before.
 - Each change to the messages between processes, one message at a time.
 - Whether a UI Automation text that cannot be read counts as empty wherever a rule asks of it, as [the rules' design](../design/extension-rules.md) says, and whether `any-of` goes on past a part that cannot be judged. Two shipped rules, of Calculator and of the touch keyboard, can fail to silence a change today.
 
@@ -34,7 +34,10 @@ Each by Dickson on 2027-01-01.
 The steps in outline. The walkthrough may change them, and each is split into items once it is approved.
 
 - [ ] Guards: what the replay compares has pinned names; the replay checks for facts carried over a wait; tests compare values rather than the debug text of internal types.
-- [ ] The engine apart from what it runs, tried first in a branch that is thrown away, and then the layers.
+- [x] Core's machinery in six folders that say what they hold, each file moved whole.
+- [ ] `jobs`: its files split by what they do, such as `queue.rs`.
+- [ ] `requests` and `processes`: the requests to the readers, and the links to them, split the same way.
+- [ ] Two cures of the settings and the rules.
 - [ ] Exact types for a job's wait, a request and a reader's life.
 - [ ] One proposal of a focus with one named ending, which mends the dropped focus.
 - [ ] Exact types for where a control came from, for who told an event, and for a fact that is lacking, failed or not asked; a follow belongs to who asked for it.

@@ -42,7 +42,7 @@ A reference is the one handle kind, typed by what it names: `CoreRef<Anchor>` fo
 - `copy()` copies a range's references and makes no call, as NVDA's copies make none.
 - A job that asks in a loop, as NVDA's `getTextInChunks` does (`textInfos/__init__.py` 642 to 660), keeps its position and drops the answer before it, so that it holds at most two answers' anchors at any time.
 - A job hands a range to a record through the record's transition inside `cx.change`, and reads one from a record with `cx.read`.
-- The bound this gives: the anchors a reader holds are those of Core's records (the navigator's range, the start marker's, say-all's reader position) plus those of its marks' jobs, for the units not yet reached, and those of running jobs, at most two answers in a loop. That keeps the count of objects Core holds of a reader under a fixed figure (`most_held`, `crates/deterministic/verbatim-core/src/machinery/links/out.rs`), for any length of text. A loop that keeps every answer passes it, which Core logs.
+- The bound this gives: the anchors a reader holds are those of Core's records (the navigator's range, the start marker's, say-all's reader position) plus those of its marks' jobs, for the units not yet reached, and those of running jobs, at most two answers in a loop. That keeps the count of objects Core holds of a reader under a fixed figure (`most_held`, `crates/deterministic/verbatim-core/src/machinery/processes/links/out.rs`), for any length of text. A loop that keeps every answer passes it, which Core logs.
 
 ## The operations
 

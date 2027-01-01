@@ -222,7 +222,7 @@ Verbatim:
 
 NVDA reads every object in its own process, so a focus its pump queued is always spoken when its turn comes: closing a dialog, NVDA says "Untitled - Notepad" then "Text editor document".
 
-Verbatim: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. The same control told again is normally said, but a later foreground of the same window is refused as a focus within it (`drops_foreground`, `crates/deterministic/verbatim-core/src/machinery/queue/last_focus.rs`), so the focus is said only when the application tells one again or the user moves it.
+Verbatim: a drawn focus joins as the last queued focus when its candidate's read answers, and reads its ancestry at its job's turn from the outpost of the object's program. If that outpost ends, by a crash, between the two reads, the turn's read answers that the reader ended and nothing is said. The same control told again is normally said, but a later foreground of the same window is refused as a focus within it (`drops_foreground`, `crates/deterministic/verbatim-core/src/machinery/focus/last_focus.rs`), so the focus is said only when the application tells one again or the user moves it.
 
 **Approved** (Dickson, 2026-12-30) until [the recovery from hung programs](../roadmap/resilience.md#hung-and-flooding-applications) reads the focus again once the new reader is up.
 
@@ -242,7 +242,7 @@ Verbatim:
 
 While the focus is a Windows Forms combo box, NVDA asks for the selection events of its list's window and says each new value (`NVDAObjects/UIA/__init__.py` 2734 to 2784; `eventHandler.py` 481 to 599).
 
-Verbatim refuses that event, since its acceptance is given an empty list of requested events (`crates/deterministic/verbatim-core/src/machinery/gate.rs`), and says nothing of the new value.
+Verbatim refuses that event, since its acceptance is given an empty list of requested events (`crates/deterministic/verbatim-core/src/machinery/commands_and_events/event_judging.rs`), and says nothing of the new value.
 
 **Approved** (Dickson, 2026-12-30) until [events and objects](../roadmap/events-objects.md) matches NVDA.
 

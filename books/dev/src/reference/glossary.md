@@ -32,7 +32,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   them, plus a live provider probe; the result is a **verdict**, kept by
   Core for half a second from the probe's start, and by a reader only within one
   request.
-  [Core's verdicts](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/machinery/reducer/verdicts.rs); NVDA's referee is in
+  [Core's verdicts](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/machinery/processes/verdicts.rs); NVDA's referee is in
   [The UIA client](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/uia.md).
 - **Ask** — a request from Core to a reader; every call into an application is made for one, and it gets exactly one answer.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
@@ -180,7 +180,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [verbatim-protocol](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-protocol/src/peer/plan.rs).
 - **Request table** — Core's record of every request it makes of a
   reader, from its asking to its one ending.
-  [Core's links](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/machinery/links.rs).
+  [Core's links](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/machinery/processes/links.rs).
 - **Responder** — a value that answers an asker once; answering
   consumes it, and dropping it unanswered answers "gone". It lives in a
   thread's shell, never in a pure reducer's state.

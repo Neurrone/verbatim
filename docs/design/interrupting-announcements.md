@@ -45,7 +45,7 @@ There is still one queue. Each utterance the reducer holds gains its priority, `
 
 ## From the event to the words
 
-**The events reach Core today.** The listener registers for notifications on the whole desktop, and Core parses one into `Notification`, with its text, kind, processing and activity (`machinery/what/carrying.rs`). The list of what runs for it, `NOTIFICATION` in `features/events.rs`, is empty, so nothing is said. An MSAA alert arrives as `Alert`, and `ALERT` is as empty.
+**The events reach Core today.** The listener registers for notifications on the whole desktop, and Core parses one into `Notification`, with its text, kind, processing and activity (`machinery/commands_and_events/event_data/carrying.rs`). The list of what runs for it, `NOTIFICATION` in `features/events.rs`, is empty, so nothing is said. An MSAA alert arrives as `Alert`, and `ALERT` is as empty.
 
 **A notification.** A default handler ports `event_UIA_notification`:
 
@@ -58,7 +58,7 @@ Core decides, in its one job, from facts it owns. It sends no wish such as "inte
 
 **An alert.** Its speech is said at `Now` by the same call. What it says needs the object read, its dialog text, and a walk over its descendants, which the item for `IAccessible.event_alert` in Events and objects (`docs/roadmap/events-objects.md`) holds. This design settles only the priority: each spoken object is an announcement of its own, so all are heard in order before the interrupted speech.
 
-**"Secure Desktop"** is said at `NOW` in NVDA. Core stops all speech just before it, so nothing audible changes. It moves to `Now` in this build, which removes a `TODO(port)` in `machinery/desktop.rs` and a line of the focus events' parity entry (Claude, 2026-12-27).
+**"Secure Desktop"** is said at `NOW` in NVDA. Core stops all speech just before it, so nothing audible changes. It moves to `Now` in this build, which removes a `TODO(port)` in `machinery/focus/desktop.rs` and a line of the focus events' parity entry (Claude, 2026-12-27).
 
 **The way to speech.** No message, request or thread is added:
 

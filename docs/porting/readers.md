@@ -42,7 +42,7 @@ Part of [the porting guide](readme.md). How a ported behaviour asks the listener
 
 ## The held caret key
 
-- Core's process is the one sender of every key ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md#how-core-asks-the-readers); the mechanism is in [`machinery/keys.rs`](../../crates/deterministic/verbatim-core/src/machinery/keys.rs)): the hook holds a caret key, Core asks the outpost's starting read, Core sends the key from its unsent keys (`cx.send_caret_key`), and Core waits for its effect, each pass one request to the outpost comparing the caret with the starting point ([the flow idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)). The outpost sends no key.
+- Core's process is the one sender of every key ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md#how-core-asks-the-readers); the mechanism is in [`machinery/commands_and_events/keys.rs`](../../crates/deterministic/verbatim-core/src/machinery/commands_and_events/keys.rs)): the hook holds a caret key, Core asks the outpost's starting read, Core sends the key from its unsent keys (`cx.send_caret_key`), and Core waits for its effect, each pass one request to the outpost comparing the caret with the starting point ([the flow idioms](idioms-flow.md#send-a-key-then-poll-until-the-value-changes)). The outpost sends no key.
 - The held key's release is fired whatever the queue's front, so a slow read or a long queue never holds the key; a key so released says nothing.
 - Sending into a higher-privilege window relies on UIAccess.
 

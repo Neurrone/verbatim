@@ -11,7 +11,7 @@ Terms used here:
 ## The rules
 
 - Keys that are not held never overtake a held key ("Keys behind a held key"). This goes one step beyond NVDA, where a character typed while a held Backspace's caret is read reaches the application first.
-- A held key is sent 150 ms after its press whatever waits ahead of it in Core's event queue (`RELEASE_AFTER` in `crates/deterministic/verbatim-core/src/machinery/keys.rs`), and a key so sent says nothing, so a stuck or slow read never holds the user's typing.
+- A held key is sent 150 ms after its press whatever waits ahead of it in Core's event queue (`RELEASE_AFTER` in `crates/deterministic/verbatim-core/src/machinery/commands_and_events/keys.rs`), and a key so sent says nothing, so a stuck or slow read never holds the user's typing.
 - A caret key takes its starting read at its own turn, with no wait for the effect of the key ahead, as NVDA's next script reads the caret as soon as the one ahead returns.
 - Nothing is held while an elevated window is in front, until Verbatim has uiAccess ("Elevated windows").
 - The lock keys are never held back behind a held key.

@@ -1,6 +1,6 @@
 # Core's pump, drain and waits
 
-Core runs NVDA's event pump whole: MSAA events wait unsorted, as in NVDA's limiter, until a pump drains them into the event queue, judging each on the way with the calls NVDA makes there. Any job may drain inside its own turn, sleep, or ask for work after a delay, so each of NVDA's loops on its main thread is written as NVDA writes it. The caret key's wait is one of those loops. The mechanism's details are in [Core's queue](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/machinery/queue.rs); the decisions are in [ADR 0007](../../reference/adr/0007-the-rewrite.md), "How a feature's control flow is written", and the caret wait's in [ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md).
+Core runs NVDA's event pump whole: MSAA events wait unsorted, as in NVDA's limiter, until a pump drains them into the event queue, judging each on the way with the calls NVDA makes there. Any job may drain inside its own turn, sleep, or ask for work after a delay, so each of NVDA's loops on its main thread is written as NVDA writes it. The caret key's wait is one of those loops. The mechanism's details are in [Core's queue](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-core/src/machinery/jobs/queue.rs); the decisions are in [ADR 0007](../../reference/adr/0007-the-rewrite.md), "How a feature's control flow is written", and the caret wait's in [ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md).
 
 NVDA's citations here are to the pinned source under `nvda/source/`.
 
@@ -10,7 +10,7 @@ NVDA keeps MSAA events in buffers apart from its event queue and decides at a pu
 
 ## The pump
 
-- An MSAA tell joins the unsorted events (`Unsorted` in `machinery/pump.rs`), inside NVDA's limiter, `OrderedWinEventLimiter`: newest of each key kept, a show and a hide of one key cancelling, the newest menu event in one slot, at most four focus events and ten others per thread at the flush (`handlers/iaccessible_handler/ordered_win_event_limiter.rs`).
+- An MSAA tell joins the unsorted events (`Unsorted` in `machinery/commands_and_events/pump.rs`), inside NVDA's limiter, `OrderedWinEventLimiter`: newest of each key kept, a show and a hide of one key cancelling, the newest menu event in one slot, at most four focus events and ten others per thread at the flush (`handlers/iaccessible_handler/ordered_win_event_limiter.rs`).
 - A focus, a key or a key's speech cut asks for a pump at once; anything else within 10 ms (`PUMP_MAX_DELAY`), counted from the request when Core is idle and from the round's end when it is busy, as NVDA's `requestPump` and `CorePump.Notify` (`core.py` 990 to 1048).
 - A round, the entries one pump runs, starts only at a pump. While the pump job is the front the round is `Round::Pumping`; it closes at the pump job's end, holding what the drain queued and what joined meanwhile. Entries that join while nothing runs are claimed for the coming round, so none is replaced before it.
 - The whole pump is delayed, not only the drain: with Core idle, a UI Automation name change at 0 ms, an MSAA show at 5 ms and a UI Automation focus at 12 ms run in that order, as in NVDA.
@@ -24,7 +24,7 @@ NVDA keeps MSAA events in buffers apart from its event queue and decides at a pu
 3. Judges each event's acceptance from window facts Core's shell reads then (`Shell::Acceptance`, user32 reads of window handles that send no application a message), read again after each run of calls, as NVDA reads them event by event.
 4. Gathers focus and foreground events into runs, and tries each run newest first with NVDA's calls, falling back to the next older on false. A repeat of the last queued focus is valid, ends the run and queues nothing.
 5. Handles a desktop switch in its place: its entry joins at the front of the queue, ahead of every waiting entry, as NVDA handles it inside the drain.
-6. Sends an MSAA caret event to the last queued focus, or refuses it when that focus is a UI Automation Word document (`CaretTarget` in `machinery/queue/last_focus.rs`). The IAccessible2 exclusion waits until a reader reads IAccessible2.
+6. Sends an MSAA caret event to the last queued focus, or refuses it when that focus is a UI Automation Word document (`CaretTarget` in `machinery/focus/last_focus.rs`). The IAccessible2 exclusion waits until a reader reads IAccessible2.
 7. After the loop, the menu start, or, when a menu or switch end found no valid focus, NVDA's fake focus: a read of the object with the focus 50 ms later, its ticket kept in the committed focus.
 
 The drain's sequences come from captures: [a list view raising its focus then its item's](https://github.com/Neurrone/verbatim/blob/main/experiments/a-list-view-raises-its-focus-then-its-items/readme.md), one batch tried newest first; [the Start menu opening](https://github.com/Neurrone/verbatim/blob/main/experiments/the-start-menu-opens-with-its-search-box-focused/readme.md), the taskbar's focus that drains and stays silent; and [a caret key in a classic control](https://github.com/Neurrone/verbatim/blob/main/experiments/a-caret-key-in-a-classic-control-raises-no-repeated-focus/readme.md), which raises no repeated focus during the key.
@@ -39,7 +39,7 @@ A drain carries its own chain of requests from its start, as NVDA's watchdog is 
 
 ## The caret wait
 
-A caret key's job, once the key is sent, runs `_hasCaretMoved` (`editableText.py` 70 to 162) in `machinery/caret.rs`. Each pass:
+A caret key's job, once the key is sent, runs `_hasCaretMoved` (`editableText.py` 70 to 162) in `machinery/commands_and_events/caret.rs`. Each pass:
 
 1. A waiting command ends the wait, and the key says nothing.
 2. Drain, without running the queue.
@@ -59,7 +59,7 @@ Each pass costs a round trip to the outpost, which NVDA does not pay: 12 or 13 p
 - Which pump or pass an event falls into is decided by when it reaches Core through the listener's pipe, not when NVDA's thread would take its message.
 - A hung application: NVDA's watchdog cancels every call after 0.5 s or 10 s; Core ends one chain's requests at its due, and a left window's at half a second ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
 - Not ported yet, each with its phase: the Java bridge's queue, the mouse's move, braille's update and the rest of NVDA's cycle after the queue; Excel's cell-edit redirect, which needs the last UI Automation focus as a Core fact; and acceptance's UI Automation rule 13.
-- UI Automation's own rate limiter is stood for by replacing entries past an open round, not ported. Which place the newer takes is `Kind::stands` (`machinery/kinds.rs`).
+- UI Automation's own rate limiter is stood for by replacing entries past an open round, not ported. Which place the newer takes is `Kind::stands` (`machinery/commands_and_events/job_kinds.rs`).
 - The differences from NVDA's speech are in the parity entries for [focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) and [text](https://github.com/Neurrone/verbatim/blob/main/docs/parity/text.md).
 
 ## The measurements

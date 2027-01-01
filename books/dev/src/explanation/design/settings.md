@@ -15,10 +15,10 @@ Terms used here:
 
 | Fact | Owner |
 |---|---|
-| The settings in effect, which a Cancel goes back to | Core, the settings file in memory, with the profiles over it (`machinery/settings.rs`) |
-| The running synthesizer's steps and tries, and the change that speech owes an answer | Core, `SpeechSettings` (`machinery/settings/speech.rs`) |
+| The settings in effect, which a Cancel goes back to | Core, the settings file in memory, with the profiles over it (`machinery/settings_apps_and_rules/settings.rs`) |
+| The running synthesizer's steps and tries, and the change that speech owes an answer | Core, `SpeechSettings` (`machinery/settings_apps_and_rules/settings/speech.rs`) |
 | The synthesizer being switched to, and the page that waits for one to run | Core, the same value |
-| The audio device asked for and not yet opened | Core, `DeviceAsked` (`machinery/settings/device.rs`) |
+| The audio device asked for and not yet opened | Core, `DeviceAsked` (`machinery/settings_apps_and_rules/settings/device.rs`) |
 | The notice that the settings file could not be used, until a synthesizer runs to say its box | Core, `SpeechSettings::Starting` |
 | Which Keeps wait for a write | The saver's queue |
 | Whether the settings dialog is closed, asked for from the menu or open, whether the menu is up, and how many message boxes are | The GUI's thread, `Lifecycle` (`lifecycle.rs`) |
@@ -33,7 +33,7 @@ The paths under `machinery` are in `crates/deterministic/verbatim-core/src`, and
 Core's is the only copy that is judged or saved. These parts hold values given to them:
 
 - **The speech reducer** holds what its host runs, what its next host is given, and whether leading silence is trimmed. Each `ApplySpeech` changes them.
-- **The keyboard hook** decides each key by its table (`HookRules`, `crates/deterministic/verbatim-input/src/map.rs`), which one function makes whole from the file (`hook_rules`, `machinery/commands.rs`): the Verbatim keys, what typing does to speech, the time within which a second press counts, and the layout's gestures.
+- **The keyboard hook** decides each key by its table (`HookRules`, `crates/deterministic/verbatim-input/src/map.rs`), which one function makes whole from the file (`hook_rules`, `machinery/commands_and_events/commands.rs`): the Verbatim keys, what typing does to speech, the time within which a second press counts, and the layout's gestures.
 - **The audio thread** holds the output device, how long it is kept awake and the white noise's volume (`PlayerConfig`, `crates/deterministic/verbatim-settings/src/lib.rs`).
 - **The renderer**, on Core's thread, holds the theme and the language, and no setting. Core gives it how characters are said, the options that go with the theme and how loud sounds are with each thing said or played (`Core::rendering`), so a change of one is heard from the next.
 - **Core's process and those it launches** have the log level from their start, and Core's process `windows_crash_dumps`; the readers have `windows_crash_dumps` too, and the outposts `remote_operations`.
@@ -127,7 +127,7 @@ A new section is a `section!` and its row in `file!`, which begins with the stru
 
 ## The synthesizer and its settings
 
-How a request and its answer work in speech is in [Speech](speech.md), "The messages" and "The synthesizer's hosts". The rules on Core's side are in the docs of `machinery/settings/speech.rs`; those that a command or a control stands on:
+How a request and its answer work in speech is in [Speech](speech.md), "The messages" and "The synthesizer's hosts". The rules on Core's side are in the docs of `machinery/settings_apps_and_rules/settings/speech.rs`; those that a command or a control stands on:
 
 - A setting and its value are one, `verbatim_model::synth::Setting`, from the synthesizer's host to the dialog's control. Its value is always one it can have, checked as the host's message is read. After a change the host tells the values alone, without its lists of voices, and speech puts them in; one that a setting cannot have is logged, and the setting left out.
 - `Core::ring_settings` gives the running synthesizer's settings, each at the value last asked of it. The dialog is shown the same.

@@ -49,7 +49,7 @@ A correction in an app module, or in a class NVDA chooses by a raw fact such as 
 | `TextInfo` chosen by class | `read-class-as` where the window is really an edit, rich edit or Scintilla field; otherwise `read-text-with`, with [the text phase](../roadmap/text.md) |
 | `sleepMode`, `disableBrowseModeByDefault` | the module's declarations `sleep-mode` and `browse-mode = "off"`, refused until Verbatim has each |
 
-A file with a word that Verbatim cannot act on yet is refused whole, naming the word. What Verbatim can act on is said in code: [`source.rs`](../../crates/deterministic/verbatim-core/src/machinery/rules/source.rs) for each fact, action and event at each moment, `Core::supported` in `rules.rs` above it for windows and the listener, and `Is::named` in [`behaviours.rs`](../../crates/deterministic/verbatim-core/src/objects/behaviours.rs) for behaviours.
+A file with a word that Verbatim cannot act on yet is refused whole, naming the word. What Verbatim can act on is said in code: [`source.rs`](../../crates/deterministic/verbatim-core/src/machinery/settings_apps_and_rules/rules/source.rs) for each fact, action and event at each moment, `Core::supported` in `rules.rs` above it for windows and the listener, and `Is::named` in [`behaviours.rs`](../../crates/deterministic/verbatim-core/src/objects/behaviours.rs) for behaviours.
 
 A row that needs a fact or an action the rules lack starts at [Adding a fact or an action](../../books/dev/src/how-to/adding-to-rules.md).
 

@@ -13,7 +13,7 @@ Part of [the porting guide](readme.md). NVDA's recurring patterns, each as NVDA'
 ### Time-bounded cache
 
 - NVDA: caches a value for a fixed time. `NVDAObjects/IAccessible/sysListView32.py:405` (0.25 s); `UIAHandler/__init__.py:1368` (0.5 s, `isUIAWindow`); `NVDAObjects/__init__.py:1450` (`_basicText`, 0.5 s).
-- Verbatim: read live at the decision. A cache becomes a record value with a `Due` only after a measurement shows a budget missed without it, marked `PERF(port)` until then (Claude, 2026-12-03: a cache is a second representation, paid for only with a measurement). The exception is `isUIAWindow`, whose verdicts the reducer keeps ([`verdicts.rs`](../../crates/deterministic/verbatim-core/src/machinery/reducer/verdicts.rs)).
+- Verbatim: read live at the decision. A cache becomes a record value with a `Due` only after a measurement shows a budget missed without it, marked `PERF(port)` until then (Claude, 2026-12-03: a cache is a second representation, paid for only with a measurement). The exception is `isUIAWindow`, whose verdicts the reducer keeps ([`verdicts.rs`](../../crates/deterministic/verbatim-core/src/machinery/processes/verdicts.rs)).
 - Trap: a cache in the listener and another in Core give two answers for one window at one moment.
 
 ```rust
@@ -190,11 +190,11 @@ let count = cx.read(Core::press_count);   // NVDA's getLastScriptRepeatCount: 0 
 ### Enter and exit pairs for profiles
 
 - NVDA: enters and exits profile triggers by hand, with a suspended list; say-all exits its trigger in its final callback. `config/__init__.py:514`, 822 and 883; `speech/sayAll.py:246` and 394 to 415.
-- Verbatim: the stack is derived at each read from the facts that decide it, never stored, and a commit that changes it emits it to the speech reducer in order with speech; nothing is paired (Claude, 2026-12-03). Its order and its write rule are in [`machinery/settings.rs`](../../crates/deterministic/verbatim-core/src/machinery/settings.rs).
+- Verbatim: the stack is derived at each read from the facts that decide it, never stored, and a commit that changes it emits it to the speech reducer in order with speech; nothing is paired (Claude, 2026-12-03). Its order and its write rule are in [`machinery/settings_apps_and_rules/settings.rs`](../../crates/deterministic/verbatim-core/src/machinery/settings_apps_and_rules/settings.rs).
 - Trap: an exit missed on an error leaves a profile active; a switch in Core while old speech plays changes its voice.
 
 ```rust
-// machinery/settings.rs: each key a type; the read walks the derived stack.
+// machinery/settings_apps_and_rules/settings.rs: each key a type; the read walks the derived stack.
 let follows = cx.read(Core::setting::<FollowCaret>);
 ```
 

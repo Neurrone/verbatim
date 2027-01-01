@@ -85,7 +85,7 @@ The record's transitions, each a method, each made only in a job at the front of
 | `left(held: Option<NodeRef>)`: `Focus { review }` becomes `Object { node, review }` with the old focus's node, or `Unheld` when the old focus had none; any other variant stays, `Unheld` included, so with `FollowFocus` off from the start the navigator stays `Unheld` until to focus | `followFocus` off: the navigator stays the old focus object, its review position untouched (189) | `Core::commit`, when `FollowFocus` is off, given the old focus's node before the commit replaces it |
 | `moved(node, Reached)`, with `enum Reached { TheFocus, Other }` made from the `IsOneOf`'s answer: `Focus { review: Unset }` for `TheFocus`, else `Object { node, review: Unset }` | `setNavigatorObject(obj)` (317 to 334) | the navigator commands' jobs |
 | `to_focus(review)`: `Focus { review }` | `setNavigatorObject(focus)` then `setReviewPosition` at the caret (`globalCommands.py` 1669 to 1676) | to focus |
-| `ended(run)`: `Object` of the run becomes `Unheld`; `Focus` with a range of the run becomes `Focus { review: Unset }` | none: NVDA keeps a dead object, whose calls fail | the peers job (`machinery/peers.rs` 45), beside `focus.ended` |
+| `ended(run)`: `Object` of the run becomes `Unheld`; `Focus` with a range of the run becomes `Focus { review: Unset }` | none: NVDA keeps a dead object, whose calls fail | the peers job (`machinery/processes/peers.rs` 45), beside `focus.ended` |
 | `review_to(of, review)` | `handleCaretMove`'s `setReviewPosition` (`review.py` 159 to 190), and review's commands later | the caret job (`editable_text.rs` 166); the review row |
 
 Later writers, each NVDA's call of `setNavigatorObject`, use `moved` or `to_focus` and are their own rows' work: say-all's object reading (`speech/sayAll.py` 193), the selection in a list the focus controls (`NVDAObjects/__init__.py` 1329; `docs/roadmap/focus.md`, "Selection in a list the focus controls"), the lock's save and restore (`docs/porting/state.md`, `Lock`), the status bar (`globalCommands.py` 2997), the mouse (`globalCommands.py` 1440) and the application modules.
@@ -94,7 +94,7 @@ Why one record with several writers: every write is a transition of this one rec
 
 The had-focus mark (`eventHandler.py` 196 to 211, 234 to 235) needs no record. NVDA appends a `FocusLossCancellableSpeechCommand` to object speech with reason `FOCUS` (`speech/speech.py` 826 to 830), which a later focus drops only for an object that had focus when it was spoken (`previouslyHadFocus`) and is neither the focus nor its ancestor (208 to 218); navigation makes a new object each move, whose mark is set only when it equals the focus at that moment (196 to 211). So a move speaks the object reached as focus speech when the reader found it equal to the focus, which the next commit judges (`Core::expired`, `focus.rs`), and as plain speech otherwise, which no commit drops. The roadmap item's mark (`docs/roadmap/focus.md`, "The navigator apart from the focus") is therefore built by this rule, with no field.
 
-The path: `On` has no navigator variant (`machinery/what.rs`), and a global command is given no `FocusHandle` (only a focus-scoped one is, `OnFocus::focus`, `machinery/commands.rs`). The build adds:
+The path: `On` has no navigator variant (`machinery/commands_and_events/event_data.rs`), and a global command is given no `FocusHandle` (only a focus-scoped one is, `OnFocus::focus`, `machinery/commands_and_events/commands.rs`). The build adds:
 
 - `On::Navigator(NavigatorObject)`, an object a navigator command reached, which `On::ancestry_entry` maps to no ancestry entry, so the announcement writes no `Reported` for it;
 - `Cx::focus_now(&FocusNode) -> Option<FocusHandle>`, made by `Focus::handle` (`focus/record.rs`) at the job's turn and only while the commit the `FocusNode` names is held, so a command cannot name another commit;
@@ -162,7 +162,7 @@ New messages: `MoveFocus`, `NoLocationInformation`, `WindowsLocked`, `SimpleRevi
 
 ### Lock screen
 
-NVDA refuses a navigator, review position or move target below the lock screen while Windows is locked (`utils/security.py` 155 to 199, `api.py` 330). Core has no lock state yet: `Gate::NOW` holds `Session::Unlocked` (`Gate::NOW` in `machinery/commands.rs`). The commands are marked safe on the lock screen as NVDA's are, and each job calls one check before it speaks or writes the navigator, a match on the gate's session: `Session::Unlocked` answers "not below"; `Session::Locked` is the lock's port's arm, which `Gate::NOW` never reaches until that port makes the session a fact, so the build writes it as `unreachable` with the lock's port named in its `TODO(port)`. The lock's port gives it its rule (`_isObjectBelowLockScreen`, `utils/security.py` 211 to 298), which judges the object's window by z-order; that placement is the pending decision the decisions above name.
+NVDA refuses a navigator, review position or move target below the lock screen while Windows is locked (`utils/security.py` 155 to 199, `api.py` 330). Core has no lock state yet: `Gate::NOW` holds `Session::Unlocked` (`Gate::NOW` in `machinery/commands_and_events/commands.rs`). The commands are marked safe on the lock screen as NVDA's are, and each job calls one check before it speaks or writes the navigator, a match on the gate's session: `Session::Unlocked` answers "not below"; `Session::Locked` is the lock's port's arm, which `Gate::NOW` never reaches until that port makes the session a fact, so the build writes it as `unreachable` with the lock's port named in its `TODO(port)`. The lock's port gives it its rule (`_isObjectBelowLockScreen`, `utils/security.py` 211 to 298), which judges the object's window by z-order; that placement is the pending decision the decisions above name.
 
 ## The tree moves and the batches they send
 
@@ -261,7 +261,7 @@ Activate, as NVDA's script (1862 to 1903) runs it:
 2. When there is no point, `pointAtStart` raises `LookupError`, which the script does not catch (1878 to 1879 catch only `NotImplementedError`): nothing is said and nothing is activated. Verbatim matches it.
 3. When the object is not in the foreground (its window is not the foreground window or inside it, `window/__init__.py` 295 to 297), the default-action walk runs: each object's action name, "Activate" when reading it fails (1889 to 1892), and its action; an object with none passes to its parent; "No action" at the top (1903).
 
-The click is a new kind of local `Blocking` work, which Core's shell does on Core's thread, since no program can hold it (books/dev/src/reference/adr/0007-the-rewrite.md, "How a feature's control flow is written"; `machinery/work.rs`), `Click(ClickAt)`, whose `ClickAt` holds the window and a point or none, and which reads the foreground and `IsChild` when it runs, so the foreground is judged when the click is made. It answers `NotInForeground`, `NoPoint` (in the foreground with no point: nothing done) or `Clicked`, after moving the pointer, clicking and moving it back as NVDA does (731 to 737) (Claude, 2026-12-09). The replay's `Io` answers it from the world, as every `Blocking` kind does.
+The click is a new kind of local `Blocking` work, which Core's shell does on Core's thread, since no program can hold it (books/dev/src/reference/adr/0007-the-rewrite.md, "How a feature's control flow is written"; `machinery/jobs/work.rs`), `Click(ClickAt)`, whose `ClickAt` holds the window and a point or none, and which reads the foreground and `IsChild` when it runs, so the foreground is judged when the click is made. It answers `NotInForeground`, `NoPoint` (in the foreground with no point: nothing done) or `Clicked`, after moving the pointer, clicking and moving it back as NVDA does (731 to 737) (Claude, 2026-12-09). The replay's `Io` answers it from the world, as every `Blocking` kind does.
 
 An object has a text interface when it has a text pattern or the edit field's behaviour (`Is::EditableText`): NVDA's test is `TextInfo != NVDAObjectTextInfo` (1529), which a UI Automation element meets by its pattern (`UIA/__init__.py` 1802 to 1814). The one difference left is MSAA windows NVDA reads through its display model, which waits for [the display model](../roadmap/display-model.md).
 
@@ -287,7 +287,7 @@ The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) is `Fin
 | `ReportTables` | `documentFormatting.reportTables` (267) | on | likewise |
 | `ReportTableCellCoords` | `documentFormatting.reportTableCellCoords` (271) | on | likewise |
 
-A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (`unfiled`, `machinery/settings.rs`). The file's two fields are rows after `follow_caret` in `reader_settings!` (`crates/deterministic/verbatim-settings/src/lib.rs`). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
+A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (`unfiled`, `machinery/settings_apps_and_rules/settings.rs`). The file's two fields are rows after `follow_caret` in `reader_settings!` (`crates/deterministic/verbatim-settings/src/lib.rs`). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
 
 ## Facts
 
@@ -353,7 +353,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | `core.navigator` and its `NodeRef` | Core's reducer thread (`Core` is `NotSend`) | nothing | Core's thread; the drop changes Core's held view |
 | The COM object or element a navigator node names | the outpost worker that keeps it (`Keeper::Worker`, `peer/ids.rs`) | the application, in `accNavigate`, `AccessibleChildren`, the tree walker, `accDoDefaultAction` | that outpost, once `NodesHeld` leaves it out, on a thread that may block |
 | `GetWindow`, `GetWindowLong`, `IsChild`, `IsHungAppWindow`, `GhostWindowFromHungWindow` | the outpost worker running the step | nothing: none sends the application a message | |
-| The clipboard | a short-lived thread of Core's shell for each call, as held `Blocking` work (`machinery/work.rs`) | the clipboard's owner | that thread |
+| The clipboard | a short-lived thread of Core's shell for each call, as held `Blocking` work (`machinery/jobs/work.rs`) | the clipboard's owner | that thread |
 | The click (`SetCursorPos`, `SendInput`, `GetForegroundWindow`, `IsChild`) | Core's thread, as local `Blocking` work | nothing: none waits on the application | |
 
 ## Lifetimes
@@ -451,9 +451,9 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 |---|---|---|
 | Presses `ReviewCommand::Parent`, `NextSibling`, `PreviousSibling`, `FirstChild` | `keys/entry.rs` 207; `crates/deterministic/verbatim-model/src/event.rs` 736 to 753 | the move commands |
 | `ReviewCommand::Activate`, `ReportObject` with its repeat, `ToFocus` | `keys/entry.rs` 208 to 210 | activate; current object with `Core::press_count`; to focus |
-| Gestures `kb:verbatim+numpad5`, `8`, `6`, `4`, `2`, `numpadminus`, `numpadenter` | the old product's binding tables, now gone: a command states its own gestures, of which `hook_rules` (`crates/deterministic/verbatim-core/src/machinery/commands.rs`) makes the hook's table | NVDA's gestures on the commands, laptop ones added |
+| Gestures `kb:verbatim+numpad5`, `8`, `6`, `4`, `2`, `numpadminus`, `numpadenter` | the old product's binding tables, now gone: a command states its own gestures, of which `hook_rules` (`crates/deterministic/verbatim-core/src/machinery/commands_and_events/commands.rs`) makes the hook's table | NVDA's gestures on the commands, laptop ones added |
 | `state.navigator: Option<Navigator { at: NavigatorAt, text: ReviewText }>` | `state.rs` 116 to 170 | `core.navigator`; `ReviewText`'s flat, at and point forms are the review row's growth of `Review` (`docs/porting/state.md`, "Core: the focus") |
-| The committed focus's snapshot and asked window | `navigator.rs` `found` | the focus's plan; a question's reader and window come from its thing (`machinery/thing.rs`) |
+| The committed focus's snapshot and asked window | `navigator.rs` `found` | the focus's plan; a question's reader and window come from its thing (`machinery/processes/question_subject.rs`) |
 | `details::node_set(ANNOUNCED_SET)` | `navigator.rs` | `Announced`, the announcement's set |
 | Every commit sets `Navigator::on_focus()` | `reduce.rs` 419 | `followed`, under `FollowFocus` |
 | A silent re-take keeps the navigator and drops a review range in the old node | `reduce.rs` 274 to 300 | no re-take: a repeated focus is dropped before any commit (`repeats` in `focus.rs`), and a re-attached focus's review starts unset (`ended`), where the review phase keeps its position ([review](../roadmap/review.md), "Verbatim's work") |

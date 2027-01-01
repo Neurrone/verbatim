@@ -20,7 +20,7 @@ The design principles of `CLAUDE.md` (one owner per fact, a lifecycle as one enu
 
 ## Shared shapes
 
-Built, given here for the sketches below: `Time`, a moment on the run's clock (`crates/deterministic/verbatim-protocol/src/peer/message.rs`), `Ticket` and `Due` (`machinery/tickets.rs`), `Generation` and `AsOf` (`machinery/as_of.rs`) and `LastReported` (`features/announcement.rs`, private to it until a second feature needs it). Planned: `Window` and `Debounce`.
+Built, given here for the sketches below: `Time`, a moment on the run's clock (`crates/deterministic/verbatim-protocol/src/peer/message.rs`), `Ticket` and `Due` (`machinery/jobs/tickets.rs`), `Generation` and `AsOf` (`machinery/focus/still_current.rs`) and `LastReported` (`features/announcement.rs`, private to it until a second feature needs it). Planned: `Window` and `Debounce`.
 
 ```rust
 struct Ticket { of: Awaited, .. }                           // a request, a watch, a time or an utterance's marks, inside the variant that waits for it; dropping it cancels it
@@ -36,14 +36,14 @@ A node's states keep only independent facts: one optional check state and one op
 
 ## Core: the focus
 
-Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/deterministic/verbatim-core/src/machinery/focus/record.rs)): the committed focus with its ancestry, each entry's behaviours (`Composed`), what was last said of it (`Reported`) and the review position. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/speech.rs`). Planned:
+Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/deterministic/verbatim-core/src/machinery/focus/record.rs)): the committed focus with its ancestry, each entry's behaviours (`Composed`), what was last said of it (`Reported`) and the review position. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/commands_and_events/speech.rs`). Planned:
 
 - The sleeping focus of the secure desktop, which keeps the ancestry held, with its nodes or detached, to restore.
 - `Column`, `ReviewMode` and `Rebuild` beside the review position, with the line keys, the review modes and the miss build; the navigator apart from the focus and the had-focus mark, shaped by [the focus phase](../roadmap/focus.md).
 
 ## Core: feature records
 
-Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features/synth_settings_ring.rs`), the tree level last said (`features/announcement.rs`), the settings file's read (`Loaded`, `crates/verbatim-config/src/store.rs`), the profiles (`core.settings`, [`machinery/settings.rs`](../../crates/deterministic/verbatim-core/src/machinery/settings.rs)), the press tally (`core.presses`, [`machinery/commands.rs`](../../crates/deterministic/verbatim-core/src/machinery/commands.rs)) and the generations of extensions' rules (`core.rules`, [`machinery/rules.rs`](../../crates/deterministic/verbatim-core/src/machinery/rules.rs)). Planned:
+Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features/synth_settings_ring.rs`), the tree level last said (`features/announcement.rs`), the settings file's read (`Loaded`, `crates/verbatim-config/src/store.rs`), the profiles (`core.settings`, [`machinery/settings_apps_and_rules/settings.rs`](../../crates/deterministic/verbatim-core/src/machinery/settings_apps_and_rules/settings.rs)), the press tally (`core.presses`, [`machinery/commands_and_events/commands.rs`](../../crates/deterministic/verbatim-core/src/machinery/commands_and_events/commands.rs)) and the generations of extensions' rules (`core.rules`, [`machinery/settings_apps_and_rules/rules.rs`](../../crates/deterministic/verbatim-core/src/machinery/settings_apps_and_rules/rules.rs)). Planned:
 
 - Say-all's reading adds `caret: Follows` and `held: Held` to `Running`, and `Idle(LastRun)`:
   ```rust
@@ -80,13 +80,13 @@ Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features
 
 ## Core: `Application`, one per process
 
-Built as `core.applications` (`machinery/applications.rs`) with `process` alone, made and dropped by in-turn jobs at the listener's `Process` item and Core's shell's `ProgramExited`; the window verdicts are the reducer's own record, `core.verdicts` (`machinery/reducer/verdicts.rs`). The other fields come with their features:
+Built as `core.applications` (`machinery/settings_apps_and_rules/applications.rs`) with `process` alone, made and dropped by in-turn jobs at the listener's `Process` item and Core's shell's `ProgramExited`; the window verdicts are the reducer's own record, `core.verdicts` (`machinery/processes/verdicts.rs`). The other fields come with their features:
 
 ```rust
 struct Application {
     process: ProcessKey,
-    sleep: Sleep,                                // built, in `machinery/commands.rs`: Awake, Asleep or Full; no record holds one yet
-    requested: Requested,                        // built, in `machinery/acceptance.rs`: events asked for by name, process and window class; the gate judges by an empty one
+    sleep: Sleep,                                // built, in `machinery/commands_and_events/commands.rs`: Awake, Asleep or Full; no record holds one yet
+    requested: Requested,                        // built, in `machinery/commands_and_events/acceptance.rs`: events asked for by name, process and window class; the gate judges by an empty one
     hung: Hung,
     bars: BTreeMap<ScreenPoint, Bar>,            // by each bar's centre, as NVDA's progressValueCache
     docs: BTreeMap<DocId, Document>,
@@ -128,7 +128,7 @@ struct Application {
 
 ## Core: records outside `Application`
 
-Built: the unsent keys (`UnsentKeys`, `machinery/keys.rs`), NVDA's foreground object (`Foreground`, `machinery/foreground.rs`), the return to the user's desktop (`DesktopReturn`, `machinery/desktop.rs`), the integrity levels, Core's own in `ReducerFacts` (`machinery/reducer.rs`) and each program's beside whether Core serves it (`machinery/links/serving.rs`), and the hook's view, derived from Core's records after every step and published whole (`Reducer::hook_view`). Planned:
+Built: the unsent keys (`UnsentKeys`, `machinery/commands_and_events/keys.rs`), NVDA's foreground object (`Foreground`, `machinery/focus/foreground_object.rs`), the return to the user's desktop (`DesktopReturn`, `machinery/focus/desktop.rs`), the integrity levels, Core's own in `ReducerFacts` (`machinery/reducer.rs`) and each program's beside whether Core serves it (`machinery/processes/links/serving.rs`), and the hook's view, derived from Core's records after every step and published whole (`Reducer::hook_view`). Planned:
 
 ```rust
 enum Lock { Unlocked, Locked { since: Time, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
@@ -143,7 +143,7 @@ enum Control { Local, Remote }
 
 ## Core: the queue
 
-Built in [`machinery/queue.rs`](../../crates/deterministic/verbatim-core/src/machinery/queue.rs), with the last queued focus (`LastQueuedFocus`, `machinery/queue/last_focus.rs`) and the MSAA events no pump has sorted, NVDA's one menu slot among them (`Limiter`, `handlers/iaccessible_handler/ordered_win_event_limiter.rs`).
+Built in [`machinery/jobs/queue.rs`](../../crates/deterministic/verbatim-core/src/machinery/jobs/queue.rs), with the last queued focus (`LastQueuedFocus`, `machinery/focus/last_focus.rs`) and the MSAA events no pump has sorted, NVDA's one menu slot among them (`Limiter`, `handlers/iaccessible_handler/ordered_win_event_limiter.rs`).
 
 ## Core's process: its other reducers
 
