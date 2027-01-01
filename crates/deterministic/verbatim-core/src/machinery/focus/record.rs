@@ -146,7 +146,7 @@ impl<'a> FocusView<'a> {
     /// NVDA keeps `wasGainFocusObj` set on an object announced while it was
     /// the focus (`eventHandler.py` 196 to 206, 234 to 235); `None`, so
     /// that the speech is dropped at the Say, when it is already stale by
-    /// [`Focus::expired`]'s test, where NVDA's manager finds its command
+    /// [`FocusView::expired`]'s test, where NVDA's manager finds its command
     /// cancelled as it reaches it (`speech/manager.py` 501).
     // TODO(port): NVDA sets `wasGainFocusObj` only on an object that is the
     // focus as its speech is made, and never cancels one that never had it

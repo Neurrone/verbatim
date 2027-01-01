@@ -10,7 +10,7 @@ NVDA's citations here are to the pinned source under `nvda/source/`.
 
 ## The last queued focus
 
-`LastQueuedFocus` (`machinery/focus/last_queued_focus.rs`) is NVDA's `lastQueuedFocusObject`, written as a focus joins the queue, as `queueEvent` writes it (`eventHandler.py` 177 to 183). Every focus joins through one call, `Shared::join_focus`, so the judgement and the write are one step. A UI Automation focus is judged in NVDA's order, the repeat test included, as it arrives; MSAA focus and foreground events are judged by the drain. A foreground never empties it, so a return to a window whose focus did not change is silent, as in NVDA. It hands out no value: its readers judge through its methods at the moment they decide. It also holds which focus it is (`Instance`), a number each queued or executed focus gets and its commit keeps, which stands for the object NVDA makes for each `gainFocus`; each ancestor gets one as it enters the ancestry, and keeps it while later commits keep the ancestor. An MSAA caret event carries that number and the focus's identity, and at its turn one rule judges it (`Focus::is_control`): it runs when the committed focus is that very focus, or another focus of the same control, and is dropped otherwise. The second half is for a focus refused at its turn, since NVDA makes every queued focus the focus object, while Core keeps the one before (Claude, 2026-12-25). A focus read again after the listener restarts, and found to be the one held, is written under the number it was committed by.
+`LastQueuedFocus` (`machinery/focus/last_queued_focus.rs`) is NVDA's `lastQueuedFocusObject`, written as a focus joins the queue, as `queueEvent` writes it (`eventHandler.py` 177 to 183). Every focus joins through one call, `Shared::join_focus`, so the judgement and the write are one step. A UI Automation focus is judged in NVDA's order, the repeat test included, as it arrives; MSAA focus and foreground events are judged by the drain. A foreground never empties it, so a return to a window whose focus did not change is silent, as in NVDA. It hands out no value: its readers judge through its methods at the moment they decide. It also holds which focus it is (`Instance`), a number each queued or executed focus gets and its commit keeps, which stands for the object NVDA makes for each `gainFocus`. An MSAA caret event carries that number and the focus's identity, and at its turn one rule judges it (`FocusView::is_control`): it runs when the committed focus is that very focus, or another focus of the same control, and is dropped otherwise. The second half is for a focus refused at its turn, since NVDA makes every queued focus the focus object, while Core keeps the one before (Claude, 2026-12-25). A focus read again after the listener restarts, and found to be the one held, is written under the number it was committed by.
 
 ### A list item focused twice
 
@@ -24,9 +24,20 @@ A list and its item each raise a focus, and the read after a menu can find the i
 
 It is judged at the turn and not in the drain because what the item was read as is known only once the first focus is committed, and the six values are in the read made there, so no call is added for a focus that no rule hands on. It compares with what the item last read as, so a change told before the second focus is said and the item is not; one told behind it is read by the second focus, and the item is said with it, as NVDA does. The key is the newest as a focus *joined*, the one its speech is cut by, so a focus goes unsaid only where no key since could have cut the first.
 
+## The table of controls
+
+Each control that Core tracks is one entry of a table, `TrackedControls` (`machinery/tracked_controls.rs`): what was read of it, what was last said of it, and its node, by which its program's outpost is asked about it. The focus's ancestry and the foreground object hold entries and keep no copy of what is in them, so a fact of a control has one place, whichever record is asked.
+
+- **An entry goes with its last holder.** A record holds one by a token that counts itself (`HeldControl`, or `HeldRead` for a control that was read whole). `Holders::change` is the one way to change a record that holds any, and removes what nobody holds as it returns. So a request sent later in the same step already tells the reader that the node is gone.
+- **A node goes with its entry, or as its reader's run ends.** The run's end takes the node from every entry that it gave one. What was read and said stays, so a focus that is attached again says nothing twice.
+- **What only names a control keeps nothing.** An event, a job or an utterance has its `ControlNumber`, which finds the control while it is kept. A token is not `Send`, so that no job can hold one over a wait.
+- **A saved state has each holder as a number.** A restore refuses a state in which a number that is held has no entry.
+
+Each ancestor gets a number as it enters the ancestry, and keeps it while later commits keep the ancestor: this stands for the object that NVDA's walk makes.
+
 ## The foreground
 
-`Foreground` (`machinery/focus/foreground_object.rs`) holds NVDA's foreground object, `api.getForegroundObject()`, not the window Windows has in front. Only the commit's foreground steps write it, when the new focus's difference level is at most 1 (`eventHandler.py` 402 to 413): read the object in front, store it, then cut speech as `event_foreground` does. The commit's stale-speech judge keeps the foreground object's speech, as `isForegroundObject` does.
+`Foreground` (`machinery/focus/foreground_object.rs`) holds NVDA's foreground object, `api.getForegroundObject()`, not the window Windows has in front. Only the commit's foreground steps write it, when the new focus's difference level is at most 1 (`eventHandler.py` 402 to 413): read the object in front, store it, then cut speech as `event_foreground` does. Where that object cannot be read, the outermost ancestor is the foreground object, as in NVDA, and both records hold its one entry. The commit's stale-speech judge keeps the foreground object's speech, as `isForegroundObject` does.
 
 A foreground the drain chooses joins as a focus on its window's object, as NVDA queues `gainFocus` on it, and is dropped as it joins when a UI Automation focus inside the window was told while its object was read: that focus says the window's title itself (Dickson, 2026-12-17). Every object NVDA builds and queues as `gainFocus` reads, before the join, only what its judgements need, and reads its ancestry at its job's turn, so a focus queued while it waited is never judged against an ancestry read before.
 
@@ -36,12 +47,13 @@ Focus speech ports `getObjectPropertiesSpeech`, `_objectSpeech_calculateAllowedP
 
 ## Changes of a classic control
 
-An MSAA control's changes reach Core as WinEvents, each with a window, object and child id. At the event's turn `Focus::named_by` (`machinery/focus/record/named.rs`) compares them with those of the committed focus, then of the foreground object, then of the ancestors, as NVDA finds an event's object in `liveNVDAObjectTable` (`IAccessibleHandler/__init__.py` 583). It makes no call, so a change of any other object costs none.
+An MSAA control's changes reach Core as WinEvents, each with a window, object and child id. At the event's turn `FocusView::named_by` (`machinery/focus/record/named.rs`) compares them with those of the committed focus, then asks the table for the newest control made with them, as NVDA finds an event's object in `liveNVDAObjectTable` (`IAccessibleHandler/__init__.py` 583), and goes on only where that is an ancestor with a node. It makes no call, so a change of any other object costs none.
 
-- States are said of the focus and its ancestors; a name, value or description of the focus alone. The four selection events are changes of states, as NVDA's handlers make them. The foreground object says nothing, since NVDA makes a new object for it that is no focus ancestor.
+- States are said of the focus and its ancestors; a name, value or description of the focus alone. The four selection events are changes of states, as NVDA's handlers make them. The foreground object says nothing, since NVDA makes a new object for it that is no focus ancestor: it is entered in the table after the ancestors, so the ids are its own.
 - Only the property that changed is read again, from the node the focus record keeps. A dialog's text is walked again only for a change of its description.
 - A text field's value is not said, since its caret tells what was typed.
-- A container that the last focus and this one share says nothing, as NVDA replaces its object in the table when it walks up from the new focus.
+- Controls enter the table in the order in which NVDA makes their objects, the focus first and the outermost ancestor last. So of two ancestors with the same ids, the outermost is meant.
+- A container that the last focus and this one share says nothing, as NVDA replaces its object in the table when it walks up from the new focus. Core makes no second object, so the commit has the container give up its ids (`TrackedControls::give_up_ids`). An ancestor that is the foreground object gives them up too, where the focus before had an ancestry cut below it, since NVDA's would have held it.
 
 ## The desktop switch
 

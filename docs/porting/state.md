@@ -36,7 +36,7 @@ A node's states keep only independent facts: one optional check state and one op
 
 ## Core: the focus
 
-Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/deterministic/verbatim-core/src/machinery/focus/record.rs)): the committed focus with its ancestry, each entry's behaviours (`Composed`), what was last said of it (`Reported`) and the review position. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/commands_and_events/speech.rs`). Planned:
+Built as the focus's record ([`machinery/focus/record.rs`](../../crates/deterministic/verbatim-core/src/machinery/focus/record.rs)), read by `Core::focus`: the committed focus with its ancestry, each held in the [table of controls](../../crates/deterministic/verbatim-core/src/machinery/tracked_controls.rs), and the review position. The table has each control's behaviours (`Composed`), what was last said of it (`Reported`) and its node. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/commands_and_events/speech.rs`). Planned:
 
 - The sleeping focus of the secure desktop, which keeps the ancestry held, with its nodes or detached, to restore.
 - `Column`, `ReviewMode` and `Rebuild` beside the review position, with the line keys, the review modes and the miss build; the navigator apart from the focus and the had-focus mark, shaped by [the focus phase](../roadmap/focus.md).
@@ -128,7 +128,7 @@ struct Application {
 
 ## Core: records outside `Application`
 
-Built: the unsent keys (`UnsentKeys`, `machinery/commands_and_events/keys.rs`), NVDA's foreground object (`Foreground`, `machinery/focus/foreground_object.rs`), the return to the user's desktop (`DesktopReturn`, `machinery/focus/desktop.rs`), the integrity levels, Core's own in `ReducerFacts` (`machinery/reducer.rs`) and each program's beside whether Core serves it (`machinery/processes/links/serving.rs`), and the hook's view, derived from Core's records after every step and published whole (`Reducer::hook_view`). Planned:
+Built: the unsent keys (`UnsentKeys`, `machinery/commands_and_events/keys.rs`), NVDA's foreground object (`Foreground`, `machinery/focus/foreground_object.rs`, its control in the same table as the focus's), the return to the user's desktop (`DesktopReturn`, `machinery/focus/desktop.rs`), the integrity levels, Core's own in `ReducerFacts` (`machinery/reducer.rs`) and each program's beside whether Core serves it (`machinery/processes/links/serving.rs`), and the hook's view, derived from Core's records after every step and published whole (`Reducer::hook_view`). Planned:
 
 ```rust
 enum Lock { Unlocked, Locked { since: Time, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock

@@ -66,7 +66,8 @@ enum QueuedFocus {
 
 /// Whether a later MSAA focus on the same list item, or one that a rule hands on to
 /// the control that has the focus, may repeat the last queued focus, which the turn of
-/// that later focus then judges by what both read as ([`Focus::repeated`]).
+/// that later focus then judges by what both read as
+/// ([`Focus::repeated`](super::Focus::repeated)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Repeatable {
     /// While this is the newest key press Core took, as it was when the focus
@@ -81,7 +82,7 @@ enum Repeatable {
 
 /// The last queued focus that an MSAA focus may say again, judged as this one joins: no
 /// key and no other focus came between. Its turn judges the rest by what both read as
-/// ([`Focus::repeated`]).
+/// ([`Focus::repeated`](super::Focus::repeated)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery) enum MayRepeat {
     /// None: something came between.

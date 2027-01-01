@@ -107,7 +107,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [Architecture](../explanation/architecture.md), "The processes and what each owns".
 - **Stop waiting** — Core no longer waits for a request's answer: it records in its own table that it no longer waits for the request and takes the next entry; whether the reader is told to cancel, and what a late answer does, depends on the reason.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
-- **Held object** — something a reader keeps behind an id Core names, such as a node or a position in a text, released when Core releases it.
+- **Held object** — something a reader keeps behind an id Core names, such as a node or a position in a text, released when Core releases it. Not Core's `HeldControl`, by which a record of Core's keeps a tracked control.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Hook** — a function in a module's code that Core calls, through the
   extension's host, for the events, controls and keys the module registered.
@@ -233,6 +233,12 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   one model. The built-in default theme is complete; every other theme
   holds only its differences.
   [verbatim-themes](settings-format.md).
+- **Tracked control** — one control as Core keeps it, an entry of the one
+  table that the focus's ancestry and the foreground object hold their
+  controls in: what was read of it, what was last said of it and its node. It
+  is kept while a record holds it by a `HeldControl`, and is named by its
+  control number, which keeps nothing.
+  [Focus in Core](../explanation/design/focus-in-core.md), "The table of controls".
 - **Trace id** — the name of one event, key or input of Verbatim's own with
   everything it causes, in every process: who began it and its number there,
   `listener-1.2:481` (`verbatim_model::TraceId`). It only labels: no rule decides
