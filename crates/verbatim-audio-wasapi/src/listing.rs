@@ -7,7 +7,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::api::passed::DeviceApi as _;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{PROPERTYKEY, RPC_E_CHANGED_MODE};
+use windows::Win32::Foundation::{ERROR_NOT_FOUND, PROPERTYKEY, RPC_E_CHANGED_MODE};
 use windows::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
 };
@@ -131,7 +131,12 @@ pub(crate) fn skips_effects(device: &IMMDevice) -> bool {
         let properties = unsafe { device.OpenPropertyStore(STGM_READ) }?;
         let key = RAW_PROCESSING_SUPPORTED;
         // SAFETY: as above; the key outlives the call.
-        bool::try_from(&unsafe { properties.GetValue(&raw const key) }?)
+        let value = unsafe { properties.GetValue(&raw const key) }?;
+        // Windows gives an empty value, and no error, where the store has none.
+        if value.is_empty() {
+            return Err(ERROR_NOT_FOUND.into());
+        }
+        bool::try_from(&value)
     };
     read().unwrap_or_else(|error| {
         log::info!(
