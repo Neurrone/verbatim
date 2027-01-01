@@ -61,6 +61,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - For the product: nothing is said that should not be. A focus that UI Automation never delivers is lost, as in NVDA ([ADR 0001](../books/dev/src/reference/adr/0001-focus.md), its limits), and Core does nothing yet with the report of a hung window.
 - Fix: none yet. A failure now names the events awaited, how long the window had hung, its state and its ghost's, and the focuses heard once it answers: "level" among them was held by UI Automation, and "notes" alone means that it was lost.
 
+## A list item's focus event is the agent's last, though the focus went on
+
+- Test: the scenario `settings_dialog`, locally, in one of six runs on 2027-01-01, at the first Control+Shift+Tab.
+- How: "until focus Keyboard layout:: waited 20s, a bound reached, and it was "Keyboard"", the item of the list of pages. Verbatim had said the page and its combo box, "Keyboard layout:", 230 ms after the key.
+- Cause: the key gives the focus to the list and then into the page in one step, and the last UI Automation focus event that the test agent was given was the list's. The agent takes the focus from its latest event, never by a lookup (`crates/verbatim-agent/src/evidence/follower.rs`). Whether Windows delivered the two out of order or not the second one at all is not shown.
+- Fix: none yet. A recurrence is matched to this entry only where the run's speech has the control waited for.
+
 ## The hosted agent's console is in front once the Start menu closes
 
 - Step: "Clear the desktop" (`.github/actions/clear-desktop/action.yml`), in `ci-arm64 (units)`, once (run 52650972653, 2026-12-30). No test had started.
