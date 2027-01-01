@@ -138,8 +138,10 @@ fn served<R: Root<Element, Sent = FromListener> + Saves>(
 }
 
 /// A root that takes only the messages `ok` and `send`, the second sending Core a
-/// program's record, and writes each down. Nothing is posted to it: its due is
-/// the bound of its test's waits, whose step fails the test rather than have it hang.
+/// program's record, and writes each down. Nothing is posted to it: its due bounds
+/// the waits it is asked for, and its step then fails the test rather than have it
+/// hang. The wait for the read's end, after a write found Core's pipe closed, has no
+/// due: there Core's close, made before, ends it.
 struct Taking {
     stepped: Vec<&'static str>,
     bound: Time,
