@@ -202,9 +202,7 @@ fn a_pump_and_a_direct_job_run_in_the_order_they_were_asked() {
             rig.heard(focus()).nothing();
         }
         rig.starts();
-        let answered = rig.answer(APP, activated());
-        let lines = answered.lines.clone();
-        assert_eq!(answered, lines);
+        let _ = rig.answer(APP, activated()).all();
         let first = rig.starts().into_iter().next();
         let direct = first.is_some_and(|first| first.starts_with("direct"));
         assert_eq!(direct, !pump_first);
