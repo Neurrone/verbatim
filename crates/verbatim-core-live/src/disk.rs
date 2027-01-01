@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 
 use verbatim_recording::recorder::Recorder;
-use verbatim_recording::writing::Disk;
+use verbatim_recording::replacing::Disk;
 use verbatim_windows_calls::api::passed::SettingsApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 

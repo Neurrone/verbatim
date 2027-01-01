@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use verbatim_recording::writing::{RealDisk, replace};
+use verbatim_recording::replacing::{RealDisk, replace};
 
 use crate::Theme;
 

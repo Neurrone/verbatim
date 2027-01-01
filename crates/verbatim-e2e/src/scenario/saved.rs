@@ -1,7 +1,7 @@
 //! `until saved`: that the settings file holds a setting at a value. The file
 //! itself is the evidence, read by the agent as it does the caret, each time
 //! Windows reports it changed: the reader's saver replaces it whole
-//! (`crates/verbatim-recording/src/writing.rs`, `replace`).
+//! (`crates/verbatim-recording/src/replacing.rs`, `replace`).
 
 use std::io;
 use std::path::Path;

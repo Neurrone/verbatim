@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
 use verbatim_log::Category;
-use verbatim_recording::writing::{Disk, replace};
+use verbatim_recording::replacing::{Disk, replace};
 use verbatim_settings::dialog::{SaveFailure, SaveOutcome};
 use verbatim_settings::{Loaded, SETTINGS_FILE, Settings};
 use verbatim_themes::THEMES_DIR;

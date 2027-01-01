@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use verbatim_core_live::settings_disk;
 use verbatim_recording::recorder::unrecorded;
-use verbatim_recording::writing::Disk as _;
+use verbatim_recording::replacing::Disk as _;
 use verbatim_settings::dialog::{SaveFailure, SaveOutcome};
 use verbatim_settings::{LoadError, Loaded, SETTINGS_FILE, Settings};
 use verbatim_themes::THEMES_DIR;

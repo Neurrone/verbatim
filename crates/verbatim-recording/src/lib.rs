@@ -79,13 +79,13 @@ pub mod markers;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
 pub mod pairs;
+pub mod replacing;
 pub use verbatim_windows_calls::raw;
 pub use verbatim_windows_calls::start;
 pub mod recorder;
 pub mod ring;
 pub use verbatim_windows_calls::utf16;
 pub mod video;
-pub mod writing;
 
 #[cfg(test)]
 mod api_tests;

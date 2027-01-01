@@ -4,7 +4,7 @@ use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use verbatim_recording::writing::{RealDisk, replace};
+use verbatim_recording::replacing::{RealDisk, replace};
 use verbatim_scenario::scenario::{Saved, SettingsFile};
 use verbatim_settings::SETTINGS_FILE;
 use verbatim_settings::Settings;
