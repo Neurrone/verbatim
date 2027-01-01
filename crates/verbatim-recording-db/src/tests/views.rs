@@ -3,6 +3,7 @@
 
 use verbatim_recording::ids::{ObjectId, RefId};
 use verbatim_recording::line::{Copied, Release, Released, Returned};
+use verbatim_scenario_replay::keep::committed;
 
 use super::*;
 
@@ -204,6 +205,30 @@ fn an_event_is_of_the_program_that_had_its_process_id_then() {
             "850, null, null"
         ]
     );
+}
+
+/// The view finds the program in a recording of today's product, by the names that its calls
+/// and messages are written with: a name that changed in them alone would leave it finding
+/// nothing, which no example of its own makes tell. A UI Automation event is found by its
+/// element, and a window's by the window's owner, or by its thread where no call asked for
+/// that.
+#[test]
+fn a_committed_recordings_events_have_their_program() {
+    let Some(recording) = committed("editable_text/scenarios/text_box_keys") else {
+        return;
+    };
+    let db = crate::read::open(&recording).unwrap();
+    let found = |which: &str| {
+        let sql = format!(
+            "SELECT COUNT(*) > 0 FROM events WHERE program = 'text_box_form.exe' AND {which}"
+        );
+        assert_eq!(rows(&db, &sql), ["1"], "{which}");
+    };
+    const WINDOW: &str = "event ->> '$.msaa.win_event.window'";
+    const ASKED: &str = "(SELECT arguments ->> '$[0]' FROM calls WHERE call = 'windows owner')";
+    found("event ->> '$.uia.focus.sender' IS NOT NULL");
+    found(&format!("{WINDOW} IN {ASKED}"));
+    found(&format!("{WINDOW} NOT IN {ASKED}"));
 }
 
 /// What a view takes grows with the lines and not with their square: a log read once for
