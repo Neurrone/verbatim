@@ -207,7 +207,7 @@ impl Shared {
         self.log_of(trace, Decision::GaveUp(turn.job, turn.point(), why));
     }
 
-    // The running job's waits, each written on its own turn.
+    // The running job's waits, each told to the jobs while it is out.
 
     /// What the jobs gave for what the job of `turn` `asked` of them, unless
     /// they refused it, as it was not that job's turn.

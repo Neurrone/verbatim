@@ -353,8 +353,8 @@ pub struct Jobs<J, A, F, O> {
 }
 
 /// A job is out with its user, which says how it stopped with this, to the
-/// [`Jobs`] that gave it: any other changes nothing for it. Only [`Jobs::next`]
-/// makes one:
+/// [`Jobs`] that gave it, since nothing in it says which did. Only
+/// [`Jobs::next`] makes one:
 ///
 /// ```compile_fail,E0423
 /// let out = verbatim_jobs::Out(());
