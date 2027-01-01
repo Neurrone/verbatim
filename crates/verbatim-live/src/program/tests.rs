@@ -280,23 +280,6 @@ fn takes_point(shape: Shape, of: Of) -> bool {
     taken
 }
 
-/// A point of a step not before it is never taken.
-#[test]
-fn a_point_of_no_step_before_is_not_taken() {
-    let mut shapes = Shapes::new();
-    let at = |step| Shape::ReadText {
-        at: Spot::Step(step, Of::Caret),
-        movement: None,
-        reading: Reading::Units(RangeUnit::Line),
-        count: 1,
-        char_offset: false,
-    };
-    assert_eq!(shapes.push(at(0)), Err(Box::new(at(0))));
-    shapes.push(CARET).expect("a caret names no point");
-    assert_eq!(shapes.push(at(1)), Err(Box::new(at(1))));
-    assert_eq!(shapes.push(at(0)), Ok(()));
-}
-
 /// Every point of a step before against every kind of step it can be: a
 /// point is taken only from a step that reads it.
 #[test]

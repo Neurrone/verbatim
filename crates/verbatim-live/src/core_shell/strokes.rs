@@ -156,6 +156,7 @@ mod tests {
     const DOWN: u16 = 0x28;
     const RIGHT: u16 = 0x27;
     const LEFT: u16 = 0x25;
+    const SHIFT: u16 = 0x10;
     const CONTROL: u16 = 0x11;
     const LEFT_CONTROL: u16 = 0xA2;
     const RIGHT_CONTROL: u16 = 0xA3;
@@ -214,20 +215,34 @@ mod tests {
         assert_eq!(releases_at_exit(&named, &down), [input(RIGHT, true, 1)]);
     }
 
-    /// A held Down that Windows still has down, its gesture's Control not
-    /// down, is released first, then sent inside Control's press and
-    /// release; only the last input carries the held key's place.
+    /// A held Down that Windows still has down, its gesture's Control and Shift
+    /// not, is released first, then sent inside their presses and their
+    /// releases in the other order; each input of the arrow key itself has its scan
+    /// code and is marked extended, and only the last input carries the held key's
+    /// place.
     #[test]
     fn a_held_key_is_sent_as_its_gesture_with_its_place_on_the_last_input() {
-        let held = held(stroke(DOWN, 7), &[Modifier::Control]);
+        let arrow = Stroke {
+            scan_code: 0x50,
+            extended: true,
+            ..stroke(DOWN, 7)
+        };
+        let held = held(arrow, &[Modifier::Control, Modifier::Shift]);
         let down = |vk| vk == DOWN;
+        let sent = |up| KeyInput {
+            scan: 0x50,
+            extended: true,
+            ..input(DOWN, up, 0)
+        };
         assert_eq!(
             inputs_of(&[held], &down),
             [
-                input(DOWN, true, 0),
+                sent(true),
                 input(CONTROL, false, 0),
-                input(DOWN, false, 0),
-                input(DOWN, true, 0),
+                input(SHIFT, false, 0),
+                sent(false),
+                sent(true),
+                input(SHIFT, true, 0),
                 input(CONTROL, true, 7),
             ]
         );

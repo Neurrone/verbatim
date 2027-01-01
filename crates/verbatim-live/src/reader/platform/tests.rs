@@ -1,11 +1,8 @@
 use crate::{CallbackCalls, Lease};
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, FailureCode, NAMED};
-use verbatim_reader_rules::answers::{Api, failure, new_value};
-use verbatim_reader_rules::platform::{
-    Ancestor, CallError, GoneBy, ReadsBy, Runs, Value, WindowReads, Windows,
-};
+use verbatim_protocol::peer::NAMED;
+use verbatim_reader_rules::platform::{Ancestor, CallError, ReadsBy, Runs, WindowReads, Windows};
 use verbatim_win32::threads::{Mta, Sta};
 use verbatim_windows_calls::api::Recorded;
 
@@ -41,27 +38,6 @@ fn on_a_platform(test: impl FnOnce(&mut WinPlatform) + Send + 'static) {
     })
     .join()
     .expect("the platform's thread");
-}
-
-/// Each `VARIANT` the readers read is the platform's value, by the raw
-/// form `Live` answers and the shared parse, and another type fails the
-/// read rather than standing for one; the sentinels and arrays are
-/// `verbatim-uia`'s raw form's tests.
-#[test]
-fn a_variant_is_the_platforms_value_or_a_failed_read() {
-    use windows::Win32::System::Variant::VARIANT;
-    let value = |variant: &VARIANT| new_value(&verbatim_uia::raw_variant(variant));
-    let unreadable = Err(AppFailure::Unreadable);
-    assert_eq!(value(&VARIANT::default()), Ok(Value::Absent));
-    assert_eq!(value(&VARIANT::from(true)), Ok(Value::Bool(true)));
-    assert_eq!(value(&VARIANT::from(-4i32)), Ok(Value::I4(-4)));
-    assert_eq!(value(&VARIANT::from(0.5f64)), Ok(Value::R8(0.5)));
-    assert_eq!(
-        value(&VARIANT::from(windows::core::BSTR::new())),
-        Ok(Value::Text(String::new()))
-    );
-    // An unsigned integer, a type no reader reads.
-    assert_eq!(value(&VARIANT::from(7u32)), unreadable);
 }
 
 /// What Windows gives for a handle that names no window, and for a process
@@ -194,31 +170,6 @@ fn each_named_code_is_windows_own() {
         assert_eq!(own, Some(&(*code, *name)), "{name}");
     }
     assert_eq!(NAMED.len(), windows.len(), "a constant is not in the list");
-}
-
-/// A failed call's code decodes by Windows' own constants: an element
-/// gone is gone, and any other failure is the application's, by its code,
-/// an `E_ABORT` included, since the gate refuses before a call and never by
-/// its answer.
-#[test]
-fn a_failure_decodes_by_windows_own_codes() {
-    use windows::Win32::Foundation::{E_ABORT, E_ACCESSDENIED};
-    use windows::Win32::UI::Accessibility::{UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT};
-    const UIA: Api = Api::Uia;
-    let code = |code: windows::core::HRESULT| {
-        let code = FailureCode::try_from(code.0).expect("a failure");
-        CallError::Failed(AppFailure::Code(code))
-    };
-    assert_eq!(failure(UIA, E_ABORT.0), code(E_ABORT));
-    let gone = UIA_E_ELEMENTNOTAVAILABLE.cast_signed();
-    let told = FailureCode::try_from(gone).expect("a failure");
-    assert_eq!(failure(UIA, gone), CallError::Gone(GoneBy::Answer(told)));
-    assert_eq!(failure(UIA, E_ACCESSDENIED.0), code(E_ACCESSDENIED));
-    let timeout = UIA_E_TIMEOUT.cast_signed();
-    assert_eq!(
-        failure(UIA, timeout),
-        CallError::Failed(AppFailure::TimedOut)
-    );
 }
 
 /// The mean time of `work` over 20,000 runs after 1,000 to warm up.

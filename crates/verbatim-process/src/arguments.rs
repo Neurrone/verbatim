@@ -418,6 +418,7 @@ pub mod rewrite {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
     use std::path::PathBuf;
 
     use super::rewrite::{ListenerLine, OutpostLine};
@@ -425,6 +426,7 @@ mod tests {
     use crate::recording::args::Recording;
     use crate::recording::trace::{InheritedSection, SectionValue};
     use verbatim_model::ReaderGeneration;
+    use verbatim_recording::ids::{LogId, ReaderRole};
 
     const PIPES: Pipes = Pipes {
         pipe_in: 412,
@@ -449,23 +451,39 @@ mod tests {
         }
     }
 
+    /// A line's recording into `section`, copied to `folder`, written or
+    /// parsed.
+    fn recorded<S>(section: S, folder: &str) -> Recording<S> {
+        Recording::Traced {
+            section,
+            folder: Some(PathBuf::from(folder)),
+        }
+    }
+
+    /// A reader's process, which its log is named by.
+    const PID_5: NonZeroU32 = NonZeroU32::new(5).unwrap();
+
+    /// The log of the reader of `role` and [`GENERATION_7`], as [`PID_5`].
+    const fn log_of(role: ReaderRole) -> LogId {
+        LogId::Reader {
+            role,
+            pid: PID_5,
+            generation: GENERATION_7.core,
+            peer: GENERATION_7.peer,
+        }
+    }
+
     /// The listener's line, with its recording and its ignored processes, reads back
-    /// as what Core gave.
+    /// as what Core gave; and its log is a listener's.
     #[test]
     fn a_listeners_line_round_trips() {
-        /// A line's recording into `section`, copied to `folder`, written or
-        /// parsed.
-        fn recorded<S>(section: S, folder: &str) -> Recording<S> {
-            Recording::Traced {
-                section,
-                folder: Some(PathBuf::from(folder)),
-            }
-        }
         let listener = |ignored, windows_crash_dumps| ListenerLine {
             generation: GENERATION_7,
             windows_crash_dumps,
             ignored,
         };
+        let log = listener(Vec::new(), false).log_id(PID_5);
+        assert_eq!(log, log_of(ReaderRole::Listener));
         for (line, (written, parsed), text) in [
             (
                 listener(Vec::new(), false),
@@ -520,19 +538,34 @@ mod tests {
                 "outpost-2.7".to_owned()
             )
         );
-        for (line, text) in [
-            (outpost(true, false), ""),
-            (outpost(false, true), " --windows-crash-dumps --classic-uia"),
-            (outpost(false, false), " --classic-uia"),
+        let log = outpost(true, false).log_id(PID_5);
+        assert_eq!(log, log_of(ReaderRole::Outpost));
+        let off = || (Recording::Off, Recording::Off);
+        for (line, (written, parsed), text) in [
+            (outpost(true, false), off(), ""),
+            (
+                outpost(false, true),
+                off(),
+                " --windows-crash-dumps --classic-uia",
+            ),
+            (outpost(false, false), off(), " --classic-uia"),
+            (
+                outpost(true, false),
+                (
+                    recorded(SectionValue::raw(7), "runs"),
+                    recorded(InheritedSection::named(7), "runs"),
+                ),
+                " --trace 7 --recording-folder runs",
+            ),
         ] {
             let text = format!("{BASE}{text}");
             assert_eq!(
-                line.command_line(PIPES, None, &Recording::Off),
+                line.command_line(PIPES, None, &written),
                 OsString::from(&text)
             );
             assert_eq!(
                 OutpostLine::parse(os_split(&text)),
-                Ok((inherited(Recording::Off), line))
+                Ok((inherited(parsed), line))
             );
         }
     }

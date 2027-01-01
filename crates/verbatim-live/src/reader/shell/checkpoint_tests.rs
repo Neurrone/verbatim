@@ -7,14 +7,13 @@
 
 use std::cell::Cell;
 use std::io::Write as _;
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU64;
 use std::sync::mpsc;
 use std::time::Duration;
 use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_log::LineKind;
 use verbatim_process::link::encode;
-use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::BlockingWriter;
 use verbatim_protocol::peer::fixtures::{ask, request};
 use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
@@ -25,7 +24,6 @@ use verbatim_reader_rules::registration::Asked;
 use verbatim_reader_rules::saved::{NotQuiet, RootPart, Saved, Saves, Unsaved};
 use verbatim_reader_rules::shell::{self, Left, Waits};
 use verbatim_reader_rules::worker::Outcome;
-use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Sent, Take};
 use verbatim_recording::load::{Log, usable};
 use verbatim_recording::memory::Memory;
@@ -33,28 +31,21 @@ use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, Window, car
 use verbatim_test_log::logged;
 
 use super::super::Shell;
-use super::super::tests::{Core, first_read, shell_and_core, shell_over};
+use super::super::tests::{Core, LISTENER, first_read, shell_and_core};
 
 /// A listener's log in memory whose sink's window is 64 KiB.
 fn memory() -> &'static Memory {
     let memory = Memory::windowed(
-        LogId::Reader {
-            role: ReaderRole::Listener,
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-            peer: NonZeroU64::MIN,
-        },
+        LISTENER,
         Window::Bytes(NonZeroU64::new(64 << 10).expect("not zero")),
     )
     .expect("a memory recorder");
     Box::leak(Box::new(memory))
 }
 
-/// A listener's shell over pipes no Core reads, recording to `memory`.
+/// A listener's shell whose Core has closed its pipes, recording to `memory`.
 fn shell(memory: &'static Memory) -> Shell<FromListener> {
-    let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-    shell_over((commands, messages), memory.recorder)
+    shell_and_core(memory.recorder).0
 }
 
 /// Writes lines until a checkpoint is due.

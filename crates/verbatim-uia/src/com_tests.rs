@@ -1,5 +1,6 @@
 use windows::Win32::Foundation::{
-    CO_E_OBJNOTCONNECTED, E_FAIL, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
+    CO_E_OBJNOTCONNECTED, E_ACCESSDENIED, E_FAIL, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED,
+    RPC_E_SERVER_DIED_DNE,
 };
 use windows::Win32::System::Variant::{
     InitVariantFromDoubleArray, InitVariantFromInt32Array, VARIANT,
@@ -139,10 +140,10 @@ fn a_gone_element_is_told_by_its_failure_and_a_timeout_is_not_gone() {
         called(timeout),
         Err(CallError::Failed(AppFailure::TimedOut))
     );
-    assert_eq!(
-        called(E_FAIL),
-        Err(CallError::Failed(AppFailure::of_code(E_FAIL.0)))
-    );
+    for code in [E_FAIL, E_ACCESSDENIED] {
+        let told = Err(CallError::Failed(AppFailure::of_code(code.0)));
+        assert_eq!(called(code), told, "{code:?}");
+    }
 }
 
 /// A call that failed with `code`, as a wrapper answers it.
@@ -219,6 +220,11 @@ fn a_variant_is_written_raw_and_parsed_back_by_the_shared_parse() {
     );
     assert_eq!(raw_variant(&VARIANT::default()), raw(0, Raw::Null));
     let cases = [
+        (VARIANT::default(), Ok(Value::Absent)),
+        (VARIANT::from(true), Ok(Value::Bool(true))),
+        (VARIANT::from(-4i32), Ok(Value::I4(-4))),
+        (VARIANT::from(0.5f64), Ok(Value::R8(0.5))),
+        (text(""), Ok(Value::Text(String::new()))),
         (not_supported(), Ok(Value::Absent)),
         (mixed(), Ok(Value::Mixed)),
         (text("Save"), Ok(Value::Text("Save".to_owned()))),

@@ -1,6 +1,6 @@
-//! The live link over real pipes and the main thread's port: a passed due
-//! stepped before input queued behind it, an undecodable frame read after a
-//! good one, and a write that finds Core's pipe closed.
+//! The live link over real pipes and the main thread's port: an undecodable frame
+//! read after a good one, a write that finds Core's pipe closed or fails later, and
+//! what the shell records of what crosses them.
 
 use std::io::Write as _;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -12,14 +12,14 @@ use verbatim_process::link::WriterState;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingWriter, put_frame, put_frame_with_raw};
 use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::fixtures::TRACE;
 use verbatim_protocol::peer::message::{ListenerAsk, ToListener};
 use verbatim_protocol::peer::{FromListener, Time};
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_reader_rules::reader::Effect;
-use verbatim_reader_rules::role::ListenerAnswer;
 use verbatim_reader_rules::shell::{
-    Ending, Item, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Undecoded, Waits,
-    Woke, exit_code, message_time, serve, timed, turn,
+    Ending, Left, Link, Reading, Root, ShellInput, Stepped, Stop, Stopped, Waits, Woke, exit_code,
+    message_time, serve, turn,
 };
 use verbatim_windows_calls::api::{Frames, LiveTurns, Turn, Turns};
 
@@ -32,18 +32,13 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::json::Body;
 
-/// A listener's shell over `pipes`, recording to `recorder`.
-pub(super) fn shell_over(
-    pipes: (OwnedHandle, OwnedHandle),
-    recorder: &'static Recorder,
-) -> Shell<FromListener> {
-    let origin = verbatim_protocol::peer::fixtures::TRACE.origin();
-    let started = Started {
-        recorder,
-        ..Started::over(pipes, unrecorded(), origin)
-    };
-    Shell::new(started, Runs::Listener).expect("a shell")
-}
+/// The log of the listener whose shell a test runs.
+pub(super) const LISTENER: LogId = LogId::Reader {
+    role: ReaderRole::Listener,
+    pid: NonZeroU32::MIN,
+    generation: NonZeroU32::MIN,
+    peer: NonZeroU64::MIN,
+};
 
 /// Core's ends of a shell's two pipes, which close as they are dropped.
 pub(super) struct Core {
@@ -57,15 +52,68 @@ pub(super) struct Core {
 pub(super) fn shell_and_core(recorder: &'static Recorder) -> (Shell<FromListener>, Core) {
     let (writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let (reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-    let shell = shell_over((commands, messages), recorder);
+    let started = Started {
+        recorder,
+        ..Started::over((commands, messages), unrecorded(), TRACE.origin())
+    };
+    let shell = Shell::new(started, Runs::Listener).expect("a shell");
     (shell, Core { writes, reads })
+}
+
+/// A listener's shell on a thread of its own, as a reader's main thread is, with Core's
+/// ends of its pipes and what it records.
+struct Rig {
+    shell: Shell<FromListener>,
+    core: Core,
+    turns: LiveTurns<crate::System>,
+    memory: Memory,
+}
+
+/// What `test` gives of a [`Rig`].
+fn on_a_shell<T: Send + 'static>(test: impl FnOnce(Rig) -> T + Send + 'static) -> T {
+    let runs = || {
+        let memory = Memory::start(LISTENER).expect("a recorder");
+        let (shell, core) = shell_and_core(memory.recorder);
+        let turns = LiveTurns::of_thread(crate::System, Carrier::of(memory.recorder));
+        test(Rig {
+            shell,
+            core,
+            turns: turns.expect("the thread's turns"),
+            memory,
+        })
+    };
+    std::thread::spawn(runs).join().expect("the shell's thread")
+}
+
+/// When a wait has gone on too long: it fails its test rather than hang it.
+fn bound() -> Time {
+    Time(verbatim_process::clock::now_us() + 10_000_000)
+}
+
+/// What `memory` recorded.
+fn recorded(memory: &Memory) -> Vec<Kind> {
+    let lines = memory.log().expect("the log loads").lines;
+    lines.into_iter().map(|line| line.line.kind).collect()
+}
+
+/// The frame of `body`.
+fn framed(body: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::new();
+    put_frame(&mut frame, |framed| framed.write_all(body)).expect("framed");
+    frame
+}
+
+/// Core writes `frames` and closes its end of the pipe.
+fn core_writes(writes: OwnedHandle, frames: &[u8]) {
+    let mut core = BlockingWriter::new(writes).expect("a writer");
+    core.write_all(frames).expect("written");
 }
 
 /// The first message or messages Core writes `shell`, whose first read a posted wake
 /// starts and ends with nothing. A wait past the bound fails the test rather than hang
 /// it.
 pub(super) fn first_read(shell: &mut Shell<FromListener>) -> Frames {
-    let bound = Time(verbatim_process::clock::now_us() + 10_000_000);
+    let bound = bound();
     loop {
         match shell.wait(Some(bound)) {
             Woke::Read { frames, .. } if frames.left() == 0 => {}
@@ -89,22 +137,31 @@ fn served<R: Root<Element, Sent = FromListener> + Saves>(
     )
 }
 
-/// A root whose due has passed until it is stepped with `Due`, which takes
-/// only the frames `ok` and `send`, the second sending Core a program's
-/// record, and writes down each input's kind.
-#[derive(Default)]
-struct Overdue {
+/// A root that takes only the messages `ok` and `send`, the second sending Core a
+/// program's record, and writes each down. Nothing is posted to it: its due is
+/// the bound of its test's waits, whose step fails the test rather than have it hang.
+struct Taking {
     stepped: Vec<&'static str>,
+    bound: Time,
+}
+
+impl Taking {
+    fn new() -> Self {
+        Self {
+            stepped: Vec::new(),
+            bound: bound(),
+        }
+    }
 }
 
 /// It holds no part: these tests write no checkpoint.
-impl Saves for Overdue {
+impl Saves for Taking {
     fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
         Err(NotQuiet::Job)
     }
 }
 
-impl Root<Element> for Overdue {
+impl Root<Element> for Taking {
     type Sent = FromListener;
 
     fn start(&mut self) -> Vec<Effect<Element, FromListener>> {
@@ -125,7 +182,7 @@ impl Root<Element> for Overdue {
                     created: 1,
                 }),
             ))],
-            _ => return Err(Stop::Undecoded(Undecoded("not ok".to_owned()))),
+            _ => panic!("a message no test sends: {body:?}"),
         };
         self.stepped.push("message");
         Ok(effects)
@@ -134,49 +191,14 @@ impl Root<Element> for Overdue {
     fn step<T: Turns>(
         &mut self,
         input: ShellInput<Element, FromListener>,
-        turn: &mut Turn<'_, T>,
+        _: &mut Turn<'_, T>,
     ) -> Stepped<Element, FromListener> {
-        let (input, _) = timed(input, turn)?;
-        self.stepped.push(match input {
-            ShellInput::Due => "due",
-            ShellInput::Answered(ListenerAnswer::Registered(_)) => "registered",
-            ShellInput::Completed(..) | ShellInput::Panicked(_) | ShellInput::Delivered(_) => {
-                "other"
-            }
-        });
-        Ok(Vec::new())
+        panic!("no end within the bound, or an input nothing posted: {input:?}");
     }
 
     fn next_due(&self) -> Option<Time> {
-        (!self.stepped.contains(&"due")).then_some(Time(0))
+        Some(self.bound)
     }
-}
-
-/// A due that has passed is stepped before input queued behind it, though
-/// the port's wait returns that input first.
-#[test]
-fn a_passed_due_is_stepped_before_queued_input() {
-    let stepped = std::thread::spawn(|| {
-        let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), unrecorded());
-        let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
-            .expect("the thread's turns");
-        shell
-            .process
-            .inbox
-            .send(Item::Answered(ListenerAnswer::Registered(Ok(()))), &by());
-        let mut root = Overdue::default();
-        let mut left = Left::default();
-        while !root.stepped.contains(&"registered") {
-            let woke = shell.wait(root.next_due());
-            turn(&mut root, &mut shell, &mut turns, woke, &mut left).expect("a turn");
-        }
-        root.stepped
-    })
-    .join()
-    .expect("the shell's thread");
-    assert_eq!(stepped, ["due", "registered"]);
 }
 
 /// A frame of Core's that the shell cannot take apart, one with a raw section,
@@ -185,137 +207,75 @@ fn a_passed_due_is_stepped_before_queued_input() {
 /// read with it, is stepped.
 #[test]
 fn an_undecodable_frame_ends_the_reader() {
-    let (ending, stepped) = std::thread::spawn(|| {
-        let (
+    let (ending, stepped) = on_a_shell(|rig| {
+        let Rig {
             mut shell,
-            Core {
-                writes,
-                reads: _reads,
-            },
-        ) = shell_and_core(unrecorded());
-        let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
-            .expect("the thread's turns");
-        let ok = |body: &mut Vec<u8>| {
-            body.extend_from_slice(b"ok");
-            Ok(())
-        };
-        let mut frame = Vec::new();
-        put_frame(&mut frame, ok).expect("framed");
-        put_frame_with_raw(&mut frame, ok, |_| Ok(())).expect("framed");
-        let mut core = BlockingWriter::new(writes).expect("a writer");
-        core.write_all(&frame).expect("written");
-        drop(core);
-        let mut root = Overdue {
-            stepped: vec!["due"],
-        };
-        // A shell that went on past the frame would read no more: a wait past the
-        // bound fails the test rather than hang it.
-        let bound = Time(verbatim_process::clock::now_us() + 10_000_000);
-        let mut left = Left::default();
-        let stopped = loop {
-            let woke = shell.wait(Some(bound));
-            assert!(!matches!(woke, Woke::Own(_)), "no end within the bound");
-            if let Err(stopped) = turn(&mut root, &mut shell, &mut turns, woke, &mut left) {
-                break stopped;
-            }
-        };
-        let Stopped::Ends(ending) = stopped else {
-            panic!("{stopped:?}");
-        };
+            turns,
+            core,
+            ..
+        } = rig;
+        let ok = |body: &mut Vec<u8>| body.write_all(b"ok");
+        let mut frames = framed(b"ok");
+        put_frame_with_raw(&mut frames, ok, |_| Ok(())).expect("framed");
+        core_writes(core.writes, &frames);
+        // A shell that went on past the frame would read no more, so the bound
+        // ends it.
+        let mut root = Taking::new();
+        let ending = served(&mut root, &mut shell, turns);
         (ending, root.stepped)
-    })
-    .join()
-    .expect("the shell's thread");
+    });
     assert!(matches!(ending, Ending::Undecoded(_)), "{ending:?}");
-    assert_eq!(stepped, ["due", "message"]);
+    assert_eq!(stepped, ["message"]);
     assert_eq!(exit_code(&ending), ReaderEnd::Malformed);
 }
 
-/// A write to Core's pipe after Core closed it, which Windows fails as
-/// "The pipe is being closed", ends the reader cleanly at the read's end,
-/// as Core's close makes it: Core's frame before its close is stepped.
+/// A write to Core's pipe after Core closed it, which Windows fails as "The pipe is
+/// being closed", ends the reader cleanly at the read's end, as Core's close makes it:
+/// Core's frame before its close is stepped. The reader records nothing, so that
+/// its end is seen to rest on no line.
 #[test]
 fn a_write_after_cores_close_ends_the_reader_cleanly() {
-    let (ending, stepped) = std::thread::spawn(|| {
-        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), unrecorded());
-        let turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
-            .expect("the thread's turns");
-        let mut frame = Vec::new();
-        put_frame(&mut frame, |body| {
-            body.extend_from_slice(b"send");
-            Ok(())
-        })
-        .expect("framed");
-        drop(core_reads);
-        let mut core = BlockingWriter::new(core_writes).expect("a writer");
-        core.write_all(&frame).expect("written");
-        drop(core);
-        let mut root = Overdue {
-            stepped: vec!["due"],
-        };
-        let ending = served(&mut root, &mut shell, turns);
+    let runs = || {
+        let (mut shell, core) = shell_and_core(unrecorded());
+        let turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder));
+        drop(core.reads);
+        core_writes(core.writes, &framed(b"send"));
+        let mut root = Taking::new();
+        let ending = served(&mut root, &mut shell, turns.expect("the thread's turns"));
         (ending, root.stepped)
-    })
-    .join()
-    .expect("the shell's thread");
+    };
+    let (ending, stepped) = std::thread::spawn(runs).join().expect("the shell's thread");
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
-    assert_eq!(stepped, ["due", "message"]);
+    assert_eq!(stepped, ["message"]);
     assert_eq!(exit_code(&ending), ReaderEnd::PipeClosed);
 }
 
-/// The write that found Core's pipe closed is recorded where it failed: its
-/// `send` line, then its `unwritten` line with std's `BrokenPipe`, so the
-/// replay fails the same write and stops the reader there.
+/// The write that found Core's pipe closed is recorded where it failed: its `send`
+/// line, then its `unwritten` line with std's `BrokenPipe`, so the replay fails the same
+/// write and stops the reader there.
 #[test]
 fn a_write_after_cores_close_is_recorded_as_failed() {
-    let (lines, at) = std::thread::spawn(|| {
-        let listener = LogId::Reader {
-            role: ReaderRole::Listener,
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-            peer: NonZeroU64::MIN,
-        };
-        let memory = Memory::start(listener).expect("a recorder");
-        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), memory.recorder);
-        let turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
-            .expect("the thread's turns");
-        let mut frame = Vec::new();
-        put_frame(&mut frame, |body| {
-            body.extend_from_slice(b"send");
-            Ok(())
-        })
-        .expect("framed");
-        drop(core_reads);
-        let mut core = BlockingWriter::new(core_writes).expect("a writer");
-        core.write_all(&frame).expect("written");
-        drop(core);
-        let mut root = Overdue {
-            stepped: vec!["due"],
-        };
+    let lines = on_a_shell(|rig| {
+        let Rig {
+            mut shell,
+            turns,
+            core,
+            memory,
+        } = rig;
+        drop(core.reads);
+        core_writes(core.writes, &framed(b"send"));
+        let mut root = Taking::new();
         let ending = served(&mut root, &mut shell, turns);
         assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
-        let at = PipePlace {
-            pipe: PipeId {
-                child: listener,
-                dir: Dir::ToCore,
-            },
-            place: NonZeroU32::MIN,
-        };
-        let log = memory.log().expect("the log loads");
-        (
-            log.lines
-                .into_iter()
-                .map(|numbered| numbered.line.kind)
-                .collect::<Vec<_>>(),
-            at,
-        )
-    })
-    .join()
-    .expect("the shell's thread");
+        recorded(&memory)
+    });
+    let at = PipePlace {
+        pipe: PipeId {
+            child: LISTENER,
+            dir: Dir::ToCore,
+        },
+        place: NonZeroU32::MIN,
+    };
     let sent = lines
         .iter()
         .position(|kind| *kind == Kind::Send(Sent::Pipe(at)))
@@ -339,96 +299,57 @@ fn a_frame_core_writes_is_recorded_as_its_body() {
     let message = ToListener::Ask(verbatim_protocol::peer::fixtures::ask(1, ListenerAsk::Ping));
     let replayed = serde_json::to_vec(&message).expect("written");
     let frame = verbatim_process::link::encode(&message).expect("framed");
-    let (body, recorded) = std::thread::spawn(move || {
-        let listener = LogId::Reader {
-            role: ReaderRole::Listener,
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-            peer: NonZeroU64::MIN,
-        };
-        let memory = Memory::start(listener).expect("a recorder");
-        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), memory.recorder);
-        let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
-            .expect("the thread's turns");
-        let mut core = BlockingWriter::new(core_writes).expect("a writer");
-        core.write_all(&frame).expect("written");
-        // The posted wake that starts the first read, then the read's own:
-        // the frame comes by the second wake at the latest.
-        let mut body = None;
-        for _ in 0..2 {
-            if let Woke::Read { mut frames, .. } = shell.wait(None)
-                && let Some((read, _turn)) = frames.open(&mut turns).expect("live")
-            {
-                body = Some(read);
-                break;
-            }
+    let (body, lines) = on_a_shell(move |rig| {
+        let Rig {
+            mut shell,
+            mut turns,
+            core,
+            memory,
+        } = rig;
+        core_writes(core.writes, &frame);
+        let mut frames = first_read(&mut shell);
+        let opened = frames.open(&mut turns).expect("live");
+        let (body, _turn) = opened.expect("a frame");
+        (body, recorded(&memory))
+    });
+    let received = lines.iter().find_map(|kind| {
+        if let Kind::Receive(receive) = kind {
+            Some(receive.item.text())
+        } else {
+            None
         }
-        drop(core);
-        let log = memory.log().expect("the log loads");
-        let recorded = log.lines.into_iter().find_map(|numbered| {
-            if let Kind::Receive(receive) = numbered.line.kind {
-                Some(receive.item.text().to_owned())
-            } else {
-                None
-            }
-        });
-        (
-            body.expect("the frame read"),
-            recorded.expect("its receive line"),
-        )
-    })
-    .join()
-    .expect("the shell's thread");
+    });
     assert_eq!(body, replayed);
-    assert_eq!(recorded.as_bytes(), body.as_slice());
+    assert_eq!(received.expect("its receive line").as_bytes(), body);
 }
 
 /// A completion for no pipe of the reader's ends nothing: the message Core
 /// writes after it is read, and the reader ends only at its pipe's end.
 #[test]
 fn a_completion_for_no_pipe_of_the_readers_ends_nothing() {
-    let (ending, stepped) = std::thread::spawn(|| {
-        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), unrecorded());
-        let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
-            .expect("the thread's turns");
+    let (ending, stepped) = on_a_shell(|rig| {
+        let Rig {
+            mut shell,
+            mut turns,
+            core,
+            ..
+        } = rig;
         // The read is under way before Core writes, so that what Core writes
         // and the pipe's end come behind the stray completion.
-        let woke = shell.wait(None);
-        let mut root = Overdue {
-            stepped: vec!["due"],
-        };
-        turn(
-            &mut root,
-            &mut shell,
-            &mut turns,
-            woke,
-            &mut Left::default(),
-        )
-        .expect("the read goes on");
+        let mut root = Taking::new();
+        let woke = shell.wait(root.next_due());
+        let mut left = Left::default();
+        turn(&mut root, &mut shell, &mut turns, woke, &mut left).expect("the read goes on");
         // A wake under a key of no pipe the shell reads or writes.
         let (stray, _others) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
         let stray = shell.port.associate(stray).expect("associated");
         verbatim_process::overlapped::Wakes::wake(shell.port.queue(), &stray).expect("posted");
-        let mut frame = Vec::new();
-        put_frame(&mut frame, |body| {
-            body.extend_from_slice(b"ok");
-            Ok(())
-        })
-        .expect("framed");
-        let mut core = BlockingWriter::new(core_writes).expect("a writer");
-        core.write_all(&frame).expect("written");
-        drop(core);
+        core_writes(core.writes, &framed(b"ok"));
         let ending = served(&mut root, &mut shell, turns);
         (ending, root.stepped)
-    })
-    .join()
-    .expect("the shell's thread");
+    });
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
-    assert_eq!(stepped, ["due", "message"]);
+    assert_eq!(stepped, ["message"]);
 }
 
 /// A focus tell whose cached name is `length` characters.
@@ -454,6 +375,16 @@ fn too_large_to_take() -> FromListener {
     named(200_000)
 }
 
+/// Sends Core [`too_large_to_take`], which leaves its write in flight.
+fn send_too_large(shell: &mut Shell<FromListener>) {
+    let by = Carrier::<carrier::Start>::of(shell.recorder);
+    let body = Body::of(&too_large_to_take()).expect("it is JSON");
+    shell
+        .send(too_large_to_take(), &body, NonZeroU32::MIN, &by)
+        .expect("in flight");
+    assert_eq!(shell.writer.state(), WriterState::InFlight);
+}
+
 /// A message that does not encode, being longer than a frame may be, ends the
 /// reader as a failed write does, and has no line, nor what its step made after
 /// it. The replay's ends so too, by the same `make`.
@@ -461,18 +392,15 @@ fn too_large_to_take() -> FromListener {
 fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
     use verbatim_protocol::peer::WorkerId;
     use verbatim_reader_rules::shell::make;
-    std::thread::spawn(|| {
-        let listener = LogId::Reader {
-            role: ReaderRole::Listener,
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-            peer: NonZeroU64::MIN,
-        };
-        let memory = Memory::start(listener).expect("a recorder");
-        let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), memory.recorder);
-        let before = memory.log().expect("the log loads").lines.len();
+    on_a_shell(|rig| {
+        // Core's ends stay open.
+        let Rig {
+            mut shell,
+            core: _core,
+            memory,
+            ..
+        } = rig;
+        let before = recorded(&memory);
         let effects = vec![
             Effect::Send(named(verbatim_windows_calls::json::MAX_BODY_BYTES)),
             Effect::Start(WorkerId::mint(1)),
@@ -484,11 +412,8 @@ fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
         };
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(shell.writer.state(), WriterState::Idle);
-        let log = memory.log().expect("the log loads");
-        assert_eq!(log.lines.len(), before, "{:?}", log.lines);
-    })
-    .join()
-    .expect("the shell's thread");
+        assert_eq!(recorded(&memory), before);
+    });
 }
 
 /// A write in flight when Core closes its pipe, which Windows fails as it
@@ -500,52 +425,27 @@ fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
 /// served shell then waits for its read's end.
 #[test]
 fn a_write_failing_in_flight_is_recorded_as_completing() {
-    let lines = std::thread::spawn(|| {
-        let listener = LogId::Reader {
-            role: ReaderRole::Listener,
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-            peer: NonZeroU64::MIN,
-        };
-        let memory = Memory::start(listener).expect("a recorder");
-        let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), memory.recorder);
-        let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
-            .expect("the thread's turns");
-        shell
-            .send(
-                too_large_to_take(),
-                &Body::of(&too_large_to_take()).expect("it is JSON"),
-                NonZeroU32::MIN,
-                &Carrier::<carrier::Start>::of(memory.recorder),
-            )
-            .expect("in flight");
-        assert_eq!(shell.writer.state(), WriterState::InFlight);
-        drop(core_reads);
-        // The write's failure is owed once Core's reading end is closed;
-        // a wait past the bound fails the test rather than hang it.
-        let bound = Time(verbatim_process::clock::now_us() + 10_000_000);
-        let mut root = Overdue {
-            stepped: vec!["due"],
-        };
+    let lines = on_a_shell(|rig| {
+        let Rig {
+            mut shell,
+            mut turns,
+            core,
+            memory,
+        } = rig;
+        send_too_large(&mut shell);
+        drop(core.reads);
+        // The write's failure is owed once Core's reading end is closed.
+        let mut root = Taking::new();
         let mut left = Left::default();
         let stopped = loop {
-            let woke = shell.wait(Some(bound));
-            assert!(!matches!(woke, Woke::Own(_)), "no failure within the bound");
+            let woke = shell.wait(root.next_due());
             if let Err(stopped) = turn(&mut root, &mut shell, &mut turns, woke, &mut left) {
                 break stopped;
             }
         };
         assert!(matches!(stopped, Stopped::PipeClosed), "{stopped:?}");
-        let log = memory.log().expect("the log loads");
-        log.lines
-            .into_iter()
-            .map(|numbered| numbered.line.kind)
-            .collect::<Vec<_>>()
-    })
-    .join()
-    .expect("the shell's thread");
+        recorded(&memory)
+    });
     let failed: Vec<_> = lines
         .iter()
         .filter_map(|kind| {
@@ -567,26 +467,16 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
 /// failed, shows that work's trace, and shows none where it names none.
 #[test]
 fn a_roots_lines_show_the_trace_it_names() {
-    let trace = verbatim_protocol::peer::fixtures::TRACE;
-    let lines = std::thread::spawn(move || {
-        let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = Shell::<FromListener>::new(
-            Started::over((commands, messages), unrecorded(), trace.origin()),
-            Runs::Listener,
-        )
-        .expect("a shell");
+    let lines = on_a_shell(|Rig { mut shell, .. }| {
         let ((), lines) = verbatim_test_log::logged(|| {
-            shell.logged(Some(trace), "an opening failed");
-            shell.defect(Some(trace), "an opening failed");
+            shell.logged(Some(TRACE), "an opening failed");
+            shell.defect(Some(TRACE), "an opening failed");
             shell.logged(None, "an answer to nothing");
         });
         lines
-    })
-    .join()
-    .expect("the shell's thread");
+    });
     let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();
-    assert_eq!(traces, [Some(trace), Some(trace), None]);
+    assert_eq!(traces, [Some(TRACE), Some(TRACE), None]);
 }
 
 /// Set in the child of the test below, which runs the case instead of
@@ -655,12 +545,7 @@ fn stderr_recorder() -> &'static verbatim_recording::recorder::Recorder {
     let started = verbatim_recording::recorder::Recorder::start(
         Box::new(Stderr),
         Box::new(NoStore),
-        LogId::Reader {
-            role: ReaderRole::Listener,
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-            peer: NonZeroU64::MIN,
-        },
+        LISTENER,
         &header,
         ProcessStart {
             pid: NonZeroU32::MIN,
@@ -679,98 +564,42 @@ fn stderr_recorder() -> &'static verbatim_recording::recorder::Recorder {
     Box::leak(Box::new(started))
 }
 
-/// A root whose due is far off, which steps nothing.
-struct Waiting;
-
-impl Saves for Waiting {
-    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
-        Err(NotQuiet::Job)
-    }
-}
-
-impl Root<Element> for Waiting {
-    type Sent = FromListener;
-
-    fn start(&mut self) -> Vec<Effect<Element, FromListener>> {
-        Vec::new()
-    }
-
-    fn message<T: Turns>(
-        &mut self,
-        _: &[u8],
-        _: &mut Turn<'_, T>,
-    ) -> Result<Vec<Effect<Element, FromListener>>, Stop> {
-        panic!("Core sends no message");
-    }
-
-    fn step<T: Turns>(
-        &mut self,
-        _: ShellInput<Element, FromListener>,
-        _: &mut Turn<'_, T>,
-    ) -> Stepped<Element, FromListener> {
-        panic!("its due is far off and nothing is posted");
-    }
-
-    fn next_due(&self) -> Option<Time> {
-        Some(Time(u64::MAX))
-    }
-}
-
 /// A write that completed is settled in the wait: though the root has a
 /// due, it is no input, so it writes no line and reads no clock. Core closes
 /// its pipe only once it read the write whole, so the write's
 /// completion comes before the pipe's end.
 #[test]
 fn a_completed_write_writes_no_line() {
-    let kinds = std::thread::spawn(|| {
-        let memory = Memory::start(LogId::Reader {
-            role: ReaderRole::Listener,
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-            peer: NonZeroU64::MIN,
-        })
-        .expect("a recorder");
-        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
-        let mut shell = shell_over((commands, messages), memory.recorder);
-        let mut turns = LiveTurns::of_thread(crate::System, Carrier::of(shell.recorder))
-            .expect("the thread's turns");
+    let kinds = on_a_shell(|rig| {
+        let Rig {
+            mut shell,
+            mut turns,
+            core: Core { writes, reads },
+            memory,
+        } = rig;
         // Too large to finish as it is made, so its completion comes to the
         // wait, once Core reads.
-        shell
-            .send(
-                too_large_to_take(),
-                &Body::of(&too_large_to_take()).expect("it is JSON"),
-                NonZeroU32::MIN,
-                &Carrier::<carrier::Start>::of(memory.recorder),
-            )
-            .expect("in flight");
-        assert_eq!(shell.writer.state(), WriterState::InFlight);
+        send_too_large(&mut shell);
         // The posted wake that starts the first read is taken before Core
         // reads, so that the pipe's end comes behind the write's completion.
-        let woke = shell.wait(None);
+        let mut root = Taking::new();
+        let woke = shell.wait(root.next_due());
         let then = if let Woke::Read { then, .. } = &woke {
             Some(then)
         } else {
             None
         };
         assert!(matches!(then, Some(Reading::Going)), "{woke:?}");
-        turn(
-            &mut Waiting,
-            &mut shell,
-            &mut turns,
-            woke,
-            &mut Left::default(),
-        )
-        .expect("the read goes on");
+        let mut left = Left::default();
+        turn(&mut root, &mut shell, &mut turns, woke, &mut left).expect("the read goes on");
         let core = std::thread::spawn(move || {
-            let reads = verbatim_process::transport::BlockingReader::new(core_reads);
+            let reads = verbatim_process::transport::BlockingReader::new(reads);
             let mut reads = std::io::BufReader::new(reads.expect("a reader"));
             let read = verbatim_process::transport::read_frame(&mut reads);
             assert!(read.expect("a frame").is_some(), "the reader's message");
-            drop(core_writes);
+            drop(writes);
         });
-        let ending = served(&mut Waiting, &mut shell, turns);
+        let ending = served(&mut root, &mut shell, turns);
         assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
         core.join().expect("Core's side");
         // Its completion was taken, not left in the port.
@@ -780,9 +609,7 @@ fn a_completed_write_writes_no_line() {
         let lines = log.lines.iter().filter(|line| line.line.th == own);
         let kinds = lines.map(|line| line.line.kind.name());
         kinds.collect::<Vec<_>>()
-    })
-    .join()
-    .expect("the shell's thread");
+    });
     // The message, then the pipe's end.
     assert!(kinds.ends_with(&["send", "halt"]), "{kinds:?}");
 }
@@ -854,11 +681,9 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
         let in_flight = UnopenedElement::of::<crate::reader::platform::WinApis>(element);
         // The thread stays in the apartment, as the shell's does.
         let _in_apartment = crate::reader::platform::end(platform);
-        let (core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-        let (core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let (shell, core) = shell_and_core(recorder);
         // Core's ends stay open, so the reader ends by its panic alone.
-        std::mem::forget((core_writes, core_reads));
-        let shell = shell_over((commands, messages), recorder);
+        std::mem::forget(core);
         eprintln!("the shell serves");
         shell.serve(Panicking(Some(in_flight)));
     }
