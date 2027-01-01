@@ -26,7 +26,7 @@ It is judged at the turn and not in the drain because what the item was read as 
 
 ## The table of controls
 
-Each control that Core tracks is one entry of a table, `TrackedControls` (`machinery/tracked_controls.rs`): what was read of it, what was last said of it, and its node, by which its program's outpost is asked about it. The focus's ancestry and the foreground object hold entries and keep no copy of what is in them, so a fact of a control has one place, whichever record is asked.
+Each control that Core tracks is one entry of a table, `TrackedControls` (`machinery/tracked_controls.rs`): what was read of it, what was last said of it, and its node, by which its program's outpost is asked about it. The focus's ancestry, the foreground object and the navigator, NVDA's navigator object with the review position in it (`machinery/navigator.rs`), hold entries and keep no copy of what is in them, so a fact of a control has one place, whichever record is asked.
 
 - **An entry goes with its last holder.** A record holds one by a token that counts itself (`HeldControl`, or `HeldRead` for a control that was read whole). `Holders::change` is the one way to change a record that holds any, and removes what nobody holds as it returns. So a request sent later in the same step already tells the reader that the node is gone.
 - **A node goes with its entry, or as its reader's run ends.** The run's end takes the node from every entry that it gave one. What was read and said stays, so a focus that is attached again says nothing twice.

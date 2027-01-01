@@ -38,9 +38,25 @@ Verbatim leaves the counts out: "Items View list read only".
 
 NVDA runs the navigator commands on the lock screen and refuses only an object below it, with "Action unavailable while Windows is locked" (`gui/blockAction.py` 62 to 66, `utils/security.py` 71 to 124, `api.py` 317 to 331).
 
-Verbatim refuses them all there.
+Verbatim's commands are written to be refused there, but Core is not yet told that Windows is locked, so they run, and no object is checked. NVDA checks none either without UIAccess, which Verbatim lacks.
 
-**Pending** (Claude, 2027-01-02). Recommended: until secure screens are built.
+**Pending** (Claude, 2027-01-02). Recommended: until secure screens are built, which tell Core the lock state and bring NVDA's check of each object ([secure screens](../roadmap/secure-screens.md)).
+
+### First child of the desktop or of a window that is not responding
+
+NVDA goes from either to the topmost window in it that is visible and responding (`_get_firstChild`, `NVDAObjects/window/__init__.py` 269 to 274). So a user who has gone up to "Desktop window" goes down from there into another program's window. By source: not heard yet.
+
+Verbatim says "No objects inside" and stays.
+
+**Pending** (Claude, 2027-01-02). Recommended: until navigation into another program's window hands over to that program's reader ([review](../roadmap/review.md)), so that a program that freezes cannot hold up the reader of the program in use.
+
+### Parent in an application that stops answering
+
+Where an application stops answering while NVDA asks a UI Automation element for its parent, NVDA's watchdog cancels the call and NVDA goes to the parent of the element's window (`_get_parent`, `NVDAObjects/UIA/__init__.py` 2137 to 2145). By source: not heard yet.
+
+Verbatim says "No containing object" and stays.
+
+**Pending** (Claude, 2027-01-02). Recommended: as built, since the user keeps their place.
 
 ### Capitals when spelling
 

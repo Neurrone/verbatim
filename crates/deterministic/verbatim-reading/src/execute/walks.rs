@@ -82,9 +82,10 @@ impl<P: Apis> Segment<'_, P> {
         let reached = self.one_reached(platform, path.start(), cache)?;
         let node = match reached {
             Reached::Fetched(node) => node,
-            // A plain window has no relation it reads, the approved
-            // difference of `docs/parity/focus-events.md`, "Reads of the
-            // focus NVDA makes itself".
+            // A plain window has no relation it reads: the differences of
+            // `docs/parity/focus-events.md`, "Reads of the focus NVDA makes
+            // itself", and of `docs/parity/review.md`, "First child of the
+            // desktop or of a window that is not responding".
             Reached::Plain(..) if !relations.is_empty() => return missed(0),
             reached @ Reached::Plain(..) => {
                 let node = self.read(platform, reached, reads.always(), found)?;

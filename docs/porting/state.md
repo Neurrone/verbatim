@@ -36,10 +36,10 @@ A node's states keep only independent facts: one optional check state and one op
 
 ## Core: the focus
 
-Built as the focus's record ([`machinery/focus/record.rs`](../../crates/deterministic/verbatim-core/src/machinery/focus/record.rs)), read by `Core::focus`: the committed focus with its ancestry, each held in the [table of controls](../../crates/deterministic/verbatim-core/src/machinery/tracked_controls.rs), and the review position. The table has each control's behaviours (`Composed`), what was last said of it (`Reported`) and its node. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/commands_and_events/speech.rs`). Planned:
+Built as the focus's record ([`machinery/focus/record.rs`](../../crates/deterministic/verbatim-core/src/machinery/focus/record.rs)), read by `Core::focus`: the committed focus with its ancestry, each held in the [table of controls](../../crates/deterministic/verbatim-core/src/machinery/tracked_controls.rs). The navigator, with the review position in it, is a record of its own ([`machinery/navigator.rs`](../../crates/deterministic/verbatim-core/src/machinery/navigator.rs)) that holds an entry of the same table. The table has each control's behaviours (`Composed`), what was last said of it (`Reported`) and its node. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/commands_and_events/speech.rs`). Planned:
 
 - The sleeping focus of the secure desktop, which keeps the ancestry held, with its nodes or detached, to restore.
-- `Column`, `ReviewMode` and `Rebuild` beside the review position, with the line keys, the review modes and the miss build; the navigator apart from the focus and the had-focus mark, shaped by [the focus phase](../roadmap/focus.md).
+- `Column`, `ReviewMode` and `Rebuild` beside the review position, with the line keys, the review modes and the miss build; the had-focus mark, shaped by [the focus phase](../roadmap/focus.md).
 
 ## Core: feature records
 

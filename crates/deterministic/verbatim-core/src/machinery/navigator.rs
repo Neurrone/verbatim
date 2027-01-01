@@ -88,9 +88,10 @@ impl Tracked {
     }
 
     /// Writes `review` as the review position, if the navigator is on the focus `of`,
-    /// committed still and with its node; otherwise gives it back. NVDA compares the
-    /// navigator with `==` (`review.py` 175), which the number matches here: a range is
-    /// anchored in one commit's node, and each commit starts the position unset.
+    /// committed still and with its node; otherwise gives it back. A range is anchored in
+    /// one commit's node, so the two are compared by number. NVDA compares with `==`
+    /// (`review.py` 175), so there the caret also writes it while the navigator is on an
+    /// equal object that a move came to.
     pub(in crate::machinery) fn review_to(
         &mut self,
         of: &FocusNode,

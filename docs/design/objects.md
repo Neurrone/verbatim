@@ -25,7 +25,7 @@ Old code: legacy:old/verbatim-core/src/navigator.rs did parent, first child, nex
 | Location | `navigatorObject_currentDimensions` 1635 | `Read` of `Rect`; `Locate` for text | executor: `Locate` not ported; the desktop's rectangle is not readable |
 | Activate | 1862 | `Activate` | executor: not ported |
 | Move focus, then caret to review | 1694; `IAccessible` 1765 (`accSelect` take focus), UIA 1816 (`SetFocus`) | `TakeFocus`, then `Select` with equal points | none |
-| To focus | 1668 | `Caret` and `Read` through the focus's plan | none |
+| To focus | 1668 | `Read` of the focus | none |
 
 Status bar commands (`api.py` 438, `objectFromPoint` at the foreground's bottom left) are review's row, not this one; they would need a point subject later, Say-all's object reading also walks by `simpleNext` (`speech/sayAll.py` 185), which this design's walk serves.
 
@@ -135,7 +135,7 @@ A move is one request: a `PathFrom` of the one relation, which reads what is the
 
 ### The simple tree
 
-Core ports `_findSimpleNext` as a stack machine in `features/navigator/simple.rs`. It judges each object, as extension rules correct it, by the one port of `presentationType`, `presentation` in `features/announcement/presentation.rs`, which is built for the focus's ancestors; the three settings, a static text's whole text and the behaviours' presentations below are left to add to it. Each candidate is read by one batch, `Related<Classified> { subject, relation }`, and Core classifies the answer before choosing the next question.
+Core ports `_findSimpleNext` as a stack machine, called by `sought`. It judges each object, as extension rules correct it, by the one port of `presentationType`, `presentation` in `features/announcement/presentation.rs`, which is built for the focus's ancestors; the three settings, a static text's whole text and the behaviours' presentations below are left to add to it. Each candidate is read by one batch, `Related<Classified> { subject, relation }`, and Core classifies the answer before choosing the next question.
 
 `Classified` is the property set the classification reads: `Role`, `States`, `Name`, `Value`, `Description`, `HasTextPattern`, `RawWindow`, `ClientChildCount` and the identity's properties (so that the presentation classes below are chosen as the focus's behaviours are, by `behaviours::choose` from a `ClassRead`, `control_behaviours/behaviours.rs`), `IsContent` and `SystemMenu`. `ClientChildCount` is read only of a client object whose MSAA role is client, one `accChildCount` call for each, as NVDA asks it.
 
@@ -209,7 +209,7 @@ Cost of a simple move: one crossing for each question asked, those that find no 
 | Current object, press 1 | `Read<Announced>`, then for an object whose text is read its text by the text steps on its held node | 1, a second for an object whose text is read |
 | Current object, presses 2 and 3 | `Read<Announced>`, then for an object whose text is read its text by the text steps on its held node | 1, a second for an object whose text is read, then the clipboard's write and read back on Core's shell (`Cx::blocking`) |
 | Location | for `Review::Unset`: `Caret`, then `Locate` at the caret if it found one, else at `Start`; for `Review::Text`: `Locate` at the range's start; and `Read` of `Rect` and the new `DesktopRect` | 1 |
-| To focus | through the focus's plan: `Caret`, `Read<Announced>`; the caret becomes `Review::Text` collapsed there, none leaves it `Unset` (`_getTIAtCaret(True)`, 2743 to 2761) | 1 |
+| To focus | `Read<Announced>`, then what its speech asks for: how many items are selected, and its text. The review position is left `Unset`, which the next review press makes from the caret | 1, and one for each of the two that is asked |
 | Move focus, press 1 | `TakeFocus` | 1 |
 | Move focus, press 2 | the review position's start (`Caret` first when `Unset`), `Select` with equal points there, `Caret`, `ReadText` of the line at it | 1 |
 | Activate | first the review position's point: `Locate` at the review position (`Caret` first when `Unset`) for an object with a text interface, else `Read` of `Rect` and `States`; with `NativeWindow` in both; then the click on Core's shell. When the click answers that the object is not in the foreground, `Activate`; while it answers unsupported, `Related<()> { Parent }` and `Activate` of it, NVDA's `obj = obj.parent` (1880 to 1901) | 1, the click, then 1 per object tried |
@@ -260,7 +260,7 @@ A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (
 | The behaviours `WindowRoot`, `Desktop`, `GenericClient`, `ListviewPane`, `Titlebar` of an object | none held: chosen by `behaviours::choose` from each read's `ClassRead`, as the focus's are | none | the classification; the object's speech (the role, name and description they change) |
 | Whether the object is in the foreground, at a click | Windows, read by the click's work when it runs | none | the click |
 
-No fact is held twice: the review position leaves the focus record as it joins the navigator's (grep `review` in `focus.rs` after the build finds no field), and "the navigator is the focus" is a variant, not a copy of the focus's identity, rewritten by every commit.
+No fact is held twice: the review position leaves the focus record as it joins the navigator's (grep `review` in `focus.rs` after the build finds no field), and whether the navigator is the focus is stored nowhere: both then hold one entry of the table.
 
 ## Decisions made outside Core's running job
 
@@ -424,7 +424,6 @@ Each is built and goes into the parity ledger as pending at the build.
 | `FollowFocus` off, and the focus moves onto the navigator's object | caret moves move the review position (`review.py` 172) | they do not, until to focus or a move onto it |
 | A simple walk across more than 1,000 nodes | walks a wide layout subtree to its end; only a deep chain meets Python's recursion limit | cut at 1,000 nodes: nothing said, the navigator unchanged |
 | A parent move in a hung application | the cancelled call fails, and the parent falls back to the window's parent (`UIA/__init__.py` 2137 to 2145) | the edge's message, "No containing object" |
-| Current object after a move onto the focus | speaks and caches as the moved-to object, a new instance with an empty cache (`speech/speech.py` 770 to 773) | speaks as the focus and writes the focus's `Reported`, so a property spoken earlier of the focus may be left out |
 | A navigator object in another program's window | read in NVDA's process | see "Another program's window" |
 
 ## Claude's decisions
@@ -436,7 +435,7 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 - `Related`'s probes are not kept between candidates until a measurement; the property `DesktopRect` is added; `Activate` acts on exactly its subject and Core walks the parents.
 - The five presentation classes become behaviours. `GenericClient` and `ClassRead`'s child count are built (Claude, 2026-12-11), and so is `Desktop`.
 - Activate's click is a new local `Blocking` kind, `Click`, which judges the foreground when it runs.
-- To focus reads the caret, so that the review position is fixed there as NVDA's is.
+- To focus leaves the review position unset (Claude, 2027-01-02), and the next review press makes it from the caret, where NVDA fixes it at the press (`_getTIAtCaret(True)`, `globalCommands.py` 2743 to 2761).
 - The text interface of the current object's presses 2 and 3 is a text pattern or the edit field's behaviour.
 - A command with no navigator says "No navigator object", and every relation failure but `Left` and `Malformed` says the edge's message.
 - `ReportLandmarks`, `ReportTables` and `ReportTableCellCoords` join Core's settings with NVDA's defaults and no file field.
@@ -451,4 +450,4 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 
 An object in another program's window is read by that program's own reader. Navigation that reaches such a window, from a top-level window to its parent, the desktop, and on to the desktop's children or the window's siblings, hands over to that reader, and so does the control at a point of the screen. A reader has one worker, and Core never abandons that of the program in use (`spared`, `crates/deterministic/verbatim-core/src/machinery/reducer/check.rs`), so a program that froze during a read would otherwise hold up the reader of the program in use.
 
-Not built: today the outpost that reached such a window keeps it and calls into the other program (`place`, `node.rs`), and a held plain window answers that it has no relation (`execute/walks.rs`), so first child from the desktop would say "No objects inside" where NVDA reaches a top-level window (`IAccessible/__init__.py` 1311 to 1333). Its test freezes the second program partway through a read and shows that the first still reads its caret keys.
+Not built: today the outpost that reached such a window keeps it and calls into the other program (`place`, `node.rs`), and a held plain window answers that it has no relation (`execute/walks.rs`), so first child from the desktop says "No objects inside" where NVDA reaches a top-level window ([the parity entry](../parity/review.md), "First child of the desktop or of a window that is not responding"). Its test freezes the second program partway through a read and shows that the first still reads its caret keys.
