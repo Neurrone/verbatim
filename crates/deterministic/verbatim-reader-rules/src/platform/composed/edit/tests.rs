@@ -9,7 +9,7 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::IntegerMessage::{
     LineCount as Count, LineFromChar, LineIndex, LineLength, TextLength,
 };
-use verbatim_windows_calls::api::{Replayed, Unrecorded};
+use verbatim_windows_calls::api::{GivenAnswers, Replayed};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{LineCount, LineStart};
@@ -170,7 +170,10 @@ fn a_failed_buffer_send_is_gone_only_when_its_window_is() {
 #[test]
 fn a_replays_missing_line_is_a_miss() {
     use crate::platform::{Platform, ReadsBy, Runs};
-    let mut platform = Platform::new(Replayed::new(Unrecorded), Runs::Outpost(ReadsBy::Calls));
+    let mut platform = Platform::new(
+        Replayed::new(GivenAnswers::default()),
+        Runs::Outpost(ReadsBy::Calls),
+    );
     let read = platform.edit_line_text(EDIT, 0, 4);
     assert!(matches!(read, Err(CallError::Missed(_))), "{read:?}");
 }

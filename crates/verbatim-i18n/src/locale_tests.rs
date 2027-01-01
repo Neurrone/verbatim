@@ -10,8 +10,8 @@ use unic_langid::LanguageIdentifier;
 use verbatim_recording::start::FileRead;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{
-    EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, Missed, Misses, Replayed,
-    Unrecorded,
+    EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, GivenAnswers, Missed, Misses,
+    Replayed,
 };
 
 use crate::{Language, LocaleError, new_loader};
@@ -82,7 +82,7 @@ impl FilesApi for Folders {
 
 /// A miss, as a replay of no recording gives it: only a replay makes one.
 fn missed(path: &Utf16) -> Missed {
-    Replayed::new(Unrecorded)
+    Replayed::new(GivenAnswers::default())
         .list(path)
         .expect_err("a replay of no recording answers no read")
 }

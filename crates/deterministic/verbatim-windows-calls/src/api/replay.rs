@@ -85,18 +85,37 @@ pub trait Source {
     fn blob(&mut self, call: &Call, hash: Hash) -> Option<Arc<[u8]>>;
 }
 
-/// A recording with no lines: every call a miss, the clock at 0, no write
-/// failed and no refusal. What a test of a miss's handling replays, since
-/// only a replay makes a [`Missed`]. Behind the `test-support` feature, which
-/// only a dev-dependency enables.
+/// A recording that holds the answers a test gives it ([`Self::with`]), and
+/// at first none: every other call a miss, the clock at 0, no write failed and
+/// no refusal. It is also what a test of a miss's handling replays, since only a
+/// replay makes a [`Missed`]. Behind the `test-support` feature, which only a
+/// dev-dependency enables.
 #[cfg(feature = "test-support")]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Unrecorded;
+#[derive(Clone, Debug, Default)]
+pub struct GivenAnswers(Vec<(Call, Json)>);
 
 #[cfg(feature = "test-support")]
-impl Source for Unrecorded {
-    fn answer(&mut self, _: &Call) -> Option<Json> {
-        None
+impl GivenAnswers {
+    /// With `call` answered `answer`, in place of an answer given before.
+    ///
+    /// # Panics
+    ///
+    /// For an answer that is not written as JSON.
+    #[must_use]
+    #[expect(clippy::expect_used, reason = "a test's own answer fails its test")]
+    pub fn with(mut self, call: Call, answer: &impl serde::Serialize) -> Self {
+        self.0.retain(|(answered, _)| *answered != call);
+        let answer = Json::of(answer).expect("an answer written as JSON");
+        self.0.push((call, answer));
+        self
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Source for GivenAnswers {
+    fn answer(&mut self, call: &Call) -> Option<Json> {
+        let answered = self.0.iter().find(|(answered, _)| answered == call);
+        answered.map(|(_, answer)| answer.clone())
     }
 
     fn unparsed(&mut self, _: &Call, _: &serde_json::Error) {}

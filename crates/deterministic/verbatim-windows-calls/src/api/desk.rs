@@ -1,6 +1,6 @@
 //! A desktop a test scripts, in place of Windows' windows and processes: what
 //! the rules of a crate that reaches no Windows are tested over
-//! (`verbatim-core-shell-logic` and `verbatim-window-facts`, by their unit tests).
+//! (`verbatim-core-shell-logic`'s `Composing`, by the unit tests of that crate).
 //! Windows' own answers about windows are tested by the real-API matrix, and
 //! those about processes by `verbatim-core-shell`'s tests of real children.
 //!
@@ -43,13 +43,12 @@ const FIRST_THREAD: ThreadId = match ThreadId::new(1) {
     None => panic!("1 is an id"),
 };
 
-/// A window on the desktop, or in another: visible, with the control id 0. What
-/// Windows may fail to read though the window is there is held as it answers,
-/// the value or its failure's code.
+/// A window on the desktop, or in another: visible, with no text, no extended style
+/// and the control id 0.
 #[derive(Clone, Debug)]
 pub struct Window {
     /// Its class.
-    pub class: Result<&'static str, i32>,
+    pub class: &'static str,
     /// The thread and the process that own it.
     pub owner: WindowOwner,
     /// The window it is a child of: the desktop window for a top-level one.
@@ -60,12 +59,6 @@ pub struct Window {
     pub ghost: Option<WindowHandle>,
     /// Whether Windows says its application is hung.
     pub hung: bool,
-    /// Its style word.
-    pub style: Result<isize, i32>,
-    /// Its extended style.
-    pub ex_style: Result<u32, i32>,
-    /// Its text.
-    pub text: Result<&'static str, i32>,
 }
 
 /// A process.
@@ -266,15 +259,12 @@ impl Window {
     #[must_use]
     pub const fn top(class: &'static str, owner: WindowOwner, handle: WindowHandle) -> Self {
         Self {
-            class: Ok(class),
+            class,
             owner,
             parent: DESKTOP,
             root_owner: handle,
             ghost: None,
             hung: false,
-            style: Ok(0x1000_0000),
-            ex_style: Ok(0),
-            text: Ok(""),
         }
     }
 }
@@ -320,7 +310,7 @@ impl WindowsApi for Desk {
         // `GetClassNameW`'s answer for a window that is gone.
         Ok(self
             .window("class_name", *window)
-            .map_or(Err(NO_WINDOW), |window| window.class.map(Utf16::from)))
+            .map_or(Err(NO_WINDOW), |window| Ok(Utf16::from(window.class))))
     }
 
     fn owner(&mut self, window: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {
@@ -340,13 +330,13 @@ impl WindowsApi for Desk {
     fn ex_style(&mut self, window: &WindowHandle) -> Result<Result<u32, i32>, Infallible> {
         Ok(self
             .window("ex_style", *window)
-            .map_or(Err(NO_WINDOW), |window| window.ex_style))
+            .map_or(Err(NO_WINDOW), |_| Ok(0)))
     }
 
     fn style(&mut self, window: &WindowHandle) -> Result<Result<isize, i32>, Infallible> {
         Ok(self
             .window("style", *window)
-            .map_or(Err(NO_WINDOW), |window| window.style))
+            .map_or(Err(NO_WINDOW), |_| Ok(0x1000_0000)))
     }
 
     fn control_id(&mut self, window: &WindowHandle) -> Result<i32, Infallible> {
@@ -358,7 +348,7 @@ impl WindowsApi for Desk {
     fn text(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
         Ok(self
             .window("text", *window)
-            .map_or(Err(NO_WINDOW), |window| window.text.map(Utf16::from)))
+            .map_or(Err(NO_WINDOW), |_| Ok(Utf16::from(""))))
     }
 
     fn ancestor(

@@ -412,8 +412,9 @@ mod tests {
 
     /// A miss, as a replay of no recording gives it: only a replay makes one.
     fn missed(path: &Utf16) -> verbatim_windows_calls::api::Missed {
-        let mut replayed =
-            verbatim_windows_calls::api::Replayed::new(verbatim_windows_calls::api::Unrecorded);
+        let mut replayed = verbatim_windows_calls::api::Replayed::new(
+            verbatim_windows_calls::api::GivenAnswers::default(),
+        );
         replayed
             .list(path)
             .expect_err("a replay of no recording answers no read")

@@ -16,7 +16,6 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 [dev-dependencies]
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
-verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-test-log.workspace = true
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 

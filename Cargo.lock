@@ -2840,7 +2840,6 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
- "verbatim-recording",
  "verbatim-test-log",
  "verbatim-windows-calls",
  "workspace-hack",

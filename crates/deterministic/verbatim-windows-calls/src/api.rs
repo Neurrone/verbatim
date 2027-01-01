@@ -84,7 +84,7 @@ pub use ends::{CoreStop, Halt, Over, Refusal, UntilDropped};
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 pub use passed::{Passed, Told};
 #[cfg(feature = "test-support")]
-pub use replay::Unrecorded;
+pub use replay::GivenAnswers;
 pub use replay::{Missed, Replayed, ReplayedTurns, Source};
 pub use route::HandOff;
 pub use shape::{Arg, Lent, P, Records, Replays, Shape, ShapeIn, Wire};

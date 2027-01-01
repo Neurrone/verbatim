@@ -16,7 +16,7 @@ verbatim-model.workspace = true
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 [features]
-# `Unrecorded`, the source of a real miss, and `desk`, the desktop a test
+# `GivenAnswers`, the answers a test gives and the source of a real miss, and `desk`, the desktop a test
 # scripts, for other crates' tests; enabled only as a dev-dependency's feature.
 test-support = []
 
