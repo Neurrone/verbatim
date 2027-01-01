@@ -5,7 +5,7 @@ use std::sync::mpsc::channel;
 
 use verbatim_protocol::peer::Time;
 
-use super::{Jobs, Next, Queue, Stands, Timers, Urgency};
+use super::{Idle, Jobs, Next, Out, Queue, Stands, Timers, Urgency};
 
 type Word = &'static str;
 
@@ -15,6 +15,8 @@ struct User {
     queue: Queue<Vec<Word>, u32>,
     jobs: Jobs<Word, Word, Word, Word>,
     timers: u32,
+    /// The job that is out.
+    out: Option<Out>,
 }
 
 /// What ran next, by its word.
@@ -31,32 +33,48 @@ enum Ran {
 impl User {
     /// What is next, which is then out with its user.
     fn next(&mut self) -> Ran {
+        let Ok(next) = self.starts() else {
+            return Ran::Nothing;
+        };
+        match next {
+            Next::Starts(_, word) => Ran::Started(word),
+            Next::StartsAhead(_, word) => Ran::Ahead(word),
+            Next::Resumes { front, .. } | Next::GoesOn(front) => Ran::Resumed(front),
+            Next::Pumps(_) => Ran::Pumped(self.queue.take_unsorted().unwrap_or_default()),
+        }
+    }
+
+    /// What is next, a pump's job having taken nothing yet.
+    fn starts(&mut self) -> Result<Next<Word, Word, Word>, Idle> {
         let timers = &mut self.timers;
         let timer = || {
             *timers = timers.saturating_add(1);
             *timers
         };
-        match self.jobs.next(&mut self.queue, timer) {
-            Next::Starts(_, word) => Ran::Started(word),
-            Next::StartsAhead(_, word) => Ran::Ahead(word),
-            Next::Resumes { front, .. } | Next::GoesOn(front) => Ran::Resumed(front),
-            Next::Pumps(_) => Ran::Pumped(self.queue.take_unsorted().unwrap_or_default()),
-            Next::Waits | Next::Nothing => Ran::Nothing,
-        }
+        let (out, next) = self.jobs.next(&mut self.queue, timer)?;
+        self.out = Some(out);
+        Ok(next)
+    }
+
+    /// The job that runs ended.
+    fn ends(&mut self) {
+        let out = self.out.take().expect("a job is out");
+        self.jobs.ended(&mut self.queue, out);
     }
 
     /// Runs what is next, which ends at once.
     fn runs(&mut self) -> Ran {
         let ran = self.next();
         if ran != Ran::Nothing {
-            self.jobs.ended(&mut self.queue);
+            self.ends();
         }
         ran
     }
 
     /// The job that runs stops, as `front`.
     fn stops(&mut self, front: Word) -> Option<Word> {
-        self.jobs.stopped(&mut self.queue, front, Time(0))
+        let out = self.out.take()?;
+        self.jobs.stopped(&mut self.queue, out, front, Time(0))
     }
 
     fn joins(&mut self, word: Word) {
@@ -108,7 +126,8 @@ fn a_pause_for_some_runs_those_alone_and_gives_the_round_back() {
     // Each joins with no job standing, and is claimed: a pause opens a round
     // in its place, and that is set back.
     let (resume, resumed) = channel();
-    user.jobs.pause_for(resume, |word| *word == "named");
+    let asked = user.jobs.pause_for(resume, |word| *word == "named");
+    assert!(asked.is_ok());
     assert_eq!(user.stops("pauses"), None);
     user.joins("later");
     let behind = Stands::Behind;
@@ -132,11 +151,12 @@ fn one_that_joins_first_runs_in_the_round_that_runs() {
         assert_eq!(user.next(), Ran::Started("pauses"));
         user.joins("waited");
         let (resume, _resumed) = channel();
-        if some {
-            user.jobs.pause_for(resume, |word| *word == "waited");
+        let asked = if some {
+            user.jobs.pause_for(resume, |word| *word == "waited")
         } else {
-            user.jobs.pause(resume);
-        }
+            user.jobs.pause(resume)
+        };
+        assert!(asked.is_ok());
         assert_eq!(user.stops("pauses"), None);
         user.jobs.join_first(&mut user.queue, "first");
         let ran = [user.runs(), user.runs(), user.runs()];
@@ -177,7 +197,7 @@ fn a_job_that_asks_for_nothing_is_given_back_and_one_that_waits_blocks_the_rest(
     user.joins("two");
     user.asks(Urgency::Now);
     assert_eq!(user.next(), Ran::Started("one"));
-    user.jobs.waits("an answer", Time(0));
+    assert_eq!(user.jobs.waits("an answer", Time(0)), Ok(()));
     assert_eq!(user.stops("one"), None);
     user.jobs.ready_ahead(&mut user.queue, "ahead");
     assert_eq!(user.next(), Ran::Nothing);
@@ -199,11 +219,11 @@ fn a_wait_goes_on_with_the_chain_of_one_that_kept_it_alone() {
         user.joins("asks");
         user.asks(Urgency::Now);
         assert_eq!(user.next(), Ran::Started("asks"));
-        assert_eq!(user.jobs.waits_on("first", Time(1)), Time(1));
+        assert_eq!(user.jobs.waits_on("first", Time(1)), Ok(Time(1)));
         assert_eq!(user.stops("asks"), None);
         assert!(user.jobs.end_wait(|_, _| true, |_| kept).is_some());
         assert_eq!(user.next(), Ran::Resumed("asks"));
-        assert_eq!(user.jobs.waits_on("second", Time(5)), began);
+        assert_eq!(user.jobs.waits_on("second", Time(5)), Ok(began));
     }
 }
 
@@ -221,7 +241,7 @@ fn a_delayed_pump_is_timed_from_the_end_of_the_round_that_runs() {
     assert_eq!(user.runs(), Ran::Nothing, "another's timer");
     user.queue.pump_due(|timer| *timer == 1);
     assert_eq!(user.next(), Ran::Started("runs"));
-    user.jobs.waits("an answer", Time(0));
+    assert_eq!(user.jobs.waits("an answer", Time(0)), Ok(()));
     assert_eq!(user.stops("runs"), None);
     user.asks(Urgency::Delayed);
     assert_eq!(user.timers, 1);
@@ -242,7 +262,7 @@ fn the_pumps_round_opens_as_its_job_ends() {
     user.joins("queued");
     let none = user.replaces("newer", "queued", Stands::Behind);
     assert_eq!(none, Vec::<Word>::new());
-    user.jobs.ended(&mut user.queue);
+    user.ends();
     assert_eq!(user.runs(), Ran::Started("queued"));
     assert_eq!(user.runs(), Ran::Started("newer"));
 }
@@ -253,12 +273,84 @@ fn what_is_heard_while_a_pump_runs_waits_for_the_next() {
     user.hears("one");
     assert_eq!(user.next(), Ran::Pumped(vec!["one"]));
     user.hears("two");
-    user.jobs.ended(&mut user.queue);
+    user.ends();
     assert_eq!(user.runs(), Ran::Pumped(vec!["two"]));
     user.hears("three");
     assert_eq!(user.queue.drop_unsorted(|_| false), None);
     assert!(user.queue.drop_unsorted(|_| true).is_some());
     assert_eq!(user.runs(), Ran::Nothing);
+}
+
+/// What is asked out of turn is refused, and what stands goes on: the wait of
+/// the job that is out, and the front that waits.
+#[test]
+fn what_is_asked_out_of_turn_is_given_back_and_changes_nothing() {
+    let mut user = User::default();
+    user.joins("one");
+    user.joins("two");
+    user.asks(Urgency::Now);
+    let refused = |user: &mut User| {
+        let (resume, _resumed) = channel();
+        assert_eq!(user.jobs.waits("lost", Time(1)), Err("lost"));
+        assert_eq!(user.jobs.waits_on("lost", Time(1)), Err("lost"));
+        assert_eq!(user.jobs.chain_from(Time(1)), Err(Time(1)));
+        assert!(user.jobs.pause(resume.clone()).is_err());
+        assert!(user.jobs.pause_for(resume, |_| true).is_err());
+    };
+    refused(&mut user);
+    assert_eq!(user.next(), Ran::Started("one"));
+    assert_eq!(user.jobs.waits("an answer", Time(0)), Ok(()));
+    assert!(matches!(user.starts(), Err(Idle::StillOut)));
+    assert_eq!(user.jobs.take_started(), Vec::<Word>::new());
+    assert_eq!(user.stops("one"), None);
+    refused(&mut user);
+    assert!(matches!(user.starts(), Err(Idle::Waits)));
+    let ended = user.jobs.end_wait(|_, _| true, |_| true);
+    assert_eq!(ended, Some(("an answer", Time(0))));
+    refused(&mut user);
+    assert_eq!(user.runs(), Ran::Resumed("one"));
+    assert_eq!(user.runs(), Ran::Started("two"));
+    assert!(matches!(user.starts(), Err(Idle::Nothing)));
+}
+
+/// How a pump's job is over that took nothing of what it was to sort.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Leaves {
+    Ends,
+    /// It ends after a pause, whose round is open.
+    EndsPaused,
+    /// It stops with nothing asked, and is let go of.
+    Strays,
+}
+
+/// A round follows it as it follows any pump's job, and then, after the delay,
+/// a pump that sorts what it left.
+#[test]
+fn what_a_pumps_job_leaves_unsorted_is_for_the_next_pump() {
+    for leaves in [Leaves::Ends, Leaves::EndsPaused, Leaves::Strays] {
+        let mut user = User::default();
+        user.hears("left");
+        assert!(matches!(user.starts(), Ok(Next::Pumps(_))));
+        user.joins("queued");
+        let queued = Ran::Started("queued");
+        match leaves {
+            Leaves::Ends => user.ends(),
+            Leaves::EndsPaused => {
+                let (resume, _resumed) = channel();
+                assert!(user.jobs.pause(resume).is_ok());
+                assert_eq!(user.stops("pump"), None);
+                assert_eq!(user.runs(), queued);
+                assert_eq!(user.runs(), Ran::Resumed("pump"));
+            }
+            Leaves::Strays => assert_eq!(user.stops("pump"), Some("pump")),
+        }
+        if leaves != Leaves::EndsPaused {
+            assert_eq!(user.runs(), queued, "{leaves:?}");
+        }
+        assert_eq!((user.runs(), user.timers), (Ran::Nothing, 1), "{leaves:?}");
+        user.queue.pump_due(|timer| *timer == 1);
+        assert_eq!(user.runs(), Ran::Pumped(vec!["left"]), "{leaves:?}");
+    }
 }
 
 #[test]
@@ -271,7 +363,7 @@ fn a_newer_job_stands_in_the_olders_place_or_behind_every_entry() {
         user.joins("runs");
         user.asks(Urgency::Now);
         assert_eq!(user.next(), Ran::Started("runs"));
-        user.jobs.waits("an answer", Time(0));
+        assert_eq!(user.jobs.waits("an answer", Time(0)), Ok(()));
         assert_eq!(user.stops("runs"), None);
         user.joins("older");
         user.joins("other");

@@ -660,6 +660,9 @@ impl PlanFault {
 pub enum Defect {
     /// A job waited on something other than its context; it was ended.
     StrayWait,
+    /// The jobs were asked what runs next with one still out, or a job asked
+    /// to wait that was not out: it was refused, and changed nothing.
+    OutOfTurn,
     /// A sleep's timer fired with no front job asleep on it.
     StraySleep,
     /// A plan broke a rule of the protocol.
@@ -717,6 +720,7 @@ impl Defect {
         match self {
             Self::WroteMalformed(_) | Self::NeverExited(_) => false,
             Self::StrayWait
+            | Self::OutOfTurn
             | Self::StraySleep
             | Self::Plan(_)
             | Self::Misread(_)

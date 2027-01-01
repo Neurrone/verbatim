@@ -4,7 +4,8 @@
 //!
 //! It decides what runs next and calls nobody: its user owns the loop, asks
 //! [`Jobs::next`] what is next, runs it to its next wait or its end, and says
-//! which it was ([`Jobs::stopped`], [`Jobs::ended`]). It holds its user's
+//! which it was ([`Jobs::stopped`], [`Jobs::ended`]), by the [`Out`] that came
+//! with it. What is asked out of turn changes nothing and is refused. It holds its user's
 //! things as a container does and looks into none: a question about what waits
 //! is asked by its user, over [`Jobs::waiting`].
 //!
@@ -26,7 +27,7 @@ mod queue;
 mod timers;
 
 pub use pump::Urgency;
-pub use queue::{EntryId, Jobs, Next, Queue, Stands};
+pub use queue::{EntryId, Idle, Jobs, Next, Out, Queue, Stands};
 pub use timers::{TimerNumber, Timers};
 
 #[cfg(test)]

@@ -208,6 +208,19 @@ impl<B, D> Queue<B, D> {
         )
     }
 
+    /// The pump's job is over: what it left unsorted is for a pump a delay after
+    /// its round, as at once would run one that always leaves it without end.
+    fn pump_over(&mut self) {
+        if let Pump::Asked { by, unsorted } = &mut self.pump
+            && matches!(by, By::Pumping)
+        {
+            match unsorted {
+                Unsorted::Heard(_) => *by = By::AfterRound,
+                Unsorted::Empty => self.pump = Pump::Idle,
+            }
+        }
+    }
+
     /// Starts the pump if it is due now that the round has run out. One asked
     /// to come after the round starts its delay, by the timer `timer` makes.
     fn start_pump(&mut self, timer: impl FnOnce() -> D) -> Pumps {
@@ -339,9 +352,41 @@ pub struct Jobs<J, A, F, O> {
     paused: Vec<Paused<F>>,
 }
 
-/// What runs next ([`Jobs::next`]). Each but the last two is run to its next
-/// wait or its end, which is then told, one that starts once its user has made
-/// it what a started job is.
+/// A job is out with its user, which says how it stopped with this, to the
+/// [`Jobs`] that gave it: any other changes nothing for it. Only [`Jobs::next`]
+/// makes one:
+///
+/// ```compile_fail,E0423
+/// let out = verbatim_jobs::Out(());
+/// ```
+///
+/// It is good for one telling:
+///
+/// ```compile_fail,E0382
+/// let mut queue = verbatim_jobs::Queue::<(), ()>::default();
+/// let mut jobs = verbatim_jobs::Jobs::<(), (), (), ()>::default();
+/// if let Ok((out, _)) = jobs.next(&mut queue, || ()) {
+///     jobs.ended(&mut queue, out);
+///     jobs.ended(&mut queue, out);
+/// }
+/// ```
+#[derive(Debug)]
+#[must_use = "nothing else runs until the job is told of"]
+pub struct Out(());
+
+/// Why nothing runs next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Idle {
+    /// The front waits.
+    Waits,
+    /// Nothing is left to run.
+    Nothing,
+    /// A job is out, and how it stopped was not told: its user's fault.
+    StillOut,
+}
+
+/// What runs next ([`Jobs::next`]), to its next wait or its end, one that
+/// starts once its user has made it what a started job is.
 #[derive(Debug)]
 pub enum Next<J, A, F> {
     /// The front, whose wait is over.
@@ -360,10 +405,6 @@ pub enum Next<J, A, F> {
     /// A job of its user's that sorts what was heard ([`Queue::unsorted`]), as
     /// this entry: a pump, whose round opens as that job ends.
     Pumps(EntryId),
-    /// None: the front waits.
-    Waits,
-    /// None: nothing is left to run.
-    Nothing,
 }
 
 impl<J, A, F, O> Default for Jobs<J, A, F, O> {
@@ -385,21 +426,29 @@ impl<J, A, F, O> Jobs<J, A, F, O> {
     /// paused last waits for, and that job; or, with none paused, the open
     /// round, and the pump that opens the next. A delayed pump asked for
     /// during the round starts its delay by the timer `timer` makes.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing runs, which changes nothing.
     pub fn next<B, D>(
         &mut self,
         queue: &mut Queue<B, D>,
         timer: impl FnOnce() -> D,
-    ) -> Next<J, A, F> {
+    ) -> Result<(Out, Next<J, A, F>), Idle> {
         match std::mem::replace(&mut self.front, Slot::Empty) {
             Slot::GoesOn(front, chain) => {
                 self.front = Slot::Runs(Asks::Nothing(chain));
-                return Next::GoesOn(front);
+                return Ok((Out(()), Next::GoesOn(front)));
             }
             waits @ Slot::Waits(..) => {
                 self.front = waits;
-                return Next::Waits;
+                return Err(Idle::Waits);
             }
-            Slot::Empty | Slot::Runs(_) => {}
+            runs @ Slot::Runs(_) => {
+                self.front = runs;
+                return Err(Idle::StillOut);
+            }
+            Slot::Empty => {}
         }
         let next = self.ready(queue).or_else(|| match queue.start_pump(timer) {
             Pumps::Sorts => Some(Next::Pumps(queue.next_id())),
@@ -407,10 +456,10 @@ impl<J, A, F, O> Jobs<J, A, F, O> {
             Pumps::NotDue => None,
         });
         let Some(next) = next else {
-            return Next::Nothing;
+            return Err(Idle::Nothing);
         };
         self.front = Slot::Runs(Asks::Nothing(None));
-        next
+        Ok((Out(()), next))
     }
 
     /// What runs before the next pump, with no job at the front.
@@ -454,19 +503,34 @@ impl<J, A, F, O> Jobs<J, A, F, O> {
 
     /// The job that ran ended. If it was the pump's, the round opens on what it
     /// queued and what joined while it ran.
-    pub fn ended<B, D>(&mut self, queue: &mut Queue<B, D>) {
+    pub fn ended<B, D>(&mut self, queue: &mut Queue<B, D>, Out(()): Out) {
+        if !matches!(self.front, Slot::Runs(_)) {
+            return;
+        }
         self.front = Slot::Empty;
         if queue.round == Round::Pumping {
             queue.open_round();
+        }
+        // The pump's job starts with none paused, so it ends with none, and one
+        // that ends over a paused job is not the pump's.
+        if self.paused.is_empty() {
+            queue.pump_over();
         }
     }
 
     /// The job that ran, `front`, stopped at `now`: it stands at the front
     /// until its wait is over, or goes under it if it asked to pause, until
     /// what waits now and nothing that arrives later has run. One that asked
-    /// for neither can never go on, and is given back to be let go of.
+    /// for neither can never go on: it has ended, and is given back to be let go
+    /// of.
     #[must_use = "a job given back can never go on"]
-    pub fn stopped<B, D>(&mut self, queue: &mut Queue<B, D>, front: F, now: Time) -> Option<F> {
+    pub fn stopped<B, D>(
+        &mut self,
+        queue: &mut Queue<B, D>,
+        out: Out,
+        front: F,
+        now: Time,
+    ) -> Option<F> {
         match std::mem::replace(&mut self.front, Slot::Empty) {
             Slot::Runs(Asks::Wait(wait)) => {
                 self.front = Slot::Waits(front, wait);
@@ -489,64 +553,104 @@ impl<J, A, F, O> Jobs<J, A, F, O> {
                 });
                 None
             }
-            Slot::Runs(Asks::Nothing(_)) | Slot::Empty | Slot::Waits(..) | Slot::GoesOn(..) => {
+            other @ (Slot::Runs(Asks::Nothing(_))
+            | Slot::Empty
+            | Slot::Waits(..)
+            | Slot::GoesOn(..)) => {
+                self.front = other;
+                self.ended(queue, out);
                 Some(front)
             }
         }
     }
 }
 
-// What the job that runs waits for. With none running there is none to wait,
-// and what it was asked for ends unanswered.
+// What the job that runs waits for. With none out there is none to wait, and
+// what was asked is given back as the error.
 impl<J, A, F, O> Jobs<J, A, F, O> {
     /// The job that runs waits for `on` from `now`, which ends the chain of its
     /// waits.
-    pub fn waits(&mut self, on: O, now: Time) {
-        self.asks(Asks::Wait(Wait { on, began: now }));
+    ///
+    /// # Errors
+    ///
+    /// `on`, with no job out.
+    pub fn waits(&mut self, on: O, now: Time) -> Result<(), O> {
+        let Slot::Runs(asked) = &mut self.front else {
+            return Err(on);
+        };
+        *asked = Asks::Wait(Wait { on, began: now });
+        Ok(())
     }
 
     /// The job that runs waits for `on`, in the chain of its last wait or from
     /// `now`: when the chain began.
-    pub fn waits_on(&mut self, on: O, now: Time) -> Time {
-        let began = match &self.front {
-            Slot::Runs(Asks::Nothing(Some(began))) => *began,
-            Slot::Runs(_) | Slot::Empty | Slot::Waits(..) | Slot::GoesOn(..) => now,
+    ///
+    /// # Errors
+    ///
+    /// `on`, with no job out.
+    pub fn waits_on(&mut self, on: O, now: Time) -> Result<Time, O> {
+        let Slot::Runs(asked) = &mut self.front else {
+            return Err(on);
         };
-        self.asks(Asks::Wait(Wait { on, began }));
-        began
+        let began = if let Asks::Nothing(Some(began)) = asked {
+            *began
+        } else {
+            now
+        };
+        *asked = Asks::Wait(Wait { on, began });
+        Ok(began)
     }
 
     /// The next wait of the job that runs goes on with the chain that began at
     /// `start`.
-    pub const fn chain_from(&mut self, start: Time) {
-        if let Slot::Runs(Asks::Nothing(chain)) = &mut self.front {
-            *chain = Some(start);
-        }
+    ///
+    /// # Errors
+    ///
+    /// `start`, with no job out, or one that has asked already.
+    pub const fn chain_from(&mut self, start: Time) -> Result<(), Time> {
+        let Slot::Runs(Asks::Nothing(chain)) = &mut self.front else {
+            return Err(start);
+        };
+        *chain = Some(start);
+        Ok(())
     }
 
     /// The job that runs pauses as it stops, which its user has it do at once,
     /// until what waits has run; `resume` is then told.
-    pub fn pause(&mut self, resume: Sender<()>) {
-        let runs = Pause::Round;
-        self.asks(Asks::Pause { resume, runs });
+    ///
+    /// # Errors
+    ///
+    /// `resume`, with no job out.
+    pub fn pause(&mut self, resume: Sender<()>) -> Result<(), Sender<()>> {
+        self.pauses(resume, Pause::Round)
     }
 
     /// The same, until what waits that `which` names has run, and nothing
     /// else.
-    pub fn pause_for(&mut self, resume: Sender<()>, which: impl Fn(&J) -> bool) {
+    ///
+    /// # Errors
+    ///
+    /// `resume`, with no job out.
+    pub fn pause_for(
+        &mut self,
+        resume: Sender<()>,
+        which: impl Fn(&J) -> bool,
+    ) -> Result<(), Sender<()>> {
         let back = self
             .waiting
             .iter()
             .filter(|entry| entry.placed == Placed::Back);
         let only = back.filter(|entry| which(&entry.job)).map(|entry| entry.id);
         let runs = Pause::Only(only.collect());
-        self.asks(Asks::Pause { resume, runs });
+        self.pauses(resume, runs)
     }
 
-    fn asks(&mut self, asks: Asks<O>) {
-        if let Slot::Runs(asked) = &mut self.front {
-            *asked = asks;
-        }
+    fn pauses(&mut self, resume: Sender<()>, runs: Pause) -> Result<(), Sender<()>> {
+        let Slot::Runs(asked) = &mut self.front else {
+            return Err(resume);
+        };
+        *asked = Asks::Pause { resume, runs };
+        Ok(())
     }
 
     /// What the front waits for, or is about to, and when that began.
@@ -766,7 +870,10 @@ impl<J, A, F, O> Jobs<J, A, F, O> {
     pub fn take_started(&mut self) -> Vec<F> {
         let front = match std::mem::replace(&mut self.front, Slot::Empty) {
             Slot::Waits(front, _) | Slot::GoesOn(front, _) => Some(front),
-            Slot::Empty | Slot::Runs(_) => None,
+            none @ (Slot::Empty | Slot::Runs(_)) => {
+                self.front = none;
+                None
+            }
         };
         let paused = self.paused.drain(..).map(|paused| paused.front);
         front.into_iter().chain(paused).collect()

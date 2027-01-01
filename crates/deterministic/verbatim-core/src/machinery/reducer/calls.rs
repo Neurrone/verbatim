@@ -226,7 +226,8 @@ impl Shared {
         let now = self.core.now;
         let due = self.core.timers.at(after(now, delay), Timed::Sleep);
         turn.borrow_mut().at = Some(at);
-        self.jobs.waits(Outside::Sleep(due, wake), now);
+        let asked = self.jobs.waits(Outside::Sleep(due, wake), now);
+        self.in_turn(turn, asked);
     }
 
     /// Puts `job` in the direct table, to run `delay` from now, ahead of

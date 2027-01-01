@@ -181,7 +181,8 @@ impl Cx {
             if flush {
                 self.wait(false, move |shared, turn, answer| {
                     turn.borrow_mut().at = Some(at);
-                    shared.jobs.pause(answer);
+                    let asked = shared.jobs.pause(answer);
+                    shared.in_turn(turn, asked);
                 })
                 .await;
             }
@@ -820,7 +821,10 @@ impl Cx {
     /// `processPendingEvents` (`api.py` 388). The focus job begins a second
     /// chain so for the focus's own event, once it read a dialog's text.
     pub(super) fn chain_from(&mut self, start: Time) {
-        self.with(false, |shared| shared.jobs.chain_from(start));
+        self.with_turn(false, |shared, turn| {
+            let asked = shared.jobs.chain_from(start);
+            shared.in_turn(turn, asked);
+        });
     }
 
     /// Runs the waiting items of the watch `of` that were queued before this
@@ -835,9 +839,10 @@ impl Cx {
         let at = Location::caller();
         self.wait(false, move |shared, turn, answer| {
             turn.borrow_mut().at = Some(at);
-            shared.jobs.pause_for(answer, |waiting| {
+            let asked = shared.jobs.pause_for(answer, |waiting| {
                 waiting.arrival.awaits.is_result_of(of.of())
             });
+            shared.in_turn(turn, asked);
         })
     }
 

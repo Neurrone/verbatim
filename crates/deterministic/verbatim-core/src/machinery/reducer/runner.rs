@@ -28,7 +28,7 @@ use crate::machinery::processes::links::{Deliver, Halt, Owner, Posed};
 use crate::machinery::processes::question_subject::{Reader, Thing};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
-use verbatim_jobs::EntryId;
+use verbatim_jobs::{EntryId, Idle, Out};
 
 /// How many calls jobs may make in one step before the `sim` build takes it for
 /// endless.
@@ -49,7 +49,17 @@ impl Reducer {
         loop {
             let mut shared = self.shared.borrow_mut();
             shared.take_notices();
-            let front = match shared.next() {
+            let (out, next) = match shared.next() {
+                Ok(next) => next,
+                // A command that waits ends a caret key's wait.
+                Err(Idle::Waits) if shared.aborted() => continue,
+                Err(Idle::Waits | Idle::Nothing) => return,
+                Err(Idle::StillOut) => {
+                    shared.log_own(Decision::Defect(Defect::OutOfTurn));
+                    return;
+                }
+            };
+            let front = match next {
                 Next::GoesOn(front) => front,
                 Next::Resumes { front, since } => {
                     shared.ran_others(&front, since);
@@ -68,26 +78,23 @@ impl Reducer {
                     let pump = shared.pump();
                     shared.start(&self.shared, id, pump)
                 }
-                // A command that waits ends a caret key's wait.
-                Next::Waits if shared.aborted() => continue,
-                Next::Waits | Next::Nothing => return,
             };
             drop(shared);
-            self.poll(front);
+            self.poll(out, front);
         }
     }
 
     /// Runs the front entry's job, which the poll holds, to its next wait or
     /// its end. One that ends goes with the state free, and before its
     /// turn, since what it holds may use its context.
-    fn poll(&mut self, mut front: Front) {
+    fn poll(&mut self, out: Out, mut front: Front) {
         #[cfg(feature = "sim")]
         self.shared
             .borrow_mut()
             .judge_reads(&front.turn, Reads::resumed);
         let mut context = Context::from_waker(Waker::noop());
         let polled = front.task.poll(&mut context);
-        let ended = self.shared.borrow_mut().polled(front, polled);
+        let ended = self.shared.borrow_mut().polled(out, front, polled);
         if let Some(Front { task, turn }) = ended {
             drop(task);
             drop(turn);
@@ -106,7 +113,7 @@ impl Drop for Reducer {
 
 impl Shared {
     /// What runs next.
-    fn next(&mut self) -> Next {
+    fn next(&mut self) -> Result<(Out, Next), Idle> {
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
         let timer = || core.timers.at(at, Timed::Pump);
@@ -167,18 +174,24 @@ impl Shared {
     /// Says how the poll of `front` ended, as `polled` says. One that ended, or
     /// that waits for nothing of its context's and so can never go on, is given
     /// back to be let go of.
-    fn polled(&mut self, front: Front, polled: Poll<Result<(), GaveUp>>) -> Option<Front> {
+    fn polled(
+        &mut self,
+        out: Out,
+        front: Front,
+        polled: Poll<Result<(), GaveUp>>,
+    ) -> Option<Front> {
         if let Poll::Ready(ended) = polled {
             if let Err(why) = ended {
                 self.gave_up(&front.turn.borrow(), why);
             }
-            self.jobs.ended(&mut self.core.queue.order);
+            self.jobs.ended(&mut self.core.queue.order, out);
             return Some(front);
         }
         #[cfg(feature = "sim")]
         self.judge_reads(&front.turn, Reads::stopped);
         let now = self.core.now;
-        let stray = self.jobs.stopped(&mut self.core.queue.order, front, now)?;
+        let order = &mut self.core.queue.order;
+        let stray = self.jobs.stopped(order, out, front, now)?;
         let trace = stray.turn.borrow().trace();
         self.log_of(trace, Decision::Defect(Defect::StrayWait));
         Some(stray)
@@ -195,6 +208,20 @@ impl Shared {
     }
 
     // The running job's waits, each written on its own turn.
+
+    /// What the jobs gave for what the job of `turn` `asked` of them, unless
+    /// they refused it, as it was not that job's turn.
+    pub(in crate::machinery) fn in_turn<T, R>(
+        &mut self,
+        turn: &SharedTurn,
+        asked: Result<T, R>,
+    ) -> Option<T> {
+        if asked.is_err() {
+            let trace = turn.borrow().trace();
+            self.log_of(trace, Decision::Defect(Defect::OutOfTurn));
+        }
+        asked.ok()
+    }
 
     /// Asks about `about` for the job of `turn`, which waits at `at` for
     /// `answer`, as `waits` has it.
@@ -224,7 +251,10 @@ impl Shared {
             },
         );
         turn.borrow_mut().at = Some(at);
-        let began = self.jobs.waits_on(waits(number), self.core.now);
+        let asked = self.jobs.waits_on(waits(number), self.core.now);
+        let Some(began) = self.in_turn(turn, asked) else {
+            return;
+        };
         let due = after(began, HANDLING_DEADLINE);
         self.ask_at(turn, about.reader, number, posed, due);
     }
@@ -272,9 +302,11 @@ impl Shared {
             turn.at = Some(at);
             turn.trace()
         };
-        self.jobs
-            .waits(Outside::Work(number, deliver), self.core.now);
-        self.effects.push(work.asked(number, trace));
+        let on = Outside::Work(number, deliver);
+        let asked = self.jobs.waits(on, self.core.now);
+        if self.in_turn(turn, asked).is_some() {
+            self.effects.push(work.asked(number, trace));
+        }
     }
 
     /// Asks for the job of `turn`, unless its chain's due time has passed

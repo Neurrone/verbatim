@@ -24,7 +24,8 @@ pub enum By<D> {
     /// ran (`core.py` 1006, 1047 to 1048).
     AfterRound,
     /// The pump's job runs, and has not taken what it sorts: no request is
-    /// left once it does.
+    /// left once it does, and what it never takes is for a pump after the
+    /// round.
     Pumping,
 }
 
