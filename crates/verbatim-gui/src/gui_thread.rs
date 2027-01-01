@@ -212,6 +212,17 @@ impl GuiThread {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::throw_in_gui(at) }
     }
+
+    /// Reads a check box as a screen reader does, drawn by wxWidgets and by Windows.
+    #[cfg_attr(not(test), expect(dead_code, reason = "called only by a unit test"))]
+    #[expect(
+        clippy::unused_self,
+        reason = "taking the token is what shows the call is on the GUI thread"
+    )]
+    pub(crate) fn read_check_box(self) -> Vec<ffi::BoxRead> {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::read_check_box() }
+    }
 }
 
 /// The live calls, which the GUI thread's token alone makes, on what is borrowed for

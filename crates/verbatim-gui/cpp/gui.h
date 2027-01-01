@@ -21,6 +21,7 @@ struct SelectDialog;
 struct FailureBox;
 enum class PopAt : std::uint8_t;
 enum class GuiThrow : std::uint8_t;
+struct BoxRead;
 
 // What a handler does that may move the focus, which it hands to Rust to run as a
 // recorded call (GuiCore::move_focus).
@@ -58,5 +59,6 @@ std::size_t raise_message_boxes();
 void shut_down();
 
 void throw_in_gui(GuiThrow at);
+rust::Vec<BoxRead> read_check_box();
 
 } // namespace verbatim_gui

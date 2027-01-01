@@ -150,6 +150,15 @@ pub(crate) mod ffi {
         InPopupMenu,
     }
 
+    /// What a screen reader is told of a check box (`read_check_box`).
+    #[derive(Debug, PartialEq, Eq)]
+    struct BoxRead {
+        /// Its role is that of a check box.
+        is_check_box: bool,
+        /// Its state has it checked.
+        is_checked: bool,
+    }
+
     /// The words of a dialog of categories beside its pages.
     struct DialogFrame {
         /// The label above the category list, with its mnemonic.
@@ -553,5 +562,10 @@ pub(crate) mod ffi {
         /// Throws a C++ exception at `at`, now or from a handler it sets
         /// up: the GUI thread's fault point's (`crate::faults`).
         unsafe fn throw_in_gui(at: GuiThrow);
+
+        /// Reads a check box of the hidden frame's as a screen reader does: drawn by
+        /// wxWidgets, as in dark mode, then checked, then drawn by Windows again. For a
+        /// unit test.
+        unsafe fn read_check_box() -> Vec<BoxRead>;
     }
 }

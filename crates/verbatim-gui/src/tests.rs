@@ -3,9 +3,12 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
+use verbatim_config::dialog::{PageId, Shown, ToDialog};
 use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
+use verbatim_model::synth::{RunningSynth, SynthId};
 
 use crate::gui_core::{Act, exit_chosen, native_modal_returned, native_modal_shown};
+use crate::gui_thread::GuiThread;
 use crate::lifecycle::{Frame, Lifecycle};
 use crate::*;
 
@@ -80,4 +83,43 @@ fn a_menu_handle_after_its_loop_has_gone_is_answered_at_once() {
     assert_eq!(handle.tell(ToGui::Menu(MenuAt::Pointer)), MenuPosted::Ended);
     // A deadline already passed: only an end already known is `Gone`.
     assert_eq!(handle.end().wait(Instant::now()), MenuEnded::Gone);
+}
+
+/// A check box is read as one, with its state, while wxWidgets draws it, and keeps the
+/// state once Windows does again, as on a change from dark mode to light. It is read as
+/// the settings dialog asks for the audio devices, which is on the GUI thread.
+#[test]
+fn a_check_box_keeps_its_role_and_state_whichever_draws_it() {
+    let (handle, menu_loop) = menu();
+    let shown = Shown {
+        values: Vec::new(),
+        choices: Vec::new(),
+        synthesizer: Some(RunningSynth {
+            synthesizer: SynthId::new("espeak"),
+            settings: Vec::new(),
+        }),
+    };
+    let page = PageId::audio();
+    let _ = handle.tell(ToDialog::Show { page, shown }.into());
+    let (tell, told) = std::sync::mpsc::channel();
+    let outside = GuiOutside {
+        tell: Box::new(|_| {}),
+        list_outputs: Box::new(move || {
+            // SAFETY: the GUI thread, while its loop runs.
+            let gui = unsafe { GuiThread::new(verbatim_recording::recorder::unrecorded()) };
+            let _ = tell.send((gui.read_check_box(), handle.end()));
+            Ok(verbatim_audio::ListedOutputs::default())
+        }),
+    };
+    let ended = menu_loop.run(outside, verbatim_recording::recorder::unrecorded());
+    assert_eq!(ended.expect("wxWidgets starts"), LoopEnd::Asked);
+    let (reads, ending) = told.recv().expect("the devices are asked for");
+    assert_eq!(ending.wait(Instant::now()), MenuEnded::Gone);
+    let reads = reads
+        .iter()
+        .map(|read| (read.is_check_box, read.is_checked));
+    assert_eq!(
+        reads.collect::<Vec<_>>(),
+        [(true, false), (true, true), (true, true)]
+    );
 }

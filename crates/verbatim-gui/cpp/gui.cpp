@@ -34,8 +34,11 @@
 #include <wx/taskbar.h>
 #include <wx/weakref.h>
 #include <wx/msw/private.h>
+#include <wx/msw/private/comptr.h>
 #include <wx/msw/private/metrics.h>
 #include <wx/msw/wrapcctl.h>
+
+#include <oleacc.h>
 
 #include <chrono>
 #include <cstddef>
@@ -427,6 +430,12 @@ protected:
             wxAccessible::NotifyEvent(wxACC_EVENT_OBJECT_STATECHANGE, this, wxOBJID_CLIENT,
                                       wxACC_SELF);
         }
+    }
+
+    // Windows draws the box again, and was told of no state while it did not.
+    // wxWidgets' own sets the state it already has, which does nothing.
+    void MSWOnButtonResetOwnerDrawn() override {
+        ::SendMessageW(GetHWND(), BM_SETCHECK, Get3StateValue(), 0);
     }
 };
 
@@ -1695,6 +1704,10 @@ void close_select() {
     wxDialog* const closed = std::exchange(g_shell->select, nullptr);
     // First, since Windows activates one that is enabled as this one goes.
     g_shell->settings->Enable();
+        // The box opens centred on its parent, and NVDA's, whose parent is its
+        // hidden frame, on the screen (nvda/source/gui/message.py,
+        // MessageDialog._realizeLayout).
+        g_shell->frame->CentreOnScreen();
     closed->Destroy();
 }
 
@@ -1704,10 +1717,6 @@ void show_failure(const FailureBox& failure) {
     }
     wxWindow* parent = FrontDialog();
     if (parent == nullptr) {
-        // The box opens centred on its parent, and NVDA's, whose parent is its
-        // hidden frame, on the screen (nvda/source/gui/message.py,
-        // MessageDialog._realizeLayout).
-        g_shell->frame->CentreOnScreen();
         parent = g_shell->frame;
     }
     const wxString caption = Text(failure.title);
@@ -1825,6 +1834,38 @@ void throw_in_gui(GuiThrow at) {
         });
         return;
     }
+}
+
+rust::Vec<BoxRead> read_check_box() {
+    auto* check = new CheckBox(g_shell->frame, wxID_ANY, "Verbatim");
+    check->SetAccessible(new CheckBoxAccessible(check, wxString()));
+    rust::Vec<BoxRead> reads;
+    const auto read = [&] {
+        wxCOMPtr<IAccessible> object;
+        VARIANT self = {};
+        self.vt = VT_I4;
+        self.lVal = CHILDID_SELF;
+        VARIANT given = {};
+        BoxRead now = {};
+        if (SUCCEEDED(::AccessibleObjectFromWindow(check->GetHWND(),
+                                                   static_cast<DWORD>(OBJID_CLIENT),
+                                                   IID_PPV_ARGS(&object)))) {
+            object->get_accRole(self, &given);
+            now.is_check_box = given.vt == VT_I4 && given.lVal == ROLE_SYSTEM_CHECKBUTTON;
+            object->get_accState(self, &given);
+            now.is_checked = given.vt == VT_I4 && (given.lVal & STATE_SYSTEM_CHECKED) != 0;
+        }
+        reads.push_back(now);
+    };
+    // A colour of its own has wxWidgets draw it, as dark mode does.
+    check->SetForegroundColour(*wxRED);
+    read();
+    check->SetValue(true);
+    read();
+    check->SetForegroundColour(wxNullColour);
+    read();
+    check->Destroy();
+    return reads;
 }
 
 } // namespace verbatim_gui
