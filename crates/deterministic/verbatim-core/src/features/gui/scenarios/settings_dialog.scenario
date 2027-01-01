@@ -56,7 +56,8 @@ press downarrow
   until handled
 press verbatim+v
   then press p
-  then press s
+  until handled
+press s
   until focus Volume of Verbatim sounds
 press shift+tab
   until focus Volume of Verbatim sounds follows voice volume
