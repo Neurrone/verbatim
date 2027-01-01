@@ -101,7 +101,7 @@ Verbatim: The changed control snaps back to the driver's value at once.
 
 NVDA's windows are light whatever Windows' setting for applications says: nothing in its source asks for dark mode.
 
-The settings dialog, Select Synthesizer, the message boxes and the Verbatim menu are dark where that setting is. A window that is open as the setting changes is drawn partly in both, and some of its text cannot be read until it is opened again. Under a contrast theme they have the theme's colours. What a screen reader says of them is the same.
+The settings dialog, Select Synthesizer, the message boxes and the Verbatim menu are dark where that setting is. A window that is open as the setting changes is drawn partly in both, and some of its text cannot be read until it is opened again. A contrast theme that is on as Verbatim starts wins over it, and they have the theme's colours; one turned on later, where that setting stays dark, is followed wholly from Verbatim's next start. What a screen reader says of them is the same.
 
 **Approved** (Dickson, 2026-12-28).
 
