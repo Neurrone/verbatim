@@ -248,7 +248,7 @@ Statements in `docs/nvda/` that the pinned source contradicts, each corrected wh
   - A form, in Chrome: every ordinary control, browse and focus mode switching, and a live region a button changes.
   - A page still loading, in Chrome, the large-page scenario of the exit below: commands answer while the server holds back the page's second half.
   - An article with a short form, in Firefox.
-- Edge and a WebView2 host: matrix tests alone.
+- Browse mode in Edge and a WebView2 host: matrix tests alone.
 - The page corpus measured against NVDA.
 
 ## Exit

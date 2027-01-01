@@ -59,7 +59,7 @@ A behaviour joins the scenario that already covers its target, and gets a scenar
 
 - A test page is local HTML, served by a local server the test starts, and loads nothing from the network, so what it says does not depend on a site or a connection.
 - Browse mode has four end-to-end scenarios, three in Chrome and one in Firefox, listed in [its phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md#verification).
-- Edge and WebView2 hosts are covered by the API matrix alone, because they share Chrome's engine.
+- Edge has scenarios for its address bar and for the caret in a page's text; browse mode in Edge and WebView2 hosts is covered by the API matrix alone, because they share Chrome's engine.
 - Browser versions are not pinned, because users' browsers update themselves too.
 - No other screen reader runs during a test, because one changes what the browsers answer ([ADR 0013](adr/0013-the-helper-in-applications.md) has what NVDA's file name alone changed). NVDA's reference run of a scenario is a run of its own.
 - In Firefox a test waits for the page's text, not only for its children: the children can come first, with empty text, and a test that went on then read a page with no words.
