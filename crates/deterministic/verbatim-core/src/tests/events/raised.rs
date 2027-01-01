@@ -4,8 +4,8 @@
 use std::any::Any;
 use std::time::Duration;
 
-use verbatim_model::State;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, Unanswered};
@@ -193,15 +193,18 @@ fn an_event_raised_on_a_focus_since_left_is_dropped() {
 /// outpost keeps and nothing tells from another.
 #[track_caller]
 fn in_an_unnamed_ancestor(rig: &mut Rig) {
+    let did = in_unnamed(rig, vec![ancestor(5, crate::tests::msaa::WINDOW, false)]);
+    assert_eq!(did, object_committed("c20"));
+}
+
+/// The same inside `ancestors`, nearest first: what the commit did.
+#[track_caller]
+fn in_unnamed(rig: &mut Rig, ancestors: Vec<NodeRead>) -> Did {
     assert_eq!(msaa_focus(rig, client(0), "Edit"), [READ]);
     drawn(rig, 20, client(0));
-    let walked = crate::tests::inputs::walk(
-        vec![ancestor(5, crate::tests::msaa::WINDOW, false)],
-        ReaderCrossingWalkEnd::Exhausted,
-    );
+    let walked = crate::tests::inputs::walk(ancestors, ReaderCrossingWalkEnd::Exhausted);
     let read = crate::tests::inputs::committed_read(object(20, client(0), true));
-    let did = answers(rig, vec![read, walked]);
-    assert_eq!(did, object_committed("c20"));
+    answers(rig, vec![read, walked])
 }
 
 /// Control 7 takes the focus inside the ancestor 5 of [`in_an_unnamed_ancestor`],
@@ -271,22 +274,26 @@ fn an_event_raised_on_an_ancestor_with_no_identity_that_left_is_dropped() {
     assert_eq!(rig.decided(), [LEFT]);
 }
 
-/// Speech about an ancestor with no identity is kept by a commit that keeps the
-/// ancestor, as NVDA finds its object among the focus's ancestors
-/// (`isAncestorOfCurrentFocus`, `eventHandler.py` 237 to 238).
+/// An entered container is said though the focus leaves it before it is heard, and only
+/// the focus's own speech is dropped: NVDA cancels no speech of an object that never had
+/// the focus (`not self.previouslyHadFocus()`, `eventHandler.py` 211).
 #[test]
-fn speech_about_an_ancestor_with_no_identity_is_kept_while_it_is_an_ancestor() {
+fn speech_of_an_entered_container_is_kept_once_the_focus_has_left_it() {
     let mut rig = Rig::listening_with(&[APP]);
-    in_an_unnamed_ancestor(&mut rig);
-    let On::Ancestor(ancestor_5) = entry(&mut rig, 1) else {
-        panic!("an ancestor");
-    };
-    let did = rig.does(move |cx| cx.say_about_ancestor(&ancestor_5, "five"));
-    assert_eq!(did, ["say five"]);
+    let role = has(PropertyId::Role, PropertyValue::Role(Role::Group));
+    let states = has(PropertyId::States, PropertyValue::States(StateSet::new()));
+    let group = control_of(5, [role, states]);
+    let group = verbatim_protocol::peer::fixtures::node_read(5, 9, group);
+    // The window above it is the foreground object.
+    let window = ancestor(6, crate::tests::msaa::WINDOW, false);
+    let did = in_unnamed(&mut rig, vec![group, window]);
+    let [read, stop, focus] = object_committed("c20");
+    assert_eq!(did, [read, stop, "say c5 Group".to_owned(), focus]);
     assert_eq!(tells_7(&mut rig), ["ask Listener Read Ancestors"]);
-    let did = enters_the_unnamed_ancestor(&mut rig);
-    assert_eq!(did, ["ask 40 Follow", "drop stale 1", "say c7"]);
-    assert_eq!(rig.read(|core| core.focus().kept_ids().len()), 1);
+    let above = ReaderCrossingWalkEnd::ProcessBoundary;
+    assert_eq!(hears(&mut rig, 7, 9, &[], above), [READ]);
+    let did = finds(&mut rig, 7, 9);
+    assert_eq!(did, ["ask 40 Follow", "drop stale 2", "say c7"]);
 }
 
 /// An ancestor the listener read has no node Core can read: an event with

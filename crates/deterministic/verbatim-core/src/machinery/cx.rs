@@ -31,7 +31,7 @@ use super::commands_and_events::speech::{Marked, Speech};
 use super::control::{ControlRef, NodePlan};
 use super::focus::last_queued_focus::{Joining, ReadObject};
 use super::focus::still_current::{AsOf, JudgesIs, JudgesStill};
-use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusNode};
+use super::focus::{FocusCommit, FocusHandle, FocusNode};
 use super::jobs::failure::{KeyEffect, NeverSent, WorkFailed, WorkLeft};
 use super::jobs::queue::{Arrival, Jobs, Outside, ReadsTold, SharedTurn};
 use super::jobs::tickets::Ticket;
@@ -419,18 +419,6 @@ impl Cx {
         self.with_turn(true, |shared, turn| {
             if !speech.is_empty() {
                 shared.say_about(&turn.borrow(), focus, speech);
-            }
-        });
-    }
-
-    /// Speaks `speech` about the ancestor `ancestor` of the focus, as
-    /// [`Cx::say_about`] speaks about the focus: dropped as stale by a later
-    /// commit whose ancestry no longer holds it.
-    pub fn say_about_ancestor(&mut self, ancestor: &AncestorNode, speech: impl Into<Speech>) {
-        let speech = speech.into();
-        self.with_turn(true, |shared, turn| {
-            if !speech.is_empty() {
-                shared.say_about_ancestor(&turn.borrow(), ancestor, speech);
             }
         });
     }

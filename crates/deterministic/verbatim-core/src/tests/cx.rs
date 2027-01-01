@@ -174,7 +174,7 @@ mod sim {
     /// `Unkept::keep` and `UnkeptFocus::keep_for` follow another that acts, and
     /// only the machinery makes `log`, `emulate`, `queue_after_focus` and
     /// `queued_event`.
-    const ACTS: [(&str, Act); 22] = [
+    const ACTS: [(&str, Act); 21] = [
         ("change", Act::Now(|cx, _kept| cx.change(|_core| ()))),
         ("say", SAYS),
         (
@@ -208,10 +208,6 @@ mod sim {
             Act::Now(|cx, _kept| cx.tell_gui(ToGui::Menu(MenuAt::CentreOfDesktop))),
         ),
         ("say_about", Act::Now(|cx, kept| cx.say_about(kept, "it"))),
-        (
-            "say_about_ancestor",
-            Act::Now(|cx, kept| cx.say_about_ancestor(&kept.at(), "it")),
-        ),
         (
             "stop_all_speech",
             Act::Now(|cx, _kept| cx.stop_all_speech()),

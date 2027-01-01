@@ -22,7 +22,7 @@ use crate::features::Job;
 use crate::machinery::commands_and_events::commands::Chord;
 use crate::machinery::commands_and_events::keys::KeyState;
 use crate::machinery::commands_and_events::speech::{Marked, Speech};
-use crate::machinery::focus::{AncestorNode, FocusHandle, Subject};
+use crate::machinery::focus::FocusHandle;
 use crate::machinery::jobs::failure::NeverSent;
 use crate::machinery::jobs::queue::{self, Ahead, Arrival, Outside, SharedTurn, Turn};
 use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, after};
@@ -159,34 +159,16 @@ impl Shared {
         focus: &FocusHandle,
         speech: Speech,
     ) {
-        let subject = self.core.focus().mark(focus);
-        self.say_of(turn, subject, speech);
-    }
-
-    /// Speaks `speech` about `subject`, none when the focus has left it.
-    fn say_of(&mut self, turn: &Turn, subject: Option<Subject>, speech: Speech) {
         if !self.core.settings.drops_stale_speech() {
             self.say(turn, speech);
             return;
         }
-        let Some(subject) = subject else {
+        let Some(subject) = self.core.focus().mark(focus) else {
             self.log_of(turn.trace(), Decision::NotFocused(NotKept::Speech));
             return;
         };
         let utterance = self.say(turn, speech);
         self.core.utterances.about(utterance, subject);
-    }
-
-    /// Speaks `speech` about the focus's ancestor `ancestor`, as
-    /// [`Shared::say_about`] does about the focus.
-    pub(in crate::machinery) fn say_about_ancestor(
-        &mut self,
-        turn: &Turn,
-        ancestor: &AncestorNode,
-        speech: Speech,
-    ) {
-        let subject = self.core.focus().subject_at(ancestor);
-        self.say_of(turn, subject, speech);
     }
 
     /// Stops all speech, and stops say-all, as NVDA's `cancelSpeech` stops

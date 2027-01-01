@@ -669,16 +669,14 @@ fn text_content(cx: &mut Cx, on: &On) -> TextContent {
     kept.map_or(TextContent::NotRead, TextContent::of)
 }
 
-/// Says `speech` of `on`: speech about the focus, or an ancestor it
-/// entered, as speech the next commit drops as stale once it is no longer
-/// in the focus ancestry, NVDA's `FocusLossCancellableSpeechCommand`, which a
-/// focus entered carries too, since `getObjectSpeech` speaks it for the
-/// reason of a focus (`speech/speech.py` 826 to 830 and 892 to 894);
-/// anything else plain.
+/// Says `speech` of `on`. That of the focus, for the reason of a focus, is what the next
+/// commit drops as stale once the control is no longer in the focus ancestry, NVDA's
+/// `FocusLossCancellableSpeechCommand`. Anything else is plain, a container that the focus
+/// entered too: NVDA gives it the command (`speech/speech.py` 826 to 830 and 892 to 894),
+/// which cancels nothing of an object that never had the focus (`eventHandler.py` 211).
 fn utter(cx: &mut Cx, on: &On, reason: Reason, speech: Speech) {
     match on {
         On::Focus(focus) if reason.is_of_focus() => cx.say_about(focus, speech),
-        On::Ancestor(ancestor) if reason.is_of_focus() => cx.say_about_ancestor(ancestor, speech),
         On::Focus(_) | On::Ancestor(_) | On::Element(_) => cx.say(speech),
     }
 }

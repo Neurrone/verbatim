@@ -159,12 +159,6 @@ impl<'a> FocusView<'a> {
         Some(self.which_held(self.held_at(at)?))
     }
 
-    /// The ancestry entry `at` as what an utterance is about, while its commit is held.
-    pub(in crate::machinery) fn subject_at(self, at: &AsOf<Focus, Place>) -> Option<Subject> {
-        let menu_item = self.entry(at)?.control().lasting.menu_item.clone();
-        Some(Subject::new(self.which_at(at)?, menu_item))
-    }
-
     /// Which control `held` is.
     fn which_held(self, held: &HeldRead) -> WhichControl {
         let identity = self.controls.read(held).control().identity.clone();

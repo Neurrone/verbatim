@@ -92,10 +92,11 @@ fn a_key_pressed_while_a_dialogs_text_is_read_acts_on_the_new_focus() {
 }
 
 /// A focus told while the text is read waits its turn: the dialog and the
-/// focus are each said once, in order, and the new focus's commit then drops
-/// both, no longer in its ancestry, as stale.
+/// focus are each said once, in order, and the new focus's commit then drops as stale
+/// the speech of the focus left. The dialog's, which never had the focus, is heard
+/// (`eventHandler.py` 211).
 #[test]
-fn a_newer_focus_while_a_dialogs_text_is_read_is_said_after_it_and_drops_its_speech() {
+fn a_newer_focus_while_a_dialogs_text_is_read_is_said_after_it_and_keeps_the_dialogs_speech() {
     let mut rig = on_a_pane();
     enters(&mut rig, &[4]);
     focuses(&mut rig, 7, 1).nothing();
@@ -111,7 +112,7 @@ fn a_newer_focus_while_a_dialogs_text_is_read_is_said_after_it_and_drops_its_spe
         did,
         [
             "ask 40 Follow",
-            "drop stale 2 3",
+            "drop stale 3",
             "say c7",
             "cancel 40 Withdrawn"
         ]
