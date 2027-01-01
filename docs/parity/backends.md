@@ -82,9 +82,9 @@ What users hear: focus A, then a state change in the same foreground application
 
 Where an object's parent cannot be had from the application, NVDA goes on by window, to the parent window `GetAncestor(GA_PARENT)` gives (`nvda/source/NVDAObjects/window/__init__.py` 287 to 293): when `accParent` fails or gives no `IAccessible` (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261), and when UI Automation fails to give a parent or gives none (`nvda/source/NVDAObjects/UIA/__init__.py` 2136 to 2145). A window whose MSAA object cannot be fetched is a plain `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270), said by its title when it has one, and the windows above it follow.
 
-Verbatim's readers do the same (`Finder::above` and `Finder::step_up`, `crates/deterministic/verbatim-reading/src/node/relations.rs`), and so does the rule that an edit field in a named combo box has no name of its own (`crates/deterministic/verbatim-reading/src/facts/name.rs`), with these differences:
+Verbatim's readers do the same (`Finder::above` and `Finder::step_up`, `crates/deterministic/verbatim-reading/src/node/relations.rs`), with these differences:
 
-- An application that does not answer in time is asked nothing more, so the walk ends there. NVDA takes UI Automation's time-out as any failure, and goes on by window. What users hear: the containers read before it, and not those above. An edit field whose parent did not answer so has no name read.
+- An application that does not answer in time is asked nothing more, so the walk ends there. NVDA takes UI Automation's time-out as any failure, and goes on by window. What users hear: the containers read before it, and not those above.
 - An MSAA parent that names no window is left out, and the walk goes on by window. NVDA first takes the window at the parent's location on the screen (`nvda/source/NVDAObjects/IAccessible/__init__.py` 813 to 819), so it can say that parent; but where another window covers that place, it takes the wrong one. To be built when a real program shows NVDA saying something useful by it.
 - A window above read through UI Automation whose own element cannot be fetched ends the walk. NVDA's call for it is unguarded (`nvda/source/NVDAObjects/UIA/__init__.py` 1554 to 1557), so the focus event fails before anything is said. What users hear: the focus and the containers below that window, where NVDA says nothing.
 - A walk that fails in another call than one for a parent, as when a window's object cannot be fetched to compare with (`Finder::met`, `crates/deterministic/verbatim-reading/src/node.rs`), loses the containers it had read. NVDA compares with objects it holds and goes on. What users hear: the focus without its containers, which the next focus there can say. **Approved** for now (Dickson, 2027-01-02).
@@ -94,6 +94,21 @@ However a walk fails, a focus in a child window of the window that held the last
 No capture shows these.
 
 **Approved** (Dickson, 2026-12-27), but for the one approved apart, above.
+
+### An edit field whose parent does not answer
+
+An edit field in a combo box that has a name has none of its own, so the name of an MSAA edit field is read after its parent. NVDA reads the parent first (`nvda/source/NVDAObjects/IAccessible/__init__.py` 961 to 971). When the application hangs in that call, NVDA's watchdog cancels it, and `accParent` takes the error as no parent (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490). NVDA then goes on by window, and reads the field's own name unless a named combo box is there. If that read is cancelled too, the focus's event ends with nothing said, since the read catches `COMError` and not `CallCancelled` (`nvda/source/NVDAObjects/IAccessible/__init__.py` 973 to 976, `nvda/source/monkeyPatches/comtypesMonkeyPatches.py` 37 to 40).
+
+Verbatim does the same for a parent that fails at once (`in_named_combo_box`, `crates/deterministic/verbatim-reading/src/facts/name.rs`). A parent call that is cancelled ends the read of the name, as it ends the walk in "A parent that cannot be read", since a call is cancelled only once its worker has been given up.
+
+| Case | NVDA | Verbatim |
+|---|---|---|
+| Focus on an edit field named Search, in no combo box, whose application leaves the call for its parent unanswered for over 11 seconds, and then answers | "Search edit", late | nothing |
+| The same, and the application goes on hanging | nothing | nothing |
+
+Verbatim says nothing in the first case because its time for the focus has passed, as "A focus whose ancestors take longer than 11 seconds" has it. Going on by window would change only what the abandoned worker asks, which nobody hears.
+
+**Pending** (Claude, 2027-01-02): Dickson rules; recommended, since a hung application is asked nothing more and nothing heard would change. Both sides are read in the source and not heard.
 
 ### Which correction wins, and which hooks a refusal stops
 
