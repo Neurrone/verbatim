@@ -1704,10 +1704,6 @@ void close_select() {
     wxDialog* const closed = std::exchange(g_shell->select, nullptr);
     // First, since Windows activates one that is enabled as this one goes.
     g_shell->settings->Enable();
-        // The box opens centred on its parent, and NVDA's, whose parent is its
-        // hidden frame, on the screen (nvda/source/gui/message.py,
-        // MessageDialog._realizeLayout).
-        g_shell->frame->CentreOnScreen();
     closed->Destroy();
 }
 
