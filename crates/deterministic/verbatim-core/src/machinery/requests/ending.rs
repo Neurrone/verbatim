@@ -94,15 +94,15 @@ pub(crate) type Reply = Result<Replied, Halt>;
 /// A request that ended, for its one awaiter to be given that.
 #[must_use = "its awaiter is given nothing else"]
 pub(crate) struct Ended {
-    pub(crate) number: RequestNumber,
+    pub(in crate::machinery) number: RequestNumber,
     /// The trace of the work that asked it.
-    pub(crate) trace: TraceId,
+    pub(in crate::machinery) trace: TraceId,
     /// When it was sent, or made, for one never sent.
-    pub(crate) sent: Time,
+    pub(in crate::machinery) sent: Time,
     /// The run that answered, and what it spent on it; `None` for one that
     /// ended unanswered.
-    pub(crate) answered: Option<(PeerGeneration, Spent)>,
-    pub(crate) given: Given,
+    pub(in crate::machinery) answered: Option<(PeerGeneration, Spent)>,
+    pub(in crate::machinery) given: Given,
 }
 
 /// What each awaiter is given of its request's ending.

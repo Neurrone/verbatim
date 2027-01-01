@@ -191,12 +191,12 @@ impl Out {
 /// A request that has not ended, sent or not.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Unended<'a> {
-    pub(crate) number: RequestNumber,
-    pub(crate) owner: &'a Owner,
+    pub(in crate::machinery) number: RequestNumber,
+    pub(in crate::machinery) owner: &'a Owner,
     /// The window a check judges it by.
-    pub(crate) window: Option<&'a NodeWindow>,
+    pub(in crate::machinery) window: Option<&'a NodeWindow>,
     /// When Core stops waiting for it; `None` for one that lasts.
-    pub(crate) due: Option<&'a Due>,
+    pub(in crate::machinery) due: Option<&'a Due>,
 }
 
 /// A request not sent.

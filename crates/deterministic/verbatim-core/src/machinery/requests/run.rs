@@ -26,20 +26,20 @@ fn most_held() -> usize {
 /// A request out from now on, whose message is to be written at once.
 #[must_use = "a request kept as out is written to its reader"]
 pub(crate) struct Sent {
-    pub(crate) head: RequestHead,
-    pub(crate) holds: Holds,
-    pub(crate) ask: Paired,
+    pub(in crate::machinery) head: RequestHead,
+    pub(in crate::machinery) holds: Holds,
+    pub(in crate::machinery) ask: Paired,
     /// The window it is judged by, which has the shell refuse it when hung.
-    pub(crate) window: Option<WindowHandle>,
+    pub(in crate::machinery) window: Option<WindowHandle>,
 }
 
 /// What Core holds of a run's objects, as a message tells the run.
 #[must_use = "the message says it"]
 pub(crate) struct Holds {
-    pub(crate) view: HeldView,
+    pub(in crate::machinery) view: HeldView,
     /// The run, the first time that is more than it should have, which is
     /// logged.
-    pub(crate) crowded: Option<PeerGeneration>,
+    pub(in crate::machinery) crowded: Option<PeerGeneration>,
 }
 
 /// When a run is next asked how it is, by a `Ping`. A time that came is stepped

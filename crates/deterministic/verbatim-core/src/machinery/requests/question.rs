@@ -85,7 +85,7 @@ pub(crate) type Deliver<T> =
 /// A request made and not yet sent, with who awaits it. The question holds
 /// what it names until it is turned to the reader it goes to.
 pub(crate) struct Posed {
-    pub(crate) number: RequestNumber,
+    pub(in crate::machinery) number: RequestNumber,
     asked: Result<Question, Malformed>,
     /// The window of the thing it is about.
     window: Option<NodeWindow>,
@@ -105,9 +105,9 @@ pub(crate) enum Unsendable {
 pub(crate) struct Turned {
     /// Whether it named an object by a reader's own id, a defect of its
     /// writer.
-    pub(crate) unheld: bool,
+    pub(in crate::machinery) unheld: bool,
     /// The request; or why it is not sent, and its ending.
-    pub(crate) unsent: Result<Unsent, (Unsendable, Ended)>,
+    pub(in crate::machinery) unsent: Result<Unsent, (Unsendable, Ended)>,
 }
 
 impl Posed {
