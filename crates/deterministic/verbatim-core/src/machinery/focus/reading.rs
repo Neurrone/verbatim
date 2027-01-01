@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::StepFailed::{Failed, NotThere, Refused};
-use verbatim_protocol::peer::batch::{Known, Subject};
+use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::plan::{Completed, Handle, completion};
 use verbatim_protocol::peer::step::{Ancestors, Found, Read as ReadStep, ReadMsaaNode, ReadNode};
 use verbatim_protocol::peer::walk::{Steps, UpBy};
@@ -196,14 +196,13 @@ async fn plain_above(
 /// Reads the focus that `event` tells and its ancestors, up to the ancestry held, by the
 /// listener, and by the program's outpost where the listener's walk stopped, then finds its
 /// node there. `None` when another commit replaced that ancestry as `pump` ran the
-/// committed focus's waiting changes. With it, the points its walk was to stop at, whose
-/// nodes the program's outpost keeps until they are dropped.
+/// committed focus's waiting changes.
 pub(super) async fn heard(
     cx: &mut Cx,
     instance: Instance,
     event: &Event<EventElement>,
     pump: &mut Pump,
-) -> Result<Option<(Commit, Vec<Known>)>, GaveUp> {
+) -> Result<Option<Commit>, GaveUp> {
     let held = cx.read(|core| core.focus().held());
     // The read, its walk stopping at the ancestry held or at a window that
     // the listener does not read.
@@ -270,15 +269,14 @@ pub(super) async fn heard(
     }
     // TODO(port): the application switch and its hooks (ADR 0003,
     // "Extensions").
-    let commit = Commit {
+    Ok(Some(Commit {
         instance,
         focus: NewFocus::sought_apart(UnruledControl::of(heard.element, cx), node),
         walked,
         met,
         end,
         held: held.held,
-    };
-    Ok(Some((commit, held.before)))
+    }))
 }
 
 /// The end of a walk that the listener stopped at `window`, once the program's outpost

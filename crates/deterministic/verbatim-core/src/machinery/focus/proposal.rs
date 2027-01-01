@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use verbatim_model::window::Same;
-use verbatim_protocol::peer::batch::{Known, Subject};
+use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::Ancestors;
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
@@ -96,16 +96,13 @@ impl Proposed {
     }
 
     /// It and its ancestors up to the ancestry held, read as the commit of `instance`.
-    /// `None` when another commit replaced that ancestry meanwhile. With it, the nodes of
-    /// that ancestry to hold until the commit is over, which only [`heard`] gives: those
-    /// of a UI Automation focus are held so long only because the recordings have when each
-    /// node was let go, and those made before have it then.
+    /// `None` when another commit replaced that ancestry meanwhile.
     async fn read(
         &self,
         cx: &mut Cx,
         instance: Instance,
         pump: &mut Pump,
-    ) -> Result<Option<(Commit, Vec<Known>)>, GaveUp> {
+    ) -> Result<Option<Commit>, GaveUp> {
         let node = match self {
             Self::Told(event) => return heard(cx, instance, event, pump).await,
             Self::Started(node, by) => ToRead::Started(node, *by),
@@ -115,8 +112,7 @@ impl Proposed {
             }
             Self::Found(node) => ToRead::Focus(node.clone()),
         };
-        let commit = read(cx, instance, node).await?;
-        Ok(Some((commit, Vec::new())))
+        read(cx, instance, node).await.map(Some)
     }
 }
 
@@ -218,7 +214,7 @@ impl Proposal {
         repeat: Option<R>,
     ) -> Result<Settled<R>, GaveUp> {
         loop {
-            let Some((commit, _held)) = self.of.read(cx, self.instance, &mut pump).await? else {
+            let Some(commit) = self.of.read(cx, self.instance, &mut pump).await? else {
                 continue;
             };
             let focused = Redirected::of(cx, commit).await?;

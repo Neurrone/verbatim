@@ -4,7 +4,7 @@
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::batch::{Candidates, Done, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
-use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
+use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderNodeAnswer};
 use verbatim_protocol::peer::{
     EventKind, Id, Keeper, NoPlace, NodeRef, Plan, PropertyReads, ToAssignedOutpost, step,
 };
@@ -12,7 +12,12 @@ use verbatim_protocol::peer::{
 use super::{act, found, node, node_of, read};
 use crate::probe::{self, Job, Nothing};
 use crate::tests::effects::{at, commit, plan};
-use crate::tests::inputs::{activated, ask, ids};
+use crate::tests::inputs::{
+    FOCUS_TEXT, activated, answered, ask, committed_read, finds, ids, walk,
+};
+use crate::tests::msaa::{
+    WINDOW, ancestor, answers, client, drawn, msaa_focus, object, object_committed, uia_tell,
+};
 use crate::tests::rig::Rig;
 use crate::tests::{APP, OTHER};
 use crate::{Cx, Defect, Effect, Input, Peer, PlanFault, ToChild};
@@ -459,4 +464,36 @@ fn a_queued_jobs_question_is_not_sent_when_the_reader_it_names_ends() {
         ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}
+
+/// A UI Automation focus's commit lets go of the ancestry that it replaces as it is
+/// written, though its own walk was to stop there: what is asked of the new focus
+/// afterwards, as its text, lists the nodes that were left as gone.
+#[test]
+fn a_uia_focus_lets_go_of_the_ancestry_it_leaves_before_its_text_is_read() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), ["ask 40 Read"]);
+    drawn(&mut rig, 20, client(0));
+    let walked = walk(
+        vec![ancestor(5, WINDOW, false)],
+        ReaderCrossingWalkEnd::Exhausted,
+    );
+    let read = committed_read(object(20, client(0), true));
+    let did = answers(&mut rig, vec![read, walked]);
+    assert_eq!(did, object_committed("c20"));
+
+    let window = fixtures::window_of_class(1, "RAIL_WINDOW");
+    let did = uia_tell(&mut rig, 7, window, None);
+    assert_eq!(did, ["ask Listener Read Ancestors"]);
+    let edit = crate::sim::classed(7, verbatim_model::Role::EditableText, "Edit", Some(true));
+    let steps = [
+        Done::Read(edit),
+        walk(Vec::new(), ReaderCrossingWalkEnd::ProcessBoundary),
+    ];
+    let heard = answered(steps.map(StepOutcome::Done));
+    assert_eq!(rig.answer(Peer::Listener, heard), ["ask 40 Read"]);
+    assert_eq!(rig.keeps(APP), ids(&[5, 20]), "the ancestry is held still");
+    let did = finds(&mut rig, 7, 1).all();
+    assert_eq!(did.last().map(String::as_str), Some(FOCUS_TEXT));
+    assert_eq!(rig.keeps(APP), ids(&[107]));
 }
