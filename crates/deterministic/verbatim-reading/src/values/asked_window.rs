@@ -6,9 +6,10 @@ use verbatim_model::WindowHandle;
 use verbatim_window_facts::{WindowNow, Windows};
 
 /// The window of a node whose properties are read, with what Windows said of it as the
-/// first of them asked, which the others of the same read take too: no two then tell of
-/// different moments, and a window is read whole once for each read of a node. NVDA's
-/// object keeps its window's class likewise (`nvda/source/NVDAObjects/window/__init__.py`
+/// first of them asked, which the others of the same read take too, so that a window is
+/// read whole once for each read of a node. Only one with no window above it is asked again
+/// ([`Self::read_again`]), and the facts read after that are of then. NVDA's object keeps
+/// its window's class likewise (`nvda/source/NVDAObjects/window/__init__.py`
 /// 199 to 204), and its other facts of it for one pass of its main loop.
 #[derive(Debug)]
 pub(crate) struct AskedWindow {
