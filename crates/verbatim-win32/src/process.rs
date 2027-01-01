@@ -1,6 +1,7 @@
 //! What Windows says of a process by its id, read with local calls, deciding
 //! nothing: the process opened for limited query ([`QueryHandle`]), whose
-//! calls are made through [`System`](crate::system::System) alone, and a wait for its exit
+//! calls are made through [`System`](crate::system::System) alone, but for its program's
+//! version, which the readers' door asks for, and a wait for its exit
 //! on Windows' thread pool ([`ExitWait`]). Whether a run has ended is
 //! `verbatim_windows_calls::ended`'s to say, over these calls
 //! (`verbatim_process::run`).

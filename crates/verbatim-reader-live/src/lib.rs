@@ -13,16 +13,17 @@
 //! Verbatim decides is a recorded call, and its live types are given to another crate
 //! recorded alone ([`with_client`], [`in_handler`], [`system`](fn@system)). What writes no call line here:
 //!
-//! - its link to Core, its ports and its threads' inboxes, and the waits on them: what
-//!   they bring and take is a hand-off, which has its own line;
+//! - its link to Core, its ports and its threads' inboxes, and the waits on them, with the
+//!   clock reading that times each: what they bring and take is a hand-off, which has its
+//!   own line, and a due is judged by its turn's recorded reading;
 //! - a handler's thread's joining of the apartment, which is inside its event's
 //!   `callback` line;
 //! - the cancelling of a stuck call and the wait for its worker's thread, with the clock
 //!   they are timed by: no root and no rule reads them, and the worker's recorded answer
 //!   says what became of its call (`reader::worker::cancel`);
 //! - how long an event waited for the hook's thread, which the text log alone tells;
-//! - its log, its panic hook, exception filter and error mode, its crash link and its
-//!   threads' priorities: the process's own set-up;
+//! - its log, its panic hook, exception filter and error mode, its crash link, its clock's
+//!   start, its threads' priorities and its own end: the process's own set-up;
 //! - what it reads before it has a recorder, its command line among it, which its
 //!   `process` line holds.
 //!

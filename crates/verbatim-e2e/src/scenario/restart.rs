@@ -471,7 +471,7 @@ const fn guardian_lines(fault: CoreFault) -> &'static [(&'static str, &'static s
 }
 
 /// The message a fault's panic carries, for those that panic
-/// (`verbatim-reader-live`'s `ShellApi::fault` and `verbatim-input-windows`'s hook
+/// (`verbatim-core-live`'s `ShellApi::fault` and `verbatim-input-windows`'s hook
 /// procedure).
 const fn panic_message(fault: CoreFault) -> Option<&'static str> {
     match fault {
