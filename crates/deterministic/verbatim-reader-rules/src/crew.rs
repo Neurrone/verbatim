@@ -684,6 +684,19 @@ mod tests {
         assert_eq!(crew.abandoned(), MOST_ABANDONED - 1);
     }
 
+    /// A batch taken back as it waits leaves those before and behind it, in order.
+    #[test]
+    fn a_batch_withdrawn_as_it_waits_leaves_the_others_waiting() {
+        let mut crew = Outposts::default();
+        let slot = opened(&mut crew);
+        for number in 1..=4 {
+            crew.give(slot, steps(number));
+        }
+        assert_eq!(dispatched(&mut crew), given(steps(1)));
+        assert_eq!(crew.withdraw(request(3), CancelReason::Withdrawn), None);
+        assert_eq!(crew.requests(slot), [request(1), request(2), request(4)]);
+    }
+
     /// A live worker's gate is never dead, so a refused run from one is a
     /// defect: logged, and the steps it had still to run fail as one.
     #[test]
