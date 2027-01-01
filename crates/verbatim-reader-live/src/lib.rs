@@ -21,7 +21,7 @@
 //! - a worker's thread's leave to have its calls cancelled ([`platform::worker`]), which is
 //!   the process's own set-up.
 //!
-//! Tier: Windows-specific, in no role. Only `verbatim-reader-shell` and the API matrix may depend on it, so the readers' logic crates and Core's shell never reach applications, and it names nothing of a reader's process. A worker, the registration thread, a callback and the hook thread, which `verbatim-reader-shell` starts or asks for and its docs describe, each call it on their own. Start reading at `lib.rs` for `Live`.
+//! Tier: Windows-specific, in no role. Only `verbatim-reader-shell`, the API matrix and `verbatim-test-features`, which holds no code, may depend on it, so the readers' logic crates and Core's shell never reach applications, and it names nothing of a reader's process. A worker, the registration thread, a callback and the hook thread, which `verbatim-reader-shell` starts or asks for and its docs describe, each call it on their own. Start reading at `lib.rs` for `Live`.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
