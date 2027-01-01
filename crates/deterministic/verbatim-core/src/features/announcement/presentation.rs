@@ -1,4 +1,5 @@
-//! Whether an ancestor the focus enters is spoken: NVDA's
+//! Whether an ancestor the focus enters is spoken, and which controls object navigation
+//! goes to in simple review: NVDA's
 //! `_get_presentationType` (`NVDAObjects/__init__.py` 909 to 979) and
 //! `_get_isPresentableFocusAncestor` (1164 to 1178), with the UI Automation
 //! and MSAA overrides outside the web classes and app modules, each in its
@@ -22,7 +23,7 @@ use verbatim_model::{Role, State};
 use super::{Name, Presented};
 use crate::control_behaviours::{iaccessible, uia};
 
-/// What the rules read of an ancestor beyond what it presents: which API
+/// What the rules read of a control beyond what it presents: which API
 /// read it, with UI Automation's content flag or MSAA's address and its
 /// window's system menu, each a failed read taken as absent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

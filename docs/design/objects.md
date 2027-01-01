@@ -47,7 +47,7 @@ A walk that passes over controls misses the budget, 10 ms from the key to the sp
 - Core judges every object (Dickson, 2026-12-27), so no batch step is added; "The simple tree" gives the options and the reason.
 - `simpleReviewMode` is in the settings file, as `simple_review_mode`; `followFocus` joins it when the review row builds it.
 - No new waiting request, queue hook or process placement: Core's reducer runs the navigator commands as event-queue jobs. The navigator below the lock screen rides on the pending lock-screen placement.
-- This work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings.
+- This work is built from NVDA's pinned source, with unit tests of Core's walk and classification whose expected moves and speech cite NVDA's lines. The moves, in both trees, are also recorded in scenarios, beside NVDA's speech.
 
 The decisions this design makes are Claude's, listed in "Claude's decisions" for Dickson to reverse.
 
@@ -172,8 +172,8 @@ What ends a walk:
 - A control that is there for its content, which the navigator goes to.
 - An edge, which says its message. A step that fails is no control there, as NVDA's relations answer `None`, and the walk goes on.
 - A program that does not answer in time, or whose reader ended. The edge's message is said and nothing more is asked, as for a move in the full tree.
-- The user having left the window, once a question has waited its half second. Nothing is said.
-- 1,000 controls passed over (Claude, 2026-12-09), as in a program that answers with a loop. It is logged, nothing is said and the navigator stays. NVDA's walk is bounded only by the calls that Python lets one make inside another, which a wide subtree does not meet.
+- The user having left the window, found by the check made each half second, however fast the program answers, once the move has lasted half a second. Nothing is said.
+- 1,000 controls passed over (Claude, 2026-12-09), as in a program that answers with a loop. It is logged, nothing is said and the navigator stays. NVDA's walk is bounded only by the calls that Python lets one make inside another, about a thousand: it makes one for each control it goes into and one for each it passes beside that, so a run of a thousand hidden siblings ends it too, and a subtree of more controls in shorter runs does not.
 
 As in the full tree, the next key does not end a move: it waits for it.
 
@@ -183,7 +183,7 @@ Cost, in live runs of the scenarios `simple_review_dialog`, `simple_review_explo
 - File Explorer: from one item to the next, which passes over nothing, 1 request, 110 calls and 7 to 8 ms. From the list to the tabs, over its panes, 17 requests, about 1,160 calls and 59 to 68 ms. From the list to its window, 9 requests and 37 to 42 ms.
 - Notepad: from the text to the tabs, 7 requests and 27 to 38 ms. To its window, 4 requests and 14 to 15 ms.
 
-So each request costs about 2.5 to 4.5 ms, about half of it in calls into the program.
+So each request costs about 2.5 to 4.5 ms, a quarter to a half of it in the reader's calls.
 
 Nothing of a window's API is kept between candidates, so a window that is undecided is probed once for each.
 
@@ -403,7 +403,7 @@ Each is built and goes into the parity ledger as pending at the build.
 | A navigator command before the first focus, or at any time while `FollowFocus` has been off since the start and to focus was never used | NVDA's navigator is the desktop (`core.py` 612); parent says "No containing object", first child reaches a top-level window | "No navigator object" |
 | A navigator on a focus Verbatim holds no node for, or whose reader ended | the command acts on the focus object | "No navigator object" (move focus: "No focus") |
 | `FollowFocus` off, and the focus moves onto the navigator's object | caret moves move the review position (`review.py` 172) | they do not, until to focus or a move onto it |
-| A simple walk over more than 1,000 controls | walks a wide layout subtree to its end; only a deep chain meets Python's recursion limit | cut at 1,000: nothing said, the navigator unchanged |
+| A simple walk over more than 1,000 controls | walks them to their end, unless about a thousand are in one run of siblings or one chain of parents and children, which meets Python's recursion limit | cut at 1,000: nothing said, the navigator unchanged |
 | A static text whose name, value and description are blank, and whose text pattern has text | content | passed over |
 | A parent move in a hung application | the cancelled call fails, and the parent falls back to the window's parent (`UIA/__init__.py` 2137 to 2145) | the edge's message, "No containing object" |
 | A navigator object in another program's window | read in NVDA's process | see "Another program's window" |

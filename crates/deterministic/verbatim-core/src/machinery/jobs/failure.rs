@@ -112,7 +112,7 @@ impl GaveUp {
     pub(crate) const TOO_DEEP: Self = Self(Why::TooDeep);
 
     /// A move in simple review passed over more controls than it may
-    /// (`machinery/navigator/simple.rs`).
+    /// (`machinery/navigator/moves/simple.rs`).
     pub(crate) const TOO_FAR: Self = Self(Why::TooFar);
 
     /// Why its plan named no step, when that is why it gave up: Core's own

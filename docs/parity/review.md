@@ -12,9 +12,9 @@ Verbatim: simple review is off by default, where NVDA's is on. The setting `simp
 
 ### A simple review move over very many objects
 
-With simple review on, NVDA passes over every object that is there for layout until it finds one to say, however many there are. Only a chain of more than a thousand, each inside the other, ends the move with an error, and NVDA says nothing (`_findSimpleNext`, `NVDAObjects/__init__.py` 988 to 1018). By source: not heard yet.
+With simple review on, NVDA passes over every object that is there for layout until it finds one to say, however many there are. Only about a thousand in one run, each beside or inside the last, end the move with an error, and NVDA says nothing (`_findSimpleNext`, `NVDAObjects/__init__.py` 988 to 1018, which calls itself for each). By source: not heard yet.
 
-Verbatim ends the move after passing over 1,000 objects, says nothing and stays.
+Verbatim ends the move after passing over 1,000 objects, in one run or in many, says nothing and stays.
 
 **Pending** (Claude, 2027-01-02). Recommended: as built, since a program that answers with a loop of objects would otherwise hold the reader for good.
 
