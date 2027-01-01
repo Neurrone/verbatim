@@ -32,14 +32,15 @@ fn main() {
 
     use verbatim_input::FromHook;
     use verbatim_input::state::DecisionConfig;
-    use verbatim_input::{HookRules, HookTable, KeyUse};
+    use verbatim_input::{HookRules, HookTable, KeySpeechEffect, KeyUse};
     use verbatim_input_windows::{
         ForegroundView, InputHook, KeyPorts, RecordsHalfFull, TableInForce,
     };
-    use verbatim_model::GestureId;
+    use verbatim_model::{GestureId, KeySeq};
     use verbatim_pipes::port_queue::{Received, port_queue};
     use verbatim_recording::recorder::Stamped;
     use verbatim_recording::recorder::unrecorded;
+    use verbatim_win32::busy_stamp::StampWriter;
 
     /// A key, where the hook told one.
     struct Took(Option<Stamped<FromHook>>);
@@ -71,7 +72,7 @@ fn main() {
     // never block; the speech effects go to a port nothing reads.
     let (core, mut taken) = port_queue::<Took>().expect("Core's port");
     let (speech, _speech_taken) =
-        port_queue::<Stamped<verbatim_speech::reducer::ToSpeech>>().expect("speech's port");
+        port_queue::<Stamped<(KeySpeechEffect, KeySeq)>>().expect("speech's port");
     let _hook = InputHook::start_recorded(
         (
             (
@@ -80,7 +81,7 @@ fn main() {
                 // No view is published, so no key is held.
                 ForegroundView::new().1,
                 // No Core's thread stamps it, so it always reads waiting.
-                verbatim_process::links::page::StampWriter::private().1,
+                StampWriter::private().1,
             ),
             // A panic on the hook's thread ends this example once unhooked.
             || std::process::abort(),

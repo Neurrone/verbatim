@@ -7,7 +7,6 @@ use verbatim_core_live::link::{PipeWriter, Poster, Unposted, Unsent, decode, fra
 use verbatim_core_shell_logic::child::{FromChild, child_log};
 use verbatim_core_shell_logic::inbox;
 use verbatim_input::FromHook;
-use verbatim_input_windows::RecordsHalfFull;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Pid, UtteranceId};
 use verbatim_protocol::peer::PeerGeneration;
@@ -230,18 +229,6 @@ impl OutsideInbox {
 impl From<Arrived<FromChild, Item>> for ToCore {
     fn from(arrived: Arrived<FromChild, Item>) -> Self {
         Self::Arrived(arrived)
-    }
-}
-
-impl From<Stamped<FromHook>> for ToCore {
-    fn from(told: Stamped<FromHook>) -> Self {
-        Self::Hooked(told)
-    }
-}
-
-impl From<RecordsHalfFull> for ToCore {
-    fn from(RecordsHalfFull: RecordsHalfFull) -> Self {
-        Self::KeyRecords
     }
 }
 

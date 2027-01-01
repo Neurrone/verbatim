@@ -14,10 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use verbatim_input::FromHook;
+use verbatim_input::{FromHook, KeySpeechEffect};
 use verbatim_pipes::port_queue::{PortQueue, Received, port_queue};
 use verbatim_recording::recorder::Stamped;
-use verbatim_speech::reducer::ToSpeech;
 use verbatim_win32::scheduling::prioritize_role;
 
 use super::tests::holding_state;
@@ -80,6 +79,17 @@ fn presses(taken: &Taken) -> Vec<Duration> {
         .collect();
     took.sort_unstable();
     took
+}
+
+/// What speech's port takes, whose second part makes it as large as speech's own
+/// item, of 88 bytes, stamped.
+#[expect(dead_code, reason = "an item's size is what it costs to post")]
+struct ForSpeech(Stamped<(KeySpeechEffect, KeySeq)>, [u64; 9]);
+
+impl From<Stamped<(KeySpeechEffect, KeySeq)>> for ForSpeech {
+    fn from(told: Stamped<(KeySpeechEffect, KeySeq)>) -> Self {
+        Self(told, [0; 9])
+    }
 }
 
 /// What Core's port takes of the hook's.
@@ -145,7 +155,7 @@ fn measure_a_key_on_the_hook_thread() {
     let taken = Arc::new(Taken::default());
     let ended = Arc::new(AtomicBool::new(false));
     let allocating = Arc::new(AtomicBool::new(false));
-    let (speech, cuts) = port_queue::<Stamped<ToSpeech>>().expect("a port");
+    let (speech, cuts) = port_queue::<ForSpeech>().expect("a port");
     let (core, keys) = port_queue::<Took>().expect("a port");
     let memory = Box::leak(Box::new(
         verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {

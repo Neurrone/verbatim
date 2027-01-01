@@ -122,8 +122,8 @@ pub(super) fn repeat_key(
 ///
 /// As [`send_all`].
 pub(super) fn inject_transition(key: KeyName, up: bool, number: Option<u64>) -> io::Result<()> {
-    let extra = number.map_or(0, |number| harness::encode(number, true));
-    send_all(&[key_input(KeyTransition { key, up }, extra)])
+    let extra = number.map_or(0, |number| numbered_as(number, true));
+    send_all(&[KeyInput::key(key.vk, key.extended, up, extra)])
 }
 
 /// Sends every one of `combos` with one `SendInput`, in order, numbered for the
@@ -162,23 +162,17 @@ fn numbered(combos: &[ParsedCombo], first: u64) -> Vec<KeyInput> {
             transitions
                 .into_iter()
                 .enumerate()
-                .map(move |(position, transition)| {
-                    key_input(transition, harness::encode(number, position + 1 == count))
+                .map(move |(position, KeyTransition { key, up })| {
+                    let extra = numbered_as(number, position + 1 == count);
+                    KeyInput::key(key.vk, key.extended, up, extra)
                 })
         })
         .collect()
 }
 
-/// `transition` as Windows is given it, with `extra` as its extra information.
-fn key_input(transition: KeyTransition, extra: u64) -> KeyInput {
-    KeyInput {
-        vk: transition.key.vk,
-        scan: 0,
-        extended: transition.key.extended == Some(true),
-        unicode: false,
-        up: transition.up,
-        extra: usize::try_from(extra).unwrap_or(0),
-    }
+/// The extra information of a key event of stroke `number`, its last with `last`.
+fn numbered_as(number: u64, last: bool) -> usize {
+    usize::try_from(harness::encode(number, last)).unwrap_or(0)
 }
 
 #[cfg(test)]

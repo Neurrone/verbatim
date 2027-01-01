@@ -23,6 +23,7 @@ serde_json.workspace = true
 verbatim-audio.workspace = true
 verbatim-audio-wasapi.workspace = true
 verbatim-core-live.workspace = true
+verbatim-input.workspace = true
 verbatim-log.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true

@@ -28,6 +28,22 @@ pub struct KeyInput {
     pub extra: usize,
 }
 
+impl KeyInput {
+    /// A press of the key `vk`, or with `up` its release, with no scan code. It is an
+    /// extended key where `extended` says that only the extended one is meant.
+    #[must_use]
+    pub fn key(vk: u16, extended: Option<bool>, up: bool, extra: usize) -> Self {
+        Self {
+            vk,
+            scan: 0,
+            extended: extended == Some(true),
+            unicode: false,
+            up,
+            extra,
+        }
+    }
+}
+
 /// Whether Windows has `vk` down now, as `GetAsyncKeyState` reads it.
 #[must_use]
 pub fn is_down(vk: u16) -> bool {

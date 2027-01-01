@@ -1,9 +1,13 @@
 //! The keyboard hook in Core's process: `verbatim-input-windows`' hook
 //! thread, deciding every key against the table in force and telling Core
 //! each key it takes something from by a post to Core's port, behind the key's
-//! effect on speech, which it posts to speech's port itself.
+//! effect on speech, which it posts to speech's port itself. Of Core's shell its
+//! thread runs, for a key, only the conversions of its posts into the items of Core's port,
+//! in `hook_calls`.
 //! Core resolves each key as it takes it
 //! ([`crate::Steps::key`]).
+
+mod hook_calls;
 
 use std::sync::Arc;
 
@@ -36,11 +40,9 @@ pub fn start(
     (table, view, stamp): (Arc<TableInForce>, Arc<ForegroundView>, StampReader),
     recorder: &'static Recorder,
 ) -> std::io::Result<(InputHook, Option<KeyRecords>)> {
+    let ports = KeyPorts::to_core(core, speech);
     InputHook::start_recorded(
-        (
-            (KeyPorts::to_core(core, speech), table, view, stamp),
-            crate::core_exit::restart,
-        ),
+        ((ports, table, view, stamp), crate::core_exit::restart),
         recorder,
     )
 }

@@ -23,7 +23,7 @@ use verbatim_recording::recorder::testing::{TestLines, by};
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier, unrecorded};
 use verbatim_settings::Rendering;
 use verbatim_speech::Handed;
-use verbatim_speech::reducer::{FromCore, Measured, Say, SpeechReducer, ToSpeech};
+use verbatim_speech::reducer::{FromCore, Measured, Say, SpeechReducer};
 use verbatim_speech_shell::testing::{LOUD, asking, exits_by_sound, lines, memory};
 use verbatim_speech_shell::{Audio, SYNTH_HOST_EXE, SpeechStart};
 use verbatim_test_temp::TempFolder;

@@ -44,6 +44,7 @@
 
 pub mod children;
 mod dropping;
+mod from_hook;
 mod links;
 pub mod reducing;
 mod telling;

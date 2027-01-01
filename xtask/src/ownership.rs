@@ -57,10 +57,11 @@ struct Checked {
     within: Option<&'static str>,
 }
 
-/// The modules checked: the hook thread's modules, by the hook rule, the
+/// The modules checked: the hook thread's modules, by the hook rule, among
+/// them the conversions of its posts that Core's shell and speech's keep, the
 /// hook thread's body in `lib.rs`, by the hook thread's start-up rule, and
 /// the audio thread's pass, by the audio rule.
-const CHECKED: [Checked; 5] = [
+const CHECKED: [Checked; 7] = [
     Checked {
         path: "crates/verbatim-input-windows/src/hook.rs",
         allowed: HOOK_ALLOWED,
@@ -78,6 +79,20 @@ const CHECKED: [Checked; 5] = [
     Checked {
         path: "crates/verbatim-input-windows/src/ports.rs",
         allowed: HOOK_ALLOWED,
+        forbidden: &[HOOK_FORBIDDEN, HOOK_LOOP_FORBIDDEN, LOG_CALLS],
+        skip_tests: true,
+        within: None,
+    },
+    Checked {
+        path: "crates/verbatim-core-shell/src/keys/hook_calls.rs",
+        allowed: HOOK_CALLS_ALLOWED,
+        forbidden: &[HOOK_FORBIDDEN, HOOK_LOOP_FORBIDDEN, LOG_CALLS],
+        skip_tests: true,
+        within: None,
+    },
+    Checked {
+        path: "crates/verbatim-speech-shell/src/from_hook.rs",
+        allowed: HOOK_CALLS_ALLOWED,
         forbidden: &[HOOK_FORBIDDEN, HOOK_LOOP_FORBIDDEN, LOG_CALLS],
         skip_tests: true,
         within: None,
@@ -181,7 +196,7 @@ const HOOK_ALLOWED: &[&str] = &[
     "verbatim_model",
     "verbatim_win32::clock",
     // Core's busy stamp, one relaxed load of an atomic.
-    "verbatim_process::links::page::StampReader",
+    "verbatim_win32::busy_stamp::StampReader",
     // The procedure's and the loop's one catch, which takes no lock, nor
     // does the panic hook it runs on this thread: the direct line is one
     // raw write past std's lock on standard error, and the recording's line
@@ -192,14 +207,25 @@ const HOOK_ALLOWED: &[&str] = &[
     // memory, and what a port refuses is given back.
     "verbatim_pipes::port_queue::Poster",
     "verbatim_pipes::port_queue::Unposted",
-    // Its key and pause toggle, posted to speech's completion port.
-    "verbatim_speech::reducer::ToSpeech",
     // A post's stamp, its key's number and place. It holds no recorder, so
     // it writes no line and takes no lock; no carrier is here.
     "verbatim_recording::recorder::Stamped",
     "verbatim_recording::recorder::carrier::HookStamp",
     "crate",
     "super",
+];
+
+/// What the conversions of the hook's posts, which the two ports' shells keep and the hook's
+/// thread runs, may `use`: a post as the hook made it and the items of the two ports.
+const HOOK_CALLS_ALLOWED: &[&str] = &[
+    "verbatim_input",
+    "verbatim_input_windows::RecordsHalfFull",
+    "verbatim_model",
+    "verbatim_recording::recorder::Stamped",
+    // A key's cut and its pause toggle, as speech takes them.
+    "verbatim_speech::reducer::ToSpeech",
+    "crate::shell::ToCore",
+    "crate::reducing::ForSpeech",
 ];
 
 /// What the hook thread's modules and its start-up may not name:

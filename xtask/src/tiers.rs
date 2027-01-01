@@ -328,6 +328,12 @@ pub const NEVER: &[Never] = &[
             "verbatim-speech",
         ],
     },
+    // The hook posts speech a key's effect, which speech's port takes as its own
+    // item, and reads Core's thread by a stamp, whoever else reads that.
+    Never {
+        of: "verbatim-input-windows",
+        reaches: &["verbatim-process", "verbatim-speech"],
+    },
     // A message is bytes in its frame: what one means is its pair's to say, in the
     // protocol, and no wrapper of a Windows call names it.
     Never {

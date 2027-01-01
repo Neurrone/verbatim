@@ -11,13 +11,14 @@
 //! - [`integrity`]: a process's integrity level, and the label Verbatim's
 //!   processes take at their own.
 //! - [`keyboard`]: whether a key is down, and keyboard inputs sent, for
-//!   Core's stroke sender.
+//!   Core's strokes and the keys a client asks for.
 //! - [`process`]: whether a process runs, when it was created and its
 //!   executable.
 //! - [`held_locks`]: the debug-build check that no call into an
 //!   application is made under a `CheckedLock`.
 //! - [`calls`]: each thread's count of the calls the backends make, and the
 //!   mark of a thread that releases no COM object.
+//! - [`busy_stamp`]: whether a thread is in a turn, and since when, as it tells it.
 //! - [`clock`]: the one clock of a run's processes.
 //! - [`command_line`]: an argument quoted for a command line.
 //! - [`system`]: the reads of windows and processes, and the clock, as the recorded API
@@ -76,6 +77,7 @@
 #![allow(unsafe_code)]
 
 pub mod alarm;
+pub mod busy_stamp;
 pub mod calls;
 pub mod cancel;
 pub mod catching;

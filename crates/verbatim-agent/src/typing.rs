@@ -13,12 +13,11 @@
 //! nothing.
 
 use std::io;
-use std::mem::size_of;
 
+use verbatim_win32::keyboard::{KeyInput, send_all};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MapVirtualKeyExW, SendInput, VIRTUAL_KEY, VK_LCONTROL,
-    VK_LMENU, VK_LSHIFT, VkKeyScanExW,
+    GetKeyboardLayout, HKL, MAPVK_VK_TO_VSC, MapVirtualKeyExW, VIRTUAL_KEY, VK_LCONTROL, VK_LMENU,
+    VK_LSHIFT, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
@@ -170,44 +169,20 @@ fn send(characters: &[Vec<Stroke>], first: u64, layout: HKL) -> io::Result<()> {
             (stroke, verbatim_input::harness::encode(number, last))
         })
     });
-    let inputs: Vec<INPUT> = numbered
+    let inputs: Vec<KeyInput> = numbered
         .map(|(stroke, extra)| {
             // SAFETY: a plain lookup taking a virtual key and a layout
             // handle; it returns 0 when there is no scan code.
             let scan =
                 unsafe { MapVirtualKeyExW(u32::from(stroke.key.0), MAPVK_VK_TO_VSC, Some(layout)) };
-            INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: stroke.key,
-                        wScan: u16::try_from(scan).unwrap_or(0),
-                        dwFlags: if stroke.up {
-                            KEYEVENTF_KEYUP
-                        } else {
-                            KEYBD_EVENT_FLAGS(0)
-                        },
-                        time: 0,
-                        dwExtraInfo: usize::try_from(extra).unwrap_or(0),
-                    },
-                },
+            let extra = usize::try_from(extra).unwrap_or(0);
+            KeyInput {
+                scan: u16::try_from(scan).unwrap_or(0),
+                ..KeyInput::key(stroke.key.0, None, stroke.up, extra)
             }
         })
         .collect();
-    if inputs.is_empty() {
-        return Ok(());
-    }
-    let input_size = i32::try_from(size_of::<INPUT>()).unwrap_or(i32::MAX);
-    // SAFETY: `inputs` is a fully initialized slice of INPUT structures,
-    // which SendInput copies and does not retain.
-    let sent = unsafe { SendInput(&inputs, input_size) };
-    if sent as usize != inputs.len() {
-        return Err(io::Error::other(format!(
-            "SendInput injected {sent} of {} events",
-            inputs.len()
-        )));
-    }
-    Ok(())
+    send_all(&inputs)
 }
 
 #[cfg(test)]

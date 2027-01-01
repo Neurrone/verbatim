@@ -136,7 +136,7 @@ crates/verbatim-process-record/src/crash/record.rs: CrashPage.pointers, CrashPag
 crates/verbatim-process-record/src/log.rs: Sink.failed, Writer.failed, Writer.guard, static LOG, static ON_ERROR
 # reason: the Core page is memory shared between Core and its guardian, the
 # busy stamp its design names (books/dev/src/reference/adr/0010-the-guardian.md).
-crates/verbatim-process/src/links/page.rs: Page.reducer_busy, StampReader.0, StampWriter.0
+crates/verbatim-process/src/links/page.rs: Page.reducer_busy
 # reason: the guardian's thread and the thread that waits for a stopped
 # recording's seal each write a whole answer to Core's one pipe, so its writer is
 # behind a lock; each request reaches it weakly, so that the pipe's close is the
@@ -241,6 +241,9 @@ crates/verbatim-uia/src/client/setup.rs: static SETUP
 crates/verbatim-uia/src/com.rs: static CALLBACK_THREAD_NAMED
 crates/verbatim-uia/src/subscribe/registration.rs: Registration.commands, static NEXT_ID
 crates/verbatim-uia/src/subscribe/thread.rs: static REGISTERING, static REGISTRAR
+# reason: the two ends of the busy stamp on the Core page, which is memory shared
+# between Core and its guardian (books/dev/src/reference/adr/0010-the-guardian.md).
+crates/verbatim-win32/src/busy_stamp.rs: StampReader.0, StampWriter.0
 # NO_COM marks, for the thread's life, a thread that must stay responsive,
 # set by that thread and read only on it by a COM release's debug check:
 # the thread's own fact, which no other record holds.

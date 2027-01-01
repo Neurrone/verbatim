@@ -77,10 +77,11 @@
 //!
 //! - It runs the pure decision machine, which does no I/O and takes
 //!   microseconds against the table in force, one lock-free load a key.
-//! - It reports through one concrete type, [`KeyPorts`], never a callback,
-//!   so no code that blocks can be handed to it: it posts to Core's and to
+//! - It reports through one concrete type, [`KeyPorts`]: it posts to Core's and to
 //!   speech's completion ports, which neither waits nor takes a lock of
-//!   Verbatim's. Each post allocates its item, so its worst case is a wait
+//!   Verbatim's. Of its user's code it runs only the conversion (`From`) of each
+//!   post into its port's item, which Core's shell and speech's each keep in a module
+//!   held to the same check as its own. Each post allocates its item, so its worst case is a wait
 //!   for the process's heap. A backlog waits in memory in front of
 //!   Core, as every backlog between Verbatim's processes does.
 //! - It touches no lock, and makes no call that dispatches sent messages,
@@ -166,8 +167,8 @@ use verbatim_input::state::RaisedGesture;
 use verbatim_input::{HookTable, KeyDecider, TableGeneration};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
-use verbatim_process::links::page::StampReader;
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::busy_stamp::StampReader;
 use verbatim_win32::catching::KeyHookThread;
 use verbatim_win32::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_windows_calls::api::passed::HookApi;

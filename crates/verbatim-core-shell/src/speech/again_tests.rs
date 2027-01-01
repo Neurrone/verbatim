@@ -3,6 +3,7 @@
 //! the middle; and each way that recording can be broken, which the replay tells.
 
 use serde_json::json;
+use verbatim_input::KeySpeechEffect;
 use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Recorded, Sent, Take};
 use verbatim_recording::load::{Log, Numbered};
@@ -69,9 +70,9 @@ fn run() -> Log {
             return;
         }
     };
-    let hook = |rig: &Rig, seq: u64, item| {
+    let hook = |rig: &Rig, seq: u64, effect: KeySpeechEffect| {
         let posts = rig.speech.posts();
-        let stamped = HookStamp.stamp(seq, 0, item);
+        let stamped = HookStamp.stamp(seq, 0, (effect, KeySeq::new(seq)));
         assert!(posts.send(stamped.into()).is_ok());
     };
     // Three wait together, one of them of several items, for the host to come.
@@ -123,13 +124,13 @@ fn run() -> Log {
     };
     // An end is told between Core's root part and speech's own.
     let root = memory.recorder.root_part(vec![PartName::Speech]);
-    hook(&rig, 2, ToSpeech::KeyPressed(KeySeq::new(2)));
+    hook(&rig, 2, KeySpeechEffect::Cancel);
     ended(&mut rig);
     let spoken = next();
     rig.speech.hand(fresh(spoken, &long), &by);
     started(spoken);
     rig.speech.checkpoint(root.expect("a root part"));
-    hook(&rig, 3, ToSpeech::KeyPressed(KeySeq::new(3)));
+    hook(&rig, 3, KeySpeechEffect::Cancel);
     ended(&mut rig);
 
     let mut paused = say(next(), "paused");
@@ -142,8 +143,8 @@ fn run() -> Log {
     let spoken = next();
     rig.speech.hand(fresh(spoken, &long), &by);
     started(spoken);
-    hook(&rig, 4, ToSpeech::TogglePause);
-    hook(&rig, 5, ToSpeech::TogglePause);
+    hook(&rig, 4, KeySpeechEffect::TogglePause);
+    hook(&rig, 5, KeySpeechEffect::TogglePause);
     let stale = next();
     rig.speech.hand(fresh(stale, "stale"), &by);
     rig.speech.hand(

@@ -10,17 +10,17 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use verbatim_agent::desktop::{foreground_info, programs_with_windows};
-use verbatim_input::{FromHook, GestureMap, HookRules, HookTable, KeyUse};
+use verbatim_input::{FromHook, GestureMap, HookRules, HookTable, KeySpeechEffect, KeyUse};
 use verbatim_input_windows::{
     ForegroundView, InputHook, KeyPorts, KeyRecords, OWN_INPUT_TAG, RecordsHalfFull, TableInForce,
     ViewPublisher,
 };
-use verbatim_model::WindowHandle;
+use verbatim_model::{KeySeq, WindowHandle};
 use verbatim_pipes::port_queue::{PortQueue, Received, port_queue};
-use verbatim_process::links::page::StampWriter;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Stamped;
+use verbatim_win32::busy_stamp::StampWriter;
 use verbatim_win32::keyboard::{KeyInput, is_down, send};
 use verbatim_windows_calls::api::Injected;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
@@ -240,7 +240,7 @@ pub struct VerbatimHook {
     /// How many of the records a test has been given.
     read: usize,
     told: PortQueue<Told>,
-    _speech: PortQueue<Stamped<verbatim_speech::reducer::ToSpeech>>,
+    _speech: PortQueue<Stamped<(KeySpeechEffect, KeySeq)>>,
     /// Core's view of the window in front, none until a test publishes one.
     pub view: ViewPublisher,
 }

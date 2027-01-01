@@ -6,11 +6,13 @@
 //! it: whatever the key causes comes to Core behind it, as NVDA's hook puts a
 //! key's script in the one event queue (`inputCore.py`, `executeGesture`).
 //!
-//! The hook is given this one concrete type rather than callbacks, so that
-//! no code that blocks can be handed to the hook thread: the lookups are
-//! in tables made when the hook starts and never changed, the posts are
-//! completion-port posts, and `cargo xtask ci` checks this module as it
-//! checks the hook's own (`xtask/src/ownership.rs`, the hook rule).
+//! The hook is given this one concrete type rather than callbacks. Of its user's
+//! code its thread runs only the conversion of each post into its port's item, a
+//! `From` of that item's type, and so speech's port says itself what a key's effect is to it.
+//! Core's shell and speech's each keep theirs in one module, and
+//! `cargo xtask ci` checks those modules and this one as it
+//! checks the hook's own (`xtask/src/ownership.rs`, the hook rule), for anything
+//! that blocks.
 //!
 //! A post a port refuses, which only a system out of memory does, is kept on the hook thread and posted again ahead of the
 //! next key's posts to the same port ([`Posts`]), with no lock and no
@@ -23,7 +25,6 @@ use verbatim_model::KeySeq;
 use verbatim_pipes::port_queue::{Poster, Unposted};
 use verbatim_recording::recorder::Stamped;
 use verbatim_recording::recorder::carrier::HookStamp;
-use verbatim_speech::reducer::ToSpeech;
 
 use crate::KeyReport;
 
@@ -57,7 +58,7 @@ pub struct KeyPorts(Box<dyn Outlet>);
 
 impl KeyPorts {
     /// Ports for the rewrite's Core: each key's effect on speech posted to
-    /// speech's port `speech`, then each key Core takes something
+    /// speech's port `speech` with the key's number, then each key Core takes something
     /// from ([`DecidedKey::for_core`]) to Core's port `core`, which Core
     /// resolves as it takes it, and a harness's numbered stroke's end
     /// behind it. Core is told nothing else: it makes its own commands
@@ -70,7 +71,7 @@ impl KeyPorts {
     pub fn to_core<C, S>(core: Poster<C>, speech: Poster<S>) -> Self
     where
         C: From<Stamped<FromHook>> + From<RecordsHalfFull> + Send + 'static,
-        S: From<Stamped<ToSpeech>> + Send + 'static,
+        S: From<Stamped<(KeySpeechEffect, KeySeq)>> + Send + 'static,
     {
         Self(Box::new(ToCore {
             posts: Posts::new(core, speech),
@@ -196,7 +197,7 @@ struct ForCore<C> {
 impl<C, S> Posts<C, S>
 where
     C: From<Stamped<FromHook>> + From<RecordsHalfFull> + Send + 'static,
-    S: From<Stamped<ToSpeech>> + Send + 'static,
+    S: From<Stamped<(KeySpeechEffect, KeySeq)>> + Send + 'static,
 {
     /// Posts over `core` and `speech`, nothing kept.
     fn new(core: Poster<C>, speech: Poster<S>) -> Self {
@@ -311,10 +312,7 @@ where
                 os_error: Some(NO_MEMORY),
             };
         }
-        let item = match effect {
-            KeySpeechEffect::Cancel => ToSpeech::KeyPressed(place.key),
-            KeySpeechEffect::TogglePause => ToSpeech::TogglePause,
-        };
+        let item = (effect, place.key);
         match self.speech.send(place.stamp(item).into()) {
             Ok(()) => SpeechPost::Made,
             Err(Unposted::Gone(_)) => SpeechPost::Gone,
@@ -363,7 +361,7 @@ const fn refused(_: bool, _: Option<KeySeq>) -> bool {
 impl<C, S> Outlet for ToCore<C, S>
 where
     C: From<Stamped<FromHook>> + From<RecordsHalfFull> + Send + 'static,
-    S: From<Stamped<ToSpeech>> + Send + 'static,
+    S: From<Stamped<(KeySpeechEffect, KeySeq)>> + Send + 'static,
 {
     /// A cancel names the key's number to speech's thread, which fences
     /// off speech earlier keys caused; Core's say-all stops at the key's
@@ -427,14 +425,19 @@ mod tests {
     const PRESSED_AT_US: u64 = 1_700_000_000_123_000;
 
     /// The key each cancel waiting on `port` names, `None` for a pause toggle.
-    fn cancelled_keys(port: &mut PortQueue<Stamped<ToSpeech>>) -> Vec<Option<KeySeq>> {
+    fn cancelled_keys(
+        port: &mut PortQueue<Stamped<(KeySpeechEffect, KeySeq)>>,
+    ) -> Vec<Option<KeySeq>> {
         std::iter::from_fn(|| match port.recv_timeout(Duration::ZERO) {
             Received::Item(item) => {
                 let item = item.item();
-                if let ToSpeech::KeyPressed(key) = item {
+                if let (KeySpeechEffect::Cancel, key) = item {
                     return Some(Some(*key));
                 }
-                assert!(matches!(item, ToSpeech::TogglePause), "{item:?}");
+                assert!(
+                    matches!(item, (KeySpeechEffect::TogglePause, _)),
+                    "{item:?}"
+                );
                 Some(None)
             }
             Received::Io(_) | Received::TimedOut | Received::Closed => None,
@@ -485,7 +488,7 @@ mod tests {
     }
 
     /// Speech's port's taking end.
-    type SpeechTaken = PortQueue<Stamped<ToSpeech>>;
+    type SpeechTaken = PortQueue<Stamped<(KeySpeechEffect, KeySeq)>>;
 
     /// What Core's port takes of the hook's, as Core's shell does.
     #[derive(Debug)]
@@ -510,7 +513,8 @@ mod tests {
     /// Core's port and speech's.
     fn to_core() -> (KeyPorts, PortQueue<Took>, SpeechTaken) {
         let (core, core_taken) = port_queue::<Took>().expect("Core's port");
-        let (speech, speech_taken) = port_queue::<Stamped<ToSpeech>>().expect("speech's port");
+        let (speech, speech_taken) =
+            port_queue::<Stamped<(KeySpeechEffect, KeySeq)>>().expect("speech's port");
         (KeyPorts::to_core(core, speech), core_taken, speech_taken)
     }
 

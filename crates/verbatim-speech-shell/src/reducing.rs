@@ -162,13 +162,6 @@ impl ForSpeech {
     }
 }
 
-/// The keyboard hook's posts, each stamped by its key.
-impl From<Stamped<ToSpeech>> for ForSpeech {
-    fn from(item: Stamped<ToSpeech>) -> Self {
-        Self::cores(item)
-    }
-}
-
 /// Makes speech's port: where every thread posts, and the end speech's thread
 /// takes from.
 ///
