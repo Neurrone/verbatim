@@ -593,6 +593,16 @@ fn a_hang_is_the_text_boxs_and_recovers() {
             "step 1: hang text-box: a hang waits until caret before the program hangs, and its recover until handled"
                 .to_owned(),
         ),
+        (
+            "hang text-box\n  until caret 0\nrecover text-box\n  until last-line x",
+            "step 2: recover text-box: a hang waits until caret before the program hangs, and its recover until handled"
+                .to_owned(),
+        ),
+        (
+            "hang text-box\n  until caret 0\nrecover text-box\n  until exit",
+            "step 2: recover text-box: a hang waits until caret before the program hangs, and its recover until handled"
+                .to_owned(),
+        ),
     ];
     for (steps, why) in refused {
         let error = Scenario::parse("x", &format!("{alone}{steps}")).expect_err(steps);

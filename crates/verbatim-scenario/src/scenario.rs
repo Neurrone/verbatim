@@ -611,7 +611,10 @@ impl Scenario {
                     "only the text box hangs, until a later step's recover"
                 } else if *action != step.action || (!hangs && !step.then.is_empty()) {
                     "a hang is a step's first action, and a recover its only one"
-                } else if hangs != matches!(step.until, Evidence::Caret(_)) {
+                } else if !matches!(
+                    (hangs, &step.until),
+                    (true, Evidence::Caret(_)) | (false, Evidence::Handled)
+                ) {
                     "a hang waits until caret before the program hangs, and its recover until handled"
                 } else if self.reference == Reference::Nvda {
                     "Verbatim's own listener is held still for a hang, so its scenario says reference none"
