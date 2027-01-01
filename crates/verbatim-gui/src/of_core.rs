@@ -633,9 +633,9 @@ mod tests {
     fn core_is_told_of_each_refusal_under_a_message_box() {
         let (gui, heard) = gui();
         let shown = gui.lifecycle.borrow().message_box_shown();
-        gui.menu_chosen(ffi::MenuChoice::Exit);
+        crate::menu::exit(&gui);
         assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
-        gui.menu_chosen(ffi::MenuChoice::Settings);
+        crate::menu::settings(&gui);
         let page = PageId::settings();
         let open = FromGui::Dialog(FromDialog::Open { page: page.clone() });
         assert_eq!(heard.try_recv(), Ok(open));
@@ -662,7 +662,7 @@ mod tests {
         let notice = ToDialog::Notice(Notice::SettingsFileFailed);
         assert_eq!(core.tell(notice.into()), MenuPosted::Taken);
         gui.drain();
-        gui.menu_chosen(ffi::MenuChoice::Settings);
+        crate::menu::settings(&gui);
         assert!(heard.try_recv().is_ok(), "the page is asked for");
         let _frame = gui.lifecycle.borrow_mut().menu_closed();
         gui.drain();

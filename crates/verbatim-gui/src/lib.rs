@@ -108,6 +108,7 @@ mod gui_core;
 mod gui_thread;
 mod keys;
 mod lifecycle;
+mod menu;
 mod menu_loop;
 mod of_core;
 mod plan;
@@ -166,22 +167,8 @@ fn shell_text() -> ffi::ShellText {
     ffi::ShellText {
         title: verbatim_model::HIDDEN_FRAME_TITLE.to_owned(),
         tooltip: verbatim_i18n::t!("tray-tooltip"),
-        items: menu_items(),
+        menu: menu::shown(),
     }
-}
-
-/// The menu's items: Settings, then Exit, which the C++ layer
-/// puts a separator before.
-fn menu_items() -> Vec<ffi::MenuItem> {
-    let settings = ffi::MenuItem {
-        choice: ffi::MenuChoice::Settings,
-        label: verbatim_i18n::t!("menu-settings"),
-    };
-    let exit = ffi::MenuItem {
-        choice: ffi::MenuChoice::Exit,
-        label: verbatim_i18n::t!("menu-exit"),
-    };
-    vec![settings, exit]
 }
 
 /// Runs the event loop over `core`, blocking until it ends.

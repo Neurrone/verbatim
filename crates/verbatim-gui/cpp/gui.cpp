@@ -65,9 +65,9 @@ std::string Utf8(const wxString& text) {
     return std::string(utf8.data(), utf8.length());
 }
 
-// Menu item ids, above wxWidgets' own range so they never collide with it.
-constexpr int kMenuSettings = wxID_HIGHEST + 1001;
-constexpr int kMenuExit = wxID_HIGHEST + 1002;
+// The id of the menu's first row, above wxWidgets' own range so that none collides
+// with it. Each row's is further by its place.
+constexpr int kMenuFirst = wxID_HIGHEST + 1001;
 
 // The message wake_event_loop posts to the hidden frame. WM_APP's range is
 // the application's own, and wxWidgets posts nothing in it to a frame.
@@ -86,17 +86,14 @@ class SelectDialogWindow;
 // The GUI's widgets, alive for one run of the event loop.
 struct Shell {
     explicit Shell(const GuiCore& core_, const ShellText& text)
-        : core(core_), title(Text(text.title)), tooltip(Text(text.tooltip)) {
-        for (const MenuItem& item : text.items) {
-            items.emplace_back(item.choice, Text(item.label));
-        }
-    }
+        : core(core_), title(Text(text.title)), tooltip(Text(text.tooltip)),
+          menu_rows(text.menu) {}
 
     const GuiCore& core;
     wxString title;
     wxString tooltip;
-    // The menu's items, in order, as Rust gave them.
-    std::vector<std::pair<MenuChoice, wxString>> items;
+    // The menu's rows, which the caller of run_event_loop keeps.
+    const rust::Vec<MenuRow>& menu_rows;
     // The hidden main frame: the dialogs' parent and the single-instance
     // rendezvous window, found by its title.
     wxFrame* frame = nullptr;
@@ -274,36 +271,38 @@ bool AskYesNo(wxWindow* parent, const wxString& title, const wxString& text, lon
     return answer == wxID_YES;
 }
 
-// The Verbatim menu: Rust's items in order, with a separator before Exit
-// when another item precedes it.
+// The Verbatim menu, as Rust's rows give it.
 wxMenu* BuildMenu() {
     auto* menu = new wxMenu;
-    for (const auto& [choice, label] : g_shell->items) {
-        if (choice == MenuChoice::Exit) {
-            if (menu->GetMenuItemCount() > 0) {
-                menu->AppendSeparator();
-            }
-            menu->Append(kMenuExit, label);
-        } else if (choice == MenuChoice::Settings) {
-            menu->Append(kMenuSettings, label);
+    // The menu, then each submenu begun and not ended.
+    std::vector<wxMenu*> menus{menu};
+    int id = kMenuFirst;
+    for (const MenuRow& row : g_shell->menu_rows) {
+        if (row.kind == MenuRowKind::Item) {
+            menus.back()->Append(id, Text(row.label));
+        } else if (row.kind == MenuRowKind::Separator) {
+            menus.back()->AppendSeparator();
+        } else if (row.kind == MenuRowKind::Submenu) {
+            auto* submenu = new wxMenu;
+            menus.back()->AppendSubMenu(submenu, Text(row.label));
+            menus.push_back(submenu);
+        } else if (row.kind == MenuRowKind::SubmenuEnds && menus.size() > 1) {
+            menus.pop_back();
         } else {
-            // Rust gives only the choices above; another is a logic bug,
-            // which must not leave Verbatim running.
+            // Rust gives nothing else; another is a logic bug, which must
+            // not leave Verbatim running.
             std::abort();
         }
+        ++id;
     }
     return menu;
 }
 
 void OnMenu(wxCommandEvent& event) {
-    switch (event.GetId()) {
-    case kMenuSettings:
-        g_shell->core.menu_chosen(MenuChoice::Settings);
-        break;
-    case kMenuExit:
-        g_shell->core.menu_chosen(MenuChoice::Exit);
-        break;
-    default:
+    const int place = event.GetId() - kMenuFirst;
+    if (place >= 0 && static_cast<std::size_t>(place) < g_shell->menu_rows.size()) {
+        g_shell->core.menu_chosen(static_cast<std::size_t>(place));
+    } else {
         event.Skip();
     }
 }

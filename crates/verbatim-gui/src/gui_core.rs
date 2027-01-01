@@ -13,8 +13,8 @@ use crate::bridge::ffi;
 use crate::gui_thread::GuiThread;
 use crate::lifecycle::{BoxShown, Exit, Frame, Lifecycle};
 use crate::menu_loop::GuiMessage;
-use crate::of_core::{Acting, OfCore};
-use crate::{foreground, keys, plan, pop_at, tray};
+use crate::of_core::OfCore;
+use crate::{foreground, keys, menu, plan, pop_at, tray};
 
 /// The GUI's Rust half: the state behind the widgets, and the methods the
 /// C++ layer calls when the user acts on the menu, the tray icon, the frame
@@ -180,21 +180,8 @@ impl GuiCore {
         self.show_menu(MenuAt::Pointer);
     }
 
-    pub(super) fn menu_chosen(&self, choice: ffi::MenuChoice) {
-        match choice {
-            ffi::MenuChoice::Exit => {
-                let exit = self.lifecycle.borrow().request_exit();
-                exit_chosen(exit, &Acting(self));
-            }
-            ffi::MenuChoice::Settings => {
-                self.lifecycle.borrow_mut().settings_asked();
-                self.of_core.ask_for_settings();
-            }
-            // The C++ layer makes no other choice; `cxx` requires the arm.
-            _ => {
-                log::defect!(Category::Gui, ?choice, "a choice the menu does not hold");
-            }
-        }
+    pub(super) fn menu_chosen(&self, place: usize) {
+        menu::chosen(self, place);
     }
 
     /// Prepares for a popup, NVDA's `prePopup`: take the foreground for the

@@ -77,16 +77,30 @@ pub(crate) mod ffi {
         title: String,
         /// The tray icon's tooltip.
         tooltip: String,
-        /// The menu's items, in order.
-        items: Vec<MenuItem>,
+        /// The menu's rows, in order, each submenu's own after it.
+        menu: Vec<MenuRow>,
     }
 
-    /// An item of the menu, and its label with its mnemonic.
-    struct MenuItem {
-        /// What it does.
-        choice: MenuChoice,
-        /// Its label.
+    /// A row of the menu.
+    struct MenuRow {
+        /// What it is.
+        kind: MenuRowKind,
+        /// The label of an item or a submenu, with its mnemonic, or empty.
         label: String,
+    }
+
+    /// What a row of the menu is.
+    #[derive(Debug)]
+    #[repr(u8)]
+    enum MenuRowKind {
+        /// An item.
+        Item,
+        /// A separator.
+        Separator,
+        /// A submenu, whose rows follow.
+        Submenu,
+        /// No row: where the rows of the submenu last begun end.
+        SubmenuEnds,
     }
 
     /// Where the menu pops: NVDA's two ways.
@@ -126,15 +140,6 @@ pub(crate) mod ffi {
         InModal,
         /// In the menu-open handler, which the popup menu's loop runs.
         InPopupMenu,
-    }
-
-    /// An item of the Verbatim menu.
-    #[derive(Debug)]
-    enum MenuChoice {
-        /// Settings: open the settings dialog.
-        Settings,
-        /// Exit: ask the app to shut down.
-        Exit,
     }
 
     /// The words of a dialog of categories beside its pages.
@@ -379,8 +384,8 @@ pub(crate) mod ffi {
         fn hold_error_mode();
         /// The tray icon was clicked with either button.
         fn tray_clicked(self: &GuiCore);
-        /// A menu item was chosen.
-        fn menu_chosen(self: &GuiCore, choice: MenuChoice);
+        /// The item at `place` among the menu's rows was chosen.
+        fn menu_chosen(self: &GuiCore, place: usize);
         /// The settings dialog closed and was destroyed.
         fn settings_closed(self: &GuiCore);
         /// What each control of the settings dialog is to show; none once its
