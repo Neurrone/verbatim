@@ -18,7 +18,7 @@
 //! too, and a rewrite keeps each entry's `#` lines.
 //!
 //! Product code is every crate's `src` folder but [`EXCLUDED`]'s, its
-//! `#[cfg(test)]` items and test modules in files of their own left out;
+//! items marked as test code and test modules in files of their own left out;
 //! `tests`, `benches` and `examples` folders are outside `src`.
 
 use std::collections::{BTreeMap, BTreeSet};

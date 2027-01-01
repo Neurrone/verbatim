@@ -46,7 +46,7 @@ pub(crate) struct Item {
 }
 
 /// `source`'s lines without comments and string contents, each item marked
-/// `#[cfg(test)]` blank.
+/// as test code blank.
 pub(crate) fn product_code(source: &str) -> Vec<String> {
     let mut code: Vec<String> = source
         .lines()

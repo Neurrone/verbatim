@@ -117,6 +117,7 @@ These are three things, and a fact is only ever one of them.
 - *A text in MSAA* is missing, as are a null text and one of only spaces (`NVDAObjects/IAccessible/__init__.py` 973 to 984).
 - *A text in UI Automation* is empty, as in NVDA (`UIA/__init__.py` 1883 to 1887).
 - *The role* is `unknown`, and there are no states, patterns or attributes, as in NVDA.
+- *A text that came with an event and could not be read* is unreadable while the event is judged as it arrives, so that no event is refused because a read failed. At the event's turn in Core it is asked for again, and is empty if that fails too.
 - *A yes-or-no question,* such as `focus-inside` or `name.blank`, counts as false. So `x = false` and `not.x = true` are one and the same.
 
 **What is never missing:** in UI Automation, a name, description, automation id, class name, framework or provider description. A rule that could be judged there and writes `missing` for one is refused, with the advice to write `name.blank`, or `backend = "msaa"`. `value` can be missing in both: in UI Automation that is a control with neither a value nor a range value.

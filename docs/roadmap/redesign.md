@@ -27,20 +27,19 @@ Each by Dickson on 2027-01-01.
 ## Waiting for Dickson
 
 - Each change to the messages between processes, one message at a time.
-- Whether a UI Automation text that cannot be read counts as empty everywhere, as [the rules' design](../design/extension-rules.md) says. Today it is unreadable as its event arrives, and empty in the rules' own request.
 
 ## The work
 
 The steps in outline, each split into items as it is designed.
 
-- [ ] Guards: what the replay compares has pinned names; the replay checks for facts carried over a wait; tests compare values rather than the debug text of internal types.
+- [ ] Guards: what the replay compares has pinned names; tests compare values rather than the debug text of internal types. The replay checks for facts carried over a wait already, in `cargo xtask check` and on GitHub's Windows jobs.
 - [x] Core's source in three folders, and its machinery in six, that say what they hold, each file moved whole.
 - [x] `verbatim-jobs`: which piece of Core's work runs next, a crate that names nothing of Core.
 - [x] `requests` (questions waiting for an answer, each answered once) and `processes` (a child process's life) apart from each other and from the reducer.
 - [x] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.
 - [ ] Exact types for a job's wait, a request and a reader's life. A reader taken out to be given its next state is a token that putting it back uses up, so that it cannot be lost or put over another.
 - [x] One proposal of a focus with one named ending.
-- [ ] Exact types for where a control came from, for who told an event, and for a fact that is lacking, failed or not asked; a follow belongs to who asked for it.
+- [ ] Exact types for who told an event, and for a fact that is lacking, failed or not asked. That of where a control came from comes with [the first second source](extension-scope.md#nonstandard-sources-of-accessibility-trees), and a follow belongs to who asked for it from [the second follower](events-objects.md) on (Dickson, 2027-01-02).
 - [ ] The table of controls, with a navigator as its second user.
 - [ ] Announcements, commands and settings, with typed messages for the settings dialog.
 - [x] The crates around Core, in this order, each landing alone:
@@ -52,7 +51,7 @@ The steps in outline, each split into items as it is designed.
   - [x] `verbatim-process-record` out of `verbatim-process`, and the guardian's own calls to `verbatim-guardian-live`.
   - [x] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
   - [x] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
-- [ ] The protocol and the rules; and the folders of `verbatim-recording`, `verbatim-audio`, `verbatim-recorder` and the rest of Core's shell, which stay crates.
+- [ ] The protocol and the rules; and the folders of `verbatim-recording` and the protocol.
 - [ ] One window for every change of the recordings' format, after which each scenario is recorded again. The `deadline` of a request not yet sent (`Unsent`, `machinery/requests/out.rs`) goes then, since its timer already gives the time. `heard` (`crates/deterministic/verbatim-core/src/machinery/focus/reading.rs`) then returns a commit alone: the points that its walk stops at are held until the commit is over only for the recordings made before.
 
 ### Faults to mend on the way
