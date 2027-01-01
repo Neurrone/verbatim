@@ -157,7 +157,7 @@ impl Step<'_> {
         }
     }
 
-    /// Core's shell launched `host`: it owes its `Ready`. One given up
+    /// Speech's shell launched `host`: it owes its `Ready`. One given up
     /// meanwhile is read until it has started, and then let go of.
     pub(in crate::reducer) fn launched(&mut self, host: HostNumber) {
         match self.state.ending.get(&host) {

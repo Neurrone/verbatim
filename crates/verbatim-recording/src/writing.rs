@@ -1,5 +1,5 @@
 //! The files a process replaces while it runs: the [`Disk`] they are written to, and
-//! [`replace`], the one way a file is written over, so that no failure loses it. The
+//! [`replace`], by which one is written over, so that no failure loses it. The
 //! disk whose calls are recorded is made where the writer's calls are
 //! (`verbatim-core-live`'s `settings_disk`).
 //!

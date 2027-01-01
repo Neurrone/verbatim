@@ -41,7 +41,7 @@ pub trait Outside {
     /// Issues the next read of the pipe of `host`.
     fn read_on(&mut self, host: HostNumber);
 
-    /// Has Core's shell do `asked` for a host.
+    /// Has whoever holds the hosts' processes do `asked` for a host.
     fn hosts(&mut self, asked: ToHosts);
 
     /// Pushes `record` to the audio thread's lane.
@@ -212,7 +212,7 @@ pub struct Ended {
 }
 
 /// What the `speech` line says that tells that a sound was [`Played`], which only
-/// Core's shell says.
+/// speech's shell says.
 pub const SOUND: &str = "sound";
 
 /// The mixer took an event's sound.
@@ -224,7 +224,7 @@ pub struct Played {
     pub indication: String,
 }
 
-/// What the `speech` line says that tells of a [`HostStarted`], which only Core's
+/// What the `speech` line says that tells of a [`HostStarted`], which only speech's
 /// shell says.
 pub const HOST_STARTED: &str = "host_started";
 
@@ -239,7 +239,7 @@ pub struct HostStarted {
     pub synth: SynthId,
 }
 
-/// What the `speech` line says that tells of a [`HostEnded`], which only Core's
+/// What the `speech` line says that tells of a [`HostEnded`], which only speech's
 /// shell says.
 pub const HOST_ENDED: &str = "host_ended";
 

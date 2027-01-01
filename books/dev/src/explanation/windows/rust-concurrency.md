@@ -21,7 +21,7 @@ deliberate fit for the domain: the blocking calls are Windows calls (COM, pipe r
 synth `speak`), which an async runtime cannot await anyway without
 parking a thread per call — so the thread-per-role design pays the
 same thread cost with far less machinery. Examples of the pattern:
-the speech reducer's thread (`verbatim-core-shell`, `speech/reducing.rs`), the
+the speech reducer's thread (`verbatim-speech-shell`, `reducing.rs`), the
 input hook thread (`verbatim-input-windows`), Core's shell I/O thread, which
 reads every child's pipe (`verbatim-core-shell`), the outpost's worker, and the
 agent's two tunnel copy threads (`verbatim-agent`).

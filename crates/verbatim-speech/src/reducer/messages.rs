@@ -36,10 +36,10 @@ pub enum Input {
 /// `take` names, or the `take` itself, holds it whole and is read back as it.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToSpeech {
-    /// Core's shell launched a host. The pipe's ends are the reducer's
-    /// shell's.
+    /// Speech's shell launched a host, on Core's thread. The pipe's ends are
+    /// speech's thread's.
     Launched(HostNumber),
-    /// Core's shell could not launch a host.
+    /// Speech's shell could not launch a host.
     LaunchFailed {
         /// The host.
         host: HostNumber,
@@ -148,7 +148,7 @@ pub type Played = verbatim_audio::Played<Time>;
 pub enum Effect {
     /// Post this to Core's inbox.
     Core(FromSpeech),
-    /// Post this to Core's shell.
+    /// Give this to whoever holds the hosts' processes, Core's thread.
     Hosts(ToHosts),
     /// Write this to a host.
     Host(HostNumber, ToHost),
@@ -204,7 +204,7 @@ impl Effect {
     }
 }
 
-/// What Core's shell does for a host.
+/// What speech's shell does for a host, on Core's thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ToHosts {
     /// Launch a host.

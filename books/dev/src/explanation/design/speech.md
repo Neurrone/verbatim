@@ -100,7 +100,7 @@ A synthesizer runs in a process of its own, so its crash or hang ends no more th
 
 **A switch** is a request with another synthesizer first. The reducer ends everything said and waiting, closes the old host's pipe, and starts the list, in which the old synthesizer comes next: it is started again if the new one fails, as in NVDA (`nvda/source/synthDriverHandler.py` 529 to 558). No second host is kept alive meanwhile (Dickson, 2026-12-27). What is said after the request waits for the one that starts. An old host still being launched has no pipe yet, so it is let go of as one given up. Core asks for one when the user chooses another synthesizer in Select Synthesizer (`machinery/settings_apps_and_rules/settings/speech.rs`, `Switching`).
 
-**A host exits** when its pipe is closed; Core's shell ends one that has not exited within a second. Its pipe's memory is kept until the read in flight has completed.
+**A host exits** when its pipe is closed; Core's thread ends one that has not exited within a second. Its pipe's memory is kept until the read in flight has completed.
 
 ## Core's start
 

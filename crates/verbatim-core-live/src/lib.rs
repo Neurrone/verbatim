@@ -178,8 +178,7 @@ pub mod panics {
 ///
 /// Core's shell reads no time to step its reducer at, since a turn gives its
 /// own. It is given what is left until a due, and a type no reducer takes for
-/// what it tells the control plane and the audio recorder, and for a speech
-/// callback's time that cannot be placed.
+/// what it tells the control plane.
 pub mod run {
     pub use verbatim_process_record::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,

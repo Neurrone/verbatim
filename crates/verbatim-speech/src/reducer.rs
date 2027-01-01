@@ -1,6 +1,6 @@
 //! The speech reducer: everything said, from Core's `Say` to the audio
 //! thread, and the synthesizer that runs, decided in one pure step, which
-//! Core's shell runs on speech's thread.
+//! speech's shell runs on its thread.
 //!
 //! [`SpeechReducer::step`] takes one [`Input`] with the time it was taken at
 //! and gives the [`Effect`]s its shell carries out in order. It holds no

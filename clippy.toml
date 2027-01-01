@@ -2,7 +2,7 @@
 # folder but this one; the crates on a reducer's path share
 # `crates/deterministic/clippy.toml`, which repeats the test exemptions below,
 # since Clippy reads only the nearest file. So do verbatim-core-shell's,
-# verbatim-core-live's, verbatim-reader-live's, verbatim-reader-shell's and verbatim-guardian's,
+# verbatim-speech-shell's, verbatim-core-live's, verbatim-reader-live's, verbatim-reader-shell's and verbatim-guardian's,
 # which repeat this whole file and ban more.
 
 # Tests may panic, since a panic is how a test fails

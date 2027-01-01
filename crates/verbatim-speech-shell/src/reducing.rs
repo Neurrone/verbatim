@@ -108,7 +108,7 @@ impl ForSpeech {
         Self(Posted::Item(by.send(item), Beside::Nothing))
     }
 
-    /// Core's shell launched `host`, whose pipe's ends are `ends`.
+    /// `host` was launched, whose pipe's ends are `ends`.
     #[must_use]
     pub fn launched(host: HostNumber, ends: HostEnds, by: &Carrier<carrier::Inbox>) -> Self {
         let item = by.send(ToSpeech::Launched(host));

@@ -85,7 +85,7 @@ pub(super) enum Host {
 /// A host on its way to run.
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) enum StartingLink {
-    /// Core's shell launches it.
+    /// Speech's shell launches it.
     Launching(HostNumber),
     /// It owes its `Ready`.
     Awaiting(Up),
@@ -155,7 +155,7 @@ pub(super) enum Ending {
     Finishing { due: Time },
     /// Its pipe was closed, and it is to exit.
     Closing { due: Time },
-    /// Core's shell was told to end it.
+    /// Speech's shell was told to end it.
     Ended,
 }
 
