@@ -2,11 +2,11 @@
 //! (`IAccessibleHandler/__init__.py` 1019 to 1103), as a wait of the running
 //! job, and the pump job whose body it is.
 //!
-//! What Core keeps and decides of the events `IAccessibleHandler/` hears are
-//! values the queue holds, and the readers hold the rest of that package. Two
-//! of its files are modules here: its limiter of win events and the deferral
-//! its win event callback sets. NVDA's desktop switch is `focus::desktop`, and
-//! `UIAHandler`'s window cache `processes::verdicts`.
+//! The queue holds the events no pump has sorted yet. Two files of NVDA's
+//! `IAccessibleHandler/` are modules here: its limiter of win events, and the
+//! deferral its win event callback sets. The readers hold the rest of that
+//! package, but for its desktop switch, which is `focus::desktop`.
+//! `UIAHandler`'s window cache is `processes::verdicts`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;

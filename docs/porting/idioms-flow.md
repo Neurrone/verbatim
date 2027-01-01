@@ -236,7 +236,7 @@ pub enum SayAllAtPress { NotRunning, Running(SayAllMode) }   // inputCore.py 571
 ### Event-thread read of main-thread state at arrival
 
 - NVDA: UI Automation's callback thread reads the focus, the last queued focus and pending events to drop or redirect before queueing. `UIAHandler/__init__.py:772`, 809 and 902.
-- Verbatim: the rules of the job's kind, which the reducer gives it ([`kinds.rs`](../../crates/deterministic/verbatim-core/src/machinery/commands_and_events/job_kinds.rs)), or a stamp made at its arrival; never a copy of Core's focus in a reader.
+- Verbatim: the rules of the job's kind, which the reducer gives it ([`job_kinds.rs`](../../crates/deterministic/verbatim-core/src/machinery/commands_and_events/job_kinds.rs)), or a stamp made at its arrival; never a copy of Core's focus in a reader.
 - Trap: a listener-side copy of the focus is the readers' ancestry-cache failure the design principles cite (`books/dev/src/explanation/principles-in-code.md`).
 
 ### Map shared between two threads with no owner

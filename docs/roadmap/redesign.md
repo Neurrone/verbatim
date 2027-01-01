@@ -16,7 +16,7 @@ Each by Dickson on 2027-01-01.
 - A healthy codebase matters more than a count of tokens or a date. No date binds the redesign.
 - Core may be rewritten whole, and crates renamed, merged and split. It is replaced part by part where it stands, with no second Core beside it. A part whose design changes is written new, and replaces the old in one change.
 - States that cannot be right are made impossible to write: the main test of each step.
-- The queue and its jobs are a folder in Core, not a crate. A crate for controls is decided once its types settle, when the table of controls is built with the navigator. Core's machinery is in six folders, with no compiler check of their order ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized"). Facts about a control leave the focus.
+- Core's source is in three folders and its machinery in six, with no compiler check of their order ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized"). Which of Core's folders become crates is being designed, judged by the boundary and not by the files a change touches, and brought to Dickson. Facts about a control leave the focus.
 - Events and objects, focus and announcements, text, and review wait until the table of controls is built. The GUI, synthesizers and rule files may go on beside it.
 - A focus whose ancestors are not read in time is committed, and said without them.
 - Every fault found on the way is mended in the redesign, in the step that changes the code it is in, and none before it.
@@ -34,7 +34,7 @@ Each by Dickson on 2027-01-01.
 The steps in outline. The walkthrough may change them, and each is split into items once it is approved.
 
 - [ ] Guards: what the replay compares has pinned names; the replay checks for facts carried over a wait; tests compare values rather than the debug text of internal types.
-- [x] Core's machinery in six folders that say what they hold, each file moved whole.
+- [x] Core's source in three folders, and its machinery in six, that say what they hold, each file moved whole.
 - [ ] `jobs` apart from what it runs, with its own state that other code reaches only by calls.
 - [ ] `requests` (questions waiting for an answer, each answered once) and `processes` (a child process's life) apart from each other and from the reducer.
 - [ ] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.

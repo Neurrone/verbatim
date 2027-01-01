@@ -37,7 +37,7 @@ enum Source {
     /// The generation of rules holds it.
     Rules,
     /// The read of the event's object, or a request of the rules' own
-    /// ([`rounds`](crate::machinery::focus::rule_rounds)).
+    /// ([`rule_rounds`](crate::machinery::focus::rule_rounds)).
     Object,
     /// Core's record of the program of the control's window, or a request of the rules'
     /// own for it, once in the program's life.
