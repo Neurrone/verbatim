@@ -10,8 +10,11 @@ use crate::core::NotSend;
 use crate::machinery::jobs::tickets::{Ticket, after};
 
 /// Core's view of whether a peer is served, changed only in turn, but for
-/// the pool's: its failure is counted at its child's exit, in the step, since
-/// only the reducer's pool rule reads it (Claude, 2026-12-08).
+/// the pool's: its failure is counted at its child's exit, in the step, so that
+/// the reducer's pool rule, at the step's end, finds the failure waited out
+/// (Claude, 2026-12-08). A failure counted while the end of an earlier wait is
+/// still queued replaces that wait's ticket, whose drop takes the end out of the
+/// queue.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Serving {
     state: ServingState,
@@ -127,7 +130,7 @@ impl Peers {
         self.programs.keys().copied()
     }
 
-    /// The peer is run.
+    /// The peer is run from `now`, the failures before still counted.
     pub(in crate::machinery) fn served(&mut self, peer: Peer, now: Time) {
         let failures = self.get(peer).map_or(0, |before| before.failures);
         let serving = Serving {
@@ -143,14 +146,6 @@ impl Peers {
                 let level = self.level(run);
                 self.programs.insert(run, Program { serving, level });
             }
-        }
-    }
-
-    /// The peer's wait is out: it is run again, its failures still counted
-    /// from when it was last run. Nothing of its record is read.
-    pub(in crate::machinery) fn waited_out(&mut self, peer: Peer) {
-        if let Some(serving) = self.get_mut(peer) {
-            serving.state = ServingState::Served;
         }
     }
 

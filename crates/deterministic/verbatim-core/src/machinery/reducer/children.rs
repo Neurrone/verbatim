@@ -304,9 +304,9 @@ impl Shared {
     }
 
     /// Queues the address's half of `peer`'s end, its pipe ended at `ended`.
-    /// The pool's own is decided at once, since only the reducer's pool rule
-    /// reads the pool's record, which would otherwise run before the job and
-    /// launch with no backoff (Claude, 2026-12-08).
+    /// The pool's own is decided at once, since the reducer's pool rule reads
+    /// the pool's record at the end of this step, and would launch with no
+    /// backoff where the job had not run by then (Claude, 2026-12-08).
     fn exited_at(&mut self, peer: Peer, ended: Time) {
         match peer {
             Peer::UnassignedOutpost => {

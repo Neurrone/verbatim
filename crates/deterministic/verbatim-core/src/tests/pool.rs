@@ -80,6 +80,45 @@ fn an_unassigned_outpost_that_ends_is_replaced_after_its_exit_and_the_backoff() 
     );
 }
 
+/// Once Core has run for longer than a failure is counted for, an outpost of the
+/// pool that fails again and again waits longer each time, whether its pipe ends or
+/// its launch fails.
+#[test]
+fn an_unassigned_outpost_that_keeps_failing_waits_longer_each_time_however_old_core_is() {
+    let pipe_ends = |rig: &mut Rig| {
+        let newest = pooled(rig).pop().expect("one is up");
+        rig.step(Input::PipeEnded(newest))
+    };
+    let ended = |number| {
+        [
+            format!("ended UnassignedOutpost.{number}"),
+            format!("exited UnassignedOutpost.{number} Deliberate(PipeClosed)"),
+        ]
+    };
+    for launch_fails in [false, true] {
+        let mut rig = Rig::pooled();
+        rig.listening();
+        rig.pass(Duration::from_mins(1)).nothing();
+        rig.hold_pool = launch_fails;
+        // The first failure's replacement waits nothing.
+        assert_eq!(pipe_ends(&mut rig), ["close unassigned", "launch Outpost"]);
+        assert_eq!(rig.decided(), ended(2));
+        for (number, wait) in [(3, 1), (4, 2), (5, 4)] {
+            if launch_fails {
+                let (&launched, _) = rig.launches.last_key_value().expect("one is launched");
+                rig.launch_failed(launched).nothing();
+                assert_eq!(rig.decided(), ended(number)[..1]);
+            } else {
+                assert_eq!(pipe_ends(&mut rig), ["close unassigned"]);
+                assert_eq!(rig.decided(), ended(number));
+            }
+            rig.pass(super::effects::just_under(Duration::from_secs(wait)))
+                .nothing();
+            assert_eq!(rig.pass(Duration::from_micros(1)), ["launch Outpost"]);
+        }
+    }
+}
+
 /// Core says it is ready once, at the step that makes the last of its facts
 /// hold: a synthesizer running, its keyboard hook installed, its listener's desktop
 /// registration made, its first focus committed, its own outpost and two of the pool up.
