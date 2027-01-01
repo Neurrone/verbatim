@@ -37,7 +37,7 @@ The steps in outline, each split into items as it is designed.
 - [x] `verbatim-jobs`: which piece of Core's work runs next, a crate that names nothing of Core.
 - [x] `requests` (questions waiting for an answer, each answered once) and `processes` (a child process's life) apart from each other and from the reducer.
 - [x] A reload of the rules no longer decides to read the focus, and a setting is handed the focus's programs instead of reaching for them.
-- [ ] Exact types for a job's wait, a request and a reader's life. A reader taken out to be given its next state is a token that putting it back uses up, so that it cannot be lost or put over another.
+- [x] Exact types for a request's time limit, which its owner holds, and for a reader's life, whose state only `Links` changes (`crates/deterministic/verbatim-core/src/machinery/processes/links.rs`), by a step that must say what comes next. A type for each kind of reader is for [the extension host phase](extension-host.md). A job's wait and the kinds of reply stay as they are, since other types would move their checks and not end them (Claude, 2027-01-02).
 - [x] One proposal of a focus with one named ending.
 - [ ] Exact types for who told an event, and for a fact that is lacking, failed or not asked. That of where a control came from comes with [the first second source](extension-scope.md#nonstandard-sources-of-accessibility-trees), and a follow belongs to who asked for it from [the second follower](events-objects.md) on (Dickson, 2027-01-02).
 - [ ] The table of controls, with a navigator as its second user.
