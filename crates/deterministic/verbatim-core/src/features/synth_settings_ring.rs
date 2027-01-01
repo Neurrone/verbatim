@@ -12,7 +12,6 @@
 //! [`Core::ring_settings`](crate::Core::ring_settings)'s; the ring holds only
 //! which one it is at.
 
-use verbatim_input::KeyUse;
 use verbatim_model::synth::{Setting, SettingId};
 use verbatim_model::{Message, Phrase};
 #[cfg(test)]
@@ -74,7 +73,7 @@ const fn command(
     Command::new(
         CommandName::SynthSettingsRing(script),
         Scope::Global(called, runs),
-        (&[], KeyUse::Swallowed),
+        &[],
         Flags::DEFAULT,
     )
     .by_layout(desktop, laptop)

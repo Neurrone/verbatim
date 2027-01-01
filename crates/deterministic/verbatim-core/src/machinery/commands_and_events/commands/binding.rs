@@ -366,7 +366,7 @@ fn bind(at: At<'_>, command: &'static Command, say_all: SayAllAtPress) -> Option
             At::Profiles => Job::Runs(Unbound::of(press)?).into(),
             At::Focus(..) | At::Ancestor(..) | At::Global => return None,
         },
-        Scope::Focus(is, make) => match at {
+        Scope::Focus(is, _, make) => match at {
             At::Focus(focus, composed) if composed.has(*is) => {
                 let on = OnFocus {
                     focus: focus.clone(),
@@ -376,7 +376,7 @@ fn bind(at: At<'_>, command: &'static Command, say_all: SayAllAtPress) -> Option
             }
             At::Focus(..) | At::Ancestor(..) | At::Profiles | At::Global => return None,
         },
-        Scope::FocusOrAncestor(is, make) => match at {
+        Scope::FocusOrAncestor(is, _, make) => match at {
             At::Focus(focus, composed) if composed.has(*is) => {
                 let at = AncestryNode::Focus(focus.clone());
                 make(&OnAncestry { at, composed }, press)?
@@ -404,7 +404,7 @@ impl At<'_> {
                 Self::Profiles => true,
                 Self::Focus(..) | Self::Ancestor(..) | Self::Global => false,
             },
-            Scope::Focus(is, _) | Scope::FocusOrAncestor(is, _) => match self {
+            Scope::Focus(is, ..) | Scope::FocusOrAncestor(is, ..) => match self {
                 Self::Focus(_, composed) | Self::Ancestor(_, composed) => composed.has(*is),
                 Self::Profiles | Self::Global => false,
             },

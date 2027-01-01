@@ -9,7 +9,6 @@
 //! The commands that change how Core has text said, from the speech category of
 //! NVDA's `globalCommands.py`.
 
-use verbatim_input::KeyUse;
 use verbatim_model::Message;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
@@ -45,7 +44,7 @@ impl Script {
 pub const COMMANDS: &[Command] = &[Command::new(
     CommandName::Speech(Script::ToggleDelayedCharacterDescriptions),
     Scope::Global("toggle delayed character descriptions", toggle_descriptions),
-    (&[], KeyUse::Swallowed),
+    &[],
     Flags::DEFAULT,
 )];
 

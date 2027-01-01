@@ -22,9 +22,9 @@ use super::msaa::client;
 use super::rig::Did;
 use super::rig::Rig;
 use crate::commands::{
-    AfterSayAll, AncestryNode, Chord, Command, Emulated, Flags, Gate, Help, Layer, Refused, Remap,
-    RemapTo, Resolved, SayAllAtPress, SayAllMode, Scope, Session, SkimReading, Sleep, UserMap,
-    may_run, resolve_in, resumes,
+    AfterSayAll, AncestryNode, Chord, Command, Emulated, Flags, Gate, Help, KeyPasses, Layer,
+    Refused, Remap, RemapTo, Resolved, SayAllAtPress, SayAllMode, Scope, Session, SkimReading,
+    Sleep, UserMap, may_run, resolve_in, resumes,
 };
 use crate::control_behaviours::behaviours::Is;
 use crate::features::editable_text;
@@ -44,21 +44,21 @@ static LAYERS: &[Command] = &[
     // Never applies, so the next one does.
     Command::new(
         CommandName::Probe(1),
-        Scope::Focus(Is::EditableText, |_focus, _press| None),
-        (&["kb:a"], KeyUse::Swallowed),
+        Scope::Focus(Is::EditableText, KeyPasses::Held, |_focus, _press| None),
+        &["kb:a"],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(2),
-        Scope::Focus(Is::EditableText, |_focus, press| {
+        Scope::Focus(Is::EditableText, KeyPasses::Held, |_focus, press| {
             Some(job("edit field", press))
         }),
-        (&["kb:a", "kb:e"], KeyUse::Swallowed),
+        &["kb:a", "kb:e"],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(3),
-        Scope::FocusOrAncestor(Is::TreeViewItem, |on, press| {
+        Scope::FocusOrAncestor(Is::TreeViewItem, KeyPasses::Held, |on, press| {
             let name = match on.at() {
                 AncestryNode::Focus(_) => "tree item focus",
                 AncestryNode::Ancestor(ancestor) if ancestor.place() == 1 => "tree item ancestor 1",
@@ -66,31 +66,31 @@ static LAYERS: &[Command] = &[
             };
             Some(job(name, press))
         }),
-        (&["kb:a", "kb:b"], KeyUse::Swallowed),
+        &["kb:a", "kb:b"],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(4),
         Scope::Profiles("profiles", |_cx, _press| Box::pin(async { Ok(()) })),
-        (&["kb:a", "kb:c"], KeyUse::Swallowed),
+        &["kb:a", "kb:c"],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(5),
         Scope::Global("global", |_cx, _press| Box::pin(async { Ok(()) })),
-        (&["kb:a", "kb:c", "kb:d", "kb:shift"], KeyUse::Swallowed),
+        &["kb:a", "kb:c", "kb:d", "kb:shift"],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(6),
-        Scope::FocusOrAncestor(Is::EditableText, |on, press| {
+        Scope::FocusOrAncestor(Is::EditableText, KeyPasses::Held, |on, press| {
             let name = match on.at() {
                 AncestryNode::Focus(_) => "edit on focus",
                 AncestryNode::Ancestor(_) => "edit on ancestor",
             };
             Some(job(name, press))
         }),
-        (&["kb:y"], KeyUse::Swallowed),
+        &["kb:y"],
         Flags::DEFAULT,
     ),
 ];
@@ -348,13 +348,13 @@ pub(super) static COUNTED: &[Command] = &[
     Command::new(
         CommandName::Probe(1),
         Scope::Global("a", |_cx, _press| Box::pin(async { Ok(()) })),
-        (&[], KeyUse::Swallowed),
+        &[],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(2),
         Scope::Global("b", |_cx, _press| Box::pin(async { Ok(()) })),
-        (&[], KeyUse::Swallowed),
+        &[],
         Flags::DEFAULT,
     ),
 ];
@@ -783,7 +783,7 @@ const fn probe_by_layout(
     Command::new(
         CommandName::Probe(number),
         Scope::Global("by layout", |_cx, _press| Box::pin(async { Ok(()) })),
-        (&[], KeyUse::Swallowed),
+        &[],
         Flags::DEFAULT,
     )
     .by_layout(desktop, laptop)

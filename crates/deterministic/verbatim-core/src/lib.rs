@@ -73,15 +73,14 @@
 //! press names its command:
 //!
 //! ```
-//! use verbatim_core::commands::{Command, Flags, Scope};
-//! use verbatim_input::KeyUse;
+//! use verbatim_core::commands::{Command, Flags, KeyPasses, Scope};
 //! use verbatim_core::features::{CommandName, editable_text::Script};
 //! use verbatim_core::control_behaviours::behaviours::Is;
 //!
 //! static MINE: Command = Command::new(
 //!     CommandName::EditableText(Script::MoveByLine),
-//!     Scope::Focus(Is::EditableText, |_focus, _press| None),
-//!     (&["kb:uparrow"], KeyUse::Held),
+//!     Scope::Focus(Is::EditableText, KeyPasses::Held, |_focus, _press| None),
+//!     &["kb:uparrow"],
 //!     Flags::DEFAULT,
 //! );
 //! ```

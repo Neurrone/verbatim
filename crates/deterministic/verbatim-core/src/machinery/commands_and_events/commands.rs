@@ -43,8 +43,6 @@ pub struct Command {
     scope: Scope,
     /// Its gestures, by the keyboard layouts they belong to.
     gestures: Gestures,
-    /// What the hook does with its gestures' keys.
-    at_hook: KeyUse,
     /// How the machinery treats it.
     flags: Flags,
 }
@@ -72,17 +70,13 @@ pub(crate) fn named(name: CommandName) -> Option<&'static Command> {
 
 impl Command {
     /// The command `name`, which applies as `scope` says, run by `gestures`
-    /// in every keyboard layout, each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it, whose keys the
-    /// hook treats as `at_hook` says, and treated as `flags` say.
-    ///
-    /// Only a command that applies everywhere is
-    /// [`KeyUse::Swallowed`]: its key is taken from the application before
-    /// Core knows whether the command applies.
+    /// in every keyboard layout, each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it, and
+    /// treated as `flags` say.
     #[must_use]
     pub const fn new(
         name: CommandName,
         scope: Scope,
-        (gestures, at_hook): (&'static [&'static str], KeyUse),
+        gestures: &'static [&'static str],
         flags: Flags,
     ) -> Self {
         Self {
@@ -93,7 +87,6 @@ impl Command {
                 desktop: &[],
                 laptop: &[],
             },
-            at_hook,
             flags,
         }
     }
@@ -116,10 +109,18 @@ impl Command {
         }
     }
 
-    /// What the hook does with its gestures' keys.
+    /// What the hook does with its gestures' keys: swallows those of a command
+    /// that applies everywhere, and passes the others as its scope says.
     #[must_use]
     pub const fn at_hook(&self) -> KeyUse {
-        self.at_hook
+        match &self.scope {
+            Scope::Global(..) | Scope::Profiles(..) => KeyUse::Swallowed,
+            Scope::Focus(_, passes, _) | Scope::FocusOrAncestor(_, passes, _) => match passes {
+                KeyPasses::Held => KeyUse::Held,
+                KeyPasses::HeldOnly => KeyUse::HeldOnly,
+                KeyPasses::Observed => KeyUse::Observed,
+            },
+        }
     }
 
     /// Its gestures in the keyboard layout `settings` choose, each as
@@ -147,7 +148,7 @@ impl Command {
         match &self.scope {
             Scope::Global(..) => Layer::Global,
             Scope::Profiles(..) => Layer::Profiles,
-            Scope::Focus(is, _) | Scope::FocusOrAncestor(is, _) => Layer::Behaviour(*is),
+            Scope::Focus(is, ..) | Scope::FocusOrAncestor(is, ..) => Layer::Behaviour(*is),
         }
     }
 }
@@ -173,14 +174,14 @@ pub fn hook_rules(settings: &SettingsFile) -> HookRules {
 }
 
 /// The hook's gestures: every command's in the keyboard layout `settings`
-/// choose, with the use the command states, so that the hook acts on no key
+/// choose, with the use the command gives it, so that the hook acts on no key
 /// Core has no command for. Tests over every command check, in each layout,
 /// that each gesture parses and has one use, and that none means two commands.
 fn hook_gestures(settings: &SettingsFile) -> GestureMap {
     let commands = features::COMMANDS.iter().flat_map(|layer| layer.iter());
     let gestures = commands.flat_map(|command| {
         let parsed = command.gestures(settings).map(GestureId::parse);
-        parsed.flatten().map(|gesture| (gesture, command.at_hook))
+        parsed.flatten().map(|gesture| (gesture, command.at_hook()))
     });
     gestures.collect()
 }
@@ -213,13 +214,38 @@ pub enum Scope {
     /// what it runs.
     Global(&'static str, Script),
     /// The focus, when it has this behaviour.
-    Focus(Is, fn(&OnFocus<'_>, Pressed) -> Option<features::Job>),
+    Focus(
+        Is,
+        KeyPasses,
+        fn(&OnFocus<'_>, Pressed) -> Option<features::Job>,
+    ),
     /// The focus or, failing that, its nearest ancestor with this behaviour:
     /// NVDA's `canPropagate` (`scriptHandler.py` 147 to 158).
-    FocusOrAncestor(Is, fn(&OnAncestry<'_>, Pressed) -> Option<features::Job>),
+    FocusOrAncestor(
+        Is,
+        KeyPasses,
+        fn(&OnAncestry<'_>, Pressed) -> Option<features::Job>,
+    ),
     /// A profile's activation (`globalCommands.py` 5652), said as a global
     /// command's.
     Profiles(&'static str, Script),
+}
+
+/// What the hook does with the key of a command that applies to some controls
+/// only: every [`KeyUse`] but [`KeyUse::Swallowed`], which takes the key from
+/// the application before Core knows whether the command applies.
+///
+/// So a command of the focus whose key must never reach the application has no
+/// value here: swallowed by its gesture alone, the key would be taken from every
+/// other control too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyPasses {
+    /// [`KeyUse::Held`].
+    Held,
+    /// [`KeyUse::HeldOnly`].
+    HeldOnly,
+    /// [`KeyUse::Observed`].
+    Observed,
 }
 
 /// What a command bound to no control runs, with its press.
@@ -549,7 +575,6 @@ static FIXTURE: Command = Command {
         desktop: &[],
         laptop: &[],
     },
-    at_hook: KeyUse::Swallowed,
     flags: Flags::DEFAULT,
 };
 

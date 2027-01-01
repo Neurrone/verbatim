@@ -2,7 +2,6 @@
 //! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu, and the one that saves
 //! the settings (3725 to 3732). They live here until the extensions phase places NVDA's global commands.
 
-use verbatim_input::KeyUse;
 use verbatim_settings::gui::{MenuAt, ToGui};
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda, Ours};
@@ -72,13 +71,13 @@ pub const COMMANDS: &[Command] = &[
     Command::new(
         CommandName::Gui(Script::ShowGui),
         Scope::Global("show gui", show_gui),
-        (&[SHOW_GUI], KeyUse::Swallowed),
+        &[SHOW_GUI],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Gui(Script::SaveConfiguration),
         Scope::Global("save configuration", save_configuration),
-        (&["kb:c+control+verbatim"], KeyUse::Swallowed),
+        &["kb:c+control+verbatim"],
         Flags::DEFAULT,
     ),
 ];
