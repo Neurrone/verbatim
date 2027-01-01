@@ -98,8 +98,8 @@ pub enum Merge {
 }
 
 /// One kind's entry: everything Core and the readers share about it,
-/// declared in one place. The interface event each kind comes from is the
-/// readers' (`verbatim-reader-rules`'s `registration::source`).
+/// declared in one place. The interface event each kind comes from is
+/// [`source`](super::event_source::source)'s to say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EventKindEntry {
     /// Its name, as an extension names it.

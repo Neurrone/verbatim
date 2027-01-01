@@ -8,12 +8,14 @@
 //! unexpected behavior can result
 //! (<https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-threading>).
 //!
-//! The readers use only the thread and the handlers. Which subscriptions
-//! they register, and how a focus is followed, is the reader rules'
-//! `Registrar` (`verbatim_reader_rules::registration`), which makes
-//! its calls on this thread ([`Registration::run_queued`]) through
+//! The readers use only the thread and the handlers. Which events
+//! they register for, on the desktop and on a followed focus, is the
+//! protocol's to say ([`verbatim_protocol::peer::tell::event_source`]), and a
+//! change to what a reader hears is made there. The reader rules' `Registrar`
+//! (`verbatim_reader_rules::registration`) registers them: it makes its calls
+//! on this thread ([`Registration::run_queued`]) through
 //! [`crate::HandlerGroup`] and [`crate::FocusHandle`], with a client of its
-//! own. A change to what a reader hears is made there.
+//! own.
 //!
 //! The rest of this module is [`Registration`]: property changes, automation
 //! events, notifications and active text position changes over a [`Scope`]

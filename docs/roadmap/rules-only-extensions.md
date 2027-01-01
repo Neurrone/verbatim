@@ -32,7 +32,7 @@ The rest waits for [changes in few files](few-files.md) (Dickson, 2026-12-29). R
 
 Before the corrections in code are moved:
 
-- [x] The reader rules' `WindowNow` is the one description of a window as read, holding the protocol's own type for each fact.
+- [x] `WindowNow` (`verbatim-window-facts`) is the one description of a window as read, holding the protocol's own type for each fact.
 - [x] One file for each fact with a rule of its own in `verbatim-reader-rules` (`src/facts/`): a row declares a property, and a rule's file holds its reads for each API and its tests. The compiler refuses a rule that leaves an API out by oversight, and only a row can make a rule's id.
 
 ### Loading and reloading

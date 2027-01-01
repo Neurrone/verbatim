@@ -14,7 +14,7 @@ How to give [the rules](rules.md) a word they lack: a fact that a match can name
    - `verbatim-extension-rules`: the good and the bad files, and every rule in the repository;
    - `verbatim-rule-matcher`: how a match and a window's rules are judged;
    - `verbatim-core`: what Core reads for a rule, and does by it;
-   - `verbatim-reader-rules`, for a new read;
+   - `verbatim-reader-rules`, for a new read, and `verbatim-window-facts`, for one of a window;
    - `verbatim-control-protocol` and `verbatim-inspect`, for a new correction.
 
    A new read also has its rows in the API matrix, `verbatim-api-matrix`. Then run `cargo xtask check`.

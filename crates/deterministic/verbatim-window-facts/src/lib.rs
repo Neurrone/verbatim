@@ -5,7 +5,7 @@
 //! Tier: logic. It runs on whichever thread asks, live and in the replay.
 //!
 //! - No read here calls into an application, so a thread that must stay responsive may make each. What an application answered a provider probe is given to [`answers::provider`], which makes no call.
-//! - [`answers`] says what each raw answer means, [`Windows`] is the reads of a window by what they give, [`WindowReads`] is those reads over Windows' calls, and [`acceptance`] is the facts Core's acceptance test judges a window by.
+//! - [`answers`] says what each raw answer means, of a window and of the process that serves it. [`Windows`] is the reads of a window by what they give, [`WindowReads`] is those reads over Windows' calls, with the process and clock reads that the readers make beside them, and [`acceptance`] is the facts Core's acceptance test judges a window by.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(

@@ -20,8 +20,8 @@
 //!   without waiting, for the event recorder and the API matrix. No reader
 //!   registers with it.
 //! - [`raw_probe_parts`] — the arbitration probe, one window message rather
-//!   than a UIA connection, its answer raw, for the reader rules to
-//!   judge (blocking; run it only on a deadline-guarded worker).
+//!   than a UIA connection, its answer raw, for
+//!   `verbatim_window_facts::answers::provider` to judge (blocking; run it only on a deadline-guarded worker).
 //! - [`ById`], filled by an [`IdRequest`]: every cached read of an element,
 //!   by the ids its request held: the only cached reads in the workspace. A
 //!   read's [`Held`] says when the element lacks the property, and a remote

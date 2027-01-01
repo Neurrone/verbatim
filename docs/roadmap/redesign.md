@@ -25,7 +25,7 @@ Each by Dickson on 2027-01-01.
 
 ## Waiting for Dickson
 
-- Whether two more parts become crates, once each is tried: how speech renders Core's words and sounds, and the readers' calls into applications apart from what runs a reader's process.
+- Whether two more parts become crates, both tried: the readers' calls into applications apart from what runs a reader's process, which Claude recommends, and how speech renders Core's words and sounds, for which Claude recommends a folder until the synthesizers are extensions.
 - Each change to the messages between processes, one message at a time.
 - Whether a UI Automation text that cannot be read counts as empty everywhere, as [the rules' design](../design/extension-rules.md) says. Today it is unreadable as its event arrives, and empty in the rules' own request.
 
@@ -46,11 +46,11 @@ The steps in outline, each split into items as it is designed.
 - [ ] The crates around Core, in this order, each landing alone:
   - [x] `verbatim-window-facts`, what Windows says of a window; the tables of properties and events go below `verbatim-uia`, which lets go of the readers.
   - [ ] `verbatim-core-live` and `verbatim-reader-live` in place of `verbatim-live`.
-  - [ ] `verbatim-reading`, how a control is read, and `verbatim-reader-process`, how a reader's process lives, in place of `verbatim-reader-rules`.
+  - [ ] `verbatim-reading`, how a control is read, and `verbatim-reader-process`, how a reader's process lives, in place of `verbatim-reader-rules` and `verbatim-window-classes`.
   - [ ] `verbatim-pipes` and `verbatim-process-record` out of `verbatim-process`, and the guardian's own calls to `verbatim-guardian-live`.
   - [ ] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
   - [ ] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
-- [ ] The protocol and the rules.
+- [ ] The protocol and the rules; and the folders of `verbatim-recording`, `verbatim-audio`, `verbatim-recorder` and the rest of Core's shell, which stay crates.
 - [ ] One window for every change of the recordings' format, after which each scenario is recorded again.
 
 ### Faults to mend on the way
