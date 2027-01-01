@@ -2,7 +2,7 @@
 
 The settings dialog and what every later window stands on, built before the features whose settings it shows, so that each new setting arrives with its control and is tested with it (Dickson, 2026-12-27). [Verbatim's own windows and everyday settings](own-windows.md) keeps the themes, the old product's other windows and the pages of settings that no feature reads yet.
 
-Rules: [the GUI thread's](../../crates/verbatim-gui/src/lib.rs) ("The GUI thread's rules"), two of which are not wholly built; [the settings and their dialog](../../books/dev/src/explanation/design/settings.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Core alone holds the settings; the dialog shows them and asks. Every new settings-file key is Dickson's.
+Rules: [the GUI thread's](../../crates/verbatim-gui/src/lib.rs) ("The GUI thread's rules"), one of which is not wholly built; [the settings and their dialog](../../books/dev/src/explanation/design/settings.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Core alone holds the settings; the dialog shows them and asks. Every new settings-file key is Dickson's.
 
 How the messages, the pages and the dialog's state work, and how a setting, a control or a page is added, is in [the settings and their dialog](../../books/dev/src/explanation/design/settings.md).
 
@@ -38,8 +38,8 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 - [x] A menu item is one row of a table.
 - [x] `verbatim-windows-calls` does not depend on `verbatim-settings`. An edit of a setting made cargo check 42 of Verbatim's crates again by that dependency, and 18 without it. So what Core tells the GUI is an act of Core's (`ShellAct::Gui`), not a recorded call.
 - [x] The hidden frame's window property, which nothing read, is gone.
-- [ ] Verbatim's dialogs open in the centre of the screen, as NVDA's do (`CentreOnScreen`, `nvda/source/gui/settingsDialogs.py` 280, and again at 562 once the size is set). Ours call wxWidgets' `Centre()` (`crates/verbatim-gui/cpp/gui.cpp`), which goes by the parent window; the parent is the hidden frame, for which NVDA centres on the screen too (`nvda/source/gui/message.py` 987 to 991). Whoever builds it compares each dialog's place and size on the screen with NVDA's.
-- [ ] The settings dialog's first and least size, and the space around controls, follow the display's scaling, as NVDA's do (`scaleSize`, `nvda/source/gui/settingsDialogs.py` 559 and 560). They are fixed pixels today, 880 by 620 and 520 by 360 (`crates/verbatim-gui/cpp/gui.cpp`), so at 200 per cent the dialog opens at half its size. The rest is done: Core's manifest asks for per-monitor scaling, and the sizes that use `FromDIP` follow it.
+- [x] Verbatim's dialogs open in the centre of the screen, as NVDA's do, and so does a message box that no dialog is under; one over a dialog opens on that dialog (`nvda/source/gui/message.py` 987 to 991).
+- [x] The settings dialog's first and least size follow the display's scaling, as NVDA's do (`scaleSize`, `nvda/source/gui/settingsDialogs.py` 559 and 560), and neither is larger than the screen's work area. The space around controls is fixed, as NVDA's is (`nvda/source/gui/guiHelper.py` 70 to 85).
 - [ ] The dialogs, the menu and the message boxes follow the system's dark mode, beyond NVDA (Dickson, 2026-12-28), also when it changes while one is open, and a contrast theme still wins over it. wxWidgets 3.3 has a dark mode for Windows (`wxApp::SetAppearance`); which controls it leaves light, and whether it changes what a screen reader reads of them, is looked for first.
 
 ### NVDA's settings dialog

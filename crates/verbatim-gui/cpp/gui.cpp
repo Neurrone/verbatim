@@ -27,6 +27,7 @@
 
 #include <wx/wx.h>
 #include <wx/access.h>
+#include <wx/display.h>
 #include <wx/evtloop.h>
 #include <wx/listctrl.h>
 #include <wx/spinctrl.h>
@@ -463,10 +464,19 @@ protected:
     };
 
     CategoriesDialog(wxWindow* parent, const DialogFrame& words, std::vector<Category> categories)
-        : wxDialog(parent, wxID_ANY, wxString(), wxDefaultPosition, wxSize(880, 620),
+        : wxDialog(parent, wxID_ANY, wxString(), wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
           categories_(std::move(categories)) {
-        SetMinSize(wxSize(520, 360));
+        // Ours are larger than NVDA's, to hold the explanations. Neither passes
+        // the screen the dialog opens on, which at 200 per cent can be lower.
+        const wxSize screen = wxDisplay(this).GetClientArea().GetSize();
+        const auto fitting = [&](int width, int height) {
+            wxSize size = FromDIP(wxSize(width, height));
+            size.DecTo(screen);
+            return size;
+        };
+        SetMinSize(fitting(520, 360));
+        SetSize(fitting(880, 620));
 
         auto* outer = new wxBoxSizer(wxVERTICAL);
         auto* content = new wxBoxSizer(wxHORIZONTAL);
@@ -476,7 +486,7 @@ protected:
         auto* label = new wxStaticText(this, wxID_ANY, Text(words.categories_label));
         list_ = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_NO_HEADER);
-        list_->InsertColumn(0, wxString(), wxLIST_FORMAT_LEFT, 200);
+        list_->InsertColumn(0, wxString(), wxLIST_FORMAT_LEFT, FromDIP(200));
         for (std::size_t index = 0; index < categories_.size(); ++index) {
             list_->InsertItem(static_cast<long>(index), categories_[index].name);
         }
@@ -513,7 +523,7 @@ protected:
         SetEscapeId(wxID_CANCEL);
 
         SetSizer(outer);
-        Centre();
+        CentreOnScreen();
 
         list_->Bind(wxEVT_LIST_ITEM_SELECTED, [this](wxListEvent& event) {
             if (event.GetIndex() >= 0) {
@@ -1217,7 +1227,8 @@ public:
         SetEscapeId(wxID_CANCEL);
         SetSizer(outer);
         Refresh();
-        Centre();
+        Fit();
+        CentreOnScreen();
         // The focus is given once, as CategoriesDialog::Start says.
         wxTopLevelWindow::WXSetPendingFocus(choice_);
     }
@@ -1514,6 +1525,10 @@ void show_failure(const FailureBox& failure) {
     }
     wxWindow* parent = FrontDialog();
     if (parent == nullptr) {
+        // The box opens centred on its parent, and NVDA's, whose parent is its
+        // hidden frame, on the screen (nvda/source/gui/message.py,
+        // MessageDialog._realizeLayout).
+        g_shell->frame->CentreOnScreen();
         parent = g_shell->frame;
     }
     const wxString caption = Text(failure.title);

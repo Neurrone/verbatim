@@ -39,7 +39,7 @@
 //! dialog will be in it, so Core loads what Windows brings with them: a file
 //! dialog's shell extensions, text fields' input methods and other programs'
 //! global hook DLLs (`docs/design/security-model.md`, "Verbatim's own GUI").
-//! These rules bind everything built on it. Two are not wholly built, as each
+//! These rules bind everything built on it. One is not wholly built, as it
 //! says.
 //!
 //! - wxWidgets is touched only on its own thread, because it is not
@@ -71,9 +71,6 @@
 //! - No new modal opens once shutdown starts. Core's shutdown ends the open
 //!   dialogs, then waits for the GUI thread only within a bound
 //!   ([`Ending::wait`]), so an open dialog cannot hold Verbatim's exit.
-//! - Rebuilds of a panel are debounced, because a rebuild's own value-change
-//!   events flood the outpost reading Verbatim's GUI. Not built: the Speech
-//!   page makes its synthesizer's controls anew at once as another runs.
 //! - A failure on this thread ends Core, as a panic on any thread that does
 //!   not catch does, and never unwinds into C++ (the `bridge` module).
 
