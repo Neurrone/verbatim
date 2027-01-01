@@ -30,7 +30,7 @@ pub(super) fn choose(read: &ClassRead, chosen: &mut Behaviours) {
         }
     }
     // The dialog role is chosen with MSAA's, by role (1407 to 1417,
-    // `objects::behaviours`).
+    // `control_behaviours::behaviours`).
     if is_suggestion(read) {
         chosen.add(Is::SuggestionItem);
     }

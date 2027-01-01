@@ -17,6 +17,7 @@ use speech::{Part, Values};
 use verbatim_model::property::{Attributes, Plain};
 use verbatim_model::{Landmark, Message, Role, StateSet};
 
+use crate::control_behaviours::behaviours::{self, Behaviours, Is, Judged, PRESENT};
 use crate::core::NotSend;
 use crate::features::{FocusRead, Placed};
 use crate::machinery::commands_and_events::event_data::{
@@ -25,9 +26,8 @@ use crate::machinery::commands_and_events::event_data::{
 use crate::machinery::commands_and_events::event_names::ChangedProperty;
 use crate::machinery::commands_and_events::speech::{Span, Speech};
 use crate::machinery::cx::Cx;
-use crate::machinery::focus::rounds::Corrections;
+use crate::machinery::focus::rule_rounds::Corrections;
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
-use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT};
 
 /// Why an object is spoken, which picks the properties said and cached
 /// (NVDA's `OutputReason`, `controlTypes/outputReason.py` 9 to 31). A reason

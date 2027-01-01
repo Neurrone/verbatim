@@ -16,15 +16,17 @@ use verbatim_protocol::peer::{Backwards, PeerGeneration, Time};
 use super::tickets::{Awaited, Due, TimerNumber};
 use crate::core::NotSend;
 use crate::features::Job;
-use crate::handlers::iaccessible_handler::internal_win_event_handler::{
+use crate::machinery::commands_and_events::job_kinds::{Kind, Stands};
+use crate::machinery::commands_and_events::msaa_events::internal_win_event_handler::{
     Defer, DeferTries, Deferral, InFront,
 };
-use crate::handlers::iaccessible_handler::ordered_win_event_limiter::{Added, Heard, Limiter};
-use crate::machinery::commands_and_events::job_kinds::{Kind, Stands};
+use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::{
+    Added, Heard, Limiter,
+};
 use crate::machinery::commands_and_events::pump::{By, Order, Pump, Unsorted, Urgency};
 use crate::machinery::reducer::{Busy, InUse};
 
-use crate::machinery::focus::last_focus::LastQueuedFocus;
+use crate::machinery::focus::last_queued_focus::LastQueuedFocus;
 
 use run::Round;
 pub(crate) use run::{Arrival, Awaiting, EntryId, Placed, Task, Waiting};

@@ -18,9 +18,9 @@ use super::inputs::{
     runtime,
 };
 use super::rig::Rig;
+use crate::control_behaviours::behaviours::{Behaviours, Composed};
 use crate::features::{FocusRead, FocusReadFields, FocusSlot};
 use crate::machinery::focus::EntryFields;
-use crate::objects::behaviours::{Behaviours, Composed};
 use crate::probe::{self, Focused};
 
 /// The record, whole, as a test compares it: each field of the commit held,

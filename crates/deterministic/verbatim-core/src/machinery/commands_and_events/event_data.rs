@@ -18,13 +18,13 @@ use super::commands::AncestryNode;
 use super::event::EventObject;
 use super::event_names::{ChangedProperty, Named};
 use super::events::Entry;
+use crate::control_behaviours::behaviours::Judged;
 use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
 use crate::features::events as lists;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::still_current::AsOf;
 use crate::machinery::focus::{AncestorNode, Focus, FocusHandle, Place};
 use crate::machinery::jobs::failure::GaveUp;
-use crate::objects::behaviours::Judged;
 
 pub use bare::*;
 pub use carrying::*;

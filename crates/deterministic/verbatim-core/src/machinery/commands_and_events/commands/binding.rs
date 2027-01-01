@@ -9,10 +9,10 @@ use super::{
     AncestryNode, Command, Flags, Gate, Job, OnAncestry, OnFocus, Pressed, Refused, Resolved,
     SayAllAtPress, Scope, Unbound, may_run, say_all_reads, unbound,
 };
+use crate::control_behaviours::behaviours::{Composed, Is};
 use crate::core::Core;
 use crate::features::{self, CommandName};
 use crate::machinery::focus::{AncestorNode, FocusHandle};
-use crate::objects::behaviours::{Composed, Is};
 
 /// What a user's map says of a gesture at one layer: NVDA's `gestures.ini`
 /// entries.

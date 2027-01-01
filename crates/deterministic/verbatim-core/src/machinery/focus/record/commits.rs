@@ -11,15 +11,15 @@ use verbatim_protocol::peer::{
 use super::ancestry::{Ancestry, AncestryEntry, Kept, Nodes, Reach};
 use super::kept_facts::{FocusCommit, FocusHandle, Held, Next, Place, Reattach, SoughtFocus, Walk};
 use super::{Focus, SEAL};
+use crate::control_behaviours::behaviours::Is;
 use crate::features::FocusSlot;
 use crate::machinery::commands_and_events::event_data::{Entered, Gained};
 use crate::machinery::control::Reached;
 use crate::machinery::focus::commit::{Commit, Lent, Level};
-use crate::machinery::focus::rounds::RuledControl;
+use crate::machinery::focus::rule_rounds::RuledControl;
 use crate::machinery::focus::{Instance, WhichControl};
 use crate::machinery::jobs::tickets::Ticket;
 use crate::machinery::object::Control;
-use crate::objects::behaviours::Is;
 
 impl Focus {
     /// What the focus job walks a new focus's ancestry by: the stopping points

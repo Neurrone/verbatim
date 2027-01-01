@@ -136,7 +136,7 @@ mod sim {
     use crate::commands::Chord;
     use crate::features::CandidateRead;
     use crate::machinery::commands_and_events::event_data;
-    use crate::machinery::focus::last_focus::ReadObject;
+    use crate::machinery::focus::last_queued_focus::ReadObject;
     use crate::tests::inputs::answers;
     use crate::{Decision, Effect, FocusHandle, FocusNode, Input, NodePlan, On, Speech, probe};
 

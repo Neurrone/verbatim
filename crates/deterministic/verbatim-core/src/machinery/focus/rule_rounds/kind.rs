@@ -3,7 +3,7 @@
 use verbatim_control_protocol as protocol;
 use verbatim_rule_types::{Change, ModuleName, RuleId};
 
-use crate::objects::behaviours::{self, Behaviours, Composed, NamedBehaviour};
+use crate::control_behaviours::behaviours::{self, Behaviours, Composed, NamedBehaviour};
 
 /// The behaviours that a control has, and which rules changed them. Of the focus and what
 /// it entered they stand while its commit's entry is held, though it is read again, as an
@@ -111,7 +111,7 @@ impl<M> Correction<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::objects::behaviours::Is;
+    use crate::control_behaviours::behaviours::Is;
     use verbatim_rule_types::Behaviour;
 
     /// What is saved is what was chosen and what the rules made of it, by which the

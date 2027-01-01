@@ -61,7 +61,7 @@ pub(crate) struct Cached<'a, A: CallbackApis> {
     pub(crate) nearest: Nearest,
     /// Its role, once judged in this read, of what the element itself says. A
     /// role rule that needs another element is Core's, by the parent it has read
-    /// (`objects::uia` in Core).
+    /// (`control_behaviours::uia` in Core).
     pub(crate) role: Option<Role>,
 }
 

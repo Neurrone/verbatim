@@ -13,7 +13,7 @@ use super::{
     reads_node, told, win,
 };
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
-use crate::machinery::focus::last_focus::{
+use crate::machinery::focus::last_queued_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
 use crate::tests::APP;

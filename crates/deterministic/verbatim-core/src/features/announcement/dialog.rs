@@ -13,9 +13,9 @@ use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, Pause};
 use verbatim_protocol::peer::{Matcher, NodeApi, NodeRef, NonEmpty, property_set, props};
 
 use super::{Presented, ReadTexts};
-use crate::machinery::focus::rounds::MadeOf;
+use crate::control_behaviours::behaviours::{self, Behaviours, ClassRead, Is};
+use crate::machinery::focus::rule_rounds::MadeOf;
 use crate::machinery::jobs::failure::OrEmpty as _;
-use crate::objects::behaviours::{self, Behaviours, ClassRead, Is};
 
 property_set! {
     /// What the walk reads of each descendant: what the walk and its texts are

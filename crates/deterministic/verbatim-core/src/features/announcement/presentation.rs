@@ -2,7 +2,7 @@
 //! `_get_presentationType` (`NVDAObjects/__init__.py` 909 to 979) and
 //! `_get_isPresentableFocusAncestor` (1164 to 1178), with the UI Automation
 //! and MSAA overrides outside the web classes and app modules, each in its
-//! API's module (`objects::uia`, `objects::iaccessible`).
+//! API's module (`control_behaviours::uia`, `control_behaviours::iaccessible`).
 // TODO(port): the overrides of app modules and of the web and Office
 // classes, each in its phase: `appModules/explorer.py`, `itunes.py`,
 // `lockapp.py`, `logonui.py`, `nlnotes.py`, `nvda.py`, `powerpnt.py`,
@@ -20,7 +20,7 @@ use verbatim_model::objects::EventIds;
 use verbatim_model::{Role, State};
 
 use super::{Name, Presented};
-use crate::objects::{iaccessible, uia};
+use crate::control_behaviours::{iaccessible, uia};
 
 /// What the rules read of an ancestor beyond what it presents: which API
 /// read it, with UI Automation's content flag or MSAA's address and its
@@ -44,7 +44,7 @@ pub enum Shape {
         /// Whether its window has a system menu (`WS_SYSMENU`).
         system_menu: bool,
         /// Whether it is an object of a web page
-        /// ([`Is::PageObject`](crate::objects::behaviours::Is::PageObject)).
+        /// ([`Is::PageObject`](crate::control_behaviours::behaviours::Is::PageObject)).
         page: bool,
     },
     /// A plain window, an element that nothing tells from another, or a control

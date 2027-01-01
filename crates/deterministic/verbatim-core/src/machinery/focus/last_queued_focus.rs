@@ -22,6 +22,7 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::peer::{property_set, props};
 use verbatim_rule_types::FocusKind;
 
+use crate::control_behaviours::behaviours::ClassRead;
 use crate::core::Core;
 use crate::features::CandidateRead;
 use crate::machinery::commands_and_events::acceptance::Background;
@@ -32,7 +33,6 @@ use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::jobs::queue::{Arrival, Awaiting};
 use crate::machinery::reducer::{Decision, Refusal, Shared};
 use crate::machinery::settings_apps_and_rules::rules::Generation;
-use crate::objects::behaviours::ClassRead;
 
 /// The last queued focus, with which focus it is: `None` at start and after a
 /// new listener's retake that found none or one that a rule refused. A

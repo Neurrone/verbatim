@@ -16,9 +16,9 @@ use verbatim_protocol::peer::{
 };
 
 use super::commit::corrected;
-use super::last_focus::{MayRepeat, Started, Swapped};
+use super::last_queued_focus::{MayRepeat, Started, Swapped};
 use super::record::{Kept, MOST_ANCESTORS, Walk};
-use super::rounds::{lets_repeat, redirected};
+use super::rule_rounds::{lets_repeat, redirected};
 use super::{Commit, Instance, NewFocus, Ran, commit_and_run, left_of, pumped_watch};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;

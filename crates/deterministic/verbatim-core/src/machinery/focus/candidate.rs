@@ -15,10 +15,10 @@ use verbatim_protocol::peer::{
 };
 use verbatim_rule_types::FocusKind;
 
-use super::last_focus::{FoundBy, Joining, MenuStart, ReadObject, Swapped, SwappedRead};
+use super::last_queued_focus::{FoundBy, Joining, MenuStart, ReadObject, Swapped, SwappedRead};
 use super::reading::ProviderRead;
 use super::record::MOST_ANCESTORS;
-use super::rounds::{FocusRounds, Left, Tried, Unrefused};
+use super::rule_rounds::{FocusRounds, Left, Tried, Unrefused};
 use super::with_focus::client;
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;

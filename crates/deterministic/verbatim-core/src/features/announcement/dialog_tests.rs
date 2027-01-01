@@ -2,7 +2,7 @@ use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::NodeApi;
 
 use super::{AskedName, Descendants, Facts, Judged, Words};
-use crate::machinery::focus::rounds::MadeOf;
+use crate::machinery::focus::rule_rounds::MadeOf;
 
 /// One child: its name, role and states, and its container's place.
 type Row = (&'static str, Role, &'static [State], Option<usize>);

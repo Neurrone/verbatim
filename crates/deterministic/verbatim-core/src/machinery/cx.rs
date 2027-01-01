@@ -30,7 +30,7 @@ use super::commands_and_events::job_kinds::Kind;
 use super::commands_and_events::msaa_events::{Drain, drain_unsorted};
 use super::commands_and_events::speech::{Marked, Speech};
 use super::control::{ControlRef, NodePlan};
-use super::focus::last_focus::{Joining, ReadObject};
+use super::focus::last_queued_focus::{Joining, ReadObject};
 use super::focus::still_current::{AsOf, JudgesIs, JudgesStill};
 use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusNode};
 use super::jobs::failure::{KeyEffect, NeverSent, WorkFailed, WorkLeft};
@@ -44,7 +44,7 @@ use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared, ShellAct};
 use crate::core::Core;
 use crate::features::{FocusSlot, Job};
-use crate::handlers::iaccessible_handler::ordered_win_event_limiter;
+use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter;
 
 /// Hands blocking work's ending to the job.
 pub(crate) type Worked = Box<dyn FnOnce(Result<Result<WorkDone, WorkFailed>, WorkLeft>)>;

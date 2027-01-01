@@ -10,7 +10,7 @@ use crate::features::announcement::{Name, Presented};
 const NAME: &str = "Verbatim";
 
 /// `event_NVDAObject_init` (198 to 202): a popup menu of Verbatim's own
-/// program ([`Is::OwnMenu`](crate::objects::behaviours::Is::OwnMenu)) is named
+/// program ([`Is::OwnMenu`](crate::control_behaviours::behaviours::Is::OwnMenu)) is named
 /// "Verbatim", as NVDA names its tray menu at the object's
 /// creation. Its one popup menu is its tray menu, so every one of its popup
 /// menus is that menu (Claude, 2026-12-10).

@@ -19,17 +19,17 @@ use super::event_data::{
     kept_behaviours,
 };
 use super::event_names::{ChangedProperty, Named};
+use crate::control_behaviours::behaviours::{Is, Judged};
 use crate::core::Core;
 use crate::features;
 use crate::features::announcement::Rewrite;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::WhichControl;
-use crate::machinery::focus::rounds::{Left, OfChange, refused_change};
+use crate::machinery::focus::rule_rounds::{Left, OfChange, refused_change};
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::{Entry as Queued, Running};
 use crate::machinery::reducer::started::About;
 use crate::machinery::reducer::{Decision, Defect, Dropped, PlanFault};
-use crate::objects::behaviours::{Is, Judged};
 
 use raised::RaisedOn;
 
@@ -124,7 +124,7 @@ macro_rules! entry {
         $crate::machinery::commands_and_events::events::Entry::handler(
             stringify!($handler),
             $crate::machinery::commands_and_events::events::Who::Control(Some(
-                $crate::objects::behaviours::Is::$is,
+                $crate::control_behaviours::behaviours::Is::$is,
             )),
             |cx, on, event| Box::pin($handler(cx, on, event)),
         )

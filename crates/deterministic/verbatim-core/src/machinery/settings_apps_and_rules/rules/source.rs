@@ -22,10 +22,10 @@ use verbatim_rule_types::{
 };
 
 use super::Generation;
+use crate::control_behaviours::behaviours::Is;
 use crate::machinery::commands_and_events::event_data::Silence;
 use crate::machinery::commands_and_events::event_judging::{Arrived, Matched, NearWindow, RuleOn};
 use crate::machinery::reducer::ByRule;
-use crate::objects::behaviours::Is;
 
 /// Where the answer comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +37,7 @@ enum Source {
     /// The generation of rules holds it.
     Rules,
     /// The read of the event's object, or a request of the rules' own
-    /// ([`rounds`](crate::machinery::focus::rounds)).
+    /// ([`rounds`](crate::machinery::focus::rule_rounds)).
     Object,
     /// Core's record of the program of the control's window, or a request of the rules'
     /// own for it, once in the program's life.

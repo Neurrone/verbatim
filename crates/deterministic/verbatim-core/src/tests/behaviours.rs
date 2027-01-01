@@ -23,10 +23,10 @@ use super::inputs::{answers, control_of, has};
 use super::inputs::{finds, focuses, identified};
 use super::rig::Did;
 use super::rig::{RULES, Rig, module_of};
+use crate::control_behaviours::behaviours::{self, ClassRead, Is, Judged};
 use crate::features::{AncestryRead, ControlRead, EnteredRead, focus_text};
 use crate::machinery::commands_and_events::event_data::{chosen_told, class_cached};
 use crate::machinery::settings_apps_and_rules::rules::{Generation, Generations, ProgramRules};
-use crate::objects::behaviours::{self, ClassRead, Is, Judged};
 use crate::sim::in_window_of;
 use crate::{Decision, Peer};
 

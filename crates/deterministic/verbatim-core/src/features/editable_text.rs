@@ -13,6 +13,7 @@ use verbatim_text::one_character;
 
 use super::CommandName;
 use super::announcement::focus_text::is_blank;
+use crate::control_behaviours::behaviours::Is;
 use crate::core::Core;
 use crate::machinery::commands_and_events::caret::{
     CaretAt, CaretStart, Silent, has_caret_moved, read_caret,
@@ -31,7 +32,6 @@ use crate::machinery::reducer::started::About;
 use crate::machinery::settings_apps_and_rules::settings::{
     AllowSkimReadingInSayAll, DelayedCharacterDescriptions, FollowCaret,
 };
-use crate::objects::behaviours::Is;
 
 /// An edit field's scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

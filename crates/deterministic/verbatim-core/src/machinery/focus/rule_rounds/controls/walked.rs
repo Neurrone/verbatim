@@ -17,11 +17,11 @@ use super::super::{
     Asking, Brought, Left, Rounds, control_type, element_texts, kind_told, supports_text,
 };
 use super::{MadeOf, backend_of, both};
+use crate::control_behaviours::behaviours::Behaviours;
 use crate::features::announcement::dialog::{AskedName, ChildRead, Judged};
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
-use crate::objects::behaviours::Behaviours;
 
 /// The rules of one generation on the controls of a dialog's text, part after part of it.
 pub(in crate::machinery) struct OnWalk<'a> {

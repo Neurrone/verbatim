@@ -13,6 +13,7 @@
 
 #[cfg(test)]
 use super::probe;
+use crate::control_behaviours::iaccessible::sys_tree_view32;
 use crate::features::announcement::default;
 use crate::features::editable_text::{self, selection};
 use crate::features::progress_bar;
@@ -22,7 +23,6 @@ use crate::machinery::commands_and_events::event_data::{
     TextChange, ValueChange, WindowOpened,
 };
 use crate::machinery::commands_and_events::events::{Entry, entry};
-use crate::objects::iaccessible::sys_tree_view32;
 
 /// A focus committed. The acceptance's rules judged it before the commit.
 pub const GAIN_FOCUS: &[Entry<Gained>] = &[

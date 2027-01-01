@@ -438,7 +438,7 @@ fn a_message_of_the_shells_is_said_in_turn() {
 /// method's MSAA caret events on it are then dropped (#12855).
 #[test]
 fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
-    use crate::machinery::focus::last_focus::CaretEvents;
+    use crate::machinery::focus::last_queued_focus::CaretEvents;
     let mut rig = reading("RAIL_WINDOW");
     rig.read.take().expect("a read was asked");
     let given = [

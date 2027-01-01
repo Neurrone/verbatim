@@ -19,6 +19,7 @@ use verbatim_protocol::peer::Time;
 use verbatim_settings::Settings as SettingsFile;
 
 use super::msaa_events::MayFlush;
+use crate::control_behaviours::behaviours::{Composed, Is};
 use crate::core::{Core, NotSend};
 use crate::features::{self, CommandName};
 use crate::machinery::cx::Cx;
@@ -27,7 +28,6 @@ use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::{Entry, Running};
 use crate::machinery::reducer::started::About;
 use crate::machinery::saved::{self, Held};
-use crate::objects::behaviours::{Composed, Is};
 
 #[cfg(test)]
 pub(crate) use binding::resolve_in;

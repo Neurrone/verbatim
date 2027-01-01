@@ -13,8 +13,8 @@ use verbatim_protocol::peer::{Backwards, Spent, Time};
 use super::Resume;
 use super::run::{Arrival, Awaiting, Entry, EntryId, Pause, Run, Task, WaitPoint, Waiting, Waits};
 use crate::features::Job;
-use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 use crate::machinery::commands_and_events::keys::HeldKey;
+use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
 
 /// A started entry's whole state but its job, which the job, through its
 /// context, and the reducer, through the entry or a request the job awaits,
@@ -253,7 +253,7 @@ mod tests {
 
     use super::{ReadsTold, Turn};
     use crate::features::probe::Job;
-    use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
+    use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
     use crate::machinery::jobs::queue::Queue;
     use crate::machinery::settings_apps_and_rules::rules::Generation;
 

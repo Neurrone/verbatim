@@ -2,10 +2,10 @@
 
 use verbatim_model::State;
 
+use crate::control_behaviours::behaviours::Is;
 use crate::machinery::commands_and_events::event_data::{On, ValueChange};
 use crate::machinery::commands_and_events::events::{Because, Ended, Verdict};
 use crate::machinery::cx::Cx;
-use crate::objects::behaviours::Is;
 
 /// `event_valueChange`, 43 to 86: a value that is a percentage is not said, as
 /// NVDA beeps for it unless the user chose words. One that is no number, or of

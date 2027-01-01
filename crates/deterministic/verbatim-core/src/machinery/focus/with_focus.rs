@@ -15,8 +15,8 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead};
 use verbatim_rule_types::FocusKind;
 
-use super::last_focus::{Joining, LastQueuedFocus, ReadObject};
-use super::rounds::{FocusRounds, Left, Tried};
+use super::last_queued_focus::{Joining, LastQueuedFocus, ReadObject};
+use super::rule_rounds::{FocusRounds, Left, Tried};
 use super::subject::is_in_menu;
 use super::{Job, MsaaFocus, RetakenAfter, Thing, Unforced, window_api};
 use crate::features::CandidateRead;

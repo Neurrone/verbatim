@@ -17,7 +17,7 @@ use super::window;
 use crate::features::announcement::Presented;
 
 /// MSAA's `findOverlayClasses` (581 to 777), after UI Automation's and the
-/// dialog's by role (`objects::behaviours`). `window_class` is the
+/// dialog's by role (`control_behaviours::behaviours`). `window_class` is the
 /// class the control's window is seen as.
 // TODO(port): Java, unfocusable containers and IAccessible2 text (582 to
 // 595), the rest of the static map, the special cases after it (621 to

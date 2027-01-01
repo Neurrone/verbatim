@@ -53,7 +53,7 @@ behaviours! {
     SelectionDetected = 10,
     /// A text read through MSAA that is not yet an edit field here, as NVDA chooses
     /// `EditableTextWithAutoSelectDetection` or `UnidentifiedEdit` for it
-    /// (`objects::iaccessible`): what it tells of its value is its content, of which
+    /// (`control_behaviours::iaccessible`): what it tells of its value is its content, of which
     /// nothing is said (`event_valueChange`, `NVDAObjects/IAccessible/__init__.py` 2019
     /// to 2023).
     // TODO(port): both as edit fields; and an MSAA edit field with neither

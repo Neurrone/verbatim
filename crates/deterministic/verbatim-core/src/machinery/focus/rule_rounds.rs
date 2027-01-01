@@ -34,8 +34,9 @@ use verbatim_rule_types::{
     MsaaKind, Origin, Pattern, ProgramName, RuleId, Text, UiaPlainKind, window_facts,
 };
 
-use super::last_focus::ReadObject;
-use super::request::{Answered, Asked, Learned, Told as Learnt, is_focused, property};
+use super::last_queued_focus::ReadObject;
+use super::rules_request::{Answered, Asked, Learned, Told as Learnt, is_focused, property};
+use crate::control_behaviours::behaviours::UiaFacts;
 use crate::features::CandidateRead;
 use crate::machinery::commands_and_events::event_data::Silence;
 use crate::machinery::commands_and_events::event_judging::{NearWindow, RuleOn};
@@ -49,7 +50,6 @@ use crate::machinery::settings_apps_and_rules::rules::Generation;
 use crate::machinery::settings_apps_and_rules::rules::source::{
     AtArrival, Does, OnObject, done_on, further, of_window,
 };
-use crate::objects::behaviours::UiaFacts;
 
 mod changes;
 mod controls;

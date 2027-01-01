@@ -8,6 +8,7 @@ use verbatim_rule_matcher::{Answer, Happened, Told};
 use verbatim_rule_types::{MsaaKind, Property};
 
 use super::{Brought, Left, Rounds, Wanted, element_told, kind_told, msaa_found};
+use crate::control_behaviours::behaviours::Through;
 use crate::machinery::commands_and_events::event::{Event, Said};
 use crate::machinery::commands_and_events::event_data::On;
 use crate::machinery::commands_and_events::event_judging::NearWindow;
@@ -20,7 +21,6 @@ use crate::machinery::object::Control;
 use crate::machinery::reducer::ByRule;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 use crate::machinery::settings_apps_and_rules::rules::source::is_of_outpost;
-use crate::objects::behaviours::Through;
 
 /// A change of a control of the focus ancestry, on which alone a rule waits for the
 /// turn.

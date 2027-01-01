@@ -56,7 +56,7 @@ const SHELL: &str = "/src/shell/";
 
 /// Core's folders outside the machinery, each with the file that declares
 /// it, whose code takes what the machinery lends it.
-const OUTSIDE: &[&str] = &["features", "objects", "handlers"];
+const OUTSIDE: &[&str] = &["features", "control_behaviours"];
 
 /// The structs whose fields are Core's records.
 const ROOTS: &[&str] = &["Core", "Features"];

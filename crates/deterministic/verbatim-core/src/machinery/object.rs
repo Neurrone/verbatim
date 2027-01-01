@@ -8,7 +8,7 @@
 //! written into it ([`Control`]).
 //!
 //! A correction that reads nothing is a behaviour's override
-//! ([`PRESENT`](crate::objects::behaviours::PRESENT)), applied as the object
+//! ([`PRESENT`](crate::control_behaviours::behaviours::PRESENT)), applied as the object
 //! is presented.
 
 mod dialogs;
@@ -29,19 +29,19 @@ use super::commands_and_events::event_data::On;
 use super::commands_and_events::event_names::ChangedProperty;
 use super::control::{ControlRef, Lasting};
 use super::cx::Cx;
-use super::focus::rounds::{RuledControl, ToRule, ruled};
+use super::focus::rule_rounds::{RuledControl, ToRule, ruled};
 use super::focus::still_current::AsOf;
 use super::focus::{Focus, MenuItem, Place};
 use super::jobs::failure::{GaveUp, OrEmpty as _};
 use super::settings_apps_and_rules::rules::Generation;
 use super::settings_apps_and_rules::settings::AppName;
+use crate::control_behaviours::behaviours::{self, Behaviours, ClassFacts, ClassRead, Is, Judged};
 use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{
     AncestryRead, ControlRead, DescriptionRead, FailedReads, FocusRead, FocusReadFields, NameRead,
     ParentRead, Placed, StatesRead, ValueRead,
 };
-use crate::objects::behaviours::{self, Behaviours, ClassFacts, ClassRead, Is, Judged};
 
 /// A control as it was read: which it is, what was read of it, raw, and what its
 /// behaviours are chosen from. The focus ancestry keeps one for

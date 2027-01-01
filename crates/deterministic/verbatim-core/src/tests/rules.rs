@@ -416,7 +416,7 @@ fn the_focus_is_judged_by_the_control_id_of_its_own_window() {
     use super::inputs::{answers, has, identified};
     use super::startup::{FOCUS_READ, READS, answered, program};
     use crate::features::CandidateRead;
-    use crate::machinery::focus::last_focus::CaretEvents;
+    use crate::machinery::focus::last_queued_focus::CaretEvents;
     for (window, focused, own, judged) in [
         (9, 7, 7, Some(CaretEvents::IgnoresWordDocument)),
         (9, 8, 8, None),

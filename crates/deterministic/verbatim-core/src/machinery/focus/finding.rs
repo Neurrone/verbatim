@@ -12,6 +12,7 @@ use verbatim_protocol::peer::{
 
 pub(super) use super::record::SoughtFocus;
 use super::record::{FocusHandle, FocusNode};
+use crate::control_behaviours::behaviours::{Is, Judged};
 use crate::features::editable_text::selection;
 use crate::machinery::commands_and_events::event_data::{
     DescriptionChange, NameChange, On, StateChange, ValueChange,
@@ -22,7 +23,6 @@ use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::Shared;
 use crate::machinery::reducer::started::place_of_window;
-use crate::objects::behaviours::{Is, Judged};
 use verbatim_control_protocol::JobPlace;
 
 /// What the outpost's reads found of the focus a job commits.

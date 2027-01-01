@@ -3,7 +3,7 @@
 //! extensions' rules, with their reload.
 //!
 //! The rounds of reads that the rules on a focus ask for are
-//! `focus::rounds`, and the rules on an event as it arrives are judged in
+//! `focus::rule_rounds`, and the rules on an event as it arrives are judged in
 //! `commands_and_events::event_judging`.
 
 pub(crate) mod applications;

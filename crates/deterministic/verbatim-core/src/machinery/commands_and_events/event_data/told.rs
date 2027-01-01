@@ -8,6 +8,7 @@ use verbatim_rule_matcher::{KnownWindow, SeenClass};
 use super::carrying::Carrying;
 use super::run::{kept, kept_behaviours, reported};
 use super::{Bare, DescriptionChange, NameChange, On, StateChange, ValueChange};
+use crate::control_behaviours::behaviours::{self, ClassRead, Judged, UiaFacts};
 use crate::features::announcement::Presented;
 use crate::features::{FocusRead, FocusReadFields};
 use crate::machinery::commands_and_events::event::{Event, EventObject};
@@ -17,7 +18,6 @@ use crate::machinery::commands_and_events::job_kinds::{Facts, Runs};
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::OrEmpty;
 use crate::machinery::settings_apps_and_rules::rules::ProgramRules;
-use crate::objects::behaviours::{self, ClassRead, Judged, UiaFacts};
 
 /// What a tell's kind becomes.
 #[derive(Debug)]

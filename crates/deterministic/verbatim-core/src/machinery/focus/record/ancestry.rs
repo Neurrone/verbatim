@@ -9,14 +9,14 @@ use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::NodeRef;
 
 use super::{Instance, LastSelection, Review};
+use crate::control_behaviours::behaviours::Through;
 use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
 use crate::machinery::control::Reached;
-use crate::machinery::focus::rounds::RuledControl;
+use crate::machinery::focus::rule_rounds::RuledControl;
 use crate::machinery::focus::{Subject, WhichControl};
 use crate::machinery::jobs::tickets::Ticket;
 use crate::machinery::object::Control;
-use crate::objects::behaviours::Through;
 
 /// The focus and its ancestors, nearest first. An ancestry cannot lack its
 /// focus. What was read of them stands apart from their nodes, so that it is

@@ -20,9 +20,9 @@ use super::rig::{Did, Rig};
 use super::settings::{caret, line, listed, spoken};
 use crate::Input;
 use crate::commands::Resolved;
-use crate::machinery::focus::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::control_behaviours::behaviours::ClassRead;
+use crate::machinery::focus::last_queued_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::machinery::reducer::CHECK;
-use crate::objects::behaviours::ClassRead;
 use crate::sim::Key;
 
 /// A focused edit field, control 1 in window 1, committed by a focus the
@@ -229,7 +229,7 @@ pub(super) fn focused_edit_in(mut rig: Rig, class: &str, ia2: bool) -> Rig {
 /// said as one, its text included.
 #[test]
 fn an_edit_control_of_a_renamed_class_is_an_edit_control() {
-    use crate::objects::behaviours::Is;
+    use crate::control_behaviours::behaviours::Is;
     let mut rig = focused_edit("TEdit", false);
     let kept = rig.read(|core| {
         let kept = core.focus.ancestry_behaviours().into_iter().next();
@@ -273,9 +273,9 @@ fn a_classic_edits_caret_key_reads_its_object_and_says_the_line() {
 /// `IAccessible2` object in an `Edit` window is no edit field (765).
 #[test]
 fn a_fresh_read_of_an_ia2_object_chooses_no_classic_edit() {
+    use crate::control_behaviours::behaviours::Is;
     use crate::machinery::commands_and_events::event_data::On;
     use crate::machinery::object::uncorrected;
-    use crate::objects::behaviours::Is;
     use verbatim_protocol::peer::batch::Done as Answered;
     for (ia2, said) in [(false, "say field"), (true, "say none")] {
         let mut rig = classic_edit(ia2);

@@ -18,12 +18,12 @@ use super::inputs::{
     NodeRead, TIMED_OUT, answered, answers, control_of, finds, focuses, has, identified, walk,
 };
 use super::rig::{Did, Rig};
+use crate::control_behaviours::behaviours::{self, ClassRead, Is};
 use crate::features::{EnteredRead, ParentRead};
 use crate::machinery::commands_and_events::event_data::{NameChange, On};
 use crate::machinery::commands_and_events::events::Ended;
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::machinery::cx::Cx;
-use crate::objects::behaviours::{self, ClassRead, Is};
 use crate::probe::EntryScript;
 use crate::{Peer, Verdict};
 

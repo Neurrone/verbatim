@@ -1,6 +1,12 @@
 //! NVDA's drain of the MSAA events, `IAccessibleHandler.pumpAll`
 //! (`IAccessibleHandler/__init__.py` 1019 to 1103), as a wait of the running
 //! job, and the pump job whose body it is.
+//!
+//! What Core keeps and decides of the events `IAccessibleHandler/` hears are
+//! values the queue holds, and the readers hold the rest of that package. Two
+//! of its files are modules here: its limiter of win events and the deferral
+//! its win event callback sets. NVDA's desktop switch is `focus::desktop`, and
+//! `UIAHandler`'s window cache `processes::verdicts`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
@@ -16,6 +22,8 @@ use verbatim_protocol::peer::{
     NotRead, ProcessKey, Program, ProgramOf, Time, Unanswered, WinEvent,
 };
 
+use self::internal_win_event_handler::{Deferral, InFront};
+use self::ordered_win_event_limiter::Heard;
 use super::acceptance::Background;
 use super::event::{Event, EventMsaa, EventObject};
 use super::event_data::On;
@@ -25,12 +33,10 @@ use super::job_kinds::{Kind, Teller};
 use super::pump::{Unsorted, Urgency};
 use crate::core::Core;
 use crate::features::{self, FocusSlot};
-use crate::handlers::iaccessible_handler::internal_win_event_handler::{Deferral, InFront};
-use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::desktop;
-use crate::machinery::focus::last_focus::MenuStart;
-use crate::machinery::focus::last_focus::{CaretEvents, CaretTarget};
+use crate::machinery::focus::last_queued_focus::MenuStart;
+use crate::machinery::focus::last_queued_focus::{CaretEvents, CaretTarget};
 use crate::machinery::focus::{self, Candidate, Tests, WhichControl};
 use crate::machinery::jobs::failure::{GaveUp, WorkFailed, WorkLeft};
 use crate::machinery::jobs::queue::{Arrival, Awaiting, Entry, Running};
@@ -40,6 +46,9 @@ use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::started::About;
 use crate::machinery::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use crate::machinery::settings_apps_and_rules::settings::ReportBackgroundProgressBars;
+
+pub(crate) mod internal_win_event_handler;
+pub(crate) mod ordered_win_event_limiter;
 
 /// How long after a menu or switch end with no valid focus the object with
 /// the focus is read, NVDA's `callLater(50, _fakeFocus, ..)`.
@@ -579,7 +588,7 @@ async fn candidate(cx: &mut Cx, heard: &Heard, seen: &Seen, tests: Tests) -> Can
 /// 816 to 895): the window in front, the last queued focus's rules, then
 /// the object read with no tests. The rules are asked here only to save that
 /// read: they decide as the foreground joins
-/// ([`Joining::Foreground`](crate::machinery::focus::last_focus::Joining::Foreground)).
+/// ([`Joining::Foreground`](crate::machinery::focus::last_queued_focus::Joining::Foreground)).
 // TODO(port): the Java rule (867 to 878), with the Java access bridge.
 async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
     let ids = heard.tell().ids;

@@ -26,11 +26,11 @@ use crate::commands::{
     RemapTo, Resolved, SayAllAtPress, SayAllMode, Scope, Session, SkimReading, Sleep, UserMap,
     may_run, resolve_in, resumes,
 };
+use crate::control_behaviours::behaviours::Is;
 use crate::features::editable_text;
 use crate::features::{self, CommandName, probe};
 use crate::machinery::commands_and_events::commands::Job as Machinery;
 use crate::machinery::jobs::queue::Entry;
-use crate::objects::behaviours::Is;
 use crate::sim::Key;
 use crate::{Core, Cx, Decision, Input, KeySpeech, NeverSent, Pressed, hooked};
 

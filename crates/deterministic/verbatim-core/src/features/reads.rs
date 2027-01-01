@@ -13,10 +13,10 @@ use verbatim_protocol::peer::{
 use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
 use super::announcement::dialog::ChildRead;
+use crate::control_behaviours::behaviours;
+use crate::control_behaviours::behaviours::Through;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::settings_apps_and_rules::rules::ProgramRules;
-use crate::objects::behaviours;
-use crate::objects::behaviours::Through;
 
 /// Whether `set` names `property`.
 const fn holds(mut set: &[PropertyId], property: PropertyId) -> bool {

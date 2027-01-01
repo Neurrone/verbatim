@@ -17,7 +17,7 @@ use crate::features::{FailedReads, FocusRead};
 use crate::machinery::commands_and_events::event_data::On;
 use crate::machinery::control::{ControlRef, Reached, text_subject};
 use crate::machinery::cx::Cx;
-use crate::machinery::focus::rounds::{Left, OnWalk, RuledControl, Walked, in_force};
+use crate::machinery::focus::rule_rounds::{Left, OnWalk, RuledControl, Walked, in_force};
 use crate::machinery::focus::still_current::AsOf;
 use crate::machinery::focus::{Focus, Place};
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};

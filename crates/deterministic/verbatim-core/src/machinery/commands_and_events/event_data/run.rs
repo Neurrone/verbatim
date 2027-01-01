@@ -6,6 +6,7 @@ use super::{
     Bare, ChangeOf, Changing, DescriptionChange, Entered, Made, NameChange, On, Runnable,
     StateChange, ValueChange,
 };
+use crate::control_behaviours::behaviours::Judged;
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::machinery::commands_and_events::event_names::{ChangedProperty, Named};
 use crate::machinery::commands_and_events::events::{Ended, Start};
@@ -14,7 +15,6 @@ use crate::machinery::focus::still_current::AsOf;
 use crate::machinery::focus::{Focus, Place};
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::object;
-use crate::objects::behaviours::Judged;
 
 /// The behaviours the focus ancestry keeps of the entry `at` names, while its
 /// commit is held, as a recorded read.

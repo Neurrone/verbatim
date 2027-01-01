@@ -2,7 +2,7 @@
 //! then whether its window counts ([`acceptance`](super::acceptance)). It is
 //! passed by a `WinEvent` at the drain, a listener's UI Automation event as it
 //! arrives, and a UI Automation focus as it joins
-//! ([`LastQueuedFocus`](crate::machinery::focus::last_focus::LastQueuedFocus)). A watch's
+//! ([`LastQueuedFocus`](crate::machinery::focus::last_queued_focus::LastQueuedFocus)). A watch's
 //! event, which an outpost tells, and the report that a window is hung do not pass it.
 //!
 //! An event whose reader broke its own rule, or whose window was never answered

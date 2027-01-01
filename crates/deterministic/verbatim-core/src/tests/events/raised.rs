@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{EventKind, Unanswered};
 
 use super::{passed, probe_passed, ran, top};
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
-use crate::machinery::focus::last_focus::{
+use crate::machinery::focus::last_queued_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject, ReadObject,
 };
 use crate::probe::{self, Job};

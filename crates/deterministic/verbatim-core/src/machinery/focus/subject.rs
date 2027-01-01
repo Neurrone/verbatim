@@ -7,10 +7,10 @@ use verbatim_model::Role;
 use verbatim_protocol::peer::Identity;
 
 use super::WhichControl;
-use super::rounds::RuledControl;
+use super::rule_rounds::RuledControl;
+use crate::control_behaviours::behaviours::Is;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::object::Control;
-use crate::objects::behaviours::Is;
 
 /// What an MSAA menu item of the focus ancestry has above it, nearest first, by
 /// the walk that read it. NVDA goes up from the item's `parent` as it judges

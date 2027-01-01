@@ -20,9 +20,10 @@ use super::WatchPump;
 use super::finding::CaretFocus;
 use super::foreground_object::Foreground;
 use super::instance::{Instance, Instances, WhichControl};
-use super::rounds::{RuledControl, ToRule};
+use super::rule_rounds::{RuledControl, ToRule};
 use super::still_current::{AsOf, FactOwner, Generation};
 use super::subject::Subject;
+use crate::control_behaviours::behaviours::Composed;
 use crate::core::{Core, NotSend};
 #[cfg(any(test, feature = "sim"))]
 use crate::features::FocusSlot;
@@ -34,7 +35,6 @@ use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::dump::TopLevelApi;
 use crate::machinery::settings_apps_and_rules::settings::AppName;
 use crate::machinery::text::HeldRange;
-use crate::objects::behaviours::Composed;
 
 use ancestry::Ancestry;
 pub(crate) use ancestry::AncestryEntry;

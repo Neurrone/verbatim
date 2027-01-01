@@ -76,7 +76,7 @@
 //! use verbatim_core::commands::{Command, Flags, Scope};
 //! use verbatim_input::KeyUse;
 //! use verbatim_core::features::{CommandName, editable_text::Script};
-//! use verbatim_core::objects::behaviours::Is;
+//! use verbatim_core::control_behaviours::behaviours::Is;
 //!
 //! static MINE: Command = Command::new(
 //!     CommandName::EditableText(Script::MoveByLine),
@@ -461,11 +461,10 @@
     )
 )]
 
+pub mod control_behaviours;
 mod core;
 pub mod features;
-mod handlers;
 mod machinery;
-pub mod objects;
 #[cfg(any(test, feature = "sim"))]
 pub mod sim;
 #[cfg(test)]

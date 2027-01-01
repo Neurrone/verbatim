@@ -16,7 +16,7 @@ use verbatim_windows_calls::raw::Raw;
 /// whole number, asked only without the first
 /// (`NVDAObjects/UIA/__init__.py` 2358 to 2375), an empty value being one;
 /// a value of File Explorer's items, their name again, included, which Core
-/// leaves out (`objects::uia` there). A combo box, or a looping selector's list, with no `Value`
+/// leaves out (`control_behaviours::uia` there). A combo box, or a looping selector's list, with no `Value`
 /// pattern has its first selected element's name
 /// (`ComboBoxWithoutValuePattern`, 1377 to 1386 and 2746 to 2766); a
 /// progress bar its own ([`Cached::value`]). NVDA catches the failure of no property

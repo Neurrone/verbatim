@@ -23,7 +23,7 @@ use super::{
     reading, started, told,
 };
 use crate::features::CandidateRead;
-use crate::machinery::focus::last_focus::{
+use crate::machinery::focus::last_queued_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
 use crate::machinery::jobs::work::FocusWindowRead;

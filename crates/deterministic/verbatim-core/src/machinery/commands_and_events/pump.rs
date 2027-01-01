@@ -1,15 +1,14 @@
 //! NVDA's pump, as Core's: the request for one (`requestPump`, `core.py`
 //! 1180 to 1199) and the unsorted events, the MSAA events Core has heard and
 //! no pump has yet sorted, in NVDA's limiter with #3831's deferral, both
-//! `IAccessibleHandler`'s
-//! ([`iaccessible_handler`](crate::handlers::iaccessible_handler)).
+//! `IAccessibleHandler`'s ([`msaa_events`](super::msaa_events)).
 
 use std::time::Duration;
 
 use verbatim_protocol::peer::PeerGeneration;
 
-use crate::handlers::iaccessible_handler::internal_win_event_handler::Defer;
-use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Limiter;
+use crate::machinery::commands_and_events::msaa_events::internal_win_event_handler::Defer;
+use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Limiter;
 use crate::machinery::jobs::tickets::Due;
 
 /// `PUMP_MAX_DELAY` (`core.py` 55): a delayed pump runs at most this long

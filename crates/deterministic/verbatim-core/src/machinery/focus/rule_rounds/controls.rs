@@ -30,6 +30,7 @@ use verbatim_rule_types::{
 use super::gaining::in_force;
 use super::kind::{Correction, Given, Kind};
 use super::{Asking, Left, Rounds, Trying, Wanted};
+use crate::control_behaviours::behaviours::{Behaviours, Composed, Is, Judged};
 use crate::features::announcement::{Name, Presented, ReadTexts};
 use crate::features::{FailedReads, FocusRead, ParentRead};
 use crate::machinery::commands_and_events::event_data::Silence;
@@ -38,7 +39,6 @@ use crate::machinery::focus::NewFocus;
 use crate::machinery::object::{Control, UnruledControl};
 use crate::machinery::reducer::ByRule;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
-use crate::objects::behaviours::{Behaviours, Composed, Is, Judged};
 
 mod walked;
 

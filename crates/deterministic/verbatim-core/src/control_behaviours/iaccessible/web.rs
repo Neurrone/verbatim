@@ -36,14 +36,14 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
 
 /// NVDA's `Region` (`ia2Web.py` 280 and 281), which only a region with a name
 /// is (493).
-pub(in crate::objects) fn region(presented: &mut Presented) {
+pub(in crate::control_behaviours) fn region(presented: &mut Presented) {
     if presented.name().is_some() {
         presented.set_role(Some(Role::Region));
     }
 }
 
 /// NVDA's `Switch` (`ia2Web.py` 458 to 471).
-pub(in crate::objects) fn switch(presented: &mut Presented) {
+pub(in crate::control_behaviours) fn switch(presented: &mut Presented) {
     let mut states = presented.states();
     states.remove(State::Pressed);
     states.remove(State::Checkable);

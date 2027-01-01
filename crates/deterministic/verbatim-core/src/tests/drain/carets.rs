@@ -14,11 +14,11 @@ use super::{
     CANDIDATE, READ, TOP, accepts, candidate_of, ids, last_focus, msaa_focus_committed, reads,
     reads_node, told, under_top, win,
 };
+use crate::control_behaviours::behaviours::{ClassRead, UiaFacts};
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
-use crate::machinery::focus::last_focus::{
+use crate::machinery::focus::last_queued_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
-use crate::objects::behaviours::{ClassRead, UiaFacts};
 use crate::tests::APP;
 use crate::tests::inputs;
 use crate::tests::msaa::{answers, client, committed, object_committed};

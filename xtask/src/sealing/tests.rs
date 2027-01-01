@@ -131,10 +131,8 @@ enum Stage",
         for (path, may) in [
             ("features.rs", false),
             ("features/focus.rs", false),
-            ("objects.rs", false),
-            ("objects/iaccessible/focus.rs", false),
-            ("handlers.rs", false),
-            ("handlers/iaccessible_handler/focus.rs", false),
+            ("control_behaviours.rs", false),
+            ("control_behaviours/iaccessible/focus.rs", false),
             ("machinery/focus.rs", machinery_may),
         ] {
             let file = format!("crates/core/src/{path}");
