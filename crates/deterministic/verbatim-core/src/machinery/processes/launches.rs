@@ -1,29 +1,24 @@
 //! The readers' lives: each one launched, opened, assigned to a program, closed
 //! and run again.
 
-use std::collections::BTreeMap;
-
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 use verbatim_protocol::peer::end::{
     ChildEnd, EndWhy, ReaderEnd, SHUTDOWN_LIMIT, SNAPSHOT_LIMIT, TERMINATED_BOUND,
 };
-use verbatim_protocol::peer::{
-    CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessKey, ProcessRun,
-    RequestNumber, Spent, Time, ToUnstartedListener, Unanswered,
-};
+use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun, Time, ToUnstartedListener};
 
 use super::links::{
-    Bound, Child, ChildKind, ChildState, Closing, Deadline, Ending, GenerationRecord, Halt,
-    Integrity, Launch, LaunchTicket, Launched, Life, Open, Out, Owner, Pair, Peer, Pooled, Replied,
-    ToChild, Unsent,
+    Bound, Child, ChildKind, ChildState, Closing, Deadline, Integrity, Launch, LaunchTicket,
+    Launched, Open, Pair, Peer, Pooled, ToChild,
 };
 use super::peers::{self, Became};
 use crate::machinery::focus;
 use crate::machinery::jobs::tickets::{Timed, after};
 use crate::machinery::reducer::{
     Decision, Defect, Dropped, Effect, POOL, Readiness, SILENT_FOR, Shared, ShellAct, Tell,
-    Unopened, unsent,
+    Unopened, write,
 };
+use crate::machinery::requests::{Ended, Gone, RunRequests, Waiting};
 use crate::machinery::settings_apps_and_rules::applications;
 
 impl Shared {
@@ -61,7 +56,7 @@ impl Shared {
             Peer::UnassignedOutpost => return,
         };
         let state = ChildState::Starting {
-            requests: Vec::new(),
+            requests: Waiting::default(),
             deadline: self.start_deadline(generation),
             launch,
         };
@@ -92,7 +87,7 @@ impl Shared {
                 kind: ChildKind::Outpost,
             }));
             let state = ChildState::Starting {
-                requests: Vec::new(),
+                requests: Waiting::default(),
                 deadline: self.start_deadline(generation),
                 launch: Launch::Pending,
             };
@@ -231,7 +226,7 @@ impl Shared {
         let rules = self.core.rules.newest().window_rules();
         let links = &mut self.core.links;
         let generation = links.assign(taken, (run, rules), &mut self.effects);
-        for unsent in requests {
+        for unsent in requests.into_unsent() {
             self.post(generation, unsent);
         }
         self.queue(focus::Job::reattach(run).into());
@@ -257,7 +252,7 @@ impl Shared {
             }
         };
         self.log_own(Decision::NotOpened(peer, generation, why));
-        self.answer_all(unsent(requests).collect(), Unanswered::NotThere);
+        self.all_ended(requests.reader_gone(Gone::Program));
         if let Peer::Outpost(run) = peer {
             self.queue(peers::Job(Became::Gone(run)).into());
         }
@@ -297,17 +292,6 @@ impl Shared {
             }
         };
         let probe = self.core.mint();
-        let link = GenerationRecord {
-            out: BTreeMap::new(),
-            counted: Counted::default(),
-            told: Handled::NoneYet,
-            withdrawn: Vec::new(),
-            cancels: Vec::new(),
-            objects: HeldObjects::of(generation),
-            asks_stale: false,
-            crowded: false,
-            life: Life::Probed(probe),
-        };
         // An outpost launched at its program's address is written its
         // program before any request; the pool's are given one as taken.
         let first = match peer {
@@ -327,7 +311,11 @@ impl Shared {
         if let Some(first) = first {
             open.send(&mut self.effects, first, None);
         }
-        let due = deadline.at;
+        let ping = (probe, Pair::of(peer).ping());
+        let made = (self.own_cause().trace(), self.core.now);
+        // Its deadline is the start's, whose own timer ends it.
+        let (link, ping) = RunRequests::of(generation, ping, deadline.at, made);
+        write(&open, ping, &mut self.effects);
         let launch = Launch::Launched(Box::new(Launched {
             child: pid,
             open,
@@ -339,23 +327,6 @@ impl Shared {
             launch,
         };
         self.core.links.start(peer, Child { generation, state });
-        let trace = self.own_cause().trace();
-        // Its deadline is the start's, whose own timer ends it.
-        let ping = Unsent {
-            number: probe,
-            deadline: Some(due),
-            ask: Pair::of(peer).ping(),
-            out: Out {
-                owner: Owner::Ping(generation),
-                _names: Vec::new(),
-                program: None,
-                window: None,
-                sent: self.core.now,
-                due: None,
-                trace,
-            },
-        };
-        self.send(generation, ping);
     }
 
     /// The child `generation` answered its first `Ping`: it is up, and sent
@@ -378,14 +349,14 @@ impl Shared {
             open,
             mut link,
         } = *launched;
-        link.life = Life::Heard(self.core.timers.at(at, Timed::Silent(generation)));
+        link.lives(self.core.timers.at(at, Timed::Silent(generation)));
         let state = ChildState::Up {
             link,
             child: pid,
             open,
         };
         self.core.links.start(peer, Child { generation, state });
-        for unsent in requests {
+        for unsent in requests.into_unsent() {
             self.post(generation, unsent);
         }
         if let Peer::Outpost(run) = peer {
@@ -398,7 +369,7 @@ impl Shared {
 
     /// Ends a peer judged dead.
     pub(in crate::machinery) fn kill(&mut self, generation: PeerGeneration) {
-        self.close(generation, Unanswered::ReaderEnded);
+        self.close(generation, Gone::Reader);
     }
 
     /// The listener told that `run` exited: its outpost is forgotten, so
@@ -409,24 +380,24 @@ impl Shared {
         let peer = Peer::Outpost(run);
         self.queue(peers::Job(Became::Gone(run)).into());
         if let Some(generation) = self.core.links.serving(peer) {
-            self.close(generation, Unanswered::NotThere);
+            self.close(generation, Gone::Program);
         }
     }
 
     /// Closes the child `generation`'s pipe, for its pipe's end, Core's
     /// judgement, its program's exit, its launch's failure or its start's
-    /// deadline, its requests answered `why`: the generation's half of its
+    /// deadline, its requests ended by `why`: the generation's half of its
     /// end, and the focus detached. The address's half waits for its exit.
     /// One with no process yet is dropped at once with both halves of its
     /// end, and one ending already is left as it is.
-    pub(in crate::machinery) fn close(&mut self, generation: PeerGeneration, why: Unanswered) {
+    pub(in crate::machinery) fn close(&mut self, generation: PeerGeneration, why: Gone) {
         let ended = self.core.now;
         let at = after(ended, SHUTDOWN_LIMIT);
         // A generation no child holds has ended already.
         let Some((peer, Child { generation, state })) = self.core.links.remove(generation) else {
             return;
         };
-        let (open, out) = match state {
+        let (open, sent, waiting) = match state {
             ChildState::Ending(closing) => {
                 let state = ChildState::Ending(closing);
                 return self.core.links.start(peer, Child { generation, state });
@@ -437,7 +408,7 @@ impl Shared {
                 ..
             } => {
                 self.log_own(Decision::Ended(peer, generation));
-                self.answer_all(unsent(requests).collect(), why);
+                self.all_ended(requests.reader_gone(why));
                 return self.exited_at(peer, ended);
             }
             ChildState::Starting {
@@ -446,11 +417,9 @@ impl Shared {
                 ..
             } => {
                 let Launched { open, link, .. } = *launched;
-                let mut out: Vec<_> = link.out.into_iter().collect();
-                out.extend(unsent(requests));
-                (open, out)
+                (open, link, requests)
             }
-            ChildState::Up { link, open, .. } => (open, link.out.into_iter().collect()),
+            ChildState::Up { link, open, .. } => (open, link, Waiting::default()),
         };
         let bound = Bound::Closed {
             _until: self.core.timers.at(at, Timed::Ending(generation)),
@@ -462,7 +431,7 @@ impl Shared {
         if peer == Peer::Listener {
             self.listener_ended(generation);
         }
-        self.answer_all(out, why);
+        self.all_ended(sent.reader_gone(why).chain(waiting.reader_gone(why)));
         self.queue(peers::Job(Became::Closed(peer, generation)).into());
     }
 
@@ -531,7 +500,7 @@ impl Shared {
         // The shell waits for an exit only once Core has closed the pipe,
         // but the exit alone ends the record: a child still up is closed
         // here, and one already ending is left as it is.
-        self.close(generation, Unanswered::ReaderEnded);
+        self.close(generation, Gone::Reader);
         self.drop_exited(generation, Some(end));
     }
 
@@ -558,33 +527,11 @@ impl Shared {
         }
     }
 
-    /// Answers every request `out` of a child that ended with `why`. A job
-    /// that names one of its objects runs, and what it asks is not sent.
-    fn answer_all(&mut self, out: Vec<(RequestNumber, Out)>, why: Unanswered) {
-        for (number, out) in out {
-            self.deliver(out, number, (None, None), Err(why.into()));
+    /// Gives each request of a child that ended its ending. A job that names
+    /// one of the child's objects runs, and what it asks is not sent.
+    fn all_ended(&mut self, ended: impl Iterator<Item = Ended>) {
+        for ended in ended {
+            self.ended(ended);
         }
     }
-}
-
-/// What ended a request.
-#[derive(Clone, Copy)]
-pub(in crate::machinery) enum EndedBy {
-    /// Its peer answered it, having spent this on it.
-    Peer(PeerGeneration, Spent),
-    /// The shell did not send it.
-    Shell,
-    /// Core no longer awaits it, for this reason, which its peer is told.
-    Core(CancelReason),
-}
-
-/// How a request ended, by its outcome.
-pub(in crate::machinery) fn ending(outcome: Outcome<Replied>) -> Ending {
-    Err(match outcome {
-        Outcome::Result(replied) => return Ok(replied),
-        Outcome::Refused => Halt::Refused,
-        Outcome::NotThere => Unanswered::NotThere.into(),
-        Outcome::NotResponding => Unanswered::NotResponding.into(),
-        Outcome::Ended => Halt::Ended,
-    })
 }

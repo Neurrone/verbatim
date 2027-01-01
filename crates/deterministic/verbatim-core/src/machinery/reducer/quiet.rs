@@ -10,7 +10,8 @@ use std::sync::mpsc::channel;
 use super::{Reducer, Shared};
 use crate::core::Core;
 use crate::machinery::jobs::queue::{self, Jobs};
-use crate::machinery::processes::links::{LaunchTicket, Owner, Watcher};
+use crate::machinery::processes::links::LaunchTicket;
+use crate::machinery::requests::{Owner, Watcher};
 use crate::machinery::saved::{Restoring, Saved, Unrestorable};
 
 /// The reducer's word that Core is quiet: between steps, after the last
@@ -69,11 +70,10 @@ impl Reducer {
     pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
         let shared = self.shared.borrow();
         let mut busy = queue::under_way(&shared.jobs);
-        let requests = shared.core.links.requests();
-        busy.extend(requests.into_iter().filter_map(|(_, out)| {
+        busy.extend(shared.core.links.requests().filter_map(|each| {
             // A closure owner is classed here to compile, so saving one is
             // never reached.
-            let awaiter = match &out.owner {
+            let awaiter = match each.owner {
                 Owner::Front(..) => Busy::AwaitedByFront,
                 Owner::Call(_) => Busy::AwaitedByCall,
                 Owner::Control(_) => Busy::AwaitedByControl,

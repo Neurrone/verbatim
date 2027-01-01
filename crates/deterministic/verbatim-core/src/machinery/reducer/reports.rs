@@ -101,13 +101,13 @@ impl Reducer {
         let (core, jobs) = (&shared.core, &shared.jobs);
         // Between steps no job is polled, so the front is in the queue.
         let front = jobs.front();
-        let requests = core.links.requests().into_iter();
+        let requests = core.links.requests();
         Dump {
             front: front.and_then(Front::point),
             awaited: queue::request_awaited(jobs),
             paused: jobs.paused().filter_map(Front::point).collect(),
             waiting: queue::len(jobs),
-            requests: requests.map(|(number, _)| number).collect(),
+            requests: requests.map(|each| each.number).collect(),
             utterances: core.utterances.awaited(),
             subjects: core.utterances.subjects(),
             held: core
@@ -134,13 +134,13 @@ impl Reducer {
         let (core, jobs) = (&shared.core, &shared.jobs);
         let asked = queue::request_awaited(jobs);
         let asked = asked.map(|number| match core.links.asked_of(number) {
-            Some((of, out)) => AskedRequest::Out {
+            Some((of, each)) => AskedRequest::Out {
                 number,
                 of: match of {
                     Address::Listener => AskedOf::Listener,
                     Address::Outpost(run) => AskedOf::Outpost(run),
                 },
-                due: out.due().and_then(|due| core.timers.time_of(due)),
+                due: each.due.and_then(|due| core.timers.time_of(due)),
             },
             None => AskedRequest::NotFound { number },
         });

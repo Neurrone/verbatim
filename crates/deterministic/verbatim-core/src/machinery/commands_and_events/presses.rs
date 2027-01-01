@@ -12,7 +12,6 @@ use super::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER, Went};
 use crate::machinery::jobs::failure::NeverSent;
 use crate::machinery::jobs::queue::{Arrival, Awaiting};
 use crate::machinery::jobs::tickets::{Timed, after};
-use crate::machinery::processes::links::Life;
 use crate::machinery::reducer::{Effect, PROBED_FOR, SILENT_FOR, Shared, Tell};
 use verbatim_jobs::Urgency;
 
@@ -140,22 +139,18 @@ impl Shared {
 
     /// Counts a message of `from`'s, which shows that it lives.
     pub(in crate::machinery) fn count(&mut self, from: PeerGeneration) {
-        let silent = after(self.core.now, SILENT_FOR);
-        let probed = after(self.core.now, PROBED_FOR);
         if let Some(linked) = self.core.links.linked(from) {
-            linked.counted.count();
+            linked.count();
         }
-        let Some(up) = self.core.links.up(from) else {
-            return;
-        };
-        match &mut up.life {
-            Life::Heard(due) => *due = self.core.timers.at(silent, Timed::Silent(from)),
-            Life::Probed(ping) => {
-                let due = self.core.timers.at(probed, Timed::Request(*ping));
-                if let Some(out) = up.out.get_mut(ping) {
-                    out.due = Some(due);
-                }
-            }
+        if let Some(up) = self.core.links.up(from) {
+            up.heard(|ping| {
+                let (within, timed) = match ping {
+                    None => (SILENT_FOR, Timed::Silent(from)),
+                    Some(ping) => (PROBED_FOR, Timed::Request(ping)),
+                };
+                let at = after(self.core.now, within);
+                self.core.timers.at(at, timed)
+            });
         }
     }
 }

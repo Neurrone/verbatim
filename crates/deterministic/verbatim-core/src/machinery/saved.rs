@@ -657,16 +657,24 @@ pub(crate) mod pairs {
 #[cfg(test)]
 #[track_caller]
 pub(crate) fn round_trip<T: Serialize + for<'de> Deserialize<'de>>(value: &T) -> T {
+    round_trip_as(value).expect("restored")
+}
+
+/// The same, restored as the other type `U` of the same saved form.
+#[cfg(test)]
+#[track_caller]
+pub(crate) fn round_trip_as<U: Serialize + for<'de> Deserialize<'de>>(
+    value: &impl Serialize,
+) -> Result<U, Unrestorable> {
     let saved = saved_form(|serializer| value.serialize(serializer)).expect("saved");
     let (notices, _unread) = std::sync::mpsc::channel();
     let supplied = Restoring::new(Arc::new(|_| {}), Arc::new(|_, _| {}));
     let restored = restored_form(&saved, notices, supplied, |deserializer| {
-        T::deserialize(deserializer)
-    })
-    .expect("restored");
+        U::deserialize(deserializer)
+    })?;
     let again = saved_form(|serializer| restored.serialize(serializer)).expect("saved again");
     assert_eq!(again, saved, "saved again, the same");
-    restored
+    Ok(restored)
 }
 
 #[cfg(test)]

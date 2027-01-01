@@ -10,14 +10,13 @@ use verbatim_model::{HANDLING_DEADLINE, KeySeq, TraceId, UtteranceId};
 use verbatim_protocol::cause::Began;
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
-    Cancel, CancelReason, Follow, ListenerAsk, NodeRef, PeerGeneration, ServedBy, Unanswered,
-    WINDOW,
+    Cancel, Follow, ListenerAsk, NodeRef, PeerGeneration, ServedBy, Unanswered, WINDOW,
 };
 use verbatim_protocol::speech::SpeechAsk;
 
 use super::decisions::{Decision, Defect, NotKept};
 use super::inputs::{Effect, Saying};
-use super::requests::tell_held;
+use super::requests::told;
 use super::{PROBED_FOR, Shared};
 use crate::features::Job;
 use crate::machinery::commands_and_events::commands::Chord;
@@ -27,8 +26,9 @@ use crate::machinery::focus::{AncestorNode, AncestryEntry, FocusHandle, Subject}
 use crate::machinery::jobs::failure::NeverSent;
 use crate::machinery::jobs::queue::{self, Ahead, Arrival, Outside, SharedTurn, Turn};
 use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, after};
-use crate::machinery::processes::links::{Life, Owner, Pair, Paired, Posed, Watcher};
+use crate::machinery::processes::links::{Pair, Paired};
 use crate::machinery::processes::question_subject::Thing;
+use crate::machinery::requests::{Ending, Gone, Owner, Posed, Watcher};
 use verbatim_jobs::TimerNumber;
 
 impl Shared {
@@ -40,24 +40,21 @@ impl Shared {
                 let cause = self.cause_joined(Began::Core(self.core.now), asked);
                 self.result(Awaited::Timer(by), job, cause);
             }
-            Timed::Request(number) => {
-                let why = Unanswered::NotResponding.into();
-                self.withdraw(number, CancelReason::Withdrawn, why);
-            }
+            Timed::Request(number) => self.end(number, Ending::TimedOut),
             // Its timer is its link's, which only a child up holds.
             Timed::Silent(generation) => {
                 if let Some(pair) = self.core.links.pair(generation) {
                     let at = after(self.core.now, PROBED_FOR);
                     let owner = Owner::Ping(generation);
-                    let ping = self.post_own(generation, pair.ping(), owner, Some(at));
+                    let ping = self.post_own(generation, pair.ping(), owner, at);
                     if let Some(up) = self.core.links.up(generation) {
-                        up.life = Life::Probed(ping);
+                        up.probed(ping);
                     }
                 }
             }
             Timed::Key(key) => self.let_go(key),
             // Its timer is its starting state's, so the child is starting.
-            Timed::Start(generation) => self.close(generation, Unanswered::ReaderEnded),
+            Timed::Start(generation) => self.close(generation, Gone::Reader),
             Timed::Ending(generation) => self.ending_due(generation),
             Timed::Check => self.ask_check(),
             Timed::Idle(key) => self.idle_due(key),
@@ -109,11 +106,7 @@ impl Shared {
     /// has come leaves the queue.
     fn unwanted(&mut self, of: Awaited) {
         match of {
-            Awaited::Request(number) => {
-                if let Some((out, sent_to)) = self.core.links.take(number) {
-                    self.cancel(&out, number, sent_to, CancelReason::Withdrawn);
-                }
-            }
+            Awaited::Request(number) => self.core.links.let_go(number),
             Awaited::Timer(timer) => self.core.timers.cancel(timer),
             Awaited::Utterance(utterance) => self.core.utterances.unwanted(utterance),
         }
@@ -298,9 +291,17 @@ impl Shared {
         let number = self.core.mint();
         let drops = self.core.timers.drops();
         let asked = asked.with_verdicts(|| self.core.walk_verdicts());
-        let posed = Posed::new(asked, about.window, number, drops, || None, then);
+        let posed = Posed::new(
+            asked,
+            about.window,
+            number,
+            drops,
+            || None,
+            then,
+            Owner::Call,
+        );
         let due = after(self.core.now, HANDLING_DEADLINE);
-        self.ask((about.reader, trace), posed, Some(due), Owner::Call);
+        self.ask((about.reader, trace), posed, Some(due));
         self.ticket(Awaited::Request(number))
     }
 
@@ -329,7 +330,7 @@ impl Shared {
             if !plain {
                 let about = Thing::from(node);
                 let posed = Posed::watch(Follow::of(element, group), about.window, number, watcher);
-                self.ask((about.reader, trace), posed, None, Owner::Watch);
+                self.ask((about.reader, trace), posed, None);
             }
         }
         self.ticket(Awaited::Request(number))
@@ -341,7 +342,7 @@ impl Shared {
     pub(in crate::machinery) fn ask_registration(&mut self, listener: PeerGeneration) {
         let at = after(self.core.now, HANDLING_DEADLINE);
         let barrier = Paired::Listener(ListenerAsk::Barrier);
-        self.post_own(listener, barrier, Owner::Registration(listener), Some(at));
+        self.post_own(listener, barrier, Owner::Registration(listener), at);
     }
 
     /// Ends the step: sends what is owed the peers, and says when to wake.
@@ -350,27 +351,23 @@ impl Shared {
         self.say_ready();
         self.idle_rules();
         self.exit_rule();
-        // Each generation named is linked, as the list was taken in this call.
-        for (generation, cancelled) in self.core.links.take_cancels() {
-            let Some((pair, linked, open)) = self.core.links.sending(generation) else {
-                continue;
-            };
+        for (pair, linked, open) in self.core.links.all_sending() {
+            let cancelled = linked.take_cancels();
             // An outpost with no program is asked only its `Ping`s, which
             // end with it, so it is told no cancel.
-            if pair == Pair::Unassigned {
+            if cancelled.is_empty() || pair == Pair::Unassigned {
                 continue;
             }
-            let held = tell_held(generation, linked, &mut self.effects);
+            let held = told(linked.tell_held(), &mut self.effects);
             if let Some(cancel) = pair.cancel(Cancel { cancelled, held }) {
                 open.send(&mut self.effects, cancel, None);
             }
         }
-        for generation in self.core.links.unacknowledged(WINDOW) {
-            let Some((pair, linked, open)) = self.core.links.sending(generation) else {
-                continue;
-            };
-            let held = tell_held(generation, linked, &mut self.effects);
-            open.send(&mut self.effects, pair.held_view(held), None);
+        for (pair, linked, open) in self.core.links.all_sending() {
+            if linked.owes_held(WINDOW) {
+                let held = told(linked.tell_held(), &mut self.effects);
+                open.send(&mut self.effects, pair.held_view(held), None);
+            }
         }
         self.plan_check();
         self.take_notices();

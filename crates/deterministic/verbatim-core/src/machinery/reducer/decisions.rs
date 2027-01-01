@@ -635,7 +635,7 @@ enum Fault {
 
 /// Why a batch was refused before it was sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Unsendable {
+pub(in crate::machinery) enum Unsendable {
     /// It breaks this rule of the protocol.
     Malformed(Malformed),
     /// Its kind is not the one its reader's pair takes.

@@ -6,16 +6,16 @@
 
 use std::rc::Rc;
 
-use verbatim_model::{HANDLING_DEADLINE, ThreadId, TraceId, WindowHandle};
+use verbatim_model::{HANDLING_DEADLINE, ThreadId, WindowHandle};
 use verbatim_protocol::peer::EventThread;
 use verbatim_protocol::peer::NodeWindow;
-use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered, WinEventTell};
+use verbatim_protocol::peer::{RequestNumber, WinEventTell};
 
 use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::jobs::failure::WorkLeft;
 use crate::machinery::jobs::queue::{self, Outside};
 use crate::machinery::jobs::tickets::{Due, Timed, after};
-use crate::machinery::processes::links::{CallPlace, GenerationRecord};
+use crate::machinery::requests::Ending;
 
 /// Which windows are in use, as Windows says when the shell answers a check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,36 +57,6 @@ pub(crate) enum Next {
     Asked,
 }
 
-impl GenerationRecord {
-    /// Stops the withdrawn requests in the way of one that has waited long
-    /// enough at `now`, and gives the awaited ones in its way, each with its
-    /// trace. One is in the way of a newer one about another window of its program, when its own
-    /// is not in use.
-    fn free(&mut self, in_use: &InUse, now: Time) -> Vec<(RequestNumber, TraceId)> {
-        let awaited = self.out.iter().filter(|(_, out)| out.judged_by().is_some());
-        let awaited =
-            awaited.filter_map(|(number, out)| Some((*number, out.trace, out.sent, out.about()?)));
-        let awaited: Vec<_> = awaited.collect();
-        let in_the_way = |number: RequestNumber, about: &CallPlace| {
-            let blocks = |(newer, _, sent, by): &(RequestNumber, TraceId, Time, CallPlace)| {
-                *newer > number
-                    && after(*sent, CHECK) <= now
-                    && by.program == about.program
-                    && by.window.top_level != about.window.top_level
-            };
-            !in_use.holds(&about.window) && awaited.iter().any(blocks)
-        };
-        let stopped = self
-            .withdrawn
-            .extract_if(.., |(number, about)| in_the_way(*number, about));
-        let stops = stopped.map(|(number, _)| (number, CancelReason::ForegroundStop));
-        self.cancels.extend(stops);
-        let left = awaited.iter();
-        let left = left.filter(|(number, _, _, about)| in_the_way(*number, about));
-        left.map(|(number, trace, ..)| (*number, *trace)).collect()
-    }
-}
-
 impl Shared {
     /// Whether the running job waits for blocking work. It is asked between
     /// polls, as a step ends, when no job may be running.
@@ -121,8 +91,7 @@ impl Shared {
     pub(super) fn checked(&mut self, hung: Vec<RequestNumber>, in_use: Option<InUse>) {
         self.core.reducer.check = Next::None;
         for number in hung {
-            let why = Unanswered::NotResponding.into();
-            self.withdraw(number, CancelReason::Withdrawn, why);
+            self.end(number, Ending::TimedOut);
         }
         let focus = self
             .core
@@ -140,13 +109,13 @@ impl Shared {
         let mut stopped = Vec::new();
         for (reader, up) in self.core.links.all_up() {
             if Some(reader) != spared {
-                stopped.extend(up.free(&in_use, now));
+                let in_use = |window: &NodeWindow| in_use.holds(window);
+                stopped.extend(up.in_the_way(in_use, CHECK, now));
             }
         }
         for (number, trace) in stopped {
             self.log_of(trace, Decision::Left(number));
-            let why = Unanswered::Left.into();
-            self.withdraw(number, CancelReason::ForegroundStop, why);
+            self.end(number, Ending::InTheWay);
         }
     }
 
@@ -196,8 +165,7 @@ impl Shared {
                 && (newer || focus.is_none_or(|focus| left(&focus)));
             if left && lasted(began, CHECK) {
                 self.log_of(trace, Decision::Left(number));
-                let why = Unanswered::Left.into();
-                self.withdraw(number, CancelReason::Withdrawn, why);
+                self.end(number, Ending::Left);
             }
         }
         // Nothing else it may await is judged.

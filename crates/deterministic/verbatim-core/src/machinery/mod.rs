@@ -1,5 +1,5 @@
 //! What every feature stands on: the jobs and their queue, the reducer that
-//! runs them, the processes it asks, the focus, commands and events, and the
+//! runs them, the questions out to readers, the processes it asks, the focus, commands and events, and the
 //! settings, applications and rules. Beside those folders stand what a job
 //! holds (`cx`), the controls and texts it asks about, and Core's saved form.
 
@@ -14,6 +14,7 @@ pub(crate) mod processes;
 #[cfg(feature = "sim")]
 mod reads;
 pub(crate) mod reducer;
+mod requests;
 pub(crate) mod saved;
 pub(crate) mod settings_apps_and_rules;
 pub(crate) mod text;

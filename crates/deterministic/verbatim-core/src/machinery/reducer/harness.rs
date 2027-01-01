@@ -21,7 +21,8 @@ use super::{Effect, Shared};
 use crate::machinery::dump::DumpAnswer;
 use crate::machinery::jobs::queue;
 use crate::machinery::jobs::tickets::{Due, Timed, after};
-use crate::machinery::processes::links::{Owner, Pair, Paired};
+use crate::machinery::processes::links::{Pair, Paired};
+use crate::machinery::requests::Owner;
 use crate::machinery::settings_apps_and_rules::rules::reload::{ReloadAnswer, ReloadOf};
 
 /// The number the harness puts on a key it injects, which the keyboard
@@ -413,7 +414,7 @@ impl Shared {
         }
         let at = after(self.core.now, HANDLING_DEADLINE);
         let mut numbers = readers.into_iter().map(|(generation, ask)| {
-            self.post_own(generation, ask, Owner::Barrier(generation), Some(at))
+            self.post_own(generation, ask, Owner::Barrier(generation), at)
         });
         let Some(from) = numbers.next() else {
             return;
@@ -425,18 +426,7 @@ impl Shared {
     /// The `Barrier`s out, by their readers.
     fn barriers_out(&self) -> Vec<PeerGeneration> {
         let requests = self.core.links.requests();
-        requests
-            .into_iter()
-            .filter_map(|(_, out)| match out.owner {
-                Owner::Barrier(reader) => Some(reader),
-                Owner::Front(..)
-                | Owner::Call(_)
-                | Owner::Watch(_)
-                | Owner::Ping(_)
-                | Owner::Registration(_)
-                | Owner::Control(_) => None,
-            })
-            .collect()
+        requests.filter_map(|each| each.owner.barrier()).collect()
     }
 
     /// Whether Core's own work is done: its queue empty, no request out that
@@ -456,19 +446,13 @@ impl Shared {
         let core = &self.core;
         let front = self.jobs.front();
         let requests = core.links.requests();
-        let unanswered = requests.iter().filter_map(|(_, out)| match out.owner {
-            Owner::Barrier(reader) => Some(reader),
-            Owner::Front(..)
-            | Owner::Call(_)
-            | Owner::Watch(_)
-            | Owner::Ping(_)
-            | Owner::Registration(_)
-            | Owner::Control(_) => None,
-        });
+        let works = requests.filter(|each| each.owner.is_work()).count();
         Outstanding {
             awaited_input: awaited.map(HarnessNumber::get),
             handled_input: core.harness.handled.map(HarnessNumber::get),
-            unanswered: unanswered
+            unanswered: self
+                .barriers_out()
+                .into_iter()
                 .filter_map(|reader| core.links.pid_of(reader))
                 .collect(),
             queue: usize::from(front.is_some())
@@ -477,11 +461,7 @@ impl Shared {
             front: front
                 .and_then(crate::machinery::jobs::queue::Front::point)
                 .map(|point| point.job().to_owned()),
-            requests: requests
-                .iter()
-                .filter(|(_, out)| out.is_work())
-                .count()
-                .saturating_add(usize::from(core.reducer.reload.is_under_way())),
+            requests: works.saturating_add(usize::from(core.reducer.reload.is_under_way())),
             unsettled: core.links.unsettled(),
             utterances: core.utterances.awaited(),
             dues: core.timers.work(),

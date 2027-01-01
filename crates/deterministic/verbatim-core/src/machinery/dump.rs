@@ -22,10 +22,10 @@ use verbatim_protocol::peer::{
 };
 
 use super::jobs::tickets::after;
-use super::processes::links::{Owner, Posed};
 use super::processes::question_subject::{Reader, Thing};
 use super::reducer::Shared;
 use super::reducer::harness::{Answer, ForClient, Reply};
+use super::requests::{Owner, Posed};
 
 /// A tree dump's answer: the tree as the control protocol tells it, or why
 /// there is none. Each read in it is kept as read, so that a report shows a
@@ -254,10 +254,18 @@ impl Shared {
         };
         let number = self.core.mint();
         let drops = self.core.timers.drops();
-        let posed = Posed::new(walk, about.window, number, drops, || None, deliver);
+        let posed = Posed::new(
+            walk,
+            about.window,
+            number,
+            drops,
+            || None,
+            deliver,
+            Owner::Control,
+        );
         let due = after(self.core.now, HANDLING_DEADLINE);
         let trace = self.own_cause().trace();
-        self.ask((about.reader, trace), posed, Some(due), Owner::Control);
+        self.ask((about.reader, trace), posed, Some(due));
     }
 }
 

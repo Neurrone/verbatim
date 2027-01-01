@@ -29,8 +29,8 @@ use crate::machinery::commands_and_events::pump::{PUMP_MAX_DELAY, Unsorted};
 use crate::machinery::focus::last_queued_focus::Joining;
 use crate::machinery::jobs::queue::{self, Arrival, Awaiting};
 use crate::machinery::jobs::tickets::{Awaited, Timed, after};
-use crate::machinery::processes::launches::{EndedBy, ending};
-use crate::machinery::processes::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
+use crate::machinery::processes::links::{Pair, Peer, ToChild};
+use crate::machinery::requests::{Halt, Replied, Reply};
 use crate::machinery::settings_apps_and_rules::applications;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 use crate::machinery::settings_apps_and_rules::settings::ReportBackgroundProgressBars;
@@ -51,14 +51,7 @@ impl Shared {
             return;
         }
         match message {
-            FromListener::Answer(Answer {
-                number,
-                outcome,
-                spent,
-            }) => {
-                let ending = ending(outcome.map(Replied::from));
-                self.settle(number, EndedBy::Peer(from, spent), ending);
-            }
+            FromListener::Answer(answer) => self.run_answered(from, answer),
             FromListener::Event { rules, tell } => {
                 if let Some(rules) = self.core.rules.held(rules) {
                     let rules = Arc::clone(rules);
@@ -85,7 +78,7 @@ impl Shared {
         let dropped = applications::Job(applications::Told::Exited(key));
         self.queue(dropped.into());
         for (_, up) in self.core.links.all_up() {
-            up.withdrawn.retain(|(_, about)| about.program != key);
+            up.program_gone(key);
         }
         // A listener ending has its requests answered by its end, and one
         // not launched yet holds no record.
@@ -104,35 +97,38 @@ impl Shared {
             FromOutpost::Answer(answer) => answer.number,
             FromOutpost::Event { follow, .. } => *follow,
         };
-        let Ok(about) = self.taken(from, Pair::Assigned, Some(of)) else {
+        if self.taken(from, Pair::Assigned, Some(of)).is_err() {
             return;
-        };
+        }
         match message {
-            FromOutpost::Answer(Answer {
-                number,
-                outcome,
-                spent,
-            }) => {
-                let ending = ending(outcome.map(Replied::from));
-                self.settle(number, EndedBy::Peer(from, spent), ending);
-            }
+            FromOutpost::Answer(answer) => self.run_answered(from, answer),
             FromOutpost::Event { follow, tell } => {
-                self.followed(from, (follow, about), *tell);
+                self.followed(from, follow, *tell);
             }
         }
     }
 
+    /// Ends the request `answer` names, which is out to `from`, as `from`
+    /// answered it.
+    fn run_answered<R: Into<Replied>>(&mut self, from: PeerGeneration, answer: Answer<R>) {
+        let (number, spent) = (answer.number, answer.spent);
+        let outcome = answer.outcome.map(Into::into);
+        let linked = self.core.links.linked(from);
+        if let Some(ended) = linked.and_then(|run| run.answered(number, spent, outcome)) {
+            self.ended(ended);
+        }
+    }
+
     /// Whether a message of `pair`'s from `from`, of the request `of` if it
-    /// names one, is taken, and the program that request is about. An
-    /// ending child's frames are dropped unparsed, since its requests are
-    /// answered; a message of another pair's than its child's, or naming a
+    /// names one, is taken. An ending child's frames are dropped unparsed, since its requests are
+    /// ended; a message of another pair's than its child's, or naming a
     /// request a starting child was never sent, is malformed.
     fn taken(
         &mut self,
         from: PeerGeneration,
         pair: Pair,
         of: Option<RequestNumber>,
-    ) -> Result<Option<ProcessKey>, NotTaken> {
+    ) -> Result<(), NotTaken> {
         let Some((peer, child)) = self.core.links.child(from) else {
             // Its generation was judged dead, and its pipe closed.
             if let Some(number) = of {
@@ -155,10 +151,10 @@ impl Shared {
             return Err(NotTaken);
         };
         let Some(number) = of else {
-            return Ok(None);
+            return Ok(());
         };
-        if let Some(out) = linked.out.get(&number) {
-            return Ok(out.program);
+        if linked.has(number) {
+            return Ok(());
         }
         // A starting child is asked only its first `Ping`, so any other
         // message about a request of its is malformed.
@@ -172,17 +168,17 @@ impl Shared {
 
     /// Judges a probed peer by how its `Ping` ended: a healthy answer keeps
     /// it, and brings a starting one up. Its `Ping` was of trace `trace`.
-    pub(super) fn judge(&mut self, probed: PeerGeneration, trace: TraceId, ending: &Ending) {
+    pub(super) fn judge(&mut self, probed: PeerGeneration, trace: TraceId, reply: &Reply) {
         let at = after(self.core.now, SILENT_FOR);
         if self.core.links.linked(probed).is_none() {
             // Its end is what ended the probe.
             return;
         }
-        match ending {
+        match reply {
             Ok(Replied::Pong(vitals)) if vitals.abandoned < MOST_ABANDONED => {
                 let heard = self.core.timers.at(at, Timed::Silent(probed));
                 match self.core.links.up(probed) {
-                    Some(up) => up.life = Life::Heard(heard),
+                    Some(up) => up.lives(heard),
                     None => self.ready(probed),
                 }
             }
@@ -203,13 +199,13 @@ impl Shared {
         &mut self,
         listener: PeerGeneration,
         trace: TraceId,
-        ending: &Ending,
+        reply: &Reply,
     ) {
         if self.core.links.up(listener).is_none() {
             // Its end is what ended the request.
             return;
         }
-        if ending.is_ok() {
+        if reply.is_ok() {
             self.log_of(trace, Decision::Malformed(listener, Some(Malformed::Kind)));
         }
         self.kill(listener);
@@ -281,30 +277,14 @@ impl Shared {
         }
     }
 
-    /// Queues the job of an event of the follow `follow`, a watch's, which is
-    /// about the program `about`, if it is known.
-    fn followed(
-        &mut self,
-        from: PeerGeneration,
-        (follow, about): (RequestNumber, Option<ProcessKey>),
-        tell: ReaderOutpostTell,
-    ) {
+    /// Queues the job of an event of the follow `follow`, a watch's.
+    fn followed(&mut self, from: PeerGeneration, follow: RequestNumber, tell: ReaderOutpostTell) {
         // An outpost's event names no generation: it is of those in force.
         let rules = Arc::clone(self.core.rules.newest());
-        let watch = self.core.links.up(from).and_then(|up| {
-            let out = up.out.get(&follow)?;
-            match &out.owner {
-                Owner::Watch(watcher) => Some((watcher, &mut up.objects)),
-                Owner::Front(..)
-                | Owner::Call(_)
-                | Owner::Ping(_)
-                | Owner::Registration(_)
-                | Owner::Barrier(_)
-                | Owner::Control(_) => None,
-            }
-        });
+        let up = self.core.links.up(from);
+        let watch = up.and_then(|up| up.watch(follow, tell.program()));
         let stamp = tell.stamp();
-        let Some((watcher, objects)) = watch else {
+        let Some((watcher, mut holding)) = watch else {
             // Only a watch is a follow, whose events these are.
             self.log_of(
                 stamp.trace,
@@ -313,8 +293,7 @@ impl Shared {
             return;
         };
         let kind = Kind::of_event(Teller::Follow(follow), tell.kind(), tell.merge_key());
-        let program = about.unwrap_or_else(|| tell.program());
-        let tell = tell.into_core(&mut objects.holding(Some(program)));
+        let tell = tell.into_core(&mut holding);
         match watcher.job(tell, rules) {
             Some(job) => {
                 let cause = self.told_cause(stamp, Check::Unchecked);
@@ -349,7 +328,7 @@ impl Shared {
                 if tell.checked.kept.several()
                     && let Some(linked) = self.core.links.linked(from)
                 {
-                    linked.asks_stale = true;
+                    linked.asks_stale();
                 }
                 self.core.verdicts.write(tell.checked.probe, self.core.now);
                 let check = Check::Checked(tell.checked.worked);
@@ -414,7 +393,7 @@ impl Shared {
             self.log_of(trace, Decision::Defect(Defect::NoLink(from)));
             return None;
         };
-        Some(message.into_core(&mut linked.objects.holding(Some(program))))
+        Some(message.into_core(&mut linked.holding(Some(program))))
     }
 
     /// Takes a `WinEvent` the listener's hook told: into the unsorted

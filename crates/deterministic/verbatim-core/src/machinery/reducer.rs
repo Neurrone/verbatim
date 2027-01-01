@@ -2,11 +2,11 @@
 //! reducer's own records, and then runs the queue's jobs until each waits
 //! (ADR 0007, "The rewrite", "How a feature's control flow is written").
 //!
-//! Its files hold an input's arrival, a job's calls, the requests, the runner,
-//! and what is told of them to the log and to the control plane. The queue
-//! itself is `jobs::queue`; what acts on the same records for the readers'
-//! lives is `processes::launches`, and for a key press
-//! `commands_and_events::presses`.
+//! Its files hold an input's arrival, a job's calls, the sending and ending of
+//! the requests (`machinery::requests`), the runner, and what is told of them to the
+//! log and to the control plane. The queue itself is `jobs::queue`; what acts on
+//! the same records for the readers' lives is `processes::launches`, and for a
+//! key press `commands_and_events::presses`.
 
 mod acts;
 mod arrivals;
@@ -32,9 +32,7 @@ use verbatim_model::stroke::SentTransition;
 use verbatim_model::{Earcon, HookForeground, Pid, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause, Check};
 use verbatim_protocol::peer::Backwards;
-use verbatim_protocol::peer::{
-    EventStamp, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered,
-};
+use verbatim_protocol::peer::{EventStamp, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time};
 use verbatim_protocol::speech::SpeechAsk;
 
 #[cfg(any(test, feature = "sim"))]
@@ -44,8 +42,8 @@ use super::jobs::queue::Jobs;
 #[cfg(any(test, feature = "sim"))]
 use super::jobs::queue::{Arrival, Awaiting};
 use super::jobs::tickets::{Notice, Timers, Wake, after};
-use super::processes::launches::EndedBy;
 use super::processes::links::{Integrity, Peer};
+use super::requests::{Ending, Gone};
 use super::settings_apps_and_rules::applications;
 use super::settings_apps_and_rules::rules::reload::Reload;
 use super::settings_apps_and_rules::rules::{self, BuiltInModules};
@@ -60,6 +58,7 @@ pub use self::check::InUse;
 pub(crate) use verbatim_protocol::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 pub use acts::{ActTicket, Posted, Save, ShellAct, Tell, Ticketed, ToAudio};
+pub(in crate::machinery) use decisions::Unsendable;
 pub use decisions::{
     ByRule, Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Redirection,
     Refusal, RuleSaw, Ruled, Severity, Stayed, WatchEnd,
@@ -67,7 +66,7 @@ pub use decisions::{
 pub use inputs::{Effect, Input, Saying, Sounded, Unopened};
 pub use quiet::{Busy, NotQuiet, Quiet, Restored};
 pub use reports::Dump;
-pub(in crate::machinery) use requests::unsent;
+pub(in crate::machinery) use requests::write;
 
 /// How long a peer may be silent before it is probed.
 pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
@@ -352,7 +351,7 @@ impl Shared {
         self.core.reducer.reload = Reload::Idle;
         for generation in self.core.links.generations() {
             if !self.core.links.launching(generation) {
-                self.close(generation, Unanswered::ReaderEnded);
+                self.close(generation, Gone::Reader);
             }
         }
     }
@@ -675,11 +674,11 @@ impl Shared {
                     self.log_own(Decision::Malformed(from, None));
                 }
             }
-            Input::PipeEnded(from) => self.close(from, Unanswered::ReaderEnded),
+            Input::PipeEnded(from) => self.close(from, Gone::Reader),
             Input::Launched(open, pid) => self.launched(open, pid),
             Input::ProgramExited(run) => self.run_exited(run),
             // Its ticket comes back once, so a child it names is still pending.
-            Input::LaunchFailed(ticket) => self.close(ticket.generation(), Unanswered::ReaderEnded),
+            Input::LaunchFailed(ticket) => self.close(ticket.generation(), Gone::Reader),
             Input::Opened(generation, run, integrity) => self.opened(generation, run, integrity),
             Input::Unopened(generation, why) => self.unopened(generation, why),
             Input::Exited(generation, end) => self.exited(generation, end),
@@ -693,11 +692,7 @@ impl Shared {
                 let sent = self.core.keys.defer((stroke, pressed), key);
                 self.send_keys(sent);
             }
-            // It was never sent, so there is nothing to cancel.
-            Input::RefusedHung(number) => {
-                let why = Unanswered::NotResponding.into();
-                self.settle(number, EndedBy::Shell, Err(why));
-            }
+            Input::RefusedHung(number) => self.end(number, Ending::NotWritten),
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(answered) => self.worked(answered),
             Input::Time => {}

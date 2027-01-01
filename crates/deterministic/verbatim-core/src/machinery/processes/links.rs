@@ -1,32 +1,28 @@
-//! The peers Core asks: the reducer's link to each, with the requests out to
-//! it, and Core's own view of which are served
-//! (ADR 0007, "The rewrite", "Where state lives").
+//! The peers Core asks: the reducer's child for each, which holds the requests
+//! asked of it ([`requests`](crate::machinery::requests)), and Core's own view
+//! of which are served (ADR 0007, "The rewrite", "Where state lives").
 
 mod open;
-mod out;
 mod pair;
 mod serving;
 
 use std::collections::BTreeMap;
 
 use verbatim_protocol::peer::{
-    CancelReason, Counted, Handled, HeldObjects, Id, NodeWindow, PeerGeneration, ProcessKey,
-    ProcessRun, RequestNumber, Time,
+    Id, NodeWindow, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Time,
 };
 use verbatim_rule_types::WindowRules;
 
 use crate::core::NotSend;
 use crate::machinery::jobs::tickets::Due;
 use crate::machinery::reducer::Effect;
+use crate::machinery::requests::{Awaited, Ended, Ending, RunRequests, Waiting};
 use verbatim_model::Pid;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::ReaderOutpostTell;
 
 pub use open::{ChildKind, LaunchTicket, Open, Sending};
-pub(in crate::machinery) use out::{CallPlace, most_held};
-pub(crate) use out::{Deliver, Delivered, Ending, Halt, Out, Owner, Posed, Watcher};
 pub use pair::ToChild;
-pub(crate) use pair::{Asking, Replied};
 pub(in crate::machinery) use pair::{Pair, Paired};
 pub use serving::{Peers, Serving};
 
@@ -121,61 +117,6 @@ pub enum Integrity {
     Unreadable,
 }
 
-/// How the reducer judges that a peer lives. A time that came is stepped
-/// before a message that waits, so a peer can be judged dead while its answer
-/// is still unread in its pipe, an accepted limit.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery) enum Life {
-    /// It was heard from; it is probed once this comes.
-    Heard(Due),
-    /// It was probed, by this request.
-    Probed(RequestNumber),
-}
-
-/// A request waiting for its peer to be ready.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery) struct Unsent {
-    pub(in crate::machinery) number: RequestNumber,
-    pub(in crate::machinery) deadline: Option<Time>,
-    /// The ask, as the pair of the address it waits at takes it.
-    pub(in crate::machinery) ask: Paired,
-    pub(in crate::machinery) out: Out,
-}
-
-/// One generation of a peer, with everything out to it.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) struct GenerationRecord {
-    pub(in crate::machinery) out: BTreeMap<RequestNumber, Out>,
-    pub(in crate::machinery) counted: Counted,
-    /// The `handled` of the last message sent to it.
-    pub(in crate::machinery) told: Handled,
-    pub(in crate::machinery) life: Life,
-    /// The requests withdrawn whose calls may not have returned.
-    pub(in crate::machinery) withdrawn: Vec<(RequestNumber, CallPlace)>,
-    /// The requests it is to be told, at the end of the step, that Core no
-    /// longer awaits.
-    pub(in crate::machinery) cancels: Vec<(RequestNumber, CancelReason)>,
-    /// What Core holds of its objects.
-    #[serde(with = "crate::machinery::saved::held_objects")]
-    pub(in crate::machinery) objects: HeldObjects,
-    /// Whether it is told at the end of the step what Core holds, whatever its
-    /// window: a focus it told had more elements of that control asked for the
-    /// keyboard focus than the one Core could hold, and each later one would ask
-    /// them again.
-    pub(in crate::machinery) asks_stale: bool,
-    /// Whether it was logged that Core holds too many.
-    pub(in crate::machinery) crowded: bool,
-}
-
-impl GenerationRecord {
-    /// It answered the request `number` about `about`. A program's calls are
-    /// made one at a time, in order, so those before it have returned.
-    pub(in crate::machinery) fn returned(&mut self, number: RequestNumber, about: &CallPlace) {
-        self.withdrawn
-            .retain(|(older, of)| *older > number || of.program != about.program);
-    }
-}
-
 /// Where a child lives: one address has at most one child. An outpost of
 /// the pool has none, and no request of a job goes to one, so the queue
 /// report names a request's peer by its address.
@@ -218,14 +159,14 @@ pub(in crate::machinery) struct Child {
 pub(in crate::machinery) enum ChildState {
     /// It is being started: what it is asked waits for it to be up.
     Starting {
-        requests: Vec<Unsent>,
+        requests: Waiting,
         /// When it is given up if it is not up.
         deadline: Deadline,
         launch: Launch,
     },
     /// It takes requests.
     Up {
-        link: GenerationRecord,
+        link: RunRequests,
         /// Its own process.
         child: Pid,
         /// Its pipe.
@@ -262,8 +203,8 @@ pub(in crate::machinery) struct Launched {
     pub(in crate::machinery) child: Pid,
     /// Its pipe.
     pub(super) open: Open,
-    /// Its messages, counted from its first.
-    pub(super) link: GenerationRecord,
+    /// Its first `Ping`, and its messages, counted from its first.
+    pub(super) link: RunRequests,
 }
 
 /// An ending child.
@@ -286,7 +227,7 @@ pub(super) enum Bound {
 
 impl Child {
     /// Its link and its open pipe, from its launch until its pipe's end.
-    pub(super) fn sending(&mut self) -> Option<(&mut GenerationRecord, &Open)> {
+    pub(super) fn sending(&mut self) -> Option<(&mut RunRequests, &Open)> {
         match &mut self.state {
             ChildState::Up { link, open, .. } => Some((link, open)),
             ChildState::Starting {
@@ -301,12 +242,41 @@ impl Child {
     }
 
     /// Its link, from its launch until its pipe's end.
-    pub(super) fn linked(&mut self) -> Option<&mut GenerationRecord> {
+    pub(super) fn linked(&mut self) -> Option<&mut RunRequests> {
         self.sending().map(|(link, _)| link)
     }
 
     pub(in crate::machinery) const fn ending(&self) -> bool {
         matches!(self.state, ChildState::Ending(_))
+    }
+
+    /// Every request asked of it that has not ended, those sent first.
+    fn awaited(&self) -> impl Iterator<Item = Awaited<'_>> {
+        let (sent, waiting) = match &self.state {
+            ChildState::Up { link, .. } => (Some(link), None),
+            ChildState::Starting {
+                requests,
+                launch: Launch::Launched(launched),
+                ..
+            } => (Some(&launched.link), Some(requests)),
+            ChildState::Starting { requests, .. } => (None, Some(requests)),
+            ChildState::Ending(_) => (None, None),
+        };
+        let sent = sent.into_iter().flat_map(RunRequests::awaited);
+        sent.chain(waiting.into_iter().flat_map(Waiting::awaited))
+    }
+
+    /// Ends the request `number`, if it is asked of it.
+    fn end(&mut self, number: RequestNumber, ending: Ending<'_>) -> Option<Ended> {
+        match &mut self.state {
+            ChildState::Up { link, .. } => link.end(number, ending),
+            ChildState::Starting {
+                launch: Launch::Launched(launched),
+                ..
+            } if launched.link.has(number) => launched.link.end(number, ending),
+            ChildState::Starting { requests, .. } => requests.end(number, ending),
+            ChildState::Ending(_) => None,
+        }
     }
 }
 
@@ -315,7 +285,7 @@ impl Child {
 #[derive(Debug)]
 pub(super) struct Pooled {
     generation: PeerGeneration,
-    link: GenerationRecord,
+    link: RunRequests,
     child: Pid,
     open: Open,
 }
@@ -373,16 +343,6 @@ impl Links {
         listener.chain(outposts.map(|(run, child)| (Address::Outpost(*run), child)))
     }
 
-    /// Every child with an address, the listener first.
-    fn addressed_mut(&mut self) -> impl Iterator<Item = (Address, &mut Child)> {
-        let listener = self
-            .listener
-            .iter_mut()
-            .map(|child| (Address::Listener, child));
-        let outposts = self.outposts.iter_mut();
-        listener.chain(outposts.map(|(run, child)| (Address::Outpost(*run), child)))
-    }
-
     /// Starts `child` at `peer`'s address, which the caller has found empty,
     /// or in the pool.
     pub(super) fn start(&mut self, peer: Peer, child: Child) {
@@ -407,14 +367,8 @@ impl Links {
         &mut self,
         generation: PeerGeneration,
     ) -> Option<(Peer, &mut Child)> {
-        if self.pool.contains_key(&generation) {
-            let child = self.pool.get_mut(&generation);
-            return child.map(|child| (Peer::UnassignedOutpost, child));
-        }
-        let mut found = self
-            .addressed_mut()
-            .filter(|(_, child)| child.generation == generation);
-        found.next().map(|(address, child)| (address.peer(), child))
+        self.all_mut()
+            .find(|(_, child)| child.generation == generation)
     }
 
     /// Takes the child of `generation` out, with its peer.
@@ -542,9 +496,15 @@ impl Links {
         addressed.chain(self.pool.values())
     }
 
-    fn all_mut(&mut self) -> impl Iterator<Item = &mut Child> {
-        let addressed = self.listener.iter_mut().chain(self.outposts.values_mut());
-        addressed.chain(self.pool.values_mut())
+    /// The same, each with its peer.
+    fn all_mut(&mut self) -> impl Iterator<Item = (Peer, &mut Child)> {
+        let listener = self.listener.iter_mut();
+        let listener = listener.map(|child| (Peer::Listener, child));
+        let outposts = self.outposts.iter_mut();
+        let outposts = outposts.map(|(run, child)| (Peer::Outpost(*run), child));
+        let pool = self.pool.values_mut();
+        let pool = pool.map(|child| (Peer::UnassignedOutpost, child));
+        listener.chain(outposts).chain(pool)
     }
 
     /// Each program's outpost child, by its program's run, with its state.
@@ -588,7 +548,7 @@ impl Links {
     pub(in crate::machinery) fn up(
         &mut self,
         generation: PeerGeneration,
-    ) -> Option<&mut GenerationRecord> {
+    ) -> Option<&mut RunRequests> {
         match &mut self.child(generation)?.1.state {
             ChildState::Up { link, .. } => Some(link),
             ChildState::Starting { .. } | ChildState::Ending(_) => None,
@@ -599,7 +559,7 @@ impl Links {
     pub(in crate::machinery) fn linked(
         &mut self,
         generation: PeerGeneration,
-    ) -> Option<&mut GenerationRecord> {
+    ) -> Option<&mut RunRequests> {
         self.child(generation)?.1.linked()
     }
 
@@ -609,7 +569,7 @@ impl Links {
     pub(in crate::machinery) fn sending(
         &mut self,
         generation: PeerGeneration,
-    ) -> Option<(Pair, &mut GenerationRecord, &Open)> {
+    ) -> Option<(Pair, &mut RunRequests, &Open)> {
         let (peer, child) = self.child(generation)?;
         let (link, open) = child.sending()?;
         Some((Pair::of(peer), link, open))
@@ -618,18 +578,28 @@ impl Links {
     /// Every generation that is up.
     pub(in crate::machinery) fn all_up(
         &mut self,
-    ) -> impl Iterator<Item = (PeerGeneration, &mut GenerationRecord)> {
-        self.all_mut().filter_map(|child| match &mut child.state {
-            ChildState::Up { link, .. } => Some((child.generation, link)),
-            ChildState::Starting { .. } | ChildState::Ending(_) => None,
+    ) -> impl Iterator<Item = (PeerGeneration, &mut RunRequests)> {
+        self.all_mut()
+            .filter_map(|(_, child)| match &mut child.state {
+                ChildState::Up { link, .. } => Some((child.generation, link)),
+                ChildState::Starting { .. } | ChildState::Ending(_) => None,
+            })
+    }
+
+    /// Every child a message can be sent, as [`Links::sending`] gives one.
+    pub(in crate::machinery) fn all_sending(
+        &mut self,
+    ) -> impl Iterator<Item = (Pair, &mut RunRequests, &Open)> {
+        self.all_mut().filter_map(|(peer, child)| {
+            let (link, open) = child.sending()?;
+            Some((Pair::of(peer), link, open))
         })
     }
 
     /// The requests a check judges, with their windows.
     pub(in crate::machinery) fn judged(&self) -> Vec<(RequestNumber, NodeWindow)> {
-        let requests = self.requests().into_iter();
-        requests
-            .filter_map(|(number, out)| Some((number, out.judged_by()?.clone())))
+        self.requests()
+            .filter_map(|each| Some((each.number, each.window?.clone())))
             .collect()
     }
 
@@ -639,121 +609,56 @@ impl Links {
         children
             .filter_map(|child| match &child.state {
                 ChildState::Up { link, .. } => {
-                    Some((child.generation, link.objects.ids().into_iter().collect()))
+                    Some((child.generation, link.ids().into_iter().collect()))
                 }
                 ChildState::Starting { .. } | ChildState::Ending(_) => None,
             })
             .collect()
     }
 
-    /// Takes what each generation is to be told that Core no longer awaits.
-    pub(in crate::machinery) fn take_cancels(
-        &mut self,
-    ) -> Vec<(PeerGeneration, Vec<(RequestNumber, CancelReason)>)> {
-        let children = self.all_mut();
-        children
-            .filter_map(|child| match &mut child.state {
-                ChildState::Up { link, .. } if !link.cancels.is_empty() => {
-                    Some((child.generation, std::mem::take(&mut link.cancels)))
-                }
-                ChildState::Up { .. } | ChildState::Starting { .. } | ChildState::Ending(_) => None,
-            })
-            .collect()
-    }
-
-    /// The generations to be told what Core holds: those whose whole window
-    /// Core has stepped since it last wrote to them, and the listener once it
-    /// asked elements Core let go of. A whole window, since that is the simplest
-    /// rule that leaves no reader waiting; an earlier one needs a measurement.
-    pub(in crate::machinery) fn unacknowledged(&mut self, window: u64) -> Vec<PeerGeneration> {
-        let children = self.all_mut();
-        let full = children.filter_map(|child| {
-            let generation = child.generation;
-            let link = child.linked()?;
-            let due = link.asks_stale || link.counted.beyond(link.told) >= window;
-            due.then_some(generation)
-        });
-        full.collect()
-    }
-
-    /// Takes the request `number` out of its table, with the generation it
-    /// was sent to, `None` for one never sent.
-    pub(in crate::machinery) fn take(
+    /// Ends the request `number`, if it is out or waits to be sent.
+    pub(in crate::machinery) fn end(
         &mut self,
         number: RequestNumber,
-    ) -> Option<(Out, Option<PeerGeneration>)> {
-        for child in self.all_mut() {
-            match &mut child.state {
-                ChildState::Up { link, .. } => {
-                    if let Some(out) = link.out.remove(&number) {
-                        return Some((out, Some(child.generation)));
-                    }
-                }
-                ChildState::Starting {
-                    requests, launch, ..
-                } => {
-                    if let Launch::Launched(launched) = launch
-                        && let Some(out) = launched.link.out.remove(&number)
-                    {
-                        return Some((out, Some(child.generation)));
-                    }
-                    let at = requests.iter().position(|unsent| unsent.number == number);
-                    if let Some(at) = at {
-                        return Some((requests.remove(at).out, None));
-                    }
-                }
-                ChildState::Ending(_) => {}
+        ending: Ending<'_>,
+    ) -> Option<Ended> {
+        let asked = |child: &Child| child.awaited().any(|each| each.number == number);
+        let (_, child) = self.all_mut().find(|(_, child)| asked(child))?;
+        child.end(number, ending)
+    }
+
+    /// Drops the request `number`, which nobody awaits any more.
+    pub(in crate::machinery) fn let_go(&mut self, number: RequestNumber) {
+        for (_, child) in self.all_mut() {
+            let let_go = match &mut child.state {
+                ChildState::Up { link, .. } => link.let_go(number),
+                // What its process was sent is its `Ping`, which the reducer
+                // awaits.
+                ChildState::Starting { requests, .. } => requests.let_go(number),
+                ChildState::Ending(_) => false,
+            };
+            if let_go {
+                return;
             }
         }
-        None
     }
 
     /// The request `number`, out or waiting to be sent, with the address of
     /// the child it is asked of; `None` when it is neither. An outpost of
     /// the pool is asked nothing a job awaits (`Address::of`).
-    pub(in crate::machinery) fn asked_of(&self, number: RequestNumber) -> Option<(Address, &Out)> {
+    pub(in crate::machinery) fn asked_of(
+        &self,
+        number: RequestNumber,
+    ) -> Option<(Address, Awaited<'_>)> {
         self.addressed().find_map(|(address, child)| {
-            let out = match &child.state {
-                ChildState::Up { link, .. } => link.out.get(&number),
-                ChildState::Starting {
-                    requests, launch, ..
-                } => {
-                    let launched = match launch {
-                        Launch::Launched(launched) => launched.link.out.get(&number),
-                        Launch::Opening | Launch::Pending => None,
-                    };
-                    let unsent = requests.iter().find(|unsent| unsent.number == number);
-                    launched.or(unsent.map(|unsent| &unsent.out))
-                }
-                ChildState::Ending(_) => None,
-            };
-            out.map(|out| (address, out))
+            let asked = child.awaited().find(|each| each.number == number)?;
+            Some((address, asked))
         })
     }
 
     /// Every request out or waiting to be sent.
-    pub(in crate::machinery) fn requests(&self) -> Vec<(RequestNumber, &Out)> {
-        let mut requests = Vec::new();
-        for child in self.all() {
-            match &child.state {
-                ChildState::Up { link, .. } => {
-                    requests.extend(link.out.iter().map(|(number, out)| (*number, out)));
-                }
-                ChildState::Starting {
-                    requests: waiting,
-                    launch,
-                    ..
-                } => {
-                    if let Launch::Launched(launched) = launch {
-                        let out = launched.link.out.iter();
-                        requests.extend(out.map(|(number, out)| (*number, out)));
-                    }
-                    requests.extend(waiting.iter().map(|unsent| (unsent.number, &unsent.out)));
-                }
-                ChildState::Ending(_) => {}
-            }
-        }
-        requests
+    pub(in crate::machinery) fn requests(&self) -> impl Iterator<Item = Awaited<'_>> {
+        self.all().flat_map(Child::awaited)
     }
 
     /// The generation of every child, starting, up or ending.

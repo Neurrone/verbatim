@@ -594,7 +594,7 @@ impl Cx {
     /// that `each` gives. The watch lasts until its ticket is dropped. When it
     /// ends before, as when the node is gone, that is logged, and nothing more
     /// comes. Only the focus's commit watches in the product, by data
-    /// ([`Watcher`](super::processes::links::Watcher)): a test watches with this, by a
+    /// ([`Watcher`](super::requests::Watcher)): a test watches with this, by a
     /// closure, which no saved form holds.
     #[cfg(test)]
     pub fn watch<J: Into<Job>>(
@@ -603,8 +603,7 @@ impl Cx {
         group: FollowGroup,
         each: impl Fn(OutpostTell) -> J + Send + 'static,
     ) -> Unkept<'_> {
-        let each =
-            super::processes::links::Watcher::Test(Box::new(move |tell| Some(each(tell).into())));
+        let each = super::requests::Watcher::Test(Box::new(move |tell| Some(each(tell).into())));
         let ticket = self.with_turn(true, |shared, turn| {
             let trace = turn.borrow().trace();
             shared.watch(trace, node, group, each)

@@ -2,56 +2,16 @@
 //! what comes back.
 
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Results, Vitals};
+use verbatim_protocol::peer::batch::Batch;
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
-    Addressed, Ask, Assignment, Cancel, Follow, HeldView, ListenerAsk, ListenerResult, OutpostAsk,
-    OutpostResult, PeerGeneration, ProcessRun, RequestHead, RequestNumber, Taken,
-    ToAssignedOutpost, ToListener, ToUnassignedOutpost, ToUnstartedListener,
+    Addressed, Ask, Assignment, Cancel, Follow, HeldView, ListenerAsk, OutpostAsk, ProcessRun,
+    RequestHead, RequestNumber, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
+    ToUnstartedListener,
 };
 use verbatim_rule_types::WindowRules;
 
 use super::Peer;
-
-/// What a job asks a reader, naming what Core holds, before the reader is
-/// found: one plan for every pair.
-#[derive(Debug)]
-pub(crate) enum Question {
-    /// Steps from the shared list.
-    Steps(Batch),
-    /// Follow a node, an outpost's standing ask.
-    Follow(Follow),
-}
-
-impl Question {
-    /// The question turned to the run `run`, with what it held
-    /// ([`Addressed::to`]).
-    pub(in crate::machinery) fn to(self, run: PeerGeneration) -> (Asking, Taken) {
-        match self {
-            Self::Steps(batch) => {
-                let (batch, taken) = Addressed::to(run, batch);
-                (Asking::Steps(batch), taken)
-            }
-            Self::Follow(follow) => {
-                let (follow, taken) = Addressed::to(run, follow);
-                (Asking::Follow(follow), taken)
-            }
-        }
-    }
-}
-
-/// A [`Question`] turned to the run it goes to, then into its pair's
-/// message, by the pair the reader's address names.
-/// Core's own asks, a `Ping` and a
-/// `Barrier`, are made as their pair's message from the start, so that none
-/// can name a pair that does not take it.
-#[derive(Debug)]
-pub(crate) enum Asking {
-    /// Steps from the shared list.
-    Steps(Addressed<Batch>),
-    /// Follow a node, an outpost's standing ask.
-    Follow(Addressed<Follow>),
-}
 
 /// Which pair a child's messages are of, by its address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,24 +36,23 @@ impl Pair {
         }
     }
 
-    /// A job's `asking` as the pair takes it; given back for one the pair
-    /// does not take, which is answered `Refused` unsent: a follow of an
-    /// object the listener keeps, or anything asked of an unassigned
-    /// outpost.
-    pub(in crate::machinery) fn ask(self, asking: Asking) -> Result<Paired, Asking> {
-        Ok(match (self, asking) {
-            (Self::Listener, Asking::Steps(batch)) => {
-                Paired::Listener(ListenerAsk::Steps(ListenerBatch::from(batch)))
-            }
-            (Self::Assigned, Asking::Steps(batch)) => Paired::Assigned(OutpostAsk::Steps(batch)),
-            (Self::Assigned, Asking::Follow(follow)) => {
-                Paired::Assigned(OutpostAsk::Follow(follow))
-            }
-            (Self::Listener, asking @ Asking::Follow(_))
-            | (Self::Unassigned, asking @ (Asking::Steps(_) | Asking::Follow(_))) => {
-                return Err(asking);
-            }
-        })
+    /// A job's steps as the pair takes them; `None` for an unassigned outpost,
+    /// which takes none.
+    pub(in crate::machinery) fn steps(self, steps: Addressed<Batch>) -> Option<Paired> {
+        match self {
+            Self::Listener => Some(Paired::Listener(ListenerAsk::Steps(steps.into()))),
+            Self::Assigned => Some(Paired::Assigned(OutpostAsk::Steps(steps))),
+            Self::Unassigned => None,
+        }
+    }
+
+    /// A job's follow as the pair takes it; `None` for one that takes none: an
+    /// unassigned outpost, and the listener, of an object it keeps.
+    pub(in crate::machinery) fn follow(self, follow: Addressed<Follow>) -> Option<Paired> {
+        match self {
+            Self::Assigned => Some(Paired::Assigned(OutpostAsk::Follow(follow))),
+            Self::Listener | Self::Unassigned => None,
+        }
     }
 
     /// Its `Ping`, which every pair takes.
@@ -207,37 +166,6 @@ impl ToChild {
     pub(in crate::machinery) const fn assignment(program: ProcessRun, rules: WindowRules) -> Self {
         let assignment = Assignment { program, rules };
         Self::Unassigned(ToUnassignedOutpost::Assign(assignment))
-    }
-}
-
-/// What a child's request ended with, of any pair, as Core reads it.
-#[derive(Debug)]
-pub(crate) enum Replied {
-    /// Steps' outcomes.
-    Steps(Results),
-    /// How the child is.
-    Pong(Vitals),
-    /// The child has no work left, which Core never asks.
-    Idle,
-}
-
-impl From<ListenerResult> for Replied {
-    fn from(result: ListenerResult) -> Self {
-        match result {
-            ListenerResult::Steps(results) => Self::Steps(results),
-            ListenerResult::Pong(vitals) => Self::Pong(vitals),
-            ListenerResult::Idle => Self::Idle,
-        }
-    }
-}
-
-impl From<OutpostResult> for Replied {
-    fn from(result: OutpostResult) -> Self {
-        match result {
-            OutpostResult::Steps(results) => Self::Steps(results),
-            OutpostResult::Pong(vitals) => Self::Pong(vitals),
-            OutpostResult::Idle => Self::Idle,
-        }
     }
 }
 
