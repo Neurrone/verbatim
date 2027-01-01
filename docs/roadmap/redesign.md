@@ -42,7 +42,7 @@ The steps in outline, each split into items as it is designed.
 - [x] A fact that is lacking, failed or not asked is told apart where Core keeps it, and what is said of a control always has a role, the unknown one where it could not be read (Claude, 2027-01-02).
 - [ ] Exact types for who told an event. That of where a control came from comes with [the first second source](extension-scope.md#nonstandard-sources-of-accessibility-trees), and a follow belongs to who asked for it from [the second follower](events-objects.md) on (Dickson, 2027-01-02).
 - [x] The table of controls, with a navigator as its second user.
-- [ ] Announcements, commands and settings, with typed messages for the settings dialog.
+- [x] Announcements, commands and settings: the reason a control is spoken for carries what is said of it, a focus command says whether its key passes, and the settings dialog asks by one of three messages.
 - [x] The crates around Core, in this order, each landing alone:
   - [x] `verbatim-window-facts`, what Windows says of a window; the tables of properties and events go below `verbatim-uia`, which lets go of the readers.
   - [x] `verbatim-core-live` and `verbatim-reader-live`, the doors through which Core's shell and the readers each reach Windows.
@@ -52,7 +52,7 @@ The steps in outline, each split into items as it is designed.
   - [x] `verbatim-process-record` out of `verbatim-process`, and the guardian's own calls to `verbatim-guardian-live`.
   - [x] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
   - [x] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
-- [ ] The protocol and the rules; and the folders of `verbatim-recording` and the protocol.
+- [x] The protocol and the rules: a UI Automation focus always names an element that the listener keeps, and what a failed read says to a rule is settled in one place; and the folders of `verbatim-recording` and the protocol.
 - [ ] One window for every change of the recordings' format, after which each scenario is recorded again.
 
 ### Faults to mend on the way
