@@ -6,6 +6,8 @@ mod child;
 mod open;
 mod pair;
 mod serving;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::Sender;
@@ -140,12 +142,17 @@ pub(crate) struct Links {
     _not_send: NotSend,
 }
 
-/// What becomes of a child at a piece of news of it.
-enum Next {
+/// What becomes of a child at a piece of news of it, and what the teller is
+/// given: a `T` for news of it, or the `P` that came with what was none.
+enum Next<T, P> {
+    /// This was no news of a child in its state: it stays in the state given,
+    /// which is to be the one it was in. No type says so, since a state is
+    /// matched by value; `tests` does.
+    Unchanged(ChildState, P),
     /// It is in this state from now on.
-    In(ChildState),
+    In(ChildState, T),
     /// It leaves its address, or the pool.
-    Leaves,
+    Leaves(T),
 }
 
 /// What a child whose program was opened becomes.
@@ -223,13 +230,13 @@ impl Links {
     /// peer and its state, and do it: the one way a child changes its state.
     /// `news` cannot forget the next state, and the child stays at its address,
     /// since nothing else reaches the children meanwhile. `with` is handed to
-    /// `news`, which gives it back for a state it is no news of, as this does
-    /// when there is no such child.
+    /// `news`, and is the error when that was no news of the child, which then
+    /// stays, or when there is no such child.
     fn step<P, T>(
         &mut self,
         generation: PeerGeneration,
         with: P,
-        news: impl FnOnce(P, Peer, ChildState) -> (Next, Result<T, P>),
+        news: impl FnOnce(P, Peer, ChildState) -> Next<T, P>,
     ) -> Result<T, P> {
         let Some((peer, _)) = self.child(generation) else {
             return Err(with);
@@ -242,11 +249,12 @@ impl Links {
         let Some(Child { state, .. }) = child else {
             return Err(with);
         };
-        let (next, given) = news(with, peer, state);
-        match next {
-            Next::In(state) => self.put(peer, generation, state),
-            Next::Leaves => {}
-        }
+        let (state, given) = match news(with, peer, state) {
+            Next::Unchanged(state, with) => (state, Err(with)),
+            Next::In(state, told) => (state, Ok(told)),
+            Next::Leaves(told) => return Ok(told),
+        };
+        self.put(peer, generation, state);
         given
     }
 
@@ -313,45 +321,44 @@ impl Links {
         .then_some(child.generation)
     }
 
-    /// The program `run` of the outpost `generation` was opened: the oldest
-    /// outpost of the pool that is up takes its address, or with none up it is
-    /// to be launched, given up by what `deadline` makes. `None` when it was not
+    /// The program of the outpost `generation` was opened: the oldest outpost
+    /// of the pool that is up takes its address, or with none up it is to be
+    /// launched, given up by what `deadline` makes. `None` when it was not
     /// opening.
     #[must_use = "the outpost is written its program, or launched"]
     pub(in crate::machinery) fn opened(
         &mut self,
-        run: ProcessRun,
         generation: PeerGeneration,
         deadline: impl FnOnce() -> Deadline,
     ) -> Option<Opened<'_>> {
         let mut pool = self.pool.values();
         let spare = pool.find(|child| child.up().is_some());
         let spare = spare.map(|child| child.generation);
-        let news = |(), _, state| match state {
+        let news = |(), peer, state| match state {
             ChildState::Starting {
                 requests,
                 launch: Launch::Opening,
                 ..
             } => {
                 if let Some(spare) = spare {
-                    return (Next::Leaves, Ok(Some((spare, requests))));
+                    return Next::Leaves(Some((peer, spare, requests)));
                 }
                 let state = ChildState::Starting {
                     requests,
                     deadline: deadline(),
                     launch: Launch::Pending,
                 };
-                (Next::In(state), Ok(None))
+                Next::In(state, None)
             }
             state @ (ChildState::Starting { .. } | ChildState::Up(_) | ChildState::Ending(_)) => {
-                (Next::In(state), Err(()))
+                Next::Unchanged(state, ())
             }
         };
-        let Some((spare, waited)) = self.step(generation, (), news).ok()? else {
+        let Some((peer, spare, waited)) = self.step(generation, (), news).ok()? else {
             return Some(Opened::Launches);
         };
         let child = self.pool.remove(&spare)?;
-        self.outposts.insert(run, child);
+        self.put(peer, spare, child.state);
         let (_, _, open) = self.sending(spare)?;
         Some(Opened::Assigned(spare, open, waited))
     }
@@ -367,9 +374,9 @@ impl Links {
                 requests,
                 launch: Launch::Opening,
                 ..
-            } => (Next::Leaves, Ok((peer, requests))),
+            } => Next::Leaves((peer, requests)),
             state @ (ChildState::Starting { .. } | ChildState::Up(_) | ChildState::Ending(_)) => {
-                (Next::In(state), Err(()))
+                Next::Unchanged(state, ())
             }
         };
         self.step(generation, (), news).ok()
@@ -399,10 +406,10 @@ impl Links {
                     deadline,
                     launch: Launch::Launched(Box::new(ChildProcess { link, child, open })),
                 };
-                (Next::In(state), Ok(()))
+                Next::In(state, ())
             }
             state @ (ChildState::Starting { .. } | ChildState::Up(_) | ChildState::Ending(_)) => {
-                (Next::In(state), Err(open))
+                Next::Unchanged(state, open)
             }
         };
         self.step(open.generation(), open, news)
@@ -423,10 +430,10 @@ impl Links {
                 ..
             } => {
                 run.link.lives(silent());
-                (Next::In(ChildState::Up(run)), Ok((peer, requests)))
+                Next::In(ChildState::Up(run), (peer, requests))
             }
             state @ (ChildState::Starting { .. } | ChildState::Up(_) | ChildState::Ending(_)) => {
-                (Next::In(state), Err(()))
+                Next::Unchanged(state, ())
             }
         };
         self.step(generation, (), news).ok()
@@ -453,12 +460,12 @@ impl Links {
                     requests,
                     launch: Launch::Opening | Launch::Pending,
                     ..
-                } => return (Next::Leaves, Ok((peer, Closed::Left(requests)))),
-                state @ ChildState::Ending(_) => return (Next::In(state), Err(())),
+                } => return Next::Leaves((peer, Closed::Left(requests))),
+                state @ ChildState::Ending(_) => return Next::Unchanged(state, ()),
             };
             let bound = Bound::Closed { _until: until() };
             let state = ChildState::Ending(Closing { ended, bound });
-            (Next::In(state), Ok((peer, Closed::Ending(run, waited))))
+            Next::In(state, (peer, Closed::Ending(run, waited)))
         };
         self.step(generation, (), news).ok()
     }
@@ -477,13 +484,13 @@ impl Links {
             }) => {
                 let bound = Bound::Terminated { _until: until() };
                 let state = ChildState::Ending(Closing { ended, bound });
-                (Next::In(state), Ok(Overdue::End))
+                Next::In(state, Overdue::End)
             }
             ChildState::Ending(Closing {
                 ended,
                 bound: Bound::Terminated { .. },
-            }) => (Next::Leaves, Ok(Overdue::Left(peer, ended))),
-            state @ (ChildState::Starting { .. } | ChildState::Up(_)) => (Next::In(state), Err(())),
+            }) => Next::Leaves(Overdue::Left(peer, ended)),
+            state @ (ChildState::Starting { .. } | ChildState::Up(_)) => Next::Unchanged(state, ()),
         };
         self.step(generation, (), news).ok()
     }
@@ -495,8 +502,8 @@ impl Links {
         generation: PeerGeneration,
     ) -> Option<(Peer, Time)> {
         let news = |(), peer, state| match state {
-            ChildState::Ending(Closing { ended, .. }) => (Next::Leaves, Ok((peer, ended))),
-            state @ (ChildState::Starting { .. } | ChildState::Up(_)) => (Next::In(state), Err(())),
+            ChildState::Ending(Closing { ended, .. }) => Next::Leaves((peer, ended)),
+            state @ (ChildState::Starting { .. } | ChildState::Up(_)) => Next::Unchanged(state, ()),
         };
         self.step(generation, (), news).ok()
     }

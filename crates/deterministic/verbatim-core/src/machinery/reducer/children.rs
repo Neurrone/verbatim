@@ -110,7 +110,7 @@ impl Shared {
             self.queue(applications::Job(applications::Told::Started(key)).into());
         }
         let deadline = || start_ends(&mut self.core.timers, self.core.now, generation);
-        let (spare, open, waited) = match self.core.links.opened(run, generation, deadline) {
+        let (spare, open, waited) = match self.core.links.opened(generation, deadline) {
             Some(Opened::Assigned(spare, open, waited)) => (spare, open, waited),
             Some(Opened::Launches) => return self.ask_launch(Peer::Outpost(run), generation),
             None => return,
