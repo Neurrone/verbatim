@@ -7,6 +7,7 @@ use verbatim_config::dialog::{PageId, Shown, ToDialog};
 use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
 use verbatim_model::synth::{RunningSynth, SynthId};
 
+use crate::bridge::ffi::BoxRead;
 use crate::gui_core::{Act, exit_chosen, native_modal_returned, native_modal_shown};
 use crate::gui_thread::GuiThread;
 use crate::lifecycle::{Frame, Lifecycle};
@@ -115,11 +116,13 @@ fn a_check_box_keeps_its_role_and_state_whichever_draws_it() {
     assert_eq!(ended.expect("wxWidgets starts"), LoopEnd::Asked);
     let (reads, ending) = told.recv().expect("the devices are asked for");
     assert_eq!(ending.wait(Instant::now()), MenuEnded::Gone);
-    let reads = reads
-        .iter()
-        .map(|read| (read.is_check_box, read.is_checked));
+    let read = |is_drawn_by_wxwidgets, is_checked| BoxRead {
+        is_drawn_by_wxwidgets,
+        is_check_box: true,
+        is_checked,
+    };
     assert_eq!(
-        reads.collect::<Vec<_>>(),
-        [(true, false), (true, true), (true, true)]
+        reads,
+        [read(true, false), read(true, true), read(false, true)]
     );
 }

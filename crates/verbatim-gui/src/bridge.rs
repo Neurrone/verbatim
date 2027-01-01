@@ -153,6 +153,8 @@ pub(crate) mod ffi {
     /// What a screen reader is told of a check box (`read_check_box`).
     #[derive(Debug, PartialEq, Eq)]
     struct BoxRead {
+        /// wxWidgets draws it, not Windows.
+        is_drawn_by_wxwidgets: bool,
         /// Its role is that of a check box.
         is_check_box: bool,
         /// Its state has it checked.

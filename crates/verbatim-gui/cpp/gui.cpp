@@ -645,6 +645,17 @@ protected:
         container_->Layout();
     }
 
+    // An activation gives the focus back to the control that had it last.
+    WXLRESULT MSWWindowProc(WXUINT message, WXWPARAM wParam, WXLPARAM lParam) override {
+        if (message != WM_ACTIVATE) {
+            return wxDialog::MSWWindowProc(message, wParam, lParam);
+        }
+        activated_by_click_ = LOWORD(wParam) == WA_CLICKACTIVE;
+        const WXLRESULT result = wxDialog::MSWWindowProc(message, wParam, lParam);
+        activated_by_click_ = false;
+        return result;
+    }
+
 private:
     // Scrolls until the focused control of the page is seen, with the label before it
     // and the text after it where they fit too, since Tab stops at neither. wxWidgets'
@@ -654,7 +665,7 @@ private:
         wxWindow* const focus = wxWindow::FindFocus();
         // A click is on what is seen already, and would be lost by moving it.
         if (focus == nullptr || focus->GetParent() == container_ ||
-            !container_->IsDescendant(focus) || wxGetMouseState().LeftIsDown()) {
+            !container_->IsDescendant(focus) || IsFromClick()) {
             return;
         }
         const auto place = [this](const wxWindow* window) {
@@ -694,6 +705,16 @@ private:
         const wxPoint at = container_->GetViewStart();
         container_->Scroll(at.x + steps(seen.x, seen.width, view.x, across),
                            at.y + steps(seen.y, seen.height, view.y, down));
+    }
+
+    // Whether the message being handled, which gave the focus, comes from a press of
+    // the mouse. Windows activates a dialog before its thread has the press. The
+    // button may be up again by now, so this asks for its state at that message, not
+    // at this moment as wxGetMouseState does. Either button, since the user may have
+    // swapped them.
+    bool IsFromClick() const {
+        const auto pressed = [](int button) { return ::GetKeyState(button) < 0; };
+        return activated_by_click_ || pressed(VK_LBUTTON) || pressed(VK_RBUTTON);
     }
 
     // Shows the category at `index`, building its page the first time,
@@ -811,6 +832,8 @@ private:
     wxButton* ok_ = nullptr;
     wxButton* cancel_ = nullptr;
     wxButton* apply_ = nullptr;
+    // While the dialog handles its activation by a click, before the press is.
+    bool activated_by_click_ = false;
 };
 
 // A paragraph shown in a page and heard as the description of what it is
@@ -979,6 +1002,9 @@ public:
         ::SetWindowPos(own_->GetHWND(), old->GetHWND(), 0, 0, 0, 0,
                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         Refresh();
+        // Before the focus, which scrolls the page by where its control is.
+        page->Layout();
+        FitPage();
         wxWindow* first = own_widgets_.empty() ? list() : own_widgets_.front();
         if (had_focus) {
             first->SetFocus();
@@ -987,8 +1013,6 @@ public:
             wxTopLevelWindow::WXSetPendingFocus(first);
         }
         old->Destroy();
-        page->Layout();
-        FitPage();
     }
 
 private:
@@ -1843,6 +1867,7 @@ rust::Vec<BoxRead> read_check_box() {
         self.lVal = CHILDID_SELF;
         VARIANT given = {};
         BoxRead now = {};
+        now.is_drawn_by_wxwidgets = check->MSWIsOwnerDrawn();
         if (SUCCEEDED(::AccessibleObjectFromWindow(check->GetHWND(),
                                                    static_cast<DWORD>(OBJID_CLIENT),
                                                    IID_PPV_ARGS(&object)))) {
