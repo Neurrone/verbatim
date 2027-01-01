@@ -19,8 +19,8 @@ use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 use super::args::RecordingLevel;
 use crate::arguments::quote;
 use crate::guardian::job::{ProcessHandle, launch_outside_jobs};
-use crate::signal::Signal;
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::signal::Signal;
 
 /// The recording process's flag of its folder.
 const FOLDER: &str = "--folder";
@@ -138,8 +138,8 @@ pub fn wait_end(
     within: Duration,
 ) -> std::io::Result<Option<RecordingEnd>> {
     let handles = [
-        crate::raw(stop.handle()),
-        crate::raw(guardian.handle().owned()),
+        verbatim_win32::values::raw(stop.handle()),
+        verbatim_win32::values::raw(guardian.handle().owned()),
     ];
     let limit = u32::try_from(within.as_millis()).unwrap_or(INFINITE);
     // SAFETY: handles both borrowed values own, open across the wait.

@@ -16,6 +16,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_recording::ring::{SLOT_BYTES, ring};
 use verbatim_test_temp::TempFolder;
+use verbatim_win32::scheduling::{ThreadPriority, own_priority, prioritize_current_thread};
 use verbatim_win32::section::Section;
 use windows::Win32::System::Threading::{THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_NORMAL};
 
@@ -24,7 +25,6 @@ use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot, Stacks};
 use crate::guardian::job::{Access, ProcessHandle};
 use crate::recording::dump::{Destination, Kind, Named, ToCopy};
 use crate::recording::trace::Traced;
-use crate::scheduling::{ThreadPriority, own_priority, prioritize_current_thread};
 use crate::testing::Target;
 
 /// How long a test waits for what must come.

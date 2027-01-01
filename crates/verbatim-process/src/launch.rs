@@ -35,11 +35,13 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::PWSTR;
 
-use crate::inherited::{set_inheritable, to_io};
+use verbatim_win32::inheriting::set_inheritable;
+use verbatim_win32::values::{raw, usize_from, win32_error};
+
+use crate::inherited::to_io;
 use crate::launch_logs::child_log_handle;
 use crate::log::ProcessName;
-use crate::overlapped::win32_error;
-use crate::{ChildSpec, Contained, arguments, raw, usize_from};
+use crate::{ChildSpec, Contained, arguments};
 
 /// The child's ends of two pipes the caller made, for
 /// [`launch_host`] and [`launch_reader`]: typically the other ends of
@@ -698,8 +700,11 @@ pub(super) fn spawn_listed(
         let mut info = PROCESS_INFORMATION::default();
         // The handle list names only inheritable handles, so the child's
         // handles are inheritable for this call alone.
-        if let Err(error) = set_inheritable(&inherited, true) {
-            let _ = set_inheritable(&inherited, false);
+        // SAFETY: `inherited` is the handles the launch was given to pass on,
+        // open until it returns, made inheritable for the creation below.
+        if let Err(error) = unsafe { set_inheritable(&inherited, true) } {
+            // SAFETY: the same handles, no longer to be inherited.
+            let _ = unsafe { set_inheritable(&inherited, false) };
             return Err(error);
         }
         let labelled = label.attributes();
@@ -723,9 +728,10 @@ pub(super) fn spawn_listed(
         };
         // Straight after the call, which may have replaced the error mode,
         // whether or not it succeeded.
-        crate::error_reporting::hold();
+        verbatim_win32::error_reporting::hold();
         // Best effort: the caller closes these handles next anyway.
-        let _ = set_inheritable(&inherited, false);
+        // SAFETY: the same handles, no longer to be inherited.
+        let _ = unsafe { set_inheritable(&inherited, false) };
         created.map_err(to_io)?;
         close_handle(info.hThread);
         Ok(Spawned {

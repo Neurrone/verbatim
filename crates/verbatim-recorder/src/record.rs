@@ -11,10 +11,10 @@ use verbatim_log::{self as log, Category};
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::recording::args::RecordingLevel;
 use verbatim_process::recording::link::{RecorderStart, RecordingEnd, wait_end};
-use verbatim_process::signal::Signal;
 use verbatim_recording::account::{By, Join};
 use verbatim_recording::video::VideoEnd;
 use verbatim_recording_db::FolderState;
+use verbatim_win32::signal::Signal;
 use verbatim_win32::token::Token;
 
 use crate::finish::{Following, GuardianExit, Running, finalize_folder, finish, left};

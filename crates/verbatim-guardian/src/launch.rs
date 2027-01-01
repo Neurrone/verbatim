@@ -20,7 +20,7 @@ use verbatim_guardian_live::before::{
 };
 use verbatim_guardian_live::instance::InstancePipe;
 use verbatim_guardian_live::process::{Access, ProcessHandle, system_time};
-use verbatim_guardian_live::run::report_error;
+use verbatim_log::report_error;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ENDED_BY_GUARDIAN, TERMINATED_BOUND};
 

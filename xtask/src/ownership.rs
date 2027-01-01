@@ -186,8 +186,8 @@ const HOOK_ALLOWED: &[&str] = &[
     // does the panic hook it runs on this thread: the direct line is one
     // raw write past std's lock on standard error, and the recording's line
     // is written only when the recorder's lock is free.
-    "verbatim_process::panics::Panicked",
-    "verbatim_process::panics::catching",
+    "verbatim_win32::catching::Panicked",
+    "verbatim_win32::catching::catching",
     // Core's port and speech's: a post is one system call and its item's
     // memory, and what a port refuses is given back.
     "verbatim_process::port_queue::Poster",

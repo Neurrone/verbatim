@@ -14,7 +14,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::HSTRING;
 
-use crate::overlapped::{wait_milliseconds, win32_error};
+use crate::values::{wait_milliseconds, win32_error};
 
 /// A manual-reset event: set, it stays set until reset, or until an
 /// overlapped operation it is given to starts.
@@ -147,7 +147,7 @@ pub fn wait_any(events: &[&Event], timeout: Option<Duration>) -> io::Result<Opti
     let index = waited
         .0
         .checked_sub(WAIT_OBJECT_0.0)
-        .map(crate::usize_from)
+        .map(crate::values::usize_from)
         .filter(|index| *index < handles.len());
     if let Some(index) = index {
         Ok(Some(index))

@@ -16,10 +16,10 @@ use std::time::Instant;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::scheduling::lend_priority;
 use verbatim_win32::threads::MayBlock;
 
 use crate::recording::dump::{Dump, Written, write};
-use crate::scheduling::lend_priority;
 
 /// A process's dump thread, started at its first dump.
 #[derive(Debug)]

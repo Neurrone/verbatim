@@ -38,7 +38,6 @@ use verbatim_model::synth::{SynthRequest, Wanted};
 use verbatim_model::{
     KeySeq, Origin, OutputChoice, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
-use verbatim_process::event::{Event, wait_any};
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgress};
@@ -52,6 +51,7 @@ use verbatim_speech::{
     Setting, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId, SynthSink,
 };
 use verbatim_synth_host::{parse_args, serve};
+use verbatim_win32::event::{Event, wait_any};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject};
 use windows::core::HSTRING;

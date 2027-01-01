@@ -35,11 +35,11 @@ use windows::core::{BOOL, HSTRING};
 use super::record::{CrashRecord, ExceptionAt};
 use super::watch;
 use crate::guardian::job::ProcessHandle;
-use crate::overlapped::win32_error;
 use crate::recording::dump::calls;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::extra::CrashDump;
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::values::win32_error;
 use verbatim_windows_calls::api::Told;
 use verbatim_windows_calls::api::passed::DumpApi as _;
 

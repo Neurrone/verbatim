@@ -37,13 +37,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use verbatim_log::Category;
-use verbatim_process::event::Event;
+use verbatim_log::report_error;
 use verbatim_process::log;
-use verbatim_process::report_error;
 use verbatim_process::start_fault;
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{SynthDriver, SynthError};
 use verbatim_synth_host::{parse_args, serve};
+use verbatim_win32::event::Event;
 
 fn main() -> ExitCode {
     log::write_panics();

@@ -10,13 +10,14 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::WaitForMultipleObjects;
 
+use verbatim_win32::inheriting::{LinkMiss, take_listed};
 use verbatim_win32::section::{Section, Typed};
+use verbatim_win32::signal::Signal;
+use verbatim_win32::values::raw;
 
 use super::link::CRASH;
 use super::record::{CrashPage, CrashReason};
-use crate::inherited::{InheritedLink, LinkMiss, take_listed};
-use crate::raw;
-use crate::signal::Signal;
+use crate::inherited::InheritedLink;
 
 /// How long a crashing thread waits for the parent's snapshot.
 const SNAPSHOT_WAIT: Duration = Duration::from_secs(2);
@@ -59,12 +60,14 @@ pub unsafe fn take(argument: Option<&str>) -> Result<(), LinkMiss> {
     let linked = Linked {
         // The page lives as long as the process.
         page: Box::leak(Box::new(page)),
-        asked: Signal::owned(asked),
-        taken: Signal::owned(taken),
+        // SAFETY: the link's two events, as `CrashLink` lists them.
+        asked: unsafe { Signal::owned(asked) },
+        // SAFETY: as above.
+        taken: unsafe { Signal::owned(taken) },
         parent,
     };
     if LINK.set(linked).is_err() {
-        crate::report_error!("the crash link was taken twice; the first is kept");
+        verbatim_log::report_error!("the crash link was taken twice; the first is kept");
     }
     Ok(())
 }
@@ -92,7 +95,7 @@ pub fn take_inherited(link: InheritedLink) -> Result<(), LinkMiss> {
 /// process's error mode, set here too ([`crate::error_reporting`]).
 pub fn install_exception_filter() {
     use windows::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
-    crate::error_reporting::keep_away();
+    verbatim_win32::error_reporting::keep_away();
     // SAFETY: a filter of the right signature that lives for the
     // process; the previous filter is not chained, since this one ends
     // the process.
@@ -122,10 +125,10 @@ unsafe extern "system" fn on_exception(
             if let Ok(asked) = claimed.ask(reason) {
                 let _ = asked.wait();
             }
-            crate::child::end_without_detach(code)
+            verbatim_win32::ending::end_without_detach(code)
         }
         Claim::Second => park_forever(),
-        Claim::Unlinked => crate::child::end_without_detach(code),
+        Claim::Unlinked => verbatim_win32::ending::end_without_detach(code),
     }
 }
 
@@ -270,11 +273,11 @@ pub fn handshake(reason: CrashReason) {
             Ok(asked) => match asked.wait() {
                 Answer::Taken => {}
                 Answer::NotTaken(miss) => {
-                    crate::report_error!("the parent's snapshot did not come: {miss}");
+                    verbatim_log::report_error!("the parent's snapshot did not come: {miss}");
                 }
             },
             Err(miss) => {
-                crate::report_error!("the parent could not be asked for a snapshot: {miss}");
+                verbatim_log::report_error!("the parent could not be asked for a snapshot: {miss}");
             }
         },
         Claim::Second => park_forever(),
@@ -306,7 +309,7 @@ mod tests {
     };
     use crate::ExitRead;
     use crate::guardian::job::{Access, ProcessHandle, start_outside_jobs};
-    use crate::signal::Signal;
+    use verbatim_win32::signal::Signal;
 
     /// Which process of the test this one is.
     const ROLE: &str = "VERBATIM_TEST_CRASH_ROLE";
@@ -339,7 +342,7 @@ mod tests {
         println!("child={pid}");
         let mut held = String::new();
         std::io::stdin().read_line(&mut held).expect("a line");
-        crate::child::end_without_detach(0)
+        verbatim_win32::ending::end_without_detach(0)
     }
 
     /// The child: once its parent has ended, asks for its snapshot, as its
@@ -351,13 +354,16 @@ mod tests {
         let parent = &LINK.get().expect("the link").parent;
         // SAFETY: the parent's handle, which the link keeps open.
         unsafe {
-            windows::Win32::System::Threading::WaitForSingleObject(crate::raw(parent), 20_000)
+            windows::Win32::System::Threading::WaitForSingleObject(
+                verbatim_win32::values::raw(parent),
+                20_000,
+            )
         };
         let Claim::Claimed(claimed) = claim() else {
             panic!("the first claim");
         };
         let asked = claimed.ask(CrashReason::Panicked).expect("asked");
-        crate::child::end_without_detach(match asked.wait() {
+        verbatim_win32::ending::end_without_detach(match asked.wait() {
             Answer::NotTaken(WaitMiss::ParentEnded) => BY_PARENTS_END,
             Answer::Taken | Answer::NotTaken(_) => OTHERWISE,
         })
@@ -376,7 +382,7 @@ mod tests {
         unsafe {
             DuplicateHandle(
                 own,
-                crate::raw(event.handle()),
+                verbatim_win32::values::raw(event.handle()),
                 own,
                 &raw mut copy,
                 EVENT_MODIFY_STATE.0,

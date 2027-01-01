@@ -21,12 +21,11 @@ use windows::Win32::System::Threading::SetEvent;
 use super::raw;
 use super::requests::{CoreEnd, CoreRequests};
 use crate::crash::CrashLink;
-pub use crate::inherited::LinkMiss;
-use crate::inherited::{listed, take_listed};
-use crate::overlapped::win32_error;
-use crate::signal::Signal;
 use verbatim_model::CoreThread;
+use verbatim_win32::inheriting::{LinkMiss, listed, take_listed};
 use verbatim_win32::section::{Section, Shared, Typed};
+use verbatim_win32::signal::Signal;
+use verbatim_win32::values::win32_error;
 
 /// The flag of Core's link.
 const GUARDIAN: &str = "--guardian";

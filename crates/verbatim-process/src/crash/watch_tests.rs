@@ -24,8 +24,8 @@ fn target() -> ((ProcessHandle, ReaderJob, Pid), ProcessHandle) {
     let line = format!(r"{system}\System32\PING.EXE -n 120 127.0.0.1");
     let flags = windows::Win32::System::Threading::CREATE_NO_WINDOW;
     // Windows refuses an empty list of handles to inherit.
-    let inherited = crate::signal::Signal::new().expect("an event");
-    let inherited = [crate::raw(inherited.handle())];
+    let inherited = verbatim_win32::signal::Signal::new().expect("an event");
+    let inherited = [verbatim_win32::values::raw(inherited.handle())];
     let spawned =
         spawn_listed(line.as_ref(), Some(&job), &inherited, None, flags).expect("started");
     let pid = Pid::known(spawned.pid).expect("a process id");

@@ -228,7 +228,7 @@ impl SleepTimer {
                 TIMER_ALL_ACCESS.0,
             )
         }
-        .map_err(crate::overlapped::win32_error)?;
+        .map_err(verbatim_win32::values::win32_error)?;
         // SAFETY: a valid handle just returned, owned by nothing else.
         let timer = unsafe { OwnedHandle::from_raw_handle(timer.0) };
         let wakes = Box::new(SleepWakes {
@@ -242,7 +242,7 @@ impl SleepTimer {
         // SAFETY: the context is the boxed wakes, which this timer keeps
         // unmoved until `drop` has closed the wait after its callbacks.
         let wait = unsafe { CreateThreadpoolWait(Some(went_off), Some(context), None) }
-            .map_err(crate::overlapped::win32_error)?;
+            .map_err(verbatim_win32::values::win32_error)?;
         Ok(Self { timer, wait, wakes })
     }
 
@@ -271,7 +271,7 @@ impl SleepTimer {
         // SAFETY: the timer is open; `due` lives across the call; no
         // period and no completion routine.
         unsafe { SetWaitableTimer(timer, &raw const due, 0, None, None, false) }
-            .map_err(crate::overlapped::win32_error)?;
+            .map_err(verbatim_win32::values::win32_error)?;
         // SAFETY: the wait and the timer are open for as long as this
         // timer; a wait armed again replaces the one before.
         unsafe { SetThreadpoolWait(self.wait, Some(timer), None) };

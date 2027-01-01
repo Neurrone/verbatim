@@ -74,7 +74,7 @@ pub fn unreported_core(guardian: &mut Guardian, cores: usize) -> ProcessHandle {
 /// Waits until the launch's `cores`th Core has started its listener, its first
 /// outpost and its synthesizer's host. `CreateProcessW` clears the mode for a
 /// few milliseconds as it starts a program file Windows has not started before
-/// (`verbatim_process::error_reporting`). Core writes a reader's line once it
+/// (`verbatim_win32::error_reporting`). Core writes a reader's line once it
 /// has put the mode back, and the host's once the host, which runs only when
 /// that call is done with it, has told that it started.
 fn started_whole(guardian: &mut Guardian, cores: usize) {

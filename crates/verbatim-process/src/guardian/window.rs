@@ -36,9 +36,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, HSTRING, w};
 
 use super::job::ProcessHandle;
-use crate::overlapped::win32_error;
-use crate::signal::Signal;
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::signal::Signal;
+use verbatim_win32::values::win32_error;
 use verbatim_windows_calls::api::passed::ReaderFlagApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded};
 
@@ -198,7 +198,7 @@ impl GuardianWindow {
         } else if waited == WAIT_FAILED {
             Err(io::Error::last_os_error())
         } else if index < count {
-            Ok(Woken::Handle(crate::usize_from(index)))
+            Ok(Woken::Handle(verbatim_win32::values::usize_from(index)))
         } else if index == count {
             Ok(Woken::Message)
         } else {

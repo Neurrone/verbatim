@@ -344,7 +344,7 @@ fn start_writing(
     });
     if !first {
         // The first log stays; a write that fails is the process's end.
-        crate::report_error!("a defect: the log was started twice; the first stays");
+        verbatim_log::report_error!("a defect: the log was started twice; the first stays");
         return;
     }
     let Chosen {
@@ -355,7 +355,9 @@ fn start_writing(
     let lines = log.writer.lines.clone();
     if let Err(error) = subscriber(process, filter, lines).try_init() {
         // Another subscriber was installed first, a defect; its log stays.
-        crate::report_error!("a defect: the log's subscriber could not be installed: {error}");
+        verbatim_log::report_error!(
+            "a defect: the log's subscriber could not be installed: {error}"
+        );
     }
     for passed in passed {
         match passed {

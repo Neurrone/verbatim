@@ -7,6 +7,7 @@ use std::path::Path;
 
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::process::QueryHandle;
+use verbatim_win32::values::win32_error;
 use verbatim_windows_calls::api::passed::GenerationApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 use windows::Win32::Foundation::HANDLE;
@@ -20,7 +21,6 @@ use windows::core::{BOOL, PWSTR};
 use super::process::created_of;
 use super::{Access, GenerationJob, InJob, JobList, ProcessHandle, start_listed};
 use crate::ExitRead;
-use crate::overlapped::win32_error;
 
 /// The calls on the guardian's processes, each written by `recorder`, which a job or a
 /// process that is had by them keeps for the calls on it.
@@ -196,7 +196,7 @@ impl<'a> GenerationApi for Raw<'a> {
             )
         }
         .map_err(win32_error)?;
-        buffer.truncate(crate::usize_from(length));
+        buffer.truncate(verbatim_win32::values::usize_from(length));
         Ok(String::from_utf16_lossy(&buffer))
     }
 

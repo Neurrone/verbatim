@@ -17,10 +17,10 @@ use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::recording::{
     FromGuardian, RecordingLevel, Started, Stopped, ToGuardian,
 };
+use verbatim_win32::event::wait_any;
 use verbatim_win32::threads::MayBlock;
 
 use super::window::Waitable;
-use crate::event::wait_any;
 use crate::overlapped::{End, Flow, pipe};
 use crate::transport::{EVENT_PIPE_BUFFER, EventReader, EventWriter, Taken, put_frame};
 

@@ -10,7 +10,7 @@
 #![expect(unsafe_code, reason = "the test sets and reads the error mode")]
 
 use verbatim_gui::{GuiOutside, LoopEnd, menu};
-use verbatim_process::error_reporting;
+use verbatim_win32::error_reporting;
 use windows::Win32::System::Diagnostics::Debug::{
     GetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode,
 };

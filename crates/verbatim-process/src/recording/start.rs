@@ -9,7 +9,6 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
 
-use crate::run::{ProcessRead, read_process, this_process};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::ids::LogId;
@@ -21,6 +20,7 @@ use verbatim_recording::ring::{RingReader, SLOT_BYTES, ring};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::machine::windows_facts;
+use verbatim_win32::run::{ProcessRead, read_process, this_process};
 use verbatim_win32::section::View;
 
 use super::args::Recording;

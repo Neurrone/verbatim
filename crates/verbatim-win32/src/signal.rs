@@ -8,8 +8,7 @@ use std::time::Duration;
 use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForSingleObject};
 
-use crate::overlapped::win32_error;
-use crate::raw;
+use crate::values::{raw, win32_error};
 
 /// A manual-reset event, unnamed, handed from its maker to a process it
 /// starts.
@@ -30,8 +29,15 @@ impl Signal {
         Ok(Self(unsafe { OwnedHandle::from_raw_handle(event.0) }))
     }
 
-    /// `event`, an event already taken.
-    pub(crate) const fn owned(event: OwnedHandle) -> Self {
+    /// `event`, taken already from a link's argument.
+    ///
+    /// # Safety
+    ///
+    /// `event` must be a manual-reset event's handle, with the rights to set
+    /// it and to wait on it: of any other handle every call here fails or
+    /// answers for what it is no signal of.
+    #[must_use]
+    pub const unsafe fn owned(event: OwnedHandle) -> Self {
         Self(event)
     }
 
@@ -47,9 +53,7 @@ impl Signal {
     /// The value names no open handle.
     pub unsafe fn inherited(value: usize) -> io::Result<Self> {
         // SAFETY: the caller's promise.
-        Ok(Self(unsafe {
-            crate::guardian::job::take_inherited(value)
-        }?))
+        Ok(Self(unsafe { crate::inheriting::take_inherited(value) }?))
     }
 
     /// Sets it.

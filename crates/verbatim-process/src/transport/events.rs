@@ -5,14 +5,14 @@ use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
+use verbatim_win32::event::Event;
 
 use super::frame::Parts;
 use super::port_reader::{frame_bounds, reading_ended, take_whole_frames};
-use crate::event::Event;
 use crate::overlapped::{EventFile, InFlight, PipeIo, Reads, Started, Writes};
 
 /// An overlapped end read by a thread that waits on its event together
-/// with other events ([`crate::event::wait_any`]), one read in flight, each
+/// with other events ([`verbatim_win32::event::wait_any`]), one read in flight, each
 /// frame's parts handed out whole and in order: how a synthesizer host reads
 /// Core's commands.
 /// As a
@@ -183,7 +183,7 @@ impl Drop for EventReader {
 
 /// An overlapped end written one write at a time by a thread that waits
 /// for each write's completion, or on its event together with other
-/// events ([`crate::event::wait_any`]): a synthesizer host's paced writes
+/// events ([`verbatim_win32::event::wait_any`]): a synthesizer host's paced writes
 /// to Core. A write once started is always finished: nothing here cancels one, and a writer
 /// dropped with a write in flight leaves its memory to the kernel rather
 /// than free it, as [`PipeIo`] does.

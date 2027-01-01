@@ -4,8 +4,9 @@
 //! version, which the readers' door asks for, and a wait for its exit
 //! on Windows' thread pool ([`ExitWait`]). Whether a run has ended is
 //! `verbatim_windows_calls::ended`'s to say, over these calls
-//! (`verbatim_process::run`).
+//! (`crate::run`).
 
+use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use std::mem::ManuallyDrop;
@@ -13,15 +14,19 @@ use std::sync::Arc;
 
 use verbatim_windows_calls::api::WaitedOn;
 use windows::Win32::Foundation::{
-    ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE,
+    WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::Threading::{
-    CloseThreadpoolWait, CreateThreadpoolWait, GetExitCodeProcess, GetProcessTimes, OpenProcess,
-    PROCESS_NAME_FORMAT, PROCESS_NAME_NATIVE, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PTP_CALLBACK_INSTANCE, PTP_WAIT,
-    QueryFullProcessImageNameW, SetThreadpoolWait, SetThreadpoolWaitEx, WaitForSingleObject,
+    CloseThreadpoolWait, CreateThreadpoolWait, GetCurrentProcess, GetExitCodeProcess,
+    GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_NAME_FORMAT, PROCESS_NAME_NATIVE,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PTP_CALLBACK_INSTANCE, PTP_WAIT, QueryFullProcessImageNameW, SetThreadpoolWait,
+    SetThreadpoolWaitEx, WaitForSingleObject,
 };
 use windows::core::PWSTR;
+
+use crate::values::win32_error;
 
 /// A process opened for limited query and to be waited on, closed when
 /// dropped: the object of the process calls
@@ -41,6 +46,16 @@ impl QueryHandle {
         let handle = unsafe { OpenProcess(rights, false, pid) }.map_err(|error| error.code().0)?;
         // SAFETY: a handle just opened, owned by nothing else.
         Ok(Self(unsafe { OwnedHandle::from_raw_handle(handle.0) }))
+    }
+
+    /// This process, by a handle of its own with the rights [`Self::open`]
+    /// asks for. Local.
+    ///
+    /// # Errors
+    ///
+    /// The duplication's error.
+    pub fn own() -> io::Result<Self> {
+        own_with(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION).map(Self)
     }
 
     pub(crate) fn handle(&self) -> HANDLE {
@@ -404,6 +419,39 @@ impl Drop for ExitWait {
         let armed = unsafe { ManuallyDrop::take(&mut self.0) };
         let _met = armed.end();
     }
+}
+
+/// This process, for a process it starts to wait for its end, and nothing
+/// else.
+///
+/// # Errors
+///
+/// The duplication's error.
+pub fn own_to_wait_on() -> io::Result<OwnedHandle> {
+    own_with(PROCESS_SYNCHRONIZE)
+}
+
+/// This process, by a handle with `rights` alone.
+fn own_with(rights: PROCESS_ACCESS_RIGHTS) -> io::Result<OwnedHandle> {
+    // SAFETY: this process's pseudo-handle; no precondition.
+    let current = unsafe { GetCurrentProcess() };
+    let mut copy = HANDLE::default();
+    // SAFETY: duplicates this process's pseudo-handle for this process with
+    // `rights` alone; the copy is owned below.
+    unsafe {
+        DuplicateHandle(
+            current,
+            current,
+            current,
+            &raw mut copy,
+            rights.0,
+            false,
+            DUPLICATE_HANDLE_OPTIONS(0),
+        )
+    }
+    .map_err(win32_error)?;
+    // SAFETY: a valid handle just made, owned by nothing else.
+    Ok(unsafe { OwnedHandle::from_raw_handle(copy.0) })
 }
 
 #[cfg(test)]

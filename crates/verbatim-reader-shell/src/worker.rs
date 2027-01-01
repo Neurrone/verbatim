@@ -45,8 +45,8 @@ use verbatim_win32::threads::{MayBlock, Sta};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{Over, Turn};
 
-use verbatim_process::panics::catching;
 use verbatim_reading::platform::Runs;
+use verbatim_win32::catching::catching;
 
 use crate::shell::Served;
 #[cfg(test)]

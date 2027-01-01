@@ -144,19 +144,6 @@ fn a_completion_not_of_the_operation_in_flight_is_refused() {
     assert_eq!(slot.data().expect("finished"), b"five!");
 }
 
-/// A timeout is waited in whole milliseconds rounded up, so a wait for
-/// a deadline less than a millisecond away waits rather than returning
-/// at once, and a caller looping to a deadline never spins.
-#[test]
-fn a_timeout_is_rounded_up_to_whole_milliseconds() {
-    assert_eq!(wait_milliseconds(Duration::ZERO), 0);
-    assert_eq!(wait_milliseconds(Duration::from_micros(1)), 1);
-    assert_eq!(wait_milliseconds(Duration::from_micros(999)), 1);
-    assert_eq!(wait_milliseconds(Duration::from_millis(1)), 1);
-    assert_eq!(wait_milliseconds(Duration::from_micros(1_001)), 2);
-    assert_eq!(wait_milliseconds(Duration::MAX), u32::MAX - 1);
-}
-
 /// A duplicate of an associated file completes its operations through the
 /// same port under the same key, and a read the duplicate started is
 /// cancelled through the other handle.

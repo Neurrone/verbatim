@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-win32"
-description = "Local window and process queries more than one role makes, none of which waits on an application but the clipboard's"
+description = "Safe forms of single Windows calls more than one crate makes: local queries, waits, and a process's own clock and end"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -20,7 +20,8 @@ verbatim-test-console.workspace = true
 verbatim-test-temp.workspace = true
 
 [features]
-# An apartment for a test's thread, `threads::Sta::join` and `threads::Mta::join`.
+# An apartment for a test's thread, `threads::Sta::join` and `threads::Mta::join`,
+# and a second reading of the session, `session::token_session_id`.
 test-support = ["verbatim-recording/test-support"]
 
 [lints]

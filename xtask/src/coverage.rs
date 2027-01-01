@@ -39,7 +39,7 @@
 //! The profile runtime writes a process's profile as it exits; the
 //! outposts and the listener end with
 //! `TerminateProcess`, and write theirs first through
-//! `verbatim_process::child::write_coverage_profile`.
+//! `verbatim_win32::ending::write_coverage_profile`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

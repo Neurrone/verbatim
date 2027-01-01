@@ -129,12 +129,13 @@ pub mod recording {
 /// Windows' build, each read once at its start and carried in its recorded start facts, and the
 /// parse of a test's start fault.
 pub mod process {
-    pub use verbatim_process::child::end_without_detach;
-    pub use verbatim_process::run::{own_run, this_process};
+    pub use verbatim_process::run::own_run;
     pub use verbatim_process::start_fault;
+    pub use verbatim_win32::ending::end_without_detach;
     pub use verbatim_win32::integrity::own_integrity;
     pub use verbatim_win32::machine::windows_build;
     pub use verbatim_win32::process::{ExitWait, Exiting};
+    pub use verbatim_win32::run::this_process;
 }
 
 /// Core's side of its guardian's page, its crash handshake, and whether
@@ -143,15 +144,17 @@ pub mod guardian {
     pub use verbatim_process::crash::{
         CRASH, CrashReason, handshake, install_exception_filter, park_forever, take as take_crash,
     };
-    pub use verbatim_process::error_reporting;
     pub use verbatim_process::guardian::page::{
-        ExitingSignal, GuardianLink, LinkMiss, StampReader, StampWriter, Started, Stops,
+        ExitingSignal, GuardianLink, StampReader, StampWriter, Started, Stops,
     };
+    pub use verbatim_win32::error_reporting;
+    pub use verbatim_win32::inheriting::LinkMiss;
 }
 
 /// The process's one panic hook and its one catch.
 pub mod panics {
-    pub use verbatim_process::panics::{Panicked, Policy, catching, install};
+    pub use verbatim_process::panics::{Policy, install};
+    pub use verbatim_win32::catching::{Panicked, catching};
 }
 
 /// The process's log, its clock and its threads' priorities.
@@ -164,11 +167,10 @@ pub mod run {
     pub use verbatim_process::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
     };
-    pub use verbatim_process::report_error;
-    pub use verbatim_process::scheduling::{
-        ThreadPriority, own_priority, prioritize_role, render_audio,
-    };
     pub use verbatim_win32::clock::{
         ToldAt, Unplaced, at_us, counter, frequency, hand_on, left_until,
+    };
+    pub use verbatim_win32::scheduling::{
+        ThreadPriority, own_priority, prioritize_role, render_audio,
     };
 }

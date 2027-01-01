@@ -168,7 +168,7 @@ impl Speech {
         // silent one keeps real time too, and a quit waits for its last sound.
         mixer.on_audio_thread(Arc::new(|| render_audio("audio render", recorder)));
         // The mixer's delivery thread only moves messages, so it runs
-        // raised (`verbatim_process::scheduling`).
+        // raised (`verbatim_win32::scheduling`).
         mixer.on_delivery_thread(Box::new(|| {
             prioritize_role("the audio events delivery", ThreadPriority::Highest);
         }));

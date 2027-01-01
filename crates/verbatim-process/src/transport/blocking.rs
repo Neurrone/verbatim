@@ -3,6 +3,7 @@
 use std::io::{self, Read};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
+use verbatim_win32::values::win32_error;
 use windows::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_IO_PENDING, ERROR_OPERATION_ABORTED, HANDLE, WAIT_TIMEOUT,
 };
@@ -12,7 +13,6 @@ use windows::Win32::System::Pipes::PeekNamedPipe;
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 use super::frame::EVENT_PIPE_BUFFER;
-use crate::overlapped::win32_error;
 
 /// An overlapped pipe end read by a thread that blocks until each read
 /// completes, as a [`Read`]: what a test's harness or a stand-in child
@@ -62,7 +62,7 @@ impl BlockingReader {
             )
         }
         .map_err(win32_error)?;
-        Ok(crate::usize_from(available))
+        Ok(verbatim_win32::values::usize_from(available))
     }
 }
 
@@ -154,7 +154,7 @@ fn blocking_io(
         Ok(()) => {}
         Err(error) if error.code() == ERROR_IO_PENDING.to_hresult() => {
             if let Some(timeout) = timeout {
-                let milliseconds = crate::overlapped::wait_milliseconds(timeout);
+                let milliseconds = verbatim_win32::values::wait_milliseconds(timeout);
                 // SAFETY: the event is open; the wait only reads it.
                 let waited =
                     unsafe { WaitForSingleObject(HANDLE(event.as_raw_handle()), milliseconds) };
@@ -173,7 +173,7 @@ fn blocking_io(
     // SAFETY: the operation started above on this handle with this
     // OVERLAPPED; the call waits for it to finish.
     match unsafe { GetOverlappedResult(pipe, &raw const overlapped, &raw mut moved, true) } {
-        Ok(()) => Ok(Some(crate::usize_from(moved))),
+        Ok(()) => Ok(Some(verbatim_win32::values::usize_from(moved))),
         Err(error) if error.code() == ERROR_BROKEN_PIPE.to_hresult() => Ok(Some(0)),
         Err(error) if error.code() == ERROR_OPERATION_ABORTED.to_hresult() => Ok(None),
         Err(error) => Err(win32_error(error)),
@@ -183,5 +183,5 @@ fn blocking_io(
 /// How many bytes a [`PortReader`](super::port_reader::PortReader) asks for when it does not know how long
 /// the frame it is reading is: the event pipes' buffer.
 pub(super) fn read_size() -> usize {
-    crate::usize_from(EVENT_PIPE_BUFFER)
+    verbatim_win32::values::usize_from(EVENT_PIPE_BUFFER)
 }

@@ -20,7 +20,7 @@
 //! # A panic on the hook thread
 //!
 //! The procedure and the thread's loop each run under
-//! `verbatim_process::panics::catching`
+//! `verbatim_win32::catching::catching`
 //! (`books/dev/src/explanation/design/containment.md`, "A panic on the hook's
 //! thread"). A panic in the procedure returns the key's fallback, read
 //! from the call's own `HandedToCore`: swallowed when the key was already
@@ -167,9 +167,9 @@ use verbatim_input::{HookTable, KeyDecider, TableGeneration};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
-use verbatim_process::panics::KeyHookThread;
-use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::catching::KeyHookThread;
+use verbatim_win32::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_windows_calls::api::passed::HookApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded, Told};
 

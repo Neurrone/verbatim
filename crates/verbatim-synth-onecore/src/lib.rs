@@ -56,8 +56,8 @@ use verbatim_speech::{
     SynthSink,
 };
 
-use verbatim_process::event::{Event, wait_any};
 use verbatim_speech::ssml::{Characters, Controls, escape};
+use verbatim_win32::event::{Event, wait_any};
 use voices::VoiceEntry;
 use windows::Media::SpeechSynthesis::{SpeechAppendedSilence, SpeechSynthesizer};
 use windows::Storage::Streams::DataReader;

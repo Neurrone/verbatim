@@ -8,25 +8,24 @@ use std::time::Duration;
 
 use verbatim_recording::{before, recorder::Recorder};
 use verbatim_win32::process::QueryHandle;
+use verbatim_win32::values::win32_error;
 use verbatim_windows_calls::api::Told;
 use verbatim_windows_calls::api::passed::GenerationApi as _;
 use windows::Win32::Foundation::{
-    DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, ERROR_NO_MORE_FILES, FILETIME, HANDLE,
-    WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_NO_MORE_FILES, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessId, GetProcessTimes, PROCESS_ACCESS_RIGHTS,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, WaitForSingleObject,
+    GetProcessId, GetProcessTimes, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, WaitForSingleObject,
 };
 
 use super::calls::{Ended, calls};
 use crate::ExitRead;
 use crate::guardian::raw;
-use crate::overlapped::win32_error;
 
 /// The system's time now, as a `FILETIME`'s 100-nanosecond count, the unit
 /// of a process's creation time: what a launch records just before it
@@ -102,7 +101,7 @@ impl ProcessHandle {
     ///
     /// The duplication's error.
     pub fn own() -> io::Result<Self> {
-        own_with(Access::Watch.rights()).map(|own| QueryHandle::from(own).into())
+        QueryHandle::own().map(Into::into)
     }
 
     /// Takes a process handle this process inherited, as its value.
@@ -117,7 +116,7 @@ impl ProcessHandle {
     /// The value names no open handle.
     pub unsafe fn inherited(value: usize) -> io::Result<Self> {
         // SAFETY: the caller's promise.
-        let owned = unsafe { take_inherited(value) }?;
+        let owned = unsafe { verbatim_win32::inheriting::take_inherited(value) }?;
         Ok(QueryHandle::from(owned).into())
     }
 
@@ -317,63 +316,6 @@ fn every_parent() -> io::Result<Vec<(u32, u32)>> {
 #[must_use]
 pub fn handle_value(handle: &OwnedHandle) -> usize {
     handle.as_raw_handle().expose_provenance()
-}
-
-/// This process, for a process it starts to wait for its end, and nothing
-/// else.
-///
-/// # Errors
-///
-/// The duplication's error.
-pub(crate) fn own_to_wait_on() -> io::Result<OwnedHandle> {
-    own_with(PROCESS_SYNCHRONIZE)
-}
-
-/// This process, by a handle with `rights` alone.
-fn own_with(rights: PROCESS_ACCESS_RIGHTS) -> io::Result<OwnedHandle> {
-    // SAFETY: this process's pseudo-handle; no precondition.
-    let current = unsafe { GetCurrentProcess() };
-    let mut copy = HANDLE::default();
-    // SAFETY: duplicates this process's pseudo-handle for this process with
-    // `rights` alone; the copy is owned below.
-    unsafe {
-        DuplicateHandle(
-            current,
-            current,
-            current,
-            &raw mut copy,
-            rights.0,
-            false,
-            DUPLICATE_HANDLE_OPTIONS(0),
-        )
-    }
-    .map_err(win32_error)?;
-    // SAFETY: a valid handle just made, owned by nothing else.
-    Ok(unsafe { OwnedHandle::from_raw_handle(copy.0) })
-}
-
-/// Takes a handle this process inherited, as its value, making it no
-/// longer inheritable.
-///
-/// # Safety
-///
-/// `value` must be a handle this process inherited and that nothing else
-/// owns, taken once.
-///
-/// # Errors
-///
-/// The value names no open handle.
-pub unsafe fn take_inherited(value: usize) -> io::Result<OwnedHandle> {
-    let handle = HANDLE(std::ptr::with_exposed_provenance_mut(value));
-    let mut flags = 0_u32;
-    // SAFETY: only reads the handle table, failing for a value that names
-    // no open handle.
-    unsafe { windows::Win32::Foundation::GetHandleInformation(handle, &raw mut flags) }
-        .map_err(win32_error)?;
-    // SAFETY: an open handle, which the caller promises nothing else owns.
-    let owned = unsafe { OwnedHandle::from_raw_handle(handle.0) };
-    crate::inherited::set_inheritable(&[handle], false)?;
-    Ok(owned)
 }
 
 /// The creation time of the process `process` holds, as [`system_time`]

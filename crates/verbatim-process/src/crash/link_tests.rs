@@ -8,7 +8,10 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 
 use verbatim_model::ReaderGeneration;
 use verbatim_recording::ids::ReaderRole;
+use verbatim_win32::inheriting::{set_inheritable, take_listed};
 use verbatim_win32::section::{Section, Typed};
+use verbatim_win32::signal::Signal;
+use verbatim_win32::values::raw;
 use windows::Wdk::Foundation::{NtQueryObject, ObjectBasicInformation};
 use windows::Win32::Foundation::{
     CompareObjectHandles, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE,
@@ -18,15 +21,13 @@ use windows::Win32::System::WindowsProgramming::PUBLIC_OBJECT_BASIC_INFORMATION;
 
 use super::super::record::{CrashPage, CrashReason};
 use super::{CRASH, CrashLink};
+use crate::ChildSpec;
 use crate::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
 use crate::arguments::{OutpostOptions, Pipes};
-use crate::inherited::{set_inheritable, take_listed};
 use crate::launch::{ChildEnds, Kept, ReaderGiven, launch_kept};
 use crate::log::ProcessName;
 use crate::overlapped::{End, Flow, pipe};
 use crate::recording::args::Recording;
-use crate::signal::Signal;
-use crate::{ChildSpec, raw};
 
 const GENERATION: ReaderGeneration = ReaderGeneration {
     core: NonZeroU32::MIN,
@@ -71,7 +72,8 @@ fn a_links_argument_on_each_readers_line_is_taken_back_handle_for_handle() {
     for (line, parse) in readers {
         // Its handles are the taken link's to close, as a child's copies are.
         let link = ManuallyDrop::new(CrashLink::new().expect("a link"));
-        set_inheritable(&link.inherited().map(raw), true).expect("inheritable");
+        // SAFETY: the link's open handles, as a launch makes them.
+        unsafe { set_inheritable(&link.inherited().map(raw), true) }.expect("inheritable");
         let args = line(&link.argument())
             .to_string_lossy()
             .split_whitespace()
@@ -86,7 +88,10 @@ fn a_links_argument_on_each_readers_line_is_taken_back_handle_for_handle() {
         page.write(7, CrashReason::Panicked);
         let record = link.page().read().expect("the record");
         assert_eq!(record.reason, CrashReason::Panicked);
-        let (asked, answered) = (Signal::owned(asked), Signal::owned(answered));
+        // SAFETY: the link's first event.
+        let asked = unsafe { Signal::owned(asked) };
+        // SAFETY: the link's second event.
+        let answered = unsafe { Signal::owned(answered) };
         asked.set().expect("asked");
         assert!(link.asked().is_set() && !link.taken().is_set());
         answered.set().expect("answered");
@@ -187,7 +192,8 @@ fn a_reader_inherits_its_own_link_alone_and_can_only_wait_on_its_parent() {
         CrashLink::new().expect("a link"),
         CrashLink::new().expect("a link"),
     );
-    set_inheritable(&others.inherited().map(raw), true).expect("inheritable");
+    // SAFETY: the other link's open handles, which the launch below leaves out.
+    unsafe { set_inheritable(&others.inherited().map(raw), true) }.expect("inheritable");
     let values = own.inherited().map(raw);
     let copies = own
         .inherited()

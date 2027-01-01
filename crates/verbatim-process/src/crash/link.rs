@@ -6,13 +6,13 @@
 use std::io;
 use std::os::windows::io::OwnedHandle;
 
+use verbatim_win32::inheriting::listed;
+use verbatim_win32::process::own_to_wait_on;
 use verbatim_win32::section::{Section, Typed};
+use verbatim_win32::signal::Signal;
 
 use super::record::{CrashPage, CrashRecord, UnwrittenRecord};
 use super::snapshot::Snapshot;
-use crate::guardian::job::own_to_wait_on;
-use crate::inherited::listed;
-use crate::signal::Signal;
 
 /// The flag of a child's crash link.
 pub const CRASH: &str = "--crash";

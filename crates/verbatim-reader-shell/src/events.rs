@@ -28,7 +28,6 @@ use std::sync::mpsc;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Origin, Tenths};
-use verbatim_process::panics::catching;
 use verbatim_protocol::peer::EventKind;
 use verbatim_reader_live::platform::{Element, WinApis};
 use verbatim_reader_live::threads::{HookThread, Registration, event_clock};
@@ -45,6 +44,7 @@ use verbatim_reading::saved::{Saved, Unsaved};
 use verbatim_recording::line::{Apartment, Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
+use verbatim_win32::catching::catching;
 use verbatim_win32::system::{SystemTurns, system_turns};
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{

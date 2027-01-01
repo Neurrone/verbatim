@@ -1,22 +1,6 @@
-//! What every child process Verbatim launches does as it starts and ends:
-//! reporting an error to standard error without panicking
-//! ([`report_error!`](crate::report_error)), and ending without running
-//! DLLs' detach code ([`end_without_detach`]), having written its coverage
-//! profile first in an instrumented build ([`write_coverage_profile`]).
-//! The outpost and the focus listener both use them.
-
-/// Writes a line to standard error, as `eprintln!` does, but in one write,
-/// since the guardian's, Core's and the recording process's lines share one
-/// file, and ignoring a failed write instead of panicking: a full disk or a
-/// closed pipe under redirected output must not take the process down.
-#[macro_export]
-macro_rules! report_error {
-    ($($arg:tt)*) => {{
-        use std::io::Write as _;
-        let line = ::std::format!("{}\n", ::std::format_args!($($arg)*));
-        let _ = ::std::io::stderr().write_all(line.as_bytes());
-    }};
-}
+//! How a process of Verbatim's ends itself: without running DLLs' detach
+//! code ([`end_without_detach`]), having written its coverage profile first
+//! in an instrumented build ([`write_coverage_profile`]).
 
 /// Ends this process with `code` at once, with `TerminateProcess` rather
 /// than by returning from `main`, so no DLL's process-detach code runs:
@@ -39,7 +23,7 @@ pub fn end_without_detach(code: u32) -> ! {
     // SAFETY: ends the calling process.
     let ended = unsafe { TerminateProcess(this_process, code) };
     // Unreachable unless the call failed; exit the ordinary way then.
-    report_error!("the process could not end itself ({ended:?}); exiting normally");
+    verbatim_log::report_error!("the process could not end itself ({ended:?}); exiting normally");
     std::process::exit(i32::try_from(code).unwrap_or(1))
 }
 
@@ -60,7 +44,7 @@ pub fn write_coverage_profile() {
         // its write takes no arguments and may be called at any time.
         let failed = unsafe { __llvm_profile_write_file() };
         if failed != 0 {
-            report_error!("the coverage profile could not be written ({failed})");
+            verbatim_log::report_error!("the coverage profile could not be written ({failed})");
         }
     }
 }

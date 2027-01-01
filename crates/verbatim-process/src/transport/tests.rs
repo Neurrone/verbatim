@@ -5,9 +5,10 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::thread;
 use std::time::Duration;
 
+use verbatim_win32::event::Event;
+
 use super::frame::MAX_HEADER_BYTES;
 use super::*;
-use crate::event::Event;
 use crate::overlapped::{Completions, End, Flow, Port, pipe};
 use crate::testing::framed;
 
@@ -290,7 +291,7 @@ fn take_frames(reader: &mut EventReader) -> (Vec<Vec<u8>>, Option<io::Result<()>
             Taken::Frames => return (frames, None),
             Taken::Ended(ended) => return (frames, Some(ended)),
             Taken::Waiting => assert_eq!(
-                crate::event::wait_any(&[reader.event()], Some(Duration::from_secs(10)))
+                verbatim_win32::event::wait_any(&[reader.event()], Some(Duration::from_secs(10)))
                     .expect("waited"),
                 Some(0),
                 "a read finishes"
@@ -345,7 +346,7 @@ fn an_event_writer_finishes_a_write_larger_than_the_pipe_whole_while_another_eve
     let command = Event::new().expect("an event");
     command.set();
     assert_eq!(
-        crate::event::wait_any(&[writer.event(), &command], None).expect("waited"),
+        verbatim_win32::event::wait_any(&[writer.event(), &command], None).expect("waited"),
         Some(1)
     );
     assert!(writer.poll().is_none(), "the write is still in flight");

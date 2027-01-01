@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Woke, decode, encode};
-use verbatim_process::scheduling::{ThreadPriority, prioritize_current_thread};
+use verbatim_win32::scheduling::{ThreadPriority, prioritize_current_thread};
 use verbatim_process::transport::{PortReader, Reading};
 use wasmtime::component::{Component, Linker, TypedFunc};
 use wasmtime::{Config, Engine, Store, StoreContextMut, StoreLimits, StoreLimitsBuilder};

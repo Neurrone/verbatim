@@ -91,9 +91,9 @@ The profile runtime writes a process's counts when it exits, but the
 guardian, Core's shell, the readers and the event recorder end
 themselves with `TerminateProcess`
 (`books/dev/src/reference/uia-bugs.md`, "A process that used UIA can hang or crash as it
-exits"), through `verbatim_process::child::end_without_detach`. That
+exits"), through `verbatim_win32::ending::end_without_detach`. That
 writes the profile first, through
-`verbatim_process::child::write_coverage_profile`, which does that in a
+`verbatim_win32::ending::write_coverage_profile`, which does that in a
 build instrumented for coverage (`cfg(coverage)`, which cargo-llvm-cov
 sets) and nothing in any other.
 

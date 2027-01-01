@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Woke, decode, encode};
 use verbatim_process::overlapped::{End, Flow, pipe};
-use verbatim_process::scheduling::{ThreadPriority, prioritize_current_thread};
+use verbatim_win32::scheduling::{ThreadPriority, prioritize_current_thread};
 use verbatim_process::transport::{EVENT_PIPE_BUFFER, PortReader, Reading};
 use wasmtime::component::Component;
 use windows::Win32::Foundation::FILETIME;

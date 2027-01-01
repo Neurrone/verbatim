@@ -44,8 +44,8 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
-use verbatim_process::child::end_without_detach;
-use verbatim_process::report_error;
+use verbatim_log::report_error;
+use verbatim_win32::ending::end_without_detach;
 
 use record::Options;
 use stop_key::DEFAULT_STOP_KEY;

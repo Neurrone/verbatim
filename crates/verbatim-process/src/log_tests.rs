@@ -769,7 +769,7 @@ fn run_child() {
     };
     std::panic::set_hook(Box::new(|info| {
         super::write_panic_line(info);
-        crate::child::end_without_detach(3);
+        verbatim_win32::ending::end_without_detach(3);
     }));
     match case.as_str() {
         "panic" => {
@@ -785,7 +785,7 @@ fn run_child() {
             verbatim_log::info!(Category::General, "a line the writer panics on");
             // Were the hook not to end the process, the end would not wait.
             finish(verbatim_recording::recorder::quit());
-            crate::child::end_without_detach(0);
+            verbatim_win32::ending::end_without_detach(0);
         }
         "stalled" => {
             start(name(), None, info());
@@ -793,7 +793,7 @@ fn run_child() {
                 verbatim_log::info!(Category::General, line, "one of too many");
             }
             finish(verbatim_recording::recorder::quit());
-            crate::child::end_without_detach(7);
+            verbatim_win32::ending::end_without_detach(7);
         }
         "many" => {
             write_errors_to_folder();
@@ -805,14 +805,14 @@ fn run_child() {
                 verbatim_log::info!(Category::General, line, filler = %filler, "one of many");
             }
             finish(verbatim_recording::recorder::quit());
-            crate::child::end_without_detach(0);
+            verbatim_win32::ending::end_without_detach(0);
         }
         "redirected" => {
-            crate::report_error!("before the file");
+            verbatim_log::report_error!("before the file");
             write_errors_to_folder();
             start(name(), None, info());
             verbatim_log::info!(Category::General, "a line after the file");
-            crate::report_error!("an error after the file");
+            verbatim_log::report_error!("an error after the file");
             let child = Command::new("cmd.exe")
                 .args(["/c", "echo a child after the file 1>&2"])
                 .status();
@@ -834,7 +834,7 @@ fn run_child() {
             error();
             finish(verbatim_recording::recorder::quit());
             let hooked = HOOKED.lock().unwrap().clone();
-            crate::child::end_without_detach(if hooked == [Some(trace(17)), None] {
+            verbatim_win32::ending::end_without_detach(if hooked == [Some(trace(17)), None] {
                 5
             } else if hooked.is_empty() {
                 6

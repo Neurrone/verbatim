@@ -167,7 +167,7 @@ impl InheritedSection {
         // which the parent made inheritable for this process alone; `self`
         // held it and is consumed here, so this is its one take, and
         // `take_inherited` checks that it names an open handle.
-        let handle = unsafe { crate::guardian::job::take_inherited(self.0) }?;
+        let handle = unsafe { verbatim_win32::inheriting::take_inherited(self.0) }?;
         Ok(Section::of(handle))
     }
 }

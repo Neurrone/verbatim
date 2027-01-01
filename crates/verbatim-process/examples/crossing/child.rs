@@ -7,8 +7,8 @@ use std::{io, thread};
 
 use verbatim_process::link::{PipeWriter, RootPort, Woke};
 use verbatim_process::overlapped::{Completions, Port, Wakes as _};
-use verbatim_process::scheduling::{ThreadPriority, prioritize_current_thread};
 use verbatim_process::transport::{PortReader, Reading};
+use verbatim_win32::scheduling::{ThreadPriority, prioritize_current_thread};
 
 use crate::floor::{FloorReader, FloorWriter, READ_KEY, WRITE_KEY};
 use crate::{Kind, Message, Settings, Shape, end_writer, fail, joined, send, ticks};

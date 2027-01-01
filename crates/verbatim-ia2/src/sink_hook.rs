@@ -26,8 +26,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::Win32::System::SystemInformation::GetTickCount;
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::panics::catching;
-use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
+use verbatim_win32::catching::catching;
+use verbatim_win32::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_win32::window::handle_value;
 use verbatim_windows_calls::api::{MsaaCallback, WinEventSink};
 

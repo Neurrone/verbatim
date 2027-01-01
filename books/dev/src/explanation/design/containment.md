@@ -5,7 +5,7 @@ What a panic or a crash ends in each of Verbatim's processes, how the keyboard g
 Terms used here:
 
 - **Edge**: a function that Windows, COM, UI Automation or a thread's start calls into Rust.
-- **Catching thread**: a thread while it runs inside `verbatim_process::panics::catching`, to which a panic unwinds.
+- **Catching thread**: a thread while it runs inside `verbatim_win32::catching::catching`, to which a panic unwinds.
 - **Reader**: the listener or an outpost, the processes that hold connections to applications. Its **main thread** runs its reducer and does all its reading from and writing to Core.
 - **Core activity limit**: how long one turn of Core's thread may take, 1 second (`verbatim_model::CORE_ACTIVITY_LIMIT`). Past it the thread is **stale**, told by the busy stamp that each turn writes on a page Core shares with the guardian.
 
@@ -30,7 +30,7 @@ A caught panic poisons no lock, since a `CheckedLock` takes a poisoned lock as i
 
 An access violation or another native exception in Core or a reader is taken by the process's own exception filter. It waits a short time for a snapshot of the process to be taken from outside ([crash dumps](dumps.md)), then ends the process with the exception's code. Windows Error Reporting never sees it.
 
-A fast fail, which is an abort or a double panic, runs no filter. The process's error mode has Windows end it at once instead of holding the dead process for seconds, with no speech meanwhile, unless the setting `windows_crash_dumps` leaves Core's and the readers' to Windows ([`error_reporting.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-process/src/error_reporting.rs)).
+A fast fail, which is an abort or a double panic, runs no filter. The process's error mode has Windows end it at once instead of holding the dead process for seconds, with no speech meanwhile, unless the setting `windows_crash_dumps` leaves Core's and the readers' to Windows ([`error_reporting.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-win32/src/error_reporting.rs)).
 
 For a reader that crashed, Core's shell writes its call stacks and its trace from outside, on Core's one dump thread, since the crashed process can be trusted with neither ([the crash trace](dumps.md), "4. Dumps").
 

@@ -33,9 +33,10 @@ use std::process::ExitCode;
 use verbatim_guardian_live::before::{self, ProcessLabel, Station, instance_name, start_fault};
 use verbatim_guardian_live::process;
 use verbatim_guardian_live::recording::{Record, folders};
-use verbatim_guardian_live::run::{self as log, LogFolder, report_error};
+use verbatim_guardian_live::run::{self as log, LogFolder};
 use verbatim_guardian_live::window::on_console_close;
 use verbatim_log::Category;
+use verbatim_log::report_error;
 use verbatim_recording::recorder;
 use verbatim_windows_calls::api::passed::RecordingFolderApi as _;
 

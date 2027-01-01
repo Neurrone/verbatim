@@ -44,7 +44,7 @@ impl ShellApi for Shell {
                 "the event's name is not Unicode",
             )));
         };
-        Ok(match verbatim_process::event::set_named(&name) {
+        Ok(match verbatim_win32::event::set_named(&name) {
             Ok(()) => Signalled::Set,
             Err(error) => match error.raw_os_error() {
                 Some(code) => Signalled::Code(code),
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn a_made_ready_event_is_set() {
         let name = format!("verbatim-core-live-ready-{}", std::process::id());
-        let event = verbatim_process::event::Event::named(&name).unwrap();
+        let event = verbatim_win32::event::Event::named(&name).unwrap();
         assert_eq!(
             Shell(()).ready(&Utf16::from(name.as_str())).unwrap(),
             Signalled::Set

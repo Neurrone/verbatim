@@ -10,6 +10,7 @@ use std::time::Duration;
 use verbatim_model::Pid;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_test_temp::TempFolder;
+use verbatim_win32::values::{raw, usize_from};
 use windows::Win32::Foundation::{ERROR_CHILD_PROCESS_BLOCKED, HANDLE};
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
@@ -26,8 +27,8 @@ use windows::Win32::System::WindowsProgramming::PROCESS_CREATION_CHILD_PROCESS_R
 use windows::core::PWSTR;
 
 use super::{CrashLink, CrashReason, CrashWatch, Snapshot, handshake, take};
+use crate::ExitRead;
 use crate::guardian::job::ProcessHandle;
-use crate::{ExitRead, raw, usize_from};
 
 /// How long the test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);
@@ -63,7 +64,7 @@ fn host(link: &str) -> ! {
         Err(error) => error.raw_os_error().map_or(2, i32::cast_unsigned),
     };
     handshake(CrashReason::Panicked);
-    crate::child::end_without_detach(code)
+    verbatim_win32::ending::end_without_detach(code)
 }
 
 /// A job of one process, which lets one break away, and which ends its
@@ -103,7 +104,8 @@ fn start_host(link: &CrashLink, job: &OwnedHandle) -> (ProcessHandle, Pid) {
     );
     let mut command: Vec<u16> = command.encode_utf16().chain(std::iter::once(0)).collect();
     let handles = link.inherited().map(raw);
-    crate::inherited::set_inheritable(&handles, true).expect("inheritable");
+    // SAFETY: the link's open handles, for the process created below.
+    unsafe { verbatim_win32::inheriting::set_inheritable(&handles, true) }.expect("inheritable");
     let jobs = [raw(job)];
     let policy = PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
     let given: [(u32, *const core::ffi::c_void, usize); 3] = [

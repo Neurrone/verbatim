@@ -25,30 +25,23 @@
 //! standard output and error go to a log file named for it in this
 //! launch's log directory.
 //!
-//! The [`session`] module reads the calling process's own session, which
-//! Verbatim and the test agent check before starting.
-//!
 //! What every end of Core's children shares lives here too: the launch arguments
-//! ([`arguments`]), a child's start and end ([`child`]), and the alarm a
-//! thread waits on ([`alarm`]).
+//! ([`arguments`]) and a child's start ([`start`]).
 //!
-//! The [`panics`] module holds each process's one panic hook and its one
-//! catch, `catching`, which marks the thread while an edge's body runs.
+//! The [`panics`] module holds each process's one panic hook.
 //! The [`crash`] module saves a crashed process's call stacks from its
 //! parent: the link between the two, the exception filter, the snapshot and
 //! the one thread that writes a process's dumps.
-//! The [`error_reporting`] module sets whether Windows Error Reporting
-//! handles a process's crashes.
 //! The [`start_fault`] module reads a test's start fault, which each
 //! process takes only under its own prefix.
 //!
-//! Tier: Windows-specific. It starts two threads of its own: the keyboard hook's, which `panics::KeyHookThread::spawn` starts to mark it, and the dump thread of a process that dumps, `crash::DumpWriter`'s; each caller owns the thread that reads or writes an end. Start reading at `launch`, then `transport` and `overlapped`.
+//! Tier: Windows-specific. It starts one thread of its own, the dump thread of a process that dumps, `crash::DumpWriter`'s; each caller owns the thread that reads or writes an end. Start reading at `launch`, then `transport` and `overlapped`.
 //!
 //! - Pipes have no name: a named pipe would need a descriptor, a label, the first-instance flag and a rule for the moment before the child opens its end, in which another process of the same user could connect first.
 //! - Both ends are overlapped and none is wrapped in a `std::fs::File`, which aborts on an overlapped handle; a buffer is always asked for, since a zero buffer makes every write wait for its reader.
 //! - A frame is written with one write and at most one write is in flight per pipe, so a frame never costs its reader a second wake and frames never interleave; a started frame is never cancelled, and a child never exits with a write in flight, since a frame cut part-way would make every later frame on a byte-mode pipe misread.
 //! - An operation on a port-served end that completes at once is handled where it was issued, so it costs no wake; `PortReader::read_on` alone posts one for it, so that what waits on a `PortQueue` goes first.
-//! - A thread that only moves messages, microseconds per wake, runs at `Highest` (`scheduling`), since a thread made ready at normal priority waits out a running normal-priority thread's quantum.
+//! - A thread that only moves messages, microseconds per wake, runs at `Highest` (`verbatim_win32::scheduling`), since a thread made ready at normal priority waits out a running normal-priority thread's quantum.
 //! - A launch's log folder keeps the newest ten launches and any older one still running; each child appends to one file named for it, so a crashed child and its replacement share it.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -73,12 +66,8 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
-pub mod alarm;
 pub mod arguments;
-pub mod child;
 pub mod crash;
-pub mod error_reporting;
-pub mod event;
 pub mod guardian;
 mod inherited;
 pub mod instance;
@@ -91,9 +80,6 @@ pub mod panics;
 pub mod port_queue;
 pub mod recording;
 pub mod run;
-pub mod scheduling;
-pub mod session;
-pub mod signal;
 pub mod start;
 pub mod start_fault;
 #[cfg(test)]
@@ -111,10 +97,12 @@ use windows::Win32::System::JobObjects::TerminateJobObject;
 use windows::Win32::System::Threading::WaitForSingleObject;
 
 use log::ProcessName;
-use run::Exit;
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::process::QueryHandle;
+use verbatim_win32::system::System;
 use verbatim_win32::threads::MayBlock;
+use verbatim_win32::values::wait_milliseconds;
+use verbatim_windows_calls::ended::{self, Exit};
 
 pub use inherited::{InheritedLink, InheritedPipes, inherited_pipe_handles, take_inherited_pipes};
 pub use launch::{
@@ -124,22 +112,6 @@ pub use launch::{
 #[cfg(any(test, feature = "test-support"))]
 pub use launch::{launch_kept, launch_with_ends};
 pub use launch_logs::{launch_log_dir, make_launch_logs, write_errors_to};
-
-// Every target Verbatim builds for has a `usize` at least as wide as a
-// `u32`, which `usize_from` relies on.
-const _: () = assert!(usize::BITS >= u32::BITS);
-
-/// A handle's raw value for a Windows call.
-pub(crate) fn raw(handle: &OwnedHandle) -> HANDLE {
-    HANDLE(handle.as_raw_handle())
-}
-
-/// A `u32` from Windows (a byte count, a size or an attribute number) as a
-/// `usize`, which holds every `u32` on the targets Verbatim builds for (a
-/// compile-time check above); saturating at `usize::MAX` on any other.
-pub(crate) fn usize_from(value: u32) -> usize {
-    usize::try_from(value).unwrap_or(usize::MAX)
-}
 
 /// What to launch.
 pub struct ChildSpec<'a> {
@@ -188,7 +160,7 @@ pub struct Contained {
 }
 
 /// What reading a process's exit gave, by the one rule for "ended"
-/// (`run::Exit`): a wait of zero on its handle, and its
+/// (`verbatim_windows_calls::ended`): a wait of zero on its handle, and its
 /// exit code only once that is signalled.
 #[derive(Debug)]
 pub enum ExitRead {
@@ -207,11 +179,12 @@ impl ExitRead {
     /// What `process`, held open, says of its exit.
     #[must_use]
     pub(crate) fn of(process: &QueryHandle) -> Self {
-        match run::exit(process) {
-            Exit::Runs => Self::Running,
-            Exit::Exited(code) => Self::Exited(code),
-            Exit::CodeUnread(code) => Self::Unread(hresult_error(code)),
-            Exit::WaitFailed(code) => Self::WaitFailed(hresult_error(code)),
+        // Unrecorded: a held child's exit is its owner's own line.
+        match ended::exit(&mut System, process) {
+            Ok(Exit::Runs) => Self::Running,
+            Ok(Exit::Exited(code)) => Self::Exited(code),
+            Ok(Exit::CodeUnread(code)) => Self::Unread(hresult_error(code)),
+            Ok(Exit::WaitFailed(code)) => Self::WaitFailed(hresult_error(code)),
         }
     }
 }
@@ -236,7 +209,7 @@ impl Contained {
     ///
     /// Returns the error when the wait itself fails.
     pub fn wait(&self, timeout: std::time::Duration) -> io::Result<Waited> {
-        let milliseconds = overlapped::wait_milliseconds(timeout);
+        let milliseconds = wait_milliseconds(timeout);
         // SAFETY: the process handle this value owns, open for its life.
         let state =
             unsafe { WaitForSingleObject(HANDLE(self.process.as_raw_handle()), milliseconds) };
@@ -321,8 +294,9 @@ mod tests {
     use windows::Win32::Foundation::{GetHandleInformation, HANDLE_FLAG_INHERIT};
 
     use super::*;
-    use crate::inherited::set_inheritable;
     use std::os::windows::io::IntoRawHandle;
+    use verbatim_win32::event::Event;
+    use verbatim_win32::inheriting::set_inheritable;
 
     /// Whether `handle` is inheritable.
     fn is_inheritable(handle: &OwnedHandle) -> bool {
@@ -361,11 +335,11 @@ mod tests {
         )))
         .expect_err("one handle named twice");
         assert!(same.to_string().contains("the same"), "{same}");
-        let event = event::Event::new().expect("an event");
+        let event = Event::new().expect("an event");
         let not_a_pipe = take_inherited_pipes(line(format!(
             "--pipe-in {} --pipe-out {} --generation 1.2",
             named(&child_in),
-            event.raw().0 as usize
+            event.as_raw_handle() as usize
         )))
         .expect_err("an event is no pipe");
         assert!(
@@ -373,7 +347,8 @@ mod tests {
             "{not_a_pipe}"
         );
         let inherited = [&child_in, &child_out].map(|end| HANDLE(end.as_raw_handle()));
-        set_inheritable(&inherited, true).expect("made inheritable, as inherited");
+        // SAFETY: two open handles of this test's, which creates no process.
+        unsafe { set_inheritable(&inherited, true) }.expect("made inheritable, as inherited");
         assert!(is_inheritable(&child_in) && is_inheritable(&child_out));
         let given = line(format!(
             "--pipe-in {} --pipe-out {} --generation 1.2",

@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 
 use verbatim_log::{Category, VERBATIM_LOG};
 use verbatim_model::Pid;
+use verbatim_win32::run::{ProcessRead, read_process};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 use windows::Win32::System::Console::{STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
 
 use crate::inherited::to_io;
 use crate::log::{self, ProcessName};
-use crate::run::{ProcessRead, read_process};
 
 /// How many Verbatim launches keep their log directories: this one and the
 /// newest earlier ones, and any older one still running beside them.

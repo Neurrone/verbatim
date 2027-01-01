@@ -19,10 +19,10 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryR
 use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::alarm::Alarm;
-use verbatim_process::signal::Signal;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
+use verbatim_win32::alarm::Alarm;
 use verbatim_win32::duplication::Duplication;
+use verbatim_win32::signal::Signal;
 
 use crate::ffmpeg::Ffmpeg;
 

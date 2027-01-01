@@ -20,8 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use verbatim_recording::recorder::testing::TestLines as _;
 
-use verbatim_process::child::end_without_detach;
-use verbatim_process::panics::{KeyHookThread, Policy, catching, install};
+use verbatim_process::panics::{Policy, install};
 use verbatim_protocol::peer::end::{CoreEnd, ReaderEnd};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
@@ -30,6 +29,8 @@ use verbatim_recording::line::{
 use verbatim_recording::recorder::{self, Appended, Offered, Placed, Recorder, Sink, Store};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
+use verbatim_win32::catching::{KeyHookThread, catching};
+use verbatim_win32::ending::end_without_detach;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::WaitForSingleObject;
 

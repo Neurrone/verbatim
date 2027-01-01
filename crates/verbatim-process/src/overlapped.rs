@@ -42,8 +42,9 @@ use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::ConnectNamedPipe;
 
+use verbatim_win32::values::win32_error;
+
 pub use new_pipe::{End, Flow, pipe};
-pub(crate) use port::wait_milliseconds;
 pub use port::{Completion, Completions, EventFile, OverlappedFile, Port, PortFile, Wakes};
 
 /// How an operation a [`PipeIo`] started went: the slot back, or the
@@ -456,7 +457,7 @@ impl<W: Way> InFlight<EventFile, W> {
                 Ok(ended) => return Ok(ended),
                 Err(flight) => flight,
             };
-            if let Err(error) = crate::event::wait_any(&[file.event()], None) {
+            if let Err(error) = verbatim_win32::event::wait_any(&[file.event()], None) {
                 return Err((flight, error));
             }
         }
@@ -490,7 +491,7 @@ unsafe fn finished<W: Way>(
     mut operation: NonNull<Operation>,
     result: windows::core::Result<u32>,
 ) -> io::Result<usize> {
-    let moved = crate::usize_from(result.map_err(win32_error)?);
+    let moved = verbatim_win32::values::usize_from(result.map_err(win32_error)?);
     // SAFETY: finished, by the caller's promise.
     let operation = unsafe { operation.as_mut() };
     if W::READS {
@@ -509,18 +510,6 @@ impl Drop for PipeIo {
         // with nothing in flight: an operation in flight holds the memory
         // as an `InFlight`, which has no drop and leaks it.
         drop(unsafe { Box::from_raw(self.operation.as_ptr()) });
-    }
-}
-
-/// A Windows error as an I/O error with its Win32 code, so its kind (a
-/// broken pipe, say) is known.
-pub(crate) fn win32_error(error: windows::core::Error) -> io::Error {
-    let code = error.code().0.cast_unsigned();
-    // HRESULT_FROM_WIN32: facility 7, the Win32 code in the low 16 bits.
-    if code & 0xFFFF_0000 == 0x8007_0000 {
-        io::Error::from_raw_os_error(i32::try_from(code & 0xFFFF).unwrap_or(0))
-    } else {
-        io::Error::other(error)
     }
 }
 

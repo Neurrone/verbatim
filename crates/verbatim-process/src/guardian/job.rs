@@ -19,6 +19,7 @@ use verbatim_win32::process::QueryHandle;
 use verbatim_windows_calls::api::Told;
 use verbatim_windows_calls::api::passed::GenerationApi as _;
 
+use verbatim_win32::values::win32_error;
 use windows::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_MORE_DATA, HANDLE};
 use windows::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
@@ -30,12 +31,8 @@ use windows::Win32::System::Threading::{GetCurrentProcess, PROCESS_CREATION_FLAG
 
 use super::raw;
 use crate::launch::{JobEnd, create_job, spawn_listed};
-use crate::overlapped::win32_error;
 
-pub(crate) use process::own_to_wait_on;
-pub use process::{
-    Access, Child, ProcessHandle, children, handle_value, system_time, take_inherited,
-};
+pub use process::{Access, Child, ProcessHandle, children, handle_value, system_time};
 
 use calls::{Ended, Launch, Launched, calls};
 
@@ -160,11 +157,11 @@ impl GenerationJob {
             // SAFETY: the call filled the buffer's start with the list's
             // header, which this aligned buffer holds whole.
             let list = unsafe { &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
-            let listed = crate::usize_from(list.NumberOfProcessIdsInList);
+            let listed = verbatim_win32::values::usize_from(list.NumberOfProcessIdsInList);
             if needs_more_room(
                 room,
                 listed,
-                crate::usize_from(list.NumberOfAssignedProcesses),
+                verbatim_win32::values::usize_from(list.NumberOfAssignedProcesses),
             ) {
                 room = room.saturating_mul(2);
                 continue;

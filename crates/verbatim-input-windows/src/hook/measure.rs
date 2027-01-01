@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 
 use verbatim_input::FromHook;
 use verbatim_process::port_queue::{PortQueue, Received, port_queue};
-use verbatim_process::scheduling::prioritize_role;
 use verbatim_recording::recorder::Stamped;
 use verbatim_speech::reducer::ToSpeech;
+use verbatim_win32::scheduling::prioritize_role;
 
 use super::tests::holding_state;
 use super::*;

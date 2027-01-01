@@ -16,8 +16,8 @@ use windows::Win32::System::IO::{
 };
 use windows::Win32::System::Threading::GetCurrentProcess;
 
-use super::win32_error;
-use crate::event::Event;
+use verbatim_win32::event::Event;
+use verbatim_win32::values::{wait_milliseconds, win32_error};
 
 /// `FILE_SKIP_COMPLETION_PORT_ON_SUCCESS` (`winbase.h`): an operation that
 /// completes at once queues no completion to the port.
@@ -151,7 +151,7 @@ impl Port {
         };
         match waited {
             Ok(()) => {
-                completions.taken = crate::usize_from(taken);
+                completions.taken = verbatim_win32::values::usize_from(taken);
                 Ok(completions.taken)
             }
             Err(error) if error.code() == WIN32_ERROR(WAIT_TIMEOUT.0).to_hresult() => {
@@ -164,15 +164,6 @@ impl Port {
             }
         }
     }
-}
-
-/// `timeout` in the whole milliseconds a system wait takes, rounded up:
-/// rounded down, a wait of less than a millisecond would be none, and a
-/// caller looping to a deadline would spin. The system may still end a wait
-/// up to a clock tick early, which [`crate::event::wait_any`] waits out.
-/// Capped below `INFINITE`, which would wait for ever.
-pub(crate) fn wait_milliseconds(timeout: Duration) -> u32 {
-    u32::try_from(timeout.as_micros().div_ceil(1_000)).unwrap_or(u32::MAX - 1)
 }
 
 /// Room for the completions one [`Port::wait`] takes.
@@ -285,7 +276,7 @@ impl PortFile {
 
 /// A pipe end whose operations signal an [`Event`] as they finish, for a
 /// thread that waits on it together with other events
-/// ([`crate::event::wait_any`]) rather than on a port: a synthesizer
+/// ([`verbatim_win32::event::wait_any`]) rather than on a port: a synthesizer
 /// host reading Core's commands and writing its audio. The event is reset as each operation starts and set when it finishes, at
 /// once or later.
 #[derive(Debug)]
@@ -350,6 +341,6 @@ impl OverlappedFile for EventFile {
     }
 
     fn signals(&self) -> HANDLE {
-        self.event.raw()
+        HANDLE(self.event.as_raw_handle())
     }
 }

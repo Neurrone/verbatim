@@ -39,7 +39,7 @@ use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
 use verbatim_process::guardian::page::StampReader;
-use verbatim_process::panics::{Panicked, catching};
+use verbatim_win32::catching::{Panicked, catching};
 
 use crate::records::{Filled, Unrecorded};
 use crate::typed::Typed;

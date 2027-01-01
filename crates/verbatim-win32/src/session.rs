@@ -123,7 +123,7 @@ fn input_desktop_name() -> Option<String> {
         }
         // Buffer sized in u16 elements; GetUserObjectInformationW's
         // `needed` is a byte count.
-        let mut buffer = vec![0u16; crate::usize_from(needed.div_ceil(2))];
+        let mut buffer = vec![0u16; crate::values::usize_from(needed.div_ceil(2))];
         // SAFETY: `buffer` is sized to `needed` bytes (rounded up) as
         // reported above, and valid for writes of that length.
         let result = unsafe {
@@ -148,44 +148,51 @@ fn input_desktop_name() -> Option<String> {
     name
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
+/// The session id of this process's access token, read independently
+/// of [`current`].
+///
+/// # Panics
+///
+/// The token cannot be read.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+#[expect(clippy::expect_used, reason = "a test's own read")]
+pub fn token_session_id() -> u32 {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenSessionId};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token = HANDLE::default();
+    // SAFETY: no preconditions; a pseudo-handle that needs no closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: this process's handle and a valid out-pointer.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }
+        .expect("opens this process's token");
+    let mut id = 0u32;
+    let mut length = 0u32;
+    // SAFETY: `id` is a u32 out-buffer, the size `TokenSessionId` writes.
+    let read = unsafe {
+        GetTokenInformation(
+            token,
+            TokenSessionId,
+            Some((&raw mut id).cast()),
+            u32::try_from(size_of::<u32>()).expect("fits"),
+            &raw mut length,
+        )
+    };
+    // SAFETY: the token was opened above and is not used again.
+    unsafe { CloseHandle(token) }.expect("closes the token");
+    read.expect("reads the token's session id");
+    id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
     use windows::Win32::System::StationsAndDesktops::{
         CloseWindowStation, CreateWindowStationW, SetProcessWindowStation,
     };
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     use windows::Win32::UI::WindowsAndMessaging::WINSTA_ALL_ACCESS;
     use windows::core::PCWSTR;
-
-    /// The session id of this process's access token, read independently
-    /// of [`current`].
-    pub(crate) fn token_session_id() -> u32 {
-        let mut token = HANDLE::default();
-        // SAFETY: no preconditions; a pseudo-handle that needs no closing.
-        let process = unsafe { GetCurrentProcess() };
-        // SAFETY: this process's handle and a valid out-pointer.
-        unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }
-            .expect("opens this process's token");
-        let mut id = 0u32;
-        let mut length = 0u32;
-        // SAFETY: `id` is a u32 out-buffer, the size `TokenSessionId` writes.
-        let read = unsafe {
-            GetTokenInformation(
-                token,
-                TokenSessionId,
-                Some((&raw mut id).cast()),
-                u32::try_from(size_of::<u32>()).expect("fits"),
-                &raw mut length,
-            )
-        };
-        // SAFETY: the token was opened above and is not used again.
-        unsafe { CloseHandle(token) }.expect("closes the token");
-        read.expect("reads the token's session id");
-        id
-    }
 
     /// A window station this test creates is never the interactive one, so
     /// in it the process reports exactly what a service in session 0 does,
@@ -195,8 +202,8 @@ pub(crate) mod tests {
     /// where the tests run; the end-to-end suite's `session_info` test
     /// covers it, through the agent, in the interactive session it needs.)
     ///
-    /// The window station is the process's, so this crate's unit tests
-    /// hold no other test that reads it.
+    /// The window station is the process's, so no other test may run in its
+    /// process, which `cargo nextest` sees to.
     #[test]
     fn a_process_in_a_non_interactive_window_station_reports_no_input_desktop() {
         // SAFETY: no preconditions; the process's own handle, not closed.

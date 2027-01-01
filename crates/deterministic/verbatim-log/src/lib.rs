@@ -21,6 +21,7 @@
 //! - A line names its trace only through `under(kind, trace, work)`; no call takes a trace as a field.
 //! - `defect!` and `error!` play the error sound when logged in Core's process. An application's failure is never above `handled!`.
 //! - At `info`, no line holds text a user typed, read or heard, and none is written per key, event or utterance. A JSON error's message can quote what it read, so a line holds `json_error(&error)`.
+//! - [`report_error!`](crate::report_error) writes on standard error alone: what a process says before it has a log, or of the log itself.
 //! - Clippy's `disallowed_macros` refuses `tracing`'s own level macros in every crate; `tracing::event!` is not refused. Only this crate and `verbatim-process` depend on `tracing` outside tests, which take their lines with `verbatim-test-log`.
 
 #![forbid(unsafe_code)]
@@ -60,6 +61,19 @@ pub use trace::{SPANS, SpanKind, trace_of, under};
 #[doc(hidden)]
 pub use tracing as __tracing;
 use tracing::Metadata;
+
+/// Writes a line to standard error, as `eprintln!` does, but in one write,
+/// since the guardian's, Core's and the recording process's lines share one
+/// file, and ignoring a failed write instead of panicking: a full disk or a
+/// closed pipe under redirected output must not take the process down.
+#[macro_export]
+macro_rules! report_error {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let line = ::std::format!("{}\n", ::std::format_args!($($arg)*));
+        let _ = ::std::io::stderr().write_all(line.as_bytes());
+    }};
+}
 
 /// Declares [`Category`] and its targets, each category once.
 macro_rules! categories {

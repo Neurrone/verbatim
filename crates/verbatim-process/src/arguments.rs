@@ -85,7 +85,7 @@ pub const IGNORE_PIDS_ARG: &str = "--ignore-pids";
 /// process whose command line does not parse reports to, before its usage.
 fn ignored(value: &str) -> Option<Vec<Pid>> {
     parse_pids(value)
-        .map_err(|bad| crate::report_error!("{IGNORE_PIDS_ARG}: {bad}"))
+        .map_err(|bad| verbatim_log::report_error!("{IGNORE_PIDS_ARG}: {bad}"))
         .ok()
 }
 

@@ -13,7 +13,7 @@
 //! abandonment and again every 50 ms until its thread ends, each repeat a
 //! timeout of the main thread's wait
 //! (`crate::worker::cancel`). A panic in a turn of the main
-//! thread is caught, around them all (`verbatim_process::panics::catching`),
+//! thread is caught, around them all (`verbatim_win32::catching::catching`),
 //! and ends the reader the same clean way with `ReaderEnd::Panicked`; the
 //! root is not stepped again
 //! (`books/dev/src/explanation/design/containment.md`, "A panic in a reader").
@@ -29,15 +29,12 @@ use std::time::Duration;
 
 use verbatim_log::{Category, SpanKind, under};
 use verbatim_model::TraceId;
-use verbatim_process::child::end_without_detach;
 use verbatim_process::crash::{CrashReason, handshake};
 use verbatim_process::link::{PipeWriter, RootPort, Woke as PortWoke, framed};
 use verbatim_process::log;
 use verbatim_process::overlapped::Wakes as _;
-use verbatim_process::panics::catching;
 use verbatim_process::port_queue::{Poster, Unposted};
 use verbatim_process::recording::start::Own;
-use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::end::ReaderEnd;
@@ -53,6 +50,9 @@ use verbatim_reader_process::shell::{
 };
 use verbatim_reader_process::win_event::HookRefusals;
 use verbatim_reading::platform::{Runs, UnopenedElement};
+use verbatim_win32::catching::catching;
+use verbatim_win32::ending::end_without_detach;
+use verbatim_win32::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_win32::system::{SystemTurns, system_turns};
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, Sends, Untaken};

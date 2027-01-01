@@ -44,13 +44,13 @@ impl Alarm {
                 TIMER_ALL_ACCESS.0,
             )
         }
-        .map_err(crate::overlapped::win32_error)?;
+        .map_err(crate::values::win32_error)?;
         // SAFETY: a valid handle just returned, owned by nothing else, so
         // it is closed if the event below cannot be made.
         let timer = unsafe { OwnedHandle::from_raw_handle(timer.0) };
         // SAFETY: an unnamed auto-reset event, not set; owned below.
         let event = unsafe { CreateEventW(None, false, false, None) }
-            .map_err(crate::overlapped::win32_error)?;
+            .map_err(crate::values::win32_error)?;
         Ok(Self {
             timer,
             // SAFETY: a valid handle just returned, owned by nothing else.

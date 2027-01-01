@@ -119,10 +119,6 @@ crates/verbatim-input-windows/src/records.rs: static UNRECORDED
 crates/verbatim-process/src/crash/child.rs: static CLAIMED, static LINK
 # reason: the crash record is memory a crashing child shares with its parent.
 crates/verbatim-process/src/crash/record.rs: CrashPage.pointers, CrashPage.reason, CrashPage.thread
-# reason: the error mode is the whole process's and other threads replace it
-# for a moment, so the choice each launch and the GUI's start apply again is
-# kept beside it, never read back from it.
-crates/verbatim-process/src/error_reporting.rs: static CHOSEN
 # reason: the Core page is memory shared between Core and its guardian, the
 # busy stamp its design names (books/dev/src/reference/adr/0010-the-guardian.md).
 crates/verbatim-process/src/guardian/page.rs: Page.reducer_busy, StampReader.0, StampWriter.0
@@ -148,11 +144,6 @@ crates/verbatim-process/src/link/root_port.rs: SleepWakes.posted
 # design 3.1).
 crates/verbatim-process/src/log.rs: Sink.failed, Writer.failed, Writer.guard, static LOG, static ON_ERROR
 crates/verbatim-process/src/overlapped/new_pipe.rs: static ROOT
-# The panic hook is one process-wide function Rust calls with nothing of
-# its caller's, so what it judges a thread by is that thread's own
-# thread-local: its catching mark, written only by `catching`, and the
-# keyboard hook thread's mark, set once at its start (`panics.rs`' docs).
-crates/verbatim-process/src/panics.rs: static KEY_HOOK, static MARK
 crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
 # reason: a test's alone: the focus handler runs on a thread with nothing of the
 # test's, so its window and Core's word are left where the handler finds them.
@@ -257,9 +248,18 @@ crates/verbatim-uia/src/subscribe/thread.rs: static REGISTERING, static REGISTRA
 # set by that thread and read only on it by a COM release's debug check:
 # the thread's own fact, which no other record holds.
 crates/verbatim-win32/src/calls.rs: static COUNTS, static NO_COM
+# The panic hook is one process-wide function Rust calls with nothing of
+# its caller's, so what it judges a thread by is that thread's own
+# thread-local: its catching mark, written only by `catching`, and the
+# keyboard hook thread's mark, set once at its start (`catching.rs`' docs).
+crates/verbatim-win32/src/catching.rs: static KEY_HOOK, static MARK
 # reason: the run has one clock for every process, read once in each and never changed
 # after, and a stamp is taken where no owner could hand it on, such as a hook.
 crates/verbatim-win32/src/clock.rs: static CLOCK
+# reason: the error mode is the whole process's and other threads replace it
+# for a moment, so the choice each launch and the GUI's start apply again is
+# kept beside it, never read back from it.
+crates/verbatim-win32/src/error_reporting.rs: static CHOSEN
 # CheckedLock's mutex is the lock its users hold, recorded in HELD as it is
 # taken; it is the one lock type the rewrite's locks share, and copies no
 # fact.

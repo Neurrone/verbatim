@@ -38,7 +38,7 @@ use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
 use verbatim_core_shell_logic::inbox;
-use verbatim_log::Category;
+use verbatim_log::{Category, report_error};
 use verbatim_windows_calls::api::{Stamped, Turn, Untaken};
 
 use verbatim_core_live::guardian::{Started, Stops};
@@ -53,7 +53,6 @@ use verbatim_core_live::launch::Kept;
 use verbatim_core_live::link::Completion;
 use verbatim_core_live::link::{Poster, ReadControl, ReadSet, RootPort};
 use verbatim_core_live::process::end_without_detach;
-use verbatim_core_live::run::report_error;
 use verbatim_core_live::run::{ThreadPriority, prioritize_role};
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::FromChild;
@@ -82,7 +81,7 @@ use verbatim_recording::recorder::Recorder;
 use waiting::{Came, Waiting};
 
 /// The priority of the threads that move messages: Core's thread and the
-/// shell I/O thread (`verbatim_process::scheduling`).
+/// shell I/O thread (`verbatim_win32::scheduling`).
 pub const PRIORITY: ThreadPriority = ThreadPriority::Highest;
 
 /// How long Core waits at its exit for the control plane to write what was

@@ -192,7 +192,7 @@ impl<T: Send + 'static> Poster<T> {
             // SAFETY: the packet was not posted, so the box was never given
             // up.
             let item = *unsafe { Box::from_raw(item) };
-            Unposted::Refused(item, crate::overlapped::win32_error(error))
+            Unposted::Refused(item, verbatim_win32::values::win32_error(error))
         })
     }
 

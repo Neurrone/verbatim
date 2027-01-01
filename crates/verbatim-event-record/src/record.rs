@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use crate::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
 use verbatim_ia2::EVENT_THREAD_PRIORITY;
 use verbatim_ia2::event_clock;
+use verbatim_log::report_error;
 use verbatim_model::objects::CHILDID_SELF;
-use verbatim_process::report_error;
 use verbatim_uia::{IdRequest, Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia};
 use verbatim_win32::provider::{is_served_by, served_by, serving};
 use verbatim_win32::window::{

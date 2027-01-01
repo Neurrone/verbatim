@@ -59,9 +59,9 @@ fn gui_terminated(what: &str) {
 }
 
 /// Applies the process's choice of error mode again
-/// ([`verbatim_process::error_reporting`]).
+/// ([`verbatim_win32::error_reporting`]).
 fn hold_error_mode() {
-    verbatim_process::error_reporting::hold();
+    verbatim_win32::error_reporting::hold();
 }
 
 /// See the bridge declaration.

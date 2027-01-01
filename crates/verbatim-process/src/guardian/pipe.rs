@@ -18,6 +18,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use verbatim_recording::recorder::Recorder;
+use verbatim_win32::signal::Signal;
+use verbatim_win32::values::win32_error;
 use verbatim_windows_calls::api::passed::InstancePipeApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded};
 use windows::Win32::Foundation::{
@@ -49,8 +51,6 @@ use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{HSTRING, PWSTR};
 
 use super::raw;
-use crate::overlapped::win32_error;
-use crate::signal::Signal;
 
 /// The session's instance pipe's name, `\\.\pipe\Verbatim-<session id>-<user
 /// SID>`, one per user and session (ADR 0010, "The guardian").
@@ -77,7 +77,7 @@ fn user_sid() -> io::Result<String> {
         let mut needed = 0u32;
         // SAFETY: asks only for the size needed, an expected failure.
         let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &raw mut needed) };
-        let mut buffer = vec![0u64; crate::usize_from(needed.div_ceil(8))];
+        let mut buffer = vec![0u64; verbatim_win32::values::usize_from(needed.div_ceil(8))];
         // SAFETY: `buffer` holds `needed` bytes, aligned for `TOKEN_USER`.
         unsafe {
             GetTokenInformation(
@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn the_instance_name_names_the_session_and_the_user() {
         let name = instance_name().expect("the instance name");
-        let session = crate::session::tests::token_session_id();
+        let session = verbatim_win32::session::token_session_id();
         let start = format!(r"\\.\pipe\Verbatim-{session}-S-1-5-");
         assert!(name.starts_with(&start), "{name}");
     }

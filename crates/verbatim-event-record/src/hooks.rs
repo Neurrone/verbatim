@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::sync::mpsc;
 use std::thread;
 
-use verbatim_process::scheduling::{ThreadPriority, prioritize_current_thread};
+use verbatim_win32::scheduling::{ThreadPriority, prioritize_current_thread};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::DataExchange::AddClipboardFormatListener;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};

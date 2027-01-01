@@ -21,21 +21,21 @@ pub mod before {
         Client, Created, InstanceWait, Opened, Reply, create, instance_name, open, wait_free,
     };
     pub use verbatim_process::guardian::window::show_message;
-    pub use verbatim_process::session::{Station, current as current_session};
     pub use verbatim_process::start_fault;
     pub use verbatim_process::{make_launch_logs, write_errors_to};
     pub use verbatim_win32::clock::hand_on;
     pub use verbatim_win32::integrity::ProcessLabel;
+    pub use verbatim_win32::session::{Station, current as current_session};
 }
 
 /// The processes the guardian starts, watches and ends, and its own end.
 pub mod process {
     pub use verbatim_process::ExitRead;
-    pub use verbatim_process::child::end_without_detach;
-    pub use verbatim_process::error_reporting::keep_away;
     pub use verbatim_process::guardian::job::{
         Access, GenerationJob, InJob, JobList, ProcessHandle, system_time,
     };
+    pub use verbatim_win32::ending::end_without_detach;
+    pub use verbatim_win32::error_reporting::keep_away;
 }
 
 /// The guardian's end of the instance pipe, which launches connect to.
@@ -81,7 +81,7 @@ pub mod recording {
     pub use verbatim_process::recording::folder::{OfLog, folders};
     pub use verbatim_process::recording::link::RecorderLink;
     pub use verbatim_process::recording::start::{Build, Starting, start_over};
-    pub use verbatim_process::signal::Signal;
+    pub use verbatim_win32::signal::Signal;
 }
 
 /// What places a time of the guardian's in a line.
@@ -94,6 +94,5 @@ pub mod run {
     pub use verbatim_process::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, start, write_panics,
     };
-    pub use verbatim_process::report_error;
     pub use verbatim_win32::threads::MayBlock;
 }

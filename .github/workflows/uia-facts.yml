@@ -25,7 +25,6 @@ on:
       - "crates/deterministic/verbatim-log/**"
       - "crates/deterministic/verbatim-model/**"
       - "crates/deterministic/verbatim-names-ids/**"
-      - "crates/verbatim-process/**"
       - "crates/deterministic/verbatim-protocol/**"
       - "crates/verbatim-recording/**"
       - "crates/deterministic/verbatim-recording-line/**"

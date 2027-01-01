@@ -64,7 +64,6 @@ use std::time::Instant;
 use verbatim_audio::{OutputGeneration, PcmFormat};
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::synth::values_of;
-use verbatim_process::event::{Event, wait_any};
 use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame, put_frame_with_raw};
 use verbatim_speech::hosting::{
     Framing, FromHost, HostTiming, ToHost, decode_to_host, put_from_host, put_pcm,
@@ -74,6 +73,7 @@ use verbatim_speech::{
     SynthSink,
 };
 use verbatim_win32::clock::now_us;
+use verbatim_win32::event::{Event, wait_any};
 
 /// How much a read of Core's commands asks for while the next command's
 /// length is unknown: the pipe's buffer.

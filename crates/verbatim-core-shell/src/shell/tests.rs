@@ -78,7 +78,7 @@ fn readiness_sets_the_named_event() {
         std::process::id(),
         std::thread::current().id()
     );
-    let event = verbatim_process::event::Event::named(&name).expect("the event");
+    let event = verbatim_win32::event::Event::named(&name).expect("the event");
     let mut shell = detached(ShellStart {
         ready: crate::harness::ReadyEvent::Named(name),
         ..ShellStart::of_test()
@@ -274,8 +274,8 @@ fn an_exit_of_a_run_not_watched_is_stepped_and_logged() {
 fn an_exited_programs_process_is_let_go_between_turns() {
     let mut shell = detached(ShellStart::of_test());
     let (_commands, _messages, child) = pinging();
-    let verbatim_process::run::ProcessRead::Running { created, .. } =
-        verbatim_process::run::read_process(child.pid)
+    let verbatim_win32::run::ProcessRead::Running { created, .. } =
+        verbatim_win32::run::read_process(child.pid)
     else {
         panic!("the child runs");
     };

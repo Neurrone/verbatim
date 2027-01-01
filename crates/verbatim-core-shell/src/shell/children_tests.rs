@@ -13,7 +13,6 @@ use verbatim_core::{
     ChildKind, Effect, Input, Integrity, LaunchTicket, Open, ShellAct, ToChild, Unopened,
 };
 use verbatim_model::Pid;
-use verbatim_process::run::{ProcessRead, read_process};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::message::{
     FromListener, FromOutpost, ListenerAsk, ListenerResult, OutpostResult, ToListener,
@@ -22,6 +21,7 @@ use verbatim_protocol::peer::message::{
 use verbatim_protocol::peer::{
     Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, fixtures,
 };
+use verbatim_win32::run::{ProcessRead, read_process};
 
 use super::tests::{apply, detached, launcher, readers, until};
 use super::{CoreShell, Detached, ShellStart};

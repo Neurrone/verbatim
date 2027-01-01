@@ -1,19 +1,20 @@
 //! Session diagnostics for [`crate::protocol::Request::SessionInfo`]: the
-//! agent's own session, read by [`verbatim_process::session`], so a test
+//! agent's own session, read by [`verbatim_win32::session`], so a test
 //! driven from a non-interactive session (the "session 0" problem) fails
 //! with a diagnosis at the source; and whether NVDA runs in it, for
 //! [`crate::protocol::Request::NvdaRunning`].
 
+use verbatim_win32::session::Station;
+
 use crate::protocol::SessionInfo;
-use verbatim_process::session::Station;
 
 /// Gathers [`SessionInfo`] for the calling process.
 ///
 /// # Errors
 ///
-/// As [`verbatim_process::session::current`].
+/// As [`verbatim_win32::session::current`].
 pub fn current() -> windows::core::Result<SessionInfo> {
-    let session = verbatim_process::session::current()?;
+    let session = verbatim_win32::session::current()?;
     Ok(SessionInfo {
         session_id: session.id,
         // Not known to be a service's: the agent starts, and says why.

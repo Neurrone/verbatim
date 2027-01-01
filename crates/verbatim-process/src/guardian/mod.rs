@@ -18,4 +18,4 @@ pub mod pipe;
 pub mod requests;
 pub mod window;
 
-use crate::raw;
+use verbatim_win32::values::raw;

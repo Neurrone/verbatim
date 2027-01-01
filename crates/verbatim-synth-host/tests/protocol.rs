@@ -54,7 +54,6 @@ use std::time::Duration;
 use verbatim_audio::{OutputGeneration, PcmFormat};
 use verbatim_model::synth::Values;
 use verbatim_model::{Origin, SpeechMark, TraceId, UtteranceId};
-use verbatim_process::event::{Event, wait_any};
 use verbatim_process::log::ProcessName;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame};
@@ -69,6 +68,7 @@ use verbatim_speech::{
 use verbatim_synth_host::{parse_args, serve};
 use verbatim_synth_onecore::{Waited, wait_for_synthesis};
 use verbatim_win32::clock::now_us;
+use verbatim_win32::event::{Event, wait_any};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{
     CreateEventW, CreateSemaphoreW, EVENT_MODIFY_STATE, OpenEventW, OpenSemaphoreW,
