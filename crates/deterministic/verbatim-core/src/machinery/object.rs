@@ -58,7 +58,7 @@ pub(crate) struct Control {
     /// What it reads as, as last read, raw: what the application said, so reads
     /// alone write it. One of the focus ancestry is read by its commit, and each
     /// property since by the last change that told it whose read did not fail
-    /// ([`Focus::read_again`](crate::machinery::focus::Focus::read_again)).
+    /// ([`FocusView::read_again`](crate::FocusView::read_again)).
     pub(in crate::machinery) read: FocusRead,
     /// Its text, for a dialog whose description was last read as blank or could
     /// not be read ([`Undescribed`]). While held it is what the dialog is

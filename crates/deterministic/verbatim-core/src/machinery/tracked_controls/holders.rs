@@ -4,13 +4,17 @@
 use verbatim_protocol::peer::PeerGeneration;
 
 use super::TrackedControls;
+use crate::core::NotSend;
 use crate::machinery::focus::foreground_object::{Foreground, ForegroundView};
 use crate::machinery::focus::{Focus, FocusView};
 
 /// The records that hold entries of the table, with the table. Only [`Self::change`]
 /// lends them to change.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Holders(Tracked);
+pub(crate) struct Holders {
+    tracked: Tracked,
+    _not_send: NotSend,
+}
 
 /// The records, lent to change.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -38,19 +42,19 @@ impl Holders {
         &mut self,
         change: impl FnOnce(&mut Tracked) -> T,
     ) -> T {
-        let changed = change(&mut self.0);
-        self.0.controls.sweep();
+        let changed = change(&mut self.tracked);
+        self.tracked.controls.sweep();
         changed
     }
 
     /// The focus's record, to read.
     pub(crate) const fn focus(&self) -> FocusView<'_> {
-        self.0.focus()
+        self.tracked.focus()
     }
 
     /// The foreground object, to read.
     pub(crate) const fn foreground(&self) -> ForegroundView<'_> {
-        ForegroundView::of(&self.0.foreground, &self.0.controls)
+        ForegroundView::of(&self.tracked.foreground, &self.tracked.controls)
     }
 
     /// The reader's run `ended` ended: each control loses the node that it gave, and a
@@ -65,6 +69,6 @@ impl Holders {
     /// The table, for a test.
     #[cfg(test)]
     pub(crate) const fn controls(&self) -> &TrackedControls {
-        &self.0.controls
+        &self.tracked.controls
     }
 }

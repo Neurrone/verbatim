@@ -213,8 +213,9 @@ impl Proposal {
     /// Reads it and its ancestors up to the ancestry held, and commits it, as
     /// NVDA's `doPreGainFocus` does as the event runs (`eventHandler.py` 386, `api.py` 80
     /// to 150): read again when another commit replaced that ancestry meanwhile. One that
-    /// repeats the committed focus ([`Focus::repeated`](super::Focus::repeated)) is not committed, unless a rule
-    /// lets it repeat, and comes to `repeat`; without one it is not compared.
+    /// repeats the committed focus ([`Focus::repeated`](super::Focus::repeated)) is not
+    /// committed, unless a rule lets it repeat, and comes to `repeat`; without one it is
+    /// not compared.
     async fn committed<R: Copy>(
         &self,
         cx: &mut Cx,
