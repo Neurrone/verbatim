@@ -3,9 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Disk as _, Loaded, Standing, Written, first_act, save};
-use crate::{ConfigStore, ScriptedDisk};
-use verbatim_settings::Settings;
+use verbatim_core_live::settings_disk;
+use verbatim_recording::recorder::unrecorded;
+use verbatim_recording::writing::Disk as _;
+use verbatim_settings::dialog::{SaveFailure, SaveOutcome};
+use verbatim_settings::{LoadError, Loaded, SETTINGS_FILE, Settings};
+use verbatim_themes::THEMES_DIR;
+
+use super::super::scripted::ScriptedDisk;
+use super::{BACKUP_FILE, Standing, Written, first_act, save};
 
 const WRITE: [&str; 4] = [
     "create settings.toml.tmp",
@@ -15,7 +21,9 @@ const WRITE: [&str; 4] = [
 ];
 
 /// The file with nothing chosen.
-const DEFAULTS: &str = include_str!("../defaults.toml");
+fn defaults() -> String {
+    Settings::default().to_toml().unwrap()
+}
 
 const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
 
@@ -24,11 +32,11 @@ fn root() -> &'static Path {
 }
 
 fn file() -> PathBuf {
-    root().join(ConfigStore::SETTINGS_FILE)
+    root().join(SETTINGS_FILE)
 }
 
 fn backup() -> PathBuf {
-    root().join(ConfigStore::BACKUP_FILE)
+    root().join(BACKUP_FILE)
 }
 
 fn bad() -> Loaded {
@@ -41,7 +49,7 @@ fn bad() -> Loaded {
 /// a failure of any of them stops there and leaves the old file whole.
 #[test]
 fn a_save_flushes_the_temporary_file_before_it_replaces_the_target() {
-    let target = root().join(ConfigStore::SETTINGS_FILE);
+    let target = root().join(SETTINGS_FILE);
     for (at, call) in WRITE.into_iter().enumerate() {
         let mut disk = ScriptedDisk::default();
         disk.put(&target, "old");
@@ -52,7 +60,11 @@ fn a_save_flushes_the_temporary_file_before_it_replaces_the_target() {
         disk.mend();
         save(&mut disk, root(), &Settings::default()).unwrap();
         assert_eq!(disk.calls()[at + 1..], WRITE);
-        assert_eq!(disk.text(&target).as_deref(), Some(DEFAULTS), "{call}");
+        assert_eq!(
+            disk.text(&target).as_deref(),
+            Some(defaults().as_str()),
+            "{call}"
+        );
     }
 }
 
@@ -73,7 +85,7 @@ fn a_file_of_no_bytes_starts_with_the_defaults() {
         matches!(written.came_to, Written::Whole { backup: None }),
         "{written:?}"
     );
-    assert_eq!(disk.text(&file()).as_deref(), Some(DEFAULTS));
+    assert_eq!(disk.text(&file()).as_deref(), Some(defaults().as_str()));
 }
 
 /// On a disk that takes nothing at the start, whatever stands there and whichever
@@ -111,7 +123,11 @@ fn a_start_that_can_write_nothing_runs_with_the_defaults() {
                 disk.mend();
                 let written = standing.write(&mut disk, root(), Settings::default());
                 assert!(matches!(written.came_to, Written::Whole { .. }), "{at}");
-                assert_eq!(disk.text(&file()).as_deref(), Some(DEFAULTS), "{at}");
+                assert_eq!(
+                    disk.text(&file()).as_deref(),
+                    Some(defaults().as_str()),
+                    "{at}"
+                );
                 assert_eq!(disk.text(&backup()).as_deref(), bad_text, "{at}");
             }
         }
@@ -168,7 +184,7 @@ fn a_bad_file_is_replaced_only_once_it_is_kept() {
         assert_eq!(log.len(), 1, "{log:?}");
         assert!(log[0].message.contains("is kept"), "{log:?}");
         assert_eq!(disk.text(&backup()).as_deref(), Some("bad"));
-        assert_eq!(disk.text(&file()).as_deref(), Some(DEFAULTS));
+        assert_eq!(disk.text(&file()).as_deref(), Some(defaults().as_str()));
     }
 }
 
@@ -260,35 +276,38 @@ fn a_file_that_comes_back_after_a_failed_write_is_kept() {
 /// place at the next save.
 #[cfg(windows)]
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test reads and writes its own files"
+)]
 fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
     use std::os::windows::fs::OpenOptionsExt as _;
 
     use verbatim_test_temp::TempFolder;
 
-    use verbatim_recording::writing::RealDisk;
-
     const GOOD: &str = "locale = \"de\"\n";
     let root = TempFolder::new("config-held");
-    let file = root.join(ConfigStore::SETTINGS_FILE);
-    let backup = root.join(ConfigStore::BACKUP_FILE);
+    let file = root.join(SETTINGS_FILE);
+    let backup = root.join(BACKUP_FILE);
     std::fs::write(&file, GOOD).unwrap();
     std::fs::write(&backup, "older").unwrap();
     let mut options = std::fs::OpenOptions::new();
     let held = options.read(true).share_mode(0).open(&file).unwrap();
     let loaded = Loaded::of(&root, std::fs::read(&file));
     assert!(
-        matches!(&loaded, Loaded::Unreadable(super::LoadError::Io(path, _)) if *path == file),
+        matches!(&loaded, Loaded::Unreadable(LoadError::Io(path, _)) if *path == file),
         "{loaded:?}"
     );
-    let (mut standing, _) = first_act(&mut RealDisk, &root, &loaded);
+    let mut disk = settings_disk(unrecorded());
+    let (mut standing, _) = first_act(&mut disk, &root, &loaded);
     let mut changed = Settings::default();
     changed.global.locale = Some("fr".to_owned());
-    let refused = standing.write(&mut RealDisk, &root, changed.clone());
+    let refused = standing.write(&mut disk, &root, changed.clone());
     assert!(matches!(refused.came_to, Written::Unkept(_)), "{refused:?}");
     drop(held);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), GOOD);
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), "older");
-    let written = standing.write(&mut RealDisk, &root, changed.clone());
+    let written = standing.write(&mut disk, &root, changed.clone());
     assert!(
         matches!(written.came_to, Written::Whole { backup: Some(_) }),
         "{written:?}"
@@ -296,12 +315,52 @@ fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), GOOD);
     let read = Loaded::of(&root, std::fs::read(&file));
     assert_eq!(*read.begins().settings(), changed);
-    assert!(root.join(verbatim_themes::THEMES_DIR).is_dir());
+    assert!(root.join(THEMES_DIR).is_dir());
+}
+
+/// On the real disk: a file that a program reads and lets nobody replace refuses a
+/// save and stays whole, and is written once it is let go.
+#[cfg(windows)]
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test reads and writes its own files"
+)]
+fn a_file_held_open_refuses_a_save_until_it_is_let_go() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    use verbatim_test_temp::TempFolder;
+
+    /// `FILE_SHARE_READ` and `FILE_SHARE_WRITE`, with no sharing of its deletion,
+    /// which a rename over it needs.
+    const READ_AND_WRITE: u32 = 3;
+    let root = TempFolder::new("saver-held-open");
+    let file = root.join(SETTINGS_FILE);
+    std::fs::write(&file, "old").unwrap();
+    let mut options = std::fs::OpenOptions::new();
+    let held = options.read(true).share_mode(READ_AND_WRITE).open(&file);
+    let mut disk = settings_disk(unrecorded());
+    let mut standing = Standing::Replaceable;
+    let refused = standing.write(&mut disk, &root, Settings::default());
+    assert!(
+        matches!(refused.came_to, Written::Failed { backup: None, .. }),
+        "{refused:?}"
+    );
+    assert_eq!(refused.outcome(), SaveOutcome::Failed(SaveFailure::Denied));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+    drop(held.unwrap());
+    let written = standing.write(&mut disk, &root, Settings::default());
+    assert_eq!(written.outcome(), SaveOutcome::Written);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), defaults());
 }
 
 /// Each call that the start's file work and a save make on the machine's own disk is
 /// a line, with its files, how many bytes and its error.
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test reads and writes its own files"
+)]
 fn each_call_on_the_disk_is_a_line() {
     use std::num::NonZeroU32;
 
@@ -312,14 +371,14 @@ fn each_call_on_the_disk_is_a_line() {
 
     let root = TempFolder::new("config-lines");
     // No file can take the place of a folder.
-    std::fs::create_dir(root.join(ConfigStore::SETTINGS_FILE)).unwrap();
-    std::fs::write(root.join(ConfigStore::BACKUP_FILE), "older").unwrap();
+    std::fs::create_dir(root.join(SETTINGS_FILE)).unwrap();
+    std::fs::write(root.join(BACKUP_FILE), "older").unwrap();
     let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
     .unwrap();
-    let mut disk = super::settings_disk(memory.recorder);
+    let mut disk = settings_disk(memory.recorder);
     let (_, first) = first_act(&mut disk, &root, &Loaded::File(Settings::default().into()));
     first.themes.unwrap();
     save(&mut disk, &root, &Settings::default()).unwrap_err();
@@ -330,16 +389,13 @@ fn each_call_on_the_disk_is_a_line() {
         _ => None,
     });
     let path = |name: &str| root.join(name).to_string_lossy().into_owned();
-    let (temporary, file) = (path("settings.toml.tmp"), path(ConfigStore::SETTINGS_FILE));
+    let (temporary, file) = (path("settings.toml.tmp"), path(SETTINGS_FILE));
     assert_eq!(
         typed.collect::<Vec<_>>(),
         [
-            serde_json::json!([
-                "outside settings make_folder",
-                path(verbatim_themes::THEMES_DIR)
-            ]),
+            serde_json::json!(["outside settings make_folder", path(THEMES_DIR)]),
             serde_json::json!(["outside settings create", temporary]),
-            serde_json::json!(["outside settings write", { "bytes": DEFAULTS.len() }]),
+            serde_json::json!(["outside settings write", { "bytes": defaults().len() }]),
             serde_json::json!(["outside settings flush", null]),
             serde_json::json!(["outside settings rename", temporary, file]),
         ]

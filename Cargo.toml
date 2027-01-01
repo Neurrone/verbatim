@@ -86,7 +86,6 @@ zip = { version = "8", default-features = false, features = ["deflate-flate2-zli
 verbatim-agent = { path = "crates/verbatim-agent" }
 verbatim-audio = { path = "crates/verbatim-audio" }
 verbatim-audio-wasapi = { path = "crates/verbatim-audio-wasapi" }
-verbatim-config = { path = "crates/verbatim-config" }
 verbatim-control = { path = "crates/verbatim-control" }
 verbatim-control-protocol = { path = "crates/deterministic/verbatim-control-protocol" }
 verbatim-core = { path = "crates/deterministic/verbatim-core" }

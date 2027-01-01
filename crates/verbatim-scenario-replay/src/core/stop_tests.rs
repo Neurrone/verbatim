@@ -8,7 +8,6 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use verbatim_windows_calls::api::route::Route;
 
-use verbatim_config::Loaded;
 use verbatim_core::{Input, Posted, Reducer, ReducerStart, sim};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::watch::watch;
@@ -22,6 +21,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::threads;
+use verbatim_settings::Loaded;
 use verbatim_settings::Settings;
 use verbatim_windows_calls::api::{Call, Injected, ShellCall, Signalled, TestFault};
 use verbatim_windows_calls::utf16::Utf16;

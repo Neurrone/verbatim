@@ -1,7 +1,7 @@
 //! The files a process replaces while it runs: the [`Disk`] they are written to, and
 //! [`replace`], the one way a file is written over, so that no failure loses it. The
 //! disk whose calls are recorded is made where the writer's calls are
-//! (`settings_disk`).
+//! (`verbatim-core-live`'s `settings_disk`).
 //!
 //! Portions derive from NVDA (Copyright (C) NV Access Limited and
 //! contributors, GPL 2 or later): the flushed temporary file renamed over the

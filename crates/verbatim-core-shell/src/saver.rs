@@ -3,7 +3,7 @@
 //! (`books/dev/src/explanation/design/settings.md`).
 //!
 //! Its first act is the start's file work ([`first_act`]), before it takes any
-//! post, and all it keeps of it is what stands as the file ([`Standing`](verbatim_config::Standing)): one
+//! post, and all it keeps of it is what stands as the file ([`Standing`](standing::Standing)): one
 //! Verbatim never read is moved to the backup before anything is written there.
 //! Then it takes everything waiting, writes the newest settings once, tells Core
 //! what became of that where a change of the settings dialog, or the command that
@@ -19,15 +19,20 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use crate::shell::{Item, OutsideInbox};
-use verbatim_config::{FirstAct, Loaded, Write, first_act};
 use verbatim_core::Posted;
 use verbatim_log::Category;
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::{Carrier, HandOff, Hands as _, Recorder, carrier};
 use verbatim_recording::writing::Disk;
-use verbatim_settings::Settings;
 use verbatim_settings::dialog::{SaveOutcome, WaitingKeep};
+use verbatim_settings::{Loaded, Settings};
+
+#[cfg(test)]
+pub(crate) mod scripted;
+mod standing;
+
+use standing::{FirstAct, Write, first_act};
 
 /// The saver's thread, by name.
 const THREAD: &str = "verbatim-settings-saver";
@@ -190,13 +195,15 @@ fn tell(waiting: Vec<Waits>, written: SaveOutcome) {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use verbatim_config::{ConfigStore, ScriptedDisk};
     use verbatim_core_live::link::{RootPort, Woke};
     use verbatim_recording::line::{Kind, Sent};
     use verbatim_recording::recorder::testing::TestLines;
     use verbatim_recording::recorder::unrecorded;
+    use verbatim_settings::SETTINGS_FILE;
     use verbatim_settings::dialog::{ChangeNumber, SaveFailure};
 
+    use super::scripted::ScriptedDisk;
+    use super::standing::BACKUP_FILE;
     use super::*;
     use crate::shell::{CoreInbox, ToCore};
 
@@ -220,7 +227,7 @@ pub(crate) mod tests {
 
     /// The settings the disk's file holds.
     fn written(disk: &ScriptedDisk) -> Settings {
-        let text = disk.text(&root().join(ConfigStore::SETTINGS_FILE));
+        let text = disk.text(&root().join(SETTINGS_FILE));
         let read = Ok(text.expect("a file").into_bytes());
         match Loaded::of(&root(), read) {
             Loaded::File(read) => read.settings,
@@ -416,7 +423,7 @@ pub(crate) mod tests {
         let each = steps.flat_map(|step| causes.map(|cause| (step, cause)));
         for ((step, loaded), (code, cause)) in each {
             let disk = ScriptedDisk::default();
-            disk.put(&root().join(ConfigStore::SETTINGS_FILE), "held");
+            disk.put(&root().join(SETTINGS_FILE), "held");
             disk.fail_with(step, code);
             let mut core = Core::new();
             let saver = started(&disk, loaded());
@@ -448,7 +455,7 @@ pub(crate) mod tests {
     fn the_first_act_leaves_only_what_stands() {
         const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
         let disk = ScriptedDisk::default();
-        disk.put(&root().join(ConfigStore::SETTINGS_FILE), "held");
+        disk.put(&root().join(SETTINGS_FILE), "held");
         disk.fail(KEEP);
         let held = std::sync::Arc::new(());
         let read = Err(std::io::Error::other(Probe(held.clone())));
@@ -461,7 +468,7 @@ pub(crate) mod tests {
         saver.save(named("two"), None);
         assert!(saver.finish().within(WAIT));
         assert_eq!(written(&disk), named("two"));
-        let backup = disk.text(&root().join(ConfigStore::BACKUP_FILE));
+        let backup = disk.text(&root().join(BACKUP_FILE));
         assert_eq!(backup.as_deref(), Some("held"));
     }
 
@@ -518,7 +525,7 @@ pub(crate) mod tests {
 
         let bad = || Loaded::of(&root(), Ok(b"not = [valid".to_vec()));
         let lines = recorded(&disk, bad(), Vec::new());
-        let backup = Some(ConfigStore::BACKUP_FILE);
+        let backup = Some(BACKUP_FILE);
         assert_eq!(lines, [first(whole(&defaults, backup), made())]);
 
         disk.fail(KEEP);

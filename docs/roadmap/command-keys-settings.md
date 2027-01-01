@@ -19,7 +19,7 @@ Designs: [the settings and their dialog](../../books/dev/src/explanation/design/
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
 
-- [x] `verbatim-config`, whose settings format is a public contract.
+- [x] `verbatim-settings`, whose settings format is a public contract.
 
 ## Verification
 

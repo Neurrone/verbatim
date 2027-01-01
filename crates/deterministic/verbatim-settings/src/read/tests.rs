@@ -1,0 +1,387 @@
+//! The settings file's format, and what a read of it comes to.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::Path;
+
+use verbatim_log::Level;
+use verbatim_model::{KeyboardLayout, ModifierKeys, OutputDevice, SayAllUnit, TypingEcho};
+
+use super::*;
+use crate::*;
+
+/// The folder the file is read in, which only an error names.
+fn root() -> &'static Path {
+    Path::new("root")
+}
+
+/// A settings file of `text`, which loads.
+#[track_caller]
+fn file_read(text: &str) -> FileRead {
+    match Loaded::of(root(), Ok(text.as_bytes().to_vec())) {
+        Loaded::File(read) => read,
+        other @ (Loaded::Missing | Loaded::Unreadable(_)) => panic!("{other:?}"),
+    }
+}
+
+/// A settings file of `text`, as it is read, and the file a save of that writes.
+#[track_caller]
+fn saved_again(text: &str) -> (FileRead, toml::Table) {
+    let read = file_read(text);
+    let saved = read.settings.to_toml().expect("saves");
+    (read, saved.parse().expect("TOML"))
+}
+
+/// Every section survives a save and a reload, and the file names a
+/// value as its documented word.
+#[test]
+fn save_and_reload_round_trips() {
+    let mut settings = Settings::default();
+    settings.global.locale = Some("de".into());
+    settings.global.windows_crash_dumps = true;
+    settings.per_profile.verbatim_keys.keys =
+        KeysChoice::Chosen(ModifierKeys::new(true, true, false).expect("two keys"));
+    settings.per_profile.keyboard.layout = KeyboardLayout::Laptop;
+    settings.per_profile.keyboard.speech_interrupt_for_enter = false;
+    settings.per_profile.speech.synthesizer = Some("onecore".into());
+    settings.per_profile.speech.drop_stale_focus_speech = false;
+    settings.per_profile.speech.trim_leading_silence = false;
+    settings.per_profile.speech.synth_settings.insert(
+        "onecore".into(),
+        BTreeMap::from([
+            ("rate".into(), ConfigValue::Integer(60)),
+            ("voice".into(), ConfigValue::Text("Microsoft David".into())),
+            ("rate-boost".into(), ConfigValue::Flag(true)),
+        ]),
+    );
+    settings.per_profile.speech.spelling.insert(
+        "onecore".into(),
+        SpellingConfig {
+            capital_pitch_change: PitchChange::new(-20),
+            say_cap_for_capitals: true,
+            use_spelling_functionality: false,
+        },
+    );
+    settings.per_profile.reader.speak_typed_words = TypingEcho::EditControls;
+    settings.per_profile.reader.say_all_unit = SayAllUnit::Line;
+    settings.per_profile.reader.follow_caret = false;
+    settings.per_profile.audio.output_device =
+        OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
+    settings.per_profile.audio.sound_volume = SoundVolume::new(40);
+    settings.per_profile.audio.awake_seconds = AwakeSeconds::new(0);
+    settings.per_profile.theme.id = "calm".to_owned();
+    settings.per_profile.theme.sounds_during_say_all = false;
+    let text = settings.to_toml().expect("saves settings");
+    let file: toml::Table = text.parse().expect("the file is TOML");
+    assert_eq!(
+        file["reader"]["speak_typed_words"],
+        toml::Value::String("edit_controls".to_owned()),
+        "{text}"
+    );
+    assert_eq!(file_read(&text).settings, settings);
+}
+
+/// A level is stored by its name, one that names none survives a save
+/// for Core to warn of, and a file holding the old `log_filter` loads
+/// as one without it, the key gone at the next save.
+#[test]
+fn the_log_level_is_read_by_name_and_an_old_filter_is_ignored() {
+    for (text, setting, kept) in [
+        (
+            "log_level = \"input_output\"\n",
+            LevelSetting::Known(Level::InputOutput),
+            "input_output",
+        ),
+        (
+            "log_level = \"loud\"\n",
+            LevelSetting::Unknown("loud".to_owned()),
+            "loud",
+        ),
+        (
+            "log_filter = \"verbatim=trace\"\n",
+            LevelSetting::Known(Level::Info),
+            "info",
+        ),
+    ] {
+        let (read, saved) = saved_again(text);
+        assert_eq!(read.settings.global.log_level, setting, "{text}");
+        assert_eq!(saved["log_level"], toml::Value::String(kept.to_owned()));
+        assert!(!saved.contains_key("log_filter"), "{saved}");
+    }
+}
+
+/// A value of the wrong type is told of at its own line, not at its
+/// section's, since that one line of the log is all the user sees.
+#[test]
+fn a_value_of_the_wrong_type_is_told_of_at_its_own_line() {
+    for (section, key) in [
+        ("audio", "output_device"),
+        ("audio", "sound_volume"),
+        ("audio", "sound_volume_follows_voice"),
+        ("audio", "awake_seconds"),
+        ("audio", "skip_audio_effects"),
+        ("audio", "white_noise_volume"),
+        ("theme", "id"),
+        ("theme", "sounds_during_say_all"),
+        ("theme", "speak_sounded_indications"),
+    ] {
+        let text = format!("[{section}]\n# A note.\n{key} = [1]\n");
+        let error = toml::from_str::<Settings>(&text).expect_err("a list is none of them");
+        let line = format!("at line 3, column {}\n", key.len() + 4);
+        assert!(error.to_string().contains(&line), "{key}: {error}");
+    }
+}
+
+/// A file with a `sound_volume` in `[theme]`, not `[audio]`, reads as one
+/// without it, whatever its value: the sound volume is the default, no
+/// number is out of range, every other setting is read, and a save leaves
+/// that key out.
+#[test]
+fn a_sound_volume_of_the_theme_section_is_ignored() {
+    let file = |old: &str| {
+        format!(
+            "[keyboard]\nlayout = \"laptop\"\n[theme]\nid = \"calm\"\n{old}\
+             sounds_during_say_all = false\n[reader]\nfollow_caret = false\n"
+        )
+    };
+    let without: Settings = toml::from_str(&file("")).expect("parses");
+    assert_eq!(without.per_profile.theme.id, "calm");
+    assert!(!without.per_profile.theme.sounds_during_say_all);
+    assert!(!without.per_profile.reader.follow_caret);
+    for old in ["40", "300", "\"loud\""] {
+        let text = file(&format!("sound_volume = {old}\n"));
+        let (FileRead { settings, .. }, saved) = saved_again(&text);
+        assert_eq!(settings, without);
+        assert_eq!(settings.per_profile.audio, AudioConfig::default());
+        assert_eq!(settings.out_of_range(), []);
+        assert!(saved["theme"].get("sound_volume").is_none(), "{saved}");
+        assert_eq!(saved["audio"]["sound_volume"], toml::Value::Integer(100));
+    }
+}
+
+/// The output device is the default one unless the file names another, which is
+/// taken and saved as written whether or not it names a device.
+#[test]
+fn any_text_is_an_output_device() {
+    assert_eq!(
+        Settings::default().per_profile.audio.output_device,
+        OutputDevice::Default
+    );
+    for written in ["default", "", "Default", "{0.0.0.00000000}.{none}"] {
+        let text = format!("[audio]\noutput_device = \"{written}\"\nsound_volume = 40\n");
+        let (FileRead { settings, .. }, saved) = saved_again(&text);
+        let device = match written {
+            "default" => OutputDevice::Default,
+            id => OutputDevice::Chosen(id.to_owned()),
+        };
+        assert_eq!(settings.per_profile.audio.output_device, device);
+        assert_eq!(settings.per_profile.audio.sound_volume.get(), 40);
+        assert_eq!(saved["audio"]["output_device"].as_str(), Some(written));
+    }
+}
+
+/// The file's three Verbatim keys: none given is the layout's default, which a
+/// save leaves unwritten; any given is the user's choice, a missing one as the
+/// file's layout has it; and all three off is the default, told of, with every
+/// other setting kept.
+#[test]
+fn the_verbatim_keys_are_chosen_or_the_layouts_default() {
+    let (off, on) = (Some(false), Some(true));
+    let default = (KeysChoice::OfLayout, false);
+    let none = (KeysChoice::OfLayout, true);
+    let chosen = |caps_lock, insert, numpad_insert| {
+        let keys = ModifierKeys::new(caps_lock, insert, numpad_insert);
+        (KeysChoice::Chosen(keys.expect("a key")), false)
+    };
+    for (written, desktop, laptop) in [
+        ([None, None, None], default, default),
+        ([off, off, off], none, none),
+        (
+            [on, on, on],
+            chosen(true, true, true),
+            chosen(true, true, true),
+        ),
+        (
+            [off, on, on],
+            chosen(false, true, true),
+            chosen(false, true, true),
+        ),
+        (
+            [off, on, off],
+            chosen(false, true, false),
+            chosen(false, true, false),
+        ),
+        (
+            [on, None, None],
+            chosen(true, true, true),
+            chosen(true, true, true),
+        ),
+        (
+            [None, off, None],
+            chosen(false, false, true),
+            chosen(true, false, true),
+        ),
+        ([None, off, off], none, chosen(true, false, false)),
+    ] {
+        for (layout, (keys, no_key)) in [("desktop", desktop), ("laptop", laptop)] {
+            let names = ["caps_lock", "insert", "numpad_insert"];
+            let lines = names
+                .iter()
+                .zip(written)
+                .filter_map(|(name, value)| value.map(|value| format!("{name} = {value}\n")));
+            let text = format!(
+                "[verbatim_keys]\n{}share_modifier = true\n[keyboard]\nlayout = \"{layout}\"\n\
+                 [reader]\nfollow_caret = false\n",
+                lines.collect::<String>()
+            );
+            let (read, saved) = saved_again(&text);
+            assert_eq!(read.no_verbatim_key, no_key, "{text}");
+            assert_eq!(read.settings.per_profile.verbatim_keys.keys, keys, "{text}");
+            assert!(read.settings.per_profile.verbatim_keys.share_modifier);
+            assert!(!read.settings.per_profile.reader.follow_caret);
+            let is_written = names.map(|name| saved["verbatim_keys"].get(name).is_some());
+            assert_eq!(is_written, [keys != KeysChoice::OfLayout; 3], "{saved}");
+            assert_eq!(file_read(&saved.to_string()).settings, read.settings);
+        }
+    }
+}
+
+/// Each number of the settings file, found in the defaults' text: one beyond
+/// its range costs that setting alone, is told of by its key, and is saved
+/// as it was written.
+#[test]
+fn a_number_out_of_range_costs_only_its_setting() {
+    let defaults: toml::Table = include_str!("../defaults.toml").parse().expect("TOML");
+    let numbers = defaults.iter().flat_map(|(section, keys)| {
+        let keys = keys.as_table().into_iter().flatten();
+        keys.filter(|(_, value)| value.is_integer())
+            .map(move |(key, _)| (section, key))
+    });
+    assert!(!defaults.values().any(toml::Value::is_integer));
+    let mut found = 0;
+    for ((section, key), written) in
+        numbers.flat_map(|number| [i64::MIN, -1, 65_536, i64::MAX].map(|n| (number, n)))
+    {
+        let mut file = defaults.clone();
+        file["keyboard"]["layout"] = "laptop".into();
+        file[section][key] = written.into();
+        let (FileRead { settings, .. }, saved) = saved_again(&file.to_string());
+        assert_eq!(settings.per_profile.keyboard.layout, KeyboardLayout::Laptop);
+        let [told] = &settings.out_of_range()[..] else {
+            panic!("{key}: {:?}", settings.out_of_range());
+        };
+        assert_eq!(told.setting, format!("{section}.{key}"));
+        assert_eq!(told.written, written);
+        assert_eq!(saved, file);
+        found += 1;
+    }
+    assert_ne!(found, 0);
+}
+
+/// The defaults are written as this text, a public contract: each key by
+/// its name, in this order.
+#[test]
+fn the_defaults_are_written_as_this_text() {
+    let text = Settings::default().to_toml().expect("saves");
+    assert_eq!(text, include_str!("../defaults.toml"));
+}
+
+/// A file with every switch of the defaults turned the other way, and with keys
+/// that the defaults leave out, is written back as it was read, each section and
+/// key in its place.
+#[test]
+fn a_file_changed_in_every_section_is_written_back_byte_for_byte() {
+    let added = [
+        (
+            "[verbatim_keys]",
+            "caps_lock = true\ninsert = false\nnumpad_insert = true",
+        ),
+        ("[speech]", "synthesizer = \"onecore\""),
+    ];
+    let mut text = "locale = \"de\"\n".to_owned();
+    let mut placed = 0;
+    for line in include_str!("../defaults.toml").lines() {
+        let line = match line.split_once(" = ") {
+            Some((key, "true")) => format!("{key} = false"),
+            Some((key, "false")) => format!("{key} = true"),
+            _ if line == "[speech.synth_settings]" => {
+                placed += 1;
+                "[speech.synth_settings.onecore]\nrate = 60".to_owned()
+            }
+            _ => line.to_owned(),
+        };
+        text.push_str(&line);
+        text.push('\n');
+        for (_, keys) in added.iter().filter(|(section, _)| *section == line) {
+            placed += 1;
+            text.push_str(keys);
+            text.push('\n');
+        }
+    }
+    assert_eq!(placed, added.len() + 1, "{text}");
+    let saved = file_read(&text).settings.to_toml().expect("saves");
+    assert_eq!(saved, text);
+}
+
+/// A settings file that is not UTF-8 is an unreadable file, not the
+/// defaults, naming the file; a read that failed is too, and so is one that does
+/// not parse, whose text names the place and quotes nothing of the file. A
+/// file not there is the defaults. Each error gives its cause.
+#[test]
+fn a_settings_read_that_failed_is_an_error_naming_the_file() {
+    use std::error::Error as _;
+    let path = root().join(SETTINGS_FILE);
+    let unreadable = |read| match Loaded::of(root(), read) {
+        Loaded::Unreadable(error) => error,
+        other @ (Loaded::File(_) | Loaded::Missing) => panic!("{other:?}"),
+    };
+    let error = unreadable(Ok(vec![0xFF, 0xFE]));
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "config I/O error at {}: invalid utf-8 sequence of 1 bytes from index 0",
+            path.display()
+        )
+    );
+    assert_eq!(
+        error.source().map(ToString::to_string).as_deref(),
+        Some("invalid utf-8 sequence of 1 bytes from index 0")
+    );
+    let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+    let error = unreadable(Err(denied));
+    assert!(
+        matches!(&error, LoadError::Io(at, cause) if *at == path && cause.kind() == io::ErrorKind::PermissionDenied),
+        "{error:?}"
+    );
+    let missing = Loaded::of(root(), Err(io::ErrorKind::NotFound.into()));
+    assert!(matches!(missing, Loaded::Missing), "{missing:?}");
+    // The user is told of a file that is there and could not be used, alone.
+    let notice = |read| {
+        let (settings, notice) = Loaded::of(root(), read).begins().into_parts();
+        assert_eq!(settings, Settings::default());
+        notice
+    };
+    let failed = Some(dialog::Notice::SettingsFileFailed);
+    assert_eq!(notice(Ok(vec![0xFF])), failed);
+    assert_eq!(notice(Ok(b"not = [valid".to_vec())), failed);
+    assert_eq!(notice(Err(io::ErrorKind::PermissionDenied.into())), failed);
+    assert_eq!(notice(Err(io::ErrorKind::NotFound.into())), None);
+    assert_eq!(notice(Ok(Vec::new())), None);
+    let error = unreadable(Ok(b"not = [valid".to_vec()));
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "config parse error in {}: TOML parse error at line 1, column 13",
+            path.display()
+        )
+    );
+    let parse = "TOML parse error at line 1, column 13\n  |\n1 | not = [valid\n  |             ^\nunclosed array, expected `]`\n";
+    assert!(
+        matches!(&error, LoadError::Parse(at, cause) if *at == path && cause.to_string() == parse),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.source().map(ToString::to_string).as_deref(),
+        Some(parse)
+    );
+}

@@ -1,9 +1,9 @@
 //! What Core started with, read from its log's `Start` as Core parsed it.
 
-use verbatim_config::{Begins, Loaded};
 use verbatim_core_shell_logic::start;
 use verbatim_model::Pid;
 use verbatim_recording::start::{CoreStart, Start};
+use verbatim_settings::{Begins, Loaded};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::recording::Process;

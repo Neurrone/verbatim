@@ -1,14 +1,18 @@
-//! The settings file's own types: the whole of `settings.toml` as
-//! [`Settings`], each section, its defaults and its keys' names.
+//! The settings file, `settings.toml` beside the executable: the whole of it as
+//! [`Settings`], each section, its defaults, its keys' names, and what a read of it
+//! comes to.
 //!
 //! Tier: vocabulary. It has no thread and does no file work, so that Core,
-//! whose profile stack's base is the whole file, can hold it: reading
-//! and writing are `verbatim-config`'s.
+//! whose profile stack's base is the whole file, can hold it: Core's shell
+//! reads the file once as it starts and gives what the read gave to [`Loaded::of`], as
+//! the replay does with the recorded read, and its `saver` writes it.
 //! Start reading at [`Settings`].
 //!
 //! - The file's format is a public contract: a key's name, its values and its
-//!   default change only by Dickson's decision, and `verbatim-config`'s test of
-//!   the defaults' text pins them.
+//!   default change only by Dickson's decision, and a test holds the
+//!   defaults' text to `defaults.toml`.
+//! - What a read of the file gives is [`Loaded`]: its settings, no file, or an error,
+//!   never defaults that look valid.
 //! - A number beyond its setting's range costs only that setting, which
 //!   reads as the nearer end of the range; a save keeps the number written
 //!   ([`Bounded`]).
@@ -67,7 +71,7 @@ use crate::keys::WrittenKeys;
 pub use crate::keys::{KeysChoice, VerbatimKeys};
 pub use crate::named::Judge;
 use crate::nvda::{Against, MANY, Nvda, Ours, TYPING_ECHO, Values, same};
-pub use crate::read::{FileRead, place};
+pub use crate::read::{Begins, FileRead, LoadError, Loaded, SETTINGS_FILE, place};
 
 // What will read the settings that nothing does, each the mark of its rows.
 const TYPING: &str = "typed characters and words (docs/roadmap/keys.md)";

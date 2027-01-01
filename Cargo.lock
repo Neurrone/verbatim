@@ -1971,24 +1971,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-config"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "toml 1.1.2+spec-1.1.0",
- "verbatim-log",
- "verbatim-model",
- "verbatim-recording",
- "verbatim-settings",
- "verbatim-test-log",
- "verbatim-test-temp",
- "verbatim-themes",
- "verbatim-windows-calls",
- "workspace-hack",
-]
-
-[[package]]
 name = "verbatim-control"
 version = "0.1.0"
 dependencies = [
@@ -2045,6 +2027,7 @@ dependencies = [
 name = "verbatim-core-live"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "verbatim-input",
  "verbatim-log",
  "verbatim-model",
@@ -2064,9 +2047,9 @@ dependencies = [
  "hound",
  "serde",
  "serde_json",
+ "toml 1.1.2+spec-1.1.0",
  "verbatim-audio",
  "verbatim-audio-wasapi",
- "verbatim-config",
  "verbatim-control",
  "verbatim-core",
  "verbatim-core-live",
@@ -2102,7 +2085,6 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "verbatim-config",
  "verbatim-control-protocol",
  "verbatim-core",
  "verbatim-extension-rules",
@@ -2132,7 +2114,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "verbatim-agent",
- "verbatim-config",
  "verbatim-control",
  "verbatim-guardian-live",
  "verbatim-log",
@@ -2720,7 +2701,6 @@ dependencies = [
  "serde",
  "serde_json",
  "verbatim-audio",
- "verbatim-config",
  "verbatim-core",
  "verbatim-core-shell-logic",
  "verbatim-input",
@@ -2875,7 +2855,6 @@ name = "verbatim-test-features"
 version = "0.1.0"
 dependencies = [
  "verbatim-audio",
- "verbatim-config",
  "verbatim-core",
  "verbatim-input",
  "verbatim-pipes",

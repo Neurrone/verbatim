@@ -29,8 +29,8 @@ use super::Started;
 use super::stop_tests::{CORE, first_table, running_from, running_in, with_no_file};
 use crate::judge::{Judge, Note};
 use crate::keys::tests::insert;
-use verbatim_config::Loaded;
 use verbatim_core_shell_logic::start::KeysStart;
+use verbatim_settings::Loaded;
 
 const MENU: &str = "kb:v+verbatim";
 

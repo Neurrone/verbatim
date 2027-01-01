@@ -22,7 +22,6 @@ serde.workspace = true
 serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-agent.workspace = true
-verbatim-config.workspace = true
 verbatim-control.workspace = true
 # Whether a Verbatim runs, which an NVDA run refuses (nvda_run.rs).
 verbatim-guardian-live.workspace = true

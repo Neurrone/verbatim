@@ -51,7 +51,7 @@ fn cores_start_holds_its_settings_file_its_arguments_and_its_variables() {
     assert_eq!(named, Some(pipe.into()));
     let loaded = first::loaded(&read, folder.path());
     assert!(
-        matches!(loaded, verbatim_config::Loaded::File(_)),
+        matches!(loaded, verbatim_settings::Loaded::File(_)),
         "{loaded:?}"
     );
 }

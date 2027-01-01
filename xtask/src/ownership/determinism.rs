@@ -118,8 +118,7 @@ const DISK_METHODS: [&str; 10] = [
 /// The code outside the covered crates that Core's shell and the replay of its
 /// recording both run at the start: what it reads of the disk, it reads
 /// through `FilesApi`. It may write.
-const READ_THROUGH_FILES: [&str; 6] = [
-    "crates/verbatim-config/src",
+const READ_THROUGH_FILES: [&str; 5] = [
     "crates/verbatim-themes/src",
     "crates/verbatim-i18n/src",
     "crates/verbatim-speech/src/render.rs",

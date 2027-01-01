@@ -9,11 +9,11 @@ use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
 
-use verbatim_config::{ConfigStore, Loaded};
 use verbatim_core_live::before;
 use verbatim_model::pids::IGNORE_PIDS_ENV;
 use verbatim_recording::start::{CoreStart, Variable};
 use verbatim_recording::utf16::Utf16;
+use verbatim_settings::{Loaded, SETTINGS_FILE};
 
 /// Every environment variable Core reads, each once, at its start.
 pub const VARIABLES: [&str; 7] = [
@@ -55,7 +55,7 @@ pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart<Vec<u8>> {
     CoreStart {
         arguments: arguments.iter().map(|argument| wide(argument)).collect(),
         folder: wide(folder.as_os_str()),
-        settings: before::file_read(&folder.join(ConfigStore::SETTINGS_FILE)),
+        settings: before::file_read(&folder.join(SETTINGS_FILE)),
         variables: variables.collect(),
     }
 }

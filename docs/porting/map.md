@@ -58,7 +58,7 @@ The homes ADR 0007 and the source organization study name, and the ones that fol
 | `NVDAObjects/window/__init__.py`: `windowClassMap` and `normalizeWindowClassName` | the window rules of `extensions/builtin/every-program/module.toml`, judged by `WindowJudge` in `crates/deterministic/verbatim-rule-matcher`, which Core and the readers both apply | rule |
 | `UIAHandler/__init__.py`: `isUIAWindow`'s good and bad class lists, with `appModules/explorer.py`'s shell roots | the `read-with` rules of the built-in modules `every-program` and `explorer` (`extensions/builtin`), judged by `WindowJudge` | rule |
 | `eventHandler.py`: the show classes and the toasts of `shouldAcceptEvent` | the rules `notices-are-heard-to-appear` and `toasts-are-heard` of the built-in module `every-program`, judged by Core's gate (`machinery/commands_and_events/event_judging.rs`) | rule |
-| `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech reducer | scope |
+| `config/`, `config/configSpec.py` | the `Settings` record of `crates/deterministic/verbatim-settings`, which Core's shell's `saver` writes; speech values in the speech reducer | scope |
 | `gui/` | the GUI shell (`crates/verbatim-gui`) | rule |
 | `textInfos/` and each API's `TextInfo` | the text interface in Core's `machinery/text.rs`, and each API's text source in its reader ([the design](../design/rewrite/text-interface.md), [Text](text.md)) | scope |
 | `browseMode.py`, `cursorManager.py`, `virtualBuffers/`, `nvdaHelper/vbufBase/` | [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md) for web pages, the rest decided by the browse document's design ([the browse phase](../roadmap/browse.md)) | scope |

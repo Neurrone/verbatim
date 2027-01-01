@@ -9,7 +9,6 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-verbatim-config.workspace = true
 verbatim-settings.workspace = true
 verbatim-control-protocol.workspace = true
 verbatim-core.workspace = true

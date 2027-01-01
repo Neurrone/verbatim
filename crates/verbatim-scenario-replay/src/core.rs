@@ -49,7 +49,7 @@ const fn number(generation: PeerGeneration) -> u64 {
 #[derive(Debug)]
 enum State {
     /// Before its start's `take`, with what its reducer begins with of the settings file.
-    Unstarted(Box<verbatim_config::Begins>),
+    Unstarted(Box<verbatim_settings::Begins>),
     /// Stepping.
     Running(Box<Reducer>),
     /// It asked its shell to exit, which holds its records until the process

@@ -4,9 +4,9 @@ use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use verbatim_config::ConfigStore;
-use verbatim_recording::writing::RealDisk;
+use verbatim_recording::writing::{RealDisk, replace};
 use verbatim_scenario::scenario::{Saved, SettingsFile};
+use verbatim_settings::SETTINGS_FILE;
 use verbatim_settings::Settings;
 use verbatim_themes::THEMES_DIR;
 
@@ -82,7 +82,7 @@ pub(super) fn hold(dir: &Path, file: SettingsFile) -> io::Result<Option<fs::File
         SettingsFile::Unwritable => fs::OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-            .open(dir.join(ConfigStore::SETTINGS_FILE))
+            .open(dir.join(SETTINGS_FILE))
             .map(Some),
     }
 }
@@ -103,12 +103,9 @@ pub(super) fn write_remote_settings(
     }
     let local = verbatim_test_temp::TempFolder::create("e2e-settings")?;
     write_settings(&local, &run_settings(given.theme, given.settings)?)?;
-    let contents = fs::read(local.join(ConfigStore::SETTINGS_FILE))?;
+    let contents = fs::read(local.join(SETTINGS_FILE))?;
     local.remove()?;
-    agent.write_file(
-        &format!(r"{exe_dir}\{}", ConfigStore::SETTINGS_FILE),
-        &contents,
-    )?;
+    agent.write_file(&format!(r"{exe_dir}\{SETTINGS_FILE}"), &contents)?;
     agent.delete_folder(&format!(r"{exe_dir}\{THEMES_DIR}"))?;
     for (path, contents) in theme_files(given.theme)? {
         agent.write_file(&format!(r"{exe_dir}\{}", path.display()), &contents)?;
@@ -132,8 +129,9 @@ pub(super) fn write_remote_settings(
 /// writing directly there is correct); a remote run sends the same file
 /// through the agent ([`write_remote_settings`]).
 pub(super) fn write_settings(dir: &Path, settings: &Settings) -> io::Result<()> {
-    verbatim_config::save(&mut RealDisk, dir, settings)
-        .map_err(|error| io::Error::other(error.to_string()))
+    let text = settings.to_toml().map_err(io::Error::other)?;
+    replace(&mut RealDisk, &dir.join(SETTINGS_FILE), text.as_bytes())
+        .map_err(|(path, error)| io::Error::other(format!("{}: {error}", path.display())))
 }
 
 /// The synthesizer every run selects.
@@ -141,26 +139,26 @@ const ESPEAK_ID: &str = "espeak";
 
 #[cfg(test)]
 mod tests {
-    use verbatim_config::Loaded;
     use verbatim_recording::files::Disk;
     use verbatim_scenario::scenario::Scenario;
     use verbatim_settings::FileRead;
+    use verbatim_settings::Loaded;
     use verbatim_themes::find_theme;
 
     use super::*;
     use crate::scenario::tests::temp_dir;
 
-    /// While an unwritable file is held it is read as ever and Verbatim's save fails,
-    /// leaving it whole; once let go of it is written.
+    /// While an unwritable file is held it is read as ever and the write Verbatim saves
+    /// by (`replace`) fails, leaving it whole; once let go of it is written.
     #[test]
     fn an_unwritable_file_refuses_a_save_until_it_is_let_go() {
         let dir = temp_dir("settings-unwritable");
         write_settings(&dir, &Settings::for_e2e(ESPEAK_ID)).expect("writes");
-        let path = dir.join(ConfigStore::SETTINGS_FILE);
+        let path = dir.join(SETTINGS_FILE);
         let before = fs::read(&path).expect("reads");
         let held = hold(&dir, SettingsFile::Unwritable).expect("holds");
         assert!(held.is_some());
-        let saves = || verbatim_config::save(&mut RealDisk, &dir, &Settings::default());
+        let saves = || write_settings(&dir, &Settings::default());
         saves().expect_err("the file is held");
         assert_eq!(fs::read(&path).expect("reads while held"), before);
         drop(held);
@@ -176,14 +174,14 @@ mod tests {
         // synthesizer) so this test would fail if write_settings ever
         // starts loading instead of building fresh.
         fs::write(
-            dir.join(ConfigStore::SETTINGS_FILE),
+            dir.join(SETTINGS_FILE),
             "locale = \"de\"\n[speech]\nsynthesizer = \"onecore\"\n",
         )
         .expect("seed a pre-existing settings.toml");
 
         write_settings(&dir, &Settings::for_e2e("capture")).expect("writes fixed settings");
 
-        let read = Loaded::of(&dir, fs::read(dir.join(ConfigStore::SETTINGS_FILE)));
+        let read = Loaded::of(&dir, fs::read(dir.join(SETTINGS_FILE)));
         let Loaded::File(FileRead { settings, .. }) = read else {
             panic!("reloads what write_settings wrote: {read:?}");
         };

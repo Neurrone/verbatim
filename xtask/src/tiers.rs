@@ -87,7 +87,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-recording-line",
             // The settings file's own types, which Core holds.
             "verbatim-settings",
-            "verbatim-config",
             "verbatim-themes",
             "verbatim-i18n",
             "verbatim-audio",
@@ -265,7 +264,6 @@ pub const NEVER: &[Never] = &[
     Never {
         of: "verbatim-reader-windows",
         reaches: &[
-            "verbatim-config",
             "verbatim-settings",
             "verbatim-themes",
             "verbatim-core",
@@ -592,7 +590,7 @@ pub const REDUCERS: &[&str] = &[
 
 /// The crates the determinism rule covers without what they reach: Core's
 /// shell's neutral half, which the live shell and the replay both run, but
-/// which reaches `verbatim-config`, whose store reads and writes files; and
+/// which reaches `verbatim-speech`, which stays outside the rule; and
 /// the recording's line format, which that half names (Claude, 2026-12-30).
 const COVERED_ALONE: &[&str] = &["verbatim-core-shell-logic", "verbatim-recording-line"];
 

@@ -3,7 +3,8 @@
 //! name, so that the door is this one file (the tier check's `DOORS`), in two lists:
 //! [`speech`] is all that `verbatim-speech-shell` may name, and the rest is Core's shell's,
 //! which `cargo xtask ci`'s check of sealed records holds each to. Core's shell's acts on
-//! its own process, its harness and the keyboard ([`acts`]) are made here too.
+//! its own process, its harness and the keyboard ([`acts`]), and the disk its settings are
+//! written to ([`settings_disk`]), are made here too.
 //!
 //! What something outside Verbatim decides is a recorded call
 //! (`verbatim_windows_calls::api`): an item here that makes one, such as a launch, the
@@ -49,9 +50,11 @@
 )]
 #![forbid(unsafe_code)]
 
+mod disk;
 mod shell;
 mod strokes;
 
+pub use disk::settings_disk;
 pub use shell::{Acts, acts};
 
 /// What Core reads before it has a recorder, which nothing after its start is to name.

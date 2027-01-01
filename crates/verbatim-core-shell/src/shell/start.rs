@@ -1,10 +1,10 @@
 //! What Core's shell starts with, and why a start fails.
 
-use verbatim_config::Begins;
 use verbatim_core_live::guardian::GuardianLink;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
+use verbatim_settings::Begins;
 use verbatim_speech::Renderer;
 use verbatim_speech_shell::SpeechStart;
 

@@ -7,8 +7,8 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use verbatim_config::{ConfigStore, Loaded};
 use verbatim_scenario::scenario::Saved;
+use verbatim_settings::{Loaded, SETTINGS_FILE};
 
 use super::ScenarioRun;
 use crate::agent_client::AgentClient;
@@ -30,7 +30,7 @@ impl ScenarioRun {
 
 /// The settings file of the reader launched from `run_dir`.
 fn settings_file(run_dir: &str) -> String {
-    format!(r"{run_dir}\{}", ConfigStore::SETTINGS_FILE)
+    format!(r"{run_dir}\{SETTINGS_FILE}")
 }
 
 /// What a read of the settings file gave, as Verbatim reads it.
@@ -88,13 +88,13 @@ fn wait_for_saved(
 
 #[cfg(test)]
 mod tests {
-    use verbatim_recording::writing::RealDisk;
     use verbatim_scenario::scenario::{Evidence, Scenario};
     use verbatim_settings::Settings;
     use verbatim_test_temp::TempFolder;
 
     use super::*;
     use crate::run_recording::tests::agent;
+    use crate::scenario::settings::write_settings;
 
     const LONG: Duration = Duration::from_secs(10);
     const SHORT: Duration = Duration::from_millis(50);
@@ -117,7 +117,7 @@ mod tests {
         let Loaded::File(read) = loaded(Some(text.into_bytes())) else {
             panic!("{rate} is a rate");
         };
-        verbatim_config::save(&mut RealDisk, folder, &read.settings).expect("saves");
+        write_settings(folder, &read.settings).expect("saves");
     }
 
     /// The step before saves 90, late: only after this step's look, and the save
@@ -166,7 +166,7 @@ mod tests {
         std::fs::write(&file, "[speech.synth_set").unwrap();
         let half = told();
         assert!(half.contains("settings.toml"), "{half}");
-        verbatim_config::save(&mut RealDisk, folder.path(), &Settings::default()).unwrap();
+        write_settings(folder.path(), &Settings::default()).unwrap();
         assert!(told().ends_with("it has none"));
         std::fs::write(&file, "[speech.synth_set").unwrap();
         std::thread::scope(|scope| {

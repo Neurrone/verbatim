@@ -40,7 +40,6 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use verbatim_config::{Loaded, settings_disk};
 use verbatim_core::{Integrity, Posted};
 use verbatim_core_live::guardian::{self as crash, park_forever};
 use verbatim_core_live::guardian::{GuardianLink, error_reporting};
@@ -51,6 +50,7 @@ use verbatim_core_live::panics::{self, Panicked, Policy};
 use verbatim_core_live::process::own_run;
 use verbatim_core_live::process::{end_without_detach, own_integrity, windows_build};
 use verbatim_core_live::run::{self as log, LogFolder};
+use verbatim_core_live::settings_disk;
 use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
@@ -69,6 +69,7 @@ use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::disk;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder};
 use verbatim_recording::start::{CoreStart, Start as Read};
+use verbatim_settings::Loaded;
 use verbatim_speech::Renderer;
 use verbatim_speech_shell::{Audio, SpeechStart};
 

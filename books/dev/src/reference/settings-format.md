@@ -1,8 +1,8 @@
 # Settings file format
 
-`settings.toml` sits next to `verbatim.exe` and is the base of Core's profile stack; profiles are not yet stored in it. The `themes` folder holds the user's themes, one directory each, and the `sounds` folder beside the program holds the shared sounds the built-in default theme plays. The keys below are `verbatim-settings`' `Settings`, which `verbatim-config` reads and writes.
+`settings.toml` sits next to `verbatim.exe` and is the base of Core's profile stack; profiles are not yet stored in it. The `themes` folder holds the user's themes, one directory each, and the `sounds` folder beside the program holds the shared sounds the built-in default theme plays. The keys below are `verbatim-settings`' `Settings`.
 
-Each setting's default is in [`crates/verbatim-config/src/defaults.toml`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-config/src/defaults.toml), the file as Verbatim first writes it. Below are only the defaults that it leaves out.
+Each setting's default is in [`crates/deterministic/verbatim-settings/src/defaults.toml`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-settings/src/defaults.toml), the file as Verbatim first writes it. Below are only the defaults that it leaves out.
 
 ## Sections
 

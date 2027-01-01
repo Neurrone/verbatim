@@ -607,8 +607,8 @@ fn puts_tables_in_force<D: super::devices::Devices>(mut shell: CoreShell<System,
 fn an_exit_waits_for_the_settings_until_its_bound() {
     const RENAME: &str = "rename settings.toml.tmp settings.toml";
     let (mut shell, _fault) = super::control_tests::unheard_shell();
-    let disk = verbatim_config::ScriptedDisk::default();
-    let loaded = verbatim_config::Loaded::File(verbatim_settings::Settings::default().into());
+    let disk = crate::saver::scripted::ScriptedDisk::default();
+    let loaded = verbatim_settings::Loaded::File(verbatim_settings::Settings::default().into());
     let started = crate::saver::Saver::start(disk.clone(), "root".into(), loaded, shell.recorder);
     shell.saver = started.unwrap();
     disk.hold(RENAME);
