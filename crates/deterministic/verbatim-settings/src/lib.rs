@@ -28,7 +28,11 @@
 //!   [`gui`]'s: Core and the GUI both reach this crate, and no lower one could hold the
 //!   settings dialog's messages, which are made of its types. The recorded calls do
 //!   not reach it, since nearly every crate is above them.
-//! - Each key is on one page of the windows ([`pages::windows`]) or in
+//! - A setting that nothing reads is marked so in its row, with `until` and the work that
+//!   will read it ([`pages::unread`]). One of `[reader]` gets no key in Core while it is
+//!   marked, so that reading it through the profiles does not compile. Nothing stops code
+//!   from reading a marked field of the file's own types.
+//! - Each key is on one page of the windows ([`pages::windows`]), marked, or in
 //!   [`pages::NO_CONTROL`] with the reason, which a test holds.
 //! - A key a file lacks reads as its default; a key no field names is ignored.
 //! - The Verbatim keys are the user's own or the keyboard layout's default
@@ -65,6 +69,11 @@ pub use crate::named::Judge;
 use crate::nvda::{Against, MANY, Nvda, Ours, TYPING_ECHO, Values, same};
 pub use crate::read::FileRead;
 
+// What will read the settings that nothing does, each the mark of its rows.
+const TYPING: &str = "typed characters and words (docs/roadmap/keys.md)";
+const SAY_ALL: &str = "say-all (docs/roadmap/review.md)";
+const TERMINALS: &str = "the terminals (docs/roadmap/terminals.md)";
+
 section! {
     /// The `[general]` section of `settings.toml`.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +87,8 @@ section! {
         /// Keep the display on while say-all reads (NVDA's "Prevent display from
         /// turning off during say all").
         keep_display_on: bool = true,
-            same("general.preventDisplayTurningOff");
+            same("general.preventDisplayTurningOff"),
+            until SAY_ALL;
     }
 }
 
@@ -459,7 +469,8 @@ impl Default for ThemeOptions {
 
 /// The settings of `[reader]`, in the file's order, given to the macro named: to
 /// [`ReaderSettings`]' own, and to Core's, which makes the keys of its profile stack
-/// of them. A row begins with that key, and is then as any section's; Core reads
+/// of them, but of a row marked as one that nothing reads. A row begins with that key,
+/// and is then as any section's; Core reads
 /// neither its default nor how it stands to NVDA's, and its type is written with
 /// `$crate`, since Core names it too. What is written in braces after the macro's
 /// name goes before the rows.
@@ -470,10 +481,12 @@ macro_rules! reader_settings {
             /// Speak typed characters, by default only in edit controls.
             SpeakTypedCharacters, speak_typed_characters: $crate::TypingEcho
                 = TypingEcho::EditControls,
-                Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO));
+                Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO)),
+                until TYPING;
             /// Speak typed words, by default never.
             SpeakTypedWords, speak_typed_words: $crate::TypingEcho = TypingEcho::Off,
-                Against::Nvda(Nvda::matched("keyboard.speakTypedWords", TYPING_ECHO));
+                Against::Nvda(Nvda::matched("keyboard.speakTypedWords", TYPING_ECHO)),
+                until TYPING;
             /// The review cursor follows the caret ("caret moves review cursor").
             FollowCaret, follow_caret: bool = true,
                 same("reviewCursor.followCaret");
@@ -493,30 +506,35 @@ macro_rules! reader_settings {
                         ("paragraph", "PARAGRAPH"),
                         ("line", "LINE"),
                     ]),
-                ));
+                )),
+                until SAY_ALL;
             /// Speak characters typed into a terminal at once, before the terminal
             /// shows them (NVDA's "Speak passwords in all enhanced terminals"): when
             /// off, they wait until the terminal's text changes, so a password prompt
             /// that echoes nothing speaks nothing.
             SpeakTerminalPasswords, speak_terminal_passwords: bool = false,
-                same("terminals.speakPasswords");
+                same("terminals.speakPasswords"),
+                until TERMINALS;
             /// Speak new output in terminals ("Report new output", toggled with
             /// Verbatim+5; `docs/parity/system.md`, "The terminal settings"). NVDA's
             /// nearest setting is "Report dynamic content changes"; this one covers
             /// terminals until live regions arrive.
             ReportTerminalOutput, report_terminal_output: bool = true,
-                same("presentation.reportDynamicContentChanges");
+                same("presentation.reportDynamicContentChanges"),
+                until TERMINALS;
             /// "Lines spoken in full": up to this many lines of terminal output
             /// waiting to be spoken are all spoken.
             TerminalFullLines, terminal_full_lines: $crate::TerminalLines
                 = DEFAULT_TERMINAL_LINES,
-                Against::Own;
+                Against::Own,
+                until TERMINALS;
             /// "Last lines to speak": when more terminal output is waiting than
             /// `terminal_full_lines`, the older lines are replaced by "skipped N
             /// lines" and this many of the newest are kept.
             TerminalLastLines, terminal_last_lines: $crate::TerminalLines
                 = DEFAULT_TERMINAL_LINES,
-                Against::Own;
+                Against::Own,
+                until TERMINALS;
             /// Indicate a progress bar in a background window as well as one in the
             /// foreground (`nvda/source/config/configSpec.py` 147, and
             /// `nvda/source/NVDAObjects/behaviors.py` 60 to 61,

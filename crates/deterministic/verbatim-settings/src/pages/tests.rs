@@ -24,12 +24,13 @@ fn given(control: &Control, value: ConfigValue) -> Result<Settings, Vec<Problem>
     Settings::default().with(&[Change { setting, value }])
 }
 
-/// Each key of the settings file has a control or a reason for none, and never
-/// both, so that a new setting is not forgotten.
+/// Each key of the settings file has a control, a reason for none or the mark of one
+/// that nothing reads, and never two of them, so that a new setting is not forgotten.
 #[test]
 fn each_setting_is_on_one_page_or_has_a_reason_for_none() {
     let mut placed: Vec<String> = controls().map(|control| control.setting.name).collect();
     placed.extend(NO_CONTROL.iter().map(|&(key, _)| key.to_owned()));
+    placed.extend(unread().into_iter().map(|(key, _)| key));
     placed.sort();
     let mut keys: Vec<String> = settings().into_iter().map(|(key, _)| key).collect();
     keys.sort_unstable();

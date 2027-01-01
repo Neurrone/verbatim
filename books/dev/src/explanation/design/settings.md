@@ -92,7 +92,7 @@ The menu's Settings item and the button that opens Select Synthesizer both ask C
 
 ## Adding a setting, a control or a page
 
-The GUI builds its windows from [`crates/deterministic/verbatim-settings/src/pages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-settings/src/pages.rs) and has no list of its own. The tests beside it hold that every setting of the file is on one page or has a reason for none, and that the settings take every value its control gives and none beyond.
+The GUI builds its windows from [`crates/deterministic/verbatim-settings/src/pages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-settings/src/pages.rs) and has no list of its own. The tests beside it hold that every setting of the file is on one page, has a reason for none or is marked as one that nothing reads, and that the settings take every value its control gives and none beyond.
 
 **A setting:**
 
@@ -101,8 +101,8 @@ The GUI builds its windows from [`crates/deterministic/verbatim-settings/src/pag
    - `[audio]` and `[theme]`: a setting that the audio device and the audio thread start with is also a field of `PlayerConfig`, and one that the renderer is given a field of `ThemeOptions`.
    - `[speech]`: what every synthesizer has a value of its own for is a row of `SpellingConfig`, not of `SpeechConfig`.
    - Any section: a row whose type is itself a section ends with that type's `keys` in place of how it stands to NVDA's.
-2. A control on a page, or its line in `NO_CONTROL` with the reason.
-3. What reads it, which no test can tell: the review checks that something does. A part that holds a copy is told from `Shared::replace_file`. One that can refuse the value needs a request and an answer, as the audio device has.
+2. A control on a page, or its line in `NO_CONTROL` with the reason. A setting that nothing reads yet has neither: its row ends with `until` and the work that will read it, and the test fails one that has the mark and a control or a line.
+3. What reads it, which no test can tell: the review checks that something does, or that the row is marked. Core makes no key of a marked row of `[reader]`, so reading it through the profiles does not compile until the mark is taken off. Nothing stops a read of a marked field from the file's own types, so for any other section the review checks that too. The work that first reads the setting takes the mark off and gives it its control or its line. A part that holds a copy is told from `Shared::replace_file`. One that can refuse the value needs a request and an answer, as the audio device has.
 4. Its line in `crates/verbatim-config/src/defaults.toml`, which pins the file's text, and its entry in [Settings file format](../../reference/settings-format.md), which a test asks for.
 
 A new section is a `section!` and its row in `file!`, which begins with the struct of `Settings` it is in: `global` if no configuration profile may change it, `per_profile` if one may. A section is wholly in one of the two, so a setting of the other kind goes to another section. NVDA's sections that only its base configuration has are `BASE_ONLY_SECTIONS` in `nvda/source/config/__init__.py`. The file shows nothing of it: its sections follow the order of the rows.

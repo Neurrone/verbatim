@@ -1,6 +1,7 @@
 //! What the declaration of a section of the settings file becomes. A row is a
 //! setting: its docs, field, type and default, then how it stands to NVDA's or, for
-//! what is itself a section, that one's own rows.
+//! what is itself a section, that one's own rows. A setting that nothing reads ends
+//! with its mark, `until` and the work that will read it.
 
 use std::collections::BTreeMap;
 
@@ -9,9 +10,21 @@ use verbatim_model::Bounded;
 use crate::nvda::Against;
 use crate::{OutOfRange, SpellingConfig};
 
-/// Keys of the settings file, each with its sections', and how each stands to
-/// NVDA's.
-pub(crate) type Keys = Vec<(String, Against)>;
+/// Keys of the settings file.
+pub(crate) type Keys = Vec<Key>;
+
+/// A key of the settings file, as its row declares it.
+pub(crate) struct Key {
+    /// The key, with its sections'.
+    pub(crate) name: String,
+    /// How it stands to NVDA's.
+    pub(crate) against: Against,
+    /// The work that will read it, where nothing does.
+    pub(crate) until: Option<&'static str>,
+}
+
+/// How a marked setting stands to NVDA's, and the work that will read it.
+pub(crate) struct Unread(pub(crate) Against, pub(crate) &'static str);
 
 /// A section of the settings file, or the file.
 pub(crate) trait Section {
@@ -27,7 +40,22 @@ pub(crate) trait Stands {
 
 impl Stands for Against {
     fn keys(self, at: &str) -> Keys {
-        vec![(at.to_owned(), self)]
+        vec![Key {
+            name: at.to_owned(),
+            against: self,
+            until: None,
+        }]
+    }
+}
+
+impl Stands for Unread {
+    fn keys(self, at: &str) -> Keys {
+        let Self(against, until) = self;
+        vec![Key {
+            name: at.to_owned(),
+            against,
+            until: Some(until),
+        }]
     }
 }
 
@@ -86,12 +114,14 @@ pub(crate) fn key(section: &str, field: &str) -> String {
 /// Declares a section as a type with a field for each row, its default, its
 /// [`Section`] and its [`Held`].
 macro_rules! section {
+    (@stands $stands:expr) => { $stands };
+    (@stands $stands:expr, $until:expr) => { $crate::declare::Unread($stands, $until) };
     (
         $(#[$meta:meta])*
         $vis:vis struct $section:ident {
             $(
                 $(#[$doc:meta])*
-                $field:ident: $type:ty = $default:expr, $stands:expr;
+                $field:ident: $type:ty = $default:expr, $stands:expr $(, until $until:expr)?;
             )*
         }
     ) => {
@@ -110,7 +140,7 @@ macro_rules! section {
             fn keys(at: &str) -> $crate::declare::Keys {
                 let mut keys = Vec::new();
                 $( keys.extend($crate::declare::Stands::keys(
-                    $stands,
+                    $crate::declare::section!(@stands $stands $(, $until)?),
                     &$crate::declare::key(at, stringify!($field)),
                 )); )*
                 keys
@@ -257,14 +287,15 @@ pub(crate) use file;
 macro_rules! reader {
     (reader { $(
         $(#[$doc:meta])*
-        $key:ident, $field:ident: $type:ty = $default:expr, $stands:expr;
+        $key:ident, $field:ident: $type:ty = $default:expr, $stands:expr
+            $(, until $until:expr)?;
     )* }) => {
         $crate::declare::section! {
-            /// The reader settings the reducer reads, with NVDA's defaults.
+            /// The reader settings, with NVDA's defaults.
             #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
             #[serde(default)]
             pub struct ReaderSettings {
-                $( $(#[$doc])* $field: $type = $default, $stands; )*
+                $( $(#[$doc])* $field: $type = $default, $stands $(, until $until)?; )*
             }
         }
     };

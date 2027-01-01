@@ -153,7 +153,8 @@ pub(crate) const fn same(name: &'static str) -> Against {
 /// a synthesizer of that name.
 #[must_use]
 pub fn settings() -> Vec<(String, Against)> {
-    Written::keys("")
+    let keys = Written::keys("").into_iter();
+    keys.map(|key| (key.name, key.against)).collect()
 }
 
 #[cfg(test)]

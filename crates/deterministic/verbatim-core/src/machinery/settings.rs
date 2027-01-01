@@ -57,22 +57,19 @@ pub trait Filed: Setting {
 /// Declares each key as a type with its value, [`Profile`], which holds one
 /// optional value for each, and [`Unfiled`]. The keys of `reader` are the
 /// settings file's `[reader]` fields, as [`verbatim_settings::reader_settings`] has
-/// them, each [`Filed`]; those of
+/// them, each [`Filed`], but that one marked there as read by nothing gets no key: a
+/// [`Profile`] has its value, and no code can ask for it. Those of
 /// `unfiled` are the ones it has no field for yet, each with NVDA's default.
 macro_rules! settings {
     (
         unfiled { $( $(#[$udoc:meta])* $ukey:ident, $ufield:ident: $uty:ty = $udefault:expr; )* }
         reader { $(
             $(#[$doc:meta])*
-            $key:ident, $field:ident: $ty:ty = $default:expr, $stands:expr;
+            $key:ident, $field:ident: $ty:ty = $default:expr, $stands:expr
+                $(, until $until:expr)?;
         )* }
     ) => {
-        $( settings!(@key [$(#[$doc])*] $key, $field: $ty, [.file().per_profile.reader]); )*
-        $( impl Filed for $key {
-            fn slot_of_file(file: &mut SettingsFile) -> &mut $ty {
-                &mut file.per_profile.reader.$field
-            }
-        } )*
+        $( settings!(@filed [$($until)?] [$(#[$doc])*] $key, $field: $ty); )*
         $( settings!(@key [$(#[$udoc])*] $ukey, $ufield: $uty, [.unfiled()]); )*
 
         /// One profile's values: each key it sets, and `None` for each it
@@ -96,6 +93,16 @@ macro_rules! settings {
             }
         }
     };
+    (@filed [] [$(#[$doc:meta])*] $key:ident, $field:ident: $ty:ty) => {
+        settings!(@key [$(#[$doc])*] $key, $field: $ty, [.file().per_profile.reader]);
+
+        impl Filed for $key {
+            fn slot_of_file(file: &mut SettingsFile) -> &mut $ty {
+                &mut file.per_profile.reader.$field
+            }
+        }
+    };
+    (@filed [$until:expr] $docs:tt $key:ident, $field:ident: $ty:ty) => {};
     (@key [$(#[$doc:meta])*] $key:ident, $field:ident: $ty:ty, [$($place:tt)+]) => {
         $(#[$doc])*
         #[derive(Debug)]

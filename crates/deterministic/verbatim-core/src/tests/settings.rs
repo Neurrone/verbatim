@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::tests::inputs::NodeRead;
-use verbatim_model::{Format, Pid, TextUnit, TypingEcho};
+use verbatim_model::{Format, Pid, TextUnit};
 use verbatim_protocol::peer::batch::{
     Done, FormattedText, ListedText, Piece, PlainText, ReaderCaretAt, ReaderChunk, ReaderChunks,
     ReaderFormattedChunks, StepOutcome, TextRun, UncheckedChunk,
@@ -17,7 +17,7 @@ use verbatim_protocol::peer::{
     fixtures,
 };
 use verbatim_rule_types::ProgramName;
-use verbatim_settings::{ConfigValue, ReaderSettings, Settings as SettingsFile, SpeechConfig};
+use verbatim_settings::{ConfigValue, Settings as SettingsFile, SpeechConfig};
 
 use super::APP;
 use super::inputs::windowed;
@@ -25,8 +25,8 @@ use super::inputs::{control, finds, focuses};
 use super::rig::Rig;
 use crate::commands::{Pressed, SkimReading};
 use crate::machinery::settings::{
-    AllowSkimReadingInSayAll, AppName, FollowCaret, Hold, Profile, ProfileName, Settings,
-    SpeakTypedWords, Trigger,
+    AllowSkimReadingInSayAll, AppName, DelayedCharacterDescriptions, FollowCaret, Hold, Profile,
+    ProfileName, Settings, Trigger,
 };
 use crate::{Core, Input, Peer};
 
@@ -64,9 +64,14 @@ pub(super) fn stack(names: &[&str]) -> Vec<ProfileName> {
     names.iter().map(|it| name(it)).collect()
 }
 
-/// Words typed are spoken as `echo`.
-pub(super) fn words(echo: TypingEcho) -> Profile {
-    Profile::default().with::<SpeakTypedWords>(echo)
+/// Whether the review cursor follows the caret, which it does in the base.
+fn follows(follows: bool) -> Profile {
+    Profile::default().with::<FollowCaret>(follows)
+}
+
+/// Whether a character is described after a pause, which it is not in the base.
+fn describes(describes: bool) -> Profile {
+    Profile::default().with::<DelayedCharacterDescriptions>(describes)
 }
 
 /// The listener tells of process `pid`'s run, which Core has it watch.
@@ -164,25 +169,23 @@ pub(super) fn with_programs(apps: &[(&str, Profile)]) -> Rig {
 
 #[test]
 fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
-    let file = ReaderSettings {
-        speak_typed_words: TypingEcho::EditControls,
-        ..ReaderSettings::default()
-    };
     let mut base = SettingsFile::default();
-    base.per_profile.reader = file;
+    base.per_profile.reader.follow_caret = false;
     let mut settings = Settings::new(base);
     let ancestry = [told("notepad"), told("explorer")];
     let read = |settings: &Settings, say_all| {
-        let words = settings.get::<SpeakTypedWords>(say_all, ancestry.iter());
+        let follows = settings.get::<FollowCaret>(say_all, ancestry.iter());
+        let describes = settings.get::<DelayedCharacterDescriptions>(say_all, ancestry.iter());
         let skim = settings.get::<AllowSkimReadingInSayAll>(say_all, ancestry.iter());
-        (settings.stack(say_all, ancestry.iter()), words, skim)
+        let stack = settings.stack(say_all, ancestry.iter());
+        (stack, (follows, describes), skim)
     };
     // The base is the file's; a key it has no field for is NVDA's default.
-    let base = (stack(&[]), TypingEcho::EditControls, SkimReading::Off);
+    let base = (stack(&[]), (false, false), SkimReading::Off);
     assert_eq!(read(&settings, false), base);
     settings.add(
         name("explorer"),
-        words(TypingEcho::Off),
+        follows(true).with::<DelayedCharacterDescriptions>(true),
         vec![app("explorer")],
     );
     let skims = Profile::default().with::<AllowSkimReadingInSayAll>(SkimReading::On);
@@ -190,17 +193,17 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
     // The focus's program first; a key it leaves comes from the next.
     let apps = (
         stack(&["notepad", "explorer"]),
-        TypingEcho::Off,
+        (true, true),
         SkimReading::On,
     );
     assert_eq!(read(&settings, false), apps);
-    // Say-all's over the programs', only while it reads.
-    let reading = words(TypingEcho::Always).with::<AllowSkimReadingInSayAll>(SkimReading::Off);
+    // Say-all's over the programs', only while it reads; a key it leaves is theirs.
+    let reading = follows(false).with::<AllowSkimReadingInSayAll>(SkimReading::Off);
     settings.add(name("reading"), reading, vec![Trigger::SayAll]);
     assert_eq!(read(&settings, false), apps);
     let said = (
         stack(&["reading", "notepad", "explorer"]),
-        TypingEcho::Always,
+        (false, true),
         SkimReading::Off,
     );
     assert_eq!(read(&settings, true), said);
@@ -208,7 +211,7 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
     settings.choose(Some(&name("explorer"))).expect("a profile");
     let chosen = (
         stack(&["explorer", "reading", "notepad"]),
-        TypingEcho::Off,
+        (true, true),
         SkimReading::Off,
     );
     assert_eq!(read(&settings, true), chosen);
@@ -220,10 +223,8 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
 
 #[test]
 fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
-    let mut rig = with_programs(&[
-        ("notepad", words(TypingEcho::Always)),
-        ("wordpad", words(TypingEcho::Off)),
-    ]);
+    // Each sets what the other leaves to the base, and not as the base has it.
+    let mut rig = with_programs(&[("notepad", follows(false)), ("wordpad", describes(true))]);
     rig.change(|core| {
         core.add_profile(name("mine"), Profile::default(), Vec::new());
         core.choose_profile(Some(&name("mine"))).expect("a profile");
@@ -233,40 +234,40 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
     commits(&mut rig, 1, &[NOTEPAD], Before::NoFocus);
     assert_eq!(layers(&mut rig), stack(&["mine", "notepad"]));
     // Notepad's profile gives it: nothing is written.
-    let write = |rig: &mut Rig, echo| {
-        rig.does(move |cx| cx.set_setting::<SpeakTypedWords>(echo, &Pressed::fixture()))
-            .nothing();
-    };
-    write(&mut rig, TypingEcho::Always);
+    let unfollow =
+        |rig: &mut Rig| rig.does(|cx| cx.set_setting::<FollowCaret>(false, &Pressed::fixture()));
+    unfollow(&mut rig).nothing();
     let values = |rig: &mut Rig| {
         rig.read(|core| {
             let (base, profiles) = core.settings.values();
-            (base.clone(), profiles, core.setting::<SpeakTypedWords>())
+            let follows = core.setting::<FollowCaret>();
+            let describes = core.setting::<DelayedCharacterDescriptions>();
+            (base.clone(), profiles, (follows, describes))
         })
     };
     let base = Settings::new(SettingsFile::default()).values().0.clone();
     let mut profiles = BTreeMap::from([
         (name("mine"), Profile::default()),
-        (name("notepad"), words(TypingEcho::Always)),
-        (name("wordpad"), words(TypingEcho::Off)),
+        (name("notepad"), follows(false)),
+        (name("wordpad"), describes(true)),
     ]);
     assert_eq!(
         values(&mut rig),
-        (base.clone(), profiles.clone(), TypingEcho::Always)
+        (base.clone(), profiles.clone(), (false, false))
     );
-    // So in WordPad its own profile's value is read.
+    // So in WordPad its own profile's value is read, and the base's for the rest.
     commits(&mut rig, 2, &[WORDPAD], Before::Current);
     assert_eq!(layers(&mut rig), stack(&["mine", "wordpad"]));
     assert_eq!(
         values(&mut rig),
-        (base.clone(), profiles.clone(), TypingEcho::Off)
+        (base.clone(), profiles.clone(), (true, true))
     );
     // A value no layer gives goes into the top, the choice.
-    write(&mut rig, TypingEcho::EditControls);
-    profiles.insert(name("mine"), words(TypingEcho::EditControls));
+    unfollow(&mut rig).nothing();
+    profiles.insert(name("mine"), follows(false));
     assert_eq!(
         values(&mut rig),
-        (base.clone(), profiles.clone(), TypingEcho::EditControls)
+        (base.clone(), profiles.clone(), (false, true))
     );
     // With no profile in force, into the base.
     rig.change(|core| core.choose_profile(None).expect("none"))
@@ -274,12 +275,9 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
     assert_eq!(layers(&mut rig), stack(&["wordpad"]));
     commits(&mut rig, 3, &[EXPLORER], Before::Stale);
     assert_eq!(layers(&mut rig), stack(&[]));
-    let written = rig.does(move |cx| {
-        cx.set_setting::<SpeakTypedWords>(TypingEcho::Always, &Pressed::fixture());
-    });
-    assert_eq!(written, ["save"]);
-    let base = base.with::<SpeakTypedWords>(TypingEcho::Always);
-    assert_eq!(values(&mut rig), (base, profiles, TypingEcho::Always));
+    assert_eq!(unfollow(&mut rig), ["save"]);
+    let base = base.with::<FollowCaret>(false);
+    assert_eq!(values(&mut rig), (base, profiles, (false, false)));
 }
 
 /// A change of the base saves the whole file in the same step, every other
@@ -319,10 +317,7 @@ fn a_change_of_the_base_saves_the_whole_file_as_loaded_but_for_it() {
 
 #[test]
 fn every_entry_of_the_ancestry_names_a_layer_the_focuss_program_first_each_once() {
-    let mut rig = with_programs(&[
-        ("notepad", words(TypingEcho::Always)),
-        ("explorer", words(TypingEcho::Off)),
-    ]);
+    let mut rig = with_programs(&[("notepad", follows(false)), ("explorer", follows(true))]);
     // Notepad, in Explorer, in another Notepad process.
     commits(
         &mut rig,
@@ -331,25 +326,16 @@ fn every_entry_of_the_ancestry_names_a_layer_the_focuss_program_first_each_once(
         Before::NoFocus,
     );
     assert_eq!(layers(&mut rig), stack(&["notepad", "explorer"]));
-    assert_eq!(
-        rig.read(|core| core.setting::<SpeakTypedWords>()),
-        TypingEcho::Always
-    );
+    assert!(!rig.read(|core| core.setting::<FollowCaret>()));
     // Explorer, in Notepad: the ancestry's order decides.
     commits(&mut rig, 2, &[EXPLORER, NOTEPAD], Before::Stale);
     assert_eq!(layers(&mut rig), stack(&["explorer", "notepad"]));
-    assert_eq!(
-        rig.read(|core| core.setting::<SpeakTypedWords>()),
-        TypingEcho::Off
-    );
+    assert!(rig.read(|core| core.setting::<FollowCaret>()));
 }
 
 #[test]
 fn a_console_window_is_named_after_its_client_not_its_host() {
-    let mut rig = with_programs(&[
-        ("cmd", words(TypingEcho::Always)),
-        ("conhost", words(TypingEcho::Off)),
-    ]);
+    let mut rig = with_programs(&[("cmd", follows(false)), ("conhost", follows(true))]);
     process(&mut rig, 70);
     process(&mut rig, 71);
     // The console host serves the window; Windows names cmd its owner.
@@ -382,10 +368,7 @@ fn a_console_window_is_named_after_its_client_not_its_host() {
 
 #[test]
 fn a_process_id_used_again_enters_its_new_names_trigger() {
-    let mut rig = with_programs(&[
-        ("notepad", words(TypingEcho::Always)),
-        ("calc", words(TypingEcho::Off)),
-    ]);
+    let mut rig = with_programs(&[("notepad", follows(false)), ("calc", follows(true))]);
     commits(&mut rig, 1, &[NOTEPAD], Before::NoFocus);
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     exited(&mut rig, 50);
@@ -396,7 +379,7 @@ fn a_process_id_used_again_enters_its_new_names_trigger() {
 
 #[test]
 fn a_program_whose_name_was_not_read_enters_none() {
-    let mut rig = with_programs(&[("notepad", words(TypingEcho::Always))]);
+    let mut rig = with_programs(&[("notepad", follows(false))]);
     // The focus's window's owner could not be read, and its ancestor's is
     // one Windows lets no one open, so its name was not read. The reader that
     // finds the focus's node names Notepad as the owner, which names neither.
@@ -441,7 +424,7 @@ fn a_program_whose_name_was_not_read_enters_none() {
 
 #[test]
 fn a_profile_stays_in_force_after_its_process_ends_until_the_next_commit() {
-    let mut rig = with_programs(&[("notepad", words(TypingEcho::Always))]);
+    let mut rig = with_programs(&[("notepad", follows(false))]);
     commits(&mut rig, 1, &[NOTEPAD], Before::NoFocus);
     assert_eq!(layers(&mut rig), stack(&["notepad"]));
     exited(&mut rig, 50);
@@ -452,10 +435,7 @@ fn a_profile_stays_in_force_after_its_process_ends_until_the_next_commit() {
 
 /// Programs 50 (notepad) and 60 (Verbatim), each with a profile.
 fn with_verbatim() -> Rig {
-    let mut rig = with_programs(&[
-        ("notepad", words(TypingEcho::Always)),
-        ("verbatim", words(TypingEcho::Off)),
-    ]);
+    let mut rig = with_programs(&[("notepad", follows(false)), ("verbatim", follows(true))]);
     process(&mut rig, 60);
     rig
 }
@@ -508,11 +488,7 @@ fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_ancestry() {
 #[test]
 fn say_alls_trigger_is_held_the_same_way() {
     let mut settings = Settings::new(SettingsFile::default());
-    settings.add(
-        name("reading"),
-        words(TypingEcho::Always),
-        vec![Trigger::SayAll],
-    );
+    settings.add(name("reading"), follows(false), vec![Trigger::SayAll]);
     let notepad = vec![told("notepad")];
     let verbatim = [told("verbatim")];
     // Say-all read as the focus entered Verbatim's window: its profile stays
@@ -526,11 +502,7 @@ fn say_alls_trigger_is_held_the_same_way() {
     assert_eq!(settings.stack(false, verbatim.iter()), stack(&["reading"]));
     // And it did not: it stays out though say-all has since begun.
     let mut settings = Settings::new(SettingsFile::default());
-    settings.add(
-        name("reading"),
-        words(TypingEcho::Always),
-        vec![Trigger::SayAll],
-    );
+    settings.add(name("reading"), follows(false), vec![Trigger::SayAll]);
     settings.committed(Some(notepad), &told("verbatim"), false);
     assert_eq!(settings.stack(true, verbatim.iter()), stack(&[]));
 }

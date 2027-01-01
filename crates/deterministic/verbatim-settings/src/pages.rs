@@ -4,9 +4,9 @@
 //!
 //! A line of a page is a call of a plain function, which names the setting by
 //! its path. The tests hold that each key of [`settings`](crate::nvda::settings)
-//! is on exactly one page or in [`NO_CONTROL`], and that the settings take every
-//! value a control gives and none beyond a number's ends. That something reads
-//! the setting is for the review of a page.
+//! is on exactly one page, in [`NO_CONTROL`] or [`unread`], and that the settings take
+//! every value a control gives and none beyond a number's ends. That something reads
+//! a setting without the mark of one that nothing does is for the review.
 // TODO(port): the other kinds of control, and a paragraph of a group's own, each
 // with the first page that has one (docs/roadmap/gui.md).
 
@@ -16,8 +16,9 @@ use verbatim_log::Level;
 use verbatim_model::KeyboardLayout;
 use verbatim_model::synth::SynthId;
 
+use crate::declare::Section as _;
 use crate::dialog::{Choice, Owner, PageId, SettingAt, Words};
-use crate::{AwakeSeconds, ConfigValue, MultiPressMs, PitchChange, SoundVolume};
+use crate::{AwakeSeconds, ConfigValue, MultiPressMs, PitchChange, SoundVolume, Written};
 
 /// A page of the settings dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -535,25 +536,31 @@ const FOLLOWS_VOICE: &str = "audio.sound_volume_follows_voice";
 /// Why a setting is on no page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Without {
-    /// Its control comes with this, a page or the work that builds its feature.
+    /// It is read, and its control comes with this, a page or other work.
     Until(&'static str),
     /// It has none for good, because of this.
     Always(&'static str),
 }
 
-/// The settings that are on no page, each by its key as
+/// The settings that nothing reads, each by its key as
+/// [`settings`](crate::nvda::settings) has it, with the work that will read it, as the
+/// mark of its row says. One has neither a control nor a line in [`NO_CONTROL`].
+#[must_use]
+pub fn unread() -> Vec<(String, &'static str)> {
+    let keys = Written::keys("").into_iter();
+    keys.filter_map(|key| Some((key.name, key.until?)))
+        .collect()
+}
+
+/// The settings that are read and on no page, each by its key as
 /// [`settings`](crate::nvda::settings) has it.
 pub const NO_CONTROL: &[(&str, Without)] = {
     use Without::{Always, Until};
-    const TYPING: Without = Until("typed characters and words (docs/roadmap/keys.md)");
-    const SAY_ALL: Without = Until("say-all (docs/roadmap/review.md)");
-    const TERMINALS: Without = Until("the Terminal page (docs/roadmap/terminals.md)");
     const EVERYDAY: Without = Until("the everyday settings (docs/roadmap/own-windows.md)");
     const DEVELOPERS: Without = Always("it is for developers");
     &[
         ("locale", Until("localization")),
         ("windows_crash_dumps", DEVELOPERS),
-        ("general.keep_display_on", SAY_ALL),
         ("uia.remote_operations", DEVELOPERS),
         ("speech.drop_stale_focus_speech", EVERYDAY),
         ("speech.trim_leading_silence", EVERYDAY),
@@ -565,14 +572,7 @@ pub const NO_CONTROL: &[(&str, Without)] = {
             "audio.white_noise_volume",
             Always("NVDA's settings dialog does not show it either"),
         ),
-        ("reader.speak_typed_characters", TYPING),
-        ("reader.speak_typed_words", TYPING),
         ("reader.follow_caret", EVERYDAY),
-        ("reader.say_all_unit", SAY_ALL),
-        ("reader.speak_terminal_passwords", TERMINALS),
-        ("reader.report_terminal_output", TERMINALS),
-        ("reader.terminal_full_lines", TERMINALS),
-        ("reader.terminal_last_lines", TERMINALS),
         ("reader.report_background_progress_bars", EVERYDAY),
         ("theme.id", EVERYDAY),
         ("theme.sounds_during_say_all", EVERYDAY),
