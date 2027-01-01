@@ -36,6 +36,7 @@ use super::jobs::failure::{GaveUp, OrEmpty as _};
 use super::reducer::Shared;
 use super::settings_apps_and_rules::rules::Generation;
 use super::settings_apps_and_rules::settings::AppName;
+use super::tracked_controls::ControlNumber;
 use crate::control_behaviours::behaviours::{self, Behaviours, ClassFacts, ClassRead, Is, Judged};
 use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
@@ -312,6 +313,35 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
         control.presented(),
         Judged::chosen(control.behaviours()),
     )))
+}
+
+/// What the control `number` of the table is presented as, read now, with its behaviours,
+/// those it has been kept with, and it with its node. What is kept of it is as it was
+/// read before: nothing that a focus is compared with is from this read.
+///
+/// # Errors
+///
+/// [`Unanswered::NotThere`] once no record holds it, or its node is kept no more.
+pub(crate) async fn presented_now(
+    cx: &mut Cx,
+    number: ControlNumber,
+) -> Result<(ControlRef, Presented, Behaviours), GaveUp> {
+    let held = cx.with(false, |shared| {
+        let kept = shared.core.holders.read(number)?;
+        Some(kept.control().held(()).found(kept.node()?.clone()))
+    });
+    let held = held.ok_or(Unanswered::NotThere)?;
+    let read = |subject| Read::<ControlRead>::of(subject).with_node();
+    let found = cx.one_of(&held, read).await?;
+    let (control, _) = UnruledControl::of(found, cx).into_parts();
+    let read = cx.with(false, |shared| {
+        let kept = shared.core.holders.read(number)?;
+        Some(kept.control().read_as(control))
+    });
+    let node = Some(held.node().clone());
+    let mut control = ruled(cx, read.ok_or(Unanswered::NotThere)?, node.clone()).await?;
+    correct(cx, &mut control, node).await?;
+    Ok((held, control.presented(), control.behaviours()))
 }
 
 /// What the control `on` names is presented as after a change of `changed`,

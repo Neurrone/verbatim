@@ -68,7 +68,7 @@ impl<'a> Values<'a> {
     pub(super) fn fetch(presented: &'a Presented, reason: Reason, text: TextContent) -> Self {
         let allowed = |part: &Part| match reason {
             Reason::Change(changed) => *part == Part::of(changed),
-            Reason::Focus | Reason::FocusAloneSelected | Reason::FocusEntered => {
+            Reason::Focus | Reason::FocusAloneSelected | Reason::FocusEntered | Reason::Query => {
                 part.is_allowed(reason, text, presented.role)
             }
         };
@@ -366,14 +366,19 @@ fn positive_states(role: Role, states: StateSet, reason: Reason, positive: State
     if role != Role::Link {
         said.remove(State::Visited);
     }
-    // An edit field is editable by its role, and what cannot take the focus is
-    // not edited (31, 32, 92 and 93).
-    if role == Role::EditableText || !states.contains(State::Focusable) {
+    // It is editable by its role.
+    if role == Role::EditableText {
         said.remove(State::Editable);
     }
     if role == Role::ComboBox {
         said.remove(State::HasPopup);
     }
+    // All the rest is said when it is asked for.
+    if reason == Reason::Query {
+        return said;
+    }
+    said.remove(State::Defunct);
+    said.remove(State::Modal);
     said.remove(State::Offscreen);
     said.remove(State::Invisible);
     said.remove(State::Focused);
@@ -392,6 +397,10 @@ fn positive_states(role: Role, states: StateSet, reason: Reason, positive: State
     if role == Role::MenuItem && said.contains(State::HasPopup) {
         said.remove(State::Collapsed);
         said.remove(State::Expanded);
+    }
+    // What cannot take the focus is not edited.
+    if !states.contains(State::Focusable) {
+        said.remove(State::Editable);
     }
     said
 }

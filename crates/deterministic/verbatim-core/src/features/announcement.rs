@@ -29,6 +29,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::Corrections;
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::object;
+use crate::machinery::tracked_controls::ControlNumber;
 
 /// Why a control is spoken, and so which properties are said and cached
 /// (NVDA's `OutputReason`, `controlTypes/outputReason.py` 9 to 31). A reason
@@ -42,8 +43,19 @@ pub enum Reason {
     FocusAloneSelected,
     /// The focus entered it, an ancestor of the new focus.
     FocusEntered,
+    /// The user asked what it is.
+    Query,
     /// This property of it changed, and is said alone.
     Change(ChangedProperty),
+}
+
+/// Why a control that an object command names is spoken whole ([`speak_object`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SpokenAs {
+    /// The navigator went to it, NVDA's `FOCUS`.
+    Focus,
+    /// The user asked what it is, NVDA's `QUERY`.
+    Query,
 }
 
 impl Reason {
@@ -51,7 +63,7 @@ impl Reason {
     const fn is_of_focus(self) -> bool {
         match self {
             Self::Focus | Self::FocusAloneSelected | Self::FocusEntered => true,
-            Self::Change(_) => false,
+            Self::Query | Self::Change(_) => false,
         }
     }
 }
@@ -463,7 +475,7 @@ pub enum Heard {
     Already,
 }
 
-/// What was last said of a control of the focus ancestry, property by property:
+/// What was last said of a control of the table, property by property:
 /// NVDA's `_speakObjectPropertiesCache` (`speech/speech.py` 770 to 786).
 /// Only this module's speaking functions write it, and only an event's diff
 /// shows it to other code.
@@ -550,7 +562,7 @@ fn difference(of: StateSet, without: StateSet) -> StateSet {
 /// focus's.
 pub fn speak(cx: &mut Cx, on: &On, presented: &Presented, reason: Reason) {
     let text = text_content(cx, on);
-    let spans = object_speech(cx, (on, text), presented, reason);
+    let spans = entry_speech(cx, (on, text), presented, reason);
     utter(cx, on, reason, Speech::from(spans));
 }
 
@@ -578,9 +590,61 @@ pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), Gav
         _ => None,
     };
     let presented = focus.presented();
-    let mut spans = object_speech(cx, (on, content), presented, reason);
+    let mut spans = entry_speech(cx, (on, content), presented, reason);
     spans.extend(text.as_ref().map(focus_text::speech));
     utter(cx, on, reason, Speech::from(spans));
+    Ok(())
+}
+
+/// Speaks the control `number` of the table whole, read now: NVDA's `speakObject` of an
+/// object that is no event's. What was said of it is remembered with the control, as a
+/// focus's is, so one and the same cache is compared with whoever spoke last.
+///
+/// Spoken as a focus is, one that is the focus is dropped as stale once it no longer is,
+/// as its announcement is ([`utter`]); any other never had the focus as the object that it
+/// is, so nothing cancels it (`eventHandler.py` 197 to 212).
+///
+/// # Errors
+///
+/// The control's read or its text's, which has no answer, as of a control no longer kept:
+/// nothing is said.
+pub(crate) async fn speak_object(
+    cx: &mut Cx,
+    number: ControlNumber,
+    spoken: SpokenAs,
+) -> Result<(), GaveUp> {
+    let focus = match spoken {
+        SpokenAs::Focus => cx.read_for(|core, number| core.focus_that_is(*number), number),
+        SpokenAs::Query => None,
+    };
+    let (control, presented, behaviours) = object::presented_now(cx, number).await?;
+    let reason = match spoken {
+        SpokenAs::Query => Reason::Query,
+        SpokenAs::Focus => {
+            let alone =
+                presented.says_selected_unless_alone() && cx.is_alone_selected(&control).await;
+            if alone {
+                Reason::FocusAloneSelected
+            } else {
+                Reason::Focus
+            }
+        }
+    };
+    let content = TextContent::of(behaviours);
+    let text = match content {
+        TextContent::Read => cx.object_text(&control).await?,
+        TextContent::NotRead => None,
+    };
+    let old = cx.read_for(|core, number| core.reported_of(*number), number);
+    let (mut spans, now) =
+        object_speech(cx, &old.unwrap_or_default(), (&presented, content), reason);
+    cx.change(move |core| core.report_of(number, now));
+    spans.extend(text.as_ref().map(focus_text::speech));
+    let speech = Speech::from(spans);
+    match focus {
+        Some(focus) => cx.say_about(&focus, speech),
+        None => cx.say(speech),
+    }
     Ok(())
 }
 
@@ -604,29 +668,38 @@ fn utter(cx: &mut Cx, on: &On, reason: Reason, speech: Speech) {
     }
 }
 
-/// NVDA's `getObjectPropertiesSpeech` (`speech/speech.py` 693 to 841) for
-/// what `reason` allows: the values fetched cached in the control's
-/// `Reported`, then for a change only what changed against that cache,
-/// then `getPropertiesSpeech` with the tree level last put first, given
-/// whether the control's text is read in place of its value
-/// ([`text_content`]).
-fn object_speech(
+/// What the control `on`, `presented` so, says for `reason`, remembered with it where the
+/// focus ancestry holds it.
+fn entry_speech(
     cx: &mut Cx,
     (on, text): (&On, TextContent),
     presented: &Presented,
     reason: Reason,
 ) -> Vec<Span> {
-    let entry = on.ancestry_entry();
-    let old = reported(cx, on);
-    let mut values = Values::fetch(presented, reason, text);
-    if let Some(entry) = entry {
-        let mut now = old.clone().unwrap_or_default();
-        now.remember(&values);
+    let old = reported(cx, on).unwrap_or_default();
+    let (spans, now) = object_speech(cx, &old, (presented, text), reason);
+    if let Some(entry) = on.ancestry_entry() {
         cx.change(move |core| object::report_at(core, &entry, now));
     }
-    if matches!(reason, Reason::Change(_))
-        && let Some(old) = &old
-    {
+    spans
+}
+
+/// NVDA's `getObjectPropertiesSpeech` (`speech/speech.py` 693 to 841) for
+/// what `reason` allows, of a control `presented` so, of which `old` was last said: the
+/// values fetched put in that cache, then for a change only what changed against it as it
+/// was, then `getPropertiesSpeech` with the tree level last put first, given
+/// whether the control's text is read in place of its value
+/// ([`text_content`]). The cache as it is now is for the caller to keep.
+fn object_speech(
+    cx: &mut Cx,
+    old: &Reported,
+    (presented, text): (&Presented, TextContent),
+    reason: Reason,
+) -> (Vec<Span>, Reported) {
+    let mut values = Values::fetch(presented, reason, text);
+    let mut now = old.clone();
+    now.remember(&values);
+    if matches!(reason, Reason::Change(_)) {
         old.unchanged(&mut values);
     }
     // Once it is cached, so that a later "not selected" is a change
@@ -639,7 +712,7 @@ fn object_speech(
     if let Some(first) = first {
         cx.change(move |core| core.features.announcement.put_first(first));
     }
-    spans
+    (spans, now)
 }
 
 /// The announcement's own record: the tree level last put first, NVDA's

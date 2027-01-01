@@ -14,9 +14,11 @@
 
 use verbatim_protocol::peer::PeerGeneration;
 
-use super::focus::FocusNode;
+use super::focus::{FocusHandle, FocusNode, WhichControl};
 use super::text::HeldRange;
-use super::tracked_controls::{HeldRead, Tracked, TrackedControls};
+use super::tracked_controls::{ControlNumber, HeldRead, Tracked, TrackedControls};
+use crate::core::Core;
+use crate::features::announcement::Reported;
 
 /// The navigator; `None` before the first commit of a focus.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -100,10 +102,46 @@ impl Tracked {
     }
 }
 
+impl Core {
+    /// The navigator object, while its node is kept: `None` with no navigator, and once
+    /// nothing can be asked of it.
+    pub(crate) fn navigator_object(&self) -> Option<ControlNumber> {
+        let number = self.holders.navigator().0.as_ref()?.object.number();
+        self.holders.read(number)?.node()?;
+        Some(number)
+    }
+
+    /// The navigator goes to the focus.
+    pub(crate) fn navigate_to_focus(&mut self) {
+        self.holders.change(Tracked::navigate_to_focus);
+    }
+
+    /// The focus, where the control `number` is it, NVDA's `==`.
+    pub(crate) fn focus_that_is(&self, number: ControlNumber) -> Option<FocusHandle> {
+        let control = self.holders.read(number)?.control();
+        let which = WhichControl::object(number, control.identity.clone());
+        let focus = self.focus().handle()?;
+        self.focus().which(&focus).is(&which).then_some(focus)
+    }
+
+    /// What was last said of the control `number`, while a record holds it.
+    pub(crate) fn reported_of(&self, number: ControlNumber) -> Option<Reported> {
+        Some(self.holders.read(number)?.reported().clone())
+    }
+
+    /// `now` was last said of the control `number`, if a record holds it.
+    pub(crate) fn report_of(&mut self, number: ControlNumber, now: Reported) {
+        self.holders.change(|all| {
+            if let Some(control) = all.controls.read_mut(number) {
+                *control.reported_mut() = now;
+            }
+        });
+    }
+}
+
 #[cfg(test)]
 mod for_tests {
-    use super::{Navigator, Review, Tracked};
-    use crate::core::Core;
+    use super::{Core, Navigator, Review, Tracked};
 
     impl Core {
         /// The review position, `None` with no navigator.

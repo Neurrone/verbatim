@@ -10,7 +10,13 @@ use verbatim_model::{Earcon, Message, Phrase, Role, SegmentContent, State, TextF
 
 /// The states that have words and yet no entry in the catalogue, because they are
 /// spoken only when asked for.
-const SAID_WHEN_ASKED: [State; 3] = [State::Focused, State::Offscreen, State::Invisible];
+const SAID_WHEN_ASKED: [State; 5] = [
+    State::Focused,
+    State::Offscreen,
+    State::Invisible,
+    State::Modal,
+    State::Defunct,
+];
 
 /// One kind of thing Verbatim can report: an entry of the indication
 /// catalogue. Each has a stable id ([`id`](Self::id)), which theme files
@@ -394,6 +400,8 @@ mod tests {
             "state-focused",
             "state-offscreen",
             "state-invisible",
+            "state-modal",
+            "state-defunct",
             "state-focusable",
             "state-not-disabled",
         ] {

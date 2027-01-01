@@ -425,7 +425,7 @@ macro_rules! states {
             /// Its text can be edited, by `IAccessible2`'s word.
             Editable = 26, "state-editable";
             /// Takes all input until it is closed.
-            Modal = 27, unsaid;
+            Modal = 27, "state-modal";
             /// Offers completions of what is typed.
             Autocomplete = 28, "state-autocomplete";
             /// Minimised.
@@ -434,7 +434,7 @@ macro_rules! states {
             Pinned = 30, "state-pinned";
             /// No longer stands for anything on the screen, by `IAccessible2`'s word
             /// or because its states could not be asked.
-            Defunct = 31, unsaid;
+            Defunct = 31, "state-defunct";
             /// On, of a switch.
             On = 32, "state-on" or "state-not-on";
         }

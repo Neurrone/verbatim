@@ -3,7 +3,7 @@
 
 use verbatim_protocol::peer::PeerGeneration;
 
-use super::TrackedControls;
+use super::{ControlNumber, ReadControl, TrackedControls};
 use crate::core::NotSend;
 use crate::machinery::focus::foreground_object::{Foreground, ForegroundView};
 use crate::machinery::focus::{Focus, FocusView};
@@ -73,8 +73,12 @@ impl Holders {
         });
     }
 
-    /// The navigator, for a test.
-    #[cfg(test)]
+    /// The control `number`, while a record holds it, if it was read whole.
+    pub(in crate::machinery) fn read(&self, number: ControlNumber) -> Option<&ReadControl> {
+        self.tracked.controls.read_as(number)
+    }
+
+    /// The navigator, to read.
     pub(in crate::machinery) const fn navigator(&self) -> &Navigator {
         &self.tracked.navigator
     }

@@ -12,6 +12,7 @@ pub mod own_program;
 pub mod probe;
 pub mod progress_bar;
 mod reads;
+pub mod review;
 pub mod say_all;
 pub mod speech_commands;
 pub mod synth_settings_ring;
@@ -154,6 +155,8 @@ pub enum CommandName {
     EditableText(editable_text::Script),
     /// Verbatim's own windows'.
     Gui(gui::Script),
+    /// The navigator's.
+    Navigator(review::navigator::Script),
     /// Those of speech settings that take effect in Core.
     Speech(speech_commands::Script),
     /// The synthesizer settings ring's.
@@ -171,6 +174,7 @@ impl CommandName {
         match self {
             Self::EditableText(script) => script.nvda(),
             Self::Gui(script) => script.nvda(),
+            Self::Navigator(script) => script.nvda(),
             Self::Speech(script) => script.nvda(),
             Self::SynthSettingsRing(script) => script.nvda(),
             Self::Probe(_) => verbatim_settings::nvda::Against::Own,
@@ -183,6 +187,7 @@ impl CommandName {
 pub const COMMANDS: &[&[Command]] = &[
     editable_text::COMMANDS,
     gui::COMMANDS,
+    review::navigator::COMMANDS,
     speech_commands::COMMANDS,
     synth_settings_ring::COMMANDS,
 ];

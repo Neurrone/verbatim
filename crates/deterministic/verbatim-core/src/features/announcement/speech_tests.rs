@@ -45,6 +45,57 @@ fn a_button_says_its_name_then_its_role_without_focusable_or_focused() {
     assert_eq!(says(&cancel, Reason::Focus), said);
 }
 
+/// A control asked about says what it is whatever its role, and each state that a focus
+/// leaves out (`processAndLabelStates.py` 24 to 60), but what anyone can tell: that it can
+/// have the focus or be selected. "Not selected" is a focus's alone (118 to 136).
+#[test]
+fn a_control_asked_about_says_its_role_and_all_its_states() {
+    use State::{
+        Collapsed, Defunct, Editable, Focusable, Focused, HasPopup, Invisible, Linked, Modal,
+        Offscreen, ReadOnly, Selectable, Selected,
+    };
+    let is = [Selectable, Focusable];
+    let said = |role, states: &[State]| -> Vec<Span> {
+        let states = set(states).iter().chain(is).collect::<Vec<_>>();
+        says(&named("alpha", role, &states), Reason::Query)
+    };
+    for (role, states) in [
+        (Role::ListItem, &[][..]),
+        (Role::ListItem, &[Focused, Selected, Invisible, Linked]),
+        (
+            Role::Dialog,
+            &[Focused, ReadOnly, Defunct, Modal, Offscreen],
+        ),
+        (Role::MenuItem, &[Collapsed, HasPopup]),
+        (Role::Pane, &[Editable]),
+    ] {
+        let states_said = states.iter().map(|state| Span::state(*state));
+        let whole: Vec<Span> = [Span::label("alpha"), Span::role(role)]
+            .into_iter()
+            .chain(states_said)
+            .collect();
+        assert_eq!(said(role, states), whole, "{role:?}");
+    }
+    let edit = [Span::label("alpha"), Span::role(Role::EditableText)];
+    assert_eq!(said(Role::EditableText, &[Editable]), edit);
+    let unchecked = [
+        Span::label("alpha"),
+        Span::role(Role::CheckBox),
+        Span::lacks(State::Checked),
+    ];
+    assert_eq!(said(Role::CheckBox, &[]), unchecked);
+    // Nor is what cannot take the focus left unsaid to be editable.
+    let text = says(&named("alpha", Role::Pane, &[Editable]), Reason::Query);
+    assert_eq!(text.last(), Some(&Span::state(Editable)));
+}
+
+/// What only one who asks is told, a focus is not.
+#[test]
+fn a_focus_says_no_modal_or_defunct() {
+    let states = [State::Modal, State::Defunct];
+    assert_eq!(states_said(Role::Dialog, &states), []);
+}
+
 /// A landmark says its kind before the word (`_get_roleText`,
 /// `NVDAObjects/__init__.py` 503 to 511), whatever its role.
 #[test]

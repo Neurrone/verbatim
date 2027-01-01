@@ -418,16 +418,15 @@ impl SpokenText {
 }
 
 impl Cx {
-    /// Reads the one `unit` of the text of the focus at `at` that is to be
-    /// spoken, with the formats the settings report.
+    /// Reads the one `unit` of the text of the node that `plan`, with no step yet, asks
+    /// about, at `at`, that is to be spoken, with the formats the settings report.
     pub(crate) async fn one_text(
         &mut self,
-        focus: &FocusNode,
+        mut plan: NodePlan,
         at: Point,
         unit: TextUnit,
     ) -> Result<Chunk<Fields<TextControl>>, NotRead> {
         let formats = self.read(Core::setting::<ReportFormats>);
-        let mut plan = focus.plan();
         let text = plan.spoken_text(at, unit, formats).map_err(NotRead::Step)?;
         let mut got = self.ask_node(plan).await?;
         text.of(&mut got).map_err(NotRead::Step)

@@ -508,6 +508,8 @@ state-autocomplete = has auto complete
 state-iconified = iconified
 state-editable = editable
 state-pinned = pinned
+state-modal = modal
+state-defunct = defunct
 state-visited = visited
 state-linked = linked
 

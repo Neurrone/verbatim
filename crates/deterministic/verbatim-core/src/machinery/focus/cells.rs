@@ -16,6 +16,7 @@ use verbatim_protocol::peer::{NodeRef, NotRead};
 use super::commit::Commit;
 use super::gaining::DialogTexts;
 use crate::features::{CellRead, SelectionRead};
+use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::reducer::Decision;
@@ -90,8 +91,28 @@ impl Cells {
     }
 }
 
+impl Cx {
+    /// Whether `control`, which is selected, is the only one in its container that is: not
+    /// where the count could not be read, which is logged.
+    // TODO(port): an MSAA object's, as above.
+    pub(crate) async fn is_alone_selected(&mut self, control: &ControlRef) -> bool {
+        if !matches!(control.node(), NodeRef::Uia(_)) {
+            return false;
+        }
+        let none = Cells {
+            focus: false,
+            entered: None,
+        };
+        let (_, alone) = ask(self, control.node(), none, true).await;
+        alone.unwrap_or_else(|why| {
+            self.log(Decision::NoSelectedCount(why));
+            false
+        })
+    }
+}
+
 /// The request for `cells`, and for the count when it is `counted`, about the
-/// focus's `node`: whether the cells' tables were read, and whether the focus is
+/// control of `node`: whether the cells' tables were read, and whether the focus is
 /// the only one selected.
 async fn ask(
     cx: &mut Cx,

@@ -265,6 +265,11 @@ impl TrackedControls {
         (entry.and_then(|entry| form(&entry.control))).expect("a control held has its entry")
     }
 
+    /// The control `number`, if it is kept still and was read whole.
+    fn read_as(&self, number: ControlNumber) -> Option<&ReadControl> {
+        self.entries.get(&number)?.control.as_read()
+    }
+
     /// The control `number` to change, if it is kept still and was read whole.
     pub(in crate::machinery) fn read_mut(
         &mut self,

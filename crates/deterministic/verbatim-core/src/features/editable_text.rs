@@ -277,7 +277,7 @@ async fn post_moved(
     if press.will_say_all_resume(skim) {
         return Ok(());
     }
-    let chunk = cx.one_text(on, at.point(), unit).await?;
+    let chunk = cx.one_text(on.plan(), at.point(), unit).await?;
     cx.say([spoken(&chunk.text, unit)]);
     // `_getTextInfoSpeech_considerSpelling` (`speech/speech.py` 1965 to 1994).
     // It waits behind the character, on the same trace and key, so the pause
