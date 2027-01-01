@@ -16,7 +16,8 @@ use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{ListenerTell, ReaderUiaTell, UiaEvent};
 use verbatim_protocol::peer::{
-    NotRead, Outcome, Plan, ProcessKey, ReaderTold, RequestNumber, Unanswered, fixtures, step,
+    NotRead, Outcome, Plan, ProcessKey, ReaderTold, RequestNumber, ServedBy, Unanswered, fixtures,
+    step,
 };
 
 use super::effects::{at, just_under, plan};
@@ -410,6 +411,23 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
     assert_eq!(rig.checked, [[]]);
 }
 
+/// It is read with no call into its application.
+#[test]
+fn a_request_about_a_plain_window_is_not_checked() {
+    let mut rig = in_window(3);
+    rig.listening();
+    let asked = rig.probe(|mut cx: Cx| async move {
+        let mut window = fixtures::window(1);
+        window.process = ServedBy::Plain;
+        let _ = cx.ask(&window, plan().0).await;
+        Ok(())
+    });
+    assert_eq!(asked, ["ask Listener Activate"]);
+    rig.pass(CHECK * 2).nothing();
+    assert_eq!(rig.checked, [[]; 0]);
+    rig.answer(Peer::Listener, activated()).nothing();
+}
+
 /// A slow read before it is no part of the work's time.
 #[test]
 fn a_switch_ends_no_healthy_work() {
@@ -547,6 +565,26 @@ fn an_older_request_is_stopped_when_it_is_in_the_way() {
         assert_eq!(rig.woke(), woke, "{case}");
         assert_eq!(rig.decided(), Vec::from_iter(logged), "{case}");
     }
+}
+
+/// The one hung is withdrawn first, then stopped as it is in the way too, and
+/// then the awaited one in the way is stopped.
+#[test]
+fn a_reader_is_told_what_ended_in_the_order_it_ended() {
+    let mut rig = in_window(3);
+    assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
+    let hung = rig.does(|cx| {
+        cx.call(&at(APP, 5), plan().0, |_| probe::spoken(5))
+            .keep(|core, call| core.features.probe.keep_speech(5, call));
+    });
+    assert_eq!(hung, ["ask 40 Activate"]);
+    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
+    rig.hung.push(fixtures::window(5).handle);
+    assert_eq!(
+        rig.pass(CHECK),
+        ["cancel 40 Withdrawn ForegroundStop ForegroundStop"]
+    );
+    assert_eq!(rig.decided(), ["left request 1 of 40.1"]);
 }
 
 /// Its time counts from when its reader had started.

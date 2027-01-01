@@ -11,9 +11,9 @@ use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, Unanswered, ste
 use super::{call, found, node, unanswered};
 use crate::machinery::reducer::CHECK;
 use crate::probe::{self, Nothing, Woke};
-use crate::tests::effects::at;
+use crate::tests::effects::{at, plan};
 use crate::tests::inputs::{activated, ask, ids};
-use crate::tests::rig::Rig;
+use crate::tests::rig::{Did, Rig};
 use crate::tests::{APP, OTHER};
 use crate::{Cx, Decision, Input, WatchEnd};
 
@@ -188,6 +188,58 @@ fn a_call_waiting_for_its_reader_is_sent_at_its_ready_unless_it_ended() {
             }
         }
     }
+}
+
+/// Makes calls of the application, each of which wakes the probe's record as
+/// its own number.
+fn calls(rig: &mut Rig, numbers: std::ops::RangeInclusive<u64>) -> Did {
+    rig.does(move |cx| {
+        for number in numbers {
+            cx.call(&at(APP, 1), plan().0, move |_| probe::spoken(number))
+                .keep(move |core, call| core.features.probe.keep_speech(number, call));
+        }
+    })
+}
+
+#[test]
+fn a_readers_end_wakes_its_callers_in_the_order_they_asked() {
+    let in_turn = [1, 2, 3].map(Woke::Spoken);
+    let mut up = Rig::with(&[APP]);
+    assert_eq!(calls(&mut up, 1..=3), ["ask 40 Activate"; 3]);
+    let outpost = up.generation(APP);
+    assert_eq!(up.step(Input::PipeEnded(outpost)), ["close gone"]);
+    let serves = ["open 40", "launch Outpost"];
+    assert_eq!(up.pass(Duration::ZERO), serves);
+    assert_eq!(up.woke(), in_turn);
+    let ended = ["ended 40.1", "exited 40.1 Deliberate(PipeClosed)"];
+    assert_eq!(up.decided(), ended);
+    assert_eq!(up.ended(), ["40 Deliberate(PipeClosed)"]);
+    let mut starting = Rig::new();
+    assert_eq!(starting.serve(APP), serves);
+    calls(&mut starting, 1..=3).nothing();
+    let outpost = starting.generation(APP);
+    starting.launch_failed(outpost).nothing();
+    assert_eq!(starting.pass(Duration::ZERO), serves);
+    assert_eq!(starting.woke(), in_turn);
+    assert_eq!(starting.decided(), ["ended 40.1"]);
+}
+
+#[test]
+fn what_still_waits_for_its_reader_keeps_its_order_as_another_is_let_go() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
+    call(&mut rig).nothing();
+    calls(&mut rig, 1..=3).nothing();
+    rig.change(|core| core.features.probe.keep_call(None))
+        .nothing();
+    assert_eq!(
+        rig.ready(APP),
+        [&["assign 40"][..], &["ask 40 Activate"; 3]].concat()
+    );
+    let to = rig.generation(APP);
+    let sent = rig.asked.iter().filter(|(peer, _)| *peer == to);
+    let sent: Vec<_> = sent.map(|(_, number)| *number).collect();
+    assert!(sent.len() == 3 && sent.is_sorted(), "{sent:?}");
 }
 
 /// The node a record's read finds is kept while the job that brings the
