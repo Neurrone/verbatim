@@ -230,7 +230,7 @@ The application modules for third-party applications, each triaged, then ported 
 
 ### Extension network and data
 
-The speech-text stage kind, the network imports, and the data folder with its secret store, waiting for Dickson's scope ruling.
+The speech-text stage kind, the network imports, and the data folder with its secret store, waiting for Dickson's scope ruling. Also accessibility trees from nonstandard sources.
 
 - Depends on: the extension host, and Dickson's scope ruling.
 - Exit: every item checked or ruled once he has ruled.

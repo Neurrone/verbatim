@@ -12,6 +12,10 @@ Waiting for Dickson: the extension design's scope question, taken on its default
 - [ ] The network imports (HTTP with every method and streamed bodies, and WebSockets) to named hosts or a host the user enters, in the extension's own host, with loopback reachability from the container measured; re-consent on an update that adds a flow (a new exit, host or device, or a new source in an extension that has an exit).
 - [ ] The data folder each extension reads and writes, with its size cap, through a `wasi:filesystem` preopen resolved by `cap-std` once checked from its source; a secret store outside the settings file, shipped with the network imports ([security model](../design/security-model.md), X14).
 
+### Nonstandard sources of accessibility trees
+
+- [ ] Verbatim accepts accessibility trees from sources that use none of the system's accessibility interfaces, such as an extension that describes the screen from a picture, or an application that sends its own tree (Dickson, 2027-01-01). A source says what is there and what changed, and Verbatim alone decides what is said, so that no application writes that logic again. [The redesign](redesign.md) leaves room for it. Its interface is a public contract, and what such a source is trusted with is a trust boundary: both go to Dickson before any of it is built.
+
 ## Exit
 
 - Every item checked or ruled once Dickson has ruled the scope, each with its boundary test.
