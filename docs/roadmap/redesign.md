@@ -19,6 +19,8 @@ Each by Dickson on 2027-01-01.
 - Crates may be split by layer, which [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md) refused: an engine crate, and a crate of pure code for controls, below Core. Layers replace the ADR's four folders, and facts about a control leave the focus. The ADR is changed with the step that does so.
 - Events and objects, focus and announcements, text, and review wait until the table of controls is built. The GUI, synthesizers and rule files may go on beside it.
 - A focus whose ancestors are not read in time is committed, and said without them.
+- Every fault found on the way is mended in the redesign, in the step that changes the code it is in, and none before it.
+- The synthesizers' interface is not changed, since the synthesizers become extensions.
 - The tests are part of it: fewer, or easier to write, with no weaker coverage.
 
 ## Waiting for Dickson
@@ -40,6 +42,14 @@ The steps in outline. The walkthrough may change them, and each is split into it
 - [ ] Announcements, commands and settings, with typed messages for the settings dialog.
 - [ ] The readers, the protocol, the rules, the shells and the crates below them.
 - [ ] One window for every change of the recordings' format, after which each scenario is recorded again.
+
+### Faults to mend on the way
+
+Found by reading the code, and not reproduced (Claude, 2027-01-01).
+
+- [ ] A focus whose ancestors are not read in time is dropped with nothing said.
+- [ ] An MSAA edit field whose parent is missing or cannot be read loses its name: `in_named_combo_box` (`crates/deterministic/verbatim-reader-rules/src/facts/name.rs`) gives up, where NVDA's `accParent` takes it as no parent and reads the field's own name.
+- [ ] A rule's `any-of` stops at a part that cannot be judged (`some`, `crates/deterministic/verbatim-rule-matcher/src/truth.rs`), so a later part that holds is not asked.
 
 ## Exit
 
