@@ -280,8 +280,9 @@ fn takes_point(shape: Shape, of: Of) -> bool {
     taken
 }
 
-/// Every point of a step before against every kind of step it can be: a
-/// point is taken only from a step that reads it.
+/// Every point of a step before against the steps that read, select, move and
+/// compare: a point is taken only from a step that reads it. A walk of fields and the two
+/// steps that ask one thing of an element, which read no point, are not tried.
 #[test]
 fn a_point_is_taken_only_from_a_step_that_reads_it() {
     let movement = Movement {
@@ -309,7 +310,7 @@ fn a_point_is_taken_only_from_a_step_that_reads_it() {
                 count: 1,
                 char_offset: false,
             },
-            &[Of::ChunkStart, Of::ChunkEnd],
+            &[Of::ChunkStart, Of::ChunkEnd, Of::Chunk],
         ),
         (Shape::ReadRange(ends), &[]),
         (Shape::Select(ends), &[]),
@@ -345,6 +346,7 @@ fn a_point_is_taken_only_from_a_step_that_reads_it() {
         Of::Selection,
         Of::ChunkStart,
         Of::ChunkEnd,
+        Of::Chunk,
         Of::VisibleStart,
         Of::VisibleEnd,
         Of::Moved,
