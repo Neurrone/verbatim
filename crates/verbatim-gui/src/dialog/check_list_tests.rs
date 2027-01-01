@@ -45,7 +45,7 @@ fn a_change_of_one_check_box_sends_the_list_as_it_is_shown() {
     dialog.edited(at(INSERT), 0);
     let kept = shown(&[(CAPS_LOCK, ON)]);
     dialog.take(&[answer(number, kept, &[])]);
-    assert_eq!(view(&dialog, INSERT).position, Some(0));
+    assert_eq!(view(&dialog, INSERT).position(), Some(0));
     let (number, changes) = keep(dialog.apply());
     assert_eq!(changes, keys([ON, ON, OFF]));
     dialog.take(&[answer(
@@ -62,13 +62,13 @@ fn a_change_of_one_check_box_sends_the_list_as_it_is_shown() {
 #[test]
 fn a_change_of_layout_alone_leaves_the_keys_to_the_layout() {
     let mut dialog = open();
-    assert_eq!(view(&dialog, CAPS_LOCK).position, Some(0));
+    assert_eq!(view(&dialog, CAPS_LOCK).position(), Some(0));
     dialog.edited(at(LAYOUT), 1);
     let (number, changes) = keep(dialog.apply());
     let laptop = ConfigValue::Text("laptop".to_owned());
     assert_eq!(changes, [change(LAYOUT, &laptop)]);
     dialog.take(&[answer(number, shown(&[(LAYOUT, laptop)]), &[])]);
-    assert_eq!(view(&dialog, CAPS_LOCK).position, Some(1));
+    assert_eq!(view(&dialog, CAPS_LOCK).position(), Some(1));
 }
 
 /// With no key checked the user hears the rule once, nothing of the keep is taken, and
@@ -88,7 +88,7 @@ fn none_checked_is_told_of_by_the_rule_and_all_waits_again() {
         (taken.next, taken.failures),
         (Next::Stay, vec![none_checked()])
     );
-    assert_eq!(view(&dialog, INSERT).position, Some(0));
+    assert_eq!(view(&dialog, INSERT).position(), Some(0));
     dialog.edited(at(CAPS_LOCK), 1);
     let (_, changes) = keep(dialog.ok());
     assert_eq!(changes[1..], keys([ON, OFF, OFF]));

@@ -135,15 +135,27 @@ enum Said {
     No,
 }
 
-/// What a control's widget is to show.
+/// What a control's widget is to show: its value as the widget holds it
+/// ([`position`]), where none leaves the widget's, and whether the user can change it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct View {
-    /// Its value as the widget holds it ([`position`]); none leaves the widget's.
-    pub(crate) position: Option<i32>,
-    /// Whether the user can change it, if it is shown.
-    pub(crate) available: bool,
-    /// Whether it is on its page.
-    pub(crate) shown: bool,
+pub(crate) enum View {
+    /// On its page, for the user to change.
+    Available(i32),
+    /// On its page, and disabled.
+    Unavailable(Option<i32>),
+    /// Not on its page. Its widget is disabled too, since Windows still acts on the
+    /// mnemonic of a control that is only hidden.
+    Hidden(Option<i32>),
+}
+
+impl View {
+    /// Its value as the widget holds it.
+    pub(crate) const fn position(self) -> Option<i32> {
+        match self {
+            Self::Available(position) => Some(position),
+            Self::Unavailable(position) | Self::Hidden(position) => position,
+        }
+    }
 }
 
 /// What OK or Apply comes to.
@@ -459,10 +471,12 @@ impl Window {
             self.held(check).and_then(|held| held.value()) == Some(&ConfigValue::Flag(true))
         });
         let position = held.position(held.value());
-        View {
-            position,
-            available: position.is_some() && !off,
-            shown: held.control.kind != Kind::SkipEffects || self.device_skips_effects(),
+        if held.control.kind == Kind::SkipEffects && !self.device_skips_effects() {
+            return View::Hidden(position);
+        }
+        match position {
+            Some(position) if !off => View::Available(position),
+            position => View::Unavailable(position),
         }
     }
 
@@ -687,12 +701,8 @@ impl Dialog {
     pub(crate) fn own_views(&self) -> Vec<View> {
         let own = self.window.iter().flat_map(|window| &window.own);
         let views = own.map(|held| {
-            let value = held.value();
-            View {
-                position: held.position(value),
-                available: value.is_some(),
-                shown: true,
-            }
+            let position = held.position(held.value());
+            position.map_or(View::Unavailable(None), View::Available)
         });
         views.collect()
     }

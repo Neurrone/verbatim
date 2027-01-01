@@ -656,7 +656,7 @@ impl WasapiDevice {
     /// silent one ([`Playback`]). A chosen one that is there and refuses is not
     /// replaced by the default one, as in NVDA. Its effects are left out where the choice
     /// says so and the device can; one that can and then refuses is an open that failed,
-    /// with no second try (Dickson, 2026-12-28).
+    /// with no second try (Claude, 2027-01-01).
     ///
     /// A failure may clear with no notification from Windows, so none is waited
     /// for: an active device refuses a stream while another program holds it in

@@ -74,7 +74,7 @@ pub(crate) fn change_over(audio: &mut AudioLoop, device: &mut Timed, choice: Dev
     let DeviceChoice { output, answer } = choice;
     if audio.stream.buffer().is_some() {
         close(audio, device);
-        let why = "another output was chosen".to_owned();
+        let why = "another output device was chosen".to_owned();
         changed(audio, device, Change::Closed(why));
     }
     // With none open either: an awake time still running ends with the device before.

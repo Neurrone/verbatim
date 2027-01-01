@@ -954,8 +954,8 @@ private:
     }
 
     // Has each control that is built on its page or not, as its view says, with what
-    // explains it, and the page laid out for it. One that goes while it has the focus
-    // hands the focus to the list of categories first.
+    // explains it, and the page laid out for it. One that goes does not have the focus,
+    // since its view also disables it, which ShowViews does first.
     void ShowOnPages(const rust::Vec<ControlView>& views) {
         // No views once the dialog's state has ended.
         for (std::size_t index = 0; index < views.size() && index < widgets_.size(); ++index) {
@@ -964,14 +964,7 @@ private:
             if (widget == nullptr || widget->IsShown() == shown) {
                 continue;
             }
-            if (!shown && wxWindow::FindFocus() == widget) {
-                MoveFocus(FocusMove::Hidden, index, [&] {
-                    list()->SetFocus();
-                    widget->Hide();
-                });
-            } else {
-                widget->Show(shown);
-            }
+            widget->Show(shown);
             if (explained_[index] != nullptr) {
                 explained_[index]->Show(shown);
             }

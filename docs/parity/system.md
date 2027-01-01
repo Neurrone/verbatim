@@ -131,7 +131,7 @@ Verbatim's Audio page begins with a paragraph, shown on the page and said once a
 
 NVDA has no such setting: its streams are opened as Windows opens any (`nvda/nvdaHelper/local/wasapi.cpp`, `open`).
 
-Verbatim's Audio page ends with a check box, "Skip audio effects", off at first: "Stops effects like an equaliser from applying to Verbatim's audio. May reduce latency on some devices." On, speech, sounds and the white noise are played without the effects Windows or the driver adds. The check box is there only while the output device shown on the page can play so, and what it holds is kept while it is not.
+Verbatim's Audio page ends with a check box, "Skip audio effects", off at first: "Stops effects like an equaliser from applying to Verbatim's audio. May reduce latency on some devices." On, speech, sounds and the white noise are played without the effects Windows or the driver adds, but for those a device always applies. The check box is there only while the output device shown on the page can play so, and what it holds is kept while it is not.
 
 **Approved** (Dickson, 2026-12-28).
 

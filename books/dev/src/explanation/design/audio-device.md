@@ -72,11 +72,11 @@ The thread may block, allocate and free, which the audio thread may not, so it n
 
 ### Without effects
 
-With `skip_audio_effects` on, every stream, the white noise's too, is opened as a raw one (`IAudioClient2::SetClientProperties`, `AUDCLNT_STREAMOPTIONS_RAW`), which passes by the effects Windows or the driver adds (Dickson, 2026-12-28). It and the device are one choice ([`OutputChoice`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-model/src/settings.rs)) wherever the device goes, so a change of either or both is one request with one answer.
+With `skip_audio_effects` on, every stream, the white noise's too, is opened as a raw one (`IAudioClient2::SetClientProperties`, `AUDCLNT_STREAMOPTIONS_RAW`), which passes by the effects Windows or the driver adds, but for those a device always applies (Dickson, 2026-12-28). It and the device are one choice ([`OutputChoice`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-model/src/settings.rs)) wherever the device goes, so a change of either or both is one request with one answer.
 
-- **Whether a device can** is the boolean `System.Devices.AudioDevice.RawProcessingSupported` in its property store (`IMMDevice::OpenPropertyStore`), read at each open and for the page's list. One that lacks it, or whose property cannot be read, is taken as one that cannot, and the log says so.
+- **Whether a device can** is the boolean `System.Devices.AudioDevice.RawProcessingSupported` in its property store (`IMMDevice::OpenPropertyStore`), read at each open with the setting on, and for the page's list. One that lacks it, or whose property cannot be read, is taken as one that cannot, and the log says so.
 - **On a device that cannot**, its streams are opened as without the setting.
-- **One that can and then refuses** is an open that fails, with no second try.
+- **One that can and then refuses** is an open that fails, with no second try (Claude, 2027-01-01).
 
 ## Its settings
 

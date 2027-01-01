@@ -74,14 +74,6 @@ fn open(device: &str) -> Dialog {
     dialog
 }
 
-fn available(position: i32) -> View {
-    View {
-        position: Some(position),
-        available: true,
-        shown: true,
-    }
-}
-
 /// The number of the keep that `said` is, which has `changes`.
 fn keeps(said: Option<Asked>, changes: &[Change]) -> ChangeNumber {
     match said {
@@ -112,14 +104,14 @@ fn the_default_device_comes_before_those_windows_has() {
     let default = Words::Message("audio-output-device-default".into());
     let names = vec![default.clone(), named("Speakers"), named("nameless")];
     assert_eq!(listed(&mut dialog), Some(DevicesShown::Listed(names)));
-    assert_eq!(view(&dialog, DEVICE), available(1));
+    assert_eq!(view(&dialog, DEVICE), View::Available(1));
     dialog.edited(at(DEVICE), 2);
     keeps(dialog.ok(), &[to(DEVICE, text("nameless"))]);
 
     let mut dialog = opened("default");
     let shown = dialog.devices_listed(Some(&ListedOutputs::default()));
     assert_eq!(shown, Some(DevicesShown::Listed(vec![default])));
-    assert_eq!(view(&dialog, DEVICE), available(0));
+    assert_eq!(view(&dialog, DEVICE), View::Available(0));
 }
 
 /// An error of Windows' leaves the user's device alone.
@@ -129,46 +121,38 @@ fn ok_keeps_the_device_where_none_could_be_listed() {
     let why = Words::Message("audio-output-devices-not-listed".into());
     let shown = dialog.devices_listed(None);
     assert_eq!(shown, Some(DevicesShown::NotListed(why)));
-    let unavailable = View {
-        position: None,
-        available: false,
-        shown: true,
-    };
-    assert_eq!(view(&dialog, DEVICE), unavailable);
+    assert_eq!(view(&dialog, DEVICE), View::Unavailable(None));
     keeps(dialog.ok(), &[]);
 }
 
 /// The check box that leaves out the effects is there only while the device its page shows
 /// can do so, chosen by the user or by Core, and what the user made of it is kept and sent
-/// while it is not.
+/// while it is not. Hidden it is not available, or its mnemonic would still change it.
 #[test]
 fn skipping_the_effects_is_offered_by_the_device_shown() {
     let mut dialog = opened("speakers");
-    let offered = |dialog: &Dialog| view(dialog, EFFECTS).shown;
-    assert!(!offered(&dialog), "no device is listed yet");
+    let effects = |dialog: &Dialog| view(dialog, EFFECTS);
+    let off = View::Hidden(Some(0));
+    assert_eq!(effects(&dialog), off, "no device is listed yet");
     listed(&mut dialog).expect("the page has the devices");
-    assert!(offered(&dialog));
+    assert_eq!(effects(&dialog), View::Available(0));
     dialog.edited(at(EFFECTS), 1);
     dialog.edited(at(DEVICE), 2);
-    assert!(!offered(&dialog), "the nameless one cannot");
+    let on = View::Hidden(Some(1));
+    assert_eq!(effects(&dialog), on, "the nameless one cannot");
     dialog.edited(at(DEVICE), 0);
-    assert!(!offered(&dialog), "nor can the default one");
+    assert_eq!(effects(&dialog), on, "nor can the default one");
     let device = to(DEVICE, text("default"));
     let skips = to(EFFECTS, ConfigValue::Flag(true));
     let number = keeps(dialog.ok(), &[device.clone(), skips]);
     let problems = [Problem::CouldNotUse(device)];
     let taken = dialog.take(&[answer(number, shown("speakers", 100), &problems)]);
     assert_eq!(taken.failures, [Failure::DeviceNotOpened]);
-    let as_core_has_it = View {
-        position: Some(0),
-        available: true,
-        shown: true,
-    };
-    assert_eq!(view(&dialog, EFFECTS), as_core_has_it);
+    assert_eq!(effects(&dialog), View::Available(0), "as Core has it");
 
     let mut dialog = opened("speakers");
     dialog.devices_listed(None);
-    assert!(!offered(&dialog), "none could be listed");
+    assert_eq!(effects(&dialog), off, "none could be listed");
 }
 
 /// As NVDA saves only the pages it has made.
@@ -178,7 +162,7 @@ fn ok_takes_the_default_for_an_absent_device_only_once_its_page_was_shown() {
     assert_eq!(lines.len(), 0, "{lines:?}");
     keeps(unseen.ok(), &[]);
     let mut seen = open("gone");
-    assert_eq!(view(&seen, DEVICE), available(0));
+    assert_eq!(view(&seen, DEVICE), View::Available(0));
     keeps(seen.ok(), &[to(DEVICE, text("default"))]);
 }
 
@@ -199,8 +183,8 @@ fn a_device_that_does_not_open_is_told_of_and_the_original_shown() {
         assert_eq!(taken.next, Next::Stay);
         let told = [Failure::DeviceNotOpened, Failure::NotSaved];
         assert_eq!(taken.failures, told);
-        assert_eq!(view(&dialog, DEVICE), available(position));
-        assert_eq!(view(&dialog, VOLUME), available(40));
+        assert_eq!(view(&dialog, DEVICE), View::Available(position));
+        assert_eq!(view(&dialog, VOLUME), View::Available(40));
         a_second_ok_closes(&mut dialog, shown(original, 40));
     }
 }

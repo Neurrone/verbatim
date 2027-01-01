@@ -157,7 +157,7 @@ Core asks the audio thread for it directly, and only the answer puts it in effec
 **The list of devices** is the Audio page's. The GUI's thread asks Windows for it as the page is first shown, once each time the dialog is opened, and Core has no part in it.
 
 - A device in the settings that is not in the list is shown as the default, and the next OK or Apply asks for that, as in NVDA. A page never shown changes nothing.
-- With each device goes whether it can play without effects, the default one's too. The check box for that (`Kind::SkipEffects`) is on the page only while the device shown there can, which the dialog's state decides and the C++ shows. Hidden, it is passed by Tab and the page is laid out without it; what it holds is kept, and is sent if the user changed it.
+- With each device goes whether it can play without effects, the default one's too. The check box for that (`Kind::SkipEffects`) is on the page only while the device shown there can, which the dialog's state decides and the C++ shows. Hidden, it is disabled too, since Windows still acts on the mnemonic of a control that is only hidden; Tab passes it and the page is laid out without it; what it holds is kept, and is sent if the user changed it, which cuts speech as any change of it does, though the device plays as before.
 - Where Windows gives an error the control is unavailable, so OK cannot replace the user's device, and the page's explanation says so.
 
 ## Sequences a change must not break

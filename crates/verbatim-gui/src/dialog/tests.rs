@@ -128,8 +128,8 @@ fn a_refused_keep_waits_again_whole_and_the_window_stays() {
     let label = Words::Message(Cow::Borrowed("audio-sound-volume"));
     assert_eq!(taken.next, Next::Stay);
     assert_eq!(taken.failures, [Failure::NotTaken(vec![label])]);
-    assert_eq!(view(&dialog, SOUNDS).position, Some(0));
-    assert_eq!(view(&dialog, VOLUME).position, Some(40));
+    assert_eq!(view(&dialog, SOUNDS).position(), Some(0));
+    assert_eq!(view(&dialog, VOLUME).position(), Some(40));
     let (again, resent) = keep(dialog.ok());
     assert!(again > number);
     assert_eq!(resent, changes);
@@ -146,7 +146,7 @@ fn a_failed_save_keeps_the_window_and_the_next_ok_saves_again() {
     let taken = dialog.take(&[answer(number, kept, &[Problem::NotSaved])]);
     assert_eq!(taken.next, Next::Stay);
     assert_eq!(taken.failures, [Failure::NotSaved]);
-    assert_eq!(view(&dialog, SOUNDS).position, Some(0));
+    assert_eq!(view(&dialog, SOUNDS).position(), Some(0));
     let (_, changes) = keep(dialog.ok());
     assert_eq!(changes, []);
 }
@@ -159,7 +159,7 @@ fn a_change_made_after_ok_is_kept_before_the_window_closes() {
     dialog.edited(at(SOUNDS), 1);
     dialog.edited(at(VOLUME), 40);
     let taken = dialog.take(&[answer(first, shown(&[(SOUNDS, OFF)]), &[])]);
-    assert_eq!(view(&dialog, SOUNDS).position, Some(1));
+    assert_eq!(view(&dialog, SOUNDS).position(), Some(1));
     let Next::Post(said) = taken.next else {
         panic!("closed over a change that was not sent: {taken:?}");
     };
@@ -186,14 +186,14 @@ fn what_is_shown_leaves_a_waiting_change_and_one_whose_keep_is_out() {
         shown: shown(&of_command),
     };
     assert_eq!(dialog.take(&[show()]), quiet(Next::Stay));
-    assert_eq!(view(&dialog, VOLUME).position, Some(40));
-    assert_eq!(view(&dialog, SOUNDS).position, Some(0));
+    assert_eq!(view(&dialog, VOLUME).position(), Some(40));
+    assert_eq!(view(&dialog, SOUNDS).position(), Some(0));
     let (number, _) = keep(dialog.apply());
     dialog.take(&[show()]);
-    assert_eq!(view(&dialog, VOLUME).position, Some(40));
+    assert_eq!(view(&dialog, VOLUME).position(), Some(40));
     dialog.take(&[answer(number, shown(&[]), &[]), show()]);
     assert_eq!(
-        view(&dialog, VOLUME).position,
+        view(&dialog, VOLUME).position(),
         Some(70),
         "the newest that is shown, once its keep is answered"
     );
@@ -211,7 +211,7 @@ fn nothing_is_sent_after_cancel() {
     assert_eq!(dialog.apply(), None);
     assert_eq!(dialog.cancel(), None);
     dialog.open(&pages(&SynthId::new("espeak")), &shown(&[]));
-    assert_eq!(view(&dialog, SOUNDS).position, Some(1));
+    assert_eq!(view(&dialog, SOUNDS).position(), Some(1));
 }
 
 /// Escape while a keep is out, then the dialog again: the first window's answer
@@ -233,7 +233,7 @@ fn the_answer_of_a_closed_window_does_nothing_to_the_next() {
     let taken = dialog.take(&[late]);
     assert_eq!(taken.next, Next::Stay);
     assert_eq!(taken.failures, [Failure::NotSaved]);
-    assert_eq!(view(&dialog, VOLUME).position, Some(40));
+    assert_eq!(view(&dialog, VOLUME).position(), Some(40));
     let good = answer(new, shown(&[]), &[]);
     assert_eq!(dialog.take(&[good]), quiet(Next::Close));
 }
@@ -241,11 +241,11 @@ fn the_answer_of_a_closed_window_does_nothing_to_the_next() {
 #[test]
 fn the_volume_is_unavailable_while_it_follows_the_voice() {
     let mut dialog = open();
-    assert!(view(&dialog, VOLUME).available);
+    assert!(matches!(view(&dialog, VOLUME), View::Available(_)));
     dialog.edited(at(FOLLOWS), 1);
-    assert!(!view(&dialog, VOLUME).available);
+    assert!(matches!(view(&dialog, VOLUME), View::Unavailable(_)));
     dialog.edited(at(FOLLOWS), 0);
-    assert!(view(&dialog, VOLUME).available);
+    assert!(matches!(view(&dialog, VOLUME), View::Available(_)));
 }
 
 /// A page of another owner, whose setting has the name of one of Verbatim's. Once it is
@@ -267,8 +267,8 @@ fn another_owners_setting_is_its_own_and_goes_with_its_owner() {
     with.values.push((setting.clone(), OFF));
     let mut dialog = Dialog::new();
     dialog.open(&all, &with);
-    assert_eq!(dialog.views()[last.0].position, Some(0));
-    assert_eq!(view(&dialog, SOUNDS).position, Some(1));
+    assert_eq!(dialog.views()[last.0].position(), Some(0));
+    assert_eq!(view(&dialog, SOUNDS).position(), Some(1));
     dialog.edited(at(SOUNDS), 0);
     dialog.edited(last, 1);
     let (number, changes) = keep(dialog.apply());
@@ -280,13 +280,8 @@ fn another_owners_setting_is_its_own_and_goes_with_its_owner() {
     let gone = Problem::NoSuchSetting(setting);
     let taken = dialog.take(&[answer(number, shown(&[]), &[gone])]);
     assert_eq!(taken.failures.len(), 1);
-    let unavailable = View {
-        position: None,
-        available: false,
-        shown: true,
-    };
-    assert_eq!(dialog.views()[last.0], unavailable);
-    assert!(view(&dialog, SOUNDS).available);
+    assert_eq!(dialog.views()[last.0], View::Unavailable(None));
+    assert!(matches!(view(&dialog, SOUNDS), View::Available(_)));
     let (_, changes) = keep(dialog.ok());
     assert_eq!(changes, [change(SOUNDS, &OFF)]);
 }
@@ -338,7 +333,7 @@ fn a_no_keeps_the_rest_and_the_next_press_asks_again() {
     let kept = || shown(&[(SOUNDS, OFF)]);
     let good = answer(number, kept(), &[]);
     assert_eq!(dialog.take(&[good]), quiet(Next::Applied));
-    assert_eq!(view(&dialog, LEVEL).position, Some(DEBUG));
+    assert_eq!(view(&dialog, LEVEL).position(), Some(DEBUG));
     let asked = first(dialog.ok());
     let (number, changes) = keep(dialog.said(&asked, false));
     assert_eq!(changes, []);

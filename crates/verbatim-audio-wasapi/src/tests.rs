@@ -90,12 +90,12 @@ fn what_a_device_opens_it_closes_by_a_recorded_call() {
     assert_eq!(calls, expected);
 }
 
-/// Windows opens every stream, the noise's too, without effects on each device that it says
-/// can play so; and a device that cannot is opened as it is without the choice. Nothing is
-/// played.
+/// With the effects left out, a stream and the noise's open on every device listed:
+/// Windows refuses none that it says can play raw. It does not show that a stream is raw,
+/// which Windows has no call to tell.
 #[test]
 #[ignore = "needs a sound device (Claude, 2027-01-01): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
-fn a_stream_is_opened_without_effects_where_the_device_can() {
+fn every_device_opens_with_the_effects_left_out() {
     let recorder = verbatim_recording::recorder::unrecorded();
     let (listed, lines) = verbatim_test_log::logged(|| list_outputs(recorder));
     assert_eq!(lines.len(), 0, "each device says whether it can: {lines:?}");

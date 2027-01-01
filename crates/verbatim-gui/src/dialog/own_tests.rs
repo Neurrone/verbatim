@@ -80,7 +80,7 @@ const fn answer(number: ChangeNumber, shown: Shown) -> ToDialog {
 
 /// Where the rate's slider is.
 fn rate(dialog: &Dialog) -> Option<i32> {
-    dialog.own_views()[0].position
+    dialog.own_views()[0].position()
 }
 
 /// The place of the control of `setting` among the pages'.
@@ -176,7 +176,7 @@ fn an_unsent_edit_of_another_control_stays_through_a_switch() {
     assert_eq!(rate(&dialog), Some(30));
     assert_eq!(dialog.own_views().len(), 1, "it has no inflection");
     let ControlAt(cap) = cap;
-    assert_eq!(dialog.views()[cap].position, Some(0));
+    assert_eq!(dialog.views()[cap].position(), Some(0));
     let Some(Asked::Keep(FromDialog::Change { changes, .. })) = dialog.ok() else {
         panic!("OK keeps");
     };
@@ -202,7 +202,7 @@ fn in_a_switch_the_controls_stay_as_they_are() {
     assert!(!taken.own_anew);
     assert_eq!(rate(&dialog), Some(50));
     let ControlAt(cap) = cap;
-    assert_eq!(dialog.views()[cap].position, Some(1));
+    assert_eq!(dialog.views()[cap].position(), Some(1));
 }
 
 /// What is tried after OK, before Core has answered, is kept too: OK sends one more
@@ -232,7 +232,7 @@ fn the_synthesizers_name_opens_select_synthesizer() {
     assert_eq!(dialog.enters(name), Some(FromDialog::Open { page }));
     assert_eq!(dialog.enters(at(&dialog, DELAYED)), None);
     let ControlAt(name) = name;
-    assert_eq!(dialog.views()[name].position, Some(0));
+    assert_eq!(dialog.views()[name].position(), Some(0));
 }
 
 /// Each kind of setting has NVDA's control of it, with its ends and steps, and is
@@ -274,12 +274,8 @@ fn each_kind_of_setting_has_its_control() {
     assert_eq!(colons, [true, false, true], "as NVDA's");
     assert!(made.iter().all(|control| !control.name.contains('&')));
     assert_eq!(voices.options, ["Microsoft hazel", "Microsoft david"]);
-    let positions = |dialog: &Dialog| -> Vec<_> {
-        let views = dialog.own_views().into_iter();
-        views.map(|view| (view.position, view.available)).collect()
-    };
-    let at = |position| (Some(position), true);
-    assert_eq!(positions(&dialog), [at(50), at(0), at(1)]);
+    let views = [50, 0, 1].map(View::Available);
+    assert_eq!(dialog.own_views(), views);
     let mut tries = |place, position| match dialog.tried(place, position) {
         Some(FromDialog::Change { changes, .. }) => changes[0].value.clone(),
         other => panic!("not a change: {other:?}"),

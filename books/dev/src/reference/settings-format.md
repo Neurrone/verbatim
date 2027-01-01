@@ -134,10 +134,11 @@ awake after the last sound, from 0 to 3600 seconds, as NVDA's
 "Time to keep audio device awake after speech"; with 0 it never is. The
 file is read as Verbatim starts; a change in the settings dialog holds at once.
 `skip_audio_effects` is whether speech, sounds and the white noise are played
-without the effects Windows or the driver adds, such as an equaliser. NVDA has
-no such setting. On a device that cannot play so it has no effect, and the
-settings dialog does not show it. The file is read as Verbatim starts; a change
-in the settings dialog holds at once, if the device opens.
+without the effects Windows or the driver adds, such as an equaliser; those
+a device always applies stay. NVDA has no such setting. On a device that cannot
+play so it has no effect, and the settings dialog does not show it. The file is
+read as Verbatim starts; a change in the settings dialog holds at once, if the
+device opens.
 `white_noise_volume`, a `WhiteNoiseVolume`, is how loud white noise is, from 0
 to 100, as NVDA's `whiteNoiseVolume`, which its settings dialog does not show.
 Above 0, the noise is played from speech or a sound to the end of

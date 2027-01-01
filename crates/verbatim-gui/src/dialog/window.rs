@@ -163,10 +163,10 @@ pub(crate) fn control(one: &Control, lists: &Lists) -> ffi::DialogControl {
 /// `view` as the C++ layer takes it.
 pub(crate) fn view(view: View) -> ffi::ControlView {
     ffi::ControlView {
-        has_position: view.position.is_some(),
-        position: view.position.unwrap_or(0),
-        available: view.available,
-        shown: view.shown,
+        has_position: view.position().is_some(),
+        position: view.position().unwrap_or(0),
+        available: matches!(view, View::Available(_)),
+        shown: !matches!(view, View::Hidden(_)),
     }
 }
 

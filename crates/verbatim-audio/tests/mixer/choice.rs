@@ -324,7 +324,7 @@ fn the_recording_says_what_became_of_a_choice() {
         .collect();
     let expected = [
         r#""the default device""#,
-        "another output was chosen",
+        "another output device was chosen",
         "no render device",
         r#""the chosen device""#,
         "the device was unplugged",
