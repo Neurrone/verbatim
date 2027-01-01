@@ -2130,6 +2130,7 @@ dependencies = [
  "verbatim-agent",
  "verbatim-config",
  "verbatim-control",
+ "verbatim-guardian-live",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",

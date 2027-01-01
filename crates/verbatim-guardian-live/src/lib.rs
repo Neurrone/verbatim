@@ -13,8 +13,8 @@
 //! [`before`] is apart: it runs before the guardian has a recorder, so none of it
 //! writes a line, and nothing else is to name it.
 //!
-//! Tier: Windows-specific, in no role. Only the guardian may depend on it. It starts no
-//! thread. Its state is the window's: what its procedure was told, for the thread that
+//! Tier: Windows-specific, in no role. Only the guardian may depend on it, and the
+//! end-to-end tool, which asks whether a Verbatim runs. It starts no thread. Its state is the window's: what its procedure was told, for the thread that
 //! made the window, and what the console's close runs. Start reading at this file.
 
 // Unit tests may panic, index, cast and compute freely.

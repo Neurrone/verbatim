@@ -34,9 +34,9 @@ pub enum Record {
 }
 
 /// The launch's recording flag.
-pub const RECORD: &str = "--record";
+pub(crate) const RECORD: &str = "--record";
 /// The launch's recording folder's flag.
-pub const RECORD_FOLDER: &str = "--record-folder";
+pub(crate) const RECORD_FOLDER: &str = "--record-folder";
 
 impl Record {
     /// Takes `--record` and `--record-folder` out of `args`, the command
@@ -223,7 +223,7 @@ impl<S> Recording<S> {
 }
 
 /// Core's and a reader's flag of the recording's folder.
-pub const RECORDING_FOLDER: &str = "--recording-folder";
+pub(crate) const RECORDING_FOLDER: &str = "--recording-folder";
 /// Core's and a reader's flag of its trace's section: the raw value of the
 /// handle it inherited.
 pub const TRACE: &str = "--trace";

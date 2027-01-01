@@ -372,7 +372,6 @@ pub struct Tester {
 }
 
 /// The crates besides the doors that depend on a crate a door goes through.
-/// Nothing but the guardian depends on [`GUARDIAN_LIVE`].
 pub const LIVE_TESTED_BY: &[Tester] = &[
     // It runs the readers' platform over Live.
     Tester {
@@ -392,6 +391,11 @@ pub const LIVE_TESTED_BY: &[Tester] = &[
     Tester {
         name: "verbatim-api-matrix",
         runs: CORE_LIVE,
+    },
+    // It asks the guardian's instance pipe whether a Verbatim runs.
+    Tester {
+        name: "verbatim-e2e",
+        runs: GUARDIAN_LIVE,
     },
 ];
 

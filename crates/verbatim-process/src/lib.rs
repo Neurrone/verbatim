@@ -13,7 +13,6 @@
 //!   that hangs or lingers.
 //! - [`start_fault`](links::start_fault): a test's fault at a program's start, which
 //!   each takes only under its own prefix.
-//! - [`instance`]: whether a Verbatim runs in this session.
 //!
 //! What is kept of a program to be read after its run, its log, recording and dumps, is
 //! `verbatim-process-record`'s, which this crate gives each child.
@@ -66,7 +65,6 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
-pub mod instance;
 pub mod job;
 mod launch;
 pub mod links;

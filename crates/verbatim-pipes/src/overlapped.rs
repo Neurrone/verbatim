@@ -69,7 +69,7 @@ pub type Ended = (PipeIo, io::Result<usize>);
 /// write, such as a terminal's whole document of about 1 MB, gives the rest
 /// back, while every ordinary message, a few kilobytes at most, reuses the
 /// buffer it was written from.
-pub const WRITE_KEPT_BYTES: usize = 64 * 1024;
+pub(crate) const WRITE_KEPT_BYTES: usize = 64 * 1024;
 
 /// An operation's `OVERLAPPED` and buffer, at one fixed address for as long
 /// as the slot lives. `repr(C)` with the `OVERLAPPED` first, so a
@@ -202,7 +202,11 @@ impl PipeIo {
     /// Starts a read from `file` of up to `size` bytes into the buffer,
     /// which takes that size; memory it holds far beyond it, after a
     /// larger read, is given back.
-    pub fn read_up_to<F: OverlappedFile>(mut self, file: &F, size: usize) -> Started<F, Reads> {
+    pub(crate) fn read_up_to<F: OverlappedFile>(
+        mut self,
+        file: &F,
+        size: usize,
+    ) -> Started<F, Reads> {
         let operation = self.operation();
         operation.overlapped = OVERLAPPED {
             hEvent: file.signals(),

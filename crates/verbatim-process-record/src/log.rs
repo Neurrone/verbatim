@@ -48,7 +48,7 @@ pub const LINES: usize = 16_384;
 pub const FOLDER_VARIABLE: &str = "VERBATIM_LOG_FOLDER";
 
 /// The writer's thread's name.
-pub const WRITER_THREAD: &str = "verbatim-log";
+pub(crate) const WRITER_THREAD: &str = "verbatim-log";
 
 /// What was passed over as a process chose its filter.
 #[derive(Debug, PartialEq, Eq)]
@@ -483,7 +483,7 @@ fn trace_in<'a, S: LookupSpan<'a>>(spans: Option<Scope<'a, S>>) -> Option<TraceI
 /// runtime's own line has the thread's id after its name, which the check does
 /// not match, so every process installs a hook that writes this one.
 #[must_use]
-pub fn panic_line(info: &std::panic::PanicHookInfo<'_>) -> Vec<u8> {
+pub(crate) fn panic_line(info: &std::panic::PanicHookInfo<'_>) -> Vec<u8> {
     let thread = std::thread::current();
     let name = thread.name().unwrap_or("<unnamed>");
     let message = info.payload_as_str().unwrap_or("Box<dyn Any>");
@@ -513,7 +513,7 @@ pub fn write_panic_line(info: &std::panic::PanicHookInfo<'_>) {
 /// procedure (`books/dev/src/explanation/design/containment.md`, "A panic on
 /// the hook's thread"; Claude, 2026-12-20). A line longer than `u32::MAX`
 /// bytes, or a missing handle, writes nothing.
-pub fn write_panic_line_unlocked(info: &std::panic::PanicHookInfo<'_>) {
+pub(crate) fn write_panic_line_unlocked(info: &std::panic::PanicHookInfo<'_>) {
     use windows::Win32::Storage::FileSystem::WriteFile;
     use windows::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE};
     let line = panic_line(info);

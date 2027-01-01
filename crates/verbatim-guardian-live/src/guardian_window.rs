@@ -99,7 +99,7 @@ pub enum Woken {
 
 /// The most handles one wait takes: `MAXIMUM_WAIT_OBJECTS` less the one
 /// the message queue takes.
-pub const MOST_WAITED: usize = 63;
+const MOST_WAITED: usize = 63;
 
 thread_local! {
     /// What the window's procedure was told, for the loop to take.
