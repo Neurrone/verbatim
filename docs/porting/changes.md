@@ -66,8 +66,8 @@ NVDA's `_get_` functions of an overlay class, where no rule can say what the cla
 
 - **Declared:** its row in the section of the settings file it belongs to (`verbatim-settings/src/lib.rs`; `reader_settings!` for one of the reader's), with its type, default and how it stands to NVDA's. Core's own reader settings are made from the same rows. The default again in `verbatim-config/src/defaults.toml`, and a test compares the two.
 - **Its type:** `bool`; a `Bounded` number, whose type holds its range; or a choice, declared with `choices!` (`verbatim-model/src/settings.rs`).
-- **Read** by the feature it changes; Core reads one of the reader's by its type, with `Core::setting`. Nothing asks for this, and a setting that nothing reads passes every test.
-- **Its control:** a line of its page in `verbatim-settings/src/pages.rs`, and its label in `verbatim.ftl`. One with no control is listed in `NO_CONTROL` there with the reason; a test asks for one or the other.
+- **Read** by the feature it changes; Core reads one of the reader's by its type, with `Core::setting`. No test can tell that something reads it. One that nothing reads yet ends its row with `until` and the work that will read it, and Core makes no key of such a row of `[reader]`.
+- **Its control:** a line of its page in `verbatim-settings/src/pages.rs`, and its label in `verbatim.ftl`. One that is read and has no control is listed in `NO_CONTROL` there with the reason, and one marked `until` has neither; a test asks for exactly one of the three.
 - **Documented:** `books/dev/src/reference/settings-format.md`, which a test holds to have every setting.
 
 ## A fact that a rule can name

@@ -71,6 +71,7 @@ pub use crate::read::FileRead;
 
 // What will read the settings that nothing does, each the mark of its rows.
 const TYPING: &str = "typed characters and words (docs/roadmap/keys.md)";
+const DISPLAY: &str = "keeping the display on during say-all (docs/roadmap/audio-themes.md)";
 const SAY_ALL: &str = "say-all (docs/roadmap/review.md)";
 const TERMINALS: &str = "the terminals (docs/roadmap/terminals.md)";
 
@@ -88,7 +89,7 @@ section! {
         /// turning off during say all").
         keep_display_on: bool = true,
             same("general.preventDisplayTurningOff"),
-            until SAY_ALL;
+            until DISPLAY;
     }
 }
 

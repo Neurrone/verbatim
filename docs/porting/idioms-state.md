@@ -195,7 +195,7 @@ let count = cx.read(Core::press_count);   // NVDA's getLastScriptRepeatCount: 0 
 
 ```rust
 // machinery/settings.rs: each key a type; the read walks the derived stack.
-let words = cx.read(Core::setting::<SpeakTypedWords>);
+let follows = cx.read(Core::setting::<FollowCaret>);
 ```
 
 ### Refuse a command while a mode holds

@@ -269,6 +269,15 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
         values(&mut rig),
         (base.clone(), profiles.clone(), (false, true))
     );
+    // So does one unlike what a lower profile gives, which that keeps.
+    rig.does(|cx| cx.set_setting::<DelayedCharacterDescriptions>(false, &Pressed::fixture()))
+        .nothing();
+    let both = follows(false).with::<DelayedCharacterDescriptions>(false);
+    profiles.insert(name("mine"), both);
+    assert_eq!(
+        values(&mut rig),
+        (base.clone(), profiles.clone(), (false, false))
+    );
     // With no profile in force, into the base.
     rig.change(|core| core.choose_profile(None).expect("none"))
         .nothing();
