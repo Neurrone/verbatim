@@ -167,9 +167,7 @@ pub(crate) fn took(cx: &mut Cx, event: &Event<On>) {
         }
         On::Element(object) => {
             let element = match object {
-                EventObject::Element(element) => element
-                    .identity()
-                    .map(|identity| (element.token(), identity)),
+                EventObject::Element(element) => Some((element.token(), element.identity())),
                 EventObject::Followed(_) | EventObject::Msaa(_) => None,
             };
             happened(cx, kind, element);

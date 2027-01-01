@@ -6,7 +6,7 @@ mod lists;
 mod raised;
 mod values;
 
-use verbatim_protocol::peer::Unanswered;
+use verbatim_protocol::peer::{Told, Unanswered, fixtures};
 
 use super::rig::Rig;
 use crate::probe::{self, EntryScript, Why};
@@ -48,9 +48,15 @@ fn top(event: u32) -> [Decision; 2] {
     [passed(event, "hooks"), probe_passed(event)]
 }
 
+/// An event's element that its reader keeps nothing for.
+pub(super) fn unkept() -> On {
+    let runtime_id = fixtures::element_key(&[42, 1]);
+    On::Element(crate::EventObject::element(Told::Followed { runtime_id }))
+}
+
 /// The log's kind of control of an event about an event's object.
 pub(super) fn element() -> std::mem::Discriminant<On> {
-    std::mem::discriminant(&On::Element(crate::EventObject::Followed(None)))
+    std::mem::discriminant(&unkept())
 }
 
 fn runs(event: u32, inside: u32, kind: &'static str, start: Start) -> Decision {

@@ -74,23 +74,20 @@ pub(crate) fn unfocused(keyboard_focus: Option<&Result<bool, NoAnswer>>) -> bool
 pub enum EventObject {
     /// An element the reader that told the event keeps.
     Element(EventElement),
-    /// An element the reader keeps nothing for, `None` when nothing tells it
-    /// from another (Claude, 2026-12-05: a runtime id may be empty, as for an
-    /// [`EventElement`]).
-    Followed(Option<Identity>),
+    /// An element the reader keeps nothing for.
+    Followed(Identity),
     /// An MSAA object.
     Msaa(EventMsaa),
 }
 
 impl EventObject {
-    /// Which object it is, `None` when nothing tells it from another. One of MSAA
-    /// is told by its ids, where NVDA compares by calls the objects that other
-    /// ids reach.
-    pub(crate) fn identity(&self) -> Option<Identity> {
+    /// Which object it is. One of MSAA is told by its ids, where NVDA compares by calls
+    /// the objects that other ids reach.
+    pub(crate) fn identity(&self) -> Identity {
         match self {
             Self::Element(element) => element.identity.clone(),
             Self::Followed(identity) => identity.clone(),
-            Self::Msaa(object) => Some(Identity::object(object.ids)),
+            Self::Msaa(object) => Identity::object(object.ids),
         }
     }
 }
@@ -143,19 +140,19 @@ impl EventMsaa {
 pub struct EventElement {
     #[serde(with = "crate::machinery::saved::held")]
     token: CoreRef<Token>,
-    identity: Option<Identity>,
+    identity: Identity,
 }
 
 impl EventElement {
     /// The element the reader keeps as `token`, told by `identity`.
-    pub(crate) const fn new(token: CoreRef<Token>, identity: Option<Identity>) -> Self {
+    pub(crate) const fn new(token: CoreRef<Token>, identity: Identity) -> Self {
         Self { token, identity }
     }
 
-    /// Which object it is, `None` when nothing tells it from another.
+    /// Which object it is.
     #[must_use]
-    pub const fn identity(&self) -> Option<&Identity> {
-        self.identity.as_ref()
+    pub const fn identity(&self) -> &Identity {
+        &self.identity
     }
 
     /// The reader's reference to it.
@@ -225,18 +222,6 @@ impl<O> Event<O> {
             said: Said::Uia(tell.event),
             program: tell.process,
             window: tell.window,
-            cached: tell.cached,
-            rules,
-            object,
-        }
-    }
-
-    /// The UI Automation focus `tell`, about `object`.
-    pub(crate) fn of_focus(tell: UiaFocusTell, object: O, rules: Arc<Generation>) -> Self {
-        Self {
-            said: Said::UiaFocus,
-            program: tell.process,
-            window: Ok(Some(tell.window)),
             cached: tell.cached,
             rules,
             object,
@@ -314,6 +299,22 @@ impl<O> Event<O> {
     }
 }
 
+impl Event<EventElement> {
+    /// The UI Automation focus `tell`, about its element.
+    pub(crate) fn focus(tell: UiaFocusTell, rules: Arc<Generation>) -> Self {
+        let identity = tell.identity();
+        let object = EventElement::new(tell.token, identity);
+        Self {
+            said: Said::UiaFocus,
+            program: tell.process,
+            window: Ok(Some(tell.window)),
+            cached: tell.cached,
+            rules,
+            object,
+        }
+    }
+}
+
 impl Event {
     /// That `window`, served by `program`, was found hung, about the window's
     /// own object.
@@ -350,7 +351,7 @@ impl Event {
 impl EventObject {
     /// The element `told` names.
     pub(crate) fn element(told: Told) -> Self {
-        let identity = Some(told.identity());
+        let identity = told.identity();
         match told {
             Told::Element { token, .. } => Self::Element(EventElement { token, identity }),
             Told::Followed { .. } => Self::Followed(identity),

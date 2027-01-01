@@ -54,7 +54,7 @@ fn which(on: &On, focus: FocusView<'_>) -> WhichControl {
     match on {
         On::Focus(handle) => focus.which(handle),
         On::Ancestor(at) => (focus.which_at(at)).unwrap_or(WhichControl::told(None)),
-        On::Element(object) => WhichControl::told(object.identity()),
+        On::Element(object) => WhichControl::told(Some(object.identity())),
     }
 }
 
@@ -69,7 +69,7 @@ fn which_queued(on: &On, focus: FocusView<'_>) -> WhichFocus {
             let entry = focus.entry(at);
             WhichFocus::told(entry.and_then(|entry| entry.control().identity.clone()))
         }
-        On::Element(object) => WhichFocus::told(object.identity()),
+        On::Element(object) => WhichFocus::told(Some(object.identity())),
     }
 }
 
@@ -89,7 +89,7 @@ impl Job {
                     EventJob::Focus(_, to) => return to.is(&which_queued(on, focus)),
                     EventJob::Raised(_, RaisedOn::Ancestry(which)) => which.clone(),
                     EventJob::Raised(_, RaisedOn::Element(object)) => {
-                        WhichControl::told(object.identity())
+                        WhichControl::told(Some(object.identity()))
                     }
                 };
                 of.is(&which(on, focus))

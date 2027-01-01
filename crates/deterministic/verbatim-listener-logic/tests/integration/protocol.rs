@@ -202,14 +202,20 @@ impl From<Expected> for ListenerTell {
             stamp,
         } = expected;
         match said {
-            Said::Focus => Self::UiaFocus(ReaderUiaFocusTell {
-                element,
-                cached,
-                window: window.expect("a focus's window").expect("a focus's window"),
-                checked,
-                process,
-                stamp,
-            }),
+            Said::Focus => {
+                let ReaderTold::Element { token, runtime_id } = element else {
+                    panic!("a focus whose element is not kept is not told");
+                };
+                Self::UiaFocus(ReaderUiaFocusTell {
+                    token,
+                    runtime_id,
+                    cached,
+                    window: window.expect("a focus's window").expect("a focus's window"),
+                    checked,
+                    process,
+                    stamp,
+                })
+            }
             Said::Uia(event) => {
                 let tell = ReaderUiaTell {
                     event,

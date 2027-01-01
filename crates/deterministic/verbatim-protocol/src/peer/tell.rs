@@ -167,11 +167,14 @@ impl WinEventTell {
     }
 }
 
-/// A UI Automation focus, as the listener checked it.
+/// A UI Automation focus, as the listener checked it. Its element is always one that
+/// the listener keeps, since Core can do nothing with a focus it cannot ask about.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct ReaderUiaFocusTell {
     /// The element.
-    pub element: ReaderTold,
+    pub token: ReaderRef<Token>,
+    /// Its runtime id.
+    pub runtime_id: ElementKey,
     /// The values cached with it.
     pub cached: Cached,
     /// Its nearest window, with the facts it is judged on: a focus in no
@@ -383,7 +386,7 @@ impl ReaderOutpostTell {
     }
 }
 
-/// The UI Automation element a tell names.
+/// The UI Automation element an event other than a focus names.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum ReaderTold {
     /// An element the reader keeps.

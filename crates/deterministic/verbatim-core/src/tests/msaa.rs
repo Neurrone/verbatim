@@ -202,7 +202,7 @@ pub(super) fn uia_tell(
         super::inputs::probe(WINDOW, answer, rig.now.0)
     });
     let tell = ReaderUiaFocusTell {
-        element: super::inputs::element(number, WINDOW),
+        token: fixtures::sent(number, WINDOW),
         window,
         checked: super::inputs::checked(probe),
         ..fixtures::focus(number)

@@ -15,7 +15,8 @@ use super::program::{AppName, NodeWindow, ProcessKey, ProcessRun, Program, Progr
 use super::properties::{NodeApi, ReadSet};
 use super::read::{Cached, PropertyRead, PropertyReads};
 use super::reference::{
-    CoreRef, HeldObjects, IntoCore, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, UiaNode,
+    CoreRef, HeldObjects, IntoCore, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, Token,
+    UiaNode,
 };
 use super::subject::{Slot, Subject, SubjectSeal};
 use super::tell::{
@@ -296,9 +297,15 @@ pub fn told(token: u64) -> ReaderTold {
 #[expect(clippy::expect_used, reason = "a test's tokens are small")]
 pub fn told_in(token: u64, window: NodeWindow) -> ReaderTold {
     ReaderTold::Element {
-        token: ReaderRef::sent(Id::mint(Keeper::Root, token), Some(window)),
+        token: token_in(token, window),
         runtime_id: element_key(&[42, i32::try_from(token).expect("a small token")]),
     }
+}
+
+/// The element the reader keeps as token `token`, whose nearest window is `window`.
+#[must_use]
+pub fn token_in(token: u64, window: NodeWindow) -> ReaderRef<Token> {
+    ReaderRef::sent(Id::mint(Keeper::Root, token), Some(window))
 }
 
 /// Every property `kind` is cached with, each read as absent.
@@ -401,7 +408,8 @@ pub fn uia(event: UiaEvent, token: u64) -> ReaderUiaTell {
 #[must_use]
 pub fn focus(token: u64) -> ReaderUiaFocusTell {
     ReaderUiaFocusTell {
-        element: told(token),
+        token: token_in(token, window(1)),
+        runtime_id: told(token).runtime_id().clone(),
         cached: cached(EventKind::UiaFocus),
         window: window_of_class(1, "RAIL_WINDOW"),
         checked: checked(),

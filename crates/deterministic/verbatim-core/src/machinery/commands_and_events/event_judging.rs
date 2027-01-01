@@ -14,7 +14,8 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    Cached, NoAnswer, Told, UiaEvent, UiaFocusTell, UiaForRules, UiaTell, WinEvent, WinEventTell,
+    Cached, CoreRef, NoAnswer, Token, Told, UiaEvent, UiaFocusTell, UiaForRules, UiaTell, WinEvent,
+    WinEventTell,
 };
 use verbatim_rule_matcher::Happened;
 use verbatim_rule_types::{EventRule, ModuleName, ProgramName, Rule, UiaPlainKind};
@@ -231,8 +232,11 @@ impl<'a> Arrived<'a> {
                 HookWindow::Read { program, .. } => program,
                 HookWindow::Gone => None,
             },
-            Of::Focus(tell) => placed_in(&tell.element),
-            Of::Uia { tell, .. } => placed_in(&tell.element),
+            Of::Focus(tell) => placed_in(&tell.token),
+            Of::Uia { tell, .. } => match &tell.element {
+                Told::Element { token, .. } => placed_in(token),
+                Told::Followed { .. } => None,
+            },
         }
     }
 
@@ -248,11 +252,8 @@ impl<'a> Arrived<'a> {
 
 /// The program that the window of `element` is of, which its reader read as it placed
 /// the element.
-fn placed_in(element: &Told) -> Option<&ProgramName> {
-    match element {
-        Told::Element { token, .. } => token.object().window()?.program.name(),
-        Told::Followed { .. } => None,
-    }
+fn placed_in(element: &CoreRef<Token>) -> Option<&ProgramName> {
+    element.object().window()?.program.name()
 }
 
 /// The rules that matched, the first for each thing one does to an event as it arrives.

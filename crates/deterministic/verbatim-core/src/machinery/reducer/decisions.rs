@@ -364,7 +364,6 @@ impl Decision {
             | Self::Refocused(_)
             | Self::Refused(
                 Refusal::MenuBar
-                | Refusal::Followed
                 | Refusal::NotNative
                 | Refusal::Repeat
                 | Refusal::Acceptance(_)
@@ -468,8 +467,6 @@ impl From<WorkLeft> for NoObject {
 pub enum Refusal {
     /// A focus on a menu bar's own object, at the limiter's add.
     MenuBar,
-    /// A follow's focus, which only its watch takes.
-    Followed,
     /// A UI Automation focus whose element is not native.
     NotNative,
     /// A UI Automation focus that repeats the last queued focus.
@@ -538,7 +535,6 @@ impl Refusal {
             // Refused by its window or its event alone, with its object not
             // asked for.
             Self::MenuBar
-            | Self::Followed
             | Self::NotNative
             | Self::Acceptance(_)
             | Self::UiaWindow

@@ -333,9 +333,7 @@ fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
         panic!("a focus");
     };
     let event = event.into_core(&mut objects.holding(None));
-    let Told::Element { token, .. } = &event.element else {
-        panic!("an element");
-    };
+    let token = &event.token;
     let only = BTreeSet::from([token.id()]);
     assert_eq!(objects.ids(), only);
     let held = token.object();

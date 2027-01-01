@@ -45,7 +45,7 @@ use verbatim_protocol::peer::walk_answers::{
 };
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, NodeRef, Outcome, PropertyRead, PropertyReads, PropertySet,
-    ReaderChecked, ReaderTold, ReaderUiaFocusTell, RequestNumber, Time, fixtures,
+    ReaderChecked, ReaderUiaFocusTell, RequestNumber, Time, fixtures,
 };
 
 use crate::commands::Resolved;
@@ -315,21 +315,12 @@ pub fn runtime(number: u64) -> i32 {
     i32::try_from(number).expect("a small number")
 }
 
-/// Control `number` in window `window` as a tell names it: by its token and
-/// the runtime id `[42, number]`.
-#[must_use]
-pub fn element(number: u64, window: u64) -> ReaderTold {
-    ReaderTold::Element {
-        token: fixtures::sent(number, window),
-        runtime_id: fixtures::element_key(&[42, runtime(number)]),
-    }
-}
-
-/// [`focus_tell`]'s focus.
+/// [`focus_tell`]'s focus, of control `number` in window `window`, which its tell names
+/// by its token and the runtime id `[42, number]`.
 #[must_use]
 pub fn focus_of(number: u64, window: u64, checked: Option<ReaderChecked>) -> ReaderUiaFocusTell {
     ReaderUiaFocusTell {
-        element: element(number, window),
+        token: fixtures::sent(number, window),
         checked: checked.unwrap_or_else(fixtures::checked),
         ..fixtures::focus(number)
     }

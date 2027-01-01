@@ -243,8 +243,7 @@ fn an_events_control_outside_the_ancestry_is_judged_by_its_parents_read() {
         let On::Element(crate::EventObject::Element(element)) = on else {
             panic!("an element");
         };
-        let element =
-            crate::EventElement::new(element.token().clone(), element.identity().cloned());
+        let element = crate::EventElement::new(element.token().clone(), element.identity().clone());
         cx.raise::<NameChange>(On::Element(crate::EventObject::Element(element)));
         Ok(Verdict::Pass)
     }

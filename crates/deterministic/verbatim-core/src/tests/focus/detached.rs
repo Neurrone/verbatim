@@ -7,7 +7,7 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     Id, Keeper, ListenerTell, NodeWindow, Outcome, ProcessKey, ProgramOf, ReaderNodeRef, ReaderRef,
-    ReaderTold, ServedBy, fixtures,
+    ServedBy, fixtures,
 };
 
 use super::{Held, ended, entered, gained, held, judged, keeps_a_call, kept, live};
@@ -227,10 +227,8 @@ fn other_control(number: u64, top: u64, found: bool) -> NodeRead {
 fn focuses_the_other(rig: &mut Rig, top: u64) -> Did {
     let mut tell = fixtures::focus(7);
     let window = of_other(fixtures::window(5), top);
-    tell.element = ReaderTold::Element {
-        token: ReaderRef::sent(Id::mint(Keeper::Root, 7), Some(window)),
-        runtime_id: fixtures::element_key(&[42, 1]),
-    };
+    tell.token = fixtures::token_in(7, window);
+    tell.runtime_id = fixtures::element_key(&[42, 1]);
     tell.process = ProcessKey::Run(OTHER.run());
     tell.window = crate::tests::drain::window(5, top, top);
     let facts = &mut tell.window;

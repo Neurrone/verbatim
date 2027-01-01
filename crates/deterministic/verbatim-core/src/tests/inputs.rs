@@ -390,7 +390,7 @@ impl Rig {
 
 pub(crate) use crate::sim::entered;
 pub(super) use crate::sim::{
-    NodeRead, answered, answers, control_of, element, focus_of, has, identified, runtime, walk,
+    NodeRead, answered, answers, control_of, focus_of, has, identified, runtime, walk,
 };
 
 /// This file, where the rig's jobs, such as [`ask`], wait.

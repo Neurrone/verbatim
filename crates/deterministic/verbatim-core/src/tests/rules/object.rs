@@ -251,7 +251,7 @@ fn the_focus_read_for_a_new_listener_is_refused_by_the_rules() {
         ..fixtures::window(1)
     };
     let tell = Box::new(ListenerTell::UiaFocus(ReaderUiaFocusTell {
-        element: fixtures::told_in(7, window),
+        token: fixtures::token_in(7, window),
         ..fixtures::focus(7)
     }));
     let rules = rig.rules[&rig.generation(Peer::Listener)];

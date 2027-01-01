@@ -17,7 +17,7 @@ use verbatim_protocol::peer::step::Ancestors;
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, MsaaNodeRef, NodeRef, NodeWindow, NotRead, Token, UiaFocusTell, Unanswered,
+    EventKind, MsaaNodeRef, NodeRef, NodeWindow, NotRead, UiaFocusTell, Unanswered,
 };
 
 use super::commit::{Commit, Committed, NewFocus, corrected};
@@ -82,14 +82,9 @@ pub(super) enum Settled<R> {
 }
 
 impl Proposed {
-    /// The focus of `tell`, a UI Automation focus on the element of `token` that the
-    /// listener judged by `rules`.
-    pub(super) fn told(
-        (tell, rules): (UiaFocusTell, Arc<Generation>),
-        token: CoreRef<Token>,
-    ) -> Self {
-        let element = EventElement::new(token, Some(tell.element.identity()));
-        Self::Told(Box::new(Event::of_focus(tell, element, rules)))
+    /// The focus of `tell`, a UI Automation focus that the listener judged by `rules`.
+    pub(super) fn told(tell: UiaFocusTell, rules: Arc<Generation>) -> Self {
+        Self::Told(Box::new(Event::focus(tell, rules)))
     }
 
     /// The focus that it may repeat.

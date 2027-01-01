@@ -467,13 +467,12 @@ fn a_kind_with_values_run_on_an_msaa_object_reads_it() {
 /// goes on.
 #[test]
 fn a_kind_with_values_run_on_an_unkept_object_is_unmade() {
-    use crate::machinery::commands_and_events::event_data::On;
     use crate::machinery::commands_and_events::events::{Outcome, Verdict};
+    use crate::tests::events::unkept;
     use crate::{Decision, Ended, GaveUp, Start, ValueChange};
     use verbatim_protocol::peer::Unanswered;
     async fn runs_value(cx: &mut Cx) -> Result<Verdict, Ended> {
-        let unkept = On::Element(crate::EventObject::Followed(None));
-        cx.run_event::<ValueChange>(&unkept).await?;
+        cx.run_event::<ValueChange>(&unkept()).await?;
         Ok(Verdict::Pass)
     }
     crate::probe::script([(|cx, _, _| Box::pin(runs_value(cx))) as crate::probe::EntryScript]);
@@ -486,7 +485,7 @@ fn a_kind_with_values_run_on_an_unkept_object_is_unmade() {
         entry,
         outcome: Outcome::Verdict(Verdict::Pass),
     };
-    let element = std::mem::discriminant(&On::Element(crate::EventObject::Followed(None)));
+    let element = std::mem::discriminant(&unkept());
     let not_there = GaveUp::from(Unanswered::NotThere);
     let expected = [
         passed(1, "hooks"),

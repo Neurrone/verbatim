@@ -118,19 +118,16 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
             fixtures::recached(&cached, *id, Ok(Some(value.clone())))
         })
     };
-    let element = || {
-        let window = NodeWindow {
-            program: ProgramOf::Owner(named(ProcessKey::Run(APP.run()))),
-            ..fixtures::window(1)
-        };
-        fixtures::told_in(7, window)
+    let placed_in = || NodeWindow {
+        program: ProgramOf::Owner(named(ProcessKey::Run(APP.run()))),
+        ..fixtures::window(1)
     };
     let focus = || {
         let tell = fixtures::focus(7);
         let cached = bringing(&tell.cached);
         ListenerTell::UiaFocus(ReaderUiaFocusTell {
             cached,
-            element: element(),
+            token: fixtures::token_in(7, placed_in()),
             ..tell
         })
     };
@@ -144,7 +141,7 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
         let mut tell = fixtures::uia(event, 7);
         tell.cached = bringing(&tell.cached);
         tell.window = window;
-        tell.element = element();
+        tell.element = fixtures::told_in(7, placed_in());
         let checked = fixtures::checked();
         ListenerTell::Uia { tell, checked }
     };

@@ -431,9 +431,8 @@ impl LastQueuedFocus {
                 rules,
                 background,
             } => {
-                let (queued, token) =
-                    arrival::judge((last, core.focus()), &tell, &rules, background, did)?;
-                (queued, Proposed::told((tell, rules), token))
+                let queued = arrival::judge((last, core.focus()), &tell, &rules, background, did)?;
+                (queued, Proposed::told(tell, rules))
             }
             Joining::Foreground { ids, object: read } => {
                 if let Some(why) = last.drops_foreground(ids) {
@@ -589,7 +588,7 @@ impl LastQueuedFocus {
                 tell.checked.kept.of(token) == Some(Ok(true))
             }
             Some(QueuedFocus::Object(object, _) | QueuedFocus::GaveUp(object)) => {
-                let told = tell.element.identity();
+                let told = tell.identity();
                 Identity::same(object.identity.as_ref(), Some(&told))
                     && tell.checked.keyboard_focus == Some(Ok(true))
                     && committed.reads_as(&told, &tell.cached)

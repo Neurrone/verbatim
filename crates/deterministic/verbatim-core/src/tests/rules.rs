@@ -260,7 +260,7 @@ fn takes_uia_focus(rig: &mut Rig, rules: RulesGeneration, owner: ProgramOf) -> b
         ..fixtures::window(1)
     };
     let tell = ListenerTell::UiaFocus(ReaderUiaFocusTell {
-        element: fixtures::told_in(7, window),
+        token: fixtures::token_in(7, window),
         ..fixtures::focus(7)
     });
     let tell = Box::new(tell);

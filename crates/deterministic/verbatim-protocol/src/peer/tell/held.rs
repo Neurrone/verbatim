@@ -19,8 +19,10 @@ use verbatim_model::objects::{ElementKey, Probe};
 /// A UI Automation focus, as the listener checked it.
 #[derive(Debug)]
 pub struct UiaFocusTell {
-    /// The element.
-    pub element: Told,
+    /// The element, which the listener keeps.
+    pub token: CoreRef<Token>,
+    /// Its runtime id.
+    pub runtime_id: ElementKey,
     /// The values cached with it.
     pub cached: Cached,
     /// Its nearest window, with the facts it is judged on.
@@ -33,12 +35,21 @@ pub struct UiaFocusTell {
     pub stamp: EventStamp,
 }
 
+impl UiaFocusTell {
+    /// Which object its element is.
+    #[must_use]
+    pub fn identity(&self) -> Identity {
+        Identity::element(self.runtime_id.clone())
+    }
+}
+
 impl IntoCore for ReaderUiaFocusTell {
     type Core = UiaFocusTell;
 
     fn into_core(self, by: &mut Holding<'_>) -> UiaFocusTell {
         let Self {
-            element,
+            token,
+            runtime_id,
             cached,
             window,
             checked,
@@ -46,7 +57,8 @@ impl IntoCore for ReaderUiaFocusTell {
             stamp,
         } = self;
         UiaFocusTell {
-            element: element.into_core(by),
+            token: token.into_core(by),
+            runtime_id,
             cached,
             window,
             checked: checked.into_core(by),
@@ -166,7 +178,7 @@ impl IntoCore for ReaderOutpostTell {
     }
 }
 
-/// The UI Automation element a tell names.
+/// The UI Automation element an event other than a focus names.
 #[derive(Debug)]
 pub enum Told {
     /// An element the reader keeps.

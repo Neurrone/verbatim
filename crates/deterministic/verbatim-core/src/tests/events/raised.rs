@@ -134,8 +134,7 @@ fn an_event_raised_on_an_events_object_reads_it_at_its_turn() {
         let On::Element(crate::EventObject::Element(element)) = on else {
             panic!("an element");
         };
-        let element =
-            crate::EventElement::new(element.token().clone(), element.identity().cloned());
+        let element = crate::EventElement::new(element.token().clone(), element.identity().clone());
         cx.raise::<NameChange>(On::Element(crate::EventObject::Element(element)));
         Ok(Verdict::Pass)
     }
@@ -354,10 +353,10 @@ fn a_waiting_event_is_found_by_its_name_and_its_object_until_it_runs() {
             On::Focus(focus) => focus.identity().cloned(),
             On::Ancestor(_) | On::Element(_) => None,
         };
-        On::Element(crate::EventObject::Followed(identity(&focus)))
+        let identity = identity(&focus).expect("a focus that its identity tells");
+        On::Element(crate::EventObject::Followed(identity))
     };
     let elsewhere = On::Element(crate::tests::msaa::named(client(3)));
-    let nothing_tells = On::Element(crate::EventObject::Followed(None));
     let raised = entry(&mut rig, 0);
     let found = rig.doing(move |cx| {
         cx.raise::<StateChange>(raised);
@@ -370,10 +369,9 @@ fn a_waiting_event_is_found_by_its_name_and_its_object_until_it_runs() {
             cx.event_waits::<NameChange>(Some(&focus)),
             cx.event_waits::<StateChange>(Some(&nearest)),
             cx.event_waits::<StateChange>(Some(&elsewhere)),
-            cx.event_waits::<StateChange>(Some(&nothing_tells)),
         ]
     });
-    assert_eq!(found, [true, true, true, false, false, false, false, false]);
+    assert_eq!(found, [true, true, true, false, false, false, false]);
     rig.done().nothing();
     probe::script([(|cx, on, data| Box::pin(asks(cx, on, data))) as probe::EntryScript]);
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [READ]);

@@ -50,7 +50,7 @@ fn focus(number: u64, mut facts: Box<WindowFacts>, kept: Option<u64>) -> Listene
         .map(|number| (fixtures::sent(number, handle), Ok(true)))
         .collect();
     ListenerTell::UiaFocus(ReaderUiaFocusTell {
-        element: inputs::element(number, handle),
+        token: fixtures::sent(number, handle),
         window: facts,
         checked,
         ..fixtures::focus(number)

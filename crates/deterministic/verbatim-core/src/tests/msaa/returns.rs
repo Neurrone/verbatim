@@ -9,8 +9,8 @@ use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, FromListener, ListenerTell, Outcome, ProcessKey, ReaderTold,
-    ReaderUiaFocusTell, fixtures,
+    AppFailure, EventKind, FromListener, ListenerTell, Outcome, ProcessKey, ReaderUiaFocusTell,
+    fixtures,
 };
 
 use super::items::{SAID, focused_as, item};
@@ -138,7 +138,7 @@ fn put_behind(window: &mut WindowFacts) {
 /// ruling of 2026-11-18, "a read tried and found gone or not focused, or whose
 /// reader ended, ends it", and the refusals made before the object is asked for that a
 /// user can most easily meet.
-const TRIES: [(&str, Tried, &str, Return); 33] = [
+const TRIES: [(&str, Tried, &str, Return); 32] = [
     (
         "a key",
         |rig| assert_eq!(press(rig, 1, says("key")).said(), ["say key"]),
@@ -458,20 +458,6 @@ const TRIES: [(&str, Tried, &str, Return); 33] = [
             uia_focus(rig, 4, undecided, Some(false));
         },
         "refused NotNative",
-        Return::Unsaid,
-    ),
-    (
-        "a UI Automation focus of a watch's",
-        |rig| {
-            uia_told(rig, |tell| {
-                let ReaderTold::Element { runtime_id, .. } = &tell.element else {
-                    panic!("an element the listener keeps");
-                };
-                let runtime_id = runtime_id.clone();
-                tell.element = ReaderTold::Followed { runtime_id };
-            });
-        },
-        "refused Followed",
         Return::Unsaid,
     ),
     (
