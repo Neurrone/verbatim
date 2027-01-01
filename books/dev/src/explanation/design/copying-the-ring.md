@@ -36,7 +36,7 @@ What this cannot catch is a `send` lost at the very end of a cut log, or between
 
 - **It looks every 100 ms**, counted from the end of its last look. That is what a crash loses with nobody left to save the ring. A writer never wakes it, since a wake took up to 12.4 ms on the writer's thread, so its ten wakes a second while recording are an exception to the rule on timed wakes (Dickson, 2026-12-22).
 - **It runs at normal priority.** The threads that take keys and events, and Core's, run above it, so it takes no processor from them; below normal, a busy machine would starve it until the ring fills.
-- **A checked read.** It reads at most 1 MiB, then loads how far writers have reserved. Only what cannot have been overwritten meanwhile is written to the file. The memory orders are in `crates/verbatim-recording/src/ring/words.rs`.
+- **A checked read.** It reads at most 1 MiB, then loads how far writers have reserved. Only what cannot have been overwritten meanwhile is written to the file. The memory orders are in `crates/verbatim-recording/src/writing/ring/words.rs`.
 - **It ends** at an overrun, or when its file cannot be made or written, with the reason. The missing bytes never come back, so no writer has to say anything, and the loader finds the break in the frames' numbers.
 - **If its thread cannot start**, the process runs on, and the stop's answer names it as not recorded.
 - **What it logs is a warning or below**, because an error in Core posts an item, whose line takes the recorder's lock.

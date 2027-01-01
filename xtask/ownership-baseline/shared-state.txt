@@ -151,11 +151,6 @@ crates/verbatim-reader-live/src/focus_of_test.rs: static CAME, static OWN, stati
 # that cannot carry it from one to the next; it copies no fact.
 # The hook thread's one API is shared by its hooks' sinks, which name it.
 crates/verbatim-reader-shell/src/events.rs: WinEventCallbacks.api, static SERVED
-# reason: why a copier's copying ended,
-# which it alone sets and its process looks at; the copier may be stuck in a
-# write, so no message or lock that either waits for can carry it. How far it
-# has read is beside it, the `Position` of `ring/words.rs`, for the same reason.
-crates/verbatim-recording/src/copying.rs: Copying.ended
 # reason: the run recording's one lock per process, which every recording
 # thread appends its lines through and which holds only the log's bytes
 # written and its sink (books/dev/src/explanation/design/recording.md,
@@ -171,8 +166,13 @@ crates/verbatim-recording/src/copying.rs: Copying.ended
 # test share the buffer, and the leaked recorder is the 'static the writers take.
 # The in-memory blob store's map is shared the same way: a test reads back
 # what its recorder stored.
-crates/verbatim-recording/src/memory.rs: Buffer.0, Memory.bytes, MemoryStore.blobs
-crates/verbatim-recording/src/recorder.rs: static INSTALLED
+crates/verbatim-recording/src/reading/memory.rs: Buffer.0, Memory.bytes, MemoryStore.blobs
+# reason: why a copier's copying ended,
+# which it alone sets and its process looks at; the copier may be stuck in a
+# write, so no message or lock that either waits for can carry it. How far it
+# has read is beside it, the `Position` of `writing/ring/words.rs`, for the same reason.
+crates/verbatim-recording/src/writing/copying.rs: Copying.ended
+crates/verbatim-recording/src/writing/recorder.rs: static INSTALLED
 # reason: the panic hook is called with nothing of its caller's, so a
 # thread's mark that it holds the recorder's lock, set and cleared by the
 # guard of that lock alone, is how the hook knows not to wait for a lock its
@@ -185,12 +185,12 @@ crates/verbatim-recording/src/recorder.rs: static INSTALLED
 # under the lock as a line is lost on any thread, and loaded with none by Core's
 # between turns, so that a turn asks whether its recording has ended without
 # waiting on a recorder's lock.
-crates/verbatim-recording/src/recorder/log.rs: Log.broken, Log.left, Log.state, static HOLDING, static SERIALS, static THREADS
+crates/verbatim-recording/src/writing/recorder/log.rs: Log.broken, Log.left, Log.state, static HOLDING, static SERIALS, static THREADS
 # A ring's one lock, shared by its sink and its store, since a blob is
 # stored outside the recorder's lock (books/dev/src/explanation/design/dumps.md,
 # "The ring"): the lock is the hand-off between the two, and the frames it orders
 # are the ring's own fact.
-crates/verbatim-recording/src/ring.rs: RingSink.ring, RingStore.ring
+crates/verbatim-recording/src/writing/ring.rs: RingSink.ring, RingStore.ring
 # reason: a panic's location reaches the replay's catch only through the
 # panic hook, a plain function apart from the catch; the thread's last
 # location is the hand-off the catch takes.

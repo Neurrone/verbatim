@@ -29,7 +29,7 @@ verbatim-model.workspace = true
 verbatim-test-temp.workspace = true
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 
-# The ring's orderings' model (`src/ring/words.rs`), built only under
+# The ring's orderings' model (`src/writing/ring/words.rs`), built only under
 # `--cfg loom`.
 [target.'cfg(loom)'.dev-dependencies]
 loom = "0.7"

@@ -99,7 +99,7 @@ impl Log {
     }
 
     /// The next line's number.
-    pub(in crate::recorder) fn next(&self) -> Option<NonZeroU64> {
+    pub(in crate::writing::recorder) fn next(&self) -> Option<NonZeroU64> {
         match &*self.lock() {
             State::Recording(writing) => Some(writing.next),
             State::Stopped(_) => None,
@@ -108,7 +108,7 @@ impl Log {
 
     /// Has each line from the next one on in a file whose copying began before
     /// this, so that the take of one written since `first` makes a checkpoint due.
-    pub(in crate::recorder) fn copied(&self, first: NonZeroU64) {
+    pub(in crate::writing::recorder) fn copied(&self, first: NonZeroU64) {
         if let State::Recording(writing) = &mut *self.lock() {
             writing.uncopied = first..writing.next;
         }
@@ -127,7 +127,7 @@ impl Log {
     }
 
     /// Where its checkpoints are, from one load.
-    pub(in crate::recorder) fn checkpoint_due(&self) -> Checkpoints<'_> {
+    pub(in crate::writing::recorder) fn checkpoint_due(&self) -> Checkpoints<'_> {
         match self.left.load(Ordering::Relaxed) {
             NEVER => Checkpoints::Never,
             left => match NonZeroU64::new(left) {
@@ -139,7 +139,7 @@ impl Log {
 
     /// [`DueCheckpoint::write`]'s writing: a failure of the sink or of the
     /// line's encoding stops recording.
-    pub(in crate::recorder) fn root_part(
+    pub(in crate::writing::recorder) fn root_part(
         &self,
         state: Json,
         parts: Vec<PartName>,
@@ -168,7 +168,7 @@ impl Log {
     /// calling thread's minted ids: its number; none when its recording
     /// stopped or the line was lost. A failure of the sink or of the line's
     /// encoding stops recording. The count is the root part's alone.
-    pub(in crate::recorder) fn named_part(
+    pub(in crate::writing::recorder) fn named_part(
         &self,
         name: PartName,
         root: NonZeroU64,
