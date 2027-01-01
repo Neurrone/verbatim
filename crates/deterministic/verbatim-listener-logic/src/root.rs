@@ -7,10 +7,11 @@ use std::fmt::Debug;
 use verbatim_model::Pid;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, Time, ToListener, ToUnstartedListener};
-use verbatim_reader_rules::event::Listened;
+use verbatim_reader_rules::heard::Listened;
+use verbatim_reader_rules::quiet::{NotQuiet, Quiet, Quiets};
 use verbatim_reader_rules::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules::role::ListenerAnswer;
-use verbatim_reader_rules::saved::{self, Element, NotQuiet, Quiet, Quiets, Saved, Unrestorable};
+use verbatim_reader_rules::saved::{self, Element, Saved, Unrestorable};
 use verbatim_reader_rules::shell::{Root, ShellInput, Stepped, Stop, decode, message_time, timed};
 use verbatim_reader_rules::win_event::DesktopHook;
 use verbatim_windows_calls::api::{Turn, Turns};
@@ -19,7 +20,7 @@ use crate::{Input, Listener, StartFailed};
 
 /// The listener's root, as the shell steps it: one value, whose stage says
 /// what it takes. Its saved form, its part, holds the listener; it has no
-/// `Serialize` of its own, so it is saved only by its [`Saves`](saved::Saves),
+/// `Serialize` of its own, so it is saved only by its [`Saves`](verbatim_reader_rules::quiet::Saves),
 /// with its own quiet token.
 ///
 /// No save takes a token, so a quiet token of another crew's saves nothing.
@@ -189,9 +190,9 @@ mod tests {
     use verbatim_protocol::peer::fixtures::{RUN, rules, text, window_rules};
     use verbatim_protocol::peer::recording::ToReader;
     use verbatim_protocol::peer::{ListenerAsk, ProcessKey, Time, ToListener, ToUnstartedListener};
-    use verbatim_reader_rules::event::Listened;
+    use verbatim_reader_rules::heard::Listened;
+    use verbatim_reader_rules::quiet::{NotQuiet, Quiets, Saves};
     use verbatim_reader_rules::role::ListenerAnswer;
-    use verbatim_reader_rules::saved::{NotQuiet, Quiets, Saves};
     use verbatim_reader_rules::shell::{Root, ShellInput, Stop};
     use verbatim_reader_rules::win_event::DesktopHook;
 

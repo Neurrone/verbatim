@@ -72,7 +72,7 @@ const OWN_WINDOW: [UiaPropertyId; 1] = [values::uia::NATIVE_WINDOW];
 /// # Errors
 ///
 /// What it names is gone, or a check of it failed.
-pub fn open<P: Apis>(
+pub(crate) fn open<P: Apis>(
     platform: &mut Platform<P>,
     arena: &Arena<P>,
     names: &Names<P::Element>,

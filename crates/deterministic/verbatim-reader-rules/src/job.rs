@@ -1,26 +1,150 @@
-//! A worker's turn, the one body the live worker's thread and the replay
+//! The jobs a root gives its workers, one at a time, what each gave, and a worker's
+//! turn, the one body the live worker's thread and the replay
 //! both run: what a worker does with each message the root sends it
 //! ([`Serving::take`]), and what it tells the root of a job. The live loop
 //! keeps its channel and, as each side does, says how a panic is caught
 //! ([`Catch`]); the rules are here alone (Dickson, 2026-12-21).
+//!
+//! Every worker runs a batch's steps and releases; the jobs only one reader gives are
+//! its role's ([`Role`]).
 //!
 //! A panic in a job answers `Item::Panicked`, the worker's one word for that
 //! job, and the worker then takes nothing but its end
 //! (`books/dev/src/explanation/design/containment.md`, "A panic in a reader").
 
 use std::fmt::Debug;
+use std::sync::Arc;
 
 use serde::de::IgnoredAny;
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_protocol::peer::{Time, Worked};
+use verbatim_model::TraceId;
+use verbatim_protocol::peer::{Id, Time, Worked};
+use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
-use crate::platform::{Apis, Platform};
+use crate::platform::{Apis, Opens, Platform, UnopenedElement};
 use crate::role::{Hears, Role};
+use crate::run::Run;
 use crate::saved::{Saved, SavesObjects, Unsaved};
 use crate::shell::Item;
-use crate::worker::{Job, Outcome, Worker};
+use crate::worker::{Opening, Progress, Worker};
+
+/// A job of a reader whose role is `M`.
+#[derive(serde::Serialize, Debug)]
+pub enum Job<E: Debug, M: Role<E>> {
+    /// Run a batch's next steps.
+    Steps(Run),
+    /// A job only this reader gives.
+    Own(M::Job),
+    /// Release the worker's objects, and elements no worker keeps.
+    Release(Vec<Id>, Vec<UnopenedElement<E>>),
+}
+
+impl<E: Debug, M: Role<E>> Job<E, M> {
+    /// The trace it is run for, `None` for a release, which may be of
+    /// several.
+    #[must_use]
+    pub fn trace(&self) -> Option<TraceId> {
+        match self {
+            Self::Steps(run) => Some(run.trace),
+            Self::Own(own) => Some(M::trace(own)),
+            Self::Release(..) => None,
+        }
+    }
+
+    /// Runs it on `worker`, which is lent `names`. A hung call never returns from
+    /// it. Every element lent for it, and every element it releases, is opened here and
+    /// is let go here, as the last reference to one may be, and that calls its
+    /// application.
+    pub fn run<P: Apis<Element = E>>(self, worker: &mut Worker<P>, names: Names<E>) -> Outcome<E, M>
+    where
+        E: Clone,
+    {
+        let outcome = match self {
+            Self::Steps(run) => worker.steps(run, &names).into(),
+            Self::Own(own) => M::run(worker, own, &names),
+            Self::Release(ids, elements) => {
+                worker.release(&ids, elements);
+                Outcome::Done
+            }
+        };
+        for lent in names.into_values() {
+            drop(lent.into_element().open(worker.may_block()));
+        }
+        outcome
+    }
+}
+
+/// The jobs only an outpost gives.
+#[derive(serde::Serialize, Debug)]
+pub enum OutpostJob {
+    /// Find what a follow registers on, which the registration thread
+    /// registers ([`crate::registration`]).
+    Open(Opening),
+}
+
+/// What a job of a reader whose role is `M` gave.
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(
+    serialize = "M::Done: serde::Serialize",
+    deserialize = "M::Done: serde::de::DeserializeOwned"
+))]
+pub enum Outcome<E: Debug, M: Role<E>> {
+    /// A batch, some steps further on.
+    Ran(Run<RulesGeneration>),
+    /// What a job only this reader gives gave.
+    Own(M::Done),
+    /// Nothing to tell.
+    Done,
+    /// A batch stopped at a call its worker's gate refused, since the
+    /// worker was abandoned: no step answers the refusal, and the crew
+    /// drops an abandoned worker's outcome. A live worker's is a defect,
+    /// whose steps still to run the crew fails.
+    Abandoned(Run<RulesGeneration>),
+}
+
+/// A live worker's outcome as the crew passes it on to its role: a refusal
+/// never leaves the crew ([`Outcome::Abandoned`]).
+#[derive(Debug)]
+pub enum Completed<E: Debug, M: Role<E>> {
+    /// A batch, some steps further on, with the rules it judges by, as its
+    /// worker was given it.
+    Ran(Box<Run<RulesGeneration>>, Option<Arc<WindowRules>>),
+    /// What a job only this reader gives gave.
+    Own(M::Done),
+    /// Nothing to tell.
+    Done,
+}
+
+impl<E: Debug, M: Role<E>> Outcome<E, M> {
+    /// The trace its job was run for, `None` for a release.
+    pub(crate) fn trace(&self) -> Option<TraceId> {
+        match self {
+            Self::Ran(run) | Self::Abandoned(run) => Some(run.trace),
+            Self::Own(done) => Some(M::trace_of(done)),
+            Self::Done => None,
+        }
+    }
+
+    /// Lets go of what it holds, on its worker's thread, as an abandoned
+    /// worker's outcome is let go at its end.
+    pub fn let_go(self, may_block: &impl Opens<E>) {
+        match self {
+            Self::Ran(_) | Self::Done | Self::Abandoned(_) => {}
+            Self::Own(done) => M::let_go(done, may_block),
+        }
+    }
+}
+
+impl<E: Debug, M: Role<E>> From<Progress> for Outcome<E, M> {
+    fn from(progress: Progress) -> Self {
+        match progress {
+            Progress::Ran(run) => Self::Ran(run),
+            Progress::Abandoned(run) => Self::Abandoned(run),
+        }
+    }
+}
 
 /// What a root sends a worker, the one list of its kinds: a job, `J`, or
 /// the end, with the outcome the root lets go of there, `O`.
@@ -252,7 +376,7 @@ fn timed_run<P: Apis, M: Role<P::Element>>(
             return Err(Unread { miss, left });
         }
     };
-    let outcome = worker.run(job, names);
+    let outcome = job.run(worker, names);
     let counts = worker.platform.take_counts();
     let ended = match worker.platform.now() {
         Ok(ended) => ended,
@@ -275,4 +399,59 @@ fn timed_run<P: Apis, M: Role<P::Element>>(
 )]
 fn figures(began: Time, ended: Time, calls: u32) -> Worked {
     Worked::between(began, ended, calls).expect("the run's clock never goes back")
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::objects::FollowGroup;
+    use verbatim_protocol::peer::fixtures::{TRACE, request, window};
+    use verbatim_protocol::peer::{Follow, FromOutpost, Id, Keeper, ReaderRef};
+    use verbatim_windows_calls::api::{GivenAnswers, Replayed};
+    use verbatim_windows_calls::object::ObjectId;
+
+    use super::{Job, Names, Outcome, OutpostJob};
+    use crate::arena::Lent;
+    use crate::crew::WorkerId;
+    use crate::platform::{Platform, ReadsBy, ReplayMayBlock, Runs, UnopenedElement};
+    use crate::run::AnswerPrograms;
+    use crate::worker::{Opening, Worker};
+
+    /// An element that fails its test if it is dropped unopened.
+    fn element(id: &str) -> UnopenedElement<ObjectId> {
+        let id = id.parse().expect("an object id");
+        UnopenedElement::straying(id, |id| panic!("{id} was dropped unopened"))
+    }
+
+    /// Runs `job` on a worker that keeps nothing and whose every call is a miss, lent
+    /// one element.
+    fn ran(job: Job<ObjectId, FromOutpost>) -> Outcome<ObjectId, FromOutpost> {
+        let api = Replayed::new(GivenAnswers::default());
+        let platform = Platform::new(api, Runs::Outpost(ReadsBy::Calls));
+        let mut worker = Worker::new(WorkerId::mint(0), platform, ReplayMayBlock);
+        let lent = Lent::new(element("o1.1"), window(7));
+        let names = Names::from([(Id::mint(Keeper::Root, 0), lent)]);
+        job.run(&mut worker, names)
+    }
+
+    /// A release tells nothing, and opens every element it is given and every one
+    /// lent for it, so that the last reference to none is let go of unopened.
+    #[test]
+    fn a_release_opens_what_it_is_given_and_lent_and_tells_nothing() {
+        let released = ran(Job::Release(Vec::new(), vec![element("o1.2")]));
+        assert!(matches!(released, Outcome::Done), "{released:?}");
+    }
+
+    /// An outpost's own job gives what its opening found, by its follow's request.
+    #[test]
+    fn an_opening_gives_what_it_opened() {
+        let gone = ReaderRef::sent(Id::mint(Keeper::Root, 9), Some(window(7)));
+        let follow = Follow::fixture(&gone, FollowGroup::Base);
+        let opening = Opening::new(request(6), follow, TRACE, AnswerPrograms::default());
+        let opened = ran(Job::Own(OutpostJob::Open(opening)));
+        let Outcome::Own(opened) = opened else {
+            panic!("an opening gives what it opened: {opened:?}");
+        };
+        assert_eq!(opened.number, request(6));
+        assert!(opened.opened.is_err(), "{opened:?}");
+    }
 }

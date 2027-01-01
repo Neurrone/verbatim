@@ -6,19 +6,19 @@ use super::super::calls_tests::{DESKTOP, NOTEPAD, REUSER, facts, notepad};
 use super::windows::path_from;
 use super::{FORM, focus_subject, up_from};
 use crate::arena::{Lent, Names};
-use crate::crew::WorkerId;
 use crate::platform::{Ancestor, CallError, Condition, UnopenedElement};
 use crate::run::Run;
 use crate::scripted::{Apis, MayBlock, Script, el, rules::rules, scripted_listener};
-use crate::worker::{Job, Outcome, Worker};
+use crate::worker::{Progress, Worker};
 use verbatim_model::{Backend, WindowHandle};
+use verbatim_protocol::peer::WorkerId;
 use verbatim_protocol::peer::batch::{Batch, Done, Op, StepOutcome, StepRefusal, Subject, Verdict};
 use verbatim_protocol::peer::fixtures::{self, head};
 use verbatim_protocol::peer::walk::{Relation, StepMove, WalkStop};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    AppFailure, AppName, CoreRef, Failure, FromListener, Id, Keeper, NodeRef, NodeWindow,
-    ProcessKey, ProcessRun, Program, ProgramOf, ReaderRef, ServedBy, UiaNode,
+    AppFailure, AppName, CoreRef, Failure, Id, Keeper, NodeRef, NodeWindow, ProcessKey, ProcessRun,
+    Program, ProgramOf, ReaderRef, ServedBy, UiaNode,
 };
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
@@ -65,7 +65,7 @@ fn answered(
     };
     let batch = Batch::new(vec![step(start)], vec![verdict]).expect("a batch");
     let run = Run::reading_owners(head(1), batch, rules());
-    let Outcome::Ran(run) = worker.run(Job::<_, FromListener>::Steps(run), names) else {
+    let Progress::Ran(run) = worker.steps(run, &names) else {
         panic!("the steps ran");
     };
     assert!(worker.platform.world().done(), "{:?}", worker.platform);

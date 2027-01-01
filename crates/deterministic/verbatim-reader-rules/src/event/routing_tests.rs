@@ -14,8 +14,7 @@ use verbatim_windows_calls::api::uia::numbers::event as uia_event;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{Desktop, heard};
-use crate::event::{Heard, Listened, Said, uia_cache};
+use super::{Arrived, Heard, Said, uia_cache};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::uia::{DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, NAME, RANGE_VALUE, RUNTIME_ID};
@@ -64,10 +63,7 @@ fn delivered(
     kind: EventKind,
     callback: UiaCallback<ObjectId>,
 ) -> Option<Heard<ObjectId>> {
-    match heard(platform.api(), Desktop, kind, callback, TRACE)? {
-        Listened::Uia(heard) => Some(heard),
-        heard => panic!("a UI Automation handler heard {heard:?}"),
-    }
+    Arrived::of(kind, callback)?.heard(platform.api(), TRACE)
 }
 
 /// A focus, an event and an active text position are heard from the sender's cache, as their kind,
@@ -349,15 +345,14 @@ fn a_sender_with_no_runtime_id_is_not_heard() {
     }
 }
 
-/// A follow's change is heard with its request and the facts of the
+/// A follow's change is heard with the facts of the
 /// followed element's nearest window, read for it: here a window gone,
 /// which has none.
 #[test]
-fn a_follows_event_is_heard_with_its_request_and_its_windows_facts() {
+fn a_follows_event_is_heard_with_its_windows_facts() {
     let kind = EventKind::UiaPropertyChanged;
     let mut platform = sender(kind);
     platform.world().window(WindowHandle::of::<31>(), None);
-    let number = verbatim_protocol::peer::fixtures::request(6);
     let callback = UiaCallback::Property {
         sender: el("sender"),
         property: NAME,
@@ -366,19 +361,10 @@ fn a_follows_event_is_heard_with_its_request_and_its_windows_facts() {
             v: Raw::Str(Utf16::from("Saved")),
         })),
     };
-    let heard = heard(
-        platform.api(),
-        super::Follow(number, WindowHandle::of::<31>()),
-        kind,
-        callback,
-        TRACE,
-    )
-    .expect("heard");
-    assert_eq!(heard.number, number);
-    assert!(matches!(heard.window, Ok(None)), "{:?}", heard.window);
-    assert_eq!(
-        (heard.heard.about.kind(), heard.heard.about.process),
-        (kind, NOTEPAD)
-    );
+    let (window, heard) = Arrived::of(kind, callback)
+        .and_then(|arrived| arrived.heard_in(platform.api(), WindowHandle::of::<31>(), TRACE))
+        .expect("heard");
+    assert!(matches!(window, Ok(None)), "{window:?}");
+    assert_eq!((heard.about.kind(), heard.about.process), (kind, NOTEPAD));
     assert!(platform.world().done(), "{platform:?}");
 }

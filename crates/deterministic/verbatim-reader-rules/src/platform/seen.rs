@@ -5,21 +5,23 @@
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
+use verbatim_model::class::Class;
 use verbatim_model::window::RawWindow;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_rule_matcher::{
     Answer, EarlyEvent, EarlyWindow, KnownWindow, Near, OpenWindow, SeenClass, WindowJudge,
     WindowOutcome, is_of,
 };
+use verbatim_rule_matcher::{Answer as FactAnswer, Happened};
 use verbatim_rule_types::{
     Applications, EarlyRefusal, ForPrograms, FurtherName, Matcher, ProgramName, WindowFact,
     WindowRule, WindowRules,
 };
+use verbatim_rule_types::{EarlyText, Named};
 
 use super::composed::{Apis, Platform};
 use super::{Ancestor, Call, CallError};
 use crate::event::About;
-use crate::win_event::log_refusal;
 use verbatim_window_facts::{Read, WindowNow, Windows as _, top};
 
 /// A window as read now, with the class the rules have it seen as, which only
@@ -368,6 +370,31 @@ impl<A: Apis> Platform<A> {
     fn if_there(&mut self, window: Option<WindowHandle>) -> Read<Option<WindowNow>> {
         window.map_or(Ok(None), |window| self.window(window))
     }
+}
+
+/// Logs that `refusal` refuses the event that `happened` in `window`, given with its
+/// class, by which and the element's texts it was judged, as far as read: Core is never
+/// told of such an event, so this alone names the rule. It makes no call, and formats
+/// and copies nothing unless the routine detail of [`Category::Events`] is switched on,
+/// which the level `debug` alone does not do, since the hook's thread writes it too, once
+/// for each event of a flood; as every line, it is then queued and never waited for.
+pub fn log_refusal(
+    refusal: &Named<EarlyRefusal>,
+    happened: &Happened,
+    window: Option<(WindowHandle, &Class)>,
+    texts: &[(EarlyText, FactAnswer<Option<String>>)],
+) {
+    let (window, class) = window.unzip();
+    log::debug!(
+        Category::Events,
+        module = refusal.module.as_str(),
+        rule = refusal.id.as_str(),
+        ?happened,
+        ?window,
+        ?class,
+        ?texts,
+        "a rule refuses the event before Core is told of it"
+    );
 }
 
 #[cfg(test)]

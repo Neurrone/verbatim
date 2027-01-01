@@ -25,16 +25,16 @@ use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{EventKind, RequestNumber};
 
-use verbatim_protocol::peer::tell::event_source::{FOLLOWED, desktop, follow};
+use verbatim_protocol::peer::tell::event_source::{desktop, follow};
 use verbatim_windows_calls::api::{Handled, Missed, Route, UiaCallback, UiaEventApi, Witnessed};
 
 use crate::answers::{self, Api};
-use crate::event::{Brought, Heard, Listened, NotHeard, uia_cache, uia_heard};
+use crate::event::{Arrived, Heard, uia_cache};
+use crate::heard::Listened;
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy};
 use crate::role::FollowRegistered;
 use crate::run::Followed;
 use crate::saved::{Saved, Unrestorable, Unsaved};
-use verbatim_window_facts::{WindowReads, acceptance};
 
 /// An outpost's follow to register: the events of each of its elements, judged by
 /// its nearest window, for a group, under the follow's number.
@@ -78,22 +78,16 @@ pub trait Of: Copy {
     /// for a route no registration of this kind has.
     fn routed(route: Route) -> Option<Self>;
 
-    /// Builds what was heard of `sender`, an event that began `trace`, on the callback's thread, with no
+    /// Builds what was heard of `arrived`, an event that began `trace`, on the callback's thread, with no
     /// call into the application: the sender's properties come from the
     /// event's cache, and a follow's window is the one its registration was
-    /// given, whose facts are window functions'.
-    ///
-    /// # Errors
-    ///
-    /// Why the event is not heard.
+    /// given, whose facts are window functions'. `None` for one that is not heard.
     fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
-        kind: EventKind,
-        sender: P::Element,
-        brought: Brought,
+        arrived: Arrived<P::Element>,
         trace: TraceId,
-    ) -> Result<Self::Delivered<P::Element>, NotHeard>;
+    ) -> Option<Self::Delivered<P::Element>>;
 }
 
 /// The desktop's registration, the listener's.
@@ -117,12 +111,10 @@ impl Of for Desktop {
     fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
-        kind: EventKind,
-        sender: P::Element,
-        brought: Brought,
+        arrived: Arrived<P::Element>,
         trace: TraceId,
-    ) -> Result<Listened<P::Element>, NotHeard> {
-        uia_heard(api, kind, (sender, None), brought, trace).map(Listened::Uia)
+    ) -> Option<Listened<P::Element>> {
+        arrived.heard(api, trace).map(Listened::Uia)
     }
 }
 
@@ -154,17 +146,12 @@ impl Of for Follow {
     fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
-        kind: EventKind,
-        sender: P::Element,
-        brought: Brought,
+        arrived: Arrived<P::Element>,
         trace: TraceId,
-    ) -> Result<FollowHeard<P::Element>, NotHeard> {
+    ) -> Option<FollowHeard<P::Element>> {
         let Self(number, window) = self;
-        let facts = acceptance(&mut WindowReads::new(api), window).map_err(|miss| {
-            CallError::Missed(miss.into()).into_message("a followed event's window facts")
-        });
-        let heard = uia_heard(api, kind, (sender, Some(window)), brought, trace)?;
-        Ok(FollowHeard {
+        let (facts, heard) = arrived.heard_in(api, window, trace)?;
+        Some(FollowHeard {
             number,
             window: facts,
             heard,
@@ -182,115 +169,7 @@ pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
     callback: UiaCallback<P::Element>,
     trace: TraceId,
 ) -> Option<O::Delivered<P::Element>> {
-    let (sender, brought) = match callback {
-        // A property's own handler: the event says that it changed.
-        UiaCallback::Property { sender, .. } if kind != EventKind::UiaPropertyChanged => {
-            (sender, Brought::Nothing)
-        }
-        UiaCallback::Focus { sender }
-        | UiaCallback::Event { sender, .. }
-        | UiaCallback::ActiveTextPosition { sender } => (sender, Brought::Nothing),
-        UiaCallback::Property {
-            sender, property, ..
-        } => {
-            let (_, changed) = FOLLOWED.iter().find(|(each, _)| *each == property)?;
-            (sender, Brought::Change(*changed))
-        }
-        UiaCallback::Notification {
-            sender,
-            kind,
-            processing,
-            display,
-            activity,
-        } => {
-            let brought = Brought::Notification {
-                text: display.lossy(),
-                kind,
-                processing,
-                activity: activity.lossy(),
-            };
-            (sender, brought)
-        }
-        UiaCallback::Structure { .. } => {
-            log::defect!(
-                Category::Uia,
-                ?kind,
-                "an invocation of a kind the plan registers no handler for; it is dropped"
-            );
-            return None;
-        }
-    };
-    let made = of.heard(api, kind, sender, brought, trace);
-    match made {
-        Ok(delivered) => {
-            log::debug!(Category::Events, ?kind, "UI Automation event received");
-            Some(delivered)
-        }
-        Err(not) => {
-            log_not_heard(kind, not);
-            None
-        }
-    }
-}
-
-/// Logs why an event of `kind` is not heard.
-fn log_not_heard(kind: EventKind, not: NotHeard) {
-    match not {
-        NotHeard::NoRuntimeId => {
-            log::handled!(Category::Uia, ?kind, "an event's sender has no runtime id");
-        }
-        NotHeard::NoProcess => {
-            log::handled!(
-                Category::Uia,
-                ?kind,
-                "Windows names no process for an event's sender"
-            );
-        }
-        NotHeard::Gone => {
-            log::handled!(
-                Category::Uia,
-                ?kind,
-                "an event's sender was gone as its cache was read"
-            );
-        }
-        NotHeard::Unwanted => {
-            log::debug!(
-                Category::Uia,
-                ?kind,
-                "an event nothing is done with, by its sender's role, is dropped"
-            );
-        }
-        NotHeard::NoValue => {
-            log::handled!(
-                Category::Uia,
-                ?kind,
-                "a progress bar's change has no range value to tell"
-            );
-        }
-        NotHeard::Refused => {
-            log::defect!(
-                Category::Uia,
-                ?kind,
-                "a read of an event's cache was refused; the event is dropped"
-            );
-        }
-        // Only a replay misses, and its source listed the miss.
-        NotHeard::Missed(_) => {
-            log::debug!(
-                Category::Uia,
-                ?kind,
-                "an event whose read the recording does not answer is dropped"
-            );
-        }
-        // Logged as a defect where it was found.
-        NotHeard::Defect => {
-            log::debug!(
-                Category::Uia,
-                ?kind,
-                "an event whose cache read was a defect is dropped"
-            );
-        }
-    }
+    of.heard(api, Arrived::of(kind, callback)?, trace)
 }
 
 /// One handler of the plan: the events it hears, what it is added for, and
@@ -738,7 +617,3 @@ pub use serving::{Asked, AskedOf, Registers, Serving};
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[path = "registration/routing_tests.rs"]
-mod routing_tests;

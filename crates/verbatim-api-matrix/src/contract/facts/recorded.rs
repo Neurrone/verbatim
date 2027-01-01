@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_protocol::peer::FromOutpost;
 use verbatim_protocol::peer::batch::{Op, Subject};
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_reader_live::reader::platform;
@@ -13,7 +12,7 @@ use verbatim_reader_live::reader::worker::Lease;
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::{Apis, Platform, ReadsBy, ReplayMayBlock, Runs};
-use verbatim_reader_rules::worker::{Job, Outcome, Worker};
+use verbatim_reader_rules::worker::{Progress, Worker};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
 use verbatim_scenario_replay::judge::Judge;
@@ -30,18 +29,13 @@ const WORKER: WorkerId = WorkerId::mint(1);
 
 /// Reads the page that `reached` leads to, lent little, so that some lines take
 /// several runs.
-fn read<A: Apis<MayBlock = B>, B>(worker: &mut Worker<A>, reached: Op) -> String
-where
-    FromOutpost: verbatim_reader_rules::role::Role<A::Element>,
-{
+fn read<A: Apis<MayBlock = B>, B>(worker: &mut Worker<A>, reached: Op) -> String {
     worker.platform.lend_at_most(1_000);
     let mut ran = |steps| {
         let run = run_of(1, batch(steps));
-        match worker.run(Job::<_, FromOutpost>::Steps(run), Names::new()) {
-            Outcome::Ran(run) => run.finish(),
-            outcome @ (Outcome::Own(_) | Outcome::Done | Outcome::Abandoned(_)) => {
-                panic!("the steps gave {outcome:?}")
-            }
+        match worker.steps(run, &Names::new()) {
+            Progress::Ran(run) => run.finish(),
+            Progress::Abandoned(run) => panic!("the steps were abandoned: {run:?}"),
         }
     };
     let found = ran(vec![reached]);

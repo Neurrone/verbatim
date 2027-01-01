@@ -35,13 +35,14 @@ use verbatim_model::{Pid, TextUnit};
 use verbatim_outpost_logic::{Input, Outpost, hold_nothing};
 use verbatim_reader_rules::event::{About, Heard, Object, Said};
 use verbatim_reader_rules::execute::Unanswered;
+use verbatim_reader_rules::job::{Job, Outcome, OutpostJob};
 use verbatim_reader_rules::platform::Call;
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::rig::{Desk, Element, MayBlock, Taken, stepping, unopened, unstrayed};
 pub use verbatim_reader_rules::rig::{Did, Given};
 use verbatim_reader_rules::role::{FollowRegistered, OutpostAsks};
 use verbatim_reader_rules::run::{Followed, FollowedElement, Opened};
-use verbatim_reader_rules::worker::{Job, OpenedFollow, Outcome, OutpostJob};
+use verbatim_reader_rules::worker::OpenedFollow;
 
 /// The reading worker, and the first to replace it.
 pub const READING: u64 = 0;

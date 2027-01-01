@@ -49,7 +49,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_reader_rules::bench::{Bench, Did, Element, Handed, Pair};
 use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::event::EventTraces;
+use verbatim_reader_rules::heard::EventTraces;
 use verbatim_reader_rules::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_reader_rules::reader::Dump;

@@ -438,8 +438,7 @@ fn a_step_a_program_did_not_find_or_failed_runs_by_calls() {
 fn a_step_read_by_calls_and_taken_as_a_programs_read_answers_as_the_calls() {
     use crate::arena::Names;
     use crate::run::Run;
-    use crate::worker::Outcome;
-    use verbatim_protocol::peer::FromOutpost;
+    use crate::worker::Progress;
     use verbatim_protocol::peer::batch::Batch;
     let mut reader = Reader::new();
     let script = reader.script();
@@ -452,21 +451,20 @@ fn a_step_read_by_calls_and_taken_as_a_programs_read_answers_as_the_calls() {
     let run = Run::of_test(1, batch).by_rules(crate::scripted::rules::rules());
     let subject: verbatim_protocol::peer::Subject<verbatim_protocol::peer::TextNodeRef> =
         focus_subject();
-    let outcome =
-        reader
-            .worker
-            .steps_by::<FromOutpost>(run, Names::new(), |platform, mut segment| {
-                let of = segment
-                    .import(platform, subject.named())
-                    .expect("the focus is found");
-                let raw = segment.read_by_calls(platform).expect("the caret is read");
-                segment
-                    .take_program_reads(platform, &of, (0, 0), vec![raw], false)
-                    .expect("a read of the step");
-                Ok(())
-            });
+    let outcome = reader
+        .worker
+        .steps_by(run, &Names::new(), |platform, mut segment| {
+            let of = segment
+                .import(platform, subject.named())
+                .expect("the focus is found");
+            let raw = segment.read_by_calls(platform).expect("the caret is read");
+            segment
+                .take_program_reads(platform, &of, (0, 0), vec![raw], false)
+                .expect("a read of the step");
+            Ok(())
+        });
     assert!(reader.script().done(), "{:?}", reader.worker.platform);
-    let Outcome::Ran(run) = outcome else {
+    let Progress::Ran(run) = outcome else {
         panic!("{outcome:?}");
     };
     let outcomes = run.finish();

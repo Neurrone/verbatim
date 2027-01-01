@@ -75,17 +75,17 @@ impl OnWorker {
                 };
                 match given {
                     Given::Kept(job, answer) => {
-                        let outcome = worker.run(job, Names::new());
+                        let outcome = job.run(&mut worker, Names::new());
                         let _ = answer.send((outcome, worker.kept()));
                     }
                     Given::Driven(run, mut drive, counted, answer) => {
                         if counted {
                             counting::start();
                         }
-                        let outcome = worker.steps_by(run, Names::new(), |platform, segment| {
+                        let outcome = worker.steps_by(run, &Names::new(), |platform, segment| {
                             drive(platform, segment)
                         });
-                        let _ = answer.send((outcome, counting::stop()));
+                        let _ = answer.send((outcome.into(), counting::stop()));
                     }
                 }
             }

@@ -10,7 +10,6 @@ use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, notepad};
 use super::ancestors::walked;
 use super::{BOX, FORM, OWN, WHOLE, always, at, msaa_ids, msaa_verdict, place_in};
 use crate::arena::{Lent, Names};
-use crate::crew::WorkerId;
 use crate::node::AnswerPrograms;
 use crate::platform::{
     Ancestor, CallError, Condition, Field, Step, Stepped, UnopenedElement, Value,
@@ -21,10 +20,11 @@ use crate::scripted::{Apis, MayBlock, Script, el, scripted, scripted_listener, w
 use crate::values::cache_for;
 use crate::values::tests::of_uia;
 use crate::values::uia::{self, NATIVE_WINDOW};
-use crate::worker::{Job, Outcome, Worker};
+use crate::worker::{Progress, Worker};
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::WorkerId;
 use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Done, Op, Read, ReadSet, Redirect, StepOutcome, Subject,
 };
@@ -244,11 +244,8 @@ fn listeners_path(
     let relations = [StepMove::FirstChild, StepMove::Next].map(Relation::Move);
     let batch = Batch::new(vec![path_from(start, &relations)], Vec::new()).expect("a batch");
     let run = Run::reading_owners(head(1), batch, rules);
-    let outcome = worker.run(
-        Job::<_, verbatim_protocol::peer::FromListener>::Steps(run),
-        names,
-    );
-    let Outcome::Ran(run) = outcome else {
+    let outcome = worker.steps(run, &names);
+    let Progress::Ran(run) = outcome else {
         panic!("the steps ran");
     };
     let to = reached(&run.finish());
@@ -336,8 +333,7 @@ read-with = "msaa"
     let run = Run::of_test(1, batch)
         .by_rules(rules_of(&[OF_ITS_OWN, OF_THE_OTHER]))
         .knowing(AnswerPrograms::seeded(NOTEPAD, notepad()));
-    let job = Job::<_, verbatim_protocol::peer::FromOutpost>::Steps(run);
-    let Outcome::Ran(run) = worker.run(job, Names::new()) else {
+    let Progress::Ran(run) = worker.steps(run, &Names::new()) else {
         panic!("the steps ran");
     };
     assert_eq!(reached(&run.finish()), To::Object(INNER));
@@ -389,8 +385,7 @@ read-with = "uia"
         }));
         let batch = Batch::new(vec![step], Vec::new()).expect("a batch");
         let run = Run::reading_owners(head(1), batch, rules_of(modules));
-        let job = Job::<_, verbatim_protocol::peer::FromListener>::Steps(run);
-        let Outcome::Ran(run) = worker.run(job, names) else {
+        let Progress::Ran(run) = worker.steps(run, &names) else {
             panic!("the steps ran");
         };
         let outcomes = run.finish();

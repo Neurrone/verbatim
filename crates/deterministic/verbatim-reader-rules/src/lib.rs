@@ -13,7 +13,7 @@
 //! - A property's read is said in `verbatim_windows_calls::property_rows` where it is plain, and otherwise is a rule in the property's own file under `facts`, which holds its reads for every API and its tests; the line that declares it says of each API how the property is read, or that it is not.
 //! - The outbox sends messages in order, a bounded number beyond what Core has stepped, and a newer event replaces an older one it merges with, by the kinds' table.
 //! - A handler that takes every failure alike takes a replay's `CallError::Missed` as a failure too, so the replay's judge lists each miss and fails it.
-//! - A root is saved only through `saved::Saves`, which a root's `saved::Quiets` gives: it asks the root's own `quiet` for the `saved::Quiet` token, which `Crew::quiet` gives only when no post holds a job, and opens the one scope the root's form is written in. A worker's part (`Worker::checkpoint`) holds its arena and its call caches, and the registration part is `Registrar::save`. The live shell asks a root for its part through `saved::Saves`, from `shell::Waits::between`, which the replay never runs; a reader's root part's state is `saved::RootPart`. Each element in a saved form is its recording id, and a type whose making is guarded is restored only inside `saved::restore` (`saved`'s docs).
+//! - A root is saved only through `quiet::Saves`, which a root's `quiet::Quiets` gives: it asks the root's own `quiet` for the `quiet::Quiet` token, which `Crew::quiet` gives only when no post holds a job, and opens the one scope the root's form is written in. A worker's part (`Worker::checkpoint`) holds its arena and its call caches, and the registration part is `Registrar::save`. The live shell asks a root for its part through `quiet::Saves`, from `shell::Waits::between`, which the replay never runs; a reader's root part's state is `quiet::RootPart`. Each element in a saved form is its recording id, and a type whose making is guarded is restored only inside `saved::restore` (`saved`'s docs).
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -45,12 +45,14 @@ mod edit;
 pub mod event;
 pub mod execute;
 pub mod facts;
+pub mod heard;
 pub mod ids;
 pub mod job;
 mod node;
 pub mod outbox;
 pub mod platform;
 pub mod programs;
+pub mod quiet;
 pub mod reader;
 pub mod registration;
 #[cfg(feature = "rig")]

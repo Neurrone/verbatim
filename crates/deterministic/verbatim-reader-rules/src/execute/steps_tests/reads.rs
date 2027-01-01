@@ -10,7 +10,7 @@ use crate::platform::{CallError, Value};
 use crate::scripted::el;
 use crate::values::uia;
 use crate::values::uia::NATIVE_WINDOW;
-use crate::worker::{Job, Opening, Outcome, OutpostJob};
+use crate::worker::Opening;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
@@ -24,7 +24,7 @@ use verbatim_protocol::peer::walk::{
     Budget, DepthAndPause, StepMove, Subtree, WalkOrder, WalkStop,
 };
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderPathAnswer};
-use verbatim_protocol::peer::{AppFailure, FailureCode, FromOutpost};
+use verbatim_protocol::peer::{AppFailure, FailureCode};
 use verbatim_protocol::peer::{
     CoreRef, Id, Keeper, MsaaNodeRef, NonEmpty, PlainWindow, PropertyRead, PropertyReads,
     ReaderNodeRef, ReaderRef, Time, UiaNode,
@@ -274,11 +274,7 @@ fn a_follow_opens_on_the_nearest_window_its_read_found() {
         key
     });
     reader.worker.platform.take_counts();
-    // The crew runs an opening as the outpost's own job.
-    let job = Job::<_, FromOutpost>::Own(OutpostJob::Open(opening));
-    let Outcome::Own(opened) = reader.worker.run(job, Names::new()) else {
-        panic!("an opening gives what it opened");
-    };
+    let opened = reader.worker.open(opening, &Names::new());
     assert!(reader.worker.platform.world().done());
     assert_eq!(reader.worker.platform.take_counts().uia, 0);
     assert_eq!(

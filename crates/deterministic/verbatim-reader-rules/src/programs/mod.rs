@@ -30,6 +30,8 @@
 //! step (`alone.rs`).
 
 mod alone;
+#[cfg(feature = "rig")]
+pub mod asked;
 pub(crate) mod read;
 pub mod table;
 

@@ -19,7 +19,7 @@ use super::{
 };
 use crate::platform::{CallError, Field, GoneBy, TextField, Value};
 use crate::scripted::el;
-use crate::worker::Outcome;
+use crate::worker::Progress;
 
 /// A window kept with an empty read makes no call into its application:
 /// its client object is fetched only by a step that compares it, and an
@@ -93,10 +93,10 @@ fn a_kept_windows_fetch_error_is_its_steps() {
             );
         }
         match (reader.outcome(vec![is_one_of(fruit(), tree)], None), answer) {
-            (Outcome::Ran(run), Some(answer)) => {
+            (Progress::Ran(run), Some(answer)) => {
                 assert_eq!(format!("{:?}", run.finish()), answer, "{error:?}");
             }
-            (Outcome::Abandoned(_), None) => {}
+            (Progress::Abandoned(_), None) => {}
             (outcome, answer) => panic!("{error:?}: {outcome:?}, not {answer:?}"),
         }
     }

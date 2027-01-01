@@ -37,10 +37,12 @@ crates/deterministic/verbatim-reader-rules/src/bench.rs: Bench.did, Bench.posted
 # that every one of its hooks' sinks reads them on: Windows calls a sink with nothing of
 # its caller's, so they cannot be passed to it.
 crates/deterministic/verbatim-reader-rules/src/callbacks.rs: Refusing.0
-# reason: the reader rules' rig's checks that a root releases no element as
-# it steps, and that no element in transit is dropped on its way, which a
+# reason: a test's count of the elements in transit dropped on their way, which a drop
+# can be told only through the thread.
+crates/deterministic/verbatim-reader-rules/src/platform/strays.rs: static STRAYED
+# reason: the readers' rig's check that a root releases no element as it steps, which a
 # drop can be told only through the thread.
-crates/deterministic/verbatim-reader-rules/src/rig.rs: static RELEASED, static STRAYED
+crates/deterministic/verbatim-reader-rules/src/rig.rs: static RELEASED
 # reason: serde's derives pass no context to a field, so whether a save or
 # a restore is under way, and the stray a restore supplies, are a scope of
 # the saving thread's, set for the one call and cleared as it ends.
@@ -112,12 +114,6 @@ crates/verbatim-input-windows/src/hook.rs: static HOOK_STATE
 # reason: the counts of keys the hook answered with its state out of reach, so they
 # cannot be in that state; they are the hand-off to Core's thread, and copy no fact.
 crates/verbatim-input-windows/src/records.rs: static UNRECORDED
-# reason: the table of registrars on verbatim-uia's registering
-# thread, a thread-local that thread alone reads, holds each reader's
-# registrar between the work items queued to it, which are boxed closures
-# that cannot carry it from one to the next; it copies no fact.
-# The hook thread's one API is shared by its hooks' sinks, which name it.
-crates/verbatim-reader-live/src/reader/events.rs: WinEventCallbacks.api, static SERVED
 # reason: the panic hook and the exception filter are called with nothing of
 # their caller's, so the crash link and the one claim are set once.
 crates/verbatim-process/src/crash/child.rs: static CLAIMED, static LINK
@@ -158,6 +154,12 @@ crates/verbatim-process/src/overlapped/new_pipe.rs: static ROOT
 # keyboard hook thread's mark, set once at its start (`panics.rs`' docs).
 crates/verbatim-process/src/panics.rs: static KEY_HOOK, static MARK
 crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
+# reason: the table of registrars on verbatim-uia's registering
+# thread, a thread-local that thread alone reads, holds each reader's
+# registrar between the work items queued to it, which are boxed closures
+# that cannot carry it from one to the next; it copies no fact.
+# The hook thread's one API is shared by its hooks' sinks, which name it.
+crates/verbatim-reader-live/src/reader/events.rs: WinEventCallbacks.api, static SERVED
 # reason: why a copier's copying ended,
 # which it alone sets and its process looks at; the copier may be stuck in a
 # write, so no message or lock that either waits for can carry it. How far it

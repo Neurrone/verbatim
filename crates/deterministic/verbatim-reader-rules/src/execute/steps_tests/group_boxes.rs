@@ -9,7 +9,7 @@ use super::ancestors::{goes_to_form, walked, walks_on_from_form, walks_to_box_wi
 use super::{BOX, WHOLE, always, at, msaa_ids, msaa_verdict, place_in};
 use crate::platform::{Ancestor, CallError, Field, Value};
 use crate::scripted::{Script, el};
-use crate::worker::Outcome;
+use crate::worker::Progress;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::AppFailure;
@@ -436,7 +436,7 @@ fn a_call_refused_in_the_search_ends_the_step() {
         script.refuse_from(through);
         let outcome = reader.outcome(vec![two_above(UpBy::Container)], None);
         assert!(
-            matches!(outcome, Outcome::Abandoned(_)),
+            matches!(outcome, Progress::Abandoned(_)),
             "{through}: {outcome:?}"
         );
     }

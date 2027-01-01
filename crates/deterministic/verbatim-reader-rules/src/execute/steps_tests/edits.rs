@@ -9,7 +9,7 @@ use super::caret;
 use crate::platform::{Ancestor, Field, Value};
 use crate::platform::{CallError, GoneBy};
 use crate::scripted::{Edit, Script, el};
-use crate::worker::Outcome;
+use crate::worker::Progress;
 use verbatim_model::State;
 use verbatim_model::TextMovement;
 use verbatim_model::objects::{HeldIds, MsaaIds, objid};
@@ -433,7 +433,7 @@ fn a_refused_send_ends_the_run_and_a_failed_one_fails_its_step() {
     // `EM_GETSEL` is the fourth.
     script.refuse_from(3);
     let outcome = reader.outcome(vec![object(CLIENT), caret(first())], None);
-    let Outcome::Abandoned(run) = outcome else {
+    let Progress::Abandoned(run) = outcome else {
         panic!("{outcome:?}");
     };
     let outcomes = run.finish();

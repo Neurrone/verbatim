@@ -11,12 +11,12 @@ use verbatim_rule_types::{RulesGeneration, WindowRules};
 
 use crate::arena::Names;
 use crate::event::EventCheck;
+use crate::job::{Completed, Job, Outcome};
 use crate::platform::UnopenedElement;
+use crate::quiet::{NotQuiet, Quiet};
 use crate::reader::Effect;
 use crate::role::Role;
 use crate::run::Run;
-use crate::saved::{NotQuiet, Quiet};
-use crate::worker::{Completed, Job, Outcome};
 
 /// A place for a worker, which keeps its jobs when its worker is replaced.
 #[derive(
@@ -99,10 +99,10 @@ enum Stage {
 struct Post<E: Debug, M: Role<E>> {
     worker: WorkerId,
     /// Saved as nothing: a quiet crew's posts are idle.
-    #[serde(with = "crate::saved::untaken")]
+    #[serde(with = "crate::quiet::untaken")]
     stage: Stage,
     /// Saved as nothing: a quiet crew's posts hold no job.
-    #[serde(with = "crate::saved::untaken")]
+    #[serde(with = "crate::quiet::untaken")]
     jobs: VecDeque<Job<E, M>>,
     /// Whether its worker ends once its jobs are done.
     closing: bool,
@@ -128,7 +128,7 @@ pub struct Crew<E: Debug, M: Role<E>> {
     #[serde(with = "crate::saved::pairs")]
     abandoned: BTreeMap<WorkerId, Slot>,
     /// Saved as nothing: a quiet crew's effects are taken.
-    #[serde(with = "crate::saved::untaken")]
+    #[serde(with = "crate::quiet::untaken")]
     pub(crate) effects: Vec<Effect<E, M>>,
 }
 
@@ -145,7 +145,7 @@ impl<E: Debug, M: Role<E>> Default for Crew<E, M> {
 }
 
 /// A stage is empty when idle, as a quiet crew's posts are.
-impl crate::saved::untaken::Empty for Stage {
+impl crate::quiet::untaken::Empty for Stage {
     fn empty(&self) -> bool {
         *self == Self::Idle
     }
@@ -514,9 +514,9 @@ mod tests {
 
     use super::{Crew, Posted, Retired, Retirement, Slot, WorkerId};
     use crate::arena::Names;
+    use crate::job::{Completed, Job, Outcome};
     use crate::reader::Effect;
     use crate::run::Run;
-    use crate::worker::{Completed, Job, Outcome};
 
     type Outposts = Crew<String, FromOutpost>;
     type Effects = [Effect<String, FromOutpost>];

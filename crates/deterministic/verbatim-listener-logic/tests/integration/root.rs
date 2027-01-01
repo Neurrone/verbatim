@@ -20,7 +20,8 @@ use verbatim_protocol::peer::{
     ToListener,
 };
 use verbatim_protocol::peer::{WinEvent, fixtures};
-use verbatim_reader_rules::event::{About, Heard, Listened, Object, Said};
+use verbatim_reader_rules::event::{About, Heard, Object, Said};
+use verbatim_reader_rules::heard::Listened;
 use verbatim_reader_rules::platform::CallError;
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::rig::{Element, unopened};

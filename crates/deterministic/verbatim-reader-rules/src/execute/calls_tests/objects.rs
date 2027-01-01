@@ -17,7 +17,7 @@ use super::{
 use crate::platform::{CallError, Field, GoneBy, TextField, Value};
 use crate::scripted::{el, scripted};
 use crate::values::cache_for;
-use crate::worker::Outcome;
+use crate::worker::Progress;
 use verbatim_test_log::{kinds, logged};
 
 /// Each node is sent under a reference of its object's API, read off the
@@ -233,7 +233,7 @@ fn a_read_gone_refused_or_broken_fails_whole() {
     let mut reader = Reader::new();
     let steps = reads_fruit(&mut reader, Err(CallError::Refused));
     let (outcome, lines) = logged(|| reader.outcome(steps, None));
-    assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
+    assert!(matches!(outcome, Progress::Abandoned(_)), "{outcome:?}");
     assert_eq!(lines, []);
 }
 

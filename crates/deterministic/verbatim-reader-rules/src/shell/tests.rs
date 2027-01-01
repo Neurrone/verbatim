@@ -18,10 +18,10 @@ use super::{
 use crate::arena::Names;
 use crate::crew::{Posted, WorkerId};
 use crate::job::ToWorker;
+use crate::job::{Job, Outcome};
 use crate::platform::UnopenedElement;
 use crate::reader::Effect;
 use crate::role::{ListenerAnswer, ListenerAsks};
-use crate::worker::{Job, Outcome};
 
 /// The elements of these tests, which hold nothing.
 type E = ();
@@ -42,7 +42,7 @@ struct Scripted {
 }
 
 impl super::Waits<E, FromListener> for Scripted {
-    fn between<R: crate::saved::Saves>(&mut self, _: &R) {}
+    fn between<R: crate::quiet::Saves>(&mut self, _: &R) {}
 
     fn wait(&mut self, _: Option<Time>) -> Woke<E, FromListener> {
         self.made.push("wait");
@@ -150,11 +150,11 @@ impl Writing {
 }
 
 /// It holds no part: a checkpoint is the live shell's.
-impl crate::saved::Saves for Writing {
+impl crate::quiet::Saves for Writing {
     fn saved(
         &self,
-    ) -> Result<Result<crate::saved::Saved, crate::saved::Unsaved>, crate::saved::NotQuiet> {
-        Err(crate::saved::NotQuiet::Job)
+    ) -> Result<Result<crate::saved::Saved, crate::saved::Unsaved>, crate::quiet::NotQuiet> {
+        Err(crate::quiet::NotQuiet::Job)
     }
 }
 

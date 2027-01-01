@@ -111,11 +111,11 @@ impl<S: Source> CallbackApis for Replayed<S> {
         release();
     }
 
-    /// Counts the stray, for `rig::unstrayed`, the only reader of the
+    /// Counts the stray, for a test's side of a reader, the only reader of the
     /// count: a replayed element holds no reference to release.
     fn stray(_: ObjectId) {
         #[cfg(feature = "rig")]
-        crate::rig::count_stray();
+        super::strays::count();
     }
 }
 
@@ -666,9 +666,9 @@ mod cache_tests {
     use verbatim_windows_calls::api::uia::numbers::property;
 
     use super::{Classic, ReplayMayBlock, Runs};
-    use crate::crew::WorkerId;
     use crate::scripted::{Script, el, scripted};
     use crate::worker::Worker;
+    use verbatim_protocol::peer::WorkerId;
 
     /// A worker's part holds its call caches, each request and walker as
     /// its recording id, and writing it leaves them kept: a worker

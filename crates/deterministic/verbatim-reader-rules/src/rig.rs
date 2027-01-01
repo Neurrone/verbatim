@@ -3,7 +3,7 @@
 //! workers and what it asks of its process, for the test to answer with the
 //! messages a worker or the registration thread would send.
 //! No call is made: a reducer test feeds the root its
-//! messages. Beside it, what the readers' programs ask, for the API matrix.
+//! messages.
 
 // The one module-level exemption: this module is a test's side of a reader,
 // and a failed expectation fails the test by panicking.
@@ -16,34 +16,20 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Debug;
 
-use verbatim_model::FormatSet;
 use verbatim_protocol::peer::fixtures::text;
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
-use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
-use crate::execute::attributes;
-use crate::facts::header_text;
-use crate::platform::{Opens, UnopenedElement};
+use crate::job::{Job, OutpostJob};
+use crate::platform::{Opens, UnopenedElement, strays};
 use crate::reader::Effect;
 use crate::role::{ListenerAsks, OutpostAsks, Role};
-use crate::worker::{Job, OutpostJob};
 
 thread_local! {
     /// How many element references have been released on this thread.
     static RELEASED: Cell<u64> = const { Cell::new(0) };
-    /// How many unopened elements were dropped on their way on this
-    /// thread ([`count_stray`]).
-    static STRAYED: Cell<u64> = const { Cell::new(0) };
-}
-
-/// Counts an unopened element dropped on its way, for [`unstrayed`]: the
-/// stray of a platform whose elements hold no reference.
-pub(crate) fn count_stray() {
-    // The count is modular by intent: only whether it moved is read.
-    STRAYED.set(STRAYED.get().wrapping_add(1));
 }
 
 /// Runs `run`, checking that it drops no unopened element on its way: the
@@ -57,10 +43,10 @@ pub(crate) fn count_stray() {
 /// When it dropped one.
 #[track_caller]
 pub fn unstrayed<T>(run: impl FnOnce() -> T) -> T {
-    let before = STRAYED.get();
+    let before = strays::counted();
     let ran = run();
     // The count is modular by intent: only its change is read.
-    let strayed = STRAYED.get().wrapping_sub(before);
+    let strayed = strays::counted().wrapping_sub(before);
     assert_eq!(strayed, 0, "unopened elements were dropped on their way");
     ran
 }
@@ -98,7 +84,7 @@ impl Steps {
     pub fn before() -> Self {
         Self {
             released: RELEASED.get(),
-            strayed: STRAYED.get(),
+            strayed: strays::counted(),
         }
     }
 
@@ -111,7 +97,7 @@ impl Steps {
     #[track_caller]
     pub fn stepped(self) {
         // The counts are modular by intent: only their change is read.
-        let strayed = STRAYED.get().wrapping_sub(self.strayed);
+        let strayed = strays::counted().wrapping_sub(self.strayed);
         assert_eq!(strayed, 0, "unopened elements were dropped on their way");
         let released = RELEASED.get().wrapping_sub(self.released);
         assert_eq!(released, 0, "elements were released on the main thread");
@@ -131,7 +117,7 @@ impl Strays {
     /// The count now, before a run.
     pub fn before() -> Self {
         Self {
-            strayed: STRAYED.get(),
+            strayed: strays::counted(),
         }
     }
 
@@ -144,7 +130,7 @@ impl Strays {
     #[track_caller]
     pub fn none(self) {
         // The count is modular by intent: only its change is read.
-        let strayed = STRAYED.get().wrapping_sub(self.strayed);
+        let strayed = strays::counted().wrapping_sub(self.strayed);
         assert_eq!(strayed, 0, "unopened elements were dropped on their way");
     }
 }
@@ -199,7 +185,7 @@ impl Opens<Element> for MayBlock {}
 #[must_use]
 pub fn unopened(name: &'static str) -> UnopenedElement<Element> {
     UnopenedElement::straying(Element::new(name), |element| {
-        count_stray();
+        strays::count();
         // Kept, as no thread here may release it.
         std::mem::forget(element);
     })
@@ -477,19 +463,6 @@ impl<M: Shown<Element>> Desk<M> {
         };
         asks
     }
-}
-
-/// The attributes that a program is asked of each run of a text whose `formats` are
-/// read, for the API matrix's counts of what a program executes.
-#[must_use]
-pub fn attributes_of(formats: FormatSet) -> Vec<UiaAttributeId> {
-    attributes::ids(formats)
-}
-
-/// What a program caches of each header of a cell, for the same.
-#[must_use]
-pub fn header_cache() -> Vec<UiaPropertyId> {
-    header_text::header_cache()
 }
 
 #[cfg(test)]

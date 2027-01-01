@@ -9,7 +9,7 @@ use verbatim_listener_logic::root::ListenerRoot;
 use verbatim_protocol::peer::FromListener;
 use verbatim_reader_rules::bench::{Element, Handed};
 use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks, Refusing};
-use verbatim_reader_rules::event::{EventTraces, Listened};
+use verbatim_reader_rules::heard::{EventTraces, Listened};
 use verbatim_reader_rules::shell::Item;
 use verbatim_reader_rules::win_event::{HookRefusals, HooksFailed, set_hooks};
 use verbatim_recording::ids::ThreadNo;

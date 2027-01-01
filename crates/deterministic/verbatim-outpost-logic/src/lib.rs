@@ -30,6 +30,7 @@
     )
 )]
 
+mod held;
 pub mod root;
 
 use std::collections::BTreeMap;
@@ -47,14 +48,15 @@ use verbatim_reader_rules::arena::Lent;
 use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
 use verbatim_reader_rules::event::{About, Heard, Object, Said};
 use verbatim_reader_rules::execute::Unanswered;
+use verbatim_reader_rules::job::{Completed, Job, Outcome, OutpostJob};
 use verbatim_reader_rules::platform::CallError;
+use verbatim_reader_rules::quiet::{NotQuiet, Quiet, Scoped};
 use verbatim_reader_rules::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules::registration::Following;
 use verbatim_reader_rules::role::{FollowRegistered, OutpostAsks};
 use verbatim_reader_rules::run::AnswerPrograms;
 use verbatim_reader_rules::run::{Opened, Run};
-use verbatim_reader_rules::saved::{NotQuiet, Quiet, Scoped};
-use verbatim_reader_rules::worker::{Completed, Job, OpenedFollow, Opening, Outcome, OutpostJob};
+use verbatim_reader_rules::worker::{OpenedFollow, Opening};
 use verbatim_rule_types::WindowRules;
 
 /// What an outpost takes besides Core's messages, which it takes by its
@@ -168,7 +170,7 @@ pub const fn hold_nothing(_: &Assignment) -> Result<((), AppName), std::convert:
 pub struct Outpost<E: Debug, R = ()> {
     /// First, so a save or a restore outside its scope is refused before
     /// any other record is written or read.
-    #[serde(with = "verbatim_reader_rules::saved::scope")]
+    #[serde(with = "verbatim_reader_rules::quiet::scope")]
     scoped: Scoped,
     reader: Reader<E, FromOutpost>,
     reading: Slot,

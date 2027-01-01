@@ -20,7 +20,7 @@ use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
 
 use crate::callbacks::{self, Callbacks};
 use crate::crew::WorkerId;
-use crate::event::EventTraces;
+use crate::heard::EventTraces;
 use crate::job::{self, Catch, Lent, Message, Taken, ToWorker, Took, Unwound};
 use crate::platform::UnopenedElement;
 use crate::platform::{Platform, ReplayMayBlock, Runs};

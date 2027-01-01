@@ -15,7 +15,7 @@ use verbatim_windows_calls::api::{
     ClockApi, MsaaCallback, Refusal, UiaCallback, WindowsApi, Witnessed,
 };
 
-use crate::event::{EventTraces, Listened};
+use crate::heard::{EventTraces, Listened};
 use crate::platform::CallbackApis;
 use crate::registration::{self, Of};
 use crate::win_event::{HookRefusals, hooked_tell};

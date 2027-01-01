@@ -9,9 +9,9 @@ use verbatim_protocol::peer::batch::{Batch, Op, Read, ReadSet, Redirect, StepOut
 use verbatim_protocol::peer::{FromListener, Worked};
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::job::{Job, Outcome};
 use verbatim_reader_rules::run::Run;
 use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::worker::{Job, Outcome};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::clock;

@@ -16,7 +16,7 @@ use verbatim_rule_matcher::{
     Answer as FactAnswer, EarlyEvent, EarlyWindow, Happened, WindowJudge, WindowOutcome,
 };
 use verbatim_rule_types::{
-    Applications, EarlyRefusal, EarlyText, Event, ListenerRules, Named, RulesGeneration,
+    Applications, EarlyRefusal, Event, ListenerRules, Named, RulesGeneration,
 };
 use verbatim_windows_calls::api::msaa::numbers::event;
 use verbatim_windows_calls::api::route::Route;
@@ -27,6 +27,7 @@ use verbatim_windows_calls::api::{
 
 use verbatim_windows_calls::object::ObjectId;
 
+use crate::platform::log_refusal;
 use verbatim_window_facts::Read;
 
 /// `IA2_EVENT_DOCUMENT_LOAD_COMPLETE`, numbered, as the three after it are, by its
@@ -121,31 +122,6 @@ impl HookRefusals {
         log_refusal(by, &happened, Some((ids.window, class)), &[]);
         true
     }
-}
-
-/// Logs that `refusal` refuses the event that `happened` in `window`, given with its
-/// class, by which and the element's texts it was judged, as far as read: Core is never
-/// told of such an event, so this alone names the rule. It makes no call, and formats
-/// and copies nothing unless the routine detail of [`Category::Events`] is switched on,
-/// which the level `debug` alone does not do, since the hook's thread writes it too, once
-/// for each event of a flood; as every line, it is then queued and never waited for.
-pub(crate) fn log_refusal(
-    refusal: &Named<EarlyRefusal>,
-    happened: &Happened,
-    window: Option<(WindowHandle, &Class)>,
-    texts: &[(EarlyText, FactAnswer<Option<String>>)],
-) {
-    let (window, class) = window.unzip();
-    log::debug!(
-        Category::Events,
-        module = refusal.module.as_str(),
-        rule = refusal.id.as_str(),
-        ?happened,
-        ?window,
-        ?class,
-        ?texts,
-        "a rule refuses the event before Core is told of it"
-    );
 }
 
 /// Whether a refusal names a kind of MSAA's events.

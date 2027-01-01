@@ -23,21 +23,21 @@ use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::tell::event_source::{Source as KindSource, source};
 use verbatim_protocol::peer::{
-    AppName, FromOutpost, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef,
-    Time, UiaProperty,
+    AppName, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef, Time,
+    UiaProperty,
 };
 use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::property_rows::MsaaRow;
 
 use crate::arena::Names;
-use crate::crew::WorkerId;
 use crate::event::{Brought, uia_cache, uia_heard};
 use crate::platform::Ancestor;
 use crate::platform::{CallError, Field, GoneBy, ReadsBy, TextField, Value};
 use crate::run::Run;
 use crate::scripted::{Apis, MayBlock, Script, el, scripted, scripted_reading, window_now};
 use crate::values::cache_for;
-use crate::worker::{Job, Outcome, Worker};
+use crate::worker::{Progress, Worker};
+use verbatim_protocol::peer::WorkerId;
 use verbatim_window_facts::WindowNow;
 use verbatim_windows_calls::object::ObjectId;
 
@@ -148,7 +148,7 @@ impl Reader {
     #[track_caller]
     pub(super) fn ask_partly(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
         let batch = Batch::new(steps, Vec::new()).expect("a well-formed batch");
-        let Outcome::Ran(run) = self.run(batch, None) else {
+        let Progress::Ran(run) = self.run(batch, None) else {
             panic!("the steps ran");
         };
         run.finish()
@@ -163,7 +163,7 @@ impl Reader {
         verdicts: Vec<Verdict>,
     ) -> Vec<StepOutcome> {
         let batch = Batch::new(steps, verdicts).expect("a well-formed batch");
-        let Outcome::Ran(run) = self.ran(batch, None) else {
+        let Progress::Ran(run) = self.ran(batch, None) else {
             panic!("the steps ran");
         };
         run.finish()
@@ -177,7 +177,7 @@ impl Reader {
         steps: Vec<Op>,
         deadline: Option<Time>,
     ) -> Vec<StepOutcome> {
-        let Outcome::Ran(run) = self.outcome(steps, deadline) else {
+        let Progress::Ran(run) = self.outcome(steps, deadline) else {
             panic!("the steps ran");
         };
         run.finish()
@@ -186,18 +186,14 @@ impl Reader {
     /// Runs `steps` as one batch due by `deadline`, and gives the worker's
     /// outcome: every call scripted for it is made.
     #[track_caller]
-    pub(super) fn outcome(
-        &mut self,
-        steps: Vec<Op>,
-        deadline: Option<Time>,
-    ) -> Outcome<ObjectId, FromOutpost> {
+    pub(super) fn outcome(&mut self, steps: Vec<Op>, deadline: Option<Time>) -> Progress {
         let batch = Batch::new(steps, Vec::new()).expect("a well-formed batch");
         self.ran(batch, deadline)
     }
 
     /// Runs `batch`, due by `deadline`: every call scripted for it is made.
     #[track_caller]
-    fn ran(&mut self, batch: Batch, deadline: Option<Time>) -> Outcome<ObjectId, FromOutpost> {
+    fn ran(&mut self, batch: Batch, deadline: Option<Time>) -> Progress {
         let outcome = self.run(batch, deadline);
         assert!(
             self.worker.platform.world().done(),
@@ -208,13 +204,12 @@ impl Reader {
     }
 
     /// Runs `batch`, due by `deadline`.
-    fn run(&mut self, batch: Batch, deadline: Option<Time>) -> Outcome<ObjectId, FromOutpost> {
+    fn run(&mut self, batch: Batch, deadline: Option<Time>) -> Progress {
         self.asked += 1;
         let run = Run::of_test(self.asked, batch)
             .due(deadline)
             .by_rules(crate::scripted::rules::rules());
-        let job = Job::<_, FromOutpost>::Steps(run);
-        self.worker.run(job, Names::new())
+        self.worker.steps(run, &Names::new())
     }
 
     /// Keeps the tree's window, read with no property, and gives its name.

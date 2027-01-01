@@ -5,20 +5,18 @@ use super::super::calls_tests::{
     IN_EDIT, IN_TREE, NOTEPAD, Reader, facts, fruit, node, place, read, values,
 };
 use super::{element, focus, focuses_document, read_of, read_text};
-use crate::arena::Names;
 use crate::platform::{CallError, GoneBy, Value};
 use crate::platform::{Field, TextField};
 use crate::scripted::{Script, el};
 use crate::values::uia::NATIVE_WINDOW;
-use crate::worker::{Job, Outcome};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds, objid};
 use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{
     BatchStep, Candidates, Done, IsOneOf, Missing, Op, Point, Redirect, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::{AppFailure, FromOutpost};
 use verbatim_protocol::peer::{
     Id, Keeper, MsaaNodeRef, NonEmpty, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef,
 };
@@ -78,10 +76,7 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
         format!("{wrong:?}"),
         "[Failed(Defect), Failed(Defect), Failed(Defect)]"
     );
-    let release = Job::<_, FromOutpost>::Release(vec![document.id()], Vec::new());
-    let Outcome::Done = reader.worker.run(release, Names::new()) else {
-        panic!("a release tells nothing");
-    };
+    reader.worker.release(&[document.id()], Vec::new());
     let released = reader.ask(vec![read(Subject::from(&document), Vec::new())]);
     assert_eq!(format!("{released:?}"), "[NotThere(Id)]");
 }

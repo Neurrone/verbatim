@@ -176,9 +176,9 @@ mod tests {
 
     use crate::arena::{Lent, Names};
     use crate::crew::{Posted, WorkerId};
+    use crate::job::Job;
     use crate::platform::UnopenedElement;
     use crate::reader::{Effect, Reader};
-    use crate::worker::Job;
 
     /// A stand-in element on its way, which these tests drop freely: they
     /// check what is sent and released, not where.

@@ -11,15 +11,17 @@ use verbatim_protocol::peer::{FromListener, FromOutpost, RequestNumber};
 use verbatim_rule_types::RulesGeneration;
 
 use crate::arena::Names;
-use crate::event::{CheckedEvent, EventCheck, Listened};
+use crate::event::{CheckedEvent, EventCheck};
+use crate::heard::Listened;
 use crate::ids::Ids;
+use crate::job::{Outcome, OutpostJob};
 use crate::outbox::Outgoing;
 use crate::platform::Apis;
 use crate::platform::{Call, Opens};
 use crate::registration::{FollowHeard, Following};
 use crate::run::Run;
 use crate::win_event::HookRefusals;
-use crate::worker::{OpenedFollow, Outcome, OutpostJob, Worker};
+use crate::worker::{OpenedFollow, Worker};
 
 /// A reader's role over its elements `E`, named by the message it writes
 /// Core.
@@ -168,8 +170,7 @@ impl<E: Debug> Role<E> for FromListener {
     where
         E: Clone,
     {
-        let may_block = worker.may_block().clone();
-        Outcome::Own(Box::new(check.run(&mut worker.platform, names, &may_block)))
+        Outcome::Own(Box::new(worker.check(*check, names)))
     }
 
     fn let_go(checked: Self::Done, may_block: &impl Opens<E>) {

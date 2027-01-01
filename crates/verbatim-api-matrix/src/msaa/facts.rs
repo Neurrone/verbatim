@@ -352,14 +352,14 @@ impl HeldByShell {
 
 /// It holds no part: the test's process records nothing, so no checkpoint
 /// falls due.
-impl verbatim_reader_rules::saved::Saves for HeldByShell {
+impl verbatim_reader_rules::quiet::Saves for HeldByShell {
     fn saved(
         &self,
     ) -> Result<
         Result<verbatim_reader_rules::saved::Saved, verbatim_reader_rules::saved::Unsaved>,
-        verbatim_reader_rules::saved::NotQuiet,
+        verbatim_reader_rules::quiet::NotQuiet,
     > {
-        Err(verbatim_reader_rules::saved::NotQuiet::Job)
+        Err(verbatim_reader_rules::quiet::NotQuiet::Job)
     }
 }
 
@@ -411,7 +411,7 @@ impl verbatim_reader_rules::shell::Root<verbatim_reader_live::reader::platform::
         >,
     > {
         use verbatim_protocol::peer::{Answer, Outcome as Ending, Spent};
-        use verbatim_reader_rules::worker::Completed;
+        use verbatim_reader_rules::job::Completed;
         if let verbatim_reader_rules::shell::ShellInput::Completed(worker, outcome, _) = input {
             match self.reader.crew.completed(worker, *outcome) {
                 Some((_, Completed::Ran(run, _))) => {

@@ -35,7 +35,7 @@ use verbatim_model::{Origin, Tenths};
 use verbatim_process::panics::catching;
 use verbatim_protocol::peer::EventKind;
 use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks, Refusing};
-use verbatim_reader_rules::event::{EventTraces, Listened};
+use verbatim_reader_rules::heard::{EventTraces, Listened};
 use verbatim_reader_rules::job::{Catch, Unwound};
 use verbatim_reader_rules::registration::{Asked, Of, Registers, Registrar, Serving};
 use verbatim_reader_rules::saved::{Saved, Unsaved};

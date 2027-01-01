@@ -18,9 +18,9 @@ use verbatim_protocol::peer::{
 };
 use verbatim_reader_rules::event::{About, Said};
 use verbatim_reader_rules::execute::Unanswered;
+use verbatim_reader_rules::job::{Job, Outcome, OutpostJob};
 use verbatim_reader_rules::platform::{CallError, GoneBy};
 use verbatim_reader_rules::rig::Element;
-use verbatim_reader_rules::worker::{Job, Outcome, OutpostJob};
 use verbatim_rule_types::{
     Applications, ForPrograms, FurtherFact, Matcher, ModuleName, Named, OrMissing, RuleId,
     RulesGeneration, WindowFact, WindowRule, WindowRules,

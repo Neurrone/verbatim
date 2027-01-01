@@ -27,7 +27,8 @@ use super::{Shell, Started};
 use verbatim_win32::system::{SystemTurns, system_turns};
 
 use crate::reader::platform::Element;
-use verbatim_reader_rules::saved::{NotQuiet, Saved, Saves, Unsaved};
+use verbatim_reader_rules::quiet::{NotQuiet, Saves};
+use verbatim_reader_rules::saved::{Saved, Unsaved};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Kind, Sent, Unwritten};
 use verbatim_recording::memory::Memory;

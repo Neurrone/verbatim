@@ -227,6 +227,10 @@ use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
 
 mod composed;
 mod seen;
+#[cfg(feature = "rig")]
+pub mod strays;
+
+pub use seen::log_refusal;
 
 pub use composed::{
     Apis, CallbackApis, ChildId, Connecting, LineCount, LineStart, MsaaObject, Platform, ReadsBy,

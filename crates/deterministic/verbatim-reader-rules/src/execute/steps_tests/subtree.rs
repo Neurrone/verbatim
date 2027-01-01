@@ -25,7 +25,7 @@ use crate::platform::{Ancestor, CallError, Condition, Field, GoneBy, Value};
 use crate::scripted::{Script, el};
 use crate::values::cache_for;
 use crate::values::uia::NATIVE_WINDOW;
-use crate::worker::Outcome;
+use crate::worker::Progress;
 
 /// The pane every element of these walks is below.
 const PANE: WindowHandle = WindowHandle::of::<34>();
@@ -451,7 +451,7 @@ fn a_walk_down_leaves_out_what_it_cannot_read() {
     // Let through: the window's element, its children, and the group's fill.
     script.refuse_from(3);
     let outcome = reader.outcome(vec![walk.step()], None);
-    assert!(matches!(outcome, Outcome::Abandoned(_)), "{outcome:?}");
+    assert!(matches!(outcome, Progress::Abandoned(_)), "{outcome:?}");
     assert_eq!(reader.worker.kept(), 0);
 }
 

@@ -54,13 +54,13 @@ use verbatim_reader_rules::crew::{Retired, Slot, WorkerId};
 use verbatim_reader_rules::event::{
     About, CheckedElement, CheckedEvent, EventCheck, Heard, Object, Programs, Said,
 };
+use verbatim_reader_rules::job::{Completed, Job, Outcome};
 use verbatim_reader_rules::platform::{Call, CallError, UnopenedElement};
+use verbatim_reader_rules::quiet::{NotQuiet, Quiet, Scoped};
 use verbatim_reader_rules::reader::{Dump, Effect, Reader};
 use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
-use verbatim_reader_rules::saved::{NotQuiet, Quiet, Scoped};
 use verbatim_reader_rules::win_event::{DesktopHook, HookRefusals};
-use verbatim_reader_rules::worker::{Completed, Job, Outcome};
 use verbatim_rule_types::{ListenerRules, RulesGeneration, RulesInUse};
 
 /// How many of an application's reading workers may be abandoned to calls
@@ -163,7 +163,7 @@ fn unreachable(run: &Run) -> Ending<verbatim_protocol::peer::batch::Results> {
 pub struct Listener<E: Debug> {
     /// First, so a save or a restore outside its scope is refused before
     /// any other record is written or read.
-    #[serde(with = "verbatim_reader_rules::saved::scope")]
+    #[serde(with = "verbatim_reader_rules::quiet::scope")]
     scoped: Scoped,
     reader: Reader<E, FromListener>,
     /// The processes whose events and programs are never told, from the

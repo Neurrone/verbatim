@@ -82,17 +82,6 @@ fn a_cached_value_of_another_kind_drops_its_event_as_a_defect() {
     assert!(cached(Ok(None)).is_ok());
 }
 
-/// Each event of a reader's begins a trace of its own, numbered from 1 over
-/// all its handlers, each of which takes the reader's count.
-#[test]
-fn each_event_begins_a_trace_of_its_readers() {
-    let trace = verbatim_protocol::peer::fixtures::TRACE;
-    let traces = super::EventTraces::new(trace.origin());
-    assert_eq!(traces.of(traces.numbers().next()), trace);
-    let second = traces.of(traces.numbers().next());
-    assert_eq!(second.to_string(), "listener-1.1:2");
-}
-
 /// Every event's cache request holds its sender's runtime id and process.
 #[test]
 fn every_events_cache_holds_its_senders_runtime_id() {

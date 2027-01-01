@@ -9,17 +9,20 @@ use std::rc::Rc;
 use verbatim_windows_calls::api::uia::numbers::event as uia_event;
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
+use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{EVENT_KINDS, EventKind, RequestNumber, Teller};
-use verbatim_windows_calls::api::uia::UiaCall;
+use verbatim_windows_calls::api::uia::{CachedFailure, UiaCall};
 use verbatim_windows_calls::api::{
     Answers, Asked, Call, Handled, Registration, Replayed, ReplayedSink, Route, TreeScope,
 };
+use verbatim_windows_calls::api::{ProcessCall, UiaCacheCall, UiaCallback, WindowsCall};
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
+use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
-use super::{Following, Handler, Registrar, desktop_parts, follow_parts};
+use super::{Follow, Following, Handler, Registrar, desktop_parts, follow_parts, heard};
 use crate::platform::{CallError, GoneBy};
 use crate::run::{Followed, FollowedElement};
 
@@ -566,4 +569,67 @@ fn the_registration_part_restores_to_the_same_bytes_and_registrations() {
         "{calls:?}"
     );
     assert_eq!(ended(restored), calls);
+}
+
+/// What a callback of Notepad's sender in window 31 reads: its event's cache, which
+/// holds its runtime id, process and window; that window, which has gone; and its
+/// process, which Windows does not open.
+struct Notepad;
+
+impl Answers for Notepad {
+    fn answer(&mut self, call: &Call) -> Option<Json> {
+        let value = |vt, v| Raw::Variant(Box::new(RawAnswer { vt, v }));
+        let answer = match call {
+            Call::UiaCache(UiaCacheCall::Cached { property, .. }) => {
+                let cached = match *property {
+                    // A `VT_I4 | VT_ARRAY`, two `VT_I4`s, and a `VT_EMPTY`.
+                    uia::RUNTIME_ID => value(
+                        0x2003,
+                        Raw::List([42, 1].into_iter().map(Raw::Int).collect()),
+                    ),
+                    uia::PROCESS_ID => value(3, Raw::Int(8120)),
+                    uia::NATIVE_WINDOW => value(3, Raw::Int(31)),
+                    _ => value(0, Raw::Null),
+                };
+                Json::of(&Ok::<_, CachedFailure>(cached))
+            }
+            Call::Windows(WindowsCall::IsWindow { .. } | WindowsCall::HungApp { .. }) => {
+                Json::of(&false)
+            }
+            Call::Windows(WindowsCall::GhostOf { .. }) => Json::of(&None::<WindowHandle>),
+            Call::Process(ProcessCall::Open { .. }) => Json::of(&Err::<ObjectId, _>(E_FAIL)),
+            other => panic!("a callback makes no such call: {other:?}"),
+        };
+        Some(answer.unwrap())
+    }
+
+    fn now(&mut self) -> Option<u64> {
+        Some(0)
+    }
+}
+
+/// A follow's event is handed the root under the follow's own request, with the facts
+/// of the window it was registered with.
+#[test]
+fn a_follows_event_carries_its_follows_request_and_its_windows_facts() {
+    let number = request(6);
+    let callback = UiaCallback::Event {
+        sender: id(1),
+        event: uia_event::TEXT_CHANGED,
+    };
+    let heard = heard(
+        &mut Replayed::new(Notepad),
+        Follow(number, WindowHandle::of::<31>()),
+        EventKind::UiaTextChanged,
+        callback,
+        TRACE,
+    )
+    .expect("heard");
+    assert_eq!(heard.number, number);
+    assert!(matches!(heard.window, Ok(None)), "{:?}", heard.window);
+    let about = heard.heard.about;
+    assert_eq!(
+        (about.kind(), about.process),
+        (EventKind::UiaTextChanged, Pid::of::<8120>())
+    );
 }

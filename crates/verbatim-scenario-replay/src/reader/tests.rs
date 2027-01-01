@@ -22,7 +22,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_reader_rules::bench::{Bench, Element};
 use verbatim_reader_rules::crew::WorkerId;
-use verbatim_reader_rules::event::{EventTraces, Listened};
+use verbatim_reader_rules::heard::{EventTraces, Listened};
 use verbatim_reader_rules::platform::Runs;
 use verbatim_reader_rules::reader::Effect;
 use verbatim_reader_rules::shell::{self, Item, Left, Stopped};

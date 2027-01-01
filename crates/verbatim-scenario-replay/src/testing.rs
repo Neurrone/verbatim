@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
-use verbatim_reader_rules::saved::{RootPart, ShellFacts};
+use verbatim_reader_rules::quiet::{RootPart, ShellFacts};
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, Recorder, Stamped, carrier};

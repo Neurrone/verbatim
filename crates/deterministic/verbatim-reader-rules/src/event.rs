@@ -6,8 +6,6 @@
 mod check;
 
 use std::collections::BTreeSet;
-use std::num::NonZeroU64;
-use std::sync::Arc;
 use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::uia::numbers::{notification_kind, notification_processing};
@@ -16,60 +14,27 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::property::{PropertyValue, props};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{
-    NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
+    NotificationKind, NotificationProcessing, Percent, Pid, Role, TraceId, WindowHandle,
 };
-use verbatim_protocol::peer::window::WindowFacts;
+use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Cached, CachedId, Changed, EventKind, EventStamp, HungTell, NodeWindow, ProcessKey,
     Program, ProgramOf, PropertyReads, ServedBy, Time, UiaEvent, UiaForRules, UiaProperty,
-    WinEventTell,
 };
 
 use crate::node::AnswerPrograms;
 use crate::platform::{Access, CallErrorExt, UnopenedElement, Value};
 use crate::platform::{CallError, CallbackApis, cached};
 use crate::values::{self, Nearest, Unread, uia};
-use crate::win_event::DesktopHook;
+use verbatim_protocol::peer::tell::event_source::FOLLOWED;
 use verbatim_rule_matcher::{Answer, Happened};
-use verbatim_rule_types::{EarlyText, RulesGeneration, Text, UiaPlainKind};
+use verbatim_rule_types::{EarlyText, Text, UiaPlainKind};
 use verbatim_window_facts::{WindowReads, Windows, acceptance};
 use verbatim_windows_calls::api::{
-    ClockApi, EventNumbers, Missed, Misses, ProcessApi, WindowsApi, Witnessed,
+    ClockApi, Missed, Misses, ProcessApi, UiaCallback, WindowsApi, Witnessed,
 };
 
 pub use check::{CheckedElement, CheckedEvent, EventCheck};
-
-/// The traces a reader's events begin: `origin`'s, each numbered as its
-/// callback is entered from the reader's one count ([`EventNumbers`]),
-/// which its live sinks share and its `delivered` lines hold.
-#[derive(Debug)]
-pub struct EventTraces {
-    origin: Origin,
-    numbers: Arc<EventNumbers>,
-}
-
-impl EventTraces {
-    /// The traces of `origin`'s events, none begun yet.
-    #[must_use]
-    pub fn new(origin: Origin) -> Self {
-        Self {
-            origin,
-            numbers: Arc::default(),
-        }
-    }
-
-    /// The count its events are numbered from, which its sinks take.
-    #[must_use]
-    pub fn numbers(&self) -> Arc<EventNumbers> {
-        Arc::clone(&self.numbers)
-    }
-
-    /// The trace of the event numbered `number`.
-    #[must_use]
-    pub const fn of(&self, number: NonZeroU64) -> TraceId {
-        TraceId::new(self.origin, number)
-    }
-}
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
@@ -115,24 +80,6 @@ impl About {
         };
         EarlyText::ALL.iter().map(answer).collect()
     }
-}
-
-/// What the listener's callbacks and its hook thread hand its root.
-#[derive(serde::Serialize, serde::Deserialize, Debug)]
-#[serde(bound(deserialize = "E: crate::saved::Element"))]
-pub enum Listened<E> {
-    /// A UI Automation event.
-    Uia(Heard<E>),
-    /// A `WinEvent` that the hook kept and no rule refused.
-    WinEvent(WinEventTell),
-    /// The desktop's hooks the root asked for are set
-    /// ([`crate::role::ListenerAsks::SetHooks`]): ahead of every event of
-    /// theirs, since the hook thread hears none until it has set them all.
-    HooksSet(Vec<DesktopHook>),
-    /// The hook thread judges by the refusals of this generation
-    /// ([`crate::role::ListenerAsks::ChangeRefusals`]): behind every event it judged by
-    /// older ones, and ahead of every one it judges by these.
-    RefusalsTaken(RulesGeneration),
 }
 
 /// What a UI Automation event says, by its kind.
@@ -192,7 +139,7 @@ impl Said {
 /// event, and one heard over the whole desktop comes from the event's cache
 /// ([`brings`]).
 #[derive(Debug)]
-pub enum Brought {
+pub(crate) enum Brought {
     /// Nothing.
     Nothing,
     /// A followed property's change.
@@ -337,7 +284,7 @@ pub fn uia_cache(kind: EventKind) -> Vec<UiaPropertyId> {
 /// # Errors
 ///
 /// [`NotHeard`] for an event that is not told to Core.
-pub fn uia_heard<P: CallbackApis + Witnessed>(
+pub(crate) fn uia_heard<P: CallbackApis + Witnessed>(
     api: &mut P,
     kind: EventKind,
     (sender, nearest): (P::Element, Option<WindowHandle>),
@@ -571,9 +518,178 @@ const fn notification_processing(processing: i32) -> NotificationProcessing {
     }
 }
 
+/// An invocation of a handler added to hear events of one kind, sorted into its
+/// sender and what it brings, with no call made.
+#[derive(Debug)]
+pub struct Arrived<E> {
+    kind: EventKind,
+    sender: E,
+    brought: Brought,
+}
+
+impl<E> Arrived<E> {
+    /// What a handler for `kind` is called back with; `None` for an invocation it
+    /// drops, which is logged.
+    #[must_use]
+    pub fn of(kind: EventKind, callback: UiaCallback<E>) -> Option<Self> {
+        let (sender, brought) = match callback {
+            // A property's own handler: the event says that it changed.
+            UiaCallback::Property { sender, .. } if kind != EventKind::UiaPropertyChanged => {
+                (sender, Brought::Nothing)
+            }
+            UiaCallback::Focus { sender }
+            | UiaCallback::Event { sender, .. }
+            | UiaCallback::ActiveTextPosition { sender } => (sender, Brought::Nothing),
+            UiaCallback::Property {
+                sender, property, ..
+            } => {
+                let (_, changed) = FOLLOWED.iter().find(|(each, _)| *each == property)?;
+                (sender, Brought::Change(*changed))
+            }
+            UiaCallback::Notification {
+                sender,
+                kind,
+                processing,
+                display,
+                activity,
+            } => {
+                let brought = Brought::Notification {
+                    text: display.lossy(),
+                    kind,
+                    processing,
+                    activity: activity.lossy(),
+                };
+                (sender, brought)
+            }
+            UiaCallback::Structure { .. } => {
+                log::defect!(
+                    Category::Uia,
+                    ?kind,
+                    "an invocation of a kind the plan registers no handler for; it is dropped"
+                );
+                return None;
+            }
+        };
+        Some(Self {
+            kind,
+            sender,
+            brought,
+        })
+    }
+
+    /// The event, which began `trace`, heard on the callback's thread with no call
+    /// into the application ([`uia_heard`]); `None` for one that is not heard, which is
+    /// logged.
+    pub fn heard<P: CallbackApis<Element = E> + Witnessed>(
+        self,
+        api: &mut P,
+        trace: TraceId,
+    ) -> Option<Heard<E>> {
+        self.heard_near(api, None, trace)
+    }
+
+    /// The same, of an element followed in its nearest window, `window`, with what
+    /// that window's facts are now.
+    pub fn heard_in<P: CallbackApis<Element = E> + Witnessed>(
+        self,
+        api: &mut P,
+        window: WindowHandle,
+        trace: TraceId,
+    ) -> Option<(TellWindow, Heard<E>)> {
+        let facts = acceptance(&mut WindowReads::new(api), window).map_err(|miss| {
+            CallError::Missed(miss.into()).into_message("a followed event's window facts")
+        });
+        let heard = self.heard_near(api, Some(window), trace)?;
+        Some((facts, heard))
+    }
+
+    fn heard_near<P: CallbackApis<Element = E> + Witnessed>(
+        self,
+        api: &mut P,
+        nearest: Option<WindowHandle>,
+        trace: TraceId,
+    ) -> Option<Heard<E>> {
+        let Self {
+            kind,
+            sender,
+            brought,
+        } = self;
+        match uia_heard(api, kind, (sender, nearest), brought, trace) {
+            Ok(heard) => {
+                log::debug!(Category::Events, ?kind, "UI Automation event received");
+                Some(heard)
+            }
+            Err(not) => {
+                log_not_heard(kind, not);
+                None
+            }
+        }
+    }
+}
+
+/// Logs why an event of `kind` is not heard.
+fn log_not_heard(kind: EventKind, not: NotHeard) {
+    match not {
+        NotHeard::NoRuntimeId => {
+            log::handled!(Category::Uia, ?kind, "an event's sender has no runtime id");
+        }
+        NotHeard::NoProcess => {
+            log::handled!(
+                Category::Uia,
+                ?kind,
+                "Windows names no process for an event's sender"
+            );
+        }
+        NotHeard::Gone => {
+            log::handled!(
+                Category::Uia,
+                ?kind,
+                "an event's sender was gone as its cache was read"
+            );
+        }
+        NotHeard::Unwanted => {
+            log::debug!(
+                Category::Uia,
+                ?kind,
+                "an event nothing is done with, by its sender's role, is dropped"
+            );
+        }
+        NotHeard::NoValue => {
+            log::handled!(
+                Category::Uia,
+                ?kind,
+                "a progress bar's change has no range value to tell"
+            );
+        }
+        NotHeard::Refused => {
+            log::defect!(
+                Category::Uia,
+                ?kind,
+                "a read of an event's cache was refused; the event is dropped"
+            );
+        }
+        // Only a replay misses, and its source listed the miss.
+        NotHeard::Missed(_) => {
+            log::debug!(
+                Category::Uia,
+                ?kind,
+                "an event whose read the recording does not answer is dropped"
+            );
+        }
+        // Logged as a defect where it was found.
+        NotHeard::Defect => {
+            log::debug!(
+                Category::Uia,
+                ?kind,
+                "an event whose cache read was a defect is dropped"
+            );
+        }
+    }
+}
+
 /// Why a UI Automation event is not told to Core ([`uia_heard`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotHeard {
+pub(crate) enum NotHeard {
     /// Its sender has no runtime id, so nothing can name it to Core.
     NoRuntimeId,
     /// Windows names no process for it.
@@ -667,6 +783,9 @@ fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> +
 #[cfg(test)]
 #[path = "event_tests.rs"]
 mod stamp_tests;
+
+#[cfg(test)]
+mod routing_tests;
 
 #[cfg(test)]
 mod tests;

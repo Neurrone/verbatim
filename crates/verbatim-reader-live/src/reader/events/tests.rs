@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use verbatim_model::objects::{ElementKey, RuntimeId};
-use verbatim_reader_rules::event::Listened;
+use verbatim_reader_rules::heard::Listened;
 use verbatim_reader_rules::platform::UnopenedElement;
 use verbatim_reader_rules::run::{Followed, FollowedElement};
 

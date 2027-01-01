@@ -150,7 +150,7 @@ pub struct Ids<E> {
     kept: u64,
     /// The releases to be given, saved as nothing: a quiet turn gave
     /// them.
-    #[serde(with = "crate::saved::untaken")]
+    #[serde(with = "crate::quiet::untaken")]
     released: Vec<(Slot, Released<E>)>,
 }
 

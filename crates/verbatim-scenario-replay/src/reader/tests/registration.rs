@@ -10,7 +10,7 @@ use verbatim_windows_calls::api::route::Route;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_reader_rules::bench::Handed;
 use verbatim_reader_rules::callbacks::{self, Callbacks, HookCallbacks, Refusing};
-use verbatim_reader_rules::event::Listened;
+use verbatim_reader_rules::heard::Listened;
 use verbatim_reader_rules::shell::{Ending, PanickedOn};
 use verbatim_recording::line::{Line, Refused};
 use verbatim_recording::recorder::Recorder;

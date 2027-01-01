@@ -43,12 +43,13 @@ use verbatim_reader_live::reader::worker::jobs::Inbox;
 use verbatim_reader_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
+use verbatim_reader_rules::job::OutpostJob;
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_reader_rules::registration::FollowHeard;
 use verbatim_reader_rules::registration::Following;
 use verbatim_reader_rules::run::{Opened, Run};
 use verbatim_reader_rules::shell::Item;
-use verbatim_reader_rules::worker::{OpenedFollow, Opening, OutpostJob};
+use verbatim_reader_rules::worker::{OpenedFollow, Opening};
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::threads::{MayBlock, Sta};
@@ -69,10 +70,10 @@ pub use walks::{
 pub use worker::{Driver, OnWorker};
 
 /// A job of an outpost's worker, the only reader the matrix runs.
-pub type Job = verbatim_reader_rules::worker::Job<Element, FromOutpost>;
+pub type Job = verbatim_reader_rules::job::Job<Element, FromOutpost>;
 
 /// What an outpost's worker's job gave.
-pub type Outcome = verbatim_reader_rules::worker::Outcome<Element, FromOutpost>;
+pub type Outcome = verbatim_reader_rules::job::Outcome<Element, FromOutpost>;
 
 /// Where an outpost's callbacks hand what they heard.
 pub type Deliver = events::Deliver<FollowHeard<Element>>;

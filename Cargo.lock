@@ -2415,6 +2415,7 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-reader-rules",
  "verbatim-rule-types",
+ "verbatim-window-facts",
  "verbatim-windows-calls",
  "workspace-hack",
 ]

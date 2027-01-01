@@ -407,7 +407,7 @@ impl<R> Run<R> {
 
     /// Takes the objects kept for it that no outcome names, for the worker
     /// that has them to release.
-    pub(crate) fn unnamed(&mut self) -> Vec<Id> {
+    pub fn unnamed(&mut self) -> Vec<Id> {
         let mut named = BTreeSet::new();
         for (outcome, _) in &mut self.answered {
             outcome.names_ids(&mut |brought| {

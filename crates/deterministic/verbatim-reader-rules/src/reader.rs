@@ -16,11 +16,11 @@ use verbatim_rule_types::{RulesGeneration, WindowRules};
 use crate::arena::Names;
 use crate::crew::{Crew, Posted, Retired, Retirement, Slot, WorkerId};
 use crate::ids::{Ids, Kept, Released};
+use crate::job::{Job, Outcome};
 use crate::outbox::Outbox;
 use crate::platform::UnopenedElement;
 use crate::role::Role;
 use crate::run::Run;
-use crate::worker::{Job, Outcome};
 
 /// What a root asks of its process, which writes Core messages `M`, its
 /// role.
@@ -246,8 +246,8 @@ mod tests {
 
     use super::{Effect, Reader};
     use crate::crew::{Retired, WorkerId};
+    use crate::job::Job;
     use crate::run::Run;
-    use crate::worker::Job;
 
     /// A reader whose slot's worker 0 runs request 1, and has request 2
     /// waiting behind it.

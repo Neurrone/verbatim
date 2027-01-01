@@ -17,11 +17,11 @@ use verbatim_protocol::peer::{
     Program, Time, ToListener, UiaEvent, WinEvent, WinEventTell, WorkerId,
 };
 use verbatim_reader_rules::event::{About, CheckedEvent, EventCheck, Heard, Object, Said};
+use verbatim_reader_rules::job::{Job, Outcome as Ran};
 use verbatim_reader_rules::platform::Call;
 use verbatim_reader_rules::rig::{Desk, Element, MayBlock, Taken, stepping, unopened};
 use verbatim_reader_rules::role::ListenerAsks;
 use verbatim_reader_rules::run::Run;
-use verbatim_reader_rules::worker::{Job, Outcome as Ran};
 use verbatim_rule_types::ListenerRules;
 
 use crate::protocol::{
