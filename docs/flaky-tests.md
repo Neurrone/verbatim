@@ -65,7 +65,7 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 - Test: the scenario `settings_dialog`, locally, in one of six runs on 2027-01-01, at the first Control+Shift+Tab.
 - How: "until focus Keyboard layout:: waited 20s, a bound reached, and it was "Keyboard"", the item of the list of pages. Verbatim had said the page and its combo box, "Keyboard layout:", 230 ms after the key.
-- Cause: the key gives the focus to the list and then into the page in one step, and the last UI Automation focus event that the test agent was given was the list's. The agent takes the focus from its latest event, never by a lookup (`crates/verbatim-agent/src/evidence/follower.rs`). Whether Windows delivered the two out of order or not the second one at all is not shown.
+- Cause: the key gives the focus to the list and then into the page in one step, and the last UI Automation focus event that the test agent was given was the list's. The agent takes the focus from its latest event, never by a lookup (`crates/verbatim-agent/src/evidence/follower.rs`). Both events were raised, and in order: Windows gave them to Verbatim's listener 4 ms apart, and UI Automation gave that the list item and then the combo box, 61 ms apart. In the agent's process the second did not come, or came with no element, which the agent's handler drops without a line in its log. One that came before the list item's is unlikely, since a handler that stays registered is called on one thread, in order ([the fact](../uia-facts/a-client-processs-events-run-on-one-worker/readme.md)). Why is not shown.
 - Fix: none yet. A recurrence is matched to this entry only where the run's speech has the control waited for.
 
 ## The hosted agent's console is in front once the Start menu closes
