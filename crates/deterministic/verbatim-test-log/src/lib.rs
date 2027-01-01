@@ -13,7 +13,7 @@
 //! [`logged`]. Nothing here can wait for that thread: `tracing` lists a call
 //! only once its answer is stored.
 //!
-//! Tier: tool; a dev-dependency only. `logged(work)` answers what the closure returned and each `Line` it logged on that thread. A test takes its lines here, never with a subscriber of its own. `verbatim-process` tests the form of a line through the product's own subscriber instead.
+//! Tier: tool; a dev-dependency only. `logged(work)` answers what the closure returned and each `Line` it logged on that thread. A test takes its lines here, never with a subscriber of its own. `verbatim-process-record` tests the form of a line through the product's own subscriber instead.
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // A test-only crate, which may panic as test code does.

@@ -12,7 +12,7 @@
 //! the crates that place them, so a crate's own unit tests reach its points
 //! with no feature, and a release build or the end-to-end build has none. The
 //! one that other crates' tests arm, [`Fault::PostRefused`], is compiled under
-//! `verbatim-process`'s `test-support` feature too.
+//! `verbatim-pipes`'s `test-support` feature too.
 //! The table of armed points is process-wide, under one lock: tests that
 //! arm points run one at a time in their binary, or select subjects no
 //! other test of the binary makes.
@@ -53,7 +53,7 @@ pub enum Fault {
     /// A port refuses one of the keyboard hook's posts (`verbatim-input-windows`'s
     /// `ports`). Subject: the post.
     KeyPostRefused,
-    /// A port refuses an item posted to a thread's queue (`verbatim-process`'s
+    /// A port refuses an item posted to a thread's queue (`verbatim-pipes`'s
     /// `port_queue::Poster::send`). Subject: the name of the item's type, a
     /// `&'static str`.
     PostRefused,

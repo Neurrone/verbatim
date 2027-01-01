@@ -1,7 +1,7 @@
 //! Verbatim's one way to log, in every process: the levels a user
 //! chooses among ([`Level`]), the categories every call names
 //! ([`Category`]), the calls, one per [`LineKind`], and the form of a line
-//! ([`Line`]), which `verbatim-process` writes and the end-to-end harness
+//! ([`Line`]), which `verbatim-process-record` writes and the end-to-end harness
 //! reads.
 //!
 //! A crate writes `use verbatim_log::{self as log, Category};` and calls,
@@ -16,13 +16,13 @@
 //!
 //! A category is an enum's variant, so a misspelled one does not compile.
 //!
-//! Tier: vocabulary, held to the determinism rule; it depends on `tracing`, `serde`'s crates and `verbatim-model`. It is linked into every process, and `verbatim-process`'s `log` writes the lines on whichever thread logs. What each level is for is in ADR 0011 ("logging and latency"). Start reading at `Category` and `LineKind`; the calls and the categories are each declared once, in this file.
+//! Tier: vocabulary, held to the determinism rule; it depends on `tracing`, `serde`'s crates and `verbatim-model`. It is linked into every process, and `verbatim-process-record`'s `log` writes the lines on whichever thread logs. What each level is for is in ADR 0011 ("logging and latency"). Start reading at `Category` and `LineKind`; the calls and the categories are each declared once, in this file.
 //!
 //! - A line names its trace only through `under(kind, trace, work)`; no call takes a trace as a field.
 //! - `defect!` and `error!` play the error sound when logged in Core's process. An application's failure is never above `handled!`.
 //! - At `info`, no line holds text a user typed, read or heard, and none is written per key, event or utterance. A JSON error's message can quote what it read, so a line holds `json_error(&error)`.
 //! - [`report_error!`](crate::report_error) writes on standard error alone: what a process says before it has a log, or of the log itself.
-//! - Clippy's `disallowed_macros` refuses `tracing`'s own level macros in every crate; `tracing::event!` is not refused. Only this crate and `verbatim-process` depend on `tracing` outside tests, which take their lines with `verbatim-test-log`.
+//! - Clippy's `disallowed_macros` refuses `tracing`'s own level macros in every crate; `tracing::event!` is not refused. Only this crate and `verbatim-process-record` depend on `tracing` outside tests, which take their lines with `verbatim-test-log`.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

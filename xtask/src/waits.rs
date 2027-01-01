@@ -380,7 +380,7 @@ mod tests {
             "crates/verbatim-control/src/plane/tests.rs"
         )));
         assert!(is_test_file(Path::new(
-            "crates/verbatim-process/src/log_tests.rs"
+            "crates/verbatim-process-record/src/log_tests.rs"
         )));
         assert!(is_test_file(Path::new(
             "crates/deterministic/verbatim-reading/src/execute/calls_tests/objects.rs"

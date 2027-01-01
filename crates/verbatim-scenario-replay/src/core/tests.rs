@@ -78,7 +78,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
 }
 
 /// A frame that did not decode, its `receive` line the one Core's port
-/// writes for such a frame on a real pipe (`verbatim-process`'s link
+/// writes for such a frame on a real pipe (`verbatim-pipes`' link
 /// tests), and which no replayed reader wrote, is taken as recorded: Core
 /// steps the undecoded frame of that reader, whatever a replayed
 /// reader wrote.

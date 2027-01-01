@@ -339,7 +339,7 @@ fn assert_holds_all(names: &Names, folder: &Path, pid: u32) {
 /// either's answer is read: each connection is answered with the folder of a
 /// dump of its own, whole, which holds Core's section and its live readers'.
 /// That one thread writes both in turn is the dump writer's own test
-/// (`verbatim-process`, `crash::writer`).
+/// (`verbatim-process-record`, `crash::writer`).
 #[test]
 fn two_dumps_asked_at_once_each_hold_core_and_its_readers() {
     on_own_desktop!();

@@ -2,7 +2,7 @@
 //! and without (`books/dev/src/reference/performance/core.md`, "A line of a process's
 //! log"), over a product-sized section. It needs no desktop. Run in a release build, alone:
 //!
-//! `cargo test --release -p verbatim-process --lib measure_a_line_while_it_is_copied -- --ignored --nocapture`
+//! `cargo test --release -p verbatim-process-record --lib measure_a_line_while_it_is_copied -- --ignored --nocapture`
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::{Duration, Instant};

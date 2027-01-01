@@ -1,5 +1,6 @@
 //! Core's shell's door to Windows: every item of `verbatim-win32`,
-//! `verbatim-pipes` and `verbatim-process` it names, each by name, so that the door is this one list (the
+//! `verbatim-pipes`, `verbatim-process` and `verbatim-process-record` it names, each by
+//! name, so that the door is this one list (the
 //! tier check's `DOORS`), and its acts on its own process, its harness and the
 //! keyboard ([`acts`]).
 //!

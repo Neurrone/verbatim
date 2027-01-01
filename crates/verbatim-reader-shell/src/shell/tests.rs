@@ -376,7 +376,7 @@ fn named(length: usize) -> FromListener {
 
 /// A focus tell of 200,000 characters: a frame the pipe, which holds none,
 /// cannot take until Core reads, so its write waits in flight, as
-/// `verbatim-process`'s writer tests make one.
+/// `verbatim-pipes`' writer tests make one.
 fn too_large_to_take() -> FromListener {
     named(200_000)
 }

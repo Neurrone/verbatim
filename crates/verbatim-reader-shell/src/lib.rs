@@ -4,8 +4,8 @@
 //! `verbatim-reader-process`, and every call into an application is `verbatim-reader-live`'s,
 //! given here recorded.
 //!
-//! The process's own side of Windows is `verbatim-process`'s and `verbatim-win32`'s. What
-//! writes no call line here:
+//! The process's own side of Windows is `verbatim-process`'s, `verbatim-process-record`'s
+//! and `verbatim-win32`'s. What writes no call line here:
 //!
 //! - its link to Core, its ports and its threads' inboxes, and the waits on them, with the
 //!   clock reading that times each: what they bring and take is a hand-off, which has its

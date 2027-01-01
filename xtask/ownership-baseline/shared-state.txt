@@ -90,6 +90,11 @@ crates/verbatim-core-shell/src/core_exit.rs: static INBOX
 # thread in the token that it shares with the threads saving the rests, and
 # taken by whichever lets go of the token last.
 crates/verbatim-core-shell/src/shell/recording.rs: Saving.sound
+# reason: the window procedure and the console-close handler are called by
+# Windows with nothing of the guardian's, so the session messages they turn
+# into values, and the handlers, are handed over through thread-local and
+# once-set values.
+crates/verbatim-guardian-live/src/guardian_window.rs: static ON_CONSOLE, static ON_END, static TOLD
 # reason: the guardian's ring, which no parent holds for it, is shared by its
 # writers and its copier, and by the save of its rest as it quits.
 crates/verbatim-guardian/src/recording.rs: GuardianRecording.ring
@@ -122,29 +127,24 @@ crates/verbatim-pipes/src/overlapped/new_pipe.rs: static ROOT
 crates/verbatim-pipes/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
 # reason: the panic hook and the exception filter are called with nothing of
 # their caller's, so the crash link and the one claim are set once.
-crates/verbatim-process/src/crash/child.rs: static CLAIMED, static LINK
+crates/verbatim-process-record/src/crash/child.rs: static CLAIMED, static LINK
 # reason: the crash record is memory a crashing child shares with its parent.
-crates/verbatim-process/src/crash/record.rs: CrashPage.pointers, CrashPage.reason, CrashPage.thread
-# reason: the Core page is memory shared between Core and its guardian, the
-# busy stamp its design names (books/dev/src/reference/adr/0010-the-guardian.md).
-crates/verbatim-process/src/guardian/page.rs: Page.reducer_busy, StampReader.0, StampWriter.0
-# reason: the guardian's thread and the thread that waits for a stopped
-# recording's seal each write a whole answer to Core's one pipe, so its writer is
-# behind a lock; each request reaches it weakly, so that the pipe's close is the
-# answer of those still held (books/dev/src/explanation/design/copying-the-ring.md).
-crates/verbatim-process/src/guardian/requests.rs: Asked.to, Open.answers
-# reason: the window procedure and the console-close handler are called by
-# Windows with nothing of the guardian's, so the session messages they turn
-# into values, and the handlers, are handed over through thread-local and
-# once-set values.
-crates/verbatim-process/src/guardian/window.rs: static ON_CONSOLE, static ON_END, static TOLD
+crates/verbatim-process-record/src/crash/record.rs: CrashPage.pointers, CrashPage.reason, CrashPage.thread
 # reason: the log's hand-offs, set once at the process's start: the
 # writer's sender, which every thread that logs posts to; the bytes queued
 # and lines dropped, counted by those threads against the bound; the
 # launch's folder, read by a child's launch; and the error hook. Each is
 # the hand-off itself, and the writer owns the lines (logging-latency
 # design 3.1).
-crates/verbatim-process/src/log.rs: Sink.failed, Writer.failed, Writer.guard, static LOG, static ON_ERROR
+crates/verbatim-process-record/src/log.rs: Sink.failed, Writer.failed, Writer.guard, static LOG, static ON_ERROR
+# reason: the Core page is memory shared between Core and its guardian, the
+# busy stamp its design names (books/dev/src/reference/adr/0010-the-guardian.md).
+crates/verbatim-process/src/links/page.rs: Page.reducer_busy, StampReader.0, StampWriter.0
+# reason: the guardian's thread and the thread that waits for a stopped
+# recording's seal each write a whole answer to Core's one pipe, so its writer is
+# behind a lock; each request reaches it weakly, so that the pipe's close is the
+# answer of those still held (books/dev/src/explanation/design/copying-the-ring.md).
+crates/verbatim-process/src/links/requests.rs: Asked.to, Open.answers
 # reason: a test's alone: the focus handler runs on a thread with nothing of the
 # test's, so its window and Core's word are left where the handler finds them.
 crates/verbatim-reader-live/src/focus_of_test.rs: static CAME, static OWN, static REGISTERED
