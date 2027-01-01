@@ -280,10 +280,8 @@ fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
         "{loaded:?}"
     );
     let (mut standing, _) = first_act(&mut RealDisk, &root, &loaded);
-    let changed = Settings {
-        locale: Some("fr".to_owned()),
-        ..Settings::default()
-    };
+    let mut changed = Settings::default();
+    changed.global.locale = Some("fr".to_owned());
     let refused = standing.write(&mut RealDisk, &root, changed.clone());
     assert!(matches!(refused.came_to, Written::Unkept(_)), "{refused:?}");
     drop(held);

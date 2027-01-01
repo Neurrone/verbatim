@@ -2,7 +2,7 @@ use verbatim_model::{Bounded, KeyboardLayout, ModifierKeys};
 
 use super::*;
 use crate::dialog::ExtensionId;
-use crate::{PitchChange, SpellingConfig, VerbatimKeys};
+use crate::{PitchChange, SpellingConfig};
 
 fn change(name: &str, value: impl Into<Given>) -> Change {
     let Given(value) = value.into();
@@ -80,14 +80,17 @@ fn every_setting_is_in_use_by_its_name_at_a_value_it_takes() {
 #[test]
 fn for_a_value_the_file_has_no_use_for_another_is_in_use() {
     let mut file = Settings::default();
-    file.keyboard.layout = KeyboardLayout::Laptop;
-    file.audio.sound_volume = Bounded::new(500);
-    file.log_level = LevelSetting::from("loud".to_owned());
+    file.per_profile.keyboard.layout = KeyboardLayout::Laptop;
+    file.per_profile.audio.sound_volume = Bounded::new(500);
+    file.global.log_level = LevelSetting::from("loud".to_owned());
     let spelling = SpellingConfig {
         capital_pitch_change: PitchChange::new(-500),
         ..SpellingConfig::default()
     };
-    file.speech.spelling.insert("espeak".to_owned(), spelling);
+    file.per_profile
+        .speech
+        .spelling
+        .insert("espeak".to_owned(), spelling);
     let in_use = file.in_use("espeak");
     for (name, value) in [
         ("audio.sound_volume", 100.into()),
@@ -185,19 +188,15 @@ fn every_bad_value_is_told_of_and_none_is_taken() {
 /// another's place, and none may be the last to go.
 #[test]
 fn the_verbatim_keys_are_judged_together() {
-    let file = Settings {
-        verbatim_keys: VerbatimKeys {
-            keys: KeysChoice::Chosen(ModifierKeys::new(true, false, false).unwrap()),
-            share_modifier: false,
-        },
-        ..Settings::default()
-    };
+    let mut file = Settings::default();
+    file.per_profile.verbatim_keys.keys =
+        KeysChoice::Chosen(ModifierKeys::new(true, false, false).unwrap());
     let off = change("verbatim_keys.caps_lock", false);
     let refused = file.with(std::slice::from_ref(&off));
     assert_eq!(refused, Err(vec![not_allowed("verbatim_keys.caps_lock")]));
     let kept = file.with(&[off, change("verbatim_keys.insert", true)]);
     let keys = ModifierKeys::new(false, true, false).unwrap();
-    let kept = kept.unwrap().verbatim_keys.keys;
+    let kept = kept.unwrap().per_profile.verbatim_keys.keys;
     assert_eq!(kept, KeysChoice::Chosen(keys));
 }
 
@@ -206,11 +205,11 @@ fn the_verbatim_keys_are_judged_together() {
 #[test]
 fn what_no_change_names_stays_as_it_is_written() {
     let mut file = Settings::for_e2e("my.synth");
-    file.audio.sound_volume = Bounded::new(500);
+    file.per_profile.audio.sound_volume = Bounded::new(500);
     assert_eq!(file.with(&[]), Ok(file.clone()));
     let kept = file.with(&[change("reader.follow_caret", false)]).unwrap();
     let mut expected = file;
-    expected.reader.follow_caret = false;
+    expected.per_profile.reader.follow_caret = false;
     assert_eq!(kept, expected);
 }
 

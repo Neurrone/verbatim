@@ -15,8 +15,12 @@
 //! - A setting is declared once, as a row of its section, whose macros
 //!   (`declare.rs`) make of it the field, the default, its key among
 //!   [`nvda::settings`] and the check of its range. A section is itself a row of
-//!   [`Settings`]. The rows of `[reader]` are [`reader_settings`], since Core makes
+//!   the file's, [`Settings`]. The rows of `[reader]` are [`reader_settings`], since Core makes
 //!   its keys of them too.
+//! - [`Settings`] is two structs: [`GlobalSettings`], which no configuration profile
+//!   may change, and [`PerProfileSettings`], which one may. A section is wholly in one
+//!   of them, said once, by the name its row begins with; a caller names the struct it
+//!   reads. The file is flat and shows none of this.
 //! - A setting is read and changed by its name through [`Settings::shown`] and
 //!   [`Settings::with`] alone, for the settings dialog, whose messages with Core
 //!   are [`dialog`]'s.
@@ -156,8 +160,8 @@ impl Settings {
     #[must_use]
     pub fn for_e2e(synth_id: &str) -> Self {
         let mut settings = Self::default();
-        settings.speech.synthesizer = Some(synth_id.to_owned());
-        settings.speech.synth_settings.insert(
+        settings.per_profile.speech.synthesizer = Some(synth_id.to_owned());
+        settings.per_profile.speech.synth_settings.insert(
             synth_id.to_owned(),
             BTreeMap::from([("rate".to_owned(), ConfigValue::Integer(E2E_RATE))]),
         );
@@ -533,49 +537,60 @@ const DEFAULT_TERMINAL_LINES: TerminalLines = TerminalLines::new(30);
 
 file! {
     /// The contents of `settings.toml`. A read of the file is a [`FileRead`].
-    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-    #[serde(from = "Written")]
+    /// It is written flat, its sections in the order of the rows here, each of which
+    /// begins with the struct its setting or section is in.
+    #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(from = "Written", into = "Written")]
     pub struct Settings, written Written, its VerbatimKeys read last {
-        /// Requested UI and speech language, a BCP 47 tag such as `de`; `None`
-        /// is embedded English, and Verbatim's words are that until one is chosen.
-        locale: Option<String> = None,
-            Against::Nvda(
-                Nvda::matched("general.language", Values::Words(&[("null", "en")])).differs(
-                    "docs/parity/system.md#the-language-before-one-is-chosen",
-                    &[Ours::Default("null")],
-                ),
-            );
-        /// How much is logged, a [`Level`](verbatim_log::Level)'s name: Verbatim's own
-        /// levels, which are not matched with NVDA's.
-        log_level: LevelSetting = LevelSetting::default(), Against::Own;
-        /// Whether Windows keeps its own crash dumps of Core and its readers
-        /// (`LocalDumps`, where the machine is set to keep any), off by default:
-        /// with it, Windows Error Reporting holds each that fails fast for
-        /// seconds before Verbatim can replace it. Read by Core alone, as
-        /// Verbatim starts, and handed to each reader on its command line.
-        windows_crash_dumps: bool = false, Against::Own;
-        /// What belongs to no other section.
-        general: GeneralConfig = GeneralConfig::default(), GeneralConfig::keys;
-        /// The Verbatim modifier keys.
-        verbatim_keys: VerbatimKeys as WrittenKeys = VerbatimKeys::default(), WrittenKeys::keys;
-        /// The active keyboard layout.
-        keyboard: KeyboardConfig = KeyboardConfig::default(), KeyboardConfig::keys;
-        /// Developer settings for the UIA client.
-        uia: UiaConfig = UiaConfig::default(), UiaConfig::keys;
-        /// The speech configuration.
-        speech: SpeechConfig = SpeechConfig::default(), SpeechConfig::keys;
-        /// The configuration of sounds and of the audio device.
-        audio: AudioConfig = AudioConfig::default(), AudioConfig::keys;
-        /// The reader settings the reducer reads, the `[reader]` section:
-        /// typing echo, whether the review cursor follows the caret, say-all's
-        /// reading unit, keeping the display on during say-all, and the
-        /// Terminal settings (speaking passwords, reporting new output, and the
-        /// flood policy's two limits), each with NVDA's default where NVDA has
-        /// the setting ([`ReaderSettings`]).
-        reader: ReaderSettings = ReaderSettings::default(), ReaderSettings::keys;
-        /// The theme and the settings that go with it.
-        theme: ThemeConfig = ThemeConfig::default(), ThemeConfig::keys;
+        /// The settings that no configuration profile may change. What NVDA has of
+        /// them is in its `general` section, one of those it keeps out of profiles
+        /// (`BASE_ONLY_SECTIONS`, `nvda/source/config/__init__.py` 482 to 490).
+        global: GlobalSettings,
+        /// The settings that a configuration profile may change, as the settings
+        /// file has them.
+        per_profile: PerProfileSettings,
     }
+
+    /// Requested UI and speech language, a BCP 47 tag such as `de`; `None`
+    /// is embedded English, and Verbatim's words are that until one is chosen.
+    global.locale: Option<String> = None,
+        Against::Nvda(
+            Nvda::matched("general.language", Values::Words(&[("null", "en")])).differs(
+                "docs/parity/system.md#the-language-before-one-is-chosen",
+                &[Ours::Default("null")],
+            ),
+        );
+    /// How much is logged, a [`Level`](verbatim_log::Level)'s name: Verbatim's own
+    /// levels, which are not matched with NVDA's.
+    global.log_level: LevelSetting = LevelSetting::default(), Against::Own;
+    /// Whether Windows keeps its own crash dumps of Core and its readers
+    /// (`LocalDumps`, where the machine is set to keep any), off by default:
+    /// with it, Windows Error Reporting holds each that fails fast for
+    /// seconds before Verbatim can replace it. Read by Core alone, as
+    /// Verbatim starts, and handed to each reader on its command line.
+    global.windows_crash_dumps: bool = false, Against::Own;
+    /// What belongs to no other section.
+    global.general: GeneralConfig = GeneralConfig::default(), GeneralConfig::keys;
+    /// The Verbatim modifier keys.
+    per_profile.verbatim_keys: VerbatimKeys as WrittenKeys = VerbatimKeys::default(),
+        WrittenKeys::keys;
+    /// The active keyboard layout.
+    per_profile.keyboard: KeyboardConfig = KeyboardConfig::default(), KeyboardConfig::keys;
+    /// Developer settings for the UIA client.
+    global.uia: UiaConfig = UiaConfig::default(), UiaConfig::keys;
+    /// The speech configuration.
+    per_profile.speech: SpeechConfig = SpeechConfig::default(), SpeechConfig::keys;
+    /// The configuration of sounds and of the audio device.
+    per_profile.audio: AudioConfig = AudioConfig::default(), AudioConfig::keys;
+    /// The reader settings the reducer reads, the `[reader]` section:
+    /// typing echo, whether the review cursor follows the caret, say-all's
+    /// reading unit, keeping the display on during say-all, and the
+    /// Terminal settings (speaking passwords, reporting new output, and the
+    /// flood policy's two limits), each with NVDA's default where NVDA has
+    /// the setting ([`ReaderSettings`]).
+    per_profile.reader: ReaderSettings = ReaderSettings::default(), ReaderSettings::keys;
+    /// The theme and the settings that go with it.
+    per_profile.theme: ThemeConfig = ThemeConfig::default(), ThemeConfig::keys;
 }
 
 /// How one utterance or sound is to be rendered, by the user's settings, the
@@ -642,7 +657,7 @@ impl Settings {
     #[must_use]
     pub fn out_of_range(&self) -> Vec<OutOfRange> {
         let mut told = Vec::new();
-        self.beyond("", &mut told);
+        Written::from(self.clone()).beyond("", &mut told);
         told
     }
 }

@@ -250,7 +250,7 @@ impl Renderer {
         settings: &Settings,
     ) -> Self {
         let locale = under(folder, LOCALE_DIR);
-        let read = settings.locale.as_deref().and_then(|requested| {
+        let read = settings.global.locale.as_deref().and_then(|requested| {
             Language::read(files, &locale, requested)
                 .inspect_err(|error| {
                     log::warning!(
@@ -261,7 +261,7 @@ impl Renderer {
                 .ok()
         });
         let (language, left_out) = read.unzip();
-        let id = &settings.theme.id;
+        let id = &settings.per_profile.theme.id;
         let themes = under(folder, ConfigStore::THEMES_DIR);
         let loaded = themes::find_theme(files, &themes, id).unwrap_or_else(|error| {
             log::warning!(

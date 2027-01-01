@@ -55,11 +55,9 @@ fn wav(path: &Path, value: i16) {
 }
 
 fn settings() -> Settings {
-    let mut settings = Settings {
-        locale: Some("de".to_owned()),
-        ..Settings::default()
-    };
-    settings.theme.id = "marked".to_owned();
+    let mut settings = Settings::default();
+    settings.global.locale = Some("de".to_owned());
+    settings.per_profile.theme.id = "marked".to_owned();
     settings
 }
 
@@ -196,7 +194,7 @@ fn what_cannot_be_read_leaves_english_and_the_default_theme() {
     let empty = TempFolder::new("speech-render-empty");
     for locale in ["not a tag", "de"] {
         let mut settings = settings();
-        settings.locale = Some(locale.to_owned());
+        settings.global.locale = Some(locale.to_owned());
         let mut renderer = Renderer::read(&mut Disk, &empty, &settings);
         assert_eq!(renderer.language(), None, "{locale}");
         assert!(renderer.theme().theme().is_builtin());
@@ -216,7 +214,7 @@ fn what_the_locale_folder_holds_unused_is_one_warning() {
     let folder = folder("left-out", "message-no-caret = Kein\n");
     let read = |locale: &str| {
         let mut settings = settings();
-        settings.locale = Some(locale.to_owned());
+        settings.global.locale = Some(locale.to_owned());
         verbatim_test_log::logged(|| Renderer::read(&mut Disk, &folder, &settings))
     };
     let warnings = |lines: Vec<verbatim_test_log::Line>| -> Vec<_> {

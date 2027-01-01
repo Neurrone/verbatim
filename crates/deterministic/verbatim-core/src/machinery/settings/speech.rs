@@ -239,7 +239,7 @@ pub(super) fn put_speech(
     values: impl IntoIterator<Item = (SettingId, SettingValue)>,
 ) {
     for (id, value) in values {
-        let sections = &mut file.speech.synth_settings;
+        let sections = &mut file.per_profile.speech.synth_settings;
         let section = sections.entry(synthesizer.0.clone()).or_default();
         section.insert(id.0, ConfigValue::from(value));
     }
@@ -259,8 +259,8 @@ impl crate::Core {
         };
         Rendering {
             spelling: self.spelling(),
-            options: file.theme.options(),
-            loudness: file.audio.sounds().heard_at(voice),
+            options: file.per_profile.theme.options(),
+            loudness: file.per_profile.audio.sounds().heard_at(voice),
             // TODO(port): say-all's record answers here once its reading
             // is back (docs/roadmap/review.md).
             say_all: false,
@@ -270,7 +270,7 @@ impl crate::Core {
     /// How the running synthesizer says characters: before one runs, the first
     /// listed one, which is the one asked for first, and in a switch the one chosen.
     fn spelling(&self) -> SpellingConfig {
-        let speech = &self.settings.file().speech;
+        let speech = &self.settings.file().per_profile.speech;
         match &self.reducer.speech_settings {
             SpeechSettings::Starting { .. } => {
                 speech.spelling_of(&self.settings.first_synthesizer().0)
@@ -469,7 +469,7 @@ impl Shared {
     /// `number` once that is saved, though it was the choice before, as any keep.
     fn keep_synthesizer(&mut self, number: ChangeNumber, SynthId(chosen): SynthId) {
         let mut file = self.core.settings.file().clone();
-        file.speech.synthesizer = Some(chosen);
+        file.per_profile.speech.synthesizer = Some(chosen);
         self.replace_file(file);
         self.save(Some(WaitingKeep::Whole(number)));
     }

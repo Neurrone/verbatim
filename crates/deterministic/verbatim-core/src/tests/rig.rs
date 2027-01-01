@@ -207,11 +207,10 @@ pub(super) struct Rig {
 }
 
 /// The settings file with `speech` and all else at its default.
-fn file_with(speech: SpeechConfig) -> verbatim_settings::Settings {
-    verbatim_settings::Settings {
-        speech,
-        ..verbatim_settings::Settings::default()
-    }
+pub(super) fn file_with(speech: SpeechConfig) -> verbatim_settings::Settings {
+    let mut file = verbatim_settings::Settings::default();
+    file.per_profile.speech = speech;
+    file
 }
 
 /// The program `key` with the name the tests' readers read with it: `app` and

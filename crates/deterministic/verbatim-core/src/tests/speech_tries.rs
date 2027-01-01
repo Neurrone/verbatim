@@ -44,7 +44,7 @@ fn answers(rig: &mut Rig, changed: &Pairs<'_>) -> Did {
 
 /// eSpeak NG's section of the settings file in memory.
 fn in_file(rig: &mut Rig) -> std::collections::BTreeMap<String, ConfigValue> {
-    let own = file(rig).speech.synth_settings.remove("espeak");
+    let own = file(rig).per_profile.speech.synth_settings.remove("espeak");
     own.unwrap_or_default()
 }
 
@@ -134,7 +134,7 @@ fn a_try_that_runs_is_in_the_file_as_it_is_kept() {
     let beside = ("audio.sound_volume", ConfigValue::Integer(40));
     assert_eq!(keeps(&mut rig, 2, &[beside]), ["save for 2"]);
     assert_eq!(in_file(&mut rig), section(&[("rate", "60")]));
-    assert_eq!(file(&mut rig).audio.sound_volume.get(), 40);
+    assert_eq!(file(&mut rig).per_profile.audio.sound_volume.get(), 40);
     cancels(&mut rig).nothing();
 
     assert_eq!(

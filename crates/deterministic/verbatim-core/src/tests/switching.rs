@@ -33,7 +33,7 @@ pub(super) fn now_runs(rig: &mut Rig, synthesizer: &str, values: &Pairs<'_>) -> 
 
 /// The synthesizer the file in memory names.
 fn chosen(rig: &mut Rig) -> Option<String> {
-    file(rig).speech.synthesizer
+    file(rig).per_profile.speech.synthesizer
 }
 
 /// What the windows were last told runs, and is in use or on its way.
@@ -98,9 +98,9 @@ fn what_is_said_in_a_switch_is_spelt_by_the_one_chosen_and_sounds_keep_their_vol
         (synth.to_owned(), spelling)
     };
     let mut from = verbatim_settings::Settings::default();
-    from.speech.spelling = [of("espeak", 20), of("onecore", 10)].into();
-    from.audio.sound_volume = SoundVolume::new(90);
-    from.audio.sound_volume_follows_voice = true;
+    from.per_profile.speech.spelling = [of("espeak", 20), of("onecore", 10)].into();
+    from.per_profile.audio.sound_volume = SoundVolume::new(90);
+    from.per_profile.audio.sound_volume_follows_voice = true;
     let mut rig = Rig::starting_from(from);
     rig.synthesizer = Synthesizer::Awaited;
     let mut rig = rig.pool_up("apply speech espeak, onecore");
@@ -175,7 +175,10 @@ fn choosing_the_synthesizer_that_runs_saves_the_choice_and_starts_nothing() {
     assert_eq!(did, ["dialog answer 1"]);
     assert_eq!(chooses(&mut rig, 2, "espeak"), ["save for 2"]);
     assert_eq!(chosen(&mut rig).as_deref(), Some("espeak"));
-    assert_eq!(file(&mut rig).speech.synth_settings["espeak"], section(&[]));
+    assert_eq!(
+        file(&mut rig).per_profile.speech.synth_settings["espeak"],
+        section(&[])
+    );
     assert_eq!(ring(&mut rig), rung(&but(&[("rate", "60")])));
     let did = says(&mut rig, FromDialog::Cancel);
     assert_eq!(did, ["apply speech espeak, onecore"]);
@@ -201,7 +204,7 @@ fn a_switch_writes_no_step_and_no_try() {
     assert_eq!(rig.decided(), ["late speech 3"]);
 
     assert_eq!(now_runs(&mut rig, "onecore", &AT_START), ["save for 3"]);
-    let own = file(&mut rig).speech.synth_settings;
+    let own = file(&mut rig).per_profile.speech.synth_settings;
     let as_before = BTreeMap::from([("espeak".to_owned(), section(&[("rate", "50")]))]);
     assert_eq!(own, as_before);
     assert_eq!(
@@ -233,7 +236,7 @@ fn a_change_and_a_commit_during_a_switch_save_the_synth_the_switch_started() {
     assert_eq!(chosen(&mut rig), None);
     assert_eq!(now_runs(&mut rig, "onecore", &AT_START), ["save for 1"]);
     assert_eq!(chosen(&mut rig).as_deref(), Some("onecore"));
-    assert_eq!(file(&mut rig).audio.sound_volume.get(), 40);
+    assert_eq!(file(&mut rig).per_profile.audio.sound_volume.get(), 40);
 }
 
 /// Sequence 7: the settings dialog asked for in a switch waits for a synthesizer,

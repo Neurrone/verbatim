@@ -75,8 +75,8 @@ fn gains(follows_voice: bool, answer: Input, inputs: Vec<Input>) -> Vec<f64> {
 /// The same, and what the shell did, in order.
 fn heard(follows_voice: bool, answer: Input, inputs: Vec<Input>) -> (Vec<f64>, Vec<String>) {
     let mut settings = Settings::default();
-    settings.audio.sound_volume = verbatim_config::SoundVolume::new(90);
-    settings.audio.sound_volume_follows_voice = follows_voice;
+    settings.per_profile.audio.sound_volume = verbatim_config::SoundVolume::new(90);
+    settings.per_profile.audio.sound_volume_follows_voice = follows_voice;
     let mut shell = Noting::new(ExitRead::Code(0), false);
     shell.renderer = renderer();
     shell.given = Given::InSteps;

@@ -333,7 +333,7 @@ fn a_dropped_reducer_answers_every_waiter_abandoned() {
 #[test]
 fn a_start_and_a_quit_play_no_sound_where_the_user_has_them_off() {
     let mut file = verbatim_settings::Settings::default();
-    file.general.play_start_and_exit_sounds = false;
+    file.global.general.play_start_and_exit_sounds = false;
     let mut rig = Rig::starting_from(file);
     let started = [
         ASKS_SPEECH,

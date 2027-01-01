@@ -211,8 +211,8 @@ impl Settings {
         let beyond = settings.out_of_range();
         for (setting, place, value) in placed {
             let beyond = beyond.iter().any(|number| number.setting == setting.name);
-            let unknown =
-                place.key == "log_level" && matches!(settings.log_level, LevelSetting::Unknown(_));
+            let unknown = place.key == "log_level"
+                && matches!(settings.global.log_level, LevelSetting::Unknown(_));
             if beyond || unknown || place.read(&now) != Some(&value) {
                 problems.push(Problem::NotAllowed(setting.clone()));
             }
@@ -246,15 +246,19 @@ impl Settings {
     /// as Verbatim starts may differ from what runs.
     fn in_use(&self, synthesizer: &str) -> Vec<(SettingAt, ConfigValue)> {
         let mut used = self.clone();
-        if let LevelSetting::Unknown(_) = used.log_level {
-            used.log_level = LevelSetting::default();
+        if let LevelSetting::Unknown(_) = used.global.log_level {
+            used.global.log_level = LevelSetting::default();
         }
-        used.speech.synthesizer = Some(synthesizer.to_owned());
-        let spelling = self.speech.spelling_of(synthesizer);
-        let sections = &mut used.speech.spelling;
+        used.per_profile.speech.synthesizer = Some(synthesizer.to_owned());
+        let spelling = self.per_profile.speech.spelling_of(synthesizer);
+        let sections = &mut used.per_profile.speech.spelling;
         sections.insert(synthesizer.to_owned(), spelling);
-        let keys = self.verbatim_keys.keys.in_layout(self.keyboard.layout);
-        used.verbatim_keys.keys = KeysChoice::Chosen(keys);
+        let keys = self
+            .per_profile
+            .verbatim_keys
+            .keys
+            .in_layout(self.per_profile.keyboard.layout);
+        used.per_profile.verbatim_keys.keys = KeysChoice::Chosen(keys);
         let (tree, beyond) = (used.tree(), used.out_of_range());
         let settings = settings().into_iter();
         let settings = settings.filter(|(key, _)| *key != OF_SYNTHESIZERS);

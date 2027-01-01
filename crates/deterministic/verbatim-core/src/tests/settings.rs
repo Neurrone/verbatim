@@ -168,10 +168,9 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
         speak_typed_words: TypingEcho::EditControls,
         ..ReaderSettings::default()
     };
-    let mut settings = Settings::new(SettingsFile {
-        reader: file,
-        ..SettingsFile::default()
-    });
+    let mut base = SettingsFile::default();
+    base.per_profile.reader = file;
+    let mut settings = Settings::new(base);
     let ancestry = [told("notepad"), told("explorer")];
     let read = |settings: &Settings, say_all| {
         let words = settings.get::<SpeakTypedWords>(say_all, ancestry.iter());
@@ -294,14 +293,12 @@ fn a_change_of_the_base_saves_the_whole_file_as_loaded_but_for_it() {
         ("rate".to_owned(), ConfigValue::Integer(i64::MAX)),
         ("variant".to_owned(), ConfigValue::Text("max".to_owned())),
     ];
-    let loaded = SettingsFile {
-        locale: Some("de".to_owned()),
-        speech: SpeechConfig {
-            synthesizer: Some("absent".to_owned()),
-            synth_settings: [("absent".to_owned(), own.into())].into(),
-            ..SpeechConfig::default()
-        },
-        ..SettingsFile::default()
+    let mut loaded = SettingsFile::default();
+    loaded.global.locale = Some("de".to_owned());
+    loaded.per_profile.speech = SpeechConfig {
+        synthesizer: Some("absent".to_owned()),
+        synth_settings: [("absent".to_owned(), own.into())].into(),
+        ..SpeechConfig::default()
     };
     let mut rig = Rig::with(&[APP]);
     rig.change({
@@ -316,7 +313,7 @@ fn a_change_of_the_base_saves_the_whole_file_as_loaded_but_for_it() {
     assert_eq!(write(&mut rig, false), ["save"]);
     write(&mut rig, false).nothing();
     let mut expected = loaded;
-    expected.reader.follow_caret = false;
+    expected.per_profile.reader.follow_caret = false;
     assert_eq!(rig.saved, [expected]);
 }
 
@@ -557,7 +554,7 @@ fn the_hold_takes_whether_say_all_reads_from_its_record() {
 #[test]
 fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_file() {
     let mut file = SettingsFile::default();
-    file.keyboard.multi_press_timeout_ms = verbatim_settings::MultiPressMs::new(900);
+    file.per_profile.keyboard.multi_press_timeout_ms = verbatim_settings::MultiPressMs::new(900);
     let mut rig = Rig::starting_from(file).pool_up("apply speech espeak, onecore");
     let count = |rig: &mut Rig| rig.read(|core: &mut Core| core.press_count());
     assert_eq!(

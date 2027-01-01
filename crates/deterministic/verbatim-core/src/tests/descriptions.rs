@@ -14,8 +14,11 @@ use crate::machinery::settings::Settings;
 /// `rig` with the setting as `on` says.
 fn describing(mut rig: Rig, on: bool) -> Rig {
     let mut file = SettingsFile::default();
-    assert!(!file.reader.delayed_character_descriptions, "as NVDA's");
-    file.reader.delayed_character_descriptions = on;
+    assert!(
+        !file.per_profile.reader.delayed_character_descriptions,
+        "as NVDA's"
+    );
+    file.per_profile.reader.delayed_character_descriptions = on;
     rig.change(move |core| core.settings = Settings::new(file))
         .nothing();
     rig
@@ -71,7 +74,7 @@ fn the_command_turns_descriptions_on_and_off_and_saves() {
     ] {
         assert_eq!(run_mapped(&mut rig, command), ["save", says]);
         let saved = rig.saved.last().expect("a save");
-        assert_eq!(saved.reader.delayed_character_descriptions, on);
+        assert_eq!(saved.per_profile.reader.delayed_character_descriptions, on);
     }
     let (_, said) = moves_onto(rig, TextUnit::Character, "b");
     assert_eq!(said, ["say b", "say the description of b"]);

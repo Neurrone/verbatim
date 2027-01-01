@@ -105,7 +105,7 @@ The GUI builds its windows from [`crates/deterministic/verbatim-settings/src/pag
 3. What reads it, which no test can tell: the review checks that something does. A part that holds a copy is told from `Shared::replace_file`. One that can refuse the value needs a request and an answer, as the audio device has.
 4. Its line in `crates/verbatim-config/src/defaults.toml`, which pins the file's text, and its entry in [Settings file format](../../reference/settings-format.md), which a test asks for.
 
-A new section is a `section!` and its row in `Settings`.
+A new section is a `section!` and its row in `file!`, which begins with the struct of `Settings` it is in: `global` if no configuration profile may change it, `per_profile` if one may. A section is wholly in one of the two, so a setting of the other kind goes to another section. NVDA's sections that only its base configuration has are `BASE_ONLY_SECTIONS` in `nvda/source/config/__init__.py`. The file shows nothing of it: its sections follow the order of the rows.
 
 **A control** is one line of a page: a call that names the setting, the message of its label (`crates/verbatim-i18n/i18n/en/verbatim.ftl`) and its kind. A choice (`choice`) takes its values, with their words and order, from the setting's type, and beside it goes a function that gives each its label, in which the compiler asks for a new one. With a control can go a text that explains it (`explained`), a question before some of its values are kept (`asking`) and a check box that makes it unavailable (`off_while`). A synthesizer's own controls need no line, since they are made from what it describes.
 

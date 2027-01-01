@@ -135,9 +135,9 @@ fn a_keep_is_answered_once_its_save_is_written() {
     ];
     assert_eq!(keeps(&mut rig, 1, &named), ["save for 1"]);
     let mut expected = Settings::for_e2e("espeak");
-    expected.speech = file(&mut rig).speech;
-    expected.audio.sound_volume = verbatim_settings::SoundVolume::new(40);
-    expected.reader.follow_caret = false;
+    expected.per_profile.speech = file(&mut rig).per_profile.speech;
+    expected.per_profile.audio.sound_volume = verbatim_settings::SoundVolume::new(40);
+    expected.per_profile.reader.follow_caret = false;
     assert_eq!(rig.saved, [expected.clone()]);
     assert_eq!(file(&mut rig), expected);
     assert_eq!(
@@ -198,7 +198,7 @@ fn a_changed_awake_time_is_told_to_the_audio_thread_and_saved() {
     let awake = ("audio.awake_seconds", Integer(5));
     let did = keeps(&mut rig, 1, std::slice::from_ref(&awake));
     assert_eq!(did, [keeps_awake().as_str(), "save for 1"]);
-    assert_eq!(file(&mut rig).audio.awake_seconds.get(), 5);
+    assert_eq!(file(&mut rig).per_profile.audio.awake_seconds.get(), 5);
     let volume = ("audio.sound_volume", Integer(40));
     assert_eq!(keeps(&mut rig, 2, &[awake, volume]), ["save for 2"]);
     let refused = [
@@ -239,13 +239,13 @@ pub(super) fn a_device_is_out() -> Rig {
 
 /// The audio device in effect.
 fn device(rig: &mut Rig) -> String {
-    file(rig).audio.output_device.into()
+    file(rig).per_profile.audio.output_device.into()
 }
 
 /// The audio device each save so far wrote.
 fn devices_saved(rig: &Rig) -> Vec<String> {
     let devices = rig.saved.iter();
-    let devices = devices.map(|file| file.audio.output_device.clone());
+    let devices = devices.map(|file| file.per_profile.audio.output_device.clone());
     devices.map(String::from).collect()
 }
 
@@ -254,7 +254,7 @@ fn devices_saved(rig: &Rig) -> Vec<String> {
 #[test]
 fn a_device_is_written_only_once_it_opened() {
     let mut rig = a_device_is_out();
-    assert_eq!(rig.saved[0].audio.sound_volume.get(), 40);
+    assert_eq!(rig.saved[0].per_profile.audio.sound_volume.get(), 40);
     assert_eq!(devices_saved(&rig), ["default"]);
     assert_eq!(device(&mut rig), "default");
     assert_eq!(device_answered(&mut rig, true), ["save for 1"]);
@@ -309,7 +309,7 @@ fn a_device_named_while_one_is_out_is_refused_alone() {
         let did = keeps(&mut rig, 2, &named);
         assert_eq!(did, [keeps_awake(), format!("save for 2, {refused}")]);
         assert_eq!(rig.decided(), [format!("refused change 2: {refused}")]);
-        assert!(!file(&mut rig).reader.follow_caret);
+        assert!(!file(&mut rig).per_profile.reader.follow_caret);
         assert_eq!(devices_saved(&rig), ["default"; 2]);
         assert_eq!(device_answered(&mut rig, true), ["save for 1"]);
         assert_eq!(devices_saved(&rig), ["default", "default", "speakers"]);

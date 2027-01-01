@@ -90,8 +90,8 @@ fn a_step_of_the_volume_is_followed_before_its_answer() {
 /// a step to 30 in one job, and the exit's.
 fn loudnesses(follows_voice: bool) -> Vec<i16> {
     let mut file = verbatim_settings::Settings::default();
-    file.audio.sound_volume = SoundVolume::new(90);
-    file.audio.sound_volume_follows_voice = follows_voice;
+    file.per_profile.audio.sound_volume = SoundVolume::new(90);
+    file.per_profile.audio.sound_volume_follows_voice = follows_voice;
     let mut rig = Rig::starting_from(file);
     rig.synthesizer = super::rig::Synthesizer::Awaited;
     let mut rig = rig.pool_up("apply speech espeak, onecore");
@@ -151,8 +151,8 @@ fn what_is_heard_has_the_files_theme_options() {
         speak_sounded_indications: !defaults.speak_sounded_indications,
     };
     let mut file = verbatim_settings::Settings::default();
-    file.theme.sounds_during_say_all = options.sounds_during_say_all;
-    file.theme.speak_sounded_indications = options.speak_sounded_indications;
+    file.per_profile.theme.sounds_during_say_all = options.sounds_during_say_all;
+    file.per_profile.theme.speak_sounded_indications = options.speak_sounded_indications;
     let mut rig = Rig::starting_from(file).pool_up("apply speech espeak, onecore");
     rig.renderings.clear();
     assert_eq!(rig.does(|cx| cx.say("words")), ["say words"]);

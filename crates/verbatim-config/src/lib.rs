@@ -116,19 +116,17 @@ mod tests {
     #[test]
     fn save_and_reload_round_trips() {
         let root = temp_root("roundtrip");
-        let mut settings = Settings {
-            locale: Some("de".into()),
-            windows_crash_dumps: true,
-            ..Settings::default()
-        };
-        settings.verbatim_keys.keys =
+        let mut settings = Settings::default();
+        settings.global.locale = Some("de".into());
+        settings.global.windows_crash_dumps = true;
+        settings.per_profile.verbatim_keys.keys =
             KeysChoice::Chosen(ModifierKeys::new(true, true, false).expect("two keys"));
-        settings.keyboard.layout = KeyboardLayout::Laptop;
-        settings.keyboard.speech_interrupt_for_enter = false;
-        settings.speech.synthesizer = Some("onecore".into());
-        settings.speech.drop_stale_focus_speech = false;
-        settings.speech.trim_leading_silence = false;
-        settings.speech.synth_settings.insert(
+        settings.per_profile.keyboard.layout = KeyboardLayout::Laptop;
+        settings.per_profile.keyboard.speech_interrupt_for_enter = false;
+        settings.per_profile.speech.synthesizer = Some("onecore".into());
+        settings.per_profile.speech.drop_stale_focus_speech = false;
+        settings.per_profile.speech.trim_leading_silence = false;
+        settings.per_profile.speech.synth_settings.insert(
             "onecore".into(),
             BTreeMap::from([
                 ("rate".into(), ConfigValue::Integer(60)),
@@ -136,7 +134,7 @@ mod tests {
                 ("rate-boost".into(), ConfigValue::Flag(true)),
             ]),
         );
-        settings.speech.spelling.insert(
+        settings.per_profile.speech.spelling.insert(
             "onecore".into(),
             SpellingConfig {
                 capital_pitch_change: PitchChange::new(-20),
@@ -144,14 +142,15 @@ mod tests {
                 use_spelling_functionality: false,
             },
         );
-        settings.reader.speak_typed_words = TypingEcho::EditControls;
-        settings.reader.say_all_unit = SayAllUnit::Line;
-        settings.reader.follow_caret = false;
-        settings.audio.output_device = OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
-        settings.audio.sound_volume = SoundVolume::new(40);
-        settings.audio.awake_seconds = AwakeSeconds::new(0);
-        settings.theme.id = "calm".to_owned();
-        settings.theme.sounds_during_say_all = false;
+        settings.per_profile.reader.speak_typed_words = TypingEcho::EditControls;
+        settings.per_profile.reader.say_all_unit = SayAllUnit::Line;
+        settings.per_profile.reader.follow_caret = false;
+        settings.per_profile.audio.output_device =
+            OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
+        settings.per_profile.audio.sound_volume = SoundVolume::new(40);
+        settings.per_profile.audio.awake_seconds = AwakeSeconds::new(0);
+        settings.per_profile.theme.id = "calm".to_owned();
+        settings.per_profile.theme.sounds_during_say_all = false;
         save(&mut RealDisk, &root, &settings).expect("saves settings");
 
         let text =
@@ -189,7 +188,7 @@ mod tests {
             ),
         ] {
             let (read, saved) = saved_again(&root, text);
-            assert_eq!(read.settings.log_level, setting, "{text}");
+            assert_eq!(read.settings.global.log_level, setting, "{text}");
             assert_eq!(saved["log_level"], toml::Value::String(kept.to_owned()));
             assert!(!saved.contains_key("log_filter"), "{saved}");
         }
@@ -230,14 +229,14 @@ mod tests {
             )
         };
         let without: Settings = toml::from_str(&file("")).expect("parses");
-        assert_eq!(without.theme.id, "calm");
-        assert!(!without.theme.sounds_during_say_all);
-        assert!(!without.reader.follow_caret);
+        assert_eq!(without.per_profile.theme.id, "calm");
+        assert!(!without.per_profile.theme.sounds_during_say_all);
+        assert!(!without.per_profile.reader.follow_caret);
         for old in ["40", "300", "\"loud\""] {
             let text = file(&format!("sound_volume = {old}\n"));
             let (FileRead { settings, .. }, saved) = saved_again(&root, &text);
             assert_eq!(settings, without);
-            assert_eq!(settings.audio, AudioConfig::default());
+            assert_eq!(settings.per_profile.audio, AudioConfig::default());
             assert_eq!(settings.out_of_range(), []);
             assert!(saved["theme"].get("sound_volume").is_none(), "{saved}");
             assert_eq!(saved["audio"]["sound_volume"], toml::Value::Integer(100));
@@ -250,7 +249,7 @@ mod tests {
     fn any_text_is_an_output_device() {
         let root = temp_root("output-device");
         assert_eq!(
-            Settings::default().audio.output_device,
+            Settings::default().per_profile.audio.output_device,
             OutputDevice::Default
         );
         for written in ["default", "", "Default", "{0.0.0.00000000}.{none}"] {
@@ -260,8 +259,8 @@ mod tests {
                 "default" => OutputDevice::Default,
                 id => OutputDevice::Chosen(id.to_owned()),
             };
-            assert_eq!(settings.audio.output_device, device);
-            assert_eq!(settings.audio.sound_volume.get(), 40);
+            assert_eq!(settings.per_profile.audio.output_device, device);
+            assert_eq!(settings.per_profile.audio.sound_volume.get(), 40);
             assert_eq!(saved["audio"]["output_device"].as_str(), Some(written));
         }
     }
@@ -323,9 +322,9 @@ mod tests {
                 );
                 let (read, saved) = saved_again(&root, &text);
                 assert_eq!(read.no_verbatim_key, no_key, "{text}");
-                assert_eq!(read.settings.verbatim_keys.keys, keys, "{text}");
-                assert!(read.settings.verbatim_keys.share_modifier);
-                assert!(!read.settings.reader.follow_caret);
+                assert_eq!(read.settings.per_profile.verbatim_keys.keys, keys, "{text}");
+                assert!(read.settings.per_profile.verbatim_keys.share_modifier);
+                assert!(!read.settings.per_profile.reader.follow_caret);
                 let is_written = names.map(|name| saved["verbatim_keys"].get(name).is_some());
                 assert_eq!(is_written, [keys != KeysChoice::OfLayout; 3], "{saved}");
                 assert_eq!(super::tests::read(&root), read.settings);
@@ -354,7 +353,7 @@ mod tests {
             file["keyboard"]["layout"] = "laptop".into();
             file[section][key] = written.into();
             let (FileRead { settings, .. }, saved) = saved_again(&root, &file.to_string());
-            assert_eq!(settings.keyboard.layout, KeyboardLayout::Laptop);
+            assert_eq!(settings.per_profile.keyboard.layout, KeyboardLayout::Laptop);
             let [told] = &settings.out_of_range()[..] else {
                 panic!("{key}: {:?}", settings.out_of_range());
             };

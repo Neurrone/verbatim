@@ -354,10 +354,7 @@ fn unanswered_announcing(announcement: Option<verbatim_model::Message>) -> Rig {
 /// The same, started otherwise as `start`.
 fn unanswered_of(start: crate::ReducerStart) -> Rig {
     let mut rig = Rig::starting(crate::ReducerStart {
-        settings: verbatim_settings::Settings {
-            speech: choosing(Some(ids::ONECORE), &[]),
-            ..verbatim_settings::Settings::default()
-        },
+        settings: super::rig::file_with(choosing(Some(ids::ONECORE), &[])),
         ..start
     });
     rig.synthesizer = super::rig::Synthesizer::Awaited;

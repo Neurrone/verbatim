@@ -2,7 +2,7 @@
 //! Core's (`tests::nvda` of `verbatim-core`) checks against NVDA's
 //! list at the pinned commit, `docs/porting/port-list/items.tsv`.
 
-use crate::Settings;
+use crate::Written;
 use crate::declare::Section;
 use crate::named::Place;
 
@@ -153,7 +153,7 @@ pub(crate) const fn same(name: &'static str) -> Against {
 /// a synthesizer of that name.
 #[must_use]
 pub fn settings() -> Vec<(String, Against)> {
-    Settings::keys("")
+    Written::keys("")
 }
 
 #[cfg(test)]

@@ -113,8 +113,8 @@ fn main() -> ExitCode {
     let loaded = first::loaded(&read, &folder);
     let begins = loaded.begins();
     let settings = begins.settings();
-    error_reporting::follow(settings.windows_crash_dumps);
-    let chosen = log::Chosen::from_settings(&settings.log_level);
+    error_reporting::follow(settings.global.windows_crash_dumps);
+    let chosen = log::Chosen::from_settings(&settings.global.log_level);
     #[expect(
         unsafe_code,
         reason = "the environment is changed before any thread starts"
@@ -165,11 +165,11 @@ fn main() -> ExitCode {
     );
     let ignored = ignored(&read, recorder);
     let options = OutpostOptions {
-        remote_operations: settings.uia.remote_operations,
+        remote_operations: settings.global.uia.remote_operations,
     };
     let launcher = Launcher::beside(
         &folder,
-        (options, settings.windows_crash_dumps),
+        (options, settings.global.windows_crash_dumps),
         ignored.pids(),
         arguments.generation,
     );
@@ -204,7 +204,11 @@ fn main() -> ExitCode {
     if let Loaded::File(read) = &loaded {
         verbatim_core_shell_logic::start::warn_of_values(read);
     }
-    let speech = SpeechStart::new(&folder, &settings.audio.player(), (audio, record));
+    let speech = SpeechStart::new(
+        &folder,
+        &settings.per_profile.audio.player(),
+        (audio, record),
+    );
     let renderer = renderer(settings, &folder, recorder);
     // Read here, before Core's thread is, which never reads the disk.
     let Ok(modules) = LoadedModules::read(&mut disk(recorder), &folder).inspect(LoadedModules::log);

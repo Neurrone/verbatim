@@ -452,7 +452,7 @@ pub(crate) fn starts(recorder: &'static Recorder) {
     let asked = SynthRequest {
         first,
         fallbacks: vec![fallback],
-        whole: Settings::default().speech.whole(),
+        whole: Settings::default().per_profile.speech.whole(),
     };
     let asked = serde_json::json!({"ApplySpeech": {"request": 1, "asked": asked}});
     let _ = recorder.send(Route::ToSpeech, asked);

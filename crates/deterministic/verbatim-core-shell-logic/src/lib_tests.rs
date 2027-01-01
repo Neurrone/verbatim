@@ -538,7 +538,7 @@ fn the_hooks_first_table_is_given_only_with_its_line_written() {
     let memory = Memory::of_core().unwrap();
     let before = Carrier::<carrier::Start>::of(memory.recorder);
     let mut settings = verbatim_config::Settings::default();
-    settings.verbatim_keys.share_modifier = true;
+    settings.per_profile.verbatim_keys.share_modifier = true;
     let start = crate::start::KeysStart::new(&settings);
     let table = start.tell(&before);
     assert_eq!(table.generation, TableGeneration::FIRST);

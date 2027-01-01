@@ -26,7 +26,7 @@ pub struct Given<'a> {
 pub(super) fn run_settings(theme: Option<&Path>, set: &[Saved]) -> io::Result<Settings> {
     let mut settings = Settings::for_e2e(ESPEAK_ID);
     if let Some(id) = theme.and_then(Path::file_name) {
-        settings.theme.id = id.to_string_lossy().into_owned();
+        settings.per_profile.theme.id = id.to_string_lossy().into_owned();
     }
     for one in set {
         settings = one.set_in(&settings).map_err(io::Error::other)?;
@@ -185,7 +185,7 @@ mod tests {
         };
         assert_eq!(settings, Settings::for_e2e("capture"));
         assert_eq!(
-            settings.locale, None,
+            settings.global.locale, None,
             "the pre-existing locale must not survive: write_settings never loads existing state"
         );
     }
@@ -198,7 +198,7 @@ mod tests {
         let text =
             "setting reader.delayed_character_descriptions true\nbody\ntype a\n  until handled";
         let set = Scenario::parse("describes", text).expect("parses").settings;
-        plain.reader.delayed_character_descriptions = true;
+        plain.per_profile.reader.delayed_character_descriptions = true;
         assert_eq!(run(None, &set), plain);
         let beside = temp_dir("a-theme");
         let theme = beside.join("loud");
@@ -211,7 +211,7 @@ mod tests {
         fs::create_dir_all(themes.join("loud")).expect("an earlier run's theme");
         fs::write(themes.join("loud").join("old.wav"), "").expect("an earlier run's sound");
         stage_theme(&stage, Some(&theme)).expect("stages");
-        let found = find_theme(&mut Disk, &themes, &settings.theme.id);
+        let found = find_theme(&mut Disk, &themes, &settings.per_profile.theme.id);
         assert_eq!(found.expect("Verbatim finds it").theme.id, "loud");
         assert!(!themes.join("loud").join("old.wav").exists());
         stage_theme(&stage, None).expect("stages none");

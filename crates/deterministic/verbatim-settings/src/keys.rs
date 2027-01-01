@@ -4,15 +4,13 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::{KeyboardLayout, ModifierKeys};
 
-use crate::OutOfRange;
-use crate::declare::{Held, section};
+use crate::declare::section;
 use crate::nvda::{Against, modifier};
 
-/// The `[verbatim_keys]` section. It is read only with the whole file
+/// The `[verbatim_keys]` section. It is read and written only with the whole file
 /// ([`FileRead`](crate::FileRead)), since what a missing key comes to is the
 /// file's keyboard layout's to say.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(into = "WrittenKeys")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VerbatimKeys {
     /// The keys that act as the Verbatim key.
     pub keys: KeysChoice,
@@ -44,12 +42,6 @@ impl KeysChoice {
             Self::OfLayout => ModifierKeys::of_layout(layout),
             Self::Chosen(keys) => keys,
         }
-    }
-}
-
-impl Held for VerbatimKeys {
-    fn beyond(&self, key: &str, told: &mut Vec<OutOfRange>) {
-        WrittenKeys::from(*self).beyond(key, told);
     }
 }
 

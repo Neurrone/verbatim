@@ -162,8 +162,16 @@ pub(super) fn saved(rig: &mut Rig) -> (BTreeMap<String, ConfigValue>, Option<Str
     let [file] = &std::mem::take(&mut rig.saved)[..] else {
         panic!("not saved once");
     };
-    let own = file.speech.synth_settings.get("espeak").cloned();
-    (own.unwrap_or_default(), file.speech.synthesizer.clone())
+    let own = file
+        .per_profile
+        .speech
+        .synth_settings
+        .get("espeak")
+        .cloned();
+    (
+        own.unwrap_or_default(),
+        file.per_profile.speech.synthesizer.clone(),
+    )
 }
 
 /// Nothing can be read or asked until a synthesizer runs; then each setting is

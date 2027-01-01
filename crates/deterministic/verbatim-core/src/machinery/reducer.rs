@@ -387,7 +387,7 @@ impl Shared {
 
     /// The start or the exit sound on `trace`, where the user has them played.
     fn start_or_exit(&self, earcon: Earcon, trace: TraceId) -> Option<Sounded> {
-        let general = self.core.settings.file().general;
+        let general = self.core.settings.file().global.general;
         let plays = general.play_start_and_exit_sounds;
         plays.then(|| self.sounded(earcon, trace))
     }

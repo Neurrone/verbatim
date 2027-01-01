@@ -67,10 +67,10 @@ macro_rules! settings {
             $key:ident, $field:ident: $ty:ty = $default:expr, $stands:expr;
         )* }
     ) => {
-        $( settings!(@key [$(#[$doc])*] $key, $field: $ty, [.file().reader]); )*
+        $( settings!(@key [$(#[$doc])*] $key, $field: $ty, [.file().per_profile.reader]); )*
         $( impl Filed for $key {
             fn slot_of_file(file: &mut SettingsFile) -> &mut $ty {
-                &mut file.reader.$field
+                &mut file.per_profile.reader.$field
             }
         } )*
         $( settings!(@key [$(#[$udoc])*] $ukey, $ufield: $uty, [.unfiled()]); )*
@@ -240,10 +240,10 @@ mod base {
         pub(in crate::machinery::settings) fn replace_file(&mut self, file: SettingsFile) {
             let in_place = &mut self.core.settings.base.file;
             let rules_before = hook_rules(in_place);
-            let awake_before = in_place.audio.awake_seconds;
+            let awake_before = in_place.per_profile.audio.awake_seconds;
             *in_place = file;
             let rules = hook_rules(in_place);
-            let awake = in_place.audio.awake_seconds;
+            let awake = in_place.per_profile.audio.awake_seconds;
             if rules != rules_before {
                 self.effects.push(Effect::KeyTable(Box::new(rules)));
             }
@@ -460,7 +460,7 @@ impl Settings {
 
     /// The synthesizer the user chose, or eSpeak NG.
     pub(crate) fn first_synthesizer(&self) -> SynthId {
-        let chosen = self.file().speech.synthesizer.as_ref();
+        let chosen = self.file().per_profile.speech.synthesizer.as_ref();
         SynthId::new(chosen.map_or(ids::ESPEAK, String::as_str))
     }
 
@@ -477,7 +477,12 @@ impl Settings {
         over: &[(&SettingId, &SettingValue)],
     ) -> SynthRequest {
         let own = |synthesizer: SynthId, over: &[(&SettingId, &SettingValue)]| {
-            let file = self.file().speech.synth_settings.get(&synthesizer.0);
+            let file = self
+                .file()
+                .per_profile
+                .speech
+                .synth_settings
+                .get(&synthesizer.0);
             let mut settings: BTreeMap<_, _> = file
                 .into_iter()
                 .flatten()
@@ -502,7 +507,7 @@ impl Settings {
         SynthRequest {
             first: own(first, over),
             fallbacks: others.into_iter().map(|id| own(id, &[])).collect(),
-            whole: self.file().speech.whole(),
+            whole: self.file().per_profile.speech.whole(),
         }
     }
 
@@ -512,12 +517,12 @@ impl Settings {
     // rest of `[keyboard]`, for the hook and Core together
     // (docs/roadmap/profiles.md).
     pub(crate) fn multi_press_timeout(&self) -> Duration {
-        self.file().keyboard.multi_press_timeout()
+        self.file().per_profile.keyboard.multi_press_timeout()
     }
 
     /// Whether a focus's announcement is dropped once the focus has left it.
     pub(crate) const fn drops_stale_speech(&self) -> bool {
-        self.base.file().speech.drop_stale_focus_speech
+        self.base.file().per_profile.speech.drop_stale_focus_speech
     }
 
     /// Adds the profile `name` with `values`, entered by each of

@@ -314,7 +314,7 @@ type Bit<'a> = (&'a str, i64);
 /// NVDA's number that `bits` make up while `settings` act in `layout`.
 fn number(settings: &Settings, bits: &[Bit<'_>], layout: KeyboardLayout) -> i64 {
     let mut acting = settings.clone();
-    let keys = &mut acting.verbatim_keys.keys;
+    let keys = &mut acting.per_profile.verbatim_keys.keys;
     *keys = KeysChoice::Chosen(keys.in_layout(layout));
     let file = serde_json::to_value(acting).expect("settings are JSON");
     let set =
@@ -338,7 +338,7 @@ fn takes(settings: &Settings, bits: &[Bit<'_>], written: i64) -> bool {
 /// each synthesizer.
 fn wrong_settings(settings: &Settings, declared: &[(String, Against)], items: &str) -> Vec<String> {
     let mut settings = settings.clone();
-    let spelling = &mut settings.speech.spelling;
+    let spelling = &mut settings.per_profile.speech.spelling;
     spelling.insert("__many__".to_owned(), SpellingConfig::default());
     let settings = &settings;
     let mut held = Vec::new();
@@ -794,8 +794,8 @@ fn a_difference_other_than_the_one_stated_fails_the_check() {
     const ENTRY: &str = "docs/parity/input.md#spoken-vocabulary-and-key-layouts";
     let mut settings = Settings::default();
     let numpad = ModifierKeys::new(false, false, true).unwrap();
-    settings.verbatim_keys.keys = KeysChoice::Chosen(numpad);
-    settings.locale = Some("de".to_owned());
+    settings.per_profile.verbatim_keys.keys = KeysChoice::Chosen(numpad);
+    settings.global.locale = Some("de".to_owned());
     let language = "docs/parity/system.md#the-language-before-one-is-chosen";
     assert_eq!(
         wrong_settings(&settings, &nvda::settings(), ITEMS),

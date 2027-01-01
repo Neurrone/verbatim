@@ -170,7 +170,10 @@ pub(crate) fn asking(request: RequestNumber, synths: &[&str]) -> FromCore {
         asked: SynthRequest {
             first: wanted.next().expect("a synthesizer"),
             fallbacks: wanted.collect(),
-            whole: verbatim_config::Settings::default().speech.whole(),
+            whole: verbatim_config::Settings::default()
+                .per_profile
+                .speech
+                .whole(),
         },
     })
 }

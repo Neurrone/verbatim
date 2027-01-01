@@ -405,8 +405,8 @@ mod tests {
     #[test]
     fn the_device_is_kept_awake_for_the_settings_seconds() {
         let mut settings = Settings::default();
-        settings.audio.awake_seconds = AwakeSeconds::new(7);
-        let builder = MixerBuilder::silent(&settings.audio.player());
+        settings.per_profile.audio.awake_seconds = AwakeSeconds::new(7);
+        let builder = MixerBuilder::silent(&settings.per_profile.audio.player());
         assert_eq!(builder.awake, Duration::from_secs(7));
     }
 

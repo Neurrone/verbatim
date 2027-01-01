@@ -127,7 +127,7 @@ impl Command {
     /// hook's table and [`resolve`] both read them here, so a key the hook
     /// takes for a command in one layout runs it.
     pub fn gestures(&self, settings: &SettingsFile) -> impl Iterator<Item = &'static str> {
-        let of_layout = match settings.keyboard.layout {
+        let of_layout = match settings.per_profile.keyboard.layout {
             KeyboardLayout::Desktop => self.gestures.desktop,
             KeyboardLayout::Laptop => self.gestures.laptop,
         };
@@ -156,7 +156,10 @@ impl Command {
 /// so that what Core does with a key and what the hook does come of one file.
 #[must_use]
 pub fn hook_rules(settings: &SettingsFile) -> HookRules {
-    let (keyboard, modifier) = (&settings.keyboard, &settings.verbatim_keys);
+    let (keyboard, modifier) = (
+        &settings.per_profile.keyboard,
+        &settings.per_profile.verbatim_keys,
+    );
     HookRules {
         config: DecisionConfig {
             keys: modifier.keys.in_layout(keyboard.layout),

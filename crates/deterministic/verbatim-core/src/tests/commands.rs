@@ -697,7 +697,7 @@ pub(super) static LAYOUTS: std::sync::LazyLock<[SettingsFile; 2]> =
     std::sync::LazyLock::new(|| {
         [KeyboardLayout::Desktop, KeyboardLayout::Laptop].map(|layout| {
             let mut file = SettingsFile::default();
-            file.keyboard.layout = layout;
+            file.per_profile.keyboard.layout = layout;
             file
         })
     });

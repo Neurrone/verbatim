@@ -39,10 +39,10 @@ fn the_verbatim_keys_are_the_layouts_until_chosen() {
         ),
         (KeyboardLayout::Laptop, ModifierKeys::new(true, true, true)),
     ] {
-        settings.keyboard.layout = layout;
-        settings.verbatim_keys.keys = KeysChoice::OfLayout;
+        settings.per_profile.keyboard.layout = layout;
+        settings.per_profile.verbatim_keys.keys = KeysChoice::OfLayout;
         assert_eq!(Some(hook_rules(&settings).config.keys), own, "{layout:?}");
-        settings.verbatim_keys.keys = KeysChoice::Chosen(caps_lock);
+        settings.per_profile.verbatim_keys.keys = KeysChoice::Chosen(caps_lock);
         assert_eq!(hook_rules(&settings).config.keys, caps_lock, "{layout:?}");
     }
 }

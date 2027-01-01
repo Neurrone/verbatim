@@ -506,11 +506,10 @@ fn held_works_answers_reach_core_under_their_own_numbers() {
 
 /// The settings a test's Core saves.
 fn german() -> Settings {
-    let mut settings = Settings {
-        locale: Some("de".to_owned()),
-        ..Settings::default()
-    };
-    settings.reader.follow_caret = !settings.reader.follow_caret;
+    let mut settings = Settings::default();
+    settings.global.locale = Some("de".to_owned());
+    let reader = &mut settings.per_profile.reader;
+    reader.follow_caret = !reader.follow_caret;
     settings
 }
 

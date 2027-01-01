@@ -130,43 +130,115 @@ macro_rules! section {
 }
 pub(crate) use section;
 
-/// Declares the whole file: its type, and the file as it is written, in which the
-/// section marked with `as` is of that type until the rest is read.
+/// Declares the whole file: its two structs, each row in the one it begins with the
+/// name of, and the file as it is written, a section whose rows are in the order
+/// given here. There the section marked with `as` is of that type until the rest is
+/// read.
 macro_rules! file {
     (
         $(#[$meta:meta])*
         pub struct $file:ident, written $written:ident, its $keys:ident read last {
-            $(
-                $(#[$doc:meta])*
-                $field:ident: $type:ty $(as $as:ty)? = $default:expr, $stands:expr;
-            )*
+            $(#[$global_doc:meta])*
+            global: $global:ident,
+            $(#[$per_profile_doc:meta])*
+            per_profile: $per_profile:ident,
         }
+        $(
+            $(#[$doc:meta])*
+            $part:ident.$field:ident: $type:ty $(as $as:ty)? = $default:expr, $stands:expr;
+        )*
     ) => {
+        $(#[$meta])*
+        pub struct $file {
+            $(#[$global_doc])*
+            pub global: $global,
+            $(#[$per_profile_doc])*
+            pub per_profile: $per_profile,
+        }
+
+        $crate::declare::file! {
+            @parts
+            [$(#[$global_doc])* $global] []
+            [$(#[$per_profile_doc])* $per_profile] []
+            $( $(#[$doc])* $part.$field: $type = $default; )*
+        }
+
         $crate::declare::section! {
-            $(#[$meta])*
-            pub struct $file {
-                $( $(#[$doc])* $field: $type = $default, $stands; )*
-            }
-        }
-
-        /// [`Settings`] as the file writes them, each field as it is there, apart
-        /// from the Verbatim keys, which are read by the file's keyboard layout.
-        #[derive(Deserialize)]
-        #[serde(default)]
-        pub(crate) struct $written {
-            $( pub(crate) $field: $crate::declare::file!(@written $type $(, $as)?), )*
-        }
-
-        impl Default for $written {
-            fn default() -> Self {
-                Self { $( $field: $crate::declare::file!(@default $default $(, $as)?), )* }
+            /// [`Settings`] as the file writes them, each field as it is there, apart
+            /// from the Verbatim keys, which are read by the file's keyboard layout.
+            #[derive(Serialize, Deserialize)]
+            #[serde(default)]
+            pub(crate) struct $written {
+                $(
+                    $field: $crate::declare::file!(@written $type $(, $as)?)
+                        = $crate::declare::file!(@default $default $(, $as)?),
+                        $stands;
+                )*
             }
         }
 
         impl $written {
             /// The settings it writes, its Verbatim keys read as `keys`.
             pub(crate) fn with(self, keys: $keys) -> $file {
-                $file { $( $field: $crate::declare::file!(@read self.$field, keys $(, $as)?), )* }
+                let mut file = $file::default();
+                $(
+                    file.$part.$field =
+                        $crate::declare::file!(@read self.$field, keys $(, $as)?);
+                )*
+                file
+            }
+        }
+
+        impl From<$file> for $written {
+            fn from(file: $file) -> Self {
+                Self {
+                    $( $field: $crate::declare::file!(@write file.$part.$field $(, $as)?), )*
+                }
+            }
+        }
+    };
+    // Each row joins its struct's, whose fields are in the file's order too.
+    (
+        @parts $global:tt [$($globals:tt)*] $per_profile:tt $per_profiles:tt
+        $(#[$doc:meta])* global.$field:ident: $type:ty = $default:expr;
+        $($rest:tt)*
+    ) => {
+        $crate::declare::file! {
+            @parts
+            $global [$($globals)* $(#[$doc])* $field: $type = $default;]
+            $per_profile $per_profiles
+            $($rest)*
+        }
+    };
+    (
+        @parts $global:tt $globals:tt $per_profile:tt [$($per_profiles:tt)*]
+        $(#[$doc:meta])* per_profile.$field:ident: $type:ty = $default:expr;
+        $($rest:tt)*
+    ) => {
+        $crate::declare::file! {
+            @parts
+            $global $globals
+            $per_profile [$($per_profiles)* $(#[$doc])* $field: $type = $default;]
+            $($rest)*
+        }
+    };
+    (@parts $global:tt $globals:tt $per_profile:tt $per_profiles:tt) => {
+        $crate::declare::file!(@part $global $globals);
+        $crate::declare::file!(@part $per_profile $per_profiles);
+    };
+    (
+        @part [$(#[$meta:meta])* $part:ident]
+        [$( $(#[$doc:meta])* $field:ident: $type:ty = $default:expr; )*]
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $part {
+            $( $(#[$doc])* pub $field: $type, )*
+        }
+
+        impl Default for $part {
+            fn default() -> Self {
+                Self { $( $field: $default, )* }
             }
         }
     };
@@ -176,6 +248,8 @@ macro_rules! file {
     (@default $default:expr, $as:ty) => { <$as>::default() };
     (@read $value:expr, $keys:ident) => { $value };
     (@read $value:expr, $keys:ident, $as:ty) => { $keys };
+    (@write $value:expr) => { $value };
+    (@write $value:expr, $as:ty) => { <$as>::from($value) };
 }
 pub(crate) use file;
 

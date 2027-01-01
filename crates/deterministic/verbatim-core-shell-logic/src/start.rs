@@ -121,7 +121,7 @@ pub fn warn_of_values(read: &FileRead) {
             "a number in the settings file is out of range"
         );
     }
-    for (synth, settings) in &settings.speech.synth_settings {
+    for (synth, settings) in &settings.per_profile.speech.synth_settings {
         for (id, value) in settings {
             if value.taken().is_none() {
                 verbatim_log::warning!(
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(taken.first(), Some(&first));
         let named = taken.iter().map(|one| one.synthesizer.0.as_str());
         assert_eq!(named.collect::<Vec<_>>(), ["absent", "espeak", "onecore"]);
-        assert!(file("").settings.speech.drop_stale_focus_speech);
+        assert!(file("").settings.per_profile.speech.drop_stale_focus_speech);
     }
 
     /// A number the settings file holds beyond what a synthesizer's setting

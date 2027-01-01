@@ -211,10 +211,9 @@ pub(crate) mod tests {
     }
 
     fn named(locale: &str) -> Settings {
-        Settings {
-            locale: Some(locale.to_owned()),
-            ..Settings::default()
-        }
+        let mut settings = Settings::default();
+        settings.global.locale = Some(locale.to_owned());
+        settings
     }
 
     /// The settings the disk's file holds.
