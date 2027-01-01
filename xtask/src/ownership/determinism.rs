@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use super::{names, uses};
+use super::{Checked, findings, names, uses};
 use crate::waits::{DETERMINISTIC, collect_rust_files, strip_comments, strip_strings};
 
 /// The files that may `expect` `clippy::disallowed_types` and
@@ -90,14 +90,31 @@ const FORBIDDEN_CALLS: [&str; 9] = [
     "TestRunner::default",
 ];
 
-/// The files outside the covered crates that the live process and the replay both run as
-/// a reducer's path, each held to the rule by itself ([`held_findings`]), since Clippy
-/// holds only whole crates: the turn of speech's thread.
-const HELD: [&str; 1] = ["crates/verbatim-speech/src/thread.rs"];
-
-/// The types a file of [`HELD`] may not name, which Clippy refuses a covered crate: the
-/// maps of random order, and the numbers whose functions are the platform's library's.
-const HELD_TYPES: [&str; 5] = ["HashMap", "HashSet", "RandomState", "f32", "f64"];
+/// The file outside the covered crates that the live process and the replay both run as
+/// a reducer's path, held to the rule by itself ([`held_findings`]), since Clippy holds
+/// only whole crates: the turn of speech's thread. Any path in it begins as one it may
+/// `use`: in a covered crate, or a type of speech's reducer, so nothing of `std`, and
+/// nothing else of its crate or of `verbatim-recording`. It names no number whose
+/// functions are the platform's library's, and brings in no code that is not held.
+const HELD: Checked = Checked {
+    path: "crates/verbatim-speech/src/thread.rs",
+    allowed: &[
+        "serde",
+        "serde_json",
+        // `verbatim-log`, as it is renamed there.
+        "log",
+        "verbatim_log",
+        "verbatim_model",
+        "verbatim_protocol",
+        "verbatim_recording::line",
+        "verbatim_windows_calls",
+        "crate::hosting",
+        "crate::reducer",
+    ],
+    forbidden: &[&["f32", "f64", "as_secs_f32", "as_secs_f64", "mod", "extern"]],
+    skip_tests: false,
+    within: None,
+};
 
 /// The methods of a path that ask the disk, for [`READ_THROUGH_FILES`]: a
 /// covered crate's `clippy.toml` names them, by the path's type. A theme's missing sound was once found by `is_file`, so the
@@ -185,10 +202,9 @@ pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String
             }
         }
     }
-    for path in HELD {
-        for finding in held_findings(path, &read(path)?) {
-            note(format!("{path}:{finding}"));
-        }
+    let clippy = read(&format!("{DETERMINISTIC}/clippy.toml"))?;
+    for finding in held_findings(&read(HELD.path)?, &clippy) {
+        note(format!("{}:{finding}", HELD.path));
     }
     for place in READ_THROUGH_FILES {
         let files = if root.join(place).is_dir() {
@@ -384,17 +400,34 @@ fn determinism_findings(path: &str, source: &str) -> Vec<String> {
     found
 }
 
-/// The determinism rule's findings in the source `source` of the file of [`HELD`] at
-/// `path`, with what Clippy finds in a covered crate.
-fn held_findings(path: &str, source: &str) -> Vec<String> {
-    let mut found = determinism_findings(path, source);
-    found.extend(disk_findings(path, source));
-    for (index, line) in source.lines().enumerate() {
-        let line = strip_strings(&strip_comments(line));
-        for named in HELD_TYPES {
-            if names(&line, named) {
-                found.push(format!("{}: names `{named}`", index + 1));
+/// The determinism rule's findings in the source `source` of the file [`HELD`]: what its
+/// row finds, a path written out that begins as none it may `use`, and any method with the
+/// name of one that `clippy`, the covered crates' `clippy.toml`, refuses.
+fn held_findings(source: &str, clippy: &str) -> Vec<String> {
+    let code: Vec<String> = source
+        .lines()
+        .map(|line| strip_strings(&strip_comments(line)))
+        .collect();
+    let mut found = silencing_findings(&code, false);
+    found.extend(findings(source, &HELD));
+    let refused: BTreeSet<&str> = (clippy.split("path = \"").skip(1))
+        .filter_map(|rest| rest.split('"').next()?.rsplit("::").next())
+        .collect();
+    for (line, text) in (1..).zip(&code) {
+        for path in text.split(|next: char| !(next.is_ascii_alphanumeric() || "_:".contains(next)))
+        {
+            let path = path.trim_matches(':');
+            let of_a_type = path.starts_with(|first: char| first.is_ascii_uppercase());
+            let allowed = HELD.allowed.iter().any(|module| within(path, module));
+            if path.contains("::") && !of_a_type && !allowed {
+                found.push(format!("{line}: names `{path}`"));
             }
+        }
+        for method in refused
+            .iter()
+            .filter(|name| calls(text, &format!(".{name}")))
+        {
+            found.push(format!("{line}: calls `{method}`"));
         }
     }
     found
@@ -496,11 +529,16 @@ fn silencing_findings(code: &[String], excepted: bool) -> Vec<String> {
     found
 }
 
+/// Whether `path` names `module`, or a path in it.
+fn within(path: &str, module: &str) -> bool {
+    path.strip_prefix(module)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+}
+
 /// Whether `path` names a forbidden module of `std`, or a path in it.
 fn forbidden_std(path: &str) -> bool {
-    let within = |module: &str| path == module || path.starts_with(&format!("{module}::"));
-    FORBIDDEN_MODULES.iter().any(|module| within(module))
-        || (within("std::time") && !within("std::time::Duration"))
+    FORBIDDEN_MODULES.iter().any(|module| within(path, module))
+        || (within(path, "std::time") && !within(path, "std::time::Duration"))
 }
 
 /// The paths beginning `std::` written out in `line`, each as far as it
@@ -599,18 +637,49 @@ mod tests {
         assert_eq!(disk_findings("crates/x/src/tests.rs", source), [""; 0]);
     }
 
-    /// A file held by itself is refused what Clippy refuses a covered crate too.
+    /// The file held by itself is refused what Clippy refuses a covered crate, and every
+    /// path into a crate or a module that is not covered.
     #[test]
-    fn a_held_file_names_no_random_map_no_float_and_no_clock() {
-        let source = "use std::collections::HashMap;\nfn a(at: f64, path: &Path) {\n    let at = std::time::Instant::now();\n    path.exists();\n}\n";
-        assert_eq!(
-            held_findings(HELD[0], source),
-            [
-                "3: names `std::time::Instant::now`",
-                "4: calls `exists`",
-                "1: names `HashMap`",
-                "2: names `f64`"
-            ]
+    fn a_held_file_names_nothing_that_is_not_covered() {
+        let held = |source| {
+            let clippy = "{ path = \"std::path::Path::exists\" },\n{ path = \"f64::sin\" },\n";
+            held_findings(source, clippy)
+        };
+        let found = |source, expected: &[&str]| assert_eq!(held(source), expected, "{source}");
+        found(
+            "use std::collections::HashMap;",
+            &[
+                "1: uses `std::collections::HashMap`",
+                "1: names `std::collections::HashMap`",
+            ],
+        );
+        found("fn a(at: f64, path: &Path) {", &["1: names `f64`"]);
+        found(
+            "let at = std::time::Instant::now();",
+            &["1: names `std::time::Instant::now`"],
+        );
+        found("path.exists();", &["1: calls `exists`"]);
+        found(
+            "let global = verbatim_recording::before::recorder();",
+            &["1: names `verbatim_recording::before::recorder`"],
+        );
+        found(
+            "use verbatim_recording::{before as line};",
+            &["1: uses `verbatim_recording::before`"],
+        );
+        found(
+            "let mixed = std::time::Duration::from_micros(now.0).as_secs_f64().sin();",
+            &[
+                "1: names `as_secs_f64`",
+                "1: names `std::time::Duration::from_micros`",
+                "1: calls `sin`",
+            ],
+        );
+        found("let given = number.get().sin();", &["1: calls `sin`"]);
+        found("mod beside;", &["1: names `mod`"]);
+        found(
+            "use verbatim_log::{self as log, Category};\nuse verbatim_recording::line::Recorded;\nlog::debug!(Category::Speech, \"f64\");",
+            &[],
         );
     }
 

@@ -59,7 +59,7 @@ pub struct Tone {
 }
 
 /// The gain every sound has unless a theme says otherwise: 100 percent.
-pub const DEFAULT_GAIN: u64 = 100;
+pub(crate) const DEFAULT_GAIN: u64 = 100;
 
 /// The highest gain a theme may give, in percent.
 pub const MAX_GAIN: u16 = 400;

@@ -184,7 +184,7 @@ impl HostChildren {
                 exit: None,
             },
         );
-        post(&self.speech, ForSpeech::launched(host, ends, &self.by));
+        post(&self.speech, ForSpeech::launched(host, ends, self.by));
     }
 
     /// Waits for the exit of `host`, whose pipe speech lets go of.

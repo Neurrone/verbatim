@@ -300,7 +300,7 @@ fn read_sound<F: FilesApi, T, E>(
 /// sounds: those `Theme::problems` finds, and every sound file that is
 /// neither in `theme_dir` nor in `sounds_dir`.
 #[must_use]
-pub fn validate_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+pub(crate) fn validate_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
     files: &mut F,
     theme: &Theme,
     theme_dir: Option<&Path>,
@@ -354,7 +354,7 @@ fn load_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
 /// The theme with id `id`: the built-in default theme for `default`, and
 /// otherwise the one in the themes folder. Its problems are those its
 /// manifest has: a sound that is missing is found by whoever reads the sounds,
-/// which is [`validate_theme`] or the maker of the theme speech uses.
+/// which is [`list_themes`] or the maker of the theme speech uses.
 ///
 /// # Errors
 ///

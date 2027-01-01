@@ -18,7 +18,7 @@
 //! - A post that the port refuses, as only a system out of memory has it do,
 //!   ends Core by a panic ([`post`]), which the guardian starts again.
 //! - The port ends at Core's exit, once its last sound or words were heard
-//!   ([`ForSpeech::over`]), or once every poster has gone, which only a test and
+//!   (`ForSpeech::over`), or once every poster has gone, which only a test and
 //!   the process's end do. A read then still in flight leaks its slot.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -98,7 +98,7 @@ impl fmt::Debug for ToldEnds {
 impl ForSpeech {
     /// An item of Core's thread, stamped by its `send` line.
     #[must_use]
-    pub const fn cores(item: Stamped<ToSpeech>) -> Self {
+    pub(crate) const fn cores(item: Stamped<ToSpeech>) -> Self {
         Self(Posted::Item(item, Beside::Nothing))
     }
 
@@ -110,7 +110,7 @@ impl ForSpeech {
 
     /// `host` was launched, whose pipe's ends are `ends`.
     #[must_use]
-    pub fn launched(host: HostNumber, ends: HostEnds, by: &Carrier<carrier::Inbox>) -> Self {
+    pub(crate) fn launched(host: HostNumber, ends: HostEnds, by: Carrier<carrier::Inbox>) -> Self {
         let item = by.send(ToSpeech::Launched(host));
         Self(Posted::Item(item, Beside::Ends(host, ends)))
     }
@@ -120,16 +120,16 @@ impl ForSpeech {
     /// reducer never learns of it, so no line says that it came: the `unplayed`
     /// line of a sound not heard names it.
     #[must_use]
-    pub const fn sounding(id: UtteranceId, indication: String) -> Self {
+    pub(crate) const fn sounding(id: UtteranceId, indication: String) -> Self {
         Self(Posted::Sounding(id, indication))
     }
 
     /// The sound `id` ended, or was refused, as `ending` says.
     #[must_use]
-    pub fn sound_ended(
+    pub(crate) fn sound_ended(
         id: UtteranceId,
         ending: UtteranceEnding,
-        by: &Carrier<carrier::Inbox>,
+        by: Carrier<carrier::Inbox>,
     ) -> Self {
         let item = by.send(ToSpeech::Played(Played::SoundEnded(id)));
         Self(Posted::Item(item, Beside::SoundEnded(id, ending)))
@@ -150,14 +150,14 @@ impl ForSpeech {
 
     /// Speech's part of the root part numbered `root` is to be written.
     #[must_use]
-    pub const fn checkpoint(root: NonZeroU64) -> Self {
+    pub(crate) const fn checkpoint(root: NonZeroU64) -> Self {
         Self(Posted::Checkpoint(root))
     }
 
     /// Core's exit has nothing more for speech, whose thread ends, dropping
     /// `written` once its `over` line is written.
     #[must_use]
-    pub const fn over(written: Sender<Infallible>) -> Self {
+    pub(crate) const fn over(written: Sender<Infallible>) -> Self {
         Self(Posted::Over(written))
     }
 }
@@ -200,7 +200,7 @@ pub fn listeners(
             post(&parts, ForSpeech::outside(played, &by));
         }),
         Box::new(move |SoundEnded { sound, ending }| {
-            post(&sounds, ForSpeech::sound_ended(sound, ending, &by));
+            post(&sounds, ForSpeech::sound_ended(sound, ending, by));
         }),
     )
 }
@@ -245,7 +245,7 @@ fn on_the_runs_clock(played: Played<Instant>) -> Played<Time> {
 /// Starts speech's thread, which takes from `queue`, plays through `lane` and
 /// its `control`, and tells the rest through `told`. The thread steps the reducer
 /// that `reducer` makes there. It ends as Core's exit says
-/// ([`ForSpeech::over`]), or once every poster has gone.
+/// (`ForSpeech::over`), or once every poster has gone.
 ///
 /// # Errors
 ///
@@ -757,10 +757,7 @@ mod tests {
             let warns = matches!(ending, UtteranceEnding::Failed(_));
             shell.sounding.insert(id(number), "focus".to_owned());
             let ((), lines) = verbatim_test_log::logged(|| {
-                given(
-                    &mut shell,
-                    ForSpeech::sound_ended(id(number), ending, &by()),
-                );
+                given(&mut shell, ForSpeech::sound_ended(id(number), ending, by()));
             });
             let told = lines
                 .iter()

@@ -212,7 +212,7 @@ impl Theme {
 /// Whether `name` names a file in a directory itself, with no directory
 /// part: no separators, not `.` or `..`, and not empty.
 #[must_use]
-pub fn is_plain_file_name(name: &str) -> bool {
+pub(crate) fn is_plain_file_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
         && name != ".."

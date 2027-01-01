@@ -101,7 +101,7 @@ pub mod link {
     };
     pub use verbatim_pipes::overlapped::Completion;
     pub use verbatim_pipes::overlapped::Wakes;
-    pub use verbatim_pipes::port_queue::{PortQueue, Poster, Received, Unposted, port_queue};
+    pub use verbatim_pipes::port_queue::{Poster, Unposted};
     pub use verbatim_pipes::transport::{Parts, PortReader, Reading};
 }
 
@@ -165,7 +165,6 @@ pub mod guardian {
         CRASH, CrashReason, handshake, install_exception_filter, park_forever, take as take_crash,
     };
     pub use verbatim_win32::error_reporting;
-    pub use verbatim_win32::inheriting::LinkMiss;
 }
 
 /// The process's one panic hook and its one catch.
@@ -183,9 +182,7 @@ pub mod run {
     pub use verbatim_process_record::log::{
         Chosen, FOLDER_VARIABLE, LogFolder, ProcessName, ended, finish, on_error, start,
     };
-    pub use verbatim_win32::clock::{
-        ToldAt, Unplaced, at_us, counter, frequency, hand_on, left_until,
-    };
+    pub use verbatim_win32::clock::{ToldAt, counter, frequency, hand_on, left_until};
     pub use verbatim_win32::scheduling::{ThreadPriority, own_priority, prioritize_role};
     pub use verbatim_win32::short_lived;
 }

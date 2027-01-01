@@ -279,7 +279,7 @@ impl Speech {
             // The mixer never ends it, so it is ended here.
             Err(error) => {
                 let ended = UtteranceEnding::Failed(error.to_string());
-                let ended = ForSpeech::sound_ended(id, ended, &self.by);
+                let ended = ForSpeech::sound_ended(id, ended, self.by);
                 post(&self.posts, ended);
             }
         }
