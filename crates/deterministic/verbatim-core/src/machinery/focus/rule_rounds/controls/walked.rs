@@ -11,11 +11,9 @@ use verbatim_protocol::peer::step::Found;
 use verbatim_rule_matcher::{
     Answer, Ask, ControlNumber, Happened, KnownWindow, Question, Questions, Told,
 };
-use verbatim_rule_types::{ControlFlag, MsaaKind, Text};
+use verbatim_rule_types::{MsaaKind, Pattern, Text};
 
-use super::super::{
-    Asking, Brought, Left, Rounds, control_type, element_texts, kind_told, supports_text,
-};
+use super::super::{Asking, Brought, Left, Rounds, settled};
 use super::{MadeOf, backend_of, both};
 use crate::control_behaviours::behaviours::Behaviours;
 use crate::features::announcement::dialog::{AskedName, ChildRead, Judged};
@@ -195,21 +193,16 @@ impl<'a> OnWalk<'a> {
 /// tell it.
 fn told(found: &Found<ChildRead>, api: NodeApi) -> Vec<Told> {
     let read = &found.read;
-    let (role, states) = (read.role().or_empty(), read.states().or_empty());
-    let mut told: Vec<_> = kind_told(role.copied(), states.copied()).into();
+    let mut told = vec![settled::role(read.role()), settled::states(read.states())];
     if api == NodeApi::Uia {
-        told.extend(element_texts([
-            (Text::UiaClassName, read.class_name()),
-            (Text::AutomationId, read.automation_id()),
-            (Text::Framework, read.framework_id()),
-        ]));
-        told.push(supports_text(read.text_pattern().or_empty().copied()));
-        told.push(control_type(read.control_type().or_empty()));
-        let has_window = read.native_window().or_empty().is_some();
-        told.push(Told::Flag(
-            ControlFlag::IsWindowContent,
-            Answer::Is(has_window),
-        ));
+        told.extend([
+            settled::text(api, Text::UiaClassName, read.class_name()),
+            settled::text(api, Text::AutomationId, read.automation_id()),
+            settled::text(api, Text::Framework, read.framework_id()),
+            settled::supports(Pattern::Text, read.text_pattern()),
+            settled::control_type(read.control_type()),
+            settled::window_content(read.native_window()),
+        ]);
     }
     told
 }

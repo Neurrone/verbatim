@@ -540,6 +540,11 @@ impl UiaFacts {
         }
     }
 
+    /// Whether an element has a window of its own, by its read: one that failed has none.
+    pub(crate) fn has_own_window<T, E>(window: Result<Option<T>, E>) -> bool {
+        window.is_ok_and(|window| window.is_some())
+    }
+
     /// Its class name, as its read answered.
     pub(crate) const fn class_name(&self) -> &Result<Option<String>, AppFailure> {
         &self.class_name

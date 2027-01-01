@@ -7,7 +7,7 @@ use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, UiaEvent};
 use verbatim_rule_matcher::{Answer, Happened, Told};
 use verbatim_rule_types::{MsaaKind, Property};
 
-use super::{Brought, Left, Rounds, Wanted, element_told, kind_told, msaa_found};
+use super::{Brought, Left, Rounds, Wanted, element_told, msaa_found, settled};
 use crate::control_behaviours::behaviours::Through;
 use crate::machinery::commands_and_events::event::{Event, Said};
 use crate::machinery::commands_and_events::event_data::On;
@@ -105,10 +105,8 @@ pub(in crate::machinery) async fn refused_change(
         };
         // Core has just read both for a change of the states, and neither for another.
         if named == Named::Change(ChangedProperty::States) {
-            held.extend(kind_told(
-                control.read.role().or_empty().copied(),
-                control.read.states().or_empty().copied(),
-            ));
+            let read = &control.read;
+            held.extend([settled::role(read.role()), settled::states(read.states())]);
         }
         let node = focus.node_at(&at)?.if_found();
         Some(Changing {

@@ -11,27 +11,26 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use verbatim_model::ProgramVersion;
 use verbatim_model::class;
 use verbatim_model::objects::{CHILDID_SELF, EventIds, objid};
-use verbatim_model::property::PropertyValue;
-use verbatim_model::property::props;
+use verbatim_model::property::{Property, PropertyValue, props};
 use verbatim_model::window::RawWindow;
-use verbatim_model::{ProgramVersion, Role, StateSet};
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::set::PropertyReads;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     AppFailure, Cached, Failure, Identity, IdentityKey, MsaaNodeRef, NodeApi, NodeRef, NodeWindow,
-    NotRead, ProcessKey, ProcessRun, ProgramOf, StepFailed, Unanswered, property_set,
+    NotRead, ProcessKey, ProcessRun, ProgramOf, Reading, StepFailed, Unanswered, property_set,
 };
 use verbatim_rule_matcher::{
     Answer, Ask, Class, ControlNumber, Happened, HeldFacts, Judge, KnownWindow, Many, NamedChild,
     Outcome, Question, Questions, Table, Told,
 };
 use verbatim_rule_types::{
-    ControlFlag, ControlType, EarlyRefusal, FocusFlag, FocusKind, ForPrograms, ModuleName,
-    MsaaKind, Origin, Pattern, ProgramName, RuleId, Text, UiaPlainKind, window_facts,
+    ControlFlag, EarlyRefusal, FocusFlag, FocusKind, ForPrograms, ModuleName, MsaaKind, Origin,
+    Pattern, ProgramName, RuleId, Text, UiaPlainKind, window_facts,
 };
 
 use super::last_queued_focus::ReadObject;
@@ -55,6 +54,7 @@ mod changes;
 mod controls;
 mod gaining;
 mod kind;
+mod settled;
 
 use crate::machinery::jobs::failure::GaveUp;
 pub(in crate::machinery) use changes::{OfChange, refused_change};
@@ -289,17 +289,14 @@ impl<'a, N: Clone + Into<NodeRef>> FocusRounds<'a, N> {
         let about = (object.identity.clone(), &object.window, Some(node));
         let judged = (tried.happened.clone(), tried.program, brought);
         let mut rounds = Rounds::on(cx, by, judged, about);
-        rounds.tell_kind(
-            read.role().or_empty().copied(),
-            read.states().or_empty().copied(),
-        );
+        rounds.tell([settled::role(read.role()), settled::states(read.states())]);
         if api == NodeApi::Uia {
-            rounds.tell(element_texts([
-                (Text::UiaClassName, read.class_name()),
-                (Text::AutomationId, read.automation_id()),
-                (Text::Framework, read.framework_id()),
-            ]));
-            rounds.tell([supports_text(read.text_pattern().or_empty().copied())]);
+            rounds.tell([
+                settled::text(api, Text::UiaClassName, read.class_name()),
+                settled::text(api, Text::AutomationId, read.automation_id()),
+                settled::text(api, Text::Framework, read.framework_id()),
+                settled::supports(Pattern::Text, read.text_pattern()),
+            ]);
         }
         Self {
             rounds,
@@ -404,46 +401,27 @@ impl<'a, N> Unrefused<'a, N> {
 /// What the read of `control`, an element of the facts `facts`, gave that no event of it
 /// changes, each as a rule's own request would tell it, so that none asks it again.
 fn element_told(facts: &UiaFacts, control: &Control) -> Vec<Told> {
-    let texts = [
-        (Text::UiaClassName, facts.class_name()),
-        (Text::AutomationId, facts.automation_id()),
-        (Text::Framework, facts.framework()),
-    ];
-    let texts = texts.map(|(text, read)| (text, read.as_ref().map(Option::as_ref)));
-    let mut told: Vec<_> = element_texts(texts).into();
-    told.push(supports_text(facts.text_pattern()));
-    let has_window = facts.has_window().map(Answer::Is);
-    told.extend(has_window.map(|is| Told::Flag(ControlFlag::IsWindowContent, is)));
-    told.push(control_type(control.read.control_type().or_empty()));
-    told
-}
-
-/// The control type of this number, unreadable for one of none.
-fn control_type(number: Option<&i32>) -> Told {
-    let is = number.and_then(|number| ControlType::numbered(*number));
-    Told::ControlType(is.map_or(Answer::Unreadable, Answer::Is))
-}
-
-/// This role and these states as a rule's own request would tell them, a failed read of
-/// either as none.
-fn kind_told(role: Option<Role>, states: Option<StateSet>) -> [Told; 2] {
+    let text = |text, read: &Result<Option<String>, AppFailure>| {
+        settled::text(NodeApi::Uia, text, read.as_ref().map(Option::as_ref))
+    };
+    let window = facts.has_window();
+    let flag = |is| Told::Flag(ControlFlag::IsWindowContent, Answer::Is(is));
     [
-        Told::Role(Answer::Is(role.unwrap_or(Role::Unknown))),
-        Told::States(Answer::Is(states.unwrap_or_default())),
+        text(Text::UiaClassName, facts.class_name()),
+        text(Text::AutomationId, facts.automation_id()),
+        text(Text::Framework, facts.framework()),
+        settled::supports(Pattern::Text, Ok::<_, AppFailure>(facts.text_pattern())),
+        settled::control_type(control.read.control_type()),
     ]
+    .into_iter()
+    .chain(window.map(flag))
+    .collect()
 }
 
-/// These texts of an element: one whose read failed is empty.
-fn element_texts<const N: usize, E>(texts: [(Text, Result<Option<&String>, E>); N]) -> [Told; N] {
-    texts.map(|(text, read)| {
-        let is = read.map_or_else(|_| Some(String::new()), Option::<&_>::cloned);
-        Told::Text(text, Answer::Is(is))
-    })
-}
-
-/// Whether an element has a text pattern, which one whose read failed has not.
-fn supports_text(read: Option<bool>) -> Told {
-    Told::Supports(Pattern::Text, Answer::Is(read.unwrap_or(false)))
+/// `reading` as a read of the property `P`, or of any other with values of its type, none
+/// for a value of another type.
+fn read_as<P: Property>(reading: &Reading) -> Result<Option<P::Value>, AppFailure> {
+    reading.clone().map(|value| value.and_then(P::take))
 }
 
 /// The user left the program that a question of the rules was put to: the job ends, and
@@ -524,11 +502,6 @@ impl<'a> Rounds<'a> {
             rounds.meet(focus, node);
         }
         rounds
-    }
-
-    /// Keeps the role and the states that the control's own read gave.
-    fn tell_kind(&mut self, role: Option<Role>, states: Option<StateSet>) {
-        self.tell(kind_told(role, states));
     }
 
     /// Keeps what is known of the control with no request.
@@ -885,8 +858,7 @@ impl<'a> Rounds<'a> {
     }
 
     /// What `reads`, of a control of `api` that answered, tell of `ask`. A call that
-    /// failed is settled here ("Missing, empty and unreadable" in
-    /// `docs/design/extension-rules.md`); `None` is that it is unreadable.
+    /// failed is [`settled`]; `None` is that it is unreadable.
     fn told(&self, ask: Ask, api: NodeApi, reads: &PropertyReads) -> Option<Told> {
         let reading = &reads.answer(property(ask)?.id())?.value;
         let value = reading.as_ref().ok().and_then(Option::as_ref);
@@ -899,7 +871,6 @@ impl<'a> Rounds<'a> {
             Some(PropertyValue::Text(name)) => Some(name),
             _ => None,
         };
-        let is_true = value == Some(&PropertyValue::Flag(true));
         Some(match ask {
             Ask::RawWindowClass | Ask::WindowClass | window_facts! { of_window! {} } => {
                 let PropertyValue::RawWindow(window) = value? else {
@@ -915,37 +886,18 @@ impl<'a> Rounds<'a> {
                 Told::ParentWindowClass(Answer::Is(parent))
             }
             Ask::TopLevelWindowClass => Told::TopLevelWindowClass(Answer::Is(class(name?)?)),
-            Ask::Text(text) => {
-                let failed = reading.is_err() && api == NodeApi::Uia;
-                let is = failed.then(String::new).or_else(|| name.cloned());
-                Told::Text(text, Answer::Is(is))
+            Ask::Text(text) => settled::text(api, text, reading.as_ref().map(|_| name)),
+            Ask::Role => settled::role(read_as::<props::Role>(reading)),
+            Ask::States => settled::states(read_as::<props::States>(reading)),
+            Ask::ControlType => settled::control_type(read_as::<props::ControlType>(reading)),
+            Ask::Supports(pattern) => {
+                settled::supports(pattern, read_as::<props::HasTextPattern>(reading))
             }
-            Ask::Role => Told::Role(Answer::Is(match value {
-                Some(PropertyValue::Role(role)) => *role,
-                _ => Role::Unknown,
-            })),
-            Ask::States => Told::States(Answer::Is(match value {
-                Some(PropertyValue::States(states)) => *states,
-                _ => StateSet::default(),
-            })),
-            Ask::ControlType => {
-                let PropertyValue::Integer(number) = value? else {
-                    return None;
-                };
-                Told::ControlType(Answer::Is(ControlType::numbered(*number)?))
+            Ask::Flag(ControlFlag::IsWindowContent) => {
+                settled::window_content(reading.as_ref().map(Option::as_ref))
             }
-            Ask::Supports(pattern) => Told::Supports(pattern, Answer::Is(is_true)),
-            // An element with a window of its own.
-            Ask::Flag(flag @ ControlFlag::IsWindowContent) => {
-                Told::Flag(flag, Answer::Is(value.is_some()))
-            }
-            Ask::Focus(flag) => Told::Focus(flag, Answer::Is(is_true)),
-            // Only an MSAA object can have them.
-            Ask::Attributes if matches!(api, NodeApi::Uia | NodeApi::Window) => return None,
-            Ask::Attributes => Told::Attributes(Answer::Is(match value {
-                Some(PropertyValue::Attributes(attributes)) => attributes.0.clone(),
-                _ => BTreeMap::new(),
-            })),
+            Ask::Focus(flag) => settled::focus(flag, read_as::<props::FocusInside>(reading)),
+            Ask::Attributes => settled::attributes(api, read_as::<props::Ia2Attributes>(reading))?,
             Ask::UnwrappedWindowClass | Ask::ApplicationVersion | Ask::Presentation => return None,
         })
     }

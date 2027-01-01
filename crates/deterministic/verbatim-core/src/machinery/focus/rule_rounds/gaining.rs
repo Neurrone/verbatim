@@ -6,11 +6,12 @@
 use std::sync::Arc;
 
 use verbatim_protocol::peer::{Identity, NodeApi, NodeRef};
-use verbatim_rule_matcher::{Answer, Happened, Judge, MsaaStart, Redirect, Told};
+use verbatim_rule_matcher::{Happened, Judge, MsaaStart, Redirect};
 use verbatim_rule_types::{FocusKind, Text, UiaPlainKind};
 
 use super::{
     Asking, Brought, FocusRounds, Left, Rounds, Wanted, element_told, msaa_found, msaa_kind,
+    settled,
 };
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::NewFocus;
@@ -104,31 +105,14 @@ impl<'a> Rounds<'a> {
         let judged = (happened, window.program.name(), brought);
         let about = (focus.identity.clone(), window, node);
         let mut rounds = Rounds::on(cx, by, judged, about);
-        rounds.tell_kind(
-            read.role().or_empty().copied(),
-            read.states().or_empty().copied(),
-        );
-        for (text, read) in [
-            (Text::Name, read.name()),
-            (Text::Value, read.value()),
-            (Text::Description, read.description()),
-        ] {
-            let is = match read {
-                Err(_) if api == NodeApi::Uia => Some(String::new()),
-                read => read.or_empty().cloned(),
-            };
-            rounds.tell([Told::Text(text, Answer::Is(is))]);
-        }
-        match api {
-            // Only an MSAA object can have them, and one that has none, or whose read
-            // failed, answers a rule's own request with none.
-            NodeApi::Msaa | NodeApi::Ia2 => {
-                let attributes = read.ia2_attributes().or_empty();
-                let attributes = attributes.map_or_default(|held| held.0.clone());
-                rounds.tell([Told::Attributes(Answer::Is(attributes))]);
-            }
-            NodeApi::Uia | NodeApi::Window => {}
-        }
+        rounds.tell([
+            settled::role(read.role()),
+            settled::states(read.states()),
+            settled::text(api, Text::Name, read.name()),
+            settled::text(api, Text::Value, read.value()),
+            settled::text(api, Text::Description, read.description()),
+        ]);
+        rounds.tell(settled::attributes(api, read.ia2_attributes()));
         if let Some(facts) = focus.class.uia() {
             rounds.tell(element_told(facts, focus));
         }

@@ -608,8 +608,8 @@ macro_rules! kept {
             behaviours::ClassFacts::new(
                 match $api {
                     NodeApi::Uia => {
-                        // One that failed is none, as a rule's own request tells it.
-                        let has_window = $read.native_window().or_empty().is_some();
+                        let window = $read.native_window();
+                        let has_window = behaviours::UiaFacts::has_own_window(window);
                         Through::Uia(uia_facts!($read, Some(has_window)))
                     }
                     NodeApi::Msaa => Through::Msaa {

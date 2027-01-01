@@ -440,6 +440,89 @@ fn an_msaa_focus_and_what_it_enters_are_corrected() {
     assert!(!did.iter().any(|line| line.starts_with("ask ")), "{did:?}");
 }
 
+/// `read`, whose call for `id` failed.
+fn failing(mut read: NodeRead, id: PropertyId) -> NodeRead {
+    read.values.0.retain(|each| each.id != id);
+    let value = Err(AppFailure::Unreadable);
+    read.values.0.push(PropertyRead { id, value });
+    read
+}
+
+/// What a read that failed says to a rule is the same whether Core had read it with the
+/// control or a rule asked for it of another ("Missing, empty and unreadable" in
+/// `docs/design/extension-rules.md`).
+#[test]
+fn a_read_that_failed_says_the_same_to_a_rule_however_it_was_made() {
+    let asked = |mut rig: Rig, read: NodeRead| {
+        let node = ReaderPathAnswer::Node(read);
+        let did = answers_with(&mut rig, vec![StepOutcome::Done(Done::PathFrom(node))]);
+        said(&did).concat()
+    };
+    for (id, test) in [
+        (PropertyId::Role, "role = \"unknown\""),
+        (PropertyId::Name, "name = \"\""),
+        (PropertyId::ClassName, "uia-class-name = \"\""),
+        (PropertyId::NativeWindow, "is-window-content = false"),
+    ] {
+        let ruled = |on: &str, read| {
+            let mut rig = Rig::listening_with(&[APP]);
+            begins(&mut rig, &[(on, "set.name = \"Ruled\"")]);
+            let did = focused_as(
+                &mut rig,
+                1,
+                read,
+                Vec::new(),
+                ReaderCrossingWalkEnd::Exhausted,
+            );
+            (rig, did)
+        };
+        let (_, did) = ruled(test, failing(of_class(1, "Key"), id));
+        assert!(said(&did).concat().starts_with("Ruled"), "{test}: {did:?}");
+        let (rig, did) = ruled(
+            &format!("uia-class-name = \"Key\"\nparent.{test}"),
+            of_class(1, "Key"),
+        );
+        assert_eq!(did, ["ask 40 PathFrom"], "{test}");
+        let parent = inputs::identified(9, 9, PropertyReads(Vec::new()));
+        let said = asked(rig, failing(parent, id));
+        assert!(said.starts_with("Ruled"), "parent.{test}: {said}");
+    }
+    for (id, test) in [
+        (PropertyId::Role, "role = \"unknown\""),
+        (PropertyId::Name, "name.missing = true"),
+        (PropertyId::Ia2Attributes, "attributes.kind.missing = true"),
+    ] {
+        let ids = msaa::client(3);
+        let ruled = |on: &str, failed: Option<PropertyId>| {
+            let mut rig = Rig::listening_with(&[APP]);
+            let module = module_with("msaa", &[(on, "set.name = \"Ruled\"")], "");
+            begin_module(
+                &mut rig,
+                with_rigs_windows(module.expect("rules that load")),
+            );
+            assert_eq!(msaa::msaa_focus(&mut rig, ids, "Edit"), ["ask 40 Read"]);
+            msaa::drawn(&mut rig, 21, ids);
+            let mut read = of_app(msaa::object(21, ids, true));
+            read = failed.into_iter().fold(read, failing);
+            read.values
+                .0
+                .retain(|each| each.id != PropertyId::MsaaAddress);
+            let read = inputs::committed_read(msaa::ia2(read, Some(ids), 7));
+            let above = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+            let did = msaa::answers(&mut rig, vec![read, above]).all();
+            (rig, did)
+        };
+        let (_, did) = ruled(test, Some(id));
+        assert!(said(&did).concat().starts_with("Ruled"), "{test}: {did:?}");
+        let (rig, did) = ruled(&format!("states = \"focused\"\nparent.{test}"), None);
+        assert_eq!(did, ["ask 40 PathFrom"], "{test}");
+        let parent = fixtures::node_read(30, 9, PropertyReads(Vec::new()));
+        let parent = msaa::ia2(failing(parent, id), Some(msaa::client(0)), 8);
+        let said = asked(rig, parent);
+        assert!(said.starts_with("Ruled"), "parent.{test}: {said}");
+    }
+}
+
 /// Where a request of the rules has no answer at all, the controls are said once, as they
 /// were read, and nothing more is asked, of the focus or above it.
 #[test]
