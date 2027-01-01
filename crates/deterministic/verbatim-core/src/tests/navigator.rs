@@ -227,6 +227,20 @@ fn a_later_focus_drops_what_to_focus_said_of_the_last_and_no_query() {
     }
 }
 
+/// A move back onto the focus comes to another object that is the focus by NVDA's `==`, so
+/// what it said is dropped with the focus's own (`eventHandler.py` 208 to 218).
+#[test]
+fn a_later_focus_drops_what_a_move_back_onto_the_last_said() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    leaves(&mut rig);
+    let focus = identified(1, 1, control_of(1, []));
+    assert_eq!(moves_element(&mut rig, FirstChild, Some(focus)), ["say c1"]);
+    assert!(!on_focus(&rig));
+    let met = (&[][..], ReaderCrossingWalkEnd::Before(1));
+    assert_eq!(gains(&mut rig, 4, met, 4), joined(&[1, 3], "c4"));
+}
+
 /// The only one selected of its container is not said to be (`speech/speech.py` 797 to
 /// 816), but where that is asked for.
 #[test]
