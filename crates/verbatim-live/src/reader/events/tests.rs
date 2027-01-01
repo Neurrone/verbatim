@@ -293,6 +293,9 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
         );
         registering.ask(Asked::unregister(request(1)), &by);
         let held = panics.recv_timeout(limit).expect("the main thread is told");
+        // The panicking item's `take` is written before it tells, and is the
+        // registration thread's last line until the next ask.
+        let before = lines().len();
         assert!(held, "the thread holds its own turns");
         registering.ask(Asked::register(()), &by);
         let (lease, leased) = crate::Lease::new();
@@ -308,7 +311,6 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             .expect("an outpost\'s")
             .window_element(desktop, &[])
             .expect("the desktop's element");
-        let before = lines().len();
         registering.ask(
             Asked::release(vec![UnopenedElement::of::<WinApis>(element)]),
             &by,
@@ -333,8 +335,9 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     let own: Vec<_> = own.map(|line| line.kind.name()).collect();
     assert_eq!(
         own,
-        ["take", "release", "released", "over"],
-        "the release asked after the panic is made, and nothing is removed"
+        ["take", "take", "release", "released", "over"],
+        "the registration asked after the panic is taken and not made, the \
+         release is made, and nothing is removed"
     );
     drop(fault);
 }
