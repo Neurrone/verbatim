@@ -1,28 +1,16 @@
-//! Each pair of peers' messages: what Core may send each kind of reader, and
-//! what comes back.
+//! Each pair's messages: what Core writes to each kind of child, its asks as
+//! [`requests`](crate::machinery::requests) makes them.
 
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::batch::Batch;
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
-    Addressed, Ask, Assignment, Cancel, Follow, HeldView, ListenerAsk, OutpostAsk, ProcessRun,
-    RequestHead, RequestNumber, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
-    ToUnstartedListener,
+    Ask, Assignment, Cancel, HeldView, ProcessRun, RequestHead, RequestNumber, ToAssignedOutpost,
+    ToListener, ToUnassignedOutpost, ToUnstartedListener,
 };
 use verbatim_rule_types::WindowRules;
 
 use super::Peer;
-
-/// Which pair a child's messages are of, by its address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::machinery) enum Pair {
-    /// The listener's.
-    Listener,
-    /// An outpost's with no program, which may be asked only how it is.
-    Unassigned,
-    /// An outpost's with its program.
-    Assigned,
-}
+use crate::machinery::requests::{Pair, Paired};
 
 impl Pair {
     /// The pair of `peer`'s child: an address holds children of one pair,
@@ -33,34 +21,6 @@ impl Pair {
             Peer::Listener => Self::Listener,
             Peer::Outpost(_) => Self::Assigned,
             Peer::UnassignedOutpost => Self::Unassigned,
-        }
-    }
-
-    /// A job's steps as the pair takes them; `None` for an unassigned outpost,
-    /// which takes none.
-    pub(in crate::machinery) fn steps(self, steps: Addressed<Batch>) -> Option<Paired> {
-        match self {
-            Self::Listener => Some(Paired::Listener(ListenerAsk::Steps(steps.into()))),
-            Self::Assigned => Some(Paired::Assigned(OutpostAsk::Steps(steps))),
-            Self::Unassigned => None,
-        }
-    }
-
-    /// A job's follow as the pair takes it; `None` for one that takes none: an
-    /// unassigned outpost, and the listener, of an object it keeps.
-    pub(in crate::machinery) fn follow(self, follow: Addressed<Follow>) -> Option<Paired> {
-        match self {
-            Self::Assigned => Some(Paired::Assigned(OutpostAsk::Follow(follow))),
-            Self::Listener | Self::Unassigned => None,
-        }
-    }
-
-    /// Its `Ping`, which every pair takes.
-    pub(in crate::machinery) const fn ping(self) -> Paired {
-        match self {
-            Self::Listener => Paired::Listener(ListenerAsk::Ping),
-            Self::Unassigned => Paired::UnassignedPing,
-            Self::Assigned => Paired::Assigned(OutpostAsk::Ping),
         }
     }
 
@@ -85,17 +45,6 @@ impl Pair {
             Self::Assigned => ToChild::Assigned(ToAssignedOutpost::HeldView(held)),
         }
     }
-}
-
-/// An ask as its pair takes it, before its number and held view.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery) enum Paired {
-    /// The listener's.
-    Listener(ListenerAsk),
-    /// An outpost's with no program: a `Ping`, the one ask it takes.
-    UnassignedPing,
-    /// An outpost's with its program.
-    Assigned(OutpostAsk),
 }
 
 impl Paired {

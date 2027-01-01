@@ -9,7 +9,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun, Time, ToUn
 
 use super::links::{
     Bound, Child, ChildKind, ChildState, Closing, Deadline, Integrity, Launch, LaunchTicket,
-    Launched, Open, Pair, Peer, Pooled, ToChild,
+    Launched, Open, Peer, Pooled, ToChild,
 };
 use super::peers::{self, Became};
 use crate::machinery::focus;
@@ -18,7 +18,7 @@ use crate::machinery::reducer::{
     Decision, Defect, Dropped, Effect, POOL, Readiness, SILENT_FOR, Shared, ShellAct, Tell,
     Unopened, write,
 };
-use crate::machinery::requests::{Backlog, Ended, Gone, RunRequests};
+use crate::machinery::requests::{Backlog, Ended, Gone, Pair, RunRequests};
 use crate::machinery::settings_apps_and_rules::applications;
 
 impl Shared {

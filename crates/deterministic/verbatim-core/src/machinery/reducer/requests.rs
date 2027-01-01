@@ -15,10 +15,11 @@ use super::inputs::Effect;
 use super::{Readiness, Shared};
 use crate::machinery::focus;
 use crate::machinery::jobs::tickets::{Awaited, Timed};
-use crate::machinery::processes::links::{ChildState, Open, Paired, Peer};
+use crate::machinery::processes::links::{ChildState, Open, Peer};
 use crate::machinery::processes::question_subject::Reader;
 use crate::machinery::requests::{
-    Ended, Ending, Given, Gone, Halt, Holds, Owner, Posed, Probes, Replied, Sent, Turned, Unsent,
+    Ended, Ending, Given, Gone, Halt, Holds, Owner, Pair, Paired, Posed, Probes, Replied, Sent,
+    Turned, Unsent,
 };
 
 impl Shared {
@@ -155,7 +156,7 @@ impl Shared {
         posed: Posed,
         due: Option<Time>,
     ) {
-        let to = match self.run_of(reader) {
+        let (run, peer) = match self.run_of(reader) {
             Ok(to) => to,
             Err(why) => {
                 let made = (trace, self.core.now);
@@ -165,12 +166,17 @@ impl Shared {
         let number = posed.number;
         let timers = &mut self.core.timers;
         let limit = || due.map(|at| (at, timers.at(at, Timed::Request(number))));
-        let Turned { unheld, unsent } = posed.to(to, (trace, self.core.now), limit);
+        let Turned { unheld, unsent } = posed.to(
+            (run, Pair::of(peer)),
+            peer.program(),
+            (trace, self.core.now),
+            limit,
+        );
         if unheld {
             self.log_of(trace, Decision::Defect(Defect::Unheld(number)));
         }
         match unsent {
-            Ok(unsent) => self.post(to.0, unsent),
+            Ok(unsent) => self.post(run, unsent),
             Err((why, ended)) => {
                 let fault = PlanFault::unsent(number, why);
                 self.log_of(trace, Decision::Defect(Defect::Plan(fault)));

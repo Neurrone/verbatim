@@ -9,10 +9,9 @@ use verbatim_protocol::peer::{
 
 use super::out::Out;
 use super::{
-    Backlog, Ended, Ending, Given, Gone, Halt, Owner, Replied, Reply, RunRequests, Unsent,
+    Backlog, Ended, Ending, Given, Gone, Halt, Owner, Paired, Replied, Reply, RunRequests, Unsent,
 };
 use crate::machinery::jobs::tickets::{Timed, Timers};
-use crate::machinery::processes::links::Paired;
 use crate::machinery::saved::round_trip;
 
 /// The run asked.

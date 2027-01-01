@@ -16,14 +16,13 @@ use verbatim_rule_types::WindowRules;
 use crate::core::NotSend;
 use crate::machinery::jobs::tickets::Due;
 use crate::machinery::reducer::Effect;
-use crate::machinery::requests::{Backlog, Ended, Ending, RunRequests, Unended};
+use crate::machinery::requests::{Backlog, Ended, Ending, Pair, RunRequests, Unended};
 use verbatim_model::Pid;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::ReaderOutpostTell;
 
 pub use open::{ChildKind, LaunchTicket, Open, Sending};
 pub use pair::ToChild;
-pub(in crate::machinery) use pair::{Pair, Paired};
 pub use serving::{Peers, Serving};
 
 /// A process Core asks, one of the children its shell launches.

@@ -13,9 +13,9 @@ use verbatim_protocol::peer::{
 
 use super::ending::{Ended, Ending, Gone};
 use super::out::{CallPlace, Out, Owner, Unended, Unsent, Watcher};
+use super::pair::Paired;
 use super::question::Replied;
 use crate::machinery::jobs::tickets::{Due, after};
-use crate::machinery::processes::links::Paired;
 
 /// How many objects of one reader Core holds before it is logged: one full
 /// read, the one it replaces, and everything else.

@@ -26,9 +26,8 @@ use crate::machinery::focus::{AncestorNode, AncestryEntry, FocusHandle, Subject}
 use crate::machinery::jobs::failure::NeverSent;
 use crate::machinery::jobs::queue::{self, Ahead, Arrival, Outside, SharedTurn, Turn};
 use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, after};
-use crate::machinery::processes::links::{Pair, Paired};
 use crate::machinery::processes::question_subject::Thing;
-use crate::machinery::requests::{Ending, Gone, Owner, Posed, Watcher};
+use crate::machinery::requests::{Ending, Gone, Owner, Pair, Paired, Posed, Watcher};
 use verbatim_jobs::TimerNumber;
 
 impl Shared {

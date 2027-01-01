@@ -8,13 +8,13 @@ use verbatim_protocol::peer::batch::{Batch, Malformed, Results, Vitals};
 use verbatim_protocol::peer::plan::Prepared;
 use verbatim_protocol::peer::{
     Addressed, Follow, Holding, ListenerResult, NodeWindow, OutpostResult, PeerGeneration,
-    RequestNumber, Taken, Time, Unanswered,
+    ProcessKey, RequestNumber, Taken, Time, Unanswered,
 };
 
 use super::ending::{Ended, Ending, Halt, Probes};
 use super::out::{Out, Owner, Unsent, Watcher};
+use super::pair::{Pair, Paired};
 use crate::machinery::jobs::tickets::{Due, Notice};
-use crate::machinery::processes::links::{Pair, Paired, Peer};
 
 /// What a job asks a reader, naming what Core holds, before the reader is
 /// found: one plan for every pair. Core's own asks, a `Ping` and a `Barrier`,
@@ -184,12 +184,14 @@ impl Posed {
         out.end(self.number, ending)
     }
 
-    /// Turns it to the run `run` of `peer`, asked at `now` on the trace
+    /// Turns it to the run `run`, whose messages are of `pair` and whose
+    /// objects are of `program`, if of one alone, asked at `now` on the trace
     /// `trace`. `limit` makes its time limit, `None` for one that lasts, and is
     /// called only for a request that is to be sent.
     pub(crate) fn to(
         self,
-        (run, peer): (PeerGeneration, Peer),
+        (run, pair): (PeerGeneration, Pair),
+        program: Option<ProcessKey>,
         (trace, now): (TraceId, Time),
         limit: impl FnOnce() -> Option<(Time, Due)>,
     ) -> Turned {
@@ -200,7 +202,7 @@ impl Posed {
             .asked
             .map_err(Unsendable::Malformed)
             .and_then(|question| {
-                let (ask, taken) = question.to(run, Pair::of(peer));
+                let (ask, taken) = question.to(run, pair);
                 unheld = taken.unheld;
                 out.names = taken.holds;
                 ask.ok_or(Unsendable::Unpaired)
@@ -212,8 +214,7 @@ impl Posed {
             .window
             .or_else(named)
             .filter(|window| !window.process.is_plain());
-        out.program = peer.program();
-        out.program = out.program.or_else(|| out.names.first()?.program());
+        out.program = program.or_else(|| out.names.first()?.program());
         let unsent = match asked {
             Ok(ask) => {
                 let deadline;

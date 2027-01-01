@@ -21,8 +21,7 @@ use super::{Effect, Shared};
 use crate::machinery::dump::DumpAnswer;
 use crate::machinery::jobs::queue;
 use crate::machinery::jobs::tickets::{Due, Timed, after};
-use crate::machinery::processes::links::{Pair, Paired};
-use crate::machinery::requests::Owner;
+use crate::machinery::requests::{Owner, Pair, Paired};
 use crate::machinery::settings_apps_and_rules::rules::reload::{ReloadAnswer, ReloadOf};
 
 /// The number the harness puts on a key it injects, which the keyboard

@@ -11,6 +11,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::ending::{Ended, Ending, Gone};
+use super::pair::Paired;
 use super::question::Deliver;
 use crate::features::Job;
 use crate::machinery::commands_and_events::event::Event;
@@ -19,7 +20,6 @@ use crate::machinery::commands_and_events::events;
 use crate::machinery::focus::FocusHandle;
 use crate::machinery::jobs::queue::SharedTurn;
 use crate::machinery::jobs::tickets::Due;
-use crate::machinery::processes::links::Paired;
 use crate::machinery::reducer::harness::Answer;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 

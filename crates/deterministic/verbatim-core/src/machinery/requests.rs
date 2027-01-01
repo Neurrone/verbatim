@@ -18,6 +18,7 @@
 
 mod ending;
 mod out;
+mod pair;
 mod question;
 mod run;
 #[cfg(test)]
@@ -25,5 +26,6 @@ mod tests;
 
 pub(crate) use ending::{Ended, Ending, Given, Gone, Halt, Probes, Reply};
 pub(crate) use out::{Backlog, Owner, Unended, Unsent, Watcher};
+pub(crate) use pair::{Pair, Paired};
 pub(crate) use question::{Posed, Replied, Turned, Unsendable};
 pub(crate) use run::{Holds, RunRequests, Sent};
