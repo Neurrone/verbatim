@@ -66,7 +66,6 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
-pub mod guardian;
 pub mod instance;
 pub mod job;
 mod launch;

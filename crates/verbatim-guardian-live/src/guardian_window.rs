@@ -35,7 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HSTRING, w};
 
-use crate::job::ProcessHandle;
+use verbatim_process::job::ProcessHandle;
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::signal::Signal;
 use verbatim_win32::values::win32_error;

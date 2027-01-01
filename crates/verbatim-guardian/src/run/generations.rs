@@ -559,7 +559,7 @@ impl Guardian<'_> {
 mod tests {
     use std::path::Path;
 
-    use verbatim_process::guardian::pipe::{self, Created};
+    use verbatim_guardian_live::before::{self, Created};
 
     use super::super::Hung;
     use super::super::start_tests::guardian;
@@ -571,7 +571,7 @@ mod tests {
     #[test]
     fn a_hung_core_that_said_it_is_quitting_does_not_come_back() {
         let name = format!(r"\\.\pipe\verbatim-judged-{}", std::process::id());
-        let Created::Instance(pipe) = pipe::create(&name) else {
+        let Created::Instance(pipe) = before::create(&name) else {
             panic!("no pipe");
         };
         let mut guardian = guardian(&pipe, &std::env::temp_dir(), Path::new("none.exe"));

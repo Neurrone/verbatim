@@ -10,7 +10,6 @@
 
 use std::num::NonZeroU64;
 
-use verbatim_process::guardian::window::GuardianWindow;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_reader_live::focus_of_test;
 use verbatim_recording::line::Kind;
@@ -22,16 +21,7 @@ use super::Recorded;
 /// Makes the child's window, hidden, on a thread of its own that serves it
 /// until the process ends.
 pub(super) fn make_own_window() {
-    let (made, window) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let window = GuardianWindow::create(|| std::process::exit(1)).expect("a window");
-        let _ = made.send(window.handle_value().cast_signed());
-        loop {
-            window.wait(&[], None).expect("a message");
-            let _ = window.messages();
-        }
-    });
-    focus_of_test::own(window.recv().expect("the child's window"));
+    focus_of_test::own(verbatim_win32::testing::served_window());
 }
 
 /// The focuses a log holds, and what tells apart, when none came inside the

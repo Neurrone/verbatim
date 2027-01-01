@@ -34,7 +34,7 @@
 //!   crate it goes through, [`CORE_LIVE`], [`READER_SHELL`] or [`GUARDIAN_LIVE`], and those it names
 //!   with a reason, and no other crate depends on the crate it goes through. What
 //!   runs a reader's process is a door through [`READER_LIVE`], which is held to
-//!   the wrappers it names.
+//!   the wrappers it names, as [`GUARDIAN_LIVE`] is.
 //! - A crate with a row in [`NEVER`], such as a program's, reaches none of the
 //!   crates the row names, by its normal dependencies, which are those it is
 //!   built from.
@@ -149,8 +149,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // The guardian: one Verbatim per session, Core started, judged
             // and restarted.
             "verbatim-guardian",
-            // The guardian's door to Windows, a list of exports, apart from
-            // the readers' and Core's shell's, whose code it must not hold.
+            // Where the guardian's calls are made and recorded, its door to
+            // Windows, apart from the readers' and Core's shell's, whose code it
+            // must not hold.
             "verbatim-guardian-live",
             "verbatim-ia2",
             "verbatim-input-windows",
@@ -217,7 +218,8 @@ pub const READER_SHELL: &str = "verbatim-reader-shell";
 /// The crate that makes every call of a reader's into an application.
 pub const READER_LIVE: &str = "verbatim-reader-live";
 
-/// The crate that is the guardian's only door to Windows.
+/// The crate that is the guardian's only door to Windows, where its own calls are
+/// made.
 pub const GUARDIAN_LIVE: &str = "verbatim-guardian-live";
 
 /// A crate whose calls into Windows go through one crate alone: it depends
@@ -394,7 +396,7 @@ pub const LIVE_TESTED_BY: &[Tester] = &[
 ];
 
 /// The doors: the readers' binaries and what runs their processes, Core's shell and the
-/// guardian, and the readers' calls. Only they,
+/// guardian, and the readers' calls and the guardian's. Only they,
 /// and [`LIVE_TESTED_BY`], depend on the crate they go through.
 pub const DOORS: &[Door] = &[
     Door {
@@ -444,6 +446,25 @@ pub const DOORS: &[Door] = &[
         name: "verbatim-guardian",
         through: Some(GUARDIAN_LIVE),
         named: &[],
+    },
+    Door {
+        name: GUARDIAN_LIVE,
+        through: None,
+        named: &[
+            (
+                "verbatim-process",
+                "the start and end of a Core and of the recording process, and its links to them",
+            ),
+            (
+                "verbatim-process-record",
+                "its log, its recorder and the dumps of its Cores",
+            ),
+            ("verbatim-win32", "its label, session, clock and events"),
+            (
+                "windows",
+                "its own calls: its pipe, its window and its flag",
+            ),
+        ],
     },
 ];
 

@@ -1,9 +1,9 @@
 //! A launch that meets another process on its instance pipe: a Verbatim it
 //! replaces, another launch, or a program that is not Verbatim.
 
+use verbatim_guardian_live::before::{self, Opened};
+use verbatim_guardian_live::window::{GuardianWindow, Waitable, Woken, unbiased_now};
 use verbatim_process::ExitRead;
-use verbatim_process::guardian::pipe::{self, Opened};
-use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken, unbiased_now};
 use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
@@ -117,18 +117,18 @@ fn a_launch_that_never_asks_does_not_hold_the_instance() {
     let names = Names::new("silent");
     let (mut old, recorder, folder) = recording(&names, None);
     old.core_started();
-    let Opened::Connected(closed) = pipe::open(&names.instance_pipe()) else {
+    let Opened::Connected(closed) = before::open(&names.instance_pipe()) else {
         panic!("the instance pipe opens");
     };
     drop(closed);
     old.expect("a launch's request was not read");
-    let Opened::Connected(odd) = pipe::open(&names.instance_pipe()) else {
+    let Opened::Connected(odd) = before::open(&names.instance_pipe()) else {
         panic!("the instance pipe opens");
     };
     let _gone = odd.ask(b'?', bound());
     old.expect("a launch's request was not read");
     drop(odd);
-    let Opened::Connected(held) = pipe::open(&names.instance_pipe()) else {
+    let Opened::Connected(held) = before::open(&names.instance_pipe()) else {
         panic!("the instance pipe opens");
     };
     let mut new = Guardian::start(&names, &[], None);
@@ -175,7 +175,7 @@ fn a_launch_unanswered_as_the_guardian_exits_is_recorded() {
     // SAFETY: a message with no pointers, sent to the guardian's window.
     unsafe { SendMessageW(window, WM_ENDSESSION, Some(WPARAM(1)), Some(closes)) };
     guardian.expect("Restart Manager closes Verbatim");
-    let Opened::Connected(_silent) = pipe::open(&names.instance_pipe()) else {
+    let Opened::Connected(_silent) = before::open(&names.instance_pipe()) else {
         panic!("the instance pipe opens");
     };
     process.terminate(ENDED_BY_GUARDIAN).expect("Core ends");

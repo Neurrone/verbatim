@@ -2245,9 +2245,14 @@ dependencies = [
 name = "verbatim-guardian-live"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "verbatim-process",
  "verbatim-process-record",
+ "verbatim-recording",
+ "verbatim-test-temp",
  "verbatim-win32",
+ "verbatim-windows-calls",
+ "windows",
  "workspace-hack",
 ]
 

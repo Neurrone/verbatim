@@ -33,9 +33,9 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, InjectedFault, Request};
+use verbatim_guardian_live::before::instance_name;
 use verbatim_log::VERBATIM_LOG;
 use verbatim_process::ExitRead;
-use verbatim_process::guardian::pipe::instance_name;
 use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_recording::dump::KEPT;
 use verbatim_test_temp::TempFolder;

@@ -18,10 +18,11 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use verbatim_guardian_live::before::{self, Created};
+use verbatim_guardian_live::instance::InstancePipe;
+use verbatim_guardian_live::window::{GuardianWindow, SessionMessage, unbiased_now};
 use verbatim_model::{CORE_ACTIVITY_LIMIT, CoreThread};
 use verbatim_process::ExitRead;
-use verbatim_process::guardian::pipe::{self, Created, InstancePipe};
-use verbatim_process::guardian::window::{GuardianWindow, SessionMessage, unbiased_now};
 use verbatim_process::job::{GenerationJob, ProcessHandle};
 use verbatim_process_record::crash::DumpWriter;
 use verbatim_process_record::recording::args::Record;
@@ -73,7 +74,7 @@ pub(super) fn guardian<'a>(pipe: &'a InstancePipe, folder: &Path, core: &Path) -
 /// The instance pipe of a test, by its name.
 fn instance_pipe(name: &str) -> InstancePipe {
     let name = format!(r"\\.\pipe\verbatim-{name}-{}", std::process::id());
-    match pipe::create(&name) {
+    match before::create(&name) {
         Created::Instance(pipe) => pipe,
         _ => panic!("no pipe"),
     }

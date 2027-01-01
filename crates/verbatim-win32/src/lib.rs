@@ -100,6 +100,8 @@ pub mod section;
 pub mod session;
 pub mod signal;
 pub mod system;
+#[cfg(feature = "test-support")]
+pub mod testing;
 pub mod threads;
 pub mod token;
 pub mod values;
