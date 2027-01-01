@@ -16,10 +16,9 @@ use super::{
     Unopened, write,
 };
 use crate::machinery::focus;
-use crate::machinery::jobs::tickets::{Timed, Timers, after};
+use crate::machinery::jobs::tickets::{Due, Timed, Timers, after};
 use crate::machinery::processes::links::{
-    ChildKind, ChildProcess, Closed, Deadline, Integrity, LaunchTicket, Open, Opened, Overdue,
-    Peer, ToChild,
+    ChildKind, ChildProcess, Closed, Integrity, LaunchTicket, Open, Opened, Overdue, Peer, ToChild,
 };
 use crate::machinery::requests::{Ended, Gone, Pair, RunRequests};
 use crate::machinery::settings_apps_and_rules::applications;
@@ -355,10 +354,6 @@ impl Shared {
 
 /// When the child `generation`, which starts at `now`, is given up if it is not
 /// up.
-fn start_ends(timers: &mut Timers, now: Time, generation: PeerGeneration) -> Deadline {
-    let at = after(now, HANDLING_DEADLINE);
-    Deadline {
-        at,
-        _timer: timers.at(at, Timed::Start(generation)),
-    }
+fn start_ends(timers: &mut Timers, now: Time, generation: PeerGeneration) -> Due {
+    timers.at(after(now, HANDLING_DEADLINE), Timed::Start(generation))
 }

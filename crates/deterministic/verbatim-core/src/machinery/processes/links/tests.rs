@@ -6,7 +6,7 @@ use verbatim_model::Pid;
 use verbatim_protocol::peer::fixtures::{RUN, TRACE, request};
 use verbatim_protocol::peer::{PeerGeneration, Time};
 
-use super::{Deadline, LaunchTicket, Links, Opened};
+use super::{LaunchTicket, Links, Opened};
 use crate::machinery::jobs::tickets::{Due, Timed, Timers};
 use crate::machinery::requests::{Pair, RunRequests};
 
@@ -17,13 +17,6 @@ fn generation() -> PeerGeneration {
 
 fn due(timers: &mut Timers) -> Due {
     timers.at(Time(9), Timed::Start(generation()))
-}
-
-fn deadline(timers: &mut Timers) -> Deadline {
-    Deadline {
-        at: Time(9),
-        _timer: due(timers),
-    }
 }
 
 /// Tells `links` that the child's process runs, and says whether that was news.
@@ -55,12 +48,12 @@ fn late_news_leaves_a_child_in_the_state_it_was_in() {
     let mut timers = Timers::new(channel().0);
     let mut links = Links::default();
 
-    let opening = deadline(&mut timers);
+    let opening = due(&mut timers);
     links.open(RUN, generation(), timers.drops(), opening);
     late(&mut links, launched);
     late(&mut links, |links| answered(links, &mut timers));
 
-    let opened = links.opened(generation(), || deadline(&mut timers));
+    let opened = links.opened(generation(), || due(&mut timers));
     assert!(matches!(opened, Some(Opened::Launches)));
     late(&mut links, |links| answered(links, &mut timers));
 

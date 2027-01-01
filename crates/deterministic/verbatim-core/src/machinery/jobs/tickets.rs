@@ -80,16 +80,23 @@ impl fmt::Debug for Ticket {
     }
 }
 
-/// A time the reducer awaits. Dropping it cancels its timer.
+/// A time the reducer awaits, with the timer that fires then, made together by
+/// [`Timers::at`]. Dropping it cancels the timer.
 #[derive(Debug, Serialize, Deserialize)]
 #[must_use]
 pub(crate) struct Due {
+    at: Time,
     timer: TimerNumber,
     #[serde(with = "crate::machinery::saved::notices")]
     drops: Sender<Notice>,
 }
 
 impl Due {
+    /// When it comes.
+    pub(crate) const fn at(&self) -> Time {
+        self.at
+    }
+
     /// Its timer.
     pub(crate) const fn timer(&self) -> TimerNumber {
         self.timer
@@ -223,6 +230,7 @@ impl Timers {
     /// A timer of the reducer's own.
     pub(crate) fn at(&mut self, time: Time, timed: Timed) -> Due {
         Due {
+            at: time,
             timer: self.timers.add(time, timed),
             drops: self.drops(),
         }
@@ -249,11 +257,6 @@ impl Timers {
     /// Cancels `timer`, whose due or ticket was dropped.
     pub(crate) fn cancel(&mut self, timer: TimerNumber) {
         self.timers.cancel(timer);
-    }
-
-    /// When `due` is due, while it waits.
-    pub(crate) fn time_of(&self, due: &Due) -> Option<Time> {
-        self.timers.time_of(due.timer)
     }
 
     /// How many timers of a job, a direct job, a held key or a pump wait: a

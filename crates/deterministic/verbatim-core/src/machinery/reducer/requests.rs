@@ -174,7 +174,7 @@ impl Shared {
         let timer = self.core.timers.at(at, Timed::Request(number));
         let owner = owner(generation, timer);
         let made = (self.own_cause().trace(), self.core.now);
-        self.post(generation, Unsent::own((number, at), ask, owner, made));
+        self.post(generation, Unsent::own(number, ask, owner, made));
         number
     }
 

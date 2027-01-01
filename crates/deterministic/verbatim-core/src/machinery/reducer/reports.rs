@@ -8,6 +8,7 @@ use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use super::status::Status;
 use super::{Readiness, Reducer};
 use crate::machinery::jobs::queue::{self, Front, WaitPoint};
+use crate::machinery::jobs::tickets::Due;
 use crate::machinery::processes::links::Address;
 
 /// What a dump shows of the reducer.
@@ -140,7 +141,7 @@ impl Reducer {
                     Address::Listener => AskedOf::Listener,
                     Address::Outpost(run) => AskedOf::Outpost(run),
                 },
-                due: each.due.and_then(|due| core.timers.time_of(due)),
+                due: each.due.map(Due::at),
             },
             None => AskedRequest::NotFound { number },
         });

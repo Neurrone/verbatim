@@ -22,7 +22,7 @@ use verbatim_model::Pid;
 use verbatim_protocol::peer::ReaderOutpostTell;
 
 use child::{Bound, Closing};
-pub(in crate::machinery) use child::{Child, ChildProcess, ChildState, Deadline, Launch};
+pub(in crate::machinery) use child::{Child, ChildProcess, ChildState, Launch};
 pub use open::{ChildKind, LaunchTicket, Open};
 pub use pair::ToChild;
 pub use serving::{Peers, Serving};
@@ -280,7 +280,7 @@ impl Links {
         run: ProcessRun,
         generation: PeerGeneration,
         drops: Sender<Notice>,
-        deadline: Deadline,
+        deadline: Due,
     ) {
         let state = ChildState::Starting {
             requests: Backlog::new(drops),
@@ -298,7 +298,7 @@ impl Links {
         peer: Peer,
         generation: PeerGeneration,
         drops: Sender<Notice>,
-        deadline: Deadline,
+        deadline: Due,
     ) {
         let state = ChildState::Starting {
             requests: Backlog::new(drops),
@@ -329,7 +329,7 @@ impl Links {
     pub(in crate::machinery) fn opened(
         &mut self,
         generation: PeerGeneration,
-        deadline: impl FnOnce() -> Deadline,
+        deadline: impl FnOnce() -> Due,
     ) -> Option<Opened<'_>> {
         let mut pool = self.pool.values();
         let spare = pool.find(|child| child.up().is_some());
@@ -400,7 +400,7 @@ impl Links {
                 deadline,
                 launch: Launch::Pending,
             } => {
-                let link = first(peer, &open, deadline.at);
+                let link = first(peer, &open, deadline.at());
                 let state = ChildState::Starting {
                     requests,
                     deadline,

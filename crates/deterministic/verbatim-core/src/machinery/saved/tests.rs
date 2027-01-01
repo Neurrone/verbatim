@@ -128,7 +128,7 @@ fn a_restored_due_and_the_timers_send_through_the_reducers_new_channel() {
     let mut timers = Timers::new(old);
     let due = timers.at(Time(5), Timed::Check);
     let ((timers, due), notices, _heard, _saved) = round_trip(&(timers, due));
-    assert_eq!(timers.time_of(&due), Some(Time(5)));
+    assert_eq!(due.at(), Time(5));
     let timer = due.timer();
     drop(due);
     assert_eq!(notices.try_iter().collect::<Vec<_>>(), [Notice::Due(timer)]);

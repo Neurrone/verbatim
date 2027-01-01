@@ -22,20 +22,13 @@ pub(in crate::machinery) enum ChildState {
     Starting {
         requests: Backlog,
         /// When it is given up if it is not up.
-        deadline: Deadline,
+        deadline: Due,
         launch: Launch,
     },
     /// It takes requests.
     Up(Box<ChildProcess>),
     /// Its pipe is closed, and its exit awaited.
     Ending(Closing),
-}
-
-/// A time Core gives something up at, with the timer that fires then.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery) struct Deadline {
-    pub(in crate::machinery) at: Time,
-    pub(in crate::machinery) _timer: Due,
 }
 
 /// How far a starting child's launch has come.

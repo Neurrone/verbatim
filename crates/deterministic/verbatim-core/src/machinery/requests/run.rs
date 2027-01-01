@@ -117,7 +117,7 @@ impl RunRequests {
         out.sent = now;
         let head = RequestHead {
             number: unsent.number,
-            deadline: unsent.deadline,
+            deadline: out.owner.due().map(Due::at),
             trace: out.trace,
         };
         self.insert(head, unsent.ask, out)

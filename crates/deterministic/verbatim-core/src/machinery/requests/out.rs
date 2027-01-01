@@ -125,7 +125,7 @@ impl Owner {
 
     /// When Core stops waiting for its request; `None` for one that lasts, or
     /// that its run's start ends.
-    const fn due(&self) -> Option<&Due> {
+    pub(super) const fn due(&self) -> Option<&Due> {
         match self {
             Self::Steps(_, due)
             | Self::Ping(_, PingEnds::At(due))
@@ -231,25 +231,22 @@ pub(crate) struct Unended<'a> {
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Unsent {
     pub(super) number: RequestNumber,
-    /// The time its message carries, at which its owner's time fires.
-    pub(super) deadline: Option<Time>,
     /// The ask, as the pair of the address it waits at takes it.
     pub(super) ask: Paired,
     pub(super) out: Out,
 }
 
 impl Unsent {
-    /// The reducer's own ask `ask`, the request `number`, which `owner` awaits
-    /// until `at`, made at `now` on the trace `trace`.
+    /// The reducer's own ask `ask`, the request `number`, which `owner` awaits, made at
+    /// `now` on the trace `trace`.
     pub(crate) fn own(
-        (number, at): (RequestNumber, Time),
+        number: RequestNumber,
         ask: Paired,
         owner: Owner,
         (trace, now): (TraceId, Time),
     ) -> Self {
         Self {
             number,
-            deadline: Some(at),
             ask,
             out: Out::new(owner, now, trace),
         }

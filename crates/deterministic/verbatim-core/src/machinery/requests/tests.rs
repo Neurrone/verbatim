@@ -28,12 +28,7 @@ fn unsent(timers: &mut Timers, number: u64, handle: u64, due: u64) -> Unsent {
     out.program = Some(ProcessKey::Run(RUN));
     out.window = Some(window(handle));
     let ask = Paired::UnassignedPing;
-    Unsent {
-        number,
-        deadline: Some(Time(due)),
-        ask,
-        out,
-    }
+    Unsent { number, ask, out }
 }
 
 /// A run whose first ping, request 2, has ended, with the requests

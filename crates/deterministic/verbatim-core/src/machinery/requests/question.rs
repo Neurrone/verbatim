@@ -255,9 +255,9 @@ impl Posed {
                 return Turned { unheld, unsent };
             }
         };
-        let (deadline, owner) = match awaiter {
-            Awaiter::Steps(to, by) => (Some(by), Owner::Steps(to, limit(by))),
-            Awaiter::Watch(watcher) => (None, Owner::Watch(watcher)),
+        let owner = match awaiter {
+            Awaiter::Steps(to, by) => Owner::Steps(to, limit(by)),
+            Awaiter::Watch(watcher) => Owner::Watch(watcher),
         };
         let mut out = Out::new(owner, now, trace);
         let named = || names.iter().find_map(|object| object.window().cloned());
@@ -269,12 +269,7 @@ impl Posed {
             .filter(|window| !window.process.is_plain());
         out.program = program.or_else(|| names.first()?.program());
         out.names = names;
-        let unsent = Ok(Unsent {
-            number,
-            deadline,
-            ask,
-            out,
-        });
+        let unsent = Ok(Unsent { number, ask, out });
         Turned { unheld, unsent }
     }
 }

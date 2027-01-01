@@ -63,12 +63,6 @@ impl<T> Timers<T> {
         self.waiting.retain(|_, (_, what)| !which(what));
     }
 
-    /// When `timer` is due, while it waits.
-    #[must_use]
-    pub fn time_of(&self, timer: TimerNumber) -> Option<Time> {
-        self.waiting.get(&timer).map(|(time, _)| *time)
-    }
-
     /// What each that waits does.
     pub fn waiting(&self) -> impl Iterator<Item = &T> {
         self.waiting.values().map(|(_, what)| what)
