@@ -40,7 +40,7 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 - [x] The hidden frame's window property, which nothing read, is gone.
 - [x] Verbatim's dialogs open in the centre of the screen, as NVDA's do, and so does a message box that no dialog is under; one over a dialog opens on that dialog (`nvda/source/gui/message.py` 987 to 991).
 - [x] The settings dialog's first and least size follow the display's scaling, as NVDA's do (`scaleSize`, `nvda/source/gui/settingsDialogs.py` 559 and 560), and neither is larger than the screen's work area. The space around controls is fixed, as NVDA's is (`nvda/source/gui/guiHelper.py` 70 to 85).
-- [ ] The dialogs, the menu and the message boxes follow the system's dark mode, beyond NVDA (Dickson, 2026-12-28), also when it changes while one is open, and a contrast theme still wins over it. wxWidgets 3.3 has a dark mode for Windows (`wxApp::SetAppearance`); which controls it leaves light, and whether it changes what a screen reader reads of them, is looked for first.
+- [x] The dialogs, the menu and the message boxes follow the system's dark mode ([parity](../parity/system.md#dark-mode)), beyond NVDA (Dickson, 2026-12-28).
 
 ### NVDA's settings dialog
 

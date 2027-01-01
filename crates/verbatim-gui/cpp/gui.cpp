@@ -34,6 +34,7 @@
 #include <wx/taskbar.h>
 #include <wx/weakref.h>
 #include <wx/msw/private.h>
+#include <wx/msw/private/metrics.h>
 #include <wx/msw/wrapcctl.h>
 
 #include <chrono>
@@ -1311,6 +1312,14 @@ public:
         // Rust decides when the loop ends (shut_down); deleting a dialog or
         // the frame must not end it.
         SetExitOnFrameDelete(false);
+
+        // Before any window, as wxWidgets needs. Under a contrast
+        // theme wxWidgets would still draw some controls in its dark colours,
+        // where Windows' setting for applications is dark.
+        if (!wxMSWImpl::IsHighContrast() &&
+            SetAppearance(Appearance::System) != AppearanceResult::Ok) {
+            dark_mode_refused();
+        }
 
         shell_.frame = new HiddenFrame(nullptr, wxID_ANY, shell_.title, wxDefaultPosition,
                                      wxSize(1, 1), wxDEFAULT_FRAME_STYLE | wxFRAME_NO_TASKBAR);

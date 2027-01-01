@@ -37,6 +37,8 @@
 //! never unwinds into C++: the hook runs the crash handshake and Core's
 //! release on the GUI thread, which does not catch, and parks it.
 
+use verbatim_log::{self as log, Category};
+
 use crate::GuiCore;
 use crate::gui_core::{next_category, route_settings_key};
 use crate::lifecycle::BoxShown;
@@ -59,6 +61,11 @@ fn gui_terminated(what: &str) {
 /// ([`verbatim_process::error_reporting`]).
 fn hold_error_mode() {
     verbatim_process::error_reporting::hold();
+}
+
+/// See the bridge declaration.
+fn dark_mode_refused() {
+    log::warning!(Category::Gui, "Verbatim's windows cannot follow dark mode");
 }
 
 #[allow(
@@ -382,6 +389,8 @@ pub(crate) mod ffi {
         /// Applies the process's choice of error mode again, after
         /// wxWidgets' start has replaced it.
         fn hold_error_mode();
+        /// wxWidgets cannot follow Windows' dark mode: the windows are light.
+        fn dark_mode_refused();
         /// The tray icon was clicked with either button.
         fn tray_clicked(self: &GuiCore);
         /// The item at `place` among the menu's rows was chosen.

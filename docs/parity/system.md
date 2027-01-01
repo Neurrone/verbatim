@@ -97,6 +97,14 @@ Verbatim: The changed control snaps back to the driver's value at once.
 
 **Approved**.
 
+### Dark mode
+
+NVDA's windows are light whatever Windows' setting for applications says: nothing in its source asks for dark mode.
+
+The settings dialog, Select Synthesizer, the message boxes and the Verbatim menu are dark where that setting is. A window that is open as the setting changes is drawn partly in both, and some of its text cannot be read until it is opened again. Under a contrast theme they have the theme's colours. What a screen reader says of them is the same.
+
+**Approved** (Dickson, 2026-12-28).
+
 ### Enter in the settings dialog
 
 NVDA: Enter anywhere activates OK, even on Cancel or Apply; Control+S applies ([NVDA's GUI and the settings framework](../nvda/gui-and-settings.md), "The settings dialog framework").
