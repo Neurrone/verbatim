@@ -105,6 +105,14 @@ The settings dialog, Select Synthesizer, the message boxes and the Verbatim menu
 
 **Approved** (Dickson, 2026-12-28).
 
+### A minimized settings dialog
+
+NVDA's settings dialog can be maximized and minimized (`gui/settingsDialogs.py` 231 to 233). When it is asked for while one is open, NVDA gives the open one the focus (`popupSettingsDialog`, `gui/__init__.py` 265 to 281), and nothing there restores one that is minimized.
+
+Verbatim's has both buttons too. Chosen again in the menu, a minimized dialog is restored, maximized if it was, with the focus on the control that had it. It is restored too before a box or Select Synthesizer opens over it, since the focus comes back to it when that closes.
+
+**Pending** (Claude, 2027-01-01).
+
 ### The Speech page's label and texts
 
 NVDA's Speech panel explains none of its settings, and calls one "Delayed descriptions for characters on cursor movement" (`SpeechSettingsPanel`, `gui/settingsDialogs.py`).

@@ -1,4 +1,4 @@
-//! What a page of the settings dialog does as a control takes the focus: a test binary
+//! What the settings dialog does with the focus on a page: a test binary
 //! of its own, since wxWidgets runs once per process.
 
 #![allow(clippy::expect_used, clippy::indexing_slicing, reason = "a test")]
@@ -9,13 +9,13 @@ use std::cell::RefCell;
 use verbatim_config::dialog::{PageId, Shown, ToDialog};
 use verbatim_gui::{GuiOutside, LoopEnd, menu};
 use verbatim_model::synth::{RunningSynth, SynthId};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetActiveWindow, SetFocus, SetKeyboardState, VK_LBUTTON,
+    GetActiveWindow, GetFocus, SetFocus, SetKeyboardState, VK_LBUTTON,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetNextDlgTabItem, GetParent, GetWindowRect, KillTimer, SWP_NOMOVE, SWP_NOZORDER, SetTimer,
-    SetWindowPos,
+    GetNextDlgTabItem, GetParent, GetWindowRect, KillTimer, SC_MAXIMIZE, SC_RESTORE, SWP_NOMOVE,
+    SWP_NOZORDER, SendMessageW, SetTimer, SetWindowPos, WM_SYSCOMMAND,
 };
 
 thread_local! {
@@ -51,10 +51,20 @@ fn top(control: HWND) -> i32 {
     place.top
 }
 
-/// Where the last control of the page that is shown is: at first, once a press of the
-/// mouse gave it the focus, and once the keyboard did, with the dialog at its least
-/// size.
-fn places_of_the_last() -> [i32; 3] {
+/// What [`once_shown`] finds of the dialog.
+struct Seen {
+    /// Where the last control of the page is at first, with the dialog at its least
+    /// size.
+    at_first: i32,
+    /// Where it is once a press of the mouse gave it the focus.
+    pressed: i32,
+    /// Where it is once the keyboard gave it the focus.
+    tabbed: i32,
+    /// It has the focus after the dialog was maximized with the focus on it, and restored.
+    kept: bool,
+}
+
+fn seen() -> Seen {
     // SAFETY: no arguments.
     let dialog = unsafe { GetActiveWindow() };
     let next = |after| {
@@ -77,14 +87,27 @@ fn places_of_the_last() -> [i32; 3] {
     let pressed = top(last);
     focus(first, false);
     focus(last, false);
-    [at_first, pressed, top(last)]
+    let tabbed = top(last);
+    for command in [SC_MAXIMIZE, SC_RESTORE] {
+        let command = WPARAM(usize::try_from(command).expect("a small number"));
+        // SAFETY: as above, and the message has no pointer.
+        unsafe { SendMessageW(dialog, WM_SYSCOMMAND, Some(command), None) };
+    }
+    Seen {
+        at_first,
+        pressed,
+        tabbed,
+        // SAFETY: no arguments.
+        kept: unsafe { GetFocus() } == last,
+    }
 }
 
 /// A page that does not fit scrolls to a control below it that takes the focus by the
 /// keyboard. A click moves nothing under the mouse, whose button may be up again
-/// before its press is handled.
+/// before its press is handled. And a maximized dialog that is restored leaves the
+/// focus where it is.
 #[test]
-fn a_page_scrolls_to_the_focus_but_not_at_a_click() {
+fn a_page_scrolls_to_the_focus_but_not_at_a_click_and_restoring_keeps_it() {
     let (handle, menu_loop) = menu();
     let shown = Shown {
         values: Vec::new(),
@@ -98,7 +121,7 @@ fn a_page_scrolls_to_the_focus_but_not_at_a_click() {
     let _ = handle.tell(ToDialog::Show { page, shown }.into());
     let (tell, told) = std::sync::mpsc::channel();
     ONCE_SHOWN.set(Some(Box::new(move || {
-        let _ = tell.send(places_of_the_last());
+        let _ = tell.send(seen());
         drop(handle.end());
     })));
     let outside = GuiOutside {
@@ -113,7 +136,13 @@ fn a_page_scrolls_to_the_focus_but_not_at_a_click() {
     };
     let ended = menu_loop.run(outside, verbatim_recording::recorder::unrecorded());
     assert_eq!(ended.expect("wxWidgets starts"), LoopEnd::Asked);
-    let [at_first, pressed, tabbed] = told.recv().expect("the dialog is shown");
-    assert_eq!(pressed, at_first);
-    assert!(tabbed < at_first, "{tabbed} is not above {at_first}");
+    let seen = told.recv().expect("the dialog is shown");
+    assert_eq!(seen.pressed, seen.at_first);
+    assert!(
+        seen.tabbed < seen.at_first,
+        "{} is not above {}",
+        seen.tabbed,
+        seen.at_first
+    );
+    assert!(seen.kept, "the restored dialog moved the focus");
 }

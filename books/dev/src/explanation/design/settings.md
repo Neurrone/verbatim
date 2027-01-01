@@ -53,6 +53,8 @@ They are declared once, in [`crates/deterministic/verbatim-settings/src/dialog.r
 
 The dialog never waits for Core, nor Core for the dialog. What the dialog says becomes a job in Core's queue, since only the running job writes Core's records. Every answer carries all that the windows are to show (`Shown`), so moving between pages asks nothing.
 
+The settings dialog opens in the centre of the screen, and can be resized, maximized and minimized; Select Synthesizer has one size. Minimized, it goes to the taskbar, and comes back when it is chosen in the menu or something opens over it ([the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/system.md#a-minimized-settings-dialog)).
+
 Each setting goes one way. A running synthesizer's own is tried as it is changed. Every other waits in the dialog until OK or Apply sends it in a Keep, with only what the user changed; the check boxes of one list go together, since they are one choice. The synthesizer goes in a Keep of its own, from Select Synthesizer. Anything else is `NotAllowed`, and logged as a defect.
 
 Two judges turn a name and a value into a setting (`SettingAt::judge`, `crates/deterministic/verbatim-settings/src/named.rs`). `Settings::with` judges the file's, by reading the file's own type with the changes in it, all together, so no rule of a setting is written twice. The running synthesizer's description judges its own.

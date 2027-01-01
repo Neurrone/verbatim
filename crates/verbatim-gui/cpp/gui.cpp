@@ -527,7 +527,7 @@ protected:
 
     CategoriesDialog(wxWindow* parent, const DialogFrame& words, std::vector<Category> categories)
         : wxDialog(parent, wxID_ANY, wxString(), wxDefaultPosition, wxDefaultSize,
-                   wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
+                   wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER | wxMAXIMIZE_BOX | wxMINIMIZE_BOX),
           categories_(std::move(categories)) {
         // Ours are larger than NVDA's, to hold the explanations. Neither passes
         // the screen the dialog opens on, which at 200 per cent can be lower.
@@ -647,6 +647,15 @@ protected:
 
     // An activation gives the focus back to the control that had it last.
     WXLRESULT MSWWindowProc(WXUINT message, WXWPARAM wParam, WXLPARAM lParam) override {
+        if (message == WM_SYSCOMMAND && (wParam & 0xfff0) == SC_RESTORE && !IsIconized()) {
+            // As a maximized dialog is restored, wxWidgets gives the focus to the
+            // control that had it at the last activation, and not to the one that has it.
+            wxWindow* const focus = wxWindow::FindFocus();
+            if (focus != nullptr && IsDescendant(focus)) {
+                // Not the dialog's own, as Start says.
+                wxTopLevelWindow::WXSetPendingFocus(focus);
+            }
+        }
         if (message != WM_ACTIVATE) {
             return wxDialog::MSWWindowProc(message, wParam, lParam);
         }
@@ -1468,6 +1477,15 @@ wxDialog* FrontDialog() {
     return g_shell->settings;
 }
 
+// Brings back a minimized settings dialog, before the focus goes to it or to a window
+// over it, whose close gives it the focus: Windows hides what is over a minimized one,
+// and a reader has nothing to say of it.
+void RestoreSettings() {
+    if (g_shell != nullptr && g_shell->settings != nullptr && g_shell->settings->IsIconized()) {
+        g_shell->settings->Iconize(false);
+    }
+}
+
 // The GUI thread's terminate handler, which run_event_loop sets: what an
 // exception that escapes does on this thread. Every function the bridge
 // declares is noexcept on this side, so a throw out of one ends here, and
@@ -1686,6 +1704,7 @@ void open_select_dialog(const SelectDialog& dialog) {
     if (g_shell == nullptr || g_shell->settings == nullptr || g_shell->select != nullptr) {
         return;
     }
+    RestoreSettings();
     g_shell->select = new SelectDialogWindow(g_shell->settings, dialog);
     g_shell->settings->Disable();
     g_shell->select->Show(true);
@@ -1735,6 +1754,7 @@ void show_failure(const FailureBox& failure) {
     if (g_shell == nullptr || g_shell->shutting_down) {
         return;
     }
+    RestoreSettings();
     wxWindow* parent = FrontDialog();
     if (parent == nullptr) {
         parent = g_shell->frame;
@@ -1761,6 +1781,7 @@ std::size_t front_dialog_handle() {
 }
 
 void raise_front_dialog() {
+    RestoreSettings();
     if (wxDialog* window = FrontDialog()) {
         window->Raise();
     }
