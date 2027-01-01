@@ -119,8 +119,9 @@ impl Reload {
 }
 
 /// What a step of the rules changed, which Core's step follows
-/// ([`Shared::rules_changed`]): nothing here says or reads anything. Each holds
-/// what is to be said of the reload that ended by it, nothing where none did.
+/// ([`Shared::rules_changed`]): the rules themselves queue no phrase and no read of
+/// the focus. Each holds what is still to be said of a reload that ended, nothing
+/// where none did.
 #[must_use = "what a reload says is lost with it"]
 #[derive(Debug)]
 pub(in crate::machinery) enum Changed {
@@ -389,7 +390,8 @@ impl Shared {
         used: RulesInUse,
     ) -> Changed {
         if !self.core.rules.in_use(used) {
-            // Its use of rules cannot be known, so it is replaced.
+            // Its use of rules cannot be known, so it is replaced. Its end, followed
+            // as it is killed, has ended a reload that waited for it and had it said.
             self.log_own(Decision::Malformed(from, Some(Malformed::Generation)));
             self.kill(from);
             return Changed::NotInUse(Vec::new());

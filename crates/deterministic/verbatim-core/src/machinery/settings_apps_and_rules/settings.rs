@@ -572,7 +572,7 @@ impl Settings {
 
     /// What enters each layer over the base, newest first, with repeats:
     /// the choice, say-all when it reads, then each application name, the
-    /// focus's first, all of `by` unless the hold holds another.
+    /// focus's first, all as `by` has them, or as the hold does while it holds.
     fn order<'a>(hold: &'a Hold, by: &'a StackedBy) -> impl Iterator<Item = Enters<'a>> + 'a {
         let by = match hold {
             Hold::FromAncestry => by,
@@ -642,10 +642,9 @@ impl Settings {
         Wrote::Profile
     }
 
-    /// The focus commit moved the focus from where the stack was decided by
-    /// `before`, when one was committed, to one whose program is `focus`: the
-    /// hold begins as the focus enters Verbatim's own program from outside it,
-    /// and ends as it leaves.
+    /// A focus of the program `focus` was committed, the stack decided by
+    /// `before` until then where there was a focus: the hold begins as the
+    /// focus enters Verbatim's own program from outside it, and ends as it leaves.
     pub(crate) fn committed(&mut self, before: Option<StackedBy>, focus: &AppName) {
         self.hold = match (std::mem::take(&mut self.hold), before) {
             _ if !is_verbatim(focus) => Hold::FromAncestry,
