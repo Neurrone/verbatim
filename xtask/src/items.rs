@@ -1,6 +1,8 @@
 //! A text reader of the declarations the state checks count
 //! (`xtask/src/shared_state.rs`, `xtask/src/sealing.rs`): the fields of each
 //! struct and enum variant, and each `static`, of a file's product code.
+//! It also tells, for every tool that reads sources, which files are test
+//! modules ([`TestModules`]).
 //!
 //! It reads text, outside comments and string literals, with every item
 //! marked `#[cfg(test)]` blanked, and finds an item by a line that starts,
@@ -8,7 +10,7 @@
 //! is its text with runs of white space made one space. Block comments are
 //! not read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::waits::{cfg_test_marks, item_end, strip_comments, strip_strings};
 
@@ -328,8 +330,7 @@ pub(crate) fn statics(code: &[String]) -> Vec<Declaration> {
 
 /// Every `.rs` file of the crate `name` under `root`, by its
 /// path from `root` with `/` between names, with its text: the `src`
-/// folder's, but the test modules in files of their own
-/// ([`crate::coverage::test_module_files`]).
+/// folder's, but those of its test modules ([`TestModules`]).
 pub(crate) fn crate_sources(
     root: &std::path::Path,
     name: &str,
@@ -352,38 +353,78 @@ pub(crate) fn crate_sources(
             .map_err(|error| format!("{}: {error}", file.display()))?;
         sources.insert(relative, text);
     }
-    let mut tests = crate::coverage::test_module_files(&sources);
-    tests.extend(test_path_files(&sources));
-    sources.retain(|path, _| {
-        !tests
-            .iter()
-            .any(|test| path == test || (test.ends_with('/') && path.starts_with(test.as_str())))
-    });
+    let tests = TestModules::of(&sources);
+    sources.retain(|path, _| !tests.hold(path));
     Ok(sources)
 }
 
-/// The files of the test modules `sources` declare with a path of their
-/// own, `#[cfg(test)]`, then `#[path = "file.rs"]`, then `mod name;`, each
-/// relative to the declaring file's folder.
-fn test_path_files(sources: &BTreeMap<String, String>) -> Vec<String> {
+/// Where the test modules of a set of sources lie, those in files of their
+/// own: the path of each file, and of each folder, which ends in `/`.
+pub(crate) struct TestModules(BTreeSet<String>);
+
+impl TestModules {
+    /// The test modules `sources` (relative paths with forward slashes, and
+    /// contents) declare: each `mod name;` marked `#[cfg(test)]`, and each
+    /// that a test module's own file declares.
+    pub fn of(sources: &BTreeMap<String, String>) -> Self {
+        let mut found = Self(BTreeSet::new());
+        loop {
+            let before = found.0.len();
+            for (path, source) in sources {
+                let in_test = found.hold(path);
+                found.0.extend(declared_tests(path, source, in_test));
+            }
+            if found.0.len() == before {
+                return found;
+            }
+        }
+    }
+
+    /// Whether the file `path` is a test module's.
+    pub fn hold(&self, path: &str) -> bool {
+        self.0
+            .iter()
+            .any(|test| path == test || (test.ends_with('/') && path.starts_with(test.as_str())))
+    }
+}
+
+/// Where the test modules that the file `path` declares lie, which are all
+/// it declares when it is a test module's own (`in_test`). One whose
+/// `#[path = "file"]` names its file is at that path from the declaring
+/// file's folder. Any other is `<dir>/name.rs` and the folder `<dir>/name/`,
+/// where `<dir>` is the declaring file's folder for a `lib.rs`, `main.rs` or
+/// `mod.rs`, and otherwise that folder and the file's name.
+fn declared_tests(path: &str, source: &str, in_test: bool) -> Vec<String> {
+    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let dir = match file {
+        "lib.rs" | "main.rs" | "mod.rs" => folder.to_owned(),
+        _ => format!("{folder}/{}", file.trim_end_matches(".rs")),
+    };
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
     let mut found = Vec::new();
-    for (path, source) in sources {
-        let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
-        let lines: Vec<&str> = source.lines().map(str::trim).collect();
-        for (index, line) in lines.iter().enumerate() {
-            if *line != "#[cfg(test)]" {
-                continue;
-            }
-            let file = lines[index + 1..]
-                .iter()
-                .take_while(|line| line.starts_with("#["))
-                .find_map(|line| {
-                    line.strip_prefix("#[path = \"")
-                        .and_then(|rest| rest.strip_suffix("\"]"))
-                });
-            if let Some(file) = file {
-                found.push(format!("{folder}/{file}"));
-            }
+    for (index, line) in lines.iter().enumerate() {
+        let Some(name) = strip_visibility(line)
+            .strip_prefix("mod ")
+            .and_then(|rest| rest.strip_suffix(';'))
+        else {
+            continue;
+        };
+        let attributes = || {
+            let above = lines[..index].iter().rev();
+            above.take_while(|line| line.starts_with("#["))
+        };
+        if !in_test && !attributes().any(|line| *line == "#[cfg(test)]") {
+            continue;
+        }
+        let named = attributes().find_map(|line| {
+            line.strip_prefix("#[path = \"")
+                .and_then(|rest| rest.strip_suffix("\"]"))
+        });
+        if let Some(file) = named {
+            found.push(format!("{folder}/{file}"));
+        } else {
+            found.push(format!("{dir}/{name}.rs"));
+            found.push(format!("{dir}/{name}/"));
         }
     }
     found
@@ -451,16 +492,46 @@ mod tests {
         );
     }
 
+    /// A test module's file is found from its declaration, whether an
+    /// attribute names the file or the module's name does, and a file whose
+    /// path only begins as a test file's does is not one.
     #[test]
-    fn a_test_module_in_a_file_named_by_its_path_attribute_is_found() {
-        let sources = BTreeMap::from([(
-            "crates/a/src/keys/caret.rs".to_owned(),
-            "fn a() {}\n#[cfg(test)]\n#[path = \"caret_tests.rs\"]\nmod tests;\n".to_owned(),
-        )]);
-        assert_eq!(
-            test_path_files(&sources),
-            ["crates/a/src/keys/caret_tests.rs"]
+    fn a_test_modules_file_is_found_both_ways_it_is_declared() {
+        let sources = BTreeMap::from(
+            [
+                ("crates/a/src/lib.rs", "mod rows;\n#[cfg(test)]\nmod tests;\n"),
+                (
+                    "crates/a/src/rows.rs",
+                    "fn f() {}\n    #[cfg(test)]\n    pub(super) mod generated;\n#[cfg(test)]\nmod inline {\n}\n",
+                ),
+                (
+                    "crates/a/src/keys/caret.rs",
+                    "fn a() {}\n#[cfg(test)]\n#[path = \"caret_tests.rs\"]\nmod tests;\n#[path = \"shared.rs\"]\nmod shared;\n",
+                ),
+            ]
+            .map(|(path, source)| (path.to_owned(), source.to_owned())),
         );
+        let tests = TestModules::of(&sources);
+        for test in [
+            "crates/a/src/tests.rs",
+            "crates/a/src/tests/deep/er.rs",
+            "crates/a/src/rows/generated.rs",
+            "crates/a/src/rows/generated/one.rs",
+            "crates/a/src/keys/caret_tests.rs",
+        ] {
+            assert!(tests.hold(test), "{test}");
+        }
+        for product in [
+            "crates/a/src/lib.rs",
+            "crates/a/src/rows.rs",
+            "crates/a/src/rows/inline.rs",
+            "crates/a/src/tests.rs.rs",
+            "crates/a/src/keys/caret.rs",
+            "crates/a/src/keys/shared.rs",
+            "crates/a/src/keys/tests.rs",
+        ] {
+            assert!(!tests.hold(product), "{product}");
+        }
     }
 
     #[test]

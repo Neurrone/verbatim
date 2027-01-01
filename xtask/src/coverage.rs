@@ -49,6 +49,7 @@ use std::process::{Command, ExitCode};
 use crate::ci::{Step, args, linux_crates, unit_test_steps};
 #[cfg(windows)]
 use crate::ci::{first_starts, programs_step};
+use crate::items::TestModules;
 use crate::not_run;
 use crate::reach::Workspace;
 use crate::tiers::{self, TIERS, Tier, WORKSPACE_HACK};
@@ -422,10 +423,17 @@ fn product_lines(root: &Path, name: &str, lines: &Lines) -> Result<Lines, String
             .replace('\\', "/");
         sources.insert(relative, source);
     }
-    let test_files = test_module_files(&sources);
+    Ok(product_of(&prefix, &sources, lines))
+}
+
+/// The lines of `lines` in files whose path starts with `prefix`, with the
+/// test code `sources` (relative paths with forward slashes, and contents)
+/// shows left out, as [`product_lines`] says.
+fn product_of(prefix: &str, sources: &BTreeMap<String, String>, lines: &Lines) -> Lines {
+    let tests = TestModules::of(sources);
     let mut product = Lines::new();
     for (path, counts) in lines {
-        if !path.starts_with(&prefix) || test_files.iter().any(|test| path.starts_with(test)) {
+        if !path.starts_with(prefix) || tests.hold(path) {
             continue;
         }
         let test_lines = sources
@@ -444,40 +452,7 @@ fn product_lines(root: &Path, name: &str, lines: &Lines) -> Result<Lines, String
             .collect();
         product.insert(path.clone(), kept);
     }
-    Ok(product)
-}
-
-/// The test modules in files of their own among `sources` (relative paths
-/// with forward slashes, and contents): for each `#[cfg(test)] mod name;`,
-/// the paths its module's file and folder start with, `<dir>/name.rs`,
-/// `<dir>/name/`, where `<dir>` is the declaring file's folder for a
-/// `lib.rs`, `main.rs` or `mod.rs`, and otherwise that folder and the
-/// file's name.
-pub fn test_module_files(sources: &BTreeMap<String, String>) -> Vec<String> {
-    let mut tests = Vec::new();
-    for (path, source) in sources {
-        let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-        let dir = match file {
-            "lib.rs" | "main.rs" | "mod.rs" => folder.to_owned(),
-            _ => format!("{folder}/{}", file.trim_end_matches(".rs")),
-        };
-        let lines: Vec<&str> = source.lines().map(str::trim).collect();
-        for pair in lines.windows(2) {
-            if pair[0] != "#[cfg(test)]" {
-                continue;
-            }
-            let declared = pair[1]
-                .strip_prefix("pub(crate) mod ")
-                .or_else(|| pair[1].strip_prefix("pub mod "))
-                .or_else(|| pair[1].strip_prefix("mod "))
-                .and_then(|rest| rest.strip_suffix(';'));
-            if let Some(name) = declared {
-                tests.push(format!("{dir}/{name}.rs"));
-                tests.push(format!("{dir}/{name}/"));
-            }
-        }
-    }
-    tests
+    product
 }
 
 /// The paths in folder `dir`.
@@ -944,27 +919,44 @@ mod tests {
         );
     }
 
+    /// The lines of a test module's file are no product code, whether its
+    /// declaration names the file or its name does, nor are those of a
+    /// module that a test file declares.
     #[test]
-    fn test_modules_in_files_of_their_own_are_found_from_their_declarations() {
-        let sources = BTreeMap::from([
-            (
-                "crates/a/src/lib.rs".to_owned(),
-                "mod rows;\n#[cfg(test)]\nmod tests;\n".to_owned(),
-            ),
-            (
-                "crates/a/src/rows.rs".to_owned(),
-                "fn f() {}\n    #[cfg(test)]\n    mod generated;\n#[cfg(test)]\nmod inline {\n}\n"
-                    .to_owned(),
-            ),
+    fn a_test_modules_file_is_left_out_however_it_is_declared() {
+        let sources = BTreeMap::from(
+            [
+                (
+                    "crates/a/src/lib.rs",
+                    "fn a() {}\n#[cfg(test)]\n#[path = \"lib_tests.rs\"]\nmod tests;\nmod rows;\n",
+                ),
+                (
+                    "crates/a/src/lib_tests.rs",
+                    "#[path = \"more.rs\"]\nmod more;\n",
+                ),
+                ("crates/a/src/more.rs", "fn m() {}\n"),
+                (
+                    "crates/a/src/rows.rs",
+                    "fn r() {}\n#[cfg(test)]\nmod tests;\n",
+                ),
+                ("crates/a/src/rows/tests.rs", "fn t() {}\n"),
+            ]
+            .map(|(path, source)| (path.to_owned(), source.to_owned())),
+        );
+        let measured = lines(&[
+            ("crates/a/src/lib.rs", &[(1, 1)]),
+            ("crates/a/src/lib_tests.rs", &[(1, 1)]),
+            ("crates/a/src/more.rs", &[(1, 1)]),
+            ("crates/a/src/rows.rs", &[(1, 0)]),
+            ("crates/a/src/rows/tests.rs", &[(1, 1)]),
+            ("crates/b/src/lib.rs", &[(1, 1)]),
         ]);
         assert_eq!(
-            test_module_files(&sources),
-            [
-                "crates/a/src/tests.rs",
-                "crates/a/src/tests/",
-                "crates/a/src/rows/generated.rs",
-                "crates/a/src/rows/generated/",
-            ]
+            product_of("crates/a/src/", &sources, &measured),
+            lines(&[
+                ("crates/a/src/lib.rs", &[(1, 1)]),
+                ("crates/a/src/rows.rs", &[(1, 0)]),
+            ])
         );
     }
 

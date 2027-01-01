@@ -41,6 +41,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
+use crate::items::TestModules;
 use crate::waits::{cfg_test_marks, item_end, strip_comments, strip_strings};
 
 pub use determinism::determinism;
@@ -289,9 +290,8 @@ pub fn check(root: &Path) -> Result<(), String> {
 }
 
 /// The sources `path` names under `root`, each with its path: the file, or,
-/// for a path ending in `/`, every `.rs` file of the directory but the test
-/// modules in files of their own its files declare
-/// ([`crate::coverage::test_module_files`]).
+/// for a path ending in `/`, every `.rs` file of the directory but those of
+/// the test modules its files declare ([`TestModules`]).
 fn sources(root: &Path, path: &str) -> Result<Vec<(String, String)>, String> {
     let read = |file: &Path| {
         fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))
@@ -313,8 +313,8 @@ fn sources(root: &Path, path: &str) -> Result<Vec<(String, String)>, String> {
             files.insert(format!("{path}{name}"), read(&entry.path())?);
         }
     }
-    let tests = crate::coverage::test_module_files(&files);
-    files.retain(|file, _| !tests.contains(file));
+    let tests = TestModules::of(&files);
+    files.retain(|file, _| !tests.hold(file));
     Ok(files.into_iter().collect())
 }
 
