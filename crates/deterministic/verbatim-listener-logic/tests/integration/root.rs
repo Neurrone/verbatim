@@ -67,8 +67,8 @@ fn first_rules() -> Vec<u8> {
     serde_json::to_vec(&ToUnstartedListener::Rules(rules())).expect("a frame")
 }
 
-/// The listener ignores the processes its root was made with: an event of one tells
-/// Core nothing, while another process's is told before its event is checked.
+/// The listener ignores the processes its root was made with: Core is not told of
+/// one as an event of it comes, while it is of another process.
 #[test]
 fn an_event_of_a_process_its_root_ignores_is_not_told() {
     let mut root = listening();

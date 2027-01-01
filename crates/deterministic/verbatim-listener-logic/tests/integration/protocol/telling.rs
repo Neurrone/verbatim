@@ -120,7 +120,7 @@ fn an_ignored_owner_is_not_told_with_an_event_that_is() {
 }
 
 /// A hung window is not told where its top-level window is an ignored process's,
-/// whichever process the event came from.
+/// though the event came from another, which is told.
 #[test]
 fn a_hung_window_of_an_ignored_process_is_not_told() {
     for (ignored, told) in [(vec![], Some(HOST)), (vec![PROCESS], None)] {
