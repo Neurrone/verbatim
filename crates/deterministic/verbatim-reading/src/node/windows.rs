@@ -85,7 +85,7 @@ pub(super) const fn navigation(step: StepMove) -> Option<NavDir> {
 /// the application did not answer in time, since it answers no later one
 /// either: UI Automation's time-out, and a call cancelled as its worker was
 /// given up, which is how an MSAA call that hangs ends.
-pub(super) fn given<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
+pub(crate) fn given<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
     match call {
         Ok(answer) => Ok(Some(answer)),
         Err(error) if error.code() == Some(RPC_E_CALL_CANCELED) => Err(error),

@@ -60,7 +60,7 @@ The steps in outline, each split into items as it is designed.
 Found by reading the code, and not reproduced (Claude, 2027-01-01).
 
 - [x] A focus whose walk of its ancestors failed by a fault of Verbatim's own was dropped with nothing said. It is said without them.
-- [ ] An MSAA edit field whose parent is missing or cannot be read loses its name: `in_named_combo_box` (`crates/deterministic/verbatim-reading/src/facts/name.rs`) gives up, where NVDA's `accParent` takes it as no parent and reads the field's own name.
+- [x] An MSAA edit field whose parent was missing or could not be read lost its name. It is judged by the window above, as NVDA does, and has its own name where no named combo box is there.
 
 ## Exit
 

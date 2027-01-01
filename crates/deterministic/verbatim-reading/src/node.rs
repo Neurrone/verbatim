@@ -15,6 +15,8 @@ mod group_box;
 mod relations;
 mod windows;
 
+pub(crate) use windows::given;
+
 use verbatim_model::Role;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ProviderAnswer;
