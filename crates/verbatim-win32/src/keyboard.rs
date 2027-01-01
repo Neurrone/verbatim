@@ -1,6 +1,8 @@
-//! The keyboard as Core's stroke sender reaches it: whether Windows has a
-//! key down, and keyboard inputs sent with one `SendInput`, which Windows
+//! The keyboard as its senders reach it, Core's strokes and a client's keys: whether
+//! Windows has a key down, and keyboard inputs sent with one `SendInput`, which Windows
 //! never interleaves with other input.
+
+use std::io;
 
 use verbatim_windows_calls::api::Injected;
 use windows::Win32::Foundation::{GetLastError, SetLastError, WIN32_ERROR};
@@ -59,6 +61,20 @@ pub fn send(inputs: &[KeyInput]) -> Injected {
         taken,
         of,
         code: i32::from_ne_bytes(code.0.to_ne_bytes()),
+    }
+}
+
+/// As [`send`], for a sender whose inputs must all go.
+///
+/// # Errors
+///
+/// Windows took fewer than it was given, as on a secure desktop: how many.
+pub fn send_all(inputs: &[KeyInput]) -> io::Result<()> {
+    match send(inputs) {
+        Injected::All(_) => Ok(()),
+        Injected::Short { taken, of, .. } => Err(io::Error::other(format!(
+            "SendInput injected {taken} of {of} events"
+        ))),
     }
 }
 

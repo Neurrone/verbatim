@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 use std::{io, mem};
 
+use verbatim_input::combo::parse_all;
 use verbatim_log::{self as log, Category};
 use verbatim_pipes::link::{PipeWriter, RootPort, Unsent, Woke, WriterState};
 use verbatim_pipes::overlapped::{
@@ -14,6 +15,7 @@ use verbatim_pipes::port_queue::Poster;
 use verbatim_rule_types::ModuleName;
 
 use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, Keyboard, NO_HOOK, injecting};
+use super::keys;
 use super::pipe::{SecurityDescriptor, pipe_handle};
 use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
 use super::{
@@ -24,7 +26,6 @@ use crate::protocol::{
     Asked, Frame, LatencyRecord, PROTOCOL_VERSION, Read, ReloadOf, ReplyPayload, Request,
     RequestEnvelope, StatusInfo,
 };
-use crate::send_keys;
 
 /// The plane's records, its thread's alone.
 pub(super) struct Plane {
@@ -555,8 +556,8 @@ impl Plane {
                 return;
             }
             Request::SendKeys { keys } => {
-                let frame = match send_keys::parse_all(&keys) {
-                    Ok(combos) => match send_keys::inject(&combos) {
+                let frame = match parse_all(&keys) {
+                    Ok(combos) => match keys::press(&combos) {
                         Ok(()) => reply(ReplyPayload::Ok),
                         Err(failed) => error(&failed.to_string()),
                     },
@@ -618,7 +619,7 @@ impl Plane {
                     // restarts Core: no message of the plane's reaches its
                     // thread.
                     Injecting::Hook => {
-                        match send_keys::inject_fault_key() {
+                        match keys::press_fault_key() {
                             Ok(()) => connection.session = Session::Ending,
                             Err(failed) => connection.send(&error(&failed.to_string())),
                         }

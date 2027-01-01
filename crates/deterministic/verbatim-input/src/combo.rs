@@ -1,21 +1,12 @@
-//! Parsing and synthesis for [`crate::protocol::Request::SendKeys`].
-//!
-//! Parsing is pure (no I/O, no injection) so it can be exhaustively unit
-//! tested; [`parse_all`] validates every entry in a batch before
-//! [`inject`] is ever called, so a batch containing one unknown key name
-//! injects nothing at all.
+//! Key combinations by name, as a client writes them in the control protocol's
+//! `SendKeys` and the test agent's: parsed here, and sent by the crate that
+//! asked, with `verbatim_win32::keyboard`.
 
-use std::io;
-
-use verbatim_input::keys::{KeyName, vk_from_name};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
-};
+use crate::keys::{KeyName, vk_from_name};
 
 /// Modifier names recognized in the all-but-last position of a plus-joined
 /// `SendKeys` entry such as `shift+tab`. These are exactly the names
-/// [`verbatim_input::keys::vk_from_name`] also resolves, so parsing only
+/// [`vk_from_name`] also resolves, so parsing only
 /// needs to check membership before resolving the virtual key. The last
 /// three are screen-reader modifiers, held to press an NVDA key such as
 /// `insert+t` when the agent drives NVDA.
@@ -39,6 +30,35 @@ pub struct ParsedCombo {
     pub modifiers: Vec<KeyName>,
     /// The key pressed while the modifiers are held.
     pub key: KeyName,
+}
+
+/// One key pressed or released, as its sender gives it to Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyTransition {
+    /// The key.
+    pub key: KeyName,
+    /// A release, or else a press.
+    pub up: bool,
+}
+
+impl ParsedCombo {
+    /// What presses it: the modifiers down, the key down and up, and the
+    /// modifiers up in reverse.
+    #[must_use]
+    pub fn transitions(&self) -> Vec<KeyTransition> {
+        let pressed = |key: &KeyName| KeyTransition {
+            key: *key,
+            up: false,
+        };
+        let released = |key: &KeyName| KeyTransition {
+            key: *key,
+            up: true,
+        };
+        let down = self.modifiers.iter().map(pressed);
+        let key = [pressed(&self.key), released(&self.key)];
+        let up = self.modifiers.iter().rev().map(released);
+        down.chain(key).chain(up).collect()
+    }
 }
 
 /// The `SendKeys` entry that presses the keyboard gesture `identifier`:
@@ -90,7 +110,8 @@ pub fn parse_combo(entry: &str) -> Result<ParsedCombo, String> {
 }
 
 /// Parses every entry, gated: any unknown name in any entry fails the whole
-/// batch before [`inject`] is ever called, so a bad entry injects nothing.
+/// batch, so that its caller, which sends only what this returns, sends
+/// nothing for a batch with a bad entry.
 ///
 /// # Errors
 ///
@@ -116,162 +137,6 @@ pub fn parse_key(name: &str) -> Result<KeyName, String> {
     vk_from_name(name).ok_or_else(|| format!("unknown key name: {name:?}"))
 }
 
-/// Injects one transition of `key`, down or, with `up`, up, as a stroke
-/// of its own: numbered `number` for the end-to-end harness, and marked as
-/// the stroke's last event, when a number is given
-/// ([`verbatim_input::harness`]), so Verbatim reports it handled once the
-/// key's transition has been handed on.
-///
-/// # Errors
-///
-/// As [`inject`].
-pub fn inject_transition(key: KeyName, up: bool, number: Option<u64>) -> io::Result<()> {
-    let extra = number.map_or(0, |number| {
-        usize::try_from(verbatim_input::harness::encode(number, true)).unwrap_or(0)
-    });
-    inject_inputs(&[keybd_input(key, up, extra)])
-}
-
-/// Sends the keyboard hook's fault key, a press and its release of
-/// [`verbatim_input::extra::FAULT_KEY`] tagged
-/// [`verbatim_input::extra::FAULT_TAG`], with one `SendInput`, for the
-/// control protocol's `InjectFault { fault: PanicHook }`.
-///
-/// # Errors
-///
-/// As [`inject`].
-pub fn inject_fault_key() -> io::Result<()> {
-    let key = KeyName {
-        vk: verbatim_input::extra::FAULT_KEY,
-        extended: None,
-    };
-    let tag = verbatim_input::extra::FAULT_TAG;
-    inject_inputs(&[keybd_input(key, false, tag), keybd_input(key, true, tag)])
-}
-
-/// Builds one `KEYBDINPUT` [`INPUT`] for a virtual key transition, with
-/// `extra` as its extra information.
-fn keybd_input(key: KeyName, key_up: bool, extra: usize) -> INPUT {
-    let mut flags = KEYBD_EVENT_FLAGS(0);
-    if key.extended == Some(true) {
-        flags |= KEYEVENTF_EXTENDEDKEY;
-    }
-    if key_up {
-        flags |= KEYEVENTF_KEYUP;
-    }
-    INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: VIRTUAL_KEY(key.vk),
-                wScan: 0,
-                dwFlags: flags,
-                time: 0,
-                dwExtraInfo: extra,
-            },
-        },
-    }
-}
-
-/// Synthesizes real OS keyboard input for every parsed combo, in order:
-/// modifier-downs, key-down, key-up, modifier-ups (reverse order).
-///
-/// # Errors
-///
-/// Returns an I/O error if `SendInput` reports it injected fewer events
-/// than requested (the OS blocked injection, e.g. a secure desktop is
-/// active).
-///
-/// # Panics
-///
-/// Never in practice: only if the size of `INPUT` did not fit in an `i32`.
-///
-/// # Safety-adjacent notes
-///
-/// This calls the Win32 `SendInput` API, which affects whatever
-/// application currently has keyboard focus system-wide; callers must have
-/// already validated every key name via [`parse_all`] before calling this,
-/// per the crate's "reject before injecting anything" contract.
-pub fn inject(combos: &[ParsedCombo]) -> io::Result<()> {
-    inject_inputs(&build(combos, None))
-}
-
-/// [`inject`], numbering each combo for the end-to-end harness
-/// ([`verbatim_input::harness`]): the first combo is `first`, the next
-/// `first + 1`, and so on, each of its key events carrying its number and
-/// its last event marked as the last. Returns the last combo's number, or
-/// `first - 1` when `combos` is empty.
-///
-/// # Errors
-///
-/// As [`inject`], and when the numbers would pass `u64`'s range, before
-/// anything is injected.
-pub fn inject_numbered(combos: &[ParsedCombo], first: u64) -> io::Result<u64> {
-    let last = u64::try_from(combos.len())
-        .ok()
-        .and_then(|count| first.checked_add(count))
-        .and_then(|next| next.checked_sub(1))
-        .ok_or_else(|| {
-            io::Error::other(format!(
-                "{} combos cannot be numbered from {first}",
-                combos.len()
-            ))
-        })?;
-    inject_inputs(&build(combos, Some(first)))?;
-    Ok(last)
-}
-
-/// The key events for `combos`, numbered from `first` when given.
-fn build(combos: &[ParsedCombo], first: Option<u64>) -> Vec<INPUT> {
-    let mut inputs = Vec::new();
-    for (index, combo) in combos.iter().enumerate() {
-        let extra = |last: bool| {
-            first.map_or(0, |first| {
-                // Within `inject_numbered`'s checked range.
-                let number = first.saturating_add(u64::try_from(index).unwrap_or(u64::MAX));
-                usize::try_from(verbatim_input::harness::encode(number, last)).unwrap_or(0)
-            })
-        };
-        for modifier in &combo.modifiers {
-            inputs.push(keybd_input(*modifier, false, extra(false)));
-        }
-        inputs.push(keybd_input(combo.key, false, extra(false)));
-        inputs.push(keybd_input(
-            combo.key,
-            true,
-            extra(combo.modifiers.is_empty()),
-        ));
-        let count = combo.modifiers.len();
-        for (position, modifier) in combo.modifiers.iter().rev().enumerate() {
-            inputs.push(keybd_input(
-                *modifier,
-                true,
-                extra(position.saturating_add(1) == count),
-            ));
-        }
-    }
-    inputs
-}
-
-/// Injects `inputs` with one `SendInput` call.
-fn inject_inputs(inputs: &[INPUT]) -> io::Result<()> {
-    if inputs.is_empty() {
-        return Ok(());
-    }
-    let input_size = i32::try_from(std::mem::size_of::<INPUT>()).map_err(io::Error::other)?;
-    // SAFETY: `inputs` is a valid, live slice of properly initialized
-    // `INPUT` values for the duration of this call; `SendInput` does not
-    // retain the pointer afterward.
-    let sent = unsafe { SendInput(inputs, input_size) };
-    if usize::try_from(sent).ok() != Some(inputs.len()) {
-        return Err(io::Error::other(format!(
-            "SendInput injected {sent} of {} events",
-            inputs.len()
-        )));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,6 +151,29 @@ mod tests {
                 .collect(),
             key: vk_from_name(key).expect("a key name"),
         }
+    }
+
+    /// The modifiers go down in the order written and up in reverse, around the
+    /// key's press and release.
+    #[test]
+    fn a_combination_releases_its_modifiers_in_reverse_around_its_key() {
+        let shown: Vec<(KeyName, bool)> = combo(&["control", "shift"], "tab")
+            .transitions()
+            .iter()
+            .map(|transition| (transition.key, transition.up))
+            .collect();
+        let [control, shift, tab] = ["control", "shift", "tab"].map(|n| vk_from_name(n).unwrap());
+        assert_eq!(
+            shown,
+            [
+                (control, false),
+                (shift, false),
+                (tab, false),
+                (tab, true),
+                (shift, true),
+                (control, true),
+            ]
+        );
     }
 
     #[test]

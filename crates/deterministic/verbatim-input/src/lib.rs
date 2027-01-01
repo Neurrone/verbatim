@@ -9,7 +9,8 @@
 //! [`keys`] name table shared with the control plane's key injection), the
 //! pure decision [`state`] machine, the one body that steps it for a key
 //! live and replayed ([`deciding`]), the table of the gestures the hook
-//! acts on, each with its one use ([`map`]). It depends on nothing from the operating system, so
+//! acts on, each with its one use ([`map`]), and the key combinations a client
+//! names to have pressed ([`combo`]). It depends on nothing from the operating system, so
 //! the whole of Verbatim's keyboard behaviour is testable with scripted key
 //! streams. The thin, never-blocking hook thread that installs the real
 //! `WH_KEYBOARD_LL` hook and drives the machine is `verbatim-input-windows`.
@@ -41,6 +42,7 @@
     )
 )]
 
+pub mod combo;
 pub mod deciding;
 pub mod extra;
 pub mod harness;

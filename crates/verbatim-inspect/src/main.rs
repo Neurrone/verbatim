@@ -353,7 +353,7 @@ fn speech_line(frame: &Frame) -> Option<String> {
 }
 
 fn send_gesture(client: &mut Client, identifier: &str) -> io::Result<()> {
-    let keys = verbatim_control::send_keys::gesture_keys(identifier).map_err(io::Error::other)?;
+    let keys = verbatim_input::combo::gesture_keys(identifier).map_err(io::Error::other)?;
     ok_or_error(client.request(Request::SendKeys { keys: vec![keys] })?)?;
     println!("gesture sent");
     Ok(())

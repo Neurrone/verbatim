@@ -75,7 +75,7 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         for (name, key) in self.held.drain(..).rev() {
-            match verbatim_control::send_keys::inject_transition(key, true, None) {
+            match super::input::inject_transition(key, true, None) {
                 Ok(()) => warn!(
                     key = name,
                     "a key the connection held was released as it ended"

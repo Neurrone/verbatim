@@ -3,8 +3,7 @@
 //! One protocol fronting Core for dev tooling and, later, remote support:
 //! event and speech streams, key injection, status, latency timelines and
 //! dumps. [`protocol`] is its vocabulary, [`plane`] serves it from Core's
-//! process, [`client`] is the client every tool shares, and [`send_keys`]
-//! presses the keys a client asks for.
+//! process, and [`client`] is the client every tool shares.
 //!
 //! The only transport is a named pipe whose security descriptor, open to
 //! the owning interactive user alone and labelled at the user's ordinary
@@ -50,6 +49,5 @@
 
 pub mod client;
 pub mod plane;
-pub mod send_keys;
 
 pub use verbatim_control_protocol as protocol;

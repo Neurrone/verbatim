@@ -21,6 +21,7 @@
 //! answers that no synthesizer runs and no record is there.
 
 mod faults;
+mod keys;
 mod pipe;
 mod posting;
 mod serving;

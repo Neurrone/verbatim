@@ -1,7 +1,7 @@
 //! The stop key, registered with `RegisterHotKey` so the recorder adds no
 //! keyboard hook and no work per key.
 
-use verbatim_control::send_keys::parse_combo;
+use verbatim_input::combo::parse_combo;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
 };

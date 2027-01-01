@@ -11,8 +11,8 @@ use std::time::Duration;
 use verbatim_agent::protocol::{
     AGENT_PROTOCOL_VERSION, ForegroundOutcome, Frame, ReplyPayload, Request, RequestEnvelope,
 };
-use verbatim_control::protocol::{MessageReader, write_message};
-use verbatim_control::send_keys::parse_all;
+use verbatim_control_protocol::{MessageReader, write_message};
+use verbatim_input::combo::parse_all;
 
 use crate::writer::{EarlyEnd, Reason};
 
