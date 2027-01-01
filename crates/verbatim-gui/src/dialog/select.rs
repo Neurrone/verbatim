@@ -1,8 +1,9 @@
 //! Select Synthesizer's state, part of the state of the settings dialog's window, which
 //! it is modal over.
 
+use verbatim_model::synth::SynthId;
 use verbatim_settings::ConfigValue;
-use verbatim_settings::dialog::{Change, ChangeNumber, FromDialog, How, Problem, Shown};
+use verbatim_settings::dialog::{ChangeNumber, FromDialog, Problem, Shown};
 use verbatim_settings::pages::Page;
 
 use super::{Dialog, Failure, Held, Stage, Then, could_not_use, next};
@@ -22,7 +23,7 @@ pub(super) struct Select {
 pub(super) enum Switch {
     /// None is.
     No,
-    /// The window asked for it in the keep of this number.
+    /// The window asked for it in the choice of this number.
     Asked(ChangeNumber),
     /// One is that a window closed since asked for. It has ended once Core shows a
     /// synthesizer that runs.
@@ -69,7 +70,7 @@ impl Select {
         }
     }
 
-    /// Takes the `problems` its keep ended with: what to tell the user of.
+    /// Takes the `problems` its choice ended with: what to tell the user of.
     pub(super) fn refused(&mut self, problems: &[Problem]) -> Vec<Failure> {
         self.switch = Switch::No;
         let list = &self.list;
@@ -132,15 +133,17 @@ impl Dialog {
         if select.switch != Switch::No {
             return None;
         }
-        let value = select.list.value()?.clone();
+        // A list's value is always text.
+        let Some(value @ ConfigValue::Text(chosen)) = select.list.value() else {
+            return None;
+        };
+        let (synthesizer, value) = (SynthId::new(chosen), value.clone());
         let number = next(&mut self.sent);
-        select.list.change = Some(value.clone());
+        select.list.change = Some(value);
         select.switch = Switch::Asked(number);
-        let setting = select.list.control.setting.clone();
-        Some(FromDialog::Change {
+        Some(FromDialog::ChooseSynthesizer {
             number,
-            changes: vec![Change { setting, value }],
-            how: How::Keep,
+            synthesizer,
         })
     }
 

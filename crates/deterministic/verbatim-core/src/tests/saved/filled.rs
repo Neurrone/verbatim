@@ -441,7 +441,7 @@ fn a_step_and_a_try_asked_of_speech() {
     let asked = || {
         let mut rig = speech_settings::runs(None, &[], &speech_settings::AT_START);
         speech_settings::asks(&mut rig, "rate", "60");
-        let did = speech_tries::tries(&mut rig, 1, &[("pitch", "40")]);
+        let did = speech_tries::tries(&mut rig, 1, "pitch", "40");
         let asked = "apply speech espeak pitch Number(40) rate Number(60), onecore";
         assert_eq!(did, [asked]);
         rig

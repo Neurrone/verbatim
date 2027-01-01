@@ -3,27 +3,41 @@
 //! cancelled, replaced and answered.
 
 use verbatim_model::synth::SettingValue::{self, Number};
+use verbatim_model::synth::{SettingId, SynthId};
 use verbatim_settings::ConfigValue;
-use verbatim_settings::dialog::{FromDialog, How};
+use verbatim_settings::dialog::FromDialog;
 
 use super::rig::{Did, Rig};
-use super::settings_dialog::{changes, file, keeps, says};
+use super::settings_dialog::{file, keeps, number, says};
 use super::speech_settings::{
-    AT_START, Pairs, answered, asks, but, last, ring, rung, runs, section,
+    AT_START, Pairs, answered, asks, but, last, ring, rung, runs, section, value,
 };
 
-/// The dialog tries `values` of eSpeak NG's settings, as its change `of`.
-pub(super) fn tries(rig: &mut Rig, of: u64, values: &Pairs<'_>) -> Did {
-    let values = section(values).into_iter();
-    let named = values.map(|(id, value)| (format!("speech.synth_settings.espeak.{id}"), value));
-    let named: Vec<_> = named.collect();
-    let named = named.iter().map(|(name, value)| (&**name, value.clone()));
-    changes(rig, of, How::Try, &named.collect::<Vec<_>>())
+/// The dialog tries `value` of the setting `id` of `synthesizer`, as its change `of`.
+pub(super) fn tries_of(
+    rig: &mut Rig,
+    of: u64,
+    synthesizer: &str,
+    id: &str,
+    value: ConfigValue,
+) -> Did {
+    let tries = FromDialog::Try {
+        number: number(of),
+        synthesizer: SynthId::new(synthesizer),
+        setting: SettingId::new(id),
+        value,
+    };
+    says(rig, tries)
+}
+
+/// The same of eSpeak NG's setting `id`, at the value that `to` writes.
+pub(super) fn tries(rig: &mut Rig, of: u64, id: &str, to: &str) -> Did {
+    tries_of(rig, of, "espeak", id, value(to).into())
 }
 
 /// The same of the rate alone, where nothing else is named.
 pub(super) fn tries_rate(rig: &mut Rig, of: u64, rate: &str) {
-    let did = tries(rig, of, &[("rate", rate)]);
+    let did = tries(rig, of, "rate", rate);
     assert_eq!(did, asked(&format!(" rate Number({rate})")));
 }
 
@@ -71,24 +85,15 @@ fn shown(rig: &Rig, id: &str) -> SettingValue {
 #[test]
 fn a_try_is_asked_answered_once_it_runs_and_never_saved() {
     let mut rig = runs(None, &[("rate", "50")], &AT_START);
-    assert_eq!(
-        tries(&mut rig, 1, &[("rate", "60")]),
-        asked(" rate Number(60)")
-    );
+    assert_eq!(tries(&mut rig, 1, "rate", "60"), asked(" rate Number(60)"));
     assert_eq!(ring(&mut rig), rung(&but(&[("rate", "60")])));
     assert_eq!(answers(&mut rig, &[("rate", "60")]), ["dialog answer 1"]);
     assert_eq!(shown(&rig, "rate"), Number(60));
 
     // One after another, the first of them with no request out.
-    assert_eq!(
-        tries(&mut rig, 2, &[("rate", "62")]),
-        asked(" rate Number(62)")
-    );
+    assert_eq!(tries(&mut rig, 2, "rate", "62"), asked(" rate Number(62)"));
     let second = last(&rig);
-    assert_eq!(
-        tries(&mut rig, 3, &[("rate", "64")]),
-        asked(" rate Number(64)")
-    );
+    assert_eq!(tries(&mut rig, 3, "rate", "64"), asked(" rate Number(64)"));
     answered(&mut rig, second, &but(&[("rate", "62")])).nothing();
     assert_eq!(rig.decided(), ["late speech 3"]);
     assert_eq!(answers(&mut rig, &[("rate", "64")]), ["dialog answer 3"]);
@@ -137,10 +142,7 @@ fn a_try_that_runs_is_in_the_file_as_it_is_kept() {
     assert_eq!(file(&mut rig).per_profile.audio.sound_volume.get(), 40);
     cancels(&mut rig).nothing();
 
-    assert_eq!(
-        tries(&mut rig, 3, &[("rate", "70")]),
-        asked(" rate Number(70)")
-    );
+    assert_eq!(tries(&mut rig, 3, "rate", "70"), asked(" rate Number(70)"));
     assert_eq!(answers(&mut rig, &[("rate", "70")]), ["dialog answer 3"]);
     assert_eq!(cancels(&mut rig), asked(" rate Number(60)"));
     answers(&mut rig, &[("rate", "60")]).nothing();
@@ -222,7 +224,7 @@ fn a_try_a_restart_dropped_is_corrected_by_the_next_answer() {
     assert_eq!(in_file(&mut rig), section(&[("rate", "60")]));
 
     let mut rig = tried();
-    let did = tries(&mut rig, 2, &[("pitch", "55")]);
+    let did = tries(&mut rig, 2, "pitch", "55");
     assert_eq!(did, asked(" pitch Number(55) rate Number(60)"));
     assert_eq!(answers(&mut rig, &[("pitch", "55")]), ["dialog answer 2"]);
     let not = "not taken espeak rate Number(60), runs Some(Number(50))";
@@ -237,28 +239,31 @@ fn a_try_a_restart_dropped_is_corrected_by_the_next_answer() {
 /// keep with one nothing kept: the tries before it stay tries.
 #[test]
 fn a_change_with_a_problem_changes_no_try() {
-    let rate = |of: &str| format!("speech.synth_settings.{of}.rate");
-    let try_one = |rig: &mut Rig, name: &str, value: ConfigValue| {
-        let good = "speech.synth_settings.espeak.pitch";
-        let named = [(good, ConfigValue::Integer(40)), (name, value)];
-        changes(rig, 7, How::Try, &named)
-    };
     let mut rig = runs(None, &[], &AT_START);
     tries_rate(&mut rig, 1, "60");
     let before = last(&rig);
-    for (name, value, problem) in [
-        (rate("onecore"), ConfigValue::Integer(60), "not running"),
-        (rate("espeak"), ConfigValue::Integer(101), "not allowed"),
-        (rate("espeak"), ConfigValue::Integer(1 << 40), "not allowed"),
-        (rate("espeak"), ConfigValue::Flag(true), "not allowed"),
+    for (synthesizer, id, value, problem) in [
+        ("onecore", "rate", ConfigValue::Integer(60), "not running"),
+        ("espeak", "rate", ConfigValue::Integer(101), "not allowed"),
         (
-            "speech.synth_settings.espeak.speed".to_owned(),
+            "espeak",
+            "rate",
+            ConfigValue::Integer(1 << 40),
+            "not allowed",
+        ),
+        ("espeak", "rate", ConfigValue::Flag(true), "not allowed"),
+        (
+            "espeak",
+            "speed",
             ConfigValue::Integer(60),
             "no such setting",
         ),
     ] {
-        let did = try_one(&mut rig, &name, value);
+        let did = tries_of(&mut rig, 7, synthesizer, id, value);
+        let name = format!("speech.synth_settings.{synthesizer}.{id}");
         assert_eq!(did, [format!("dialog answer 7, {problem} {name}")]);
+        let refused = format!("refused change 7: {problem} {name}");
+        assert_eq!(rig.decided(), [refused]);
         assert_eq!(last(&rig), before);
     }
     let bad = ("audio.sound_volume", ConfigValue::Integer(101));

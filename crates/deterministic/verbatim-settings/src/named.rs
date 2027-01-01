@@ -14,6 +14,9 @@ use crate::{ConfigValue, KeysChoice, Settings};
 /// The key of the synthesizers' own settings, whose names go on from it.
 const OF_SYNTHESIZERS: &str = "speech.synth_settings";
 
+/// The name of the setting that is the synthesizer in use.
+const SYNTHESIZER: &str = "speech.synthesizer";
+
 /// The key a name names.
 #[derive(Clone, Debug)]
 pub(crate) struct Place<'a> {
@@ -75,8 +78,12 @@ impl<'a> Place<'a> {
 pub enum Judge {
     /// [`Settings::with`], by the settings file's own type.
     File,
-    /// The synthesizer that runs, whose own setting it is.
+    /// The synthesizer that runs, whose own setting it is
+    /// ([`Try`](crate::dialog::FromDialog::Try)).
     Synthesizer,
+    /// A switch, since it is the synthesizer in use, which the file has only once that
+    /// runs ([`ChooseSynthesizer`](crate::dialog::FromDialog::ChooseSynthesizer)).
+    Switch,
 }
 
 impl SettingAt {
@@ -92,7 +99,7 @@ impl SettingAt {
     /// The setting that is the synthesizer in use.
     #[must_use]
     pub fn synthesizer() -> Self {
-        Self::own("speech.synthesizer")
+        Self::own(SYNTHESIZER)
     }
 
     /// The setting that is the audio device in use.
@@ -108,7 +115,7 @@ impl SettingAt {
         *self == Self::output_device() || *self == Self::own("audio.skip_audio_effects")
     }
 
-    /// The setting `id` of `synthesizer`'s own, which [`among`](Self::among) finds.
+    /// The setting `id` of `synthesizer`'s own.
     #[must_use]
     pub fn of_synthesizer(synthesizer: &SynthId, id: &SettingId) -> Self {
         Self::own(format!("{OF_SYNTHESIZERS}.{synthesizer}.{id}"))
@@ -128,17 +135,6 @@ impl SettingAt {
         Some(Self::own(place.key.replace(MANY, synthesizer)))
     }
 
-    /// Its name among the settings of `synthesizer`; none where it is not one of
-    /// that synthesizer's own.
-    #[must_use]
-    pub fn among(&self, SynthId(synthesizer): &SynthId) -> Option<&str> {
-        if self.judge() != Some(Judge::Synthesizer) {
-            return None;
-        }
-        let own = self.name.strip_prefix(OF_SYNTHESIZERS)?.strip_prefix('.')?;
-        own.strip_prefix(synthesizer.as_str())?.strip_prefix('.')
-    }
-
     /// Who judges a change of it; none where there is no such setting.
     #[must_use]
     pub fn judge(&self) -> Option<Judge> {
@@ -149,6 +145,9 @@ impl SettingAt {
         let of_one = self.name.strip_prefix(OF_SYNTHESIZERS);
         if of_one.is_some_and(|rest| rest.starts_with('.')) {
             return Some(Judge::Synthesizer);
+        }
+        if self.name == SYNTHESIZER {
+            return Some(Judge::Switch);
         }
         self.place().map(|_| Judge::File)
     }
@@ -184,8 +183,9 @@ impl Settings {
     /// # Errors
     ///
     /// The problem of each change that cannot be taken, and there is at least one:
-    /// none of the changes is then taken. A synthesizer's own setting is refused,
-    /// since only the synthesizer knows what it can have ([`SettingAt::judge`]).
+    /// none of the changes is then taken. The synthesizer in use and a synthesizer's
+    /// own setting are refused, since the file is not their judge
+    /// ([`SettingAt::judge`]).
     pub fn with(&self, changes: &[Change]) -> Result<Self, Vec<Problem>> {
         let mut problems = Vec::new();
         let mut placed = Vec::new();
@@ -244,9 +244,9 @@ impl Settings {
         shown
     }
 
-    /// The value of each setting that [`with`](Self::with) takes, as whatever reads
-    /// the settings file takes it, while the synthesizer in use is `synthesizer`: of
-    /// what every synthesizer has, that
+    /// The value of each setting that [`with`](Self::with) takes, and of the synthesizer
+    /// in use, as whatever reads the settings file takes it, while that synthesizer is
+    /// `synthesizer`: of what every synthesizer has, that
     /// one's; of a number beyond its setting's range, the nearer end; and the
     /// Verbatim keys though the file leaves them to the layout. A setting that
     /// neither the file nor a rule gives a value is left out. One that is read only

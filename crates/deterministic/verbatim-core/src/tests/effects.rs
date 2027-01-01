@@ -626,7 +626,6 @@ pub(super) fn decision(names: &Names, last: RequestNumber, decision: &Decision) 
             let problems: Vec<String> = problems.iter().map(problem).collect();
             format!("refused change {number}: {}", problems.join(", "))
         }
-        Decision::MisroutedSetting(setting, how) => format!("misrouted {} {how:?}", setting.name),
         Decision::UnusableSetting(setting, value) => format!("unusable {setting} {value:?}"),
         Decision::SettingNotTaken {
             synthesizer,

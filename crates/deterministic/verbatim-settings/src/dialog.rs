@@ -3,18 +3,18 @@
 //!
 //! The dialog never waits for Core. It posts a [`FromDialog`], and Core's
 //! [`ToDialog`] comes back when it is ready: an [`Open`](FromDialog::Open) is
-//! answered by [`ToDialog::Show`], a [`Change`](FromDialog::Change) by one
+//! answered by [`ToDialog::Show`], each message that has a [`ChangeNumber`] by one
 //! [`ToDialog::Answer`] of its number, and [`Cancel`](FromDialog::Cancel) by
 //! nothing. A [`SaveConfiguration`](FromDialog::SaveConfiguration) is told of by speech or
-//! by a [`ToDialog::Notice`]. A [`Try`](How::Try) that another follows before speech has answered may
-//! have none of its own: the answer of a later one settles it. A [`ToDialog::Notice`] answers
-//! nothing: it is a box of Core's own.
+//! by a [`ToDialog::Notice`]. A [`Try`](FromDialog::Try) that another follows before speech
+//! has answered may have none of its own: the answer of a later one settles it. A
+//! [`ToDialog::Notice`] answers nothing: it is a box of Core's own.
 
 use std::borrow::Cow;
 use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::synth::RunningSynth;
+use verbatim_model::synth::{RunningSynth, SettingId, SynthId};
 
 use crate::ConfigValue;
 
@@ -26,15 +26,36 @@ pub enum FromDialog {
         /// The page.
         page: PageId,
     },
-    /// The user changed settings, or presses OK or Apply.
-    Change {
+    /// The user moved a control of the running synthesizer's own: have the value heard,
+    /// until it is kept or the dialog is cancelled. Another synthesizer may run by the
+    /// time Core takes it.
+    Try {
         /// Its number, which its answer repeats.
         number: ChangeNumber,
-        /// The settings with their new values. A keep names those never sent,
-        /// which may be none.
+        /// The synthesizer whose control it was.
+        synthesizer: SynthId,
+        /// The setting, by the synthesizer's name for it.
+        setting: SettingId,
+        /// The value it is to have.
+        value: ConfigValue,
+    },
+    /// The user presses OK or Apply: keep these, with all that was tried, and save the
+    /// settings file.
+    Keep {
+        /// Its number, which its answer repeats.
+        number: ChangeNumber,
+        /// The settings of the file that the user changed and that were never sent,
+        /// maybe none. Their names are text, so [`Settings::with`](crate::Settings::with)
+        /// refuses one that is not the file's alone to judge.
         changes: Vec<Change>,
-        /// What is asked of them.
-        how: How,
+    },
+    /// The user chose the synthesizer in Select Synthesizer: switch to it, and save the
+    /// choice once it runs.
+    ChooseSynthesizer {
+        /// Its number, which its answer repeats.
+        number: ChangeNumber,
+        /// The synthesizer chosen.
+        synthesizer: SynthId,
     },
     /// The dialog closes without keeping what was tried.
     Cancel,
@@ -94,8 +115,8 @@ pub enum SaveOutcome {
     Failed(SaveFailure),
 }
 
-/// The number of one [`FromDialog::Change`], which the GUI's thread counts up
-/// over all its windows.
+/// The number of one [`FromDialog`] that asks for a change, which the GUI's thread
+/// counts up over all its windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ChangeNumber(pub NonZeroU64);
@@ -123,15 +144,6 @@ pub enum WaitingKeep {
 pub enum SavingCommand {
     /// NVDA's `script_saveConfiguration`.
     SaveConfiguration,
-}
-
-/// What a change asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum How {
-    /// Have it heard, until it is kept or the dialog is cancelled.
-    Try,
-    /// Keep it, with all that was tried, and save the settings file.
-    Keep,
 }
 
 /// A setting with the value it is to have.

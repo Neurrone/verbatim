@@ -70,7 +70,11 @@ fn every_setting_is_in_use_by_its_name_at_a_value_it_takes() {
         .filter(|key| !["locale", OF_SYNTHESIZERS].contains(&key.as_str()))
         .collect();
     assert_eq!(names, keys);
-    for (setting, value) in in_use.clone() {
+    // The synthesizer in use is switched to, and never kept by the file's type.
+    let kept = in_use
+        .iter()
+        .filter(|(at, _)| *at != SettingAt::synthesizer());
+    for (setting, value) in kept.cloned() {
         let kept = file.with(&[Change { setting, value }]);
         assert_eq!(kept.map(|file| file.in_use("my.synth")), Ok(in_use.clone()));
     }
@@ -142,7 +146,8 @@ fn a_name_of_no_setting_is_told_of() {
     }
 }
 
-/// A value of the wrong kind, of no such choice, or past each end of a number.
+/// A value of the wrong kind, of no such choice, or past each end of a number, and any
+/// value of a setting that the file does not judge.
 #[test]
 fn a_value_a_setting_cannot_have_is_not_allowed() {
     for refused in [
@@ -156,6 +161,7 @@ fn a_value_a_setting_cannot_have_is_not_allowed() {
         change("speech.spelling.espeak.capital_pitch_change", 101),
         change("speech.synth_settings", "espeak"),
         change("speech.synth_settings.espeak.rate", 50),
+        change("speech.synthesizer", "espeak"),
     ] {
         let name = refused.setting.name.clone();
         let judged = Settings::default().with(&[refused]);
@@ -211,21 +217,6 @@ fn what_no_change_names_stays_as_it_is_written() {
     let mut expected = file;
     expected.per_profile.reader.follow_caret = false;
     assert_eq!(kept, expected);
-}
-
-/// A synthesizer's own setting is found whole by the synthesizer's id, dots and
-/// all, and never as another's.
-#[test]
-fn a_synthesizers_own_setting_is_found_among_its_own() {
-    let rate = SettingAt::own("speech.synth_settings.my.synth.rate");
-    let synthesizer = SynthId::new("my.synth");
-    let made = SettingAt::of_synthesizer(&synthesizer, &SettingId::new("rate"));
-    assert_eq!(made, rate);
-    assert_eq!(rate.among(&synthesizer), Some("rate"));
-    assert_eq!(rate.among(&SynthId::new("my.syn")), None);
-    assert_eq!(rate.among(&SynthId::new("espeak")), None);
-    let other = SettingAt::own("speech.synthesizer");
-    assert_eq!(other.among(&SynthId::new("espeak")), None);
 }
 
 /// A setting the file has for each synthesizer is another's by that one's id, and

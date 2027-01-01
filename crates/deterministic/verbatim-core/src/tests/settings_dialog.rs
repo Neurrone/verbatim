@@ -8,13 +8,13 @@ use verbatim_model::{GestureId, OutputChoice, OutputDevice};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, FromDialog, How, Notice, Owner, PageId, Problem, SaveFailure,
-    SaveOutcome, SavingCommand, SettingAt, WaitingKeep, Words,
+    Change, ChangeNumber, FromDialog, Notice, Owner, PageId, Problem, SaveFailure, SaveOutcome,
+    SavingCommand, SettingAt, WaitingKeep, Words,
 };
 use verbatim_settings::{AwakeSeconds, Settings};
 
 use super::rig::{Did, Rig, Synthesizer};
-use super::speech_settings::{AT_START, answer, asks, runs, runs_as};
+use super::speech_settings::{AT_START, answer, asks, last, runs, runs_as};
 use crate::commands::{Gate, Help, Session, Sleep, UserMap, resolve_in};
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::sim::Key;
@@ -32,29 +32,18 @@ pub(super) fn opens(rig: &mut Rig, page: &str) -> Did {
     says(rig, FromDialog::Open { page })
 }
 
-fn number(number: u64) -> ChangeNumber {
+pub(super) fn number(number: u64) -> ChangeNumber {
     ChangeNumber(NonZeroU64::new(number).expect("counted from 1"))
 }
 
-pub(super) fn changes(rig: &mut Rig, of: u64, how: How, named: &[(&str, ConfigValue)]) -> Did {
+pub(super) fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Did {
     let change = |(name, value): &(&str, ConfigValue)| Change {
         setting: SettingAt::own(*name),
         value: value.clone(),
     };
     let changes = named.iter().map(change).collect();
     let number = number(of);
-    says(
-        rig,
-        FromDialog::Change {
-            number,
-            changes,
-            how,
-        },
-    )
-}
-
-pub(super) fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Did {
-    changes(rig, of, How::Keep, named)
+    says(rig, FromDialog::Keep { number, changes })
 }
 
 /// The saver's word on what `keeps` waited for.
@@ -391,34 +380,30 @@ fn a_keep_that_is_refused_asks_for_no_device() {
     }
 }
 
-/// Only a synthesizer's own setting is tried (`speech_tries.rs`), and none of those is
-/// kept without it, whatever is beside it. A cancel then has nothing to undo, and no
-/// answer.
+/// A keep names its settings by text, so it can name what has to run before the file may
+/// have it: a synthesizer's own setting, which is tried, and the synthesizer, which is
+/// switched to. Either is refused, with whatever is beside it, and nothing is saved or
+/// asked of speech. A cancel then has nothing to undo, and no answer.
 #[test]
-fn a_try_of_any_other_setting_is_refused_and_a_cancel_does_nothing() {
+fn a_keep_of_what_has_to_run_first_is_refused_whole() {
     let mut rig = runs(None, &[], &AT_START);
-    let before = file(&mut rig);
-    for (name, problem) in [
-        ("reader.follow_caret", "not allowed"),
-        ("reader.follow", "no such setting"),
+    let before = (file(&mut rig), last(&rig));
+    for (name, value) in [
+        ("speech.synth_settings.espeak.rate", Integer(60)),
+        ("speech.synthesizer", text("onecore")),
     ] {
-        let did = changes(&mut rig, 4, How::Try, &[(name, Integer(1))]);
-        assert_eq!(did, [format!("dialog answer 4, {problem} {name}")]);
+        let did = keeps(
+            &mut rig,
+            5,
+            &[("reader.follow_caret", Flag(false)), (name, value)],
+        );
+        assert_eq!(did, [format!("dialog answer 5, not allowed {name}")]);
+        let refused = format!("refused change 5: not allowed {name}");
+        assert_eq!(rig.decided(), [refused]);
     }
-    let rate = "speech.synth_settings.espeak.rate";
-    let untried = [("reader.follow_caret", Flag(false)), (rate, Integer(60))];
-    let did = keeps(&mut rig, 5, &untried);
-    assert_eq!(did, [format!("dialog answer 5, not allowed {rate}")]);
-    let refused = [
-        "misrouted reader.follow_caret Try",
-        "refused change 4: not allowed reader.follow_caret",
-        "refused change 4: no such setting reader.follow",
-        "misrouted speech.synth_settings.espeak.rate Keep",
-        "refused change 5: not allowed speech.synth_settings.espeak.rate",
-    ];
-    assert_eq!(rig.decided(), refused);
     says(&mut rig, FromDialog::Cancel).nothing();
-    assert_eq!((file(&mut rig), &rig.saved[..]), (before, &[][..]));
+    assert_eq!((file(&mut rig), last(&rig)), before);
+    assert_eq!(rig.saved, []);
 }
 
 /// Core whose settings file could not be used, before speech has answered.

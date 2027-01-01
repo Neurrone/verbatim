@@ -34,14 +34,14 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::synth::ids;
 use verbatim_settings::ConfigValue;
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, Notice, Problem, SaveFailure, SettingAt, Shown,
+    Change, ChangeNumber, Choice, FromDialog, Notice, Problem, SaveFailure, SettingAt, Shown,
     ToDialog, Words,
 };
 use verbatim_settings::pages::{Control, Kind, Page, Question};
 
 use check_list::Together;
 pub(crate) use devices::DevicesShown;
-use own::Tried;
+use own::Own;
 pub(crate) use select::SelectView;
 use select::{Select, Switch};
 
@@ -68,7 +68,7 @@ struct Window {
     /// The lists of check boxes among them.
     lists: Vec<Together>,
     /// Those of the running synthesizer's own settings.
-    own: Vec<Held<Tried>>,
+    own: Vec<Own>,
     stage: Stage,
     /// Select Synthesizer's state, while it is open over this window, which cannot be
     /// used meanwhile.
@@ -440,7 +440,7 @@ impl Held {
 impl Window {
     /// The user moved the control at `place` among the synthesizer's own settings.
     fn tries(&mut self, place: usize, position: i32, sent: &mut u64) -> Option<FromDialog> {
-        let Some(held) = self.own.get_mut(place) else {
+        let Some(own) = self.own.get_mut(place) else {
             log::defect!(
                 Category::Gui,
                 place,
@@ -449,15 +449,11 @@ impl Window {
             );
             return None;
         };
-        let (number, change) = held.tries(position, || next(sent))?;
+        let tries = own.tries(position, || next(sent))?;
         if let Stage::Keeping { tried_since, .. } = &mut self.stage {
             *tried_since = true;
         }
-        Some(FromDialog::Change {
-            number,
-            changes: vec![change],
-            how: How::Try,
-        })
+        Some(tries)
     }
 
     fn held(&self, setting: &SettingAt) -> Option<&Held> {
@@ -513,11 +509,7 @@ impl Window {
             then,
             tried_since: false,
         };
-        FromDialog::Change {
-            number,
-            changes,
-            how: How::Keep,
-        }
+        FromDialog::Keep { number, changes }
     }
 
     /// Takes the `problems` its keep of `number` ended with: what to tell the user of.
@@ -584,7 +576,7 @@ impl Window {
         if let Some(select) = &mut self.select {
             select.show(shown);
         }
-        // A try or Select Synthesizer's keep may be answered before the window's own, which
+        // A try or Select Synthesizer's choice may be answered before the window's own, which
         // may wait for an audio device: until then its controls stay as they are.
         let out = match self.stage {
             Stage::Keeping { number, .. } => Some(number),
@@ -622,8 +614,8 @@ impl Window {
         if let Some(running) = &shown.synthesizer {
             return own::show(&mut self.own, running, answered);
         }
-        for held in &mut self.own {
-            held.settle(answered);
+        for own in &mut self.own {
+            own.held.settle(answered);
         }
         false
     }
@@ -694,14 +686,14 @@ impl Dialog {
     /// The controls of the synthesizer's own settings; none where no window is open.
     pub(crate) fn own_controls(&self) -> impl Iterator<Item = &Control> {
         let own = self.window.iter().flat_map(|window| &window.own);
-        own.map(|held| &held.control)
+        own.map(|own| &own.held.control)
     }
 
     /// What the widget of each of them is to show, in their order.
     pub(crate) fn own_views(&self) -> Vec<View> {
         let own = self.window.iter().flat_map(|window| &window.own);
-        let views = own.map(|held| {
-            let position = held.position(held.value());
+        let views = own.map(|own| {
+            let position = own.held.position(own.held.value());
             position.map_or(View::Unavailable(None), View::Available)
         });
         views.collect()

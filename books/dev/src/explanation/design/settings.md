@@ -49,15 +49,15 @@ Core's is the only copy that is judged or saved. These parts hold values given t
 
 ## The messages
 
-They are declared once, in [`crates/deterministic/verbatim-settings/src/dialog.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-settings/src/dialog.rs), and Core, the recording and the GUI carry the same values whole. Their number does not grow with the settings: a setting goes by its name, which for Verbatim's own is its path in the settings file. The name says whose the setting is, and a synthesizer's own holds the synthesizer's id, so a try for one that comes after a switch cannot reach another.
+They are declared once, in [`crates/deterministic/verbatim-settings/src/dialog.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/deterministic/verbatim-settings/src/dialog.rs), and Core, the recording and the GUI carry the same values whole. Their number does not grow with the settings: a setting goes by its name, which for Verbatim's own is its path in the settings file. The name says whose the setting is. A try names the synthesizer and that synthesizer's own name for the setting, so one that comes after a switch cannot reach another.
 
 The dialog never waits for Core, nor Core for the dialog. What the dialog says becomes a job in Core's queue, since only the running job writes Core's records. Every answer carries all that the windows are to show (`Shown`), so moving between pages asks nothing.
 
 The settings dialog opens in the centre of the screen, and can be resized, maximized and minimized; Select Synthesizer has one size. Minimized, it goes to the taskbar, and comes back when it is chosen in the menu or something opens over it ([the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/system.md#a-minimized-settings-dialog)).
 
-Each setting goes one way. A running synthesizer's own is tried as it is changed. Every other waits in the dialog until OK or Apply sends it in a Keep, with only what the user changed; the check boxes of one list go together, since they are one choice. The synthesizer goes in a Keep of its own, from Select Synthesizer. Anything else is `NotAllowed`, and logged as a defect.
+Each setting goes one way. A running synthesizer's own is sent in a `Try` of it alone as it is changed. The synthesizer is sent in a `ChooseSynthesizer`, from Select Synthesizer. Every other waits in the dialog until OK or Apply sends it in a `Keep`, with only what the user changed; the check boxes of one list go together, since they are one choice. A Keep names its settings by text, so it could name what has to run before the file may have it: that is `NotAllowed`.
 
-Two judges turn a name and a value into a setting (`SettingAt::judge`, `crates/deterministic/verbatim-settings/src/named.rs`). `Settings::with` judges the file's, by reading the file's own type with the changes in it, all together, so no rule of a setting is written twice. The running synthesizer's description judges its own.
+Three judges say whether a setting can have a value (`SettingAt::judge`, `crates/deterministic/verbatim-settings/src/named.rs`). `Settings::with` judges the file's, by reading the file's own type with the changes in it, all together, so no rule of a setting is written twice. The running synthesizer's description judges its own. A switch judges the synthesizer, which the file has only once that runs, so `Settings::with` refuses it as it does a synthesizer's own.
 
 ### What a Keep does
 
@@ -65,7 +65,6 @@ Two judges turn a name and a value into a setting (`SettingAt::judge`, `crates/d
 - **Otherwise all of it is in effect and saved in one step,** and the answer comes with the saver's word, which may be `NotSaved`: the change then holds, and is not in the file. A Keep is saved though it changes nothing, so OK pressed again after a failed save tries again.
 - **It keeps what was tried,** without naming it. Where speech owes no answer, each try is written at the value that runs. Where it owes one, every try becomes a step, written once the answer gives it. The Keep's own answer does not wait for that.
 - **The audio device alone is judged by itself** ("Another audio device").
-- **Another synthesizer** waits for speech ("Another synthesizer").
 
 ### What a Try does
 
@@ -138,7 +137,7 @@ How a request and its answer work in speech is in [Speech](speech.md), "The mess
 
 ### Another synthesizer
 
-Speech is asked for the one chosen, then the one that runs, then the rest, each with the file's values alone. The steps and tries of the one that ran end unsaved, since no answer will tell that they ran. Until the answer nothing is tried and no second switch begins.
+A `ChooseSynthesizer` waits for speech, which is asked for the one chosen, then the one that runs, then the rest, each with the file's values alone. The steps and tries of the one that ran end unsaved, since no answer will tell that they ran. Until the answer nothing is tried and no second switch begins.
 
 **The choice is saved once the synthesizer runs,** whatever the settings dialog then does: Cancel there does not undo it, and closing Select Synthesizer does not stop it. Where another runs in its place, nothing is written, so a fallback never becomes the user's choice, and the user is told in a box. Choosing the one that runs saves the choice and starts nothing.
 

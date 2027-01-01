@@ -502,9 +502,7 @@ mod tests {
         // The General page's sounds and its log level, at debug.
         let (sounds, level) = (0, 1);
         let kept = || match heard.try_recv() {
-            Ok(FromGui::Dialog(FromDialog::Change {
-                number, changes, ..
-            })) => (number, changes.len()),
+            Ok(FromGui::Dialog(FromDialog::Keep { number, changes })) => (number, changes.len()),
             other => panic!("not a keep: {other:?}"),
         };
         gui.dialog_edited(sounds, 0);
@@ -536,7 +534,8 @@ mod tests {
         let shown = window_open(&gui);
         assert_eq!(told(&gui, &[select(&shown)]), []);
         gui.select_button(ffi::DialogButton::Ok);
-        let Ok(FromGui::Dialog(FromDialog::Change { number, .. })) = heard.try_recv() else {
+        let Ok(FromGui::Dialog(FromDialog::ChooseSynthesizer { number, .. })) = heard.try_recv()
+        else {
             panic!("OK sends the switch");
         };
         let selecting = || gui.of_core.dialog.borrow().select_view().is_some();
@@ -842,7 +841,7 @@ mod tests {
         assert!(gui.dialog_button(ffi::DialogButton::Ok), "it is sent");
         let kept = heard.try_recv();
         assert!(
-            matches!(&kept, Ok(FromGui::Dialog(FromDialog::Change { changes, .. })) if changes.len() == 1),
+            matches!(&kept, Ok(FromGui::Dialog(FromDialog::Keep { changes, .. })) if changes.len() == 1),
             "{kept:?}"
         );
     }

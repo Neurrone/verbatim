@@ -56,11 +56,7 @@ pub(super) fn view(dialog: &Dialog, name: &str) -> View {
 /// The number of the keep `said` is, and its changes.
 pub(super) fn keep(said: Option<Asked>) -> (ChangeNumber, Vec<Change>) {
     match said {
-        Some(Asked::Keep(FromDialog::Change {
-            number,
-            changes,
-            how: How::Keep,
-        })) => (number, changes),
+        Some(Asked::Keep(FromDialog::Keep { number, changes })) => (number, changes),
         other => panic!("not a keep: {other:?}"),
     }
 }

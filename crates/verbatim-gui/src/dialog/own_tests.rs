@@ -53,19 +53,15 @@ fn open() -> Dialog {
 
 fn number(said: Option<FromDialog>) -> ChangeNumber {
     match said {
-        Some(FromDialog::Change { number, .. }) => number,
-        other => panic!("not a change: {other:?}"),
+        Some(FromDialog::Try { number, .. }) => number,
+        other => panic!("not a try: {other:?}"),
     }
 }
 
 /// The number of the keep that OK or Apply came to, and how many changes it names.
 fn kept(asked: Option<Asked>) -> (ChangeNumber, usize) {
     match asked {
-        Some(Asked::Keep(FromDialog::Change {
-            number,
-            changes,
-            how: How::Keep,
-        })) => (number, changes.len()),
+        Some(Asked::Keep(FromDialog::Keep { number, changes })) => (number, changes.len()),
         other => panic!("not a keep: {other:?}"),
     }
 }
@@ -101,16 +97,13 @@ fn an_arrow_held_on_a_slider_sends_each_value_once() {
         .into_iter()
         .filter_map(|position| dialog.tried(0, position))
         .collect();
-    let named = |value: i64| Change {
-        setting: SettingAt::own("speech.synth_settings.espeak.rate"),
-        value: ConfigValue::Integer(value),
-    };
     let expected = [98, 99, 100].into_iter().zip(1..).map(|(value, number)| {
         let number = ChangeNumber(NonZeroU64::new(number).expect("counted from 1"));
-        FromDialog::Change {
+        FromDialog::Try {
             number,
-            changes: vec![named(value)],
-            how: How::Try,
+            synthesizer: SynthId::new(ids::ESPEAK),
+            setting: SettingId::new("rate"),
+            value: ConfigValue::Integer(value),
         }
     });
     assert_eq!(told, expected.collect::<Vec<_>>());
@@ -177,7 +170,7 @@ fn an_unsent_edit_of_another_control_stays_through_a_switch() {
     assert_eq!(dialog.own_views().len(), 1, "it has no inflection");
     let ControlAt(cap) = cap;
     assert_eq!(dialog.views()[cap].position(), Some(0));
-    let Some(Asked::Keep(FromDialog::Change { changes, .. })) = dialog.ok() else {
+    let Some(Asked::Keep(FromDialog::Keep { changes, .. })) = dialog.ok() else {
         panic!("OK keeps");
     };
     let edit = Change {
@@ -218,7 +211,7 @@ fn a_try_after_ok_is_kept_by_one_more_keep() {
     let Next::Post(more) = dialog.take(&[answer(keep, shows())]).next else {
         panic!("one more keep is sent");
     };
-    let last = number(Some(more));
+    let last = kept(Some(Asked::Keep(more))).0;
     assert_eq!(dialog.take(&[answer(last, shows())]).next, Next::Close);
 }
 
@@ -277,8 +270,8 @@ fn each_kind_of_setting_has_its_control() {
     let views = [50, 0, 1].map(View::Available);
     assert_eq!(dialog.own_views(), views);
     let mut tries = |place, position| match dialog.tried(place, position) {
-        Some(FromDialog::Change { changes, .. }) => changes[0].value.clone(),
-        other => panic!("not a change: {other:?}"),
+        Some(FromDialog::Try { value, .. }) => value,
+        other => panic!("not a try: {other:?}"),
     };
     assert_eq!(tries(1, 1), ON);
     assert_eq!(tries(2, 0), ConfigValue::Text("hazel".to_owned()));

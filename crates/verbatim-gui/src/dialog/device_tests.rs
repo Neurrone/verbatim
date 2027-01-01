@@ -77,10 +77,9 @@ fn open(device: &str) -> Dialog {
 /// The number of the keep that `said` is, which has `changes`.
 fn keeps(said: Option<Asked>, changes: &[Change]) -> ChangeNumber {
     match said {
-        Some(Asked::Keep(FromDialog::Change {
+        Some(Asked::Keep(FromDialog::Keep {
             number,
             changes: sent,
-            how: How::Keep,
         })) => {
             assert_eq!(sent, changes);
             number

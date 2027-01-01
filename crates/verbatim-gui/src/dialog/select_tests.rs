@@ -41,17 +41,16 @@ fn view(position: i32, switching: bool) -> SelectView {
     }
 }
 
-/// The number of the keep `said` is, which names `synthesizer` alone.
+/// The number of the choice `said` is, which is of `synthesizer`.
 fn chooses(said: Option<FromDialog>, synthesizer: &str) -> ChangeNumber {
-    let Some(FromDialog::Change {
+    let Some(FromDialog::ChooseSynthesizer {
         number,
-        changes,
-        how: How::Keep,
+        synthesizer: chosen,
     }) = said
     else {
-        panic!("not a keep: {said:?}");
+        panic!("not a choice of a synthesizer: {said:?}");
     };
-    assert_eq!(changes, [choice(synthesizer)]);
+    assert_eq!(chosen, SynthId::new(synthesizer));
     number
 }
 
@@ -156,7 +155,7 @@ fn a_dialog_whose_ok_waits_stays_under_select_synthesizer() {
     let mut dialog = Dialog::new();
     let runs = shown("espeak", true);
     dialog.open(&pages(&SynthId::new("espeak")), &runs);
-    let Some(Asked::Keep(FromDialog::Change { number, .. })) = dialog.ok() else {
+    let Some(Asked::Keep(FromDialog::Keep { number, .. })) = dialog.ok() else {
         panic!("not a keep");
     };
     dialog.edited(ControlAt(0), 0);
@@ -168,7 +167,7 @@ fn a_dialog_whose_ok_waits_stays_under_select_synthesizer() {
     assert_eq!(dialog.select_view(), Some(view(1, true)));
     let taken = dialog.take(&[answer(switch, shown("onecore", true), &[])]);
     assert_eq!((taken.next, taken.select_closes), (Next::Stay, true));
-    let Some(Asked::Keep(FromDialog::Change { changes, .. })) = dialog.ok() else {
+    let Some(Asked::Keep(FromDialog::Keep { changes, .. })) = dialog.ok() else {
         panic!("not a keep");
     };
     assert_eq!(changes.len(), 1, "what was changed since OK");

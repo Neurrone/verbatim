@@ -1,20 +1,19 @@
 //! Core's side of the settings dialog, whose messages are
 //! [`verbatim_settings::dialog`]'s: what it shows, and what becomes of a change.
 //!
-//! A [`Keep`](How::Keep) is judged whole. With any problem nothing of it is taken
+//! A [`Keep`](FromDialog::Keep) is judged whole. With any problem nothing of it is taken
 //! and it is answered at once; otherwise all of it is in the settings file in the
 //! same step, and the answer comes with the saver's word ([`Posted::Saved`]), which
 //! names it, so Core keeps no list of those that wait. It is saved though it
 //! changes nothing, so that one after a failed save tries again. It keeps every
 //! try too, and waits for speech at none.
 //!
-//! A [`Try`](How::Try) is of the running synthesizer's own settings, and is
-//! answered with speech's answer (`settings/speech.rs`); one with a problem has
-//! nothing tried and is answered at once.
+//! A [`Try`](FromDialog::Try) is answered with speech's answer (`settings/speech.rs`);
+//! one with a problem has nothing tried and is answered at once.
 //!
-//! A keep of the synthesizer names nothing else, keeps no try, and waits for speech:
-//! it is answered at once where another runs in its place, and by the saver's word
-//! where the one chosen does.
+//! A [`ChooseSynthesizer`](FromDialog::ChooseSynthesizer) keeps no try, and waits for
+//! speech: it is answered at once where another runs in its place, and by the saver's
+//! word where the one chosen does.
 //!
 //! The audio device alone is judged by itself: the rest of a keep is taken though the
 //! device cannot be, and the keep is answered once both are settled
@@ -32,14 +31,14 @@
 
 use std::borrow::Cow;
 
-use verbatim_model::synth::{RunningSynth, SettingId, SettingValue, SynthId, SynthRequest, ids};
+use verbatim_model::synth::{RunningSynth, SynthId, SynthRequest, ids};
 use verbatim_model::{Message, SegmentContent, TraceId};
 use verbatim_protocol::peer::{NonEmpty, RequestNumber};
+use verbatim_settings::Settings as SettingsFile;
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, Notice, PageId, Problem, SaveOutcome,
-    SavingCommand, SettingAt, Shown, ToDialog, WaitingKeep, Words,
+    Change, ChangeNumber, Choice, FromDialog, Notice, PageId, Problem, SaveOutcome, SavingCommand,
+    SettingAt, Shown, ToDialog, WaitingKeep, Words,
 };
-use verbatim_settings::{ConfigValue, Judge, Settings as SettingsFile};
 
 use super::Settings;
 use super::speech::{SpeechSettings, put_speech};
@@ -63,20 +62,21 @@ impl crate::Core {
         shown(&self.settings, &in_use, synthesizer)
     }
 
-    /// The synthesizer that `change` chooses.
+    /// Whether the user can choose `synthesizer` now.
     ///
     /// # Errors
     ///
     /// The problem, where none runs, so that one is being started already, or where
     /// it is not one of the list.
-    fn chosen(&self, change: &Change) -> Result<SynthId, Problem> {
+    fn can_choose(&self, synthesizer: &SynthId) -> Result<(), Problem> {
         let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
-            return Err(Problem::NotRunning(change.setting.clone()));
+            return Err(Problem::NotRunning(SettingAt::synthesizer()));
         };
-        let listed = synthesizers(&self.settings, runs.synthesizer()).into_iter();
-        let mut chosen = listed.filter(|one| ConfigValue::Text(one.0.clone()) == change.value);
-        let chosen = chosen.next();
-        chosen.ok_or_else(|| Problem::NotAllowed(change.setting.clone()))
+        if synthesizers(&self.settings, runs.synthesizer()).contains(synthesizer) {
+            Ok(())
+        } else {
+            Err(Problem::NotAllowed(SettingAt::synthesizer()))
+        }
     }
 }
 
@@ -124,46 +124,6 @@ fn choice(SynthId(value): SynthId) -> Choice {
     Choice { value, label }
 }
 
-/// What is known of a change before the file's type judges it.
-enum Sent {
-    /// The file's type judges it.
-    ToFile,
-    /// The running synthesizer's setting can have the value.
-    ToTry(SettingId, SettingValue),
-    /// The keep chooses this synthesizer, and names nothing else.
-    ToSwitch(SynthId),
-    /// It can be neither tried nor kept now.
-    Refused(Problem),
-    /// Its setting is never sent so: each control sends a synthesizer's own as a
-    /// try, any other as a keep, and the synthesizer in a keep of its own.
-    Misrouted(Problem),
-}
-
-/// What `core` knows of `change`, sent as `how`, `alone` or with others.
-fn sent(core: &crate::Core, change: &Change, how: How, alone: bool) -> Sent {
-    let setting = || change.setting.clone();
-    match (change.setting.judge(), how) {
-        (None, _) => Sent::Refused(Problem::NoSuchSetting(setting())),
-        (Some(Judge::Synthesizer), How::Try) => match core.tried(change) {
-            Ok((id, value)) => Sent::ToTry(id, value),
-            Err(problem) => Sent::Refused(problem),
-        },
-        (Some(Judge::Synthesizer), How::Keep) | (Some(Judge::File), How::Try) => {
-            Sent::Misrouted(Problem::NotAllowed(setting()))
-        }
-        (Some(Judge::File), How::Keep) if change.setting == SettingAt::synthesizer() => {
-            if !alone {
-                return Sent::Misrouted(Problem::NotAllowed(setting()));
-            }
-            match core.chosen(change) {
-                Ok(synthesizer) => Sent::ToSwitch(synthesizer),
-                Err(problem) => Sent::Refused(problem),
-            }
-        }
-        (Some(Judge::File), How::Keep) => Sent::ToFile,
-    }
-}
-
 impl Shared {
     /// Has the dialog told `told`.
     pub(super) fn tell_dialog(&mut self, told: ToDialog) {
@@ -195,60 +155,52 @@ impl Shared {
                     self.tell_dialog(ToDialog::Show { page, shown });
                 }
             },
-            FromDialog::Change {
+            FromDialog::Try {
                 number,
-                changes,
-                how,
-            } => self.change(trace, number, &changes, how),
+                synthesizer,
+                setting,
+                value,
+            } => match self.core.tried(&synthesizer, &setting, &value) {
+                Ok(value) => self.try_speech(number, setting, value),
+                Err(problem) => self.refuse_change(trace, number, vec![problem]),
+            },
+            FromDialog::Keep { number, changes } => self.keep(trace, number, &changes),
+            FromDialog::ChooseSynthesizer {
+                number,
+                synthesizer,
+            } => match self.core.can_choose(&synthesizer) {
+                Ok(()) => self.choose_synthesizer(number, synthesizer),
+                Err(problem) => self.refuse_change(trace, number, vec![problem]),
+            },
             FromDialog::Cancel => self.cancel_tries(),
             FromDialog::SaveConfiguration => self.save_configuration(),
         }
     }
 
-    /// Judges and takes the change `number`.
-    fn change(&mut self, trace: TraceId, number: ChangeNumber, changes: &[Change], how: How) {
-        let mut problems = Vec::new();
-        let mut judged = Vec::new();
-        let mut tries = Vec::new();
-        for change in changes {
-            match sent(&self.core, change, how, changes.len() == 1) {
-                Sent::ToSwitch(to) => return self.choose_synthesizer(number, to),
-                Sent::ToTry(id, value) => tries.push((id, value)),
-                Sent::ToFile => judged.push(change.clone()),
-                Sent::Refused(problem) => problems.push(problem),
-                Sent::Misrouted(problem) => {
-                    self.log_of(
-                        trace,
-                        Decision::MisroutedSetting(change.setting.clone(), how),
-                    );
-                    problems.push(problem);
-                }
-            }
-        }
-        match how {
-            How::Try if problems.is_empty() && !tries.is_empty() => {
-                return self.try_speech(number, tries);
-            }
-            How::Try => {}
-            // No try is the file's, so only a keep is put to its type.
-            How::Keep => match self.core.settings.file().with(&judged) {
-                Ok(mut file) if problems.is_empty() => {
-                    if let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings {
-                        let kept = runs.keep_tries();
-                        put_speech(&mut file, runs.synthesizer(), kept);
-                    }
-                    let output = self.core.take_output(&mut file, &judged);
-                    self.replace_file(file);
-                    return self.save_with_output(trace, number, output);
-                }
-                Ok(_) => {}
-                Err(more) => problems.extend(more),
-            },
-        }
-        if !problems.is_empty() {
-            self.log_of(trace, Decision::ChangeRefused(number, problems.clone()));
-        }
+    /// Refuses the change `number` for these `problems`.
+    pub(super) fn refuse_change(
+        &mut self,
+        trace: TraceId,
+        number: ChangeNumber,
+        problems: Vec<Problem>,
+    ) {
+        self.log_of(trace, Decision::ChangeRefused(number, problems.clone()));
         self.answer_dialog(number, problems);
+    }
+
+    /// Takes the keep `number` of `changes` whole, or none of it.
+    fn keep(&mut self, trace: TraceId, number: ChangeNumber, changes: &[Change]) {
+        let mut file = match self.core.settings.file().with(changes) {
+            Ok(file) => file,
+            Err(problems) => return self.refuse_change(trace, number, problems),
+        };
+        if let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings {
+            let kept = runs.keep_tries();
+            put_speech(&mut file, runs.synthesizer(), kept);
+        }
+        let output = self.core.take_output(&mut file, changes);
+        self.replace_file(file);
+        self.save_with_output(trace, number, output);
     }
 
     /// The saver's word on the write that `keeps` waited for: each is answered,

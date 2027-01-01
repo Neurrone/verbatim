@@ -20,7 +20,7 @@ use crate::machinery::commands_and_events::events::{Outcome as Ran, Start};
 use crate::machinery::commands_and_events::job_kinds::Teller;
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::requests::Unsendable;
-use verbatim_settings::dialog::{ChangeNumber, How, Problem, SettingAt};
+use verbatim_settings::dialog::{ChangeNumber, Problem};
 
 use crate::machinery::commands_and_events::event_data::{On, Silence};
 use crate::machinery::jobs::failure::{WorkFailed, WorkLeft};
@@ -270,8 +270,6 @@ pub enum Decision {
     UnusableSetting(SettingId, SettingValue),
     /// A change of the settings dialog was refused, for these reasons.
     ChangeRefused(ChangeNumber, Vec<Problem>),
-    /// The settings dialog asked this of a setting for which no control asks it.
-    MisroutedSetting(SettingAt, How),
     /// A defect of Core's own.
     Defect(Defect),
 }
@@ -316,7 +314,7 @@ impl Decision {
     #[must_use]
     pub const fn severity(&self) -> Severity {
         match self {
-            Self::Defect(_) | Self::Malformed(..) | Self::UnusableSetting(..) | Self::MisroutedSetting(..) => Severity::Defect,
+            Self::Defect(_) | Self::Malformed(..) | Self::UnusableSetting(..) => Severity::Defect,
             Self::ManyHeld(..) => Severity::Warning,
             Self::Ended(..) | Self::Exited(..) => Severity::Info,
             Self::NotOpened(..)

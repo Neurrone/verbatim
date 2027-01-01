@@ -4,24 +4,26 @@
 
 use std::collections::BTreeMap;
 
+use verbatim_model::synth::SynthId;
 use verbatim_settings::ConfigValue::{self, Integer};
 use verbatim_settings::dialog::{FromDialog, SaveOutcome, Words};
 use verbatim_settings::{PitchChange, SoundVolume, SpeechConfig, SpellingConfig};
 
 use super::rig::{Did, Rig, Synthesizer};
-use super::settings_dialog::{file, keeps, opens, saver_says, says, shown};
+use super::settings_dialog::{file, keeps, number, opens, saver_says, says, shown};
 use super::speech_settings::{
     AT_START, Pairs, answer, ask, asks, but, last, ring, rung, runs, runs_as, section, starting,
 };
-use super::speech_tries::{tries, tries_rate};
+use super::speech_tries::{tries, tries_of, tries_rate};
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
-
-const CHOICE: &str = "speech.synthesizer";
 
 /// Select Synthesizer's OK, its change `of`, with `synthesizer` chosen.
 pub(super) fn chooses(rig: &mut Rig, of: u64, synthesizer: &str) -> Did {
-    let chosen = ConfigValue::Text(synthesizer.to_owned());
-    keeps(rig, of, &[(CHOICE, chosen)])
+    let chooses = FromDialog::ChooseSynthesizer {
+        number: number(of),
+        synthesizer: SynthId::new(synthesizer),
+    };
+    says(rig, chooses)
 }
 
 /// Speech answers the last request, that `synthesizer` runs with `values`.
@@ -40,7 +42,7 @@ fn chosen(rig: &mut Rig) -> Option<String> {
 fn told(rig: &Rig) -> (Option<String>, ConfigValue) {
     let runs = rig.dialog.as_ref().expect("told").synthesizer.as_ref();
     let runs = runs.map(|runs| runs.synthesizer.0.clone());
-    (runs, shown(rig, CHOICE).expect("it is shown"))
+    (runs, shown(rig, "speech.synthesizer").expect("it is shown"))
 }
 
 fn text(text: &str) -> ConfigValue {
@@ -191,7 +193,7 @@ fn choosing_the_synthesizer_that_runs_saves_the_choice_and_starts_nothing() {
 fn a_switch_writes_no_step_and_no_try() {
     let mut rig = runs(None, &[("rate", "50")], &AT_START);
     asks(&mut rig, "pitch", "55");
-    let did = tries(&mut rig, 1, &[("rate", "75")]);
+    let did = tries(&mut rig, 1, "rate", "75");
     let asked = "apply speech espeak pitch Number(55) rate Number(75), onecore";
     assert_eq!(did, [asked]);
     let unanswered = last(&rig);
@@ -221,9 +223,7 @@ fn a_change_and_a_commit_during_a_switch_save_the_synth_the_switch_started() {
     let mut rig = switching();
     for of in ["espeak", "onecore"] {
         let rate = format!("speech.synth_settings.{of}.rate");
-        let change = [(rate.as_str(), Integer(60))];
-        let how = verbatim_settings::dialog::How::Try;
-        let did = super::settings_dialog::changes(&mut rig, 2, how, &change);
+        let did = tries_of(&mut rig, 2, of, "rate", Integer(60));
         assert_eq!(did, [format!("dialog answer 2, not running {rate}")]);
         assert_eq!(told(&rig), (None, text("onecore")));
     }
@@ -263,24 +263,14 @@ fn a_page_asked_for_in_a_switch_shows_once_a_synthesizer_runs() {
     }
 }
 
-/// The synthesizer goes in a keep of its own, and is one of the list; one is chosen
-/// only while one runs.
+/// The synthesizer chosen is one of the list, and is chosen only while one runs.
 #[test]
 fn a_choice_that_cannot_be_taken_switches_nothing() {
     let mut rig = runs(None, &[], &AT_START);
     let before = last(&rig);
-    let refused = "dialog answer 1, not allowed speech.synthesizer";
-    for value in [text("sapi5"), Integer(1)] {
-        assert_eq!(keeps(&mut rig, 1, &[(CHOICE, value)]), [refused]);
-    }
-    rig.decided();
-    let beside = ("audio.sound_volume", Integer(40));
-    let did = keeps(&mut rig, 1, &[beside, (CHOICE, text("onecore"))]);
-    assert_eq!(did, [refused]);
-    let logged = [
-        "misrouted speech.synthesizer Keep",
-        "refused change 1: not allowed speech.synthesizer",
-    ];
+    let did = chooses(&mut rig, 1, "sapi5");
+    assert_eq!(did, ["dialog answer 1, not allowed speech.synthesizer"]);
+    let logged = ["refused change 1: not allowed speech.synthesizer"];
     assert_eq!(rig.decided(), logged);
     assert_eq!(last(&rig), before);
 

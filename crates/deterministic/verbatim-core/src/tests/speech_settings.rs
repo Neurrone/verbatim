@@ -16,7 +16,7 @@ use crate::{Input, Leaving};
 pub(super) type Pairs<'a> = [(&'a str, &'a str)];
 
 /// A setting's value as `text` writes it: a switch, a number, or else a voice.
-fn value(text: &str) -> SettingValue {
+pub(super) fn value(text: &str) -> SettingValue {
     match text {
         "on" => SettingValue::Toggle(true),
         "off" => SettingValue::Toggle(false),

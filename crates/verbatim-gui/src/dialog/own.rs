@@ -2,9 +2,9 @@
 //! describes of them. Each is tried as it is changed, so that it is heard.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::synth::{RunningSynth, Setting};
+use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId};
 use verbatim_settings::ConfigValue;
-use verbatim_settings::dialog::{Change, ChangeNumber, Choice, SettingAt, Words};
+use verbatim_settings::dialog::{ChangeNumber, Choice, FromDialog, SettingAt, Words};
 use verbatim_settings::pages::{Control, Kind};
 
 use super::Held;
@@ -15,6 +15,17 @@ pub(super) struct Tried {
     /// The try's number.
     pub(super) number: ChangeNumber,
     value: ConfigValue,
+}
+
+/// The control of one setting of the running synthesizer's own.
+#[derive(Debug)]
+pub(super) struct Own {
+    /// The synthesizer.
+    synthesizer: SynthId,
+    /// The setting.
+    setting: SettingId,
+    /// Its control.
+    pub(super) held: Held<Tried>,
 }
 
 /// The label of the control of `own`: its message's words, or its id where its
@@ -39,8 +50,8 @@ fn explains(own: &Setting) -> Option<Words> {
     Some(Words::Message(message.into()))
 }
 
-/// A control for each setting of `running`, in its order, with its value.
-fn controls(running: &RunningSynth) -> impl Iterator<Item = (Control, ConfigValue)> {
+/// A control for each setting of `running`, in its order, with the setting.
+fn controls(running: &RunningSynth) -> impl Iterator<Item = (Control, &Setting)> {
     running.settings.iter().map(|own| {
         let kind = match own {
             Setting::Number {
@@ -72,12 +83,12 @@ fn controls(running: &RunningSynth) -> impl Iterator<Item = (Control, ConfigValu
             asks: None,
             kind,
         };
-        (control, own.value().into())
+        (control, own)
     })
 }
 
 /// The controls of `running`, showing its values.
-pub(super) fn of(running: &RunningSynth) -> Vec<Held<Tried>> {
+pub(super) fn of(running: &RunningSynth) -> Vec<Own> {
     for own in &running.settings {
         let key = own.label_key();
         if !verbatim_i18n::loader().has(key) {
@@ -90,26 +101,30 @@ pub(super) fn of(running: &RunningSynth) -> Vec<Held<Tried>> {
         }
     }
     controls(running)
-        .map(|(control, value)| Held::new(&control, &[], Some(&value)))
+        .map(|(control, own)| Own {
+            synthesizer: running.synthesizer.clone(),
+            setting: own.which().clone(),
+            held: Held::new(&control, &[], Some(&own.value().into())),
+        })
         .collect()
 }
 
-/// Has `held` show what `running` has, once the changes up to `answered` are: whether
+/// Has `own` show what `running` has, once the changes up to `answered` are: whether
 /// they were made anew, since another synthesizer runs.
 pub(super) fn show(
-    held: &mut Vec<Held<Tried>>,
+    own: &mut Vec<Own>,
     running: &RunningSynth,
     answered: Option<ChangeNumber>,
 ) -> bool {
     let now: Vec<_> = controls(running).collect();
-    let before = held.iter().map(|held| &held.control);
+    let before = own.iter().map(|own| &own.held.control);
     if !now.iter().map(|(control, _)| control).eq(before) {
-        *held = of(running);
+        *own = of(running);
         return true;
     }
-    for (held, (_, value)) in held.iter_mut().zip(now) {
-        held.show(Some(&value));
-        held.settle(answered);
+    for (own, (_, setting)) in own.iter_mut().zip(now) {
+        own.held.show(Some(&setting.value().into()));
+        own.held.settle(answered);
     }
     false
 }
@@ -129,7 +144,9 @@ impl Held<Tried> {
             .take()
             .filter(|tried| answered < Some(tried.number));
     }
+}
 
+impl Own {
     /// The user moved its widget to `position`: the change to try, numbered by
     /// `number`; none while a try of that value is waited for, as at the end of a slider
     /// an arrow is held at. A value that was answered is tried again, since the ring
@@ -138,9 +155,10 @@ impl Held<Tried> {
         &mut self,
         position: i32,
         number: impl FnOnce() -> ChangeNumber,
-    ) -> Option<(ChangeNumber, Change)> {
-        let value = self.value_at(position)?;
+    ) -> Option<FromDialog> {
+        let value = self.held.value_at(position)?;
         if self
+            .held
             .change
             .as_ref()
             .is_some_and(|tried| tried.value == value)
@@ -148,11 +166,15 @@ impl Held<Tried> {
             return None;
         }
         let number = number();
-        self.change = Some(Tried {
+        self.held.change = Some(Tried {
             number,
             value: value.clone(),
         });
-        let setting = self.control.setting.clone();
-        Some((number, Change { setting, value }))
+        Some(FromDialog::Try {
+            number,
+            synthesizer: self.synthesizer.clone(),
+            setting: self.setting.clone(),
+            value,
+        })
     }
 }

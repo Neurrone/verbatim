@@ -297,27 +297,32 @@ impl crate::Core {
 }
 
 impl crate::Core {
-    /// What the dialog's try of `change` is, of a synthesizer's own setting.
+    /// The value as the synthesizer takes it that the dialog's try of `value` gives
+    /// `setting`, one of `synthesizer`'s own.
     ///
     /// # Errors
     ///
     /// The problem, where the synthesizer does not run, or has no such setting, or
     /// the setting cannot have the value.
-    pub(super) fn tried(&self, change: &Change) -> Result<(SettingId, SettingValue), Problem> {
-        let not_running = || Problem::NotRunning(change.setting.clone());
-        let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
-            return Err(not_running());
+    pub(super) fn tried(
+        &self,
+        synthesizer: &SynthId,
+        setting: &SettingId,
+        value: &ConfigValue,
+    ) -> Result<SettingValue, Problem> {
+        let named = || SettingAt::of_synthesizer(synthesizer, setting);
+        let runs = match &self.reducer.speech_settings {
+            SpeechSettings::Runs(runs) if runs.synthesizer() == synthesizer => runs,
+            SpeechSettings::Runs(_)
+            | SpeechSettings::Starting { .. }
+            | SpeechSettings::Switching(_) => return Err(Problem::NotRunning(named())),
         };
-        let own = change.setting.among(runs.synthesizer());
-        let own = own.ok_or_else(not_running)?;
-        let mut settings = runs.answered.settings.iter();
-        let setting = settings
-            .find(|setting| setting.which().0 == own)
-            .ok_or_else(|| Problem::NoSuchSetting(change.setting.clone()))?;
-        let value = change.value.taken();
-        let value = value.and_then(|value| setting.clone().holding(&value).ok());
-        let tried = value.ok_or_else(|| Problem::NotAllowed(change.setting.clone()))?;
-        Ok((tried.which().clone(), tried.value()))
+        let own = runs.answered(setting);
+        let own = own.ok_or_else(|| Problem::NoSuchSetting(named()))?;
+        let value = value.taken();
+        let tried = value.and_then(|value| own.clone().holding(&value).ok());
+        let tried = tried.ok_or_else(|| Problem::NotAllowed(named()))?;
+        Ok(tried.value())
     }
 
     /// The running synthesizer's volume, which sounds may follow
@@ -407,17 +412,12 @@ impl Shared {
         self.effects.push(Effect::Speech(ask));
     }
 
-    /// Has `tries` heard, the dialog's `change`, which speech's answer
-    /// answers. A step not yet answered that one replaces goes unsaved, since no
+    /// Has `id` heard at `value`, the dialog's `change`, which speech's answer
+    /// answers. A step not yet answered that it replaces goes unsaved, since no
     /// answer will tell that it ran.
-    pub(super) fn try_speech(
-        &mut self,
-        change: ChangeNumber,
-        tries: Vec<(SettingId, SettingValue)>,
-    ) {
+    pub(super) fn try_speech(&mut self, change: ChangeNumber, id: SettingId, value: SettingValue) {
         self.ask_speech(|claims| {
-            let tries = tries.into_iter();
-            claims.extend(tries.map(|(id, value)| (id, Claim::Tried(value))));
+            claims.insert(id, Claim::Tried(value));
             Some(change)
         });
     }
@@ -531,8 +531,7 @@ impl Shared {
             self.show_held(open);
             let (setting, value) = (SettingAt::synthesizer(), ConfigValue::Text(to.0));
             let problems = vec![Problem::CouldNotUse(Change { setting, value })];
-            self.log_of(trace, Decision::ChangeRefused(number, problems.clone()));
-            self.answer_dialog(number, problems);
+            self.refuse_change(trace, number, problems);
         }
     }
 

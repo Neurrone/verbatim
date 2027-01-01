@@ -43,7 +43,7 @@ use verbatim_gui::{FromGui, GuiOutside, menu};
 use verbatim_model::synth::{RunningSynth, Setting, SettingId, SynthId, ids};
 use verbatim_settings::ConfigValue;
 use verbatim_settings::dialog::{
-    Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
+    Change, ChangeNumber, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
 };
 use verbatim_settings::gui::ToGui;
 use verbatim_settings::pages::{Kind, Page, windows};
@@ -142,6 +142,33 @@ fn after(wait: Duration, act: impl FnOnce() + Send + 'static) {
     });
 }
 
+/// The number of the change that `said` asks for, and each setting it names with its
+/// value; none where it asks for none.
+fn changes(said: FromDialog) -> Option<(ChangeNumber, Vec<Change>)> {
+    Some(match said {
+        FromDialog::Try {
+            number,
+            synthesizer,
+            setting,
+            value,
+        } => {
+            let setting = SettingAt::of_synthesizer(&synthesizer, &setting);
+            (number, vec![Change { setting, value }])
+        }
+        FromDialog::Keep { number, changes } => (number, changes),
+        FromDialog::ChooseSynthesizer {
+            number,
+            synthesizer: SynthId(chosen),
+        } => {
+            let (setting, value) = (SettingAt::synthesizer(), ConfigValue::Text(chosen));
+            (number, vec![Change { setting, value }])
+        }
+        FromDialog::Open { .. } | FromDialog::Cancel | FromDialog::SaveConfiguration => {
+            return None;
+        }
+    })
+}
+
 /// What the change of `changes` comes to: `values` as they are after it, and what
 /// is wrong.
 fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Problem> {
@@ -163,10 +190,12 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
             *values = shown(&SynthId::new(chosen));
             continue;
         }
-        let running = values.synthesizer.as_mut().unwrap();
-        if let Some(id) = setting.among(&running.synthesizer) {
-            let mut own = running.settings.iter_mut();
-            let own = own.find(|own| own.which().0 == id).unwrap();
+        let RunningSynth {
+            synthesizer,
+            settings,
+        } = values.synthesizer.as_mut().unwrap();
+        let of = |own: &Setting| SettingAt::of_synthesizer(synthesizer, own.which());
+        if let Some(own) = settings.iter_mut().find(|own| of(own) == setting) {
             *own = own.clone().holding(&value.taken().unwrap()).unwrap();
             continue;
         }
@@ -229,9 +258,12 @@ fn main() {
     // Each answer held back has a share of it.
     let held = Arc::new(());
     let tell = Box::new(move |said| match said {
-        FromGui::Dialog(FromDialog::Change {
-            number, changes, ..
-        }) => {
+        FromGui::Dialog(
+            said @ (FromDialog::Try { .. }
+            | FromDialog::Keep { .. }
+            | FromDialog::ChooseSynthesizer { .. }),
+        ) => {
+            let (number, changes) = changes(said).unwrap();
             let mut values = values.lock().unwrap();
             let names = |named| changes.iter().any(|change| change.setting == named);
             let slow = if names(SettingAt::output_device()) {
