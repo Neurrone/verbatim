@@ -1,7 +1,7 @@
 //! The focus ancestry, what it holds of its reader, and what a report tells of
 //! it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::iter;
 
 use verbatim_control_protocol as protocol;
@@ -13,7 +13,7 @@ use crate::control_behaviours::behaviours::Through;
 use crate::features::FocusSlot;
 use crate::machinery::focus::rule_rounds::RuledControl;
 use crate::machinery::jobs::tickets::Ticket;
-use crate::machinery::tracked_controls::{ControlNumber, HeldRead, TrackedControls};
+use crate::machinery::tracked_controls::{HeldRead, TrackedControls};
 
 /// The focus and its ancestors, nearest first, each held in the table. An ancestry
 /// cannot lack its focus.
@@ -229,11 +229,6 @@ impl Ancestry {
             controls.kept_as(held, None);
         }
         self.live = None;
-    }
-
-    /// Whether it holds one of `controls`.
-    pub(super) fn holds_any(&self, controls: &BTreeSet<ControlNumber>) -> bool {
-        self.held().any(|held| controls.contains(&held.number()))
     }
 }
 

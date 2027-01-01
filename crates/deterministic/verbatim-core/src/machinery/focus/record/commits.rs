@@ -1,12 +1,12 @@
 //! A focus held, then committed, detached and attached again.
 
-use std::collections::BTreeSet;
-
 use verbatim_model::Backend;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Known;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Cached, Identity, NodeApi, NodeRef, ProcessKey, ProcessRun};
+use verbatim_protocol::peer::{
+    Cached, Identity, NodeApi, NodeRef, PeerGeneration, ProcessKey, ProcessRun,
+};
 
 use super::ancestry::{Ancestry, FoundNow, Reach};
 use super::kept_facts::{FocusCommit, FocusHandle, Held, Next, Place, Reattach, SoughtFocus, Walk};
@@ -21,9 +21,7 @@ use crate::machinery::focus::rule_rounds::RuledControl;
 use crate::machinery::focus::{Instance, WhichControl, WhichFocus};
 use crate::machinery::jobs::tickets::Ticket;
 use crate::machinery::object::Control;
-use crate::machinery::tracked_controls::{
-    ControlNumber, HeldControl, HeldRead, ReadControl, TrackedControls,
-};
+use crate::machinery::tracked_controls::{HeldControl, HeldRead, ReadControl, TrackedControls};
 
 impl FocusView<'_> {
     /// What the focus job walks a new focus's ancestry by: the stopping points
@@ -162,6 +160,14 @@ impl FocusView<'_> {
         let api = ids.map_or(Backend::Uia, |_| Backend::Msaa);
         (focus.window().process.key() == Some(ProcessKey::Run(run)))
             .then(|| (self.stamp(focus.held(Reached::NoNode)), api))
+    }
+
+    /// Whether the ancestry has a node that the reader's run `run` gave. Every node of a
+    /// live one is of one run of one outpost: a walk never crosses a process, and a run's
+    /// end runs in turn before any later run is served.
+    pub(in crate::machinery) fn has_node_of(self, run: PeerGeneration) -> bool {
+        self.entries()
+            .any(|entry| entry.node().is_some_and(|node| node.object().of() == run))
     }
 
     /// Whether the focus is watched and has no node, a defect: both are written together.
@@ -422,20 +428,6 @@ impl Focus {
     ) {
         if let Some(ancestry) = self.now.as_mut().filter(|ancestry| ancestry.is_live()) {
             ancestry.reached(controls, found);
-        }
-    }
-
-    /// The controls `stripped` lost the node that a reader kept, whose run ended: a
-    /// focus whose ancestry has one is detached. Every node of a live ancestry is of one
-    /// run of one outpost: a walk never crosses a process, and a run's end runs in turn
-    /// before any later run is served.
-    pub(in crate::machinery) fn ended(
-        &mut self,
-        controls: &mut TrackedControls,
-        stripped: &BTreeSet<ControlNumber>,
-    ) {
-        if (self.now.as_ref()).is_some_and(|ancestry| ancestry.holds_any(stripped)) {
-            self.detach(controls);
         }
     }
 

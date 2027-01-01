@@ -90,8 +90,7 @@ fn a_runs_end_takes_its_nodes_and_leaves_what_was_read() {
         format!("{:?} {:?}", read.control(), read.reported())
     };
     let before = ended.each_ref().map(|held| shown(&table, held));
-    let stripped = table.reader_ended(of(4));
-    assert_eq!(stripped, ended.iter().map(HeldRead::number).collect());
+    table.reader_ended(of(4));
     assert_eq!(ended.each_ref().map(|held| shown(&table, held)), before);
     let has_node = |held| table.read(held).node().is_some();
     assert!(!ended.iter().any(has_node));

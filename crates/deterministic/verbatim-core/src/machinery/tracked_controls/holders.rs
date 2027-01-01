@@ -58,11 +58,14 @@ impl Holders {
     }
 
     /// The reader's run `ended` ended: each control loses the node that it gave, and a
-    /// focus is detached with an ancestry that held one.
+    /// focus is detached with an ancestry that held one, which is asked before the table
+    /// takes them.
     pub(in crate::machinery) fn reader_ended(&mut self, ended: PeerGeneration) {
         self.change(|all| {
-            let stripped = all.controls.reader_ended(ended);
-            all.focus.ended(&mut all.controls, &stripped);
+            if all.focus().has_node_of(ended) {
+                all.focus.detach(&mut all.controls);
+            }
+            all.controls.reader_ended(ended);
         });
     }
 

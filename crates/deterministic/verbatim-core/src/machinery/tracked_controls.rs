@@ -12,7 +12,7 @@
 
 mod holders;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::sync::{Arc, Weak};
 
@@ -290,21 +290,13 @@ impl TrackedControls {
         }
     }
 
-    /// The reader's run `ended` ended, and with it each node that it gave; the controls
-    /// that lost one.
-    fn reader_ended(&mut self, ended: PeerGeneration) -> BTreeSet<ControlNumber> {
-        let mut stripped = BTreeSet::new();
-        for (number, entry) in &mut self.entries {
-            if let Some(read) = entry.control.as_read_mut()
-                && read
-                    .node
-                    .take_if(|node| node.object().of() == ended)
-                    .is_some()
-            {
-                stripped.insert(*number);
+    /// The reader's run `ended` ended, and with it each node that it gave.
+    fn reader_ended(&mut self, ended: PeerGeneration) {
+        for entry in self.entries.values_mut() {
+            if let Some(read) = entry.control.as_read_mut() {
+                read.node.take_if(|node| node.object().of() == ended);
             }
         }
-        stripped
     }
 
     /// Removes each entry that nothing holds, with its node and its event ids.
