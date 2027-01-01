@@ -1,7 +1,7 @@
 //! The questions out to readers: each asked once, and ended once.
 //!
 //! What a job asks is [`Posed`], which is turned to the run of a reader it goes
-//! to as an [`Unsent`]. Until that run is up it is one of its [`Waiting`]; from
+//! to as an [`Unsent`]. Until that run is up it is in its [`Backlog`]; from
 //! then on it is one of its [`RunRequests`]. Both tables are private: a request
 //! ends by its run's answer, by a call given its [`Ending`] or with its whole
 //! run, each of which gives back an [`Ended`], or is let go of, when nobody
@@ -24,6 +24,6 @@ mod run;
 mod tests;
 
 pub(crate) use ending::{Ended, Ending, Given, Gone, Halt, Probes, Reply};
-pub(crate) use out::{Awaited, Limit, Owner, Unsent, Waiting, Watcher};
-pub(crate) use question::{Posed, Replied, Turned};
+pub(crate) use out::{Backlog, Owner, Unended, Unsent, Watcher};
+pub(crate) use question::{Posed, Replied, Turned, Unsendable};
 pub(crate) use run::{Holds, RunRequests, Sent};

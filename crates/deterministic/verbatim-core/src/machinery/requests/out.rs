@@ -4,8 +4,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use serde::ser::SerializeStruct;
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{
     NodeWindow, Object, OutpostTell, PeerGeneration, ProcessKey, RequestNumber, Time,
@@ -124,10 +123,9 @@ impl fmt::Debug for Owner {
     }
 }
 
-/// What is kept of a request, with its time limit as `L`: a [`Limit`] until it
-/// is sent, and from then on its timer alone.
+/// What is kept of a request, sent or not.
 #[derive(Debug, Serialize, Deserialize)]
-pub(super) struct Out<L = Due> {
+pub(super) struct Out {
     pub(super) owner: Owner,
     /// The objects it names, which its reader keeps while it is out.
     #[serde(with = "crate::machinery::saved::held", rename = "_names")]
@@ -138,7 +136,7 @@ pub(super) struct Out<L = Due> {
     /// When it was sent, or made, while it waits for its peer.
     pub(super) sent: Time,
     /// When Core stops waiting for it; `None` for one that lasts.
-    pub(super) due: Option<L>,
+    pub(super) due: Option<Due>,
     /// The trace of the work that asked it, which its message carries.
     pub(super) trace: TraceId,
 }
@@ -150,7 +148,7 @@ pub(super) struct CallPlace {
     pub(super) window: NodeWindow,
 }
 
-impl<L> Out<L> {
+impl Out {
     /// One that `owner` awaits, which is about nothing and lasts, made at `now`
     /// for the trace `trace`.
     pub(super) const fn new(owner: Owner, now: Time, trace: TraceId) -> Self {
@@ -162,19 +160,6 @@ impl<L> Out<L> {
             sent: now,
             due: None,
             trace,
-        }
-    }
-
-    /// The same, with `due` for its time limit.
-    pub(super) fn until<M>(self, due: Option<M>) -> Out<M> {
-        Out {
-            owner: self.owner,
-            names: self.names,
-            program: self.program,
-            window: self.window,
-            sent: self.sent,
-            due,
-            trace: self.trace,
         }
     }
 
@@ -192,21 +177,20 @@ impl<L> Out<L> {
         self.window.as_ref().filter(|_| self.due.is_some())
     }
 
-    /// It, the request `number`, as one that has not ended, whose time limit
-    /// has the timer `timer` gives.
-    pub(super) fn awaited(&self, number: RequestNumber, timer: fn(&L) -> &Due) -> Awaited<'_> {
-        Awaited {
+    /// It, the request `number`, as one that has not ended.
+    pub(super) fn unended(&self, number: RequestNumber) -> Unended<'_> {
+        Unended {
             number,
             owner: &self.owner,
             window: self.judged_by(),
-            due: self.due.as_ref().map(timer),
+            due: self.due.as_ref(),
         }
     }
 }
 
 /// A request that has not ended, sent or not.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Awaited<'a> {
+pub(crate) struct Unended<'a> {
     pub(crate) number: RequestNumber,
     pub(crate) owner: &'a Owner,
     /// The window a check judges it by.
@@ -215,43 +199,35 @@ pub(crate) struct Awaited<'a> {
     pub(crate) due: Option<&'a Due>,
 }
 
-/// When Core stops waiting for a request: the time its message carries, and
-/// the timer that fires then, which is all a sent one keeps.
-#[derive(Debug)]
-pub(crate) struct Limit {
-    pub(crate) at: Time,
-    pub(crate) timer: Due,
-}
-
-/// Saved as its timer alone, whose time an [`Unsent`] saves beside it.
-impl Serialize for Limit {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.timer.serialize(serializer)
-    }
-}
-
 /// A request not sent.
-#[derive(Debug, Deserialize)]
-#[serde(try_from = "SavedUnsent")]
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Unsent {
     pub(super) number: RequestNumber,
+    /// The time its message carries, at which `out.due` fires.
+    pub(super) deadline: Option<Time>,
     /// The ask, as the pair of the address it waits at takes it.
     pub(super) ask: Paired,
-    pub(super) out: Out<Limit>,
+    pub(super) out: Out,
 }
 
 impl Unsent {
     /// The reducer's own ask `ask`, which `owner` awaits until `limit`, made at
     /// `now` on the trace `trace`.
     pub(crate) fn own(
-        (number, limit): (RequestNumber, Limit),
+        (number, at, timer): (RequestNumber, Time, Due),
         ask: Paired,
         owner: Owner,
         (trace, now): (TraceId, Time),
     ) -> Self {
         let mut out = Out::new(owner, now, trace);
-        out.due = Some(limit);
-        Self { number, ask, out }
+        out.due = Some(timer);
+        let deadline = Some(at);
+        Self {
+            number,
+            deadline,
+            ask,
+            out,
+        }
     }
 
     /// The running job's turn, when it was made and its trace, for one that
@@ -270,48 +246,12 @@ impl Unsent {
     }
 }
 
-/// The saved form of [`Unsent`], which holds its limit's two halves apart.
-#[derive(Deserialize)]
-struct SavedUnsent {
-    number: RequestNumber,
-    deadline: Option<Time>,
-    ask: Paired,
-    out: Out,
-}
-
-impl Serialize for Unsent {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut saved = serializer.serialize_struct("Unsent", 4)?;
-        saved.serialize_field("number", &self.number)?;
-        let deadline = self.out.due.as_ref().map(|limit| limit.at);
-        saved.serialize_field("deadline", &deadline)?;
-        saved.serialize_field("ask", &self.ask)?;
-        saved.serialize_field("out", &self.out)?;
-        saved.end()
-    }
-}
-
-impl TryFrom<SavedUnsent> for Unsent {
-    type Error = &'static str;
-
-    fn try_from(saved: SavedUnsent) -> Result<Self, Self::Error> {
-        let (number, ask, mut out) = (saved.number, saved.ask, saved.out);
-        let due = match (saved.deadline, out.due.take()) {
-            (Some(at), Some(timer)) => Some(Limit { at, timer }),
-            (None, None) => None,
-            (Some(_), None) | (None, Some(_)) => return Err("a time limit with half of it gone"),
-        };
-        let out = out.until(due);
-        Ok(Self { number, ask, out })
-    }
-}
-
 /// The requests that wait for a run of a reader to be up, in the order they
 /// were asked. None was sent, so the run is told of none that ends.
 #[derive(Debug, Default, Serialize, Deserialize)]
-pub(crate) struct Waiting(Vec<Unsent>);
+pub(crate) struct Backlog(Vec<Unsent>);
 
-impl Waiting {
+impl Backlog {
     /// `unsent` waits behind those that do.
     pub(crate) fn push(&mut self, unsent: Unsent) {
         self.0.push(unsent);
@@ -323,7 +263,7 @@ impl Waiting {
     }
 
     /// Ends the request `number`, if it waits here.
-    pub(crate) fn end(&mut self, number: RequestNumber, ending: Ending<'_>) -> Option<Ended> {
+    pub(crate) fn end(&mut self, number: RequestNumber, ending: Ending) -> Option<Ended> {
         Some(self.take(number)?.out.end(number, ending))
     }
 
@@ -345,9 +285,9 @@ impl Waiting {
     }
 
     /// Each of them.
-    pub(crate) fn awaited(&self) -> impl Iterator<Item = Awaited<'_>> {
+    pub(crate) fn unended(&self) -> impl Iterator<Item = Unended<'_>> {
         self.0
             .iter()
-            .map(|unsent| unsent.out.awaited(unsent.number, |limit| &limit.timer))
+            .map(|unsent| unsent.out.unended(unsent.number))
     }
 }

@@ -52,7 +52,7 @@ The steps in outline, each split into items as it is designed.
   - [ ] `verbatim-speech-shell` out of Core's shell, `verbatim-themes` out of `verbatim-config`, and the rest of that crate to its users.
   - [ ] The keyboard hook lets go of speech and the guardian's page; pressing keys leaves `verbatim-control`.
 - [ ] The protocol and the rules; and the folders of `verbatim-recording`, `verbatim-audio`, `verbatim-recorder` and the rest of Core's shell, which stay crates.
-- [ ] One window for every change of the recordings' format, after which each scenario is recorded again.
+- [ ] One window for every change of the recordings' format, after which each scenario is recorded again. The `deadline` of a request not yet sent (`Unsent`, `machinery/requests/out.rs`) goes then, since its timer already gives the time.
 
 ### Faults to mend on the way
 

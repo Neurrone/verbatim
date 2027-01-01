@@ -144,7 +144,7 @@ fn the_listener_is_sent_the_rules_it_judges() {
 /// A test of Windows' build holds by the one that Core started with, for a rule on
 /// a window and one on an event, in each generation, and by none where it was not
 /// read. The readers are sent it with the rules, and judge the same cases alike
-/// (`platform/seen.rs` of `verbatim-reading`).
+/// (the readers' `platform/seen.rs`).
 #[test]
 fn a_test_of_windows_build_holds_by_the_one_core_started_with() {
     const RULES: &str = r#"

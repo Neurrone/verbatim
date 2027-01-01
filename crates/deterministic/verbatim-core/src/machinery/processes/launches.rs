@@ -18,7 +18,7 @@ use crate::machinery::reducer::{
     Decision, Defect, Dropped, Effect, POOL, Readiness, SILENT_FOR, Shared, ShellAct, Tell,
     Unopened, write,
 };
-use crate::machinery::requests::{Ended, Gone, RunRequests, Waiting};
+use crate::machinery::requests::{Backlog, Ended, Gone, RunRequests};
 use crate::machinery::settings_apps_and_rules::applications;
 
 impl Shared {
@@ -56,7 +56,7 @@ impl Shared {
             Peer::UnassignedOutpost => return,
         };
         let state = ChildState::Starting {
-            requests: Waiting::default(),
+            requests: Backlog::default(),
             deadline: self.start_deadline(generation),
             launch,
         };
@@ -87,7 +87,7 @@ impl Shared {
                 kind: ChildKind::Outpost,
             }));
             let state = ChildState::Starting {
-                requests: Waiting::default(),
+                requests: Backlog::default(),
                 deadline: self.start_deadline(generation),
                 launch: Launch::Pending,
             };
@@ -419,7 +419,7 @@ impl Shared {
                 let Launched { open, link, .. } = *launched;
                 (open, link, requests)
             }
-            ChildState::Up { link, open, .. } => (open, link, Waiting::default()),
+            ChildState::Up { link, open, .. } => (open, link, Backlog::default()),
         };
         let bound = Bound::Closed {
             _until: self.core.timers.at(at, Timed::Ending(generation)),

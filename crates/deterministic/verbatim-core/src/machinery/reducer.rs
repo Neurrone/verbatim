@@ -58,7 +58,6 @@ pub use self::check::InUse;
 pub(crate) use verbatim_protocol::peer::end::{SHUTDOWN_LIMIT, TERMINATED_BOUND};
 
 pub use acts::{ActTicket, Posted, Save, ShellAct, Tell, Ticketed, ToAudio};
-pub(in crate::machinery) use decisions::Unsendable;
 pub use decisions::{
     ByRule, Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Redirection,
     Refusal, RuleSaw, Ruled, Severity, Stayed, WatchEnd,

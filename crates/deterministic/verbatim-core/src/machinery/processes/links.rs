@@ -16,7 +16,7 @@ use verbatim_rule_types::WindowRules;
 use crate::core::NotSend;
 use crate::machinery::jobs::tickets::Due;
 use crate::machinery::reducer::Effect;
-use crate::machinery::requests::{Awaited, Ended, Ending, RunRequests, Waiting};
+use crate::machinery::requests::{Backlog, Ended, Ending, RunRequests, Unended};
 use verbatim_model::Pid;
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::ReaderOutpostTell;
@@ -159,7 +159,7 @@ pub(in crate::machinery) struct Child {
 pub(in crate::machinery) enum ChildState {
     /// It is being started: what it is asked waits for it to be up.
     Starting {
-        requests: Waiting,
+        requests: Backlog,
         /// When it is given up if it is not up.
         deadline: Deadline,
         launch: Launch,
@@ -251,7 +251,7 @@ impl Child {
     }
 
     /// Every request asked of it that has not ended, those sent first.
-    fn awaited(&self) -> impl Iterator<Item = Awaited<'_>> {
+    fn unended(&self) -> impl Iterator<Item = Unended<'_>> {
         let (sent, waiting) = match &self.state {
             ChildState::Up { link, .. } => (Some(link), None),
             ChildState::Starting {
@@ -262,19 +262,23 @@ impl Child {
             ChildState::Starting { requests, .. } => (None, Some(requests)),
             ChildState::Ending(_) => (None, None),
         };
-        let sent = sent.into_iter().flat_map(RunRequests::awaited);
-        sent.chain(waiting.into_iter().flat_map(Waiting::awaited))
+        let sent = sent.into_iter().flat_map(RunRequests::unended);
+        sent.chain(waiting.into_iter().flat_map(Backlog::unended))
     }
 
     /// Ends the request `number`, if it is asked of it.
-    fn end(&mut self, number: RequestNumber, ending: Ending<'_>) -> Option<Ended> {
+    fn end(&mut self, number: RequestNumber, ending: Ending) -> Option<Ended> {
         match &mut self.state {
             ChildState::Up { link, .. } => link.end(number, ending),
             ChildState::Starting {
-                launch: Launch::Launched(launched),
-                ..
-            } if launched.link.has(number) => launched.link.end(number, ending),
-            ChildState::Starting { requests, .. } => requests.end(number, ending),
+                requests, launch, ..
+            } => {
+                let sent = match launch {
+                    Launch::Launched(launched) => launched.link.end(number, ending),
+                    Launch::Opening | Launch::Pending => None,
+                };
+                sent.or_else(|| requests.end(number, ending))
+            }
             ChildState::Ending(_) => None,
         }
     }
@@ -620,11 +624,10 @@ impl Links {
     pub(in crate::machinery) fn end(
         &mut self,
         number: RequestNumber,
-        ending: Ending<'_>,
+        ending: Ending,
     ) -> Option<Ended> {
-        let asked = |child: &Child| child.awaited().any(|each| each.number == number);
-        let (_, child) = self.all_mut().find(|(_, child)| asked(child))?;
-        child.end(number, ending)
+        self.all_mut()
+            .find_map(|(_, child)| child.end(number, ending))
     }
 
     /// Drops the request `number`, which nobody awaits any more.
@@ -649,16 +652,16 @@ impl Links {
     pub(in crate::machinery) fn asked_of(
         &self,
         number: RequestNumber,
-    ) -> Option<(Address, Awaited<'_>)> {
+    ) -> Option<(Address, Unended<'_>)> {
         self.addressed().find_map(|(address, child)| {
-            let asked = child.awaited().find(|each| each.number == number)?;
+            let asked = child.unended().find(|each| each.number == number)?;
             Some((address, asked))
         })
     }
 
     /// Every request out or waiting to be sent.
-    pub(in crate::machinery) fn requests(&self) -> impl Iterator<Item = Awaited<'_>> {
-        self.all().flat_map(Child::awaited)
+    pub(in crate::machinery) fn requests(&self) -> impl Iterator<Item = Unended<'_>> {
+        self.all().flat_map(Child::unended)
     }
 
     /// The generation of every child, starting, up or ending.

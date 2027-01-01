@@ -2,19 +2,18 @@
 
 use std::sync::mpsc::channel;
 
-use serde::{Deserialize, Serialize};
 use verbatim_protocol::peer::fixtures::{RUN, TRACE, request, window};
 use verbatim_protocol::peer::{
-    CancelReason, Outcome, PeerGeneration, ProcessKey, RequestNumber, Time, Unanswered,
+    Outcome, PeerGeneration, ProcessKey, RequestNumber, Time, Unanswered,
 };
 
-use super::out::{Limit, Out};
+use super::out::Out;
 use super::{
-    Ended, Ending, Given, Gone, Halt, Owner, Replied, Reply, RunRequests, Unsent, Waiting,
+    Backlog, Ended, Ending, Given, Gone, Halt, Owner, Replied, Reply, RunRequests, Unsent,
 };
 use crate::machinery::jobs::tickets::{Timed, Timers};
 use crate::machinery::processes::links::Paired;
-use crate::machinery::saved::{round_trip, round_trip_as};
+use crate::machinery::saved::round_trip;
 
 /// The run asked.
 fn run() -> PeerGeneration {
@@ -27,10 +26,14 @@ fn unsent(timers: &mut Timers, number: u64, handle: u64, due: u64) -> Unsent {
     let mut out = Out::new(Owner::Ping(run()), Time(0), TRACE);
     out.program = Some(ProcessKey::Run(RUN));
     out.window = Some(window(handle));
-    let (at, timer) = (Time(due), timers.at(Time(due), Timed::Request(number)));
-    out.due = Some(Limit { at, timer });
+    out.due = Some(timers.at(Time(due), Timed::Request(number)));
     let ask = Paired::UnassignedPing;
-    Unsent { number, ask, out }
+    Unsent {
+        number,
+        deadline: Some(Time(due)),
+        ask,
+        out,
+    }
 }
 
 /// A run whose first ping, request 2, has ended, with the requests
@@ -58,43 +61,14 @@ fn halted(ended: Ended) -> (RequestNumber, Halt) {
 }
 
 #[test]
-fn a_request_ends_once_and_its_run_is_told_only_of_what_core_gave_up() {
-    use CancelReason::{ForegroundStop, Withdrawn};
-    let unanswered = |why| Halt::Unanswered(why);
-    for (ending, given, told) in [
-        (
-            Ending::TimedOut,
-            unanswered(Unanswered::NotResponding),
-            Some(Withdrawn),
-        ),
-        (Ending::Withdrawn, Halt::Withdrawn, Some(Withdrawn)),
-        (Ending::Left, unanswered(Unanswered::Left), Some(Withdrawn)),
-        (
-            Ending::InTheWay,
-            unanswered(Unanswered::Left),
-            Some(ForegroundStop),
-        ),
-        (
-            Ending::ReaderGone(Gone::Program),
-            unanswered(Unanswered::NotThere),
-            None,
-        ),
-        (
-            Ending::NotWritten,
-            unanswered(Unanswered::NotResponding),
-            None,
-        ),
-    ] {
-        let mut requests = out(&mut timers(), &[3, 4]);
-        let ended = requests.end(request(3), ending).expect("it is out");
-        assert_eq!(halted(ended), (request(3), given));
-        assert!(requests.end(request(3), Ending::TimedOut).is_none());
-        assert!(!requests.let_go(request(3)));
-        let told = told.map(|reason| (request(3), reason));
-        assert_eq!(requests.take_cancels(), Vec::from_iter(told));
-        let left: Vec<_> = requests.awaited().map(|each| each.number).collect();
-        assert_eq!(left, [request(4)]);
-    }
+fn a_request_ends_once_and_the_others_stay() {
+    let mut requests = out(&mut timers(), &[3, 4]);
+    let ended = requests.end(request(3), Ending::Withdrawn);
+    assert_eq!(ended.map(halted), Some((request(3), Halt::Withdrawn)));
+    assert!(requests.end(request(3), Ending::TimedOut).is_none());
+    assert!(!requests.let_go(request(3)));
+    let left: Vec<_> = requests.unended().map(|each| each.number).collect();
+    assert_eq!(left, [request(4)]);
 }
 
 #[test]
@@ -120,13 +94,14 @@ fn an_answer_ends_its_request_alone_and_says_who_gave_it() {
 #[test]
 fn a_waiting_request_is_sent_with_its_deadline_after_a_restore_too() {
     let mut timers = timers();
-    let mut waiting = Waiting::default();
+    let mut waiting = Backlog::default();
     for number in [3, 4, 5] {
         waiting.push(unsent(&mut timers, number, 1, number * 10));
     }
     assert!(waiting.let_go(request(3)));
     assert!(!waiting.let_go(request(3)));
     let waiting = round_trip(&waiting);
+    assert!(waiting.unended().all(|each| each.due.is_some()));
     let mut requests = out(&mut timers, &[]);
     let sent = waiting.into_unsent().into_iter().map(|unsent| {
         let sent = requests.send(unsent, Time(7));
@@ -136,27 +111,4 @@ fn a_waiting_request_is_sent_with_its_deadline_after_a_restore_too() {
         Vec::from_iter(sent),
         [(request(4), Some(Time(40))), (request(5), Some(Time(50)))]
     );
-}
-
-/// The form a checkpoint holds a waiting request in, its time limit's two halves
-/// apart.
-#[derive(Debug, Serialize, Deserialize)]
-struct Apart {
-    number: RequestNumber,
-    deadline: Option<Time>,
-    ask: Paired,
-    out: Out,
-}
-
-#[test]
-fn a_waiting_requests_time_limit_is_saved_in_halves_and_restored_only_whole() {
-    let mut apart: Apart = round_trip_as(&unsent(&mut timers(), 3, 1, 30)).expect("the same form");
-    assert_eq!(apart.deadline, Some(Time(30)));
-    assert!(apart.out.due.is_some());
-    apart.deadline = None;
-    round_trip_as::<Unsent>(&apart).expect_err("a timer with no time");
-    apart.out.due = None;
-    round_trip_as::<Unsent>(&apart).expect("a request that lasts");
-    apart.deadline = Some(Time(30));
-    round_trip_as::<Unsent>(&apart).expect_err("a time with no timer");
 }

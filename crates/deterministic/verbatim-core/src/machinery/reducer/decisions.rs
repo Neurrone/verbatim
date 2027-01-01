@@ -19,6 +19,7 @@ use crate::machinery::commands_and_events::acceptance::WhyNot;
 use crate::machinery::commands_and_events::events::{Outcome as Ran, Start};
 use crate::machinery::commands_and_events::job_kinds::Teller;
 use crate::machinery::jobs::failure::GaveUp;
+use crate::machinery::requests::Unsendable;
 use verbatim_settings::dialog::{ChangeNumber, How, Problem, SettingAt};
 
 use crate::machinery::commands_and_events::event_data::{On, Silence};
@@ -631,15 +632,6 @@ enum Fault {
     /// A step named a handle that names none of its steps, so its job gave
     /// up before it asked.
     NoPlace(NoPlace),
-}
-
-/// Why a batch was refused before it was sent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::machinery) enum Unsendable {
-    /// It breaks this rule of the protocol.
-    Malformed(Malformed),
-    /// Its kind is not the one its reader's pair takes.
-    Unpaired,
 }
 
 impl PlanFault {

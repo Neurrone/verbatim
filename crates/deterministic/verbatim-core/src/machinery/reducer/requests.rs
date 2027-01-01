@@ -18,15 +18,14 @@ use crate::machinery::jobs::tickets::{Awaited, Timed};
 use crate::machinery::processes::links::{ChildState, Open, Paired, Peer};
 use crate::machinery::processes::question_subject::Reader;
 use crate::machinery::requests::{
-    Ended, Ending, Given, Gone, Halt, Holds, Limit, Owner, Posed, Probes, Replied, Sent, Turned,
-    Unsent,
+    Ended, Ending, Given, Gone, Halt, Holds, Owner, Posed, Probes, Replied, Sent, Turned, Unsent,
 };
 
 impl Shared {
     // Requests.
 
     /// Ends the request `number`, if it is out, as `ending` says.
-    pub(super) fn end(&mut self, number: RequestNumber, ending: Ending<'_>) {
+    pub(super) fn end(&mut self, number: RequestNumber, ending: Ending) {
         if let Some(ended) = self.core.links.end(number, ending) {
             self.ended(ended);
         }
@@ -165,11 +164,7 @@ impl Shared {
         };
         let number = posed.number;
         let timers = &mut self.core.timers;
-        let mut limit = |at| Limit {
-            at,
-            timer: timers.at(at, Timed::Request(number)),
-        };
-        let limit = || due.map(&mut limit);
+        let limit = || due.map(|at| (at, timers.at(at, Timed::Request(number))));
         let Turned { unheld, unsent } = posed.to(to, (trace, self.core.now), limit);
         if unheld {
             self.log_of(trace, Decision::Defect(Defect::Unheld(number)));
@@ -195,9 +190,11 @@ impl Shared {
     ) -> RequestNumber {
         let number = self.core.mint();
         let timer = self.core.timers.at(at, Timed::Request(number));
-        let limit = Limit { at, timer };
         let made = (self.own_cause().trace(), self.core.now);
-        self.post(generation, Unsent::own((number, limit), ask, owner, made));
+        self.post(
+            generation,
+            Unsent::own((number, at, timer), ask, owner, made),
+        );
         number
     }
 

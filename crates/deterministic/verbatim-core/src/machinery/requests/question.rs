@@ -12,10 +12,9 @@ use verbatim_protocol::peer::{
 };
 
 use super::ending::{Ended, Ending, Halt, Probes};
-use super::out::{Limit, Out, Owner, Unsent, Watcher};
-use crate::machinery::jobs::tickets::Notice;
+use super::out::{Out, Owner, Unsent, Watcher};
+use crate::machinery::jobs::tickets::{Due, Notice};
 use crate::machinery::processes::links::{Pair, Paired, Peer};
-use crate::machinery::reducer::Unsendable;
 
 /// What a job asks a reader, naming what Core holds, before the reader is
 /// found: one plan for every pair. Core's own asks, a `Ping` and a `Barrier`,
@@ -91,6 +90,15 @@ pub(crate) struct Posed {
     /// The window of the thing it is about.
     window: Option<NodeWindow>,
     owner: Owner,
+}
+
+/// Why a question is not sent to the reader it was turned to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Unsendable {
+    /// It breaks this rule of the protocol.
+    Malformed(Malformed),
+    /// Its kind is not the one its reader's pair takes.
+    Unpaired,
 }
 
 /// A request as the run it goes to is asked it.
@@ -171,8 +179,8 @@ impl Posed {
     }
 
     /// Ends it at `now`, for the trace `trace`, before it is asked of any reader.
-    pub(crate) fn unasked(self, (trace, now): (TraceId, Time), ending: Ending<'_>) -> Ended {
-        let out: Out = Out::new(self.owner, now, trace);
+    pub(crate) fn unasked(self, (trace, now): (TraceId, Time), ending: Ending) -> Ended {
+        let out = Out::new(self.owner, now, trace);
         out.end(self.number, ending)
     }
 
@@ -183,7 +191,7 @@ impl Posed {
         self,
         (run, peer): (PeerGeneration, Peer),
         (trace, now): (TraceId, Time),
-        limit: impl FnOnce() -> Option<Limit>,
+        limit: impl FnOnce() -> Option<(Time, Due)>,
     ) -> Turned {
         let number = self.number;
         let mut out = Out::new(self.owner, now, trace);
@@ -208,8 +216,14 @@ impl Posed {
         out.program = out.program.or_else(|| out.names.first()?.program());
         let unsent = match asked {
             Ok(ask) => {
-                out.due = limit();
-                Ok(Unsent { number, ask, out })
+                let deadline;
+                (deadline, out.due) = limit().unzip();
+                Ok(Unsent {
+                    number,
+                    deadline,
+                    ask,
+                    out,
+                })
             }
             Err(why) => Err((why, out.end(number, Ending::NotAskable))),
         };

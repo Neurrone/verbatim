@@ -11,8 +11,8 @@ use verbatim_protocol::peer::{
     PeerGeneration, ProcessKey, RequestHead, RequestNumber, Spent, Time,
 };
 
-use super::ending::{Answered, Ended, Ending, Gone};
-use super::out::{Awaited, CallPlace, Limit, Out, Owner, Unsent, Watcher};
+use super::ending::{Ended, Ending, Gone};
+use super::out::{CallPlace, Out, Owner, Unended, Unsent, Watcher};
 use super::question::Replied;
 use crate::machinery::jobs::tickets::{Due, after};
 use crate::machinery::processes::links::Paired;
@@ -114,15 +114,13 @@ impl RunRequests {
     /// `unsent` is out from `now` on.
     pub(crate) fn send(&mut self, unsent: Unsent, now: Time) -> Sent {
         let mut out = unsent.out;
-        let limit = out.due.take();
-        let (deadline, due) = limit.map(|Limit { at, timer }| (at, timer)).unzip();
         out.sent = now;
         let head = RequestHead {
             number: unsent.number,
-            deadline,
+            deadline: unsent.deadline,
             trace: out.trace,
         };
-        self.insert(head, unsent.ask, out.until(due))
+        self.insert(head, unsent.ask, out)
     }
 
     fn insert(&mut self, head: RequestHead, ask: Paired, out: Out) -> Sent {
@@ -148,7 +146,7 @@ impl RunRequests {
     }
 
     /// Ends the request `number`, if it is out, as Core says.
-    pub(crate) fn end(&mut self, number: RequestNumber, ending: Ending<'_>) -> Option<Ended> {
+    pub(crate) fn end(&mut self, number: RequestNumber, ending: Ending) -> Option<Ended> {
         let out = self.out.remove(&number)?;
         if let Some(reason) = ending.told() {
             self.cancel(number, &out, reason);
@@ -172,13 +170,7 @@ impl RunRequests {
             self.withdrawn
                 .retain(|(older, of)| *older > number || of.program != about.program);
         }
-        let objects = &mut self.objects;
-        let answered = Answered {
-            objects,
-            spent,
-            outcome,
-        };
-        Some(out.end(number, Ending::Answered(answered)))
+        Some(out.answered(number, (&mut self.objects, spent), outcome))
     }
 
     /// Drops the request `number`, which nobody awaits; whether it was out.
@@ -209,10 +201,8 @@ impl RunRequests {
     }
 
     /// Each request out.
-    pub(crate) fn awaited(&self) -> impl Iterator<Item = Awaited<'_>> {
-        self.out
-            .iter()
-            .map(|(number, out)| out.awaited(*number, |due| due))
+    pub(crate) fn unended(&self) -> impl Iterator<Item = Unended<'_>> {
+        self.out.iter().map(|(number, out)| out.unended(*number))
     }
 
     // The calls in the way of a newer one.
