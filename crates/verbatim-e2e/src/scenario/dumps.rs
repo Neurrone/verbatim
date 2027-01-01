@@ -409,9 +409,10 @@ mod tests {
     fn a_failure_s_dumps_share_one_deadline() {
         let started = Instant::now();
         let left_after = |spent| dump_time_left(started, started + spent);
-        let last = PROCESS_DUMP_TIMEOUT - MIN_DUMP_TIME;
+        let last = PROCESS_DUMP_TIMEOUT.saturating_sub(MIN_DUMP_TIME);
+        let half = PROCESS_DUMP_TIMEOUT / 2;
         assert_eq!(left_after(Duration::ZERO), Some(PROCESS_DUMP_TIMEOUT));
-        assert_eq!(left_after(last / 2), Some(PROCESS_DUMP_TIMEOUT - last / 2));
+        assert_eq!(left_after(half), Some(half));
         assert_eq!(left_after(last), Some(MIN_DUMP_TIME));
         assert_eq!(left_after(last + Duration::from_millis(1)), None);
         assert_eq!(left_after(PROCESS_DUMP_TIMEOUT * 2), None);

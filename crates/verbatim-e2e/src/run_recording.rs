@@ -490,7 +490,7 @@ pub(crate) mod tests {
         let hour = Duration::from_secs(3600);
         let rest = finish_timeout(Duration::ZERO);
         assert!(!rest.is_zero());
-        assert!(finish_timeout(hour) - rest > hour * 10 / 238);
+        assert!(finish_timeout(hour) > rest + hour * 10 / 238);
     }
 
     #[test]

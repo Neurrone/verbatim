@@ -406,7 +406,7 @@ mod tests {
     fn a_failure_with_nothing_recorded_says_so_as_the_timeline_does() {
         let timeline = Timeline::new();
         let said = timeline.render_failed_step(timeline.current_step());
-        assert!(!said.is_empty());
+        assert_ne!(said, "");
         assert_eq!(said, timeline.render());
     }
 
