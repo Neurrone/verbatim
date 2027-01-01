@@ -1,6 +1,7 @@
-//! What follows from each piece of news of a child: its effects, its log lines,
-//! its requests' endings and its jobs. What the child becomes is
-//! `processes::links`'.
+//! What follows from each piece of news of a child, its crash among them: its
+//! effects, its log lines, its requests' endings, its jobs and the state it is
+//! kept in next. Which state the news is of, and what the child held in it, is
+//! `processes::links`' to say; how one that ended is run again is `peers`'.
 
 use verbatim_model::{HANDLING_DEADLINE, Pid};
 use verbatim_protocol::peer::end::{

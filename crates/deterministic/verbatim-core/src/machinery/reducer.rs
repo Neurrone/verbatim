@@ -6,7 +6,9 @@
 //! the requests (`machinery::requests`), the runner, and what is told of them to the
 //! log and to the control plane. The queue itself is `jobs::queue`; what
 //! follows from news of a reader is `children`, for its record in
-//! `machinery::processes`, and from a key press `commands_and_events::presses`.
+//! `machinery::processes`, and then `peers`, which runs one that ended again;
+//! what follows from a key press is `commands_and_events::presses`. When Core is
+//! ready is `readiness`.
 
 mod acts;
 mod arrivals;
