@@ -1,8 +1,8 @@
 //! The one rule for whether a process or a run of a program has ended, over
 //! [`ProcessApi`]'s answers. Unlike the bodies that take their API as
 //! [`Witnessed`](crate::api::Witnessed), it is also asked with no recording:
-//! by `verbatim_process::links::run`, for the guardian, the recording process and the
-//! exit waits.
+//! of a process by its id by `verbatim_win32::run`, and of a held child by
+//! `verbatim_process::ExitRead`.
 
 use verbatim_model::Pid;
 

@@ -126,7 +126,7 @@ A minidump needs the crashed process to stay until it is saved. Each child there
 2. The parent snapshots the process and sets `taken`. The minidump is written later, from the snapshot.
 3. The child ends itself, at `taken`, at its parent's end or after 2 seconds, whichever comes first. So a dead Core's readers do not hold up the next Core.
 
-The guardian answers from its own loop, which has no other urgent work. In Core the answer runs on Windows' thread pool, since a snapshot takes milliseconds: Core's thread decides speech, the dump thread may be copying rings for long, and the I/O thread reads every reader's messages. Core's thread neither waits for a snapshot nor frees one, by the types of `crash::watch`.
+The guardian answers from its own loop, which has no other urgent work. In Core the answer runs on Windows' thread pool, since a snapshot takes milliseconds: Core's thread decides speech, the dump thread may be copying rings for long, and the I/O thread reads every reader's messages. Core's thread neither waits for a snapshot nor frees one, by the types of `verbatim_process::watch` and of `Coming`, in `verbatim_process_record::crash`.
 
 **A hung reader** never asks, so Core sets `asked` itself. A short-lived thread, the ender, then ends the reader within `SNAPSHOT_LIMIT`, 500 ms, whether or not the snapshot came, since otherwise the old reader would run beside its replacement. An ender also ends a reader that asked and is still there 2 seconds after its snapshot.
 
@@ -155,7 +155,7 @@ What a thread was working on when it panicked is saved, so that a panic caught i
 - **A child writes its own ring and its own page**, so its parent parses both strictly: a page into a valid crash record or none, a panic slot within its bounds, and a ring only offline, by the loader, which stops at the first frame that does not fit.
 - **What a taken-over reader can do with its crash link** is to get one snapshot in its life, after which it is ended. Core judges that it asked by its own wait, which was met or was not, so resetting the event takes nothing back.
 - **The readers' job allows breakaway**, without which Windows refuses the snapshot. [The security model](https://github.com/Neurrone/verbatim/blob/main/docs/design/security-model.md), "Sandboxing each process", has what it gives a reader and why it was accepted.
-- **No sandboxed host has a crash link yet.** Its job may allow breakaway only if child processes are refused as it is created (`crash/host_tests.rs`). Who may write a dump that holds its memory is open, in [the extension host's phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md).
+- **No sandboxed host has a crash link yet.** Its job may allow breakaway only if child processes are refused as it is created (`crates/verbatim-process/src/watch_host_tests.rs`). Who may write a dump that holds its memory is open, in [the extension host's phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md).
 
 ## Replaying a dump
 

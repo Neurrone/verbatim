@@ -27,7 +27,7 @@
 //! are listed here too, since Core's shell hands them on.
 //!
 //! It is a crate of its own, though a small one, because the tier check works by crate:
-//! without it Core's shell would depend on the three crates whole, and could make any of
+//! without it Core's shell would depend on the four crates whole, and could make any of
 //! their calls with no line.
 //!
 //! Tier: Windows-specific, in no role. Only Core's shell and the API matrix may depend on it. It has no

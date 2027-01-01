@@ -21,7 +21,8 @@ verbatim-test-temp.workspace = true
 
 [features]
 # An apartment for a test's thread, `threads::Sta::join` and `threads::Mta::join`,
-# and a second reading of the session, `session::token_session_id`.
+# a second reading of the session, `session::token_session_id`, and a window,
+# `testing::served_window`.
 test-support = ["verbatim-recording/test-support"]
 
 [lints]
