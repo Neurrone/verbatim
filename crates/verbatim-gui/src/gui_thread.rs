@@ -9,12 +9,13 @@ use windows::Win32::Foundation::HWND;
 
 use crate::GuiCore;
 use crate::bridge::ffi;
+use crate::description;
 use crate::foreground;
 use crate::tray::{self, ShellState};
 
 /// Proof that the code holding it runs on the GUI thread, and so may call
 /// into the C++ layer: each method calls the C++ function of the same name, or what
-/// [`foreground`] and [`tray`] ask of Windows, as a line of the process's recorder.
+/// [`description`], [`foreground`] and [`tray`] ask of Windows, as a line of the process's recorder.
 ///
 /// It is neither `Send` nor `Sync`, so it never leaves the thread it was
 /// made on. [`MenuLoop::run`](crate::MenuLoop::run) makes it once, on the thread that
@@ -113,6 +114,16 @@ impl GuiThread {
     /// category or the control at `place`.
     pub(crate) fn move_focus(self, why: ffi::FocusMove, place: usize, act: &ffi::FocusAct) {
         self.calls().move_focus(FocusMove { why, place, act });
+    }
+
+    /// Gives the native text field `window` the accessible description `text`.
+    pub(crate) fn describe_field(self, window: usize, text: &str) {
+        self.calls().describe_field(Window(window), text.to_owned());
+    }
+
+    /// Takes the description of the native text field `window` away.
+    pub(crate) fn clear_field_description(self, window: usize) {
+        self.calls().clear_field_description(Window(window));
     }
 
     /// Closes the settings dialog, if it is open.
@@ -398,6 +409,14 @@ impl<'a> GuiApi for Raw<'a> {
 
     fn foreground_is_another_process(&mut self) -> bool {
         foreground::is_another_process_now()
+    }
+
+    fn describe_field(&mut self, window: Window, text: String) {
+        description::describe_now(window.0, &text);
+    }
+
+    fn clear_field_description(&mut self, window: Window) {
+        description::clear_now(window.0);
     }
 
     fn tray_refused(&mut self) -> ShellState {

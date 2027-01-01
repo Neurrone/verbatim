@@ -97,6 +97,7 @@
 #![allow(unsafe_code)]
 
 mod bridge;
+mod description;
 mod dialog;
 #[cfg(test)]
 mod faults;

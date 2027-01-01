@@ -10,6 +10,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::Tenths;
 
 use crate::bridge::ffi;
+use crate::description::FieldDescription;
 use crate::gui_thread::GuiThread;
 use crate::lifecycle::{BoxShown, Exit, Frame, Lifecycle};
 use crate::menu_loop::GuiMessage;
@@ -143,6 +144,15 @@ impl GuiCore {
     /// Runs `act`, a handler's that may move the focus, as a recorded call.
     pub(super) fn move_focus(&self, why: ffi::FocusMove, place: usize, act: &ffi::FocusAct) {
         self.gui.move_focus(why, place, act);
+    }
+
+    /// Gives the native text field `window` the accessible description `text`.
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "cxx hands an opaque Rust type to C++ only boxed"
+    )]
+    pub(super) fn describe_field(&self, window: usize, text: &str) -> Box<FieldDescription> {
+        Box::new(FieldDescription::new(self.gui, window, text))
     }
 
     /// Acts on every message waiting in the GUI's channel.

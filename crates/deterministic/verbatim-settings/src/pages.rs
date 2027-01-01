@@ -7,8 +7,9 @@
 //! is on exactly one page, in [`NO_CONTROL`] or [`unread`], and that the settings take
 //! every value a control gives and none beyond a number's ends. That something reads
 //! a setting without the mark of one that nothing does is for the review.
-// TODO(port): the other kinds of control, and a paragraph of a group's own, each
-// with the first page that has one (docs/roadmap/gui.md).
+// TODO(port): the other kinds of control, a paragraph of a group's own, and the text of
+// one check box of a list or of a name with its button, each with the first page that has
+// one (docs/roadmap/gui.md).
 
 use std::borrow::Cow;
 
@@ -61,7 +62,10 @@ pub enum Part {
 pub struct CheckList {
     /// The list's label, with its mnemonic.
     pub label: Words,
-    /// Its check boxes, in their order.
+    /// What choosing among them does, shown after it and said as the focus enters it.
+    pub explains: Option<Words>,
+    /// Its check boxes, in their order. What one [`explains`](Control::explains) is
+    /// neither shown nor said.
     pub checks: Vec<Control>,
     /// The rule the user is told where Core does not allow what is checked.
     pub rule: Words,
@@ -96,7 +100,8 @@ pub struct Control {
     pub setting: SettingAt,
     /// Its label, with its mnemonic.
     pub label: Words,
-    /// What changing it does, shown beside it and said with it.
+    /// What changing it does, shown after it and said with it. That of a
+    /// [`Named`](Kind::Named) is neither.
     pub explains: Option<Words>,
     /// The check box that makes it unavailable while it is checked, as NVDA's
     /// volume of sounds is while they follow the voice
@@ -300,8 +305,9 @@ fn number(setting: &str, label: &'static str, (least, most): (i16, i16)) -> Cont
 
 /// The Speech page, whose controls and their order are NVDA's
 /// (`nvda/source/gui/settingsDialogs.py`, `SpeechSettingsPanel.makeSettings` and
-/// `VoiceSettingsPanel.makeSettings`). How characters are spelled is a setting of
-/// each synthesizer's, here of `running`.
+/// `VoiceSettingsPanel.makeSettings`), but for the label of delayed descriptions and the
+/// texts that explain. How characters are spelled is a setting of each synthesizer's, here
+/// of `running`.
 fn speech(SynthId(running): &SynthId) -> Page {
     let synthesizer = Control::new(
         "speech.synthesizer",
@@ -320,17 +326,20 @@ fn speech(SynthId(running): &SynthId) -> Page {
         check(
             "reader.delayed_character_descriptions",
             "speech-delayed-descriptions",
-        ),
+        )
+        .explained("speech-delayed-descriptions-explained"),
         Control::new(
             &spelling("capital_pitch_change"),
             "speech-capital-pitch-change",
             pitch,
-        ),
+        )
+        .explained("speech-capital-pitch-change-explained"),
         check(&spelling("say_cap_for_capitals"), "speech-say-cap"),
         check(
             &spelling("use_spelling_functionality"),
             "speech-use-spelling",
-        ),
+        )
+        .explained("speech-use-spelling-explained"),
     ];
     let parts = vec![
         Part::Group {
@@ -343,7 +352,7 @@ fn speech(SynthId(running): &SynthId) -> Page {
     Page {
         id: PageId::speech(),
         title: message("settings-category-speech"),
-        about: None,
+        about: Some(message("speech-about")),
         parts,
     }
 }
@@ -358,8 +367,8 @@ const fn layout(layout: KeyboardLayout) -> &'static str {
 
 /// The Keyboard page, whose controls, their order and their words are NVDA's
 /// (`nvda/source/gui/settingsDialogs.py`, `KeyboardSettingsPanel`), but for sharing
-/// the Verbatim key, which NVDA does not have, and what the layout explains, since only
-/// in Verbatim do the keys checked by default depend on it. NVDA's other controls there
+/// the Verbatim key and the texts that explain, which NVDA does not have. The layout's is
+/// there since only in Verbatim do the keys checked by default depend on it. NVDA's other controls there
 /// come with their features: typed characters and words, the lowercase beep, command
 /// keys, the sound for spelling errors, skim reading and keys from other applications
 /// (`docs/roadmap/keys.md`).
@@ -374,6 +383,7 @@ fn keyboard() -> Page {
     .explained("keyboard-layout-explained");
     let verbatim_keys = CheckList {
         label: message("keyboard-verbatim-keys"),
+        explains: Some(message("keyboard-verbatim-keys-explained")),
         checks: vec![
             check("verbatim_keys.caps_lock", "keyboard-key-caps-lock"),
             check("verbatim_keys.numpad_insert", "keyboard-key-numpad-insert"),
@@ -390,7 +400,8 @@ fn keyboard() -> Page {
         check(
             "keyboard.speech_interrupt_for_characters",
             "keyboard-interrupt-for-characters",
-        ),
+        )
+        .explained("keyboard-interrupt-for-characters-explained"),
         check(
             "keyboard.speech_interrupt_for_enter",
             "keyboard-interrupt-for-enter",
@@ -402,7 +413,8 @@ fn keyboard() -> Page {
                 least: MultiPressMs::LEAST.into(),
                 most: MultiPressMs::MOST.into(),
             },
-        ),
+        )
+        .explained("keyboard-multi-press-timeout-explained"),
     ];
     Page {
         id: PageId::keyboard(),
@@ -491,7 +503,8 @@ pub fn pages(running: &SynthId) -> Vec<Page> {
                         not_listed: message("audio-output-devices-not-listed"),
                     },
                 ),
-                check(FOLLOWS_VOICE, "audio-sound-volume-follows-voice"),
+                check(FOLLOWS_VOICE, "audio-sound-volume-follows-voice")
+                    .explained("audio-sound-volume-follows-voice-explained"),
                 number(
                     "audio.sound_volume",
                     "audio-sound-volume",
@@ -505,7 +518,8 @@ pub fn pages(running: &SynthId) -> Vec<Page> {
                         least: AwakeSeconds::LEAST.into(),
                         most: AwakeSeconds::MOST.into(),
                     },
-                ),
+                )
+                .explained("audio-awake-seconds-explained"),
                 Control::new(
                     "audio.skip_audio_effects",
                     "audio-skip-effects",

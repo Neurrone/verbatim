@@ -438,6 +438,10 @@ api! {
         fn foreground_visible() -> bool;
         /// Whether the foreground window is another program's, or none.
         fn foreground_is_another_process() -> bool;
+        /// Gives a text field its accessible description.
+        fn describe_field(window: Self::Window, text: String) -> ();
+        /// Takes a text field's accessible description away.
+        fn clear_field_description(window: Self::Window) -> ();
         /// Reads the state of the shell and the session as the tray icon is refused.
         fn tray_refused() -> Self::ShellState;
     }

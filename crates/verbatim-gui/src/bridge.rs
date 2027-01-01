@@ -40,6 +40,7 @@
 use verbatim_log::{self as log, Category};
 
 use crate::GuiCore;
+use crate::description::FieldDescription;
 use crate::gui_core::{next_category, route_settings_key};
 use crate::lifecycle::BoxShown;
 
@@ -210,6 +211,8 @@ pub(crate) mod ffi {
         kind: PartKind,
         /// A group's title or a list's label with its mnemonic, or empty.
         title: String,
+        /// What choosing in a list does, or empty.
+        explains: String,
         /// Its controls.
         controls: Vec<DialogControl>,
     }
@@ -447,6 +450,12 @@ pub(crate) mod ffi {
         /// category or the control at `place` among those the reason names, as a
         /// recorded call: a handler's own.
         fn move_focus(self: &GuiCore, why: FocusMove, place: usize, act: &FocusAct);
+
+        /// The accessible description of a native text field.
+        type FieldDescription;
+        /// Gives the native text field `window` the description `text`, which it has
+        /// while what this returns lives.
+        fn describe_field(self: &GuiCore, window: usize, text: &str) -> Box<FieldDescription>;
 
         /// What a key does in the settings dialog.
         fn route_settings_key(

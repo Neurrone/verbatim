@@ -75,6 +75,10 @@ fn page(page: &Page, shown: &Shown) -> ffi::DialogPage {
 }
 
 fn part(part: &Part, lists: &Lists) -> ffi::DialogPart {
+    let explains = match part {
+        Part::CheckList(list) => list.explains.as_ref(),
+        Part::Controls(_) | Part::Group { .. } | Part::OfSynthesizer => None,
+    };
     let (kind, title) = match part {
         Part::Controls(_) => (ffi::PartKind::Controls, String::new()),
         Part::Group { title, .. } => (ffi::PartKind::Group, text(title)),
@@ -85,6 +89,7 @@ fn part(part: &Part, lists: &Lists) -> ffi::DialogPart {
     ffi::DialogPart {
         kind,
         title,
+        explains: text_or_none(explains),
         controls: controls.iter().map(|one| control(one, lists)).collect(),
     }
 }

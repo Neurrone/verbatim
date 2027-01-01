@@ -29,6 +29,16 @@ fn label(own: &Setting) -> Words {
     })
 }
 
+/// What the control of `own` explains, by the setting's id, the same for every
+/// synthesizer that has it.
+fn explains(own: &Setting) -> Option<Words> {
+    let message = match own.which().0.as_str() {
+        "inflection" => "setting-inflection-explained",
+        _ => return None,
+    };
+    Some(Words::Message(message.into()))
+}
+
 /// A control for each setting of `running`, in its order, with its value.
 fn controls(running: &RunningSynth) -> impl Iterator<Item = (Control, ConfigValue)> {
     running.settings.iter().map(|own| {
@@ -57,7 +67,7 @@ fn controls(running: &RunningSynth) -> impl Iterator<Item = (Control, ConfigValu
         let control = Control {
             setting: SettingAt::of_synthesizer(&running.synthesizer, own.which()),
             label: label(own),
-            explains: None,
+            explains: explains(own),
             off_while: None,
             asks: None,
             kind,

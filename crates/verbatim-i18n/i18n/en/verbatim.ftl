@@ -74,14 +74,16 @@ log-level-debug = debug
 ## The Audio settings page, its controls in NVDA's words.
 
 settings-category-audio = Audio
-audio-about = The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer.
+audio-about = The output device where Verbatim plays audio. Use the Speech page to configure speech volume.
 audio-output-device = Audio output &device:
 audio-output-device-default = Default output device
 # Said after the page's paragraph, while the list of devices is unavailable.
 audio-output-devices-not-listed = The audio output devices could not be listed. Open this dialog again to choose one.
 audio-sound-volume-follows-voice = Volume of Verbatim sounds follows voice volume
+audio-sound-volume-follows-voice-explained = Sounds use the synthesizer's volume instead of the volume below.
 audio-sound-volume = Volume of Verbatim sounds
 audio-awake-seconds = Time to &keep audio device awake after speech (seconds)
+audio-awake-seconds-explained = Raise this if the first words are cut off after silence, common with Bluetooth headphones. A longer time may use more battery. Use 0 to disable.
 audio-skip-effects = Skip audio &effects
 audio-skip-effects-explained = Stops effects like an equaliser from applying to Verbatim's audio. May reduce latency on some devices.
 # The boxes after a change of the output device. That of a device that could not be
@@ -98,6 +100,7 @@ keyboard-layout-explained = The laptop layout also makes Caps Lock a Verbatim ke
 keyboard-layout-desktop = desktop
 keyboard-layout-laptop = laptop
 keyboard-verbatim-keys = &Select Verbatim Modifier Keys
+keyboard-verbatim-keys-explained = Hold one of the checked keys with other keys to give Verbatim commands. At least one must be checked.
 keyboard-key-caps-lock = caps lock
 keyboard-key-numpad-insert = numpad insert
 keyboard-key-insert = insert
@@ -106,17 +109,23 @@ keyboard-no-verbatim-key = At least one key must be used as the Verbatim key.
 keyboard-share-verbatim-key = S&hare the Verbatim key with another screen reader
 keyboard-share-verbatim-key-explained = Check this only while another screen reader is running. With none running, a Verbatim key also does its usual action, such as turning Caps Lock on or off.
 keyboard-interrupt-for-characters = Speech &interrupt for typed characters
+keyboard-interrupt-for-characters-explained = Typing stops speech, and pressing Shift alone pauses it. When this is off, neither affects speech.
 keyboard-interrupt-for-enter = Speech i&nterrupt for Enter key
 keyboard-multi-press-timeout = &Multiple key press timeout (ms):
+keyboard-multi-press-timeout-explained = How quickly you must press a key again for it to count as a double press. Raise this if your double presses are missed.
 
-## The Speech settings page, its controls in NVDA's words, and Select Synthesizer.
+## The Speech settings page, its controls in NVDA's words but for the delayed descriptions and what is explained, and Select Synthesizer.
 
+speech-about = Changes to the voice settings are heard at once, and Cancel undoes them. Each synthesizer keeps its own settings.
 speech-synthesizer-group = Synthesizer
 speech-change-synth = C&hange...
-speech-delayed-descriptions = &Delayed descriptions for characters on cursor movement
+speech-delayed-descriptions = &Delayed phonetic descriptions when moving by character (all synthesizers)
+speech-delayed-descriptions-explained = Says the letter's phonetic description after one second, such as Bravo for b.
 speech-capital-pitch-change = Capital pitch change percentage
+speech-capital-pitch-change-explained = How much higher the voice says a capital letter. A negative number makes it lower, and 0 leaves it unchanged.
 speech-say-cap = Say &cap before capitals
 speech-use-spelling = Use &spelling functionality if supported
+speech-use-spelling-explained = Lets the synthesizer say a single letter as a letter, not as a word, such as the letter a. Turn this off only if letters sound wrong.
 
 select-synth-title = Select Synthesizer
 select-synth-label = &Synthesizer:
@@ -159,6 +168,7 @@ setting-rate = &Rate
 setting-rate-boost = Rate boos&t
 setting-pitch = &Pitch
 setting-inflection = &Inflection
+setting-inflection-explained = How much the voice rises and falls as it speaks.
 setting-volume = V&olume
 
 ## The synthesizer settings ring, whose commands say a setting with its value,

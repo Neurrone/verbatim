@@ -463,10 +463,12 @@ private:
 };
 
 // Gives each item of a list of check boxes its role and state, as NVDA's own
-// lists do (nvda/source/gui/nvdaControls.py, ListCtrlAccessible).
-class CheckListAccessible : public wxAccessible {
+// lists do (nvda/source/gui/nvdaControls.py, ListCtrlAccessible), and the list itself its
+// description, which is said as the focus enters it.
+class CheckListAccessible : public Described {
 public:
-    explicit CheckListAccessible(wxCheckListBox* list) : wxAccessible(list), list_(list) {}
+    CheckListAccessible(wxCheckListBox* list, const wxString& description)
+        : Described(list, description, What::Control), list_(list) {}
 
     wxAccStatus GetRole(int childId, wxAccRole* role) override {
         if (childId == wxACC_SELF) {
@@ -545,7 +547,11 @@ protected:
         left->Add(list_, 1, wxEXPAND | wxALL, 5);
         content->Add(left, 0, wxEXPAND | wxALL, 0);
 
-        container_ = new wxPanel(this);
+        // It scrolls where a page does not fit, and to the control that takes the focus,
+        // as NVDA's does.
+        container_ = new wxScrolledWindow(this);
+        container_->SetScrollRate(0, FromDIP(20));
+        container_->SetMinSize(wxSize(1, 1));
         container_sizer_ = new wxBoxSizer(wxVERTICAL);
         container_->SetSizer(container_sizer_);
         content->Add(container_, 1, wxEXPAND | wxALL, 5);
@@ -619,6 +625,12 @@ protected:
 
     wxListCtrl* list() const { return list_; }
 
+    // Lays the page shown out again, and has it scroll by the height it now needs.
+    void FitPage() {
+        container_->FitInside();
+        container_->Layout();
+    }
+
 private:
     // Shows the category at `index`, building its page the first time,
     // and keeps the list selection and the title in step. `update_list` is
@@ -644,8 +656,9 @@ private:
                                 wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
         }
         SetTitle(category.title);
-        container_->Layout();
         Layout();
+        FitPage();
+        container_->Scroll(0, 0);
     }
 
     SettingsFocus FocusOf(const wxWindow* focus) const {
@@ -729,7 +742,7 @@ private:
     std::vector<Category> categories_;
     std::size_t selected_ = 0;
     wxListCtrl* list_ = nullptr;
-    wxPanel* container_ = nullptr;
+    wxScrolledWindow* container_ = nullptr;
     wxBoxSizer* container_sizer_ = nullptr;
     wxButton* ok_ = nullptr;
     wxButton* cancel_ = nullptr;
@@ -755,6 +768,24 @@ public:
     // wxWidgets asks this as Tab moves the focus; DisableFocusFromKeyboard
     // alone does not keep Tab out of a native text field.
     bool AcceptsFocusFromKeyboard() const override { return false; }
+};
+
+// A number typed in a field. Its description is the text field's, which has the focus: an
+// accessible object of the control's own would be that of the arrows beside it
+// (crates/verbatim-gui/src/description.rs).
+class TypedNumber : public wxSpinCtrl {
+public:
+    TypedNumber(wxWindow* parent, const rust::String& explains)
+        : wxSpinCtrl(parent, wxID_ANY) {
+        if (!explains.empty()) {
+            const auto field = reinterpret_cast<std::size_t>(MSWGetFocusHWND());
+            description_.emplace(g_shell->core.describe_field(field, explains));
+        }
+    }
+
+private:
+    // Goes before the field does, which the base class destroys.
+    std::optional<rust::Box<FieldDescription>> description_;
 };
 
 // A slider whose Up, Page Up and Home raise it, as NVDA's
@@ -893,6 +924,7 @@ public:
         }
         old->Destroy();
         page->Layout();
+        FitPage();
     }
 
 private:
@@ -969,6 +1001,7 @@ private:
                 explained_[index]->Show(shown);
             }
             widget->GetParent()->Layout();
+            FitPage();
         }
     }
 
@@ -1037,9 +1070,7 @@ private:
         panel->SetAccessible(new Described(panel, about, Described::What::Page));
         auto* sizer = new wxBoxSizer(wxVERTICAL);
         panel->SetSizer(sizer);
-        if (!about.empty()) {
-            sizer->Add(new ShownText(panel, about), 0, wxEXPAND | wxALL, 3);
-        }
+        ShowText(panel, sizer, about);
         std::size_t at = first_controls_[index];
         for (const DialogPart& part : page.parts) {
             if (part.kind == PartKind::OfSynthesizer) {
@@ -1077,11 +1108,18 @@ private:
         }
         wxWindow* widget = Build(parent, sizer, control,
                                  [this, at](std::int32_t position) { Edited(at, position); });
-        if (!control.explains.empty()) {
-            explained_[at] = new ShownText(parent, Text(control.explains));
-            sizer->Add(explained_[at], 0, wxEXPAND | wxALL, 3);
-        }
+        explained_[at] = ShowText(parent, sizer, Text(control.explains));
         return widget;
+    }
+
+    // Shows `text` next in `sizer`: the window it is in, or null where it is empty.
+    static wxWindow* ShowText(wxWindow* parent, wxSizer* sizer, const wxString& text) {
+        if (text.empty()) {
+            return nullptr;
+        }
+        auto* shown = new ShownText(parent, text);
+        sizer->Add(shown, 0, wxEXPAND | wxALL, 3);
+        return shown;
     }
 
     // Builds the list of check boxes `part`, whose first is at `at` among all.
@@ -1095,8 +1133,10 @@ private:
         if (box->GetCount() > 0) {
             box->SetSelection(0);
         }
-        box->SetAccessible(new CheckListAccessible(box));
+        const wxString explains = Text(part.explains);
+        box->SetAccessible(new CheckListAccessible(box, explains));
         sizer->Add(box, 0, wxEXPAND | wxALL, 3);
+        ShowText(parent, sizer, explains);
         box->Bind(wxEVT_CHECKLISTBOX, [this, box, at](wxCommandEvent& event) {
             const auto item = static_cast<unsigned int>(event.GetInt());
             Edited(at + item, box->IsChecked(item) ? 1 : 0);
@@ -1121,6 +1161,7 @@ private:
                 }
             };
             own_widgets_.push_back(Build(panel, sizer, controls[place], edited));
+            ShowText(panel, sizer, Text(controls[place].explains));
         }
     }
 
@@ -1184,7 +1225,7 @@ private:
             return slider;
         }
         if (control.kind == ControlKind::Typed) {
-            auto* typed = new wxSpinCtrl(parent, wxID_ANY);
+            auto* typed = new TypedNumber(parent, control.explains);
             typed->SetRange(control.least, control.most);
             sizer->Add(typed, 0, wxALL, 3);
             // All of it is selected as the focus comes, so that typing replaces it,

@@ -105,6 +105,14 @@ The settings dialog, Select Synthesizer, the message boxes and the Verbatim menu
 
 **Approved** (Dickson, 2026-12-28).
 
+### The Speech page's label and texts
+
+NVDA's Speech panel explains none of its settings, and calls one "Delayed descriptions for characters on cursor movement" (`SpeechSettingsPanel`, `gui/settingsDialogs.py`).
+
+Verbatim's page begins with a paragraph, as the Audio page does. Inflection, delayed descriptions, the capital pitch change and the spelling functionality have texts that explain them, each shown and said as the control is focused. The label of delayed descriptions says that they are phonetic, when they come and that the setting is of all synthesizers. The words are in `crates/verbatim-i18n/i18n/en/verbatim.ftl`.
+
+**Approved** (Dickson, 2026-12-28).
+
 ### Enter in the settings dialog
 
 NVDA: Enter anywhere activates OK, even on Cancel or Apply; Control+S applies ([NVDA's GUI and the settings framework](../nvda/gui-and-settings.md), "The settings dialog framework").
@@ -123,7 +131,7 @@ NVDA's Apply keeps the user waiting until every page is saved, then focuses the 
 
 NVDA's Audio panel has no text before its controls: the focus entering it is said as "Audio  property page" and then the control (captured, 2026-12-28; `AudioPanel`, `gui/settingsDialogs.py` 3688 to 3760). Nothing there says that the volume of speech is on another panel.
 
-Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab or Alt+Tab: "Audio property page The output device is for speech and for the sounds Verbatim plays. The volume here is of those sounds, as the volume of speech is a setting of each synthesizer." It is the page's accessible description, so NVDA, which was heard with this dialog entering by Tab, by Control+Shift+Tab and as the dialog opens at the page, says it in the same words, and Tab does not stop on it. Dickson asked for such explanations (2026-12-27).
+Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab or Alt+Tab (`audio-about` in `crates/verbatim-i18n/i18n/en/verbatim.ftl`). It is the page's accessible description, so NVDA, which was heard with this dialog entering by Tab, by Control+Shift+Tab and as the dialog opens at the page, says it in the same words, and Tab does not stop on it. Dickson asked for such explanations (2026-12-27). The volume of sounds following the voice and the awake time have texts that explain them, too.
 
 **Approved** (Dickson, 2026-12-28).
 
@@ -143,6 +151,7 @@ Verbatim's has the layout, "Select Verbatim Modifier Keys", the two interruption
 
 - The other controls are left out until their features are built ([the keys phase](../roadmap/keys.md)).
 - After the list comes a check box NVDA does not have, "Share the Verbatim key with another screen reader", described each time it is focused as "Check this only while another screen reader is running. With none running, a Verbatim key also does its usual action, such as turning Caps Lock on or off."
+- The list, the interruption by typed characters and the multiple key press timeout have texts that explain them, each shown and said as the focus enters the list or comes to the control.
 - Until the user changes the list, the keys are the layout's default ones, so that choosing the laptop layout alone makes Caps Lock one too ("Spoken vocabulary and key layouts" in [input](input.md)). The list shows that only once the layout is kept, so the layout is described each time it is focused as "The laptop layout also makes Caps Lock a Verbatim key, unless you have changed which keys are checked below." Once the user has changed any of the three, even back again, the keys are theirs in both layouts, and only taking the three out of the settings file gives them back to the layout.
 
 **Approved** (Dickson, 2026-12-28).
