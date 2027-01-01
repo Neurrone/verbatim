@@ -15,6 +15,8 @@
 //!
 //! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays and its path is printed. A test whose processes write in the folder declares it before them, so that they have ended when it is removed. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs. On Windows either failure names each path that is kept and the processes that have it open (`held.rs`).
 //!
+//! On Windows a removal waits, for at most [`OUTSIDE_LIMIT`], while a program from outside the tests holds a file in the folder: one that ran before the test and is not in this checkout, as what looks at each new process is. Nothing says when such a program lets go, so what is looked at again and again is who has the file, and the removal is tried again only once none from outside keeps it. A holder of the tests' or of Verbatim's fails the test at once, and so does one that let go before it could be named.
+//!
 //! It also holds what the tests of a denied access share, [`deny_all_access`] and
 //! [`give_up_debugging`], and how a test says that it did not run, [`not_run`].
 
@@ -41,7 +43,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(windows)]
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 // It asks Windows who has a file open.
 #[cfg(windows)]
@@ -62,6 +64,11 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 /// How long after its last change [`clean`] keeps a folder.
 #[cfg(windows)]
 pub const KEPT: Duration = Duration::from_hours(48);
+
+/// How long in all a removal waits for programs from outside the tests. The
+/// guardian's tests take up to 7 of their 10 seconds.
+#[cfg(windows)]
+const OUTSIDE_LIMIT: Duration = Duration::from_secs(2);
 
 /// The name of `process`'s folder for `name`, its `number`th.
 fn named(name: &str, process: u32, number: u32) -> String {
@@ -113,15 +120,56 @@ pub fn clean(parent: &Path, now: SystemTime, dry_run: bool) -> io::Result<usize>
 }
 
 /// Removes `folder` with what it holds; the error says what keeps it.
+#[cfg(not(windows))]
 fn remove_whole(folder: &Path) -> io::Result<()> {
-    fs::remove_dir_all(folder).map_err(|error| {
-        #[cfg(windows)]
-        let kept = held::kept_by(folder);
-        #[cfg(not(windows))]
-        let kept = "";
-        let said = format!("remove {}: {error}{kept}", folder.display());
-        io::Error::new(error.kind(), said)
+    fs::remove_dir_all(folder).map_err(|error| not_removed(folder, &error, ""))
+}
+
+/// Removes `folder` with what it holds, once no program from outside the tests
+/// keeps it; the error says what does.
+#[cfg(windows)]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "it paces looks at who has a file open, whose closing Windows tells no one of"
+)]
+fn remove_whole(folder: &Path) -> io::Result<()> {
+    remove_since(folder, held::own_created()?, OUTSIDE_LIMIT, || {
+        std::thread::sleep(Duration::from_millis(5));
     })
+}
+
+/// [`remove_whole`], for a test whose process was created at `since`, calling `wait`
+/// between two looks at what keeps it, for at most `limit`.
+#[cfg(windows)]
+fn remove_since(
+    folder: &Path,
+    since: u64,
+    limit: Duration,
+    mut wait: impl FnMut(),
+) -> io::Result<()> {
+    let until = Instant::now() + limit;
+    'removal: while let Err(error) = fs::remove_dir_all(folder) {
+        let mut waited = false;
+        loop {
+            match held::look(folder, since) {
+                held::Kept::Outside(_) if Instant::now() < until => {
+                    waited = true;
+                    wait();
+                }
+                held::Kept::Otherwise(_) if waited => continue 'removal,
+                held::Kept::Outside(said) | held::Kept::Otherwise(said) => {
+                    return Err(not_removed(folder, &error, &said));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The failure to remove `folder`: `error`, then what keeps it.
+fn not_removed(folder: &Path, error: &io::Error, kept: &str) -> io::Error {
+    let said = format!("remove {}: {error}{kept}", folder.display());
+    io::Error::new(error.kind(), said)
 }
 
 /// Makes `link` a directory junction to `folder`, for a test of what is done
@@ -427,6 +475,79 @@ mod tests {
         assert!(error.contains(&program.display().to_string()), "{error}");
         assert!(error.contains(&who), "{error}");
         fs::remove_dir_all(&path).expect("removes it once the program has ended");
+    }
+
+    /// A program that has a linked file open, and lets no one remove it, fails the
+    /// removal at once where the test started it, or where it is a program of this
+    /// checkout. One from outside is waited for until it lets go, or the limit
+    /// ends, when the failure names it.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_from_outside_is_waited_for_until_it_lets_a_file_go() {
+        use std::io::{BufRead as _, Write as _};
+        use std::os::windows::fs::OpenOptionsExt as _;
+        use std::os::windows::process::CommandExt as _;
+        use std::process::{Command, Stdio};
+        // No process was created after this: each that runs was there before.
+        const LATER: u64 = u64::MAX;
+        const LONG: Duration = Duration::from_secs(10);
+
+        let build = TempFolder::new("test-temp-build");
+        let original = build.write("program.exe", "x");
+        let folder = TempFolder::new("test-temp-outside");
+        let link = folder.join("program.exe");
+        fs::hard_link(&original, &link).expect("links");
+
+        let mut options = fs::OpenOptions::new();
+        let at_once = || panic!("it waited");
+        let own = options.read(true).share_mode(1).open(&link);
+        let own = own.expect("opens the link");
+        let error = remove_since(&folder, LATER, LONG, at_once).expect_err("this test has it");
+        let error = error.to_string();
+        assert!(!error.contains("from outside"), "{error}");
+        drop(own);
+
+        // It has the file open until it reads a line, and then runs on.
+        let script = format!(
+            "/d /c \"(echo held& set /p line=) 3<\"{}\"& set /p line=\"",
+            link.display()
+        );
+        let mut holder = Command::new("cmd")
+            .raw_arg(script)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the holder runs");
+        let mut input = holder.stdin.take().expect("its input");
+        let output = holder.stdout.take().expect("its output");
+        let mut line = String::new();
+        let mut output = std::io::BufReader::new(output);
+        output.read_line(&mut line).expect("it has the file");
+        assert_eq!(line.trim_end(), "held");
+
+        let started = held::own_created().expect("this process's start");
+        let error = remove_since(&folder, started, LONG, at_once).expect_err("the test's has it");
+        let error = error.to_string();
+        let who = format!("open in cmd.exe (process {})", holder.id());
+        assert!(error.ends_with(&who), "{error}");
+        let error = remove_since(&folder, LATER, Duration::ZERO, at_once).expect_err("still held");
+        let error = error.to_string();
+        let who = format!("open in cmd.exe (process {}) from outside", holder.id());
+        assert!(error.contains(&who), "{error}");
+
+        let mut lets_go = Some(b"\r\n");
+        let removed = remove_since(&folder, LATER, LONG, || {
+            if let Some(line) = lets_go.take() {
+                input.write_all(line).expect("it reads the line");
+            }
+        });
+        removed.expect("removed once the program let go");
+        assert!(lets_go.is_none(), "it was waited for");
+        assert!(holder.try_wait().expect("its state").is_none());
+        assert!(original.exists() && !link.exists());
+        fs::create_dir(folder.path()).expect("the folder the test's end removes");
+        drop(input);
+        holder.wait().expect("its end");
     }
 
     #[test]
