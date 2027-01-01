@@ -1,7 +1,5 @@
 //! What an event is told as: its window, its process and its element.
 
-use std::collections::BTreeSet;
-
 use verbatim_listener_logic::Input;
 use verbatim_model::Pid;
 use verbatim_model::objects::objid;
@@ -9,17 +7,20 @@ use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::batch::{BatchStep, Missing, Op, Read, ReadSet, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{
-    AppName, EventKind, Id, Keeper, ListenerTell, Outcome, ProcessKey, ProcessRun, Program,
-    ReaderRef, ReaderTold, ToListener, WinEvent,
+    AppFailure, AppName, EventKind, Id, Keeper, ListenerTell, NoAnswer, Outcome, ProcessKey,
+    ProcessRun, Program, ReaderChecked, ReaderRef, ReaderTold, ToListener, WinEvent,
 };
-use verbatim_reader_process::rig::{Given, unopened};
-use verbatim_reading::event::{CheckedElement, CheckedEvent};
+use verbatim_reader_process::rig::{Element, Given, unopened};
+use verbatim_reading::event::{
+    About, CheckedEvent, FoundEvent, NoWindow, RefusedBy, UnplacedEvent,
+};
+use verbatim_rule_types::{ModuleName, RulesGeneration};
 
 use crate::protocol::rig::{Listening, conhost, running};
 use crate::protocol::{
     CHECK, Did, Expected, HOST, KEY, NEXT, NOTEPAD, PROCESS, READING, RUN, TERMINAL, edit_facts,
-    ended, event, first_event, focus_found, focus_told, focused, idle, named, none_kept, process,
-    read, read_by, results, root, runtime_id, token,
+    ended, event, first_event, focus_found, focus_told, focused, idle, job_worked, named,
+    none_kept, placed, process, read, read_by, results, root, runtime_id, token,
 };
 
 /// Every `WinEvent` the hook keeps is told as it heard it, with no read of
@@ -103,17 +104,16 @@ fn an_ignored_owner_is_not_told_with_an_event_that_is() {
     let window = || {
         let mut facts = edit_facts();
         facts.root.process = ServingProcess::Process(HOST.pid());
-        Ok(Some(facts))
+        facts
     };
-    let found = CheckedEvent {
-        window: window(),
+    // The window's owner is the ignored process.
+    let found = FoundEvent {
+        element: placed("focus", window()),
         ..focus_found(&about, "focus")
     };
-    // The window's owner is among the programs it found.
-    assert_eq!(found.programs, BTreeSet::from([named(KEY)]));
     listening.checked(CHECK, found);
     let told = Expected {
-        window: window(),
+        window: Ok(Some(window())),
         ..focus_told(&about, HOST, 0, none_kept())
     };
     assert_eq!(listening.did(), [event(told)]);
@@ -138,9 +138,13 @@ fn an_event_a_rule_refused_is_not_told() {
     let about = listening.uia(EventKind::UiaFocus, "focus");
     assert_eq!(listening.did(), first_event(KEY));
     listening.check(CHECK, (&about, "focus"), &[], &[]);
-    let found = CheckedEvent {
-        element: CheckedElement::Refused(unopened("focus")),
-        ..focus_found(&about, "focus")
+    let found = CheckedEvent::Refused {
+        trace: about.trace,
+        by: RefusedBy {
+            module: ModuleName::new("Test").unwrap(),
+            rule: serde_json::from_value(serde_json::json!("a")).unwrap(),
+        },
+        element: unopened("focus"),
     };
     listening.checked(CHECK, found);
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Release(0, 1))]);
@@ -473,6 +477,51 @@ fn a_kind_core_never_merges_is_merged_while_its_calls_wait() {
     }
 }
 
+/// What a check finds of `about`'s element `element`, which is in no window by `why`.
+fn in_no_window(about: &About, element: &'static str, why: NoWindow) -> CheckedEvent<Element> {
+    CheckedEvent::InNoWindow(UnplacedEvent {
+        rules: RulesGeneration::FIRST,
+        about: about.clone(),
+        runtime_id: runtime_id(),
+        element: unopened(element),
+        why,
+    })
+}
+
+/// A selection in no window found is told by its runtime id alone, with why, and its
+/// element is released where it was checked.
+#[test]
+fn an_event_in_no_window_found_is_told_with_why() {
+    let failed = NoAnswer::Failed(AppFailure::TimedOut);
+    for (why, window) in [
+        (NoWindow::InNone, Ok(None)),
+        (NoWindow::Ended, Ok(None)),
+        (NoWindow::Unread(failed), Err(failed)),
+    ] {
+        let mut listening = Listening::started(&[]);
+        let about = listening.uia(EventKind::UiaElementSelected, "item");
+        assert_eq!(listening.did(), first_event(KEY));
+        listening.check(CHECK, (&about, "item"), &[], &[]);
+        listening.checked(CHECK, in_no_window(&about, "item", why));
+        let told = Expected {
+            element: ReaderTold::Followed {
+                runtime_id: runtime_id(),
+            },
+            window,
+            checked: ReaderChecked {
+                probe: None,
+                keyboard_focus: None,
+                kept: none_kept(),
+                worked: job_worked(),
+            },
+            ..focus_told(&about, KEY, 0, none_kept())
+        };
+        let release = Did::Gave(CHECK, Given::Release(0, 1));
+        assert_eq!(listening.did(), [event(told), release], "{why:?}");
+        listening.release(CHECK, (0, 1));
+    }
+}
+
 /// A focus whose check found no window is not told, as NVDA's handler
 /// takes none outside a window it found (`UIAHandler/__init__.py` 874 to
 /// 958): its element is released where it was checked.
@@ -482,10 +531,7 @@ fn a_focus_in_no_window_found_is_not_told() {
     let about = listening.uia(EventKind::UiaFocus, "focus");
     assert_eq!(listening.did(), first_event(KEY));
     listening.check(CHECK, (&about, "focus"), &[], &[]);
-    let found = CheckedEvent {
-        window: Ok(None),
-        ..focus_found(&about, "focus")
-    };
+    let found = in_no_window(&about, "focus", NoWindow::InNone);
     listening.checked(CHECK, found);
     assert_eq!(
         listening.did(),

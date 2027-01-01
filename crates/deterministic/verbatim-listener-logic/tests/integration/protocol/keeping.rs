@@ -1,15 +1,15 @@
 //! The elements and probes a check keeps, and when each is released.
 
 use verbatim_model::WindowHandle;
+use verbatim_model::objects::WindowRelation;
 use verbatim_protocol::peer::{EventKind, NoAnswer, ReaderChecked, ReaderKept, ReaderTold};
-use verbatim_reader_process::rig::{Given, unopened};
-use verbatim_reading::arena::{Lent, ReadIn};
-use verbatim_reading::event::{CheckedElement, CheckedEvent};
+use verbatim_reader_process::rig::Given;
+use verbatim_reading::event::FoundEvent;
 
 use crate::protocol::rig::Listening;
 use crate::protocol::{
-    CHECK, Did, EDIT, Expected, KEY, READING, event, first_event, focus_found, focus_told, focused,
-    job_worked, node_window, none_kept, probe, root, token, token_in,
+    CHECK, Did, EDIT, Expected, KEY, NOTEPAD, READING, event, facts, first_event, focus_found,
+    focus_told, focused, job_worked, none_kept, placed, probe, root, token, token_in,
 };
 
 /// The listener keeps each window's probe, by its window, for the checks
@@ -24,13 +24,10 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     listening.uia_with(about.clone(), "pane", pane_id.clone());
     assert_eq!(listening.did(), first_event(KEY));
     listening.check_of(CHECK, (&about, "pane", pane_id.clone()), &[], &[]);
-    let pane_window = node_window(PANE);
-    let pane = CheckedEvent {
+    let pane_facts = || facts(PANE, NOTEPAD, WindowRelation::Under);
+    let pane = FoundEvent {
         runtime_id: pane_id.clone(),
-        element: CheckedElement::Placed(Lent::of_kept(
-            unopened("pane"),
-            &ReadIn::of_test(pane_window),
-        )),
+        element: placed("pane", pane_facts()),
         probe: Some(probe(PANE, 0)),
         ..focus_found(&about, "pane")
     };
@@ -40,6 +37,7 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
             token: token_in(0, PANE),
             runtime_id: pane_id,
         },
+        window: Ok(Some(pane_facts())),
         checked: ReaderChecked {
             probe: Some(probe(PANE, 0)),
             keyboard_focus: Some(Ok(true)),
@@ -67,7 +65,7 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     listening.check(CHECK, (&late, "late"), &both, &[root(1)]);
     listening.now = 500_001;
     let fresh = probe(EDIT, 500_001);
-    let found = CheckedEvent {
+    let found = FoundEvent {
         probe: Some(fresh),
         kept: vec![(root(1), Ok(true))],
         ..focus_found(&late, "late")
@@ -86,7 +84,7 @@ fn each_windows_probe_is_kept_for_the_next_checks_within_its_life() {
     let last = listening.uia(EventKind::UiaFocus, "last");
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
     listening.check(CHECK, (&last, "last"), &[fresh], &[root(1), root(2)]);
-    let found = CheckedEvent {
+    let found = FoundEvent {
         kept: vec![(root(1), Ok(false)), (root(2), Ok(true))],
         ..focus_found(&last, "last")
     };
@@ -120,7 +118,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
         &[root(0)],
     );
     // A selection reads no focus.
-    let found = CheckedEvent {
+    let found = FoundEvent {
         keyboard_focus: None,
         ..focus_found(&selected, "selected")
     };
@@ -146,7 +144,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
         &[probe(EDIT, 0)],
         &[],
     );
-    let found = CheckedEvent {
+    let found = FoundEvent {
         runtime_id: other_id.clone(),
         ..focus_found(&about, "other")
     };
@@ -163,7 +161,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     let again = listening.uia(EventKind::UiaFocus, "again");
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
     listening.check(CHECK, (&again, "again"), &[probe(EDIT, 0)], &[root(0)]);
-    let found = CheckedEvent {
+    let found = FoundEvent {
         kept: vec![(root(0), Ok(true))],
         ..focus_found(&again, "again")
     };
@@ -175,7 +173,7 @@ fn a_focus_event_answers_for_each_kept_element_with_its_runtime_id() {
     assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
     let both = [root(0), root(3)];
     listening.check(CHECK, (&last, "last"), &[probe(EDIT, 0)], &both);
-    let found = CheckedEvent {
+    let found = FoundEvent {
         kept: vec![(root(0), Ok(true)), (root(3), Ok(false))],
         ..focus_found(&last, "last")
     };
@@ -204,7 +202,7 @@ fn an_element_without_the_keyboard_focus_is_not_read_for_a_later_repeat() {
         let about = listening.uia(EventKind::UiaFocus, "again");
         assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
         listening.check(CHECK, (&about, "again"), &[probe(EDIT, 0)], &lent);
-        let found = CheckedEvent {
+        let found = FoundEvent {
             keyboard_focus: answer,
             ..focus_found(&about, "again")
         };

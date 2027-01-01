@@ -41,13 +41,12 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::{Probe, probe_stands};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
-use verbatim_protocol::peer::NoAnswer;
-use verbatim_protocol::peer::window::TellWindow;
+use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Answer, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
-    ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked, ReaderTold,
-    ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time, ToListener, WinEventTell,
-    Worked,
+    Answer, CancelReason, EventKind, EventStamp, FromListener, HungTell, ListenerAsk,
+    ListenerResult, ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked,
+    ReaderKept, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time,
+    ToListener, WinEventTell, Worked,
 };
 use verbatim_reader_process::crew::{Retired, Slot, WorkerId};
 use verbatim_reader_process::job::{Completed, Job, Outcome};
@@ -55,9 +54,8 @@ use verbatim_reader_process::quiet::{NotQuiet, Quiet, Scoped};
 use verbatim_reader_process::reader::{Dump, Effect, Reader};
 use verbatim_reader_process::role::ListenerAsks;
 use verbatim_reader_process::win_event::{DesktopHook, HookRefusals};
-use verbatim_reading::arena::Lent;
 use verbatim_reading::event::{
-    About, CheckedElement, CheckedEvent, EventCheck, Heard, Object, Programs, Said,
+    About, CheckedEvent, EventCheck, FoundEvent, Heard, Object, Programs, Said, UnplacedEvent,
 };
 use verbatim_reading::platform::{Call, CallError, UnopenedElement};
 use verbatim_reading::run::Run;
@@ -323,8 +321,7 @@ impl<E: Clone + Debug> Listener<E> {
 
     /// Tells Core of an event judged by the rules of the generation `rules`.
     fn tell(&mut self, rules: RulesGeneration, tell: ListenerTell) {
-        let tell = Box::new(tell);
-        self.reader.send(FromListener::Event { rules, tell });
+        self.reader.send(event_told(rules, tell));
     }
 
     /// Its state.
@@ -650,142 +647,195 @@ impl<E: Clone + Debug> Listener<E> {
 
     /// Tells Core an event whose calls are made, by the worker job `worked`.
     fn checked(&mut self, slot: Slot, checked: CheckedEvent<E>, worked: Worked, now: Time) {
-        let CheckedEvent {
+        match checked {
+            CheckedEvent::Refused { element, .. } => {
+                self.reader.crew.release(slot, vec![element]);
+            }
+            CheckedEvent::InNoWindow(event) => self.in_no_window(slot, event, worked, now),
+            CheckedEvent::Found(event) => self.found(slot, event, worked, now),
+        }
+    }
+
+    /// Tells Core an event whose element is in no window that its check found, and
+    /// releases the element, which Core could ask nothing of. A focus is not told: NVDA's
+    /// focus handler takes none outside a window it found (`UIAHandler/__init__.py` 874 to
+    /// 958), nor does Core.
+    fn in_no_window(&mut self, slot: Slot, event: UnplacedEvent<E>, worked: Worked, now: Time) {
+        let UnplacedEvent {
             rules,
             about,
             runtime_id,
             element,
-            programs,
-            window,
+            why,
+        } = event;
+        let Some((process, _)) = self.judged_for(slot, &about, None, now) else {
+            return self.reader.crew.release(slot, vec![element]);
+        };
+        let stamp = about.stamp();
+        match about.said {
+            Said::Focus => {
+                let unplaced = "a focus in no window found is not told";
+                self.reader.effect(Effect::Log(Some(stamp.trace), unplaced));
+                self.reader.crew.release(slot, vec![element]);
+            }
+            Said::Uia(event) => {
+                self.reader.crew.release(slot, vec![element]);
+                let tell = ReaderUiaTell {
+                    event,
+                    element: ReaderTold::Followed { runtime_id },
+                    cached: about.cached,
+                    window: why.told(),
+                    process,
+                    stamp,
+                };
+                let checked = ReaderChecked {
+                    probe: None,
+                    keyboard_focus: None,
+                    kept: ReaderKept::from_iter([]),
+                    worked,
+                };
+                self.tell(rules, ListenerTell::Uia { tell, checked });
+            }
+            Said::Terminal => self.terminal_heard(slot, stamp, element),
+        }
+    }
+
+    /// Tells Core an event whose element its check found in a window, and keeps the
+    /// element for Core to name.
+    fn found(&mut self, slot: Slot, event: FoundEvent<E>, worked: Worked, now: Time) {
+        let FoundEvent {
+            rules,
+            about,
+            runtime_id,
+            element,
             probe,
             keyboard_focus,
             kept,
-        } = checked;
-        let element = match element {
-            CheckedElement::Refused(element) => {
-                return self.reader.crew.release(slot, vec![element]);
-            }
-            // A progress bar's change is spoken from what came with it.
-            CheckedElement::Placed(lent) if about.kind() == EventKind::UiaProgress => {
-                Err(lent.into_element())
-            }
-            CheckedElement::Placed(lent) => Ok(lent),
-            CheckedElement::Unplaced(element) => Err(element),
-        };
+        } = event;
         // Judged before its element is kept, so that no element is kept for
         // a message not sent.
-        let passes = !self.ignored.contains(&about.process) && !self.root_ignored(&window);
-        let app = self.apps.get_mut(&about.process);
-        let app = app.and_then(|app| Some((app.key, app.workers.as_mut()?)));
-        // One that has exited since has other workers, or none, as has one
-        // whose record changed to a later run.
-        let app = app.filter(|(_, workers)| passes && workers.check == slot);
-        let Some((key, workers)) = app else {
-            return self.reader.crew.release(slot, vec![unkept(element)]);
+        let judged = Some((element.window(), probe));
+        let Some((process, reading)) = self.judged_for(slot, &about, judged, now) else {
+            return (self.reader.crew).release(slot, vec![element.into_element()]);
         };
-        workers
-            .probes
-            .retain(|_, old| probe_stands(old.began_us, now.0));
-        let probed = probe.map(|probe| (probe.window, probe));
-        workers.probes.extend(probed);
-        let reading = workers.reading;
         // One released since is no one's last focus.
         let kept = kept.into_iter();
         let kept = kept.filter_map(|(id, focus)| Some((self.reader.ids.reference(id)?, focus)));
-        let kept = kept.collect();
-        // The last queued focus, the one element a repeat test is of, is
-        // always of a focus event, and never of one whose element answered
-        // that it has no keyboard focus, which Core takes no focus on
-        // (`NVDAObjects/UIA/__init__.py` 1632 to 1636). NVDA reads that one alone (`UIAHandler/__init__.py` 902 to
-        // 922), just before the sender: another read between the two lets
-        // the focus come back, and a repeat is then said twice.
-        let asked = about.kind() == EventKind::UiaFocus && keyboard_focus != Some(Ok(false));
         let checked = ReaderChecked {
             probe,
             keyboard_focus,
-            kept,
+            kept: kept.collect(),
             worked,
         };
+        let (lent, window, programs) = element.into_kept();
         self.know_programs(programs);
         let stamp = about.stamp();
         let About { said, cached, .. } = about;
-        let told = move |tell| FromListener::Event {
-            rules,
-            tell: Box::new(tell),
-        };
-        let tell: Box<dyn FnOnce(ReaderTold) -> FromListener> = match said {
-            // NVDA's focus handler takes no focus outside a window it found
-            // (`UIAHandler/__init__.py` 874 to 958), nor does Core.
-            Said::Focus => match window {
-                Ok(Some(window)) => Box::new(move |element| {
-                    let tell = ReaderUiaFocusTell {
-                        element,
-                        cached,
-                        window,
-                        checked,
-                        process: key,
-                        stamp,
-                    };
-                    told(ListenerTell::UiaFocus(tell))
-                }),
-                Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
-                    let unplaced = "a focus in no window found is not told";
-                    self.reader.effect(Effect::Log(Some(stamp.trace), unplaced));
-                    return self.reader.crew.release(slot, vec![unkept(element)]);
-                }
-            },
-            Said::Uia(event) => Box::new(move |element| {
-                let tell = ReaderUiaTell {
-                    event,
-                    element,
-                    cached,
-                    window,
-                    process: key,
-                    stamp,
-                };
-                told(ListenerTell::Uia { tell, checked })
-            }),
-            Said::Terminal => {
-                let terminal = "the listener heard a terminal's change, which only a follow hears";
-                self.reader
-                    .effect(Effect::Defect(Some(stamp.trace), terminal));
-                return self.reader.crew.release(slot, vec![unkept(element)]);
-            }
-        };
-        // Told whenever it is checked: `passes` judged it as `tell` would,
-        // and its process's record is the run it names.
-        match element {
-            Ok(lent) => {
+        match said {
+            Said::Focus => {
+                // The last queued focus, the one element a repeat test is of, is
+                // always of a focus event, and never of one whose element answered
+                // that it has no keyboard focus, which Core takes no focus on
+                // (`NVDAObjects/UIA/__init__.py` 1632 to 1636). NVDA reads that one alone (`UIAHandler/__init__.py` 902 to
+                // 922), just before the sender: another read between the two lets
+                // the focus come back, and a repeat is then said twice.
+                let asked = keyboard_focus != Some(Ok(false));
                 let asked_as = asked.then(|| runtime_id.clone());
                 let kept = self.reader.ids.keep(reading, lent, asked_as);
                 self.reader.send_kept(kept, |token| {
-                    tell(ReaderTold::Element { token, runtime_id })
+                    let tell = ReaderUiaFocusTell {
+                        element: ReaderTold::Element { token, runtime_id },
+                        cached,
+                        window,
+                        checked,
+                        process,
+                        stamp,
+                    };
+                    event_told(rules, ListenerTell::UiaFocus(tell))
                 });
             }
-            Err(element) => {
-                self.reader.crew.release(slot, vec![element]);
-                self.reader.send(tell(ReaderTold::Followed { runtime_id }));
+            Said::Uia(event) => {
+                // A progress bar's change is spoken from what came with it.
+                let spoken_as_it_is = event.kind() == EventKind::UiaProgress;
+                let tell = |element| {
+                    let tell = ReaderUiaTell {
+                        event,
+                        element,
+                        cached,
+                        window: Ok(Some(window)),
+                        process,
+                        stamp,
+                    };
+                    event_told(rules, ListenerTell::Uia { tell, checked })
+                };
+                if spoken_as_it_is {
+                    (self.reader.crew).release(slot, vec![lent.into_element()]);
+                    self.reader.send(tell(ReaderTold::Followed { runtime_id }));
+                } else {
+                    let kept = self.reader.ids.keep(reading, lent, None);
+                    self.reader.send_kept(kept, |token| {
+                        tell(ReaderTold::Element { token, runtime_id })
+                    });
+                }
             }
+            Said::Terminal => self.terminal_heard(slot, stamp, lent.into_element()),
         }
+    }
+
+    /// The program that Core is told the checked event `about` of, and the worker that
+    /// keeps its elements, `None` for one not to be told: its process, or that of its
+    /// window's top-level window, is ignored, or the process has exited since, and so has
+    /// other workers than `slot`, or none, as has one whose record changed to a later run.
+    /// `found` is the window its element was found in, with the probe made of it, which
+    /// is kept for the checks after.
+    fn judged_for(
+        &mut self,
+        slot: Slot,
+        about: &About,
+        found: Option<(&WindowFacts, Option<Probe>)>,
+        now: Time,
+    ) -> Option<(ProcessKey, Slot)> {
+        let root_ignored = found.is_some_and(|(window, _)| self.root_ignored(window));
+        if root_ignored || self.ignored.contains(&about.process) {
+            return None;
+        }
+        let app = self.apps.get_mut(&about.process)?;
+        let workers = app.workers.as_mut()?;
+        if workers.check != slot {
+            return None;
+        }
+        workers
+            .probes
+            .retain(|_, old| probe_stands(old.began_us, now.0));
+        let probed = found.and_then(|(_, probe)| probe);
+        workers
+            .probes
+            .extend(probed.map(|probe| (probe.window, probe)));
+        Some((app.key, workers.reading))
+    }
+
+    /// Logs that a check was of a terminal's change, and releases its element.
+    fn terminal_heard(&mut self, slot: Slot, stamp: EventStamp, element: UnopenedElement<E>) {
+        let terminal = "the listener heard a terminal's change, which only a follow hears";
+        self.reader
+            .effect(Effect::Defect(Some(stamp.trace), terminal));
+        self.reader.crew.release(slot, vec![element]);
     }
 
     /// Tells Core that a UI Automation event's window is hung, unless its
     /// window's top-level window is an ignored process's.
     fn tell_hung(&mut self, hung: HungTell) {
-        let window = Ok(Some(hung.window.clone()));
-        if !self.root_ignored(&window) {
+        if !self.root_ignored(&hung.window) {
             self.tell(self.rules.windows.generation, ListenerTell::Hung(hung));
         }
     }
 
-    /// Whether an event's window's top-level window is an ignored process's.
-    fn root_ignored(&self, window: &TellWindow) -> bool {
-        match window {
-            Ok(Some(facts)) => match facts.root.process {
-                ServingProcess::Process(root) => self.ignored.contains(&root),
-                ServingProcess::UnreadConsole => false,
-            },
-            Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => false,
+    /// Whether the top-level window of the window `facts` are of is an ignored
+    /// process's.
+    fn root_ignored(&self, facts: &WindowFacts) -> bool {
+        match facts.root.process {
+            ServingProcess::Process(root) => self.ignored.contains(&root),
+            ServingProcess::UnreadConsole => false,
         }
     }
 
@@ -804,10 +854,10 @@ impl<E: Clone + Debug> Listener<E> {
     }
 }
 
-/// The element of a checked event, kept for it or not, let go.
-fn unkept<E>(element: Result<Lent<E>, UnopenedElement<E>>) -> UnopenedElement<E> {
-    match element {
-        Ok(lent) => lent.into_element(),
-        Err(element) => element,
+/// What tells Core the event `tell`, judged by the rules of `rules`.
+fn event_told(rules: RulesGeneration, tell: ListenerTell) -> FromListener {
+    FromListener::Event {
+        rules,
+        tell: Box::new(tell),
     }
 }

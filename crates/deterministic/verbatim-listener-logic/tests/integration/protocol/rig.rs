@@ -394,8 +394,8 @@ impl Listening {
     }
 
     /// Worker `worker`'s check found `found`.
-    pub(super) fn checked(&mut self, worker: u64, found: CheckedEvent<Element>) {
-        self.complete(worker, Ran::Own(Box::new(found)));
+    pub(super) fn checked(&mut self, worker: u64, found: impl Into<CheckedEvent<Element>>) {
+        self.complete(worker, Ran::Own(Box::new(found.into())));
     }
 
     /// Takes the job given first: the steps of request `number`, on worker

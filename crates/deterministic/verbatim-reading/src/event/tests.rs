@@ -12,11 +12,12 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::check::has_focus;
-use super::{About, CheckedEvent, EventCheck, Said};
+use super::{About, CheckedEvent, EventCheck, FoundEvent, NoWindow, Said};
 use crate::arena::Names;
 use crate::platform::{Access, Ancestor, CallError, Condition, GoneBy, UnopenedElement, Value};
 use crate::scripted::{Apis, MayBlock, el, scripted};
 use crate::values::uia;
+use verbatim_rule_types::RuleId;
 use verbatim_window_facts::WindowNow;
 
 /// The check of an event of "sender", in process 8120, that says `said`: with
@@ -83,10 +84,7 @@ fn has_the_focus(world: &mut crate::scripted::Script) {
 /// The check of a focus on "sender", which is no window, whose walk up
 /// to its nearest window answers `walk`; of a notification when
 /// `notification`.
-fn checked(
-    notification: bool,
-    walk: Result<Option<ObjectId>, CallError>,
-) -> CheckedEvent<ObjectId> {
+fn checked(notification: bool, walk: Result<Option<ObjectId>, CallError>) -> NoWindow {
     let mut script = scripted();
     script
         .world()
@@ -112,7 +110,19 @@ fn checked(
     let check = event(said);
     let found = check.run(&mut script, &Names::new(), &MayBlock);
     assert!(script.world().done(), "{script:?}");
-    found
+    let CheckedEvent::InNoWindow(unplaced) = found else {
+        panic!("{found:?}");
+    };
+    unplaced.why
+}
+
+/// What a check found of an event's element, which it found in a window.
+#[track_caller]
+fn in_its_window(found: CheckedEvent<ObjectId>) -> FoundEvent<ObjectId> {
+    match found {
+        CheckedEvent::Found(found) => found,
+        CheckedEvent::Refused { .. } | CheckedEvent::InNoWindow(_) => panic!("{found:?}"),
+    }
 }
 
 /// A walk to the event's window that failed is sent with why, logged
@@ -122,17 +132,20 @@ fn checked(
 #[test]
 fn a_failed_walk_to_the_events_window_is_sent_with_why() {
     let timed_out = || Err(CallError::Failed(AppFailure::TimedOut));
-    let (found, lines) = logged(|| checked(false, timed_out()));
-    assert_eq!(format!("{:?}", found.window), "Err(Failed(TimedOut))");
+    let (why, lines) = logged(|| checked(false, timed_out()));
+    assert_eq!(
+        why,
+        NoWindow::Unread(NoAnswer::Failed(AppFailure::TimedOut))
+    );
     assert_eq!(kinds(&lines), [LineKind::DebugWarning]);
-    let (found, lines) = logged(|| checked(false, Err(CallError::Refused)));
-    assert_eq!(format!("{:?}", found.window), "Err(Defect)");
+    let (why, lines) = logged(|| checked(false, Err(CallError::Refused)));
+    assert_eq!(why, NoWindow::Unread(NoAnswer::Defect));
     assert_eq!(kinds(&lines), [LineKind::Defect]);
-    let (found, lines) = logged(|| checked(true, timed_out()));
-    assert_eq!(format!("{:?}", found.window), "Ok(None)");
+    let (why, lines) = logged(|| checked(true, timed_out()));
+    assert_eq!(why, NoWindow::InNone);
     assert_eq!(kinds(&lines), [LineKind::DebugWarning]);
-    let (found, lines) = logged(|| checked(false, Ok(None)));
-    assert_eq!(format!("{:?}", found.window), "Ok(None)");
+    let (why, lines) = logged(|| checked(false, Ok(None)));
+    assert_eq!(why, NoWindow::InNone);
     assert_eq!(kinds(&lines), []);
 }
 
@@ -144,7 +157,7 @@ fn focus_checked(
     cached: PropertyReads,
     more: impl FnOnce(&mut crate::scripted::Script),
     reads_focus: bool,
-) -> CheckedEvent<ObjectId> {
+) -> FoundEvent<ObjectId> {
     focus_checked_with(cached, more, reads_focus, (&Names::new(), BTreeMap::new()))
 }
 
@@ -159,7 +172,7 @@ fn focus_checked_with(
         &Names<ObjectId>,
         BTreeMap<verbatim_model::WindowHandle, Probe>,
     ),
-) -> CheckedEvent<ObjectId> {
+) -> FoundEvent<ObjectId> {
     let mut script = scripted();
     let world = script.world();
     in_notepad(world, "RichEditD2DPT", Pid::of::<8120>());
@@ -181,7 +194,7 @@ fn focus_checked_with(
     check.probes = probes;
     let found = check.run(&mut script, kept, &MayBlock);
     assert!(script.world().done(), "{script:?}");
-    found
+    in_its_window(found)
 }
 
 /// The check of a focus on Notepad's document in its own window: the
@@ -190,14 +203,57 @@ fn focus_checked_with(
 #[test]
 fn a_focus_in_its_window_is_placed_with_its_keyboard_focus() {
     let found = focus_checked(PropertyReads::default(), |_| {}, true);
-    assert!(
-        matches!(found.element, super::CheckedElement::Placed(_)),
-        "{:?}",
-        found.element
-    );
+    assert_eq!(found.element.window().window.handle.get(), 31);
     assert_eq!(found.keyboard_focus, Some(Ok(true)));
-    assert!(matches!(found.window, Ok(Some(_))), "{:?}", found.window);
     assert!(found.probe.is_some(), "{:?}", found.probe);
+}
+
+/// A window that ends before its facts are read leaves the event in no window, and
+/// nothing more is asked of its element.
+#[test]
+fn a_window_that_ends_before_its_facts_are_read_is_no_window() {
+    let mut script = scripted();
+    let world = script.world();
+    world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+    world.window(WindowHandle::of::<31>(), None);
+    world.now(Time(0));
+    let found = event(Said::Focus).run(&mut script, &Names::new(), &MayBlock);
+    assert!(script.world().done(), "{script:?}");
+    let CheckedEvent::InNoWindow(unplaced) = found else {
+        panic!("{found:?}");
+    };
+    assert_eq!(unplaced.why, NoWindow::Ended);
+}
+
+/// What a check found is read back from a recording as it was written, each kind of it.
+#[test]
+fn what_a_check_found_reads_back_as_it_was_written() {
+    use crate::saved::{restore, saving};
+    use serde::{Deserialize, Serialize};
+    use verbatim_rule_types::ModuleName;
+    let element = || UnopenedElement::of::<Apis>(el("sender"));
+    let found = focus_checked(PropertyReads::default(), |_| {}, true);
+    let unplaced = super::UnplacedEvent {
+        rules: found.rules,
+        about: found.about.clone(),
+        runtime_id: found.runtime_id.clone(),
+        element: element(),
+        why: NoWindow::Unread(NoAnswer::Gone),
+    };
+    let refused = CheckedEvent::Refused {
+        trace: found.about.trace,
+        by: super::RefusedBy {
+            module: ModuleName::new("Test").unwrap(),
+            rule: serde_json::from_value(serde_json::json!("a")).unwrap(),
+        },
+        element: element(),
+    };
+    for checked in [found.into(), CheckedEvent::InNoWindow(unplaced), refused] {
+        let save = |checked: &CheckedEvent<ObjectId>| saving(|to| checked.serialize(to)).unwrap();
+        let saved = save(&checked);
+        let read = restore::<ObjectId, _>(&saved, |_| {}, |from| CheckedEvent::deserialize(from));
+        assert_eq!(save(&read.unwrap()), saved);
+    }
 }
 
 /// The place made from a window's facts is the one that [`place`] reads of it: of a
@@ -244,9 +300,7 @@ fn a_checked_element_is_placed_where_a_read_of_its_window_places_it() {
         };
         let check = event(notification());
         let found = check.run(&mut of_world(true), &Names::new(), &MayBlock);
-        let super::CheckedElement::Placed(lent) = found.element else {
-            panic!("{:?}", found.element);
-        };
+        let (lent, ..) = in_its_window(found).element.into_kept();
         let (read, _) = crate::node::place(&mut of_world(false), window).expect("a place");
         assert_eq!(format!("{:?}", lent.window().window()), format!("{read:?}"));
         assert_eq!(format!("{:?}", read.process), format!("{serves:?}"));
@@ -421,7 +475,9 @@ fn a_probe_older_than_half_a_second_is_made_again() {
         check.probes = BTreeMap::from([(window, old)]);
         let found = check.run(&mut script, &Names::new(), &MayBlock);
         assert!(script.world().done(), "{script:?}");
-        found.probe.map(|probe| (probe.answer, probe.began_us))
+        in_its_window(found)
+            .probe
+            .map(|probe| (probe.answer, probe.began_us))
     };
     let made = (ProviderAnswer::Provider, 500_001);
     assert_eq!(probed_at(500_000, false), Some((old.answer, 0)));
@@ -452,10 +508,10 @@ fn what_a_check_asks_is_by_its_kind() {
         let check = event(Said::Uia(said.clone()));
         let found = check.run(&mut script, &Names::new(), &MayBlock);
         assert!(script.world().done(), "{said:?}: {script:?}");
+        let found = in_its_window(found);
         assert_eq!(found.probe.is_some(), probes, "{said:?}");
         let focused = reads_focus.then_some(Ok(true));
         assert_eq!(found.keyboard_focus, focused, "{said:?}");
-        assert!(matches!(found.window, Ok(Some(_))), "{:?}", found.window);
     }
 }
 
@@ -583,7 +639,8 @@ event = "refuse"
             let mut check = event(Said::Focus);
             check.rules = listener_rules_of(modules);
             let found = check.run(&mut script, &Names::new(), &MayBlock);
-            assert_eq!(found.probe.is_some(), provider.is_some(), "{class}");
+            let probe = in_its_window(found).probe;
+            assert_eq!(probe.is_some(), provider.is_some(), "{class}");
             script.world().made().to_vec()
         };
     let uia = Some(AskedProvider::Provider);
@@ -729,8 +786,16 @@ fn refused_by(rules: &[&str], brought: &Notified<'_>, within: In) -> Option<Stri
         .filter(|line| line.message.starts_with("a rule refuses"));
     let line = lines.next().map(|line| format!("{line:?}"));
     assert_eq!(lines.next(), None);
-    let is_refused = matches!(found.element, super::CheckedElement::Refused(_));
-    assert_eq!(is_refused, line.is_some(), "{log:?}");
+    let by = match found {
+        CheckedEvent::Refused { by, .. } => Some(by.rule),
+        CheckedEvent::InNoWindow(_) | CheckedEvent::Found(_) => None,
+    };
+    let of_line = |by: &RuleId| {
+        let line = line.as_ref();
+        line.is_some_and(|line| line.contains(&format!("\\\"{}\\\"", by.as_str())))
+    };
+    assert_eq!(by.is_some(), line.is_some(), "{log:?}");
+    assert!(by.as_ref().is_none_or(of_line), "{by:?} {line:?}");
     line
 }
 

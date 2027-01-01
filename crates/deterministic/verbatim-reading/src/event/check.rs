@@ -7,13 +7,17 @@ use std::sync::Arc;
 use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{ElementKey, Probe, probe_stands};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Role, WindowHandle};
+use verbatim_model::{Role, TraceId, WindowHandle};
+#[cfg(any(test, feature = "rig"))]
+use verbatim_protocol::peer::Program;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{AppFailure, EventKind, Id, MergeKey, Merged, NoAnswer};
-use verbatim_rule_types::{ListenerRules, RulesGeneration};
+use verbatim_rule_types::{
+    EarlyRefusal, ListenerRules, ModuleName, Named, RuleId, RulesGeneration,
+};
 use verbatim_windows_calls::api::uia::TreeStep;
 
-use super::{About, Programs, Said, named_programs};
+use super::{About, Programs, Said};
 use crate::arena::{Lent, Names, ReadIn};
 use crate::node::{AnswerPrograms, WindowPrograms, judged, nearest_window, probe};
 use crate::platform::{
@@ -41,22 +45,111 @@ pub struct EventCheck<E> {
     pub probes: BTreeMap<WindowHandle, Probe>,
 }
 
-/// What the calls found.
+/// What a check's calls found of its event.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
-#[serde(bound(deserialize = "E: crate::saved::Element"))]
-pub struct CheckedEvent<E> {
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
+pub enum CheckedEvent<E> {
+    /// A rule refused it, so nothing more was read and Core is not told of it.
+    Refused {
+        /// The trace it began.
+        trace: TraceId,
+        /// The rule.
+        by: RefusedBy,
+        /// The element it names.
+        #[serde(with = "crate::saved::unopened")]
+        element: UnopenedElement<E>,
+    },
+    /// Its element is in no window that the check found, which so read nothing more
+    /// of it.
+    InNoWindow(UnplacedEvent<E>),
+    /// Its element was found in its nearest window.
+    Found(FoundEvent<E>),
+}
+
+/// The rule that refused an event.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RefusedBy {
+    /// Its module.
+    pub module: ModuleName,
+    /// Its name there.
+    pub rule: RuleId,
+}
+
+impl RefusedBy {
+    /// What names `refusal`.
+    pub(crate) fn of(refusal: &Named<EarlyRefusal>) -> Self {
+        Self {
+            module: refusal.module.clone(),
+            rule: refusal.id.clone(),
+        }
+    }
+}
+
+/// An event whose element is in no window that its check found.
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
+pub struct UnplacedEvent<E> {
     /// The generation of the rules it was judged by.
     pub rules: RulesGeneration,
-    /// The event, with the properties found beside those that came with it.
+    /// The event.
     pub about: About,
     /// The runtime id of the element it names.
     pub runtime_id: ElementKey,
-    /// The element, in its nearest window when the check placed it there.
-    pub element: CheckedElement<E>,
-    /// That window's owner ([`Programs`]).
-    pub programs: Programs,
-    /// That window's facts.
-    pub window: TellWindow,
+    /// The element.
+    #[serde(with = "crate::saved::unopened")]
+    pub element: UnopenedElement<E>,
+    /// Why there is no window.
+    pub why: NoWindow,
+}
+
+/// Why a check found no window for its event's element.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoWindow {
+    /// The element is in none.
+    InNone,
+    /// Its window had ended by the time it was read.
+    Ended,
+    /// The window could not be read.
+    Unread(NoAnswer),
+}
+
+impl NoWindow {
+    /// It as an event's tell says it: an element in no window, and one whose window has
+    /// ended, are both told with none.
+    ///
+    /// # Errors
+    ///
+    /// Why the window could not be read.
+    pub const fn told(self) -> TellWindow {
+        match self {
+            Self::InNone | Self::Ended => Ok(None),
+            Self::Unread(why) => Err(why),
+        }
+    }
+}
+
+/// An event whose element was found in its nearest window, with what else the check
+/// read.
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+#[serde(bound(
+    serialize = "E: serde::Serialize",
+    deserialize = "E: crate::saved::Element"
+))]
+pub struct FoundEvent<E> {
+    /// The generation of the rules it was judged by.
+    pub rules: RulesGeneration,
+    /// The event.
+    pub about: About,
+    /// The runtime id of the element it names.
+    pub runtime_id: ElementKey,
+    /// The element, with its window.
+    pub element: PlacedElement<E>,
     /// The probe of its window that stands, when no rule says how it is read.
     pub probe: Option<Probe>,
     /// Whether it has the keyboard focus, when read.
@@ -65,31 +158,90 @@ pub struct CheckedEvent<E> {
     pub kept: Vec<(Id, Result<bool, NoAnswer>)>,
 }
 
-/// A checked event's element, with the nearest window the same check found
-/// it in, in which its root can keep it.
+impl<E> CheckedEvent<E> {
+    /// The trace its event began.
+    #[must_use]
+    pub const fn trace(&self) -> TraceId {
+        match self {
+            Self::Refused { trace, .. } => *trace,
+            Self::InNoWindow(event) => event.about.trace,
+            Self::Found(event) => event.about.trace,
+        }
+    }
+
+    /// Its element, let go of its window.
+    #[must_use]
+    pub fn into_element(self) -> UnopenedElement<E> {
+        match self {
+            Self::Refused { element, .. } => element,
+            Self::InNoWindow(event) => event.element,
+            Self::Found(event) => event.element.into_element(),
+        }
+    }
+}
+
+impl<E> From<FoundEvent<E>> for CheckedEvent<E> {
+    fn from(found: FoundEvent<E>) -> Self {
+        Self::Found(found)
+    }
+}
+
+/// An event's element with the nearest window the same check found it in, which its
+/// root can keep it in. The window's facts are the one record of it, from which the
+/// element's place is made.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 #[serde(bound(
     serialize = "E: serde::Serialize",
     deserialize = "E: crate::saved::Element"
 ))]
-pub enum CheckedElement<E> {
-    /// Found in its nearest window.
-    Placed(#[serde(with = "crate::saved::lent")] Lent<E>),
-    /// In no window the check found.
-    Unplaced(#[serde(with = "crate::saved::unopened")] UnopenedElement<E>),
-    /// A rule refused the event, so nothing more was read and Core is not told
-    /// of it.
-    Refused(#[serde(with = "crate::saved::unopened")] UnopenedElement<E>),
+pub struct PlacedElement<E> {
+    #[serde(with = "crate::saved::unopened")]
+    element: UnopenedElement<E>,
+    window: Box<WindowFacts>,
+    programs: WindowPrograms,
 }
 
-impl<E> CheckedElement<E> {
-    /// The element, let go of its window.
+impl<E> PlacedElement<E> {
+    /// `element` in the window `window`, which the program `server` serves and `owner`
+    /// owns, for a test, which reads nothing.
+    #[cfg(any(test, feature = "rig"))]
+    #[must_use]
+    pub fn of_test(
+        element: UnopenedElement<E>,
+        window: Box<WindowFacts>,
+        (server, owner): (Option<Program>, Option<Program>),
+    ) -> Self {
+        Self {
+            element,
+            window,
+            programs: WindowPrograms::of_test(server, owner),
+        }
+    }
+
+    /// Its window's facts.
+    #[must_use]
+    pub const fn window(&self) -> &WindowFacts {
+        &self.window
+    }
+
+    /// It, let go of its window.
     #[must_use]
     pub fn into_element(self) -> UnopenedElement<E> {
-        match self {
-            Self::Placed(lent) => lent.into_element(),
-            Self::Unplaced(element) | Self::Refused(element) => element,
-        }
+        self.element
+    }
+
+    /// It in its window, for its root to keep, with the window's facts and the programs
+    /// that serve and own it, which its root knows before Core is told what names them
+    /// ([`Programs`]).
+    #[must_use]
+    pub fn into_kept(self) -> (Lent<E>, Box<WindowFacts>, Programs) {
+        let Self {
+            element,
+            window,
+            programs,
+        } = self;
+        let place = ReadIn::found(programs.place(&window));
+        (Lent::new(element, place), window, programs.named())
     }
 }
 
@@ -138,31 +290,24 @@ impl<E: Clone> EventCheck<E> {
         // The event's own program was read as it was stamped.
         let known = AnswerPrograms::seeded(about.process, about.program.clone());
         platform.judge_by(Arc::clone(&rules.windows), known);
-        let notification = about.kind() == EventKind::UiaNotification;
-        let focus = matches!(about.kind(), EventKind::UiaFocus | EventKind::UiaMenuOpened);
-        let mut found = CheckedEvent {
-            rules: rules.windows.generation,
-            element: CheckedElement::Unplaced(UnopenedElement::of::<P>(element.clone())),
-            programs: Programs::new(),
-            window: Ok(None),
-            about: about.clone(),
-            runtime_id,
-            probe: None,
-            keyboard_focus: None,
-            kept: Vec::new(),
-        };
+        let unopened = || UnopenedElement::of::<P>(element.clone());
         // Judged first by what the event brought, so that one refused by that
         // alone, as each notification of Windows Terminal is, has no call made by
         // its check.
         let refused = |platform: &mut Platform<P>, walked| {
             let refused = platform.refuses(&rules.refusals, &about, walked);
-            refused.unwrap_or_else(|error| {
+            let by = refused.unwrap_or_else(|error| {
                 let _ = error.into_message("a refusal's reads, so that no rule refuses the event");
-                false
+                None
+            });
+            by.map(|by| CheckedEvent::Refused {
+                trace: about.trace,
+                by,
+                element: unopened(),
             })
         };
-        if refused(platform, Walked::NotYet) {
-            return found.refused();
+        if let Some(refused) = refused(platform, Walked::NotYet) {
+            return refused;
         }
         let walked = nearest_window(platform, &element);
         let to = match &walked {
@@ -176,68 +321,117 @@ impl<E: Clone> EventCheck<E> {
                 | CallError::Missed(_),
             ) => Walked::Failed,
         };
-        if refused(platform, to) {
+        if let Some(refused) = refused(platform, to) {
             if let Err(error) = walked {
                 let _ = error.into_message("the walk to a refused event's window");
             }
-            return found.refused();
+            return refused;
         }
         let window = match walked {
-            Ok(Some(window)) => window,
-            Ok(None) => return found,
+            Ok(Some(window)) => Ok(window),
+            Ok(None) => Err(NoWindow::InNone),
             // NVDA's notification handler takes a failed walk as no window.
-            Err(error) if notification => {
+            Err(error) if about.kind() == EventKind::UiaNotification => {
                 let _ = error.into_message("a notification's walk to its window is no window");
-                return found;
+                Err(NoWindow::InNone)
             }
-            Err(error) => {
-                found.window = Err(error.into_message("the walk to the event's window"));
-                return found;
-            }
+            Err(error) => Err(NoWindow::Unread(
+                error.into_message("the walk to the event's window"),
+            )),
         };
-        // NVDA tests whether neither of these two is of a native element
-        // (`UIAHandler/__init__.py` 1063 to 1204).
-        if !notification && about.kind() != EventKind::UiaActiveTextPosition {
-            match standing_probe(&probes, platform, window) {
-                Ok(probe) => found.probe = probe,
-                Err(error) => {
-                    found.window = Err(error.into_message("the event's probe"));
-                    return found;
-                }
-            }
-        }
-        if focus {
+        let reads = window.and_then(|window| {
             let kept = kept.iter();
-            let kept = kept.map(|(id, kept)| {
-                let element = kept.element.clone().open(may_block);
-                (*id, has_focus(platform, &element))
-            });
-            found.kept = kept.collect();
+            let kept = kept.map(|(id, kept)| (*id, kept.element.clone().open(may_block)));
+            in_window(platform, window, (&about, &element), &probes, kept)
+        });
+        let rules = rules.windows.generation;
+        match reads {
+            Ok(Reads {
+                window,
+                programs,
+                probe,
+                keyboard_focus,
+                kept,
+            }) => CheckedEvent::Found(FoundEvent {
+                rules,
+                element: PlacedElement {
+                    element: unopened(),
+                    window,
+                    programs,
+                },
+                about,
+                runtime_id,
+                probe,
+                keyboard_focus,
+                kept,
+            }),
+            Err(why) => CheckedEvent::InNoWindow(UnplacedEvent {
+                rules,
+                element: unopened(),
+                about,
+                runtime_id,
+                why,
+            }),
         }
-        match window_found(platform, window) {
-            Ok(Some((facts, programs))) => {
-                let place = programs.place(&facts);
-                named_programs(&mut found.programs, &place, platform.programs());
-                let element = found.element.into_element();
-                found.element = CheckedElement::Placed(Lent::new(element, ReadIn::found(place)));
-                found.window = Ok(Some(facts));
-            }
-            Ok(None) => {}
-            Err(error) => found.window = Err(error.into_message("an event's window facts")),
-        }
-        if focus {
-            focus_reads(&about, platform, &element, &mut found);
-        }
-        found
     }
 }
 
-impl<E> CheckedEvent<E> {
-    /// The same, refused by a rule.
-    fn refused(self) -> Self {
-        let element = CheckedElement::Refused(self.element.into_element());
-        Self { element, ..self }
-    }
+/// What a check reads of an element in a window, as [`FoundEvent`] holds it.
+struct Reads {
+    window: Box<WindowFacts>,
+    programs: WindowPrograms,
+    probe: Option<Probe>,
+    keyboard_focus: Option<Result<bool, NoAnswer>>,
+    kept: Vec<(Id, Result<bool, NoAnswer>)>,
+}
+
+/// The reads of `element`, which the event `about` names, once it is found in
+/// `window`, by NVDA's order for the event's kind.
+///
+/// # Errors
+///
+/// Why the window could not be read.
+fn in_window<P: Apis>(
+    platform: &mut Platform<P>,
+    window: WindowHandle,
+    (about, element): (&About, &P::Element),
+    probes: &BTreeMap<WindowHandle, Probe>,
+    kept: impl Iterator<Item = (Id, P::Element)>,
+) -> Result<Reads, NoWindow> {
+    let kind = about.kind();
+    let focus = matches!(kind, EventKind::UiaFocus | EventKind::UiaMenuOpened);
+    // NVDA tests whether neither of these two is of a native element
+    // (`UIAHandler/__init__.py` 1063 to 1204).
+    let probe = if matches!(
+        kind,
+        EventKind::UiaNotification | EventKind::UiaActiveTextPosition
+    ) {
+        None
+    } else {
+        standing_probe(probes, platform, window)
+            .map_err(|error| NoWindow::Unread(error.into_message("the event's probe")))?
+    };
+    let kept = if focus {
+        let kept = kept.map(|(id, kept)| (id, has_focus(platform, &kept)));
+        kept.collect()
+    } else {
+        Vec::new()
+    };
+    let (window, programs) = window_found(platform, window)
+        .map_err(|error| NoWindow::Unread(error.into_message("an event's window facts")))?
+        .ok_or(NoWindow::Ended)?;
+    let keyboard_focus = if focus {
+        focus_read(about, platform, element)
+    } else {
+        None
+    };
+    Ok(Reads {
+        window,
+        programs,
+        probe,
+        keyboard_focus,
+        kept,
+    })
 }
 
 /// The facts of `window` and its programs, by which an element in it is judged and
@@ -255,13 +449,13 @@ fn window_found<P: Apis>(
 }
 
 /// The reads NVDA's focus handler makes once it has accepted the window:
-/// what chooses the element's class, then its own keyboard focus.
-fn focus_reads<P: Apis>(
+/// what chooses the element's class, then its own keyboard focus, `None` for one
+/// whose focus is allowed with no read.
+fn focus_read<P: Apis>(
     about: &About,
     platform: &mut Platform<P>,
     element: &P::Element,
-    found: &mut CheckedEvent<P::Element>,
-) {
+) -> Option<Result<bool, NoAnswer>> {
     // A cached value whose read failed is none, as NVDA's getters empty a
     // failed read; the failure was logged as it was read.
     let cached = |id| match &about.cached.answer(id)?.value {
@@ -281,10 +475,10 @@ fn focus_reads<P: Apis>(
             .map_err(|error| error.into_message("a placeholder's sibling read"));
         // NVDA's placeholder, whose focus is allowed with no read.
         if sibling != Ok(true) {
-            return;
+            return None;
         }
     }
-    found.keyboard_focus = Some(has_focus(platform, element));
+    Some(has_focus(platform, element))
 }
 
 /// The probe of a window no rule decides: one of `probes` begun

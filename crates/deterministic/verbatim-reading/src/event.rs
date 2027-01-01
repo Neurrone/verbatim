@@ -34,7 +34,9 @@ use verbatim_windows_calls::api::{
     ClockApi, Missed, Misses, ProcessApi, UiaCallback, WindowsApi, Witnessed,
 };
 
-pub use check::{CheckedElement, CheckedEvent, EventCheck};
+pub use check::{
+    CheckedEvent, EventCheck, FoundEvent, NoWindow, PlacedElement, RefusedBy, UnplacedEvent,
+};
 
 /// An event, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.

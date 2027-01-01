@@ -5,7 +5,7 @@ use verbatim_listener_logic::Input;
 use verbatim_model::objects::objid;
 use verbatim_protocol::peer::fixtures::{rules, window_rules};
 use verbatim_protocol::peer::{CancelReason, EventKind, FromListener, ToListener, WinEvent};
-use verbatim_reading::event::CheckedEvent;
+use verbatim_reading::event::FoundEvent;
 use verbatim_rule_types::{ListenerRules, RulesGeneration, WindowRules};
 
 use crate::protocol::rig::{Listening, conhost};
@@ -106,7 +106,7 @@ fn a_check_keeps_its_rules_and_core_is_told_which_are_in_use() {
         listening.check_rules(CHECK).windows.generation,
         generation(2)
     );
-    let found = CheckedEvent {
+    let found = FoundEvent {
         rules: generation(2),
         ..focus_found(&later, "later")
     };
@@ -130,7 +130,7 @@ fn an_event_names_the_rules_of_its_own_check_beside_anothers_older_one() {
     let of_stuck = listening.check_rules(CHECK).windows.generation;
     let of_answered = listening.check_rules(NEXT).windows.generation;
     assert_eq!([of_stuck, of_answered], [generation(1), generation(2)]);
-    let found = CheckedEvent {
+    let found = FoundEvent {
         rules: of_answered,
         ..focus_found(&answered, "answered")
     };
@@ -197,7 +197,7 @@ fn a_check_that_tells_nothing_leaves_its_rules() {
         listening.check_rules(NEXT).windows.generation,
         generation(4)
     );
-    let found = CheckedEvent {
+    let found = FoundEvent {
         rules: generation(4),
         ..focus_found(&later, "waiting")
     };

@@ -12,8 +12,6 @@ mod rules;
 mod telling;
 mod workers;
 
-use std::collections::BTreeSet;
-
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
@@ -33,8 +31,7 @@ use verbatim_protocol::peer::{
     Spent, Token, Worked, WorkerId,
 };
 use verbatim_reader_process::rig::{Element, Given, unopened};
-use verbatim_reading::arena::{Lent, ReadIn};
-use verbatim_reading::event::{About, CheckedElement, CheckedEvent, Said};
+use verbatim_reading::event::{About, FoundEvent, PlacedElement, Said};
 use verbatim_reading::run::Run;
 use verbatim_rule_types::RulesGeneration;
 
@@ -160,20 +157,21 @@ fn token(n: u64) -> ReaderRef<Token> {
     token_in(n, EDIT)
 }
 
+/// `element` in the window `facts` are of, which Notepad serves and owns.
+fn placed(element: &'static str, facts: Box<WindowFacts>) -> PlacedElement<Element> {
+    let programs = (Some(named(KEY)), Some(named(KEY)));
+    PlacedElement::of_test(unopened(element), facts, programs)
+}
+
 /// What a focus's check finds of the element `element` in Notepad's
 /// document: its window and owner, the probe of its window begun at 0, that
 /// it has the keyboard focus, and no element kept with its runtime id.
-fn focus_found(about: &About, element: &'static str) -> CheckedEvent<Element> {
-    CheckedEvent {
+fn focus_found(about: &About, element: &'static str) -> FoundEvent<Element> {
+    FoundEvent {
         rules: RulesGeneration::FIRST,
         about: about.clone(),
         runtime_id: runtime_id(),
-        element: CheckedElement::Placed(Lent::of_kept(
-            unopened(element),
-            &ReadIn::of_test(node_window(EDIT)),
-        )),
-        programs: BTreeSet::from([named(KEY)]),
-        window: Ok(Some(edit_facts())),
+        element: placed(element, edit_facts()),
         probe: Some(probe(EDIT, 0)),
         keyboard_focus: Some(Ok(true)),
         kept: Vec::new(),

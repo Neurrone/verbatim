@@ -42,6 +42,7 @@ use verbatim_protocol::peer::{AppFailure, NodeWindow, ProcessKey, Program, Progr
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
+use crate::event::Programs;
 use crate::platform::{
     Ancestor, Call, CallError, Condition, Field, GoneBy, Platform, SeenWindow, Value, or_none,
 };
@@ -313,7 +314,7 @@ pub fn place<P: Apis>(
 
 /// The program that serves a window and the one that owns it, which for a console
 /// window are two. Each is `None` where Windows named none or it had ended.
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub(crate) struct WindowPrograms {
     server: Option<Program>,
     owner: Option<Program>,
@@ -329,6 +330,17 @@ impl WindowPrograms {
         let owner = platform.program(owner)?;
         let server = server_of(platform, server)?;
         Ok(Self { server, owner })
+    }
+
+    /// `server` and `owner`, for a test, which reads nothing.
+    #[cfg(any(test, feature = "rig"))]
+    pub(crate) const fn of_test(server: Option<Program>, owner: Option<Program>) -> Self {
+        Self { server, owner }
+    }
+
+    /// Both, as its reader's root is given them.
+    pub(crate) fn named(self) -> Programs {
+        [self.server, self.owner].into_iter().flatten().collect()
     }
 
     /// What serves the window, as a message names it. The desktop window is always

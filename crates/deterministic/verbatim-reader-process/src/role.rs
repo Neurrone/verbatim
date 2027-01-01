@@ -148,7 +148,7 @@ impl<E: Debug> Role<E> for FromListener {
     }
 
     fn trace_of(checked: &Self::Done) -> TraceId {
-        checked.about.trace
+        checked.trace()
     }
 
     fn lent(check: &Self::Job, ids: &Ids<E>) -> Names<E>
@@ -174,7 +174,7 @@ impl<E: Debug> Role<E> for FromListener {
     }
 
     fn let_go(checked: Self::Done, may_block: &impl Opens<E>) {
-        drop(checked.element.into_element().open(may_block));
+        drop(checked.into_element().open(may_block));
     }
 }
 

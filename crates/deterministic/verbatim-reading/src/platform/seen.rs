@@ -21,7 +21,7 @@ use verbatim_rule_types::{EarlyText, Named};
 
 use super::composed::{Apis, Platform};
 use super::{Ancestor, Call, CallError};
-use crate::event::About;
+use crate::event::{About, RefusedBy};
 use verbatim_window_facts::{Read, WindowNow, Windows as _, top};
 
 /// A window as read now, with the class the rules have it seen as, which only
@@ -239,8 +239,8 @@ impl<A: Apis> Platform<A> {
         })
     }
 
-    /// Whether one of `refusals` refuses the event `about`, whose window
-    /// `walked` found; the log then says which. The refusals for one program judge
+    /// The one of `refusals` that refuses the event `about`, whose window
+    /// `walked` found, `None` where none does; the log then says which. The refusals for one program judge
     /// the windows it owns, as its rules on windows do, and an event in no window by
     /// the event's own program. Nothing is read of the window unless a refusal is
     /// still possible.
@@ -253,16 +253,16 @@ impl<A: Apis> Platform<A> {
         refusals: &[ForPrograms<EarlyRefusal>],
         about: &About,
         walked: Walked,
-    ) -> Call<bool> {
+    ) -> Call<Option<RefusedBy>> {
         let Some(happened) = about.happened() else {
-            return Ok(false);
+            return Ok(None);
         };
         let mut possible: Vec<_> = refusals
             .iter()
             .filter(|refusal| is_of(&refusal.rule.rule, &happened))
             .collect();
         if possible.is_empty() {
-            return Ok(false);
+            return Ok(None);
         }
         let rules = self.job_rules()?;
         let texts = about.early_texts();
@@ -289,13 +289,13 @@ impl<A: Apis> Platform<A> {
         });
         if let Some(by) = refused_by {
             log_refusal(by, &happened, None, &texts);
-            return Ok(true);
+            return Ok(Some(RefusedBy::of(by)));
         }
         if possible.is_empty() {
-            return Ok(false);
+            return Ok(None);
         }
         let seen = match walked {
-            Walked::NotYet => return Ok(false),
+            Walked::NotYet => return Ok(None),
             Walked::To(window) => self.seen_window(window)?,
             Walked::ToNone | Walked::Failed => None,
         };
@@ -321,7 +321,7 @@ impl<A: Apis> Platform<A> {
                     if let Some(by) = refusal {
                         log_refusal(by, &happened, None, &texts);
                     }
-                    Ok(refusal.is_some())
+                    Ok(refusal.map(RefusedBy::of))
                 }
                 WindowOutcome::Open(open) => Err(unanswerable(open)),
             };
@@ -339,7 +339,7 @@ impl<A: Apis> Platform<A> {
             let class = &seen.now.raw.class;
             log_refusal(by, &happened, Some((seen.handle, class)), &texts);
         }
-        Ok(refusal.is_some())
+        Ok(refusal.map(RefusedBy::of))
     }
 
     /// What `judged` says of `window`, given the windows beside it, each read
