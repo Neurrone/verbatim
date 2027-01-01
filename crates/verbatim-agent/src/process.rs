@@ -442,6 +442,7 @@ mod tests {
     use windows::core::Error;
 
     use super::*;
+    use crate::protocol::KillReach;
 
     #[test]
     fn only_a_pid_with_no_process_is_answered_as_gone() {
@@ -459,16 +460,36 @@ mod tests {
         );
     }
 
-    /// The System process runs as long as Windows does. Opening it to wait on
-    /// is refused without administrator rights, and no refusal is its end.
+    /// A running process that refuses every access is an error to whoever asks
+    /// of it: no refusal is its end.
     #[test]
     fn a_process_that_cannot_be_opened_is_not_reported_as_exited() {
-        const SYSTEM: u32 = 4;
-        let answer = wait_for_exit(SYSTEM, Duration::ZERO);
-        assert!(
-            !matches!(answer, Ok(ProcessState::Exited { .. })),
-            "{answer:?}"
-        );
+        // Alone, as the standard library's spawn passes on every inheritable
+        // handle, another test's among them.
+        let _alone = test_launch::launching_alone();
+        // Started by the test, so that the agent holds no handle to it. It
+        // exits once its input closes, which the test's end does too.
+        let mut own = std::process::Command::new(test_child::exe())
+            .args(test_child::ARGUMENTS)
+            .envs(test_child::environment(test_child::Role::ReadsLine))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("a child starts");
+        verbatim_test_temp::deny_all_access(&own);
+        verbatim_test_temp::give_up_debugging();
+        let pid = own.id();
+        let waited = wait_for_exit(pid, Duration::ZERO).map_err(|error| error.to_string());
+        let read = status(pid).map_err(|error| error.to_string());
+        let killed = kill(pid, KillReach::Job).map_err(|error| error.to_string());
+        let running = own.try_wait().expect("the child's own handle reads");
+        own.kill().expect("the test ends its own process");
+        own.wait().expect("the child ends");
+        assert_eq!(running, None, "the child ran while it was asked of");
+        let denied = Error::from_hresult(ERROR_ACCESS_DENIED.to_hresult());
+        let refused = format!("process {pid} could not be opened: {denied}");
+        assert_eq!(waited, Err(refused.clone()));
+        assert_eq!(read, Err(refused.clone()));
+        assert_eq!(killed, Err(refused));
     }
 
     /// The longest a test waits for a child to start or exit.

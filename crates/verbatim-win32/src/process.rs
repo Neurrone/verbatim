@@ -459,7 +459,7 @@ mod tests {
     use super::{ExitWait, Exiting, Met, PROCESS_NAME_WIN32, QueryHandle, image};
     use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
     use std::time::Duration;
-    use windows::Win32::Foundation::{E_ACCESSDENIED, HANDLE};
+    use windows::Win32::Foundation::E_ACCESSDENIED;
 
     /// An image path longer than the buffer first tried is read whole,
     /// not taken for the process's end.
@@ -502,7 +502,7 @@ mod tests {
     #[test]
     fn an_ended_process_still_gives_its_path_and_one_that_denies_access_is_not_opened() {
         let (mut child, process) = sort();
-        denies_all(&child);
+        verbatim_test_temp::deny_all_access(&child);
         verbatim_test_temp::give_up_debugging();
         assert_eq!(QueryHandle::open(child.id()).err(), Some(E_ACCESSDENIED.0));
         drop(child.stdin.take());
@@ -510,36 +510,6 @@ mod tests {
         assert_eq!(process.has_exited(), Ok(true));
         let path = process.image_at_start().expect("a path");
         assert!(path.to_lowercase().ends_with("\\sort.exe"), "{path}");
-    }
-
-    /// Has `child` deny every access asked for from now on.
-    fn denies_all(child: &std::process::Child) {
-        use std::os::windows::io::AsRawHandle as _;
-        use windows::Win32::Security::{
-            ACL, ACL_REVISION, DACL_SECURITY_INFORMATION, InitializeAcl,
-            InitializeSecurityDescriptor, PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR,
-            SetKernelObjectSecurity, SetSecurityDescriptorDacl,
-        };
-
-        /// `winnt.h`'s, the only one there is.
-        const SECURITY_DESCRIPTOR_REVISION: u32 = 1;
-
-        let mut list = ACL::default();
-        let size = u32::try_from(size_of::<ACL>()).expect("a list's size");
-        let mut descriptor = SECURITY_DESCRIPTOR::default();
-        let described = PSECURITY_DESCRIPTOR((&raw mut descriptor).cast());
-        let process = HANDLE(child.as_raw_handle());
-        // SAFETY: a local list, as long as it is said to be.
-        unsafe { InitializeAcl(&raw mut list, size, ACL_REVISION) }.expect("an empty list");
-        // SAFETY: a local descriptor.
-        unsafe { InitializeSecurityDescriptor(described, SECURITY_DESCRIPTOR_REVISION) }
-            .expect("a descriptor");
-        // SAFETY: the two made above, the list outliving the descriptor's use.
-        unsafe { SetSecurityDescriptorDacl(described, true, Some(&raw const list), false) }
-            .expect("the list is the descriptor's");
-        // SAFETY: the child's own handle, and the descriptor made above.
-        unsafe { SetKernelObjectSecurity(process, DACL_SECURITY_INFORMATION, described) }
-            .expect("the child's list is replaced");
     }
 
     /// Windows' `sort`, which runs until its input is closed, opened.

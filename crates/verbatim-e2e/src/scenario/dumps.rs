@@ -429,7 +429,7 @@ mod tests {
             dump: Ok(b"MDMP".to_vec()),
         };
         let refused = ProcessDump {
-            dump: Err("the process could not be opened: Access is denied.".to_owned()),
+            dump: Err("process 7012 could not be opened: Access is denied.".to_owned()),
             ..dumped.clone()
         };
         let names = (NOT_RESPONDING_DUMP_FILE_STEM, "process");
@@ -439,7 +439,7 @@ mod tests {
         );
         assert_eq!(
             dump_note("a window hung", names, 7012, &refused),
-            "a window hung, but the process 7012 could not be dumped: the process could not be opened: Access is denied.; process 7012: running; see not-responding-process-7012.txt"
+            "a window hung, but the process 7012 could not be dumped: process 7012 could not be opened: Access is denied.; process 7012: running; see not-responding-process-7012.txt"
         );
     }
 }
