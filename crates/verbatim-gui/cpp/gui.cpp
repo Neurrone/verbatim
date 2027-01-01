@@ -528,7 +528,7 @@ protected:
             size.DecTo(screen);
             return size;
         };
-        SetMinSize(fitting(520, 360));
+        SetMinSize(fitting(660, 360));
         SetSize(fitting(880, 620));
 
         auto* outer = new wxBoxSizer(wxVERTICAL);
@@ -537,9 +537,10 @@ protected:
         // The label comes before the list, so the list is named by it.
         auto* left = new wxBoxSizer(wxVERTICAL);
         auto* label = new wxStaticText(this, wxID_ANY, Text(words.categories_label));
-        list_ = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+        list_ = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, FromDIP(wxSize(150, 10)),
                                wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_NO_HEADER);
-        list_->InsertColumn(0, wxString(), wxLIST_FORMAT_LEFT, FromDIP(200));
+        list_->InsertColumn(0, wxString(), wxLIST_FORMAT_LEFT,
+                            list_->GetClientSize().GetWidth());
         for (std::size_t index = 0; index < categories_.size(); ++index) {
             list_->InsertItem(static_cast<long>(index), categories_[index].name);
         }
@@ -550,8 +551,12 @@ protected:
         // It scrolls where a page does not fit, and to the control that takes the focus,
         // as NVDA's does.
         container_ = new wxScrolledWindow(this);
-        container_->SetScrollRate(0, FromDIP(20));
+        container_->SetScrollRate(FromDIP(20), FromDIP(20));
         container_->SetMinSize(wxSize(1, 1));
+        container_->Bind(wxEVT_CHILD_FOCUS, [this](wxChildFocusEvent& event) {
+            event.Skip();
+            ScrollToFocus();
+        });
         container_sizer_ = new wxBoxSizer(wxVERTICAL);
         container_->SetSizer(container_sizer_);
         content->Add(container_, 1, wxEXPAND | wxALL, 5);
@@ -632,6 +637,56 @@ protected:
     }
 
 private:
+    // Scrolls until the focused control of the page is seen, with the label before it
+    // and the text after it where they fit too, since Tab stops at neither. wxWidgets'
+    // own (wxScrollHelperBase::HandleOnChildFocus) passes over what is in a panel, as
+    // every page is.
+    void ScrollToFocus() {
+        wxWindow* const focus = wxWindow::FindFocus();
+        // A click is on what is seen already, and would be lost by moving it.
+        if (focus == nullptr || focus->GetParent() == container_ ||
+            !container_->IsDescendant(focus) || wxGetMouseState().LeftIsDown()) {
+            return;
+        }
+        const auto place = [this](const wxWindow* window) {
+            return wxRect(container_->ScreenToClient(window->GetScreenPosition()),
+                          window->GetSize());
+        };
+        const wxSize view = container_->GetClientSize();
+        wxRect seen = place(focus);
+        wxRect with_texts = seen;
+        const auto add_texts = [&](wxWindow* (wxWindow::*next)() const) {
+            const wxWindow* text = (focus->*next)();
+            while (text != nullptr && !text->AcceptsFocusFromKeyboard()) {
+                if (text->IsShown()) {
+                    with_texts.Union(place(text));
+                }
+                text = (text->*next)();
+            }
+        };
+        add_texts(&wxWindow::GetPrevSibling);
+        add_texts(&wxWindow::GetNextSibling);
+        if (with_texts.height <= view.y) {
+            seen.y = with_texts.y;
+            seen.height = with_texts.height;
+        }
+        // The steps to move by, up or left where negative: the start is seen, whatever
+        // the end comes to.
+        const auto steps = [](int start, int size, int room, int step) {
+            if (start < 0) {
+                return (start - step + 1) / step;
+            }
+            const int past = std::min(start + size - room, start);
+            return past > 0 ? std::min((past + step - 1) / step, start / step) : 0;
+        };
+        int across = 0;
+        int down = 0;
+        container_->GetScrollPixelsPerUnit(&across, &down);
+        const wxPoint at = container_->GetViewStart();
+        container_->Scroll(at.x + steps(seen.x, seen.width, view.x, across),
+                           at.y + steps(seen.y, seen.height, view.y, down));
+    }
+
     // Shows the category at `index`, building its page the first time,
     // and keeps the list selection and the title in step. `update_list` is
     // false when the list itself drove the change.
