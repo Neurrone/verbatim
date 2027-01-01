@@ -3,6 +3,7 @@
 use std::marker::PhantomData;
 
 use verbatim_model::WindowHandle;
+use verbatim_protocol::peer::StepFailed::{Failed, NotThere, Refused};
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::plan::{Completed, Handle, completion};
 use verbatim_protocol::peer::step::{Ancestors, Found, Read as ReadStep, ReadMsaaNode, ReadNode};
@@ -112,7 +113,9 @@ pub(super) async fn read(
     };
     let (nodes, mut end) = match got.get(ancestry) {
         Ok(ancestry) => (ancestry.nodes, ancestry.end),
-        Err(_unread) => (Vec::new(), lacks_parent(new.control().window().handle)),
+        Err(NotThere | Failed(_) | Refused(_)) => {
+            (Vec::new(), lacks_parent(new.control().window().handle))
+        }
     };
     let mut walked: Vec<_> = nodes.into_iter().map(|found| kept(found, cx)).collect();
     // A plain focus below another window is only a hung window's, read by
@@ -182,7 +185,8 @@ async fn plain_above(
                 above.end
             }
             // A window gone since ends the chain, as a parent not read does.
-            (Err(_unread), _) | (_, Err(_unread)) => lacks_parent(window),
+            (Err(NotThere | Failed(_) | Refused(_)), _)
+            | (_, Err(NotThere | Failed(_) | Refused(_))) => lacks_parent(window),
         };
     }
     Ok(end)
@@ -210,7 +214,9 @@ pub(super) async fn heard(
     let window = heard.element.window.handle;
     let (nodes, ended) = match heard.ancestors {
         Ok(ancestry) => (ancestry.nodes, ancestry.end),
-        Err(_unread) => (Vec::new(), HeardWalkEnd::Ended(lacks_parent(window))),
+        Err(NotThere | Failed(_) | Refused(_)) => {
+            (Vec::new(), HeardWalkEnd::Ended(lacks_parent(window)))
+        }
     };
     let mut walked: Vec<_> = nodes
         .into_iter()
@@ -291,7 +297,7 @@ fn completed_walk(
                     walked.extend(ancestry.nodes.into_iter().map(|found| kept(found, cx)));
                     ancestry.end
                 }
-                Err(_unread) => lacks_parent,
+                Err(NotThere | Failed(_) | Refused(_)) => lacks_parent,
             };
             let focus = completed
                 .focus
