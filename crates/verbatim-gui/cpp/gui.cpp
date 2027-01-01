@@ -1769,6 +1769,7 @@ bool ask_question(rust::Str title, rust::Str text) {
     if (g_shell == nullptr || g_shell->shutting_down || g_shell->settings == nullptr) {
         return false;
     }
+    RestoreSettings();
     const bool yes =
         AskYesNo(g_shell->settings, wxString::FromUTF8(title.data(), title.size()),
                  wxString::FromUTF8(text.data(), text.size()), wxYES_DEFAULT | wxICON_WARNING);

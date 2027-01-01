@@ -96,10 +96,14 @@ fn a_menu_handle_after_its_loop_has_gone_is_answered_at_once() {
 #[test]
 fn a_check_box_keeps_its_role_and_state_whichever_draws_it() {
     const CHILD: &str = "VERBATIM_GUI_CHECK_BOX_TEST_CHILD";
+    /// What the child writes once it has read the check box: one that finds no test of
+    /// the name it is given ends with 0 as well.
+    const READ: &str = "the check box was read";
     if std::env::var_os(CHILD).is_none() {
         let test = "tests::a_check_box_keeps_its_role_and_state_whichever_draws_it";
         let (code, error) = run_again(test, CHILD, "1");
         assert_eq!(code, 0, "{error}");
+        assert!(error.contains(READ), "the child ran no test: {error}");
         return;
     }
     let (handle, menu_loop) = menu();
@@ -136,4 +140,5 @@ fn a_check_box_keeps_its_role_and_state_whichever_draws_it() {
         reads,
         [read(true, false), read(true, true), read(false, true)]
     );
+    eprintln!("{READ}");
 }
