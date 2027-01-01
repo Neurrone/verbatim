@@ -8,6 +8,8 @@ Designs: the rebuild on NVDA's loop, with its state table, one adversarial revie
 
 Ruled: skip counts, memory across focus changes, and a read out when a key is pressed or the focus moves ([the terminal rebuild](../design/terminal-rebuild.md), "Rulings so far" and "The questions, as ruled").
 
+Kept possible: a program inside a terminal that sends its own controls and takes the terminal's place while it speaks ([the guide](other-platforms.md#a-program-inside-a-terminal)). It is built with [the sources of trees](extension-scope.md#nonstandard-sources-of-accessibility-trees).
+
 Waiting for Dickson:
 
 - Reading only the last two screens, which the design assumes ("Who does what").

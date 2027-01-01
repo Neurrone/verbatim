@@ -106,7 +106,8 @@ captures and troubleshooting.
   console](roadmap/console.md), [Braille: core, HID braille and
   BRLTTY](roadmap/braille-core.md), [Braille: dedicated
   drivers](roadmap/braille-drivers.md),
-  [magnifier](roadmap/magnifier.md) and [help](roadmap/help.md).
+  [magnifier](roadmap/magnifier.md), [help](roadmap/help.md) and [porting to
+  other platforms](roadmap/other-platforms.md).
 - [The porting guide](porting/readme.md) — how each NVDA pattern is
   written in the rewrite, read before porting any NVDA behaviour; its parts:
   [tracing NVDA and crossing a boundary](porting/research.md),

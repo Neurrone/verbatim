@@ -14,7 +14,7 @@ Waiting for Dickson: the extension design's scope question, taken on its default
 
 ### Nonstandard sources of accessibility trees
 
-- [ ] Verbatim accepts accessibility trees from sources that use none of the system's accessibility interfaces, such as an extension that describes the screen from a picture, or an application that sends its own tree (Dickson, 2027-01-01). A source says what is there and what changed, and Verbatim alone decides what is said, so that no application writes that logic again. [The redesign](redesign.md) leaves room for it. Its interface is a public contract, and what such a source is trusted with is a trust boundary: both go to Dickson before any of it is built.
+- [ ] Verbatim accepts accessibility trees from sources that use none of the system's accessibility interfaces, such as an extension that describes the screen from a picture, or an application that sends its own tree (Dickson, 2027-01-01). A source says what is there and what changed, and Verbatim alone decides what is said, so that no application writes that logic again. [The redesign](redesign.md) leaves room for it. How a source is added, and how a program inside a terminal fits, is in [the guide to other platforms and sources](other-platforms.md#adding-a-source-of-controls). Its interface is a public contract, and what such a source is trusted with is a trust boundary: both go to Dickson before any of it is built.
 
 ## Exit
 

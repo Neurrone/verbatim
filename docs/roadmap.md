@@ -441,6 +441,12 @@ F1 help in the settings dialog.
 
 - [Help](roadmap/help.md).
 
+### Explore porting to other platforms
+
+What the Mac and Linux would need, tried on each, and a recommendation.
+
+- [Explore porting to other platforms](roadmap/other-platforms.md).
+
 ## Plan
 
 One line of work builds the pieces in order. The items are the open ones of each piece's file on 2026-12-28, sized one by one, and the dates follow from the sized work finished until then (Claude, 2026-12-28). "Small" to "Process" count the changes that build the items, by size. The figures and dates predate the order of the rows, and the items that moved with it: "Resilience and security" still counts recovery from hung programs and developer mode, which come before review and before the extension host.
