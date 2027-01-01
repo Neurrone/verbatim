@@ -479,7 +479,7 @@ impl Queue {
     }
 
     /// The newest key press Core took, which what arrives now is fenced by.
-    pub(in crate::machinery) fn newest_key(&self) -> KeySeq {
+    pub(crate) fn newest_key(&self) -> KeySeq {
         self.newest_press.map_or(KeySeq::NONE_YET, |(key, _)| key)
     }
 

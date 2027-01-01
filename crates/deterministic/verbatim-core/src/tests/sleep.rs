@@ -5,15 +5,18 @@ use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
+use verbatim_model::KeySeq;
 use verbatim_protocol::peer::EventKind;
 
 use super::APP;
+use super::drain::win;
 use super::inputs::{activated, ask, says, unheld};
+use super::msaa::client;
 use super::rig::Rig;
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::machinery::jobs::tickets::after;
 use crate::probe::Job;
-use crate::{Cx, Input, Wake};
+use crate::{Cx, Drain, Input, Pressed, Wake};
 
 /// The sleep of the tests, as NVDA's caret wait sleeps.
 const SLEEP: Duration = Duration::from_millis(10);
@@ -153,6 +156,75 @@ fn a_direct_job_due_while_a_job_runs_goes_next() {
         rig.answer(APP, activated()),
         ["say Ok(None)", "say direct", "say waiting"]
     );
+}
+
+/// It runs ahead of what a paused job waits for too, and of that job.
+#[test]
+fn a_direct_job_runs_ahead_of_what_a_paused_job_waits_for() {
+    let mut rig = Rig::with(&[APP]);
+    rig.does(|cx| cx.run_ahead_after(SLEEP, || says("direct")))
+        .nothing();
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    let pauses = Job::new("pauses", |mut cx| async move {
+        cx.drain(Drain::Flush(Pressed::fixture().may_flush())).await;
+        cx.say("resumed");
+        Ok(())
+    });
+    rig.step(Input::Probe(pauses)).nothing();
+    rig.step(Input::Probe(holding())).nothing();
+    rig.step(Input::Probe(says("waited"))).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "ask 40 Activate"]
+    );
+    rig.pass(SLEEP).nothing();
+    assert_eq!(
+        rig.answer(APP, activated()),
+        ["say Ok(None)", "say direct", "say waited", "say resumed"]
+    );
+}
+
+/// A pump that has events to sort and a direct job run in the order the one was
+/// asked for and the other's time came.
+#[test]
+fn a_pump_and_a_direct_job_run_in_the_order_they_were_asked() {
+    for pump_first in [false, true] {
+        let mut rig = Rig::listening_with(&[APP]);
+        rig.does(|cx| cx.run_ahead_after(SLEEP, || says("direct")))
+            .nothing();
+        assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+        let focus = || win(EventKind::MsaaFocus, client(0));
+        if pump_first {
+            rig.heard(focus()).nothing();
+        }
+        rig.pass(SLEEP).nothing();
+        if !pump_first {
+            rig.heard(focus()).nothing();
+        }
+        rig.starts();
+        let answered = rig.answer(APP, activated());
+        let lines = answered.lines.clone();
+        assert_eq!(answered, lines);
+        let first = rig.starts().into_iter().next();
+        let direct = first.is_some_and(|first| first.starts_with("direct"));
+        assert_eq!(direct, !pump_first);
+    }
+}
+
+/// Its speech belongs to the newest key as it starts, not as its time came.
+#[test]
+fn a_direct_job_starts_with_the_newest_key() {
+    let mut rig = Rig::with(&[APP]);
+    rig.does(|cx| cx.run_ahead_after(SLEEP, || says("direct")))
+        .nothing();
+    assert_eq!(rig.step(Input::Probe(holding())), ["ask 40 Activate"]);
+    rig.pass(SLEEP).nothing();
+    let silent = Job::new("command", |_cx| async { Ok(()) });
+    unheld(&mut rig, silent).nothing();
+    assert_eq!(rig.answer(APP, activated()), ["say Ok(None)", "say direct"]);
+    let newest = rig.reducer.core().queue.newest_key();
+    assert_ne!(newest, KeySeq::NONE_YET);
+    assert_eq!(rig.latest_key, newest);
 }
 
 /// What the world-change check finds of a job that reads a fact, sleeps

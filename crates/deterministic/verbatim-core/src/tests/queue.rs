@@ -6,7 +6,7 @@ use crate::commands::Pressed;
 use verbatim_protocol::peer::EventKind;
 
 use super::APP;
-use super::inputs::{activated, ask, ids, says};
+use super::inputs::{activated, ask, ids, says, unheld};
 use super::rig::Rig;
 use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::probe::{Happened, Job};
@@ -71,6 +71,35 @@ fn an_event_of_the_current_round_is_not_replaced() {
     // arrival asked for, 10 ms after the round's end (`core.py` 1047 to 1048).
     rig.pass(PUMP_MAX_DELAY).nothing();
     assert_eq!(told(&rig), names(&rig, &[1, 2]));
+}
+
+/// One that joins while nothing runs is of the coming round, which its pump
+/// only delays: a newer event before the pump joins behind it. A later delayed
+/// request moves no due.
+#[test]
+fn an_event_that_joins_while_nothing_runs_is_not_replaced_before_its_pump() {
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.tell(EventKind::UiaElementSelected, 1).nothing();
+    rig.pass(PUMP_MAX_DELAY / 2).nothing();
+    rig.tell_again(EventKind::UiaElementSelected, 2, 1)
+        .nothing();
+    assert_eq!(told(&rig), []);
+    rig.pass(PUMP_MAX_DELAY / 2).nothing();
+    assert_eq!(told(&rig), names(&rig, &[1, 2]));
+}
+
+/// A request for a pump at once brings a delayed one's forward, and the round
+/// holds all that waits, in its order.
+#[test]
+fn a_key_runs_what_waited_for_a_delayed_pump_ahead_of_it() {
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.tell(EventKind::UiaElementSelected, 1).nothing();
+    let told_first = Job::new("command", |mut cx| async move {
+        let told = cx.read(|core| core.features.probe.told().len());
+        cx.say(format!("{told} told"));
+        Ok(())
+    });
+    assert_eq!(unheld(&mut rig, told_first), ["say 1 told"]);
 }
 
 /// Pumps once the running job ends, then says "resumed".
