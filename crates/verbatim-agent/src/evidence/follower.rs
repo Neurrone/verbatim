@@ -25,7 +25,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_TextPatternId,
 };
 
-use verbatim_uia::ById;
+use verbatim_uia::{ById, variant_string};
 
 use super::unless_gone;
 use crate::focus::{ProcessWatch, focused_text_now, present, process_of};
@@ -40,8 +40,8 @@ const CACHED: [UIA_PROPERTY_ID; 3] = [
 
 /// What wakes a wait.
 enum Wake {
-    /// The focus moved to this element.
-    Focus(IUIAutomationElement),
+    /// The focus moved to this element, with what came cached with it.
+    Focus(ById),
     /// A followed text or its caret changed, or its process ended.
     Text,
 }
@@ -146,7 +146,7 @@ impl Follower {
 
     fn take(&mut self, wake: Wake) {
         match wake {
-            Wake::Focus(element) => self.focus = Some(delivered(element)),
+            Wake::Focus(focus) => self.focus = Some(focus),
             Wake::Text => {}
         }
     }
@@ -269,10 +269,10 @@ mod handlers {
     use windows::Win32::UI::Accessibility::{
         IUIAutomationElement, IUIAutomationEventHandler, IUIAutomationEventHandler_Impl,
         IUIAutomationFocusChangedEventHandler, IUIAutomationFocusChangedEventHandler_Impl,
-        UIA_EVENT_ID,
+        UIA_EVENT_ID, UIA_NamePropertyId,
     };
 
-    use super::Wake;
+    use super::{Wake, delivered, variant_string};
 
     pub(super) fn focus(sender: Sender<Wake>) -> IUIAutomationFocusChangedEventHandler {
         OnFocus { sender }.into()
@@ -292,7 +292,15 @@ mod handlers {
             &self,
             element: windows_core::Ref<IUIAutomationElement>,
         ) -> windows_core::Result<()> {
-            let _ = self.sender.send(Wake::Focus(element.ok()?.clone()));
+            let element = element.ok().inspect_err(|_| {
+                tracing::warn!("a focus event came with no element, and is dropped");
+            })?;
+            let focus = delivered(element.clone());
+            match focus.cached_or_default(UIA_NamePropertyId.0) {
+                Ok(name) => tracing::info!(name = ?variant_string(&name), "a focus event"),
+                Err(error) => tracing::info!(?error, "a focus event whose name did not come"),
+            }
+            let _ = self.sender.send(Wake::Focus(focus));
             Ok(())
         }
     }
