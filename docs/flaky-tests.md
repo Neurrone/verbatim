@@ -139,6 +139,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: outside Verbatim. The test's own output names who had the program's file open a moment before: `Taskmgr.exe`, beside the program itself. Task Manager looks at each process it lists, and any test that removes a program it just ran can meet it.
 - Fix: none; close Task Manager before a whole run. A recurrence is matched to this entry only by `Taskmgr.exe` among the processes that the failure names.
 
+## A guardian test's link to eSpeak NG's data refused
+
+- Test: `verbatim-guardian`'s `launches::a_launch_that_never_asks_does_not_hold_the_instance`, locally, once on 2027-01-01 in the second half of the unit tests of a `cargo xtask check`. The launch tests passed twice by themselves after it.
+- How: before any program started, the 64th file of the test's own copy of `espeak-ng-data`, `la_dict`, could not be linked (`copy_folder`, `crates/verbatim-guardian/tests/guardian/copies.rs`): "Access is denied. (os error 5)".
+- Cause: not shown. Links to one file made and removed by twelve threads at once, 3,389 of them, were all accepted, so that alone is not it. The other tests' synthesizer hosts read the same files, through their own links, at that time.
+- Fix: none yet. A recurrence is read for the file named, the next in the folder after the last one linked.
+
 ## A killed child's exit code missing from the agent's job
 
 - Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.
