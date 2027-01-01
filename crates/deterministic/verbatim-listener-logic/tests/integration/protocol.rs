@@ -37,7 +37,6 @@ use verbatim_reader_rules::event::{About, CheckedElement, CheckedEvent, Said};
 use verbatim_reader_rules::rig::{Element, Given, unopened};
 use verbatim_reader_rules::run::Run;
 use verbatim_rule_types::RulesGeneration;
-use verbatim_window_facts::{Foreground, Front};
 
 use rig::{Listening, running};
 
@@ -74,55 +73,34 @@ fn runtime_id() -> ElementKey {
     verbatim_protocol::peer::fixtures::element_key(&[42, 31])
 }
 
-/// A top-level window in front, with no owner.
-fn front_of(window: WindowHandle) -> Front {
-    Front {
-        foreground: Some(Foreground {
-            handle: window,
-            class: Class::of("Window"),
-            process: verbatim_model::window::ServingProcess::Process(PROCESS),
-            root_owner: Some(window),
-        }),
-        active: Some(window),
-    }
-}
-
-/// The facts of `window`, whose root and root owner is `root`, served by
-/// `root_process`, with `front` in front and standing to it as `stands`
-/// says: the window to the foreground, the root owner to it, and the window
-/// to the active window; `owner_is_fronts` whether the root owner is the
-/// foreground's.
-fn facts(
-    (window, root): (WindowHandle, WindowHandle),
-    root_process: Pid,
-    front: Front,
-    stands: [WindowRelation; 3],
-    owner_is_fronts: bool,
-) -> Box<WindowFacts> {
-    let facet = |handle: WindowHandle, process| Facet {
+/// The facts of `window`, whose root and root owner is `root`, a top-level
+/// window in front with no owner. `window` stands as `window_is` says to
+/// `root`, which is the foreground window and the active one.
+fn facts(window: WindowHandle, root: WindowHandle, window_is: WindowRelation) -> Box<WindowFacts> {
+    let process = verbatim_model::window::ServingProcess::Process(PROCESS);
+    let facet = |handle: WindowHandle| Facet {
         handle,
         raw: fixtures::raw_window("Window"),
-        process: verbatim_model::window::ServingProcess::Process(process),
+        process,
         thread: verbatim_model::ThreadId::new(8124).unwrap(),
     };
-    let [to_front, owner_to_front, to_active] = stands;
     Box::new(WindowFacts {
-        window: facet(window, PROCESS),
+        window: facet(window),
         parent: None,
-        root: facet(root, root_process),
-        root_owner: facet(root, root_process),
+        root: facet(root),
+        root_owner: facet(root),
         topmost: Topmost::Neither,
-        foreground: front.foreground.map(|front| InFront {
-            window: front.handle,
-            class: front.class,
-            process: front.process,
-            window_is: to_front,
-            root_owner_is: owner_to_front,
-            same_root_owner: owner_is_fronts,
+        foreground: Some(InFront {
+            window: root,
+            class: Class::of("Window"),
+            process,
+            window_is,
+            root_owner_is: WindowRelation::Equal,
+            same_root_owner: true,
         }),
-        active: front.active.map(|active| Active {
-            window: active,
-            window_is: to_active,
+        active: Some(Active {
+            window: root,
+            window_is,
         }),
         desktop: false,
     })
@@ -130,19 +108,13 @@ fn facts(
 
 /// Top-level window `window` of the test's process, in front.
 fn in_front(window: WindowHandle) -> Box<WindowFacts> {
-    let equal = [WindowRelation::Equal; 3];
-    facts((window, window), PROCESS, front_of(window), equal, true)
+    facts(window, window, WindowRelation::Equal)
 }
 
 /// The facts of Notepad's document, with Notepad in front, as a check finds
 /// them.
 fn edit_facts() -> Box<WindowFacts> {
-    let stands = [
-        WindowRelation::Under,
-        WindowRelation::Equal,
-        WindowRelation::Under,
-    ];
-    facts((EDIT, NOTEPAD), PROCESS, front_of(NOTEPAD), stands, true)
+    facts(EDIT, NOTEPAD, WindowRelation::Under)
 }
 
 /// Window `handle`, a child of Notepad's, as a check places an element in

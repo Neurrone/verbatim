@@ -61,7 +61,7 @@ impl Style {
 
     /// The style of a window's 64-bit style word, its low 32 bits.
     #[must_use]
-    pub const fn of(word: isize) -> Self {
+    pub(crate) const fn of(word: isize) -> Self {
         let bytes = word.to_le_bytes();
         Self(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
     }

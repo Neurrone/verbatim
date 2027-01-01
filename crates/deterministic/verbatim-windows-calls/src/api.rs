@@ -83,7 +83,7 @@ pub use carrier::{Hands, Sends};
 pub use ends::{CoreStop, Halt, Over, Refusal, UntilDropped};
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 pub use passed::{Passed, Told};
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub use replay::GivenAnswers;
 pub use replay::{Missed, Replayed, ReplayedTurns, Source};
 pub use route::HandOff;

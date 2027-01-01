@@ -13,38 +13,29 @@ use verbatim_windows_calls::api::Ancestor;
 use crate::window::{WindowNow, Windows};
 
 /// What Windows says is in front, each `None` where Windows names none.
-#[derive(serde::Serialize, Clone, Debug)]
-pub struct Front {
+#[derive(Debug)]
+struct Front {
     /// The foreground window, with its facts; `None` when Windows names
     /// none, or it has gone by the time its facts are read.
-    pub foreground: Option<Foreground>,
+    foreground: Option<Foreground>,
     /// The active window of the foreground thread.
-    pub active: Option<WindowHandle>,
+    active: Option<WindowHandle>,
 }
 
 /// The foreground window, with the facts a window is judged against.
-#[derive(serde::Serialize, Clone, Debug)]
-pub struct Foreground {
+#[derive(Debug)]
+struct Foreground {
     /// The window.
-    pub handle: WindowHandle,
+    handle: WindowHandle,
     /// Its class.
-    pub class: Class,
+    class: Class,
     /// The process that serves it.
-    pub process: ServingProcess,
+    process: ServingProcess,
     /// Its root owner.
-    pub root_owner: Option<WindowHandle>,
+    root_owner: Option<WindowHandle>,
 }
 
 impl Front {
-    /// What is in front now.
-    ///
-    /// # Errors
-    ///
-    /// `P`'s miss, a replay's alone.
-    pub fn read<P: Windows>(platform: &mut P) -> Result<Self, P::Miss> {
-        Self::read_with(platform, &mut ReadOnce::default())
-    }
-
     /// What is in front now, each window it is of read as `windows` holds it.
     fn read_with<P: Windows>(platform: &mut P, windows: &mut ReadOnce) -> Result<Self, P::Miss> {
         let foreground = match platform.foreground()? {
@@ -69,16 +60,10 @@ impl Front {
         })
     }
 
-    /// The foreground window.
-    #[must_use]
-    pub fn window(&self) -> Option<WindowHandle> {
-        self.foreground.as_ref().map(|foreground| foreground.handle)
-    }
-
     /// Has a window's facts say how it stands to what is in front. No window
     /// stands to a missing one, as none does to NVDA's 0 for it
     /// (`eventHandler.py` 537 and 544 to 553).
-    pub fn judge(&self, facts: &mut WindowFacts) {
+    fn judge(&self, facts: &mut WindowFacts) {
         // What is in front is top-level, so it is over what has it as root.
         let relation = |window, root, to: WindowHandle| {
             if to == window {

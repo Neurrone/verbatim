@@ -90,11 +90,11 @@ pub trait Source {
 /// no refusal. It is also what a test of a miss's handling replays, since only a
 /// replay makes a [`Missed`]. Behind the `test-support` feature, which only a
 /// dev-dependency enables.
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Debug, Default)]
 pub struct GivenAnswers(Vec<(Call, Json)>);
 
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 impl GivenAnswers {
     /// With `call` answered `answer`, in place of an answer given before.
     ///
@@ -111,14 +111,19 @@ impl GivenAnswers {
     }
 }
 
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 impl Source for GivenAnswers {
     fn answer(&mut self, call: &Call) -> Option<Json> {
         let answered = self.0.iter().find(|(answered, _)| answered == call);
         answered.map(|(_, answer)| answer.clone())
     }
 
-    fn unparsed(&mut self, _: &Call, _: &serde_json::Error) {}
+    /// The test's own mistake, which fails it: as a miss it would pass a test
+    /// of one.
+    #[expect(clippy::panic, reason = "a test's own answer fails its test")]
+    fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
+        panic!("{call:?}'s given answer is not its type: {error}");
+    }
 
     fn now(&mut self) -> Option<u64> {
         Some(0)
@@ -341,5 +346,26 @@ impl<S: Source> Replayed<S> {
         let at: T::Line = self.answer(call)?;
         let source = &mut self.source;
         T::resolved(at, &mut |hash| source.blob(call, hash)).ok_or(Missed(()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::WindowHandle;
+
+    use super::super::{WindowsApi, WindowsCall};
+    use super::*;
+
+    /// An answer that is not its call's type is the test's own mistake, which
+    /// a test of a miss would pass by, were it a miss.
+    #[test]
+    #[should_panic(
+        expected = "Windows(IsWindow { window: WindowHandle(32) })'s given answer is not its type"
+    )]
+    fn a_given_answer_of_another_type_fails_its_test() {
+        let window = WindowHandle::of::<0x20>();
+        let call = Call::Windows(WindowsCall::IsWindow { window });
+        let mut api = Replayed::new(GivenAnswers::default().with(call, &"true"));
+        let _ = api.is_window(&window);
     }
 }

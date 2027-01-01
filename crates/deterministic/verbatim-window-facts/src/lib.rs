@@ -26,6 +26,6 @@ pub mod answers;
 mod reads;
 mod window;
 
-pub use acceptance::{Foreground, Front, acceptance, owned_acceptance, top};
+pub use acceptance::{acceptance, owned_acceptance, top};
 pub use reads::WindowReads;
 pub use window::{PlainFacts, PlainRead, Read, Style, WindowNow, Windows};

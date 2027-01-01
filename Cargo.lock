@@ -2333,7 +2333,6 @@ dependencies = [
  "verbatim-reader-rules",
  "verbatim-rule-matcher",
  "verbatim-rule-types",
- "verbatim-window-facts",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2836,7 +2835,6 @@ dependencies = [
 name = "verbatim-window-facts"
 version = "0.1.0"
 dependencies = [
- "serde",
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",
