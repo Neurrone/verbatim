@@ -25,7 +25,7 @@ The homes ADR 0007 and the source organization study name, and the ones that fol
 | NVDA module | Verbatim's home | Source |
 |---|---|---|
 | `eventHandler.py`: event acceptance, the focus's queueing and execution, overtaken focus speech | `machinery/focus.rs` (the focus job) and `machinery/commands_and_events/events.rs` (running an event's list); overtaken focus speech is spoken with `Cx::say_about` (`machinery/cx.rs`) and dropped by the speech reducer at `DropStaleSpeech` | study |
-| `api.py`: the focus object, the foreground, `getFocusAncestors` | `Core::focus` in `machinery/focus.rs`, the `Foreground` record in `machinery/focus/foreground_object.rs`, and the controls of both in the table, `machinery/tracked_controls.rs` | study |
+| `api.py`: the focus object, the foreground, `getFocusAncestors` | `Core::focus` in `machinery/focus/commit.rs`, the `Foreground` record in `machinery/focus/foreground_object.rs`, and the controls of both in the table, `machinery/tracked_controls.rs` | study |
 | `api.py` and `globalCommands.py`: the navigator, review and object navigation | `features/review/` | study |
 | `speech/speech.py`: `speakObject`, `getPropertiesSpeech`, the state and role order | `features/announcement/` | study |
 | `editableText.py` and `NVDAObjects/behaviors.py`'s `EditableText` | `features/editable_text/` | study |
