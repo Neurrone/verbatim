@@ -23,14 +23,14 @@ use std::time::Instant;
 
 use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
-use verbatim_core_shell_logic::ExitRead;
-use verbatim_core_shell_logic::recording::Recording;
-use verbatim_live::core_shell::door::dump::{
+use verbatim_core_live::dump::{
     Asked, Coming, CrashWatch, Destination, Dump, DumpWriter, Kind, Minidump, Named, Stacks,
     ToCopy, Traced, WriterEnd,
 };
-use verbatim_live::core_shell::door::launch::{Kept, Own};
-use verbatim_live::core_shell::door::run::own_priority;
+use verbatim_core_live::launch::{Kept, Own};
+use verbatim_core_live::run::own_priority;
+use verbatim_core_shell_logic::ExitRead;
+use verbatim_core_shell_logic::recording::Recording;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ChildEnd, FAST_FAIL, ReaderEnd, UNWANTED_BY_CORE};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};

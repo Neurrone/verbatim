@@ -2,7 +2,7 @@
 //! kept whose release will not reach it, sent by its shell with one
 //! `SendInput`, to a window of the test's own in front.
 
-use verbatim_live::core_shell::acts;
+use verbatim_core_live::acts;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::api::Injected;

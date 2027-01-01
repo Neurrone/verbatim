@@ -1,5 +1,5 @@
 //! The program that reads a range with its controls and formatting
-//! (`verbatim_live::fields`), over the lines of mockapp's pages: runs joined
+//! (`verbatim_reader_live::fields`), over the lines of mockapp's pages: runs joined
 //! read what one does, each in no more instructions than it charges itself.
 //! That one reads what the calls do is
 //! `contract/step_read_text_with_formatting.rs`'s.
@@ -8,11 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 
 use verbatim_core::features::TextControl;
-use verbatim_live::fields::{Registers, end, least, piece, walk};
 use verbatim_model::{FormatSet, TextUnit};
 use verbatim_protocol::peer::batch::{Op, Point};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::{ReadTextWithFormatting, Step as _};
+use verbatim_reader_live::fields::{Registers, end, least, piece, walk};
 use verbatim_reader_rules::programs::table::LIMIT;
 use verbatim_reader_rules::rig::attributes_of;
 use verbatim_reader_rules::values::cache_for;

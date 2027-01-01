@@ -5,9 +5,9 @@ use verbatim_config::gui::MenuPosted;
 use verbatim_control::plane::{Answer, Broadcast, CoreStatus, Responder};
 use verbatim_control::protocol::ReplyPayload;
 use verbatim_core::{Answered, ForClient, Reply, Started, Status};
+use verbatim_core_live::process::this_process;
+use verbatim_core_live::run::ToldAt;
 use verbatim_core_shell_logic::inbox;
-use verbatim_live::core_shell::door::process::this_process;
-use verbatim_live::core_shell::door::run::ToldAt;
 use verbatim_protocol::peer::Time;
 use verbatim_speech::reducer::Say;
 

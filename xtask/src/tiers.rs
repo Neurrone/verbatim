@@ -31,7 +31,7 @@
 //!   one-way dependencies.
 //! - A door ([`DOORS`]), the readers' binaries, Core's shell or the guardian,
 //!   depends directly on no Windows-tier crate and no Windows binding but the
-//!   crate it goes through, [`LIVE`] or [`GUARDIAN_LIVE`], and those it names
+//!   crate it goes through, [`CORE_LIVE`], [`READER_LIVE`] or [`GUARDIAN_LIVE`], and those it names
 //!   with a reason, and no other crate depends on the crate it goes through.
 //! - A crate with a row in [`NEVER`], such as a program's, reaches none of the
 //!   crates the row names, by its normal dependencies, which are those it is
@@ -151,10 +151,12 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-guardian-live",
             "verbatim-ia2",
             "verbatim-input-windows",
-            // The one door to Windows of the readers and Core's shell: the
-            // API traits over Windows, the readers' Windows half and the
-            // processes' starts, in no role, as the readers' binaries.
-            "verbatim-live",
+            // Core's shell's door to Windows, a list of exports and its acts,
+            // apart from the readers', whose code it must not hold.
+            "verbatim-core-live",
+            // The readers' door to Windows: the API traits over Windows and
+            // the readers' Windows half, in no role, as their binaries.
+            "verbatim-reader-live",
             "verbatim-process",
             // The rewrite's two reader binaries, in no role, so that it may
             // reach both roles' logic crates for their executables while
@@ -197,8 +199,11 @@ pub const TIERS: &[(Tier, &[&str])] = &[
 /// The roles' crates, each role's apart from every other's.
 pub const ROLES: &[&[&str]] = &[&["verbatim-outpost-logic"], &["verbatim-listener-logic"]];
 
-/// The crate that is the readers' and Core's shell's only door to Windows.
-pub const LIVE: &str = "verbatim-live";
+/// The crate that is Core's shell's only door to Windows.
+pub const CORE_LIVE: &str = "verbatim-core-live";
+
+/// The crate that is the readers' only door to Windows.
+pub const READER_LIVE: &str = "verbatim-reader-live";
 
 /// The crate that is the guardian's only door to Windows.
 pub const GUARDIAN_LIVE: &str = "verbatim-guardian-live";
@@ -251,6 +256,17 @@ pub const NEVER: &[Never] = &[
     Never {
         of: "verbatim-core-shell",
         reaches: &["verbatim-synth-espeak", "verbatim-synth-onecore"],
+    },
+    // Core asks, and the readers alone call into applications
+    // (`books/dev/src/reference/adr/0003-readers-tell-core-asks.md`).
+    Never {
+        of: "verbatim-core-shell",
+        reaches: &[
+            "verbatim-reader-rules",
+            "verbatim-uia",
+            "verbatim-uia-rops",
+            "verbatim-ia2",
+        ],
     },
     Never {
         of: "verbatim-guardian",
@@ -318,25 +334,42 @@ pub fn never_offences(graph: &Graph, never: &[Never]) -> Vec<String> {
 /// Why a crate is still named.
 const OUTSIDE: &str = "its calls are not yet behind an API";
 
-/// The crates besides its doors that depend on [`LIVE`], each with why: a
-/// test tool that runs its calls against real applications, never a crate
-/// a process ships. Nothing but the guardian depends on [`GUARDIAN_LIVE`].
-pub const LIVE_TESTED_BY: &[(&str, &str)] = &[(
-    "verbatim-api-matrix",
-    "runs the readers' platform over Live against real applications",
-)];
+/// A test tool that runs the calls of a crate that doors go through against real
+/// applications, never a crate a process ships.
+#[derive(Clone, Copy, Debug)]
+pub struct Tester {
+    /// The test tool.
+    pub name: &'static str,
+    /// The crate whose calls it runs.
+    pub runs: &'static str,
+}
+
+/// The crates besides the doors that depend on a crate a door goes through.
+/// Nothing but the guardian depends on [`GUARDIAN_LIVE`].
+pub const LIVE_TESTED_BY: &[Tester] = &[
+    // It runs the readers' platform over Live.
+    Tester {
+        name: "verbatim-api-matrix",
+        runs: READER_LIVE,
+    },
+    // It sends keys by Core's shell's acts.
+    Tester {
+        name: "verbatim-api-matrix",
+        runs: CORE_LIVE,
+    },
+];
 
 /// The doors: the readers' binaries, Core's shell and the guardian. Only they,
 /// and [`LIVE_TESTED_BY`], depend on the crate they go through.
 pub const DOORS: &[Door] = &[
     Door {
         name: "verbatim-reader-windows",
-        through: LIVE,
+        through: READER_LIVE,
         named: &[],
     },
     Door {
         name: "verbatim-core-shell",
-        through: LIVE,
+        through: CORE_LIVE,
         named: &[
             ("verbatim-audio-wasapi", OUTSIDE),
             ("verbatim-control", OUTSIDE),
@@ -354,14 +387,14 @@ pub const DOORS: &[Door] = &[
 /// Each offence against `doors` in `graph`'s direct edges: a door's
 /// dependency on a Windows-tier crate or a Windows binding that is neither
 /// the crate it goes through nor named, and a dependency on such a crate of
-/// any but a door through it or, for [`LIVE`], one of `tested_by`, a crate's
+/// any but a door through it or one of `tested_by` that runs it, a crate's
 /// own tests aside.
 #[must_use]
 pub fn door_offences(
     graph: &Graph,
     tiers: &[(Tier, &[&str])],
     doors: &[Door],
-    tested_by: &[(&str, &str)],
+    tested_by: &[Tester],
 ) -> Vec<String> {
     let mut offences = Vec::new();
     for (id, (name, member)) in &graph.packages {
@@ -373,7 +406,9 @@ pub fn door_offences(
             let dep_name = graph.name(dep);
             let through = |door: &&Door| door.through == dep_name;
             if doors.iter().any(|door| through(&door)) {
-                let tests = dep_name == LIVE && tested_by.iter().any(|(tester, _)| *tester == name);
+                let tests = tested_by
+                    .iter()
+                    .any(|tester| tester.name == name && tester.runs == dep_name);
                 if !door.as_ref().is_some_and(through) && !tests {
                     offences.push(format!(
                         "{name} depends on {dep_name}, which only {} may",

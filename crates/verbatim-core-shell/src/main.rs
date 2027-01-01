@@ -42,6 +42,16 @@ use std::process::ExitCode;
 
 use verbatim_config::{Loaded, settings_disk};
 use verbatim_core::{Integrity, Posted};
+use verbatim_core_live::guardian::{self as crash, park_forever};
+use verbatim_core_live::guardian::{GuardianLink, error_reporting};
+use verbatim_core_live::launch::{CoreRecording, GenerationRecording, Refused};
+use verbatim_core_live::launch::{DUMPS, GENERATION, OutpostOptions, Own};
+use verbatim_core_live::launch::{InheritedSection, Recording, set_once};
+use verbatim_core_live::panics::{self, Panicked, Policy};
+use verbatim_core_live::process::own_run;
+use verbatim_core_live::process::{end_without_detach, own_integrity, windows_build};
+use verbatim_core_live::run::report_error;
+use verbatim_core_live::run::{self as log, LogFolder};
 use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
@@ -55,16 +65,6 @@ use verbatim_core_shell::{Lost, core_exit};
 use verbatim_core_shell_logic::modules::LoadedModules;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::{FromGui, GuiOutside, ListOutputs, LoopEnd};
-use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
-use verbatim_live::core_shell::door::guardian::{GuardianLink, error_reporting};
-use verbatim_live::core_shell::door::launch::{CoreRecording, GenerationRecording, Refused};
-use verbatim_live::core_shell::door::launch::{DUMPS, GENERATION, OutpostOptions, Own};
-use verbatim_live::core_shell::door::launch::{InheritedSection, Recording, set_once};
-use verbatim_live::core_shell::door::panics::{self, Panicked, Policy};
-use verbatim_live::core_shell::door::process::own_run;
-use verbatim_live::core_shell::door::process::{end_without_detach, own_integrity, windows_build};
-use verbatim_live::core_shell::door::run::report_error;
-use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_log::Category;
 use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::disk;
@@ -80,7 +80,7 @@ fn main() -> ExitCode {
     panics::install(Policy::Core {
         release: core_exit::release_panicked,
     });
-    let arguments = match verbatim_live::arguments::<Arguments>() {
+    let arguments = match verbatim_core_live::start::arguments::<Arguments>() {
         Ok(arguments) => arguments,
         Err(malformed) => {
             report_error!("Verbatim's Core cannot start: {malformed}");
@@ -95,7 +95,7 @@ fn main() -> ExitCode {
     )]
     // SAFETY: first thing in `main`, before any thread starts: every
     // process Core launches reads the same clock.
-    let handed = unsafe { verbatim_live::core_shell::door::run::hand_on() };
+    let handed = unsafe { verbatim_core_live::run::hand_on() };
     if let Err(error) = handed {
         report_error!("Verbatim's Core cannot start: {error}");
         end_without_detach(CoreEnd::StartFailed.code());
@@ -429,7 +429,7 @@ struct Arguments {
     own: Recording<InheritedSection>,
 }
 
-impl verbatim_live::Line for Arguments {
+impl verbatim_core_live::start::Line for Arguments {
     type Refused = Refused;
 
     fn parse(arguments: Vec<OsString>) -> Result<Self, Refused> {
@@ -440,7 +440,7 @@ impl verbatim_live::Line for Arguments {
 /// Core's log, named by its generation.
 struct CoreLog(NonZeroU32);
 
-impl verbatim_live::Logged for CoreLog {
+impl verbatim_core_live::start::Logged for CoreLog {
     fn log_id(&self, pid: NonZeroU32) -> verbatim_recording::ids::LogId {
         verbatim_recording::ids::LogId::Core {
             pid,
@@ -549,7 +549,7 @@ fn start_log(
     (filter, start_recorder(&log, own, read))
 }
 
-/// Starts Core's recorder through `verbatim_live::start`,
+/// Starts Core's recorder through `verbatim_core_live::start::start`,
 /// after its log's writer and before any other thread, into `own`, and
 /// hands it out, one that writes nothing when Core neither records nor traces,
 /// with what Core keeps of its own ring, where it began.
@@ -558,14 +558,14 @@ fn start_recorder(
     own: Recording<InheritedSection>,
     read: &CoreStart<Vec<u8>>,
 ) -> (&'static Recorder, Option<Own>) {
-    verbatim_live::start(
+    verbatim_core_live::start::start(
         log,
         own,
-        verbatim_live::core_shell::door::launch::Build {
+        verbatim_core_live::launch::Build {
             commit: env!("VERBATIM_COMMIT"),
-            profile: verbatim_live::core_shell::door::launch::Build::profile(),
+            profile: verbatim_core_live::launch::Build::profile(),
         },
-        verbatim_live::core_shell::door::launch::Starting {
+        verbatim_core_live::launch::Starting {
             role: "core main",
             apartment: verbatim_recording::line::Apartment::None,
             start: Read::Core(read.clone()),
@@ -604,8 +604,8 @@ mod tests {
     use std::num::NonZeroU32;
     use std::path::{Path, PathBuf};
 
-    use verbatim_live::core_shell::door::launch::{GenerationRecording, Recorded, Recording};
-    use verbatim_live::{Line as _, Logged as _};
+    use verbatim_core_live::launch::{GenerationRecording, Recorded, Recording};
+    use verbatim_core_live::start::{Line as _, Logged as _};
     use verbatim_recording::ids::LogId;
 
     use super::{Arguments, CoreLog};

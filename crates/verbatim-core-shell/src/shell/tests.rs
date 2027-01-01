@@ -1,8 +1,8 @@
 //! The shell's tests: its ends, its pipes' failures, and the programs it watches.
 
 use verbatim_core::{Effect, Input, Posted, Save, ShellAct, ToAudio, commands::hook_rules};
-use verbatim_live::core_shell::door::launch::OutpostOptions;
-use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
+use verbatim_core_live::launch::OutpostOptions;
+use verbatim_core_live::link::{PipeWriter, RootPort};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_recording::recorder::route::Route;
@@ -94,9 +94,9 @@ fn readiness_sets_the_named_event() {
 pub(super) fn pinging() -> (
     std::os::windows::io::OwnedHandle,
     std::os::windows::io::OwnedHandle,
-    verbatim_live::core_shell::door::launch::Kept,
+    verbatim_core_live::launch::Kept,
 ) {
-    use verbatim_live::core_shell::door::launch::{
+    use verbatim_core_live::launch::{
         ChildEnds, ChildSpec, EVENT_PIPE_BUFFER, End, Flow, ReaderGiven, pipe,
     };
     let (commands, theirs_in) =
@@ -311,7 +311,7 @@ const GENERATION: PeerGeneration = PeerGeneration(RequestNumber(std::num::NonZer
 fn a_writes_completion_ends_no_wait() {
     use std::io::Read as _;
 
-    use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
+    use verbatim_core_live::launch::{End, Flow, pipe};
     /// A frame no pipe's buffer takes whole, so that its write waits for
     /// its reader.
     const FRAME: usize = 1 << 20;
@@ -360,7 +360,7 @@ fn a_writes_completion_ends_no_wait() {
 /// by which the replay takes them: what a key caused is stepped behind it.
 #[test]
 fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
-    use verbatim_live::core_shell::door::link::Arrived;
+    use verbatim_core_live::link::Arrived;
     use verbatim_recording::line::{Kind, Take};
     use verbatim_recording::recorder::carrier::HookStamp;
     let memory = verbatim_recording::memory::Memory::of_core().expect("a memory recorder");
@@ -418,7 +418,7 @@ fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
 /// saved fact tells the two apart. None is a defect.
 #[test]
 fn a_message_to_a_broken_pipe_has_its_send_line() {
-    use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
+    use verbatim_core_live::launch::{End, Flow, pipe};
     use verbatim_recording::ids::{Dir, LogId, PipeId, Places};
     use verbatim_recording::line::{Kind, Sent};
     let one = std::num::NonZeroU32::MIN;
@@ -532,10 +532,7 @@ fn an_exit_held_before_the_quit_is_kept() {
     // Closed as its pipe's close is, its exit awaited by this test's post.
     let _closed = shell.table.close(GENERATION, |child| {
         let process = child.process.try_clone().expect("a second handle");
-        Some(
-            verbatim_live::core_shell::door::process::ExitWait::start(process.into(), || {})
-                .expect("a wait"),
-        )
+        Some(verbatim_core_live::process::ExitWait::start(process.into(), || {}).expect("a wait"))
     });
     assert!(shell.table.awaiting());
     for item in [
@@ -722,10 +719,7 @@ fn exited<W: Windows<Miss = std::convert::Infallible>, D: super::Devices>(
     shell.table.insert(GENERATION, writer, child);
     let _closed = shell.table.close(GENERATION, |child| {
         let process = child.process.try_clone().expect("a second handle");
-        Some(
-            verbatim_live::core_shell::door::process::ExitWait::start(process.into(), || {})
-                .expect("a wait"),
-        )
+        Some(verbatim_core_live::process::ExitWait::start(process.into(), || {}).expect("a wait"))
     });
     let exit = super::Item::Exited(super::Exit(GENERATION));
     shell.inbox.outside().send(exit);

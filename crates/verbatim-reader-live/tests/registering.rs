@@ -15,13 +15,13 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::mpsc;
-use verbatim_live::reader::worker::InTurn;
+use verbatim_reader_live::reader::worker::InTurn;
 use verbatim_recording::recorder::{Carrier, carrier};
 
-use verbatim_live::reader::events::{Hearing, Registering};
-use verbatim_live::reader::platform::{Element, WinApis, end, worker};
 use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::FromOutpost;
+use verbatim_reader_live::reader::events::{Hearing, Registering};
+use verbatim_reader_live::reader::platform::{Element, WinApis, end, worker};
 use verbatim_reader_rules::platform::{CallbackApis as _, ReadsBy, Runs, UnopenedElement};
 use verbatim_reader_rules::registration::{Asked, FollowHeard, Following};
 use verbatim_reader_rules::run::{Followed, FollowedElement};
@@ -100,7 +100,7 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
                 | Item::RecordingBegun) => panic!("no registration item panics here: {other:?}"),
             })
             .expect("the registration thread");
-        let (lease, leased) = verbatim_live::Lease::new();
+        let (lease, leased) = verbatim_reader_live::Lease::new();
         let mut platform = worker(
             Sta::join().expect("the apartment"),
             Runs::Outpost(ReadsBy::Calls),

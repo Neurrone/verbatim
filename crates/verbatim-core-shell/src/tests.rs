@@ -161,9 +161,10 @@ pub(crate) fn instant() -> std::time::Instant {
 /// `recorder`, as Core's thread begins its loop.
 pub(crate) fn started<R>(
     recorder: &'static Recorder,
-    body: impl FnOnce(Turn<'_, verbatim_live::SystemTurns>) -> R,
+    body: impl FnOnce(Turn<'_, verbatim_core_live::system::SystemTurns>) -> R,
 ) -> R {
-    let mut turns = verbatim_live::system_turns(Carrier::of(recorder)).expect("the one");
+    let mut turns =
+        verbatim_core_live::system::system_turns(Carrier::of(recorder)).expect("the one");
     let Ok(((), turn)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     body(turn)
 }
@@ -171,7 +172,7 @@ pub(crate) fn started<R>(
 /// What Core's thread writes by once its turns are over, on this thread, whose
 /// turns are over from here on.
 pub(crate) fn after_turns(recorder: &'static Recorder) -> AfterTurns {
-    let turns = verbatim_live::system_turns(Carrier::of(recorder));
+    let turns = verbatim_core_live::system::system_turns(Carrier::of(recorder));
     turns
         .expect("the one")
         .over(&verbatim_windows_calls::api::Over::Exit)
@@ -190,7 +191,8 @@ pub(crate) fn opened<T: serde::Serialize>(
     recorder: &'static Recorder,
     mut woken: Untaken<T>,
 ) -> Vec<Brought<T>> {
-    let mut turns = verbatim_live::system_turns(Carrier::of(recorder)).expect("the one");
+    let mut turns =
+        verbatim_core_live::system::system_turns(Carrier::of(recorder)).expect("the one");
     let mut brought = Vec::new();
     loop {
         let Ok(opened) = woken.open(&mut turns);

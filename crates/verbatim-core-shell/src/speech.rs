@@ -28,10 +28,10 @@ use verbatim_audio::{
     DeviceAnswer, DeviceOpened, Lane, Mixer, MixerBuilder, PassRecorder, SoundDevice, SoundRecorder,
 };
 use verbatim_config::PlayerConfig;
-use verbatim_live::core_shell::door::link::Poster;
-use verbatim_live::core_shell::door::process::this_process;
-use verbatim_live::core_shell::door::run as clock;
-use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role, render_audio};
+use verbatim_core_live::link::Poster;
+use verbatim_core_live::process::this_process;
+use verbatim_core_live::run as clock;
+use verbatim_core_live::run::{ThreadPriority, prioritize_role, render_audio};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;

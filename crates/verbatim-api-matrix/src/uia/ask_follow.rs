@@ -5,9 +5,7 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
-use verbatim_live::core_shell::acts;
-use verbatim_live::reader::platform::end;
-use verbatim_live::{Charge, in_handler, with_client};
+use verbatim_core_live::acts;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::property::PropertyId;
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -15,6 +13,8 @@ use verbatim_protocol::peer::batch::{Done, StepOutcome, StepPlace};
 use verbatim_protocol::peer::fixtures::{focus_subject, request};
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
+use verbatim_reader_live::reader::platform::end;
+use verbatim_reader_live::{Charge, in_handler, with_client};
 use verbatim_reader_rules::event::Said;
 use verbatim_reader_rules::platform::{
     Access, Call, CallError, GoneBy, Platform, Runs, Value, cached,

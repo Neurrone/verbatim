@@ -26,9 +26,9 @@
 
 use std::sync::OnceLock;
 
-use verbatim_live::core_shell::door::guardian::{CrashReason, handshake, park_forever};
-use verbatim_live::core_shell::door::link::Unposted;
-use verbatim_live::core_shell::door::process::end_without_detach;
+use verbatim_core_live::guardian::{CrashReason, handshake, park_forever};
+use verbatim_core_live::link::Unposted;
+use verbatim_core_live::process::end_without_detach;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::CoreEnd;
 

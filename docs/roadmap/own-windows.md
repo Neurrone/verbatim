@@ -63,7 +63,7 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 ### Moved from the skeleton
 
 - [ ] The protocol as [its design](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md) has it.
-- [ ] The old app's Windows shims re-added from `legacy`: clipboard, date and time, strokes, session lock, the screen-reader flag and the error sound. The strokes are built (the stroke sender in `verbatim-live`). Legacy rows: "Windows' screen reader flag".
+- [ ] The old app's Windows shims re-added from `legacy`: clipboard, date and time, strokes, session lock, the screen-reader flag and the error sound. The strokes are built (the stroke sender in `verbatim-core-live`). Legacy rows: "Windows' screen reader flag".
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
 

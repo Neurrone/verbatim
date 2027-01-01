@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
+use verbatim_core_live::guardian::StampReader;
+use verbatim_core_live::link::Poster;
 pub use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, TableInForce};
-use verbatim_live::core_shell::door::guardian::StampReader;
-use verbatim_live::core_shell::door::link::Poster;
 use verbatim_recording::recorder::Recorder;
 
 use crate::shell::ToCore;

@@ -4,11 +4,29 @@
 //! which the live readers run over `Recorded<Live>` and the replay over
 //! `Replayed`.
 //!
-//! The objects it hands out are newtypes with private fields and no method,
+//! The objects of applications it hands out are newtypes with private fields and no method,
 //! so another crate can hold, clone and drop one, never reach inside it. Its
 //! code is safe: every unsafe call is in the wrapper crates it calls.
 //!
-//! Tier: Windows-specific, in no role. Only the readers' binaries, Core's shell and the API matrix may depend on it, so the readers' logic crates never reach Windows. Start reading at `lib.rs` for `Live`, then the `reader` module for the readers' Windows half; its threads are the readers' workers, the registration thread and the callback and hook threads described in their modules. A reader's panic hook is `verbatim_process::panics`' `Policy::Ends`, installed first by `reader::begin`; its main thread's serving, each worker's job and each registration item run under `catching` (`books/dev/src/explanation/design/containment.md`, "A panic in a reader"). A worker is a thread in a single-threaded apartment, which answers its messages while it waits for a job (`reader::worker::jobs`); the main, registration, callback and hook threads are never in one, and the registration thread registers only on elements it found itself. Every worker enables cancellation of its COM calls, and the main thread cancels an abandoned worker's call at once and every 50 ms until its thread ends, and every worker's at the clean end, from its wait's timeouts with no thread of its own (`reader::worker::cancel`). Between two turns the main thread writes the reader's root part when one is due and the root is quiet, then posts each worker holding its lease and the registration thread an unstamped `Checkpoint` item at which each writes its own part (`reader::shell::checkpoint`).
+//! It is the one crate through which the readers' programs reach `verbatim-win32`,
+//! `verbatim-process` and the wrappers of applications' calls. What something outside
+//! Verbatim decides is a recorded call, and its live types are given to another crate
+//! recorded alone ([`with_client`], [`in_handler`], [`system`](fn@system)). What writes no call line here:
+//!
+//! - its link to Core, its ports and its threads' inboxes, and the waits on them: what
+//!   they bring and take is a hand-off, which has its own line;
+//! - a handler's thread's joining of the apartment, which is inside its event's
+//!   `callback` line;
+//! - the cancelling of a stuck call and the wait for its worker's thread, with the clock
+//!   they are timed by: no root and no rule reads them, and the worker's recorded answer
+//!   says what became of its call (`reader::worker::cancel`);
+//! - how long an event waited for the hook's thread, which the text log alone tells;
+//! - its log, its panic hook, exception filter and error mode, its crash link and its
+//!   threads' priorities: the process's own set-up;
+//! - what it reads before it has a recorder, its command line among it, which its
+//!   `process` line holds.
+//!
+//! Tier: Windows-specific, in no role. Only the readers' binaries and the API matrix may depend on it, so the readers' logic crates and Core's shell never reach applications. Start reading at `lib.rs` for `Live`, then the `reader` module for the readers' Windows half; its threads are the readers' workers, the registration thread and the callback and hook threads described in their modules. A reader's panic hook is `verbatim_process::panics`' `Policy::Ends`, installed first by `reader::begin`; its main thread's serving, each worker's job and each registration item run under `catching` (`books/dev/src/explanation/design/containment.md`, "A panic in a reader"). A worker is a thread in a single-threaded apartment, which answers its messages while it waits for a job (`reader::worker::jobs`); the main, registration, callback and hook threads are never in one, and the registration thread registers only on elements it found itself. Every worker enables cancellation of its COM calls, and the main thread cancels an abandoned worker's call at once and every 50 ms until its thread ends, and every worker's at the clean end, from its wait's timeouts with no thread of its own (`reader::worker::cancel`). Between two turns the main thread writes the reader's root part when one is due and the root is quiet, then posts each worker holding its lease and the registration thread an unstamped `Checkpoint` item at which each writes its own part (`reader::shell::checkpoint`).
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -30,15 +48,13 @@
 )]
 #![forbid(unsafe_code)]
 
-pub mod core_shell;
 mod msaa;
 mod program;
 pub use program::{elements, fields};
 pub mod reader;
 mod uia;
 
-pub use verbatim_process::start::{Line, Logged, arguments, start};
-pub use verbatim_win32::system::{SystemCalls, SystemTurns, system, system_turns};
+pub use verbatim_win32::system::system;
 
 use std::convert::Infallible;
 
@@ -171,7 +187,7 @@ impl Ends for Live {
 /// cached read is a call on the element:
 ///
 /// ```
-/// use verbatim_live::{Element, HandlerCalls};
+/// use verbatim_reader_live::{Element, HandlerCalls};
 /// use verbatim_windows_calls::api::{Held, UiaCacheApi};
 /// use verbatim_windows_calls::api::uia::numbers::property;
 ///
@@ -184,7 +200,7 @@ impl Ends for Live {
 /// is a call that may wait for the disk, though the process is in its hands:
 ///
 /// ```compile_fail,E0599
-/// use verbatim_live::HandlerCalls;
+/// use verbatim_reader_live::HandlerCalls;
 /// use verbatim_win32::process::QueryHandle;
 /// use verbatim_windows_calls::api::{Held, ProgramApi};
 ///

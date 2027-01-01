@@ -19,10 +19,6 @@ mod worker;
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
-use verbatim_live::reader::events::{self, Hearing};
-use verbatim_live::reader::platform::{Element, WinPlatform, end, worker};
-use verbatim_live::reader::worker::jobs::Inbox;
-use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::WindowHandle;
 use verbatim_model::class::Class;
 use verbatim_model::objects::{FollowGroup, MsaaIds};
@@ -41,6 +37,10 @@ use verbatim_protocol::peer::reference::{
 };
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::{FromOutpost, PropertyRead};
+use verbatim_reader_live::reader::events::{self, Hearing};
+use verbatim_reader_live::reader::platform::{Element, WinPlatform, end, worker};
+use verbatim_reader_live::reader::worker::jobs::Inbox;
+use verbatim_reader_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::{ReadsBy, Runs};

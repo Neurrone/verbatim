@@ -3,8 +3,8 @@
 //! from one Core lost.
 
 use verbatim_core::{Exit, Leaving, Posted};
+use verbatim_core_live::link::Arrived;
 use verbatim_input::FromHook;
-use verbatim_live::core_shell::door::link::Arrived;
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::carrier::HookStamp;

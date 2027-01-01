@@ -5,11 +5,11 @@
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
-use verbatim_live::reader::events::{Hearing, Hooks, Registering};
-use verbatim_live::reader::platform::Element;
-use verbatim_live::reader::worker::InTurn;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::{EventKind, EventThread, FromListener, WinEventTell};
+use verbatim_reader_live::reader::events::{Hearing, Hooks, Registering};
+use verbatim_reader_live::reader::platform::Element;
+use verbatim_reader_live::reader::worker::InTurn;
 use verbatim_reader_rules::event::{Heard, Listened};
 use verbatim_reader_rules::registration::Asked;
 use verbatim_reader_rules::role::ListenerAnswer;

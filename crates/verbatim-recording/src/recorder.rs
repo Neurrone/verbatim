@@ -810,7 +810,7 @@ static INSTALLED: OnceLock<Recorder> = OnceLock::new();
 static NOT_INSTALLED: Recorder = Recorder::Off;
 
 /// Installs `recorder` as the process's one recorder, and hands it out:
-/// the process's start (`verbatim_live::start`) installs it before
+/// the process's start (`verbatim_process::start::start`) installs it before
 /// any thread but its log writer and its copier, and passes it to
 /// every writer, `Recorded` and the shells' neutral halves. Only [`quit`],
 /// at the process's

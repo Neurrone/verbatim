@@ -8,12 +8,12 @@ use std::time::{Duration, Instant};
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_config::gui::{MenuEnded, MenuPosted, ToGui};
 use verbatim_core::commands::hook_rules;
+use verbatim_core_live::guardian::StampReader;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration, ToHook};
 use verbatim_input_windows::{
     ForegroundView, InputHook, KeyRecords, TableInForce, TablePublisher, ViewPublisher,
 };
-use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{HookForeground, UtteranceId};
 use verbatim_recording::line::PartName;

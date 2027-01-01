@@ -15,17 +15,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use verbatim_core::{ChildKind, LaunchTicket};
-use verbatim_live::core_shell::door::launch::EVENT_PIPE_BUFFER;
-use verbatim_live::core_shell::door::launch::{
+use verbatim_core_live::launch::EVENT_PIPE_BUFFER;
+use verbatim_core_live::launch::{
     ChildEnds, ChildSpec, CrashLink, EndRefused, Kept, ReaderGiven, launch_reader,
 };
-use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
-use verbatim_live::core_shell::door::launch::{
-    GenerationRecording, Recorded, Recording, SectionValue, trace,
-};
-use verbatim_live::core_shell::door::launch::{ListenerLine, OutpostLine};
-use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
-use verbatim_live::core_shell::door::run::ProcessName;
+use verbatim_core_live::launch::{End, Flow, pipe};
+use verbatim_core_live::launch::{GenerationRecording, Recorded, Recording, SectionValue, trace};
+use verbatim_core_live::launch::{ListenerLine, OutpostLine};
+use verbatim_core_live::launch::{OutpostOptions, Pipes};
+use verbatim_core_live::run::ProcessName;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Message, Pid, ReaderGeneration};
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};

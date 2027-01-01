@@ -4,9 +4,9 @@
 //! the gestures. A defect of Verbatim's own fails an end-to-end scenario.
 
 use verbatim_core::{Decision, Severity};
+use verbatim_core_live::run::{ProcessName, ended};
 use verbatim_core_shell_logic::ExitRead;
 use verbatim_input::RaisedGesture;
-use verbatim_live::core_shell::door::run::{ProcessName, ended};
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::PeerGeneration;

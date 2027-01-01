@@ -4,7 +4,7 @@ Whether reading controls by a remote program is faster than by calls, and how lo
 
 ## Method
 
-Each control was read for 30 properties: by a call that fills its cache (`BuildUpdatedCache`), and by one program that fills the caches of all of them and reads each a last time for what it lacks, as `verbatim_live::elements` does. The two ways alternated, 20 rounds after 2 left out. mockapp, a Windows Forms window, a WPF window and Character Map ran on a desktop of their own. Verbatim's crates were built with optimisation; the processor was 7 to 12 percent busy.
+Each control was read for 30 properties: by a call that fills its cache (`BuildUpdatedCache`), and by one program that fills the caches of all of them and reads each a last time for what it lacks, as `verbatim_reader_live::elements` does. The two ways alternated, 20 rounds after 2 left out. mockapp, a Windows Forms window, a WPF window and Character Map ran on a desktop of their own. Verbatim's crates were built with optimisation; the processor was 7 to 12 percent busy.
 
 [`experiment.rs.txt`](experiment.rs.txt) is the test module, put into `crates/verbatim-api-matrix/src/contract/`, with `by_program` of `defaults.rs` made visible to it; [`forms.cs.txt`](forms.cs.txt) the two .NET windows; [`desk.cs.txt`](desk.cs.txt) starts a program on a desktop of its own and ends it at a limit.
 

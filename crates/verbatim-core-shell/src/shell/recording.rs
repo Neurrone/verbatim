@@ -12,13 +12,13 @@ use std::time::Duration;
 use verbatim_audio::PassRecorder;
 use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
-use verbatim_core_shell_logic::recording::{Answered, Recording, RecordingAct, ToRecording};
-use verbatim_live::core_shell::door::dump::{Copier, View};
-use verbatim_live::core_shell::door::launch::Kept;
-use verbatim_live::core_shell::door::link::{
+use verbatim_core_live::dump::{Copier, View};
+use verbatim_core_live::launch::Kept;
+use verbatim_core_live::link::{
     Completion, PipeWriter, PortReader, Reading, RootPort, Unsent, Wakes as _, decode, framed,
 };
-use verbatim_live::core_shell::door::recording::CoreEnd;
+use verbatim_core_live::recording::CoreEnd;
+use verbatim_core_shell_logic::recording::{Answered, Recording, RecordingAct, ToRecording};
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::recording::{FromGuardian, ShortLog, Started, Stopped, ToGuardian};
 use verbatim_recording::load::DATABASE;

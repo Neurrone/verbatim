@@ -4,7 +4,7 @@
 //! and the effects the reducer gives, applied in order.
 //!
 //! The shell I/O thread, started with it at `Highest` priority, reads every
-//! child's message pipe (`verbatim_live::core_shell::door::link::ReadSet`), decodes each
+//! child's message pipe (`verbatim_core_live::link::ReadSet`), decodes each
 //! frame once, as its child's pair's message, and posts it and each pipe's
 //! end to Core's inbox. Core's thread writes every pipe itself, through each
 //! child's `PipeWriter`.
@@ -41,7 +41,7 @@ use verbatim_core_shell_logic::inbox;
 use verbatim_log::Category;
 use verbatim_windows_calls::api::{Stamped, Turn, Untaken};
 
-use verbatim_live::core_shell::door::guardian::{Started, Stops};
+use verbatim_core_live::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
 
 use verbatim_control::plane::{ControlPlane, CoreSink, Forwarded, PlaneInbox, Responder};
@@ -49,17 +49,17 @@ use verbatim_core::{Posted, Reducer, Wake};
 
 use crate::saver::Saver;
 use crate::windows::HeldProcess;
+use verbatim_core_live::launch::Kept;
+use verbatim_core_live::link::Completion;
+use verbatim_core_live::link::{Poster, ReadControl, ReadSet, RootPort};
+use verbatim_core_live::process::end_without_detach;
+use verbatim_core_live::run::report_error;
+use verbatim_core_live::run::{ThreadPriority, prioritize_role};
 use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::FromChild;
-use verbatim_live::core_shell::door::launch::Kept;
-use verbatim_live::core_shell::door::link::Completion;
-use verbatim_live::core_shell::door::link::{Poster, ReadControl, ReadSet, RootPort};
-use verbatim_live::core_shell::door::process::end_without_detach;
-use verbatim_live::core_shell::door::run::report_error;
-use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 
-use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
+use verbatim_core_live::process::{ExitWait, Exiting};
 
 use crate::harness::{Acts, Fault, ReadyEvent};
 use crate::launch::Launcher;
@@ -176,7 +176,7 @@ pub fn run_core(
     let recorder = shell.recorder;
     shell
         .fault
-        .hold_start(&mut verbatim_live::core_shell::acts(recorder));
+        .hold_start(&mut verbatim_core_live::acts(recorder));
     let (stamp, started, exiting, stops, requests) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting, requests);
     let devices = AttachedStart {
@@ -191,13 +191,13 @@ pub fn run_core(
     })?;
     crate::core_exit::connect(shell.inbox.outside());
     let errors = shell.inbox.outside();
-    verbatim_live::core_shell::door::run::on_error(move |line| {
+    verbatim_core_live::run::on_error(move |line| {
         // Refused, only its sound is lost: a refusal must not panic here, since
         // a panic's own line is among those logged.
         drop(errors.try_send(Item::Posted(Posted::ErrorLogged { line })));
     });
     let _stops = watch_stops(stops, &shell.inbox.outside())?;
-    let mut turns = verbatim_live::system_turns(before)
+    let mut turns = verbatim_core_live::system::system_turns(before)
         .map_err(|_before| std::io::Error::other("this thread's turns are open already"))?;
     let Ok((reducing, mut turn)) = Turn::start(&mut turns, reducing);
     let Ok(reducer) = reducing.reducer(&mut turn, shell.launcher.generation(), begins);
@@ -210,7 +210,7 @@ pub fn run_core(
     }
     let (ended, reducer) = crate::serve_to_end(reducer, &mut shell, turn);
     let ended = ended.leaving(turns, |asked, after| shell.leave(asked, &after));
-    let mut acts = verbatim_live::core_shell::acts(recorder);
+    let mut acts = verbatim_core_live::acts(recorder);
     match end_core(ended, reducer, &mut acts) {}
 }
 
@@ -266,7 +266,7 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
             );
             // Unlike a panic's end, the log's writer is healthy here, so
             // the line is written before the process ends.
-            verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
+            verbatim_core_live::run::finish(verbatim_recording::recorder::quit());
             CoreEnd::Panicked
         }
         Ended::NoSpeech(tried) => {
@@ -283,7 +283,7 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
             );
             report_error!("Core could start no synthesizer");
             // As at the GUI's end: no panic, so the log's writer is healthy.
-            verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
+            verbatim_core_live::run::finish(verbatim_recording::recorder::quit());
             CoreEnd::NoSpeech
         }
         // The panic hook logged it.
@@ -355,7 +355,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             ready,
             watched,
             fault,
-            acts: verbatim_live::core_shell::acts(recorder),
+            acts: verbatim_core_live::acts(recorder),
             recorder,
             dumps: dumping::Dumping::new(to, recorder).holding(fault),
             guardian,

@@ -9,9 +9,9 @@
 use std::io::Error;
 
 use verbatim_core::{Held, HeldDone, HeldWork, Posted};
+use verbatim_core_live::held::clipboard::clipboard;
 use verbatim_core_shell_logic::act::Written;
 use verbatim_core_shell_logic::held;
-use verbatim_live::core_shell::door::held::clipboard::clipboard;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::recorder::Carrier;
@@ -24,7 +24,7 @@ use crate::short_lived;
 pub(crate) fn start(work: HeldWork, line: Written, inbox: OutsideInbox) {
     let recorder = inbox.recorder();
     let does = move |work| {
-        let turns = verbatim_live::system_turns(Carrier::of(recorder));
+        let turns = verbatim_core_live::system::system_turns(Carrier::of(recorder));
         let Ok(mut turns) = turns else {
             return Err(Error::other("the thread has its turns already"));
         };

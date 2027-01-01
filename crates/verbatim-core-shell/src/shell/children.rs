@@ -7,15 +7,15 @@ use std::time::{Duration, Instant};
 
 use verbatim_config::gui::MenuEnded;
 use verbatim_control::plane::Finished;
+use verbatim_core_live::guardian::{ExitingSignal, StampReader, StampWriter};
+use verbatim_core_live::link::{PipeWriter, ReadControl, Woke};
+use verbatim_core_live::process::{ExitWait, Exiting, end_without_detach};
+use verbatim_core_live::recording;
+use verbatim_core_live::run::{counter, frequency};
 use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::outside::NotOpen;
 use verbatim_core_shell_logic::watch::{Watch, watch};
 use verbatim_core_shell_logic::{ExitRead, items, live};
-use verbatim_live::core_shell::door::guardian::{ExitingSignal, StampReader, StampWriter};
-use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke};
-use verbatim_live::core_shell::door::process::{ExitWait, Exiting, end_without_detach};
-use verbatim_live::core_shell::door::recording;
-use verbatim_live::core_shell::door::run::{counter, frequency};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{CoreEnd, ENDED_BY_CORE, EndWhy};
@@ -35,8 +35,8 @@ use super::to_core::{
 use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
 use crate::launch::Resources;
 use crate::windows::Windows;
+use verbatim_core_live::launch::Kept;
 use verbatim_core_shell_logic::table::Closed;
-use verbatim_live::core_shell::door::launch::Kept;
 
 /// What Core's shell writes for its guardian: the busy stamp of Core's
 /// thread, and the exiting event (ADR 0010, "The guardian"); and the first
@@ -492,7 +492,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// not watched, and its exit is never told, as an `Unopenable` program's is
     /// not. Core asks for each run once while it holds its record.
     pub(super) fn watch_run(&mut self, run: ProcessRun, by: &impl Hands) {
-        let mut system = verbatim_live::system(self.recorder);
+        let mut system = verbatim_core_live::system::system(self.recorder);
         let process = match live(watch(&mut system, run, by)) {
             Watch::Runs(process) => process,
             Watch::Gone(told) => {
@@ -601,7 +601,7 @@ pub(super) struct PassesWritten(());
 /// give, so Core cannot quit without having waited for its dumps and its audio passes.
 fn end_at_quit(_dumped: DumpsFinished, _passes: PassesWritten) -> ! {
     log::info!(Category::Processes, "Core has quit; the process ends");
-    verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
+    verbatim_core_live::run::finish(verbatim_recording::recorder::quit());
     end_without_detach(CoreEnd::Stopped.code())
 }
 

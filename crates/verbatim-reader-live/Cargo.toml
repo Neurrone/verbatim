@@ -1,6 +1,6 @@
 [package]
-name = "verbatim-live"
-description = "The one door to Windows: the API traits over Windows, each method one call, the readers' Windows half and the processes' starts"
+name = "verbatim-reader-live"
+description = "The readers' door to Windows: the API traits over Windows and applications, each method one call, and the readers' Windows half"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -11,7 +11,6 @@ serde.workspace = true
 serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-ia2.workspace = true
-verbatim-input.workspace = true
 verbatim-model.workspace = true
 verbatim-protocol.workspace = true
 verbatim-process.workspace = true

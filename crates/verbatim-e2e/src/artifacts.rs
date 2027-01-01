@@ -588,7 +588,8 @@ mod tests {
     #[test]
     fn a_log_s_defect_lines_are_found_with_their_file_and_nothing_else() {
         let defect = "2026-11-17T10:48:11.261423Z core-1 defect processes [-] an answer did not decode as its request's reply, the reader's fault number=request 4";
-        let panic = "thread 'worker' panicked at crates/verbatim-live/src/reader/shell.rs:10:5:";
+        let panic =
+            "thread 'worker' panicked at crates/verbatim-reader-live/src/reader/shell.rs:10:5:";
         let others = [
             "2026-11-17T10:48:12.000000Z outpost-7 warning processes [-] the target application's exit is not watched",
             "2026-11-17T10:48:13.000000Z core-1 input-output keyboard [7] input kb:NVDA+t",

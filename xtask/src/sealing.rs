@@ -105,7 +105,7 @@ const REPORTS: &str = "/src/machinery/reducer/reports.rs";
 const MINTING: &[&str] = &[
     "verbatim-model",
     "verbatim-reader-rules",
-    "verbatim-live",
+    "verbatim-reader-live",
     "verbatim-outpost-logic",
     "verbatim-listener-logic",
     "verbatim-core",

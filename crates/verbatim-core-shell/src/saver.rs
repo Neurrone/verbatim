@@ -190,7 +190,7 @@ fn tell(waiting: Vec<Waits>, written: SaveOutcome) {
 pub(crate) mod tests {
     use verbatim_config::dialog::{ChangeNumber, SaveFailure};
     use verbatim_config::{ConfigStore, ScriptedDisk};
-    use verbatim_live::core_shell::door::link::{RootPort, Woke};
+    use verbatim_core_live::link::{RootPort, Woke};
     use verbatim_recording::line::{Kind, Sent};
     use verbatim_recording::recorder::testing::TestLines;
     use verbatim_recording::recorder::unrecorded;

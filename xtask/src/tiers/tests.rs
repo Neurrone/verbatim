@@ -131,8 +131,13 @@ fn a_door_reaches_windows_only_through_its_live_crate() {
     const DOOR: &[Door] = &[
         Door {
             name: "listener",
-            through: LIVE,
+            through: READER_LIVE,
             named: &[("outpost", "a reason")],
+        },
+        Door {
+            name: "shell",
+            through: CORE_LIVE,
+            named: &[],
         },
         Door {
             name: "guardian",
@@ -141,7 +146,7 @@ fn a_door_reaches_windows_only_through_its_live_crate() {
         },
     ];
     let mut members = ALL.to_vec();
-    members.extend([LIVE, "guardian", GUARDIAN_LIVE]);
+    members.extend([READER_LIVE, "shell", CORE_LIVE, "guardian", GUARDIAN_LIVE]);
     let tiers: &[(Tier, &[&str])] = &[
         (Tier::Vocabulary, &["model", "core", WORKSPACE_HACK]),
         (Tier::Logic, &["outpost-logic", "listener-logic"]),
@@ -151,24 +156,31 @@ fn a_door_reaches_windows_only_through_its_live_crate() {
                 "outpost",
                 "listener",
                 "win32",
-                LIVE,
+                READER_LIVE,
+                "shell",
+                CORE_LIVE,
                 "guardian",
                 GUARDIAN_LIVE,
             ],
         ),
         (Tier::Tool, &["xtask"]),
     ];
-    let tested_by = &[("outpost", "a test tool")];
+    let tested_by = &[Tester {
+        name: "outpost",
+        runs: READER_LIVE,
+    }];
     let kept = graph(
         &members,
         &["windows"],
         &[
-            ("outpost", LIVE),
-            ("listener", LIVE),
+            ("outpost", READER_LIVE),
+            ("listener", READER_LIVE),
             ("listener", "outpost"),
             ("listener", "model"),
-            (LIVE, "win32"),
-            (LIVE, "windows"),
+            (READER_LIVE, "win32"),
+            (READER_LIVE, "windows"),
+            ("shell", CORE_LIVE),
+            (CORE_LIVE, "win32"),
             ("guardian", GUARDIAN_LIVE),
             ("guardian", "model"),
             (GUARDIAN_LIVE, "win32"),
@@ -182,24 +194,42 @@ fn a_door_reaches_windows_only_through_its_live_crate() {
         &members,
         &["windows"],
         &[
-            ("listener", LIVE),
+            ("listener", READER_LIVE),
             ("listener", "win32"),
             ("listener", "windows"),
-            ("outpost", LIVE),
+            ("listener", CORE_LIVE),
+            ("shell", READER_LIVE),
+            ("outpost", READER_LIVE),
+            ("outpost", CORE_LIVE),
             ("outpost", GUARDIAN_LIVE),
-            ("guardian", LIVE),
+            ("guardian", READER_LIVE),
             ("guardian", "win32"),
         ],
     );
     assert_eq!(
         door_offences(&broken, tiers, DOOR, &[]),
         [
-            "guardian depends on verbatim-live, which only listener may",
+            "guardian depends on verbatim-reader-live, which only listener may",
             "guardian depends on win32: its calls into Windows go through verbatim-guardian-live",
-            "listener depends on win32: its calls into Windows go through verbatim-live",
-            "listener depends on windows: its calls into Windows go through verbatim-live",
+            "listener depends on verbatim-core-live, which only shell may",
+            "listener depends on win32: its calls into Windows go through verbatim-reader-live",
+            "listener depends on windows: its calls into Windows go through verbatim-reader-live",
+            "outpost depends on verbatim-core-live, which only shell may",
             "outpost depends on verbatim-guardian-live, which only guardian may",
-            "outpost depends on verbatim-live, which only listener may",
+            "outpost depends on verbatim-reader-live, which only listener may",
+            "shell depends on verbatim-reader-live, which only listener may",
+        ]
+    );
+    // A test tool of one crate is none of another's.
+    let outposts: Vec<String> = door_offences(&broken, tiers, DOOR, tested_by)
+        .into_iter()
+        .filter(|offence| offence.starts_with("outpost"))
+        .collect();
+    assert_eq!(
+        outposts,
+        [
+            "outpost depends on verbatim-core-live, which only shell may",
+            "outpost depends on verbatim-guardian-live, which only guardian may",
         ]
     );
 }

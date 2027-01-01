@@ -1,5 +1,5 @@
 //! How a worker's MSAA call held in the application ends when it is
-//! cancelled through COM (`verbatim_live::reader::worker::cancel`): at its
+//! cancelled through COM (`verbatim_reader_live::reader::worker::cancel`): at its
 //! abandonment and at the reader's clean end, through the cancel functions,
 //! and again every 50 ms after the first, through the real reader shell; and
 //! what enabling cancellation costs each call.
@@ -7,12 +7,12 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use verbatim_live::reader::worker::cancel::{Cancelling, WorkerThread, end_all};
-use verbatim_live::reader::worker::jobs::Jobs;
-use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{FromOutpost, Time};
+use verbatim_reader_live::reader::worker::cancel::{Cancelling, WorkerThread, end_all};
+use verbatim_reader_live::reader::worker::jobs::Jobs;
+use verbatim_reader_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
@@ -62,7 +62,7 @@ impl HeldCall {
         let (lease, leased) = Lease::new();
         let (answers, answered) = mpsc::channel();
         let done = move |told: verbatim_reader_rules::shell::Item<
-            verbatim_live::reader::platform::Element,
+            verbatim_reader_live::reader::platform::Element,
             FromOutpost,
         >,
                          _: &InTurn<'_>| {
@@ -316,7 +316,7 @@ const CLEAN_END_WITHIN: Duration = Duration::from_millis(200);
 /// abandoned worker's answer comes, which a real root only logs.
 struct HeldByShell {
     reader: verbatim_reader_rules::reader::Reader<
-        verbatim_live::reader::platform::Element,
+        verbatim_reader_live::reader::platform::Element,
         FromOutpost,
     >,
     slot: verbatim_reader_rules::crew::Slot,
@@ -326,7 +326,10 @@ struct HeldByShell {
 
 /// What the root gives the shell.
 type Effects = Vec<
-    verbatim_reader_rules::reader::Effect<verbatim_live::reader::platform::Element, FromOutpost>,
+    verbatim_reader_rules::reader::Effect<
+        verbatim_reader_live::reader::platform::Element,
+        FromOutpost,
+    >,
 >;
 
 impl HeldByShell {
@@ -360,7 +363,9 @@ impl verbatim_reader_rules::saved::Saves for HeldByShell {
     }
 }
 
-impl verbatim_reader_rules::shell::Root<verbatim_live::reader::platform::Element> for HeldByShell {
+impl verbatim_reader_rules::shell::Root<verbatim_reader_live::reader::platform::Element>
+    for HeldByShell
+{
     type Sent = FromOutpost;
 
     fn start(&mut self) -> Effects {
@@ -394,14 +399,14 @@ impl verbatim_reader_rules::shell::Root<verbatim_live::reader::platform::Element
     fn step<T: verbatim_windows_calls::api::Turns>(
         &mut self,
         input: verbatim_reader_rules::shell::ShellInput<
-            verbatim_live::reader::platform::Element,
+            verbatim_reader_live::reader::platform::Element,
             FromOutpost,
         >,
         _: &mut verbatim_windows_calls::api::Turn<'_, T>,
     ) -> Result<
         Effects,
         verbatim_reader_rules::shell::Unstepped<
-            verbatim_live::reader::platform::Element,
+            verbatim_reader_live::reader::platform::Element,
             FromOutpost,
         >,
     > {
@@ -593,8 +598,8 @@ fn serve_as_child() {
     let pipes = verbatim_process::take_inherited_pipes(inherited.pipes).expect("the pipes");
     let window = verbatim_model::WindowHandle::new(window.parse().expect("a window's handle"))
         .expect("a window");
-    let started = verbatim_live::reader::Started::over(pipes, unrecorded(), TRACE.origin());
-    verbatim_live::reader::shell::run(
+    let started = verbatim_reader_live::reader::Started::over(pipes, unrecorded(), TRACE.origin());
+    verbatim_reader_live::reader::shell::run(
         |_| HeldByShell::new(window),
         started,
         Runs::Outpost(ReadsBy::Calls),

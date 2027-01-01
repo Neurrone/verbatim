@@ -36,7 +36,7 @@ fn a_destroyed_window_is_judged_gone_and_not_hung() {
     .expect("a window");
     let judged = || {
         let window = WindowHandle::new(handle_value(window)).expect("a window");
-        let Ok(judged) = readability(&mut verbatim_live::system(unrecorded()), window);
+        let Ok(judged) = readability(&mut verbatim_win32::system::system(unrecorded()), window);
         judged
     };
     assert_eq!(judged(), Readability::Readable);

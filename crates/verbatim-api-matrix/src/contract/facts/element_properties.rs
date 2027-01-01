@@ -2,7 +2,7 @@
 //! or a list of them: the grid a cell is in and the headers it has, which a
 //! text's controls are read with, and what one of them that has gone does.
 
-use verbatim_live::elements;
+use verbatim_reader_live::elements;
 use verbatim_reader_rules::programs::table::{HEADERS_AT_ONCE, LIMIT};
 use verbatim_reader_rules::rig::header_cache;
 use verbatim_uia::Uia;

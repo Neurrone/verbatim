@@ -5,9 +5,9 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+use verbatim_core_live::dump::Traced;
+use verbatim_core_live::launch::Own;
 use verbatim_core_shell_logic::ExitRead;
-use verbatim_live::core_shell::door::dump::Traced;
-use verbatim_live::core_shell::door::launch::Own;
 use verbatim_process::recording::copier::Copier;
 use verbatim_process::recording::dump::ToCopy;
 use verbatim_protocol::peer::end::{EndWhy, ReaderEnd};

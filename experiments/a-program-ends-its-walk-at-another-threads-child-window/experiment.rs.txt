@@ -1,7 +1,7 @@
 //! Throwaway: where a program's walk ends early, whether a call at each of its ends
 //! finds all that it missed, and what that costs.
 //! edges scan|time <label> (<program> <arguments>...)
-//! `elements.rs` is a copy of `crates/verbatim-live/src/program/elements.rs`. Run by the
+//! `elements.rs` is a copy of `crates/verbatim-reader-live/src/program/elements.rs`. Run by the
 //! `desk` tool of `../what-a-program-costs-beside-calls/desk.cs.txt`.
 #![allow(unsafe_code, missing_docs, warnings)]
 #[path = "elements.rs"]

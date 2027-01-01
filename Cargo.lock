@@ -1902,15 +1902,16 @@ dependencies = [
  "serde_json",
  "verbatim-agent",
  "verbatim-core",
+ "verbatim-core-live",
  "verbatim-extension-rules",
  "verbatim-ia2",
  "verbatim-input",
  "verbatim-input-windows",
- "verbatim-live",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
+ "verbatim-reader-live",
  "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-rule-types",
@@ -2039,6 +2040,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-core-live"
+version = "0.1.0"
+dependencies = [
+ "verbatim-input",
+ "verbatim-log",
+ "verbatim-model",
+ "verbatim-process",
+ "verbatim-recording",
+ "verbatim-win32",
+ "verbatim-windows-calls",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-core-shell"
 version = "0.1.0"
 dependencies = [
@@ -2050,13 +2065,13 @@ dependencies = [
  "verbatim-config",
  "verbatim-control",
  "verbatim-core",
+ "verbatim-core-live",
  "verbatim-core-shell-logic",
  "verbatim-faults",
  "verbatim-gui",
  "verbatim-i18n",
  "verbatim-input",
  "verbatim-input-windows",
- "verbatim-live",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",
@@ -2352,38 +2367,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "verbatim-live"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "verbatim-config",
- "verbatim-core-shell-logic",
- "verbatim-faults",
- "verbatim-ia2",
- "verbatim-input",
- "verbatim-listener-logic",
- "verbatim-log",
- "verbatim-model",
- "verbatim-process",
- "verbatim-protocol",
- "verbatim-reader-rules",
- "verbatim-recording",
- "verbatim-rule-types",
- "verbatim-scenario-replay",
- "verbatim-speech",
- "verbatim-test-log",
- "verbatim-test-temp",
- "verbatim-uia",
- "verbatim-uia-rops",
- "verbatim-win32",
- "verbatim-window-facts",
- "verbatim-windows-calls",
- "windows",
- "workspace-hack",
-]
-
-[[package]]
 name = "verbatim-log"
 version = "0.1.0"
 dependencies = [
@@ -2471,6 +2454,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-reader-live"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verbatim-config",
+ "verbatim-core-shell-logic",
+ "verbatim-faults",
+ "verbatim-ia2",
+ "verbatim-listener-logic",
+ "verbatim-log",
+ "verbatim-model",
+ "verbatim-process",
+ "verbatim-protocol",
+ "verbatim-reader-rules",
+ "verbatim-recording",
+ "verbatim-rule-types",
+ "verbatim-scenario-replay",
+ "verbatim-speech",
+ "verbatim-test-log",
+ "verbatim-test-temp",
+ "verbatim-uia",
+ "verbatim-uia-rops",
+ "verbatim-win32",
+ "verbatim-window-facts",
+ "verbatim-windows-calls",
+ "windows",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-reader-rules"
 version = "0.1.0"
 dependencies = [
@@ -2496,11 +2510,11 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "verbatim-listener-logic",
- "verbatim-live",
  "verbatim-model",
  "verbatim-outpost-logic",
  "verbatim-process",
  "verbatim-protocol",
+ "verbatim-reader-live",
  "verbatim-reader-rules",
  "verbatim-recording",
  "verbatim-windows-calls",

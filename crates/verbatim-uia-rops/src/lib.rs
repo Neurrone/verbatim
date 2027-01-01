@@ -5,7 +5,7 @@
 //! Calls Windows' own API, the `WinRT` class
 //! `Windows.UI.UIAutomation.Core.CoreAutomationRemoteOperation`, as NVDA
 //! does. Two layers, which the rewrite's Windows `Platform`
-//! (`verbatim-live`) builds its programs on:
+//! (`verbatim-reader-live`) builds its programs on:
 //!
 //! - The instruction set ([`Opcode`], [`Instruction`]) and the typed
 //!   program [`Builder`], in which each register's Rust type says what it

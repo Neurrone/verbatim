@@ -6,10 +6,10 @@
 //! [--ignore-pids <pid,pid>]`
 //! (`verbatim_process::arguments::rewrite::ListenerLine`), both handles
 //! overlapped pipe ends it inherited. It reaches Windows through
-//! `verbatim-live` alone.
+//! `verbatim-reader-live` alone.
 
 use verbatim_listener_logic::root::ListenerRoot;
-use verbatim_live::reader::{self, platform::Element, shell};
+use verbatim_reader_live::reader::{self, platform::Element, shell};
 use verbatim_reader_rules::platform::Runs;
 
 fn main() {

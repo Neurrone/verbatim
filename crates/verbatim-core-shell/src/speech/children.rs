@@ -14,15 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
+use verbatim_core_live::hosts::{ChildEnds, ChildSpec, Contained, ExitRead, launch_host};
+use verbatim_core_live::launch::{End, Flow, pipe};
+use verbatim_core_live::link::Poster;
+use verbatim_core_live::process::{ExitWait, Exiting};
+use verbatim_core_live::run::ProcessName;
 use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 use verbatim_core_shell_logic::speech::{self, HostEnded, HostStarted};
-use verbatim_live::core_shell::door::hosts::{
-    ChildEnds, ChildSpec, Contained, ExitRead, launch_host,
-};
-use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
-use verbatim_live::core_shell::door::link::Poster;
-use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
-use verbatim_live::core_shell::door::run::ProcessName;
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
 use verbatim_model::synth::SynthId;

@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, mpsc};
 
-use verbatim_live::reader::platform::Element;
 use verbatim_model::State;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::tell::event_source::FOLLOWED;
 use verbatim_protocol::peer::{Changed, StateBy, UiaEvent};
+use verbatim_reader_live::reader::platform::Element;
 use verbatim_reader_rules::event::Said;
 use verbatim_reader_rules::registration::FollowHeard;
 

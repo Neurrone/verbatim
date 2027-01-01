@@ -204,7 +204,7 @@ fn experiment_open() {
 const SET: [i32; 30] = [30003, 30005, 30013, 30159, 30006, 30007, 30008, 30009, 30010, 30011, 30012, 30019, 30022, 30024, 30025, 30026, 30045, 30046, 30047, 30086, 30070, 30079, 30154, 30152, 30153, 30096, 30101, 30102, 30157, 30020];
 fn stats(mut v: Vec<Duration>) -> String { v.sort(); let us = |d: Duration| d.as_micros(); format!("median {} worst {} us", us(v[v.len() / 2]), us(v[v.len() - 1])) }
 fn read_program(els: &[El], ids: &[UiaPropertyId]) -> (Duration, Duration, usize) {
-    use verbatim_live::elements::{Elements, answered};
+    use verbatim_reader_live::elements::{Elements, answered};
     let t = Instant::now();
     let mut b = Builder::new();
     let elements = Elements::new(&mut b, ids);
@@ -250,7 +250,7 @@ fn timings(client: &Uia, what: &str, hwnd: isize) {
             while let Ok(u) = unsafe { w.GetParentElementBuildCache(&at, &{ let cr = client.client().CreateCacheRequest().unwrap(); for id in SET { cr.AddProperty(UIA_PROPERTY_ID(id)).unwrap(); } cr }) } { n += 1; at = u }
             let c = t.elapsed();
             let t = Instant::now();
-            use verbatim_live::elements::{Elements, answered};
+            use verbatim_reader_live::elements::{Elements, answered};
             let mut b = Builder::new(); let elements = Elements::new(&mut b, &ids);
             let [list, lacks] = [(); 2].map(|()| { let l = b.new_array(); b.add_to_results(l) });
             let i = b.import_element(&deepest.1); let at = b.new_null_element(); let up = b.navigate(i, Nav::Parent); b.set(at, up);

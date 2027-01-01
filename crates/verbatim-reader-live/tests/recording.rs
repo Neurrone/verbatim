@@ -6,9 +6,9 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 
-use verbatim_live::reader::platform::{end, worker};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_reader_live::reader::platform::{end, worker};
 use verbatim_reader_rules::platform::{ReadsBy, Runs};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::memory::Memory;
@@ -31,7 +31,7 @@ fn a_call_writes_its_raw_answer_and_an_object_its_release() {
     let recorder = memory.recorder;
     std::thread::spawn(move || {
         let sta = Sta::join().expect("the apartment");
-        let (lease, leased) = verbatim_live::Lease::new();
+        let (lease, leased) = verbatim_reader_live::Lease::new();
         let mut platform =
             worker(sta, Runs::Outpost(ReadsBy::Programs), leased, recorder).expect("a client");
         let desktop = platform

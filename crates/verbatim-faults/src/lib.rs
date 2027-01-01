@@ -68,26 +68,26 @@ pub enum Fault {
     /// loop. Subject: the failure, `verbatim-gui`'s `GuiFault`.
     GuiFails,
     /// A reader's worker's job panics before it runs, as a defect in a job
-    /// does (`verbatim-live`'s reader worker). Subject: the worker's
+    /// does (`verbatim-reader-live`'s reader worker). Subject: the worker's
     /// number, a `u64`.
     ReaderJobPanics,
     /// An item a reader's registration thread takes panics before it is
-    /// made, as a defect in one does (`verbatim-live`'s `Registering`).
+    /// made, as a defect in one does (`verbatim-reader-live`'s `Registering`).
     /// Subject: the registrations' id, a `u64`.
     RegistrationItemPanics,
     /// A reader's main thread panics as it reads one of Core's messages,
     /// before its `receive` line, as a defect in the frame's decoding does
-    /// (`verbatim-live`'s shell). Subject: the message's place on its pipe,
+    /// (`verbatim-reader-live`'s shell). Subject: the message's place on its pipe,
     /// a `u32`.
     ReaderMessagePanics,
     /// A UI Automation handler's invocation panics after taking its event's
     /// trace, before it builds what it heard, as a defect in a handler does
-    /// (`verbatim-live`'s `events::sink`). Subject: the event's kind, an
+    /// (`verbatim-reader-live`'s `events::sink`). Subject: the event's kind, an
     /// `EventKind`.
     UiaCallbackPanics,
     /// A reader's main thread panics in its clean end, after its last
     /// turn and outside its catch, as a defect in the end does
-    /// (`verbatim-live`'s shell). Subject: none, a `()`.
+    /// (`verbatim-reader-live`'s shell). Subject: none, a `()`.
     ReaderEndPanics,
     /// Core's root part is not written, as when Core's saved form is no JSON
     /// (`verbatim-core-shell`'s `shell::checkpoint`). Subject: the id of Core's

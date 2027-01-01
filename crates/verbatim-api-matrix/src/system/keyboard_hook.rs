@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use verbatim_agent::low::{LOW, LowTest};
+use verbatim_core_live::acts;
 use verbatim_input::state::Verdict;
 use verbatim_input::{FromHook, KeyUse};
-use verbatim_live::core_shell::acts;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_model::{FocusTextKind, GestureId, HookForeground, WindowHandle};
 use verbatim_recording::recorder::unrecorded;

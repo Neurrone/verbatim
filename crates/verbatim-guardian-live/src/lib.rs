@@ -1,7 +1,7 @@
 //! Every item of Windows' surroundings the guardian names, each by name, so that
 //! its door to Windows is this one list (the tier check's `DOORS`). It is a crate
-//! of its own because `verbatim-live`, the readers' and Core's shell's door, holds
-//! the readers' code, which the guardian must not.
+//! of its own because each program has its own door, which passes on what that
+//! program needs alone.
 //!
 //! [`before`] is apart: it runs before the guardian has a recorder, so none of it
 //! writes a line, and nothing else is to name it.

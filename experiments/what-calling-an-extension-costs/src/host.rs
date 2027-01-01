@@ -1,6 +1,6 @@
 //! The extension host: its root thread, which reads and writes Core's pipes as
 //! a reader's main thread does, and one lane, the thread an instance runs on,
-//! as a reader's worker is (`verbatim-live/src/reader/shell.rs`).
+//! as a reader's worker is (`verbatim-reader-live/src/reader/shell.rs`).
 
 use std::os::windows::io::OwnedHandle;
 use std::path::Path;

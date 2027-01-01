@@ -6,7 +6,7 @@ Which test a fault gets is said under "Each kind of fault has one home", below.
 
 The standard was set on 2026-10-07, after an audit found tests that passed without testing what they claimed: speech checks that skipped unexpected utterances, scenarios that accepted whichever of two applications a machine had, and tolerances that let real regressions through.
 
-Two cost benchmarks are measurement, not tests, and are outside this standard's assertion rules: `crates/deterministic/verbatim-text/tests/terminal_cost.rs` (the terminal memory and reading rules) and legacy:old/verbatim-core/tests/terminal_cost.rs (the reducer's cost of a terminal's reads). Each is ignored, so no test run includes it, is run in a release build with `--ignored --nocapture`, and asserts nothing about the times. `measure_a_followed_events_local_calls` (`crates/verbatim-live/src/reader/platform/tests.rs`) is measurement under the same terms, ignored because it needs the desktop with another process's window in front.
+Two cost benchmarks are measurement, not tests, and are outside this standard's assertion rules: `crates/deterministic/verbatim-text/tests/terminal_cost.rs` (the terminal memory and reading rules) and legacy:old/verbatim-core/tests/terminal_cost.rs (the reducer's cost of a terminal's reads). Each is ignored, so no test run includes it, is run in a release build with `--ignored --nocapture`, and asserts nothing about the times. `measure_a_followed_events_local_calls` (`crates/verbatim-reader-live/src/reader/platform/tests.rs`) is measurement under the same terms, ignored because it needs the desktop with another process's window in front.
 
 
 ## Three kinds of test

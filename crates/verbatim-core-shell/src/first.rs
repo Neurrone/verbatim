@@ -10,14 +10,14 @@ use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
 
 use verbatim_config::{ConfigStore, Loaded};
-use verbatim_live::core_shell::door::before;
+use verbatim_core_live::before;
 use verbatim_model::pids::IGNORE_PIDS_ENV;
 use verbatim_recording::start::{CoreStart, Variable};
 use verbatim_recording::utf16::Utf16;
 
 /// Every environment variable Core reads, each once, at its start.
 pub const VARIABLES: [&str; 7] = [
-    verbatim_live::core_shell::door::run::FOLDER_VARIABLE,
+    verbatim_core_live::run::FOLDER_VARIABLE,
     crate::harness::TEST_AUDIO,
     crate::harness::TEST_HOOK,
     crate::harness::TEST_FAULT,

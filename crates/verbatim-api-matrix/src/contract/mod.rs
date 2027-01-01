@@ -30,7 +30,7 @@ use verbatim_reader_rules::platform::Abandoned;
 use verbatim_reader_rules::programs::{self, Next, Ran};
 use verbatim_windows_calls::api::uia::Endpoint;
 
-use verbatim_live::reader::platform::{Element, Range, WinApis, WinPlatform};
+use verbatim_reader_live::reader::platform::{Element, Range, WinApis, WinPlatform};
 use verbatim_recording::recorder::{Recorder, unrecorded};
 
 use crate::common::{Child, MockApp, baseline, batch, caret, caret_pass, element, reach, run_of};

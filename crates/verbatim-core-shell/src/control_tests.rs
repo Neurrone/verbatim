@@ -475,14 +475,14 @@ fn armed_at_exit(fault: Fault) -> Guard {
 #[test]
 fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     let folder = verbatim_test_temp::TempFolder::new("control-dump-drain");
-    let traced = verbatim_live::core_shell::door::dump::Traced::new(
+    let traced = verbatim_core_live::dump::Traced::new(
         verbatim_recording::ids::LogId::Core {
             pid: std::num::NonZeroU32::new(std::process::id()).expect("a process id"),
             generation: std::num::NonZeroU32::MIN,
         },
         verbatim_win32::section::Section::new(64 * 1024).expect("a section"),
     );
-    let own = verbatim_live::core_shell::door::launch::Own {
+    let own = verbatim_core_live::launch::Own {
         traced,
         copier: None,
     };
@@ -839,7 +839,7 @@ fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     let _fault = armed_at_exit(Fault::SoundPanics);
     shell.inbox.outside().send(Item::Stop(Stop::Quit));
     let before = Carrier::of(memory.recorder);
-    let mut turns = verbatim_live::system_turns(before).expect("the one");
+    let mut turns = verbatim_core_live::system::system_turns(before).expect("the one");
     let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     let (ended, _held) = crate::serve_to_end(reducer(), &mut shell, start);
     let ended = ended.leaving(turns, |asked, after| {

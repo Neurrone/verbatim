@@ -5,11 +5,11 @@ use std::cell::RefCell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_live::reader::platform;
-use verbatim_live::reader::worker::Lease;
 use verbatim_protocol::peer::FromOutpost;
 use verbatim_protocol::peer::batch::{Op, Subject};
 use verbatim_protocol::peer::walk::StepMove;
+use verbatim_reader_live::reader::platform;
+use verbatim_reader_live::reader::worker::Lease;
 use verbatim_reader_rules::arena::Names;
 use verbatim_reader_rules::crew::WorkerId;
 use verbatim_reader_rules::platform::{Apis, Platform, ReadsBy, ReplayMayBlock, Runs};

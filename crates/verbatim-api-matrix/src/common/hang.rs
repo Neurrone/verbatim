@@ -13,7 +13,7 @@ const TURNS_WITHIN: Duration = Duration::from_secs(20);
 
 /// How the readers judge `window` now.
 pub fn readability(window: WindowHandle) -> Readability {
-    let mut system = verbatim_live::system(verbatim_recording::recorder::unrecorded());
+    let mut system = verbatim_win32::system::system(verbatim_recording::recorder::unrecorded());
     let Ok(judged) = verbatim_window_facts::answers::readability(&mut system, window);
     judged
 }

@@ -196,5 +196,5 @@ fn a_read_that_never_ends_holds_no_exit() {
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     shell.wind_down(Exit::asked(Leaving::Quit, trace), bound, &after);
     assert!(crate::tests::instant() < bound, "it waited for the read");
-    verbatim_live::core_shell::door::process::end_without_detach(CODE.unsigned_abs())
+    verbatim_core_live::process::end_without_detach(CODE.unsigned_abs())
 }

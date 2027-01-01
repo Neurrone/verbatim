@@ -16,9 +16,9 @@ mod walks;
 
 use std::sync::mpsc;
 
-use verbatim_live::elements::Elements;
 use verbatim_model::{TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Op, Point, ReadText, ReaderChunk, StepOutcome};
+use verbatim_reader_live::elements::Elements;
 use verbatim_uia::{ById, CachedRead, Uia};
 use verbatim_uia_rops::{
     Builder, Comparison, Error, Outcome, Reg, Status, TypeTest, Value, counting, kind,

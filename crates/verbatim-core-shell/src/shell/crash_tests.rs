@@ -8,7 +8,7 @@ use std::time::Duration;
 use verbatim_recording::recorder::testing::by;
 
 use verbatim_core::{ChildKind, Effect, Input, LaunchTicket, Open, Posted, ShellAct};
-use verbatim_live::core_shell::door::launch::Kept;
+use verbatim_core_live::launch::Kept;
 use verbatim_process::crash::{CrashLink, CrashWatch, Snapshot};
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::start_fault::VARIABLE;
@@ -379,9 +379,7 @@ fn a_child_whose_exit_cannot_be_waited_for_is_ended_and_leaves_its_trace() {
         peer: std::num::NonZeroU64::MIN,
     };
     let section = verbatim_win32::section::Section::new(64 * 1024).expect("a section");
-    child.ring = Some(verbatim_live::core_shell::door::dump::Traced::new(
-        log, section,
-    ));
+    child.ring = Some(verbatim_core_live::dump::Traced::new(log, section));
     let process = ProcessHandle::open(child.pid.get(), Access::Watch).expect("the child is held");
     let writer = Writer {
         places: None,

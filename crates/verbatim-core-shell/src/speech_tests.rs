@@ -10,8 +10,8 @@ use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, So
 use verbatim_control::client::Client;
 use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{Asked, Frame, LatencyRecord, Read, ReplyPayload, Request};
+use verbatim_core_live::link::{RootPort, Woke};
 use verbatim_core_shell_logic::speech;
-use verbatim_live::core_shell::door::link::{RootPort, Woke};
 use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Unstarted, Wanted};
 use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceSegment};
 use verbatim_protocol::cause::{Began, Cause, SeenKey};

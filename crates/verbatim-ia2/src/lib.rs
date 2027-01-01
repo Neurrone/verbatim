@@ -1,5 +1,5 @@
 //! The MSAA client calls of the rewrite's Windows `Platform`
-//! (`verbatim-live`) and of the event recorder: the safe `IAccessible`
+//! (`verbatim-reader-live`) and of the event recorder: the safe `IAccessible`
 //! wrappers ([`Accessible`]), the `WinEvent` hooks that deliver each event
 //! to its own sink ([`sink_hook`]), the window messages with integer
 //! parameters ([`send_integers`]) and an edit control's three typed sends

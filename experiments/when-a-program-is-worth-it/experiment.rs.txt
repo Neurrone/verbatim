@@ -2,7 +2,7 @@
 //! worth <label> <control type> (--hwnd <n> | <program> <arguments>...)
 #![allow(unsafe_code, missing_docs, warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]
 use std::time::{Duration, Instant};
-use verbatim_live::program::elements::{Elements, answered};
+use verbatim_reader_live::program::elements::{Elements, answered};
 use verbatim_uia::Uia;
 use verbatim_uia_rops::{Builder, Comparison, NavigationDirection as Nav};
 use verbatim_windows_calls::api::uia::UiaPropertyId;

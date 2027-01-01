@@ -32,9 +32,9 @@ use std::time::{Duration, Instant};
 
 use verbatim_audio::{NotPushed, PartControl, PartLane, PcmFormat, Played, PlayedListener};
 use verbatim_audio::{SoundEnded, SoundListener};
+use verbatim_core_live::link::{PortQueue, Poster, Received, port_queue};
+use verbatim_core_live::run::{ThreadPriority, ToldAt, at_us, prioritize_role};
 use verbatim_core_shell_logic::speech;
-use verbatim_live::core_shell::door::link::{PortQueue, Poster, Received, port_queue};
-use verbatim_live::core_shell::door::run::{ThreadPriority, ToldAt, at_us, prioritize_role};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
@@ -274,7 +274,7 @@ pub fn start(
                 dropping: Dropping::default(),
             };
             // A new thread's turns are opened once, here.
-            let Ok(turns) = verbatim_live::system_turns(Carrier::of(recorder)) else {
+            let Ok(turns) = verbatim_core_live::system::system_turns(Carrier::of(recorder)) else {
                 log::defect!(Category::Speech, "speech's turns are open already");
                 return;
             };
@@ -321,7 +321,11 @@ fn now() -> Time {
 }
 
 impl SpeechShell {
-    fn run(mut self, mut reducer: SpeechReducer, mut turns: verbatim_live::SystemTurns) {
+    fn run(
+        mut self,
+        mut reducer: SpeechReducer,
+        mut turns: verbatim_core_live::system::SystemTurns,
+    ) {
         while let Some(woken) = self.wait(&reducer, now) {
             let Ok(()) = speech::turn(&mut reducer, &mut self, &mut turns, woken);
         }
@@ -547,7 +551,7 @@ mod tests {
     use verbatim_config::Settings;
     use verbatim_control::plane::Broadcast;
     use verbatim_control::protocol::LatencyRecord;
-    use verbatim_live::core_shell::door::hosts::put_frame;
+    use verbatim_core_live::hosts::put_frame;
     use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
     use verbatim_model::{KeySeq, UtteranceSegment};
     use verbatim_process::overlapped::{End, Flow, pipe};

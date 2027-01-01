@@ -42,7 +42,7 @@ A property that is read as an event is handled, such as the effect of a drop, is
 
 - **Its feature:** the script, its keys, its row in the feature's `COMMANDS` and its tests, in `verbatim-core/src/features/<feature>.rs`. A new feature has its lines in `features.rs` ([the map](map.md), "The layout"); a script added to a feature that is there needs none.
 - **What it says:** messages, as above.
-- **What it asks of Windows that another program can hold:** its line under `held` in `works!` (`machinery/jobs/work.rs`), and the call in the shell, `verbatim-core-shell/src/held.rs`, which reaches its wrapper through `held` in `verbatim-live/src/core_shell/door.rs`. The clipboard's text is there already.
+- **What it asks of Windows that another program can hold:** its line under `held` in `works!` (`machinery/jobs/work.rs`), and the call in the shell, `verbatim-core-shell/src/held.rs`, which reaches its wrapper through `held` in `verbatim-core-live/src/lib.rs`. The clipboard's text is there already.
 - **Tests:** `verbatim-core/src/tests/<feature>.rs`, named in `tests.rs`, and a scenario in the feature's `scenarios/`.
 
 ## A behaviour of the focus
@@ -111,8 +111,8 @@ Whether it may be added comes first: [the rules of extensions](../design/extensi
 
 - **Declared:** its row in `steps!` (`verbatim-protocol/src/peer/batch.rs`), with what it is asked, what it answers and what it needs. A point that later steps can start from is a variant of `PointOf` there. An answer of a new type has its type beside the others', in `text_answers.rs` or `fields.rs`. A step marked `by_hand`, whose answer's type depends on what the job reads, also has the form a job asks it in in `step.rs`.
 - **Run by calls, and planned for a remote program:** `verbatim-reader-rules/src/execute/steps.rs`, a file of its own under `execute/` for a longer one. What each of these files asks of a step, and the one thing there that the compiler does not ask, is in `programs/table.rs`, "Adding a kind".
-- **As a remote program:** its shape and answer in `verbatim-windows-calls/src/api/program.rs`, and the program in `verbatim-live/src/program/steps.rs`. One that no remote program does leaves these two out.
-- **Tests:** its shape in `verbatim-live/src/program/tests.rs`; its rules in `verbatim-protocol/src/peer/tests/steps.rs`; its row in `verbatim-protocol/matrix.txt`; and `verbatim-api-matrix/src/contract/step_<step>.rs`, which compares the program with the calls, by an arm in `contract/mod.rs`. One that no remote program does joins those with no shape in the first, and has `verbatim-api-matrix/src/uia/step_<step>.rs` in place of the last.
+- **As a remote program:** its shape and answer in `verbatim-windows-calls/src/api/program.rs`, and the program in `verbatim-reader-live/src/program/steps.rs`. One that no remote program does leaves these two out.
+- **Tests:** its shape in `verbatim-reader-live/src/program/tests.rs`; its rules in `verbatim-protocol/src/peer/tests/steps.rs`; its row in `verbatim-protocol/matrix.txt`; and `verbatim-api-matrix/src/contract/step_<step>.rs`, which compares the program with the calls, by an arm in `contract/mod.rs`. One that no remote program does joins those with no shape in the first, and has `verbatim-api-matrix/src/uia/step_<step>.rs` in place of the last.
 
 A new kind of step is a change to Core's protocol, which Dickson decides first.
 
@@ -121,7 +121,7 @@ A new kind of step is a change to Core's protocol, which Dickson decides first.
 These are the files of a call that replayed code makes. One that no replayed code makes takes fewer: [What a developer writes](../../books/dev/src/explanation/design/replay.md#what-a-developer-writes).
 
 - **Declared:** its line in the `api!` list of its API (`verbatim-windows-calls/src/api.rs` or the module of the API under `api/`), with whether it reads or acts. Recording and replay are made from the line. A call about a process joins `ProgramApi`, in `api/others.rs`, if it may wait for the disk: a callback has `ProcessApi` and not that.
-- **Made:** in `verbatim-live`: `src/system.rs` for a call about windows or processes, which `forward!` in `src/lib.rs` passes on and so names again; `src/lib.rs` itself for `ProgramApi`; `src/uia.rs` for UI Automation's, `src/msaa.rs` for MSAA's and IAccessible2's, and `src/core_shell/mod.rs` for the shell's. The unsafe call itself is in its wrapper's crate, such as `verbatim-win32`.
+- **Made:** for a call about windows or processes, in `verbatim-win32/src/system.rs`, which `forward!` in `verbatim-reader-live/src/lib.rs` passes on and so names again; in `verbatim-reader-live`, `src/lib.rs` for `ProgramApi` and the `WinEvent` hook's, `src/uia.rs` for UI Automation's, and `src/msaa.rs` for MSAA's and IAccessible2's; and in `verbatim-core-live/src/shell.rs` for the shell's. The unsafe call itself is in its wrapper's crate, such as `verbatim-win32`.
 - **Scripted:** in each stand-in that implements the API, among them `verbatim-windows-calls/src/api/desk.rs` and `verbatim-scenario-replay/src/world/tests.rs`. The compiler names them, but not the readers' scripted windows, `verbatim-reader-rules/src/scripted/windows.rs`, which answer each call made for every window.
 - **Example:** `control_id` of `WindowsApi`.
 

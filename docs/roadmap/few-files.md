@@ -67,7 +67,7 @@ Each item lands by itself.
 
 Dickson chose on 2026-12-30 that these repetitions stay, since each is rare or costs more to join than to repeat:
 
-- A Windows call about a window or a process, named again where `verbatim-live` passes it on.
+- A Windows call about a window or a process, named again where `verbatim-reader-live` passes it on.
 - The four stand-ins of the shell's calls (`ShellApi`), until the review phase's click, with which they become one.
 - A tree's directions, which four types name.
 - Core's faults for tests, which each place that carries one names.

@@ -9,10 +9,8 @@ use std::io;
 use std::os::windows::io::OwnedHandle;
 
 use serde::Serialize;
-use verbatim_live::core_shell::door::hosts::{Took, put_frame};
-use verbatim_live::core_shell::door::link::{
-    Completion, PipeWriter, PortQueue, PortReader, Reading, Unsent,
-};
+use verbatim_core_live::hosts::{Took, put_frame};
+use verbatim_core_live::link::{Completion, PipeWriter, PortQueue, PortReader, Reading, Unsent};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::{Carrier, HandOff, Hands as _, Recorder, Stamped, carrier};

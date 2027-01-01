@@ -3,7 +3,7 @@
 //! run it, and the rules of their messages to Core
 //! (ADR 0007, "The rewrite", "The processes").
 //!
-//! Tier: logic. It runs on the listener's and the outposts' threads in their processes and in the replay, and has no thread of its own; the workers that make calls are started by `verbatim-live`. Start reading at `reader.rs`, then the `platform` and `execute` modules.
+//! Tier: logic. It runs on the listener's and the outposts' threads in their processes and in the replay, and has no thread of its own; the workers that make calls are started by `verbatim-reader-live`. Start reading at `reader.rs`, then the `platform` and `execute` modules.
 //!
 //! - A reader is a pure reducer plus workers that make calls: the reducer answers `step(input, now)` with effects, gives each worker one job at a time, and is stepped with what the job gave.
 //! - `Crew` is the one owner of where a batch at a worker is, and a worker's id is never used twice; an abandoned worker is given no job again, and only the crew sees its outcome, so the roles see only completed workers.

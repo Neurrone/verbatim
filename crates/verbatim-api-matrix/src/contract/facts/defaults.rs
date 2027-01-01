@@ -1,11 +1,11 @@
 //! What a program's answer says of a property that an element does not have,
 //! beside a call's, for every property of UI Automation's ([`PROPERTIES`]): its cache
-//! holds the property's default there, which only `verbatim_live::elements` tells from
+//! holds the property's default there, which only `verbatim_reader_live::elements` tells from
 //! an answer of the application.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use verbatim_live::elements::answered;
+use verbatim_reader_live::elements::answered;
 use verbatim_reader_rules::values::uia::PROPERTIES;
 use verbatim_recording::raw::Raw;
 use verbatim_uia::{ById, Held, LackTold, Uia, lack_told, raw_variant};

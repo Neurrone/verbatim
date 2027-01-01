@@ -471,7 +471,7 @@ const fn guardian_lines(fault: CoreFault) -> &'static [(&'static str, &'static s
 }
 
 /// The message a fault's panic carries, for those that panic
-/// (`verbatim-live`'s `ShellApi::fault` and `verbatim-input-windows`'s hook
+/// (`verbatim-reader-live`'s `ShellApi::fault` and `verbatim-input-windows`'s hook
 /// procedure).
 const fn panic_message(fault: CoreFault) -> Option<&'static str> {
     match fault {
@@ -656,7 +656,7 @@ mod tests {
                 "another thread of Core's panicked; the process ends thread=verbatim-input-hook",
             ),
         ];
-        let panic = "2026-12-20T10:00:00.000000Z thread 'verbatim-core' panicked at crates\\verbatim-live\\src\\core_shell\\mod.rs:68:37:";
+        let panic = "2026-12-20T10:00:00.000000Z thread 'verbatim-core' panicked at crates\\verbatim-reader-live\\src\\core_shell\\mod.rs:68:37:";
         let kept = [
             guardian("Core exited abnormally pid=10 exit=Ended(Panicked) then=Restart"),
             guardian("Core exited abnormally pid=9 exit=Crashed(3221225477) then=Restart"),

@@ -4,8 +4,8 @@
 //! mockapp's window is in front, since UI Automation gives none of the focus
 //! changes a hidden window's application raises (run 51590861278).
 
-use verbatim_live::reader::platform::Element;
 use verbatim_protocol::peer::EventKind;
+use verbatim_reader_live::reader::platform::Element;
 use verbatim_reader_rules::event::Heard;
 use verbatim_reader_rules::platform::{Access, Call, Value};
 use verbatim_reader_rules::values::uia;

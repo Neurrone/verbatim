@@ -1,5 +1,7 @@
-//! Every item of Windows' surroundings Core's shell names, each by name,
-//! so that its door to Windows is this one list (the tier check's `DOORS`).
+//! Core's shell's door to Windows: every item of `verbatim-win32` and
+//! `verbatim-process` it names, each by name, so that the door is this one list (the
+//! tier check's `DOORS`), and its acts on its own process, its harness and the
+//! keyboard ([`acts`]).
 //!
 //! What something outside Verbatim decides is a recorded call
 //! (`verbatim_windows_calls::api`): an item here that makes one, such as a launch, the
@@ -10,19 +12,59 @@
 //!   thread as stamped hand-off lines, a failure to join the port or to start an exit's
 //!   wait among them, and what Core writes is a hand-off too, so a call line would write
 //!   a fact twice (Claude, 2026-12-11);
+//! - how a synthesizer's host ended, which the `host_ended` line holds;
 //! - its guardian's page, which is Verbatim's own memory;
-//! - its log, its clock's hand-on and its threads' priorities: the process's own set-up;
-//!   each clock read the reducer takes is a `clock` line through `ClockApi`;
+//! - its log, its panic hook, exception filter and error mode, its clock's hand-on, its
+//!   threads' priorities and its own end: the process's own set-up. Each clock read the
+//!   reducer takes is a `clock` line through `ClockApi`;
+//! - the files of a recording and of a dump's rings, since a line about a line has no end;
 //! - what it reads of itself and of Windows as it starts, before it has a recorder, which
 //!   its `process` line holds.
 //!
 //! The items taken by a crate that `DOORS` names beside this door (Core's
 //! port and the hook's post to it, speech's queue, the control plane's completions)
 //! are listed here too, since Core's shell hands them on.
+//!
+//! It is a crate of its own, though a small one, because the tier check works by crate:
+//! without it Core's shell would depend on the two crates whole, and could make any of
+//! their calls with no line.
+//!
+//! Tier: Windows-specific, in no role. Only Core's shell and the API matrix may depend on it. It has no
+//! thread of its own but the one a test's fault panics on; what an item does, and on which thread, is said where it is
+//! defined.
+
+// Unit tests may panic, index, cast and compute freely.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::unwrap_used
+    )
+)]
+#![forbid(unsafe_code)]
+
+mod shell;
+mod strokes;
+
+pub use shell::{Acts, acts};
 
 /// What Core reads before it has a recorder, which nothing after its start is to name.
 pub mod before {
     pub use verbatim_process::start::file_read;
+}
+
+/// The process's command line, parsed once, and its recorder, started once.
+pub mod start {
+    pub use verbatim_process::start::{Line, Logged, arguments, start};
+}
+
+/// Windows' reads of windows and processes and the run's clock, each call with its line.
+pub mod system {
+    pub use verbatim_win32::system::{SystemCalls, SystemTurns, system, system_turns};
 }
 
 /// What held work asks Windows, on a short-lived thread, whose answer reaches Core's

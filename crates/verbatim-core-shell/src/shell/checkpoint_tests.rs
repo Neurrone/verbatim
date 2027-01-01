@@ -229,8 +229,8 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
 /// while Core does not record, has none.
 #[test]
 fn a_root_part_names_each_childs_log_writing_or_broken() {
-    use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
-    use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
+    use verbatim_core_live::launch::{End, Flow, pipe};
+    use verbatim_core_live::link::{PipeWriter, RootPort};
     use verbatim_protocol::peer::PeerGeneration;
     use verbatim_recording::ids::{Dir, PipeId, Places, ReaderRole};
 

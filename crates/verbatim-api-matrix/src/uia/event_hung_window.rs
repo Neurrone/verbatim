@@ -13,11 +13,11 @@
 
 use std::time::Instant;
 
-use verbatim_live::reader::platform::Element;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::EventKind::{HungWindow, UiaFocus, UiaWindowOpened};
 use verbatim_protocol::peer::{EventKind, ListenerTell};
+use verbatim_reader_live::reader::platform::Element;
 use verbatim_reader_rules::event::Heard;
 use verbatim_win32::window::{ghost_of, thread_and_process};
 use verbatim_window_facts::answers::Readability;

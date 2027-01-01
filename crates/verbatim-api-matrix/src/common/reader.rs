@@ -3,13 +3,13 @@
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use verbatim_live::reader::events::{Hearing, Registering};
-use verbatim_live::reader::platform::Element;
-use verbatim_live::reader::worker::InTurn;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Op, StepOutcome, Subject};
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NamesIds, NodeRef, UiaNode};
 use verbatim_protocol::peer::{FromOutpost, RequestNumber};
+use verbatim_reader_live::reader::events::{Hearing, Registering};
+use verbatim_reader_live::reader::platform::Element;
+use verbatim_reader_live::reader::worker::InTurn;
 use verbatim_reader_rules::registration::Asked;
 use verbatim_reader_rules::registration::FollowHeard;
 use verbatim_reader_rules::role::FollowRegistered;

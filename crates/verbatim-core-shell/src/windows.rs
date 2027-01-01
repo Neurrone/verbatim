@@ -8,10 +8,10 @@ use verbatim_recording::recorder::Recorder;
 use verbatim_windows_calls::api::ProcessObjects;
 
 /// Windows' own answers, recorded.
-pub type System = Composing<verbatim_live::SystemCalls>;
+pub type System = Composing<verbatim_core_live::system::SystemCalls>;
 
 /// A process held by its recorded open.
-pub type HeldProcess = <verbatim_live::SystemCalls as ProcessObjects>::Process;
+pub type HeldProcess = <verbatim_core_live::system::SystemCalls as ProcessObjects>::Process;
 
 /// The processes Verbatim ignores.
 pub type IgnoredProcesses = Ignored<HeldProcess>;
@@ -20,7 +20,7 @@ pub type IgnoredProcesses = Ignored<HeldProcess>;
 /// calls, as the replay holds them from the recording.
 #[must_use]
 pub fn hold_ignored(pids: &[verbatim_model::Pid], recorder: &'static Recorder) -> IgnoredProcesses {
-    match Ignored::hold(&mut verbatim_live::system(recorder), pids) {
+    match Ignored::hold(&mut verbatim_core_live::system::system(recorder), pids) {
         Ok(held) => held,
         Err(never) => match never {},
     }
@@ -29,7 +29,7 @@ pub fn hold_ignored(pids: &[verbatim_model::Pid], recorder: &'static Recorder) -
 /// Windows' own answers, recorded through `recorder`.
 #[must_use]
 pub fn system(recorder: &'static Recorder) -> System {
-    Composing::new(verbatim_live::system(recorder))
+    Composing::new(verbatim_core_live::system::system(recorder))
 }
 
 #[cfg(test)]

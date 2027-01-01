@@ -1,9 +1,9 @@
 //! What Core's shell starts with, and why a start fails.
 
 use verbatim_config::Begins;
+use verbatim_core_live::guardian::GuardianLink;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
-use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
 use verbatim_speech::Renderer;
 
@@ -36,7 +36,7 @@ pub struct RunStart {
     /// Core's side of its guardian's link.
     pub link: GuardianLink,
     /// What Core hands on by until its first turn, over the process's
-    /// recorder, as `verbatim_live::start` handed it.
+    /// recorder, as `verbatim_core_live::start::start` handed it.
     pub before: Carrier<carrier::Start>,
 }
 

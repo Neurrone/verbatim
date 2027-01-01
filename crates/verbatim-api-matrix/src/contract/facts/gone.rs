@@ -2,7 +2,7 @@
 //! among a range's children. One gone before it starts is
 //! `a_header_gone_between_two_programs_fails_the_second`'s.
 
-use verbatim_live::elements::Elements;
+use verbatim_reader_live::elements::Elements;
 use verbatim_uia::variant_string;
 use verbatim_uia_rops::{Builder, Error, Status, Value};
 use verbatim_windows_calls::api::uia::UiaPropertyId;

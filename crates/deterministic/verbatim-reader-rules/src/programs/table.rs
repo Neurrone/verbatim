@@ -1,6 +1,6 @@
 //! The emitter table ([`TABLE`], whose rows are in `execute/steps.rs`): the kinds
 //! of step that join a remote program, each with its bound ([`Bound`]). The tests of
-//! `crates/verbatim-live/src/program` hold it to what the emitters build. The contract suite holds a case for each kind
+//! `crates/verbatim-reader-live/src/program` hold it to what the emitters build. The contract suite holds a case for each kind
 //! (`crates/verbatim-api-matrix/src/contract/`), and `cargo xtask ci` fails
 //! for a kind with none.
 //!
@@ -30,7 +30,7 @@
 //! 2. `crates/deterministic/verbatim-windows-calls/src/api/program.rs`: its `Shape`, with
 //!    whether it acts on the application in `Shape::acts`, as its row says, its
 //!    `StepRead`, and for such a point, its `Of`, which `Of::read_by` says its shape reads.
-//! 3. `crates/verbatim-live/src/program/steps.rs`: its instructions and registers.
+//! 3. `crates/verbatim-reader-live/src/program/steps.rs`: its instructions and registers.
 //! 4. `crates/deterministic/verbatim-reader-rules/src/execute/steps.rs`: its line in the table,
 //!    `always_fits` or `goes_on`, its shape, and its reads by calls and by window
 //!    messages and its answer. A new point has its arm in `point_of`, and the answer
@@ -42,7 +42,7 @@
 //! `crates/deterministic/verbatim-protocol/src/peer/fields.rs`, the form a job asks it in is in
 //! `step.rs` beside them, and its two answers are made in `execute/formatted.rs`.
 //!
-//! Then its tests: its costliest shapes (`crates/verbatim-live/src/program/tests.rs`),
+//! Then its tests: its costliest shapes (`crates/verbatim-reader-live/src/program/tests.rs`),
 //! its case in the contract suite with how two reads of it are compared
 //! (`crates/verbatim-api-matrix/src/contract/`), and its row in `matrix.txt`.
 //!
