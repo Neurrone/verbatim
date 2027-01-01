@@ -23,6 +23,8 @@ How sounds are loaded, converted, kept and played is one design with the themes 
 - [ ] **`cycleAudioDuckingMode`**: Cycles through audio ducking modes which determine when NVDA lowers the volume of other sounds. `nvda/source/globalCommands.py:242`.
 - [ ] **Setting `general.preventDisplayTurningOff`**: default boolean(default=true). `nvda/source/config/configSpec.py:31`. Legacy: the old product keeps the display on during say-all; the rewrite keeps that behaviour and adds the setting. Generated.
 - [ ] **Setting `audio.audioDuckingMode`**: default integer(default=0). `nvda/source/config/configSpec.py:64`. Generated.
+  - Its control is unavailable without UIAccess. With it, when a control can be used is said in one way, for every control: today `off_while` makes one unavailable, and a kind of its own, `Kind::SkipEffects`, hides one (`crates/deterministic/verbatim-settings/src/pages.rs`).
+  - If the audio thread does the ducking, all that it is told of as it changes, and cannot refuse, goes to it as one value. Today the awake time alone is passed on by hand through some six files. This changes a recorded line, so recordings that hold it are made again.
 - [ ] Setting `speech/__many__.beepForCapitals`, `boolean(default=false)`. `nvda/source/config/configSpec.py:58`. covered: themes' capital indication by word or sound. Legacy: "Themes and sounds". Generated.
 
 ## Exit
