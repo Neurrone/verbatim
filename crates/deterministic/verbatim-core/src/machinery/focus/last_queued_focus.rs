@@ -28,6 +28,7 @@ use crate::features::CandidateRead;
 use crate::machinery::commands_and_events::acceptance::Background;
 use crate::machinery::commands_and_events::event_judging::CameToFront;
 use crate::machinery::commands_and_events::job_kinds::Kind;
+use crate::machinery::focus::proposal::{Proposal, Proposed};
 use crate::machinery::focus::{Again, Focus, Instance, Job, MsaaFocus, WhichControl};
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::jobs::queue::{Arrival, Awaiting};
@@ -392,7 +393,7 @@ impl Shared {
         for did in did {
             self.log_of(cause.trace(), did);
         }
-        let job = joined.inspect_err(|why| {
+        let proposal = joined.inspect_err(|why| {
             self.core.queue.last_focus.not_joined(why);
             // The committed focus may be told again as its program answers.
             if matches!(why, Decision::Refused(Refusal::Repeat)) {
@@ -401,7 +402,7 @@ impl Shared {
         })?;
         self.arrive(Arrival {
             kind: Kind::Focus,
-            job: job.into(),
+            job: Job::from(proposal).into(),
             awaits: Awaiting::Nothing,
             cause,
         });
@@ -411,13 +412,19 @@ impl Shared {
 
 impl LastQueuedFocus {
     /// Makes the focus of `joining` the last queued focus of `core`, if what
-    /// `core` holds now allows it, and gives its job; or says why not. What a rule did
+    /// `core` holds now allows it, and gives its proposal; or says why not. What a rule did
     /// to let it in joins `did`.
     /// Private to this file, so that only [`Shared::join_focus`], which
     /// queues the job, writes a focus.
-    fn join(core: &mut Core, joining: Joining, did: &mut Vec<Decision>) -> Result<Job, Decision> {
+    fn join(
+        core: &mut Core,
+        joining: Joining,
+        did: &mut Vec<Decision>,
+    ) -> Result<Proposal, Decision> {
         let last = &core.queue.last_focus;
-        let (instance, queued, job) = match joining {
+        let newest = core.queue.newest_key();
+        let object = |object| QueuedFocus::Object(object, Repeatable::Until(newest));
+        let (queued, of) = match joining {
             Joining::Arrived {
                 tell,
                 rules,
@@ -425,58 +432,38 @@ impl LastQueuedFocus {
             } => {
                 let (queued, token) =
                     arrival::judge((last, &core.focus), &tell, &rules, background, did)?;
-                let instance = core.focus.new_instance();
-                (
-                    instance,
-                    queued,
-                    Job::of_focus(instance, (tell, rules), token),
-                )
+                (queued, Proposed::told((tell, rules), token))
             }
-            Joining::Foreground {
-                ids,
-                object: ReadObject { object, node },
-            } => {
+            Joining::Foreground { ids, object: read } => {
                 if let Some(why) = last.drops_foreground(ids) {
                     return Err(Decision::Refused(why));
                 }
-                let newest = core.queue.newest_key();
-                let instance = core.focus.new_instance();
-                let job = Job::started(instance, node, Started::Foreground);
-                let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
-                (instance, queued, job)
+                let of = Proposed::Started(read.node, Started::Foreground);
+                (object(read.object), of)
             }
             Joining::MenuStart {
                 start,
-                object: ReadObject { object, node },
+                object: read,
             } => {
-                let newest = core.queue.newest_key();
-                let instance = core.focus.new_instance();
-                let job = Job::started(instance, node, Started::Menu(start));
-                let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
-                (instance, queued, job)
+                let of = Proposed::Started(read.node, Started::Menu(start));
+                (object(read.object), of)
             }
-            Joining::WithFocus(ReadObject { object, node }) => {
-                let newest = core.queue.newest_key();
-                let instance = core.focus.new_instance();
-                let job = Job::with_focus(instance, node);
-                let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
-                (instance, queued, job)
-            }
+            Joining::WithFocus(read) => (object(read.object), Proposed::Found(read.node)),
             Joining::MsaaFocus(focus) => {
-                let (ReadObject { object, node }, from, again) = focus.into_parts();
-                let newest = core.queue.newest_key();
+                let (read, from, again) = focus.into_parts();
                 let may_repeat = match again {
                     Again::Allowed => MayRepeat::Allowed,
-                    Again::AskedAtTurn => last.may_be_repeated_by(object.identity.as_ref(), newest),
+                    Again::AskedAtTurn => {
+                        last.may_be_repeated_by(read.object.identity.as_ref(), newest)
+                    }
                 };
-                let instance = core.focus.new_instance();
-                let job = Job::msaa_focus(instance, (node, from), may_repeat);
-                let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
-                (instance, queued, job)
+                let of = Proposed::Msaa(read.node, from, may_repeat);
+                (object(read.object), of)
             }
         };
-        core.queue.last_focus.write(instance, queued);
-        Ok(job)
+        let proposal = Proposal::new(&mut core.focus, of);
+        core.queue.last_focus.write(proposal.instance(), queued);
+        Ok(proposal)
     }
 
     /// Writes `queued`, as `_trackFocusObject` writes it as a focus is

@@ -5,24 +5,16 @@
 use super::cells::Cells;
 use super::commit::{Lent, Level};
 use super::foreground_reading::foreground_steps;
-use super::reading::Redirected;
+use super::proposal::{Redirected, Settled};
 use super::rule_rounds::Left;
 use crate::control_behaviours::behaviours::{Behaviours, Judged};
 use crate::features::announcement::Presented;
 use crate::features::announcement::presentation::whatever_it_says;
-use crate::machinery::commands_and_events::event_data::{Announce, Carried, Gained, On};
+use crate::machinery::commands_and_events::event_data::{Announce, Carried, Gained, On, reported};
 use crate::machinery::commands_and_events::events::{self, Ended, Start};
 use crate::machinery::cx::Cx;
 use crate::machinery::object::{self, Described};
 use crate::machinery::reducer::{Decision, Ruled};
-
-/// Whether a commit ran, or was refused since the ancestry its walk was given
-/// was replaced, so that its walk starts again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Ran {
-    Ran,
-    Stale,
-}
 
 /// Commits the focus where the rules had it go, stops all speech when the walk met nothing (NVDA's default
 /// `event_foreground`, at a difference level of 1 or less) or else drops the
@@ -40,7 +32,13 @@ pub(super) enum Ran {
 /// on each try: then nothing is read for it. The logs name
 /// that rule, and one that gives the focus away, once, as the focus is committed. Where the user leaves the program while that is
 /// asked, nothing is committed or said.
-pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<Ran, Left> {
+///
+/// `None`, with nothing committed, when the ancestry its walk was given was replaced, so
+/// that the walk starts again.
+pub(super) async fn commit_and_run(
+    cx: &mut Cx,
+    focused: Redirected,
+) -> Result<Option<Settled>, Left> {
     let (commit, redirected) = focused.corrected(cx);
     let cells = Cells::of(&commit);
     let (commit, silenced) = commit.ruled(cx).await?;
@@ -52,7 +50,7 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<R
     };
     let committed = cx.with_turn(true, |shared, turn| shared.commit_focus(turn, commit));
     let Some((lent, expired)) = committed else {
-        return Ok(Ran::Stale);
+        return Ok(None);
     };
     if let Some((by, came)) = redirected {
         cx.note(Decision::ByRule(by, Ruled::Redirected(came)));
@@ -94,7 +92,7 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<R
             None => data,
         };
         if run_gaining(cx, &on, data, behaviours).await == Gaining::Ended {
-            return Ok(Ran::Ran);
+            return Ok(Some(Settled::Committed));
         }
     }
     let (focus, data, behaviours) = gained;
@@ -113,14 +111,24 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<R
         })
     };
     texts.focus_has_its_own_time(cx);
-    let _last = run_gaining(cx, &on, data, behaviours).await;
-    Ok(Ran::Ran)
+    let ran = run_gaining(cx, &on, data, behaviours).await;
+    // A failure after the announcement leaves the focus said.
+    let failed = ran == Gaining::GaveUp && !is_silent;
+    Ok(Some(
+        if failed && reported(cx, &on).is_some_and(|said| said.is_empty()) {
+            Settled::Unsaid
+        } else {
+            Settled::Committed
+        },
+    ))
 }
 
 /// Whether a commit's events go on after one of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Gaining {
-    GoesOn,
+    Ran,
+    /// It failed, which ends only it.
+    GaveUp,
     /// A focus executed inside it replaced the commit.
     Ended,
 }
@@ -131,7 +139,8 @@ async fn run_gaining<E: Carried>(cx: &mut Cx, on: &On, data: E, behaviours: Beha
     let number = cx.nesting.number();
     let behaviours = Judged::chosen(behaviours);
     match events::run(cx, on, data, behaviours, Start::Top, number).await {
-        Ok(()) | Err(Ended::GaveUp(_)) => Gaining::GoesOn,
+        Ok(()) => Gaining::Ran,
+        Err(Ended::GaveUp(_)) => Gaining::GaveUp,
         Err(Ended::Refocused(_)) => Gaining::Ended,
     }
 }

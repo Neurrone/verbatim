@@ -175,10 +175,6 @@ pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
             let why = NoDialogText::Unread(NotRead::Unanswered(why));
             (why, Described::TimeUsedUp)
         }
-        // The reader stopped at the job's due.
-        Err(NoText::Dialog(
-            why @ NoDialogText::Unread(NotRead::Step(StepFailed::Failed(Failure::PastDue))),
-        )) => (why, Described::TimeUsedUp),
         Err(NoText::Dialog(why)) => (why, Described::Read(None)),
         Err(NoText::Defect(why)) => {
             let fault = PlanFault::no_place(why);

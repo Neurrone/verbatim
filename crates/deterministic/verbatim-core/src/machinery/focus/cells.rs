@@ -11,7 +11,7 @@ use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::plan::Plan;
 use verbatim_protocol::peer::step::{Ancestors, Read as ReadStep};
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
-use verbatim_protocol::peer::{Failure, NodeRef, NotRead, StepFailed};
+use verbatim_protocol::peer::{NodeRef, NotRead};
 
 use super::commit::Commit;
 use super::gaining::DialogTexts;
@@ -80,10 +80,7 @@ impl Cells {
             alone.err().map(|why| (why, Decision::NoSelectedCount(why))),
         ];
         for (why, decision) in whys.into_iter().flatten() {
-            if matches!(
-                why,
-                NotRead::Unanswered(_) | NotRead::Step(StepFailed::Failed(Failure::PastDue))
-            ) {
+            if matches!(why, NotRead::Unanswered(_)) {
                 texts = DialogTexts::Skipped;
             }
             cx.log(decision);

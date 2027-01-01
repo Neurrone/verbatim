@@ -190,7 +190,7 @@ impl Focus {
     }
 
     /// A focus about to be queued or executed.
-    pub(in crate::machinery) fn new_instance(&mut self) -> Instance {
+    pub(in crate::machinery::focus) fn new_instance(&mut self) -> Instance {
         self.instances.next()
     }
 

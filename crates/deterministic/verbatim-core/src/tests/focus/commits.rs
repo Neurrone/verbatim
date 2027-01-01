@@ -12,8 +12,8 @@ use verbatim_protocol::peer::{Failure, NodeWindow, fixtures};
 use super::{Held, held, live, stops_at};
 use crate::tests::APP;
 use crate::tests::inputs::{
-    answered, as_found, committed_read, control, control_of, finds, first, focuses, has, hears,
-    identified, joined, walk, windowed,
+    TIMED_OUT, answered, as_found, committed_read, control, control_of, finds, first, focuses, has,
+    hears, identified, joined, walk, windowed,
 };
 use crate::tests::msaa::{MSAA_READ, client, drawn, msaa_focus, object};
 use crate::tests::rig::{Did, Rig};
@@ -197,36 +197,60 @@ fn a_drawn_focus_meets_an_ancestry_whose_reader_ended() {
     assert_eq!(ancestry[1..], live(3, None, &[4, 2, 3]).ancestry[1..]);
 }
 
-/// As the event's (`refused.rs`): a parent not found commits the focus alone,
-/// a due passed commits nothing, and a broken rule ends the job logged.
+/// As the event's (`refused.rs`): said alone, however its walk failed.
 #[test]
-fn a_drawn_focus_whose_walk_read_no_ancestry_commits_by_its_failure() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    draws(&mut rig);
-    let gone = StepOutcome::NotThere(Missing::Object);
-    let said = [
-        "drop stale 1",
-        "work FocusWindow(Foreground)",
-        "cancel 40 Withdrawn",
-        "stop all speech",
-        "say c21",
-    ];
-    assert_eq!(drawn_read(&mut rig, gone), said);
-    assert_eq!(held(&mut rig).ancestry.len(), 1);
-    let gave_up: &[&str] = &["gave up focus after waiting: GaveUp(Step(Failed(Defect)))"];
-    for (failure, logged) in [
-        (Failure::PastDue, &[] as &[&str]),
-        (Failure::Defect, gave_up),
+fn a_drawn_focus_whose_walk_fails_is_said_without_its_ancestors() {
+    for failed in [
+        StepOutcome::NotThere(Missing::Object),
+        StepOutcome::Failed(Failure::Defect),
     ] {
         let mut rig = Rig::listening_with(&[APP]);
         first(&mut rig);
-        let before = held(&mut rig).ancestry;
         draws(&mut rig);
-        drawn_read(&mut rig, StepOutcome::Failed(failure)).nothing();
-        assert_eq!(held(&mut rig).ancestry, before);
-        assert_eq!(rig.decided(), logged);
+        let said = [
+            "drop stale 1",
+            "work FocusWindow(Foreground)",
+            "cancel 40 Withdrawn",
+            "stop all speech",
+            "say c21",
+        ];
+        assert_eq!(drawn_read(&mut rig, failed), said);
+        assert_eq!(held(&mut rig).ancestry.len(), 1);
+        assert_eq!(rig.decided(), [""; 0]);
     }
+}
+
+/// A walk that failed went nowhere near the desktop: a focus in a window inside the one
+/// that holds the old focus is no change of window, so only the speech gone stale is
+/// dropped and the foreground is not read again.
+#[test]
+fn a_failed_walk_inside_the_window_held_is_no_change_of_window() {
+    let failed = || StepOutcome::NotThere(Missing::Object);
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    assert_eq!(focuses(&mut rig, 4, 1), [EVENT_READ]);
+    let read = windowed(control(4, 1), |window| {
+        window.handle = WindowHandle::of::<5>();
+    });
+    let heard = [StepOutcome::Done(Done::Read(read)), failed()];
+    assert_eq!(rig.answer(Peer::Listener, answered(heard)), ["ask 40 Read"]);
+    let said = [
+        "ask 40 Follow",
+        "drop stale 1",
+        "say c4",
+        "cancel 40 Withdrawn",
+    ];
+    assert_eq!(finds(&mut rig, 4, 1), said);
+
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    draws(&mut rig);
+    let read = windowed(object(21, DRAWN, true), |window| {
+        window.top_level = WindowHandle::of::<1>();
+    });
+    let read = StepOutcome::Done(committed_read(read));
+    let said = ["drop stale 1", "say c21", "cancel 40 Withdrawn"];
+    assert_eq!(rig.answer(APP, answered([read, failed()])), said);
 }
 
 /// The rest of a walk that the listener stopped at the window above a gone element
@@ -297,7 +321,7 @@ fn a_walk_whose_rest_fails_commits_the_listeners_part() {
     let fails = || {
         [
             StepOutcome::NotThere(Missing::Object),
-            StepOutcome::Failed(Failure::PastDue),
+            StepOutcome::Failed(TIMED_OUT),
             StepOutcome::Failed(Failure::Defect),
         ]
     };

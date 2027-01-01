@@ -100,8 +100,6 @@ pub enum Redirection {
 pub enum Stayed {
     /// It could not be read.
     Unread(GaveUp),
-    /// The same, since the job's time was used up.
-    TimeUsedUp,
     /// It is in another program.
     OtherProgram,
     /// The same, since the program of one of the two could not be read.
@@ -124,7 +122,6 @@ impl std::fmt::Display for Ruled {
                 Stayed::Unread(why) => {
                     return write!(formatter, "not redirected, control not read: {why:?}");
                 }
-                Stayed::TimeUsedUp => "not redirected, time used up",
                 Stayed::OtherProgram => "not redirected, in another program",
                 Stayed::ProgramUnread => "not redirected, program not read",
             },

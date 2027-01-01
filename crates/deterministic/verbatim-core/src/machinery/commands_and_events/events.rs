@@ -24,8 +24,8 @@ use crate::core::Core;
 use crate::features;
 use crate::features::announcement::Rewrite;
 use crate::machinery::cx::Cx;
-use crate::machinery::focus::WhichControl;
 use crate::machinery::focus::rule_rounds::{Left, OfChange, refused_change};
+use crate::machinery::focus::{Settled, WhichControl};
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::{Entry as Queued, Running};
 use crate::machinery::reducer::started::About;
@@ -197,7 +197,8 @@ pub enum Ended {
 pub struct Refocused(());
 
 impl Refocused {
-    pub(in crate::machinery) const fn new() -> Self {
+    /// That of the focus that `_settled` shows to be the committed one.
+    pub(in crate::machinery) const fn of(_settled: &Settled) -> Self {
         Self(())
     }
 }

@@ -5,9 +5,9 @@
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State};
-use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{AppFailure, EventKind, Failure, Outcome};
+use verbatim_protocol::peer::{AppFailure, EventKind, Outcome};
 
 use super::{MSAA_READ, answers, candidate, client, drawn, msaa_focus, msaa_tell, object};
 use crate::Input;
@@ -261,10 +261,10 @@ fn an_item_whose_first_focus_joined_after_a_key_is_said_once_after_it() {
     unsaid_again(&mut rig, 21);
 }
 
-/// The first focus's job ran out of its time, so nothing was said of it, though
+/// The first focus's job had no answer, so nothing was said of it, though
 /// the control that stays committed, another item, reads the same.
 #[test]
-fn an_item_whose_first_focus_ran_out_of_time_is_said() {
+fn an_item_whose_first_focus_had_no_answer_is_said() {
     let mut rig = Rig::listening_with(&[APP]);
     let twin = client(4);
     assert_eq!(msaa_focus(&mut rig, twin, "Edit"), ["ask 40 Read"]);
@@ -273,9 +273,8 @@ fn an_item_whose_first_focus_ran_out_of_time_is_said() {
     let ids = client(ITEM);
     assert_eq!(msaa_focus(&mut rig, ids, "Edit"), ["ask 40 Read"]);
     drawn(&mut rig, 20, ids);
-    let read = StepOutcome::Done(committed_read(item(20)));
-    let past = StepOutcome::Failed(Failure::PastDue);
-    let did = rig.answer(APP, inputs::answered([read, past]));
-    did.nothing();
+    rig.answer(APP, Outcome::NotResponding).nothing();
+    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotResponding))";
+    assert_eq!(rig.decided(), [gave_up]);
     said_again(&mut rig);
 }

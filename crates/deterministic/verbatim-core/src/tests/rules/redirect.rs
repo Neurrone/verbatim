@@ -12,7 +12,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::{PauseWhy, ReaderCrossingWalkEnd};
-use verbatim_protocol::peer::{AppFailure, Failure, ServedBy};
+use verbatim_protocol::peer::{AppFailure, ServedBy};
 
 pub(super) const TO_ACTIVE: (&str, &str) = ("redirect-focus active-child", "role = \"list\"");
 pub(super) const REDIRECTED: &str = "by test active-childd: redirected";
@@ -318,8 +318,6 @@ fn a_focus_with_no_control_to_go_to_stays() {
     let next = ("redirect-focus next", "role = \"list\"");
     let gone = || vec![failed(), failed()];
     let found = || path(Some(bare(near(30, 30, &[]))));
-    let mut late = item_read();
-    late[1] = StepOutcome::Failed(Failure::PastDue);
     for (there, read, why) in [
         (path(None), None, None),
         (failed(), None, None),
@@ -330,7 +328,6 @@ fn a_focus_with_no_control_to_go_to_stays() {
             Some(gone()),
             Some("control not read: GaveUp(Step(Failed(Call(TimedOut))))"),
         ),
-        (found(), Some(late.into()), Some("time used up")),
         (
             found(),
             Some(item_read_in(served_by(OTHER)).into()),

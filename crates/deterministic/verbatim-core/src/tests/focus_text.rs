@@ -6,20 +6,24 @@
 use verbatim_model::{FocusTextKind, Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, RangeText, StepOutcome};
 use verbatim_protocol::peer::batch::{ReaderCaretAt, ReaderHeldSelection};
+use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{Outcome, fixtures};
+use verbatim_protocol::peer::{NodeRef, Outcome, fixtures, step};
 
 mod unanswered;
 
 use super::APP;
+use super::effects::at;
 use super::inputs::{
     NodeRead, answered, checked_with, finds, focus_tell, focuses, has, identified, walk,
 };
 use super::msaa::{answers, client, drawn, msaa_focus};
+use super::pump::found_104;
 use super::rig::{Did, Rig};
 use super::settings::{caret, line, spoken};
+use crate::probe::{self, EntryScript, Nothing};
 use crate::sim::{classed, found, in_window_of};
-use crate::{Decision, Peer};
+use crate::{Cx, Decision, Ended, GaveUp, Peer, Verdict};
 
 use super::inputs::{CLASSIC_TEXT, FOCUS_TEXT as TEXT};
 
@@ -400,6 +404,43 @@ fn a_text_read_with_no_answer_says_nothing() {
         format!("{entry} {outcome:?}"),
         "default::gain_focus GaveUp(GaveUp(Unanswered(NotThere)))"
     );
+}
+
+/// Committed and not said is an ending of its own, which a focus that was said does not
+/// come to, whatever failed after it.
+#[test]
+fn a_focus_whose_text_has_no_answer_ends_as_unsaid() {
+    async fn settles(mut cx: Cx) -> Result<(), GaveUp> {
+        let read = step::Read::<Nothing>::of(focus_subject::<NodeRef>());
+        let found = cx.ask(&at(APP, 1), read.with_node()).await?;
+        let settled = cx.focus_settles(found.node).await?;
+        cx.say(settled.as_str());
+        Ok(())
+    }
+    let document = || NodeRead {
+        node: fixtures::node(104, 1),
+        ..document()
+    };
+    let after: EntryScript =
+        |_, _, _| Box::pin(async { Err::<Verdict, Ended>(GaveUp::TOO_DEEP.into()) });
+    for (answer, ends) in [
+        (Outcome::NotResponding, vec!["say Unsaid"]),
+        (
+            answered(text(false, whole(""), "alpha")),
+            vec!["say c1 Document alpha", "say Committed"],
+        ),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        assert_eq!(rig.probe(settles), ["ask 40 Read"]);
+        assert_eq!(found_104(&mut rig), ["ask 40 Read Ancestors"]);
+        probe::script([after]);
+        let none = walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        assert_eq!(
+            answers(&mut rig, vec![Done::Read(document()), none]),
+            reading()
+        );
+        assert_eq!(rig.answer(APP, answer), ends);
+    }
 }
 
 /// A focus told while the text is read waits for the handler, as NVDA's

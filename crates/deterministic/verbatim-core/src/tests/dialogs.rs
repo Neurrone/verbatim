@@ -795,10 +795,10 @@ fn a_dialog_whose_reads_fail_is_said_without_its_text() {
 }
 
 /// A text gone since the walk, or whose read failed, says nothing, as an
-/// NVDA getter gives none; a read stopped for the request's due leaves the
+/// NVDA getter gives none; a read that a fault of Verbatim's own ended leaves the
 /// dialog without its text, which would be cut anywhere.
 #[test]
-fn a_text_that_cannot_be_read_says_nothing_and_a_request_past_its_due_ends_the_text() {
+fn a_text_that_cannot_be_read_says_nothing_and_a_read_that_broke_ends_the_text() {
     let entered = || {
         let mut rig = enters_a_dialog();
         let nodes = [6, 7, 8].map(|number| child(number, Role::StaticText, &[], None));
@@ -830,16 +830,16 @@ fn a_text_that_cannot_be_read_says_nothing_and_a_request_past_its_due_ends_the_t
     assert_eq!(rig.decided(), Vec::<String>::new());
 
     let mut rig = entered();
-    let due = answered([
+    let broken = answered([
         StepOutcome::Done(name()),
-        StepOutcome::Failed(Failure::PastDue),
-        StepOutcome::Failed(Failure::PastDue),
+        StepOutcome::Failed(Failure::Defect),
+        StepOutcome::Failed(Failure::Defect),
     ]);
-    assert_eq!(rig.answer(APP, due), SAID);
+    assert_eq!(rig.answer(APP, broken), SAID);
     assert_eq!(description(&mut rig), None);
     assert_eq!(
         rig.decided(),
-        ["no dialog text Unread(Step(Failed(PastDue)))"]
+        ["no dialog text Unread(Step(Failed(Defect)))"]
     );
 }
 
