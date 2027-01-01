@@ -12,7 +12,7 @@ use crate::features::announcement::{Name, Presented};
 // TODO(port): a UI Automation window element's (`UIA/__init__.py` 1493
 // to 1506), as of a `REComboBox20W` window with no text pattern.
 pub(super) fn choose(window_class: Option<&str>, chosen: &mut Behaviours) {
-    if window_class == Some(crate::machinery::thing::DESKTOP_CLASS) {
+    if window_class == Some(crate::machinery::processes::question_subject::DESKTOP_CLASS) {
         chosen.add(Is::Desktop);
     }
 }

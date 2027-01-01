@@ -27,13 +27,13 @@ use verbatim_settings::gui::ToGui;
 use verbatim_settings::{AwakeSeconds, Settings};
 
 use super::decisions::Decision;
+use super::started::Started;
 use super::{Effect, Readiness, Shared};
-use crate::machinery::failure::WorkFailed;
-use crate::machinery::links::{ChildKind, LaunchTicket};
-use crate::machinery::rules::reload::ModulesTicket;
-use crate::machinery::settings::dialog;
-use crate::machinery::started::Started;
-use crate::machinery::work::{HeldDone, HeldWork, WorkAnswered, WorkDone};
+use crate::machinery::jobs::failure::WorkFailed;
+use crate::machinery::jobs::work::{HeldDone, HeldWork, WorkAnswered, WorkDone};
+use crate::machinery::processes::links::{ChildKind, LaunchTicket};
+use crate::machinery::settings_apps_and_rules::rules::reload::ModulesTicket;
+use crate::machinery::settings_apps_and_rules::settings::dialog;
 
 /// What Core has done outside its own thread, that no other line of its log holds:
 /// written, as this serializes, in a `send` line of the turn that does it, just
@@ -358,7 +358,7 @@ mod tests {
     use verbatim_settings::dialog::{ChangeNumber, Problem, SettingAt};
 
     use super::*;
-    use crate::machinery::work::ClipboardText;
+    use crate::machinery::jobs::work::ClipboardText;
 
     /// An example of each kind of [`Posted`], by its name; a kind left out does not
     /// compile.

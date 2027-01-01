@@ -4,7 +4,7 @@
 //!
 //! A handler's part that acts on the reducer's records stays in the
 //! machinery, whose private calls no module outside it can make: NVDA's
-//! `pumpAll` is the machinery's `drain`, its desktop switch the machinery's
-//! `desktop`, and `UIAHandler`'s window cache the reducer's `verdicts`.
+//! `pumpAll` is `commands_and_events::msaa_events`, its desktop switch
+//! `focus::desktop`, and `UIAHandler`'s window cache `processes::verdicts`.
 
 pub(crate) mod iaccessible_handler;

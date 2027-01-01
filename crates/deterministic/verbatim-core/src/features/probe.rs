@@ -13,18 +13,18 @@ use verbatim_protocol::peer::{CoreRef, Identity, OutpostTell, Token, Told, UiaTe
 use verbatim_protocol::peer::{PropertyReads, SetMismatch};
 
 use crate::core::NotSend;
-use crate::machinery::commands::Pressed;
+use crate::machinery::commands_and_events::commands::Pressed;
+#[cfg(any(test, feature = "sim"))]
+use crate::machinery::commands_and_events::event::{Event, EventObject, Said};
+#[cfg(any(test, feature = "sim"))]
+use crate::machinery::commands_and_events::event_data::{Entered, Gained, On};
+#[cfg(any(test, feature = "sim"))]
+use crate::machinery::commands_and_events::events::{Ended, Verdict};
 use crate::machinery::cx::Cx;
-#[cfg(any(test, feature = "sim"))]
-use crate::machinery::event::{Event, EventObject, Said};
-#[cfg(any(test, feature = "sim"))]
-use crate::machinery::events::{Ended, Verdict};
-use crate::machinery::failure::GaveUp;
-use crate::machinery::queue::{Entry, Running};
-use crate::machinery::started::About;
-use crate::machinery::tickets::Ticket;
-#[cfg(any(test, feature = "sim"))]
-use crate::machinery::what::{Entered, Gained, On};
+use crate::machinery::jobs::failure::GaveUp;
+use crate::machinery::jobs::queue::{Entry, Running};
+use crate::machinery::jobs::tickets::Ticket;
+use crate::machinery::reducer::started::About;
 
 /// What a probe does when it runs.
 type Script = Box<dyn FnOnce(Cx) -> Running + Send>;
@@ -213,7 +213,11 @@ pub enum Why {
 /// data: one script for each entry run, in order.
 #[cfg(test)]
 pub(crate) type EntryScript =
-    for<'a> fn(&'a mut Cx, &'a On, &'a dyn std::any::Any) -> crate::machinery::events::Ruling<'a>;
+    for<'a> fn(
+        &'a mut Cx,
+        &'a On,
+        &'a dyn std::any::Any,
+    ) -> crate::machinery::commands_and_events::events::Ruling<'a>;
 
 #[cfg(test)]
 thread_local! {

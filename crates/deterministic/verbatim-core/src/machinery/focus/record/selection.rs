@@ -14,9 +14,9 @@ use verbatim_protocol::peer::{Baseline, CoreRef, NodeApi};
 use super::Focus;
 #[cfg(test)]
 use super::kept_facts::FocusNode;
-use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
-use crate::machinery::queue::EntryId;
+use crate::machinery::focus::still_current::AsOf;
+use crate::machinery::jobs::queue::EntryId;
 use crate::objects::behaviours::Is;
 
 /// The selection last read of the focus's text, by which a change of it is

@@ -20,16 +20,16 @@ use super::inputs::{Effect, Saying};
 use super::requests::tell_held;
 use super::{PROBED_FOR, Shared};
 use crate::features::Job;
-use crate::machinery::commands::Chord;
-use crate::machinery::failure::NeverSent;
+use crate::machinery::commands_and_events::commands::Chord;
+use crate::machinery::commands_and_events::job_kinds::Kind;
+use crate::machinery::commands_and_events::keys::KeyState;
+use crate::machinery::commands_and_events::speech::{Marked, Speech};
 use crate::machinery::focus::{AncestorNode, AncestryEntry, FocusHandle, Subject};
-use crate::machinery::keys::KeyState;
-use crate::machinery::kinds::Kind;
-use crate::machinery::links::{Life, Owner, Pair, Paired, Posed, Watcher};
-use crate::machinery::queue::{Arrival, Awaiting, SharedTurn, Turn, Waits};
-use crate::machinery::speech::{Marked, Speech};
-use crate::machinery::thing::Thing;
-use crate::machinery::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, after};
+use crate::machinery::jobs::failure::NeverSent;
+use crate::machinery::jobs::queue::{Arrival, Awaiting, SharedTurn, Turn, Waits};
+use crate::machinery::jobs::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, after};
+use crate::machinery::processes::links::{Life, Owner, Pair, Paired, Posed, Watcher};
+use crate::machinery::processes::question_subject::Thing;
 
 impl Shared {
     // Timers and dropped tickets.
@@ -349,7 +349,7 @@ impl Shared {
     /// Asks the listener up, `listener`, for a `Barrier`, which it answers
     /// once its desktop registration is made and no work is left: a fact
     /// of Core's readiness, and one it is ended without.
-    pub(super) fn ask_registration(&mut self, listener: PeerGeneration) {
+    pub(in crate::machinery) fn ask_registration(&mut self, listener: PeerGeneration) {
         let at = after(self.core.now, HANDLING_DEADLINE);
         let barrier = Paired::Listener(ListenerAsk::Barrier);
         self.post_own(listener, barrier, Owner::Registration(listener), Some(at));

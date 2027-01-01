@@ -15,20 +15,18 @@ use verbatim_protocol::peer::{
 };
 use verbatim_rule_types::FocusKind;
 
+use super::last_focus::{FoundBy, Joining, MenuStart, ReadObject, Swapped, SwappedRead};
 use super::reading::ProviderRead;
 use super::record::MOST_ANCESTORS;
+use super::rounds::{FocusRounds, Left, Tried, Unrefused};
 use super::with_focus::client;
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::queue::last_focus::{
-    FoundBy, Joining, MenuStart, ReadObject, Swapped, SwappedRead,
-};
+use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::jobs::work::FocusInside;
+use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::{ByRule, Decision, NoObject, Refusal, Ruled};
-use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::{FocusRounds, Left, Tried, Unrefused};
-use crate::machinery::thing::Thing;
-use crate::machinery::work::FocusInside;
+use crate::machinery::settings_apps_and_rules::rules::Generation;
 
 /// Which of `processFocusNVDAEvent`'s tests a candidate takes: an MSAA
 /// focus's, or none, as a foreground and a menu start queue with neither

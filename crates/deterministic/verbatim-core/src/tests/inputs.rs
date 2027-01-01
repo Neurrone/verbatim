@@ -22,7 +22,7 @@ use super::effects::{Reply, Said, at, plan};
 use super::rig::{Did, Rig, stray};
 use super::{APP, child_of, keys};
 use crate::features::{CandidateRead, DescriptionRead, NameRead, StatesRead, ValueRead};
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
 use crate::{AppOutpost, Cx, Decision, GaveUp, InUse, Input, LaunchTicket, Peer};
 
@@ -567,7 +567,7 @@ const CHANGES: [(PropertyId, EventKind); 4] = [
 
 /// The event NVDA names a watch's item as, by [`CHANGES`].
 pub(super) fn change_named(item: &crate::probe::Watched) -> EventKind {
-    use crate::machinery::event::Said;
+    use crate::machinery::commands_and_events::event::Said;
     use verbatim_protocol::peer::UiaEvent;
     let Said::Uia(UiaEvent::PropertyChanged(change)) = item.said() else {
         return item.kind();

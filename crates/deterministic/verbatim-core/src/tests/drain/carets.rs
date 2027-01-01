@@ -14,8 +14,8 @@ use super::{
     CANDIDATE, READ, TOP, accepts, candidate_of, ids, last_focus, msaa_focus_committed, reads,
     reads_node, told, under_top, win,
 };
-use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::queue::last_focus::{
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::focus::last_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
 use crate::objects::behaviours::{ClassRead, UiaFacts};
@@ -286,7 +286,8 @@ fn an_ia2_object_queued_as_the_focus_takes_no_msaa_caret_event() {
 /// class name, the window's class and the automation id.
 fn element(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> ClassRead {
     let [class_name, _, automation_id] = names.map(|name| name.map(str::to_owned));
-    let window_class = names[1].map(crate::machinery::rules::Generation::unruled);
+    let window_class =
+        names[1].map(crate::machinery::settings_apps_and_rules::rules::Generation::unruled);
     let facts = UiaFacts::new(
         Some(text),
         None,
@@ -425,8 +426,8 @@ fn an_msaa_focus_is_attached_again_silently_at_its_programs_new_outpost() {
 /// ids the event named it by, from the event's program, and carries its value.
 #[test]
 fn a_kind_with_values_run_on_an_msaa_object_reads_it() {
-    use crate::machinery::events::Verdict;
-    use crate::machinery::what::On;
+    use crate::machinery::commands_and_events::event_data::On;
+    use crate::machinery::commands_and_events::events::Verdict;
     use crate::{Ended, ValueChange};
     use verbatim_model::property::{PropertyId, PropertyValue};
     async fn runs_value(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
@@ -466,8 +467,8 @@ fn a_kind_with_values_run_on_an_msaa_object_reads_it() {
 /// goes on.
 #[test]
 fn a_kind_with_values_run_on_an_unkept_object_is_unmade() {
-    use crate::machinery::events::{Outcome, Verdict};
-    use crate::machinery::what::On;
+    use crate::machinery::commands_and_events::event_data::On;
+    use crate::machinery::commands_and_events::events::{Outcome, Verdict};
     use crate::{Decision, Ended, GaveUp, Start, ValueChange};
     use verbatim_protocol::peer::Unanswered;
     async fn runs_value(cx: &mut Cx) -> Result<Verdict, Ended> {

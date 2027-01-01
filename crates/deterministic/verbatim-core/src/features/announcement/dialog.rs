@@ -13,8 +13,8 @@ use verbatim_protocol::peer::walk::{Budget, Depth, DepthAndPause, Pause};
 use verbatim_protocol::peer::{Matcher, NodeApi, NodeRef, NonEmpty, property_set, props};
 
 use super::{Presented, ReadTexts};
-use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::rules::rounds::MadeOf;
+use crate::machinery::focus::rounds::MadeOf;
+use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::objects::behaviours::{self, Behaviours, ClassRead, Is};
 
 property_set! {

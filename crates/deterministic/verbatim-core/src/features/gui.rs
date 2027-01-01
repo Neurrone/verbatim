@@ -8,9 +8,9 @@ use verbatim_settings::gui::{MenuAt, ToGui};
 use verbatim_settings::nvda::{Against, Nvda, Ours};
 
 use super::CommandName;
-use crate::machinery::commands::{Command, Flags, Pressed, Scope};
+use crate::machinery::commands_and_events::commands::{Command, Flags, Pressed, Scope};
 use crate::machinery::cx::Cx;
-use crate::machinery::queue::Running;
+use crate::machinery::jobs::queue::Running;
 
 /// The gesture that opens Verbatim's menu, NVDA+N's place in Verbatim
 /// (`docs/parity/input.md`, "Spoken vocabulary and key layouts"), written as gestures are normalized.

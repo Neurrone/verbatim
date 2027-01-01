@@ -7,7 +7,7 @@ use verbatim_settings::Settings;
 use super::rig::Rig;
 use super::settings_dialog::{file, keeps};
 use super::speech_settings::{AT_START, runs};
-use crate::machinery::commands::hook_rules;
+use crate::machinery::commands_and_events::commands::hook_rules;
 
 /// A setting of the dialog's, by name, and a value of it.
 type Named = (&'static str, ConfigValue);

@@ -22,7 +22,7 @@ use super::{
     FAKE, FELL_BACK, FOCUS_READ, READS, answered, asked_of_msaa, draws, menu_ended, program,
     reading, started, unanswered_announcing,
 };
-use crate::machinery::work::FocusWindowRead;
+use crate::machinery::jobs::work::FocusWindowRead;
 use crate::{Input, Peer, Posted};
 
 /// The focus job's read by the listener.

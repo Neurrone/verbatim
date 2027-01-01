@@ -14,7 +14,7 @@ use verbatim_protocol::peer::{
 use super::{gained, held, stops_at};
 use crate::Input;
 use crate::Peer;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 use crate::tests::APP;
 use crate::tests::drain::{front_is, holding, reads, win};

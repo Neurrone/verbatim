@@ -8,7 +8,7 @@ use verbatim_protocol::peer::EventKind;
 use super::APP;
 use super::inputs::{activated, ask, ids, says};
 use super::rig::Rig;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::probe::{Happened, Job};
 use crate::{Input, Peer};
 

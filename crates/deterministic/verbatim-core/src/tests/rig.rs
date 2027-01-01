@@ -29,9 +29,9 @@ use super::effects::{Said, at, decision, outpost_ended};
 use super::inputs::{node_found, vitals};
 use super::names::Names;
 use super::{APP, OWN, WATCHES_OWN};
+use crate::machinery::jobs::tickets::{Wake, after};
+use crate::machinery::jobs::work::FocusWindowRead;
 use crate::machinery::reducer::SILENT_FOR;
-use crate::machinery::tickets::{Wake, after};
-use crate::machinery::work::FocusWindowRead;
 use crate::probe::{self, Nothing};
 use crate::{
     AppOutpost, BuiltInModules, Decision, Defect, Exit, GoodModule, InUse, Input, LaunchTicket,
@@ -201,7 +201,7 @@ pub(super) struct Rig {
     /// What the shell answers the foreground steps' read of the window in
     /// front with, at once; `None` leaves the work begun for the test to
     /// answer.
-    pub(super) in_front: Option<crate::machinery::work::FocusWindowRead>,
+    pub(super) in_front: Option<crate::machinery::jobs::work::FocusWindowRead>,
     /// Each foreground steps' read that gave no object, in order.
     pub(super) no_foreground: Vec<crate::machinery::reducer::NoObject>,
 }
@@ -503,7 +503,7 @@ impl Rig {
             device_asked: None,
             speech_asked: None,
             front: None,
-            in_front: Some(crate::machinery::work::FocusWindowRead::Gone),
+            in_front: Some(crate::machinery::jobs::work::FocusWindowRead::Gone),
             no_foreground: Vec::new(),
         }
     }

@@ -19,14 +19,14 @@ use verbatim_protocol::peer::step::CompareSelection;
 use verbatim_protocol::peer::{Baseline, CoreRef};
 
 use crate::features::announcement::focus_text::selection_message;
+use crate::machinery::commands_and_events::event_data::{Caret, On, ValueChange};
+use crate::machinery::commands_and_events::events::{Ended, Verdict};
+use crate::machinery::commands_and_events::msaa_events::Drain;
+use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
-use crate::machinery::drain::Drain;
-use crate::machinery::events::{Ended, Verdict};
-use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::FocusNode;
-use crate::machinery::queue::Jobs;
-use crate::machinery::speech::Span;
-use crate::machinery::what::{Caret, On, ValueChange};
+use crate::machinery::jobs::failure::GaveUp;
+use crate::machinery::jobs::queue::Jobs;
 
 /// `event_caret`: reads the selection of the focused text, with what it gained
 /// and lost since the last one read, and tells it.

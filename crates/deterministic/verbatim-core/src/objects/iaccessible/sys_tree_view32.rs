@@ -6,11 +6,11 @@ use verbatim_protocol::peer::property_set;
 use verbatim_protocol::peer::props;
 use verbatim_protocol::peer::step::Read;
 
+use crate::machinery::commands_and_events::event_data::{On, StateChange};
+use crate::machinery::commands_and_events::events::{Ended, Verdict};
+use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
-use crate::machinery::events::{Ended, Verdict};
-use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::speech::Span;
-use crate::machinery::what::{On, StateChange};
+use crate::machinery::jobs::failure::OrEmpty as _;
 
 property_set! {
     /// How many children an item holds.

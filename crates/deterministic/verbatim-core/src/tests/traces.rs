@@ -18,7 +18,7 @@ use super::front::focus;
 use super::inputs::{activated, says};
 use super::rig::{Did, Rig};
 use crate::commands::{Refused, Resolved};
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
 use crate::sim::Key;
 use crate::{

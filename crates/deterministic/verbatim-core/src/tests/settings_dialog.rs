@@ -16,7 +16,7 @@ use verbatim_settings::{AwakeSeconds, Settings};
 use super::rig::{Did, Rig, Synthesizer};
 use super::speech_settings::{AT_START, answer, asks, runs, runs_as};
 use crate::commands::{Gate, Help, Session, Sleep, UserMap, resolve_in};
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::sim::Key;
 use crate::{Input, KeySpeech, Posted, ReducerStart, ShellAct, ToAudio};
 

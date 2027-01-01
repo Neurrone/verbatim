@@ -19,12 +19,15 @@ pub mod synth_settings_ring;
 use verbatim_model::FocusTextKind;
 
 use crate::core::Core;
-use crate::machinery::commands::{self, Command};
+use crate::machinery::commands_and_events::commands::{self, Command};
+use crate::machinery::commands_and_events::{events as handling, message, msaa_events};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus;
-use crate::machinery::queue::{Entry, Running};
-use crate::machinery::started::About;
-use crate::machinery::{applications, desktop, drain, events as handling, message, peers, rules};
+use crate::machinery::focus::desktop;
+use crate::machinery::jobs::queue::{Entry, Running};
+use crate::machinery::processes::peers;
+use crate::machinery::reducer::started::About;
+use crate::machinery::settings_apps_and_rules::{applications, rules};
 use crate::settings::{dialog, speech};
 
 pub(crate) use reads::{AncestryRead, FailedReads};
@@ -84,7 +87,7 @@ pub enum Job {
     /// An edit field's.
     EditableText(editable_text::Job),
     /// The pump job.
-    Pump(drain::Job),
+    Pump(msaa_events::Job),
     /// A desktop switch's, and the return's.
     Desktop(desktop::Job),
     /// A message Core's shell has said.

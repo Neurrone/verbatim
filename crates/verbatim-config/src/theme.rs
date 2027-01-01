@@ -121,7 +121,7 @@ impl Theme {
 
     /// The formatting this theme reports, each attribute unless its indication
     /// is off. Nothing reads it yet: it is for the formatting settings, as the
-    /// note on `ReportFormats` in Core's `machinery/settings.rs` says.
+    /// note on `ReportFormats` in Core's `machinery/settings_apps_and_rules/settings.rs` says.
     #[must_use]
     pub fn reported_formats(&self) -> FormatSet {
         let on = |indication| self.setting(indication).report != Presentation::Off;

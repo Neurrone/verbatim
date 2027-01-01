@@ -1,43 +1,19 @@
-//! What every feature stands on: the queue, the reducer that runs it, the
-//! requests and timers records hold, the peers' links and the unsent keys.
+//! What every feature stands on: the jobs and their queue, the reducer that
+//! runs them, the processes it asks, the focus, commands and events, and the
+//! settings, applications and rules. Beside those folders stand what a job
+//! holds (`cx`), the controls and texts it asks about, and Core's saved form.
 
-pub(crate) mod acceptance;
-pub(crate) mod applications;
-pub(crate) mod as_of;
-pub mod caret;
-pub mod commands;
+pub(crate) mod commands_and_events;
 pub(crate) mod control;
 pub(crate) mod cx;
-pub(crate) mod desktop;
-pub(crate) mod drain;
 pub(crate) mod dump;
-pub(crate) mod event;
-pub(crate) mod events;
-pub(crate) mod failure;
 pub(crate) mod focus;
-pub(crate) mod foreground;
-pub(crate) mod gate;
-pub(crate) mod harness;
-pub(crate) mod keys;
-pub(crate) mod kinds;
-pub(crate) mod links;
-pub(crate) mod message;
-pub(crate) mod named;
+pub(crate) mod jobs;
 pub(crate) mod object;
-pub(crate) mod peers;
-pub(crate) mod pump;
-pub(crate) mod queue;
+pub(crate) mod processes;
 #[cfg(feature = "sim")]
 mod reads;
 pub(crate) mod reducer;
-pub(crate) mod rules;
 pub(crate) mod saved;
-pub mod settings;
-pub(crate) mod speech;
-pub(crate) mod started;
-pub(crate) mod status;
+pub(crate) mod settings_apps_and_rules;
 pub(crate) mod text;
-pub(crate) mod thing;
-pub(crate) mod tickets;
-pub(crate) mod what;
-pub(crate) mod work;

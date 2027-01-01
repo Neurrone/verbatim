@@ -7,12 +7,12 @@ use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Identity, NodeRef, Unanswered};
 
 use super::{Ancestry, Focus, SEAL};
-use crate::machinery::as_of::{AsOf, JudgesIs, JudgesStill};
 use crate::machinery::control::{ControlRef, NodePlan, Reached};
 use crate::machinery::cx::Judging;
 use crate::machinery::focus::WatchPump;
+use crate::machinery::focus::still_current::{AsOf, JudgesIs, JudgesStill};
 use crate::machinery::object::Control;
-use crate::machinery::started::{place_of_node, place_of_window};
+use crate::machinery::reducer::started::{place_of_node, place_of_window};
 use verbatim_control_protocol::JobPlace;
 
 /// An entry's place in one commit's ancestry: 0 for the focus, 1 for the

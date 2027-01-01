@@ -392,7 +392,12 @@ fn only_a_request_with_a_window_or_blocking_work_is_checked() {
         rig.probe(|mut cx: Cx| async move {
             let read =
                 step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
-            let _ = cx.ask(crate::machinery::thing::Thing::plain(), read).await;
+            let _ = cx
+                .ask(
+                    crate::machinery::processes::question_subject::Thing::plain(),
+                    read,
+                )
+                .await;
             Ok(())
         }),
         ["ask Listener Read"]

@@ -445,7 +445,7 @@ fn an_emulated_chord_never_overtakes_a_key_held_ahead_of_it() {
     let gesture = GestureId::parse("kb:control+f").expect("a gesture");
     let emulated = Emulated::new(gesture, chord.clone());
     let key = held(2, rig.now);
-    let job = crate::machinery::commands::Job::Emulate(emulated);
+    let job = crate::machinery::commands_and_events::commands::Job::Emulate(emulated);
     rig.step(Input::Pressed(key, Resolved::Runs(job.into())))
         .nothing();
     let did = [

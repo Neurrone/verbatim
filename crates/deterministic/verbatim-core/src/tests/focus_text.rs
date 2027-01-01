@@ -232,8 +232,8 @@ fn a_completed_focus_says_its_line() {
 /// (`machinery/object.rs`), reads no text.
 #[test]
 fn a_fresh_read_of_the_focus_reads_no_text() {
+    use crate::machinery::commands_and_events::event_data::On;
     use crate::machinery::object::presented;
-    use crate::machinery::what::On;
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(said_in(&mut rig, "alpha"), ["say c1 Document alpha"]);
     let probed = rig.probe(|mut cx| async move {
@@ -253,8 +253,8 @@ fn a_fresh_read_of_the_focus_reads_no_text() {
 /// as one outside the focus ancestry.
 #[test]
 fn a_read_of_a_focus_replaced_meanwhile_gives_up() {
+    use crate::machinery::commands_and_events::event_data::On;
     use crate::machinery::object::presented;
-    use crate::machinery::what::On;
     use verbatim_protocol::peer::{NodeApi, Unanswered};
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(said_in(&mut rig, "alpha"), ["say c1 Document alpha"]);

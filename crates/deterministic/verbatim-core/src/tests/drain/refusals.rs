@@ -10,7 +10,7 @@ use super::{
     CANDIDATE, FRONT, READ, TOP, accepts, batch, candidate_of, ids, reads, reads_node,
     reads_object, told, under_top, win,
 };
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
 use crate::tests::inputs;
 use crate::tests::msaa::{answers, candidate, client, object_committed, unread};

@@ -194,7 +194,12 @@ fn a_question_about_the_desktop_is_judged_by_what_its_own_reader_keeps() {
                     .into(),
                 });
             }
-            let _ = cx.ask(crate::machinery::thing::Thing::plain(), plan).await;
+            let _ = cx
+                .ask(
+                    crate::machinery::processes::question_subject::Thing::plain(),
+                    plan,
+                )
+                .await;
             Ok(())
         }),
         ["ask 40 Read"]

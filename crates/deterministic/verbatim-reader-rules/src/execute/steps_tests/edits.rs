@@ -555,7 +555,7 @@ fn a_focus_texts_read_of_a_selection_reads_the_whole_text_once() {
 }
 
 /// A caret pass, as the caret wait asks it (the caret, its two comparisons
-/// with the baseline and the caret's line, `machinery::caret`'s pass),
+/// with the baseline and the caret's line, `commands_and_events::caret`'s pass),
 /// reads the line by itself, with no whole text, so its sends are the same
 /// for a line in a text of 13 units and one of 5,010.
 #[test]

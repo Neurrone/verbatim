@@ -9,7 +9,7 @@ use super::rig::Rig;
 use super::synth_settings_ring::run_mapped;
 use crate::features::CommandName;
 use crate::features::speech_commands::Script;
-use crate::machinery::settings::Settings;
+use crate::machinery::settings_apps_and_rules::settings::Settings;
 
 /// `rig` with the setting as `on` says.
 fn describing(mut rig: Rig, on: bool) -> Rig {

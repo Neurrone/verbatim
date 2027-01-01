@@ -14,19 +14,23 @@ use verbatim_text::one_character;
 use super::CommandName;
 use super::announcement::focus_text::is_blank;
 use crate::core::Core;
-use crate::machinery::caret::{CaretAt, CaretStart, Silent, has_caret_moved, read_caret};
-use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, Scope};
+use crate::machinery::commands_and_events::caret::{
+    CaretAt, CaretStart, Silent, has_caret_moved, read_caret,
+};
+use crate::machinery::commands_and_events::commands::{
+    Command, Flags, OnFocus, Pressed, SayAllMode, Scope,
+};
+use crate::machinery::commands_and_events::event_data::{On, ValueChange};
+use crate::machinery::commands_and_events::events::{Because, Ended, Verdict};
+use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
-use crate::machinery::events::{Because, Ended, Verdict};
-use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{CaretFocus, FocusNode, LastSelection, Review};
-use crate::machinery::queue::{Entry, Jobs, Running};
-use crate::machinery::settings::{
+use crate::machinery::jobs::failure::GaveUp;
+use crate::machinery::jobs::queue::{Entry, Jobs, Running};
+use crate::machinery::reducer::started::About;
+use crate::machinery::settings_apps_and_rules::settings::{
     AllowSkimReadingInSayAll, DelayedCharacterDescriptions, FollowCaret,
 };
-use crate::machinery::speech::Span;
-use crate::machinery::started::About;
-use crate::machinery::what::{On, ValueChange};
 use crate::objects::behaviours::Is;
 
 /// An edit field's scripts.

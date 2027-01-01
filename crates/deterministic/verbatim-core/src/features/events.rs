@@ -5,7 +5,7 @@
 //! (ADR 0007, "The rewrite", "How the source is organized"). An entry's place is the
 //! only link between entries of different features, and a behaviour's entry,
 //! `entry!(B => f)`, runs only on a control with behaviour `B`. An event that comes
-//! to be handled begins with its row of `nvda_events!` (`machinery/named.rs`), which
+//! to be handled begins with its row of `nvda_events!` (`machinery/commands_and_events/event_names.rs`), which
 //! names its list here.
 //!
 //! The probe's entries, last in a list, are compiled only for the crate's
@@ -16,12 +16,12 @@ use super::probe;
 use crate::features::announcement::default;
 use crate::features::editable_text::{self, selection};
 use crate::features::progress_bar;
-use crate::machinery::events::{Entry, entry};
-use crate::machinery::what::{
+use crate::machinery::commands_and_events::event_data::{
     Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
     Notification, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange,
     TextChange, ValueChange, WindowOpened,
 };
+use crate::machinery::commands_and_events::events::{Entry, entry};
 use crate::objects::iaccessible::sys_tree_view32;
 
 /// A focus committed. The acceptance's rules judged it before the commit.

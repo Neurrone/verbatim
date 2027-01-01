@@ -1,20 +1,26 @@
 //! The reducer: Core's one step, which takes an input at once, on the
 //! reducer's own records, and then runs the queue's jobs until each waits
 //! (ADR 0007, "The rewrite", "How a feature's control flow is written").
+//!
+//! Its files hold an input's arrival, a job's calls, the requests, the runner,
+//! and what is told of them to the log and to the control plane. The queue
+//! itself is `jobs::queue`; what acts on the same records for the readers'
+//! lives is `processes::launches`, and for a key press
+//! `commands_and_events::presses`.
 
 mod acts;
 mod arrivals;
 mod calls;
 mod check;
 mod decisions;
+pub(crate) mod harness;
 mod inputs;
-mod launches;
-mod presses;
 mod quiet;
 mod reports;
 mod requests;
 pub(super) mod runner;
-mod verdicts;
+pub(crate) mod started;
+pub(crate) mod status;
 
 use std::cell::{Ref, RefCell};
 use std::num::NonZeroU32;
@@ -32,21 +38,21 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::speech::SpeechAsk;
 
 #[cfg(any(test, feature = "sim"))]
-use super::kinds::Kind;
-use super::links::{Integrity, Peer};
+use super::commands_and_events::job_kinds::Kind;
+use super::commands_and_events::message;
 #[cfg(any(test, feature = "sim"))]
-use super::pump::Urgency;
-use super::queue::Jobs;
+use super::commands_and_events::pump::Urgency;
+use super::jobs::queue::Jobs;
 #[cfg(any(test, feature = "sim"))]
-use super::queue::{Arrival, Awaiting};
-use super::rules::reload::Reload;
-use super::rules::{self, BuiltInModules};
-use super::settings::speech::SpeechSettings;
-use super::tickets::{Notice, Timers, Wake, after};
-use super::{applications, message};
+use super::jobs::queue::{Arrival, Awaiting};
+use super::jobs::tickets::{Notice, Timers, Wake, after};
+use super::processes::launches::EndedBy;
+use super::processes::links::{Integrity, Peer};
+use super::settings_apps_and_rules::applications;
+use super::settings_apps_and_rules::rules::reload::Reload;
+use super::settings_apps_and_rules::rules::{self, BuiltInModules};
+use super::settings_apps_and_rules::settings::speech::SpeechSettings;
 use crate::core::{Core, NotSend, SPEECH_REQUEST};
-
-pub(crate) use self::verdicts::Verdicts;
 
 pub use self::check::InUse;
 
@@ -59,9 +65,9 @@ pub use decisions::{
     Refusal, RuleSaw, Ruled, Severity, Stayed, WatchEnd,
 };
 pub use inputs::{Effect, Input, Saying, Sounded, Unopened};
-use launches::EndedBy;
 pub use quiet::{Busy, NotQuiet, Quiet, Restored};
 pub use reports::Dump;
+pub(in crate::machinery) use requests::unsent;
 
 /// How long a peer may be silent before it is probed.
 pub(crate) const SILENT_FOR: Duration = Duration::from_secs(3);
@@ -290,7 +296,7 @@ impl ReducerFacts {
 
 /// How many outposts with no program Core keeps ready
 /// (`books/dev/src/explanation/design/focus-in-core.md`, "Spare outposts").
-const POOL: usize = 2;
+pub(in crate::machinery) const POOL: usize = 2;
 
 /// Whether Core has said it is ready.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

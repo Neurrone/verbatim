@@ -13,8 +13,8 @@ use verbatim_protocol::peer::{
 use verbatim_rule_matcher::{KnownWindow, SeenClass};
 
 use super::announcement::dialog::ChildRead;
-use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::rules::ProgramRules;
+use crate::machinery::jobs::failure::OrEmpty as _;
+use crate::machinery::settings_apps_and_rules::rules::ProgramRules;
 use crate::objects::behaviours;
 use crate::objects::behaviours::Through;
 
@@ -352,7 +352,7 @@ impl FocusedRead {
     /// (`NVDAObjects/UIA/__init__.py` 1484).
     // TODO(port): the class name's, the control type's and the framework's,
     // which are judged as the focus arrives from its tell alone
-    // (`machinery::what::told`).
+    // (`commands_and_events::event_data::told`).
     pub(crate) fn unmade(&self) -> Option<StepFailed> {
         let failed = self.alone.text_can_be_selected().err()?;
         Some(StepFailed::Failed(Failure::Call(failed)))

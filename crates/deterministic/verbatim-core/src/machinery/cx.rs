@@ -23,25 +23,25 @@ use verbatim_protocol::peer::{
 };
 use verbatim_settings::gui::ToGui;
 
-use super::as_of::{AsOf, JudgesIs, JudgesStill};
-use super::commands::{Chord, Emulated};
+use super::commands_and_events::commands::{Chord, Emulated};
+use super::commands_and_events::event::EventElement;
+use super::commands_and_events::events::Nesting;
+use super::commands_and_events::job_kinds::Kind;
+use super::commands_and_events::msaa_events::{Drain, drain_unsorted};
+use super::commands_and_events::speech::{Marked, Speech};
 use super::control::{ControlRef, NodePlan};
-use super::drain::{Drain, drain_unsorted};
-use super::event::EventElement;
-use super::events::Nesting;
-use super::failure::{KeyEffect, NeverSent, WorkFailed, WorkLeft};
+use super::focus::last_focus::{Joining, ReadObject};
+use super::focus::still_current::{AsOf, JudgesIs, JudgesStill};
 use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusNode};
-use super::kinds::Kind;
+use super::jobs::failure::{KeyEffect, NeverSent, WorkFailed, WorkLeft};
+use super::jobs::queue::{Arrival, Awaiting, Jobs, Pause, ReadsTold, SharedTurn, Waits};
+use super::jobs::tickets::Ticket;
+use super::jobs::work::{Blocking, WorkDone};
 #[cfg(any(test, feature = "sim"))]
-use super::links::Peer;
-use super::queue::last_focus::{Joining, ReadObject};
-use super::queue::{Arrival, Awaiting, Jobs, Pause, ReadsTold, SharedTurn, Waits};
+use super::processes::links::Peer;
+use super::processes::question_subject::Thing;
 use super::reducer::runner::WaitsFor;
 use super::reducer::{Decision, Effect, Shared, ShellAct};
-use super::speech::{Marked, Speech};
-use super::thing::Thing;
-use super::tickets::Ticket;
-use super::work::{Blocking, WorkDone};
 use crate::core::Core;
 use crate::features::{FocusSlot, Job};
 use crate::handlers::iaccessible_handler::ordered_win_event_limiter;
@@ -599,7 +599,7 @@ impl Cx {
     /// that `each` gives. The watch lasts until its ticket is dropped. When it
     /// ends before, as when the node is gone, that is logged, and nothing more
     /// comes. Only the focus's commit watches in the product, by data
-    /// ([`Watcher`](super::links::Watcher)): a test watches with this, by a
+    /// ([`Watcher`](super::processes::links::Watcher)): a test watches with this, by a
     /// closure, which no saved form holds.
     #[cfg(test)]
     pub fn watch<J: Into<Job>>(
@@ -608,7 +608,8 @@ impl Cx {
         group: FollowGroup,
         each: impl Fn(OutpostTell) -> J + Send + 'static,
     ) -> Unkept<'_> {
-        let each = super::links::Watcher::Test(Box::new(move |tell| Some(each(tell).into())));
+        let each =
+            super::processes::links::Watcher::Test(Box::new(move |tell| Some(each(tell).into())));
         let ticket = self.with_turn(true, |shared, turn| {
             let trace = turn.borrow().trace();
             shared.watch(trace, node, group, each)
@@ -812,7 +813,10 @@ impl Cx {
     }
 
     /// Hands the reducer what a drain chose, which it joins with its kind.
-    pub(super) fn queued_event(&mut self, drained: super::drain::Drained) {
+    pub(super) fn queued_event(
+        &mut self,
+        drained: super::commands_and_events::msaa_events::Drained,
+    ) {
         self.with(true, |shared| shared.drained(drained));
     }
 

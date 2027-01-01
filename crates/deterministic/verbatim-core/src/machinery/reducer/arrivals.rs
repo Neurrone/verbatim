@@ -14,27 +14,27 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
 
 use super::decisions::{Decision, Defect, Refusal};
-use super::launches::{EndedBy, ending};
 use super::requests::NotTaken;
 use super::{SILENT_FOR, Shared};
 use crate::features::Job;
 use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
-use crate::machinery::acceptance::Background;
-use crate::machinery::applications;
-use crate::machinery::event::Event;
-use crate::machinery::events::{self as lists};
-use crate::machinery::gate;
-use crate::machinery::kinds::{Facts, JobKind, Kind, Teller};
-use crate::machinery::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
-use crate::machinery::message;
-use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
-use crate::machinery::queue::last_focus::Joining;
-use crate::machinery::queue::{Arrival, Awaiting, Placed};
-use crate::machinery::rules::Generation;
-use crate::machinery::settings::ReportBackgroundProgressBars;
-use crate::machinery::settings::speech::{self, SpeechSettings};
-use crate::machinery::tickets::{Awaited, Timed, after};
-use crate::machinery::what::On;
+use crate::machinery::commands_and_events::acceptance::Background;
+use crate::machinery::commands_and_events::event::Event;
+use crate::machinery::commands_and_events::event_data::On;
+use crate::machinery::commands_and_events::event_judging;
+use crate::machinery::commands_and_events::events as lists;
+use crate::machinery::commands_and_events::job_kinds::{Facts, JobKind, Kind, Teller};
+use crate::machinery::commands_and_events::message;
+use crate::machinery::commands_and_events::pump::{PUMP_MAX_DELAY, Urgency};
+use crate::machinery::focus::last_focus::Joining;
+use crate::machinery::jobs::queue::{Arrival, Awaiting, Placed};
+use crate::machinery::jobs::tickets::{Awaited, Timed, after};
+use crate::machinery::processes::launches::{EndedBy, ending};
+use crate::machinery::processes::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
+use crate::machinery::settings_apps_and_rules::applications;
+use crate::machinery::settings_apps_and_rules::rules::Generation;
+use crate::machinery::settings_apps_and_rules::settings::ReportBackgroundProgressBars;
+use crate::machinery::settings_apps_and_rules::settings::speech::{self, SpeechSettings};
 
 impl Shared {
     /// Takes a message of the listener's: an answer, or what it tells
@@ -371,7 +371,7 @@ impl Shared {
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
                 let cause = self.told_cause(tell.stamp, check);
-                match gate::uia_event(&tell, &rules, background) {
+                match event_judging::uia_event(&tell, &rules, background) {
                     Ok(did) => did
                         .into_iter()
                         .for_each(|did| self.log_of(cause.trace(), did)),

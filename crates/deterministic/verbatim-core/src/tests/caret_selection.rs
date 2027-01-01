@@ -23,8 +23,8 @@ use super::rules::controls::module_with;
 use super::rules::{begin_module, begin_with, with_rigs_windows};
 use super::settings::caret;
 use crate::commands::{Refused, Resolved};
-use crate::machinery::keys::RELEASE_AFTER;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::keys::RELEASE_AFTER;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::sim::Key;
 use crate::{Goes, Input, probe};
 

@@ -17,7 +17,7 @@ use super::effects::at;
 use super::inputs::{activated, gains, plain, windowed};
 use super::rig::Rig;
 use super::{APP, INTEGRITY};
-use crate::machinery::work::FocusWindowRead;
+use crate::machinery::jobs::work::FocusWindowRead;
 use crate::probe::Job;
 use crate::{Cx, Input, Integrity, KeyState, Peer};
 
@@ -170,7 +170,7 @@ fn a_switch_away_counts_with_the_dropping_of_the_held_keys() {
         }
         assert_eq!((state, switches), (KeyState::Dropped, Some(1)));
         assert_eq!(rig.answer(APP, activated()), ["say Some(Dropped)"]);
-        let pumped = rig.pass(crate::machinery::pump::PUMP_MAX_DELAY);
+        let pumped = rig.pass(crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY);
         assert_eq!(pumped, [super::drain::reads(&[1])]);
         let said = super::drain::accepts(&mut rig, &[1]);
         assert_eq!(said, super::drain::SWITCHED);

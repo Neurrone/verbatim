@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{Outcome, UiaEvent, fixtures};
 use super::{WITH_NO_TEXT, document, moved_on};
 use crate::commands::{Refused, Resolved};
 use crate::features::StatesRead;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 use crate::sim::Key;
 use crate::sim::found;

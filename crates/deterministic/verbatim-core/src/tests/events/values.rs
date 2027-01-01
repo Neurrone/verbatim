@@ -11,8 +11,8 @@ use verbatim_protocol::peer::{
 use super::lists::runs_list;
 use super::{ran, rig, top};
 use crate::features::announcement::Name;
-use crate::machinery::events::{Entry, HookAnswer, Hooked};
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::events::{Entry, HookAnswer, Hooked};
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::probe::{self, EntryScript};
 use crate::tests::APP;
 use crate::tests::drain;
@@ -153,7 +153,7 @@ fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_defaul
 /// kind becomes anything yet (the terminal's intake is a `TODO(port)`).
 #[test]
 fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
-    use crate::machinery::event::Said;
+    use crate::machinery::commands_and_events::event::Said;
     use verbatim_protocol::peer::{HungTell, ListenerTell, ProcessKey, ReaderTerminalTell};
     let mut rig = Rig::listening_with(&[APP]);
     crate::tests::inputs::first(&mut rig);
@@ -337,14 +337,22 @@ const fn renames<E: crate::Carried>() -> Entry<E> {
     })
 }
 
-const RENAMED: &[Entry<NameChange>] =
-    &[renames(), crate::machinery::events::entry!(probe::scripted)];
-const REVALUED: &[Entry<ValueChange>] =
-    &[renames(), crate::machinery::events::entry!(probe::scripted)];
-const REDESCRIBED: &[Entry<DescriptionChange>] =
-    &[renames(), crate::machinery::events::entry!(probe::scripted)];
-const REENTERED: &[Entry<Entered>] =
-    &[renames(), crate::machinery::events::entry!(probe::scripted)];
+const RENAMED: &[Entry<NameChange>] = &[
+    renames(),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
+];
+const REVALUED: &[Entry<ValueChange>] = &[
+    renames(),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
+];
+const REDESCRIBED: &[Entry<DescriptionChange>] = &[
+    renames(),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
+];
+const REENTERED: &[Entry<Entered>] = &[
+    renames(),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
+];
 
 /// A hook's rewrite of a name, a value or a description makes that
 /// change's diff again: each is presented as rewritten and, never said of

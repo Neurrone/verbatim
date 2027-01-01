@@ -564,7 +564,7 @@ read-with = "uia"
 
     /// A test of Windows' build holds by the one sent with the rules, and by none
     /// where Core could not read it. Core judges the same cases alike
-    /// (`machinery/rules/tests.rs` of `verbatim-core`).
+    /// (`machinery/settings_apps_and_rules/rules/tests.rs` of `verbatim-core`).
     #[test]
     fn a_test_of_windows_build_holds_by_the_one_sent_with_the_rules() {
         const RULES: &str = r#"

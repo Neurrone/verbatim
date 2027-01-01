@@ -16,8 +16,8 @@ use super::inputs::{activated, ask};
 use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, NEXT_APP, OTHER};
-use crate::machinery::event::Event;
-use crate::machinery::rules::{Generation, Generations};
+use crate::machinery::commands_and_events::event::Event;
+use crate::machinery::settings_apps_and_rules::rules::{Generation, Generations};
 use crate::{Cx, Decision, Input, Peer, Thing};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 

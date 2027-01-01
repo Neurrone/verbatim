@@ -20,8 +20,8 @@ use super::requests::watch_node;
 use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
+use crate::machinery::jobs::work::FocusWindowRead;
 use crate::machinery::reducer::{PROBED_FOR, SILENT_FOR};
-use crate::machinery::work::FocusWindowRead;
 use crate::probe::{self, Nothing};
 use crate::{Decision, Input, Peer};
 
@@ -220,7 +220,10 @@ fn a_new_generation_starts_afresh() {
     assert_eq!(
         rig.probe(|mut cx| async move {
             let _ = cx
-                .ask(crate::machinery::thing::Thing::plain(), plan().0)
+                .ask(
+                    crate::machinery::processes::question_subject::Thing::plain(),
+                    plan().0,
+                )
                 .await;
             Ok(())
         }),
@@ -345,7 +348,10 @@ fn an_old_generations_id_is_sent_as_one_that_names_nothing() {
                     .into(),
                 };
                 let got = cx
-                    .ask(crate::machinery::thing::Thing::plain(), activate)
+                    .ask(
+                        crate::machinery::processes::question_subject::Thing::plain(),
+                        activate,
+                    )
                     .await;
                 cx.say(format!("{got:?}"));
                 Ok(())
@@ -586,7 +592,10 @@ fn a_watch_of_a_plain_windows_node_is_never_sent() {
     let asked = rig.probe(|mut cx| async move {
         let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
         let found = cx
-            .ask(crate::machinery::thing::Thing::plain(), read.with_node())
+            .ask(
+                crate::machinery::processes::question_subject::Thing::plain(),
+                read.with_node(),
+            )
             .await?;
         let Found { node, window, .. } = found;
         cx.watch(&node, FollowGroup::Base, probe::watched)
@@ -619,7 +628,10 @@ fn a_plain_focus_whose_listener_ended_is_attached_by_no_outpost() {
     let asked = rig.probe(|mut cx| async move {
         let read = step::Read::<Nothing>::of(focus_subject::<verbatim_protocol::peer::NodeRef>());
         let found = cx
-            .ask(crate::machinery::thing::Thing::plain(), read.with_node())
+            .ask(
+                crate::machinery::processes::question_subject::Thing::plain(),
+                read.with_node(),
+            )
             .await?;
         let Found { node, window, .. } = found;
         cx.watch(&node, FollowGroup::Base, probe::watched)

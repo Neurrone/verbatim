@@ -10,7 +10,7 @@ use super::{
 };
 use crate::features::announcement::Said;
 use crate::features::{FocusRead, FocusReadFields, Placed};
-use crate::machinery::named::ChangedProperty;
+use crate::machinery::commands_and_events::event_names::ChangedProperty;
 
 fn set(states: &[State]) -> StateSet {
     states.iter().copied().collect()

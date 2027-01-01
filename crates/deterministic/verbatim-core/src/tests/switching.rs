@@ -14,7 +14,7 @@ use super::speech_settings::{
     AT_START, Pairs, answer, ask, asks, but, last, ring, rung, runs, runs_as, section, starting,
 };
 use super::speech_tries::{tries, tries_rate};
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 
 const CHOICE: &str = "speech.synthesizer";
 

@@ -24,7 +24,7 @@ use super::inputs::windowed;
 use super::inputs::{control, finds, focuses};
 use super::rig::Rig;
 use crate::commands::{Pressed, SkimReading};
-use crate::machinery::settings::{
+use crate::machinery::settings_apps_and_rules::settings::{
     AllowSkimReadingInSayAll, AppName, DelayedCharacterDescriptions, FollowCaret, Hold, Profile,
     ProfileName, Settings, Trigger,
 };

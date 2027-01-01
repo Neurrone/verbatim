@@ -12,10 +12,10 @@ use verbatim_protocol::peer::{
 
 use super::{Restoring, Saved, answer, restored_form, saved_form};
 use crate::features::{CommandName, editable_text, gui};
-use crate::machinery::commands::{Pressed, SayAllAtPress, Unbound};
-use crate::machinery::harness::{Answered, Idleness};
-use crate::machinery::links::LaunchTicket;
-use crate::machinery::tickets::{Notice, Timed, Timers};
+use crate::machinery::commands_and_events::commands::{Pressed, SayAllAtPress, Unbound};
+use crate::machinery::jobs::tickets::{Notice, Timed, Timers};
+use crate::machinery::processes::links::LaunchTicket;
+use crate::machinery::reducer::harness::{Answered, Idleness};
 
 /// What the restore supplies, with the generations a restored `Open`'s
 /// stray was given and the answers given to restored replies.

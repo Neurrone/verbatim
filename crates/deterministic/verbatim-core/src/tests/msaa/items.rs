@@ -11,7 +11,7 @@ use verbatim_protocol::peer::{AppFailure, EventKind, Failure, Outcome};
 
 use super::{MSAA_READ, answers, candidate, client, drawn, msaa_focus, msaa_tell, object};
 use crate::Input;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
 use crate::tests::drain::{accepts, holding, reads, win};
 use crate::tests::inputs::{self, NodeRead, activated, addressed, committed_read, has, says, walk};

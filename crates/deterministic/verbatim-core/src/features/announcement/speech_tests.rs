@@ -6,7 +6,7 @@ use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
 use super::{Position, Values, label_states, negative_states, properties_speech, shortcut_spans};
 use crate::features::announcement::{Presented, Reason, Said, TextContent};
-use crate::machinery::speech::Span;
+use crate::machinery::commands_and_events::speech::Span;
 
 fn set(states: &[State]) -> StateSet {
     states.iter().copied().collect()
@@ -334,7 +334,10 @@ fn a_change_says_the_states_gained_and_the_negatives_lost() {
         StateSet::new(),
         Some(lost),
     );
-    assert_eq!(said, [] as [crate::machinery::speech::Span; 0]);
+    assert_eq!(
+        said,
+        [] as [crate::machinery::commands_and_events::speech::Span; 0]
+    );
 }
 
 /// A half state lost says the whole one's negative, unless the whole one was

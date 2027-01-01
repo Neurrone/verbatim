@@ -91,7 +91,7 @@ fn is_record(path: &str) -> bool {
 
 /// The file of the kept facts' types, which names every owner's `Seal` and
 /// `Judging` in their signatures.
-const AS_OF: &str = "/src/machinery/as_of.rs";
+const AS_OF: &str = "/src/machinery/focus/still_current.rs";
 
 /// The file whose `Judging` lets an owner judge a kept fact, so that only
 /// `Cx::is` and `Cx::still` ask.

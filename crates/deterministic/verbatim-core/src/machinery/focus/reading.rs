@@ -16,16 +16,16 @@ use verbatim_protocol::peer::{
 };
 
 use super::commit::corrected;
+use super::last_focus::{MayRepeat, Started, Swapped};
 use super::record::{Kept, MOST_ANCESTORS, Walk};
+use super::rounds::{lets_repeat, redirected};
 use super::{Commit, Instance, NewFocus, Ran, commit_and_run, left_of, pumped_watch};
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::GaveUp;
+use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::object::UnruledControl;
-use crate::machinery::queue::last_focus::{MayRepeat, Started, Swapped};
+use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::{ByRule, Decision, Redirection, Ruled, Stayed};
-use crate::machinery::rules::rounds::{lets_repeat, redirected};
-use crate::machinery::thing::Thing;
 
 property_set! {
     /// What an MSAA focus's window is asked when no verdict on it stands.

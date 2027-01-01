@@ -14,15 +14,15 @@ use crate::features::announcement::dialog::{
     self, AskedName, BasicRead, Child, ChildRead, Descendants, NameRead, Text, Walk,
 };
 use crate::features::{FailedReads, FocusRead};
-use crate::machinery::as_of::AsOf;
+use crate::machinery::commands_and_events::event_data::On;
 use crate::machinery::control::{ControlRef, Reached, text_subject};
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::focus::rounds::{Left, OnWalk, RuledControl, Walked, in_force};
+use crate::machinery::focus::still_current::AsOf;
 use crate::machinery::focus::{Focus, Place};
+use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
-use crate::machinery::rules::rounds::{Left, OnWalk, RuledControl, Walked, in_force};
-use crate::machinery::thing::Thing;
-use crate::machinery::what::On;
 
 /// A dialog with no description of its own, whose text is its description,
 /// NVDA's `Dialog` (`NVDAObjects/behaviors.py` 184 to 189): what its text is

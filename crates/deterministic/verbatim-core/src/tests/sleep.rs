@@ -10,8 +10,8 @@ use verbatim_protocol::peer::EventKind;
 use super::APP;
 use super::inputs::{activated, ask, says, unheld};
 use super::rig::Rig;
-use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::tickets::after;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::jobs::tickets::after;
 use crate::probe::Job;
 use crate::{Cx, Input, Wake};
 
@@ -162,7 +162,7 @@ mod judged {
     use verbatim_protocol::peer::EventKind;
 
     use super::{Rig, SLEEP};
-    use crate::machinery::tickets::after;
+    use crate::machinery::jobs::tickets::after;
     use crate::{Core, Cx, Decision, Defect, Effect, GaveUp, Input, Tell};
 
     fn told(core: &Core) -> usize {

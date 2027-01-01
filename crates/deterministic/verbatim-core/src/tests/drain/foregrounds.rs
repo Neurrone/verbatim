@@ -17,7 +17,7 @@ use super::{
     told, under_top, win, window,
 };
 use crate::features::FocusedRead;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
 use crate::tests::inputs::{self, NodeRead, has};
 use crate::tests::msaa::items::{answers_focus, item};

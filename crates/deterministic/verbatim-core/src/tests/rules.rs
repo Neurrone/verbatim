@@ -35,9 +35,9 @@ use super::inputs::NodeRead;
 use super::rig::{Rig, module_of, named};
 use super::saved::{restore_into, restoring};
 use super::{APP, drain::win, inputs, msaa};
-use crate::machinery::links::Peer;
-use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::work::FocusWindowRead;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::jobs::work::FocusWindowRead;
+use crate::machinery::processes::links::Peer;
 use crate::{Input, Posted, WindowRead, WorkDone};
 
 /// Begins a generation in Core, with no reload.
@@ -416,7 +416,7 @@ fn the_focus_is_judged_by_the_control_id_of_its_own_window() {
     use super::inputs::{answers, has, identified};
     use super::startup::{FOCUS_READ, READS, answered, program};
     use crate::features::CandidateRead;
-    use crate::machinery::queue::last_focus::CaretEvents;
+    use crate::machinery::focus::last_focus::CaretEvents;
     for (window, focused, own, judged) in [
         (9, 7, 7, Some(CaretEvents::IgnoresWordDocument)),
         (9, 8, 8, None),

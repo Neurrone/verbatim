@@ -476,56 +476,60 @@ pub use features::announcement::{Change, Rewrite};
 #[cfg(any(test, feature = "sim"))]
 pub use features::probe;
 #[cfg(any(test, feature = "sim"))]
-pub use machinery::caret::pass_batch;
-pub use machinery::caret::{CaretAt, CaretStart, Silent, Waited, has_caret_moved, read_caret};
-pub use machinery::commands::{self, Emulated, Pressed};
-pub use machinery::control::{ControlRef, KeptNode, NodePlan};
-pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
-pub use machinery::drain::{Drain, MayFlush};
-pub use machinery::dump::DumpAnswer;
-pub use machinery::event::{Event, EventElement, EventMsaa, EventObject};
-pub use machinery::events::{
+pub use machinery::commands_and_events::caret::pass_batch;
+pub use machinery::commands_and_events::caret::{
+    CaretAt, CaretStart, Silent, Waited, has_caret_moved, read_caret,
+};
+pub use machinery::commands_and_events::commands::{self, Emulated, Pressed};
+pub use machinery::commands_and_events::event::{Event, EventElement, EventMsaa, EventObject};
+pub use machinery::commands_and_events::event_data::{
+    Carried, ChangeOf, Changing, DescriptionChange, Entered, Gained, Made, NameChange, On,
+    Runnable, StateChange, ValueChange, bare::*, carrying::*,
+};
+pub use machinery::commands_and_events::event_names::ChangedProperty;
+pub use machinery::commands_and_events::events::{
     Because, Cause, Ended, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome, Refocused,
     Ruling, Start, Verdict,
 };
-pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed, WorkLeft};
-pub use machinery::focus::{AncestorNode, Focus, FocusHandle, FocusNode, Review};
-pub use machinery::harness::{
-    Answer, Answered, ControlInput, ForClient, HarnessNumber, Idleness, Reply,
+pub use machinery::commands_and_events::job_kinds::Teller;
+pub use machinery::commands_and_events::keys::{
+    Goes, KeySpeech, KeyState, Press, UnsentKeys, hooked,
 };
-pub use machinery::keys::{Goes, KeySpeech, KeyState, Press, UnsentKeys, hooked};
-pub use machinery::kinds::Teller;
+pub use machinery::commands_and_events::msaa_events::{Drain, MayFlush};
+pub use machinery::commands_and_events::speech::{Marked, Span, Speech};
+pub use machinery::control::{ControlRef, KeptNode, NodePlan};
+pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
+pub use machinery::dump::DumpAnswer;
+pub use machinery::focus::{AncestorNode, Focus, FocusHandle, FocusNode, Review};
+pub use machinery::jobs::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed, WorkLeft};
+pub use machinery::jobs::queue::{Entry, WaitPoint};
+pub use machinery::jobs::tickets::{Ticket, Wake};
+pub use machinery::jobs::work::{
+    Acceptance, Asked, Blocking, ClipboardText, FocusWindow, FocusWindowRead, Held, HeldDone,
+    HeldWork, LocalWork, ReadClipboard, StartWindow, WindowRead, Work, WorkAnswer, WorkAnswered,
+    WorkDone,
+};
 #[cfg(any(test, feature = "sim"))]
-pub use machinery::links::AppOutpost;
-pub use machinery::links::{
+pub use machinery::processes::links::AppOutpost;
+pub use machinery::processes::links::{
     ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
-pub use machinery::named::ChangedProperty;
-pub use machinery::queue::{Entry, WaitPoint};
+#[cfg(test)]
+pub use machinery::processes::question_subject::Thing;
+pub use machinery::reducer::harness::{
+    Answer, Answered, ControlInput, ForClient, HarnessNumber, Idleness, Reply,
+};
+pub use machinery::reducer::started::Started;
+pub use machinery::reducer::status::Status;
 pub use machinery::reducer::{
     ActTicket, Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept,
     NotQuiet, PlanFault, Posted, Quiet, Reducer, ReducerStart, Restored, Save, Saying, Severity,
     ShellAct, Sounded, Spent, Stepped, Tell, Ticketed, ToAudio, Unopened, WatchEnd,
 };
-pub use machinery::rules::reload::{
+pub use machinery::saved::{AnswerSink, RestoredStray, Restoring, Saved, Unrestorable, Unsaved};
+pub use machinery::settings_apps_and_rules::rules::reload::{
     ModulesTicket, NotReloaded, ReloadAnswer, ReloadOf, RulesReloaded,
 };
-pub use machinery::rules::{BuiltInModules, GoodModule, ReadModule};
-pub use machinery::saved::{AnswerSink, RestoredStray, Restoring, Saved, Unrestorable, Unsaved};
-pub use machinery::settings;
-pub use machinery::speech::{Marked, Span, Speech};
-pub use machinery::started::Started;
-pub use machinery::status::Status;
+pub use machinery::settings_apps_and_rules::rules::{BuiltInModules, GoodModule, ReadModule};
+pub use machinery::settings_apps_and_rules::settings;
 pub use machinery::text::{HeldRange, TextPos};
-#[cfg(test)]
-pub use machinery::thing::Thing;
-pub use machinery::tickets::{Ticket, Wake};
-pub use machinery::what::{
-    Carried, ChangeOf, Changing, DescriptionChange, Entered, Gained, Made, NameChange, On,
-    Runnable, StateChange, ValueChange, bare::*, carrying::*,
-};
-pub use machinery::work::{
-    Acceptance, Asked, Blocking, ClipboardText, FocusWindow, FocusWindowRead, Held, HeldDone,
-    HeldWork, LocalWork, ReadClipboard, StartWindow, WindowRead, Work, WorkAnswer, WorkAnswered,
-    WorkDone,
-};

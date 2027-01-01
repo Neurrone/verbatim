@@ -18,7 +18,7 @@ use verbatim_settings::nvda::{self, Against, Nvda, Ours, Values};
 use verbatim_settings::{KeysChoice, Settings, SpellingConfig};
 
 use crate::features;
-use crate::machinery::settings::unfiled;
+use crate::machinery::settings_apps_and_rules::settings::unfiled;
 
 const ITEMS: &str = include_str!("../../../../../docs/porting/port-list/items.tsv");
 

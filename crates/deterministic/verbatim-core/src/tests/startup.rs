@@ -25,7 +25,7 @@ use super::APP;
 use super::drain::{SWITCHED, answers_object, under_top};
 use super::rig::{Did, Rig};
 use crate::features::{EnteredRead, FocusedRead};
-use crate::machinery::work::{FocusWindowRead, WorkDone};
+use crate::machinery::jobs::work::{FocusWindowRead, WorkDone};
 use crate::sim::in_window_of;
 use crate::{BuiltInModules, GoodModule, Input, Peer, Posted, ReadModule};
 
@@ -438,7 +438,7 @@ fn a_message_of_the_shells_is_said_in_turn() {
 /// method's MSAA caret events on it are then dropped (#12855).
 #[test]
 fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
-    use crate::machinery::queue::last_focus::CaretEvents;
+    use crate::machinery::focus::last_focus::CaretEvents;
     let mut rig = reading("RAIL_WINDOW");
     rig.read.take().expect("a read was asked");
     let given = [

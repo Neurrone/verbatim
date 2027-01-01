@@ -15,7 +15,7 @@ use super::effects::{at, plan};
 use super::focus::{entered, gained, held, live};
 use super::inputs::{activated, ask, first, gains, joined, reacted};
 use super::rig::{Did, Rig, stray};
-use crate::machinery::harness::{ControlInput, Reply};
+use crate::machinery::reducer::harness::{ControlInput, Reply};
 use crate::probe::{self, Job};
 use crate::{Busy, Drain, Input, LaunchTicket, Pressed, Reducer, ReducerStart, Restoring, Saved};
 

@@ -20,10 +20,10 @@ use verbatim_settings::nvda::{Against, Nvda};
 
 use super::CommandName;
 use crate::core::NotSend;
-use crate::machinery::commands::{self, Command, Flags, Pressed, Scope};
+use crate::machinery::commands_and_events::commands::{self, Command, Flags, Pressed, Scope};
+use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
-use crate::machinery::queue::Running;
-use crate::machinery::speech::Span;
+use crate::machinery::jobs::queue::Running;
 
 /// The scripts of the ring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

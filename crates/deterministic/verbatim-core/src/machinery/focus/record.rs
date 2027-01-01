@@ -18,21 +18,21 @@ use verbatim_protocol::peer::{Identity, PeerGeneration};
 
 use super::WatchPump;
 use super::finding::CaretFocus;
+use super::foreground_object::Foreground;
 use super::instance::{Instance, Instances, WhichControl};
+use super::rounds::{RuledControl, ToRule};
+use super::still_current::{AsOf, FactOwner, Generation};
 use super::subject::Subject;
 use crate::core::{Core, NotSend};
 #[cfg(any(test, feature = "sim"))]
 use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
 use crate::features::{FailedReads, FocusRead, FocusReadFields};
-use crate::machinery::as_of::{AsOf, FactOwner, Generation};
-use crate::machinery::commands::AncestryNode;
+use crate::machinery::commands_and_events::commands::AncestryNode;
+use crate::machinery::commands_and_events::speech::Utterances;
 use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::dump::TopLevelApi;
-use crate::machinery::foreground::Foreground;
-use crate::machinery::rules::rounds::{RuledControl, ToRule};
-use crate::machinery::settings::AppName;
-use crate::machinery::speech::Utterances;
+use crate::machinery::settings_apps_and_rules::settings::AppName;
 use crate::machinery::text::HeldRange;
 use crate::objects::behaviours::Composed;
 
@@ -521,10 +521,10 @@ mod tests {
     use verbatim_protocol::peer::{NodeApi, fixtures};
 
     use super::{AncestryEntry, Focus, Place, Reach};
-    use crate::machinery::commands::AncestryNode;
+    use crate::machinery::commands_and_events::commands::AncestryNode;
     use crate::machinery::focus::WhichControl;
     use crate::machinery::focus::commit::fixture_commit;
-    use crate::machinery::rules::Generation;
+    use crate::machinery::settings_apps_and_rules::rules::Generation;
 
     /// A walk's ancestry is the commit's it was held from: a commit made since
     /// refuses it, so the job walks again.

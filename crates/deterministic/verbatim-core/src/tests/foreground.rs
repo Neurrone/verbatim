@@ -14,7 +14,7 @@ use super::inputs::{NodeRead, answered, control, control_of, has, walk, windowed
 use super::inputs::{finds, focuses, gains, hears, identified};
 use super::rig::{Did, Rig};
 use crate::Peer;
-use crate::machinery::work::FocusWindowRead;
+use crate::machinery::jobs::work::FocusWindowRead;
 
 /// The application's UI Automation window 1, in front.
 fn in_front() -> FocusWindowRead {

@@ -15,17 +15,17 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead};
 use verbatim_rule_types::FocusKind;
 
+use super::last_focus::{Joining, LastQueuedFocus, ReadObject};
+use super::rounds::{FocusRounds, Left, Tried};
 use super::subject::is_in_menu;
 use super::{Job, MsaaFocus, RetakenAfter, Thing, Unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::queue::Jobs;
-use crate::machinery::queue::last_focus::{Joining, LastQueuedFocus, ReadObject};
+use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::jobs::queue::Jobs;
+use crate::machinery::jobs::work::{FocusWindow, FocusWindowRead, StartWindow};
 use crate::machinery::reducer::{ByRule, Decision, NoObject};
-use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::{FocusRounds, Left, Tried};
-use crate::machinery::work::{FocusWindow, FocusWindowRead, StartWindow};
+use crate::machinery::settings_apps_and_rules::rules::Generation;
 
 /// NVDA's `_setInitialFocus`: nothing when a focus is committed; otherwise the
 /// object with the focus, queued as a focus with no repeat test. NVDA tests once,

@@ -1,7 +1,7 @@
 //! Work a job waits for, as the tests that need some work and no one kind of it
 //! take it.
 
-use crate::machinery::work::{ForegroundWindow, WorkDone};
+use crate::machinery::jobs::work::{ForegroundWindow, WorkDone};
 use crate::{Cx, GaveUp, WorkFailed};
 
 /// Some work.

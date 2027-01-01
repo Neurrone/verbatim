@@ -10,20 +10,21 @@ use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::{ProcessRun, RequestNumber, Time};
 
 use crate::features::Features;
-use crate::machinery::applications::Applications;
-use crate::machinery::commands::Presses;
-use crate::machinery::desktop::DesktopReturn;
+use crate::machinery::commands_and_events::commands::Presses;
+use crate::machinery::commands_and_events::keys::UnsentKeys;
+use crate::machinery::commands_and_events::speech::Utterances;
 use crate::machinery::focus::Focus;
-use crate::machinery::foreground::Foreground;
-use crate::machinery::harness::Harness;
-use crate::machinery::keys::UnsentKeys;
-use crate::machinery::links::{Links, Peers};
-use crate::machinery::queue::Queue;
-use crate::machinery::reducer::{ReducerFacts, ReducerStart, Verdicts};
-use crate::machinery::rules::Generations;
-use crate::machinery::settings::Settings;
-use crate::machinery::speech::Utterances;
-use crate::machinery::tickets::Timers;
+use crate::machinery::focus::desktop::DesktopReturn;
+use crate::machinery::focus::foreground_object::Foreground;
+use crate::machinery::jobs::queue::Queue;
+use crate::machinery::jobs::tickets::Timers;
+use crate::machinery::processes::links::{Links, Peers};
+use crate::machinery::processes::verdicts::Verdicts;
+use crate::machinery::reducer::harness::Harness;
+use crate::machinery::reducer::{ReducerFacts, ReducerStart};
+use crate::machinery::settings_apps_and_rules::applications::Applications;
+use crate::machinery::settings_apps_and_rules::rules::Generations;
+use crate::machinery::settings_apps_and_rules::settings::Settings;
 
 /// Makes the type that holds it one a job cannot take out of Core's records.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

@@ -3,6 +3,12 @@
 //! NVDA's `executeEvent` and `api.setFocusObject` do (`eventHandler.py` 312
 //! to 429, `api.py` 80 to 194), and the reattach job. What a commit writes is
 //! in `commit`, and the lists it then runs in `gaining`.
+//!
+//! Beside it stand the last queued focus, NVDA's foreground object, the desktop
+//! switch, and the rounds of reads that the rules on a focus ask for. The rules
+//! themselves are `settings_apps_and_rules::rules`, and whether an event's
+//! window counts is `commands_and_events::acceptance`.
+//!
 //! The focus's record and its kept facts are its record module's, which
 //! holds no job. Features never read, find, watch or keep a focus; their
 //! handlers are lent it as an [`On::Focus`], judge a kept one only through
@@ -12,12 +18,18 @@
 mod candidate;
 mod cells;
 mod commit;
+pub(crate) mod desktop;
 mod finding;
-mod foreground;
+pub(crate) mod foreground_object;
+mod foreground_steps;
 mod gaining;
 mod instance;
+pub(crate) mod last_focus;
 mod reading;
 mod record;
+mod request;
+pub(crate) mod rounds;
+pub(crate) mod still_current;
 mod subject;
 mod text;
 mod with_focus;
@@ -41,26 +53,26 @@ use verbatim_protocol::peer::{MsaaNodeRef, NodeRef, NodeWindow};
 #[cfg(test)]
 pub(crate) use record::EntryFields;
 
-use super::rules::Generation;
+use super::settings_apps_and_rules::rules::Generation;
 pub use record::{AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, Review};
 pub(crate) use record::{AncestryEntry, LastSelection, Place};
 use record::{Kept, MOST_ANCESTORS};
 
-use super::as_of::AsOf;
+use super::commands_and_events::event::{Event, EventElement};
+use super::commands_and_events::events::{Ended, Refocused};
 use super::control::{KeptNode, NodePlan};
 use super::cx::Cx;
-use super::event::{Event, EventElement};
-use super::events::{Ended, Refocused};
-use super::failure::GaveUp;
+use super::jobs::failure::GaveUp;
+use super::jobs::queue::{Entry, Running};
+use super::jobs::tickets::Awaited;
 use super::object::UnruledControl;
-use super::queue::last_focus::{FoundBy, MayRepeat, Started};
-use super::queue::{Entry, Running};
+use super::processes::question_subject::{KeptElement, Thing, window_of};
 use super::reducer::Decision;
-use super::started::{About, place_of_node};
-use super::thing::{KeptElement, Thing, window_of};
-use super::tickets::Awaited;
+use super::reducer::started::{About, place_of_node};
 use crate::core::Core;
 use crate::features::{self, CandidateRead, EnteredRead, FocusedRead};
+use last_focus::{FoundBy, MayRepeat, Started};
+use still_current::AsOf;
 use verbatim_control_protocol::JobPlace;
 
 pub(super) use candidate::Candidate;

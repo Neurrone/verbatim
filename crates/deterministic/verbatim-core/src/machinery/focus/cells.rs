@@ -17,7 +17,7 @@ use super::commit::Commit;
 use super::gaining::DialogTexts;
 use crate::features::{CellRead, SelectionRead};
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::OrEmpty as _;
+use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::reducer::Decision;
 
 /// The controls of a commit that are cells.

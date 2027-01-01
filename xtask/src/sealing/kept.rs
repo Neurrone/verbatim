@@ -70,7 +70,7 @@ mod tests {
         let machinery = "crates/core/src/machinery";
         let sources = [
             (
-                "as_of.rs",
+                "focus/still_current.rs",
                 "pub trait JudgesIs<T>: FactOwner {\n    fn is(&self, kept: &AsOf<Self, T>, _: &Judging) -> bool;\n}\npub fn first(_: &O::Seal) {}\n",
             ),
             (
@@ -111,7 +111,7 @@ mod tests {
                 "only a record module names its `Seal`",
             ),
             (
-                "what.rs",
+                "commands_and_events/event_data.rs",
                 "fn judge(by: &Judging) {}\n",
                 1,
                 "only `Cx::is` and `Cx::still` judge a kept fact",

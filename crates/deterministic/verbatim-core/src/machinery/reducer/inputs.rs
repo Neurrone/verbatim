@@ -18,18 +18,18 @@ use verbatim_settings::Rendering;
 use super::Leaving;
 use super::acts::{Posted, ShellAct, Tell};
 use super::check::InUse;
+use super::harness::{self, ControlInput, HarnessNumber};
 #[cfg(any(test, feature = "sim"))]
 use crate::features::probe;
-use crate::machinery::commands::{Chord, Resolved};
-use crate::machinery::harness::{self, ControlInput, HarnessNumber};
-use crate::machinery::keys::Press;
-use crate::machinery::links::{Integrity, LaunchTicket, Open, Sending};
-use crate::machinery::rules::BuiltInModules;
-use crate::machinery::rules::reload::ModulesTicket;
-use crate::machinery::speech::Speech;
-use crate::machinery::work::{Work, WorkAnswered};
+use crate::machinery::commands_and_events::commands::{Chord, Resolved};
+use crate::machinery::commands_and_events::keys::Press;
+use crate::machinery::commands_and_events::speech::Speech;
+use crate::machinery::jobs::work::{Work, WorkAnswered};
 #[cfg(test)]
-use crate::machinery::{failure::WorkFailed, work::WorkDone};
+use crate::machinery::jobs::{failure::WorkFailed, work::WorkDone};
+use crate::machinery::processes::links::{Integrity, LaunchTicket, Open, Sending};
+use crate::machinery::settings_apps_and_rules::rules::BuiltInModules;
+use crate::machinery::settings_apps_and_rules::rules::reload::ModulesTicket;
 use verbatim_protocol::path::Unsaid;
 
 /// What Core's shell hands the reducer.
@@ -362,8 +362,8 @@ mod tests {
     use verbatim_protocol::speech::SpeechAsk;
 
     use super::Effect;
-    use crate::machinery::commands::Chord;
-    use crate::machinery::work::{Blocking as _, ForegroundWindow};
+    use crate::machinery::commands_and_events::commands::Chord;
+    use crate::machinery::jobs::work::{Blocking as _, ForegroundWindow};
 
     /// Every act of the matrix is one an effect makes, so no row stands for
     /// an act Core never makes.

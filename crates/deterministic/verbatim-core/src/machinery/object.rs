@@ -24,17 +24,17 @@ use verbatim_protocol::peer::{
     ProcessRun, ProgramOf, StepFailed, Subject, Unanswered,
 };
 
-use super::as_of::AsOf;
+use super::commands_and_events::event::EventObject;
+use super::commands_and_events::event_data::On;
+use super::commands_and_events::event_names::ChangedProperty;
 use super::control::{ControlRef, Lasting};
 use super::cx::Cx;
-use super::event::EventObject;
-use super::failure::{GaveUp, OrEmpty as _};
+use super::focus::rounds::{RuledControl, ToRule, ruled};
+use super::focus::still_current::AsOf;
 use super::focus::{Focus, MenuItem, Place};
-use super::named::ChangedProperty;
-use super::rules::Generation;
-use super::rules::rounds::{RuledControl, ToRule, ruled};
-use super::settings::AppName;
-use super::what::On;
+use super::jobs::failure::{GaveUp, OrEmpty as _};
+use super::settings_apps_and_rules::rules::Generation;
+use super::settings_apps_and_rules::settings::AppName;
 use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{

@@ -18,8 +18,8 @@ use super::focus::{FocusNode, MenuItem};
 use crate::core::Core;
 use crate::features::TextControl;
 use crate::machinery::cx::Cx;
-use crate::machinery::settings::ReportFormats;
-use crate::machinery::thing::Thing;
+use crate::machinery::processes::question_subject::Thing;
+use crate::machinery::settings_apps_and_rules::settings::ReportFormats;
 
 /// What of a control, beside its identity, does not change while it is waited for:
 /// a [`Control`](super::object::Control) as it was read and the [`ControlRef`]

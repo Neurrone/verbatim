@@ -10,10 +10,10 @@ use std::collections::BTreeMap;
 use verbatim_model::UtteranceId;
 
 use crate::core::NotSend;
-use crate::machinery::commands::{SayAllAtPress, SayAllMode};
+use crate::machinery::commands_and_events::commands::{SayAllAtPress, SayAllMode};
 use crate::machinery::control::KeptNode;
+use crate::machinery::jobs::tickets::Ticket;
 use crate::machinery::text::HeldRange;
-use crate::machinery::tickets::Ticket;
 
 /// Say-all's record.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]

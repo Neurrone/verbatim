@@ -15,16 +15,16 @@ use verbatim_rule_types::{ModuleName, RuleId};
 
 use super::inputs::Unopened;
 use crate::features::FocusSlot;
-use crate::machinery::acceptance::WhyNot;
-use crate::machinery::events::{Outcome as Ran, Start};
-use crate::machinery::failure::GaveUp;
-use crate::machinery::kinds::Teller;
+use crate::machinery::commands_and_events::acceptance::WhyNot;
+use crate::machinery::commands_and_events::events::{Outcome as Ran, Start};
+use crate::machinery::commands_and_events::job_kinds::Teller;
+use crate::machinery::jobs::failure::GaveUp;
 use verbatim_settings::dialog::{ChangeNumber, How, Problem, SettingAt};
 
-use crate::machinery::failure::{WorkFailed, WorkLeft};
-use crate::machinery::links::Peer;
-use crate::machinery::queue::WaitPoint;
-use crate::machinery::what::{On, Silence};
+use crate::machinery::commands_and_events::event_data::{On, Silence};
+use crate::machinery::jobs::failure::{WorkFailed, WorkLeft};
+use crate::machinery::jobs::queue::WaitPoint;
+use crate::machinery::processes::links::Peer;
 
 /// A rule that decided, and the control that it decided about.
 #[derive(Clone, Debug, PartialEq, Eq)]

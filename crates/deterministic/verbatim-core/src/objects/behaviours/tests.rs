@@ -11,7 +11,7 @@ use super::{
 };
 use crate::features::announcement::Presented;
 use crate::features::{FocusRead, FocusReadFields, Placed};
-use crate::machinery::rules::Generation;
+use crate::machinery::settings_apps_and_rules::rules::Generation;
 
 fn set(behaviours: &[Is]) -> Behaviours {
     behaviours.iter().copied().collect()

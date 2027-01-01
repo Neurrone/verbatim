@@ -13,15 +13,15 @@ use verbatim_protocol::peer::{
 use super::acts::Tell;
 use super::decisions::{Decision, Defect, PlanFault, Unsendable, WatchEnd};
 use super::inputs::Effect;
-use super::launches::EndedBy;
 use super::{Readiness, Shared};
 use crate::machinery::focus;
-use crate::machinery::links::{
+use crate::machinery::jobs::tickets::{Awaited, Timed};
+use crate::machinery::processes::launches::EndedBy;
+use crate::machinery::processes::links::{
     Asking, Child, ChildState, Deliver, Delivered, Ending, GenerationRecord, Halt, Out, Owner,
     Pair, Paired, Peer, Posed, Replied, Unsent, most_held,
 };
-use crate::machinery::thing::Reader;
-use crate::machinery::tickets::{Awaited, Timed};
+use crate::machinery::processes::question_subject::Reader;
 
 impl Shared {
     // Requests.
@@ -79,7 +79,7 @@ impl Shared {
     /// and what it spent on it, if one did: the front entry and the reducer
     /// at once, the front entry's figures counting it, a record by a job. A
     /// watch's is logged alone.
-    pub(super) fn deliver(
+    pub(in crate::machinery) fn deliver(
         &mut self,
         out: Out,
         number: RequestNumber,
@@ -334,7 +334,7 @@ impl Shared {
     }
 
     /// Sends a request, or keeps it until its peer is ready.
-    pub(super) fn post(&mut self, generation: PeerGeneration, unsent: Unsent) {
+    pub(in crate::machinery) fn post(&mut self, generation: PeerGeneration, unsent: Unsent) {
         if let Some((
             _,
             Child {
@@ -352,7 +352,7 @@ impl Shared {
     /// Sends a request to the linked child `generation` as its pair's
     /// message, the one place an ask becomes one; ends it as one whose
     /// reader ended when the child has no pipe.
-    pub(super) fn send(&mut self, generation: PeerGeneration, unsent: Unsent) {
+    pub(in crate::machinery) fn send(&mut self, generation: PeerGeneration, unsent: Unsent) {
         let Unsent {
             number,
             deadline,
@@ -424,7 +424,9 @@ pub(super) fn tell_held(
 }
 
 /// The requests that waited for a starting child, by their numbers.
-pub(super) fn unsent(requests: Vec<Unsent>) -> impl Iterator<Item = (RequestNumber, Out)> {
+pub(in crate::machinery) fn unsent(
+    requests: Vec<Unsent>,
+) -> impl Iterator<Item = (RequestNumber, Out)> {
     requests
         .into_iter()
         .map(|unsent| (unsent.number, unsent.out))

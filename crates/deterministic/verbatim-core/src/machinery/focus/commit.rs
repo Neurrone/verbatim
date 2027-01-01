@@ -15,29 +15,29 @@ use verbatim_protocol::peer::{ProgramOf, PropertyRead, PropertyReads, PropertySe
 use verbatim_rule_types::FocusKind;
 
 use super::finding::{NodeFound, SoughtFocus};
+use super::last_focus::Started;
 use super::record::{Held, Kept, Next, Reach, Watched};
+use super::rounds::{Left, RuledControl, gained};
+use super::still_current::AsOf;
 use super::{
     AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, Instance, LastSelection, MenuItem,
     Review,
 };
 use crate::features::{FocusSlot, FocusedRead};
-use crate::machinery::as_of::AsOf;
-use crate::machinery::commands::{self, SayAllAtPress};
+use crate::machinery::commands_and_events::commands::{self, SayAllAtPress};
+use crate::machinery::commands_and_events::event_data::{Entered, Gained, Silence};
 use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::links::Watcher;
+use crate::machinery::jobs::failure::OrEmpty as _;
+use crate::machinery::jobs::queue::SharedTurn;
+use crate::machinery::jobs::tickets::Ticket;
 use crate::machinery::object::{Control, UnruledControl};
-use crate::machinery::queue::SharedTurn;
-use crate::machinery::queue::last_focus::Started;
+use crate::machinery::processes::links::Watcher;
 use crate::machinery::reducer::{ByRule, Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
-use crate::machinery::rules::Generation;
-use crate::machinery::rules::rounds::{Left, RuledControl, gained};
+use crate::machinery::settings_apps_and_rules::rules::Generation;
 #[cfg(any(test, feature = "sim"))]
-use crate::machinery::settings::AppName;
-use crate::machinery::tickets::Ticket;
-use crate::machinery::what::{Entered, Gained, Silence};
+use crate::machinery::settings_apps_and_rules::settings::AppName;
 use crate::objects::behaviours::Behaviours;
 
 /// What a commit writes, its controls as they were read until the rules have judged them

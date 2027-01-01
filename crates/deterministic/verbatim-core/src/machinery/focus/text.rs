@@ -17,8 +17,8 @@ use verbatim_protocol::peer::{NotRead, StepFailed};
 use super::record::{FocusNode, LastSelection};
 use crate::core::Core;
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::GaveUp;
-use crate::machinery::settings::ReportFormats;
+use crate::machinery::jobs::failure::GaveUp;
+use crate::machinery::settings_apps_and_rules::settings::ReportFormats;
 
 /// What a focus's text says.
 #[derive(Clone, Debug, PartialEq, Eq)]

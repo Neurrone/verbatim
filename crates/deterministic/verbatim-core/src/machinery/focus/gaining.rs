@@ -4,16 +4,16 @@
 
 use super::cells::Cells;
 use super::commit::{Lent, Level};
-use super::foreground::foreground_steps;
+use super::foreground_steps::foreground_steps;
 use super::reading::Redirected;
+use super::rounds::Left;
 use crate::features::announcement::Presented;
 use crate::features::announcement::presentation::whatever_it_says;
+use crate::machinery::commands_and_events::event_data::{Announce, Carried, Gained, On};
+use crate::machinery::commands_and_events::events::{self, Ended, Start};
 use crate::machinery::cx::Cx;
-use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::object::{self, Described};
 use crate::machinery::reducer::{Decision, Ruled};
-use crate::machinery::rules::rounds::Left;
-use crate::machinery::what::{Announce, Carried, Gained, On};
 use crate::objects::behaviours::{Behaviours, Judged};
 
 /// Whether a commit ran, or was refused since the ancestry its walk was given
@@ -77,7 +77,9 @@ pub(super) async fn commit_and_run(cx: &mut Cx, focused: Redirected) -> Result<R
     for said in cx.with(false, |shared| {
         std::mem::take(&mut shared.core.reducer.owed)
     }) {
-        cx.say([crate::machinery::speech::Span::of(said)]);
+        cx.say([crate::machinery::commands_and_events::speech::Span::of(
+            said,
+        )]);
     }
     let counted = !is_silent && gained.1.presented().says_selected_unless_alone();
     let (mut texts, alone) = cells.read(cx, counted).await;

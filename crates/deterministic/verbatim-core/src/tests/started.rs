@@ -16,8 +16,8 @@ use super::APP;
 use super::inputs::{activated, ask, first, says};
 use super::rig::Rig;
 use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
-use crate::machinery::commands::Job as Machinery;
-use crate::machinery::started::{place_of_node, place_of_window};
+use crate::machinery::commands_and_events::commands::Job as Machinery;
+use crate::machinery::reducer::started::{place_of_node, place_of_window};
 use crate::probe::Job;
 use crate::sim::Key;
 use crate::{Cx, Drain, Input, KeySpeech, Peer, Started};
@@ -70,7 +70,8 @@ fn an_events_entry_names_its_kind_and_place_on_its_trace() {
     rig.starts();
     rig.tell(EventKind::UiaElementSelected, 1).nothing();
     assert_eq!(rig.started.len(), 0);
-    rig.pass(crate::machinery::pump::PUMP_MAX_DELAY).nothing();
+    rig.pass(crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY)
+        .nothing();
     let [.., started] = rig.started[..] else {
         panic!("it started");
     };
@@ -143,7 +144,8 @@ fn a_replaced_event_never_starts() {
     rig.tell(EventKind::UiaElementSelected, 1).nothing();
     rig.tell(EventKind::UiaElementSelected, 1).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
-    rig.pass(crate::machinery::pump::PUMP_MAX_DELAY).nothing();
+    rig.pass(crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY)
+        .nothing();
     let started = std::mem::take(&mut rig.started);
     let events: Vec<_> = started
         .iter()

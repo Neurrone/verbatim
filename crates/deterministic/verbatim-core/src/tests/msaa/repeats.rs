@@ -12,7 +12,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::items::{SAID, answers_focus, focused_as, item};
 use super::{answers, candidate, client, drawn, msaa_focus, object, object_committed, unread};
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
 use crate::tests::drain::{front_is, ids, reads, win};
 use crate::tests::inputs::{self, first, focuses};

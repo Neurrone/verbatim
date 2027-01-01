@@ -8,7 +8,7 @@ use verbatim_settings::{SoundVolume, ThemeOptions};
 use super::rig::{Did, Rig};
 use super::speech_settings::{last, starting};
 use crate::commands::Pressed;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::{Input, Posted};
 
 /// Speech answers the request `of`: `synthesizer` runs with `settings`, each a

@@ -21,16 +21,16 @@ use verbatim_protocol::peer::{
     Unanswered, property_set, props,
 };
 
-use super::harness::{Answer, ForClient, Reply};
-use super::links::{Owner, Posed};
+use super::jobs::tickets::after;
+use super::processes::links::{Owner, Posed};
+use super::processes::question_subject::{Reader, Thing};
 use super::reducer::Shared;
-use super::thing::{Reader, Thing};
-use super::tickets::after;
+use super::reducer::harness::{Answer, ForClient, Reply};
 
 /// A tree dump's answer: the tree as the control protocol tells it, or why
 /// there is none. Each read in it is kept as read, so that a report shows a
 /// failed read apart from an empty one; speech empties a failure by NVDA's rule
-/// ([`crate::machinery::failure::OrEmpty`]), a report does not.
+/// ([`crate::machinery::jobs::failure::OrEmpty`]), a report does not.
 pub type DumpAnswer = Result<TreeDump, TreeNotDumped>;
 
 impl ForClient for DumpAnswer {

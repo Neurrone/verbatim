@@ -20,7 +20,7 @@ use super::rig::{Did, Rig};
 use super::settings::{caret, line, listed, spoken};
 use crate::Input;
 use crate::commands::Resolved;
-use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::machinery::focus::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::machinery::reducer::CHECK;
 use crate::objects::behaviours::ClassRead;
 use crate::sim::Key;
@@ -273,8 +273,8 @@ fn a_classic_edits_caret_key_reads_its_object_and_says_the_line() {
 /// `IAccessible2` object in an `Edit` window is no edit field (765).
 #[test]
 fn a_fresh_read_of_an_ia2_object_chooses_no_classic_edit() {
+    use crate::machinery::commands_and_events::event_data::On;
     use crate::machinery::object::uncorrected;
-    use crate::machinery::what::On;
     use crate::objects::behaviours::Is;
     use verbatim_protocol::peer::batch::Done as Answered;
     for (ia2, said) in [(false, "say field"), (true, "say none")] {

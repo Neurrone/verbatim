@@ -653,7 +653,7 @@ fn the_queue_report_names_the_outpost_the_front_awaits() {
         Some(AskedRequest::Out {
             number: rig.last(APP),
             of: AskedOf::Outpost(fixtures::RUN),
-            due: Some(crate::machinery::tickets::after(
+            due: Some(crate::machinery::jobs::tickets::after(
                 asked_at,
                 HANDLING_DEADLINE
             )),

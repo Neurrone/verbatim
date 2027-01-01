@@ -10,8 +10,8 @@
 
 use verbatim_model::{Message, Phrase, SelectionText};
 
+use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::focus::FocusText;
-use crate::machinery::speech::Span;
 
 /// `BLANK_CHUNK_CHARS` (`speech/speech.py` 176).
 const BLANK_CHUNK_CHARS: [char; 5] = [' ', '\n', '\r', '\0', '\u{a0}'];

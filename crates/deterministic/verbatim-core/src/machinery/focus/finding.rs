@@ -13,13 +13,15 @@ use verbatim_protocol::peer::{
 pub(super) use super::record::SoughtFocus;
 use super::record::{FocusHandle, FocusNode};
 use crate::features::editable_text::selection;
+use crate::machinery::commands_and_events::event_data::{
+    DescriptionChange, NameChange, On, StateChange, ValueChange,
+};
+use crate::machinery::commands_and_events::event_data::{kept_behaviours, reported};
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::GaveUp;
+use crate::machinery::jobs::failure::GaveUp;
+use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::Shared;
-use crate::machinery::started::place_of_window;
-use crate::machinery::thing::Thing;
-use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
-use crate::machinery::what::{kept_behaviours, reported};
+use crate::machinery::reducer::started::place_of_window;
 use crate::objects::behaviours::{Is, Judged};
 use verbatim_control_protocol::JobPlace;
 

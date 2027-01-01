@@ -96,7 +96,7 @@ fn an_item_of_the_focuss_watch_is_its_features_job() {
     let item = (
         verbatim_protocol::peer::Time(0),
         EventKind::UiaPropertyChanged,
-        crate::machinery::event::Said::Uia(changed),
+        crate::machinery::commands_and_events::event::Said::Uia(changed),
     );
     assert_eq!(watched, [item]);
 }

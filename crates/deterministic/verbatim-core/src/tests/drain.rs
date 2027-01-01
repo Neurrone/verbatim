@@ -26,7 +26,7 @@ use super::msaa::{
 };
 use super::rig::{Did, Rig};
 use crate::commands::Pressed;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
 use crate::{Cx, Drain, Input};
 

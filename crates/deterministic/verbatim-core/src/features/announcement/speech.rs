@@ -15,8 +15,8 @@ use verbatim_model::property::Plain;
 use verbatim_model::{Message, Role, State, StateSet};
 
 use super::{Name, Presented, Reason, Said, TextContent, difference};
-use crate::machinery::named::ChangedProperty;
-use crate::machinery::speech::Span;
+use crate::machinery::commands_and_events::event_names::ChangedProperty;
+use crate::machinery::commands_and_events::speech::Span;
 
 /// An object's place in its set, as NVDA's `positionInfo` holds it
 /// (`NVDAObjects/UIA/__init__.py` 2417 to 2438): an index above 0, with

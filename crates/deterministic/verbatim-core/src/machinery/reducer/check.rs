@@ -10,10 +10,10 @@ use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered, WinEventTell};
 
 use super::{CHECK, Decision, Effect, Shared};
-use crate::machinery::failure::WorkLeft;
-use crate::machinery::links::{CallPlace, GenerationRecord};
-use crate::machinery::queue::Waits;
-use crate::machinery::tickets::{Due, Timed, after};
+use crate::machinery::jobs::failure::WorkLeft;
+use crate::machinery::jobs::queue::Waits;
+use crate::machinery::jobs::tickets::{Due, Timed, after};
+use crate::machinery::processes::links::{CallPlace, GenerationRecord};
 
 /// Which windows are in use, as Windows says when the shell answers a check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -21,7 +21,7 @@ use super::iaccessible::web;
 use super::{iaccessible, uia, window};
 use crate::features::announcement::Presented;
 use crate::features::{FocusRead, own_program};
-use crate::machinery::failure::OrEmpty as _;
+use crate::machinery::jobs::failure::OrEmpty as _;
 
 /// Declares [`Is`] and makes [`Is::ALL`] from the same lines.
 macro_rules! behaviours {

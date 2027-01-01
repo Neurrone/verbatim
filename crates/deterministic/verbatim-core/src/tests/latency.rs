@@ -17,7 +17,7 @@ use super::inputs::{activated, ask};
 use super::keys::held;
 use super::rig::{Did, Rig};
 use crate::commands::Resolved;
-use crate::machinery::tickets::after;
+use crate::machinery::jobs::tickets::after;
 use crate::probe::{self, Job};
 use crate::{Cx, Defect, Ended, Input, Verdict};
 use verbatim_protocol::path::{Asks, Path};

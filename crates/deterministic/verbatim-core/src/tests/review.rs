@@ -12,7 +12,7 @@ use super::inputs::{first, gains, joined};
 use super::rig::Did;
 use super::rig::Rig;
 use crate::commands::Pressed;
-use crate::machinery::settings::FollowCaret;
+use crate::machinery::settings_apps_and_rules::settings::FollowCaret;
 use crate::{Cx, Decision, FocusNode, HeldRange, NotKept, Review, TextPos};
 
 /// The review position of the committed focus, as a word.

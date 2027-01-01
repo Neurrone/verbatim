@@ -11,7 +11,7 @@ use super::{
     paused,
 };
 use crate::commands::Resolved;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 use crate::{Input, probe};
 

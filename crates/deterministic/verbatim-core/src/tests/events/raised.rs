@@ -11,8 +11,8 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, Unanswered};
 
 use super::{passed, probe_passed, ran, top};
-use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::queue::last_focus::{
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::focus::last_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject, ReadObject,
 };
 use crate::probe::{self, Job};
@@ -631,7 +631,7 @@ fn a_focus_a_job_queues_joins_as_the_last_queued_focus_and_is_committed() {
         let found = cx.ask_node(plan).await?.get(read)?;
         let rules = cx.read(|core| std::sync::Arc::clone(core.rules.newest()));
         cx.queue_focus(ReadObject::of(&found, &rules));
-        let waits = cx.queued(crate::machinery::queue::Jobs::focus_waits);
+        let waits = cx.queued(crate::machinery::jobs::queue::Jobs::focus_waits);
         cx.say(format!("waits {waits}"));
         Ok(())
     });

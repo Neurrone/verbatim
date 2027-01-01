@@ -14,7 +14,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{EventThread, Time, WinEvent, WinEventTell, fixtures};
 
 use super::{Heard, Limiter};
-use crate::machinery::rules::Generations;
+use crate::machinery::settings_apps_and_rules::rules::Generations;
 
 /// The thread of an event that names none of its own.
 const THREAD: EventThread = EventThread::of(41);

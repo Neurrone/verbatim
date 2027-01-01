@@ -7,8 +7,8 @@ use verbatim_protocol::peer::Identity;
 use super::Focus;
 use super::ancestry::AncestryEntry;
 use super::kept_facts::Place;
-use crate::machinery::commands::AncestryNode;
-use crate::machinery::foreground::Foreground;
+use crate::machinery::commands_and_events::commands::AncestryNode;
+use crate::machinery::focus::foreground_object::Foreground;
 
 impl Focus {
     /// The control of the live ancestry that an MSAA event of the ids `ids` is

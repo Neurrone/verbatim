@@ -19,12 +19,14 @@ use verbatim_model::{Landmark, Message, Role, StateSet};
 
 use crate::core::NotSend;
 use crate::features::{FocusRead, Placed};
+use crate::machinery::commands_and_events::event_data::{
+    Announce, Gained, On, kept_behaviours, reported,
+};
+use crate::machinery::commands_and_events::event_names::ChangedProperty;
+use crate::machinery::commands_and_events::speech::{Span, Speech};
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::named::ChangedProperty;
-use crate::machinery::rules::rounds::Corrections;
-use crate::machinery::speech::{Span, Speech};
-use crate::machinery::what::{Announce, Gained, On, kept_behaviours, reported};
+use crate::machinery::focus::rounds::Corrections;
+use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
 use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT};
 
 /// Why an object is spoken, which picks the properties said and cached

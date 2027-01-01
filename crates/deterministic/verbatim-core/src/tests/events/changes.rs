@@ -13,8 +13,8 @@ use verbatim_protocol::peer::{AppFailure, Outcome, PropertyRead, RequestNumber, 
 use super::values::{changes, property_now, reads};
 use crate::commands::{Refused, Resolved};
 use crate::features::StatesRead;
-use crate::machinery::kinds::Teller;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::job_kinds::Teller;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::sim::Key;
 use crate::tests::APP;
 use crate::tests::inputs::{answered, answers, finds, first, focuses, hears, identified};

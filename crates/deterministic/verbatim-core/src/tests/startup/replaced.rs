@@ -23,10 +23,10 @@ use super::{
     reading, started, told,
 };
 use crate::features::CandidateRead;
-use crate::machinery::queue::last_focus::{
+use crate::machinery::focus::last_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
-use crate::machinery::work::FocusWindowRead;
+use crate::machinery::jobs::work::FocusWindowRead;
 use crate::{Input, Peer, Posted};
 
 /// Core ready, its focus the object 20, child 5 of window 9's client, which the

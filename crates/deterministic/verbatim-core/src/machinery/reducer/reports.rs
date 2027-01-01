@@ -5,10 +5,10 @@ use verbatim_control_protocol::{
 };
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 
+use super::status::Status;
 use super::{Readiness, Reducer};
-use crate::machinery::links::Address;
-use crate::machinery::queue::{Front, WaitPoint, Waits};
-use crate::machinery::status::Status;
+use crate::machinery::jobs::queue::{Front, WaitPoint, Waits};
+use crate::machinery::processes::links::Address;
 
 /// What a dump shows of the reducer.
 #[derive(Clone, Debug, PartialEq, Eq)]

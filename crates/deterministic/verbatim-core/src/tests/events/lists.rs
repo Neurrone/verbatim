@@ -8,7 +8,9 @@ use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::{EventKind, NoPlace, step};
 
 use super::{element, entry, gone, passed, probe_passed, ran, rig, runs, scripted, top};
-use crate::machinery::events::{Entry, EventControl, HookAnswer, Hooked, Then, run_list};
+use crate::machinery::commands_and_events::events::{
+    Entry, EventControl, HookAnswer, Hooked, Then, run_list,
+};
 use crate::probe::{self, EntryScript};
 use crate::tests::APP;
 use crate::tests::effects::plan;
@@ -199,7 +201,7 @@ const DROPPED_BY_A_HOOK: &[Entry<Show>] = &[
             (HookId::new(4), Hooked::Answered(HookAnswer::Pass)),
         ]
     }),
-    crate::machinery::events::entry!(probe::scripted),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
 ];
 
 /// A hook cancelled by a waiting focus, which drops its event.
@@ -211,7 +213,7 @@ const DROPPED_BY_A_CANCEL: &[Entry<Show>] = &[
         };
         vec![(HookId::new(5), cancelled)]
     }),
-    crate::machinery::events::entry!(probe::scripted),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
 ];
 
 #[test]
@@ -254,7 +256,7 @@ const REWRITTEN: &[Entry<StateChange>] = &[
             Hooked::Answered(HookAnswer::Rewrite(rewrite)),
         )]
     }),
-    crate::machinery::events::entry!(probe::scripted),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
 ];
 
 #[test]
@@ -302,7 +304,7 @@ const HANDS_ON: &[Entry<Show>] = &[
             (HookId::new(9), Hooked::Answered(answer)),
         ]
     }),
-    crate::machinery::events::entry!(probe::scripted),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
 ];
 
 #[test]
@@ -359,7 +361,7 @@ const HANDS_ON_EACH: &[Entry<Show>] = &[
         };
         vec![(HookId::new(9), Hooked::Answered(answer))]
     }),
-    crate::machinery::events::entry!(probe::scripted),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
 ];
 
 /// Each kind a hook hands on runs its own list's control entries, reading
@@ -403,7 +405,7 @@ const HANDS_TO_FOCUS: &[Entry<Show>] = &[
         };
         vec![(HookId::new(9), Hooked::Answered(answer))]
     }),
-    crate::machinery::events::entry!(probe::scripted),
+    crate::machinery::commands_and_events::events::entry!(probe::scripted),
 ];
 
 /// What a hook hands to the focus runs on the committed focus, not on the

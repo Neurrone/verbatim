@@ -15,7 +15,7 @@ use super::inputs::{
 };
 use super::rig::{Did, Rig};
 use super::{APP, OTHER};
-use crate::machinery::keys::RELEASE_AFTER;
+use crate::machinery::commands_and_events::keys::RELEASE_AFTER;
 use crate::machinery::reducer::CHECK;
 use crate::probe::Job;
 use crate::{Cx, Decision, GaveUp, Input, KeyEffect, Peer, WorkDone, WorkFailed, WorkLeft};
@@ -214,7 +214,8 @@ const NEVER_ASKED: [(KeyEffect, End, Said); 3] = [
         KeyEffect::NeverSent,
         |rig| {
             let dropped = super::keys::switch_away(rig).and(rig.answer(APP, caret_read()));
-            let pumped = dropped.and(rig.pass(crate::machinery::pump::PUMP_MAX_DELAY));
+            let pumped =
+                dropped.and(rig.pass(crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY));
             pumped.and(super::drain::accepts(rig, &[9]))
         },
         &[

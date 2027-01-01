@@ -24,8 +24,8 @@ use super::super::saved::{restoring, saved};
 use super::super::{APP, drain, inputs, msaa};
 use super::replaced::{after_a_focus_moved_unheard, first_unregistered, found, ready, relaunched};
 use super::{READS, answered, program, told};
-use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::work::FocusWindowRead;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::jobs::work::FocusWindowRead;
 use crate::{
     Answered, BuiltInModules, Busy, ControlInput, ForClient, GoodModule, Input, Leaving,
     NotReloaded, Peer, Posted, ReadModule, Reducer, ReloadAnswer, ReloadOf, Reply,

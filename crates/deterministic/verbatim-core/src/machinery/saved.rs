@@ -2,7 +2,7 @@
 //! what is not plain data, handled here
 //! (`books/dev/src/explanation/design/dumps.md`, "What is saved").
 //!
-//! - The drop tokens, [`Ticket`](super::tickets::Ticket), `Due`, `HeldKey`
+//! - The drop tokens, [`Ticket`](super::jobs::tickets::Ticket), `Due`, `HeldKey`
 //!   and `Open`, are saved by their numbers; the sender to the reducer they
 //!   hold, and `Timers`' own, are saved as nothing ([`notices`]), and
 //!   `Open`'s `stray` too ([`stray`]). The restore supplies the reducer's
@@ -19,9 +19,9 @@
 //!   only from the protocol's `RestoredObjects`, the table read back.
 //! - A generation of the rules, which an event and Core's own record share,
 //!   is saved by its number, into one table of those the save met, whole.
-//! - A press ([`Pressed`](super::commands::Pressed)), with its command by
-//!   name, and a kept fact's stamp, [`AsOf`](super::as_of::AsOf) and
-//!   [`Generation`](super::as_of::Generation), have no serde of their own:
+//! - A press ([`Pressed`](super::commands_and_events::commands::Pressed)), with its command by
+//!   name, and a kept fact's stamp, [`AsOf`](super::focus::still_current::AsOf) and
+//!   [`Generation`](super::focus::still_current::Generation), have no serde of their own:
 //!   each is a [`Held`], which nothing outside the crate can name, saved
 //!   only in a save's scope and made only in a restore's ([`saving`],
 //!   [`restoring`]).
@@ -47,9 +47,9 @@ use verbatim_protocol::peer::{
 };
 use verbatim_rule_types::RulesGeneration;
 
-use super::harness::{Answered, Idleness, Reply};
-use super::rules::Generation;
-use super::tickets::Notice;
+use super::jobs::tickets::Notice;
+use super::reducer::harness::{Answered, Idleness, Reply};
+use super::settings_apps_and_rules::rules::Generation;
 use crate::core::{Core, NotSend};
 
 /// The saved form of Core's root: JSON, the objects its references share

@@ -9,7 +9,7 @@ use verbatim_settings::{ConfigValue, PitchChange, SpeechConfig, SpellingConfig};
 
 use super::rig::{Did, Rig, Synthesizer, number};
 use crate::commands::Pressed;
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
 use crate::{Input, Leaving};
 

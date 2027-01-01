@@ -21,7 +21,7 @@ use super::inputs::{
 use super::msaa::{WINDOW, answers, client, drawn, ia2, msaa_focus, provider};
 use super::rig::{Did, Rig};
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::NoObject;
 use crate::sim::in_window_of;
 

@@ -9,8 +9,8 @@ use std::sync::mpsc::channel;
 
 use super::{Reducer, Shared};
 use crate::core::Core;
-use crate::machinery::links::{LaunchTicket, Owner, Watcher};
-use crate::machinery::queue::Jobs;
+use crate::machinery::jobs::queue::Jobs;
+use crate::machinery::processes::links::{LaunchTicket, Owner, Watcher};
 use crate::machinery::saved::{Restoring, Saved, Unrestorable};
 
 /// The reducer's word that Core is quiet: between steps, after the last

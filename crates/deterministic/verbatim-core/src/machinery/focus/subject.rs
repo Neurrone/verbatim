@@ -7,9 +7,9 @@ use verbatim_model::Role;
 use verbatim_protocol::peer::Identity;
 
 use super::WhichControl;
-use crate::machinery::failure::OrEmpty as _;
+use super::rounds::RuledControl;
+use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::object::Control;
-use crate::machinery::rules::rounds::RuledControl;
 use crate::objects::behaviours::Is;
 
 /// What an MSAA menu item of the focus ancestry has above it, nearest first, by

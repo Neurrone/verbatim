@@ -12,8 +12,8 @@ use super::{
     CANDIDATE, READ, TOP, accepts, batch, candidate_of, last_focus, msaa_focus_committed, reads,
     reads_node, told, win,
 };
-use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::queue::last_focus::{
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::focus::last_focus::{
     CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
 };
 use crate::tests::APP;

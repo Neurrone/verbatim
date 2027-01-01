@@ -27,7 +27,7 @@ use super::rig::{Did, Rig};
 use crate::Peer;
 use crate::features::EnteredRead;
 use crate::features::announcement::dialog::{BasicRead, ChildRead, NameRead};
-use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 
 /// What the commit does before the text of a dialog that only the listener

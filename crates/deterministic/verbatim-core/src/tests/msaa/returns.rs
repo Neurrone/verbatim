@@ -15,8 +15,8 @@ use verbatim_protocol::peer::{
 
 use super::items::{SAID, focused_as, item};
 use super::{UNDECIDED, WINDOW, answers, candidate, client, provider, uia_focus, unread};
-use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::work::FocusWindowRead;
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::jobs::work::FocusWindowRead;
 use crate::tests::drain::{SWITCHED, TOP, accepts, front_is, ids, reads, switch, win};
 use crate::tests::inputs::{checked, focus_of, says, walk};
 use crate::tests::keys::press;

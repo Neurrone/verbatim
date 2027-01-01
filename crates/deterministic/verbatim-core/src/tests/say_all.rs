@@ -23,9 +23,9 @@ use crate::commands::{
     SkimReading, Sleep, UserMap, resolve_in,
 };
 use crate::features::{CommandName, probe};
-use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::queue::Running;
-use crate::machinery::settings::{Profile, ProfileName, Trigger};
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
+use crate::machinery::jobs::queue::Running;
+use crate::machinery::settings_apps_and_rules::settings::{Profile, ProfileName, Trigger};
 use crate::sim::Key;
 use crate::{Cx, HeldRange, Input, KeptNode, KeySpeech, Pressed, TextPos, hooked};
 

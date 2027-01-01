@@ -10,7 +10,7 @@ use verbatim_model::objects::{CHILDID_SELF, EventIds, MsaaIds, objid};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEventTell};
 
-use crate::machinery::rules::Generation;
+use crate::machinery::settings_apps_and_rules::rules::Generation;
 
 /// `MAX_WINEVENTS_PER_THREAD` (`orderedWinEventLimiter.py` 20): the
 /// generic events kept per thread at a flush.

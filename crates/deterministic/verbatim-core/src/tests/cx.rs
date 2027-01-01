@@ -135,8 +135,8 @@ mod sim {
     use super::*;
     use crate::commands::Chord;
     use crate::features::CandidateRead;
-    use crate::machinery::queue::last_focus::ReadObject;
-    use crate::machinery::what;
+    use crate::machinery::commands_and_events::event_data;
+    use crate::machinery::focus::last_focus::ReadObject;
     use crate::tests::inputs::answers;
     use crate::{Decision, Effect, FocusHandle, FocusNode, Input, NodePlan, On, Speech, probe};
 
@@ -381,10 +381,10 @@ mod sim {
             let _ = cx.read_for(crate::machinery::object::presented_at, kept.at());
         };
         let behaviours: fn(&Cx, &FocusHandle) = |cx, kept| {
-            let _ = what::kept_behaviours(cx, Some(kept.at()));
+            let _ = event_data::kept_behaviours(cx, Some(kept.at()));
         };
         let reported: fn(&Cx, &FocusHandle) = |cx, kept| {
-            let _ = what::reported(cx, &On::Focus(kept.clone()));
+            let _ = event_data::reported(cx, &On::Focus(kept.clone()));
         };
         for (name, judge) in [
             ("is", is),

@@ -28,8 +28,8 @@ use crate::commands::{
 };
 use crate::features::editable_text;
 use crate::features::{self, CommandName, probe};
-use crate::machinery::commands::Job as Machinery;
-use crate::machinery::queue::Entry;
+use crate::machinery::commands_and_events::commands::Job as Machinery;
+use crate::machinery::jobs::queue::Entry;
 use crate::objects::behaviours::Is;
 use crate::sim::Key;
 use crate::{Core, Cx, Decision, Input, KeySpeech, NeverSent, Pressed, hooked};
@@ -713,7 +713,7 @@ fn the_hooks_gestures_are_every_commands_each_with_one_use() {
 }
 
 fn one_use_each(file: &SettingsFile) {
-    let hooked = crate::machinery::commands::hook_rules(file).gestures;
+    let hooked = crate::machinery::commands_and_events::commands::hook_rules(file).gestures;
     let mut every = std::collections::BTreeSet::new();
     for command in features::COMMANDS.iter().flat_map(|feature| feature.iter()) {
         for raw in command.gestures(file) {
@@ -800,7 +800,7 @@ fn a_gesture_of_one_layout_is_none_in_the_other() {
     ];
     for (own, file) in LAYOUTS.iter().enumerate() {
         let rig = Rig::starting_from(file.clone());
-        let hooked = crate::machinery::commands::hook_rules(file).gestures;
+        let hooked = crate::machinery::commands_and_events::commands::hook_rules(file).gestures;
         for (at, raw) in keys.into_iter().enumerate() {
             let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture(raw));
             let (runs, hooks) = match resolved {
@@ -827,6 +827,7 @@ fn the_held_key_an_emulation_ran_is_consumed_and_its_chord_takes_its_place() {
     // A key deferred behind the held one follows the chord.
     assert_eq!(rig.step(super::keys::deferred(2, true)), ["keys down 2"]);
     // Its release timer finds nothing to send.
-    rig.pass(crate::machinery::keys::RELEASE_AFTER).nothing();
+    rig.pass(crate::machinery::commands_and_events::keys::RELEASE_AFTER)
+        .nothing();
     assert!(rig.idle());
 }

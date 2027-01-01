@@ -10,13 +10,13 @@ use verbatim_model::property::props;
 
 use super::presentation::presentable;
 use super::{Reason, Said, speak, speak_focus};
-use crate::machinery::cx::Cx;
-use crate::machinery::events::{Ended, Verdict};
-use crate::machinery::named::ChangedProperty;
-use crate::machinery::what::{
+use crate::machinery::commands_and_events::event_data::{
     Carried, ChangeOf, Changing, Entered, Gained, On, Selection, SelectionAdd, SelectionRemove,
     SelectionWithin, StateChange,
 };
+use crate::machinery::commands_and_events::event_names::ChangedProperty;
+use crate::machinery::commands_and_events::events::{Ended, Verdict};
+use crate::machinery::cx::Cx;
 
 /// `event_gainFocus` and `reportFocus`, 1365 to 1370 and 1204 to 1206.
 ///
