@@ -115,7 +115,7 @@ fn scripted(timeline: Timeline, end: Duration) -> (SpeechCollector, Script) {
     (speech, script)
 }
 
-fn queued(id: u64, text: &str) -> Frame {
+pub(crate) fn queued(id: u64, text: &str) -> Frame {
     Frame::SpeechQueued {
         utterance: UtteranceId(id),
         trace_id: "core-1:1".parse().expect("a trace id"),
@@ -132,7 +132,7 @@ fn started(id: u64) -> Frame {
     }
 }
 
-fn ended(id: u64, ending: UtteranceEnding) -> Frame {
+pub(crate) fn ended(id: u64, ending: UtteranceEnding) -> Frame {
     Frame::SpeechEnded {
         utterance: UtteranceId(id),
         ending,
@@ -141,7 +141,7 @@ fn ended(id: u64, ending: UtteranceEnding) -> Frame {
 
 /// A collector whose reader has passed `frames` on, for a test whose
 /// wait is to run out.
-fn waited_out(frames: Vec<Frame>) -> SpeechCollector {
+pub(crate) fn waited_out(frames: Vec<Frame>) -> SpeechCollector {
     let (speech, mut script) = scripted(Timeline::new(), SHORT);
     script.feed(frames);
     speech

@@ -37,6 +37,13 @@ impl SpeechCollector {
         }
     }
 
+    /// Fails with `message` because `heard` had not ended when the wait for
+    /// its end ran out ([`SpeechFailure::waited_out`](super::SpeechFailure)),
+    /// traced by it.
+    pub(crate) fn fail_unended(&self, heard: &Heard, message: &str) -> ! {
+        self.fail_traced(message, self.traces.get(&heard.utterance).copied(), true)
+    }
+
     /// Asserts that speech was paused next, waiting up to the reader's bound ([`Self::bound`])
     /// for Verbatim to report it: the evidence that Shift's pause has been
     /// applied.

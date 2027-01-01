@@ -495,7 +495,7 @@ impl Live {
     ) -> Result<Vec<Heard>, String> {
         if end == StepEnd::End {
             heard.extend(scenario.take_to_the_end()?);
-            return self.keep(step, &heard, end, scenario).map(|()| heard);
+            return self.keep_step(step, &heard, end, scenario).map(|()| heard);
         }
         heard.extend(scenario.speech().take_collected());
         loop {
@@ -512,43 +512,66 @@ impl Live {
             });
         }
         heard.extend(scenario.take_until_idle());
-        self.keep(step, &heard, end, scenario).map(|()| heard)
+        self.keep_step(step, &heard, end, scenario).map(|()| heard)
     }
 
-    /// Holds what was `heard` at one step to the snapshot ([`Held::step`]),
-    /// each utterance's ending waited for unless the reader has exited, and
-    /// keeps what the run said so far among the artifacts.
-    fn keep(
+    /// Holds and keeps what was `heard` at one step ([`keep`]).
+    fn keep_step(
         &mut self,
         step: &Step,
         heard: &[Heard],
         end: StepEnd,
         scenario: &mut ScenarioRun,
     ) -> Result<(), String> {
-        let whole: Vec<Said> = heard
-            .iter()
-            .map(|heard| {
-                let speech = scenario.speech();
-                let wait = match end {
-                    StepEnd::Idle => speech.bound().saturating_add(playing_limit(&heard.text)),
-                    StepEnd::End => Duration::ZERO,
-                };
-                let ending = speech.ending_of(heard, wait);
-                said(heard, ending, scenario.speech())
-            })
-            .collect();
-        let judged = self.held.step(step, &whole);
         let name = &self.found.scenario.name;
         let dir = artifacts::scenario_dir(&artifacts::artifacts_root(), name);
-        fs::create_dir_all(&dir)
-            .and_then(|()| {
-                fs::write(
-                    dir.join(SAID),
-                    speech::write_snapshot(name, self.held.said()),
-                )
-            })
-            .map_err(|error| format!("{SAID}: {error}"))?;
-        judged
+        let speech = scenario.speech();
+        keep(&mut self.held, name, step, heard, end, speech, &dir)
+    }
+}
+
+/// Holds what was `heard` at one step to the snapshot ([`Held::step`]),
+/// each utterance's ending waited for unless the reader has exited, and
+/// keeps what the run said so far in `dir`, the run's artifacts.
+///
+/// # Panics
+///
+/// Panics, once that is kept, if the wait for an utterance's ending ran out.
+fn keep(
+    held: &mut Held<'_>,
+    name: &str,
+    step: &Step,
+    heard: &[Heard],
+    end: StepEnd,
+    speech: &mut SpeechCollector,
+    dir: &Path,
+) -> Result<(), String> {
+    let mut unended = None;
+    let whole: Vec<Said> = heard
+        .iter()
+        .map(|heard| {
+            let wait = match end {
+                StepEnd::Idle => speech.bound().saturating_add(playing_limit(&heard.text)),
+                StepEnd::End => Duration::ZERO,
+            };
+            let ending = speech.ending_of(heard, wait);
+            if ending.is_none() {
+                unended.get_or_insert(heard);
+            }
+            said(heard, ending, speech)
+        })
+        .collect();
+    let judged = held.step(step, &whole);
+    fs::create_dir_all(dir)
+        .and_then(|()| fs::write(dir.join(SAID), speech::write_snapshot(name, held.said())))
+        .map_err(|error| format!("{SAID}: {error}"))?;
+    match (judged, unended, end) {
+        // No wait ran out where the reader has exited: nothing is left to end
+        // it, nor to dump.
+        (Err(problem), Some(unended), StepEnd::Idle) => {
+            speech.fail_unended(unended, &format!("{}: {problem}", step.heading()))
+        }
+        (judged, _, _) => judged,
     }
 }
 
@@ -584,7 +607,61 @@ fn said(heard: &Heard, ending: Option<UtteranceEnding>, speech: &SpeechCollector
 
 #[cfg(test)]
 mod tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use verbatim_scenario::scenario::Scenario;
+
     use super::*;
+    use crate::scenario::tests::temp_dir;
+    use crate::speech::SpeechFailure;
+    use crate::speech::tests::{ended, queued, waited_out};
+
+    /// An utterance that never ends is a wait on Verbatim that ran out, so
+    /// the run dumps it, only where there was a wait: not once the reader has
+    /// exited. What the steps before it said is kept either way.
+    #[test]
+    fn an_utterance_that_never_ends_is_waited_out_unless_the_reader_exited() {
+        let scenario = Scenario::parse(
+            "two",
+            "reference none a test\nfixture text-box text=\"a\"\n\nbody\npress a\n  until handled\npress b\n  until handled\n",
+        )
+        .expect("a scenario");
+        let [first, second] = scenario.steps.as_slice() else {
+            panic!("two steps");
+        };
+        // What comes of the second step ended so, and what is kept of the run.
+        let second_ended = |end: StepEnd| {
+            let dir = temp_dir("unended");
+            let run = Run {
+                token: "mwp1l".to_owned(),
+                level: None,
+            };
+            let mut held = Held::new(&scenario, None, run);
+            let mut speech = waited_out(vec![
+                queued(1, "a"),
+                ended(1, UtteranceEnding::Completed),
+                queued(2, "b"),
+            ]);
+            let bound = speech.bound();
+            let [a, b] = [(); 2].map(|()| speech.take_next(bound));
+            let mut keep =
+                |step, heard, end| keep(&mut held, "two", step, &[heard], end, &mut speech, &dir);
+            assert_eq!(keep(first, a, StepEnd::Idle), Ok(()));
+            fs::remove_file(dir.join(SAID)).expect("the first step kept it");
+            let outcome = catch_unwind(AssertUnwindSafe(|| keep(second, b, end)));
+            let said = fs::read_to_string(dir.join(SAID)).expect("the second step kept it");
+            assert!(said.contains("say a"), "{said}");
+            outcome
+        };
+        let failure = second_ended(StepEnd::Idle)
+            .expect_err("the wait ran out")
+            .downcast::<SpeechFailure>()
+            .expect("a failure of speech");
+        assert!(failure.waited_out);
+        assert_eq!(failure.message, "step 2: press b: \"b\" did not end");
+        let exited = second_ended(StepEnd::End).expect("no wait ran out");
+        assert_eq!(exited, Err("\"b\" did not end".to_owned()));
+    }
 
     #[test]
     fn a_readers_words_hold_a_title_however_it_is_broken() {

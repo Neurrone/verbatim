@@ -541,7 +541,7 @@ pub(crate) mod tests {
 
     use super::*;
 
-    pub(super) fn temp_dir(name: &str) -> TempFolder {
+    pub(crate) fn temp_dir(name: &str) -> TempFolder {
         TempFolder::new(&format!("e2e-scenario-{name}"))
     }
 

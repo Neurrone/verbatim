@@ -690,4 +690,4 @@ fn record(timeline: &Timeline, texts: &mut HashMap<UtteranceId, String>, frame: 
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
