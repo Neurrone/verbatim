@@ -29,7 +29,7 @@ pub(super) async fn foreground_steps(cx: &mut Cx) {
             cx.change(|core| {
                 core.holders.change(|all| {
                     if let Some(outermost) = all.focus.outermost() {
-                        all.foreground.set_shared(outermost);
+                        all.foreground.set_shared(outermost.into_any());
                     }
                 });
             });

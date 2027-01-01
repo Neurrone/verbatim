@@ -28,6 +28,7 @@ mod kinds;
 mod latency;
 mod msaa;
 mod names;
+mod navigator;
 mod nvda;
 mod own_program;
 mod peers;

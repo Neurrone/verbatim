@@ -22,7 +22,6 @@ use super::rule_rounds::{Left, RuledControl, gained};
 use super::still_current::AsOf;
 use super::{
     AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, Instance, LastSelection, MenuItem,
-    Review,
 };
 use crate::control_behaviours::behaviours::Behaviours;
 use crate::features::{FocusSlot, FocusedRead};
@@ -31,6 +30,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::jobs::queue::SharedTurn;
 use crate::machinery::jobs::tickets::Ticket;
+use crate::machinery::navigator::Review;
 use crate::machinery::object::{Control, UnruledControl};
 use crate::machinery::reducer::{ByRule, Decision, Defect, NotKept, Shared};
 use crate::machinery::requests::Watcher;
@@ -270,8 +270,7 @@ pub(super) enum Level {
 }
 
 impl Shared {
-    /// Commits the focus, found as a node or not, with its watch and no
-    /// review position;
+    /// Commits the focus, found as a node or not, with its watch;
     /// detached once committed when the reader asked for its node ended.
     /// `None`, with nothing written, when the ancestry its walk was given is no
     /// longer the one held. The job of `turn` reads for no focus to commit from
@@ -321,11 +320,7 @@ impl Shared {
         let node = focus.control().node().clone();
         let watcher = Watcher::Focus(focus.handle());
         let watch = self.watch(trace, &node, FollowGroup::Base, watcher);
-        let watched = Watched {
-            watch,
-            review: Review::Unset,
-            selection,
-        };
+        let watched = Watched { watch, selection };
         Reach::Watched((node, watched))
     }
 
@@ -389,7 +384,7 @@ impl Shared {
     /// NVDA's `handleCaretMove` returns for an object no longer the
     /// navigator (`review.py` 165 to 176).
     pub(super) fn review_to(&mut self, trace: TraceId, of: &FocusNode, review: Review) {
-        match (self.core.holders).change(|all| all.focus.review_to(of, review)) {
+        match (self.core.holders).change(|all| all.review_to(of, review)) {
             Ok(()) | Err(Review::Unset) => {}
             Err(Review::Text { .. }) => {
                 self.log_of(trace, Decision::NotFocused(NotKept::Review));
@@ -446,7 +441,6 @@ impl crate::Core {
             Some((node, watch)) => {
                 let watched = Watched {
                     watch,
-                    review: Review::Unset,
                     selection: None,
                 };
                 Reach::Watched((node, watched))
@@ -501,7 +495,20 @@ impl Tracked {
         found: FoundNow,
     ) -> Lent {
         let beside = (&mut self.controls, &self.foreground);
-        self.focus.commit(beside, next, commit, found)
+        let lent = self.focus.commit(beside, next, commit, found);
+        self.navigate_to_focus();
+        lent
+    }
+
+    /// Whether the focus `control` repeats the committed one ([`Focus::repeated`]), which
+    /// then stands for it: the navigator goes back to that one, as NVDA makes the later
+    /// object its focus (`api.py` 189 to 190).
+    pub(super) fn repeated(&mut self, last: Instance, control: (Instance, &Control)) -> bool {
+        let same = self.focus.repeated(&self.controls, last, control);
+        if same {
+            self.navigate_to_focus();
+        }
+        same
     }
 }
 

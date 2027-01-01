@@ -8,7 +8,7 @@ use verbatim_control_protocol as protocol;
 use verbatim_model::window::RawWindow;
 use verbatim_protocol::peer::NodeRef;
 
-use super::{Instance, LastSelection, Review};
+use super::{Instance, LastSelection};
 use crate::control_behaviours::behaviours::Through;
 use crate::features::FocusSlot;
 use crate::machinery::focus::rule_rounds::RuledControl;
@@ -25,14 +25,35 @@ pub(super) struct Ancestry {
     /// the one committed. A reattach, being no focus of its own, keeps it.
     instance: Instance,
     /// Its ancestors.
-    #[serde(with = "crate::machinery::saved::held")]
-    above: Vec<HeldRead>,
+    above: Vec<Above>,
     /// Whether its walk ended at [`MOST_ANCESTORS`](super::MOST_ANCESTORS), so
     /// that the desktop is above its outermost entry, whatever that one's window.
     pub(super) limited: bool,
     /// `None` once the reader that kept one of its nodes ended: it is detached, and the
     /// table keeps none of them.
     live: Option<Live>,
+}
+
+/// An ancestor, and how the one below it in the ancestry was reached from.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Above {
+    #[serde(with = "crate::machinery::saved::held")]
+    control: HeldRead,
+    reached: ReachedBy,
+}
+
+/// Whether the walk that entered the control below an ancestor went on to that ancestor,
+/// so that it may be the very object that NVDA's walk stored as the parent of the one
+/// below (`api.py` 145 and 146, `NVDAObjects/__init__.py` 684 to 691). A group box is
+/// reached so too, and is not the parent: what the program answers tells them apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery) enum ReachedBy {
+    /// It did.
+    SameWalk,
+    /// The walk met it where an older one had entered it, and the parent that NVDA
+    /// stored is a second object, just made (`api.py` 120 to 139); or a later focus has
+    /// repeated the one below, and NVDA's later object has read no parent.
+    OlderWalk,
 }
 
 /// What goes with the nodes of a live ancestry.
@@ -64,8 +85,6 @@ pub(in crate::machinery::focus) type FoundNow = Reach<(NodeRef, Watched)>;
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(in crate::machinery::focus) struct Watched {
     pub(in crate::machinery::focus) watch: Ticket,
-    /// The review position in it.
-    pub(in crate::machinery::focus) review: Review,
     /// The selection last read of its text, from its announcement on.
     pub(in crate::machinery::focus) selection: Option<LastSelection>,
 }
@@ -138,13 +157,20 @@ impl Ancestry {
         (held, same): (Option<Self>, bool),
         met: Option<usize>,
     ) -> Self {
-        let mut above = walked;
+        let entered = |control, reached| Above { control, reached };
+        let walked = walked.into_iter();
+        let mut above: Vec<_> = walked.map(|it| entered(it, ReachedBy::SameWalk)).collect();
         let mut limited = most;
         let mut late = BTreeMap::new();
         if let Some(held) = held {
             if let Some(met) = met {
                 limited = held.limited;
-                above.extend(iter::once(held.focus).chain(held.above).skip(met));
+                let focus = entered(held.focus, ReachedBy::OlderWalk);
+                let mut kept = iter::once(focus).chain(held.above).skip(met);
+                let met = kept
+                    .next()
+                    .map(|it| entered(it.control, ReachedBy::OlderWalk));
+                above.extend(met.into_iter().chain(kept));
             }
             if same && let Some(live) = held.live {
                 late = after_a_repeat(live.late);
@@ -166,9 +192,12 @@ impl Ancestry {
 
     /// Its focus stands for the later focus `instance` too, which was the same
     /// and is not committed: the late results go as at a commit of the same
-    /// control.
+    /// control. Its parent is no longer the ancestor above it.
     pub(super) fn repeated_as(&mut self, instance: Instance) {
         self.instance = instance;
+        if let Some(above) = self.above.first_mut() {
+            above.reached = ReachedBy::OlderWalk;
+        }
         if let Some(live) = &mut self.live {
             live.late = after_a_repeat(std::mem::take(&mut live.late));
         }
@@ -176,12 +205,20 @@ impl Ancestry {
 
     /// What holds its controls, the focus first, then each ancestor, nearest first.
     pub(super) fn held(&self) -> impl DoubleEndedIterator<Item = &HeldRead> {
-        iter::once(&self.focus).chain(&self.above)
+        iter::once(&self.focus).chain(self.above.iter().map(|above| &above.control))
+    }
+
+    /// How each ancestor was reached, nearest first, for a test.
+    #[cfg(test)]
+    pub(super) fn reached_by(&self) -> Vec<ReachedBy> {
+        self.above.iter().map(|above| above.reached).collect()
     }
 
     /// The outermost of them.
     pub(super) fn outermost(&self) -> &HeldRead {
-        self.above.last().unwrap_or(&self.focus)
+        self.above
+            .last()
+            .map_or(&self.focus, |above| &above.control)
     }
 
     /// Whether it is live: its reader runs.
@@ -225,7 +262,7 @@ impl Ancestry {
 
     /// It is detached: its controls keep no node, and its watch and its late results go.
     pub(super) fn detach(&mut self, controls: &mut TrackedControls) {
-        for held in iter::once(&self.focus).chain(&self.above) {
+        for held in self.held() {
             controls.kept_as(held, None);
         }
         self.live = None;

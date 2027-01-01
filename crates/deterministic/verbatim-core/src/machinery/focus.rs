@@ -49,7 +49,7 @@ use verbatim_protocol::peer::{NodeRef, NodeWindow, ProcessKey, ProcessRun};
 #[cfg(test)]
 pub(crate) use record::EntryFields;
 
-pub use record::{AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, FocusView, Review};
+pub use record::{AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, FocusView};
 pub(crate) use record::{LastSelection, Place};
 
 use super::commands_and_events::event::EventElement;
@@ -59,6 +59,7 @@ use super::cx::Cx;
 use super::jobs::failure::GaveUp;
 use super::jobs::queue::{Entry, Running};
 use super::jobs::tickets::Awaited;
+use super::navigator::Review;
 use super::processes::question_subject::{KeptElement, Thing};
 use super::reducer::Decision;
 use super::reducer::started::About;
@@ -279,9 +280,9 @@ impl WatchPump {
 }
 
 impl Cx {
-    /// Writes `review` as the review position of the committed focus, if
-    /// `focus` is still its node; otherwise drops it, logging a range as
-    /// written for a focus no longer committed.
+    /// Writes `review` as the review position, if the navigator is on `focus`, committed
+    /// still; otherwise drops it, logging a range as written for a focus no longer
+    /// committed.
     pub fn review_to(&mut self, focus: &FocusNode, review: Review) {
         let of = focus.clone();
         self.with_turn(true, |shared, turn| {

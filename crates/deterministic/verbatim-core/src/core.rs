@@ -44,8 +44,8 @@ pub struct Core {
     pub(crate) peers: Peers,
     /// The features' records.
     pub features: Features,
-    /// The table of the controls kept, with the records that hold them: the focus's and
-    /// the foreground object's.
+    /// The table of the controls kept, with the records that hold them: the focus's, the
+    /// foreground object's and the navigator's.
     pub(crate) holders: Holders,
     /// The input desktop's record: the return to the user's desktop.
     pub(crate) desktop: DesktopReturn,

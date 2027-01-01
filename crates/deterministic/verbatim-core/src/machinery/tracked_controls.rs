@@ -184,10 +184,14 @@ impl HeldRead {
         self.0.number()
     }
 
-    /// One holder more of the same entry, which needs no more than a control's
-    /// identity and window.
-    pub(in crate::machinery) fn shared(&self) -> HeldControl {
-        self.0.shared()
+    /// One holder more of the same entry.
+    pub(in crate::machinery) fn shared(&self) -> Self {
+        Self(self.0.shared())
+    }
+
+    /// It for a holder which needs no more than a control's identity and window.
+    pub(in crate::machinery) fn into_any(self) -> HeldControl {
+        self.0
     }
 }
 

@@ -21,7 +21,7 @@ use crate::machinery::focus::rule_rounds::RuledControl;
 use crate::machinery::focus::{Instance, WhichControl, WhichFocus};
 use crate::machinery::jobs::tickets::Ticket;
 use crate::machinery::object::Control;
-use crate::machinery::tracked_controls::{HeldControl, HeldRead, ReadControl, TrackedControls};
+use crate::machinery::tracked_controls::{HeldRead, ReadControl, TrackedControls};
 
 impl FocusView<'_> {
     /// What the focus job walks a new focus's ancestry by: the stopping points
@@ -352,8 +352,13 @@ impl Focus {
 
     /// The outermost control of the ancestry held, `None` before the first commit, for
     /// the foreground object to be.
-    pub(in crate::machinery::focus) fn outermost(&self) -> Option<HeldControl> {
+    pub(in crate::machinery) fn outermost(&self) -> Option<HeldRead> {
         Some(self.now.as_ref()?.outermost().shared())
+    }
+
+    /// The focus, `None` before the first commit, for the navigator to be.
+    pub(in crate::machinery) fn object(&self) -> Option<HeldRead> {
+        Some(self.now.as_ref()?.focus.shared())
     }
 
     /// A focus about to be queued or executed.
@@ -395,8 +400,8 @@ impl Focus {
     }
 
     /// The detached focus becomes live as `reattach` allowed, reached as
-    /// `found`; its ancestors keep no node, its review position starts
-    /// unset and it has no late results, as after a detach.
+    /// `found`; its ancestors keep no node and it has no late results, as after a
+    /// detach.
     pub(in crate::machinery::focus) fn reattach(
         &mut self,
         controls: &mut TrackedControls,

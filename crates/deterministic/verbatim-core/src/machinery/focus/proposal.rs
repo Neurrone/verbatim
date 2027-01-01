@@ -436,7 +436,7 @@ impl Redirected {
         // Judged once more, since a rule may have asked, and waited.
         Ok(cx.with(true, |shared| {
             let control: (_, &Control) = (instance, new.control());
-            (shared.core.holders).change(|all| all.focus.repeated(&all.controls, last, control))
+            (shared.core.holders).change(|all| all.repeated(last, control))
         }))
     }
 

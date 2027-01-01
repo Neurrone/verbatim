@@ -7,6 +7,7 @@ use super::TrackedControls;
 use crate::core::NotSend;
 use crate::machinery::focus::foreground_object::{Foreground, ForegroundView};
 use crate::machinery::focus::{Focus, FocusView};
+use crate::machinery::navigator::Navigator;
 
 /// The records that hold entries of the table, with the table. Only [`Self::change`]
 /// lends them to change.
@@ -23,6 +24,8 @@ pub(in crate::machinery) struct Tracked {
     pub(in crate::machinery) focus: Focus,
     /// The foreground object's.
     pub(in crate::machinery) foreground: Foreground,
+    /// The navigator object's.
+    pub(in crate::machinery) navigator: Navigator,
     #[serde(with = "crate::machinery::saved::held")]
     pub(in crate::machinery) controls: TrackedControls,
 }
@@ -58,15 +61,22 @@ impl Holders {
     }
 
     /// The reader's run `ended` ended: each control loses the node that it gave, and a
-    /// focus is detached with an ancestry that held one, which is asked before the table
-    /// takes them.
+    /// focus is detached with an ancestry that held one, and the review position goes with
+    /// the navigator's. Both are asked before the table takes them.
     pub(in crate::machinery) fn reader_ended(&mut self, ended: PeerGeneration) {
         self.change(|all| {
+            all.navigator.reader_ended(&all.controls, ended);
             if all.focus().has_node_of(ended) {
                 all.focus.detach(&mut all.controls);
             }
             all.controls.reader_ended(ended);
         });
+    }
+
+    /// The navigator, for a test.
+    #[cfg(test)]
+    pub(in crate::machinery) const fn navigator(&self) -> &Navigator {
+        &self.tracked.navigator
     }
 
     /// The table, for a test.

@@ -24,9 +24,10 @@ use crate::machinery::commands_and_events::event_data::{On, ValueChange};
 use crate::machinery::commands_and_events::events::{Because, Ended, Verdict};
 use crate::machinery::commands_and_events::speech::Span;
 use crate::machinery::cx::Cx;
-use crate::machinery::focus::{CaretFocus, FocusNode, LastSelection, Review};
+use crate::machinery::focus::{CaretFocus, FocusNode, LastSelection};
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::{self, Entry, Running};
+use crate::machinery::navigator::Review;
 use crate::machinery::reducer::started::About;
 use crate::machinery::settings_apps_and_rules::settings::{
     AllowSkimReadingInSayAll, DelayedCharacterDescriptions, FollowCaret,

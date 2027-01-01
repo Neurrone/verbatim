@@ -1,4 +1,4 @@
-//! The review position in the committed focus's record: each commit starts
+//! The review position in the navigator's record: each commit starts
 //! it unset, a write for an older commit is dropped, and a caret key's follow
 //! unsets it while the review cursor follows the caret.
 
@@ -8,18 +8,18 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::APP;
 use super::inputs::{caret_read, ids};
-use super::inputs::{first, gains, joined};
+use super::inputs::{first, gains, joined, refinds};
 use super::rig::Did;
 use super::rig::Rig;
 use crate::commands::Pressed;
 use crate::machinery::settings_apps_and_rules::settings::FollowCaret;
-use crate::{Cx, Decision, FocusNode, HeldRange, NotKept, Review, TextPos};
+use crate::{Core, Cx, Decision, FocusNode, HeldRange, NotKept, Review, TextPos};
 
-/// The review position of the committed focus, as a word.
+/// The review position, as a word.
 fn review(rig: &mut Rig) -> &'static str {
-    rig.read(|core| match core.focus().review() {
-        Some((_, Review::Unset)) => "unset",
-        Some((_, Review::Text { .. })) => "text",
+    rig.read(|core| match core.review() {
+        Some(Review::Unset) => "unset",
+        Some(Review::Text { .. }) => "text",
         None => "none",
     })
 }
@@ -117,6 +117,45 @@ fn a_range_for_an_older_commit_is_dropped_and_logged_and_a_follow_unlogged() {
         .nothing();
     assert_eq!(review(&mut rig), "text");
     assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// The text of a review position ends with its reader, and the focus, attached again, starts
+/// with none. A range read before is dropped, though the navigator is on the focus still.
+#[test]
+fn a_reader_s_end_unsets_the_review_position() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let focus = focus_node(&mut rig);
+    stores_a_range(&mut rig, focus.clone()).nothing();
+    let range = rig.read(|core| core.review().cloned());
+    rig.outpost_ends(APP).nothing();
+    assert_eq!(review(&mut rig), "unset");
+    for attached in [false, true] {
+        if attached {
+            assert_eq!(rig.outpost_runs_again(APP), ["ask 40 Read"]);
+            assert_eq!(refinds(&mut rig, 1, 1), ["ask 40 Follow"]);
+        }
+        assert_eq!(review(&mut rig), "unset");
+        let (of, range) = (focus.clone(), range.clone().expect("a range"));
+        rig.does(move |cx| cx.review_to(&of, range)).nothing();
+        assert_eq!(review(&mut rig), "unset", "{attached}");
+        let dropped = rig.lines(&[Decision::NotFocused(NotKept::Review)]);
+        assert_eq!(rig.decided(), dropped);
+    }
+}
+
+/// A range for the focus is dropped while the navigator is elsewhere (`review.py` 165 to
+/// 176).
+#[test]
+fn a_range_of_the_focus_is_dropped_while_the_navigator_is_on_another_object() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let focus = focus_node(&mut rig);
+    rig.reducer.change_ahead(Core::navigate_to_outermost);
+    stores_a_range(&mut rig, focus).nothing();
+    assert_eq!(review(&mut rig), "unset");
+    let dropped = rig.lines(&[Decision::NotFocused(NotKept::Review)]);
+    assert_eq!(rig.decided(), dropped);
 }
 
 /// A caret key moves the caret in the focus, which holds a range as its

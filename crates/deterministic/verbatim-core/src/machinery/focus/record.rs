@@ -34,7 +34,6 @@ use crate::machinery::commands_and_events::speech::Utterances;
 use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::dump::TopLevelApi;
 use crate::machinery::settings_apps_and_rules::settings::AppName;
-use crate::machinery::text::HeldRange;
 use crate::machinery::tracked_controls::{ControlNumber, HeldRead, ReadControl, TrackedControls};
 
 use ancestry::Ancestry;
@@ -70,25 +69,6 @@ pub struct Focus {
     /// The focuses queued or executed so far.
     instances: Instances,
     _not_send: NotSend,
-}
-
-/// The review position in the committed focus, which is the navigator
-/// while the navigator follows the focus and no object navigation is built
-/// (`api.py` 189 to 190 and 235 to 291): it belongs to one commit, which
-/// starts it `Unset`, as NVDA's `setNavigatorObject(obj, isFocus=True)`
-/// drops the review position at every focus (332 to 334). The range's
-/// node is the reach's own.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub enum Review {
-    /// None is stored, NVDA's `reviewPosition` of `None`: a press makes one
-    /// from the caret, else the start (`review.py` 19 to 38).
-    Unset,
-    /// This range of the focus's text, boxed so that an unset position
-    /// costs the focus's record no room.
-    Text {
-        /// The range.
-        range: Box<HeldRange>,
-    },
 }
 
 impl Default for Focus {
@@ -248,6 +228,18 @@ impl<'a> FocusView<'a> {
     /// What holds it.
     fn held_at(self, at: &AsOf<Focus, Place>) -> Option<&'a HeldRead> {
         self.ancestry_of(at)?.held().nth(at.open(&SEAL).0)
+    }
+
+    /// The number of the focus `of`, while its commit is held and it has its node.
+    pub(in crate::machinery) fn number_reached(self, of: &FocusNode) -> Option<ControlNumber> {
+        let held = self.held_at(&of.at())?;
+        (self.controls.read(held).node()).map(|_| held.number())
+    }
+
+    /// The number of the focus.
+    #[cfg(test)]
+    pub(in crate::machinery) fn number(self) -> Option<ControlNumber> {
+        Some(self.focus.now.as_ref()?.focus.number())
     }
 
     /// The entries of the ancestry held, the focus first, then each ancestor,
@@ -489,18 +481,6 @@ impl<'a> FocusView<'a> {
     const fn stamp<T>(self, value: T) -> AsOf<Focus, T> {
         self.focus.stamp(value)
     }
-
-    /// The committed focus's node with its review position, read together
-    /// from one commit, while the node is found and its reader runs.
-    #[cfg(any(test, feature = "sim"))]
-    #[must_use]
-    pub fn review(self) -> Option<(FocusNode, Review)> {
-        let node = self.node()?;
-        match self.focus.now.as_ref()?.reach()? {
-            Reach::Watched(watched) => Some((node, watched.review.clone())),
-            Reach::Unfound | Reach::Unanswered(_) => None,
-        }
-    }
 }
 
 impl Focus {
@@ -576,25 +556,6 @@ impl Focus {
     ) -> Option<&'a mut Reported> {
         Some(self.entry_mut(controls, at)?.reported_mut())
     }
-
-    /// Writes `review` as the review position of the committed focus, if
-    /// `of` is still its node; otherwise gives it back. NVDA compares the
-    /// navigator with `==` (`review.py` 175), which `still` matches here,
-    /// since every commit starts the position unset and a range is anchored
-    /// in one commit's node.
-    pub(in crate::machinery) fn review_to(
-        &mut self,
-        of: &FocusNode,
-        review: Review,
-    ) -> Result<(), Review> {
-        match self.watched(of) {
-            Some(watched) => {
-                watched.review = review;
-                Ok(())
-            }
-            None => Err(review),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -659,6 +620,35 @@ mod tests {
         assert_eq!(nodes(&all), [true; 3]);
         all.focus.detach(&mut all.controls);
         assert_eq!(nodes(&all), [false; 3]);
+    }
+
+    /// The first ancestor that a commit keeps was entered by another walk than the
+    /// one below it, and the ones above it stay as they were; so was the one above a focus
+    /// that a later one repeats.
+    #[test]
+    fn an_ancestor_is_of_the_walk_that_entered_the_control_below_it_until_another_meets_it() {
+        use super::ancestry::ReachedBy::{OlderWalk, SameWalk};
+        let mut all = Tracked::default();
+        let mut commits = |above, met| {
+            let commit = one(&mut all, NodeApi::Uia, above);
+            let commit = Commit { met, ..commit };
+            let next = (all.focus.next(&commit)).expect("its ancestry is the one held");
+            let _lent = all.commit(next, commit, Reach::Unfound);
+            all.focus.now.as_ref().expect("a focus").reached_by()
+        };
+        assert_eq!(commits(3, None), [SameWalk; 3]);
+        let met_second = [SameWalk, OlderWalk, SameWalk];
+        assert_eq!(commits(1, Some(2)), met_second);
+        // The walk met the focus itself.
+        let met_focus = [OlderWalk, SameWalk, OlderWalk, SameWalk];
+        assert_eq!(commits(0, Some(0)), met_focus);
+        // None is between the new focus and the one met.
+        assert_eq!(commits(0, Some(2)), [OlderWalk, OlderWalk, SameWalk]);
+        assert_eq!(commits(2, None), [SameWalk; 2]);
+        let later = all.focus.new_instance();
+        let held = all.focus.now.as_mut().expect("a focus");
+        held.repeated_as(later);
+        assert_eq!(held.reached_by(), [OlderWalk, SameWalk]);
     }
 
     /// Of two entries of one identity, a control is found as the entry that is
