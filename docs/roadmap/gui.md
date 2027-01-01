@@ -12,7 +12,7 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 
 - [x] Messages between the dialog and Core whose number does not grow with the settings: a setting goes by its name and value. A setting heard at once, such as the rate, is asked for as it changes; the others go together on OK or Apply; Cancel has Core ask for the earlier values again.
 - [x] A page described as data: its controls, each with its setting, its label and its kind, one of a check box, a choice, a number, a list of check boxes, a text or a button. The dialog builds the controls from it, a synthesizer's own settings among them. A text and a button that stands by itself, which no setting of Verbatim's needs, come with [the extension host](extension-host.md): the one button there is goes with the name of what it changes.
-- [x] Explanations, which NVDA's dialogs do not have (Dickson, 2026-12-27): a paragraph may introduce a page or a group of settings, and a control may have a text that says what changing it does. Both are part of the page's description, an extension's page included, and both are shown on the screen as well as spoken. A control's text is its accessible description, so any screen reader says it with the control. The design settles how a paragraph is heard by someone who moves through the page with Tab. Built: the texts below, for a page, a check box, a choice, a slider, a typed number, a list of check boxes and a setting of the synthesizer's own. What no text needs yet comes with its first use: a group's paragraph, and the text of one check box of a list and of a name with its button.
+- [x] Explanations, which NVDA's dialogs do not have (Dickson, 2026-12-27): a paragraph may introduce a page or a group of settings, and a control may have a text that says what changing it does. Both are part of the page's description, an extension's page included, and both are shown on the screen as well as spoken. A control's text is its accessible description, so any screen reader says it with the control. The design settles how a paragraph is heard by someone who moves through the page with Tab. Built: the texts below, for a page, a check box, a choice, a slider, a typed number, a list of check boxes and a setting of the synthesizer's own. What no text needs yet comes with its first use: a group's paragraph, which a scenario then hears by the keyboard, and the text of one check box of a list and of a name with its button.
   - The texts to add, in these words and no others (Dickson, 2026-12-28):
     - Speech page, its paragraph: "Changes to the voice settings are heard at once, and Cancel undoes them. Each synthesizer keeps its own settings."
     - Inflection: "How much the voice rises and falls as it speaks."
@@ -65,8 +65,8 @@ How the messages, the pages and the dialog's state work, and how a setting, a co
 
 ## Verification
 
-- Scenarios: a page with a control of every kind, a group's introduction and a control's explanation by the keyboard, then OK, Apply and Cancel; choosing a synthesizer, and one that does not start; NVDA's own dialog heard beside each.
-- Unit tests: a page of another owner in the settings dialog beside Verbatim's, with OK, Apply and Cancel, and its owner gone or not answering; and a save that fails at each step.
+- Scenarios: a page with a control of every kind, its introduction and a control's explanation by the keyboard, then OK, Apply and Cancel; choosing a synthesizer, and one that does not start; NVDA's own dialog heard beside each.
+- Unit tests: a page of another owner in the settings dialog beside Verbatim's, with OK, Apply and Cancel, and its owner gone; and a save that fails at each step.
 
 ## Exit
 

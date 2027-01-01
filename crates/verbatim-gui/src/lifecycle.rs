@@ -38,7 +38,9 @@
 //!   owned windows with it.
 //!
 //! The widget layer asks this machine what to do and carries the answer
-//! out; it never keeps its own copy of these facts.
+//! out. It holds the windows that exist, to act on them, and whether it has been
+//! shut down, so that a box or a question that was up as that began is not followed
+//! by more; it decides nothing above from them.
 
 use std::rc::Rc;
 

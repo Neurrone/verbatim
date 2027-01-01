@@ -19,10 +19,16 @@ Terms used here:
 | The running synthesizer's steps and tries, and the change that speech owes an answer | Core, `SpeechSettings` (`machinery/settings/speech.rs`) |
 | The synthesizer being switched to, and the page that waits for one to run | Core, the same value |
 | The audio device asked for and not yet opened | Core, `DeviceAsked` (`machinery/settings/device.rs`) |
+| The notice that the settings file could not be used, until a synthesizer runs to say its box | Core, `SpeechSettings::Starting` |
 | Which Keeps wait for a write | The saver's queue |
-| Edits not sent, which windows are open, the number of the next change, the list of audio devices | The GUI's thread, `Dialog` (`crates/verbatim-gui/src/dialog.rs`) |
+| Whether the settings dialog is closed, asked for from the menu or open, whether the menu is up, and how many message boxes are | The GUI's thread, `Lifecycle` (`lifecycle.rs`) |
+| Edits not sent, the Keep that is out, whether Select Synthesizer is open, the number of the newest change, the list of audio devices and which of them can play without effects | The GUI's thread, `Dialog` (`dialog.rs`) |
+| What Core said that the dialog has not taken, since the menu is up, and the boxes still to be shown, since the menu or another box is | The GUI's thread, `OfCore`, its `told` and `later` (`of_core.rs`) |
+| The windows themselves | The GUI's thread, the widget layer (`Shell`, `cpp/gui.cpp`) |
 
-The paths under `machinery` are in `crates/deterministic/verbatim-core/src`.
+The paths under `machinery` are in `crates/deterministic/verbatim-core/src`, and the GUI's are in `crates/verbatim-gui`, its Rust files in `src`.
+
+`Dialog` holds a window's edits only while that window is open, and the widget layer a pointer to each window that exists. Both follow what `Lifecycle` and `Dialog` decide, in the same step on the one thread, and neither decides whether the settings dialog may open.
 
 Core's is the only copy that is judged or saved. These parts hold values given to them:
 

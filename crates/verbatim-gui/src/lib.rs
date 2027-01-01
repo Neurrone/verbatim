@@ -54,10 +54,13 @@
 //!   need one and a re-entered loop runs callbacks inside callbacks.
 //! - No network or file work on the GUI thread, since either can freeze it:
 //!   NVDA froze on a poor connection until it moved its check for add-on
-//!   updates off (NVDA's `changes.md`, #17036). One call may wait here: the settings dialog asks Windows for the
-//!   audio devices, once in a window's life, as its Audio page is first shown
-//!   ([`ListOutputs`]), as NVDA does (Dickson, 2026-12-28). While Windows is slow to
-//!   answer, Verbatim's windows are frozen, and nothing else of it waits for them.
+//!   updates off (NVDA's `changes.md`, #17036). Two calls may wait here, and while
+//!   one does, Verbatim's windows are frozen and nothing else of it waits for them. The
+//!   settings dialog asks Windows for the audio devices, once in a window's life, as
+//!   its Audio page is first shown ([`ListOutputs`]), as NVDA does (Dickson,
+//!   2026-12-28). And where Windows refuses the foreground to a window of Verbatim's,
+//!   the GUI attaches to the input of the thread that has it, which can take about two
+//!   seconds (the `foreground` module).
 //! - A modal returns its result, and its action runs afterwards, never from
 //!   inside the modal, as NVDA's message dialogs return a callback to run on
 //!   their result (NVDA's `changes.md`, #17582). Select Synthesizer is modal over the
