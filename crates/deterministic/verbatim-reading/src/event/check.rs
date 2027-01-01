@@ -8,20 +8,20 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{ElementKey, Probe, probe_stands};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::window::TellWindow;
+use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{AppFailure, EventKind, Id, MergeKey, Merged, NoAnswer};
 use verbatim_rule_types::{ListenerRules, RulesGeneration};
 use verbatim_windows_calls::api::uia::TreeStep;
 
 use super::{About, Programs, Said, named_programs};
 use crate::arena::{Lent, Names, ReadIn};
-use crate::node::{AnswerPrograms, judged, nearest_window, place, probe};
+use crate::node::{AnswerPrograms, WindowPrograms, judged, nearest_window, probe};
 use crate::platform::{
     Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, UnopenedElement,
     Value, Walked,
 };
 use crate::values::uia;
-use verbatim_window_facts::acceptance;
+use verbatim_window_facts::owned_acceptance;
 
 /// The calls to make as an event is delivered.
 #[derive(serde::Serialize, Debug)]
@@ -214,13 +214,16 @@ impl<E: Clone> EventCheck<E> {
             });
             found.kept = kept.collect();
         }
-        found.window = acceptance(platform, window)
-            .map_err(|miss| CallError::from(miss).into_message("an event's window facts"));
-        let placed = place(platform, window).ok();
-        if let Some((place, _)) = placed {
-            named_programs(&mut found.programs, &place, platform.programs());
-            let element = found.element.into_element();
-            found.element = CheckedElement::Placed(Lent::new(element, ReadIn::found(place)));
+        match window_found(platform, window) {
+            Ok(Some((facts, programs))) => {
+                let place = programs.place(&facts);
+                named_programs(&mut found.programs, &place, platform.programs());
+                let element = found.element.into_element();
+                found.element = CheckedElement::Placed(Lent::new(element, ReadIn::found(place)));
+                found.window = Ok(Some(facts));
+            }
+            Ok(None) => {}
+            Err(error) => found.window = Err(error.into_message("an event's window facts")),
         }
         if focus {
             focus_reads(&about, platform, &element, &mut found);
@@ -235,6 +238,20 @@ impl<E> CheckedEvent<E> {
         let element = CheckedElement::Refused(self.element.into_element());
         Self { element, ..self }
     }
+}
+
+/// The facts of `window` and its programs, by which an element in it is judged and
+/// placed: one read of each window, so that the two say the same of it. `None` for a
+/// window that does not exist.
+fn window_found<P: Apis>(
+    platform: &mut Platform<P>,
+    window: WindowHandle,
+) -> Call<Option<(Box<WindowFacts>, WindowPrograms)>> {
+    let Some((facts, owner)) = owned_acceptance(platform, window)? else {
+        return Ok(None);
+    };
+    let programs = WindowPrograms::read(platform, facts.window.process, owner)?;
+    Ok(Some((facts, programs)))
 }
 
 /// The reads NVDA's focus handler makes once it has accepted the window:

@@ -200,6 +200,59 @@ fn a_focus_in_its_window_is_placed_with_its_keyboard_focus() {
     assert!(found.probe.is_some(), "{:?}", found.probe);
 }
 
+/// The place made from a window's facts is the one that [`place`] reads of it: of a
+/// console window, whose server and owner are two, and of the desktop, which no
+/// program serves.
+///
+/// [`place`]: crate::node::place
+#[test]
+fn a_checked_element_is_placed_where_a_read_of_its_window_places_it() {
+    use verbatim_model::window::ServingProcess;
+    use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program, ServedBy};
+    let (window, desktop) = (WindowHandle::of::<31>(), WindowHandle::of::<10>());
+    let (client, host) = (Pid::of::<9000>(), Pid::of::<9001>());
+    let run = |pid| ProcessKey::Run(ProcessRun { pid, created: 1 });
+    for (at, serves) in [
+        (desktop, ServedBy::Process(run(host))),
+        (window, ServedBy::Plain),
+    ] {
+        let of_world = |checks| {
+            let mut script = scripted();
+            let world = script.world();
+            world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+            let console = WindowNow {
+                raw: raw_window("ConsoleWindowClass"),
+                program: client,
+                process: ServingProcess::Process(host),
+                ..crate::scripted::window_now()
+            };
+            world.window(window, Some(console));
+            world.ancestor(window, Ancestor::Root, Some(window));
+            world.ancestor(window, Ancestor::RootOwner, Some(window));
+            world.desktop(Some(at));
+            if checks {
+                world.ancestor(window, Ancestor::Parent, None);
+                world.foreground(None);
+                world.foreground_thread(None);
+            }
+            for (pid, name) in [(client, "client"), (host, "host")] {
+                let key = run(pid);
+                let name = AppName::of(name);
+                world.program(pid, Some(Program { key, name }));
+            }
+            script
+        };
+        let check = event(notification());
+        let found = check.run(&mut of_world(true), &Names::new(), &MayBlock);
+        let super::CheckedElement::Placed(lent) = found.element else {
+            panic!("{:?}", found.element);
+        };
+        let (read, _) = crate::node::place(&mut of_world(false), window).expect("a place");
+        assert_eq!(format!("{:?}", lent.window().window()), format!("{read:?}"));
+        assert_eq!(format!("{:?}", read.process), format!("{serves:?}"));
+    }
+}
+
 /// A focused item of a list view, as the task switcher's are, costs no call
 /// of its parent, which this world would refuse: Core has the parent from the
 /// focus's ancestry.
@@ -463,7 +516,7 @@ fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
 /// is compared with that rule alone.
 ///
 /// The class is worked out once, so the window's reads are the judging's, the
-/// probe's, the acceptance's and the placing's.
+/// probe's and the acceptance's, from which the element is placed.
 #[test]
 fn a_focus_is_checked_with_no_call_for_the_rules() {
     use crate::scripted::rules::{FOR_EVERY_PROGRAM, listener_rules_of};
@@ -546,9 +599,9 @@ event = "refuse"
         let made = calls(&every, class, provider, named);
         let without = calls(without, class, provider, named);
         assert_eq!(made, without, "{class} {named:?}");
-        // One each for the judging, the probe, the acceptance and the placing.
+        // One each for the judging, the probe and the acceptance.
         let class_reads = made.iter().filter(|call| call.contains("class_name\",31"));
-        let expected = 3 + usize::from(provider.is_some());
+        let expected = 2 + usize::from(provider.is_some());
         assert_eq!(class_reads.count(), expected, "{class} {named:?}: {made:?}");
     }
     let mut made = calls(&every, "Fruit", none, Some("explorer"));

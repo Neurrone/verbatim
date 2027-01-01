@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use verbatim_protocol::peer::batch::{Known, Redirect, Verdict};
 use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::window::WindowFacts;
 
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::RuntimeId;
@@ -297,39 +298,83 @@ pub fn place<P: Apis>(
     };
     let top_level = above(Ancestor::Root)?;
     let root_owner = above(Ancestor::RootOwner)?;
-    let program = platform.program(facts.program)?;
-    // The desktop window is always NVDA's plain `Window`
-    // (`NVDAObjects/window/__init__.py` 409 to 413).
-    let process = served(platform, facts.process)?;
-    let process = if platform.desktop()? == Some(handle) {
-        ServedBy::Plain
-    } else {
-        process
-    };
+    let programs = WindowPrograms::read(platform, facts.process, facts.program)?;
+    let desktop = platform.desktop()? == Some(handle);
     let window = NodeWindow {
         handle,
         top_level,
         root_owner,
-        process,
-        program: program.map_or(ProgramOf::Unreadable, ProgramOf::Owner),
+        process: programs.serves(desktop),
+        program: programs.owns(),
         thread: facts.thread,
     };
     Ok((window, facts.raw))
 }
 
-/// The process `process` names as a message names it: unreadable when
+/// The program that serves a window and the one that owns it, which for a console
+/// window are two. Each is `None` where Windows named none or it had ended.
+#[derive(Clone, Debug)]
+pub(crate) struct WindowPrograms {
+    server: Option<Program>,
+    owner: Option<Program>,
+}
+
+impl WindowPrograms {
+    /// The programs of a window that `server` serves and the process `owner` owns.
+    pub(crate) fn read<P: Apis>(
+        platform: &mut Platform<P>,
+        server: ServingProcess,
+        owner: Pid,
+    ) -> Read<Self> {
+        let owner = platform.program(owner)?;
+        let server = server_of(platform, server)?;
+        Ok(Self { server, owner })
+    }
+
+    /// What serves the window, as a message names it. The desktop window is always
+    /// NVDA's plain `Window` (`NVDAObjects/window/__init__.py` 409 to 413).
+    const fn serves(&self, desktop: bool) -> ServedBy {
+        if desktop {
+            ServedBy::Plain
+        } else {
+            served(self.server.as_ref())
+        }
+    }
+
+    /// What owns the window, as a message names it.
+    fn owns(&self) -> ProgramOf {
+        let owner = self.owner.clone();
+        owner.map_or(ProgramOf::Unreadable, ProgramOf::Owner)
+    }
+
+    /// The place of the window `facts` are of, whose programs these are.
+    pub(crate) fn place(&self, facts: &WindowFacts) -> NodeWindow {
+        NodeWindow {
+            handle: facts.window.handle,
+            top_level: facts.root.handle,
+            root_owner: facts.root_owner.handle,
+            process: self.serves(facts.desktop),
+            program: self.owns(),
+            thread: facts.window.thread,
+        }
+    }
+}
+
+/// The program of the process `server`, which serves a window, `None` when
 /// Windows named none or it had ended.
-pub(crate) fn served<P: Apis>(
-    platform: &mut Platform<P>,
-    process: ServingProcess,
-) -> Read<ServedBy> {
-    let program = match process {
-        ServingProcess::Process(pid) => platform.program(pid)?,
-        ServingProcess::UnreadConsole => None,
-    };
-    Ok(program.map_or(ServedBy::Unreadable, |program| {
-        ServedBy::Process(program.key)
-    }))
+fn server_of<P: Apis>(platform: &mut Platform<P>, server: ServingProcess) -> Read<Option<Program>> {
+    match server {
+        ServingProcess::Process(pid) => platform.program(pid),
+        ServingProcess::UnreadConsole => Ok(None),
+    }
+}
+
+/// `server`, the program that serves a window, as a message names it.
+const fn served(server: Option<&Program>) -> ServedBy {
+    match server {
+        Some(program) => ServedBy::Process(program.key),
+        None => ServedBy::Unreadable,
+    }
 }
 
 /// An element's nearest window, `None` when it is in none
@@ -715,7 +760,7 @@ impl<P: Apis> Finder<'_, P> {
     /// The process that serves a window, as a message names it.
     fn served_at(&mut self, window: WindowHandle) -> Read<ServedBy> {
         match self.platform.window(window)? {
-            Some(facts) => served(self.platform, facts.process),
+            Some(facts) => Ok(served(server_of(self.platform, facts.process)?.as_ref())),
             // A window gone names no process.
             None => Ok(ServedBy::Unreadable),
         }
