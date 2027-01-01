@@ -11,14 +11,13 @@ use std::sync::Arc;
 
 use verbatim_control_protocol::{ModuleReload, ReloadOutcome, ReplyPayload, RuleMessage};
 use verbatim_extension_rules::{Refusal, Warning};
-use verbatim_model::{Phrase, SegmentContent};
+use verbatim_model::Phrase;
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::{PeerGeneration, ToAssignedOutpost, ToListener};
 use verbatim_rule_types::{Module, ModuleName, RulesGeneration, RulesInUse};
 
 use super::{BuiltInModules, Generation, GoodModule, ReadModule};
 use crate::machinery::cx::Cx;
-use crate::machinery::focus;
 use crate::machinery::jobs::queue::{Entry, Running};
 use crate::machinery::processes::links::{Peer, ToChild};
 use crate::machinery::reducer::harness::{Answer, ForClient, Reply};
@@ -119,6 +118,18 @@ impl Reload {
     }
 }
 
+/// What a step of the rules changed, which Core's step follows
+/// ([`Shared::rules_changed`]): nothing here says or reads anything. Each holds
+/// what is to be said of the reload that ended by it, nothing where none did.
+#[must_use = "what a reload says is lost with it"]
+#[derive(Debug)]
+pub(in crate::machinery) enum Changed {
+    /// The generations the listener uses.
+    InUse(Vec<Phrase>),
+    /// Nothing that a listener running uses.
+    NotInUse(Vec<Phrase>),
+}
+
 /// The job that begins the generation of the files read, between two others,
 /// so that none sees its rules change under it.
 #[derive(Debug)]
@@ -141,7 +152,10 @@ impl Entry for Job {
 
     fn run(self, cx: Cx) -> Running {
         Box::pin(async move {
-            cx.with(true, move |shared| shared.modules_read(self.0));
+            cx.with(true, move |shared| {
+                let changed = shared.modules_read(self.0);
+                shared.rules_changed(changed);
+            });
             Ok(())
         })
     }
@@ -297,13 +311,13 @@ impl Shared {
     /// The files were read as `read`, and this is the turn of what they
     /// change: the generation begins if the running rules differ, and is
     /// written to every reader that judges.
-    fn modules_read(&mut self, read: BuiltInModules) {
+    fn modules_read(&mut self, read: BuiltInModules) -> Changed {
         let (of, reply) = match std::mem::take(&mut self.core.reducer.reload) {
             Reload::Reading { of, reply } => (of, reply),
             // Only the ticket of one being read brings the files.
             other @ (Reload::Idle | Reload::Changing { .. }) => {
                 self.core.reducer.reload = other;
-                return;
+                return Changed::NotInUse(Vec::new());
             }
         };
         let read = match read {
@@ -335,9 +349,11 @@ impl Shared {
                 said,
                 reply,
             };
+            // Its own word, or its end, is what ends the reload.
+            Changed::NotInUse(Vec::new())
         } else {
             self.reload_answered(reply, Ok(done));
-            self.say_all_in_turn(said);
+            Changed::NotInUse(said)
         }
     }
 
@@ -366,31 +382,30 @@ impl Shared {
     }
 
     /// The listener `from` says which generations it uses. The older ones go,
-    /// a reload that waited for it ends, and the focus is read again, since a
-    /// pair of events split across the change can have been refused by both
-    /// sides. Before the first registration is answered no event is taken, so there is
-    /// none to read for, and a focus read then would keep the start from its own read.
-    pub(in crate::machinery) fn rules_in_use(&mut self, from: PeerGeneration, used: RulesInUse) {
+    /// and a reload that waited for it ends.
+    pub(in crate::machinery) fn rules_in_use(
+        &mut self,
+        from: PeerGeneration,
+        used: RulesInUse,
+    ) -> Changed {
         if !self.core.rules.in_use(used) {
             // Its use of rules cannot be known, so it is replaced.
             self.log_own(Decision::Malformed(from, Some(Malformed::Generation)));
-            return self.kill(from);
+            self.kill(from);
+            return Changed::NotInUse(Vec::new());
         }
-        let said = self.changed_over(|listener, begun| listener == from && begun == used.newest());
-        if self.awaits_first_registration() {
-            return self.say_all_in_turn(said);
-        }
-        // It has what is said said after the focus it finds, which would cut
-        // that off.
-        let after = focus::RetakenAfter::Reload(said);
-        self.queue(focus::Job::retake(after).into());
+        Changed::InUse(
+            self.changed_over(|listener, begun| listener == from && begun == used.newest()),
+        )
     }
 
     /// The listener `ended`: a reload that waited for it ends, as no process
-    /// uses the rules before. The next one's registration reads the focus.
-    pub(in crate::machinery) fn listener_with_rules_ended(&mut self, ended: PeerGeneration) {
-        let said = self.changed_over(|listener, _| listener == ended);
-        self.say_all_in_turn(said);
+    /// uses the rules before.
+    pub(in crate::machinery) fn listener_with_rules_ended(
+        &mut self,
+        ended: PeerGeneration,
+    ) -> Changed {
+        Changed::NotInUse(self.changed_over(|listener, _| listener == ended))
     }
 
     /// Answers the reload that waits for its listener where `is_over`, given
@@ -417,21 +432,14 @@ impl Shared {
     }
 
     /// The reload changed nothing, for `reason`.
-    fn not_reloaded(&mut self, reply: Reply<ReloadAnswer>, reason: String) {
+    fn not_reloaded(&mut self, reply: Reply<ReloadAnswer>, reason: String) -> Changed {
         let said = Phrase::ReloadFailed(first_line(&reason));
         self.reload_answered(reply, Err(NotReloaded::Unread(reason)));
-        self.say_all_in_turn(vec![said]);
+        Changed::NotInUse(vec![said])
     }
 
     fn reload_answered(&mut self, reply: Reply<ReloadAnswer>, answer: ReloadAnswer) {
         self.effects
             .push(Effect::Answer(Answer::reload(reply, answer)));
-    }
-
-    /// Has each of `said` said in turn.
-    pub(in crate::machinery) fn say_all_in_turn(&mut self, said: Vec<Phrase>) {
-        for said in said {
-            self.say_in_turn(SegmentContent::Phrase(said));
-        }
     }
 }

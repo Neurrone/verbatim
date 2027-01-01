@@ -48,7 +48,7 @@ impl Shared {
     /// most for that (`core.py` 896 and 904, `UIAHandler/__init__.py` 568 to 574); here
     /// a registration not made by its deadline ends the listener, and the next one's
     /// events are taken at once.
-    pub(in crate::machinery) fn awaits_first_registration(&self) -> bool {
+    pub(super) fn awaits_first_registration(&self) -> bool {
         let waits = matches!(
             self.core.reducer.readiness,
             Readiness::Waiting {

@@ -299,7 +299,8 @@ impl Shared {
         for cause in self.core.queue.drop_unsorted_of(generation) {
             self.log_of(cause.trace(), Decision::Dropped(Dropped::ReaderEnded));
         }
-        self.listener_with_rules_ended(generation);
+        let changed = self.listener_with_rules_ended(generation);
+        self.rules_changed(changed);
     }
 
     /// Queues the address's half of `peer`'s end, its pipe ended at `ended`.

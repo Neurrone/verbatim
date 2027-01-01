@@ -27,12 +27,14 @@ use crate::machinery::commands_and_events::message;
 use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
 use crate::machinery::commands_and_events::pump::{PUMP_MAX_DELAY, Unsorted};
 use crate::machinery::focus::last_queued_focus::Joining;
+use crate::machinery::focus::{self, RetakenAfter};
 use crate::machinery::jobs::queue::{self, Arrival, Awaiting};
 use crate::machinery::jobs::tickets::{Awaited, Timed, after};
 use crate::machinery::processes::links::{Peer, ToChild};
 use crate::machinery::requests::{Halt, Pair, Replied, Reply};
 use crate::machinery::settings_apps_and_rules::applications;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
+use crate::machinery::settings_apps_and_rules::rules::reload::Changed;
 use crate::machinery::settings_apps_and_rules::settings::ReportBackgroundProgressBars;
 use crate::machinery::settings_apps_and_rules::settings::speech::{self, SpeechSettings};
 use verbatim_jobs::Urgency;
@@ -62,7 +64,10 @@ impl Shared {
                     self.log_of(tell.stamp().trace, why);
                 }
             }
-            FromListener::RulesInUse(used) => self.rules_in_use(from, used),
+            FromListener::RulesInUse(used) => {
+                let changed = self.rules_in_use(from, used);
+                self.rules_changed(changed);
+            }
             FromListener::Process(key) => {
                 let made = applications::Job(applications::Told::Started(key));
                 self.queue(made.into());
@@ -274,6 +279,29 @@ impl Shared {
             self.queue(message::Job(said).into());
         } else {
             self.core.reducer.owed.push(said);
+        }
+    }
+
+    /// Has each of `said` said in turn.
+    pub(in crate::machinery) fn say_all_in_turn(&mut self, said: Vec<Phrase>) {
+        for said in said {
+            self.say_in_turn(SegmentContent::Phrase(said));
+        }
+    }
+
+    /// Follows what the rules say they changed. Once the listener uses others the
+    /// focus is read again, since a pair of events split across the change can have
+    /// been refused by both sides, and that read has what is said said after the
+    /// focus it finds, which would cut it off. Before the first registration is
+    /// answered no event is taken, so there is none to read for, and a focus read
+    /// then would keep the start from its own read. After a listener's end the next
+    /// one's registration reads the focus.
+    pub(in crate::machinery) fn rules_changed(&mut self, changed: Changed) {
+        match changed {
+            Changed::InUse(said) if !self.awaits_first_registration() => {
+                self.queue(focus::Job::retake(RetakenAfter::Reload(said)).into());
+            }
+            Changed::InUse(said) | Changed::NotInUse(said) => self.say_all_in_turn(said),
         }
     }
 
