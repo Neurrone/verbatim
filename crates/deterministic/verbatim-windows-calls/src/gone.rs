@@ -1,6 +1,6 @@
 //! Which of Windows' failure codes say a call's subject has gone, by the
 //! API that answered (ADR 0005, "Calls that reach another application"): Windows'
-//! meaning of its codes, which the readers' rules read.
+//! meaning of its codes, which `verbatim-reading` reads.
 
 /// `UIA_E_ELEMENTNOTAVAILABLE`.
 pub const UIA_E_ELEMENTNOTAVAILABLE: i32 = 0x8004_0201_u32.cast_signed();
