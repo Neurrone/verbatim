@@ -25,6 +25,7 @@ macro_rules! core_windows_numbers {
             objid {
                 WINDOW = OBJID_WINDOW.0(0),
                 SYSMENU = OBJID_SYSMENU.0(-1),
+                TITLEBAR = OBJID_TITLEBAR.0(-2),
                 MENU = OBJID_MENU.0(-3),
                 CLIENT = OBJID_CLIENT.0(-4),
                 CARET = OBJID_CARET.0(-8),

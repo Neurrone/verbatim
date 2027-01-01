@@ -154,6 +154,10 @@ or with `awake_seconds` 0, there is none. It is read as Verbatim starts.
   "Speak typed words".
 - `follow_caret`: the review cursor follows the caret
   ("caret moves review cursor", toggled with Verbatim+6).
+- `simple_review_mode`: object navigation passes over the objects that are there
+  for layout alone and goes to those inside them. NVDA's "Simple review mode",
+  off where NVDA's is on. The command that turns it on and off has no key, as in
+  NVDA, and it has no place in the dialog yet.
 - `delayed_character_descriptions`: describe the character the caret moves
   to by a key that moves it by one, "b", then "Bravo" after a second. A character with no description, such as a comma, has none.
   The synthesizer makes the pause, and Windows OneCore voices shorten it at

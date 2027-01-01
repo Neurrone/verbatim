@@ -14,7 +14,8 @@ use verbatim_protocol::peer::NodeApi;
 
 use super::behaviours::{Behaviours, ClassRead, Is};
 use super::window;
-use crate::features::announcement::Presented;
+use crate::features::announcement::presentation::Presentation;
+use crate::features::announcement::{ObjectKind, Presented};
 
 /// MSAA's `findOverlayClasses` (581 to 777), after UI Automation's and the
 /// dialog's by role (`control_behaviours::behaviours`). `window_class` is the
@@ -136,6 +137,31 @@ fn is_client(msaa: Option<EventIds>) -> bool {
 /// NVDA's `ContentGenericClient.role` (2291).
 pub(super) fn generic_client(presented: &mut Presented) {
     presented.set_role(Role::Unknown);
+}
+
+/// MSAA's overrides of `presentationType` for the object that the application gave `role`
+/// at `at`, whose window has a system menu when `system_menu` says so, and which is
+/// `found` without them: a title bar is layout, seen or not (2778 to 2781), a generic
+/// client is content (2288 to 2290), and a window's own object, if it is seen, is content
+/// by its system menu alone, whatever its name (752 to 754, 2315 to 2323).
+// TODO(port): `ListviewPane` (2800 to 2805), with its role and its drawn text.
+pub(crate) fn presentation(
+    found: Presentation,
+    (role, at): (Option<Role>, Option<EventIds>),
+    system_menu: bool,
+    kind: ObjectKind,
+) -> Presentation {
+    let whole = at.filter(|at| at.child == CHILDID_SELF);
+    match whole.map(|at| at.object) {
+        Some(objid::TITLEBAR) => Presentation::Layout,
+        Some(objid::WINDOW) if role == Some(Role::Window) => match found {
+            Presentation::Unavailable => Presentation::Unavailable,
+            Presentation::Layout | Presentation::Content if system_menu => Presentation::Content,
+            Presentation::Layout | Presentation::Content => Presentation::Layout,
+        },
+        _ if kind == ObjectKind::GenericClient => Presentation::Content,
+        _ => found,
+    }
 }
 
 /// MSAA's overrides of `isPresentableFocusAncestor` for the object at `at`

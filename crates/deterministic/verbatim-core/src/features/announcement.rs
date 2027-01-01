@@ -11,7 +11,7 @@ mod speech;
 
 use std::collections::BTreeMap;
 
-pub use presentation::Shape;
+pub use presentation::{ObjectKind, Shape};
 pub use speech::Position;
 use speech::{Part, Values};
 use verbatim_model::property::{Attributes, Plain};

@@ -46,6 +46,7 @@ mod saved;
 mod say_all;
 mod settings;
 mod settings_dialog;
+mod simple_review;
 mod sleep;
 mod speech_settings;
 mod speech_tries;

@@ -597,6 +597,7 @@ pub const NO_CONTROL: &[(&str, Without)] = {
             Always("NVDA's settings dialog does not show it either"),
         ),
         ("reader.follow_caret", EVERYDAY),
+        ("reader.simple_review_mode", EVERYDAY),
         ("reader.report_background_progress_bars", EVERYDAY),
         ("theme.id", EVERYDAY),
         ("theme.sounds_during_say_all", EVERYDAY),

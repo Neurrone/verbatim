@@ -39,7 +39,8 @@ use super::settings_apps_and_rules::settings::AppName;
 use super::tracked_controls::ControlNumber;
 use crate::control_behaviours::behaviours::{self, Behaviours, ClassFacts, ClassRead, Is, Judged};
 use crate::core::Core;
-use crate::features::announcement::{Presented, Reported, Shape};
+use crate::features::announcement::presentation::{Presentation, presentation};
+use crate::features::announcement::{ObjectKind, Presented, Reported, Shape};
 use crate::features::{
     AncestryRead, ControlRead, DescriptionRead, FailedReads, FocusRead, FocusReadFields, NameRead,
     ParentRead, Placed, StatesRead, ValueRead,
@@ -250,6 +251,11 @@ impl Control {
 }
 
 impl RuledControl {
+    /// What it is there for, NVDA's `presentationType`, as the rules correct it.
+    pub(in crate::machinery) fn presentation(&self) -> Presentation {
+        presentation(&self.presented(), self.shape())
+    }
+
     /// What the presentability rules read of it: by the API that read it, with UI
     /// Automation's content flag or MSAA's address and its window's system menu, a
     /// failed read of either taken as absent.
@@ -261,7 +267,13 @@ impl RuledControl {
                 role: self.read.role().or_empty().copied(),
                 at: identity.and_then(Identity::event_ids),
                 system_menu: flag(self.read.system_menu()),
-                page: self.composed().has(Is::PageObject),
+                kind: if self.composed().has(Is::PageObject) {
+                    ObjectKind::OfPage
+                } else if self.composed().has(Is::GenericClient) {
+                    ObjectKind::GenericClient
+                } else {
+                    ObjectKind::Other
+                },
             },
             NodeApi::Uia if identity.is_some() => Shape::Element {
                 content: flag(self.read.is_content()),

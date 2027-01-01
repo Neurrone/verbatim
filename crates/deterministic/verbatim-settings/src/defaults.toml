@@ -37,6 +37,7 @@ white_noise_volume = 0
 speak_typed_characters = "edit_controls"
 speak_typed_words = "off"
 follow_caret = true
+simple_review_mode = false
 delayed_character_descriptions = false
 say_all_unit = "sentence"
 speak_terminal_passwords = false

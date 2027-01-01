@@ -101,6 +101,7 @@ enum Why {
     Work(WorkFailed),
     WorkLeft,
     TooDeep,
+    TooFar,
     NoPlace(NoPlace),
     Clock(Backwards),
 }
@@ -109,6 +110,10 @@ impl GaveUp {
     /// A handler ran an event more deeply nested than any but a loop could
     /// (`machinery/commands_and_events/events.rs`).
     pub(crate) const TOO_DEEP: Self = Self(Why::TooDeep);
+
+    /// A move in simple review passed over more controls than it may
+    /// (`machinery/navigator/simple.rs`).
+    pub(crate) const TOO_FAR: Self = Self(Why::TooFar);
 
     /// Why its plan named no step, when that is why it gave up: Core's own
     /// defect, logged as one.
@@ -122,6 +127,7 @@ impl GaveUp {
             | Why::Work(_)
             | Why::WorkLeft
             | Why::TooDeep
+            | Why::TooFar
             | Why::Clock(_) => None,
         }
     }

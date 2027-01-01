@@ -7,17 +7,24 @@
 //! The moves of the navigator along NVDA's relations, `parent`, `next`, `previous` and
 //! `firstChild`: one request a move, which reads what is then said too.
 //!
-//! [`sought`] is which control a move comes to, each on the way judged by the rules. A
+//! [`sought`] is which control a move comes to, each on the way judged by the rules: the
+//! next one there is, or in simple review the next that is there for its content
+//! ([`simple`]), a request for each looked at. A
 //! parent that the focus's own walk entered is one and the same entry with the
 //! ancestor's, so that a change of it is told against what the move said; any other
 //! control gets an entry of its own, as NVDA makes another object.
+
+mod simple;
+
+#[cfg(test)]
+pub(crate) use simple::MOST;
 
 use std::marker::PhantomData;
 
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{PathAnswer, PathFrom};
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
-use verbatim_protocol::peer::{Identity, NodeRef, StepFailed, Unanswered};
+use verbatim_protocol::peer::{AppFailure, Failure, Identity, NodeRef, StepFailed, Unanswered};
 
 use super::Tracked;
 use crate::core::Core;
@@ -27,6 +34,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::{RuledControl, ToRule, ruled};
 use crate::machinery::jobs::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::object::{Seen, UnruledControl, corrected};
+use crate::machinery::settings_apps_and_rules::settings::SimpleReviewMode;
 use crate::machinery::tracked_controls::{ControlNumber, HeldRead};
 
 /// A control come to, which no record holds as this yet.
@@ -35,6 +43,20 @@ struct Met {
     node: NodeRef,
     /// The entry that the focus's ancestry has of it, where it is that very object.
     entry: Option<ControlNumber>,
+}
+
+/// Why a move came to no control, beside that there is none.
+enum Ended {
+    /// The program did not answer, so that asking it more would wait again.
+    Unanswered,
+    /// The move has nothing to say.
+    GaveUp(GaveUp),
+}
+
+impl<T: Into<GaveUp>> From<T> for Ended {
+    fn from(why: T) -> Self {
+        Self::GaveUp(why.into())
+    }
 }
 
 /// Moves the navigator from the control `number`, which it is on, by `step`: the number of
@@ -70,27 +92,34 @@ pub(crate) async fn moved(
     Ok(Some((number, seen)))
 }
 
-/// The control that a move by `step` from `from` comes to: NVDA's full tree, which is one
-/// step.
-// TODO(port): simple review (`NVDAObjects/__init__.py` 982 to 1018), which goes on from
-// each control met that is there for layout alone: here, and nowhere else, by more
-// calls of `stepped` from it, its `entry` with it.
+/// The control that a move by `step` from `from` comes to: the one there, or with simple
+/// review on the one that NVDA's simple tree has there.
 async fn sought(
     cx: &mut Cx,
     from: (Option<ControlNumber>, &ControlRef),
     step: StepMove,
 ) -> Result<Option<Met>, GaveUp> {
-    stepped(cx, from, step).await
+    let met = if cx.read(Core::setting::<SimpleReviewMode>) {
+        simple::sought(cx, from, step).await
+    } else {
+        stepped(cx, from, step).await
+    };
+    match met {
+        Ok(met) => Ok(met),
+        Err(Ended::Unanswered) => Ok(None),
+        Err(Ended::GaveUp(why)) => Err(why),
+    }
 }
 
 /// The control one `step` from `from`, whose entry, if it has one, is `entry`, judged by
-/// the rules. Its kind may depend on its parent's automation id, which an element alone
-/// has, and is read of an element's in the same request.
+/// the rules: `None` where there is none, or the step failed. Its kind may depend on its
+/// parent's automation id, which an element alone has, and is read of an element's in the
+/// same request.
 async fn stepped(
     cx: &mut Cx,
     (entry, from): (Option<ControlNumber>, &ControlRef),
     step: StepMove,
-) -> Result<Option<Met>, GaveUp> {
+) -> Result<Option<Met>, Ended> {
     let mut plan = from.plan();
     let to = plan.about(|start| path::<ControlRead>(start, step));
     let parent = match from.node() {
@@ -104,11 +133,14 @@ async fn stepped(
         Ok(got) => got,
         Err(why @ (Unanswered::Left | Unanswered::Malformed)) => return Err(why.into()),
         Err(Unanswered::NotThere | Unanswered::NotResponding | Unanswered::ReaderEnded) => {
-            return Ok(None);
+            return Err(Ended::Unanswered);
         }
     };
     let found = match got.get(to) {
         Ok(PathAnswer::Node(found)) => found,
+        Err(StepFailed::Failed(Failure::Call(AppFailure::TimedOut))) => {
+            return Err(Ended::Unanswered);
+        }
         Ok(PathAnswer::Missed { .. })
         | Err(StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_)) => {
             return Ok(None);

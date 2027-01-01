@@ -27,10 +27,13 @@ use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::Running;
 use crate::machinery::navigator::moved;
+use crate::machinery::settings_apps_and_rules::settings::SimpleReviewMode;
 
 /// The scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Script {
+    /// `script_toggleSimpleReviewMode`.
+    ToggleSimpleReviewMode,
     /// `script_navigatorObject_current`.
     Current,
     /// `script_navigatorObject_toFocus`.
@@ -50,6 +53,7 @@ impl Script {
     /// NVDA's keys it is checked against.
     pub(crate) const fn nvda(self) -> Against {
         Against::Nvda(Nvda::same(match self {
+            Self::ToggleSimpleReviewMode => "GlobalCommands.script_toggleSimpleReviewMode",
             Self::Current => "GlobalCommands.script_navigatorObject_current",
             Self::ToFocus => "GlobalCommands.script_navigatorObject_toFocus",
             Self::Parent => "GlobalCommands.script_navigatorObject_parent",
@@ -60,8 +64,14 @@ impl Script {
     }
 }
 
-/// The commands.
+/// The commands. That of simple review has no key, as in NVDA.
 pub const COMMANDS: &[Command] = &[
+    Command::new(
+        CommandName::Navigator(Script::ToggleSimpleReviewMode),
+        Scope::Global("toggle simple review mode", toggle_simple_review_mode),
+        &[],
+        Flags::DEFAULT,
+    ),
     Command::new(
         CommandName::Navigator(Script::Current),
         Scope::Global("report the navigator object", current),
@@ -111,6 +121,20 @@ pub const COMMANDS: &[Command] = &[
     )
     .by_layout(&[], &["kb:downarrow+shift+verbatim"]),
 ];
+
+/// `script_toggleSimpleReviewMode` (`globalCommands.py` 1488 to 1502).
+fn toggle_simple_review_mode(mut cx: Cx, press: Pressed) -> Running {
+    Box::pin(async move {
+        let on = !cx.read(Core::setting::<SimpleReviewMode>);
+        cx.set_setting::<SimpleReviewMode>(on, &press);
+        cx.say([Span::message(if on {
+            Message::SimpleReviewModeOn
+        } else {
+            Message::SimpleReviewModeOff
+        })]);
+        Ok(())
+    })
+}
 
 /// `script_navigatorObject_current` (`globalCommands.py` 1515 to 1575).
 // TODO(port): the second press, which spells, and the third, which copies (1534 to 1565).

@@ -570,6 +570,10 @@ macro_rules! fixed_messages {
             NoContainingObject "message-no-containing-object",
             /// Object navigation found no children — NVDA's "No objects inside".
             NoObjectsInside "message-no-objects-inside",
+            /// NVDA's "Simple review mode on", from the command that turns it on.
+            SimpleReviewModeOn "message-simple-review-mode-on",
+            /// The same, off.
+            SimpleReviewModeOff "message-simple-review-mode-off",
             /// The name of the desktop window, where a dead element's Parent lands
             /// — NVDA's "Desktop".
             Desktop "message-desktop",

@@ -24,7 +24,11 @@ const ITEMS: &str = include_str!("../../../../../docs/porting/port-list/items.ts
 
 /// The parity files the declarations name, built in because this crate reads no
 /// file. One missing here fails the check.
-const PARITY: [(&str, &str); 3] = [
+const PARITY: [(&str, &str); 4] = [
+    (
+        "docs/parity/review.md",
+        include_str!("../../../../../docs/parity/review.md"),
+    ),
     (
         "docs/parity/input.md",
         include_str!("../../../../../docs/parity/input.md"),

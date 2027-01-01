@@ -16,6 +16,8 @@ mod moves;
 
 use verbatim_protocol::peer::PeerGeneration;
 
+#[cfg(test)]
+pub(crate) use moves::MOST;
 pub(crate) use moves::moved;
 
 use super::control::ControlRef;

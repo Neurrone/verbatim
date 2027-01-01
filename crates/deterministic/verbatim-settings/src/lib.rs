@@ -517,6 +517,13 @@ macro_rules! reader_settings {
             /// The review cursor follows the caret ("caret moves review cursor").
             FollowCaret, follow_caret: bool = true,
                 same("reviewCursor.followCaret");
+            /// Object navigation passes over the objects that are there for layout alone
+            /// (NVDA's "Simple review mode"), off where NVDA's is on.
+            SimpleReviewMode, simple_review_mode: bool = false,
+                Against::Nvda(Nvda::same("reviewCursor.simpleReviewMode").differs(
+                    "docs/parity/review.md#navigation-tree-shape",
+                    &[Ours::Default("false")],
+                ));
             /// Describe a character after a pause as the caret moves by one: "b", then
             /// "Bravo" (NVDA's "Delayed descriptions for characters on cursor
             /// movement").
