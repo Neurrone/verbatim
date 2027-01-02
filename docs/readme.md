@@ -74,8 +74,7 @@ captures and troubleshooting.
   [the redesign of Core and the crates around it](roadmap/redesign.md),
   [events and objects](roadmap/events-objects.md), [focus and
   announcements](roadmap/focus.md), [text, editing and native
-  lists](roadmap/text.md), [keys and commands](roadmap/keys.md), [starting,
-  restarting and ending](roadmap/starting-and-ending.md), [review,
+  lists](roadmap/text.md), [keys and commands](roadmap/keys.md), [review,
   navigation and say-all](roadmap/review.md), [extension host and
   API](roadmap/extension-host.md), [synthesizers](roadmap/synthesizers.md),
   [Windows built-ins and global commands](roadmap/windows-builtins.md),
@@ -95,7 +94,8 @@ captures and troubleshooting.
   touch](roadmap/mouse-touch.md), [input composition and
   IME](roadmap/ime.md), [audio themes](roadmap/audio-themes.md),
   [installed copy and UIAccess](roadmap/installed-copy.md), [secure
-  screens](roadmap/secure-screens.md), [Office: the second set and small
+  screens](roadmap/secure-screens.md), [starting, restarting and
+  ending](roadmap/starting-and-ending.md), [Office: the second set and small
   applications](roadmap/office-second-set.md), [Office: Word and
   Outlook](roadmap/office-word-outlook.md), [Office: Excel, PowerPoint and
   LibreOffice](roadmap/office-excel.md), [Remote](roadmap/remote.md),

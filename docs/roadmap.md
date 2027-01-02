@@ -131,14 +131,6 @@ What Verbatim says and does when a program stops answering or floods it, and onc
 - Exit: every item of its section checked or ruled, but for what terminals need, which their phase finishes.
 - [Resilience and security, "Hung and flooding applications"](roadmap/resilience.md#hung-and-flooding-applications).
 
-### Starting, restarting and ending
-
-Verbatim speaks within a few seconds however it starts, is replaced, restarts or ends, and tells the user when it gives up.
-
-- Depends on: recovery from hung programs, whose ending of a hung reader it uses.
-- Exit: every item checked or ruled, and its four live runs made.
-- [Starting, restarting and ending](roadmap/starting-and-ending.md).
-
 ### Review, navigation and say-all
 
 The review cursor, object navigation, say-all and the small parity items.
@@ -330,6 +322,14 @@ The lock and logon screens and the secure desktop. Their placement is Dickson's.
 - Depends on: the installed copy.
 - Exit: the sign-in screen is read in the VM.
 - [Secure screens](roadmap/secure-screens.md).
+
+### Starting, restarting and ending
+
+Verbatim speaks within a few seconds however it starts, is replaced, restarts or ends, and tells the user when it gives up.
+
+- Depends on: recovery from hung programs, whose ending of a hung reader it uses; and the installed copy and secure screens, since some of its cases are best tried with an installed Verbatim.
+- Exit: every item checked or ruled, and its four live runs made.
+- [Starting, restarting and ending](roadmap/starting-and-ending.md).
 
 ### Office: the second set and small applications
 
