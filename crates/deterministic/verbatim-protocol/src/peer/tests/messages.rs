@@ -247,6 +247,21 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     assert_eq!(encoded(&back), text);
 }
 
+/// A tell of each kind of UI Automation event in the recordings, a focus and a
+/// `WinEvent`, as one of them holds it, reads and is written again letter for
+/// letter, so that those recordings replay.
+#[test]
+fn a_tell_of_each_recorded_kind_reads_and_is_written_as_recorded() {
+    for told in include_str!("recorded_tells.jsonl").lines() {
+        let again = if told.starts_with(r#"{"Event":{"follow""#) {
+            encoded(&serde_json::from_str::<FromOutpost>(told).unwrap())
+        } else {
+            encoded(&serde_json::from_str::<FromListener>(told).unwrap())
+        };
+        assert_eq!(again, told);
+    }
+}
+
 /// `tell`, judged by the first rules.
 const fn told(tell: Box<ListenerTell>) -> FromListener {
     FromListener::Event {
