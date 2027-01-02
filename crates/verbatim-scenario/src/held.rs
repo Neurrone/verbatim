@@ -152,13 +152,14 @@ impl<'a> Held<'a> {
     /// Whether more of `step`'s speech is to come after `said`: some world
     /// still met has its snapshot's start in it and more left, and none is
     /// whole, since once one is whole what follows comes with the idle report.
+    /// Nothing tells it of a step that the snapshot does not have, which
+    /// [`Self::step`] refuses.
     ///
     /// # Errors
     ///
-    /// The snapshot does not have the step, or an utterance failed or
-    /// had words and no sound.
+    /// An utterance failed or had words and no sound.
     pub fn more_to_come(&self, step: &Step, said: &[Said]) -> Result<bool, String> {
-        let Some(expected) = self.expected(step)? else {
+        let Ok(Some(expected)) = self.expected(step) else {
             return Ok(false);
         };
         // An utterance still playing has no ending to judge.
@@ -173,8 +174,8 @@ impl<'a> Held<'a> {
     /// # Errors
     ///
     /// The step is not the scenario's next, an utterance did not end, failed or
-    /// had words and no sound, the recording's announcement was not said as a Core started, or the
-    /// speech is no such world's.
+    /// had words and no sound, the recording's announcement was not said as a Core started, the
+    /// snapshot does not have the step, or the speech is no such world's.
     pub fn step(&mut self, step: &Step, said: &[Said]) -> Result<(), String> {
         let next = self.scenario.steps.get(self.said.len());
         if next != Some(step) {
@@ -227,7 +228,7 @@ impl<'a> Held<'a> {
     ///
     /// It failed, or it has a letter or a digit and ended with none of its audio
     /// heard, as from a synthesizer that gives no sound. Neither is ever in a
-    /// snapshot.
+    /// snapshot. An utterance at volume 0 is refused so too, which no scenario says.
     fn line(&self, said: &Said) -> Result<Line, String> {
         match said {
             Said::Sound(name) => Ok(Line::Sound(name.clone())),
@@ -482,6 +483,25 @@ mod tests {
         assert!(kept(Some(Ending::Heard)));
         assert!(!kept(Some(Ending::Failed("why".to_owned()))));
         assert!(!kept(None));
+    }
+
+    /// A step that the snapshot does not have, as one put in or renamed since, has its
+    /// speech taken up to the idle report and kept, and is then refused.
+    #[test]
+    fn a_step_that_the_snapshot_does_not_have_is_kept_and_refused() {
+        let (scenario, mut snapshot) = two_steps();
+        snapshot.remove(0);
+        let first = &scenario.steps[0];
+        let run = Run {
+            token: "mwp1l".to_owned(),
+            level: None,
+        };
+        let mut held = Held::new(&scenario, Some(snapshot), run);
+        assert_eq!(held.more_to_come(first, &[uttered("a", None)]), Ok(false));
+        let refused = held.step(first, &[uttered("a", Some(Ending::Heard))]);
+        assert_eq!(refused, Err("the snapshot does not have it".to_owned()));
+        assert!(held.kept(first));
+        assert_eq!(held.said().len(), 1);
     }
 
     /// Only what has a letter or a digit must sound, in any script, and only

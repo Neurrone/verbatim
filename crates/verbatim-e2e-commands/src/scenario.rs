@@ -111,7 +111,7 @@ fn nvda(found: &[&Found]) -> Result<(), String> {
 }
 
 /// Writes the scenario's snapshot from what Verbatim said in its last live
-/// run, and prints that run, its result, each step that has changed and where
+/// run, and prints that run, its result, each step that is new, changed or gone and where
 /// the snapshot differs from NVDA's speech.
 fn accept(found: &Found) -> Result<(), String> {
     let name = &found.scenario.name;
@@ -135,8 +135,9 @@ fn accept(found: &Found) -> Result<(), String> {
         .unwrap_or_default();
     let headings = found.scenario.headings();
     let (done, steps) = (said.len(), headings.len());
-    let snapshot = accept::accept(said, &old, &headings)
+    let accepted = accept::accept(said, &old, &headings)
         .map_err(|error| format!("{}: {error}; run it again", run.display()))?;
+    let snapshot = accepted.snapshot();
     fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let path = folder.join(files::SNAPSHOT);
     fs::write(&path, speech::write_snapshot(name, &snapshot))
@@ -148,13 +149,13 @@ fn accept(found: &Found) -> Result<(), String> {
     if done < steps {
         println!(
             "xtask scenario: that run stopped after step {done} of {steps}, and the steps after it \
-             are as they were; run it again"
+             that the snapshot had are as they were; run it again"
         );
     }
     if snapshot == old {
         println!("xtask scenario: no step has changed");
     }
-    println!("{}", accept::review(&snapshot, &old, &nvda));
+    println!("{}", accepted.review(&nvda));
     Ok(())
 }
 
