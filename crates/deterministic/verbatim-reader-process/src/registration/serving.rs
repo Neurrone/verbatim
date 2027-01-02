@@ -15,7 +15,7 @@ use std::fmt::Debug;
 
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
+use verbatim_protocol::peer::{FollowedKind, FromListener, FromOutpost, RequestNumber};
 use verbatim_windows_calls::api::{UiaEventApi, Witnessed};
 
 use super::{Desktop, Follow, Following, Of, Registrar};
@@ -23,6 +23,7 @@ use crate::job::Catch;
 use crate::role::{FollowRegistered, Hears, ListenerAnswer, ListenerAsks, OutpostAsks};
 use crate::shell::Item;
 use crate::win_event::HookRefusals;
+use verbatim_reading::event::DesktopHears;
 use verbatim_reading::platform::{Apis, UnopenedElement};
 use verbatim_reading::saved::{Saved, Unsaved};
 
@@ -118,7 +119,7 @@ pub trait Registers<E: Debug>: Hears<E> + sealed::Sealed {
         registrar: &mut Registrar<A>,
         api: &mut A,
         registration: Self::Registration,
-        sink: impl FnMut(Self::Of, EventKind) -> A::Sink,
+        sink: impl FnMut(Self::Of, <Self::Of as Of>::Hears) -> A::Sink,
     ) -> Self::Answer;
 }
 
@@ -144,7 +145,7 @@ impl<E: Debug> Registers<E> for FromListener {
         registrar: &mut Registrar<A>,
         api: &mut A,
         (): (),
-        mut sink: impl FnMut(Desktop, EventKind) -> A::Sink,
+        mut sink: impl FnMut(Desktop, DesktopHears) -> A::Sink,
     ) -> ListenerAnswer {
         ListenerAnswer::Registered(registrar.desktop(api, |kind| sink(Desktop, kind)))
     }
@@ -170,7 +171,7 @@ impl<E: Debug> Registers<E> for FromOutpost {
         registrar: &mut Registrar<A>,
         api: &mut A,
         following: Following,
-        sink: impl FnMut(Follow, EventKind) -> A::Sink,
+        sink: impl FnMut(Follow, FollowedKind) -> A::Sink,
     ) -> FollowRegistered {
         registrar.follow(api, following, sink)
     }
@@ -211,7 +212,7 @@ impl<A: Apis + UiaEventApi + Witnessed> Serving<A> {
         &mut self,
         asked: Asked<A::Element, S::Registration>,
         may_block: &A::MayBlock,
-        sink: impl FnMut(S::Of, EventKind) -> A::Sink,
+        sink: impl FnMut(S::Of, <S::Of as Of>::Hears) -> A::Sink,
         catch: impl Catch,
     ) -> Option<Item<A::Element, S>> {
         let asked = match (asked.0, self.state) {

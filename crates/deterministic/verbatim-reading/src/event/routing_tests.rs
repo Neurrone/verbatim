@@ -14,21 +14,23 @@ use verbatim_windows_calls::api::uia::numbers::event as uia_event;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{Arrived, Heard, Said, uia_cache};
+use super::{Arrived, DesktopHears, DesktopSaid, FollowSaid, Heard, HeardKind, uia_cache};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::uia::{DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, NAME, RANGE_VALUE, RUNTIME_ID};
 use verbatim_protocol::peer::tell::event_source::FOLLOWED;
-use verbatim_protocol::peer::{AppFailure, UiaEvent};
+use verbatim_protocol::peer::{
+    AppFailure, Changed, DesktopEvent, DesktopKind, FollowedEvent, FollowedKind,
+};
 use verbatim_windows_calls::object::ObjectId;
 
 const NOTEPAD: Pid = Pid::of::<8120>();
 
 /// A platform whose sender, Notepad's, answers from its cache each id an
 /// event of `kind` caches, `runtime_id` its runtime id.
-fn cached_sender(kind: EventKind, runtime_id: &Value) -> Scripted {
+fn cached_sender(kind: impl Into<EventKind>, runtime_id: &Value) -> Scripted {
     let mut script = scripted();
-    for property in uia_cache(kind) {
+    for property in uia_cache(kind.into()) {
         script.world().caches("sender", property, &Value::Absent);
     }
     script
@@ -43,7 +45,7 @@ fn cached_sender(kind: EventKind, runtime_id: &Value) -> Scripted {
 
 /// [`cached_sender`] with a runtime id, and its window's and process's
 /// facts.
-fn sender(kind: EventKind) -> Scripted {
+fn sender(kind: impl Into<EventKind>) -> Scripted {
     let mut script = cached_sender(kind, &Value::I4s(vec![42, 1]));
     let notepad = Program {
         key: ProcessKey::Run(ProcessRun {
@@ -58,11 +60,11 @@ fn sender(kind: EventKind) -> Scripted {
     script
 }
 
-fn delivered(
+fn delivered<K: HeardKind>(
     platform: &mut Scripted,
-    kind: EventKind,
+    kind: K,
     callback: UiaCallback<ObjectId>,
-) -> Option<Heard<ObjectId>> {
+) -> Option<Heard<ObjectId, K::Said>> {
     Arrived::of(kind, callback)?.heard(platform.api(), TRACE)
 }
 
@@ -72,20 +74,20 @@ fn delivered(
 fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
     for (kind, callback) in [
         (
-            EventKind::UiaFocus,
+            DesktopHears::Focus,
             UiaCallback::Focus {
                 sender: el("sender"),
             },
         ),
         (
-            EventKind::UiaMenuOpened,
+            DesktopHears::Uia(DesktopKind::UiaMenuOpened),
             UiaCallback::Event {
                 sender: el("sender"),
                 event: uia_event::MENU_OPENED,
             },
         ),
         (
-            EventKind::UiaActiveTextPosition,
+            DesktopHears::Uia(DesktopKind::UiaActiveTextPosition),
             UiaCallback::ActiveTextPosition {
                 sender: el("sender"),
             },
@@ -93,7 +95,10 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
     ] {
         let mut platform = sender(kind);
         let heard = delivered(&mut platform, kind, callback).expect("heard");
-        assert_eq!((heard.about.kind(), heard.about.process), (kind, NOTEPAD));
+        assert_eq!(
+            (heard.about.kind(), heard.about.process),
+            (kind.into(), NOTEPAD)
+        );
         assert_eq!(heard.object.runtime_id, element_key(&[42, 1]));
         assert!(platform.world().done(), "{kind:?}: {platform:?}");
     }
@@ -104,7 +109,7 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
 /// brings is not told: NVDA uses it for nothing (`UIAHandler/__init__.py` 973).
 #[test]
 fn a_followed_propertys_change_says_which_property_changed() {
-    let kind = EventKind::UiaPropertyChanged;
+    let kind = FollowedKind::UiaPropertyChanged;
     for (property, changed) in FOLLOWED {
         let mut platform = sender(kind);
         let callback = UiaCallback::Property {
@@ -117,7 +122,7 @@ fn a_followed_propertys_change_says_which_property_changed() {
             })),
         };
         let heard = delivered(&mut platform, kind, callback).expect("heard");
-        let Said::Uia(UiaEvent::PropertyChanged(told)) = heard.about.said else {
+        let FollowSaid::Uia(FollowedEvent::PropertyChanged(told)) = heard.about.said else {
             panic!("{:?}", heard.about.said);
         };
         assert_eq!(told, changed);
@@ -129,10 +134,10 @@ fn a_followed_propertys_change_says_which_property_changed() {
 /// What a handler for `kind`, whose sender has each value of `cached` in its
 /// event's cache, hears of `callback`, with every call answered made.
 fn heard_of(
-    kind: EventKind,
+    kind: DesktopHears,
     cached: &[(UiaPropertyId, Value)],
     callback: UiaCallback<ObjectId>,
-) -> Option<Said> {
+) -> Option<DesktopSaid> {
     let mut platform = sender(kind);
     for (id, value) in cached {
         platform.world().caches("sender", *id, value);
@@ -146,7 +151,7 @@ fn heard_of(
 /// [`heard_of`]'s: with no more than the cache read, since the platform
 /// answers nothing else.
 fn is_dropped(
-    kind: EventKind,
+    kind: DesktopHears,
     cached: &[(UiaPropertyId, Value)],
     callback: UiaCallback<ObjectId>,
 ) -> bool {
@@ -175,7 +180,7 @@ fn notification((kind, processing): (i32, i32)) -> UiaCallback<ObjectId> {
 fn a_notification_is_heard_with_what_it_brings() {
     use verbatim_model::{NotificationKind as Kind, NotificationProcessing as Processing};
     let said = |kind, processing| {
-        Some(Said::Uia(UiaEvent::Notification {
+        Some(DesktopSaid::Uia(DesktopEvent::Notification {
             text: "Saved".to_owned(),
             kind,
             processing,
@@ -191,7 +196,11 @@ fn a_notification_is_heard_with_what_it_brings() {
         ((9, 9), Kind::Other, Processing::All),
     ];
     for (numbers, kind, processing) in named {
-        let heard = heard_of(EventKind::UiaNotification, &[], notification(numbers));
+        let heard = heard_of(
+            DesktopHears::Uia(DesktopKind::UiaNotification),
+            &[],
+            notification(numbers),
+        );
         assert_eq!(heard, said(kind, processing));
     }
 }
@@ -220,11 +229,11 @@ fn a_range_value_is_heard_of_a_progress_bar_alone() {
         cached.extend(range.map(|(id, value)| (*id, Value::R8(*value))));
         cached
     };
-    let kind = EventKind::UiaProgress;
+    let kind = DesktopHears::Uia(DesktopKind::UiaProgress);
     let heard = |cached: &[_]| heard_of(kind, cached, changes(RANGE_VALUE));
     let dropped = |cached: &[_]| is_dropped(kind, cached, changes(RANGE_VALUE));
     let progress = |hundredths: u16, place| {
-        Some(Said::Uia(UiaEvent::Progress {
+        Some(DesktopSaid::Uia(DesktopEvent::Progress {
             percent: hundredths.try_into().expect("in range"),
             place,
         }))
@@ -256,21 +265,21 @@ fn a_drags_effects_are_heard_with_their_text() {
         let effect = Ok(effect.to_owned());
         assert_eq!(
             heard_of(
-                EventKind::UiaDragEffect,
+                DesktopHears::Uia(DesktopKind::UiaDragEffect),
                 &[(DRAG_DROP_EFFECT, value.clone())],
                 changes(DRAG_DROP_EFFECT)
             ),
-            Some(Said::Uia(UiaEvent::DragEffect {
+            Some(DesktopSaid::Uia(DesktopEvent::DragEffect {
                 effect: effect.clone()
             }))
         );
         assert_eq!(
             heard_of(
-                EventKind::UiaDropTargetEffect,
+                DesktopHears::Uia(DesktopKind::UiaDropTargetEffect),
                 &[(DROP_TARGET_EFFECT, value)],
                 changes(DROP_TARGET_EFFECT)
             ),
-            Some(Said::Uia(UiaEvent::DropTargetEffect { effect }))
+            Some(DesktopSaid::Uia(DesktopEvent::DropTargetEffect { effect }))
         );
     }
 }
@@ -290,14 +299,20 @@ fn a_drags_effect_of_an_element_that_has_gone_is_heard_as_unread() {
     };
     let effect = Err(AppFailure::Code(gone));
     assert_eq!(
-        said(EventKind::UiaDragEffect, DRAG_DROP_EFFECT),
-        Some(Said::Uia(UiaEvent::DragEffect {
+        said(
+            DesktopHears::Uia(DesktopKind::UiaDragEffect),
+            DRAG_DROP_EFFECT
+        ),
+        Some(DesktopSaid::Uia(DesktopEvent::DragEffect {
             effect: effect.clone()
         }))
     );
     assert_eq!(
-        said(EventKind::UiaDropTargetEffect, DROP_TARGET_EFFECT),
-        Some(Said::Uia(UiaEvent::DropTargetEffect { effect }))
+        said(
+            DesktopHears::Uia(DesktopKind::UiaDropTargetEffect),
+            DROP_TARGET_EFFECT
+        ),
+        Some(DesktopSaid::Uia(DesktopEvent::DropTargetEffect { effect }))
     );
 }
 
@@ -312,12 +327,12 @@ fn an_invocation_no_handler_asks_is_dropped_unread() {
         property: uia::CONTROL_TYPE,
         value: Raw::Int(uia::control_type::EDIT.into()),
     };
-    assert!(delivered(&mut platform, EventKind::UiaPropertyChanged, unasked).is_none());
+    assert!(delivered(&mut platform, FollowedKind::UiaPropertyChanged, unasked).is_none());
     let structure = UiaCallback::Structure {
         sender: el("sender"),
         change: 0,
     };
-    assert!(delivered(&mut platform, EventKind::UiaFocus, structure).is_none());
+    assert!(delivered(&mut platform, DesktopHears::Focus, structure).is_none());
     assert!(platform.world().done(), "{platform:?}");
 }
 
@@ -328,7 +343,7 @@ fn an_invocation_no_handler_asks_is_dropped_unread() {
 /// empty.
 #[test]
 fn a_sender_with_no_runtime_id_is_not_heard() {
-    let kind = EventKind::UiaFocus;
+    let kind = DesktopHears::Focus;
     for none in [Value::Absent, Value::I4s(Vec::new())] {
         // Its process is known, so only the runtime id stops it.
         let mut platform = cached_sender(kind, &none);
@@ -350,7 +365,7 @@ fn a_sender_with_no_runtime_id_is_not_heard() {
 /// which has none.
 #[test]
 fn a_follows_event_is_heard_with_its_windows_facts() {
-    let kind = EventKind::UiaPropertyChanged;
+    let kind = FollowedKind::UiaPropertyChanged;
     let mut platform = sender(kind);
     platform.world().window(WindowHandle::of::<31>(), None);
     let callback = UiaCallback::Property {
@@ -365,6 +380,7 @@ fn a_follows_event_is_heard_with_its_windows_facts() {
         .and_then(|arrived| arrived.heard_in(platform.api(), WindowHandle::of::<31>(), TRACE))
         .expect("heard");
     assert!(matches!(window, Ok(None)), "{window:?}");
-    assert_eq!((heard.about.kind(), heard.about.process), (kind, NOTEPAD));
+    let renamed = FollowSaid::Uia(FollowedEvent::PropertyChanged(Changed::Name));
+    assert_eq!((heard.about.said, heard.about.process), (renamed, NOTEPAD));
     assert!(platform.world().done(), "{platform:?}");
 }

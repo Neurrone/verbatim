@@ -25,7 +25,6 @@ use crate::job::{self, Catch, Lent, Message, Taken, ToWorker, Took, Unwound};
 use crate::registration::{Asked, AskedOf, Handler, Of, Registers, Registrar, Serving};
 use crate::rig::Shown;
 use crate::win_event::HookRefusals;
-use verbatim_protocol::peer::EventKind;
 use verbatim_reading::platform::UnopenedElement;
 use verbatim_reading::platform::{Platform, ReplayMayBlock, Runs};
 use verbatim_reading::saved::Saved;
@@ -139,7 +138,7 @@ impl<S: Source + Clone + 'static, M: Pair> Heard<S, M> {
     fn sink<O: Of<Delivered<Element> = M::Delivered> + 'static>(
         &self,
         of: O,
-        kind: EventKind,
+        kind: O::Hears,
     ) -> ReplayedSink {
         let callbacks = Self {
             answers: self.answers.clone(),
@@ -386,13 +385,14 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
                 Handler::Group { handler, .. } => *handler,
                 Handler::Focus(focus) => *focus,
             };
-            let of = M::Of::routed(registration.route).ok_or_else(|| {
+            let routed = M::Of::routed(registration.route, registration.kind);
+            let (of, kind) = routed.ok_or_else(|| {
                 format!(
-                    "handler {handler} of the registration part routes to {:?}, which this reader never registers",
-                    registration.route
+                    "handler {handler} of the registration part hears {:?} and routes to {:?}, which this reader never registers",
+                    registration.kind, registration.route
                 )
             })?;
-            let sink = self.handlers().sink(of, registration.kind);
+            let sink = self.handlers().sink(of, kind);
             self.answers.handled(handler, sink);
         }
         self.registration = Serving::new(registrar, Replayed::new(self.answers.clone()));

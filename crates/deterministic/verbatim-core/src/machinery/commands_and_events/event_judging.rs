@@ -14,8 +14,8 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    Cached, CoreRef, NoAnswer, Token, Told, UiaEvent, UiaFocusTell, UiaForRules, UiaTell, WinEvent,
-    WinEventTell,
+    Cached, CoreRef, DesktopEvent, DesktopTell, NoAnswer, Token, Told, UiaFocusTell, UiaForRules,
+    WinEvent, WinEventTell,
 };
 use verbatim_rule_matcher::Happened;
 use verbatim_rule_types::{EventRule, ModuleName, ProgramName, Rule, UiaPlainKind};
@@ -150,7 +150,7 @@ enum Of<'a> {
     /// Another UI Automation event, whose window is the tell's as
     /// [`NearWindow::told`] reads it.
     Uia {
-        tell: &'a UiaTell,
+        tell: &'a DesktopTell,
         window: NearWindow<'a>,
     },
 }
@@ -189,7 +189,7 @@ impl<'a> Arrived<'a> {
     }
 
     /// The UI Automation event of `tell`, `None` where [`NearWindow::told`] has none.
-    fn uia(tell: &'a UiaTell) -> Option<Self> {
+    fn uia(tell: &'a DesktopTell) -> Option<Self> {
         let window = NearWindow::told(&tell.window)?;
         Some(Self(Of::Uia { tell, window }))
     }
@@ -208,7 +208,7 @@ impl<'a> Arrived<'a> {
         match self.0 {
             Of::WinEvent { tell, .. } => Named::tested(tell.event.kind(), None),
             Of::Focus(_) => Some(Named::GainFocus),
-            Of::Uia { tell, .. } => Named::tested(tell.event.kind(), tell.event.changed()),
+            Of::Uia { tell, .. } => Named::tested(tell.event.kind(), None),
         }
     }
 
@@ -383,7 +383,7 @@ impl Passed<'_> {
 /// listener's callback drops were made before it told. `Ok` has what a rule did to
 /// have it taken, and `Err` is why nothing is queued for it.
 pub(in crate::machinery) fn uia_event(
-    tell: &UiaTell,
+    tell: &DesktopTell,
     by: &Generation,
     background: Background,
 ) -> Result<Option<Decision>, Decision> {
@@ -405,7 +405,7 @@ fn msaa(tell: &WinEventTell) -> Option<Happened> {
 
 /// What the rules know of the UI Automation event `event`, `None` for a kind
 /// that no rule is judged on as it arrives.
-fn uia(event: &UiaEvent) -> Option<Happened> {
+fn uia(event: &DesktopEvent) -> Option<Happened> {
     event.for_rules().map(|what| match what {
         UiaForRules::Plain(kind) => Happened::Uia(kind),
         UiaForRules::Notification { activity } => Happened::UiaNotification {

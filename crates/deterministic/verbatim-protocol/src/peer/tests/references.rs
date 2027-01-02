@@ -227,7 +227,7 @@ fn a_tell_holds_what_cores_form_names() {
     let focus = focus.into_core(&mut objects.holding(None));
     assert_eq!(focus.stamp, stamp);
     assert_eq!(objects.ids(), BTreeSet::from([id(5), id(6)]));
-    let uia = fixtures::uia(UiaEvent::ElementSelected, 8);
+    let uia = fixtures::followed_tell(FollowedEvent::TextChanged, 8);
     let terminal = ReaderOutpostTell::Terminal(ReaderTerminalTell {
         node: sent(9, 1),
         cached: uia.cached.clone(),
@@ -235,9 +235,9 @@ fn a_tell_holds_what_cores_form_names() {
         process: uia.process,
         stamp: uia.stamp,
     });
-    let selected = ReaderOutpostTell::Uia(uia).into_core(&mut objects.holding(None));
+    let changed = ReaderOutpostTell::Uia(uia).into_core(&mut objects.holding(None));
     let terminal = terminal.into_core(&mut objects.holding(None));
-    assert_eq!(selected.kind(), UiaEvent::ElementSelected.kind());
+    assert_eq!(changed.kind(), EventKind::UiaTextChanged);
     assert_eq!(terminal.kind(), EventKind::TerminalChanged);
     assert_eq!(objects.ids(), BTreeSet::from([id(5), id(6), id(8)]));
 }

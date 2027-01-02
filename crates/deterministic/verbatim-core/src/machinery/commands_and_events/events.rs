@@ -10,7 +10,7 @@ mod raised;
 use std::pin::Pin;
 
 use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::{NodeRef, UiaEvent};
+use verbatim_protocol::peer::{FollowedEvent, NodeRef};
 
 use super::commands::AncestryNode;
 use super::event::{Event, EventObject, Said};
@@ -812,7 +812,7 @@ enum Taken {
 /// How Core takes the change that `event` tells of a control of the focus ancestry,
 /// `None` for any other event.
 fn read_now(cx: &Cx, event: &Event<On>) -> Option<Taken> {
-    let (Said::Win(_) | Said::Uia(UiaEvent::PropertyChanged(_))) = event.said() else {
+    let (Said::Win(_) | Said::UiaFollowed(FollowedEvent::PropertyChanged(_))) = event.said() else {
         return None;
     };
     let Named::Change(changed) = event.named() else {

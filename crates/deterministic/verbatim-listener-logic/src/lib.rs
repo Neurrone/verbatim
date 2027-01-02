@@ -44,10 +44,10 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Answer, CancelReason, EventKind, EventStamp, FromListener, HungTell, ListenerAsk,
-    ListenerResult, ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked,
-    ReaderKept, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, RequestNumber, Spent, Time,
-    ToListener, WinEventTell, Worked,
+    Answer, CancelReason, EventKind, FromListener, HungTell, ListenerAsk, ListenerResult,
+    ListenerTell, Outcome as Ending, ProcessKey, Program, ReaderChecked, ReaderDesktopTell,
+    ReaderKept, ReaderTold, ReaderUiaFocusTell, RequestNumber, Spent, Time, ToListener,
+    WinEventTell, Worked,
 };
 use verbatim_reader_process::crew::{Retired, Slot, WorkerId};
 use verbatim_reader_process::job::{Completed, Job, Outcome};
@@ -56,7 +56,8 @@ use verbatim_reader_process::reader::{Dump, Effect, Reader};
 use verbatim_reader_process::role::ListenerAsks;
 use verbatim_reader_process::win_event::{DesktopHook, HookRefusals};
 use verbatim_reading::event::{
-    About, CheckedEvent, EventCheck, FoundEvent, Heard, Object, Programs, Said, UnplacedEvent,
+    About, CheckedEvent, DesktopSaid, EventCheck, FoundEvent, Heard, Object, Programs,
+    UnplacedEvent,
 };
 use verbatim_reading::platform::{Call, CallError, UnopenedElement};
 use verbatim_reading::run::Run;
@@ -80,7 +81,7 @@ pub enum Input<E: Debug> {
     /// Whether a registration was made.
     Registered(Call<()>),
     /// A UI Automation event.
-    Heard(Heard<E>),
+    Heard(Heard<E, DesktopSaid>),
     /// A `WinEvent` the hook kept and no rule refused, told at once: Core's drain
     /// reads its window.
     WinEvent(WinEventTell),
@@ -538,7 +539,7 @@ impl<E: Clone + Debug> Listener<E> {
     /// Its process is known first, by
     /// the run read as it arrived; one that had ended by then is named by
     /// the record of its id.
-    fn awaits(&mut self, about: &About) -> Option<ProcessKey> {
+    fn awaits(&mut self, about: &About<DesktopSaid>) -> Option<ProcessKey> {
         if self.ignored.contains(&about.process) {
             return None;
         }
@@ -591,7 +592,7 @@ impl<E: Clone + Debug> Listener<E> {
     /// Has a UI Automation event checked, unless its process is ignored or
     /// its window hung, which is told in its place, or its registration is not
     /// made yet.
-    fn heard(&mut self, heard: Heard<E>) {
+    fn heard(&mut self, heard: Heard<E, DesktopSaid>) {
         let Heard {
             about,
             object: Object {
@@ -625,7 +626,12 @@ impl<E: Clone + Debug> Listener<E> {
     }
 
     /// Has the calls made that NVDA's handler for an event makes.
-    fn check(&mut self, about: About, element: UnopenedElement<E>, runtime_id: ElementKey) {
+    fn check(
+        &mut self,
+        about: About<DesktopSaid>,
+        element: UnopenedElement<E>,
+        runtime_id: ElementKey,
+    ) {
         let crew = &mut self.reader.crew;
         let Some(app) = self.apps.get_mut(&about.process) else {
             let unkept = Effect::ReleaseOnRegistration(vec![element]);
@@ -674,14 +680,14 @@ impl<E: Clone + Debug> Listener<E> {
         };
         let stamp = about.stamp();
         match about.said {
-            Said::Focus => {
+            DesktopSaid::Focus => {
                 let unplaced = "a focus in no window found is not told";
                 self.reader.effect(Effect::Log(Some(stamp.trace), unplaced));
                 self.reader.crew.release(slot, vec![element]);
             }
-            Said::Uia(event) => {
+            DesktopSaid::Uia(event) => {
                 self.reader.crew.release(slot, vec![element]);
-                let tell = ReaderUiaTell {
+                let tell = ReaderDesktopTell {
                     event,
                     element: ReaderTold::Followed { runtime_id },
                     cached: about.cached,
@@ -697,7 +703,6 @@ impl<E: Clone + Debug> Listener<E> {
                 };
                 self.tell(rules, ListenerTell::Uia { tell, checked });
             }
-            Said::Terminal => self.terminal_heard(slot, stamp, element),
         }
     }
 
@@ -733,7 +738,7 @@ impl<E: Clone + Debug> Listener<E> {
         let stamp = about.stamp();
         let About { said, cached, .. } = about;
         match said {
-            Said::Focus => {
+            DesktopSaid::Focus => {
                 // The last queued focus, the one element a repeat test is of, is
                 // always of a focus event, and never of one whose element answered
                 // that it has no keyboard focus, which Core takes no focus on
@@ -756,11 +761,11 @@ impl<E: Clone + Debug> Listener<E> {
                     event_told(rules, ListenerTell::UiaFocus(tell))
                 });
             }
-            Said::Uia(event) => {
+            DesktopSaid::Uia(event) => {
                 // A progress bar's change is spoken from what came with it.
                 let spoken_as_it_is = event.kind() == EventKind::UiaProgress;
                 let tell = |element| {
-                    let tell = ReaderUiaTell {
+                    let tell = ReaderDesktopTell {
                         event,
                         element,
                         cached,
@@ -780,7 +785,6 @@ impl<E: Clone + Debug> Listener<E> {
                     });
                 }
             }
-            Said::Terminal => self.terminal_heard(slot, stamp, lent.into_element()),
         }
     }
 
@@ -793,7 +797,7 @@ impl<E: Clone + Debug> Listener<E> {
     fn judged_for(
         &mut self,
         slot: Slot,
-        about: &About,
+        about: &About<DesktopSaid>,
         found: Option<(&WindowFacts, Option<Probe>)>,
         now: Time,
     ) -> Option<(ProcessKey, Slot)> {
@@ -814,14 +818,6 @@ impl<E: Clone + Debug> Listener<E> {
             .probes
             .extend(probed.map(|probe| (probe.window, probe)));
         Some((app.key, workers.reading))
-    }
-
-    /// Logs that a check was of a terminal's change, and releases its element.
-    fn terminal_heard(&mut self, slot: Slot, stamp: EventStamp, element: UnopenedElement<E>) {
-        let terminal = "the listener heard a terminal's change, which only a follow hears";
-        self.reader
-            .effect(Effect::Defect(Some(stamp.trace), terminal));
-        self.reader.crew.release(slot, vec![element]);
     }
 
     /// Tells Core that a UI Automation event's window is hung, unless its

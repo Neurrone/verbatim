@@ -5,7 +5,7 @@ use crate::commands::Pressed;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::tell::{EVENT_KINDS, Teller as Told};
-use verbatim_protocol::peer::{PeerGeneration, ReaderUiaTell, fixtures};
+use verbatim_protocol::peer::{DesktopEvent, PeerGeneration, ReaderFollowedTell, fixtures};
 
 use super::inputs::{
     activated, ask, baseline, caret_key, caret_read, says, unheld, watch, watches,
@@ -20,9 +20,9 @@ use verbatim_jobs::Stands;
 
 /// One of each kind, the events those `teller` told.
 fn kinds(teller: Teller) -> [Kind; 4] {
-    let name = fixtures::uia(fixtures::changed(PropertyId::Name), 1);
-    let name = Kind::of_event(teller, EventKind::UiaPropertyChanged, name.merge_key());
-    [Kind::Command, Kind::Focus, name, Kind::Other]
+    let selected = fixtures::uia(DesktopEvent::ElementSelected, 1);
+    let selected = Kind::of_event(teller, EventKind::UiaElementSelected, selected.merge_key());
+    [Kind::Command, Kind::Focus, selected, Kind::Other]
 }
 
 /// A job of `kind` arrives as it would from outside.
@@ -31,7 +31,7 @@ fn arrives(rig: &mut Rig, kind: &Kind) -> Did {
     match kind {
         Kind::Command => unheld(rig, says("command")),
         Kind::Focus => rig.tell(EventKind::UiaFocus, 1),
-        Kind::Event(..) => rig.tell(EventKind::UiaPropertyChanged, 1),
+        Kind::Event(..) => rig.tell(EventKind::UiaElementSelected, 1),
         Kind::Other => rig.step(Input::Probe(says("other"))),
     }
 }
@@ -150,9 +150,10 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
 
 #[test]
 fn an_event_replaces_only_one_of_its_watch_element_and_kind() {
-    let told =
-        |watch, tell: ReaderUiaTell| Kind::of_event(watch, tell.event.kind(), tell.merge_key());
-    let changed_of = |property, token| fixtures::uia(fixtures::changed(property), token);
+    let told = |watch, tell: ReaderFollowedTell| {
+        Kind::of_event(watch, tell.event.kind(), tell.merge_key())
+    };
+    let changed_of = |property, token| fixtures::followed_tell(fixtures::changed(property), token);
     let changed = |property| changed_of(property, 1);
     let watch = Teller::Follow(fixtures::request(1));
     let name = told(watch, changed(PropertyId::Name));
@@ -199,8 +200,8 @@ fn only_a_followed_property_change_keeps_the_older_ones_place() {
 /// effects are read as each event is handled,
 /// `NVDAObjects/UIA/__init__.py` 2516 to 2588; `event_liveRegionChange`,
 /// `NVDAObjects/__init__.py` 1238; `ToolTip.event_show`,
-/// `NVDAObjects/behaviors.py` 992). A change of a property says only what is
-/// new, so the newer stands for both.
+/// `NVDAObjects/behaviors.py` 992). A selection of one element says it
+/// selected, so the newer stands for both.
 #[test]
 fn two_waiting_events_that_each_speak_both_wait() {
     let waiting = |kind| {
@@ -221,7 +222,7 @@ fn two_waiting_events_that_each_speak_both_wait() {
     ] {
         assert_eq!(waiting(kind), 2, "{kind:?}");
     }
-    assert_eq!(waiting(EventKind::UiaPropertyChanged), 1);
+    assert_eq!(waiting(EventKind::UiaElementSelected), 1);
 }
 
 /// Only a focus asks for a pump at once, of the listener's events
@@ -233,7 +234,7 @@ fn only_a_focus_asks_at_once_and_an_event_not_taken_asks_for_no_pump() {
     for kind in EVENT_KINDS.iter().copied() {
         if matches!(
             kind.entry().teller,
-            Told::OutpostTerminal | Told::ConsoleHost
+            Told::OutpostFollowGroup | Told::OutpostTerminal | Told::ConsoleHost
         ) {
             continue;
         }

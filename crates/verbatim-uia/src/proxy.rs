@@ -29,9 +29,11 @@ use crate::com::take_i32_safearray;
 /// desktop's and those of a follow with every part, so that no kind is
 /// registered and left out here.
 fn ignored_events() -> Vec<(UIA_EVENT_ID, UIA_PROPERTY_ID)> {
-    let heard = desktop().into_iter().chain(follow(FollowGroup::Extended));
-    heard
-        .flat_map(|(_, handled)| {
+    let desktop = desktop().into_iter().map(|(_, handled)| handled);
+    let followed = follow(FollowGroup::Extended).into_iter();
+    desktop
+        .chain(followed.map(|(_, handled)| handled))
+        .flat_map(|handled| {
             let event = |event| vec![(event, UIA_PROPERTY_ID(0))];
             match handled {
                 Handled::Event { event: id, .. } => event(UIA_EVENT_ID(id)),

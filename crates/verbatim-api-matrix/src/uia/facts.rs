@@ -305,7 +305,7 @@ fn a_held_follow_ends_at_the_connection_timeout_and_the_next_is_made() {
     assert_eq!((first.number, first.made), (request(FOLLOW), timed_out));
     assert_eq!((second.number, second.made), (request(NEXT), Ok(())));
     assert_eq!(event.number, request(NEXT));
-    assert_eq!(event.heard.about.kind(), EventKind::UiaPropertyChanged);
+    assert_eq!(event.heard.about.said.kind(), EventKind::UiaPropertyChanged);
     ended_at(UIA_CONNECTION_TIMEOUT, first_took);
     ended_at(UIA_CONNECTION_TIMEOUT, second_took);
 }

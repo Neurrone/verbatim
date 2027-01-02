@@ -6,13 +6,13 @@ use verbatim_protocol::peer::fixtures::raw_window;
 use verbatim_log::LineKind;
 use verbatim_model::objects::{Probe, ProviderAnswer};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, Cached, NoAnswer, PropertyReads, Time, UiaEvent};
+use verbatim_protocol::peer::{AppFailure, Cached, DesktopEvent, NoAnswer, PropertyReads, Time};
 use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::check::has_focus;
-use super::{About, CheckedEvent, EventCheck, FoundEvent, NoWindow, Said};
+use super::{About, CheckedEvent, DesktopSaid, EventCheck, FoundEvent, NoWindow};
 use crate::arena::Names;
 use crate::platform::{Access, Ancestor, CallError, Condition, GoneBy, UnopenedElement, Value};
 use crate::scripted::{Apis, MayBlock, el, scripted};
@@ -22,7 +22,7 @@ use verbatim_window_facts::WindowNow;
 
 /// The check of an event of "sender", in process 8120, that says `said`: with
 /// the rules of no module, nothing cached and no probe.
-fn event(said: Said) -> EventCheck<ObjectId> {
+fn event(said: DesktopSaid) -> EventCheck<ObjectId> {
     EventCheck {
         rules: crate::scripted::rules::listener_rules(),
         about: About {
@@ -41,8 +41,8 @@ fn event(said: Said) -> EventCheck<ObjectId> {
 }
 
 /// A notification of no text.
-fn notification() -> Said {
-    Said::Uia(UiaEvent::Notification {
+fn notification() -> DesktopSaid {
+    DesktopSaid::Uia(DesktopEvent::Notification {
         kind: verbatim_model::NotificationKind::Other,
         processing: verbatim_model::NotificationProcessing::All,
         text: String::new(),
@@ -105,7 +105,7 @@ fn checked(notification: bool, walk: Result<Option<ObjectId>, CallError>) -> NoW
     let said = if notification {
         self::notification()
     } else {
-        Said::Focus
+        DesktopSaid::Focus
     };
     let check = event(said);
     let found = check.run(&mut script, &Names::new(), &MayBlock);
@@ -189,7 +189,7 @@ fn focus_checked_with(
         has_the_focus(world);
     }
     more(world);
-    let mut check = event(Said::Focus);
+    let mut check = event(DesktopSaid::Focus);
     check.about.cached = Cached::new(cached).unwrap();
     check.probes = probes;
     let found = check.run(&mut script, kept, &MayBlock);
@@ -216,7 +216,7 @@ fn a_window_that_ends_before_its_facts_are_read_is_no_window() {
     let world = script.world();
     world.caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
     world.window(WindowHandle::of::<31>(), None);
-    let found = event(Said::Focus).run(&mut script, &Names::new(), &MayBlock);
+    let found = event(DesktopSaid::Focus).run(&mut script, &Names::new(), &MayBlock);
     assert!(script.world().done(), "{script:?}");
     let CheckedEvent::InNoWindow(unplaced) = found else {
         panic!("{found:?}");
@@ -470,7 +470,7 @@ fn a_probe_older_than_half_a_second_is_made_again() {
             world.provider(window, Ok::<_, CallError>(provider));
         }
         has_the_focus(world);
-        let mut check = event(Said::Focus);
+        let mut check = event(DesktopSaid::Focus);
         check.probes = BTreeMap::from([(window, old)]);
         let found = check.run(&mut script, &Names::new(), &MayBlock);
         assert!(script.world().done(), "{script:?}");
@@ -503,9 +503,9 @@ fn a_window_changed_during_its_probe_is_judged_as_it_is_after_it() {
 #[test]
 fn what_a_check_asks_is_by_its_kind() {
     for (said, probes, reads_focus) in [
-        (UiaEvent::MenuOpened, true, true),
-        (UiaEvent::WindowOpened, true, false),
-        (UiaEvent::ActiveTextPosition, false, false),
+        (DesktopEvent::MenuOpened, true, true),
+        (DesktopEvent::WindowOpened, true, false),
+        (DesktopEvent::ActiveTextPosition, false, false),
     ] {
         let mut script = scripted();
         let world = script.world();
@@ -518,7 +518,7 @@ fn what_a_check_asks_is_by_its_kind() {
         if reads_focus {
             has_the_focus(world);
         }
-        let check = event(Said::Uia(said.clone()));
+        let check = event(DesktopSaid::Uia(said.clone()));
         let found = check.run(&mut script, &Names::new(), &MayBlock);
         assert!(script.world().done(), "{said:?}: {script:?}");
         let found = in_its_window(found);
@@ -657,7 +657,7 @@ event = "refuse"
                 world.provider(WindowHandle::of::<31>(), Ok::<_, CallError>(provider));
             }
             has_the_focus(world);
-            let mut check = event(Said::Focus);
+            let mut check = event(DesktopSaid::Focus);
             check.rules = listener_rules_of(modules);
             let found = check.run(&mut script, &Names::new(), &MayBlock);
             let probe = in_its_window(found).probe;

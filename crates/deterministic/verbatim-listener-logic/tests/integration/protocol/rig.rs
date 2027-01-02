@@ -12,14 +12,14 @@ use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Op};
 use verbatim_protocol::peer::fixtures::rules;
 use verbatim_protocol::peer::fixtures::{request, text};
 use verbatim_protocol::peer::{
-    Addressed, AppName, Ask, Cached, Cancel, CancelReason, EventKind, EventThread, FromListener,
-    Handled, HeldView, HungTell, Id, ListenerAsk, ListenerTell, Position, ProcessKey, ProcessRun,
-    Program, Time, ToListener, UiaEvent, WinEvent, WinEventTell, WorkerId,
+    Addressed, AppName, Ask, Cached, Cancel, CancelReason, DesktopEvent, EventKind, EventThread,
+    FromListener, Handled, HeldView, HungTell, Id, ListenerAsk, ListenerTell, Position, ProcessKey,
+    ProcessRun, Program, Time, ToListener, WinEvent, WinEventTell, WorkerId,
 };
 use verbatim_reader_process::job::{Job, Outcome as Ran};
 use verbatim_reader_process::rig::{Desk, Element, MayBlock, Taken, stepping, unopened};
 use verbatim_reader_process::role::ListenerAsks;
-use verbatim_reading::event::{About, CheckedEvent, EventCheck, Heard, Object, Said};
+use verbatim_reading::event::{About, CheckedEvent, DesktopSaid, EventCheck, Heard, Object};
 use verbatim_reading::platform::Call;
 use verbatim_reading::run::Run;
 use verbatim_rule_types::ListenerRules;
@@ -235,11 +235,11 @@ impl Listening {
     }
 
     /// What an event of `kind` says, from the test's process, heard now.
-    pub(super) fn about(&self, kind: EventKind) -> About {
+    pub(super) fn about(&self, kind: EventKind) -> About<DesktopSaid> {
         let said = if kind == EventKind::UiaFocus {
-            Said::Focus
+            DesktopSaid::Focus
         } else {
-            Said::Uia(UiaEvent::example(kind).expect("a UI Automation event's kind"))
+            DesktopSaid::Uia(DesktopEvent::example(kind).expect("a UI Automation event's kind"))
         };
         About {
             trace: verbatim_protocol::peer::fixtures::TRACE,
@@ -254,7 +254,7 @@ impl Listening {
 
     /// A UI Automation event of `kind` on the element `element`, with the
     /// tests' runtime id; what it says is given back.
-    pub(super) fn uia(&mut self, kind: EventKind, element: &'static str) -> About {
+    pub(super) fn uia(&mut self, kind: EventKind, element: &'static str) -> About<DesktopSaid> {
         self.uia_with(self.about(kind), element, runtime_id())
     }
 
@@ -262,10 +262,10 @@ impl Listening {
     /// id is `runtime_id`.
     pub(super) fn uia_with(
         &mut self,
-        about: About,
+        about: About<DesktopSaid>,
         element: &'static str,
         runtime_id: ElementKey,
-    ) -> About {
+    ) -> About<DesktopSaid> {
         let heard = Heard {
             about: about.clone(),
             object: Object {
@@ -346,7 +346,7 @@ impl Listening {
     pub(super) fn check(
         &mut self,
         worker: u64,
-        (about, element): (&About, &'static str),
+        (about, element): (&About<DesktopSaid>, &'static str),
         probes: &[Probe],
         lent: &[Id],
     ) {
@@ -358,7 +358,7 @@ impl Listening {
     pub(super) fn check_of(
         &mut self,
         worker: u64,
-        (about, element, runtime_id): (&About, &'static str, ElementKey),
+        (about, element, runtime_id): (&About<DesktopSaid>, &'static str, ElementKey),
         probes: &[Probe],
         lent: &[Id],
     ) {

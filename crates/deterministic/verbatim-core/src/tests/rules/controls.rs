@@ -14,7 +14,7 @@ use verbatim_control_protocol::{PropertyChange, TextMade};
 use verbatim_model::class::NonEmptyString;
 use verbatim_model::property::{Attribute, Attributes};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
-use verbatim_protocol::peer::{AppFailure, Failure, ReaderOutpostTell, RequestNumber};
+use verbatim_protocol::peer::{AppFailure, Failure, RequestNumber};
 use verbatim_rule_types::{Behaviour, Change};
 
 /// What the two requests of an ordinary focus of an element end in, but for its speech.
@@ -160,7 +160,7 @@ fn renamed_by(rig: &mut Rig, watch: RequestNumber, name: &str) -> Vec<String> {
 }
 
 fn tells_name(rig: &mut Rig, watch: RequestNumber) {
-    let tell = ReaderOutpostTell::Uia(fixtures::uia(fixtures::changed(PropertyId::Name), 7));
+    let tell = fixtures::followed(fixtures::changed(PropertyId::Name), 7);
     rig.followed(APP, watch, tell).nothing();
 }
 
@@ -719,7 +719,7 @@ fn a_changed_value_that_a_rule_clears_is_not_said() {
     ] {
         let (mut rig, _) = focused_by(&[("uia-class-name = \"Key\"", does)]);
         let watch = rig.last(APP);
-        let tell = ReaderOutpostTell::Uia(fixtures::uia(fixtures::changed(PropertyId::Value), 7));
+        let tell = fixtures::followed(fixtures::changed(PropertyId::Value), 7);
         rig.followed(APP, watch, tell).nothing();
         assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
         let value = PropertyValue::Text("5".to_owned());

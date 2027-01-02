@@ -10,7 +10,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{
     Backwards, FromListener, ProcessKey, ReaderChecked, Spent, Time, fixtures,
 };
-use verbatim_protocol::peer::{ListenerTell, ReaderUiaTell, UiaEvent};
+use verbatim_protocol::peer::{DesktopEvent, ListenerTell, ReaderDesktopTell};
 
 use super::APP;
 use super::inputs::{activated, ask};
@@ -294,9 +294,9 @@ fn a_tells_utterance_carries_its_time_and_check() {
     let mut rig = Rig::listening_with(&[]);
     probe::script([(|cx, on, data| Box::pin(says(cx, on, data))) as probe::EntryScript]);
     wait(&mut rig, 5_000);
-    let tell = ReaderUiaTell {
+    let tell = ReaderDesktopTell {
         stamp: fixtures::stamp_at(Time(rig.now.0 - 250)),
-        ..fixtures::uia(UiaEvent::ElementSelected, 1)
+        ..fixtures::uia(DesktopEvent::ElementSelected, 1)
     };
     let worked = fixtures::worked(rig.now.0 - 200, 120, 4);
     let checked = ReaderChecked {

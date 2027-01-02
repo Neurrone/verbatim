@@ -10,7 +10,6 @@ use std::cell::RefCell;
 use std::num::NonZeroU64;
 
 use verbatim_log::{self as log, SpanKind};
-use verbatim_protocol::peer::EventKind;
 use verbatim_windows_calls::api::{
     ClockApi, MsaaCallback, Refusal, UiaCallback, WindowsApi, Witnessed,
 };
@@ -81,7 +80,7 @@ impl Refusing {
 /// Why it was dropped with nothing read.
 pub fn uia<O: Of, A: CallbackApis + Witnessed>(
     callbacks: &impl Callbacks<O::Delivered<A::Element>, Api = A>,
-    (of, kind): (O, EventKind),
+    (of, kind): (O, O::Hears),
     callback: UiaCallback<A::Element>,
     number: NonZeroU64,
 ) -> Result<(), Refusal> {

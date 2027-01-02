@@ -23,7 +23,7 @@ use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 use verbatim_model::objects::{ElementKey, FollowGroup, RuntimeId};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{EventKind, RequestNumber};
+use verbatim_protocol::peer::{DesktopKind, EventKind, FollowedKind, RequestNumber};
 
 use verbatim_protocol::peer::tell::event_source::{desktop, follow};
 use verbatim_windows_calls::api::{Handled, Missed, Route, UiaCallback, UiaEventApi, Witnessed};
@@ -31,7 +31,7 @@ use verbatim_windows_calls::api::{Handled, Missed, Route, UiaCallback, UiaEventA
 use crate::heard::Listened;
 use crate::role::FollowRegistered;
 use verbatim_reading::answers::{self, Api};
-use verbatim_reading::event::{Arrived, Heard, uia_cache};
+use verbatim_reading::event::{Arrived, DesktopHears, FollowSaid, Heard, HeardKind, uia_cache};
 use verbatim_reading::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, GoneBy};
 use verbatim_reading::run::Followed;
 use verbatim_reading::saved::{Saved, Unrestorable, Unsaved};
@@ -62,21 +62,25 @@ pub struct FollowHeard<E> {
     /// The facts of the followed element's nearest window.
     pub window: TellWindow,
     /// The event.
-    pub heard: Heard<E>,
+    pub heard: Heard<E, FollowSaid>,
 }
 
-/// Whom a registration's events are about, which names what its callbacks
-/// hand the root.
+/// Whom a registration's events are about, which names what its handlers hear
+/// and what its callbacks hand the root.
 pub trait Of: Copy {
+    /// What a handler of its hears.
+    type Hears: HeardKind;
+
     /// What a callback hands the root, of elements `E`.
     type Delivered<E>;
 
     /// The registration its handlers are added for.
     fn route(self) -> Route;
 
-    /// The registration `route` names, for a restored handler's sink; none
-    /// for a route no registration of this kind has.
-    fn routed(route: Route) -> Option<Self>;
+    /// The registration `route` names and what its handler of `kind` hears,
+    /// for a restored handler's sink; none for a route or a kind no
+    /// registration of this kind has.
+    fn routed(route: Route, kind: RegisteredKind) -> Option<(Self, Self::Hears)>;
 
     /// Builds what was heard of `arrived`, an event that began `trace`, on the callback's thread, with no
     /// call into the application: the sender's properties come from the
@@ -85,7 +89,7 @@ pub trait Of: Copy {
     fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
-        arrived: Arrived<P::Element>,
+        arrived: Arrived<P::Element, Self::Hears>,
         trace: TraceId,
     ) -> Option<Self::Delivered<P::Element>>;
 }
@@ -95,23 +99,24 @@ pub trait Of: Copy {
 pub struct Desktop;
 
 impl Of for Desktop {
+    type Hears = DesktopHears;
     type Delivered<E> = Listened<E>;
 
     fn route(self) -> Route {
         Route::Desktop
     }
 
-    fn routed(route: Route) -> Option<Self> {
-        match route {
-            Route::Desktop => Some(Self),
-            Route::Follow { .. } => None,
+    fn routed(route: Route, kind: RegisteredKind) -> Option<(Self, DesktopHears)> {
+        match (route, kind) {
+            (Route::Desktop, RegisteredKind::Desktop(hears)) => Some((Self, hears)),
+            (Route::Desktop, RegisteredKind::Followed(_)) | (Route::Follow { .. }, _) => None,
         }
     }
 
     fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
-        arrived: Arrived<P::Element>,
+        arrived: Arrived<P::Element, DesktopHears>,
         trace: TraceId,
     ) -> Option<Listened<P::Element>> {
         arrived.heard(api, trace).map(Listened::Uia)
@@ -124,6 +129,7 @@ impl Of for Desktop {
 pub struct Follow(pub RequestNumber, pub WindowHandle);
 
 impl Of for Follow {
+    type Hears = FollowedKind;
     type Delivered<E> = FollowHeard<E>;
 
     fn route(self) -> Route {
@@ -134,19 +140,20 @@ impl Of for Follow {
         }
     }
 
-    fn routed(route: Route) -> Option<Self> {
-        let Route::Follow { number, window } = route else {
+    fn routed(route: Route, kind: RegisteredKind) -> Option<(Self, FollowedKind)> {
+        let (Route::Follow { number, window }, RegisteredKind::Followed(kind)) = (route, kind)
+        else {
             return None;
         };
         let number = RequestNumber(NonZeroU64::new(number)?);
         let window = WindowHandle::try_from(u64::from_ne_bytes(window.to_ne_bytes())).ok()?;
-        Some(Self(number, window))
+        Some((Self(number, window), kind))
     }
 
     fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
-        arrived: Arrived<P::Element>,
+        arrived: Arrived<P::Element, FollowedKind>,
         trace: TraceId,
     ) -> Option<FollowHeard<P::Element>> {
         let Self(number, window) = self;
@@ -165,7 +172,7 @@ impl Of for Follow {
 pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
     api: &mut P,
     of: O,
-    kind: EventKind,
+    kind: O::Hears,
     callback: UiaCallback<P::Element>,
     trace: TraceId,
 ) -> Option<O::Delivered<P::Element>> {
@@ -175,9 +182,9 @@ pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
 /// One handler of the plan: the events it hears, what it is added for, and
 /// the ids its events' senders are cached with.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Part {
+pub struct Part<K> {
     /// The kind of event it hears.
-    pub kind: EventKind,
+    pub kind: K,
     /// What it is added for, and over what.
     pub handled: Handled,
     /// The ids its cache request asks.
@@ -201,37 +208,38 @@ pub(crate) fn focus_cache() -> Vec<UiaPropertyId> {
 
 /// Each of `heard` as a handler of the plan, with what its kind's events are
 /// cached with.
-fn parts(heard: Vec<(EventKind, Handled)>) -> Vec<Part> {
+fn parts<K: Copy + Into<EventKind>>(heard: Vec<(K, Handled)>) -> Vec<Part<K>> {
     let parts = heard.into_iter().map(|(kind, handled)| Part {
         kind,
         handled,
-        cache: cache(kind),
+        cache: cache(kind.into()),
     });
     parts.collect()
 }
 
 /// The handlers of the desktop's group, the listener's ([`desktop`]).
 #[must_use]
-pub fn desktop_parts() -> Vec<Part> {
+pub fn desktop_parts() -> Vec<Part<DesktopKind>> {
     parts(desktop())
 }
 
 /// The handlers of a follow's group on an element, by the follow's group
 /// ([`follow`]).
 #[must_use]
-pub(crate) fn follow_parts(group: FollowGroup) -> Vec<Part> {
+pub(crate) fn follow_parts(group: FollowGroup) -> Vec<Part<FollowedKind>> {
     parts(follow(group))
 }
 
-/// What a registration's elements were given, kept until it is removed.
+/// What a registration's elements were given to hear events of kinds `K`, kept
+/// until it is removed.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(bound(
     serialize = "A::Element: serde::Serialize, A::Group: serde::Serialize, \
-                 A::Handler: serde::Serialize, A::Focus: serde::Serialize",
+                 A::Handler: serde::Serialize, K: serde::Serialize",
     deserialize = "A::Element: serde::de::DeserializeOwned, A::Group: serde::de::DeserializeOwned, \
-                   A::Handler: serde::de::DeserializeOwned, A::Focus: serde::de::DeserializeOwned"
+                   A::Handler: serde::de::DeserializeOwned, K: serde::de::DeserializeOwned"
 ))]
-struct Made<A: UiaEventApi> {
+struct Made<A: UiaEventApi, K> {
     /// The element its group is registered on.
     on: A::Element,
     group: A::Group,
@@ -239,11 +247,20 @@ struct Made<A: UiaEventApi> {
     route: Route,
     /// The group's handlers, each with the kind it hears, held for their
     /// lives' end with the group.
-    handlers: Handlers<A>,
+    handlers: Handlers<A, K>,
 }
 
 /// A group's handlers, each with the kind it hears.
-type Handlers<A> = Vec<(EventKind, <A as UiaEventApi>::Handler)>;
+type Handlers<A, K> = Vec<(K, <A as UiaEventApi>::Handler)>;
+
+/// What a live handler hears, by whose registration it is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegisteredKind {
+    /// The desktop's.
+    Desktop(DesktopHears),
+    /// A follow's.
+    Followed(FollowedKind),
+}
 
 /// A live handler of a registration, as the registration part holds it:
 /// its kind, its route, and its element's and handler's recording ids,
@@ -251,7 +268,7 @@ type Handlers<A> = Vec<(EventKind, <A as UiaEventApi>::Handler)>;
 #[derive(Debug)]
 pub struct Registration<'a, A: UiaEventApi> {
     /// The kind it hears.
-    pub kind: EventKind,
+    pub kind: RegisteredKind,
     /// Where its invocations go.
     pub route: Route,
     /// The handler.
@@ -288,11 +305,12 @@ pub enum Handler<'a, A: UiaEventApi> {
 ))]
 pub struct Registrar<A: UiaEventApi> {
     /// The desktop's, the listener's, which its root asks for once.
-    desktop: Vec<(Made<A>, A::Focus)>,
+    desktop: Vec<(Made<A, DesktopKind>, A::Focus)>,
     #[serde(with = "verbatim_reading::saved::pairs")]
-    follows: BTreeMap<RequestNumber, Vec<Made<A>>>,
-    /// Registrations whose removal failed, still live on the client.
-    unremoved: Vec<Made<A>>,
+    follows: BTreeMap<RequestNumber, Vec<Made<A, FollowedKind>>>,
+    /// Follows' registrations whose removal failed, still live on the client. The
+    /// desktop's is removed only as the thread ends.
+    unremoved: Vec<Made<A, FollowedKind>>,
     /// Focus handlers whose removal failed, still live on the client.
     unremoved_focus: Vec<A::Focus>,
 }
@@ -313,29 +331,38 @@ impl<A: UiaEventApi> Registrar<A> {
     /// removal failed, still live on the client.
     #[must_use]
     pub fn registrations(&self) -> Vec<Registration<'_, A>> {
-        let desktop = self.desktop.iter().map(|(made, _)| made);
-        let follows = self.follows.values().flatten();
-        let made = desktop.chain(follows).chain(&self.unremoved);
-        let grouped = made.flat_map(|made| {
-            made.handlers
-                .iter()
-                .map(move |(kind, handler)| Registration {
-                    kind: *kind,
-                    route: made.route,
-                    handler: Handler::Group {
-                        on: &made.on,
-                        handler,
-                    },
-                })
+        let desktop = self.desktop.iter().flat_map(|(made, _)| {
+            made.registrations(|kind| RegisteredKind::Desktop(DesktopHears::Uia(kind)))
         });
+        let follows = self.follows.values().flatten().chain(&self.unremoved);
+        let follows = follows.flat_map(|made| made.registrations(RegisteredKind::Followed));
         let desktop_focus = self.desktop.iter().map(|(_, focus)| focus);
         let focus = desktop_focus.chain(&self.unremoved_focus);
         let focus = focus.map(|focus| Registration {
-            kind: EventKind::UiaFocus,
+            kind: RegisteredKind::Desktop(DesktopHears::Focus),
             route: Route::Desktop,
             handler: Handler::Focus(focus),
         });
-        grouped.chain(focus).collect()
+        desktop.chain(follows).chain(focus).collect()
+    }
+}
+
+impl<A: UiaEventApi, K: Copy> Made<A, K> {
+    /// Its handlers, each of which hears what `kind` makes of its kind.
+    fn registrations(
+        &self,
+        kind: impl Fn(K) -> RegisteredKind,
+    ) -> impl Iterator<Item = Registration<'_, A>> {
+        self.handlers
+            .iter()
+            .map(move |(each, handler)| Registration {
+                kind: kind(*each),
+                route: self.route,
+                handler: Handler::Group {
+                    on: &self.on,
+                    handler,
+                },
+            })
     }
 }
 
@@ -415,13 +442,19 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
     /// # Errors
     ///
     /// The first call that failed.
-    pub fn desktop(&mut self, api: &mut A, mut sink: impl FnMut(EventKind) -> A::Sink) -> Call<()> {
+    pub fn desktop(
+        &mut self,
+        api: &mut A,
+        mut sink: impl FnMut(DesktopHears) -> A::Sink,
+    ) -> Call<()> {
         let focus_cache = focus_cache();
         let focus_request = made(api.cache_request(&focus_cache))?;
         let root = made(api.root_element(&focus_request))?;
-        let focus = made(api.add_focus_handler(&focus_request, sink(EventKind::UiaFocus)))?;
+        let focus = made(api.add_focus_handler(&focus_request, sink(DesktopHears::Focus)))?;
         let parts = desktop_parts();
-        let built = Self::group(api, Desktop, &parts, &mut sink);
+        let built = Self::group(api, Desktop.route(), &parts, |kind| {
+            sink(DesktopHears::Uia(kind))
+        });
         let registered = built.and_then(|(group, handlers)| {
             made(api.add_event_handler_group(&root, &group))?;
             Ok((group, handlers))
@@ -454,7 +487,7 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
         &mut self,
         api: &mut A,
         following: Following,
-        mut sink: impl FnMut(Follow, EventKind) -> A::Sink,
+        mut sink: impl FnMut(Follow, FollowedKind) -> A::Sink,
     ) -> FollowRegistered {
         let Following {
             number,
@@ -471,7 +504,7 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
             let registered =
                 Self::own(api, &followed.key, before.map(|made| &made.on)).and_then(|element| {
                     let (group, handlers) =
-                        Self::group(api, of, &parts, &mut |kind| sink(of, kind))?;
+                        Self::group(api, of.route(), &parts, |kind| sink(of, kind))?;
                     made(api.add_event_handler_group(&element, &group))?;
                     Ok(Made {
                         on: element,
@@ -526,7 +559,7 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
     /// whose removal failed is kept live until the thread ends.
     pub fn unfollow(&mut self, api: &mut A, number: RequestNumber) {
         for made in self.follows.remove(&number).unwrap_or_default() {
-            self.remove(api, made);
+            self.unremoved.extend(Self::remove(api, made));
         }
     }
 
@@ -534,15 +567,17 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
     /// workers have ended, then removes every handler of the client's, which
     /// takes what a failed removal left live.
     pub fn end(mut self, api: &mut A) {
+        let mut desktop = Vec::new();
         for (made, focus) in std::mem::take(&mut self.desktop) {
-            self.remove(api, made);
+            desktop.extend(Self::remove(api, made));
             self.remove_focus(api, focus);
         }
         for made in std::mem::take(&mut self.follows).into_values().flatten() {
-            self.remove(api, made);
+            self.unremoved.extend(Self::remove(api, made));
         }
         let removed = made(api.remove_all_event_handlers());
-        let (unremoved, unremoved_focus) = (self.unremoved.len(), self.unremoved_focus.len());
+        let unremoved = desktop.len().saturating_add(self.unremoved.len());
+        let unremoved_focus = self.unremoved_focus.len();
         if let Err(error) = removed {
             log::handled!(
                 Category::Uia,
@@ -561,14 +596,14 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
         }
     }
 
-    /// Builds the group of `parts` for `of`: each part's handler with its
+    /// Builds the group of `parts`, whose invocations go to `route`: each part's handler with its
     /// own cache request, those asking the same ids sharing one. Local.
-    fn group<O: Of>(
+    fn group<K: Copy>(
         api: &mut A,
-        of: O,
-        parts: &[Part],
-        sink: &mut impl FnMut(EventKind) -> A::Sink,
-    ) -> Call<(A::Group, Handlers<A>)> {
+        route: Route,
+        parts: &[Part<K>],
+        mut sink: impl FnMut(K) -> A::Sink,
+    ) -> Call<(A::Group, Handlers<A, K>)> {
         let mut requests: BTreeMap<&[UiaPropertyId], A::Request> = BTreeMap::new();
         let group = made(api.create_event_handler_group())?;
         let mut handlers = Vec::new();
@@ -578,24 +613,23 @@ impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
                 Entry::Vacant(new) => new.insert(made(api.cache_request(&part.cache))?),
             };
             let handler =
-                made(api.add_handler(&group, &part.handled, request, of.route(), sink(part.kind)))?;
+                made(api.add_handler(&group, &part.handled, request, route, sink(part.kind)))?;
             handlers.push((part.kind, handler));
         }
         Ok((group, handlers))
     }
 
-    /// Removes `made`'s group from its element; one whose removal failed
-    /// stays live, kept until the thread ends.
-    fn remove(&mut self, api: &mut A, made_on: Made<A>) {
+    /// Removes `made`'s group from its element, and gives back one whose
+    /// removal failed, which stays live and is kept until the thread ends.
+    fn remove<K>(api: &mut A, made_on: Made<A, K>) -> Option<Made<A, K>> {
         let removed = made(api.remove_event_handler_group(&made_on.on, &made_on.group));
-        if let Err(error) = removed {
-            log::handled!(
-                Category::Uia,
-                ?error,
-                "RemoveEventHandlerGroup failed; the group stays live"
-            );
-            self.unremoved.push(made_on);
-        }
+        let error = removed.err()?;
+        log::handled!(
+            Category::Uia,
+            ?error,
+            "RemoveEventHandlerGroup failed; the group stays live"
+        );
+        Some(made_on)
     }
 
     /// Removes the focus handler `focus`; one whose removal failed stays

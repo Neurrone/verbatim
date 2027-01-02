@@ -4,67 +4,70 @@
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{LiveSetting, NotificationKind, NotificationProcessing};
-use verbatim_protocol::peer::{EventKind, UiaEvent};
+use verbatim_protocol::peer::{DesktopEvent, EventKind};
 use verbatim_reader_process::registration::desktop_parts;
-use verbatim_reading::event::Said;
+use verbatim_reading::event::DesktopSaid;
 
 use crate::common::{Listener, MockApp};
 
 /// Each kind, the node that raises it, UI Automation's number for its event
 /// or property, and what it tells.
-fn raised() -> Vec<(&'static str, i32, UiaEvent)> {
+fn raised() -> Vec<(&'static str, i32, DesktopEvent)> {
     let effect = |effect: &str| Ok(effect.to_owned());
     let percent = 4_300.try_into().expect("a percentage");
-    let notification = UiaEvent::Notification {
+    let notification = DesktopEvent::Notification {
         text: "Raised".to_owned(),
         kind: NotificationKind::ItemAdded,
         processing: NotificationProcessing::All,
         activity: "mockapp".to_owned(),
     };
     vec![
-        ("notes", 20003, UiaEvent::MenuOpened),
-        ("notes", 20012, UiaEvent::ElementSelected),
-        ("notes", 20016, UiaEvent::WindowOpened),
+        ("notes", 20003, DesktopEvent::MenuOpened),
+        ("notes", 20012, DesktopEvent::ElementSelected),
+        ("notes", 20016, DesktopEvent::WindowOpened),
         ("notes", 20035, notification),
         (
             "level",
             30047,
-            UiaEvent::Progress {
+            DesktopEvent::Progress {
                 percent,
                 place: Some((125, 210)),
             },
         ),
-        ("notes", 20010, UiaEvent::SelectionAdded),
-        ("notes", 20011, UiaEvent::SelectionRemoved),
-        ("notes", 20024, UiaEvent::LiveRegionChanged),
-        ("notes", 20000, UiaEvent::ToolTipOpened),
-        ("notes", 20023, UiaEvent::SystemAlert),
-        ("notes", 20008, UiaEvent::LayoutInvalidated),
-        ("notes", 20026, UiaEvent::DragStarted),
-        ("notes", 20027, UiaEvent::DragCancelled),
-        ("notes", 20028, UiaEvent::DragCompleted),
+        ("notes", 20010, DesktopEvent::SelectionAdded),
+        ("notes", 20011, DesktopEvent::SelectionRemoved),
+        ("notes", 20024, DesktopEvent::LiveRegionChanged),
+        ("notes", 20000, DesktopEvent::ToolTipOpened),
+        ("notes", 20023, DesktopEvent::SystemAlert),
+        ("notes", 20008, DesktopEvent::LayoutInvalidated),
+        ("notes", 20026, DesktopEvent::DragStarted),
+        ("notes", 20027, DesktopEvent::DragCancelled),
+        ("notes", 20028, DesktopEvent::DragCompleted),
         (
             "notes",
             30139,
-            UiaEvent::DragEffect {
+            DesktopEvent::DragEffect {
                 effect: effect("Moves"),
             },
         ),
         (
             "notes",
             30142,
-            UiaEvent::DropTargetEffect {
+            DesktopEvent::DropTargetEffect {
                 effect: effect("Copies here"),
             },
         ),
-        ("notes", 20036, UiaEvent::ActiveTextPosition),
+        ("notes", 20036, DesktopEvent::ActiveTextPosition),
     ]
 }
 
 /// Every kind the listener's global group tells is raised here.
 fn kinds() -> Vec<EventKind> {
     let kinds: Vec<_> = raised().iter().map(|(_, _, event)| event.kind()).collect();
-    let registered: Vec<_> = desktop_parts().iter().map(|part| part.kind).collect();
+    let registered: Vec<_> = desktop_parts()
+        .iter()
+        .map(|part| EventKind::from(part.kind))
+        .collect();
     assert_eq!(kinds, registered);
     kinds
 }
@@ -82,10 +85,10 @@ fn delivered() {
         let heard = listener.uia_events(app.process(), &kinds, 1).remove(0);
         // How urgent it is comes with a live region's change alone.
         let live = heard.about.cached.answer(PropertyId::LiveSetting);
-        let urgent = (expected == UiaEvent::LiveRegionChanged)
+        let urgent = (expected == DesktopEvent::LiveRegionChanged)
             .then_some(Ok(Some(PropertyValue::LiveSetting(LiveSetting::Polite))));
         assert_eq!(live.map(|read| read.value.clone()), urgent);
-        assert_eq!(heard.about.said, Said::Uia(expected));
+        assert_eq!(heard.about.said, DesktopSaid::Uia(expected));
     }
 }
 

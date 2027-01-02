@@ -26,7 +26,7 @@ fn reader() -> (Reader, mpsc::Receiver<FollowHeard<Element>>) {
 /// The next event's follow and kind.
 fn next(heard: &mpsc::Receiver<FollowHeard<Element>>) -> (RequestNumber, EventKind) {
     let heard = heard.recv_timeout(WAIT).expect("an event arrives");
-    (heard.number, heard.heard.about.kind())
+    (heard.number, heard.heard.about.said.kind())
 }
 
 /// A caret's move reaches the follow of its text. Once the follow has ended,

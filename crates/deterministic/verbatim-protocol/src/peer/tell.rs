@@ -76,31 +76,13 @@ impl Changed {
     }
 }
 
-impl UiaEvent {
+impl FollowedEvent {
     /// What changed, for a property's change, `None` for any other kind.
     #[must_use]
-    pub fn changed(&self) -> Option<Changed> {
+    pub const fn changed(&self) -> Option<Changed> {
         match self {
             Self::PropertyChanged(changed) => Some(*changed),
-            Self::MenuOpened
-            | Self::ElementSelected
-            | Self::WindowOpened
-            | Self::Notification { .. }
-            | Self::Progress { .. }
-            | Self::SelectionAdded
-            | Self::SelectionRemoved
-            | Self::LiveRegionChanged
-            | Self::ToolTipOpened
-            | Self::SystemAlert
-            | Self::LayoutInvalidated
-            | Self::DragStarted
-            | Self::DragCancelled
-            | Self::DragCompleted
-            | Self::DragEffect { .. }
-            | Self::DropTargetEffect { .. }
-            | Self::ActiveTextPosition
-            | Self::TextChanged
-            | Self::TextSelectionChanged => None,
+            Self::TextChanged | Self::TextSelectionChanged => None,
         }
     }
 }
@@ -189,12 +171,12 @@ pub struct ReaderUiaFocusTell {
     pub stamp: EventStamp,
 }
 
-/// A UI Automation event other than a focus, from the listener or an
-/// outpost's follow.
+/// A UI Automation event of the desktop's other than a focus, from the
+/// listener.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
-pub struct ReaderUiaTell {
+pub struct ReaderDesktopTell {
     /// What happened, with what its kind brings.
-    pub event: UiaEvent,
+    pub event: DesktopEvent,
     /// The element.
     pub element: ReaderTold,
     /// The values cached with it.
@@ -208,7 +190,34 @@ pub struct ReaderUiaTell {
     pub stamp: EventStamp,
 }
 
-impl ReaderUiaTell {
+impl ReaderDesktopTell {
+    /// The event's key, `None` for one never merged.
+    #[must_use]
+    pub fn merge_key(&self) -> Option<MergeKey<'_>> {
+        let of = Merged::element(self.element.runtime_id());
+        MergeKey::of(self.event.kind(), None, of)
+    }
+}
+
+/// A UI Automation event of a followed element, from an outpost.
+#[derive(Debug, Serialize, Deserialize, NamesIds)]
+pub struct ReaderFollowedTell {
+    /// What happened, with what its kind brings.
+    pub event: FollowedEvent,
+    /// The element.
+    pub element: ReaderTold,
+    /// The values cached with it.
+    pub cached: Cached,
+    /// The window it is judged by, with the facts it is judged on.
+    pub window: TellWindow,
+    /// The program that serves it.
+    pub process: ProcessKey,
+    /// What the reader's callback stamped on it.
+    #[serde(flatten)]
+    pub stamp: EventStamp,
+}
+
+impl ReaderFollowedTell {
     /// The event's key, `None` for one never merged.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey<'_>> {
@@ -276,7 +285,7 @@ pub enum ListenerTell {
     /// found at its delivery.
     Uia {
         /// The event.
-        tell: ReaderUiaTell,
+        tell: ReaderDesktopTell,
         /// What the listener found.
         checked: ReaderChecked,
     },
@@ -337,7 +346,7 @@ impl ListenerTell {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum ReaderOutpostTell {
     /// A UI Automation event of the followed element.
-    Uia(ReaderUiaTell),
+    Uia(ReaderFollowedTell),
     /// A change signal of the followed terminal.
     Terminal(ReaderTerminalTell),
     /// A UI Automation event's window was hung.
@@ -510,7 +519,15 @@ impl FromIterator<(ReaderRef<Token>, Result<bool, NoAnswer>)> for ReaderKept {
     }
 }
 
-names_no_ids!(Time, Worked, ElementKey, EventStamp, WinEventTell, UiaEvent);
+names_no_ids!(
+    Time,
+    Worked,
+    ElementKey,
+    EventStamp,
+    WinEventTell,
+    DesktopEvent,
+    FollowedEvent
+);
 
 #[cfg(test)]
 mod tests {
@@ -594,7 +611,7 @@ mod tests {
         let wire = serde_json::to_string(&toggled).unwrap();
         assert_eq!(serde_json::from_str::<Changed>(&wire).unwrap(), toggled);
         let key = |changed| {
-            let event = UiaEvent::PropertyChanged(changed);
+            let event = FollowedEvent::PropertyChanged(changed);
             MergeKey::of(event.kind(), event.changed(), Merged::Node)
         };
         assert_eq!(key(toggled), key(toggled));
@@ -644,14 +661,15 @@ mod tests {
             ) {
                 continue;
             }
+            if let Some(event) = FollowedEvent::example(kind) {
+                let followed = followed(event, 3);
+                assert_eq!((followed.kind(), followed.program()), (kind, run));
+                continue;
+            }
             let told = tell(kind, 3);
             assert_eq!(told.kind(), kind);
             let program = WinEvent::example(kind).is_none().then_some(run);
             assert_eq!(told.program(), program, "{kind:?}");
-            if let Some(event) = UiaEvent::example(kind) {
-                let followed = followed(event, 3);
-                assert_eq!((followed.kind(), followed.program()), (kind, run));
-            }
         }
         let hung = ReaderOutpostTell::Hung(HungTell {
             window: window_of_class(1, "Window"),
@@ -687,7 +705,7 @@ mod tests {
     /// runtime id whatever its token, and for a hung window that window.
     #[test]
     fn merge_keys_come_from_the_kind_and_the_object() {
-        use super::super::fixtures::{changed, tell, told, uia, win, window_of_class};
+        use super::super::fixtures::{changed, followed_tell, tell, told, win, window_of_class};
         let ids = MsaaIds {
             window: WindowHandle::of::<5>(),
             object: objid::CLIENT,
@@ -709,10 +727,10 @@ mod tests {
         }
         assert_eq!(win(WinEvent::Focus, ids).merge_key(), None);
 
-        let name = |token| uia(changed(PropertyId::Name), token);
+        let name = |token| followed_tell(changed(PropertyId::Name), token);
         let (first, second) = (name(1), name(2));
         assert_ne!(first.merge_key(), second.merge_key());
-        let again = ReaderUiaTell {
+        let again = ReaderFollowedTell {
             element: ReaderTold::Followed {
                 runtime_id: told(1).runtime_id().clone(),
             },

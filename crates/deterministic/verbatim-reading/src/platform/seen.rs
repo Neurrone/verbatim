@@ -21,7 +21,7 @@ use verbatim_rule_types::{EarlyText, Named};
 
 use super::composed::{Apis, Platform};
 use super::{Ancestor, Call, CallError};
-use crate::event::{About, RefusedBy};
+use crate::event::{About, DesktopSaid, RefusedBy};
 use verbatim_window_facts::{Read, WindowNow, Windows as _, top};
 
 /// A window as read now, with the class the rules have it seen as, which only
@@ -260,7 +260,7 @@ impl<A: Apis> Platform<A> {
     pub(crate) fn refuses(
         &mut self,
         refusals: &[ForPrograms<EarlyRefusal>],
-        about: &About,
+        about: &About<DesktopSaid>,
         walked: Walked,
     ) -> Call<Option<RefusedBy>> {
         let Some(happened) = about.happened() else {

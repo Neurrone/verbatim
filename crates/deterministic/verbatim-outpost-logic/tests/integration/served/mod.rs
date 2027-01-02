@@ -19,16 +19,16 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::{
-    RUN, ended, outpost, program, request, stamp_at, uia, window,
+    RUN, ended, followed_tell, outpost, program, request, stamp_at, window,
 };
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    Addressed, Answer, Ask, Assignment, Cached, Cancel, CancelReason, Follow, FromOutpost, Handled,
-    HeldView, HungTell, Id, Keeper, NodeRef, NonEmpty, Outcome as Ending, OutpostAsk,
-    OutpostResult, Position, ProcessKey, PropertyReads, ReaderNodeRef, ReaderOutpostTell,
-    ReaderRef, ReaderTerminalTell, ReaderTold, ReaderUiaTell, Spent, Time, ToAssignedOutpost,
-    ToUnassignedOutpost, UiaEvent, UiaNode, Worked, WorkerId,
+    Addressed, Answer, Ask, Assignment, Cached, Cancel, CancelReason, Follow, FollowedEvent,
+    FromOutpost, Handled, HeldView, HungTell, Id, Keeper, NodeRef, NonEmpty, Outcome as Ending,
+    OutpostAsk, OutpostResult, Position, ProcessKey, PropertyReads, ReaderFollowedTell,
+    ReaderNodeRef, ReaderOutpostTell, ReaderRef, ReaderTerminalTell, ReaderTold, Spent, Time,
+    ToAssignedOutpost, ToUnassignedOutpost, UiaNode, Worked, WorkerId,
 };
 
 use verbatim_model::{Pid, TextUnit};
@@ -38,7 +38,7 @@ use verbatim_reader_process::reader::Effect;
 use verbatim_reader_process::rig::{Desk, Element, MayBlock, Taken, stepping, unopened, unstrayed};
 pub use verbatim_reader_process::rig::{Did, Given};
 use verbatim_reader_process::role::{FollowRegistered, OutpostAsks};
-use verbatim_reading::event::{About, Heard, Object, Said};
+use verbatim_reading::event::{About, FollowSaid, Heard, Object};
 use verbatim_reading::execute::Unanswered;
 use verbatim_reading::platform::Call;
 use verbatim_reading::run::{Followed, FollowedElement, Opened};
@@ -224,25 +224,25 @@ pub const fn gave(worker: u64, job: Given) -> Did<FromOutpost> {
     Did::Gave(worker, job)
 }
 
-/// What an event of `kind` says, as [`UiaEvent::example`] makes it; a terminal's
+/// What an event of `kind` says, as [`FollowedEvent::example`] makes it; a terminal's
 /// change.
-pub fn said(kind: EventKind) -> Said {
+pub fn said(kind: EventKind) -> FollowSaid {
     if kind == EventKind::TerminalChanged {
-        Said::Terminal
+        FollowSaid::Terminal
     } else {
-        Said::Uia(UiaEvent::example(kind).expect("a follow hears it"))
+        FollowSaid::Uia(FollowedEvent::example(kind).expect("a follow hears it"))
     }
 }
 
 /// The event of follow `follow`, `kind`, heard at `at`, naming `element`.
 pub fn told(follow: u64, kind: EventKind, at: u64, element: ReaderTold) -> Did<FromOutpost> {
-    let event = UiaEvent::example(kind).expect("a follow hears it");
-    let tell = ReaderUiaTell {
+    let event = FollowedEvent::example(kind).expect("a follow hears it");
+    let tell = ReaderFollowedTell {
         stamp: stamp_at(Time(at)),
         element,
         // The events these tests hear carry no cached value.
         cached: Cached::default(),
-        ..uia(event, 0)
+        ..followed_tell(event, 0)
     };
     Did::Sent(FromOutpost::Event {
         follow: request(follow),
@@ -595,7 +595,7 @@ impl Served {
     }
 
     /// What an event of the outpost's program says, `said`, heard now.
-    pub fn about(&self, said: Said) -> About {
+    pub fn about(&self, said: FollowSaid) -> About<FollowSaid> {
         About {
             trace: verbatim_protocol::peer::fixtures::TRACE,
             said,
@@ -608,7 +608,7 @@ impl Served {
     }
 
     /// The event of follow `follow` that says `about`, on its element.
-    pub fn heard_about(&mut self, follow: u64, about: About) {
+    pub fn heard_about(&mut self, follow: u64, about: About<FollowSaid>) {
         let object = Object {
             element: unopened("document"),
             runtime_id: runtime_id(),

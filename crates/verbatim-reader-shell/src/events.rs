@@ -28,6 +28,7 @@ use std::sync::mpsc;
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Origin, Tenths};
+#[cfg(test)]
 use verbatim_protocol::peer::EventKind;
 use verbatim_reader_live::platform::{Element, WinApis};
 use verbatim_reader_live::threads::{HookThread, Registration, event_clock};
@@ -166,12 +167,12 @@ impl<D> Callbacks<D> for HandlerCallbacks<D> {
 fn sink<O: Of<Delivered<Element> = D> + Send + Sync + 'static, D: 'static>(
     hearing: &Hearing<D>,
     of: O,
-    kind: EventKind,
+    kind: O::Hears,
 ) -> UiaSink<Element> {
     let callbacks = HandlerCallbacks {
         hearing: hearing.clone(),
         #[cfg(test)]
-        kind,
+        kind: kind.into(),
     };
     UiaSink::new(hearing.numbers(), move |callback, number| {
         callbacks::uia(&callbacks, (of, kind), callback, number)

@@ -62,8 +62,8 @@ fn found_of_class(rig: &mut Rig, class: &str) {
 }
 
 /// `event` was told of an element of the class "Key", and its own read is asked for.
-fn told_of_key(rig: &mut Rig, watch: RequestNumber, event: UiaEvent) {
-    let mut tell = fixtures::uia(event, 7);
+fn told_of_key(rig: &mut Rig, watch: RequestNumber, event: FollowedEvent) {
+    let mut tell = fixtures::followed_tell(event, 7);
     let text = |id, text: &str| inputs::has(id, PropertyValue::Text(text.to_owned()));
     let brought = [(PropertyId::ClassName, "Key"), (PropertyId::Name, "Pear")];
     let brought = brought.map(|(id, is)| text(id, is));
@@ -311,7 +311,7 @@ fn a_rule_names_the_property_that_an_element_told() {
             let (mut rig, watch) = focused(&format!(
                 "kind = \"{kind}\"\nuia-class-name = \"Key\"\nproperty = \"{named}\""
             ));
-            told_of_key(&mut rig, watch, UiaEvent::PropertyChanged(event));
+            told_of_key(&mut rig, watch, FollowedEvent::PropertyChanged(event));
             let read = StepOutcome::Done(Done::Read(identified(1, 1, new_after(kind))));
             rig.answer(APP, inputs::answered([read])).all();
             let logged: &[&str] = if named == told { &REFUSED } else { &[] };

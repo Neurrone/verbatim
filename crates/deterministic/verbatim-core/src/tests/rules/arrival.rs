@@ -132,7 +132,7 @@ fn a_ui_automation_event_is_refused_by_what_it_brought() {
         })
     };
     let notified = |window| {
-        let event = UiaEvent::Notification {
+        let event = DesktopEvent::Notification {
             text: "Saved".to_owned(),
             kind: NotificationKind::ActionCompleted,
             processing: NotificationProcessing::ImportantAll,
@@ -271,7 +271,7 @@ fn a_rule_takes_an_event_from_any_source() {
     let show = || win(EventKind::Show, msaa::client(0));
     let alert = || win(EventKind::Alert, msaa::client(0));
     let selected = || {
-        let mut tell = fixtures::uia(UiaEvent::ElementSelected, 7);
+        let mut tell = fixtures::uia(DesktopEvent::ElementSelected, 7);
         tell.window = Ok(Some(behind()));
         let checked = fixtures::checked();
         ListenerTell::Uia { tell, checked }

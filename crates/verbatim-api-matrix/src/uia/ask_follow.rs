@@ -12,12 +12,12 @@ use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_protocol::peer::batch::{Done, StepOutcome, StepPlace};
 use verbatim_protocol::peer::fixtures::{focus_subject, request};
 use verbatim_protocol::peer::walk::StepMove;
-use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
+use verbatim_protocol::peer::{EventKind, FollowedEvent, NodeRef};
 use verbatim_reader_live::platform::end;
 use verbatim_reader_live::{Charge, in_handler, with_client};
 use verbatim_reader_process::registration::FollowHeard;
 use verbatim_reader_process::role::FollowRegistered;
-use verbatim_reading::event::Said;
+use verbatim_reading::event::FollowSaid;
 use verbatim_reading::platform::{Access, Call, CallError, GoneBy, Platform, Runs, Value, cached};
 use verbatim_reading::values::uia;
 use verbatim_recording::recorder::unrecorded;
@@ -71,8 +71,8 @@ fn value() {
         panic!("the node's window was not found: {window:?}");
     };
     assert_eq!(facts.window.handle, app.window());
-    assert_eq!(heard.about.kind(), EventKind::UiaPropertyChanged);
-    let Said::Uia(UiaEvent::PropertyChanged(changed)) = &heard.about.said else {
+    assert_eq!(heard.about.said.kind(), EventKind::UiaPropertyChanged);
+    let FollowSaid::Uia(FollowedEvent::PropertyChanged(changed)) = &heard.about.said else {
         panic!("{:?}", heard.about.said);
     };
     assert_eq!(changed.id(), PropertyId::Name);

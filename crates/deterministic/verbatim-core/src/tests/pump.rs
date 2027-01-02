@@ -12,7 +12,7 @@ use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
+use verbatim_protocol::peer::{EventKind, FollowedEvent, NodeRef};
 use verbatim_protocol::peer::{RequestNumber, fixtures, step};
 
 use super::APP;
@@ -30,9 +30,9 @@ use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 #[track_caller]
 pub(super) fn item(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
     let tell = if kind == EventKind::UiaTextChanged {
-        fixtures::followed(UiaEvent::TextChanged, 7)
+        fixtures::followed(FollowedEvent::TextChanged, 7)
     } else if kind == EventKind::UiaTextSelectionChanged {
-        fixtures::followed(UiaEvent::TextSelectionChanged, 7)
+        fixtures::followed(FollowedEvent::TextSelectionChanged, 7)
     } else {
         super::inputs::follow_change(kind, 7)
     };

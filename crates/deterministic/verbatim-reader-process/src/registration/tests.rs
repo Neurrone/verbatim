@@ -12,7 +12,10 @@ use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_protocol::peer::{EVENT_KINDS, EventKind, RequestNumber, Teller};
+use verbatim_protocol::peer::{
+    DesktopKind, EVENT_KINDS, EventKind, FollowedEvent, FollowedKind, RequestNumber, Teller,
+};
+use verbatim_reading::event::{DesktopHears, FollowSaid};
 use verbatim_windows_calls::api::uia::{CachedFailure, UiaCall};
 use verbatim_windows_calls::api::{
     Answers, Asked, Call, Handled, Registration, Replayed, ReplayedSink, Route, TreeScope,
@@ -22,7 +25,9 @@ use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
-use super::{Follow, Following, Handler, Registrar, desktop_parts, follow_parts, heard};
+use super::{
+    Follow, Following, Handler, RegisteredKind, Registrar, desktop_parts, follow_parts, heard,
+};
 use verbatim_reading::platform::{CallError, GoneBy};
 use verbatim_reading::run::{Followed, FollowedElement};
 
@@ -222,8 +227,8 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
     }
     expected.push("add o1.4 to o1.2".to_owned());
     assert_eq!(*api.source().calls.borrow(), expected);
-    let mut heard = vec![EventKind::UiaFocus];
-    heard.extend(parts.iter().map(|part| part.kind));
+    let mut heard = vec![DesktopHears::Focus];
+    heard.extend(parts.iter().map(|part| DesktopHears::Uia(part.kind)));
     assert_eq!(kinds, heard);
     assert_eq!(api.source().handlers.len(), parts.len() + 1);
 }
@@ -237,7 +242,10 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
 fn the_desktops_registrations_are_nvdas() {
     let parts = desktop_parts();
     let told = |kind: &&EventKind| kind.entry().teller == Teller::ListenerGlobalGroup;
-    let kinds: Vec<_> = parts.iter().map(|part| part.kind).collect();
+    let kinds: Vec<_> = parts
+        .iter()
+        .map(|part| EventKind::from(part.kind))
+        .collect();
     assert_eq!(
         kinds,
         Vec::from_iter(EVENT_KINDS.iter().filter(told).copied())
@@ -273,24 +281,24 @@ fn the_desktops_registrations_are_nvdas() {
         uia::RANGE_MINIMUM,
         uia::RANGE_MAXIMUM,
     ];
-    let rows: [(EventKind, Handled, &[UiaPropertyId]); 4] = [
+    let rows: [(DesktopKind, Handled, &[UiaPropertyId]); 4] = [
         (
-            EventKind::UiaMenuOpened,
+            DesktopKind::UiaMenuOpened,
             Handled::Event { event, scope },
             &[],
         ),
         (
-            EventKind::UiaProgress,
+            DesktopKind::UiaProgress,
             Handled::Properties { properties, scope },
             &progress,
         ),
         (
-            EventKind::UiaNotification,
+            DesktopKind::UiaNotification,
             Handled::Notification { scope },
             &[],
         ),
         (
-            EventKind::UiaActiveTextPosition,
+            DesktopKind::UiaActiveTextPosition,
             Handled::ActiveTextPosition { scope },
             &[],
         ),
@@ -373,8 +381,8 @@ fn a_follow_whose_parent_fails_keeps_its_focus() {
     assert_eq!(adds, ["add o1.2 to o1.101", "add o1.9 to o1.102"]);
     assert!(calls.iter().any(|call| call.ends_with("for follow 9 in 6")));
     let kinds = [
-        EventKind::UiaPropertyChanged,
-        EventKind::UiaTextSelectionChanged,
+        FollowedKind::UiaPropertyChanged,
+        FollowedKind::UiaTextSelectionChanged,
     ];
     let windows = [5, 5, 6, 6].map(|window| WindowHandle::new(window).unwrap());
     let expected: Vec<_> = windows.into_iter().zip(kinds.into_iter().cycle()).collect();
@@ -411,7 +419,7 @@ fn a_follow_of_an_element_without_the_focus_registers_nothing() {
 /// listens over the element alone, not what is below it.
 #[test]
 fn each_follow_group_holds_its_parts() {
-    let kinds = |group| -> Vec<EventKind> {
+    let kinds = |group| -> Vec<FollowedKind> {
         let parts = follow_parts(group);
         for part in &parts {
             assert_eq!(scope(&part.handled), Some(TreeScope::Element), "{part:?}");
@@ -419,9 +427,9 @@ fn each_follow_group_holds_its_parts() {
         parts.into_iter().map(|part| part.kind).collect()
     };
     let (properties, caret, text) = (
-        EventKind::UiaPropertyChanged,
-        EventKind::UiaTextSelectionChanged,
-        EventKind::UiaTextChanged,
+        FollowedKind::UiaPropertyChanged,
+        FollowedKind::UiaTextSelectionChanged,
+        FollowedKind::UiaTextChanged,
     );
     assert_eq!(kinds(FollowGroup::Base), [properties, caret]);
     assert_eq!(kinds(FollowGroup::Extended), [properties, caret, text]);
@@ -440,7 +448,11 @@ fn listed(registrar: &Registrar<Replayed<Plan>>) -> Vec<String> {
             Handler::Group { on, handler } => format!("{handler} on {on}"),
             Handler::Focus(focus) => format!("focus {focus}"),
         };
-        format!("{:?} {} {handler}", each.kind, route(each.route))
+        let kind = match each.kind {
+            RegisteredKind::Desktop(hears) => EventKind::from(hears),
+            RegisteredKind::Followed(kind) => kind.into(),
+        };
+        format!("{kind:?} {} {handler}", route(each.route))
     });
     each.collect()
 }
@@ -625,7 +637,7 @@ fn a_follows_event_carries_its_follows_request_and_its_windows_facts() {
     let heard = heard(
         &mut Replayed::new(Notepad),
         Follow(number, WindowHandle::of::<31>()),
-        EventKind::UiaTextChanged,
+        FollowedKind::UiaTextChanged,
         callback,
         TRACE,
     )
@@ -634,7 +646,10 @@ fn a_follows_event_carries_its_follows_request_and_its_windows_facts() {
     assert!(matches!(heard.window, Ok(None)), "{:?}", heard.window);
     let about = heard.heard.about;
     assert_eq!(
-        (about.kind(), about.process),
-        (EventKind::UiaTextChanged, Pid::of::<8120>())
+        (about.said, about.process),
+        (
+            FollowSaid::Uia(FollowedEvent::TextChanged),
+            Pid::of::<8120>()
+        )
     );
 }

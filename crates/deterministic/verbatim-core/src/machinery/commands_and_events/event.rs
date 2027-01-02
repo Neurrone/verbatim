@@ -7,8 +7,9 @@ use std::sync::Arc;
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    Cached, CoreRef, EventKind, HungTell, Identity, NoAnswer, NodeWindow, OutpostTell, ProcessKey,
-    TerminalTell, Token, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent, tell::Changed,
+    Cached, CoreRef, DesktopEvent, DesktopTell, EventKind, FollowedEvent, FollowedTell, HungTell,
+    Identity, NoAnswer, NodeWindow, OutpostTell, ProcessKey, TerminalTell, Token, Told,
+    UiaFocusTell, WinEvent, tell::Changed,
 };
 
 use super::event_names::Named;
@@ -22,8 +23,10 @@ pub(crate) enum Said {
     Win(WinEvent),
     /// A UI Automation focus.
     UiaFocus,
-    /// Another UI Automation event.
-    Uia(UiaEvent),
+    /// Another UI Automation event of the desktop's, which the listener told.
+    UiaDesktop(DesktopEvent),
+    /// A UI Automation event of a followed element, which an outpost told.
+    UiaFollowed(FollowedEvent),
     /// A change signal of a followed terminal.
     Terminal,
     /// A window found hung as an event of it was handled.
@@ -37,7 +40,8 @@ impl Said {
         match self {
             Self::Win(event) => event.kind(),
             Self::UiaFocus => EventKind::UiaFocus,
-            Self::Uia(event) => event.kind(),
+            Self::UiaDesktop(event) => event.kind(),
+            Self::UiaFollowed(event) => event.kind(),
             Self::Terminal => EventKind::TerminalChanged,
             Self::Hung => EventKind::HungWindow,
         }
@@ -170,8 +174,10 @@ impl<O> Event<O> {
     /// What changed, for a property's change, `None` for any other kind.
     pub(crate) fn changed(&self) -> Option<Changed> {
         match &self.said {
-            Said::Uia(event) => event.changed(),
-            Said::Win(_) | Said::UiaFocus | Said::Terminal | Said::Hung => None,
+            Said::UiaFollowed(event) => event.changed(),
+            Said::Win(_) | Said::UiaFocus | Said::UiaDesktop(_) | Said::Terminal | Said::Hung => {
+                None
+            }
         }
     }
 
@@ -216,10 +222,10 @@ impl<O> Event<O> {
         &self.object
     }
 
-    /// The UI Automation event `tell`, about `object`.
-    pub(crate) fn of_uia(tell: UiaTell, object: O, rules: Arc<Generation>) -> Self {
+    /// The UI Automation event `tell` of a followed element, about `object`.
+    pub(crate) fn of_followed(tell: FollowedTell, object: O, rules: Arc<Generation>) -> Self {
         Self {
-            said: Said::Uia(tell.event),
+            said: Said::UiaFollowed(tell.event),
             program: tell.process,
             window: tell.window,
             cached: tell.cached,
@@ -278,7 +284,7 @@ impl<O> Event<O> {
     /// about its node.
     pub(crate) fn followed(tell: OutpostTell, object: O, rules: Arc<Generation>) -> Self {
         match tell {
-            OutpostTell::Uia(tell) => Self::of_uia(tell, object, rules),
+            OutpostTell::Uia(tell) => Self::of_followed(tell, object, rules),
             OutpostTell::Terminal(tell) => Self::of_terminal(tell, object, rules),
             OutpostTell::Hung(HungTell {
                 window, process, ..
@@ -328,8 +334,8 @@ impl Event {
     }
 
     /// The listener's UI Automation event `tell`, about its element.
-    pub(crate) fn listened(tell: UiaTell, rules: Arc<Generation>) -> Self {
-        let UiaTell {
+    pub(crate) fn listened(tell: DesktopTell, rules: Arc<Generation>) -> Self {
+        let DesktopTell {
             event,
             element,
             cached,
@@ -338,7 +344,7 @@ impl Event {
             ..
         } = tell;
         Self {
-            said: Said::Uia(event),
+            said: Said::UiaDesktop(event),
             program: process,
             window,
             cached,

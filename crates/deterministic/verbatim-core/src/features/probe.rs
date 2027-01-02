@@ -9,7 +9,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{Answers, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{CoreRef, Identity, OutpostTell, Token, Told, UiaTell};
+use verbatim_protocol::peer::{CoreRef, FollowedTell, Identity, OutpostTell, Token, Told};
 use verbatim_protocol::peer::{PropertyReads, SetMismatch};
 
 use crate::core::NotSend;
@@ -118,7 +118,7 @@ pub fn watched(tell: OutpostTell) -> Job {
     Job::new("watched", move |mut cx: Cx| async move {
         let kind = tell.kind();
         match &tell {
-            OutpostTell::Uia(UiaTell { element, .. }) => {
+            OutpostTell::Uia(FollowedTell { element, .. }) => {
                 let identity = element.identity();
                 let token = match element {
                     Told::Element { token, .. } => Some(token),

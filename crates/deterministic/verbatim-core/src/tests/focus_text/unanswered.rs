@@ -7,7 +7,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{FocusTextKind, GestureId, Role, State, TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{Outcome, UiaEvent, fixtures};
+use verbatim_protocol::peer::{FollowedEvent, Outcome, fixtures};
 
 use super::{WITH_NO_TEXT, document, moved_on};
 use crate::commands::{Refused, Resolved};
@@ -133,7 +133,7 @@ fn a_selecting_key_ends_the_search_too() {
             Resolved::Refused(Refused::Unbound)
         ));
         selects(&mut rig, 4).nothing();
-        let tell = fixtures::followed(UiaEvent::TextSelectionChanged, 1);
+        let tell = fixtures::followed(FollowedEvent::TextSelectionChanged, 1);
         let read = rig.followed_pumped(APP, watch, tell);
         assert_eq!(read, ["ask 40 Caret CompareSelection"]);
         rig.answer(APP, Outcome::NotThere).nothing();

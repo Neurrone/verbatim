@@ -18,8 +18,9 @@ use verbatim_model::{
 };
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    AppFailure, Cached, CachedId, Changed, EventKind, EventStamp, HungTell, NodeWindow, ProcessKey,
-    Program, ProgramOf, PropertyReads, ServedBy, Time, UiaEvent, UiaForRules, UiaProperty,
+    AppFailure, Cached, CachedId, Changed, DesktopEvent, DesktopKind, EventKind, EventStamp,
+    FollowedEvent, FollowedKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf,
+    PropertyReads, ServedBy, Time, UiaForRules, UiaProperty,
 };
 
 use crate::node::AnswerPrograms;
@@ -38,24 +39,29 @@ pub use check::{
     CheckedEvent, EventCheck, FoundEvent, NoWindow, PlacedElement, RefusedBy, UnplacedEvent,
 };
 
-/// An event, as the callback that heard it posts it. The callback reads
+/// An event that says `S`, as the callback that heard it posts it. The callback reads
 /// Windows' own state and the event's cache, and decides nothing.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
-#[serde(bound(deserialize = "E: crate::saved::Element"))]
-pub struct Heard<E> {
+#[serde(bound(deserialize = "E: crate::saved::Element, S: serde::Deserialize<'de>"))]
+pub struct Heard<E, S> {
     /// What it says.
-    pub about: About,
+    pub about: About<S>,
     /// The object it names.
     pub object: Object<E>,
 }
 
-impl About {
+impl About<DesktopSaid> {
+    /// Its kind.
+    #[must_use]
+    pub const fn kind(&self) -> EventKind {
+        self.said.kind()
+    }
+
     /// What the rules know of it, `None` for a kind that no rule can name.
     pub(crate) fn happened(&self) -> Option<Happened> {
         match &self.said {
-            Said::Focus => Some(Happened::Uia(UiaPlainKind::Focus)),
-            Said::Terminal => None,
-            Said::Uia(event) => event.for_rules().map(|what| match what {
+            DesktopSaid::Focus => Some(Happened::Uia(UiaPlainKind::Focus)),
+            DesktopSaid::Uia(event) => event.for_rules().map(|what| match what {
                 UiaForRules::Plain(kind) => Happened::Uia(kind),
                 UiaForRules::Notification { activity } => Happened::UiaNotification {
                     activity: activity.to_owned(),
@@ -84,55 +90,189 @@ impl About {
     }
 }
 
-/// What a UI Automation event says, by its kind.
+/// What a UI Automation event of the desktop's says, by its kind: all that the
+/// listener's handlers hear.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
-pub enum Said {
+pub enum DesktopSaid {
     /// The focus moved to its element.
     Focus,
     /// Another event of its element, with what its kind brings.
-    Uia(UiaEvent),
-    /// A change signal of a followed terminal.
-    Terminal,
+    Uia(DesktopEvent),
 }
 
-impl Said {
+impl DesktopSaid {
     /// Its kind.
     #[must_use]
     pub const fn kind(&self) -> EventKind {
         match self {
             Self::Focus => EventKind::UiaFocus,
             Self::Uia(event) => event.kind(),
+        }
+    }
+}
+
+/// What an event of a follow's says, by its kind: all that an outpost's handlers
+/// hear.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum FollowSaid {
+    /// An event of its element, with what its kind brings.
+    Uia(FollowedEvent),
+    /// A change signal of a followed terminal.
+    Terminal,
+}
+
+impl FollowSaid {
+    /// Its kind.
+    #[must_use]
+    pub const fn kind(&self) -> EventKind {
+        match self {
+            Self::Uia(event) => event.kind(),
             Self::Terminal => EventKind::TerminalChanged,
         }
     }
+}
 
-    /// What an event of `kind` says that brings nothing beside its
-    /// element; `None` for any other.
-    const fn bare(kind: EventKind, brought: &Brought) -> Option<Self> {
-        let event = match (kind, brought) {
-            (EventKind::UiaFocus, Brought::Nothing) => return Some(Self::Focus),
-            (EventKind::TerminalChanged, Brought::Nothing) => return Some(Self::Terminal),
-            (EventKind::UiaMenuOpened, Brought::Nothing) => UiaEvent::MenuOpened,
-            (EventKind::UiaElementSelected, Brought::Nothing) => UiaEvent::ElementSelected,
-            (EventKind::UiaWindowOpened, Brought::Nothing) => UiaEvent::WindowOpened,
-            (EventKind::UiaSelectionAdded, Brought::Nothing) => UiaEvent::SelectionAdded,
-            (EventKind::UiaSelectionRemoved, Brought::Nothing) => UiaEvent::SelectionRemoved,
-            (EventKind::UiaLiveRegionChanged, Brought::Nothing) => UiaEvent::LiveRegionChanged,
-            (EventKind::UiaToolTipOpened, Brought::Nothing) => UiaEvent::ToolTipOpened,
-            (EventKind::UiaSystemAlert, Brought::Nothing) => UiaEvent::SystemAlert,
-            (EventKind::UiaLayoutInvalidated, Brought::Nothing) => UiaEvent::LayoutInvalidated,
-            (EventKind::UiaDragStarted, Brought::Nothing) => UiaEvent::DragStarted,
-            (EventKind::UiaDragCancelled, Brought::Nothing) => UiaEvent::DragCancelled,
-            (EventKind::UiaDragCompleted, Brought::Nothing) => UiaEvent::DragCompleted,
-            (EventKind::UiaActiveTextPosition, Brought::Nothing) => UiaEvent::ActiveTextPosition,
-            (EventKind::UiaTextChanged, Brought::Nothing) => UiaEvent::TextChanged,
-            (EventKind::UiaTextSelectionChanged, Brought::Nothing) => {
-                UiaEvent::TextSelectionChanged
-            }
-            _ => return None,
-        };
-        Some(Self::Uia(event))
+/// What a handler of the desktop's registration hears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesktopHears {
+    /// The focus.
+    Focus,
+    /// Another event of the desktop's, of this kind.
+    Uia(DesktopKind),
+}
+
+impl From<DesktopHears> for EventKind {
+    fn from(hears: DesktopHears) -> Self {
+        match hears {
+            DesktopHears::Focus => Self::UiaFocus,
+            DesktopHears::Uia(kind) => kind.into(),
+        }
     }
+}
+
+/// A kind of event that the handlers of one registration hear: the desktop's
+/// ([`DesktopHears`]) or a follow's ([`FollowedKind`]). It gives what its events
+/// say, so that no handler hears what another registration's do.
+pub trait HeardKind: Copy + std::fmt::Debug + Into<EventKind> + Send + Sync + 'static {
+    /// What its events say.
+    type Said;
+
+    /// What an event of this kind from `sender`, in its nearest window, says,
+    /// which brings `brought`.
+    ///
+    /// # Errors
+    ///
+    /// [`NotHeard`] for an event that is not told to Core.
+    fn said<P: CallbackApis + Witnessed>(
+        self,
+        api: &mut P,
+        sender: (&P::Element, Nearest),
+        brought: Brought,
+    ) -> Result<Self::Said, NotHeard>;
+}
+
+impl HeardKind for DesktopHears {
+    type Said = DesktopSaid;
+
+    fn said<P: CallbackApis + Witnessed>(
+        self,
+        api: &mut P,
+        (sender, nearest): (&P::Element, Nearest),
+        brought: Brought,
+    ) -> Result<DesktopSaid, NotHeard> {
+        let kind = match (self, &brought) {
+            (Self::Focus, Brought::Nothing) => return Ok(DesktopSaid::Focus),
+            (Self::Focus, Brought::Change(_) | Brought::Notification { .. }) => {
+                return Err(unasked(self));
+            }
+            (Self::Uia(kind), _) => kind,
+        };
+        let event = match (kind, brought) {
+            (
+                DesktopKind::UiaNotification,
+                Brought::Notification {
+                    text,
+                    kind,
+                    processing,
+                    activity,
+                },
+            ) => DesktopEvent::Notification {
+                text,
+                kind: notification_kind(kind),
+                processing: notification_processing(processing),
+                activity,
+            },
+            (DesktopKind::UiaNotification, _)
+            | (_, Brought::Change(_) | Brought::Notification { .. }) => return Err(unasked(self)),
+            (DesktopKind::UiaProgress, Brought::Nothing) => progress(api, (sender, nearest))?,
+            (DesktopKind::UiaDragEffect, Brought::Nothing) => DesktopEvent::DragEffect {
+                effect: brought_value(api, sender, uia::DRAG_DROP_EFFECT)?.map(values::text_of),
+            },
+            (DesktopKind::UiaDropTargetEffect, Brought::Nothing) => {
+                DesktopEvent::DropTargetEffect {
+                    effect: brought_value(api, sender, uia::DROP_TARGET_EFFECT)?
+                        .map(values::text_of),
+                }
+            }
+            (DesktopKind::UiaMenuOpened, Brought::Nothing) => DesktopEvent::MenuOpened,
+            (DesktopKind::UiaElementSelected, Brought::Nothing) => DesktopEvent::ElementSelected,
+            (DesktopKind::UiaWindowOpened, Brought::Nothing) => DesktopEvent::WindowOpened,
+            (DesktopKind::UiaSelectionAdded, Brought::Nothing) => DesktopEvent::SelectionAdded,
+            (DesktopKind::UiaSelectionRemoved, Brought::Nothing) => DesktopEvent::SelectionRemoved,
+            (DesktopKind::UiaLiveRegionChanged, Brought::Nothing) => {
+                DesktopEvent::LiveRegionChanged
+            }
+            (DesktopKind::UiaToolTipOpened, Brought::Nothing) => DesktopEvent::ToolTipOpened,
+            (DesktopKind::UiaSystemAlert, Brought::Nothing) => DesktopEvent::SystemAlert,
+            (DesktopKind::UiaLayoutInvalidated, Brought::Nothing) => {
+                DesktopEvent::LayoutInvalidated
+            }
+            (DesktopKind::UiaDragStarted, Brought::Nothing) => DesktopEvent::DragStarted,
+            (DesktopKind::UiaDragCancelled, Brought::Nothing) => DesktopEvent::DragCancelled,
+            (DesktopKind::UiaDragCompleted, Brought::Nothing) => DesktopEvent::DragCompleted,
+            (DesktopKind::UiaActiveTextPosition, Brought::Nothing) => {
+                DesktopEvent::ActiveTextPosition
+            }
+        };
+        Ok(DesktopSaid::Uia(event))
+    }
+}
+
+impl HeardKind for FollowedKind {
+    type Said = FollowSaid;
+
+    fn said<P: CallbackApis + Witnessed>(
+        self,
+        _api: &mut P,
+        _sender: (&P::Element, Nearest),
+        brought: Brought,
+    ) -> Result<FollowSaid, NotHeard> {
+        let event = match (self, brought) {
+            (Self::UiaPropertyChanged, Brought::Change(changed)) => {
+                FollowedEvent::PropertyChanged(changed)
+            }
+            (Self::UiaTextChanged, Brought::Nothing) => FollowedEvent::TextChanged,
+            (Self::UiaTextSelectionChanged, Brought::Nothing) => {
+                FollowedEvent::TextSelectionChanged
+            }
+            (Self::UiaPropertyChanged, Brought::Nothing)
+            | (Self::UiaTextChanged | Self::UiaTextSelectionChanged, Brought::Change(_))
+            | (_, Brought::Notification { .. }) => return Err(unasked(self)),
+        };
+        Ok(FollowSaid::Uia(event))
+    }
+}
+
+/// Why an invocation that brings what none of a handler of `kind` does is not
+/// heard: logged as a defect.
+fn unasked(kind: impl Into<EventKind>) -> NotHeard {
+    let kind = kind.into();
+    log::defect!(
+        Category::Events,
+        ?kind,
+        "a handler heard an event of a kind no handler hears so; it is dropped"
+    );
+    NotHeard::Defect
 }
 
 /// What a handler's invocation brings beside its sender. A property's change
@@ -141,7 +281,7 @@ impl Said {
 /// event, and one heard over the whole desktop comes from the event's cache
 /// ([`brings`]).
 #[derive(Debug)]
-pub(crate) enum Brought {
+pub enum Brought {
     /// Nothing.
     Nothing,
     /// A followed property's change.
@@ -179,9 +319,9 @@ fn brings(kind: EventKind) -> &'static [UiaPropertyId] {
 
 /// What an event says beside its object.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
-pub struct About {
+pub struct About<S> {
     /// What happened, with what its kind brings.
-    pub said: Said,
+    pub said: S,
     /// The process that serves the object, as Windows names it.
     pub process: Pid,
     /// That process as a message names it, `None` once it had ended: read
@@ -217,13 +357,7 @@ pub(crate) fn named_programs(programs: &mut Programs, window: &NodeWindow, reads
     }
 }
 
-impl About {
-    /// Its kind.
-    #[must_use]
-    pub const fn kind(&self) -> EventKind {
-        self.said.kind()
-    }
-
+impl<S> About<S> {
     /// The report that its window is hung, if it is, of the program
     /// `process`. No reader keeps a mark of one: Core alone judges when a
     /// stall begins and ends.
@@ -275,7 +409,7 @@ pub fn uia_cache(kind: EventKind) -> Vec<UiaPropertyId> {
     cache
 }
 
-/// What a UI Automation callback posts for an event of `kind` whose sender
+/// What a UI Automation callback posts for an event of the kind `hears` whose sender
 /// is `sender`, cached as [`uia_cache`] asks, and which brings `brought`:
 /// its runtime id, its own window, its process and what its kind caches,
 /// each from the cache, and the stamps every event takes ([`stamped`]). A property
@@ -286,13 +420,14 @@ pub fn uia_cache(kind: EventKind) -> Vec<UiaPropertyId> {
 /// # Errors
 ///
 /// [`NotHeard`] for an event that is not told to Core.
-pub(crate) fn uia_heard<P: CallbackApis + Witnessed>(
+pub(crate) fn uia_heard<P: CallbackApis + Witnessed, K: HeardKind>(
     api: &mut P,
-    kind: EventKind,
+    hears: K,
     (sender, nearest): (P::Element, Option<WindowHandle>),
     brought: Brought,
     trace: TraceId,
-) -> Result<Heard<P::Element>, NotHeard> {
+) -> Result<Heard<P::Element, K::Said>, NotHeard> {
+    let kind = hears.into();
     if unwanted(api, kind, &sender)? {
         return Err(NotHeard::Unwanted);
     }
@@ -330,7 +465,7 @@ pub(crate) fn uia_heard<P: CallbackApis + Witnessed>(
     let cached =
         values::read_element(api, &sender, nearest, kind.entry().cached).map_err(not_heard)?;
     let cached = told_cached(cached)?;
-    let said = said(api, kind, (&sender, nearest), brought)?;
+    let said = hears.said(api, (&sender, nearest), brought)?;
     let about = stamped(
         &mut WindowReads::new(api),
         said,
@@ -378,56 +513,6 @@ fn unwanted<P: CallbackApis + Witnessed>(
     })
 }
 
-/// What an event of `kind` from `sender` says, which brings `brought`.
-///
-/// # Errors
-///
-/// [`NotHeard`] as [`uia_heard`].
-fn said<P: CallbackApis + Witnessed>(
-    api: &mut P,
-    kind: EventKind,
-    (sender, nearest): (&P::Element, Nearest),
-    brought: Brought,
-) -> Result<Said, NotHeard> {
-    let event = match (kind, brought) {
-        (EventKind::UiaPropertyChanged, Brought::Change(property)) => {
-            UiaEvent::PropertyChanged(property)
-        }
-        (EventKind::UiaProgress, Brought::Nothing) => progress(api, (sender, nearest))?,
-        (EventKind::UiaDragEffect, Brought::Nothing) => UiaEvent::DragEffect {
-            effect: brought_value(api, sender, uia::DRAG_DROP_EFFECT)?.map(values::text_of),
-        },
-        (EventKind::UiaDropTargetEffect, Brought::Nothing) => UiaEvent::DropTargetEffect {
-            effect: brought_value(api, sender, uia::DROP_TARGET_EFFECT)?.map(values::text_of),
-        },
-        (
-            EventKind::UiaNotification,
-            Brought::Notification {
-                text,
-                kind,
-                processing,
-                activity,
-            },
-        ) => UiaEvent::Notification {
-            text,
-            kind: notification_kind(kind),
-            processing: notification_processing(processing),
-            activity,
-        },
-        (kind, brought) => {
-            return Said::bare(kind, &brought).ok_or_else(|| {
-                log::defect!(
-                    Category::Events,
-                    ?kind,
-                    "a handler heard an event of a kind no handler hears so; it is dropped"
-                );
-                NotHeard::Defect
-            });
-        }
-    };
-    Ok(Said::Uia(event))
-}
-
 /// The value of `property` an event of `sender`'s is cached with, or why it
 /// could not be read.
 ///
@@ -460,7 +545,7 @@ fn brought_value<P: CallbackApis + Witnessed>(
 fn progress<P: CallbackApis + Witnessed>(
     api: &mut P,
     (sender, nearest): (&P::Element, Nearest),
-) -> Result<UiaEvent, NotHeard> {
+) -> Result<DesktopEvent, NotHeard> {
     let Ok(Value::R8(value)) = brought_value(api, sender, uia::RANGE_VALUE)? else {
         return Err(NotHeard::NoValue);
     };
@@ -487,7 +572,7 @@ fn progress<P: CallbackApis + Witnessed>(
         Some(Ok(Some(PropertyValue::Rect(rect)))) => Some(rect.centre()),
         _ => None,
     };
-    Ok(UiaEvent::Progress { percent, place })
+    Ok(DesktopEvent::Progress { percent, place })
 }
 
 /// UI Automation's `NotificationKind`, a number it does not name being any
@@ -523,21 +608,23 @@ const fn notification_processing(processing: i32) -> NotificationProcessing {
 /// An invocation of a handler added to hear events of one kind, sorted into its
 /// sender and what it brings, with no call made.
 #[derive(Debug)]
-pub struct Arrived<E> {
-    kind: EventKind,
+pub struct Arrived<E, K> {
+    kind: K,
     sender: E,
     brought: Brought,
 }
 
-impl<E> Arrived<E> {
+impl<E, K: HeardKind> Arrived<E, K> {
     /// What a handler for `kind` is called back with; `None` for an invocation it
     /// drops: the change of a property that is not followed, or one of a kind that no
     /// handler is registered for, which is logged.
     #[must_use]
-    pub fn of(kind: EventKind, callback: UiaCallback<E>) -> Option<Self> {
+    pub fn of(kind: K, callback: UiaCallback<E>) -> Option<Self> {
         let (sender, brought) = match callback {
             // A property's own handler: the event says that it changed.
-            UiaCallback::Property { sender, .. } if kind != EventKind::UiaPropertyChanged => {
+            UiaCallback::Property { sender, .. }
+                if kind.into() != EventKind::UiaPropertyChanged =>
+            {
                 (sender, Brought::Nothing)
             }
             UiaCallback::Focus { sender }
@@ -587,7 +674,7 @@ impl<E> Arrived<E> {
         self,
         api: &mut P,
         trace: TraceId,
-    ) -> Option<Heard<E>> {
+    ) -> Option<Heard<E, K::Said>> {
         self.heard_near(api, None, trace)
     }
 
@@ -598,7 +685,7 @@ impl<E> Arrived<E> {
         api: &mut P,
         window: WindowHandle,
         trace: TraceId,
-    ) -> Option<(TellWindow, Heard<E>)> {
+    ) -> Option<(TellWindow, Heard<E, K::Said>)> {
         let facts = acceptance(&mut WindowReads::new(api), window).map_err(|miss| {
             CallError::Missed(miss.into()).into_message("a followed event's window facts")
         });
@@ -611,7 +698,7 @@ impl<E> Arrived<E> {
         api: &mut P,
         nearest: Option<WindowHandle>,
         trace: TraceId,
-    ) -> Option<Heard<E>> {
+    ) -> Option<Heard<E, K::Said>> {
         let Self {
             kind,
             sender,
@@ -623,7 +710,7 @@ impl<E> Arrived<E> {
                 Some(heard)
             }
             Err(not) => {
-                log_not_heard(kind, not);
+                log_not_heard(kind.into(), not);
                 None
             }
         }
@@ -692,7 +779,7 @@ fn log_not_heard(kind: EventKind, not: NotHeard) {
 
 /// Why a UI Automation event is not told to Core ([`uia_heard`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NotHeard {
+pub enum NotHeard {
     /// Its sender has no runtime id, so nothing can name it to Core.
     NoRuntimeId,
     /// Windows names no process for it.
@@ -750,13 +837,13 @@ const fn not_heard(unread: Unread) -> NotHeard {
 /// `None` for an event whose process Windows does not name, as for a window
 /// that has gone: nothing tells Core of an event of a process it was not
 /// told of.
-fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> + Witnessed>(
+fn stamped<S, A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> + Witnessed>(
     platform: &mut WindowReads<'_, A>,
-    said: Said,
+    said: S,
     (process, window): (Option<Pid>, Option<WindowHandle>),
     cached: Cached,
     trace: TraceId,
-) -> Result<Option<About>, A::Miss> {
+) -> Result<Option<About<S>>, A::Miss> {
     // UI Automation's own process for the element first, and with none the
     // window's serving process; a console whose host is unread names none.
     let process = match (process, window) {

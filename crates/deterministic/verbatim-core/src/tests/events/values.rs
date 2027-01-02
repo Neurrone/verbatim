@@ -202,7 +202,7 @@ fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
 fn a_told_notification_carries_what_it_said() {
     use crate::Notification;
     use verbatim_model::{NotificationKind, NotificationProcessing};
-    use verbatim_protocol::peer::{ListenerTell, UiaEvent};
+    use verbatim_protocol::peer::{DesktopEvent, ListenerTell};
     #[expect(clippy::unused_async, reason = "a script is a list's handler")]
     async fn says_it(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
         let told = data.downcast_ref::<Notification>().expect("a notification");
@@ -216,7 +216,7 @@ fn a_told_notification_carries_what_it_said() {
         Ok(Verdict::Pass)
     }
     let mut rig = rig(&[|cx, on, data| Box::pin(says_it(cx, on, data))]);
-    let event = UiaEvent::Notification {
+    let event = DesktopEvent::Notification {
         text: "Saved".to_owned(),
         kind: NotificationKind::ActionCompleted,
         processing: NotificationProcessing::ImportantMostRecent,

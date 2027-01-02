@@ -17,7 +17,7 @@ use verbatim_rule_types::{
 };
 use verbatim_windows_calls::api::uia::TreeStep;
 
-use super::{About, Programs, Said};
+use super::{About, DesktopSaid, Programs};
 use crate::arena::{Lent, Names, ReadIn};
 use crate::node::{AnswerPrograms, WindowPrograms, judged, nearest_window, probe};
 use crate::platform::{
@@ -36,7 +36,7 @@ pub struct EventCheck<E> {
     #[serde(serialize_with = "generation")]
     pub rules: Arc<ListenerRules>,
     /// The event.
-    pub about: About,
+    pub about: About<DesktopSaid>,
     /// The element it names.
     pub element: UnopenedElement<E>,
     /// Its runtime id.
@@ -98,7 +98,7 @@ pub struct UnplacedEvent<E> {
     /// The generation of the rules it was judged by.
     pub rules: RulesGeneration,
     /// The event.
-    pub about: About,
+    pub about: About<DesktopSaid>,
     /// The runtime id of the element it names.
     pub runtime_id: ElementKey,
     /// The element.
@@ -145,7 +145,7 @@ pub struct FoundEvent<E> {
     /// The generation of the rules it was judged by.
     pub rules: RulesGeneration,
     /// The event.
-    pub about: About,
+    pub about: About<DesktopSaid>,
     /// The runtime id of the element it names.
     pub runtime_id: ElementKey,
     /// The element, with its window.
@@ -258,11 +258,7 @@ impl<E> EventCheck<E> {
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey<'_>> {
         let element = Merged::element(&self.runtime_id);
-        let changed = match &self.about.said {
-            Said::Uia(event) => event.changed(),
-            Said::Focus | Said::Terminal => None,
-        };
-        MergeKey::of(self.about.kind(), changed, element)
+        MergeKey::of(self.about.kind(), None, element)
     }
 }
 
@@ -394,7 +390,7 @@ struct Reads {
 fn in_window<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,
-    (about, element): (&About, &P::Element),
+    (about, element): (&About<DesktopSaid>, &P::Element),
     probes: &BTreeMap<WindowHandle, Probe>,
     kept: impl Iterator<Item = (Id, P::Element)>,
 ) -> Result<Reads, NoWindow> {
@@ -460,7 +456,7 @@ fn window_found<P: Apis>(
 /// what chooses the element's class, then its own keyboard focus, `None` for one
 /// whose focus is allowed with no read.
 fn focus_read<P: Apis>(
-    about: &About,
+    about: &About<DesktopSaid>,
     platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Option<Result<bool, NoAnswer>> {

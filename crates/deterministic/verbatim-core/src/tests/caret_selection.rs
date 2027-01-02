@@ -8,7 +8,7 @@ use verbatim_model::{
 };
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::{
-    EventKind, FromListener, Outcome, PropertyReads, RequestNumber, UiaEvent, fixtures,
+    EventKind, FollowedEvent, FromListener, Outcome, PropertyReads, RequestNumber, fixtures,
 };
 
 use super::APP;
@@ -81,7 +81,7 @@ fn element() -> (Rig, RequestNumber) {
 /// A caret event of the focused UI Automation text, told on its follow.
 #[track_caller]
 fn in_element((rig, watch): &mut (Rig, RequestNumber)) {
-    let tell = fixtures::followed(UiaEvent::TextSelectionChanged, 1);
+    let tell = fixtures::followed(FollowedEvent::TextSelectionChanged, 1);
     assert_eq!(rig.followed_pumped(APP, *watch, tell), [READ]);
 }
 
@@ -411,7 +411,7 @@ fn a_focus_waiting_before_the_read_asks_nothing() {
     let (mut rig, watch) = element();
     let tell = super::inputs::follow_change(EventKind::NameChange, 1);
     rig.followed(APP, watch, tell).nothing();
-    let tell = fixtures::followed(UiaEvent::TextSelectionChanged, 1);
+    let tell = fixtures::followed(FollowedEvent::TextSelectionChanged, 1);
     rig.followed(APP, watch, tell).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
     // The focus comes while the event before the caret's is read for.

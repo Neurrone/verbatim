@@ -15,7 +15,7 @@ use verbatim_reader_process::shell::Item;
 use verbatim_reader_process::win_event::HookRefusals;
 use verbatim_reader_shell::events::{Hearing, Hooks, Registering};
 use verbatim_reader_shell::worker::InTurn;
-use verbatim_reading::event::Heard;
+use verbatim_reading::event::{DesktopSaid, Heard};
 use verbatim_recording::recorder::testing::by;
 use verbatim_rule_types::ListenerRules;
 use verbatim_win32::threads::Mta;
@@ -218,7 +218,7 @@ impl Listener {
     /// # Panics
     ///
     /// When fewer come within [`WAIT`].
-    pub fn focuses(&self, process: u32, count: usize) -> Vec<Heard<Element>> {
+    pub fn focuses(&self, process: u32, count: usize) -> Vec<Heard<Element, DesktopSaid>> {
         self.uia_events(process, &[EventKind::UiaFocus], count)
     }
 
@@ -233,7 +233,7 @@ impl Listener {
         process: u32,
         kinds: &[EventKind],
         count: usize,
-    ) -> Vec<Heard<Element>> {
+    ) -> Vec<Heard<Element, DesktopSaid>> {
         self.uia_events_in_time(process, kinds, count)
             .unwrap_or_else(|missed| panic!("{missed}"))
     }
@@ -248,7 +248,7 @@ impl Listener {
         process: u32,
         kinds: &[EventKind],
         count: usize,
-    ) -> Result<Vec<Heard<Element>>, String> {
+    ) -> Result<Vec<Heard<Element, DesktopSaid>>, String> {
         let what = format!("events {kinds:?} of process {process}");
         self.next(&what, count, |heard| match heard {
             Listened::Uia(heard)

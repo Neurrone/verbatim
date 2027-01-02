@@ -168,10 +168,10 @@ mod tests {
     use std::collections::BTreeSet;
     use std::num::NonZeroU64;
 
-    use verbatim_protocol::peer::fixtures::{ended, outpost, request, text, uia, window};
+    use verbatim_protocol::peer::fixtures::{ended, followed_tell, outpost, request, text, window};
     use verbatim_protocol::peer::{
-        Changed, FromOutpost, Handled, HeldView, Outcome, Position, ReaderOutpostTell, ReaderRef,
-        ReaderTold, Spent, Token, UiaEvent, WINDOW,
+        Changed, FollowedEvent, FromOutpost, Handled, HeldView, Outcome, Position,
+        ReaderOutpostTell, ReaderRef, ReaderTold, Spent, Token, WINDOW,
     };
 
     use crate::crew::{Posted, WorkerId};
@@ -186,17 +186,20 @@ mod tests {
         UnopenedElement::straying(element.to_owned(), drop)
     }
 
-    /// An event of follow 1 that is never merged.
-    fn unmerged() -> FromOutpost {
+    /// An event of follow 1 on its element `n`, merged with none of another's.
+    fn unmerged(n: u64) -> FromOutpost {
         FromOutpost::Event {
             follow: request(1),
-            tell: Box::new(ReaderOutpostTell::Uia(uia(UiaEvent::MenuOpened, 1))),
+            tell: Box::new(ReaderOutpostTell::Uia(followed_tell(
+                FollowedEvent::TextChanged,
+                n,
+            ))),
         }
     }
 
     /// A name change of the element with runtime id 42, `id`, kept as `token`.
     fn name_change(token: &ReaderRef<Token>, id: i32) -> FromOutpost {
-        let mut told = uia(UiaEvent::PropertyChanged(Changed::Name), 1);
+        let mut told = followed_tell(FollowedEvent::PropertyChanged(Changed::Name), 1);
         told.element = ReaderTold::Element {
             token: token.clone(),
             runtime_id: verbatim_protocol::peer::fixtures::element_key(&[42, id]),
@@ -217,14 +220,14 @@ mod tests {
 
     /// `count` unmerged events, sent.
     fn events_sent(count: u64) -> Vec<Effect<String, FromOutpost>> {
-        (0..count).map(|_| Effect::Send(unmerged())).collect()
+        (1..=count).map(|n| Effect::Send(unmerged(n))).collect()
     }
 
     #[test]
     fn an_answer_waits_beyond_the_window_and_core_stepping_lets_it_go() {
         let mut reader = Reader::<String, FromOutpost>::default();
-        for _ in 0..WINDOW {
-            reader.send(unmerged());
+        for n in 1..=WINDOW {
+            reader.send(unmerged(n));
         }
         reader.end(request(1), Outcome::NotThere, Spent::NoWorker);
         assert_eq!(text(&reader.finish()), text(&events_sent(WINDOW)));
@@ -244,16 +247,16 @@ mod tests {
     #[test]
     fn an_answer_counts_in_the_window() {
         let mut reader = Reader::<String, FromOutpost>::default();
-        for _ in 1..WINDOW {
-            reader.send(unmerged());
+        for n in 1..WINDOW {
+            reader.send(unmerged(n));
         }
         reader.end(request(1), Outcome::NotThere, Spent::NoWorker);
-        reader.send(unmerged());
+        reader.send(unmerged(WINDOW));
         let mut sent = events_sent(WINDOW - 1);
         sent.push(Effect::Send(outpost(ended(request(1), Outcome::NotThere))));
         assert_eq!(text(&reader.finish()), text(&sent));
         reader.held(&stepped(WINDOW));
-        let rest = [Effect::<String, FromOutpost>::Send(unmerged())];
+        let rest = [Effect::<String, FromOutpost>::Send(unmerged(WINDOW))];
         assert_eq!(text(&reader.finish()), text(&rest));
     }
 

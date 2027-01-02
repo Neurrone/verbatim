@@ -20,8 +20,9 @@ use super::reference::{
 };
 use super::subject::{Slot, Subject, SubjectSeal};
 use super::tell::{
-    EventKind, EventStamp, EventThread, HungTell, ListenerTell, ReaderChecked, ReaderOutpostTell,
-    ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, UiaEvent, WinEvent, WinEventTell,
+    DesktopEvent, EventKind, EventStamp, EventThread, FollowedEvent, HungTell, ListenerTell,
+    ReaderChecked, ReaderDesktopTell, ReaderFollowedTell, ReaderOutpostTell, ReaderTold,
+    ReaderUiaFocusTell, WinEvent, WinEventTell,
 };
 use super::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer, SubtreeAnswer};
 use super::window::{Active, Facet, InFront, Topmost, WindowFacts};
@@ -388,11 +389,25 @@ pub const fn stamp_at(at: Time) -> EventStamp {
     EventStamp { at, trace: TRACE }
 }
 
-/// A UI Automation event of process 40, on an element the reader keeps as
-/// token `token`, in no window.
+/// A UI Automation event of the desktop's of process 40, on an element the
+/// reader keeps as token `token`, in no window.
 #[must_use]
-pub fn uia(event: UiaEvent, token: u64) -> ReaderUiaTell {
-    ReaderUiaTell {
+pub fn uia(event: DesktopEvent, token: u64) -> ReaderDesktopTell {
+    ReaderDesktopTell {
+        cached: cached(event.kind()),
+        event,
+        element: told(token),
+        window: Ok(None),
+        process: ProcessKey::Run(RUN),
+        stamp: STAMP,
+    }
+}
+
+/// A UI Automation event of a followed element of process 40, on an element the
+/// reader keeps as token `token`, in no window.
+#[must_use]
+pub fn followed_tell(event: FollowedEvent, token: u64) -> ReaderFollowedTell {
+    ReaderFollowedTell {
         cached: cached(event.kind()),
         event,
         element: told(token),
@@ -508,7 +523,7 @@ impl Example for super::Changed {
 /// For a property whose changes no reader tells.
 #[must_use]
 #[expect(clippy::panic, reason = "a test names a told property")]
-pub fn changed(property: PropertyId) -> UiaEvent {
+pub fn changed(property: PropertyId) -> FollowedEvent {
     use super::Changed;
     let told = [
         Changed::Name,
@@ -521,7 +536,7 @@ pub fn changed(property: PropertyId) -> UiaEvent {
     let Some(changed) = told.into_iter().find(|changed| changed.id() == property) else {
         panic!("no reader tells a change of {property:?}");
     };
-    UiaEvent::PropertyChanged(changed)
+    FollowedEvent::PropertyChanged(changed)
 }
 
 /// `cached`, with `value` in place of what it holds of `id`.
@@ -540,16 +555,16 @@ pub fn recached(cached: &super::Cached, id: PropertyId, value: super::Reading) -
 
 /// The listener's tell of an event of `kind`: a `WinEvent` on window 1's
 /// client object, as [`WinEvent::example`] makes it; a UI Automation event on
-/// the element kept as token `token`, as [`UiaEvent::example`] makes it; a hung window
+/// the element kept as token `token`, as [`DesktopEvent::example`] makes it; a hung window
 /// 1.
 ///
 /// # Panics
 ///
-/// For a terminal's change, which only an outpost tells.
+/// For a kind of a follow's or of a terminal's, which only an outpost tells.
 #[must_use]
 #[expect(clippy::panic, reason = "a test names a kind the listener tells")]
 pub fn tell(kind: EventKind, token: u64) -> ListenerTell {
-    match (WinEvent::example(kind), UiaEvent::example(kind)) {
+    match (WinEvent::example(kind), DesktopEvent::example(kind)) {
         (Some(event), _) => ListenerTell::WinEvent(win(event, client(1))),
         (None, Some(event)) => ListenerTell::Uia {
             tell: uia(event, token),
@@ -568,8 +583,8 @@ pub fn tell(kind: EventKind, token: u64) -> ListenerTell {
 /// An outpost's tell, on a follow, of the UI Automation event `event` on
 /// the element it keeps as token `token`.
 #[must_use]
-pub fn followed(event: UiaEvent, token: u64) -> ReaderOutpostTell {
-    ReaderOutpostTell::Uia(uia(event, token))
+pub fn followed(event: FollowedEvent, token: u64) -> ReaderOutpostTell {
+    ReaderOutpostTell::Uia(followed_tell(event, token))
 }
 
 /// A foreground event of window `handle`'s own object, as the hook tells

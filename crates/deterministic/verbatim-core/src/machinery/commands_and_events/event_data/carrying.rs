@@ -1,7 +1,7 @@
 //! The kinds whose handlers are lent what the event's tell brought.
 
 use verbatim_model::{NotificationKind, NotificationProcessing};
-use verbatim_protocol::peer::UiaEvent;
+use verbatim_protocol::peer::DesktopEvent;
 
 use super::told::{tell, told_behaviours};
 use super::{Carried, On};
@@ -63,7 +63,7 @@ pub struct Notification {
 impl Notification {
     /// What its tell brought.
     fn brought(said: &Said) -> Option<Self> {
-        let Said::Uia(UiaEvent::Notification {
+        let Said::UiaDesktop(DesktopEvent::Notification {
             text,
             kind,
             processing,

@@ -11,7 +11,7 @@ use verbatim_protocol::peer::batch::{
 };
 
 use verbatim_model::objects::ProviderAnswer;
-use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
+use verbatim_protocol::peer::{AppFailure, Failure, FollowedEvent, Outcome, fixtures};
 use verbatim_protocol::peer::{ListenerTell, NodeApi, PropertyReads, ReaderUiaFocusTell};
 
 use super::APP;
@@ -31,6 +31,15 @@ use crate::sim::Key;
 /// caret keys.
 pub(super) fn edit_field() -> Rig {
     edit_field_in(Rig::listening_with(&[APP]))
+}
+
+/// The application tells `event` on the follow of [`edit_field`]'s field, the
+/// third thing it was asked.
+#[track_caller]
+fn on_its_follow(rig: &mut Rig, event: FollowedEvent) {
+    let (_, watch) = rig.asked[2];
+    rig.followed(APP, watch, fixtures::followed(event, 1))
+        .nothing();
 }
 
 /// The same, in `rig`, whose listener and application are up.
@@ -500,19 +509,19 @@ fn a_desktop_switch_drained_in_a_pass_ends_the_wait_silently() {
 /// waiting later is left to the reads.
 #[test]
 fn a_caret_event_or_a_text_change_counts_only_within_60_ms() {
-    for kind in [
-        EventKind::UiaTextSelectionChanged,
-        EventKind::UiaTextChanged,
+    for event in [
+        FollowedEvent::TextSelectionChanged,
+        FollowedEvent::TextChanged,
     ] {
         for (late, then) in [
             (Duration::ZERO, "ask 40 Caret"),
             (Duration::from_millis(61), PASS),
         ] {
             let mut rig = waiting();
-            rig.tell(kind, 1).nothing();
+            on_its_follow(&mut rig, event.clone());
             rig.pass(late).nothing();
             let did = rig.answer(APP, unmoved());
-            assert_eq!(did, [then], "{kind:?} {late:?}");
+            assert_eq!(did, [then], "{event:?} {late:?}");
         }
     }
 }
@@ -576,7 +585,7 @@ fn an_msaa_caret_event_leaves_an_ia2_controls_wait_to_its_own_events() {
     caret_drawn(&mut rig);
     assert_eq!(super::drain::accepts(&mut rig, &[9]), [PASS]);
     assert_eq!(rig.decided(), ["refused Ia2Focus", "refused Ia2Focus"]);
-    rig.tell(EventKind::UiaTextSelectionChanged, 1).nothing();
+    on_its_follow(&mut rig, FollowedEvent::TextSelectionChanged);
     assert_eq!(rig.answer(APP, unmoved()), ["ask 40 Caret"]);
     let read = super::inputs::answered(vec![caret()]);
     assert_eq!(rig.answer(APP, read), ["ask 40 ReadTextWithFormatting"]);

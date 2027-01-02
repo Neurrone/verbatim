@@ -12,7 +12,8 @@ use verbatim_windows_calls::api::uia::numbers::event;
 use verbatim_windows_calls::api::uia::numbers::property as uia;
 use verbatim_windows_calls::api::{Handled, TreeScope};
 
-use super::{Changed, EVENT_KINDS, EventKind, StateBy, Teller};
+use super::event_kinds::DESKTOP_KINDS;
+use super::{Changed, DesktopKind, EventKind, FollowedKind, StateBy};
 
 /// The interface event a kind comes from, a UI Automation event by the
 /// number UI Automation gives it.
@@ -107,8 +108,8 @@ pub const fn source(kind: EventKind) -> Source {
 
 /// The handler of UI Automation's events of `kind` over `scope`; `None` for
 /// a kind that comes from no one event or property of UI Automation's.
-fn handled(kind: EventKind, scope: TreeScope) -> Option<(EventKind, Handled)> {
-    let handled = match source(kind) {
+fn handled<K: Copy + Into<EventKind>>(kind: K, scope: TreeScope) -> Option<(K, Handled)> {
+    let handled = match source(kind.into()) {
         Source::Uia(event) => Handled::Event { event, scope },
         Source::UiaPropertyOf(property) => Handled::Properties {
             properties: vec![property],
@@ -124,14 +125,13 @@ fn handled(kind: EventKind, scope: TreeScope) -> Option<(EventKind, Handled)> {
     Some((kind, handled))
 }
 
-/// What the desktop's group hears, the listener's: every kind the table says
-/// its global group tells, over the desktop's subtree, as NVDA's
+/// What the desktop's group hears, the listener's: every kind of
+/// [`DesktopEvent`](super::DesktopEvent), over the desktop's subtree, as NVDA's
 /// `_registerGlobalEventHandlers` (`UIAHandler/__init__.py` 592 to 640).
 #[must_use]
-pub fn desktop() -> Vec<(EventKind, Handled)> {
-    EVENT_KINDS
+pub fn desktop() -> Vec<(DesktopKind, Handled)> {
+    DESKTOP_KINDS
         .iter()
-        .filter(|kind| kind.entry().teller == Teller::ListenerGlobalGroup)
         .filter_map(|kind| handled(*kind, TreeScope::Subtree))
         .collect()
 }
@@ -143,19 +143,19 @@ pub fn desktop() -> Vec<(EventKind, Handled)> {
 // TODO(port): a terminal's signals (`Source::TerminalSignals`), with the
 // terminal phase.
 #[must_use]
-pub fn follow(group: FollowGroup) -> Vec<(EventKind, Handled)> {
+pub fn follow(group: FollowGroup) -> Vec<(FollowedKind, Handled)> {
     let properties = Handled::Properties {
         properties: FOLLOWED.iter().map(|(id, _)| *id).collect(),
         scope: TreeScope::Element,
     };
-    let caret = handled(EventKind::UiaTextSelectionChanged, TreeScope::Element);
-    let text = handled(EventKind::UiaTextChanged, TreeScope::Element);
+    let caret = handled(FollowedKind::UiaTextSelectionChanged, TreeScope::Element);
+    let text = handled(FollowedKind::UiaTextChanged, TreeScope::Element);
     let (caret, text) = match group {
         FollowGroup::Base => (caret, None),
         FollowGroup::Extended | FollowGroup::Terminal { console: false } => (caret, text),
         FollowGroup::Terminal { console: true } => (None, None),
     };
-    std::iter::once((EventKind::UiaPropertyChanged, properties))
+    std::iter::once((FollowedKind::UiaPropertyChanged, properties))
         .chain(caret)
         .chain(text)
         .collect()
@@ -203,7 +203,8 @@ followed! {
 
 #[cfg(test)]
 mod tests {
-    use super::{EVENT_KINDS, Source, source};
+    use super::super::EVENT_KINDS;
+    use super::{Source, source};
 
     /// A `WinEvent`'s teller is the readers' hook's table's to keep, by its
     /// number (`LISTENER_EVENTS`), so only the sources this module

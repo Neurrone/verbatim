@@ -25,7 +25,7 @@ use verbatim_reader_process::reader::Effect;
 use verbatim_reader_process::rig::{Element, unopened};
 use verbatim_reader_process::role::ListenerAnswer;
 use verbatim_reader_process::shell::{Root, ShellInput, Stop, Unstepped};
-use verbatim_reading::event::{About, Heard, Object, Said};
+use verbatim_reading::event::{About, DesktopSaid, Heard, Object};
 use verbatim_reading::platform::CallError;
 use verbatim_rule_types::{ListenerRules, WindowRules};
 use verbatim_windows_calls::api::At;
@@ -82,7 +82,7 @@ fn an_event_of_a_process_its_root_ignores_is_not_told() {
     for (pid, told) in [(Pid::of::<77>(), false), (Pid::of::<78>(), true)] {
         let key = ProcessKey::Run(ProcessRun { pid, created: 1 });
         let about = About {
-            said: Said::Focus,
+            said: DesktopSaid::Focus,
             process: pid,
             program: Some(Program {
                 key,

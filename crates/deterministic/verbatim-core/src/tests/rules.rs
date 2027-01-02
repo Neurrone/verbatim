@@ -14,9 +14,9 @@ use verbatim_model::{
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    AppName, EventKind, FromListener, ListenerTell, NoAnswer, NodeApi, NodeWindow, Outcome,
-    ProcessKey, Program, ProgramOf, PropertyRead, PropertyReads, PropertySet as _,
-    ReaderUiaFocusTell, UiaEvent, fixtures,
+    AppName, DesktopEvent, EventKind, FollowedEvent, FromListener, ListenerTell, NoAnswer, NodeApi,
+    NodeWindow, Outcome, ProcessKey, Program, ProgramOf, PropertyRead, PropertyReads,
+    PropertySet as _, ReaderUiaFocusTell, fixtures,
 };
 use verbatim_rule_types::{
     Applications, FurtherFact, Matcher, Module, ModuleName, OneOrMore, OrMissing, Origin,

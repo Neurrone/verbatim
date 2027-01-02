@@ -6,7 +6,7 @@
 
 use verbatim_protocol::peer::EventKind;
 use verbatim_reader_live::platform::Element;
-use verbatim_reading::event::Heard;
+use verbatim_reading::event::{DesktopSaid, Heard};
 use verbatim_reading::platform::{Access, Call, Value};
 use verbatim_reading::values::uia;
 
@@ -14,7 +14,7 @@ use crate::common::{Api, Listener, MockApp, OwnWindow, bring_to_front, on_blocki
 
 /// The name of an event's element and whether it has the keyboard focus, each
 /// read from the application.
-fn named(heard: Heard<Element>) -> (Call<Value>, Call<Value>) {
+fn named(heard: Heard<Element, DesktopSaid>) -> (Call<Value>, Call<Value>) {
     on_blocking_platform(move |platform, may_block| {
         let element = heard.object.element.open(may_block);
         let name = platform.current(&element, uia::NAME, Access::AbsentIfLacking);

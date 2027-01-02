@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_reader_process::rig::{Element, Given, unopened};
 use verbatim_reading::event::{
-    About, CheckedEvent, FoundEvent, NoWindow, RefusedBy, UnplacedEvent,
+    About, CheckedEvent, DesktopSaid, FoundEvent, NoWindow, RefusedBy, UnplacedEvent,
 };
 use verbatim_rule_types::{ModuleName, RulesGeneration};
 
@@ -478,7 +478,11 @@ fn a_kind_core_never_merges_is_merged_while_its_calls_wait() {
 }
 
 /// What a check finds of `about`'s element `element`, which is in no window by `why`.
-fn in_no_window(about: &About, element: &'static str, why: NoWindow) -> CheckedEvent<Element> {
+fn in_no_window(
+    about: &About<DesktopSaid>,
+    element: &'static str,
+    why: NoWindow,
+) -> CheckedEvent<Element> {
     CheckedEvent::InNoWindow(UnplacedEvent {
         rules: RulesGeneration::FIRST,
         about: about.clone(),

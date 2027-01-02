@@ -9,7 +9,7 @@ use verbatim_rule_types::RulesGeneration;
 use verbatim_windows_calls::api::EventNumbers;
 
 use crate::win_event::DesktopHook;
-use verbatim_reading::event::Heard;
+use verbatim_reading::event::{DesktopSaid, Heard};
 
 /// The traces a reader's events begin: `origin`'s, each numbered as its
 /// callback is entered from the reader's one count ([`EventNumbers`]),
@@ -48,7 +48,7 @@ impl EventTraces {
 #[serde(bound(deserialize = "E: verbatim_reading::saved::Element"))]
 pub enum Listened<E> {
     /// A UI Automation event.
-    Uia(Heard<E>),
+    Uia(Heard<E, DesktopSaid>),
     /// A `WinEvent` that the hook kept and no rule refused.
     WinEvent(WinEventTell),
     /// The desktop's hooks the root asked for are set

@@ -27,11 +27,11 @@ use verbatim_protocol::peer::window::{Active, Facet, InFront, TellWindow, Topmos
 use verbatim_protocol::peer::{
     Answer, AppName, Cached, EventStamp, FromListener, Id, Keeper, ListenerResult, ListenerTell,
     NodeWindow, Outcome, ProcessKey, ProcessRun, Program, ProgramOf, PropertyReads, ReaderChecked,
-    ReaderKept, ReaderNodeRef, ReaderRef, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, ServedBy,
-    Spent, Token, Worked, WorkerId,
+    ReaderDesktopTell, ReaderKept, ReaderNodeRef, ReaderRef, ReaderTold, ReaderUiaFocusTell,
+    ServedBy, Spent, Token, Worked, WorkerId,
 };
 use verbatim_reader_process::rig::{Element, Given, unopened};
-use verbatim_reading::event::{About, FoundEvent, PlacedElement, Said};
+use verbatim_reading::event::{About, DesktopSaid, FoundEvent, PlacedElement};
 use verbatim_reading::run::Run;
 use verbatim_rule_types::RulesGeneration;
 
@@ -166,7 +166,7 @@ fn placed(element: &'static str, facts: Box<WindowFacts>) -> PlacedElement<Eleme
 /// What a focus's check finds of the element `element` in Notepad's
 /// document: its window and owner, the probe of its window begun at 0, that
 /// it has the keyboard focus, and no element kept with its runtime id.
-fn focus_found(about: &About, element: &'static str) -> FoundEvent<Element> {
+fn focus_found(about: &About<DesktopSaid>, element: &'static str) -> FoundEvent<Element> {
     FoundEvent {
         rules: RulesGeneration::FIRST,
         about: about.clone(),
@@ -181,7 +181,7 @@ fn focus_found(about: &About, element: &'static str) -> FoundEvent<Element> {
 /// What a test expects told of a UI Automation event: the listener's tell
 /// of it, by what it says.
 struct Expected {
-    said: Said,
+    said: DesktopSaid,
     element: ReaderTold,
     cached: Cached,
     window: TellWindow,
@@ -202,7 +202,7 @@ impl From<Expected> for ListenerTell {
             stamp,
         } = expected;
         match said {
-            Said::Focus => {
+            DesktopSaid::Focus => {
                 let ReaderTold::Element { token, runtime_id } = element else {
                     panic!("a focus whose element is not kept is not told");
                 };
@@ -216,8 +216,8 @@ impl From<Expected> for ListenerTell {
                     stamp,
                 })
             }
-            Said::Uia(event) => {
-                let tell = ReaderUiaTell {
+            DesktopSaid::Uia(event) => {
+                let tell = ReaderDesktopTell {
                     event,
                     element,
                     cached,
@@ -227,14 +227,18 @@ impl From<Expected> for ListenerTell {
                 };
                 Self::Uia { tell, checked }
             }
-            Said::Terminal => unreachable!("the listener tells no terminal's change"),
         }
     }
 }
 
 /// The event `about` told of the program `process`, on the element kept
 /// `n`th, as [`focus_found`] found it, with `kept`.
-fn focus_told(about: &About, process: ProcessKey, n: u64, kept: ReaderKept) -> Expected {
+fn focus_told(
+    about: &About<DesktopSaid>,
+    process: ProcessKey,
+    n: u64,
+    kept: ReaderKept,
+) -> Expected {
     Expected {
         said: about.said.clone(),
         element: ReaderTold::Element {

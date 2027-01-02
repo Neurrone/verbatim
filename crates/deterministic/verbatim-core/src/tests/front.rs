@@ -14,7 +14,7 @@ use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::step::Found;
-use verbatim_protocol::peer::{ListenerTell, ReaderUiaTell, UiaEvent};
+use verbatim_protocol::peer::{DesktopEvent, ListenerTell, ReaderDesktopTell};
 use verbatim_protocol::peer::{
     NotRead, Outcome, Plan, ProcessKey, ReaderTold, RequestNumber, ServedBy, Unanswered, fixtures,
     step,
@@ -682,13 +682,13 @@ fn a_withdrawn_request_is_forgotten_once_its_call_has_returned() {
 
 /// The listener tells of an element of `program` in window `window`.
 fn hears(rig: &mut Rig, program: u32, window: u64) {
-    let tell = ReaderUiaTell {
+    let tell = ReaderDesktopTell {
         process: ProcessKey::Run(super::rig::run(program)),
         element: ReaderTold::Element {
             token: fixtures::sent(window, window),
             runtime_id: fixtures::element_key(&[42]),
         },
-        ..fixtures::uia(UiaEvent::ElementSelected, window)
+        ..fixtures::uia(DesktopEvent::ElementSelected, window)
     };
     let checked = fixtures::checked();
     rig.heard(ListenerTell::Uia { tell, checked }).nothing();

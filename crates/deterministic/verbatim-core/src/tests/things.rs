@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use verbatim_model::{HANDLING_DEADLINE, Pid, WindowHandle};
 use verbatim_protocol::peer::{
-    Id, Keeper, NodeWindow, PeerGeneration, ProcessKey, ProcessRun, ProgramOf, ReaderRef,
-    ReaderTold, ReaderUiaTell, ServedBy, UiaEvent, UiaTell, fixtures,
+    DesktopEvent, DesktopTell, Id, Keeper, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
+    ProgramOf, ReaderDesktopTell, ReaderRef, ReaderTold, ServedBy, fixtures,
 };
 
 use super::effects::{at, just_under, plan};
@@ -46,15 +46,15 @@ fn event(reader: PeerGeneration, object: ReaderTold) -> Event {
 }
 
 /// The same, as told.
-fn told(reader: PeerGeneration, object: ReaderTold) -> UiaTell {
+fn told(reader: PeerGeneration, object: ReaderTold) -> DesktopTell {
     let mut facts = fixtures::window_of_class(7, "Window");
     facts.root.handle = WindowHandle::of::<8>();
     facts.root_owner.handle = WindowHandle::of::<9>();
-    let tell = ReaderUiaTell {
+    let tell = ReaderDesktopTell {
         element: object,
         window: Ok(Some(facts)),
         process: ProcessKey::Run(super::rig::run(50)),
-        ..fixtures::uia(UiaEvent::ElementSelected, 1)
+        ..fixtures::uia(DesktopEvent::ElementSelected, 1)
     };
     fixtures::held(reader, tell)
 }

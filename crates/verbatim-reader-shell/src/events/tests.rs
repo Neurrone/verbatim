@@ -15,7 +15,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{FollowGroup, objid};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{TRACE, request, rules};
-use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost};
+use verbatim_protocol::peer::{FollowedKind, FromListener, FromOutpost};
 use verbatim_reader_process::registration::{Asked, Follow, FollowHeard, Following, Registrar};
 use verbatim_reader_process::shell::Item;
 use verbatim_recording::recorder::testing::by;
@@ -55,7 +55,7 @@ fn a_dropped_events_line_shows_the_events_trace() {
         let sender = api.root_element(&cache).unwrap().expect("the root");
         drop(cache);
         let follow = Follow(request(1), WindowHandle::of::<1>());
-        let sink = sink(&hearing(), follow, EventKind::UiaTextChanged);
+        let sink = sink(&hearing(), follow, FollowedKind::UiaTextChanged);
         let ((), lines) = logged(|| {
             // Its cache holds no property, so it is not heard.
             for _ in 0..2 {

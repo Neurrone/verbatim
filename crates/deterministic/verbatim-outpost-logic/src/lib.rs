@@ -40,8 +40,8 @@ use std::sync::Arc;
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{
     Answer, AppName, Assignment, CancelReason, EventKind, FromOutpost, HeldView, Id,
-    Outcome as Ending, OutpostAsk, OutpostResult, ProcessKey, ReaderOutpostTell,
-    ReaderTerminalTell, ReaderTold, ReaderUiaTell, RequestNumber, Spent, ToAssignedOutpost,
+    Outcome as Ending, OutpostAsk, OutpostResult, ProcessKey, ReaderFollowedTell,
+    ReaderOutpostTell, ReaderTerminalTell, ReaderTold, RequestNumber, Spent, ToAssignedOutpost,
     ToUnassignedOutpost, UiaNode, Worked,
 };
 use verbatim_reader_process::crew::{Retired, Slot, WorkerId};
@@ -51,7 +51,7 @@ use verbatim_reader_process::reader::{Dump, Effect, Reader};
 use verbatim_reader_process::registration::Following;
 use verbatim_reader_process::role::{FollowRegistered, OutpostAsks};
 use verbatim_reading::arena::Lent;
-use verbatim_reading::event::{About, Heard, Object, Said};
+use verbatim_reading::event::{About, FollowSaid, Heard, Object};
 use verbatim_reading::execute::Unanswered;
 use verbatim_reading::platform::CallError;
 use verbatim_reading::run::AnswerPrograms;
@@ -72,7 +72,7 @@ pub enum Input<E: Debug> {
     /// Whether a follow's registration was made.
     Registered(FollowRegistered),
     /// An event of a follow, with the facts of its window.
-    Heard(RequestNumber, TellWindow, Heard<E>),
+    Heard(RequestNumber, TellWindow, Heard<E, FollowSaid>),
 }
 
 /// A request Core awaits that is more than a job.
@@ -529,7 +529,7 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
     }
 
     /// Tells Core an event of a follow, and that its window is hung.
-    fn heard(&mut self, follow: RequestNumber, window: TellWindow, heard: Heard<E>) {
+    fn heard(&mut self, follow: RequestNumber, window: TellWindow, heard: Heard<E, FollowSaid>) {
         let Heard {
             about,
             object: Object {
@@ -560,10 +560,10 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         let stamp = about.stamp();
         let About { said, cached, .. } = about;
         let event = match said {
-            Said::Uia(event) => event,
+            FollowSaid::Uia(event) => event,
             // A terminal's change is told as the node its follow follows,
             // whose screen Core reads.
-            Said::Terminal => {
+            FollowSaid::Terminal => {
                 self.reader.crew.release(self.reading, vec![element]);
                 let tell = ReaderTerminalTell {
                     node,
@@ -575,16 +575,11 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 let tell = Box::new(ReaderOutpostTell::Terminal(tell));
                 return self.reader.send(FromOutpost::Event { follow, tell });
             }
-            Said::Focus => {
-                self.reader.crew.release(self.reading, vec![element]);
-                let focus = "a follow heard a focus, which only the listener hears";
-                return self.reader.effect(Effect::Defect(Some(stamp.trace), focus));
-            }
         };
         let caret = event.kind() == EventKind::UiaTextSelectionChanged;
         let tell = move |element| FromOutpost::Event {
             follow,
-            tell: Box::new(ReaderOutpostTell::Uia(ReaderUiaTell {
+            tell: Box::new(ReaderOutpostTell::Uia(ReaderFollowedTell {
                 event,
                 element,
                 cached,

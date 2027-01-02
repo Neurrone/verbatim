@@ -11,8 +11,9 @@ use super::super::read::Cached;
 use super::super::reference::{CoreRef, Holding, IntoCore, Token};
 use super::super::window::{TellWindow, WindowFacts};
 use super::{
-    EventKind, EventStamp, HungTell, ReaderChecked, ReaderKept, ReaderOutpostTell,
-    ReaderTerminalTell, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, UiaEvent,
+    DesktopEvent, EventKind, EventStamp, FollowedEvent, HungTell, ReaderChecked, ReaderDesktopTell,
+    ReaderFollowedTell, ReaderKept, ReaderOutpostTell, ReaderTerminalTell, ReaderTold,
+    ReaderUiaFocusTell,
 };
 use verbatim_model::objects::{ElementKey, Probe};
 
@@ -68,12 +69,12 @@ impl IntoCore for ReaderUiaFocusTell {
     }
 }
 
-/// A UI Automation event other than a focus, from the listener or an
-/// outpost's follow.
+/// A UI Automation event of the desktop's other than a focus, from the
+/// listener.
 #[derive(Debug)]
-pub struct UiaTell {
+pub struct DesktopTell {
     /// What happened, with what its kind brings.
-    pub event: UiaEvent,
+    pub event: DesktopEvent,
     /// The element.
     pub element: Told,
     /// The values cached with it.
@@ -86,10 +87,10 @@ pub struct UiaTell {
     pub stamp: EventStamp,
 }
 
-impl IntoCore for ReaderUiaTell {
-    type Core = UiaTell;
+impl IntoCore for ReaderDesktopTell {
+    type Core = DesktopTell;
 
-    fn into_core(self, by: &mut Holding<'_>) -> UiaTell {
+    fn into_core(self, by: &mut Holding<'_>) -> DesktopTell {
         let Self {
             event,
             element,
@@ -98,7 +99,47 @@ impl IntoCore for ReaderUiaTell {
             process,
             stamp,
         } = self;
-        UiaTell {
+        DesktopTell {
+            event,
+            element: element.into_core(by),
+            cached,
+            window,
+            process,
+            stamp,
+        }
+    }
+}
+
+/// A UI Automation event of a followed element, from an outpost.
+#[derive(Debug)]
+pub struct FollowedTell {
+    /// What happened, with what its kind brings.
+    pub event: FollowedEvent,
+    /// The element.
+    pub element: Told,
+    /// The values cached with it.
+    pub cached: Cached,
+    /// The window it is judged by, with the facts it is judged on.
+    pub window: TellWindow,
+    /// The program that serves it.
+    pub process: ProcessKey,
+    /// What the reader's callback stamped on it.
+    pub stamp: EventStamp,
+}
+
+impl IntoCore for ReaderFollowedTell {
+    type Core = FollowedTell;
+
+    fn into_core(self, by: &mut Holding<'_>) -> FollowedTell {
+        let Self {
+            event,
+            element,
+            cached,
+            window,
+            process,
+            stamp,
+        } = self;
+        FollowedTell {
             event,
             element: element.into_core(by),
             cached,
@@ -147,7 +188,7 @@ impl IntoCore for ReaderTerminalTell {
 #[derive(Debug)]
 pub enum OutpostTell {
     /// A UI Automation event of the followed element.
-    Uia(UiaTell),
+    Uia(FollowedTell),
     /// A change signal of the followed terminal.
     Terminal(TerminalTell),
     /// A UI Automation event's window was hung.

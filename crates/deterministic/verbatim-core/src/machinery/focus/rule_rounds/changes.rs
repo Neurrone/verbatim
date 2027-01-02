@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use verbatim_protocol::peer::tell::{Changed, StateBy};
-use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, UiaEvent};
+use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow};
 use verbatim_rule_matcher::{Answer, Happened, Told};
 use verbatim_rule_types::{MsaaKind, Property};
 
@@ -181,8 +181,8 @@ fn told(event: &Event<On>, identity: Option<&Identity>) -> Option<Happened> {
             let ids = identity.and_then(Identity::event_ids);
             return Some(msaa_found(win.rule_kind()?, ids));
         }
-        Said::Uia(UiaEvent::PropertyChanged(changed)) => changed,
-        Said::Uia(_) | Said::UiaFocus | Said::Terminal | Said::Hung => return None,
+        Said::UiaFollowed(event) => event.changed()?,
+        Said::UiaDesktop(_) | Said::UiaFocus | Said::Terminal | Said::Hung => return None,
     };
     Some(Happened::UiaChange(match changed {
         Changed::Name => Property::Name,

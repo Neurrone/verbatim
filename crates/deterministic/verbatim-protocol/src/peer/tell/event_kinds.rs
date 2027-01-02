@@ -135,7 +135,7 @@ macro_rules! msaa_rule_kind {
     };
 }
 
-/// The pattern of a UI Automation event's row in [`UiaEvent::for_rules`]: it binds
+/// The pattern of a UI Automation event's row in [`DesktopEvent::for_rules`]: it binds
 /// `$told` to what a rule knows of the event besides its kind, where its last word
 /// is `itself`.
 macro_rules! uia_rule_pattern {
@@ -171,10 +171,13 @@ macro_rules! uia_rule_kind {
 }
 
 /// Declares the `WinEvent`s, which the listener's hook tells, the UI Automation
-/// events and the kinds that are neither, and generates from them the fieldless
-/// [`EventKind`], its table row and each event's `kind()`, so the table
-/// and the tells cannot disagree. The last word of a `WinEvent`'s row and of a
-/// UI Automation event's is the kind that a rule names it by, by which the
+/// events of the desktop, which its global group tells, those of a followed
+/// element, which an outpost's follow tells, and the kinds that are none of
+/// these. It generates from them each sender's own event, the kinds that its
+/// handlers hear, the fieldless [`EventKind`] of them all, its table row and
+/// each event's `kind()`, so the table and the tells cannot disagree, and no
+/// sender can tell another's event. The last word of a `WinEvent`'s row and of a
+/// desktop event's is the kind that a rule names it by, by which the
 /// listener and Core both judge it.
 macro_rules! event_kinds {
     (
@@ -185,11 +188,18 @@ macro_rules! event_kinds {
                     => $wkind:ident [$wname:literal, $wmerge:ident, $wrule:ident]
             ),* $(,)?
         }
-        uia: {
+        desktop: {
             $(
-                $(#[$udoc:meta])*
-                $uvar:ident $({ $($ufield:ident : $uty:ty),* $(,)? })? $(($utuple:ty))?
-                    => $ukind:ident [$uname:literal, $uteller:ident, $ucached:expr, $umerge:ident, $urule:ident]
+                $(#[$ddoc:meta])*
+                $dvar:ident $({ $($dfield:ident : $dty:ty),* $(,)? })?
+                    => $dkind:ident [$dname:literal, $dcached:expr, $dmerge:ident, $drule:ident]
+            ),* $(,)?
+        }
+        followed: {
+            $(
+                $(#[$fdoc:meta])*
+                $fvar:ident $(($ftuple:ty))?
+                    => $fkind:ident [$fname:literal, $fcached:expr, $fmerge:ident]
             ),* $(,)?
         }
         own: {
@@ -213,25 +223,71 @@ macro_rules! event_kinds {
             )*
         }
 
-        /// A UI Automation event other than a focus, with what its kind
-        /// brings.
+        /// A UI Automation event of anywhere on the desktop, other than a
+        /// focus, with what its kind brings: the listener's alone to tell.
         #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-        pub enum UiaEvent {
+        pub enum DesktopEvent {
             $(
-                $(#[$udoc])*
-                $uvar $({ $(
+                $(#[$ddoc])*
+                $dvar $({ $(
                     #[allow(missing_docs)]
-                    $ufield: $uty
-                ),* })? $(($utuple))?,
+                    $dfield: $dty
+                ),* })?,
             )*
         }
+
+        /// A UI Automation event of a followed element, with what its kind
+        /// brings: an outpost's alone to tell.
+        #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum FollowedEvent {
+            $(
+                $(#[$fdoc])*
+                $fvar $(($ftuple))?,
+            )*
+        }
+
+        /// A kind of [`DesktopEvent`], which a handler of the desktop's group
+        /// hears, named and written as its [`EventKind`] is.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum DesktopKind {
+            $( $(#[$ddoc])* $dkind, )*
+        }
+
+        /// A kind of [`FollowedEvent`], which a handler of a follow's group
+        /// hears, named and written as its [`EventKind`] is.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum FollowedKind {
+            $( $(#[$fdoc])* $fkind, )*
+        }
+
+        impl From<DesktopKind> for EventKind {
+            fn from(kind: DesktopKind) -> Self {
+                match kind {
+                    $( DesktopKind::$dkind => Self::$dkind, )*
+                }
+            }
+        }
+
+        impl From<FollowedKind> for EventKind {
+            fn from(kind: FollowedKind) -> Self {
+                match kind {
+                    $( FollowedKind::$fkind => Self::$fkind, )*
+                }
+            }
+        }
+
+        /// Every kind of [`DesktopEvent`], in [`EventKind`]'s order.
+        pub(super) const DESKTOP_KINDS: &[DesktopKind] = &[
+            $( DesktopKind::$dkind, )*
+        ];
 
         /// One kind of event, generated from the tells, never sent: each
         /// tell's kind, by which Core's table, merges and logs name it.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
         pub enum EventKind {
             $( $(#[$wdoc])* $wkind, )*
-            $( $(#[$udoc])* $ukind, )*
+            $( $(#[$ddoc])* $dkind, )*
+            $( $(#[$fdoc])* $fkind, )*
             $( $(#[$odoc])* $okind, )*
         }
 
@@ -254,22 +310,31 @@ macro_rules! event_kinds {
             }
         }
 
-        impl UiaEvent {
+        impl DesktopEvent {
             /// Its kind.
             #[must_use]
             pub const fn kind(&self) -> EventKind {
                 match self {
-                    $( Self::$uvar { .. } => EventKind::$ukind, )*
+                    $( Self::$dvar { .. } => EventKind::$dkind, )*
                 }
             }
 
-            /// What rules know of it by itself, `None` for a kind that no rule is
-            /// judged on as it arrives: one no rule can name, or one that a watch
-            /// tells.
+            /// What rules know of it by itself, `None` for a kind that no rule
+            /// can name.
             #[must_use]
             pub fn for_rules(&self) -> Option<UiaForRules<'_>> {
                 match self {
-                    $( uia_rule_pattern!(told, $uvar, $urule) => uia_rule_kind!(told, $uvar, $urule), )*
+                    $( uia_rule_pattern!(told, $dvar, $drule) => uia_rule_kind!(told, $dvar, $drule), )*
+                }
+            }
+        }
+
+        impl FollowedEvent {
+            /// Its kind.
+            #[must_use]
+            pub const fn kind(&self) -> EventKind {
+                match self {
+                    $( Self::$fvar { .. } => EventKind::$fkind, )*
                 }
             }
         }
@@ -284,23 +349,40 @@ macro_rules! event_kinds {
                     $( EventKind::$wkind => Some(Self::$wvar $({ $(
                         $wfield: Example::example()
                     ),* })?), )*
-                    $( EventKind::$ukind => None, )*
+                    $( EventKind::$dkind => None, )*
+                    $( EventKind::$fkind => None, )*
                     $( EventKind::$okind => None, )*
                 }
             }
         }
 
         #[cfg(any(test, feature = "fixtures"))]
-        impl UiaEvent {
+        impl DesktopEvent {
             /// One of `kind`, its fields the examples of their types; `None`
-            /// for a focus and a kind that is no UI Automation event's.
+            /// for a kind that is no desktop event's.
             #[must_use]
             pub fn example(kind: EventKind) -> Option<Self> {
                 match kind {
-                    $( EventKind::$ukind => Some(Self::$uvar $({ $(
-                        $ufield: Example::example()
-                    ),* })? $((<$utuple>::example()))?), )*
+                    $( EventKind::$dkind => Some(Self::$dvar $({ $(
+                        $dfield: Example::example()
+                    ),* })?), )*
                     $( EventKind::$wkind => None, )*
+                    $( EventKind::$fkind => None, )*
+                    $( EventKind::$okind => None, )*
+                }
+            }
+        }
+
+        #[cfg(any(test, feature = "fixtures"))]
+        impl FollowedEvent {
+            /// One of `kind`, its field the example of its type; `None`
+            /// for a kind that is no followed event's.
+            #[must_use]
+            pub fn example(kind: EventKind) -> Option<Self> {
+                match kind {
+                    $( EventKind::$fkind => Some(Self::$fvar $((<$ftuple>::example()))?), )*
+                    $( EventKind::$wkind => None, )*
+                    $( EventKind::$dkind => None, )*
                     $( EventKind::$okind => None, )*
                 }
             }
@@ -323,12 +405,23 @@ macro_rules! event_kinds {
                         }
                     )*
                     $(
-                        Self::$ukind => {
+                        Self::$dkind => {
                             const ENTRY: EventKindEntry = EventKindEntry {
-                                name: $uname,
-                                teller: Teller::$uteller,
-                                cached: $ucached,
-                                merge: Merge::$umerge,
+                                name: $dname,
+                                teller: Teller::ListenerGlobalGroup,
+                                cached: $dcached,
+                                merge: Merge::$dmerge,
+                            };
+                            &ENTRY
+                        }
+                    )*
+                    $(
+                        Self::$fkind => {
+                            const ENTRY: EventKindEntry = EventKindEntry {
+                                name: $fname,
+                                teller: Teller::OutpostFollowGroup,
+                                cached: $fcached,
+                                merge: Merge::$fmerge,
                             };
                             &ENTRY
                         }
@@ -351,7 +444,8 @@ macro_rules! event_kinds {
         /// Every kind, in [`EventKind`]'s order.
         pub const EVENT_KINDS: &[EventKind] = &[
             $( EventKind::$wkind, )*
-            $( EventKind::$ukind, )*
+            $( EventKind::$dkind, )*
+            $( EventKind::$fkind, )*
             $( EventKind::$okind, )*
         ];
     };
@@ -423,15 +517,14 @@ event_kinds! {
         Ia2PageChanged
             => Ia2PageChanged ["IAccessible2 page changed", Throughout, unnamed],
     }
-    uia: {
+    desktop: {
         /// A UI Automation menu opened.
-        MenuOpened => UiaMenuOpened ["UI Automation menu opened", ListenerGlobalGroup, UIA_CACHED, Never, MenuStart],
+        MenuOpened => UiaMenuOpened ["UI Automation menu opened", UIA_CACHED, Never, MenuStart],
         /// A UI Automation element was selected.
         ElementSelected => UiaElementSelected ["UI Automation element selected",
-            ListenerGlobalGroup,
             UIA_CACHED, Throughout, Selection],
         /// A UI Automation window opened, a toast candidate.
-        WindowOpened => UiaWindowOpened ["UI Automation window opened", ListenerGlobalGroup, UIA_CACHED, Never, WindowOpen],
+        WindowOpened => UiaWindowOpened ["UI Automation window opened", UIA_CACHED, Never, WindowOpen],
         /// A UI Automation notification, with its text, kind, processing
         /// and activity id.
         Notification {
@@ -439,49 +532,45 @@ event_kinds! {
             kind: NotificationKind,
             processing: NotificationProcessing,
             activity: String,
-        } => UiaNotification ["UI Automation notification", ListenerGlobalGroup, UIA_CACHED, Never, itself],
+        } => UiaNotification ["UI Automation notification", UIA_CACHED, Never, itself],
         /// A UI Automation progress bar's range value changed, anywhere on
         /// the desktop, as its event's cache gave it: its percentage, and
         /// the centre of its rectangle, by which its last percentage is
         /// kept, `None` when it reports none.
         Progress { percent: Percent, place: Option<(i32, i32)> }
-            => UiaProgress ["UI Automation progress", ListenerGlobalGroup, UIA_PROGRESS_CACHED, Throughout, unnamed],
+            => UiaProgress ["UI Automation progress", UIA_PROGRESS_CACHED, Throughout, unnamed],
         /// A UI Automation element was added to its container's selection.
         SelectionAdded => UiaSelectionAdded ["UI Automation element added to selection",
-            ListenerGlobalGroup,
             UIA_CACHED, Throughout, SelectionAdd],
         /// A UI Automation element was removed from its container's
         /// selection.
         SelectionRemoved => UiaSelectionRemoved
             ["UI Automation element removed from selection",
-            ListenerGlobalGroup,
             UIA_CACHED, Throughout, SelectionRemove],
         /// A UI Automation live region changed.
         LiveRegionChanged => UiaLiveRegionChanged ["UI Automation live region changed",
-            ListenerGlobalGroup,
             UIA_LIVE_CACHED, AtTheReader, LiveRegionChange],
         /// A UI Automation tooltip opened.
-        ToolTipOpened => UiaToolTipOpened ["UI Automation tooltip opened", ListenerGlobalGroup, UIA_CACHED, AtTheReader, ToolTipOpen],
+        ToolTipOpened => UiaToolTipOpened ["UI Automation tooltip opened", UIA_CACHED, AtTheReader, ToolTipOpen],
         /// A UI Automation system alert.
-        SystemAlert => UiaSystemAlert ["UI Automation system alert", ListenerGlobalGroup, UIA_CACHED, AtTheReader, Alert],
+        SystemAlert => UiaSystemAlert ["UI Automation system alert", UIA_CACHED, AtTheReader, Alert],
         /// The layout of a UI Automation element's children changed.
         LayoutInvalidated => UiaLayoutInvalidated ["UI Automation layout invalidated",
-            ListenerGlobalGroup,
             UIA_CACHED, Throughout, unnamed],
         /// The dragging of a UI Automation element started.
-        DragStarted => UiaDragStarted ["UI Automation drag started", ListenerGlobalGroup, UIA_CACHED, Throughout, unnamed],
+        DragStarted => UiaDragStarted ["UI Automation drag started", UIA_CACHED, Throughout, unnamed],
         /// The dragging of a UI Automation element was cancelled.
-        DragCancelled => UiaDragCancelled ["UI Automation drag cancelled", ListenerGlobalGroup, UIA_CACHED, Throughout, unnamed],
+        DragCancelled => UiaDragCancelled ["UI Automation drag cancelled", UIA_CACHED, Throughout, unnamed],
         /// The dragging of a UI Automation element was completed.
-        DragCompleted => UiaDragCompleted ["UI Automation drag completed", ListenerGlobalGroup, UIA_CACHED, Throughout, unnamed],
+        DragCompleted => UiaDragCompleted ["UI Automation drag completed", UIA_CACHED, Throughout, unnamed],
         /// What dropping a dragged UI Automation element would do changed,
         /// to the text its event's cache gave.
         DragEffect { effect: Result<String, AppFailure> }
-            => UiaDragEffect ["UI Automation drag effect", ListenerGlobalGroup, UIA_CACHED, AtTheReader, unnamed],
+            => UiaDragEffect ["UI Automation drag effect", UIA_CACHED, AtTheReader, unnamed],
         /// What dropping on a UI Automation element would do changed, to
         /// the text its event's cache gave.
         DropTargetEffect { effect: Result<String, AppFailure> }
-            => UiaDropTargetEffect ["UI Automation drop target effect", ListenerGlobalGroup, UIA_CACHED, AtTheReader, unnamed],
+            => UiaDropTargetEffect ["UI Automation drop target effect", UIA_CACHED, AtTheReader, unnamed],
         /// The place being read in a UI Automation element's text moved, as
         /// at a jump to a link's target. The text range the event carries is
         /// not told: the listener holds it, and an outpost, which reads the
@@ -489,19 +578,19 @@ event_kinds! {
         // TODO(port): the range, with browse mode, NVDA's one use of the
         // event (`UIAHandler/browseMode.py` 509).
         ActiveTextPosition => UiaActiveTextPosition ["UI Automation active text position changed",
-            ListenerGlobalGroup,
             UIA_CACHED, Never, unnamed],
+    }
+    followed: {
         /// A property of a followed UI Automation element changed. Its value is
         /// read as the event is handled, so it is not told here.
         PropertyChanged(Changed) => UiaPropertyChanged ["UI Automation property changed",
-            OutpostFollowGroup,
-            UIA_CACHED, Throughout, unnamed],
+            UIA_CACHED, Throughout],
         /// The text of a followed UI Automation element changed.
-        TextChanged => UiaTextChanged ["UI Automation text changed", OutpostFollowGroup, &[], Throughout, unnamed],
+        TextChanged => UiaTextChanged ["UI Automation text changed", &[], Throughout],
         /// The text selection of a followed UI Automation element changed:
         /// its caret moved.
         TextSelectionChanged => UiaTextSelectionChanged
-            ["UI Automation text selection changed", OutpostFollowGroup, &[], Throughout, unnamed],
+            ["UI Automation text selection changed", &[], Throughout],
     }
     own: {
         /// A UI Automation focus.

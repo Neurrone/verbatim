@@ -9,19 +9,19 @@ mod objects;
 use crate::api_reads::{MsaaRead, msaa};
 use crate::facts::ObjectRule;
 use crate::values::uia;
-use verbatim_model::objects::{HeldIds, MsaaIds, objid};
+use verbatim_model::objects::{FollowGroup, HeldIds, MsaaIds, objid};
 use verbatim_model::property::{PROPERTIES, PropertyId};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::FollowedKind;
 use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Candidates, Done, IsOneOf, Op, Read, ReadSet, Redirect, StepOutcome, Subject,
     Verdict,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::raw_window;
-use verbatim_protocol::peer::tell::EVENT_KINDS;
-use verbatim_protocol::peer::tell::event_source::{Source as KindSource, source};
+use verbatim_protocol::peer::tell::event_source::{desktop, follow};
 use verbatim_protocol::peer::{
     AppName, MsaaNodeRef, NodeRef, ProcessKey, ProcessRun, Program, ReaderNodeRef, Time,
     UiaProperty,
@@ -30,7 +30,7 @@ use verbatim_windows_calls::api::msaa::numbers::role;
 use verbatim_windows_calls::property_rows::MsaaRow;
 
 use crate::arena::Names;
-use crate::event::{Brought, uia_cache, uia_heard};
+use crate::event::{Brought, DesktopHears, HeardKind, uia_cache, uia_heard};
 use crate::platform::Ancestor;
 use crate::platform::{CallError, Field, GoneBy, ReadsBy, TextField, Value};
 use crate::run::Run;
@@ -414,71 +414,74 @@ fn first_field(read: Option<MsaaRead>) -> Field {
     }
 }
 
+/// What an event of `hears` from a sender that answers from its cache alone says.
+fn heard_from_the_cache<K: HeardKind>(hears: K) -> Option<K::Said> {
+    let mut script = scripted();
+    for property in uia_cache(hears.into()) {
+        script.world().caches("sender", property, &Value::Absent);
+    }
+    script
+        .world()
+        .caches("sender", uia::PROCESS_ID, &Value::I4(8120));
+    script
+        .world()
+        .caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
+    script
+        .world()
+        .caches("sender", uia::RUNTIME_ID, &Value::I4s(vec![42, 1]));
+    // A progress bar's change is heard of one with a range value.
+    if hears.into() == EventKind::UiaProgress {
+        let world = script.world();
+        world.caches(
+            "sender",
+            uia::CONTROL_TYPE,
+            &Value::I4(uia::control_type::PROGRESS_BAR),
+        );
+        world.caches("sender", uia::RANGE_VALUE, &Value::R8(1.0));
+    }
+    script.world().program(Pid::of::<8120>(), notepad());
+    script.world().hung(WindowHandle::of::<31>(), false);
+    script.world().now(Time(0));
+    let brought = if hears.into() == EventKind::UiaNotification {
+        Brought::Notification {
+            text: "Saved".to_owned(),
+            kind: 2,
+            processing: 1,
+            activity: "save".to_owned(),
+        }
+    } else {
+        Brought::Nothing
+    };
+    let heard = uia_heard(
+        script.api(),
+        hears,
+        (el("sender"), None),
+        brought,
+        verbatim_protocol::peer::fixtures::TRACE,
+    );
+    assert!(script.world().done(), "{hears:?}: {script:?}");
+    heard.ok().map(|heard| heard.about.said)
+}
+
 /// Every UI Automation event kind's sender is read from its cache alone,
 /// its runtime id with it, with no call into the application, so its read
 /// is never gone nor refused: the platform answers only the calls scripted
 /// here, and each kind's event is heard as that kind, so that one no arm of
-/// [`uia_heard`]'s takes fails here. A followed property's change, which
+/// [`HeardKind::said`]'s takes fails here. A followed property's change, which
 /// is heard by no handler without its change, has tests of its own.
 #[test]
 fn no_event_kind_reads_its_sender_by_a_call() {
-    let uia = EVENT_KINDS
-        .iter()
-        .filter(|kind| {
-            matches!(
-                source(**kind),
-                KindSource::Uia(_)
-                    | KindSource::UiaPropertyOf(_)
-                    | KindSource::UiaNotification
-                    | KindSource::UiaActiveTextPosition
-            )
-        })
-        .filter(|kind| **kind != EventKind::UiaPropertyChanged);
-    for kind in uia.copied() {
-        let mut script = scripted();
-        for property in uia_cache(kind) {
-            script.world().caches("sender", property, &Value::Absent);
-        }
-        script
-            .world()
-            .caches("sender", uia::PROCESS_ID, &Value::I4(8120));
-        script
-            .world()
-            .caches("sender", uia::NATIVE_WINDOW, &Value::I4(31));
-        script
-            .world()
-            .caches("sender", uia::RUNTIME_ID, &Value::I4s(vec![42, 1]));
-        // A progress bar's change is heard of one with a range value.
-        if kind == EventKind::UiaProgress {
-            let world = script.world();
-            world.caches(
-                "sender",
-                uia::CONTROL_TYPE,
-                &Value::I4(uia::control_type::PROGRESS_BAR),
-            );
-            world.caches("sender", uia::RANGE_VALUE, &Value::R8(1.0));
-        }
-        script.world().program(Pid::of::<8120>(), notepad());
-        script.world().hung(WindowHandle::of::<31>(), false);
-        script.world().now(Time(0));
-        let brought = if kind == EventKind::UiaNotification {
-            Brought::Notification {
-                text: "Saved".to_owned(),
-                kind: 2,
-                processing: 1,
-                activity: "save".to_owned(),
-            }
-        } else {
-            Brought::Nothing
-        };
-        let heard = uia_heard(
-            script.api(),
-            kind,
-            (el("sender"), None),
-            brought,
-            verbatim_protocol::peer::fixtures::TRACE,
-        );
-        assert_eq!(heard.map(|heard| heard.about.kind()), Ok(kind));
-        assert!(script.world().done(), "{kind:?}: {script:?}");
+    let events = desktop()
+        .into_iter()
+        .map(|(kind, _)| DesktopHears::Uia(kind));
+    for hears in events.chain([DesktopHears::Focus]) {
+        let said = heard_from_the_cache(hears);
+        assert_eq!(said.map(|said| said.kind()), Some(hears.into()));
+    }
+    let followed = follow(FollowGroup::Extended).into_iter();
+    let bare = followed.filter(|(kind, _)| *kind != FollowedKind::UiaPropertyChanged);
+    for (kind, _) in bare {
+        let said = heard_from_the_cache(kind);
+        assert_eq!(said.map(|said| said.kind()), Some(kind.into()));
     }
 }

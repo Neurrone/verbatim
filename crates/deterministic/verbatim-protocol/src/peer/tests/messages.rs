@@ -238,8 +238,8 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     }
     let text = encoded(&FromOutpost::Event {
         follow: number,
-        tell: Box::new(ReaderOutpostTell::Uia(fixtures::uia(
-            UiaEvent::ElementSelected,
+        tell: Box::new(ReaderOutpostTell::Uia(fixtures::followed_tell(
+            FollowedEvent::TextChanged,
             5,
         ))),
     });
@@ -318,7 +318,7 @@ fn no_message_reads_as_a_frame_that_did_not_decode() {
         next = match message {
             FromOutpost::Answer(_) => Some(FromOutpost::Event {
                 follow: number,
-                tell: Box::new(fixtures::followed(UiaEvent::ElementSelected, 5)),
+                tell: Box::new(fixtures::followed(FollowedEvent::TextChanged, 5)),
             }),
             FromOutpost::Event { .. } => None,
         };

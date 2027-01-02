@@ -9,10 +9,10 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::tell::event_source::FOLLOWED;
-use verbatim_protocol::peer::{Changed, StateBy, UiaEvent};
+use verbatim_protocol::peer::{Changed, FollowedEvent, StateBy};
 use verbatim_reader_live::platform::Element;
 use verbatim_reader_process::registration::FollowHeard;
-use verbatim_reading::event::Said;
+use verbatim_reading::event::FollowSaid;
 
 use crate::common::{Child, FOLLOW, MockApp, OwnWindow, Reader, WAIT, property, text};
 
@@ -49,7 +49,8 @@ impl Follows {
     /// The next change heard.
     fn next(&self) -> Changed {
         let heard = self.heard.recv_timeout(WAIT).expect("a change arrives");
-        let Said::Uia(UiaEvent::PropertyChanged(changed)) = heard.heard.about.said else {
+        let FollowSaid::Uia(FollowedEvent::PropertyChanged(changed)) = heard.heard.about.said
+        else {
             panic!("not a change: {:?}", heard.heard.about.said);
         };
         changed

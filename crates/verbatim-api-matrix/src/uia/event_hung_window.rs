@@ -18,7 +18,7 @@ use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::EventKind::{HungWindow, UiaFocus, UiaWindowOpened};
 use verbatim_protocol::peer::{EventKind, ListenerTell};
 use verbatim_reader_live::platform::Element;
-use verbatim_reading::event::Heard;
+use verbatim_reading::event::{DesktopSaid, Heard};
 use verbatim_win32::window::{ghost_of, thread_and_process};
 use verbatim_window_facts::answers::Readability;
 
@@ -27,7 +27,7 @@ use crate::common::{Listener, MockApp, OwnWindow, readability, until_ghosted};
 
 /// The kind of the report `heard` makes, with its window, as the listener's root
 /// makes it; none for an event told as itself.
-fn report(heard: &Heard<Element>) -> Option<(EventKind, WindowHandle)> {
+fn report(heard: &Heard<Element, DesktopSaid>) -> Option<(EventKind, WindowHandle)> {
     let program = heard.about.program.as_ref().expect("the program runs");
     let hung = heard.about.hang(program.key)?;
     let window = hung.window.window.handle;
@@ -41,7 +41,7 @@ fn process(ghost: WindowHandle) -> u32 {
 }
 
 /// The runtime ids of the elements of `heard`.
-fn runtime_ids(heard: &[Heard<Element>]) -> Vec<ElementKey> {
+fn runtime_ids(heard: &[Heard<Element, DesktopSaid>]) -> Vec<ElementKey> {
     let ids = heard.iter().map(|heard| heard.object.runtime_id.clone());
     ids.collect()
 }
@@ -62,10 +62,10 @@ fn known() -> (MockApp, OwnWindow, Listener, Vec<ElementKey>) {
 /// it holds comes once the window answers, before the focus "notes" takes then, and
 /// what is lost does not.
 fn in_time(
-    heard: Result<Vec<Heard<Element>>, String>,
+    heard: Result<Vec<Heard<Element, DesktopSaid>>, String>,
     (app, listener, notes): (&mut MockApp, &Listener, &ElementKey),
     hung: Instant,
-) -> Vec<Heard<Element>> {
+) -> Vec<Heard<Element, DesktopSaid>> {
     let missed = match heard {
         Ok(heard) => return heard,
         Err(missed) => missed,

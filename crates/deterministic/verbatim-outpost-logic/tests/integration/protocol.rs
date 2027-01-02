@@ -18,7 +18,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_reader_process::job::{Job, Outcome, OutpostJob};
 use verbatim_reader_process::rig::Element;
-use verbatim_reading::event::{About, Said};
+use verbatim_reading::event::About;
 use verbatim_reading::execute::Unanswered;
 use verbatim_reading::platform::{CallError, GoneBy};
 use verbatim_reading::saved::{Saved, restore_part};
@@ -36,29 +36,20 @@ fn following() -> (Served, ReaderRef<UiaNode>) {
     (served, node)
 }
 
-/// Neither an event whose program had ended as it came, which names no run, nor a
-/// focus, which only the listener hears, is told: each is logged, and its element
-/// released.
+/// An event whose program had ended as it came, which names no run, is not told:
+/// it is logged, and its element released.
 #[test]
-fn an_event_of_an_ended_program_and_a_focus_are_not_told() {
+fn an_event_of_an_ended_program_is_not_told() {
     let (mut served, _) = following();
     let ended = About {
         program: None,
         ..served.about(said(EventKind::UiaPropertyChanged))
     };
-    let focus = served.about(Said::Focus);
-    for (about, why) in [
-        (ended, Did::Logged("an event of a program that had ended")),
-        (
-            focus,
-            Did::Defect("a follow heard a focus, which only the listener hears"),
-        ),
-    ] {
-        served.heard_about(20, about);
-        assert_eq!(served.did(), [why, gave(READING, Given::Release(0, 1))]);
-        assert_eq!(served.release(), (vec![], vec!["document"]));
-        assert_eq!(served.did(), []);
-    }
+    served.heard_about(20, ended);
+    let why = Did::Logged("an event of a program that had ended");
+    assert_eq!(served.did(), [why, gave(READING, Given::Release(0, 1))]);
+    assert_eq!(served.release(), (vec![], vec!["document"]));
+    assert_eq!(served.did(), []);
 }
 
 /// A follow registers each element its opening found with the nearest
