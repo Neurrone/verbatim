@@ -16,11 +16,19 @@
 //! is ended. The start task therefore starts a third, which throws the recording
 //! away after a limit; `start` refuses a task that was registered without one
 //! ([`limit`]).
+//!
+//! Windows makes one recording at a time, and a start throws away the one there
+//! is. So both are refused while a command runs scenarios in this checkout
+//! ([`BatchLock`]), which can be making its own; once that command has ended,
+//! however it ended, `stop` stops what it left. Nothing tells one checkout of
+//! another's recording, so a start in one throws away a trace another is making.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::batch_lock::BatchLock;
 
 /// Must match `$startName` in `vm/scripts/Register-VerbatimTraceTask.ps1`.
 const START_TASK: &str = "Verbatim trace start";
@@ -54,8 +62,9 @@ const POLL: Duration = Duration::from_millis(250);
 /// Entry point for `cargo xtask trace <start|stop>`.
 pub(crate) fn run(args: &[String]) -> ExitCode {
     let result = match args.first().map(String::as_str) {
-        Some("start") => start(),
-        Some("stop") => stop().map(|trace| format!("trace written to {}", trace.display())),
+        Some("start") => by_hand(&xtask::workspace_root().join("target"), start),
+        Some("stop") => by_hand(&xtask::workspace_root().join("target"), stop)
+            .map(|trace| format!("trace written to {}", trace.display())),
         Some("waits") => return waits(&args[1..]),
         Some("scenario") => return crate::perf::trace_scenario(&args[1..]),
         _ => Err(
@@ -73,6 +82,17 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Does `what`, a start or a stop asked for by hand, unless a command that runs
+/// scenarios holds the lock in the folder `target`; holds it until done, so that
+/// none begins meanwhile.
+fn by_hand<Done>(
+    target: &Path,
+    what: impl FnOnce() -> Result<Done, String>,
+) -> Result<Done, String> {
+    let _batch = BatchLock::take(target)?;
+    what()
 }
 
 /// `cargo xtask trace waits <trace.etl> [process.exe ...]`: how long each
@@ -97,14 +117,16 @@ fn waits(args: &[String]) -> ExitCode {
 }
 
 /// Starts the recording, and says when it ends. One that may have begun before
-/// an error is stopped.
+/// an error is stopped; where the task was never started, whatever is being
+/// recorded is somebody else's.
 pub(crate) fn start() -> Result<String, String> {
     let limit = limit()?;
-    let begun = (|| {
-        let [code] = run_for_result(START_TASK, LAST_START)?;
+    let asked = ask(START_TASK, LAST_START);
+    let begun = |asked: Asked| {
+        let [code] = asked.result()?;
         wpr_succeeded(&code).map_err(|error| format!("WPR did not start: {error}"))
-    })();
-    or_stopped(begun, || stop().map(|trace| delete(&trace)))?;
+    };
+    or_stopped(asked, begun, || stop().map(|trace| delete(&trace)))?;
     Ok(format!(
         "WPR is recording the CPU profile. `cargo xtask trace stop` writes the trace; \
          after {} seconds Windows throws it away",
@@ -114,19 +136,22 @@ pub(crate) fn start() -> Result<String, String> {
 
 /// Stops the recording, and gives the trace's path.
 pub(crate) fn stop() -> Result<PathBuf, String> {
-    let [file, code] = run_for_result(STOP_TASK, LAST_TRACE)?;
+    let [file, code] = ask(STOP_TASK, LAST_TRACE)?.result()?;
     wpr_succeeded(&code).map_err(|error| {
         format!("WPR could not write {file}: {error}; a recording that reached its limit is gone")
     })?;
     Ok(PathBuf::from(file))
 }
 
-/// `begun`, or its error once `stop` has ended what may have begun.
-fn or_stopped(
-    begun: Result<(), String>,
+/// What `begun` says of the start that was `asked` for, or its error once `stop`
+/// has ended what may have begun. One that could not be asked for began nothing,
+/// and nothing is stopped.
+fn or_stopped<Asked>(
+    asked: Result<Asked, String>,
+    begun: impl FnOnce(Asked) -> Result<(), String>,
     stop: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    begun.map_err(|error| match stop() {
+    begun(asked?).map_err(|error| match stop() {
         Ok(()) => format!("{error}\nWhat had been recorded is stopped and deleted"),
         Err(unstopped) => format!("{error}\nThe stop after it: {unstopped}"),
     })
@@ -169,27 +194,44 @@ fn limit_in(definition: &str) -> Option<Duration> {
     seconds.parse().ok().map(Duration::from_secs)
 }
 
-/// Starts the task `name`, and gives the lines of the result it writes to
-/// `file`. An earlier run's is deleted first, so none can be taken for this one's.
-fn run_for_result<const LINES: usize>(name: &str, file: &str) -> Result<[String; LINES], String> {
+/// A task that was started, whose result is to come.
+struct Asked {
+    /// The task's name.
+    name: &'static str,
+    /// Where it writes its result.
+    path: PathBuf,
+}
+
+/// Starts the task `name`, which writes its result to `file`. An earlier run's is
+/// deleted first, so none can be taken for this one's. An error is of a task that
+/// did not start.
+fn ask(name: &'static str, file: &str) -> Result<Asked, String> {
     let path = Path::new(TRACE_DIR).join(file);
     clear(&path)?;
     run_task(name)?;
-    let deadline = Instant::now() + TASK_TIMEOUT;
-    loop {
-        // Unreadable while the task still makes or writes it.
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        if let Some(lines) = whole(&text) {
-            return Ok(lines);
+    Ok(Asked { name, path })
+}
+
+impl Asked {
+    /// The lines of its result, waited for.
+    fn result<const LINES: usize>(self) -> Result<[String; LINES], String> {
+        let Self { name, path } = self;
+        let deadline = Instant::now() + TASK_TIMEOUT;
+        loop {
+            // Unreadable while the task still makes or writes it.
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if let Some(lines) = whole(&text) {
+                return Ok(lines);
+            }
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "the task '{name}' wrote no result to {} within {} seconds",
+                    path.display(),
+                    TASK_TIMEOUT.as_secs()
+                ));
+            }
+            thread::sleep(POLL);
         }
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "the task '{name}' wrote no result to {} within {} seconds",
-                path.display(),
-                TASK_TIMEOUT.as_secs()
-            ));
-        }
-        thread::sleep(POLL);
     }
 }
 
@@ -275,18 +317,41 @@ mod tests {
     }
 
     /// A start that failed or was not heard of in time stops what may have
-    /// begun, and says both; one that succeeded stops nothing.
+    /// begun, and says both; one that succeeded stops nothing, nor does one that
+    /// could not be asked for, when the recording there is is another's.
     #[test]
     fn a_start_that_fails_is_stopped() {
-        or_stopped(Ok(()), || panic!("stopped a recording that began")).expect("begun");
+        let never = || panic!("stopped a recording that is not its own");
+        or_stopped(Ok(()), Ok, never).expect("begun");
+        let unasked = or_stopped(Err("access denied".to_owned()), |()| Ok(()), never);
+        assert_eq!(unasked, Err("access denied".to_owned()));
         let mut stopped = 0;
-        let failed = or_stopped(Err("no result".to_owned()), || {
-            stopped += 1;
-            Err("not recording".to_owned())
-        });
+        let failed = or_stopped(
+            Ok(()),
+            |()| Err("no result".to_owned()),
+            || {
+                stopped += 1;
+                Err("not recording".to_owned())
+            },
+        );
         assert_eq!(stopped, 1);
         let failed = failed.expect_err("failed");
         assert!(failed.contains("no result") && failed.contains("not recording"));
+    }
+
+    /// A trace is neither started nor stopped by hand while a batch runs, and is
+    /// once the command that ran it has ended.
+    #[test]
+    fn a_trace_by_hand_is_refused_while_a_batch_runs() {
+        let target = verbatim_test_temp::TempFolder::new("xtask-trace-by-hand");
+        let batch = BatchLock::take(&target).expect("free");
+        let refused = by_hand(&target, || -> Result<(), String> {
+            panic!("reached the batch's recording")
+        });
+        let refused = refused.expect_err("held");
+        assert!(refused.starts_with("another command"), "{refused}");
+        drop(batch);
+        by_hand(&target, || Ok(())).expect("free again");
     }
 
     /// A result is read once the task has written all of it.

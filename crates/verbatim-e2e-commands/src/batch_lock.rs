@@ -4,7 +4,8 @@
 //! it builds until it ends. Each scenario's test process holds the run lock
 //! (`verbatim_e2e::cut_short`) for its own run alone, so between two scenarios
 //! nothing else says that a batch is under way, and a second command would
-//! replace the programs the first stages and delete the results of its runs.
+//! replace the programs the first stages and delete the results of its runs, and
+//! a trace started by hand would take the place of the one it makes.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::Path;
@@ -34,7 +35,7 @@ impl BatchLock {
         match file.try_lock() {
             Ok(()) => Ok(Self { _file: file }),
             Err(TryLockError::WouldBlock) => Err(format!(
-                "another command that runs scenarios in this checkout holds {}; run this one when it has ended",
+                "another command that runs scenarios, or starts or stops a trace, in this checkout holds {}; run this one when it has ended",
                 path.display()
             )),
             Err(TryLockError::Error(error)) => {

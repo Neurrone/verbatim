@@ -149,6 +149,10 @@ away any recording WPR was making, your own included. Windows makes the
 recording, so a command that is stopped does not end it: five minutes after
 its start Windows throws away one that nothing stopped. Tasks registered
 before there was a limit are refused, and the script registers them again.
+Both commands are refused while another command runs scenarios in the same
+checkout, whose own recording they would end; start a trace by hand before
+that command, and stop it once it has ended. Nothing guards one
+checkout's recording from a start in another.
 `stop` writes
 the trace to `C:\ProgramData\Verbatim\Traces\verbatim-<time>.etl` and
 names it in `last-trace.txt` there; that folder is readable by your account,

@@ -19,11 +19,13 @@ starts the first two:
   recording, your own included, and starts WPR's built-in CPU profile,
   verbose, to a file. It writes WPR's exit code to last-start.txt in the
   folder below.
-- "Verbatim trace stop" stops the trace into
+- "Verbatim trace stop" ends the start, if it still runs, and the limit, and
+  stops the trace into
   C:\ProgramData\Verbatim\Traces\verbatim-<time>.etl, a folder the user may
   read and delete in, and writes the file's name and WPR's exit code to
   last-trace.txt there.
-- "Verbatim trace limit" throws the recording away some minutes after
+- "Verbatim trace limit" ends the start, if it still runs, and throws the
+  recording away some minutes after
   its start ($limitSeconds below), when nothing has stopped it. Windows records, not the
   command, so a command that is ended stops nothing, and a recording takes
   about 20 MB a second.
@@ -82,6 +84,9 @@ Set-Acl -Path $traceDir -AclObject $acl
 
 $wpr = "`$env:SystemRoot\System32\wpr.exe"
 $schtasks = "`$env:SystemRoot\System32\schtasks.exe"
+# A task's states in Task Scheduler (TASK_STATE) that say it may yet do something.
+$queued = 2
+$running = 4
 # The limit is started first, so that no recording is without its end.
 $start = @"
 & "$schtasks" /Run /TN '$limitName' | Out-Null
@@ -94,16 +99,43 @@ if (`$code -eq 0) {
 Set-Content -Path (Join-Path '$traceDir' 'last-start.txt') -Value "`$code" -Encoding UTF8
 exit `$code
 "@
+# Ends the start task, and waits until neither it nor a WPR that a task runs, as
+# they do in session 0, is left: one still at work could begin a recording after the
+# limit has ended, which nothing would then end. `$starting holds what is left,
+# and where that could not be read, why.
+$endStart = @"
+& "$schtasks" /End /TN '$startName' 2>`$null | Out-Null
+`$until = (Get-Date).AddSeconds(30)
+do {
+    try {
+        `$service = New-Object -ComObject Schedule.Service
+        `$service.Connect()
+        `$state = `$service.GetFolder('\').GetTask('$startName').State
+        `$starting = @(`$state | Where-Object { `$_ -in $queued, $running })
+        `$starting += @(Get-Process | Where-Object { `$_.Name -eq 'wpr' -and `$_.SessionId -eq 0 })
+    } catch {
+        `$starting = @(`$_)
+    }
+    if (`$starting) { Start-Sleep -Milliseconds 100 }
+} while (`$starting -and (Get-Date) -lt `$until)
+"@
 $limit = @"
 Start-Sleep -Seconds $limitSeconds
+$endStart
 & "$wpr" -cancel
 exit `$LASTEXITCODE
 "@
-# The limit is ended first, so that it cannot cancel a trace being written; a
+# The start is ended first, and where it cannot be, the limit is left to end the
+# recording. Then the limit is, so that it cannot cancel a trace being written; a
 # trace that could not be written is thrown away here instead.
 $stop = @"
-& "$schtasks" /End /TN '$limitName' 2>`$null | Out-Null
 `$file = Join-Path '$traceDir' ("verbatim-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.etl')
+$endStart
+if (`$starting) {
+    Set-Content -Path (Join-Path '$traceDir' 'last-trace.txt') -Value "`$file`r`nnone, since the start task did not end" -Encoding UTF8
+    exit 1
+}
+& "$schtasks" /End /TN '$limitName' 2>`$null | Out-Null
 & "$wpr" -stop `$file
 `$code = `$LASTEXITCODE
 if (`$code -ne 0) { & "$wpr" -cancel 2>`$null | Out-Null }
