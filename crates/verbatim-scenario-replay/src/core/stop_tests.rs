@@ -461,8 +461,8 @@ pub(crate) fn starts(recorder: &'static Recorder) {
     let trace = "core-1:1".parse().unwrap();
     let start = renderer.event(
         verbatim_model::Earcon::Start,
-        trace,
         verbatim_settings::Rendering::fixture(),
+        (None, trace),
         &Carrier::<carrier::Start>::of(recorder),
     );
     let words = verbatim_speech::reducer::FromCore::Say(Box::new(verbatim_speech::reducer::Say {

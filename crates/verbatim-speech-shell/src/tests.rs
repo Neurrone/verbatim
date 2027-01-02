@@ -99,7 +99,7 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
         .expect("a mixer");
     drop(std::mem::replace(&mut speech._mixer, stopped));
     let sound = exits_by_sound(480)
-        .event(Earcon::Exit, TRACE, Rendering::fixture(), &by())
+        .event(Earcon::Exit, Rendering::fixture(), (None, TRACE), &by())
         .sound;
     let sound = sound.expect("a sound");
     // Told of its end, though it is not waited for.

@@ -85,12 +85,6 @@ impl Handed {
         Renderer::builtin().handed(id.id(), utterance, Some(key), rendering)
     }
 
-    /// The same, said while `key` was the newest key press, where one was.
-    #[must_use]
-    pub fn said_at(self, key: Option<KeySeq>) -> Self {
-        Self { key, ..self }
-    }
-
     /// Its number.
     #[must_use]
     pub const fn id(&self) -> UtteranceId {
@@ -353,13 +347,14 @@ impl Renderer {
         self.handed(id, utterance, key, rendering)
     }
 
-    /// `earcon` as the theme reports it, on `trace`, its line written by `by`:
-    /// its words' own line follows as they are said.
+    /// `earcon` as the theme reports it, on `trace`, its words caused by the key
+    /// press `key` if one caused them, its line written by `by`: its words' own
+    /// line follows as they are said.
     pub fn event(
         &mut self,
         earcon: Earcon,
-        trace: TraceId,
         rendering: Rendering,
+        (key, trace): (Option<KeySeq>, TraceId),
         by: &impl Hands,
     ) -> Event {
         let (sound, words) = self.theme.earcon(earcon, rendering, &self.loader);
@@ -384,7 +379,7 @@ impl Renderer {
         });
         let words = words.map(|words| {
             let words = queued(vec![UtteranceSegment::text(words)], trace, rendering);
-            self.speak(words, None, rendering)
+            self.speak(words, key, rendering)
         });
         Event { sound, words }
     }

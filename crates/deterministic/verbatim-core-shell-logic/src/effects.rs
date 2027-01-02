@@ -55,15 +55,14 @@ pub(crate) fn write<O: Outside>(
 /// Reports what `sounded` tells of as the theme does, by its sound, its words or
 /// neither: the one way Core's shell plays a sound outside an utterance.
 fn report<O: Outside>(outside: &mut O, sounded: Sounded, by: &impl Hands) {
-    let (earcon, trace) = (sounded.earcon(), sounded.trace());
-    let rendering = sounded.rendering();
-    let Event { sound, words } = outside.renderer().event(earcon, trace, rendering, by);
+    let (earcon, rendering) = (sounded.earcon(), sounded.rendering());
+    let at = (sounded.key(), sounded.trace());
+    let Event { sound, words } = outside.renderer().event(earcon, rendering, at, by);
     if let Some(sound) = sound {
         outside.play(sound);
     }
     if let Some(handed) = words {
         let measured = None;
-        let handed = handed.said_at(sounded.key());
         say(outside, Say { handed, measured }, by);
     }
 }

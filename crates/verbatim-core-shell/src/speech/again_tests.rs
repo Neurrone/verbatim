@@ -164,7 +164,7 @@ fn run() -> Log {
 
     rig.speech.await_events();
     let sound = exits_by_sound(4_800)
-        .event(Earcon::Exit, TRACE, Rendering::fixture(), &by)
+        .event(Earcon::Exit, Rendering::fixture(), (None, TRACE), &by)
         .sound;
     rig.speech.play(&sound.expect("a sound"));
     assert!(rig.heard());

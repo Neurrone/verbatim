@@ -119,7 +119,7 @@ fn recorded(steps: &[Step]) -> Log {
             }
             Started => assert!(
                 renderer
-                    .event(Earcon::Start, trace, Rendering::fixture(), &events)
+                    .event(Earcon::Start, Rendering::fixture(), (None, trace), &events)
                     .sound
                     .is_some()
             ),

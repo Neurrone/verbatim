@@ -143,7 +143,7 @@ fn judged(it: Given, (recorded, then): (&[Given], Then), (done, with): (&[Given]
         for each in of {
             let words = match each.cause() {
                 Cause::Event(earcon) => renderer
-                    .event(earcon, trace(), Rendering::fixture(), &by)
+                    .event(earcon, Rendering::fixture(), (None, trace()), &by)
                     .words
                     .map(unmeasured),
                 Cause::Span(content) => Some(said(&renderer, content)),

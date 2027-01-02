@@ -138,7 +138,7 @@ fn a_sound_is_as_loud_as_its_rendering_says() {
         let [crate::driver::SpeechItem::Sound(within)] = &said.sequence.items[..] else {
             panic!("one sound: {said:?}");
         };
-        let start = renderer.event(Earcon::Start, TRACE, rendering, &by());
+        let start = renderer.event(Earcon::Start, rendering, (None, TRACE), &by());
         let start = start.sound.expect("it has a sound");
         [within.gain, start.cue().gain].map(|gain| (gain * 100.0).round())
     };
@@ -196,7 +196,7 @@ fn what_cannot_be_read_leaves_english_and_the_default_theme() {
         let mut renderer = Renderer::read(&mut Disk, &empty, &settings);
         assert_eq!(renderer.language(), None, "{locale}");
         assert!(renderer.theme().theme().is_builtin());
-        let start = renderer.event(Earcon::Start, TRACE, Rendering::fixture(), &by());
+        let start = renderer.event(Earcon::Start, Rendering::fixture(), (None, TRACE), &by());
         assert_eq!(start.sound, None);
         let words = start.words.expect("it is spoken");
         assert_eq!(words.sequence.text(), "Verbatim started");
@@ -249,7 +249,7 @@ fn a_renderer_read_back_renders_alike() {
         wav(&folder.join(SOUNDS_DIR).join(name), value);
     }
     let mut renderer = Renderer::read(&mut Disk, &folder, &settings());
-    let started = renderer.event(Earcon::Start, TRACE, Rendering::fixture(), &by());
+    let started = renderer.event(Earcon::Start, Rendering::fixture(), (None, TRACE), &by());
     assert!(started.sound.is_some() && started.words.is_none());
 
     let saved = serde_json::to_string(&renderer).expect("plain data");
@@ -259,8 +259,8 @@ fn a_renderer_read_back_renders_alike() {
     // a tone.
     for earcon in [Earcon::Exit, Earcon::Error, Earcon::Progress(40)] {
         assert_eq!(
-            back.event(earcon, TRACE, Rendering::fixture(), &by()),
-            renderer.event(earcon, TRACE, Rendering::fixture(), &by())
+            back.event(earcon, Rendering::fixture(), (None, TRACE), &by()),
+            renderer.event(earcon, Rendering::fixture(), (None, TRACE), &by())
         );
     }
 }
@@ -328,6 +328,7 @@ fn an_event_the_theme_turns_off_is_told_by_nothing() {
     setting.report = Presentation::Off;
     theme.indications.insert(Indication::Exit, setting);
     let theme = ActiveTheme::new(theme, |_| Some(Sound::tone(440, 1)));
-    let exit = Renderer::new(theme, None).event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
+    let exit =
+        Renderer::new(theme, None).event(Earcon::Exit, Rendering::fixture(), (None, TRACE), &by());
     assert!(exit.sound.is_none() && exit.words.is_none(), "{exit:?}");
 }

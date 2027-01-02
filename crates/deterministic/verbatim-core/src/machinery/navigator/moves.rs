@@ -32,7 +32,7 @@ use crate::features::{ControlRead, ParentRead};
 use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::rule_rounds::{RuledControl, ToRule, ruled};
-use crate::machinery::jobs::failure::{GaveUp, OrEmpty};
+use crate::machinery::jobs::failure::{GaveUp, OrEmpty, Why};
 use crate::machinery::object::{Seen, UnruledControl, corrected};
 use crate::machinery::settings_apps_and_rules::settings::SimpleReviewMode;
 use crate::machinery::tracked_controls::{ControlNumber, HeldRead};
@@ -69,29 +69,6 @@ pub(crate) enum Moved {
     NotResponding,
 }
 
-/// Why a move came to no control, beside that there is none. Each ends simple review's
-/// walk, since asking more would wait again or be refused.
-enum Ended {
-    /// The program did not respond.
-    NotResponding,
-    /// The program or its reader ended.
-    Gone,
-    /// The move has nothing to say. Only `From` makes one, never of a program that did not
-    /// respond.
-    GaveUp(GaveUp),
-}
-
-impl<T: Into<GaveUp>> From<T> for Ended {
-    fn from(why: T) -> Self {
-        let why = why.into();
-        if why.not_responding() {
-            Self::NotResponding
-        } else {
-            Self::GaveUp(why)
-        }
-    }
-}
-
 /// Moves the navigator from the control `number`, which it is on, by `step`.
 ///
 /// # Errors
@@ -105,18 +82,42 @@ pub(crate) async fn moved(
 ) -> Result<Moved, GaveUp> {
     match moves(cx, number, step).await {
         Ok(Some((number, seen))) => Ok(Moved::To(number, Box::new(seen))),
-        Ok(None) | Err(Ended::Gone) => Ok(Moved::Edge),
-        Err(Ended::NotResponding) => Ok(Moved::NotResponding),
-        Err(Ended::GaveUp(why)) => Err(why),
+        Ok(None) => Ok(Moved::Edge),
+        Err(gave_up) => match gave_up.why() {
+            Why::Unanswered(Unanswered::NotResponding)
+            | Why::Step(StepFailed::Failed(Failure::Call(AppFailure::TimedOut))) => {
+                Ok(Moved::NotResponding)
+            }
+            Why::Unanswered(Unanswered::NotThere | Unanswered::ReaderEnded) => Ok(Moved::Edge),
+            Why::Unanswered(Unanswered::Left | Unanswered::Malformed)
+            | Why::Step(
+                StepFailed::NotThere
+                | StepFailed::Failed(
+                    Failure::Call(AppFailure::Unreadable | AppFailure::Code(_))
+                    | Failure::PastDue
+                    | Failure::NoUnit
+                    | Failure::Defect,
+                )
+                | StepFailed::Refused(_),
+            )
+            | Why::NeverSent
+            | Why::Key(_)
+            | Why::Work(_)
+            | Why::WorkLeft
+            | Why::TooDeep
+            | Why::TooFar
+            | Why::NoPlace(_)
+            | Why::Clock(_) => Err(gave_up),
+        },
     }
 }
 
-/// The same, `None` where no control is there.
+/// The same, `None` where no control is there, and every failure as it came.
 async fn moves(
     cx: &mut Cx,
     number: ControlNumber,
     step: StepMove,
-) -> Result<Option<(ControlNumber, Seen)>, Ended> {
+) -> Result<Option<(ControlNumber, Seen)>, GaveUp> {
     let from = cx.with(false, |shared| shared.core.object_of(number));
     let from = from.ok_or(Unanswered::NotThere)?;
     let Some(met) = sought(cx, (Some(number), &from), step).await? else {
@@ -142,7 +143,7 @@ async fn sought(
     cx: &mut Cx,
     from: (Option<ControlNumber>, &ControlRef),
     step: StepMove,
-) -> Result<Option<Met>, Ended> {
+) -> Result<Option<Met>, GaveUp> {
     if cx.read(Core::setting::<SimpleReviewMode>) {
         simple::sought(cx, from, step).await
     } else {
@@ -154,11 +155,16 @@ async fn sought(
 /// the rules: `None` where there is none, or the step failed. Its kind may depend on its
 /// parent's automation id, which an element alone has, and is read of an element's in the
 /// same request.
+///
+/// # Errors
+///
+/// Why the program is to be asked no more, which ends simple review's walk too: asking would
+/// wait again or be refused.
 async fn stepped(
     cx: &mut Cx,
     (entry, from): (Option<ControlNumber>, &ControlRef),
     step: StepMove,
-) -> Result<Option<Met>, Ended> {
+) -> Result<Option<Met>, GaveUp> {
     let mut plan = from.plan();
     let to = plan.about(|start| path::<ControlRead>(start, step));
     let parent = match from.node() {
@@ -168,13 +174,7 @@ async fn stepped(
         }
         NodeRef::Msaa(_) | NodeRef::Window(_) => None,
     };
-    let mut got = match cx.ask_node(plan).await {
-        Ok(got) => got,
-        Err(why @ (Unanswered::Left | Unanswered::Malformed | Unanswered::NotResponding)) => {
-            return Err(why.into());
-        }
-        Err(Unanswered::NotThere | Unanswered::ReaderEnded) => return Err(Ended::Gone),
-    };
+    let mut got = cx.ask_node(plan).await?;
     let found = match got.get(to) {
         Ok(PathAnswer::Node(found)) => found,
         Err(why @ StepFailed::Failed(Failure::Call(AppFailure::TimedOut))) => {

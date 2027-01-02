@@ -5,9 +5,7 @@
 //! request's and the step's own types are the model's. [`OrEmpty`] is the
 //! one way a property read that failed in its application is used.
 
-use verbatim_protocol::peer::{
-    AppFailure, Backwards, Failure, NoPlace, NotRead, StepFailed, Unanswered,
-};
+use verbatim_protocol::peer::{AppFailure, Backwards, NoPlace, NotRead, StepFailed, Unanswered};
 
 /// A property's read as the reader sent it: its value, none, or why its
 /// call failed in the application, read as empty where it is used.
@@ -95,7 +93,7 @@ pub struct GaveUp(Why);
 
 /// The failure a job gave up for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Why {
+pub(crate) enum Why {
     Unanswered(Unanswered),
     Step(StepFailed),
     NeverSent,
@@ -117,13 +115,9 @@ impl GaveUp {
     /// (`machinery/navigator/moves/simple.rs`).
     pub(crate) const TOO_FAR: Self = Self(Why::TooFar);
 
-    /// Whether a request or a call had no answer since the program did not respond.
-    pub(crate) const fn not_responding(self) -> bool {
-        matches!(
-            self.0,
-            Why::Unanswered(Unanswered::NotResponding)
-                | Why::Step(StepFailed::Failed(Failure::Call(AppFailure::TimedOut)))
-        )
+    /// The failure it gave up for, for a caller that says something of some of them.
+    pub(crate) const fn why(self) -> Why {
+        self.0
     }
 
     /// Why its plan named no step, when that is why it gave up: Core's own

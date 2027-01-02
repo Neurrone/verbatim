@@ -271,11 +271,12 @@ fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
     let memory = memory();
     let mut rig = Rig::start(memory.recorder, Some(wav.clone()));
     let (_client, frames) = subscribed(&rig.pipe);
-    let earlier = exits_by_sound(480).event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
+    let earlier =
+        exits_by_sound(480).event(Earcon::Exit, Rendering::fixture(), (None, TRACE), &by());
     let mut renderer = exits_by_sound(SOUND_FRAMES);
     // Its own number, which the earlier one has not.
-    let _ = renderer.event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
-    let exit = renderer.event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
+    let _ = renderer.event(Earcon::Exit, Rendering::fixture(), (None, TRACE), &by());
+    let exit = renderer.event(Earcon::Exit, Rendering::fixture(), (None, TRACE), &by());
     let (earlier, exit) = (earlier.sound.expect("one"), exit.sound.expect("one"));
     let gain = f64::from(exit.cue().gain);
     assert!(gain < 0.9, "it is quieter than its file: {gain}");
