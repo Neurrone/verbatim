@@ -25,8 +25,9 @@ use verbatim_windows_calls::api::passed::InstancePipeApi;
 use verbatim_windows_calls::api::{Live, Misses, Recorded};
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING,
-    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, ERROR_SEM_TIMEOUT,
-    GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree, WAIT_TIMEOUT, WIN32_ERROR,
+    ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
+    ERROR_SEM_TIMEOUT, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree, WAIT_TIMEOUT,
+    WIN32_ERROR,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -652,9 +653,10 @@ impl Client {
         match write_one(&self.file, &mut operation, within) {
             Ok(()) => {}
             Err(error)
-                if [ERROR_BROKEN_PIPE.0, ERROR_PIPE_NOT_CONNECTED.0]
+                // `ERROR_NO_DATA` is a write's error once the server has ended.
+                if [ERROR_BROKEN_PIPE, ERROR_NO_DATA, ERROR_PIPE_NOT_CONNECTED]
                     .into_iter()
-                    .any(|code| error.raw_os_error() == i32::try_from(code).ok()) =>
+                    .any(|code| error.raw_os_error() == i32::try_from(code.0).ok()) =>
             {
                 return Reply::Closed;
             }
@@ -869,6 +871,21 @@ mod tests {
             matches!(client.ask(1, within), Reply::Closed),
             "the answer was lost"
         );
+    }
+
+    /// A holder that ended before it was asked has closed the connection.
+    #[test]
+    fn a_pipe_whose_server_has_gone_is_closed() {
+        let name = name("ended");
+        let Created::Instance(instance) = create(&name) else {
+            panic!("the create holds the instance");
+        };
+        let Opened::Connected(client) = open(&name) else {
+            panic!("the client connects");
+        };
+        drop(instance);
+        let reply = client.ask(1, Duration::from_secs(1));
+        assert!(matches!(reply, Reply::Closed), "{reply:?}");
     }
 
     /// A name no one holds is gone.
