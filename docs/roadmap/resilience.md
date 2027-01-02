@@ -96,7 +96,7 @@ All code that calls Windows or that Windows calls is audited for memory safety a
 - [ ] The outpost made two types, unassigned and assigned, so only an assigned one takes an `Ask`.
 - [ ] The compile-time hardening ([lints and unsafe](../design/lints-and-unsafe.md), section 3).
  - [ ] Every other bug-only path removed, the audio mixer's fallbacks among them.
-- [ ] Bounds on walks, lists and strings applications control (U2 to U4), tested against a hostile provider. A cut string is known to speech, and said as NVDA says one, once checked in its source.
+- [ ] Bounds on walks, lists and strings applications control (U2 to U4), tested against a hostile provider. A cut string is known to speech, and said as NVDA says one, once checked in its source. The stars for a protected edit field are made from the length the application gives, with no bound (`story`, `crates/deterministic/verbatim-reading/src/edit.rs`), where ordinary text already copes with an impossible one.
 - [ ] Generated tests and a fuzz target in CI for each parser (X12).
 
 ### The old product's features
