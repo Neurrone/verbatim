@@ -125,7 +125,7 @@ const fn source(used: Used, at: Moment) -> Source {
             | Used::Relative(Relative::One(_)) => Source::Never,
         },
         Moment::Turn(event) => match used {
-            _ if !has_turn(event) && !gains_focus(event) => Source::Never,
+            _ if matches!(at_turn(event), AtTurn::Nothing) => Source::Never,
             Used::Fact(
                 Fact::WindowClass
                 | Fact::RawWindowClass
@@ -206,46 +206,68 @@ const fn source(used: Used, at: Moment) -> Source {
     }
 }
 
-/// Whether an outpost tells this event, of what it watches, and not the listener. It
-/// passes no gate as it arrives, so the rules that ask only what it carries, those
-/// that the listener has of its own events among them, are judged at its turn too.
-pub(in crate::machinery) const fn is_of_outpost(event: Event) -> bool {
-    matches!(
-        event,
+/// What Core does at the turn of an event that a rule names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AtTurn {
+    /// It acts on a change, of the focus and its ancestors alone, that an outpost told of
+    /// what it watches, and not the listener. That passes no gate as it arrives, so the
+    /// rules that ask only what it carries, those that the listener has of its own events
+    /// among them, are judged at its turn too.
+    Followed,
+    /// It acts on a change, of those alone, that the listener told.
+    Change,
+    /// It commits a focus.
+    Focus,
+    /// Nothing that a rule may wait for.
+    Nothing,
+}
+
+/// What Core does at the turn of `event`.
+// TODO(port): a progress bar's value elsewhere, with its sound (`progress_bar.rs`), and
+// a live region's change: each with Core's read of a control outside the focus ancestry;
+// and a UI Automation menu start, once Core makes a focus of one.
+const fn at_turn(event: Event) -> AtTurn {
+    match event {
         Event::Uia(
             UiaKind::NameChange
-                | UiaKind::ValueChange
-                | UiaKind::StateChange
-                | UiaKind::DescriptionChange
-        )
-    )
-}
-
-/// Whether a rule may wait for this event's turn: a change that Core acts on, of the
-/// focus and its ancestors alone.
-// TODO(port): a progress bar's value elsewhere, with its sound (`progress_bar.rs`), and
-// a live region's change: each with Core's read of a control outside the focus ancestry.
-const fn has_turn(event: Event) -> bool {
-    is_of_outpost(event)
-        || matches!(
-            event,
-            Event::Msaa(
-                MsaaKind::NameChange
-                    | MsaaKind::ValueChange
-                    | MsaaKind::StateChange
-                    | MsaaKind::DescriptionChange
-            )
-        )
-}
-
-/// Whether the turn of this event commits a focus.
-// TODO(port): a UI Automation menu start, once Core makes a focus of one.
-const fn gains_focus(event: Event) -> bool {
-    matches!(
-        event,
+            | UiaKind::ValueChange
+            | UiaKind::StateChange
+            | UiaKind::DescriptionChange,
+        ) => AtTurn::Followed,
+        Event::Msaa(
+            MsaaKind::NameChange
+            | MsaaKind::ValueChange
+            | MsaaKind::StateChange
+            | MsaaKind::DescriptionChange,
+        ) => AtTurn::Change,
         Event::Msaa(MsaaKind::Focus | MsaaKind::Foreground | MsaaKind::MenuStart)
-            | Event::Uia(UiaKind::Focus)
-    )
+        | Event::Uia(UiaKind::Focus) => AtTurn::Focus,
+        Event::Msaa(
+            MsaaKind::MenuEnd
+            | MsaaKind::Alert
+            | MsaaKind::Selection
+            | MsaaKind::SelectionAdd
+            | MsaaKind::SelectionRemove
+            | MsaaKind::SelectionWithin
+            | MsaaKind::Show
+            | MsaaKind::Hide
+            | MsaaKind::Destroy
+            | MsaaKind::LiveRegionChange,
+        )
+        | Event::Uia(
+            UiaKind::MenuStart
+            | UiaKind::Alert
+            | UiaKind::Selection
+            | UiaKind::SelectionAdd
+            | UiaKind::SelectionRemove
+            | UiaKind::LiveRegionChange
+            | UiaKind::Notification
+            | UiaKind::WindowOpen
+            | UiaKind::ToolTipOpen
+            | UiaKind::ItemStatusChange
+            | UiaKind::TextChange,
+        ) => AtTurn::Nothing,
+    }
 }
 
 /// What Core does by a rule on an event, by when it judges the rule: judged at another
@@ -291,9 +313,11 @@ const fn done(does: OnEvent, at: Moment) -> Option<Does> {
         OnEvent::Word(word) => word,
         OnEvent::RedirectFocus => {
             return match at {
-                Moment::Turn(event) if gains_focus(event) => Some(Does::Redirects),
-                Moment::Turn(_)
-                | Moment::Early(_)
+                Moment::Turn(event) => match at_turn(event) {
+                    AtTurn::Focus => Some(Does::Redirects),
+                    AtTurn::Followed | AtTurn::Change | AtTurn::Nothing => None,
+                },
+                Moment::Early(_)
                 | Moment::Arrived(_)
                 | Moment::FocusRead(_)
                 | Moment::BackendChosen
@@ -303,7 +327,7 @@ const fn done(does: OnEvent, at: Moment) -> Option<Does> {
     };
     match at {
         // The gate that lifts the others is not passed.
-        Moment::Arrived(event) if is_of_outpost(event) => match word {
+        Moment::Arrived(event) if matches!(at_turn(event), AtTurn::Followed) => match word {
             EventWord::Refuse => Some(Does::RefusesAtTurn),
             EventWord::AllowAnySource
             | EventWord::AllowRepeat
@@ -342,34 +366,35 @@ const fn done(does: OnEvent, at: Moment) -> Option<Does> {
                 EventWord::TrustFocus | EventWord::AllowRepeat | EventWord::UseInnerWindow,
                 FocusKind::Foreground | FocusKind::MenuStart,
             )
+            | (EventWord::AllowAnySource | EventWord::Silent | EventWord::SilentInSpeech, _) => {
+                None
+            }
+        },
+        Moment::Turn(event) => match (at_turn(event), word) {
+            (AtTurn::Followed | AtTurn::Change, EventWord::Refuse) => Some(Does::RefusesAtTurn),
+            (AtTurn::Focus, EventWord::Silent) => Some(Does::Silences(Silence::Everywhere)),
+            (AtTurn::Focus, EventWord::SilentInSpeech) => Some(Does::Silences(Silence::InSpeech)),
+            (
+                AtTurn::Followed | AtTurn::Change,
+                EventWord::Silent
+                | EventWord::SilentInSpeech
+                | EventWord::AllowAnySource
+                | EventWord::AllowRepeat
+                | EventWord::TrustFocus
+                | EventWord::UseInnerWindow,
+            )
             | (
-                EventWord::AllowAnySource | EventWord::Silent | EventWord::SilentInSpeech,
-                _,
-            ) => None,
+                AtTurn::Focus,
+                EventWord::Refuse
+                | EventWord::AllowAnySource
+                | EventWord::AllowRepeat
+                | EventWord::TrustFocus
+                | EventWord::UseInnerWindow,
+            )
+            | (AtTurn::Nothing, _) => None,
         },
-        Moment::Turn(event) if has_turn(event) => match word {
-            EventWord::Refuse => Some(Does::RefusesAtTurn),
-            EventWord::AllowAnySource
-            | EventWord::AllowRepeat
-            | EventWord::Silent
-            | EventWord::SilentInSpeech
-            | EventWord::TrustFocus
-            | EventWord::UseInnerWindow => None,
-        },
-        Moment::Turn(event) if gains_focus(event) => match word {
-            EventWord::Silent => Some(Does::Silences(Silence::Everywhere)),
-            EventWord::SilentInSpeech => Some(Does::Silences(Silence::InSpeech)),
-            EventWord::Refuse
-            | EventWord::AllowAnySource
-            | EventWord::AllowRepeat
-            | EventWord::TrustFocus
-            | EventWord::UseInnerWindow => None,
-        },
-        Moment::Turn(_)
         // The listener's, and those of the rules on windows and controls.
-        | Moment::Early(_)
-        | Moment::BackendChosen
-        | Moment::ControlRead(_) => None,
+        Moment::Early(_) | Moment::BackendChosen | Moment::ControlRead(_) => None,
     }
 }
 

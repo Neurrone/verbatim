@@ -303,7 +303,7 @@ impl Event {
     /// about no control.
     pub(super) fn on(&self, cx: &Cx) -> Option<On> {
         match &self.source {
-            SourceEvent::Msaa(event) => Some(event.on(cx, self.named())),
+            SourceEvent::Msaa(event) => Some(event.on(cx)),
             SourceEvent::MsaaCaret(event) => event.on(cx),
             SourceEvent::UiaDesktop(event) => Some(event.on()),
             SourceEvent::UiaFollowed(event) => Some(event.of().on()),

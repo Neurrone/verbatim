@@ -15,7 +15,6 @@ use crate::machinery::commands_and_events::commands::AncestryNode;
 use crate::machinery::commands_and_events::event::{EventMsaa, EventObject, ToldIn};
 use crate::machinery::commands_and_events::event_data::On;
 use crate::machinery::commands_and_events::event_judging::{HookWindow, RuleEvent};
-use crate::machinery::commands_and_events::event_names::{ChangedProperty, Named};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::WhichFocus;
 use crate::machinery::processes::question_subject::{Thing, served};
@@ -111,49 +110,81 @@ impl MsaaEvent {
         EventMsaa::of(window, *serving, self.object, self.child)
     }
 
-    /// The control it is about, `named` its name: the focus or the ancestor of it that its
+    /// The control it is about: the focus or the ancestor of it that its
     /// ids name ([`FocusView::named_by`](crate::machinery::focus::FocusView::named_by)), if
     /// a handler acts on its kind there, and else its object. The drain made an object of
     /// the ids, as `winEventToNVDAEvent` does, where NVDA finds the object it holds already
     /// (`IAccessibleHandler/__init__.py` 583 to 594, 681 to 691).
-    pub(in crate::machinery) fn on(&self, cx: &Cx, named: Named) -> On {
+    pub(in crate::machinery) fn on(&self, cx: &Cx) -> On {
         let object = self.object();
-        match held(cx, named, &object) {
+        match held(cx, self.event(), &object) {
             Some(node) => On::from(node),
             None => On::Element(EventObject::Msaa(object)),
         }
     }
 }
 
-/// The focus or the ancestor of it that `object` is, where a handler acts on an event
-/// named `named` there.
-fn held(cx: &Cx, named: Named, object: &EventMsaa) -> Option<AncestryNode> {
-    let of_states = matches!(
-        named,
-        Named::Change(ChangedProperty::States)
-            | Named::Selection
-            | Named::SelectionAdd
-            | Named::SelectionRemove
-            | Named::SelectionWithin
-    );
-    // NVDA says these of the focus alone (1403 to 1419).
-    let focus_alone = matches!(
-        named,
-        Named::Change(
-            ChangedProperty::Name | ChangedProperty::Value | ChangedProperty::Description
-        )
-    );
-    if !of_states && !focus_alone {
+/// Of which controls of the focus ancestry a handler acts on an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ActsOn {
+    /// The focus and its ancestors.
+    Ancestry,
+    /// The focus alone, as NVDA says these of it alone (`NVDAObjects/__init__.py` 1403 to
+    /// 1419).
+    Focus,
+    /// The same, unless its text changed, of which nothing is said.
+    FocusButText,
+    /// None.
+    Nothing,
+}
+
+impl ActsOn {
+    const fn of(event: WinEvent) -> Self {
+        match event {
+            WinEvent::StateChange
+            | WinEvent::Selection
+            | WinEvent::SelectionAdd
+            | WinEvent::SelectionRemove
+            | WinEvent::SelectionWithin => Self::Ancestry,
+            WinEvent::NameChange | WinEvent::DescriptionChange => Self::Focus,
+            WinEvent::ValueChange => Self::FocusButText,
+            WinEvent::Focus
+            | WinEvent::Foreground
+            | WinEvent::MenuStart
+            | WinEvent::MenuEnd
+            | WinEvent::PopupStart
+            | WinEvent::PopupEnd
+            | WinEvent::SwitchEnd
+            | WinEvent::DesktopSwitch { .. }
+            | WinEvent::ScrollingStart
+            | WinEvent::Alert
+            | WinEvent::Show
+            | WinEvent::Hide
+            | WinEvent::Destroy
+            | WinEvent::SystemCaret
+            | WinEvent::LiveRegionChange
+            | WinEvent::Ia2CaretMoved
+            | WinEvent::Ia2DocumentLoadComplete
+            | WinEvent::Ia2AttributeChanged
+            | WinEvent::Ia2PageChanged => Self::Nothing,
+        }
+    }
+}
+
+/// The focus or the ancestor of it that `object` is, where a handler acts on `event`
+/// there.
+fn held(cx: &Cx, event: WinEvent, object: &EventMsaa) -> Option<AncestryNode> {
+    let acts_on = ActsOn::of(event);
+    if acts_on == ActsOn::Nothing {
         return None;
     }
     let ids = object.ids().event_ids();
     let by = |core: &Core, ids: &verbatim_model::objects::EventIds| core.focus().named_by(*ids);
     let node = cx.read_for(by, ids)?;
-    if focus_alone && matches!(node, AncestryNode::Ancestor(_)) {
+    if acts_on != ActsOn::Ancestry && matches!(node, AncestryNode::Ancestor(_)) {
         return None;
     }
-    // Its text changed, and nothing of it is said.
-    let is_text = named == Named::Change(ChangedProperty::Value)
+    let is_text = acts_on == ActsOn::FocusButText
         && cx.read(|core| {
             let focused = core.focus().focused();
             focused.is_some_and(|focus| focus.composed().has(Is::UnportedText))
