@@ -486,6 +486,11 @@ impl Taskbar {
         }
     }
 
+    /// Its window.
+    pub const fn window(&self) -> WindowHandle {
+        self.window
+    }
+
     /// Its window's own object through `api`.
     pub fn subject(&self, api: Api) -> Subject<NodeRef> {
         api.window(self.window)

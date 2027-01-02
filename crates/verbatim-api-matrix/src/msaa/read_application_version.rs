@@ -4,9 +4,9 @@
 use verbatim_model::ProgramVersion;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::NodeRef;
-use verbatim_protocol::peer::batch::Subject;
+use verbatim_protocol::peer::batch::{Done, StepOutcome, Subject};
 
-use crate::common::{Api, Child, MockApp, Taskbar, answer_alone, property_gone, read, values};
+use crate::common::{Api, MockApp, Taskbar, answer_alone, msaa_child, read, values};
 
 /// The version of the program of `window`, asked as Core asks it: of the window by its
 /// handle, whatever interface its controls are read through.
@@ -37,12 +37,21 @@ fn missing() {
     }
 }
 
-/// The read makes no call into the application: an object gone where it stands is named
-/// by its window and ids, so its window's program is read as before.
+/// The read makes no call into the application: an object is named by its window and ids,
+/// so the program of its window is read though File Explorer has no such object.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
-    let mut app = MockApp::start(Api::Msaa);
-    let gone = property_gone(&mut app, Child::Notes, PropertyId::ApplicationVersion);
-    assert_eq!(gone, None);
+    let taskbar = Taskbar::find();
+    let gone = || Subject::from(msaa_child(taskbar.window(), 9999));
+    let named = answer_alone(read(gone(), &[PropertyId::Name]));
+    let StepOutcome::Done(Done::Read(named)) = named else {
+        panic!("{named:?}");
+    };
+    assert!(named.values.0[0].value.is_err(), "{named:?}");
+    let version = of_window(gone());
+    assert!(
+        matches!(version, Some(PropertyValue::Version(_))),
+        "{version:?}"
+    );
 }

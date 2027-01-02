@@ -33,11 +33,14 @@ fn value() {
 }
 
 /// The read makes no call into the application: an object gone where it stands
-/// is named by its window and ids, so its window is asked about as before.
+/// is named by its window and ids, so its window, which has the focus, is asked about
+/// as before.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
-    let mut app = MockApp::start(Api::Msaa);
+    let mut app = MockApp::start_shown(Api::Msaa);
+    let _own = app.in_front();
+    app.focus(app.window());
     let gone = property_gone(&mut app, Child::Notes, PropertyId::WindowFocused);
-    assert_eq!(gone, flag(false));
+    assert_eq!(gone, flag(true));
 }
