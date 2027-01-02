@@ -4,7 +4,9 @@
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::{ForegroundInfo, ForegroundOutcome, WindowCondition, WindowInfo};
+use verbatim_agent::protocol::{
+    ForegroundInfo, ForegroundOutcome, NewWindow, WindowCondition, WindowInfo,
+};
 
 use super::cleanup::Closing;
 use super::launch_evidence::LaunchEvidence;
@@ -13,6 +15,55 @@ use super::{
     WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
 };
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
+
+/// How the window that a launch opens is known from the others.
+#[derive(Clone, Copy, Debug)]
+enum Opens<'a> {
+    /// By its title, which holds this text and no other window's does, such as
+    /// one with the harness's mark.
+    Titled(&'a str),
+    /// By its not having been there before, where the user can have one with the
+    /// same title.
+    New(&'a NewWindow),
+}
+
+impl Opens<'_> {
+    /// What its title is, or holds.
+    fn title(&self) -> &str {
+        match self {
+            Self::Titled(title) => title,
+            Self::New(new) => &new.title,
+        }
+    }
+
+    /// Holds once it is shown.
+    fn shown(&self) -> WindowCondition {
+        match self {
+            Self::Titled(title) => WindowCondition::Present {
+                title_contains: (*title).to_owned(),
+            },
+            Self::New(new) => WindowCondition::New((*new).clone()),
+        }
+    }
+
+    /// It among `windows`. A cloaked window is not shown: the Settings app keeps
+    /// its closed window so, and shows it again when opened.
+    fn among<'w>(&self, windows: &'w [WindowInfo]) -> Option<&'w WindowInfo> {
+        windows.iter().find(|window| match self {
+            Self::Titled(title) => !window.cloaked && window.title.contains(title),
+            Self::New(new) => new.is(window),
+        })
+    }
+
+    /// Whether `front`, which has its title, is it, having opened as window
+    /// `opened`.
+    const fn is(&self, front: &WindowInfo, opened: u64) -> bool {
+        match self {
+            Self::Titled(_) => true,
+            Self::New(_) => front.window == opened,
+        }
+    }
+}
 
 impl ScenarioRun {
     /// Records `launch` for cleanup, its window titled with `title` and
@@ -31,6 +82,16 @@ impl ScenarioRun {
         self.bring_forward_once(launch, title, closing, ready, None)
     }
 
+    /// [`ScenarioRun::bring_forward`], for `new`, a window known by its not
+    /// having been there before, closed by its handle.
+    pub(super) fn bring_new_forward(
+        &mut self,
+        launch: AgentLaunch,
+        new: &NewWindow,
+    ) -> io::Result<WindowInfo> {
+        self.bring_opened_forward(launch, Opens::New(new), Closing::ByHandle, None, None)
+    }
+
     /// [`ScenarioRun::bring_forward`], and with `settled`, only once the shell
     /// in the window has titled it ([`Launch::settled`](super::starting::Launch::settled)).
     pub(super) fn bring_forward_once(
@@ -41,6 +102,18 @@ impl ScenarioRun {
         ready: Option<&str>,
         settled: Option<&str>,
     ) -> io::Result<WindowInfo> {
+        self.bring_opened_forward(launch, Opens::Titled(title), closing, ready, settled)
+    }
+
+    fn bring_opened_forward(
+        &mut self,
+        launch: AgentLaunch,
+        opens: Opens<'_>,
+        closing: Closing,
+        ready: Option<&str>,
+        settled: Option<&str>,
+    ) -> io::Result<WindowInfo> {
+        let title = opens.title();
         self.launched.push(Launched {
             pid: launch.pid,
             title: Some(title.to_owned()),
@@ -50,25 +123,19 @@ impl ScenarioRun {
             document: None,
             also_exit: Vec::new(),
         });
-        let (present, desktop) = self.agent.wait_for_window(
-            WindowCondition::Present {
-                title_contains: title.to_owned(),
-            },
-            WINDOW_TIMEOUT,
-        )?;
-        // A cloaked window is not shown: the Settings app keeps its closed
-        // window so, and shows it again when opened.
-        let Some(window) = desktop
-            .windows
-            .iter()
-            .find(|window| present && !window.cloaked && window.title.contains(title))
-        else {
+        let (present, desktop) = self.agent.wait_for_window(opens.shown(), WINDOW_TIMEOUT)?;
+        let Some(window) = opens.among(&desktop.windows).filter(|_| present) else {
             let evidence =
                 LaunchEvidence::record(&mut self.agent, &self.run_dir, &desktop, None, launch.pid);
             self.launch_evidence.push(evidence.clone());
             return Err(WindowWaitFailure::error(
                 format!(
-                    "no window titled {title:?} opened within {WINDOW_TIMEOUT:?}: {}",
+                    "no {}window titled {title:?} opened within {WINDOW_TIMEOUT:?}: {}",
+                    if matches!(opens, Opens::New(_)) {
+                        "new "
+                    } else {
+                        ""
+                    },
                     describe_foreground(&desktop)
                 ),
                 evidence,
@@ -123,7 +190,7 @@ impl ScenarioRun {
             )));
         }
         let opened = window.window;
-        self.require_in_front(title, launch, opened)
+        self.require_in_front(opens, launch, opened)
     }
 
     /// Waits for a window titled exactly `title`.
@@ -213,22 +280,24 @@ impl ScenarioRun {
         )
     }
 
-    /// Waits for the window titled with `title`, which `launch` opened as
+    /// Waits for the window that `opens` tells of, which `launch` opened as
     /// window `opened`, to take the foreground, and records the process
     /// that owns it.
     fn require_in_front(
         &mut self,
-        title: &str,
+        opens: Opens<'_>,
         launch: AgentLaunch,
         opened: u64,
     ) -> io::Result<WindowInfo> {
+        let title = opens.title();
         let (met, desktop) = self.agent.wait_for_window(
             WindowCondition::Foreground {
                 title_contains: title.to_owned(),
             },
             WINDOW_TIMEOUT,
         )?;
-        let Some(window) = desktop.foreground.clone().filter(|_| met) else {
+        let is = |front: &WindowInfo| met && opens.is(front, opened);
+        let Some(window) = desktop.foreground.clone().filter(is) else {
             let evidence = LaunchEvidence::record(
                 &mut self.agent,
                 &self.run_dir,
@@ -520,6 +589,34 @@ pub(super) fn describe_foreground(info: &ForegroundInfo) -> String {
 mod tests {
     use super::*;
     use crate::scenario::tests::window;
+
+    /// A dialog the user has open is not the one the scenario opens, before it
+    /// opens or after, though their titles are one; nor is another window whose
+    /// title holds that title, as a browser's page about it has.
+    #[test]
+    fn a_dialog_the_user_has_open_is_not_the_scenarios() {
+        let dialog = |handle, title: &str, class: &str| WindowInfo {
+            window: handle,
+            class: class.to_owned(),
+            ..window(title, "explorer.exe", 1)
+        };
+        let new = NewWindow {
+            title: "File Explorer Options".to_owned(),
+            class: "#32770".to_owned(),
+            before: vec![1],
+        };
+        let opens = Opens::New(&new);
+        let mut shown = vec![
+            dialog(1, &new.title, &new.class),
+            dialog(2, "File Explorer Options - Page", &new.class),
+            dialog(3, &new.title, "CabinetWClass"),
+        ];
+        assert_eq!(opens.among(&shown), None);
+        shown.push(dialog(4, &new.title, &new.class));
+        let opened = opens.among(&shown).map(|window| window.window);
+        assert_eq!(opened, Some(4));
+        assert!(opens.is(&shown[3], 4) && !opens.is(&shown[0], 4));
+    }
 
     #[test]
     fn a_windows_dialogs_are_those_it_owns_and_not_itself() {

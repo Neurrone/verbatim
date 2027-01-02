@@ -169,6 +169,14 @@ impl ScenarioRun {
         Ok(launch.pid)
     }
 
+    /// The window that the launch titled `title` opened.
+    pub(crate) fn launched_window(&self, title: &str) -> Option<&WindowInfo> {
+        let mut launched = self.launched.iter();
+        launched
+            .find(|launched| launched.title.as_deref() == Some(title))
+            .and_then(|launched| launched.window.as_ref())
+    }
+
     /// Waits up to `timeout` for a process of `image` to be running in the
     /// job of `pid`, a launch of the run's, and returns its process id.
     ///

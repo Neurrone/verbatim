@@ -183,7 +183,12 @@ pub(crate) fn open(
             hear(scenario, fixture, text)
         })?;
         let title = window_title(fixture, &name);
-        windows.add(Window::in_front(scenario, fixture.name(), title)?);
+        let window = Window::in_front(scenario, fixture.name(), title)?;
+        // Its title is not the run's own, so the user can have one in front.
+        if matches!(fixture, Fixture::FolderOptions) {
+            window.require_launched(scenario)?;
+        }
+        windows.add(window);
     }
     Ok(windows)
 }

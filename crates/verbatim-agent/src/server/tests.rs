@@ -2,6 +2,8 @@
 
 use std::io::BufReader;
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use base64::Engine as _;
@@ -18,6 +20,20 @@ use crate::process::test_child::{self, Role};
 use crate::process::test_launch::{TestLaunch, launching};
 use crate::protocol::{Frame, KeysTo, KillOutcome, KillReach, ProcessState, RequestEnvelope};
 
+/// Whether the agents of this test process are told that their machine's user
+/// runs a Verbatim, [`USERS`]. Only the test that holds [`launching`] sets it.
+static USER_RUNS_ONE: AtomicBool = AtomicBool::new(false);
+
+/// The program of a Verbatim that is in no folder a test launches one from.
+const USERS: &str = r"C:\Program Files\Verbatim\verbatim-guardian.exe";
+
+/// Which Verbatim the agents of this test process are told runs.
+#[expect(clippy::unnecessary_wraps, reason = "what the agent asks can fail")]
+fn running() -> io::Result<Option<PathBuf>> {
+    let users = USER_RUNS_ONE.load(Ordering::SeqCst);
+    Ok(users.then(|| PathBuf::from(USERS)))
+}
+
 /// Starts an agent listening on an ephemeral loopback port, pointed at
 /// `pipe_name`, and returns its address. The accept loop runs on a
 /// background thread for the life of the test process (there is no
@@ -27,7 +43,7 @@ fn start_agent(pipe_name: &str) -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("binds an ephemeral port");
     let addr = listener.local_addr().expect("has a local address");
     let pipe_name = pipe_name.to_owned();
-    thread::spawn(move || serve(&listener, &pipe_name));
+    thread::spawn(move || connection::serve_beside(&listener, &pipe_name, running));
     addr
 }
 
@@ -294,9 +310,10 @@ fn a_launch_names_the_processes_to_ignore_or_none() {
     }
 }
 
-/// A Verbatim launch is refused on a connection that recorded no windows,
-/// and once it has, launches the program, telling it the pids it answers
-/// as ignored.
+/// A Verbatim launch is refused on a connection that recorded no windows, and
+/// while the machine's user runs a Verbatim from another folder, whenever that
+/// was started; otherwise it launches the program, telling it the pids it
+/// answers as ignored.
 #[test]
 fn launch_verbatim_over_the_wire() {
     let _launching = launching();
@@ -325,9 +342,19 @@ fn launch_verbatim_over_the_wire() {
         ),
         "{recorded:?}"
     );
+    USER_RUNS_ONE.store(true, Ordering::SeqCst);
+    let refused = client.request(launch());
+    USER_RUNS_ONE.store(false, Ordering::SeqCst);
+    let Frame::Error { to: 4, message } = &refused else {
+        panic!("expected the launch refused, got {refused:?}");
+    };
+    assert!(
+        message.starts_with("Verbatim is running, from") && message.contains(USERS),
+        "{message}"
+    );
     let launched = client.request(launch());
     let Frame::Reply {
-        to: 4,
+        to: 5,
         payload: ReplyPayload::Launched { pid, ignored, .. },
     } = launched
     else {
@@ -340,7 +367,7 @@ fn launch_verbatim_over_the_wire() {
     assert_eq!(
         exited,
         Frame::Reply {
-            to: 5,
+            to: 6,
             payload: ReplyPayload::ProcessStatus(ProcessState::Exited { exit_code: Some(0) }),
         }
     );

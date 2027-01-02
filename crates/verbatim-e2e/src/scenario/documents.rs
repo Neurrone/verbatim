@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::io;
 
-use verbatim_agent::protocol::{ForegroundInfo, KeysTo, WindowCondition, WindowInfo};
+use verbatim_agent::protocol::{ForegroundInfo, KeysTo, NewWindow, WindowCondition, WindowInfo};
 
 use super::cleanup::{Closing, close_launch};
 use super::foreground::{
@@ -16,6 +16,10 @@ use crate::agent_client::AgentClient;
 
 /// The title of File Explorer Options, in Windows in English.
 pub(crate) const FOLDER_OPTIONS: &str = "File Explorer Options";
+
+/// Its class, Windows' own of a dialog, as the recording of the scenario
+/// `folder_options` has it.
+const DIALOG_CLASS: &str = "#32770";
 
 impl ScenarioRun {
     /// Brings the harness document `name`, which Notepad opened before
@@ -73,18 +77,25 @@ impl ScenarioRun {
 
     /// Opens File Explorer Options, a dialog of classic controls, and brings it
     /// to the foreground. Cleanup closes it by its handle, as Cancel does, so
-    /// nothing changed in it is kept.
+    /// nothing changed in it is kept. One the machine's user has open is left
+    /// alone: only one that opens after this asked is taken.
     ///
     /// # Errors
     ///
-    /// Returns an error if a request fails or the window does not take the
-    /// foreground.
+    /// Returns an error if a request fails, no new one opens, or it does not take
+    /// the foreground.
     pub fn open_folder_options(&mut self) -> io::Result<()> {
+        let before = self.agent.foreground_info()?.windows;
+        let new = NewWindow {
+            title: FOLDER_OPTIONS.to_owned(),
+            class: DIALOG_CLASS.to_owned(),
+            before: before.iter().map(|window| window.window).collect(),
+        };
         let open = ["folders".to_owned()];
         let launch = self
             .agent
             .launch_without_foreground_right("control.exe", &open)?;
-        self.bring_forward(launch, FOLDER_OPTIONS, Closing::ByHandle, None)?;
+        self.bring_new_forward(launch, &new)?;
         Ok(())
     }
 }

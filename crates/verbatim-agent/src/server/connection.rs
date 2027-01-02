@@ -3,6 +3,7 @@
 
 use std::io::{self, BufReader};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
@@ -18,11 +19,16 @@ use crate::focus::await_lost_foreground;
 use crate::protocol::{
     AGENT_PROTOCOL_VERSION, Frame, KillOutcome, ReplyPayload, Request, RequestEnvelope,
 };
-use crate::{process, scenario_windows, tunnel};
+use crate::{process, scenario_windows, session, tunnel};
 
 /// How long a process that runs on may take to take in that it lost the
 /// foreground: a bound only, since it reads that with its first messages.
 const FOREGROUND_LOSS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Gives the program of the Verbatim that runs in the session, if one does:
+/// [`session::running_verbatim`], but in a test, which must not depend on
+/// whether its machine's user runs one.
+pub(super) type Running = fn() -> io::Result<Option<PathBuf>>;
 
 /// One connection's own state, owned by its thread: its number, by which
 /// a scenario's recorded windows belong to it ([`scenario_windows`]), and
@@ -45,6 +51,8 @@ pub(super) struct Connection {
     pub(super) follower: Option<Follower>,
     /// The processes it suspended and has not resumed.
     pub(super) still: Vec<process::Suspended>,
+    /// Asked which Verbatim runs.
+    pub(super) running: Running,
 }
 
 impl Connection {
@@ -121,11 +129,16 @@ impl Drop for Connection {
 /// Blocks the calling thread; callers that need to keep doing other work
 /// (tests, in particular) run this on a background thread.
 pub fn serve(listener: &TcpListener, pipe_name: &str) {
+    serve_beside(listener, pipe_name, session::running_verbatim);
+}
+
+/// [`serve`], which Verbatim runs being what `running` says.
+pub(super) fn serve_beside(listener: &TcpListener, pipe_name: &str, running: Running) {
     for incoming in listener.incoming() {
         match incoming {
             Ok(stream) => {
                 let pipe_name = pipe_name.to_owned();
-                thread::spawn(move || handle_connection(&stream, &pipe_name));
+                thread::spawn(move || handle_connection(&stream, &pipe_name, running));
             }
             Err(error) => {
                 warn!(%error, "accept failed; agent TCP listener stopping");
@@ -156,13 +169,14 @@ fn reject_malformed(writer: &mut TcpStream, error: &io::Error) {
 /// malformed message arrives (answered by [`reject_malformed`]), the first
 /// request is not [`Request::Hello`], or [`Request::OpenControlTunnel`]
 /// hands the connection off to [`tunnel::run`].
-fn handle_connection(stream: &TcpStream, pipe_name: &str) {
+fn handle_connection(stream: &TcpStream, pipe_name: &str, running: Running) {
     let mut connection = Connection {
         id: NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed),
         held: Vec::new(),
         holds: None,
         follower: None,
         still: Vec::new(),
+        running,
     };
     let mut writer = match stream.try_clone() {
         Ok(writer) => writer,

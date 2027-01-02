@@ -11,7 +11,7 @@ use super::window::WindowCondition;
 /// fail at the start instead of at the first message one of them cannot read.
 /// Raise it by one with any change to a message: one added, removed or
 /// renamed, or a field or a meaning changed.
-pub const AGENT_PROTOCOL_VERSION: u32 = 63;
+pub const AGENT_PROTOCOL_VERSION: u32 = 64;
 
 /// One client request with its correlation id.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,7 +109,9 @@ pub enum Request {
     /// operation queued there. A new window of any other process, such as a
     /// notification, is not held. Refused when the connection recorded no
     /// windows, or a window of a launched process still open cannot be
-    /// held.
+    /// held, and, asked last of all, while a Verbatim from any folder but
+    /// `command`'s runs ([`Request::RunningVerbatim`]), which the launch
+    /// would end.
     LaunchVerbatim {
         /// Verbatim's executable.
         command: String,

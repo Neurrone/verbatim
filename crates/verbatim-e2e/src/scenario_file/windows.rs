@@ -77,6 +77,17 @@ impl Window {
         }
     }
 
+    /// Fails unless it is the window that the launch titled as it is opened.
+    pub(super) fn require_launched(&self, scenario: &ScenarioRun) -> io::Result<()> {
+        let launched = scenario.launched_window(&self.title);
+        if launched.is_some_and(|launched| launched.root_owner == self.root_owner) {
+            return Ok(());
+        }
+        Err(io::Error::other(format!(
+            "the window in front, {self:?}, is not the one the scenario opened: {launched:?}"
+        )))
+    }
+
     /// The window that `fixture` opened titled with `title`, wherever it is: a box of
     /// the reader's own may be in front of it as soon as the reader has started.
     pub(super) fn shown(

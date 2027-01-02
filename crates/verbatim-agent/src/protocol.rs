@@ -31,7 +31,8 @@ pub use reply::{
 };
 pub use request::{AGENT_PROTOCOL_VERSION, KeysTo, Request, RequestEnvelope};
 pub use window::{
-    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, TaskbarCommand, WindowCondition, WindowInfo,
+    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, NewWindow, TaskbarCommand, WindowCondition,
+    WindowInfo,
 };
 
 /// How long the agent gives the taskbar to handle its Minimize All command

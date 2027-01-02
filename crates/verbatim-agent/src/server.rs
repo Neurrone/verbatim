@@ -12,6 +12,7 @@ mod input;
 
 use std::io;
 use std::os::windows::io::OwnedHandle;
+use std::path::Path;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
@@ -74,6 +75,10 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
         } => hold_windows(connection)
             .and_then(|()| process::foreign_terminal_processes())
             .and_then(|terminals| {
+                // Last of all, since its user may have started one since the
+                // client asked.
+                let launched_in = Path::new(&command).parent().unwrap_or(Path::new(""));
+                session::refuse_beside_verbatim(launched_in, connection.running)?;
                 launch_ignoring(
                     &command,
                     &args,
@@ -142,7 +147,7 @@ fn dispatch(connection: &mut Connection, request: Request) -> Dispatched {
         Request::NvdaRunning => Ok(ReplyPayload::NvdaRunning {
             running: session::nvda_running(),
         }),
-        Request::RunningVerbatim => session::running_verbatim().and_then(|program| {
+        Request::RunningVerbatim => (connection.running)().and_then(|program| {
             let program = program.map(|program| program.into_os_string().into_string());
             let program = program.transpose().map_err(|program| {
                 std::io::Error::other(format!(

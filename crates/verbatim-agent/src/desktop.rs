@@ -168,6 +168,7 @@ pub fn holds(condition: &WindowCondition) -> bool {
         WindowCondition::ForegroundImage { image } => foreground_info()
             .foreground
             .is_some_and(|window| !window.cloaked && window.image.eq_ignore_ascii_case(image)),
+        WindowCondition::New(new) => foreground_info().windows.iter().any(|it| new.is(it)),
     }
 }
 

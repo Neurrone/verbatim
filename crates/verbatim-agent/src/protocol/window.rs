@@ -167,6 +167,32 @@ pub enum WindowCondition {
         /// The executable's file name.
         image: String,
     },
+    /// A window that [`NewWindow::is`] takes is shown.
+    New(NewWindow),
+}
+
+/// A window the harness is about to open, such as a dialog of Windows' own, where
+/// the machine's user can have one with the same title and class: it is the one
+/// that was not there before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewWindow {
+    /// Its whole title.
+    pub title: String,
+    /// Its class name.
+    pub class: String,
+    /// The handles of the windows there were before it was asked for.
+    pub before: Vec<u64>,
+}
+
+impl NewWindow {
+    /// Whether `window` is it, and not cloaked.
+    #[must_use]
+    pub fn is(&self, window: &WindowInfo) -> bool {
+        !window.cloaked
+            && window.title == self.title
+            && window.class == self.class
+            && !self.before.contains(&window.window)
+    }
 }
 
 /// What became of the taskbar's Minimize All command, as
