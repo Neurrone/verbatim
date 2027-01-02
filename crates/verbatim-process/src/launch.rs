@@ -757,3 +757,85 @@ pub(super) fn close_handle(handle: HANDLE) {
         let _ = windows::Win32::Foundation::CloseHandle(handle);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+    use std::os::windows::process::CommandExt as _;
+    use std::process::Command;
+    use std::time::Duration;
+
+    use verbatim_test_temp::TempFolder;
+    use windows::Win32::System::Console::{GetConsoleProcessList, GetConsoleWindow};
+
+    use super::*;
+    use crate::job::ProcessHandle;
+
+    /// This test, run again as the launcher and as its child.
+    const THIS: &str = "launch::tests::a_contained_child_has_no_console_window";
+
+    /// What the launcher finds on its line, and then the file its child writes
+    /// to: filters that name no test.
+    const LAUNCHER: &str = "launches";
+
+    /// What the child finds on its line.
+    const CHILD: &str = "says-its-console";
+
+    /// Launches the child, its output to the file `output`, and waits for it to end.
+    fn launcher(output: &str) {
+        let job = create_job(JobEnd::KillOnClose).expect("a job");
+        let nul = || File::open("NUL").expect("NUL opens");
+        let (commands, messages) = (nul(), nul());
+        let output = File::create(output).expect("the file");
+        let handle = |file: &File| HANDLE(file.as_raw_handle());
+        let arguments = format!("--exact {THIS} {CHILD} --nocapture");
+        let exe = std::env::current_exe().expect("this program");
+        let child = spawn_in_job(
+            &command_line(&exe, arguments.as_ref()),
+            &job,
+            [handle(&commands), handle(&messages)],
+            &[],
+            Some(handle(&output)),
+        )
+        .expect("launched");
+        // SAFETY: the handle the launch made, owned by nothing else.
+        let process = unsafe { OwnedHandle::from_raw_handle(child.process.0) };
+        let process = ProcessHandle::from(QueryHandle::from(process));
+        let ended = process.wait_exit(Duration::from_secs(10));
+        assert!(ended.expect("the wait"), "the child ends");
+    }
+
+    /// A child has no console window, which a user would see and hear opening.
+    /// The launcher, unlike Core, has a console, with no window. A child launched
+    /// without the flag would be on that one, which says what the launch lacks,
+    /// where Core's would be given one with a window, and that terminal keep it.
+    #[test]
+    fn a_contained_child_has_no_console_window() {
+        let line: Vec<String> = std::env::args().collect();
+        if line.iter().any(|argument| argument == CHILD) {
+            let mut on_it = [0; 8];
+            // SAFETY: writes at most the array's length of ids to it.
+            let on_it = unsafe { GetConsoleProcessList(&mut on_it) };
+            // SAFETY: no arguments; reads this process's console.
+            let window = !unsafe { GetConsoleWindow() }.is_invalid();
+            println!("window {window}, {on_it} on its console");
+            return;
+        }
+        let mut output = line.iter().skip_while(|argument| *argument != LAUNCHER);
+        if let Some(output) = output.nth(1) {
+            launcher(output);
+            return;
+        }
+        let folder = TempFolder::new("launch-console-window");
+        let output = folder.join("output.txt");
+        let launched = Command::new(std::env::current_exe().expect("this program"))
+            .args(["--exact", THIS, "--nocapture", LAUNCHER])
+            .arg(&output)
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .output()
+            .expect("the launcher");
+        assert!(launched.status.success(), "{launched:?}");
+        let said = std::fs::read_to_string(&output).expect("the child's output");
+        assert!(said.contains("window false, 1 on its console"), "{said}");
+    }
+}
