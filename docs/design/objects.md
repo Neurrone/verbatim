@@ -68,7 +68,7 @@ Later writers, each NVDA's call of `setNavigatorObject`, are their own rows' wor
 
 ## Commands
 
-Each is a global command (`Scope::Global`) in `features/review/navigator.rs`. Built: the current object's first press, to focus, parent, next, previous and first child, in the full tree and in simple review, and the command that turns simple review on and off. On the lock screen each of NVDA's safe list (`utils/security.py` 110 to 123) is to run, which comes with the secure screens. With no navigator object, or one whose node is kept no more, each says "No navigator object".
+Each is a global command (`Scope::Global`) in `features/review/navigator.rs`. Built: the current object's first press, to focus, parent, next, previous and first child, in the full tree and in simple review, and the commands that turn simple review and following the focus on and off. On the lock screen each of NVDA's safe list (`utils/security.py` 110 to 123) is to run, which comes with the secure screens. With no navigator object, or one whose node is kept no more, each says "No navigator object".
 
 | Command | NVDA | Gestures (NVDA's) | What the job does |
 |---|---|---|---|
@@ -405,7 +405,7 @@ Each is built and goes into the parity ledger as pending at the build.
 |---|---|---|
 | A navigator command before the first focus, or at any time while `FollowFocus` has been off since the start and to focus was never used | NVDA's navigator is the desktop (`core.py` 612); parent says "No containing object", first child reaches a top-level window | "No navigator object" |
 | A navigator on a focus Verbatim holds no node for, or whose reader ended | the command acts on the focus object | "No navigator object" (move focus: "No focus") |
-| `FollowFocus` off, and the focus moves onto the navigator's object | caret moves move the review position (`review.py` 172) | they do not, until to focus or a move onto it |
+| `FollowFocus` off, and the focus moves onto the navigator's object | caret moves move the review position (`review.py` 172) | they do not, until to focus or the next focus it follows: a move onto it makes an entry of its own |
 | A simple walk over more than 1,000 controls | walks them to their end, unless about a thousand are in one run of siblings or one chain of parents and children, which meets Python's recursion limit | cut at 1,000: nothing said, the navigator unchanged |
 | A static text whose name, value and description are blank, and whose text pattern has text | content | passed over |
 | A parent move in a hung application | the cancelled call fails, and the parent falls back to the window's parent (`UIA/__init__.py` 2137 to 2145) | the edge's message, "No containing object" |

@@ -34,11 +34,19 @@ Verbatim says "No navigator object" for every command where the program's reader
 
 **Approved**: Verbatim keeps its message, since it says what is the matter, where NVDA says a dead control's role or nothing.
 
+### Report of a control that is gone while its program runs
+
+With "Follow system focus" off, the navigator object can stay on a control of a dialog that has closed. NVDA's report of the current object then says the role of an MSAA control and "invisible", such as "button invisible", and nothing of a UI Automation element (captured for a program that has closed, in "Navigator object that can no longer be asked"; by source the same here).
+
+Verbatim says nothing of a UI Automation element, as NVDA, and "Unknown" of an MSAA control, whose role can no longer be read. By source: not heard yet.
+
+**Pending** (Claude, 2027-01-02).
+
 ### Caret moves in a focus that the navigator object did not follow
 
-With "Follow system focus" off, NVDA's review cursor follows the caret wherever the navigator object equals the focus (`handleCaretMove`, `review.py` 159 to 176), so also after the focus has left that object and come back to it. By source: not heard yet.
+NVDA's review cursor follows the caret wherever the navigator object equals the focus (`handleCaretMove`, `review.py` 159 to 176). So it also does after the focus has left that object and come back to it with "Follow system focus" off, and, with it on or off, after the navigator object has left the focus and a move has brought it back. By source: not heard yet.
 
-Verbatim's follows only while the navigator object is the one read as the focus came to it, since a place in the text belongs to that reading of the control. So after the focus comes back, the review cursor stays where it was until the navigator object goes to the focus again, by its command or by following.
+Verbatim's follows only while the navigator object is the one read as the focus came to it, since a place in the text belongs to that reading of the control. So in both cases the review cursor stays where it was until the navigator object goes to the focus again, by the command that takes it there or by following.
 
 **Pending** (Claude, 2027-01-02).
 
@@ -65,6 +73,14 @@ NVDA runs the navigator commands on the lock screen and refuses only an object b
 Verbatim's commands are written to be refused there, but Core is not yet told that Windows is locked, so they run, and no object is checked. NVDA checks none either without UIAccess, which Verbatim lacks.
 
 **Approved**: until secure screens are built, which tell Core the lock state and bring NVDA's check of each object ([secure screens](../roadmap/secure-screens.md)).
+
+### Navigator object that stays below the lock screen
+
+With "Follow system focus" off, NVDA takes the navigator object to the lock screen as that comes to the front, "so others can't access its previous position", and puts the review position back as it leaves (`event_appModule_gainFocus` and `event_appModule_loseFocus`, `appModules/lockapp.py` 94 to 105). By source: not heard yet.
+
+Verbatim leaves it where it was, so on the lock screen the navigator commands read the control that the user locked Windows on.
+
+**Pending** (Claude, 2027-01-02): until [secure screens](../roadmap/secure-screens.md), which list both of NVDA's events.
 
 ### First child of the desktop or of a window that is not responding
 
