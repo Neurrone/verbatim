@@ -20,9 +20,9 @@
 //! The holds are taken only before Verbatim exists: once it runs, a new
 //! lookup is itself exposed to the fault, so a later launch on the
 //! connection takes none. They use a client of their own,
-//! `CUIAutomation8`, whose lookups are bounded by UI Automation's
-//! connection timeout, where the older `CUIAutomation` of the agent's
-//! requests waits for a hung window until it answers. The timeouts are
+//! `CUIAutomation8` as in the agent's requests, whose lookups are bounded by
+//! UI Automation's connection timeout, where the older `CUIAutomation`
+//! waits for a hung window until it answers. The timeouts are
 //! left at UI Automation's defaults, since they are settings of the whole
 //! process, and setting them would change every
 //! request's.

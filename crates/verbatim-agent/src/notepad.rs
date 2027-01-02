@@ -293,6 +293,16 @@ fn press_close(automation: &IUIAutomation, tab: &IUIAutomationElement) -> io::Re
 
 #[cfg(test)]
 mod tests {
+    /// The client the tabs are closed with gives up on a Notepad that hangs, so
+    /// that the request ends and its connection with it.
+    #[test]
+    fn a_notepad_that_hangs_is_given_up_on() {
+        let client = automation().expect("UI Automation's client");
+        // SAFETY: a plain read of the client's setting, in milliseconds.
+        let limit = unsafe { client.ConnectionTimeout() }.expect("it has a limit");
+        assert!((1..=10_000).contains(&limit), "{limit} ms");
+    }
+
     use super::*;
 
     #[test]

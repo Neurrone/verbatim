@@ -14,7 +14,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationTextPattern, IUIAutomationTextRange,
+    CUIAutomation8, IUIAutomation2, IUIAutomationTextPattern, IUIAutomationTextRange,
     TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, UIA_E_ELEMENTNOTAVAILABLE,
     UIA_E_TIMEOUT, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_ProcessIdPropertyId,
 };
@@ -28,12 +28,15 @@ use crate::focus::{
     ElementFacts, await_focused_window, focused_edit, found, last_shown_line, through_uia,
 };
 
-pub(crate) fn automation() -> io::Result<IUIAutomation> {
+/// A UI Automation client whose lookups end at UI Automation's own connection
+/// timeout when a window does not answer. The older `CUIAutomation`, which
+/// waits until it does, has no [`IUIAutomation2`].
+pub(crate) fn automation() -> io::Result<IUIAutomation2> {
     // SAFETY: initializes COM on this thread; a thread already in another
     // apartment keeps it.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     // SAFETY: a plain in-process activation.
-    unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+    unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }
         .map_err(io::Error::other)
 }
 
