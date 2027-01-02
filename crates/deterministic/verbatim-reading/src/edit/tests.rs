@@ -374,6 +374,17 @@ fn a_word_is_segmented_by_unicodes_rules() {
     assert_eq!(words_of("a -- b", &[2, 3]), [(2, 3), (3, 5)]);
 }
 
+/// Chinese in a line leaves the words of its other scripts whole: "Привет",
+/// "мир" and "中国", each with the space after it, as Uniscribe has them but
+/// for the Chinese.
+#[test]
+fn a_line_with_chinese_keeps_its_other_words() {
+    assert_eq!(
+        words_of("Привет мир 中国", &[0, 7, 9, 11, 12]),
+        [(0, 7), (7, 11), (7, 11), (11, 13), (11, 13)]
+    );
+}
+
 /// What a word spans around the segments is NVDA's: it takes the white
 /// space after it, white space belongs to the word before it, leading
 /// white space is a word, and a no-break space is read as a space

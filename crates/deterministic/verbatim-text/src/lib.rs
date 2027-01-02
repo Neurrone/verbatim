@@ -9,8 +9,9 @@
 //!   conjunct is one character, and a surrogate pair is never split.
 //! - Words ([`Segmenter::words`]) follow Unicode's word rules with ICU's
 //!   dictionaries for scripts that do not separate words with spaces
-//!   (Chinese, Japanese, Thai, Lao, Khmer, Burmese); Chinese text uses the
-//!   jieba dictionary segmenter, as NVDA uses cppjieba
+//!   (Chinese, Japanese, Thai, Lao, Khmer, Burmese); the runs of Chinese
+//!   characters in Chinese text are divided by the jieba dictionary
+//!   segmenter, as NVDA uses cppjieba
 //!   (`nvda/source/textUtils/_wordSeg/wordSegStrategy.py` 67 to 95,
 //!   `_loadCppJiebaLib`). A run of spaces and
 //!   tabs is one segment, so a position anywhere in it belongs to the same
@@ -38,7 +39,7 @@
 //!
 //! Tier: vocabulary, of original code; it never touches a Windows API. Start reading at `lib.rs`'s module list, then `terminal_rows` and `terminal_reading`.
 //!
-//! - ICU4X's compiled data is built into the binary; the jieba dictionary is loaded the first time words are found by `WordRules::Chinese` and kept for the life of the process.
+//! - ICU4X's compiled data is built into the binary; the jieba dictionary is loaded the first time `WordRules::Chinese` meets two Chinese characters together, and kept for the life of the process.
 //! - The terminal reading rules are a state machine driven by inputs with times, so a replay reproduces every decision.
 
 #![forbid(unsafe_code)]
@@ -319,7 +320,8 @@ pub enum WordRules {
     /// Unicode's word rules with ICU's dictionaries for scripts written
     /// without spaces.
     Unicode,
-    /// The jieba dictionary segmenter, for Chinese.
+    /// Unicode's word rules, with each run of Chinese characters divided by
+    /// the jieba dictionary segmenter.
     Chinese,
 }
 
@@ -346,8 +348,8 @@ impl WordRules {
 }
 
 /// Word and sentence segmentation. Building it is cheap; the jieba
-/// dictionary is loaded the first time Chinese text is segmented, and kept
-/// for the life of the process.
+/// dictionary is loaded the first time a run of Chinese characters is
+/// divided, and kept for the life of the process.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Segmenter {
     _private: (),
@@ -362,7 +364,8 @@ impl Segmenter {
 
     /// The segments of `text` by `rules`, each as its byte range, in order,
     /// covering the whole text: words, the punctuation between them, and
-    /// whitespace, with each run of whitespace merged into one segment.
+    /// whitespace, with each run of whitespace merged into one segment. None
+    /// starts inside a grapheme cluster.
     #[must_use]
     pub fn words(&self, text: &str, rules: WordRules) -> Vec<Range<usize>> {
         self.words_in(text, rules, None)
@@ -379,15 +382,16 @@ impl Segmenter {
         rules: WordRules,
         language: Option<&str>,
     ) -> Vec<Range<usize>> {
-        let segments = match rules {
-            WordRules::Unicode => unicode_words(text, language),
-            WordRules::Chinese => jieba()
-                .cut(text, true)
-                .into_iter()
-                .map(|token| token.byte_start..token.byte_end)
-                .collect(),
+        let boundaries = match rules {
+            WordRules::Unicode => unicode_boundaries(text, language),
+            WordRules::Chinese => chinese_boundaries(text, language),
         };
-        merge_whitespace_runs(text, segments)
+        // Both dictionaries cut an ideograph from a mark on it, such as its
+        // variation selector, which Unicode's rules keep together (UAX 29,
+        // WB4).
+        let clusters: Vec<usize> = GraphemeClusterSegmenter::new().segment_str(text).collect();
+        let whole = |offset: &usize| clusters.binary_search(offset).is_ok();
+        merge_whitespace_runs(text, ranges(boundaries.into_iter().filter(whole)))
     }
 
     /// The byte range of the word segment containing `offset` ([`words`](Self::words)),
@@ -469,17 +473,44 @@ fn is_pause_space(c: char) -> bool {
 /// The boundaries of `text` by Unicode's word rules with ICU's dictionaries,
 /// tailored for `language` when the tag parses and ICU has a tailoring for
 /// it.
-fn unicode_words(text: &str, language: Option<&str>) -> Vec<Range<usize>> {
+fn unicode_boundaries(text: &str, language: Option<&str>) -> Vec<usize> {
     let locale =
         language.and_then(|tag| LanguageIdentifier::try_from_str(&tag.replace('_', "-")).ok());
     if let Some(locale) = &locale {
         let mut options = WordBreakOptions::default();
         options.content_locale = Some(locale);
         if let Ok(segmenter) = WordSegmenter::try_new_auto(options) {
-            return ranges(segmenter.as_borrowed().segment_str(text));
+            return segmenter.as_borrowed().segment_str(text).collect();
         }
     }
-    ranges(WordSegmenter::new_auto(WordBreakInvariantOptions::default()).segment_str(text))
+    WordSegmenter::new_auto(WordBreakInvariantOptions::default())
+        .segment_str(text)
+        .collect()
+}
+
+/// The boundaries of `text` by Unicode's word rules, except between two
+/// Chinese characters, where they are jieba's. jieba is given the Chinese
+/// alone, because it cuts most other scripts into single characters.
+fn chinese_boundaries(text: &str, language: Option<&str>) -> Vec<usize> {
+    let between_chinese = |offset: usize| {
+        text.split_at_checked(offset)
+            .is_some_and(|(before, after)| before.ends_with(is_han) && after.starts_with(is_han))
+    };
+    let mut boundaries = unicode_boundaries(text, language);
+    boundaries.retain(|&offset| !between_chinese(offset));
+    let mut start: usize = 0;
+    // Each part is a run of Chinese characters, which may be empty, and the
+    // one other character after it.
+    for part in text.split_inclusive(|c| !is_han(c)) {
+        let run = part.trim_end_matches(|c| !is_han(c));
+        if run.chars().nth(1).is_some() {
+            let words = jieba().cut(run, true).into_iter().skip(1);
+            boundaries.extend(words.map(|word| start.saturating_add(word.byte_start)));
+        }
+        start = start.saturating_add(part.len());
+    }
+    boundaries.sort_unstable();
+    boundaries
 }
 
 /// The shared jieba segmenter, with its built-in dictionary.
@@ -704,6 +735,40 @@ mod tests {
             texts(text, &segmenter.words(text, rules)),
             ["我们", "中出", "了", "一个", "叛徒"]
         );
+    }
+
+    #[test]
+    fn only_the_chinese_of_a_mixed_line_comes_from_the_dictionary() {
+        let segmenter = Segmenter::new();
+        for (text, words) in [
+            ("Привет мир 中国", &["Привет", " ", "мир", " ", "中国"][..]),
+            ("café 你好 naïve", &["café", " ", "你好", " ", "naïve"]),
+            ("don't 你好", &["don't", " ", "你好"]),
+            ("3,000 元", &["3,000", " ", "元"]),
+            (
+                "서울에서 만나요 中國",
+                &["서울에서", " ", "만나요", " ", "中國"],
+            ),
+            ("שלום 我们今天去", &["שלום", " ", "我们", "今天", "去"]),
+            // Touching Chinese, with no space between.
+            ("用Windows系统", &["用", "Windows", "系统"]),
+            ("第3章", &["第", "3", "章"]),
+            // A letter and its combining accent, an emoji of two joined, and
+            // an ideograph with its variation selector stay whole.
+            ("e\u{301}a 你好", &["e\u{301}a", " ", "你好"]),
+            (
+                "你好\u{1F469}\u{200D}\u{1F4BB}今天",
+                &["你好", "\u{1F469}\u{200D}\u{1F4BB}", "今天"],
+            ),
+            ("葛\u{E0100}今天", &["葛\u{E0100}", "今天"]),
+            // A tone mark, whose script is Chinese too.
+            ("中\u{302A}国今天", &["中\u{302A}", "国", "今天"]),
+            // An ideograph stays whole under Unicode's rules too, beside kana.
+            ("葛\u{E0100}の", &["葛\u{E0100}", "の"]),
+        ] {
+            let rules = WordRules::for_text(text, None);
+            assert_eq!(texts(text, &segmenter.words(text, rules)), words);
+        }
     }
 
     #[test]
