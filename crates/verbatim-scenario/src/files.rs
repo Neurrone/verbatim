@@ -64,23 +64,27 @@ impl Found {
 ///
 /// # Errors
 ///
-/// Returns every file that is no valid scenario, and every two that share a
-/// name.
+/// Returns every folder of features that is missing or cannot be read, every scenario
+/// file under one that is in no feature's `scenarios` folder, every file that is no
+/// valid scenario, and every two that share a name.
 pub fn walk(root: &Path) -> Result<Vec<Found>, Vec<String>> {
-    let mut files = Vec::new();
+    let (mut files, mut problems) = (Vec::new(), Vec::new());
     for parent in ROOTS {
-        for feature in entries(&root.join(parent)).map_err(|error| vec![error])? {
-            let scenarios = entries(&feature.join("scenarios")).map_err(|error| vec![error])?;
-            files.extend(
-                scenarios
-                    .into_iter()
-                    .filter(|path| path.extension().is_some_and(|name| name == "scenario")),
-            );
-        }
+        let features = root.join(parent);
+        let all = scenario_files(&features).map_err(|error| vec![error])?;
+        let (placed, stray): (Vec<_>, Vec<_>) =
+            (all.into_iter()).partition(|path| is_a_features(&features, path));
+        files.extend(placed);
+        problems.extend(stray.iter().map(|path| {
+            format!(
+                "{}: it belongs in the folder scenarios of a feature, itself in {}",
+                path.display(),
+                features.display()
+            )
+        }));
     }
     files.sort();
     let mut found = Vec::new();
-    let mut problems = Vec::new();
     let mut names: BTreeMap<String, PathBuf> = BTreeMap::new();
     for path in files {
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -109,11 +113,28 @@ pub fn walk(root: &Path) -> Result<Vec<Found>, Vec<String>> {
     }
 }
 
-/// What the folder at `path` holds, nothing when there is none.
-fn entries(path: &Path) -> Result<Vec<PathBuf>, String> {
-    if !path.is_dir() {
-        return Ok(Vec::new());
+/// Whether the scenario's file `path` is `<features>/<feature>/scenarios/<file>`.
+fn is_a_features(features: &Path, path: &Path) -> bool {
+    let scenarios = path.parent().filter(|folder| folder.ends_with("scenarios"));
+    let holds = scenarios.and_then(|folder| folder.parent()?.parent());
+    holds == Some(features)
+}
+
+/// Every scenario's file under `folder`, however deep.
+fn scenario_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut found = Vec::new();
+    for path in entries(folder)? {
+        if path.is_dir() {
+            found.extend(scenario_files(&path)?);
+        } else if path.extension().is_some_and(|name| name == "scenario") {
+            found.push(path);
+        }
     }
+    Ok(found)
+}
+
+/// What the folder at `path` holds.
+fn entries(path: &Path) -> Result<Vec<PathBuf>, String> {
     fs::read_dir(path)
         .and_then(|entries| entries.map(|entry| Ok(entry?.path())).collect())
         .map_err(|error| format!("{}: {error}", path.display()))
@@ -310,6 +331,8 @@ press a
             repository.write(&format!("{feature}/keys.scenario"), SCENARIO);
             repository.write(&format!("{feature}/words.txt"), "a b");
             repository.write("docs/parity/text.md", "# Text\n\n## The caret\n");
+            // A feature with no scenarios.
+            repository.write("extensions/builtin/a/extension.toml", "");
             for (name, text) in files {
                 repository.write(&format!("{feature}/keys/{name}"), text);
             }
@@ -443,6 +466,32 @@ press a
         assert_eq!(
             findings("headings", &files),
             ["keys: nvda.txt: its headings are not the scenario's steps"]
+        );
+    }
+
+    /// A scenario that a move of its feature takes out of the walk's reach is named, and
+    /// so is a folder of features that is gone.
+    #[test]
+    fn the_walk_names_a_scenario_out_of_its_place_and_a_missing_folder() {
+        for stray in ["focus/caret/scenarios", "caret", "caret/scenarios/keys", ""] {
+            let repository = Repository::new("stray", &[]);
+            let features = repository.0.join(CORE_FEATURES);
+            repository.write(&format!("{CORE_FEATURES}/{stray}/b.scenario"), SCENARIO);
+            let problems = walk(&repository.0).expect_err("a stray scenario");
+            let [problem] = &problems[..] else {
+                panic!("{stray}: {problems:?}");
+            };
+            let path = features.join(stray).join("b.scenario");
+            let named = Path::new(problem.split(": it belongs").next().expect("a path"));
+            assert_eq!(named, path, "{problem}");
+        }
+        let repository = Repository::new("gone", &[]);
+        let builtin = repository.0.join("extensions/builtin");
+        fs::remove_dir_all(&builtin).expect("removes it");
+        let problems = walk(&repository.0).expect_err("a missing folder");
+        assert!(
+            matches!(&problems[..], [one] if one.starts_with(&builtin.display().to_string())),
+            "{problems:?}"
         );
     }
 
