@@ -60,7 +60,7 @@ A UI Automation control in the dialog whose control type cannot be read is left 
 |---|---|---|
 | A dialog named Save holds the text "Save the file?" and a group whose type cannot be read, with the text "Name" in it | nothing | "Save dialog Save the file?" |
 
-**Pending** (Claude, 2027-01-02): Dickson rules; recommended, since the rest of the dialog's text is worth hearing.
+**Approved** (Dickson, 2027-01-02), since the rest of the dialog's text is worth hearing.
 
 ### A value that is not a finite number
 
@@ -94,7 +94,7 @@ Both readers leave "selected" out of a focus that is the only item selected in i
 |---|---|---|
 | Focus on the selected tab General, whose count of selected tabs cannot be read | nothing | "General tab selected" |
 
-**Pending** (Claude, 2027-01-02): Dickson rules; recommended as for "A value or a shortcut whose read fails". NVDA's side is read in its source and not heard.
+**Approved** (Dickson, 2027-01-02), as for "A value or a shortcut whose read fails". NVDA's side is read in its source and not heard.
 
 ### A focus whose type cannot be read after its event told it
 
@@ -106,7 +106,7 @@ NVDA keeps the control type that came with the focus event (`NVDAObjects/UIA/__i
 | The same with no name | "check box checked" | "unknown" |
 | Focus on the slider Volume at 50, whose type fails and whose states are read | "Volume slider 50" | "Volume slider" |
 
-**Pending** (Claude, 2027-01-02): Dickson rules; recommended, since nothing false is said. Seen in no application; NVDA's side is read in its source and not heard.
+**Approved** (Dickson, 2027-01-02), since nothing false is said. Seen in no application; NVDA's side is read in its source and not heard.
 
 ### A container whose type cannot be read
 
@@ -117,7 +117,7 @@ NVDA makes no object of a UI Automation control whose control type cannot be rea
 | Focus on the button OK in a container whose type fails | nothing | "OK button" |
 | The same, the container expanded, with no name and announced by a rule | nothing | "unknown expanded", then "OK button" |
 
-**Pending** (Claude, 2027-01-02): Dickson rules; recommended, since the focus is worth hearing. Seen in no application; NVDA's side is read in its source and not heard.
+**Approved** (Dickson, 2027-01-02), since the focus is worth hearing. Seen in no application; NVDA's side is read in its source and not heard.
 
 ### Entered containers
 

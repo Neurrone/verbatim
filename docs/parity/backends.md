@@ -108,7 +108,7 @@ Verbatim does the same for a parent that fails at once (`in_named_combo_box`, `c
 
 Verbatim says nothing in the first case because its time for the focus has passed, as "A focus whose ancestors take longer than 11 seconds" has it. Going on by window would change only what the abandoned worker asks, which nobody hears.
 
-**Pending** (Claude, 2027-01-02): Dickson rules; recommended, since a hung application is asked nothing more and nothing heard would change. Both sides are read in the source and not heard.
+**Approved** (Dickson, 2027-01-02), since a hung application is asked nothing more and nothing heard would change. Both sides are read in the source and not heard.
 
 ### Which correction wins, and which hooks a refusal stops
 

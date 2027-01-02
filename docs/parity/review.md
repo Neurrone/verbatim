@@ -16,7 +16,7 @@ With simple review on, NVDA passes over every object that is there for layout un
 
 Verbatim ends the move after passing over 1,000 objects, in one run or in many, says nothing and stays.
 
-**Pending** (Claude, 2027-01-02). Recommended: as built, since a program that answers with a loop of objects would otherwise hold the reader for good.
+**Approved** (Dickson, 2027-01-02): as built, since a program that answers with a loop of objects would otherwise hold the reader for good.
 
 ### Text that only a text pattern has
 
@@ -40,7 +40,7 @@ NVDA spells the object on the second press and copies its text on the third (`gl
 
 Verbatim reports it again on each press.
 
-**Pending** (Claude, 2027-01-02). Recommended: until spelling and writing the clipboard are built, as the roadmap has it ([review](../roadmap/review.md)).
+**Approved** (Dickson, 2027-01-02): until spelling and writing the clipboard are built, as the roadmap has it ([review](../roadmap/review.md)).
 
 ### Rows and columns of a list reported as the current object
 
@@ -48,7 +48,7 @@ NVDA says how many rows and columns a list or table has where the user asks what
 
 Verbatim leaves the counts out: "Items View list read only".
 
-**Pending** (Claude, 2027-01-02). Recommended: with the cells' rows and columns ([focus announcement](focus-announcement.md), "Table cell coordinates"), which need the same table facts read.
+**Approved** (Dickson, 2027-01-02): with the cells' rows and columns ([focus announcement](focus-announcement.md), "Table cell coordinates"), which need the same table facts read.
 
 ### Navigator commands on the lock screen
 
@@ -56,7 +56,7 @@ NVDA runs the navigator commands on the lock screen and refuses only an object b
 
 Verbatim's commands are written to be refused there, but Core is not yet told that Windows is locked, so they run, and no object is checked. NVDA checks none either without UIAccess, which Verbatim lacks.
 
-**Pending** (Claude, 2027-01-02). Recommended: until secure screens are built, which tell Core the lock state and bring NVDA's check of each object ([secure screens](../roadmap/secure-screens.md)).
+**Approved** (Dickson, 2027-01-02): until secure screens are built, which tell Core the lock state and bring NVDA's check of each object ([secure screens](../roadmap/secure-screens.md)).
 
 ### First child of the desktop or of a window that is not responding
 
