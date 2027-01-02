@@ -4,7 +4,8 @@ Part of [the porting guide](readme.md). For a change that adds one thing, the fi
 
 - A name in capitals or ending in `!` is the declaration to add a line to; its docs say what the line holds, and they win over this page.
 - The compiler or a test asks for most of the code that is left out; what neither asks for is said here. Neither asks for a document or for what a test should hold. Code or a test that names your new thing only to pass it on is a fault to report, not a file to add to a list here.
-- Paths are under `crates/` unless they start with `docs/` or `books/`. `machinery/`, `features/` and `control_behaviours/` are folders of `verbatim-core/src`; any other path with no crate is in the crate last named.
+- A crate's folder is in `crates/deterministic/`, or in `crates/` if it is not there. `machinery/`, `features/`, `control_behaviours/` and `tests/` are folders of `verbatim-core/src`; any other path with no crate is in the crate last named.
+- How the code of a handler or a command speaks, asks, waits and is tested follows the kinds of change, from "How a job speaks or stays silent" on. A job is the work of one event or one command in Core; `cx` is what it does everything through.
 
 ## A property of a control
 
@@ -30,7 +31,7 @@ Part of [the porting guide](readme.md). For a change that adds one thing, the fi
 
 ## An event
 
-- **Already told to Core, and now to be spoken:** its row in `nvda_events!` (`verbatim-core/src/machinery/commands_and_events/event_names.rs`) moves out of `untaken` and names its list of handlers; the list goes in `features/events.rs`; and the handler, NVDA's `event_` function, in the feature or object that owns it. A row in `told` carries what the tell brought, and needs its type in `machinery/commands_and_events/event_data/carrying.rs`. A handler that must read the control first reads it in the job.
+- **Already told to Core, and now to be spoken:** its row in `nvda_events!` (`verbatim-core/src/machinery/commands_and_events/event_names.rs`) names its list of handlers, and moves out of `untaken` if it is there; the list, or the handler's entry in the one there is, goes in `features/events.rs`; and the handler, NVDA's `event_` function, in the feature or object that owns it. A row in `told` carries what the tell brought, and needs its type in `machinery/commands_and_events/event_data/carrying.rs`. A handler that must read the control first reads it in the job.
 - **A kind whose name has handlers already,** such as `UiaProgress`: its row in `machinery/commands_and_events/job_kinds.rs` is `not_yet(…)`, and runs none of them until the `not_yet` is taken off, which nothing asks for. Only a test that tells Core the event and expects what its handler does notices one left on.
 - **New to the protocol,** before that: its line in `event_kinds!` (`verbatim-protocol/src/peer/tell/event_kinds.rs`), in the `desktop` group if the listener hears it from anywhere, or the `followed` group if an outpost hears it of a control it follows. A `WinEvent`'s line and a `desktop` one end with the kind that a rule names it by, or `unnamed`. Then its source in `verbatim-protocol/src/peer/tell/event_source.rs`; its arm in Core's intake, `Sorted::of` (`machinery/commands_and_events/msaa_events/sorted.rs`) for a `WinEvent` and `Said::parse` (`machinery/commands_and_events/uia_events.rs`) for a `desktop` one, where a value that its kind alone brings is a field of its variant; what its kind decides in Core, a row in `machinery/commands_and_events/job_kinds.rs`; its name in `nvda_events!`, if NVDA has one that is not there; and its row in `verbatim-protocol/matrix.txt`, which names its test module in `verbatim-api-matrix`.
 - **How a new one is heard,** a `WinEvent` is hooked by its row in `LISTENER_EVENTS` (`verbatim-reader-process/src/win_event.rs`). A UI Automation event has its arm in `said` of the kinds of its group, `DesktopHears` or `FollowedKind` (`verbatim-reading/src/event.rs`), with the ids of what it brings in `brings`. The change of a property of a followed control is no new kind but a variant of `Changed` (`verbatim-protocol/src/peer/tell.rs`), with its row in `FOLLOWED` (`verbatim-protocol/src/peer/tell/event_source.rs`).
@@ -66,7 +67,7 @@ NVDA's `_get_` functions of an overlay class, where no rule can say what the cla
 
 - **Declared:** its row in the section of the settings file it belongs to (`verbatim-settings/src/lib.rs`; `reader_settings!` for one of the reader's), with its type, default and how it stands to NVDA's. Core's own reader settings are made from the same rows. The default again in `verbatim-settings/src/defaults.toml`, and a test compares the two.
 - **Its type:** `bool`; a `Bounded` number, whose type holds its range; or a choice, declared with `choices!` (`verbatim-model/src/settings.rs`).
-- **Read** by the feature it changes; Core reads one of the reader's by its type, with `Core::setting`. No test can tell that something reads it. One that nothing reads yet ends its row with `until` and the work that will read it, and Core makes no key of such a row of `[reader]`.
+- **Read** by the feature it changes. A job reads one of the reader's by its type, `cx.read(Core::setting::<SimpleReviewMode>)`, where it decides by it, and again after a wait; it gets the value of the profiles in force. A command changes one with `cx.set_setting`, as `toggle_simple_review_mode` does (`features/review/navigator.rs`). No test can tell that something reads it. One that nothing reads yet ends its row with `until` and the work that will read it, and Core makes no key of such a row of `[reader]`.
 - **Its control:** a line of its page in `verbatim-settings/src/pages.rs`, and its label in `verbatim.ftl`. One that is read and has no control is listed in `NO_CONTROL` there with the reason, and one marked `until` has neither; a test asks for exactly one of the three.
 - **Documented:** `books/dev/src/reference/settings-format.md`, which a test holds to have every setting.
 
@@ -139,3 +140,69 @@ The control protocol is a public contract, so Dickson decides its change first.
 
 - **The agent's:** its variant in `verbatim-agent/src/protocol/request.rs`, with `AGENT_PROTOCOL_VERSION` raised, for which nothing asks; its answer in `reply.rs` beside it if it has one of its own; its arm in `server.rs`, and the work in the module it belongs to. The client sends one that is only carried out by `done` (`verbatim-e2e/src/agent_client.rs`); one with an answer has its method under `agent_client/`.
 - **A scenario's:** its line in `actions!` (`verbatim-scenario/src/scenario/action.rs`), with its word and how what follows it is read; what a scenario with it must hold, in `verbatim-scenario/src/scenario.rs`; and what it does, in `verbatim-e2e/src/scenario_file.rs`, with the work under `verbatim-e2e/src/scenario/`. A fault's word is a line of `faults!` in the first of them; a new fault of Core's is also raised by Core, and named in what asks it to.
+
+## How a job speaks or stays silent
+
+- **Words of your own:** `cx.say([Span::message(Message::…)])`. [Composing speech](speech.md#composing-speech) has the other spans. An example is `say_item_count` (`control_behaviours/iaccessible/sys_tree_view32.rs`), a whole handler.
+- **A control, or one property of it,** as NVDA's `speakObject` and `speakObjectProperties`: `speak(cx, on, presented, Reason::…)` (`features/announcement.rs`), which also remembers what was said, so that the next change is compared with it. For a control known by its number, such as the navigator object, `speak_object` there reads it and says it.
+- **Speech that is stale once the focus leaves:** `cx.say_about(&focus, …)`. `speak` chooses it by its reason.
+- **A theme's sound or words:** `cx.indicate(Earcon::…)`, as `goes` does (`features/review/navigator.rs`). The theme decides which; the job never does.
+- **Nothing:** return, `Ok(())` from a command and `Ok(Verdict::Pass)` from a handler. `Verdict::stop(Because::Overridden(Is::…))` also keeps the handlers after it, the default among them, from speaking, as `value_change` does (`features/progress_bar.rs`).
+- **Which key cuts it:** any key that cuts speech, pressed after the job joined the queue, even while it waits. There is nothing to write for this. A theme's sound is cut by none. `cx.stop_all_speech()` stops what others said.
+
+## How a job asks about a control
+
+- **One fact of the focus:** `cx.one(&node, Read::<Set>::of).await?`, where `Set` is declared with `property_set!`; copy `say_item_count`. A command is given the node by its scope. A handler takes it from `On::Focus(focus)` with `focus.node()`, which is `None` when there is none to ask. A property in the answer has its own result: `.or_empty()` takes a failed one as none, as most of NVDA's getters do.
+- **Several facts that one decision needs:** one plan, since every request is a trip to another process and back, and separate answers may be of different moments. Start with `focus.plan()`, add steps, `cx.ask_node(plan).await?`, then `got.get(…)` for each; copy the start of `caret` (`features/editable_text.rs`). One unit of text is `cx.one_text(focus.plan(), at, unit)`.
+- **Another control, whole and corrected:** `object::presented(cx, on)` for the one an event is about, and `presented_now(cx, number)` for one kept by its number, both in `machinery/object.rs`. An element that an event brought, with a set of your own for it and its parent: `cx.read_event::<Set, ParentSet>(element)`.
+- **A window:** `cx.ask(&window, step)` with its `NodeWindow`.
+- **Parents, children or siblings:** one step that the reader walks whole, as `path` in `machinery/navigator/moves.rs`. Ask in a loop only where Core must judge each answer before the next, as `text_of` does (`machinery/object/dialogs.rs`).
+
+The steps there are, in `steps!` (`verbatim-protocol/src/peer/batch.rs`). What a reader may decide is in [the page on readers](readers.md#what-a-reader-may-decide).
+
+## What a wait gives when it fails
+
+No failure ends a job by itself. The wait returns an error, and `?` makes it a `GaveUp`, which ends the job with nothing said, its key sent on and a line logged. In a handler that also ends the event, so the handlers after it do not run. Where NVDA goes on after a failed read, use `.or_empty()` or `match`, not `?`.
+
+- **`Unanswered`** (`verbatim-protocol/src/peer/failure.rs`) is for a whole request. `NotThere`: the control or its program is gone. `NotResponding`: its time is up, or its window hangs. `ReaderEnded`: the process that asks for Core ended. `Left`: the user has gone on to another window while the wait held up something newer. `Malformed`: a defect of ours.
+- **`StepFailed`** there is for one step of an answer, as when a call into the application failed. `NotRead`, which `cx.one` gives, is either of the two.
+- **To tell the user,** copy `moved` (`machinery/navigator/moves.rs`) and its caller `goes`: a program that does not respond has the theme's `AppNotResponding`, one that is gone is as no object, and the rest stay errors. `Left` is never spoken of. Events say nothing of a failure; commands do where NVDA does.
+
+## Whether it is still the same control
+
+- **The focus:** keep the `FocusHandle` or `FocusNode` and ask `cx.is(&focus)` after each wait, NVDA's `==` with the focus object. It is true again when the same control is focused again. Ask anew each time and never keep the answer: Core logs a job that acts after a wait on what it read before it.
+- **A place in one focus's ancestry** means nothing in the next: ask `cx.still(&kept)`.
+- **Before speaking** of the focus no check is needed with `cx.say_about`. A plain `cx.say` after a wait has none, which is right wherever NVDA has none.
+- **Two controls,** neither of them the focus: `Identity::same`, never their names or node numbers.
+
+The test to read is `a_kept_focus_is_the_focus_while_its_control_is_and_still_only_in_its_commit` (`tests/focus/kept.rs`).
+
+## What the rules of extensions have corrected
+
+- **Use `Presented`** for what is said or decided of a control: `change.presented()` in a change's handler, or what `object::presented` and `presented_now` give. It is what was read, then what behaviours override, then what the rules correct (`Presented::of`, `features/announcement.rs`). A handler never asks about rules.
+- **A read of your own is not corrected:** what `cx.one`, `cx.ask` and `cx.read_event` answer is the application's word. Do not say a name or a role from one.
+- **A change that a rule refuses** never reaches its handlers.
+
+## What is kept of a control
+
+- **Kept:** the focus, its ancestors, the foreground and the navigator object, in one table (`machinery/tracked_controls.rs`). Each has what was last read, the rules' corrections, what was last said and its node. It goes when the last of those leaves it; its node goes earlier if its reader ends. The read of a change of the focus updates that one property, and a failed read leaves it as it was.
+- **Not kept:** any other control that an event is about. It is read for that event, and goes with the job.
+- **A fact of your own about the focus,** kept between events: see "A behaviour of the focus". A `ControlNumber` keeps nothing alive, so a lookup by one can find nothing. Other records are in [the page on state](state.md).
+
+## How a unit test of Core is written
+
+Tests are in `tests/`, with `Rig` (`tests/rig.rs`) as Windows, the readers and speech. Each call gives what Core did, as lines, all of which a test must expect: `["say new"]`, `["ask 40 Read"]`, `["play AppNotResponding"]`, or `.nothing()`. A message shows as its variant's name, and 40 is the application `APP`.
+
+- **UI Automation:** copy `a_change_says_what_the_control_is_as_it_is_handled` (`tests/events/changes.rs`). `first` focuses control 1, `rig.last(APP)` is its watch, and `property_now` (`tests/events/values.rs`) tells a change and answers its read. `gains` (`tests/inputs.rs`) focuses another; `rig.heard_pumped` there tells an event of the whole desktop.
+- **MSAA:** copy `an_item_focused_again_after_its_change_is_told_says_the_change_alone` (`tests/msaa/items.rs`), with its `item`, which makes the control, `focused_as` and `states_told`.
+- **A command:** copy `a_move_says_the_object_there_or_that_there_is_none` (`tests/navigator.rs`), which also has each way an answer fails.
+- **An answer:** `rig.answer(APP, answered([StepOutcome::Done(…)]))`, a control made by `identified(number, window, answers::<Set>([has(PropertyId::…, …)]))`.
+- **A failure:** of one property, `property_read` with `Err(AppFailure::TimedOut)`; of a step, `StepOutcome::Failed`; of the whole request, `Outcome::NotResponding` or `Outcome::NotThere`.
+- **A setting:** `describing` (`tests/descriptions.rs`).
+
+## Which test and recording notice a change
+
+- **Which kind of test** is for which fault: [the testing standard](../../books/dev/src/reference/testing.md#each-kind-of-fault-has-one-home).
+- **Unit tests:** search `tests/` for your handler's event or command, and for the words, as `"say …`. To be sure that one notices, break the rule on purpose and run them.
+- **Recordings:** each scenario has its folder under `features/<feature>/scenarios/`, with what Verbatim says in `snapshot.txt` and NVDA in `nvda.txt`. Search the snapshots for the words, then run `cargo xtask scenario replay <name>`. `cargo xtask check` replays all of them when Core or a reader changed.
+- **One more, one fewer or a different question to an application** fails the replay of every recording where it is asked, though the speech is the same. Say so in the report: [those are recorded again](../../books/dev/src/explanation/design/recording.md#what-a-changed-build-is-tested-on).
