@@ -33,6 +33,7 @@
 
 mod agent;
 mod group;
+mod label;
 mod local_e2e;
 mod notepads;
 mod nvda;
