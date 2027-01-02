@@ -1,12 +1,9 @@
 //! A focus held, then committed, detached and attached again.
 
 use verbatim_model::Backend;
-use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Known;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{
-    Cached, Identity, NodeApi, NodeRef, PeerGeneration, ProcessKey, ProcessRun,
-};
+use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, PeerGeneration, ProcessKey, ProcessRun};
 
 use super::ancestry::{Ancestry, FoundNow, Reach};
 use super::kept_facts::{FocusCommit, FocusHandle, Held, Next, Place, Reattach, SoughtFocus, Walk};
@@ -14,6 +11,7 @@ use super::{Focus, FocusView, SEAL};
 use crate::control_behaviours::behaviours::Is;
 use crate::features::FocusSlot;
 use crate::machinery::commands_and_events::event_data::{Entered, Gained};
+use crate::machinery::commands_and_events::uia_events::ElementFacts;
 use crate::machinery::control::Reached;
 use crate::machinery::focus::commit::{Commit, Lent, Level};
 use crate::machinery::focus::foreground_object::{Foreground, ForegroundView};
@@ -197,28 +195,21 @@ impl<'a> FocusView<'a> {
         }
     }
 
-    /// Whether the element `identity`, told with the values `cached`, is the
+    /// Whether the element `identity`, told with `facts`, is the
     /// committed focus and reads as it did: its role and its name. File
     /// Explorer gives a new item the runtime id of one it destroyed, so the id
     /// alone does not tell (`books/dev/src/reference/uia-bugs.md`, "File Explorer reuses a
     /// destroyed element's runtime ID").
-    pub(in crate::machinery) fn reads_as(self, identity: &Identity, cached: &Cached) -> bool {
+    pub(in crate::machinery) fn reads_as(self, identity: &Identity, facts: &ElementFacts) -> bool {
         let Some(read) = self.focused().map(|focus| &focus.read) else {
             return false;
         };
-        let role = read
-            .role()
-            .map(|role| role.copied().map(PropertyValue::Role));
-        let name = read
-            .name()
-            .map(|name| name.cloned().map(PropertyValue::Text));
-        let same = |id, held: Option<_>| {
-            let told = cached.answer(id).and_then(|told| told.value.clone().ok());
-            held.is_some() && told == held
-        };
+        // What either has not read is not the same.
+        let role = read.role().ok().zip(facts.role.ok());
+        let name = read.name().ok().zip(facts.name.as_ref().ok());
         self.is_focus(Some(identity))
-            && same(PropertyId::Role, role.ok())
-            && same(PropertyId::Name, name.ok())
+            && role.is_some_and(|(held, told)| held.copied() == told)
+            && name.is_some_and(|(held, told)| held == told.as_ref())
     }
 
     /// Whether a focus read as `control` repeats the committed one, queued as `last` and

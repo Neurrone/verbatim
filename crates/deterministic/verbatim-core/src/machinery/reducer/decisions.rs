@@ -691,10 +691,15 @@ pub enum Defect {
     /// `GetForegroundWindow` never does; the deferral ends, so the drain
     /// takes its events.
     ForegroundFailed,
-    /// A UI Automation focus's tell lacked a value its kind caches, or held
-    /// one of the wrong kind, which the listener's rule gives every one:
-    /// the focus is dropped.
+    /// A UI Automation event's tell lacked a value its kind caches, which its
+    /// reader's rule gives every one: the event is dropped.
     Uncached,
+    /// The listener told an event of an element it keeps with no window, where one in no
+    /// window has a tell of its own: the event is dropped.
+    Unplaced,
+    /// An outpost broke a rule of its own as it looked for the window of a followed
+    /// control's event, which is taken as not found.
+    FollowedWindow,
     /// The focus that a commit replaces was watched, and the table had no node of it, so
     /// it was read as having none.
     FocusLostItsNode,
@@ -723,6 +728,8 @@ impl Defect {
             | Self::LimiterLost
             | Self::ForegroundFailed
             | Self::Uncached
+            | Self::Unplaced
+            | Self::FollowedWindow
             | Self::FocusLostItsNode => true,
             #[cfg(feature = "sim")]
             Self::Carried(..) | Self::DecidedLate(..) => true,

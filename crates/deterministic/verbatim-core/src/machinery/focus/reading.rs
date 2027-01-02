@@ -21,8 +21,8 @@ use super::last_queued_focus::{Started, Swapped};
 use super::proposal::Pump;
 use super::record::{MOST_ANCESTORS, Walk};
 use crate::features::{EnteredRead, FocusedRead};
-use crate::machinery::commands_and_events::event::{Event, EventElement};
 use crate::machinery::commands_and_events::event_data::with_type_told;
+use crate::machinery::commands_and_events::uia_events::UiaFocus;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::object::UnruledControl;
@@ -200,16 +200,16 @@ async fn plain_above(
 pub(super) async fn heard(
     cx: &mut Cx,
     instance: Instance,
-    event: &Event<EventElement>,
+    event: &UiaFocus,
     pump: &mut Pump,
 ) -> Result<Option<Commit>, GaveUp> {
     let held = cx.read(|core| core.focus().held());
     // The read, its walk stopping at the ancestry held or at a window that
     // the listener does not read.
     let stop = held.stop(MOST_ANCESTORS);
-    let heard = cx.read_focus_event::<FocusedRead, EnteredRead>(event.object(), stop);
+    let heard = cx.read_focus_event::<FocusedRead, EnteredRead>(event.element(), stop);
     let mut heard = heard.await?;
-    heard.element.read = with_type_told(heard.element.read, event.cached());
+    heard.element.read = with_type_told(heard.element.read, event.facts());
     if let Some(why) = heard.element.read.unmade() {
         return Err(why.into());
     }

@@ -5,15 +5,17 @@
 
 use std::time::Duration;
 
+use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::batch::{Candidates, Done, StepOutcome};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::{
     Cached, DesktopEvent, EventKind, Id, Keeper, ListenerTell, NodeWindow, Outcome, Plan,
-    ProcessKey, ReaderChecked, ReaderNodeRef, ReaderOutpostTell, ReaderTerminalTell, ServedBy,
-    step,
+    ProcessKey, ReaderChecked, ReaderDesktopElement, ReaderNodeRef, ReaderOutpostTell, ReaderRef,
+    ReaderTerminalTell, ServedBy, step,
 };
 
 use super::{act, found, node, read};
+use crate::machinery::commands_and_events::pump::PUMP_MAX_DELAY;
 use crate::probe::Nothing;
 use crate::tests::effects::at;
 use crate::tests::inputs::{answered, ask, checked, first, focus_of, ids};
@@ -102,6 +104,47 @@ fn a_refused_events_elements_are_let_go_of() {
     rig.heard(ListenerTell::UiaFocus(tell)).nothing();
     assert_eq!(rig.decided(), ["refused NoKeyboardFocus"]);
     assert_eq!(rig.kept(Peer::Listener), before);
+}
+
+/// An event whose tell lacks what its kind brings, or names a kept element in no window,
+/// is its reader's defect: nothing is queued for it, and its element is let go of.
+#[test]
+fn an_event_whose_tell_breaks_its_readers_rule_is_let_go_of() {
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    let watch = rig.last(APP);
+    let (listeners, outposts) = (rig.kept(Peer::Listener), rig.kept(APP));
+    let uia = |tell| ListenerTell::Uia {
+        tell,
+        checked: checked(None),
+    };
+    let selected = || fixtures::uia(DesktopEvent::ElementSelected, 35);
+    let live = || fixtures::uia(DesktopEvent::LiveRegionChanged, 35);
+    let mut uncached = selected();
+    uncached.cached = Cached::default();
+    let mut unranked = live();
+    unranked.cached = selected().cached;
+    let mut unplaced = selected();
+    let ReaderDesktopElement::Element { token, .. } = &mut unplaced.element else {
+        panic!("a kept element");
+    };
+    *token = ReaderRef::sent(Id::mint(Keeper::Root, 35), None);
+    for (tell, defect) in [
+        (uncached, Defect::Uncached),
+        (unranked, Defect::Uncached),
+        (unplaced, Defect::Unplaced),
+    ] {
+        rig.defects.push(defect);
+        rig.heard(uia(tell)).nothing();
+        assert_eq!(rig.kept(Peer::Listener), listeners);
+    }
+    let mut change = fixtures::followed_tell(fixtures::changed(PropertyId::Name), 36);
+    change.cached = Cached::default();
+    rig.defects.push(Defect::Uncached);
+    rig.followed(APP, watch, ReaderOutpostTell::Uia(change))
+        .nothing();
+    assert_eq!(rig.kept(APP), outposts);
+    rig.pass(PUMP_MAX_DELAY).nothing();
 }
 
 /// The question alone has the node: one its reader refuses, and one about a

@@ -10,21 +10,20 @@ use verbatim_extension_rules::{
 };
 use verbatim_model::Backend;
 use verbatim_model::objects::{CHILDID_SELF, objid};
-use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::RawWindow;
-use verbatim_protocol::peer::Cached;
 use verbatim_rule_matcher::{
     Answer, Ask, Class, Happened, HeldFacts, Judge, KnownWindow, Outcome, Question, Table, Told,
 };
 use verbatim_rule_types::{
     Behaviour, ControlFlag, ControlType, Event, EventFactName, EventRule, FocusKind, MsaaKind,
-    Origin, Pattern, ProgramName, Relative, ToldBy, UiaKind, window_facts,
+    Origin, Pattern, ProgramName, Relative, Text, ToldBy, UiaKind, window_facts,
 };
 
 use super::Generation;
 use crate::control_behaviours::behaviours::Is;
 use crate::machinery::commands_and_events::event_data::Silence;
 use crate::machinery::commands_and_events::event_judging::{Arrived, Matched, NearWindow, RuleOn};
+use crate::machinery::commands_and_events::uia_events::ElementFacts;
 use crate::machinery::reducer::ByRule;
 
 /// Where the answer comes from.
@@ -554,7 +553,7 @@ impl Generation {
                             if let Question::Fact(of, ask) = question
                                 && let Some(told) = self.brought(
                                     (event.window(), event.program()),
-                                    event.cached(),
+                                    event.facts(),
                                     happened,
                                     ask,
                                 )
@@ -581,7 +580,7 @@ impl Generation {
         let happened = event.happened();
         let window = (event.window(), event.program());
         for ask in HeldFacts::ASKS {
-            let brought = |of| self.brought(window, event.cached(), of, ask);
+            let brought = |of| self.brought(window, event.facts(), of, ask);
             if let Some(told) = happened.as_ref().and_then(brought) {
                 table.tell(own, told);
             }
@@ -618,22 +617,17 @@ impl Generation {
     }
 
     /// What answers `ask` of an event `happened` in `window`, of the program beside
-    /// it, that brought `cached`, as [`source`] says it does; `None` for what it
+    /// it, that brought `brought` of its element, as [`source`] says it does; `None` for what it
     /// lacks, which is then unreadable.
     pub(in crate::machinery) fn brought(
         &self,
         (window, program): (NearWindow<'_>, Option<&ProgramName>),
-        cached: Option<&Cached>,
+        brought: Option<&ElementFacts>,
         happened: &Happened,
         ask: Ask,
     ) -> Option<Told> {
         let facts = window.facts();
         let class = |window: &RawWindow| self.class(program, KnownWindow::Read(window));
-        // `Some(None)` is that the element has none.
-        let value = |id: PropertyId| {
-            let read = cached?.answer(id)?;
-            read.value.as_ref().ok().map(Option::as_ref)
-        };
         match ask {
             Ask::RawWindowClass => {
                 let own = class(&facts?.window.raw)?;
@@ -661,33 +655,26 @@ impl Generation {
             }
             window_facts! { of_window! {} } => further(&facts?.window.raw, ask),
             Ask::Text(text) => {
-                let is = match value(text.property().id())? {
-                    Some(text) => {
-                        let PropertyValue::Text(is) = text else {
-                            return None;
-                        };
-                        Some(is.clone())
-                    }
-                    None => None,
+                let brought = brought?;
+                let is = match text {
+                    Text::Name => &brought.name,
+                    Text::AutomationId => &brought.automation_id,
+                    Text::UiaClassName => &brought.class_name,
+                    Text::Framework => &brought.framework,
+                    Text::ProviderDescription => &brought.provider,
+                    Text::Value | Text::Description => return None,
                 };
-                Some(Told::Text(text, Answer::Is(is)))
+                Some(Told::Text(text, Answer::Is(is.clone().ok()?)))
             }
-            Ask::Role => {
-                let PropertyValue::Role(role) = value(PropertyId::Role)?? else {
-                    return None;
-                };
-                Some(Told::Role(Answer::Is(*role)))
-            }
+            Ask::Role => Some(Told::Role(Answer::Is(brought?.role.ok()??))),
             Ask::ControlType => {
-                let PropertyValue::Integer(number) = value(PropertyId::ControlType)?? else {
-                    return None;
-                };
+                let number = brought?.control_type.ok()??;
                 Some(Told::ControlType(Answer::Is(ControlType::numbered(
-                    *number,
+                    number,
                 )?)))
             }
             Ask::Supports(Pattern::Text) => {
-                let has = value(PropertyId::HasTextPattern)? == Some(&PropertyValue::Flag(true));
+                let has = brought?.has_text.ok()? == Some(true);
                 Some(Told::Supports(Pattern::Text, Answer::Is(has)))
             }
             Ask::Flag(flag @ ControlFlag::IsWindowContent) => {
@@ -704,9 +691,7 @@ impl Generation {
                     | Happened::Uia(_)
                     | Happened::UiaChange(_)
                     | Happened::UiaStatesChange
-                    | Happened::UiaNotification { .. } => {
-                        value(PropertyId::NativeWindow)?.is_some()
-                    }
+                    | Happened::UiaNotification { .. } => brought?.own_window.ok()?.is_some(),
                 };
                 Some(Told::Flag(flag, Answer::Is(is)))
             }

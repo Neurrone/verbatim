@@ -415,22 +415,20 @@ fn in_no_window(why: NoWindow) -> ListenerTell {
 #[test]
 fn an_alert_keeps_its_windows_program() {
     use crate::machinery::commands_and_events::event_data::On;
-    use crate::machinery::commands_and_events::events::{Ended, Verdict};
-    use crate::{Cx, EventObject, Thing};
-    async fn says_program(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
+    use crate::machinery::commands_and_events::events::Verdict;
+    use crate::{EventObject, Thing};
+    let says_program: crate::probe::EntryScript = |cx, on, _| {
         if let On::Element(EventObject::Msaa(object)) = on {
             cx.say(format!("{:?}", Thing::from(object).program_name()));
         }
-        Ok(Verdict::Pass)
-    }
+        Box::pin(async { Ok(Verdict::Pass) })
+    };
     let alert = || win(EventKind::Alert, msaa::client(2));
     let matched = "backend = \"msaa\"\n[event-rules.match]\nkind = \"alert\"";
     let refuses = |program| is_refused(refusal(program, matched, Origin::Installed), alert());
     assert!(refuses("[\"app40\"]"));
     assert!(!refuses("[\"app50\"]"));
-    crate::probe::script([
-        (|cx, on, _| Box::pin(says_program(cx, on))) as crate::probe::EntryScript
-    ]);
+    crate::probe::script([says_program]);
     let mut rig = Rig::listening_with(&[APP]);
     rig.heard(alert()).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [drain::reads(&[9])]);

@@ -9,9 +9,8 @@ use verbatim_rule_types::{MsaaKind, Property};
 
 use super::{Brought, Left, Rounds, Wanted, element_told, msaa_found, settled};
 use crate::control_behaviours::behaviours::Through;
-use crate::machinery::commands_and_events::event::{Event, Said};
+use crate::machinery::commands_and_events::event::{Event, SourceEvent};
 use crate::machinery::commands_and_events::event_data::On;
-use crate::machinery::commands_and_events::event_judging::NearWindow;
 use crate::machinery::commands_and_events::event_names::{ChangedProperty, Named};
 use crate::machinery::cx::Cx;
 use crate::machinery::focus::still_current::AsOf;
@@ -35,15 +34,15 @@ pub(in crate::machinery) struct OfChange<'a> {
 #[derive(Clone, Copy, Debug)]
 enum Came<'a> {
     /// A reader told it, by whose rules it is judged.
-    Told(&'a Event<On>),
+    Told(&'a Event),
     /// Core made it, of this property, and it is judged by the rules in force.
     Made(ChangedProperty),
 }
 
 impl<'a> OfChange<'a> {
-    /// The change that a reader told as `event`, `None` for one of another control.
-    pub(in crate::machinery) fn told(event: &'a Event<On>) -> Option<Self> {
-        let at = event.object().ancestry_entry()?;
+    /// The change that a reader told as `event` of `on`, `None` for one of another control.
+    pub(in crate::machinery) fn told(event: &'a Event, on: &On) -> Option<Self> {
+        let at = on.ancestry_entry()?;
         let came = Came::Told(event);
         Some(Self { at, came })
     }
@@ -86,8 +85,8 @@ pub(in crate::machinery) async fn refused_change(
         let (by, named, happened, brought, mut held) = match came {
             Came::Told(event) => {
                 let brought = Brought::Change {
-                    window: NearWindow::told(event.window())?,
-                    cached: event.cached(),
+                    window: event.window(),
+                    facts: event.facts(),
                 };
                 let happened = told(event, control.identity.as_ref())?;
                 let (by, named) = (event.generation(), event.named());
@@ -175,14 +174,17 @@ fn made(changed: ChangedProperty, control: &Control) -> Option<(Happened, Vec<To
 
 /// What the rules know of `event`, a change of the control `identity`, `None` for a
 /// kind that none is judged on.
-fn told(event: &Event<On>, identity: Option<&Identity>) -> Option<Happened> {
-    let changed = match event.said() {
-        Said::Win(win) => {
+fn told(event: &Event, identity: Option<&Identity>) -> Option<Happened> {
+    let changed = match event.source() {
+        SourceEvent::Msaa(event) => {
             let ids = identity.and_then(Identity::event_ids);
-            return Some(msaa_found(win.rule_kind()?, ids));
+            return Some(msaa_found(event.event().rule_kind()?, ids));
         }
-        Said::UiaFollowed(event) => event.changed()?,
-        Said::UiaDesktop(_) | Said::UiaFocus | Said::Terminal | Said::Hung => return None,
+        SourceEvent::UiaFollowed(event) => event.changed()?,
+        SourceEvent::MsaaCaret(_)
+        | SourceEvent::UiaDesktop(_)
+        | SourceEvent::Terminal(_)
+        | SourceEvent::Hung(_) => return None,
     };
     Some(Happened::UiaChange(match changed {
         Changed::Name => Property::Name,

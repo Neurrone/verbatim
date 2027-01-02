@@ -16,8 +16,8 @@ use verbatim_model::{KeySeq, Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, PeerGeneration, Token,
-    UiaFocusTell, WinEvent,
+    Checked, CoreRef, EventKind, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow,
+    PeerGeneration, Token,
 };
 use verbatim_protocol::peer::{property_set, props};
 use verbatim_rule_types::FocusKind;
@@ -28,6 +28,7 @@ use crate::features::CandidateRead;
 use crate::machinery::commands_and_events::acceptance::Background;
 use crate::machinery::commands_and_events::event_judging::CameToFront;
 use crate::machinery::commands_and_events::job_kinds::Kind;
+use crate::machinery::commands_and_events::uia_events::UiaFocus;
 use crate::machinery::focus::proposal::{Proposal, Proposed};
 use crate::machinery::focus::{Again, FocusView, Instance, Job, MsaaFocus, WhichFocus};
 use crate::machinery::jobs::failure::OrEmpty as _;
@@ -285,7 +286,9 @@ pub(in crate::machinery) enum Joining {
     /// join, as NVDA's handler judges and queues it in one call
     /// (`UIAHandler/__init__.py` 874 to 958).
     Arrived {
-        tell: UiaFocusTell,
+        focus: UiaFocus,
+        /// What the listener found at its delivery.
+        checked: Checked,
         /// The rules the listener judged it by.
         rules: Arc<Generation>,
         background: Background,
@@ -326,19 +329,6 @@ pub(in crate::machinery) enum MenuStart {
     Menu,
     /// `EVENT_SYSTEM_MENUPOPUPSTART`.
     Popup,
-}
-
-impl MenuStart {
-    /// That of `event`, `None` for any other event.
-    pub(in crate::machinery) fn of(event: WinEvent) -> Option<Self> {
-        if event == WinEvent::MenuStart {
-            Some(Self::Menu)
-        } else if event == WinEvent::PopupStart {
-            Some(Self::Popup)
-        } else {
-            None
-        }
-    }
 }
 
 /// An MSAA event other than a focus whose object becomes the focus.
@@ -427,12 +417,19 @@ impl LastQueuedFocus {
         let object = |object| QueuedFocus::Object(object, Repeatable::Until(newest));
         let (queued, of) = match joining {
             Joining::Arrived {
-                tell,
+                focus,
+                checked,
                 rules,
                 background,
             } => {
-                let queued = arrival::judge((last, core.focus()), &tell, &rules, background, did)?;
-                (queued, Proposed::told(tell, rules))
+                let queued = arrival::judge(
+                    (last, core.focus()),
+                    (&focus, &checked),
+                    &rules,
+                    background,
+                    did,
+                )?;
+                (queued, Proposed::Told(Box::new(focus)))
             }
             Joining::Foreground { ids, object: read } => {
                 if let Some(why) = last.drops_foreground(ids) {
@@ -575,23 +572,25 @@ impl LastQueuedFocus {
         }
     }
 
-    /// Whether the UI Automation focus `tell` repeats it: it is an element
+    /// Whether the UI Automation focus `focus` repeats it: it is an element
     /// that still has the keyboard focus (`UIAHandler/__init__.py` 902 to
     /// 922). A read with no answer is no repeat, as NVDA's `COMError` drops
     /// nothing. Of an object Core read the listener keeps no element, so the
-    /// tell's own keyboard focus answers, once that object is committed and
+    /// keyboard focus that came with it answers, once that object is committed and
     /// while it reads the same (`docs/parity/focus-events.md`, "A focus told
     /// again on the object Core read itself").
-    fn uia_repeat(&self, tell: &UiaFocusTell, committed: FocusView<'_>) -> bool {
+    fn uia_repeat(
+        &self,
+        (focus, checked): (&UiaFocus, &Checked),
+        committed: FocusView<'_>,
+    ) -> bool {
         match self.focus() {
-            Some(QueuedFocus::Element { token, .. }) => {
-                tell.checked.kept.of(token) == Some(Ok(true))
-            }
+            Some(QueuedFocus::Element { token, .. }) => checked.kept.of(token) == Some(Ok(true)),
             Some(QueuedFocus::Object(object, _) | QueuedFocus::GaveUp(object)) => {
-                let told = tell.identity();
-                Identity::same(object.identity.as_ref(), Some(&told))
-                    && tell.checked.keyboard_focus == Some(Ok(true))
-                    && committed.reads_as(&told, &tell.cached)
+                let told = focus.element().identity();
+                Identity::same(object.identity.as_ref(), Some(told))
+                    && checked.keyboard_focus == Some(Ok(true))
+                    && committed.reads_as(told, focus.facts())
             }
             None => false,
         }

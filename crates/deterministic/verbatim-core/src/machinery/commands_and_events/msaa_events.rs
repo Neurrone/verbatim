@@ -17,16 +17,14 @@ use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::of_msaa_event;
-use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{
-    NotRead, ProcessKey, Program, ProgramOf, Time, Unanswered, WinEvent,
-};
+use verbatim_protocol::peer::{NotRead, Program, ProgramOf, Time, Unanswered, WinEvent};
 
 use self::internal_win_event_handler::{Deferral, InFront};
 use self::ordered_win_event_limiter::Heard;
+use self::queued::{MsaaCaret, MsaaEvent, Seen};
+use self::sorted::{Candidacy, End, Other, Sorted};
 use super::acceptance::Background;
-use super::event::{Event, EventMsaa, EventObject};
-use super::event_data::On;
+use super::event::{Event, HungWindow, SourceEvent};
 use super::event_judging::{self, Arrived, CameToFront};
 use super::events as lists;
 use super::job_kinds::{Kind, Teller};
@@ -42,7 +40,7 @@ use crate::machinery::jobs::failure::{GaveUp, WorkFailed, WorkLeft};
 use crate::machinery::jobs::queue::{Arrival, Awaiting, Entry, Running};
 use crate::machinery::jobs::tickets::after;
 use crate::machinery::jobs::work::{self, ForegroundWindow, WindowRead};
-use crate::machinery::processes::question_subject::{Thing, served};
+use crate::machinery::processes::question_subject::Thing;
 use crate::machinery::reducer::started::About;
 use crate::machinery::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use crate::machinery::settings_apps_and_rules::settings::ReportBackgroundProgressBars;
@@ -50,6 +48,8 @@ use verbatim_jobs::Urgency;
 
 pub(crate) mod internal_win_event_handler;
 pub(crate) mod ordered_win_event_limiter;
+pub(in crate::machinery) mod queued;
+mod sorted;
 
 /// How long after a menu or switch end with no valid focus the object with
 /// the focus is read, NVDA's `callLater(50, _fakeFocus, ..)`.
@@ -159,16 +159,6 @@ struct Runs {
     hung: BTreeSet<WindowHandle>,
 }
 
-/// What a candidate of a run is: the two kinds the drain gathers into runs
-/// (`IAccessibleHandler/__init__.py` 1061 to 1092).
-#[derive(Clone, Copy, Debug)]
-enum Candidacy {
-    /// An MSAA focus.
-    Focus,
-    /// A foreground.
-    Foreground,
-}
-
 /// NVDA's `pumpAll`, in its order.
 pub(in crate::machinery) async fn drain_unsorted(cx: &mut Cx) {
     let start = cx.now();
@@ -226,21 +216,20 @@ pub(in crate::machinery) async fn drain_unsorted(cx: &mut Cx) {
         if !accepted(cx, &heard, &reads) {
             continue;
         }
-        let kind = heard.tell().event.kind();
-        let candidacy = if kind == EventKind::MsaaFocus {
-            Some(Candidacy::Focus)
-        } else if kind == EventKind::Foreground {
-            Some(Candidacy::Foreground)
-        } else {
-            None
-        };
-        if let Some(candidacy) = candidacy {
+        let sorted = Sorted::of(heard.tell());
+        if let Sorted::Candidate(candidacy) = sorted {
             runs.run.push((candidacy, heard));
             continue;
         }
         let tried = !runs.run.is_empty();
         try_run(cx, (&mut runs, teller), &reads, start).await;
-        other(cx, (heard, teller), &reads, (&mut fake, &mut runs.hung)).await;
+        other(
+            cx,
+            (heard, sorted, teller),
+            &reads,
+            (&mut fake, &mut runs.hung),
+        )
+        .await;
         if tried {
             // The events after a run are judged by facts read after its calls.
             let Some(again) = read_windows(cx, &events, start).await else {
@@ -259,7 +248,7 @@ pub(in crate::machinery) async fn drain_unsorted(cx: &mut Cx) {
     let Some(fake) = fake else {
         return;
     };
-    if let Some(start) = MenuStart::of(fake.heard.tell().event) {
+    if let End::Start(start) = fake.end {
         menu_start(cx, (start, &fake), runs.valid, (teller, &mut runs.hung)).await;
     } else if runs.valid {
         cx.with(false, |shared| {
@@ -290,45 +279,40 @@ fn fake_focus(cx: &mut Cx, heard: &Heard) {
 /// drain read it when it was taken.
 struct Fake {
     heard: Rc<Heard>,
+    end: End,
     /// `None` for an end's window gone, which NVDA accepts.
-    seen: Option<Seen>,
+    seen: Option<Window>,
 }
 
-/// A window of an accepted event as the drain read it: its facts, the
-/// program that serves it, as Core records it, and whether it is hung.
+/// A window of an accepted event that is there.
 #[derive(Clone, Debug)]
-struct Seen {
-    facts: Box<WindowFacts>,
-    program: ProcessKey,
-    owner: ProgramOf,
-    hung: bool,
+enum Window {
+    /// It answers.
+    Answers(Seen),
+    /// It is hung, so its object is not made.
+    Hung(Seen),
 }
 
-impl Seen {
+impl Window {
     /// What the drain read of the window of `ids`, `None` for one with no
     /// program that is there.
     fn of(reads: &BTreeMap<WindowHandle, WindowRead>, ids: MsaaIds) -> Option<Self> {
-        let (facts, program, owner, hung) = match reads.get(&ids.window)? {
+        let seen = |facts, program: &Program, owner| Seen {
+            facts,
+            serving: program.key,
+            owner,
+        };
+        match reads.get(&ids.window)? {
             WindowRead::Found {
                 facts,
                 program,
                 owner,
-            } => (facts, program, owner.clone(), false),
-            // No rule judges it: its events are dropped.
-            WindowRead::Hung { facts, program } => (facts, program, ProgramOf::NotRead, true),
-            WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone => return None,
-        };
-        Some(Self {
-            facts: facts.clone(),
-            program: program.key,
-            owner,
-            hung,
-        })
-    }
-
-    /// The program's object in this window, which no reader keeps.
-    fn thing(&self) -> Thing {
-        Thing::in_window(&self.facts, self.program, self.owner.clone())
+            } => Some(Self::Answers(seen(facts.clone(), program, owner.clone()))),
+            WindowRead::Hung { facts, program } => {
+                Some(Self::Hung(seen(facts.clone(), program, ProgramOf::NotRead)))
+            }
+            WindowRead::Ignored | WindowRead::Unserved | WindowRead::Gone => None,
+        }
     }
 }
 
@@ -494,14 +478,14 @@ fn hung(
     cx.with(false, |shared| {
         refused(shared, heard, Decision::Refused(Refusal::Hung));
     });
-    let window = seen.facts.window.handle;
-    if !reported.insert(window) {
+    if !reported.insert(seen.handle()) {
         return;
     }
-    let event = Event::hung(seen.facts.clone(), seen.program, heard.rules());
+    let hung = HungWindow::of(seen.facts.clone(), seen.serving);
+    let event = Event::new(SourceEvent::Hung(hung), heard.rules());
     cx.queued_event(Drained::Event(Arrival {
         kind: Kind::Event(teller, EventKind::HungWindow, None),
-        job: lists::Job::new(event.map(On::Element)).into(),
+        job: lists::Job::new(event).into(),
         awaits: Awaiting::Nothing,
         cause: heard.cause(),
     }));
@@ -523,17 +507,20 @@ async fn try_run(
             });
             continue;
         }
-        let Some(seen) = Seen::of(reads, heard.tell().ids) else {
+        let Some(window) = Window::of(reads, heard.tell().ids) else {
             // Acceptance let it in by this same read, so its window is there.
             cx.with(false, |shared| {
                 refused(shared, &heard, Decision::Dropped(Dropped::WindowGone));
             });
             continue;
         };
-        if seen.hung {
-            hung(cx, &heard, &seen, (teller, &mut runs.hung));
-            continue;
-        }
+        let seen = match window {
+            Window::Answers(seen) => seen,
+            Window::Hung(seen) => {
+                hung(cx, &heard, &seen, (teller, &mut runs.hung));
+                continue;
+            }
+        };
         let tried = match candidacy {
             Candidacy::Foreground => foreground(cx, &heard, &seen).await,
             Candidacy::Focus => focus_event(cx, &heard, &seen).await,
@@ -610,119 +597,114 @@ async fn foreground(cx: &mut Cx, heard: &Heard, seen: &Seen) -> Candidate {
 /// its place, a show, a menu event kept for the end, or a generic event.
 async fn other(
     cx: &mut Cx,
-    (heard, teller): (Rc<Heard>, Teller),
+    (heard, sorted, teller): (Rc<Heard>, Sorted, Teller),
     reads: &BTreeMap<WindowHandle, WindowRead>,
     (fake, reported): (&mut Option<Fake>, &mut BTreeSet<WindowHandle>),
 ) {
     let ids = heard.tell().ids;
-    let event = heard.tell().event;
-    // `processDesktopSwitchWinEvent` (786 to 806), with the input desktop
-    // the hook read.
-    if let WinEvent::DesktopSwitch { input_desktop_open } = event {
-        let job = desktop::Job::switched(input_desktop_open).into();
-        cx.queued_event(Drained::DesktopSwitch {
-            job,
-            cause: heard.cause(),
-        });
-        return;
-    }
-    let seen = Seen::of(reads, ids);
-    if matches!(
-        event,
-        WinEvent::MenuStart
-            | WinEvent::MenuEnd
-            | WinEvent::PopupStart
-            | WinEvent::PopupEnd
-            | WinEvent::SwitchEnd
-    ) {
-        // Its window as read now, since a later read may not name it.
-        if let Some(older) = fake.replace(Fake { heard, seen }) {
-            cx.with(false, |shared| {
-                shared.fate(older.heard.cause(), Decision::Skipped);
+    let window = Window::of(reads, ids);
+    let event = match sorted {
+        // The run took it.
+        Sorted::Candidate(_) => return,
+        // `processDesktopSwitchWinEvent` (786 to 806), with the input desktop
+        // the hook read.
+        Sorted::DesktopSwitch { input_desktop_open } => {
+            let job = desktop::Job::switched(input_desktop_open).into();
+            cx.queued_event(Drained::DesktopSwitch {
+                job,
+                cause: heard.cause(),
             });
+            return;
         }
-        return;
-    }
-    let Some(seen) = seen else {
+        Sorted::ForTheEnd(end) => {
+            // Its window as read now, since a later read may not name it.
+            let seen = window;
+            if let Some(older) = fake.replace(Fake { heard, end, seen }) {
+                cx.with(false, |shared| {
+                    shared.fate(older.heard.cause(), Decision::Skipped);
+                });
+            }
+            return;
+        }
+        Sorted::Caret => None,
+        Sorted::Other(event) => Some(event),
+    };
+    let Some(window) = window else {
         // A caret's show or hide is let in unjudged, so its window may be gone.
         cx.with(false, |shared| {
             shared.fate(heard.cause(), Decision::Dropped(Dropped::WindowGone));
         });
         return;
     };
-    // `processShowWinEvent` (897 to 907): a client's or a custom object's
-    // show only.
-    if event == WinEvent::Show
-        && ids.object != objid::CARET
-        && ids.object != objid::CLIENT
-        && ids.object <= 0
-    {
-        cx.with(false, |shared| {
-            shared.fate(heard.cause(), Decision::Refused(Refusal::ShowObject));
-        });
-        return;
-    }
-    // `processGenericWinEvent` (634 to 667): an MSAA caret's location
-    // change or show goes to the last queued focus, unless that ignores it,
-    // whatever its window; a cursor's name change is none (673).
-    let caret =
-        ids.object == objid::CARET && matches!(event, WinEvent::SystemCaret | WinEvent::Show);
-    if !caret && seen.hung {
-        return hung(cx, &heard, &seen, (teller, reported));
-    }
-    // `winEventToNVDAEvent` makes no other object in a UI Automation window
-    // (576 to 582), judged as the focus's candidate judges it.
-    let mut sent_to = None;
-    let refused = if caret {
-        match cx.with(false, |shared| shared.core.queue.last_focus.caret_target()) {
-            Some((target, to)) => match caret_events(cx, target, &to).await {
-                Ok(does) => {
-                    sent_to = Some(to);
-                    does.refusal()
+    let made = match event {
+        None => {
+            let (Window::Answers(seen) | Window::Hung(seen)) = window;
+            caret(cx, seen).await.map(SourceEvent::MsaaCaret)
+        }
+        Some(event) => {
+            // `processShowWinEvent` (897 to 907): a client's or a custom object's
+            // show only.
+            let shows = event.event() == WinEvent::Show;
+            if shows && ids.object != objid::CLIENT && ids.object <= 0 {
+                Err(Refusal::ShowObject)
+            } else {
+                match window {
+                    Window::Hung(seen) => return hung(cx, &heard, &seen, (teller, reported)),
+                    Window::Answers(seen) => {
+                        let made = generic(cx, (&heard, event), seen).await;
+                        made.map(SourceEvent::Msaa)
+                    }
                 }
-                Err(why) => Some(Refusal::Unread(why)),
-            },
-            None => Some(Refusal::NoQueuedFocus),
-        }
-    } else if event == WinEvent::NameChange && ids.object == objid::CURSOR {
-        Some(Refusal::Cursor)
-    } else {
-        let about = seen.thing();
-        match focus::window_api(cx, &about, &seen.facts, &heard.rules()).await {
-            Ok(Backend::Msaa) => None,
-            Ok(Backend::Uia) => Some(Refusal::UiaWindow),
-            Err(why) => Some(Refusal::Unread(why)),
+            }
         }
     };
-    if let Some(why) = refused {
-        cx.with(false, |shared| {
-            shared.fate(heard.cause(), Decision::Refused(why));
-        });
-        return;
-    }
-    let cause = heard.cause();
-    let window = (seen.facts, seen.program);
-    let (job, kind) = if let Some(to) = sent_to {
-        // NVDA queues either as `caret` on the focus, which its pending
-        // test for a caret event counts, a show included (634 to 664).
-        let event = Event::of_win(WinEvent::SystemCaret, window, (), heard.rules());
-        (
-            lists::Job::on_focus(event, to).into(),
-            EventKind::SystemCaret,
-        )
-    } else {
-        let kind = event.kind();
-        let of = served(&window.0, window.1, seen.owner);
-        let object = EventMsaa::of(of, window.1, ids.object, ids.child);
-        let event = Event::of_win(event, window, EventObject::Msaa(object), heard.rules());
-        (lists::Job::new(event.map(On::Element)).into(), kind)
+    let source = match made {
+        Ok(source) => source,
+        Err(why) => {
+            cx.with(false, |shared| {
+                shared.fate(heard.cause(), Decision::Refused(why));
+            });
+            return;
+        }
     };
+    let event = Event::new(source, heard.rules());
     cx.queued_event(Drained::Event(Arrival {
-        kind: Kind::Event(teller, kind, None),
-        job,
+        kind: Kind::Event(teller, event.kind(), None),
+        job: lists::Job::new(event).into(),
         awaits: Awaiting::Nothing,
-        cause,
+        cause: heard.cause(),
     }));
+}
+
+/// The caret event of an MSAA caret's move or show in the window `seen`
+/// (`processGenericWinEvent`, 634 to 667), which goes to the last queued focus, unless that
+/// ignores it, whatever its window. NVDA's pending test for a caret event counts a show too.
+async fn caret(cx: &mut Cx, seen: Seen) -> Result<MsaaCaret, Refusal> {
+    let target = cx.with(false, |shared| shared.core.queue.last_focus.caret_target());
+    let (target, to) = target.ok_or(Refusal::NoQueuedFocus)?;
+    let does = caret_events(cx, target, &to).await;
+    match does.map_err(Refusal::Unread)?.refusal() {
+        Some(why) => Err(why),
+        None => Ok(MsaaCaret::drained(to, seen)),
+    }
+}
+
+/// The event `heard`, sorted as `event`, in the window `seen`: a cursor's name change is
+/// none (673), and `winEventToNVDAEvent` makes no object in a UI Automation window (576 to
+/// 582), judged as the focus's candidate judges it.
+async fn generic(
+    cx: &mut Cx,
+    (heard, event): (&Heard, Other),
+    seen: Seen,
+) -> Result<MsaaEvent, Refusal> {
+    if event.event() == WinEvent::NameChange && heard.tell().ids.object == objid::CURSOR {
+        return Err(Refusal::Cursor);
+    }
+    let api = focus::window_api(cx, &seen.thing(), &seen.facts, &heard.rules()).await;
+    match api.map_err(Refusal::Unread)? {
+        Backend::Msaa => Ok(MsaaEvent::drained(heard, event, seen)),
+        Backend::Uia => Err(Refusal::UiaWindow),
+    }
 }
 
 /// NVDA's `processMenuStartWinEvent` (`IAccessibleHandler/__init__.py` 940
@@ -732,24 +714,28 @@ async fn other(
 // default.
 async fn menu_start(
     cx: &mut Cx,
-    (start, Fake { heard: fake, seen }): (MenuStart, &Fake),
+    (start, fake): (MenuStart, &Fake),
     valid: bool,
     (teller, reported): (Teller, &mut BTreeSet<WindowHandle>),
 ) {
+    let Fake {
+        heard: fake, seen, ..
+    } = fake;
     if valid && cx.with(false, |shared| shared.core.queue.last_focus.is_menu()) {
         cx.with(false, |shared| shared.fate(fake.cause(), Decision::Skipped));
         return;
     }
-    let Some(seen) = seen else {
+    let Some(window) = seen else {
         // Only an end is let in with its window gone, and this is a start.
         cx.with(false, |shared| {
             refused(shared, fake, Decision::Dropped(Dropped::WindowGone));
         });
         return;
     };
-    if seen.hung {
-        return hung(cx, fake, seen, (teller, reported));
-    }
+    let seen = match window {
+        Window::Answers(seen) => seen,
+        Window::Hung(seen) => return hung(cx, fake, seen, (teller, reported)),
+    };
     let ended = match candidate(cx, fake, seen, Tests::MenuStart(start)).await {
         Candidate::Valid(drawn) => {
             let joining = drawn.joining();

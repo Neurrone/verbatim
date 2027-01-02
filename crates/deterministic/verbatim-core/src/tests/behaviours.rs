@@ -12,7 +12,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::Facet;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    AppFailure, Cached, EventKind, NoAnswer, NodeApi, PropertyRead, PropertyReads,
+    AppFailure, Cached, EventKind, NodeApi, PropertyRead, PropertyReads,
 };
 use verbatim_rule_matcher::KnownWindow;
 
@@ -25,7 +25,9 @@ use super::rig::Did;
 use super::rig::{RULES, Rig, module_of};
 use crate::control_behaviours::behaviours::{self, ClassRead, Is, Judged};
 use crate::features::{AncestryRead, ControlRead, EnteredRead, focus_text};
-use crate::machinery::commands_and_events::event_data::{chosen_told, class_cached};
+use crate::machinery::commands_and_events::event_data::{chosen_told, class_told};
+use crate::machinery::commands_and_events::event_judging::NearWindow;
+use crate::machinery::commands_and_events::uia_events::ElementFacts;
 use crate::machinery::settings_apps_and_rules::rules::{Generation, Generations, ProgramRules};
 use crate::sim::in_window_of;
 use crate::{Decision, Peer};
@@ -167,29 +169,29 @@ fn named(id: PropertyId) -> PropertyValue {
 
 /// The values a UI Automation tell caches of a control's role and whether
 /// it has a text pattern.
-fn cached(role: Role, text_pattern: bool) -> Cached {
-    let text = |id| PropertyRead {
-        id,
-        value: Ok(Some(named(id))),
-    };
-    let reads = PropertyReads(vec![
-        PropertyRead {
-            id: PropertyId::Role,
-            value: Ok(Some(PropertyValue::Role(role))),
-        },
-        PropertyRead {
-            id: PropertyId::HasTextPattern,
-            value: Ok(Some(PropertyValue::Flag(text_pattern))),
-        },
-        PropertyRead {
-            id: PropertyId::NativeWindow,
-            value: Ok(None),
-        },
-        text(PropertyId::ClassName),
-        text(PropertyId::AutomationId),
-        text(PropertyId::FrameworkId),
-    ]);
-    Cached::new(reads).expect("each of its property's kind")
+fn cached(role: Role, text_pattern: bool) -> ElementFacts {
+    let texts = [
+        PropertyId::ClassName,
+        PropertyId::AutomationId,
+        PropertyId::FrameworkId,
+    ];
+    let values = [
+        (PropertyId::Role, PropertyValue::Role(role)),
+        (
+            PropertyId::HasTextPattern,
+            PropertyValue::Flag(text_pattern),
+        ),
+    ];
+    let values = values.into_iter().chain(texts.map(|id| (id, named(id))));
+    let absent = fixtures::cached(EventKind::UiaNotification);
+    facts(&values.fold(absent, |cached, (id, value)| {
+        fixtures::recached(&cached, id, Ok(Some(value)))
+    }))
+}
+
+/// The facts of `cached`, which holds all that an event brings.
+fn facts(cached: &Cached) -> ElementFacts {
+    ElementFacts::parse(cached).expect("each cached")
 }
 
 #[test]
@@ -202,33 +204,35 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
             .collect(),
     );
     assert_eq!(
-        chosen_told(&Ok(Some(window("RichEditD2DPT"))), &field, none.on(None)),
+        chosen_told(
+            NearWindow::Of(&window("RichEditD2DPT")),
+            Some(&field),
+            none.on(None)
+        ),
         Some(edit)
     );
-    assert_eq!(chosen_told(&Ok(None), &field, none.on(None)), Some(edit));
+    assert_eq!(
+        chosen_told(NearWindow::None, Some(&field), none.on(None)),
+        Some(edit)
+    );
     let progress = cached(Role::ProgressBar, false);
     let bar = Judged::chosen([Is::ProgressBar].into_iter().collect());
     assert_eq!(
         chosen_told(
-            &Ok(Some(window("msctls_progress32"))),
-            &progress,
+            NearWindow::Of(&window("msctls_progress32")),
+            Some(&progress),
             none.on(None)
         ),
         Some(bar)
     );
     // An MSAA tell caches nothing, and a walk that failed names no window.
-    let nothing = Cached::default();
-    let msaa = Ok(Some(window("SysTreeView32")));
+    let msaa = window("SysTreeView32");
     assert_eq!(
-        chosen_told(&msaa, &nothing, none.on(None)),
+        chosen_told(NearWindow::Of(&msaa), None, none.on(None)),
         Some(Judged::UNREAD)
     );
     assert_eq!(
-        chosen_told(
-            &Err(NoAnswer::Failed(AppFailure::TimedOut)),
-            &field,
-            none.on(None)
-        ),
+        chosen_told(NearWindow::NotFound, Some(&field), none.on(None)),
         Some(Judged::UNREAD)
     );
 }
@@ -262,7 +266,7 @@ fn a_failed_read_gives_up_the_event_where_nvda_makes_no_object() {
     for id in kind.entry().cached {
         let id = id.id();
         let told = reading(&heard, id, Err(AppFailure::TimedOut));
-        let judged = chosen_told(&Ok(None), &told, none.on(None));
+        let judged = chosen_told(NearWindow::None, Some(&facts(&told)), none.on(None));
         assert_eq!(judged.is_none(), given_up(id), "{id:?}");
     }
 }
@@ -301,12 +305,16 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
         let ancestor = read::<EnteredRead>((role, class, text), seen_by);
         assert_eq!(focus, ancestor, "{class}");
         assert_eq!(behaviours::of(&focus), kind, "{class}");
-        let told = class_cached(
+        let told = class_told(
             seen_by.seen(KnownWindow::Read(&fixtures::raw_window(class))),
             &cached(role, text),
         );
         assert_eq!(told.expect("each cached"), focus, "{class}");
-        let told = chosen_told(&Ok(Some(window(class))), &cached(role, text), seen_by);
+        let told = chosen_told(
+            NearWindow::Of(&window(class)),
+            Some(&cached(role, text)),
+            seen_by,
+        );
         assert_eq!(told, Some(Judged::chosen(kind)), "{class}");
     }
 }

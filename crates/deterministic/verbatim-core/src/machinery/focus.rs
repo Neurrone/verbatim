@@ -52,7 +52,6 @@ pub(crate) use record::EntryFields;
 pub use record::{AncestorNode, Focus, FocusCommit, FocusHandle, FocusNode, FocusView};
 pub(crate) use record::{LastSelection, Place};
 
-use super::commands_and_events::event::EventElement;
 use super::commands_and_events::events::{Ended, Refocused};
 use super::control::{KeptNode, NodePlan};
 use super::cx::Cx;
@@ -60,7 +59,7 @@ use super::jobs::failure::GaveUp;
 use super::jobs::queue::{Entry, Running};
 use super::jobs::tickets::Awaited;
 use super::navigator::Review;
-use super::processes::question_subject::{KeptElement, Thing};
+use super::processes::question_subject::Thing;
 use super::reducer::Decision;
 use super::reducer::started::About;
 use crate::core::Core;
@@ -113,12 +112,6 @@ pub(in crate::machinery) enum RetakenAfter {
     /// said of a reload that has ended, after the focus found, which would cut
     /// it off.
     Reload(Vec<Phrase>),
-}
-
-impl KeptElement for EventElement {
-    fn kept_element(&self) -> Option<&EventElement> {
-        Some(self)
-    }
 }
 
 impl Job {

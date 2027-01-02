@@ -46,7 +46,7 @@ fn core_restored_at_a_quiet_turn_saves_the_same_and_goes_on_as_the_core_it_was_s
     let mut restored = Rig::listening_with(&[APP]);
     first(&mut restored);
     let saving = saved(&restored);
-    let watched = r#""Watch":{"Focus""#;
+    let watched = r#""Watch":{"Control":{"Focus""#;
     assert!(
         saving.as_str().contains(watched),
         "the focus's watch is saved"

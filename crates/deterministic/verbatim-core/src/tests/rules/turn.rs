@@ -5,13 +5,13 @@ use super::super::{APP, classic, drain, msaa};
 use super::*;
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::sim::Key;
-use crate::{Goes, Input};
+use crate::{Defect, Goes, Input};
 use verbatim_model::{CellPosition, GestureId};
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
 use verbatim_protocol::peer::{
-    AppFailure, Cached, Changed, Failure, Outcome, ReaderOutpostTell, RequestNumber, StateBy,
+    AppFailure, Changed, Failure, Outcome, ReaderOutpostTell, RequestNumber, StateBy,
 };
 
 /// What a change's own read asks, and what one step to another control does.
@@ -64,10 +64,10 @@ fn found_of_class(rig: &mut Rig, class: &str) {
 /// `event` was told of an element of the class "Key", and its own read is asked for.
 fn told_of_key(rig: &mut Rig, watch: RequestNumber, event: FollowedEvent) {
     let mut tell = fixtures::followed_tell(event, 7);
-    let text = |id, text: &str| inputs::has(id, PropertyValue::Text(text.to_owned()));
-    let brought = [(PropertyId::ClassName, "Key"), (PropertyId::Name, "Pear")];
-    let brought = brought.map(|(id, is)| text(id, is));
-    tell.cached = Cached::new(PropertyReads(brought.into())).expect("two texts");
+    for (id, text) in [(PropertyId::ClassName, "Key"), (PropertyId::Name, "Pear")] {
+        let text = Ok(Some(PropertyValue::Text(text.to_owned())));
+        tell.cached = fixtures::recached(&tell.cached, id, text);
+    }
     let tell = ReaderOutpostTell::Uia(tell);
     rig.followed(APP, watch, tell).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [READ]);
@@ -226,6 +226,36 @@ fn a_change_that_core_makes_of_an_element_is_refused() {
             if refused { &REFUSED[..] } else { &[] },
             "{on}"
         );
+    }
+}
+
+/// A change whose window its outpost broke a rule of its own looking for is judged as one
+/// whose window was not found, and said where no rule refuses it.
+#[test]
+fn a_change_whose_window_read_broke_is_judged_and_said() {
+    for (class, said) in [("Key", false), ("Other", true)] {
+        let (mut rig, watch) = focused(&format!(
+            "kind = \"name-change\"\nuia-class-name = \"{class}\""
+        ));
+        let mut tell = fixtures::followed_tell(fixtures::changed(PropertyId::Name), 7);
+        let key = Ok(Some(PropertyValue::Text("Key".to_owned())));
+        tell.cached = fixtures::recached(&tell.cached, PropertyId::ClassName, key);
+        tell.window = Err(NoAnswer::Defect);
+        rig.defects.push(Defect::FollowedWindow);
+        rig.followed(APP, watch, ReaderOutpostTell::Uia(tell))
+            .nothing();
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), [READ]);
+        let name = PropertyValue::Text("new".to_owned());
+        let read = answers::<NameRead>([inputs::has(PropertyId::Name, name)]);
+        let read = StepOutcome::Done(Done::Read(identified(1, 1, read)));
+        let did = rig.answer(APP, inputs::answered([read])).all();
+        let (wanted, logged): (&[&str], &[&str]) = if said {
+            (&["say new"], &[])
+        } else {
+            (&[], &REFUSED)
+        };
+        assert_eq!(did, wanted, "{class}");
+        assert_eq!(rig.decided(), logged, "{class}");
     }
 }
 

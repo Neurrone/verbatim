@@ -9,7 +9,6 @@
 
 use std::convert::Infallible;
 use std::marker::PhantomData;
-use std::sync::Arc;
 
 use verbatim_model::window::Same;
 use verbatim_protocol::peer::batch::Subject;
@@ -17,7 +16,7 @@ use verbatim_protocol::peer::step::Ancestors;
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    EventKind, MsaaNodeRef, NodeRef, NodeWindow, NotRead, UiaFocusTell, Unanswered,
+    EventKind, MsaaNodeRef, NodeRef, NodeWindow, NotRead, ProgramOf, Unanswered,
 };
 
 use super::commit::{Commit, Committed, NewFocus, corrected};
@@ -26,14 +25,13 @@ use super::last_queued_focus::{FoundBy, MayRepeat, Started};
 use super::reading::{ToRead, heard, read};
 use super::rule_rounds::{lets_repeat, redirected};
 use super::{Instance, pumped_watch};
-use crate::machinery::commands_and_events::event::{Event, EventElement};
+use crate::machinery::commands_and_events::uia_events::UiaFocus;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::object::Control;
-use crate::machinery::processes::question_subject::window_of;
+use crate::machinery::processes::question_subject::served;
 use crate::machinery::reducer::started::{About, place_of_node};
 use crate::machinery::reducer::{ByRule, Decision, Redirection, Ruled, Stayed};
-use crate::machinery::settings_apps_and_rules::rules::Generation;
 
 /// One focus proposed.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -48,7 +46,7 @@ pub(super) struct Proposal {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Proposed {
     /// A UI Automation focus.
-    Told(Box<Event<EventElement>>),
+    Told(Box<UiaFocus>),
     /// The object of a foreground or a menu start, queued as NVDA queues `gainFocus`
     /// on an object it built.
     Started(
@@ -82,11 +80,6 @@ pub(super) enum Settled<R> {
 }
 
 impl Proposed {
-    /// The focus of `tell`, a UI Automation focus that the listener judged by `rules`.
-    pub(super) fn told(tell: UiaFocusTell, rules: Arc<Generation>) -> Self {
-        Self::Told(Box::new(Event::focus(tell, rules)))
-    }
-
     /// The focus that it may repeat.
     const fn may_repeat(&self) -> MayRepeat {
         match self {
@@ -141,7 +134,10 @@ impl Proposal {
     /// and named one.
     pub(super) fn told_in(&self) -> Option<NodeWindow> {
         match &self.of {
-            Proposed::Told(event) => window_of(event.window(), event.program()),
+            Proposed::Told(event) => {
+                let owner = ProgramOf::NotRead;
+                Some(served(event.window(), event.process(), owner))
+            }
             Proposed::Msaa(node, FoundBy::Event | FoundBy::InPlace(_), _)
             | Proposed::Started(node, Started::Foreground) => node.object().window().cloned(),
             Proposed::Msaa(_, FoundBy::AfterMenu, _)
@@ -153,7 +149,10 @@ impl Proposal {
     /// What its job is about.
     pub(super) fn about(&self) -> About {
         let (event, node) = match &self.of {
-            Proposed::Told(event) => return About::event(event),
+            Proposed::Told(event) => {
+                let told_in = (Ok(Some(event.window())), event.process());
+                return About::told(EventKind::UiaFocus, told_in);
+            }
             Proposed::Started(node, by) => (Some(by.event()), &node.clone().into()),
             Proposed::Msaa(node, FoundBy::Event | FoundBy::InPlace(_), _) => {
                 (Some(EventKind::MsaaFocus), &node.clone().into())

@@ -570,9 +570,7 @@ const CHANGES: [(PropertyId, EventKind); 4] = [
 
 /// The event NVDA names a watch's item as, by [`CHANGES`].
 pub(super) fn change_named(item: &crate::probe::Watched) -> EventKind {
-    use crate::machinery::commands_and_events::event::Said;
-    use verbatim_protocol::peer::FollowedEvent;
-    let Said::UiaFollowed(FollowedEvent::PropertyChanged(change)) = item.said() else {
+    let Some(change) = item.changed() else {
         return item.kind();
     };
     let id = change.id();

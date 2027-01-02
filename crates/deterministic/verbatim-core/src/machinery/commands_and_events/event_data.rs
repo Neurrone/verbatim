@@ -33,7 +33,7 @@ pub(crate) use run::kept_behaviours;
 pub(crate) use run::reported;
 #[cfg(test)]
 pub(crate) use told::chosen_told;
-pub(crate) use told::{Unclassed, class_cached, told, with_type_told};
+pub(crate) use told::{class_told, told, with_type_told};
 
 /// The control an event is about. Only Core makes a [`FocusHandle`] or an
 /// [`AncestorNode`].

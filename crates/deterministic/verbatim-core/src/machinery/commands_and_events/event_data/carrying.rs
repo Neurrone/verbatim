@@ -6,7 +6,7 @@ use verbatim_protocol::peer::DesktopEvent;
 use super::told::{tell, told_behaviours};
 use super::{Carried, On};
 use crate::features::events as lists;
-use crate::machinery::commands_and_events::event::{Event, Said};
+use crate::machinery::commands_and_events::event::{Event, SourceEvent};
 use crate::machinery::commands_and_events::event_names::{Named, nvda_events};
 use crate::machinery::commands_and_events::events::{Ended, Entry};
 use crate::machinery::cx::Cx;
@@ -33,16 +33,21 @@ macro_rules! carrying {
         impl Carrying {
             /// Runs the event of it that `event` tells, nothing where the tell brought
             /// none of its data.
-            pub(super) async fn told(self, cx: &mut Cx, event: &Event<On>) -> Result<(), Ended> {
+            pub(super) async fn told(
+                self,
+                cx: &mut Cx,
+                event: &Event,
+                on: &On,
+            ) -> Result<(), Ended> {
                 match self {
                     $(Self::$kind => {
-                        let Some(data) = $kind::brought(event.said()) else {
+                        let Some(data) = $kind::brought(event.source()) else {
                             return Ok(());
                         };
-                        let Some(behaviours) = told_behaviours(cx, event) else {
+                        let Some(behaviours) = told_behaviours(cx, event, on) else {
                             return Ok(());
                         };
-                        tell(cx, event.object(), behaviours, data).await
+                        tell(cx, on, behaviours, data).await
                     })*
                 }
             }
@@ -62,13 +67,16 @@ pub struct Notification {
 
 impl Notification {
     /// What its tell brought.
-    fn brought(said: &Said) -> Option<Self> {
-        let Said::UiaDesktop(DesktopEvent::Notification {
+    fn brought(event: &SourceEvent) -> Option<Self> {
+        let SourceEvent::UiaDesktop(event) = event else {
+            return None;
+        };
+        let DesktopEvent::Notification {
             text,
             kind,
             processing,
             activity,
-        }) = said
+        } = event.other()?
         else {
             return None;
         };

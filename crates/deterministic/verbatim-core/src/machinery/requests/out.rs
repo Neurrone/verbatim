@@ -16,11 +16,11 @@ use super::pair::Paired;
 use super::question::Deliver;
 use crate::features::Job;
 use crate::machinery::commands_and_events::event::Event;
-use crate::machinery::commands_and_events::event_data::On;
 use crate::machinery::commands_and_events::events;
-use crate::machinery::focus::FocusHandle;
+use crate::machinery::commands_and_events::uia_events::{self, FollowedControl};
 use crate::machinery::jobs::queue::SharedTurn;
 use crate::machinery::jobs::tickets::{Due, Notice};
+use crate::machinery::reducer::Decision;
 use crate::machinery::reducer::harness::Answer;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 
@@ -34,9 +34,8 @@ pub(crate) type Each = Box<dyn Fn(OutpostTell) -> Option<Job> + Send>;
 /// holds a closure, and has no saved form.
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Watcher {
-    /// The committed focus's: each event is the focus's, as the event
-    /// control this handle names.
-    Focus(#[serde(with = "crate::machinery::saved::held")] FocusHandle),
+    /// The product's: each event is about this control.
+    Control(FollowedControl),
     /// A test's: each event becomes the job its closure gives.
     #[cfg(test)]
     #[serde(skip)]
@@ -44,19 +43,24 @@ pub(crate) enum Watcher {
 }
 
 impl Watcher {
-    /// The job of the event `tell`, to be judged by `rules`; `None` for one no feature takes.
-    #[cfg_attr(
-        not(test),
-        expect(clippy::unnecessary_wraps, reason = "a test's watch may take no event")
-    )]
-    pub(crate) fn job(&self, tell: OutpostTell, rules: Arc<Generation>) -> Option<Job> {
+    /// The job of the event `tell`, to be judged by `rules`; `None` for one that no feature
+    /// takes, which a test's watch alone says.
+    ///
+    /// # Errors
+    ///
+    /// Why its message makes no event.
+    pub(crate) fn job(
+        &self,
+        tell: OutpostTell,
+        rules: Arc<Generation>,
+    ) -> Result<Option<Job>, Decision> {
         match self {
-            Self::Focus(handle) => {
-                let event = Event::followed(tell, On::Focus(handle.clone()), rules);
-                Some(events::Job::new(event).into())
+            Self::Control(of) => {
+                let source = uia_events::followed(tell, of.clone())?;
+                Ok(Some(events::Job::new(Event::new(source, rules)).into()))
             }
             #[cfg(test)]
-            Self::Test(each) => each(tell),
+            Self::Test(each) => Ok(each(tell)),
         }
     }
 }

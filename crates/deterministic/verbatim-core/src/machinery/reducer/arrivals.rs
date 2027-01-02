@@ -17,14 +17,14 @@ use super::requests::NotTaken;
 use super::{SILENT_FOR, Shared};
 use crate::features::Job;
 use crate::machinery::commands_and_events::acceptance::Background;
-use crate::machinery::commands_and_events::event::Event;
-use crate::machinery::commands_and_events::event_data::On;
+use crate::machinery::commands_and_events::event::{Event, SourceEvent};
 use crate::machinery::commands_and_events::event_judging;
 use crate::machinery::commands_and_events::events as lists;
 use crate::machinery::commands_and_events::job_kinds::{Facts, JobKind, Kind, Teller};
 use crate::machinery::commands_and_events::message;
 use crate::machinery::commands_and_events::msaa_events::ordered_win_event_limiter::Heard;
 use crate::machinery::commands_and_events::pump::{PUMP_MAX_DELAY, Unsorted};
+use crate::machinery::commands_and_events::uia_events::{self, UiaDesktopEvent, UiaFocus};
 use crate::machinery::focus::last_queued_focus::Joining;
 use crate::machinery::focus::{self, RetakenAfter};
 use crate::machinery::jobs::queue::{self, Arrival, Awaiting};
@@ -321,8 +321,13 @@ impl Shared {
         };
         let kind = Kind::of_event(Teller::Follow(follow), tell.kind(), tell.merge_key());
         let tell = tell.into_core(&mut holding);
-        match watcher.job(tell, rules) {
-            Some(job) => {
+        let broke = uia_events::broke_finding_window(&tell);
+        let job = watcher.job(tell, rules);
+        if broke {
+            self.log_of(stamp.trace, Decision::Defect(Defect::FollowedWindow));
+        }
+        match job {
+            Ok(Some(job)) => {
                 let cause = self.told_cause(stamp, Check::Unchecked);
                 self.arrive(Arrival {
                     kind,
@@ -331,7 +336,8 @@ impl Shared {
                     cause,
                 });
             }
-            None => self.log_of(stamp.trace, Decision::Untaken(follow)),
+            Ok(None) => self.log_of(stamp.trace, Decision::Untaken(follow)),
+            Err(why) => self.log_of(stamp.trace, why),
         }
     }
 
@@ -361,8 +367,16 @@ impl Shared {
                 let check = Check::Checked(tell.checked.worked);
                 let cause = self.told_cause(tell.stamp, check);
                 let trace = cause.trace();
+                let (focus, checked) = match UiaFocus::told(tell) {
+                    Ok(told) => told,
+                    Err(why) => {
+                        self.core.queue.last_focus.not_joined(&why);
+                        return self.log_of(trace, why);
+                    }
+                };
                 let joining = Joining::Arrived {
-                    tell,
+                    focus,
+                    checked,
                     rules,
                     background,
                 };
@@ -378,23 +392,22 @@ impl Shared {
                 self.core.verdicts.write(checked.probe, self.core.now);
                 let check = Check::Checked(checked.worked);
                 let cause = self.told_cause(tell.stamp, check);
-                let judged = event_judging::uia_event(&tell, &rules, background);
-                self.uia_judged(kind, cause, judged, || Event::listened(tell, rules));
+                let event = UiaDesktopEvent::in_window(tell);
+                self.uia_heard((kind, cause), event, rules, background);
             }
             ListenerTell::UiaInNoWindow(tell) => {
                 let kind = Kind::of_event(teller, tell.event.kind(), tell.merge_key());
                 let cause = self.told_cause(tell.stamp, Check::Checked(tell.worked));
-                let judged = event_judging::uia_in_no_window(&tell, &rules, background);
-                self.uia_judged(kind, cause, judged, || Event::in_no_window(tell, rules));
+                let event = UiaDesktopEvent::in_no_window(tell);
+                self.uia_heard((kind, cause), event, rules, background);
             }
             ListenerTell::Hung(tell) => {
                 let cause = self.told_cause(tell.stamp, Check::Unchecked);
                 let kind = Kind::of_event(teller, EventKind::HungWindow, tell.merge_key());
-                let event = Event::hung(tell.window, tell.process, rules);
-                let job = lists::Job::new(event.map(On::Element)).into();
+                let event = Event::new(uia_events::hung(tell), rules);
                 self.arrive(Arrival {
                     kind,
-                    job,
+                    job: lists::Job::new(event).into(),
                     awaits: Awaiting::Nothing,
                     cause,
                 });
@@ -402,25 +415,30 @@ impl Shared {
         }
     }
 
-    /// Queues the job of the listener's UI Automation event that `event` makes, as
-    /// `judged` takes it, or logs why it does not.
-    fn uia_judged(
+    /// Queues the job of `event`, the listener's UI Automation event, as the gate takes it,
+    /// or logs why it does not, or why its message made none.
+    fn uia_heard(
         &mut self,
-        kind: Kind,
-        cause: Cause,
-        judged: Result<Option<Decision>, Decision>,
-        event: impl FnOnce() -> Event,
+        (kind, cause): (Kind, Cause),
+        event: Result<UiaDesktopEvent, Decision>,
+        rules: Arc<Generation>,
+        background: Background,
     ) {
-        match judged {
-            Ok(did) => did
-                .into_iter()
-                .for_each(|did| self.log_of(cause.trace(), did)),
+        let judged = event.and_then(|event| {
+            let did = event_judging::uia_event(&event, &rules, background)?;
+            Ok((event, did))
+        });
+        let (event, did) = match judged {
+            Ok(judged) => judged,
             Err(why) => return self.log_of(cause.trace(), why),
+        };
+        if let Some(did) = did {
+            self.log_of(cause.trace(), did);
         }
-        let job = lists::Job::new(event().map(On::Element)).into();
+        let event = Event::new(SourceEvent::UiaDesktop(event), rules);
         self.arrive(Arrival {
             kind,
-            job,
+            job: lists::Job::new(event).into(),
             awaits: Awaiting::Nothing,
             cause,
         });

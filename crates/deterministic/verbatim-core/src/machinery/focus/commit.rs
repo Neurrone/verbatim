@@ -26,6 +26,7 @@ use super::{
 use crate::control_behaviours::behaviours::Behaviours;
 use crate::features::{FocusSlot, FocusedRead};
 use crate::machinery::commands_and_events::event_data::{Entered, Gained, Silence};
+use crate::machinery::commands_and_events::uia_events::FollowedControl;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::jobs::queue::SharedTurn;
@@ -318,7 +319,7 @@ impl Shared {
         selection: Option<LastSelection>,
     ) -> FoundNow {
         let node = focus.control().node().clone();
-        let watcher = Watcher::Focus(focus.handle());
+        let watcher = Watcher::Control(FollowedControl::Focus(focus.handle()));
         let watch = self.watch(trace, &node, FollowGroup::Base, watcher);
         let watched = Watched { watch, selection };
         Reach::Watched((node, watched))

@@ -21,8 +21,8 @@ use verbatim_protocol::peer::set::PropertyReads;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    AppFailure, Cached, Failure, Identity, IdentityKey, MsaaNodeRef, NodeApi, NodeRef, NodeWindow,
-    NotRead, ProcessKey, ProcessRun, ProgramOf, Reading, StepFailed, Unanswered, property_set,
+    AppFailure, Failure, Identity, IdentityKey, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, NotRead,
+    ProcessKey, ProcessRun, ProgramOf, Reading, StepFailed, Unanswered, property_set,
 };
 use verbatim_rule_matcher::{
     Answer, Ask, Class, ControlNumber, Happened, HeldFacts, Judge, KnownWindow, Many, NamedChild,
@@ -39,6 +39,7 @@ use crate::control_behaviours::behaviours::UiaFacts;
 use crate::features::CandidateRead;
 use crate::machinery::commands_and_events::event_data::Silence;
 use crate::machinery::commands_and_events::event_judging::{NearWindow, RuleOn};
+use crate::machinery::commands_and_events::uia_events::ElementFacts;
 use crate::machinery::cx::Cx;
 use crate::machinery::jobs::failure::OrEmpty as _;
 use crate::machinery::object::Control;
@@ -164,7 +165,7 @@ enum Brought<'a> {
     /// What the event of its change carried, and its window.
     Change {
         window: NearWindow<'a>,
-        cached: &'a Cached,
+        facts: Option<&'a ElementFacts>,
     },
 }
 
@@ -615,15 +616,15 @@ impl<'a> Rounds<'a> {
 
     /// What the event or the one read brought of the object answers `ask`, if it does.
     fn brought(&self, ask: Ask) -> Option<Told> {
-        let (window, cached, raw) = match &self.brought {
+        let (window, brought, raw) = match &self.brought {
             Brought::Read { facts, raw } => {
                 let window = facts.map_or(NearWindow::NotFound, NearWindow::Of);
                 (window, None, raw.as_ref())
             }
-            Brought::Change { window, cached } => (*window, Some(*cached), None),
+            Brought::Change { window, facts } => (*window, *facts, None),
         };
         let window = (window, self.program.as_ref());
-        let told = self.by.brought(window, cached, &self.happened, ask);
+        let told = self.by.brought(window, brought, &self.happened, ask);
         told.or_else(|| self.of_raw(raw?, ask))
     }
 

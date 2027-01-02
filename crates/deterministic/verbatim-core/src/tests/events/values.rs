@@ -148,12 +148,11 @@ fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_defaul
 }
 
 /// A hung window and a terminal's change an outpost tells on the focus's
-/// watch are items of that watch, and a hung window the listener tells is
-/// an event of no element; each runs its list and says nothing, as neither
-/// kind becomes anything yet (the terminal's intake is a `TODO(port)`).
+/// watch and a hung window the listener tells say nothing: the terminal's is an item of
+/// that watch, whose kind becomes nothing yet (its intake is a `TODO(port)`), and a hung
+/// window, whoever tells it, is about no control.
 #[test]
 fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
-    use crate::machinery::commands_and_events::event::Said;
     use verbatim_protocol::peer::{HungTell, ListenerTell, ProcessKey, ReaderTerminalTell};
     let mut rig = Rig::listening_with(&[APP]);
     crate::tests::inputs::first(&mut rig);
@@ -180,19 +179,10 @@ fn hung_windows_and_terminal_changes_run_their_lists_saying_nothing() {
     did.nothing();
     assert_eq!(rig.decided(), [""; 0]);
     let probe = &rig.reducer.core().features.probe;
-    let watched: Vec<&Said> = probe
-        .watched()
-        .iter()
-        .map(crate::probe::Watched::said)
-        .collect();
-    assert!(
-        matches!(watched[..], [Said::Hung, Said::Terminal]),
-        "{watched:?}"
-    );
-    assert_eq!(
-        probe.told(),
-        [crate::probe::Happened::new(EventKind::HungWindow, None)]
-    );
+    let watched = probe.watched().iter().map(crate::probe::Watched::kind);
+    assert_eq!(watched.collect::<Vec<_>>(), [EventKind::TerminalChanged]);
+    let hang = || crate::probe::Happened::new(EventKind::HungWindow, None);
+    assert_eq!(probe.told(), [hang(), hang()]);
 }
 
 /// A UI Automation notification told of an element runs the notification's

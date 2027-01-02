@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::tell::Changed;
 use verbatim_protocol::peer::{Answers, NotRead, PropertySet, Time, Unanswered};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{CoreRef, FollowedTell, Identity, OutpostTell, Token, Told};
@@ -15,7 +16,7 @@ use verbatim_protocol::peer::{PropertyReads, SetMismatch};
 use crate::core::NotSend;
 use crate::machinery::commands_and_events::commands::Pressed;
 #[cfg(any(test, feature = "sim"))]
-use crate::machinery::commands_and_events::event::{Event, EventObject, Said};
+use crate::machinery::commands_and_events::event::{Event, EventObject};
 #[cfg(any(test, feature = "sim"))]
 use crate::machinery::commands_and_events::event_data::{Entered, Gained, On};
 #[cfg(any(test, feature = "sim"))]
@@ -155,24 +156,26 @@ fn happened(cx: &mut Cx, kind: EventKind, element: Option<(&CoreRef<Token>, &Ide
 /// kind and element, or for an item of the focus's watch when it came, its
 /// kind and what it brought.
 #[cfg(any(test, feature = "sim"))]
-pub(crate) fn took(cx: &mut Cx, event: &Event<On>) {
+pub(crate) fn took(cx: &mut Cx, event: &Event, on: Option<&On>) {
     let kind = event.kind();
-    match event.object() {
-        On::Focus(_) => {
+    match on {
+        Some(On::Focus(_)) => {
             let watched = Watched {
                 at: cx.cause().began().at(),
-                said: event.said().clone(),
+                kind,
+                changed: event.changed(),
             };
             cx.change(move |core| core.features.probe.watched.push(watched));
         }
-        On::Element(object) => {
+        Some(On::Element(object)) => {
             let element = match object {
                 EventObject::Element(element) => Some((element.token(), element.identity())),
                 EventObject::Followed(_) | EventObject::Msaa(_) => None,
             };
             happened(cx, kind, element);
         }
-        On::Ancestor(_) => {}
+        None if kind == EventKind::HungWindow => happened(cx, kind, None),
+        Some(On::Ancestor(_)) | None => {}
     }
 }
 
@@ -345,7 +348,8 @@ pub enum Focused {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Watched {
     at: Time,
-    said: Said,
+    kind: EventKind,
+    changed: Option<Changed>,
 }
 
 impl Watched {
@@ -358,14 +362,14 @@ impl Watched {
     /// What happened.
     #[must_use]
     pub const fn kind(&self) -> EventKind {
-        self.said.kind()
+        self.kind
     }
 
-    /// What it said, with what its kind brings, which the tests read.
+    /// What changed, for a property's change, which the tests read.
     #[cfg(test)]
     #[must_use]
-    pub(crate) const fn said(&self) -> &Said {
-        &self.said
+    pub(crate) const fn changed(&self) -> Option<Changed> {
+        self.changed
     }
 }
 

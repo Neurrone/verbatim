@@ -4,10 +4,10 @@
 
 use verbatim_control_protocol::JobPlace;
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::{EventKind, NodeRef, NodeWindow, Time};
+use verbatim_protocol::peer::{EventKind, NodeRef, NodeWindow, ProgramOf, Time};
 
-use crate::machinery::commands_and_events::event::Event;
-use crate::machinery::processes::question_subject::window_of;
+use crate::machinery::commands_and_events::event::ToldIn;
+use crate::machinery::processes::question_subject::served;
 
 /// What a job is about, as far as it holds it as it starts.
 #[derive(Clone, Copy, Debug)]
@@ -27,19 +27,19 @@ impl About {
         Self { event: None, place }
     }
 
-    /// Of a job of `event`, which a reader told: its kind, and where it was
-    /// told of.
-    pub(crate) fn event<O>(event: &Event<O>) -> Self {
-        let program = event.program();
-        let place = match event.window() {
-            Err(why) => JobPlace::WindowUnread { program, why: *why },
-            window @ Ok(_) => match window_of(window, program) {
-                Some(window) => place_of_window(&window),
-                None => JobPlace::Program(program),
+    /// Of a job of an event of `kind`, which was told in `window`, or in none, served by
+    /// `process`.
+    pub(in crate::machinery) fn told(kind: EventKind, (window, process): ToldIn<'_>) -> Self {
+        let place = match window {
+            Err(why) => JobPlace::WindowUnread {
+                program: process,
+                why,
             },
+            Ok(Some(facts)) => place_of_window(&served(facts, process, ProgramOf::NotRead)),
+            Ok(None) => JobPlace::Program(process),
         };
         Self {
-            event: Some(event.kind()),
+            event: Some(kind),
             place,
         }
     }

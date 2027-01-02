@@ -1,31 +1,15 @@
 //! What a question is about, which says which reader is asked, and in which
 //! window (ADR 0007, "The rewrite", "Where state lives").
 
-use verbatim_protocol::peer::NoAnswer;
-use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
+use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{CoreRef, NodeRef, Object, PeerGeneration, Token};
 use verbatim_protocol::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
 use verbatim_rule_types::ProgramName;
 
 use super::links::{Links, Peer};
-use crate::machinery::commands_and_events::event::{Event, EventElement, EventMsaa, EventObject};
+use crate::machinery::commands_and_events::event::EventMsaa;
+use crate::machinery::commands_and_events::uia_events::UiaFocus;
 use crate::machinery::requests::Gone;
-
-/// An event's object as a question about it sees it: the element the reader
-/// that told the event keeps, if it names one.
-pub(in crate::machinery) trait KeptElement {
-    /// The element, `None` for an object the reader keeps nothing for.
-    fn kept_element(&self) -> Option<&EventElement>;
-}
-
-impl KeptElement for EventObject {
-    fn kept_element(&self) -> Option<&EventElement> {
-        match self {
-            Self::Element(element) => Some(element),
-            Self::Msaa(_) | Self::Followed(_) => None,
-        }
-    }
-}
 
 /// What a question is about: a node, an event or a window, each of a program.
 #[derive(Clone, Debug)]
@@ -133,37 +117,22 @@ impl Thing {
     }
 }
 
-/// An event is about its object in the program, never about the element that
-/// the reader keeps of it. A watch's item, which is about the focus, is asked
-/// about through its handle's question.
-impl<O: KeptElement> From<&Event<O>> for Thing {
-    fn from(event: &Event<O>) -> Self {
-        let program = Self {
-            reader: Reader::Program(event.program()),
-            window: None,
-        };
-        let mut thing = match event.object().kept_element() {
-            Some(element) => {
-                let window = element.token().object().window();
-                window.map_or(program, Self::from)
-            }
-            None => program,
-        };
-        thing.window = thing
-            .window
-            .or_else(|| window_of(event.window(), event.program()));
-        thing
+/// A UI Automation focus is asked about by its object in the program, never by the element
+/// that the listener keeps of it. A watch's item, which is about the focus, is asked about
+/// through its handle's question.
+impl From<&UiaFocus> for Thing {
+    fn from(focus: &UiaFocus) -> Self {
+        match focus.element().token().object().window() {
+            Some(window) => Self::from(window),
+            None => Self::in_window(focus.window(), focus.process(), ProgramOf::NotRead),
+        }
     }
 }
 
 impl Thing {
     /// The window whose facts are `facts`, which is of the program `owner`,
     /// asked of the program that serves it.
-    pub(in crate::machinery) fn in_window(
-        facts: &WindowFacts,
-        serving: ProcessKey,
-        owner: ProgramOf,
-    ) -> Self {
+    pub(crate) fn in_window(facts: &WindowFacts, serving: ProcessKey, owner: ProgramOf) -> Self {
         Self {
             reader: Reader::Program(serving),
             window: Some(served(facts, serving, owner)),
@@ -182,20 +151,6 @@ impl Thing {
 
 /// The desktop window's class.
 pub(crate) const DESKTOP_CLASS: &str = "#32769";
-
-/// An event's window, served by the event's process: the tell names the
-/// process that serves its object.
-pub(in crate::machinery) fn window_of(
-    window: &TellWindow,
-    program: ProcessKey,
-) -> Option<NodeWindow> {
-    match window {
-        // A tell's window facts name no program; this window only routes a
-        // request, by its serving process.
-        Ok(Some(facts)) => Some(served(facts, program, ProgramOf::NotRead)),
-        Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
-    }
-}
 
 /// The window whose facts are `facts`, of the program `owner`, served by the event's
 /// process `serving`.
@@ -219,9 +174,9 @@ pub(crate) fn served(facts: &WindowFacts, serving: ProcessKey, owner: ProgramOf)
 
 #[cfg(test)]
 mod tests {
-    use verbatim_protocol::peer::{ProcessKey, ServedBy, fixtures};
+    use verbatim_protocol::peer::{ProcessKey, ProgramOf, ServedBy, fixtures};
 
-    use super::window_of;
+    use super::served;
 
     /// A tell's window that is the desktop's is served by no program, as a
     /// reader's place of it says; any other is the tell's program's.
@@ -229,10 +184,10 @@ mod tests {
     fn a_tells_desktop_window_is_plain() {
         let program = ProcessKey::Run(fixtures::RUN);
         let served = |class| {
-            let facts = Ok(Some(fixtures::window_of_class(9, class)));
-            window_of(&facts, program).map(|window| window.process)
+            let facts = fixtures::window_of_class(9, class);
+            served(&facts, program, ProgramOf::NotRead).process
         };
-        assert!(matches!(served("#32769"), Some(ServedBy::Plain)));
-        assert!(served("Notepad").is_some_and(|served| served.is(program)));
+        assert!(matches!(served("#32769"), ServedBy::Plain));
+        assert!(served("Notepad").is(program));
     }
 }

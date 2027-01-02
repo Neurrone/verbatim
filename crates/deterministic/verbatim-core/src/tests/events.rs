@@ -51,10 +51,12 @@ fn top(event: u32) -> [Decision; 2] {
 /// An event's element that its reader keeps nothing for.
 pub(super) fn unkept() -> On {
     let runtime_id = fixtures::element_key(&[42, 1]);
-    On::Element(crate::EventObject::element(DesktopElement::Unkept {
+    let program = verbatim_protocol::peer::AppName::NotRead;
+    let element = DesktopElement::Unkept {
         runtime_id,
-        program: verbatim_protocol::peer::AppName::NotRead,
-    }))
+        program,
+    };
+    On::Element(crate::EventObject::Followed(element.identity()))
 }
 
 /// The log's kind of control of an event about an event's object.

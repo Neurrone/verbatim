@@ -480,7 +480,7 @@ pub use machinery::commands_and_events::caret::{
     CaretAt, CaretStart, Silent, Waited, has_caret_moved, read_caret,
 };
 pub use machinery::commands_and_events::commands::{self, Emulated, Pressed};
-pub use machinery::commands_and_events::event::{Event, EventElement, EventMsaa, EventObject};
+pub use machinery::commands_and_events::event::{EventElement, EventMsaa, EventObject};
 pub use machinery::commands_and_events::event_data::{
     Carried, ChangeOf, Changing, DescriptionChange, Entered, Gained, Made, NameChange, On,
     Runnable, StateChange, ValueChange, bare::*, carrying::*,

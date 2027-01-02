@@ -3,19 +3,20 @@
 //! writes the focus.
 
 use verbatim_model::Backend;
-use verbatim_protocol::peer::UiaFocusTell;
+use verbatim_protocol::peer::Checked;
 use verbatim_rule_matcher::KnownWindow;
 
 use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
 use crate::machinery::commands_and_events::acceptance::Background;
 use crate::machinery::commands_and_events::event;
-use crate::machinery::commands_and_events::event_data::{Unclassed, class_cached};
+use crate::machinery::commands_and_events::event_data::class_told;
 use crate::machinery::commands_and_events::event_judging::{self, Arrived};
+use crate::machinery::commands_and_events::uia_events::UiaFocus;
 use crate::machinery::focus::FocusView;
-use crate::machinery::reducer::{Decision, Defect, Refusal};
+use crate::machinery::reducer::{Decision, Refusal};
 use crate::machinery::settings_apps_and_rules::rules::{Generation, ProgramRules};
 
-/// What `tell`, a listener's UI Automation focus, queues, judged against the last queued
+/// What `told`, a listener's UI Automation focus with what it found at its delivery, queues, judged against the last queued
 /// focus `last` and the committed focus `focus` in NVDA's order
 /// (`UIAHandler/__init__.py` 874 to 958), after the
 /// rules of `by`, those its listener judged it by, which judge its window too and
@@ -24,42 +25,42 @@ use crate::machinery::settings_apps_and_rules::rules::{Generation, ProgramRules}
 /// comes of it.
 pub(super) fn judge(
     (last, focus): (&LastQueuedFocus, FocusView<'_>),
-    tell: &UiaFocusTell,
+    told: (&UiaFocus, &Checked),
     by: &Generation,
     background: Background,
     did: &mut Vec<Decision>,
 ) -> Result<QueuedFocus, Decision> {
-    let arrived = Arrived::focus(tell);
+    let (told_focus, checked) = told;
+    let arrived = Arrived::focus(told_focus);
     let rules = by.on(arrived.program());
     let passed = event_judging::rules(arrived, by)?;
-    if !native(tell, rules) {
+    if !native(told, rules) {
         return Err(Decision::Refused(Refusal::NotNative));
     }
-    if last.uia_repeat(tell, focus) {
+    if last.uia_repeat(told, focus) {
         did.push(passed.repeats().ok_or(Decision::Refused(Refusal::Repeat))?);
     }
     did.extend(passed.accept(background)?);
-    if event::unfocused(tell.checked.keyboard_focus.as_ref()) {
+    if event::unfocused(checked.keyboard_focus.as_ref()) {
         return Err(Decision::Refused(Refusal::NoKeyboardFocus));
     }
-    let facts = &*tell.window;
+    let facts = told_focus.window();
     let class = rules.seen(KnownWindow::Read(&facts.window.raw));
-    match class_cached(class, &tell.cached) {
-        Ok(class) => Ok(QueuedFocus::Element {
-            token: tell.token.clone(),
-            identity: tell.identity(),
-            root: facts.root.handle,
-            caret: CaretTarget::of_element(&class, tell.token.object().window()),
-        }),
-        // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
-        Err(Unclassed::Failed) => Err(Decision::Refused(Refusal::Unclassed)),
-        // Its tell broke the listener's caching rule.
-        Err(Unclassed::Uncached) => Err(Decision::Defect(Defect::Uncached)),
-    }
+    // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
+    let Ok(class) = class_told(class, told_focus.facts()) else {
+        return Err(Decision::Refused(Refusal::Unclassed));
+    };
+    let token = told_focus.element().token();
+    Ok(QueuedFocus::Element {
+        token: token.clone(),
+        identity: told_focus.element().identity().clone(),
+        root: facts.root.handle,
+        caret: CaretTarget::of_element(&class, token.object().window()),
+    })
 }
 
-/// Whether the element of a UI Automation focus told as `tell` is native,
-/// judged as it arrives from the tell alone, as NVDA judges it on its UI
+/// Whether the element of a UI Automation focus `focus` is native,
+/// judged as it arrives from what came with it alone, as NVDA judges it on its UI
 /// Automation thread as it receives the event (`isNativeUIAElement`,
 /// `UIAHandler/__init__.py` 1534 to 1541 and 1573 to 1575): the rules on
 /// its window, else the listener's probe of that window, standing or fresh, which
@@ -70,10 +71,10 @@ pub(super) fn judge(
 // TODO(port): the Office and Internet Explorer exceptions (1550 to 1572),
 // which need a read of the element at receipt that the listener's check is
 // to gather into `Checked`.
-fn native(tell: &UiaFocusTell, rules: ProgramRules<'_>) -> bool {
-    let facts = &tell.window;
+fn native((focus, checked): (&UiaFocus, &Checked), rules: ProgramRules<'_>) -> bool {
+    let facts = focus.window();
     let api = rules.backend(facts).or_else(|| {
-        let probe = tell.checked.probe?;
+        let probe = checked.probe?;
         let probe = Some(probe).filter(|probe| probe.window == facts.window.handle)?;
         Some(probe.answer.backend())
     });

@@ -79,7 +79,7 @@ impl Reducer {
                 Owner::Steps(StepsFor::Control(_), _) => Busy::AwaitedByControl,
                 #[cfg(test)]
                 Owner::Watch(Watcher::Test(_)) => Busy::AwaitedByTestWatch,
-                Owner::Watch(Watcher::Focus(_))
+                Owner::Watch(Watcher::Control(_))
                 | Owner::Ping(..)
                 | Owner::Registration(..)
                 | Owner::Barrier(..) => return None,

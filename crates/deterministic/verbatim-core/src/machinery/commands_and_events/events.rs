@@ -9,11 +9,9 @@ mod raised;
 
 use std::pin::Pin;
 
-use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::{FollowedEvent, NodeRef};
+use verbatim_protocol::peer::NodeRef;
 
-use super::commands::AncestryNode;
-use super::event::{Event, EventObject, Said};
+use super::event::Event;
 use super::event_data::{
     self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
     kept_behaviours,
@@ -24,12 +22,12 @@ use crate::core::Core;
 use crate::features;
 use crate::features::announcement::Rewrite;
 use crate::machinery::cx::Cx;
+use crate::machinery::focus::Committed;
 use crate::machinery::focus::rule_rounds::{Left, OfChange, refused_change};
-use crate::machinery::focus::{Committed, WhichFocus};
 use crate::machinery::jobs::failure::GaveUp;
 use crate::machinery::jobs::queue::{Entry as Queued, Running};
 use crate::machinery::reducer::started::About;
-use crate::machinery::reducer::{Decision, Defect, Dropped, PlanFault};
+use crate::machinery::reducer::{Decision, Defect, PlanFault};
 
 use raised::RaisedOn;
 
@@ -351,7 +349,7 @@ enum Nested<'a> {
     /// Core made it, about this control, and it starts there.
     Made(&'a On, Start),
     /// A reader told it, so it starts at its top.
-    Told(&'a Event<On>),
+    Told(&'a Event, &'a On),
 }
 
 /// What an entry came to, as the log has it.
@@ -443,7 +441,7 @@ impl Cx {
     ) -> Result<(), Ended> {
         let (on, start) = match nested {
             Nested::Made(on, start) => (on, start),
-            Nested::Told(event) => (event.object(), Start::Top),
+            Nested::Told(_, on) => (on, Start::Top),
         };
         let event = self.nesting.number();
         self.log(Decision::Runs {
@@ -456,7 +454,7 @@ impl Cx {
         let ran = match E::make(self, on).await {
             Ok((behaviours, data)) => {
                 let change = match (nested, E::KIND) {
-                    (Nested::Told(event), _) => OfChange::told(event),
+                    (Nested::Told(event, on), _) => OfChange::told(event, on),
                     (Nested::Made(on, _), Named::Change(changed)) => OfChange::made(on, changed),
                     (Nested::Made(..), _) => None,
                 };
@@ -680,27 +678,16 @@ pub struct Job(EventJob);
 /// What a job handles.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum EventJob {
-    On(Box<Event<On>>),
-    Focus(Box<Event<()>>, WhichFocus),
+    /// One a reader told or the drain took.
+    Told(Box<Event>),
     /// One [`Cx::raise`] queued: its kind and its object, whose data is read at
     /// its turn.
     Raised(RunKind, RaisedOn),
 }
 
 impl Job {
-    pub(in crate::machinery) fn new(event: Event<On>) -> Self {
-        Self(EventJob::On(Box::new(event)))
-    }
-
-    /// An MSAA caret event the drain sends to the last queued focus, as
-    /// NVDA's `processGenericWinEvent` queues `caret` on it
-    /// (`IAccessibleHandler/__init__.py` 634 to 667): at its turn every
-    /// focus queued before it has been committed or refused, and it runs on
-    /// the committed focus if that is the control it was sent to
-    /// ([`FocusView::is_control`](crate::machinery::focus::FocusView::is_control)), as NVDA's caret
-    /// handlers act only on the focus object.
-    pub(in crate::machinery) fn on_focus(event: Event<()>, to: WhichFocus) -> Self {
-        Self(EventJob::Focus(Box::new(event), to))
+    pub(in crate::machinery) fn new(event: Event) -> Self {
+        Self(EventJob::Told(Box::new(event)))
     }
 }
 
@@ -713,16 +700,14 @@ impl From<Job> for features::Job {
 impl Queued for Job {
     fn name(&self) -> &'static str {
         match &self.0 {
-            EventJob::On(event) => event.kind().entry().name,
-            EventJob::Focus(event, _) => event.kind().entry().name,
+            EventJob::Told(event) => event.kind().entry().name,
             EventJob::Raised(kind, _) => kind.named().text(),
         }
     }
 
     fn about(&self) -> About {
         match &self.0 {
-            EventJob::On(event) => About::event(event),
-            EventJob::Focus(event, _) => About::event(event),
+            EventJob::Told(event) => About::told(event.kind(), event.told_in()),
             // No reader told it, and it finds its object again at its turn.
             EventJob::Raised(..) => About::NOTHING,
         }
@@ -730,70 +715,12 @@ impl Queued for Job {
 
     fn run(self, cx: Cx) -> Running {
         match self.0 {
-            EventJob::On(event) => {
-                let event = on_ancestry(&cx, *event);
-                Box::pin(told(cx, event))
-            }
-            EventJob::Focus(event, to) => {
-                let focus = |core: &crate::core::Core, to: &WhichFocus| {
-                    let focus = core.focus();
-                    focus.handle().filter(|_| focus.is_control(to))
-                };
-                let Some(focus) = cx.read_for(focus, to) else {
-                    cx.note(Decision::Dropped(Dropped::NotFocus));
-                    return Box::pin(async { Ok(()) });
-                };
-                Box::pin(told(cx, event.map(|()| On::Focus(focus))))
+            EventJob::Told(event) => {
+                let on = event.on(&cx);
+                Box::pin(told(cx, event, on))
             }
             EventJob::Raised(kind, on) => Box::pin(raised::raised(cx, kind, on)),
         }
-    }
-}
-
-/// `event`, about the focus or the ancestor of it that the ids of its MSAA
-/// object name ([`FocusView::named_by`](crate::machinery::focus::FocusView::named_by)), if a
-/// handler acts on its kind there. The drain made an object of the ids, as
-/// `winEventToNVDAEvent` does, where NVDA finds the object it holds already
-/// (`IAccessibleHandler/__init__.py` 583 to 594, 681 to 691).
-fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
-    let On::Element(EventObject::Msaa(object)) = event.object() else {
-        return event;
-    };
-    let of_states = matches!(
-        event.named(),
-        Named::Change(ChangedProperty::States)
-            | Named::Selection
-            | Named::SelectionAdd
-            | Named::SelectionRemove
-            | Named::SelectionWithin
-    );
-    // NVDA says these of the focus alone (1403 to 1419).
-    let focus_alone = matches!(
-        event.named(),
-        Named::Change(
-            ChangedProperty::Name | ChangedProperty::Value | ChangedProperty::Description
-        )
-    );
-    if !of_states && !focus_alone {
-        return event;
-    }
-    let ids = object.ids().event_ids();
-    let named = |core: &Core, ids: &EventIds| core.focus().named_by(*ids);
-    match cx.read_for(named, ids) {
-        Some(AncestryNode::Ancestor(_)) if focus_alone => event,
-        // Its text changed, and nothing of it is said.
-        Some(_)
-            if event.named() == Named::Change(ChangedProperty::Value)
-                && cx.read(|core| {
-                    core.focus()
-                        .focused()
-                        .is_some_and(|focus| focus.composed().has(Is::UnportedText))
-                }) =>
-        {
-            event
-        }
-        Some(node) => event.map(|_| On::from(node)),
-        None => event,
     }
 }
 
@@ -809,16 +736,13 @@ enum Taken {
     AsText,
 }
 
-/// How Core takes the change that `event` tells of a control of the focus ancestry,
+/// How Core takes the change that `event` tells of the control `on` of the focus ancestry,
 /// `None` for any other event.
-fn read_now(cx: &Cx, event: &Event<On>) -> Option<Taken> {
-    let (Said::Win(_) | Said::UiaFollowed(FollowedEvent::PropertyChanged(_))) = event.said() else {
-        return None;
-    };
+fn read_now(cx: &Cx, event: &Event, on: &On) -> Option<Taken> {
     let Named::Change(changed) = event.named() else {
         return None;
     };
-    let kept = kept_behaviours(cx, Some(event.object().ancestry_entry()?))?.known()?;
+    let kept = kept_behaviours(cx, Some(on.ancestry_entry()?))?.known()?;
     let is_text = changed == ChangedProperty::Value && kept.has(Is::EditableText);
     Some(if is_text {
         Taken::AsText
@@ -827,35 +751,39 @@ fn read_now(cx: &Cx, event: &Event<On>) -> Option<Taken> {
     })
 }
 
-/// A told event: its data made at its turn, then its list from the top. A
-/// failure, logged by its entry, or a committed focus ends it.
-async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
+/// A told event, about `on`, nothing for one with no control: its data made at its turn,
+/// then its list from the top. A failure, logged by its entry, or a committed focus ends it.
+async fn told(mut cx: Cx, event: Box<Event>, on: Option<On>) -> Result<(), GaveUp> {
     #[cfg(any(test, feature = "sim"))]
-    features::probe::took(&mut cx, &event);
-    match read_now(&cx, &event) {
+    features::probe::took(&mut cx, &event, on.as_ref());
+    let Some(on) = on else {
+        return Ok(());
+    };
+    match read_now(&cx, &event, &on) {
         Some(Taken::Read(changed)) => {
+            let told = (&*event, &on);
             return match changed {
-                ChangedProperty::States => changed_as::<StateChange>(&mut cx, &event).await,
-                ChangedProperty::Name => changed_as::<NameChange>(&mut cx, &event).await,
-                ChangedProperty::Value => changed_as::<ValueChange>(&mut cx, &event).await,
+                ChangedProperty::States => changed_as::<StateChange>(&mut cx, told).await,
+                ChangedProperty::Name => changed_as::<NameChange>(&mut cx, told).await,
+                ChangedProperty::Value => changed_as::<ValueChange>(&mut cx, told).await,
                 ChangedProperty::Description => {
-                    changed_as::<DescriptionChange>(&mut cx, &event).await
+                    changed_as::<DescriptionChange>(&mut cx, told).await
                 }
             };
         }
-        Some(Taken::AsText) if cx.refuses(OfChange::told(&event)).await? => return Ok(()),
+        Some(Taken::AsText) if cx.refuses(OfChange::told(&event, &on)).await? => return Ok(()),
         Some(Taken::AsText) | None => {}
     }
-    match event_data::told(&mut cx, &event).await {
+    match event_data::told(&mut cx, &event, &on).await {
         Ok(()) | Err(Ended::GaveUp(_) | Ended::Refocused(_)) => Ok(()),
     }
 }
 
-/// Runs the change `event` tells from the top of its list, its data read now, unless
+/// Runs the change `event` tells of `on` from the top of its list, its data read now, unless
 /// a rule refuses it.
-async fn changed_as<E: Runnable>(cx: &mut Cx, event: &Event<On>) -> Result<(), GaveUp> {
+async fn changed_as<E: Runnable>(cx: &mut Cx, (event, on): (&Event, &On)) -> Result<(), GaveUp> {
     let ran = match cx.descend() {
-        Ok(inside) => cx.nested::<E>(Nested::Told(event), inside).await,
+        Ok(inside) => cx.nested::<E>(Nested::Told(event, on), inside).await,
         Err(why) => Err(why),
     };
     match ran {

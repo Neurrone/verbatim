@@ -5,7 +5,7 @@
 //! [`focus_waits`](crate::machinery::jobs::queue::focus_waits).
 
 use super::{Ended, EventJob, Job};
-use crate::machinery::commands_and_events::event::EventObject;
+use crate::machinery::commands_and_events::event::{EventObject, EventOf};
 use crate::machinery::commands_and_events::event_data::{On, RunKind, Runnable};
 use crate::machinery::commands_and_events::event_names::Named;
 use crate::machinery::cx::Cx;
@@ -78,15 +78,17 @@ impl Job {
     /// the focus's record.
     fn is(&self, named: Named, on: Option<&On>, focus: FocusView<'_>) -> bool {
         let named_so = match &self.0 {
-            EventJob::On(event) => event.named() == named,
-            EventJob::Focus(event, _) => event.named() == named,
+            EventJob::Told(event) => event.named() == named,
             EventJob::Raised(kind, _) => kind.named() == named,
         };
         named_so
             && on.is_none_or(|on| {
                 let of = match &self.0 {
-                    EventJob::On(event) => which(event.object(), focus),
-                    EventJob::Focus(_, to) => return to.is(&which_queued(on, focus)),
+                    EventJob::Told(event) => match event.identity(focus) {
+                        EventOf::Control(which) => which,
+                        EventOf::Focus(to) => return to.is(&which_queued(on, focus)),
+                        EventOf::Window => return false,
+                    },
                     EventJob::Raised(_, RaisedOn::Ancestry(which)) => which.clone(),
                     EventJob::Raised(_, RaisedOn::Element(object)) => {
                         WhichControl::told(Some(object.identity()))

@@ -21,3 +21,4 @@ pub(crate) mod msaa_events;
 pub(crate) mod presses;
 pub(crate) mod pump;
 pub(crate) mod speech;
+pub(crate) mod uia_events;

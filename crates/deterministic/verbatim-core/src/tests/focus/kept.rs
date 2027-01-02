@@ -90,13 +90,13 @@ fn an_item_of_the_focuss_watch_is_its_features_job() {
         .nothing();
     let watched = rig.read(|core| {
         let watched = core.features.probe.watched().iter();
-        let watched = watched.map(|item| (item.at(), item.kind(), item.said().clone()));
+        let watched = watched.map(|item| (item.at(), item.kind(), item.changed()));
         watched.collect::<Vec<_>>()
     });
     let item = (
         verbatim_protocol::peer::Time(0),
         EventKind::UiaPropertyChanged,
-        crate::machinery::commands_and_events::event::Said::UiaFollowed(changed),
+        changed.changed(),
     );
     assert_eq!(watched, [item]);
 }
