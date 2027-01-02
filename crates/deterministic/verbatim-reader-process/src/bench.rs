@@ -385,11 +385,11 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
                 Handler::Group { handler, .. } => *handler,
                 Handler::Focus(focus) => *focus,
             };
-            let routed = M::Of::routed(registration.route, registration.kind);
+            let routed = M::Of::routed(registration.kind);
             let (of, kind) = routed.ok_or_else(|| {
                 format!(
-                    "handler {handler} of the registration part hears {:?} and routes to {:?}, which this reader never registers",
-                    registration.kind, registration.route
+                    "handler {handler} of the registration part hears {:?}, which this reader never registers",
+                    registration.kind
                 )
             })?;
             let sink = self.handlers().sink(of, kind);

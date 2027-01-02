@@ -26,7 +26,8 @@ use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
 use super::{
-    Follow, Following, Handler, RegisteredKind, Registrar, desktop_parts, follow_parts, heard,
+    Desktop, Follow, Following, Handler, RegisteredKind, Registrar, desktop_parts, follow_parts,
+    heard,
 };
 use verbatim_reading::platform::{CallError, GoneBy};
 use verbatim_reading::run::{Followed, FollowedElement};
@@ -448,11 +449,11 @@ fn listed(registrar: &Registrar<Replayed<Plan>>) -> Vec<String> {
             Handler::Group { on, handler } => format!("{handler} on {on}"),
             Handler::Focus(focus) => format!("focus {focus}"),
         };
-        let kind = match each.kind {
-            RegisteredKind::Desktop(hears) => EventKind::from(hears),
-            RegisteredKind::Followed(kind) => kind.into(),
+        let (of, kind) = match each.kind {
+            RegisteredKind::Desktop(hears) => (Desktop.into(), EventKind::from(hears)),
+            RegisteredKind::Followed(follow, kind) => (follow.into(), kind.into()),
         };
-        format!("{kind:?} {} {handler}", route(each.route))
+        format!("{kind:?} {} {handler}", route(of))
     });
     each.collect()
 }
@@ -581,6 +582,29 @@ fn the_registration_part_restores_to_the_same_bytes_and_registrations() {
         "{calls:?}"
     );
     assert_eq!(ended(restored), calls);
+}
+
+/// A registration part whose follow routes to the desktop, as none is written, restores
+/// to nothing: a handler's invocations go where its own registration says.
+#[test]
+fn a_part_whose_registration_routes_to_another_kind_does_not_restore() {
+    let mut api = Replayed::new(Plan::default());
+    let mut registrar = Registrar::default();
+    desktop_and_follow(&mut api, &mut registrar, id(101));
+    let saved = registrar.save().expect("saved");
+    let part = saved.as_str();
+    let number = RequestNumber(std::num::NonZeroU64::new(4).unwrap());
+    let follow = Route::from(Follow(number, WindowHandle::of::<5>()));
+    let follow = serde_json::to_string(&follow).expect("its route");
+    let desktop = serde_json::to_string(&Route::Desktop).expect("its route");
+    for (own, other) in [(&follow, &desktop), (&desktop, &follow)] {
+        let of = |route: &str| format!(r#""route":{route}"#);
+        let wrong = part.replace(&of(own), &of(other));
+        assert_ne!(wrong, part);
+        let wrong = verbatim_reading::saved::Saved::from_text(wrong);
+        let restored = Registrar::<Replayed<Plan>>::restore(&wrong);
+        assert!(restored.is_err(), "{own} as {other}");
+    }
 }
 
 /// What a callback of Notepad's sender in window 31 reads: its event's cache, which
