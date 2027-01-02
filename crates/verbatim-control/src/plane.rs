@@ -26,7 +26,6 @@ mod pipe;
 mod posting;
 mod serving;
 
-use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc;
@@ -45,7 +44,7 @@ pub use faults::{FAULTS_REFUSED, Keyboard, NO_HOOK};
 use pipe::{SecurityDescriptor, build_owner_only_security_descriptor, first_instance};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
-use serving::{Accepting, History, Life, Plane, Synthesizer};
+use serving::Plane;
 
 /// How many bytes one read of a connection asks for.
 const READ_SIZE: usize = 4096;
@@ -184,23 +183,10 @@ impl ControlPlane {
                     }
                 };
                 let inbox = port.inbox();
-                if started.send(Ok(inbox.clone())).is_err() {
+                if started.send(Ok(inbox)).is_err() {
                     return;
                 }
-                let mut plane = Plane {
-                    port,
-                    name,
-                    security,
-                    inbox,
-                    accepting: Accepting::Stopped,
-                    connections: BTreeMap::new(),
-                    history: History::Keeping(Vec::new()),
-                    life: Life::Serving,
-                    core,
-                    keyboard,
-                    synthesizer: Synthesizer::NotStarted,
-                    latency: VecDeque::with_capacity(LATENCY_KEPT),
-                };
+                let mut plane = Plane::new(port, name, security, keyboard, core);
                 plane.accept(file);
                 plane.run();
             })?;

@@ -116,6 +116,31 @@ enum Session {
 }
 
 impl Plane {
+    /// The plane of the pipe `name`, which takes no client before
+    /// [`accept`](Self::accept).
+    pub(super) fn new(
+        port: RootPort<ToPlane>,
+        name: String,
+        security: SecurityDescriptor,
+        keyboard: Keyboard,
+        core: CoreSink,
+    ) -> Self {
+        Self {
+            inbox: port.inbox(),
+            port,
+            name,
+            security,
+            accepting: Accepting::Stopped,
+            connections: BTreeMap::new(),
+            history: History::Keeping(Vec::new()),
+            life: Life::Serving,
+            core,
+            keyboard,
+            synthesizer: Synthesizer::NotStarted,
+            latency: VecDeque::with_capacity(LATENCY_KEPT),
+        }
+    }
+
     pub(super) fn run(&mut self) {
         loop {
             match self.port.wait(None) {
@@ -184,7 +209,7 @@ impl Plane {
     /// returns: a client that opens its next connection on that answer
     /// would otherwise find no instance waiting, and be refused with
     /// `ERROR_PIPE_BUSY`.
-    fn connected(&mut self, file: PortFile) {
+    pub(super) fn connected(&mut self, file: PortFile) {
         self.listen();
         match file.duplicate() {
             Ok(written) => {
@@ -202,6 +227,8 @@ impl Plane {
                 connection.read(PipeIo::new(READ_SIZE));
                 self.connections.insert(key, connection);
                 self.serve(key);
+                // Its read may have ended at once, which brings no completion.
+                self.reap(key);
             }
             Err(error) => {
                 log::error!(
