@@ -292,6 +292,17 @@ fn an_ignored_test_is_a_prompt_outside_the_matrix() {
     );
 }
 
+/// An `ignore` on a line of its own in a split `cfg_attr(` is one too, until that
+/// closes.
+#[test]
+fn an_ignore_in_a_split_cfg_attr_is_a_prompt() {
+    let source = "#[cfg_attr(\n    any(coverage, miri),\n    ignore = \"it (never\"\n)]\n#[cfg_attr(\n    coverage,\n    allow(x), ignore\n)]\nfn a() {\n    b(c,\n    ignore);\n}\n";
+    assert_eq!(
+        patterns("crates/a/tests/a.rs", source, &corpus(&[], &[], "")),
+        [3, 7].map(|line| (line, Pattern::IgnoredTest))
+    );
+}
+
 /// The checklist is printed after the hits and the count, every item of
 /// it, whether there are hits or not.
 #[test]

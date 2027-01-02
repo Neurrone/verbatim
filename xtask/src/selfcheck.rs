@@ -96,7 +96,7 @@ use crate::waits;
 
 use change::{changed_lines, diff_arguments, merge_markers, read_tracked};
 use prose::{Reads, identifiers, prose_hits};
-use rust::{LineFacts, comment_prose, rust_line, snapshot_line};
+use rust::{LineFacts, comment_prose, in_cfg_attr, rust_line, snapshot_line};
 
 /// The builder's checklist, printed at the end of every run: the classes of
 /// fault that reached review repeatedly on 2026-12-18 and that no pattern
@@ -425,12 +425,14 @@ fn file_hits(
         Some("rs") => {
             let test_lines = waits::cfg_test_lines(text);
             let prose = comment_prose(text);
+            let in_cfg_attr = in_cfg_attr(text);
             (
                 text.to_owned(),
                 Box::new(move |index, raw| {
                     let facts = LineFacts {
                         in_test: whole_test || test_lines.get(index).copied().unwrap_or(true),
                         prose: prose.get(index).copied().unwrap_or(false),
+                        in_cfg_attr: in_cfg_attr.get(index).copied().unwrap_or(false),
                     };
                     rust_line(raw, facts, corpus)
                 }),

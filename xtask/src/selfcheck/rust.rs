@@ -14,6 +14,8 @@ pub(super) struct LineFacts {
     pub(super) in_test: bool,
     /// Its comment is prose, outside a fenced code block of the comments.
     pub(super) prose: bool,
+    /// It goes on with a `cfg_attr(` that an earlier line began.
+    pub(super) in_cfg_attr: bool,
 }
 
 /// The first call of `code` that may give a default for a missing value.
@@ -39,12 +41,48 @@ fn unsafe_send_sync(code: &str) -> Option<&'static str> {
     ["Send", "Sync"].into_iter().find(|marker| *marker == name)
 }
 
-/// Whether `code` marks a test ignored, always or by a `cfg_attr`.
-fn ignores_a_test(code: &str) -> bool {
+/// Whether `code` marks a test ignored, always or by a `cfg_attr`, its own or the
+/// one that it is `in_cfg_attr` of.
+fn ignores_a_test(code: &str, in_cfg_attr: bool) -> bool {
+    let attributes = if in_cfg_attr {
+        Some(code)
+    } else {
+        code.split_once("cfg_attr(").map(|(_, rest)| rest)
+    };
+    let ignores = |attribute: &str| {
+        let rest = attribute.trim().strip_prefix("ignore");
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '=', ')']))
+    };
     code.contains("#[ignore")
-        || code
-            .split_once("cfg_attr(")
-            .is_some_and(|(_, attributes)| attributes.contains(", ignore"))
+        || attributes.is_some_and(|attributes| attributes.split(',').any(ignores))
+}
+
+/// For each line of Rust `text`, whether it goes on with a `cfg_attr(` that an earlier
+/// line began, as rustfmt splits a long one.
+pub(super) fn in_cfg_attr(text: &str) -> Vec<bool> {
+    let mut open = 0_usize;
+    text.lines()
+        .map(|raw| {
+            let goes_on = open > 0;
+            let bare = waits::strip_strings(&waits::strip_comments(raw));
+            let rest = if goes_on {
+                Some(&bare[..])
+            } else {
+                bare.find("cfg_attr(").map(|at| &bare[at..])
+            };
+            for character in rest.into_iter().flat_map(str::chars) {
+                match character {
+                    '(' => open += 1,
+                    ')' => open = open.saturating_sub(1),
+                    _ => {}
+                }
+                if open == 0 && character == ')' {
+                    break;
+                }
+            }
+            goes_on
+        })
+        .collect()
 }
 
 /// For each line of Rust `text`, whether its comment is prose: it has a
@@ -94,7 +132,7 @@ pub(super) fn rust_line(raw: &str, facts: LineFacts, corpus: &Corpus) -> Vec<(Pa
             format!("`unsafe impl {marker}`: answer why no owned type that is already {marker} can carry the value"),
         ));
     }
-    if ignores_a_test(&bare) {
+    if ignores_a_test(&bare, facts.in_cfg_attr) {
         hits.push((
             Pattern::IgnoredTest,
             "`#[ignore]`: answer what runs this test, since no check does or says so".to_owned(),
