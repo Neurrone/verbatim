@@ -43,6 +43,16 @@ What users hear: NVDA says "blank"; Verbatim is silent. No program is known to s
 
 **Pending** (Claude, 2027-01-02).
 
+### Calculator's notification of a changed display
+
+NVDA's Calculator module takes the notification whose activity is "DisplayUpdated" (`event_UIA_notification`, `appModules/calculator.py` 94 to 141). After a digit key it says nothing. Otherwise it stops earlier speech and says the result's name, read from the display, because the notification's own text is cut short after a paste. Any other notification of Calculator's is spoken as another program's is.
+
+Verbatim: speaks each notification's own text, as for any program (`notification`, `crates/deterministic/verbatim-core/src/control_behaviours/uia.rs`).
+
+What users hear: at each digit typed, NVDA says nothing for the notification and Verbatim says its text; after a paste, Verbatim may say only the start of the number. Read from NVDA's source, not heard from either reader.
+
+**Pending** (Claude, 2027-01-02), until the extension host runs NVDA's handler ([the Windows built-ins phase](../roadmap/windows-builtins.md), "Calculator").
+
 ### The emoji panel as it opens, when File Explorer sends the event
 
 NVDA's File Explorer module hands a window opened in the input panel's process to that process's own module, which announces the panel (`appModules/explorer.py:484`).
