@@ -18,7 +18,7 @@
 //! its own.
 
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
@@ -40,42 +40,20 @@ use verbatim_windows_calls::failure::AppFailure;
 use verbatim_windows_calls::utf16::Utf16;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextRange3,
-    TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_ControllerForPropertyId,
-    UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_TextPatternId,
-    UIA_ValueValuePropertyId,
+    IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextRange3, TreeScope_Descendants,
+    UIA_AutomationIdPropertyId, UIA_ControllerForPropertyId, UIA_NamePropertyId,
+    UIA_NativeWindowHandlePropertyId, UIA_TextPatternId, UIA_ValueValuePropertyId,
 };
 use windows::core::{AgileReference, BSTR, IUnknown, Interface as _};
 
 use crate::common::control::Controls;
 use crate::common::{
-    Api, Child, FOLLOW, MockApp, OwnWindow, Reader, WAIT, bring_to_front, follow, follow_as, hide,
-    node_of, on_platform, reached,
+    Api, Child, FOLLOW, MockApp, OwnWindow, Reader, SHORT, WAIT, bring_to_front, ended_at, follow,
+    follow_as, hide, node_of, on_platform, reached, shorten_the_transaction_timeout,
 };
 
 /// The number of the follow made after the held one.
 const NEXT: u64 = FOLLOW + 1;
-
-/// The transaction timeout the held read's test sets: the product's own, 10
-/// seconds, is as long as a test may take. Shorter than the connection
-/// timeout, so that the two are told apart.
-const SHORT: Duration = Duration::from_secs(1);
-
-/// A tick of the system clock, rounded up. Windows counts a wait in ticks, one of them
-/// begun already as the wait starts, so a wait may end up to one short of its limit
-/// ("Wait Functions",
-/// <https://learn.microsoft.com/en-us/windows/win32/sync/wait-functions>).
-const TICK: Duration = Duration::from_millis(16);
-
-/// Checks that what took `took` ended at `limit`: at most a [`TICK`] before it, and
-/// before twice it.
-#[track_caller]
-fn ended_at(limit: Duration, took: Duration) {
-    assert!(
-        took + TICK >= limit && took < limit * 2,
-        "ended after {took:?}, its limit {limit:?}"
-    );
-}
 
 /// How an application ends.
 #[derive(Clone, Copy)]
@@ -252,17 +230,6 @@ fn a_held_read_ends_at_the_transaction_timeout() {
     assert_eq!(call, "GetPropertyValue", "the call held is the read");
     assert_eq!(read, Err(CallError::Failed(AppFailure::TimedOut)));
     ended_at(SHORT, took);
-}
-
-/// Sets the process's transaction timeout to [`SHORT`], as verbatim-uia's
-/// first client set the product's.
-#[expect(unsafe_code, reason = "the setting is a raw COM call")]
-fn shorten_the_transaction_timeout() {
-    let client = Uia::new().expect("a client");
-    let client: IUIAutomation2 = client.client().cast().expect("IUIAutomation2");
-    let short = u32::try_from(SHORT.as_millis()).expect("a short time");
-    // SAFETY: a live client; the timeout is a plain integer.
-    unsafe { client.SetTransactionTimeout(short) }.expect("the timeout is set");
 }
 
 /// A registration of verbatim-uia's own whose call mockapp holds and never

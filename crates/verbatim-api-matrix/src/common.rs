@@ -5,6 +5,7 @@
 
 pub mod control;
 mod hang;
+mod limit;
 mod listener;
 pub mod menu;
 mod mock;
@@ -55,6 +56,7 @@ use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::threads::{MayBlock, Sta};
 
 pub use hang::{readability, until_ghosted, until_hung, until_readable};
+pub use limit::{SHORT, ended_at, shorten_the_transaction_timeout};
 pub use listener::Listener;
 pub use mock::MockApp;
 pub use own_window::{KeyMoved, OwnWindow, bring_to_front, until_active, until_unfocused};
