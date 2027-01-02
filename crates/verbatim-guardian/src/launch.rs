@@ -374,8 +374,10 @@ fn take_instance(name: &str, own: &Path, mut met: Met) -> Result<Launch, Failure
     }
 }
 
-/// Checks the holder: the pipe's server, created before the open, and
-/// whether its image is the launch's own.
+/// Checks the holder, the pipe's server: whether its image is the launch's own,
+/// and that a stranger, which is ended unasked, was created before the open.
+/// The server lived at the open, so a process given its pid after its end was
+/// created later and is never taken for the stranger.
 fn check(client: &Client, opened_at: u64, own: &Path) -> Holder {
     let pid = match client.server_pid() {
         Ok(pid) => pid,
@@ -385,15 +387,20 @@ fn check(client: &Client, opened_at: u64, own: &Path) -> Holder {
         Ok(process) => process,
         Err(error) => return Holder::Unknown(HolderMiss::Unopenable(error)),
     };
-    match process.created() {
-        Ok(created) if created < opened_at => {}
-        Ok(_) => return Holder::Unknown(HolderMiss::MadeLater),
-        Err(error) => return Holder::Unknown(HolderMiss::CreationUnread(error)),
-    }
     match process.image() {
-        Ok(image) if before::same_file(&image, own) => Holder::Verbatim(process),
-        Ok(_) => Holder::Squatter(process),
-        Err(error) => Holder::Unknown(HolderMiss::ImageUnread(error)),
+        // Its creation time is not asked, since a clock set back would put it
+        // after the open. It is ended only once it has answered, or left the
+        // pipe open and unanswered to the limit, and either shows that the pipe's
+        // server outlived the opening of this process, so that the pid was still
+        // the server's own.
+        Ok(image) if before::same_file(&image, own) => return Holder::Verbatim(process),
+        Ok(_) => {}
+        Err(error) => return Holder::Unknown(HolderMiss::ImageUnread(error)),
+    }
+    match process.created() {
+        Ok(created) if created < opened_at => Holder::Squatter(process),
+        Ok(_) => Holder::Unknown(HolderMiss::MadeLater),
+        Err(error) => Holder::Unknown(HolderMiss::CreationUnread(error)),
     }
 }
 

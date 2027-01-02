@@ -1,9 +1,40 @@
-//! The texts of a launch's failures.
+//! A launch's check of the pipe's holder, and the texts of its failures.
 
 use std::io;
 use std::path::PathBuf;
 
-use super::{Cause, EndMiss, Failure, HolderMiss};
+use verbatim_guardian_live::before::{self, Created, Opened};
+use verbatim_guardian_live::process::system_time;
+
+use super::{Cause, EndMiss, Failure, Holder, HolderMiss, check};
+
+/// A Verbatim that the clock has as made after the open, as one started before the
+/// clock was set back is, is known by its image, to be asked. A stranger is ended
+/// only if it was made before the open. This process holds the pipe here, and
+/// is the stranger to a launch of another image.
+#[test]
+fn the_clock_is_asked_only_of_a_stranger() {
+    let base = before::instance_name().expect("the instance name");
+    let name = format!("{base}-check-{}", std::process::id());
+    let Created::Instance(_instance) = before::create(&name) else {
+        panic!("the create holds the instance");
+    };
+    let Opened::Connected(client) = before::open(&name) else {
+        panic!("the client connects");
+    };
+    let own = std::env::current_exe().expect("its own path");
+    let other = own.with_file_name("other.exe");
+    let before_it_was_made = 0;
+    let verbatim = check(&client, before_it_was_made, &own);
+    assert!(matches!(verbatim, Holder::Verbatim(_)), "{verbatim:?}");
+    let later = check(&client, before_it_was_made, &other);
+    assert!(
+        matches!(later, Holder::Unknown(HolderMiss::MadeLater)),
+        "{later:?}"
+    );
+    let stranger = check(&client, system_time(), &other);
+    assert!(matches!(stranger, Holder::Squatter(_)), "{stranger:?}");
+}
 
 /// Each failure says itself in plain words Verbatim's embedded English has,
 /// and its detail has the system's code where a call gave one.
