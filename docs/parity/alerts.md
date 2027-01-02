@@ -41,7 +41,7 @@ Verbatim: says nothing for any program.
 
 What users hear: NVDA says "blank"; Verbatim is silent. No program is known to send one.
 
-**Pending** (Claude, 2027-01-02).
+**Approved** until [the Windows built-ins phase](../roadmap/windows-builtins.md) matches NVDA.
 
 ### The touch keyboard's notifications
 
@@ -51,7 +51,7 @@ Verbatim: the rule `keyboard-notifications` has each one's own text spoken, as a
 
 What users hear: when one marked "most recent" arrives during speech, NVDA finishes what it was saying first and Verbatim stops it; for suggested actions, NVDA says the first suggestion and Verbatim the notification's text. Read from NVDA's source, not heard from either reader.
 
-**Pending** (Claude, 2027-01-02).
+**Approved** until [the Windows built-ins phase](../roadmap/windows-builtins.md) matches NVDA.
 
 ### Calculator's notification of a changed display
 
@@ -81,7 +81,7 @@ Verbatim: a window that ends after it is found and before its facts are read is 
 
 What users hear: NVDA says the notification of a window that closes at that moment, and Verbatim does not. It is rare, since nothing is asked of the program between the two. Read from the source of both, not heard.
 
-**Pending** (Claude, 2027-01-02).
+**Approved**.
 
 ### The emoji panel as it opens, when File Explorer sends the event
 
