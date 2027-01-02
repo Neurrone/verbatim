@@ -503,7 +503,7 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 
 These apply to every phase.
 
-- **Latency**: the end-to-end suite records each step's response time, enforced by default in local runs and recorded but not enforced on GitHub's runners; a relay by `verbatim.exe` over 2 ms fails. The budgets are in [Performance](../books/dev/src/reference/performance.md).
+- **Latency**: the end-to-end suite records each step's response time; from [events and objects](roadmap/events-objects.md) on it is enforced by default in local runs, and recorded but not enforced on GitHub's runners; a relay by `verbatim.exe` over 2 ms fails. The budgets are in [Performance](../books/dev/src/reference/performance.md).
 - **Memory growth**: a scenario of about 25 seconds in every suite, ten iterations of a Windows Forms text box opened, edited, reviewed and closed, and the settings dialog Tabbed through. After two warm-up iterations the control plane's counts return to the same values after every iteration, and each process's private memory grows from iteration 3 to 10 by no more than a small bound, enforced locally and recorded on GitHub's runners.
 - **MSAA behaviour**: a matrix of standard controls run with live NVDA and with Verbatim, each difference explained by a parity entry.
 - **Medium integrity on GitHub's runner**: the end-to-end job tries running Verbatim and the test applications at medium integrity, after measuring that it behaves with the runner's UAC disabled. The runner is elevated (`runneradmin`), which puts "Administrator: " in console titles.

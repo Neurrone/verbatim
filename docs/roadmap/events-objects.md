@@ -36,6 +36,7 @@ Decided, and not wired into the rewrite:
 
 ### Event intake
 
+- [ ] The end-to-end suite holds each step to its response time, since more events can slow what a key says (Dickson, 2027-01-02): the budgets set from measurements and enforced as [the testing standard](../../books/dev/src/reference/testing.md) says ("Response times are asserted"). Until then, speech that comes late passes.
 - [ ] A matrix test, large, of an event Verbatim already hears: a real Alt+Tab, whose end is `EVENT_SYSTEM_SWITCHEND`, heard in the scenario `windows_in_turn`.
 - [x] A changed property read again where NVDA does, whichever API told it (`read_now` in `crates/deterministic/verbatim-core/src/machinery/commands_and_events/events.rs`), so that Verbatim's own menu keeps its name after a change of it, and a dialog's text is read again once its description is empty (`Dialog._get_description`, `nvda/source/NVDAObjects/behaviors.py:189`).
 - [ ] Event `desktopSwitch` from WinEvents: EVENT_SYSTEM_DESKTOPSWITCH raises `event_desktopSwitch`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:35`. Legacy: "The secure desktop and the lock state".

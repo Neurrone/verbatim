@@ -42,7 +42,8 @@ One source speaks for a place at a time. Nobody matches a control of one source 
    - Which running copy it is: a process today, perhaps a connection. Another machine's process number is never one of ours.
    - Where it is shown: a window today, perhaps a tab in it.
 4. The control's identity gains a kind (`Identity` in `verbatim-protocol`), and with it the events, rules and control protocol that name one. Each is a change of messages, which Dickson decides.
-5. The start waits for each source and the keyboard to answer or to say that they cannot, in place of the hook, the listener and the outposts.
+5. The rules name an interface by a type of their own (Dickson, 2027-01-02). Today `Backend` is both the interface a rule names and the way a window is read, so a third interface for rules would be one that a window could be said to be read by.
+6. The start waits for each source and the keyboard to answer or to say that they cannot, in place of the hook, the listener and the outposts.
 
 The trial of a source that sends whole trees, with no window, touched 59 files, tests included: focus, moving between it and Windows, a changed name, its loss and a rule by application name, with the recordings still replaying alike.
 
