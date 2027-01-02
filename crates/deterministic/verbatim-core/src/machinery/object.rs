@@ -17,6 +17,7 @@ pub(in crate::machinery) use dialogs::{Described, Undescribed, described};
 
 use std::ops::Deref;
 
+use verbatim_model::Backend;
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
@@ -110,6 +111,17 @@ impl OfApi for NodeApi {
     }
 }
 
+/// Which of the two interfaces that a window is read through `api` is of, an
+/// `IAccessible2` object being an MSAA one too; `None` for a plain window, which neither
+/// reads and no rule is on.
+pub(in crate::machinery) const fn backend_of(api: NodeApi) -> Option<Backend> {
+    match api {
+        NodeApi::Uia => Some(Backend::Uia),
+        NodeApi::Msaa | NodeApi::Ia2 => Some(Backend::Msaa),
+        NodeApi::Window => None,
+    }
+}
+
 impl UnruledControl {
     /// What was `found`, as [`Self::made`] makes it by the rules in force.
     pub(in crate::machinery) fn of<S: AncestryRead, N: OfApi>(found: Found<S, N>, cx: &Cx) -> Self {
@@ -197,6 +209,12 @@ impl Control {
     /// The API it was read through.
     pub(in crate::machinery) const fn api(&self) -> NodeApi {
         self.class.api()
+    }
+
+    /// The interface it was read through, as [`backend_of`] answers, whether or not it
+    /// has an identity.
+    pub(in crate::machinery) const fn backend(&self) -> Option<Backend> {
+        backend_of(self.api())
     }
 
     /// The name of the program serving its window, a console window's client, as

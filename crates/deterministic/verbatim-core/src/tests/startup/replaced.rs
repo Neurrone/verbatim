@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use verbatim_model::objects::objid;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{HANDLING_DEADLINE, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Done;
@@ -13,6 +13,7 @@ use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, fixtures};
 
 use super::super::APP;
 use super::super::events::property_now;
+use super::super::inputs::NodeRead;
 use super::super::rig::{Did, Rig};
 use super::super::rules::controls::module_with;
 use super::super::rules::turn::of_app;
@@ -132,7 +133,7 @@ const SAID_NEXT: [&str; 5] = [
 /// The application answers the read of the object with the focus with the
 /// object `ids`, as node `number`: what Core then did.
 #[track_caller]
-pub(super) fn found(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> Did {
+pub(super) fn found(rig: &mut Rig, number: u64, ids: MsaaIds) -> Did {
     asked_of_msaa(rig);
     msaa::answers(rig, vec![Done::Read(msaa::candidate(number, ids, true))])
 }
@@ -562,11 +563,22 @@ fn a_focus_said_after_its_listener_ended_is_said_once() {
     assert_eq!(rig.decided(), ["refused Repeat"]);
 }
 
-/// The object `ids`, node `number`, as a candidate of role `role` in the states
-/// `states`.
+/// Makes what was read of an object of the ids what one interface answers.
+type Through = fn(NodeRead, MsaaIds) -> NodeRead;
+
+/// `read` as of the `IAccessible2` object `ids`, as a browser's is.
+fn through_ia2(mut read: NodeRead, ids: MsaaIds) -> NodeRead {
+    let of_ia2 = [PropertyId::MsaaAddress, PropertyId::Ia2UniqueId];
+    read.values.0.retain(|each| !of_ia2.contains(&each.id));
+    msaa::ia2(read, Some(ids), 7)
+}
+
+/// The object `ids`, node `number`, read `through` an interface as a candidate of role
+/// `role` in the states `states`.
 fn menu_read(
+    through: Through,
     number: u64,
-    ids: verbatim_model::objects::MsaaIds,
+    ids: MsaaIds,
     role: Role,
     states: &[State],
 ) -> Vec<Done> {
@@ -577,20 +589,21 @@ fn menu_read(
     ];
     let read = inputs::answers::<CandidateRead>(given);
     let read = fixtures::node_read(number, ids.window.get(), read);
-    vec![Done::Read(inputs::addressed(read, ids))]
+    vec![Done::Read(through(read, ids))]
 }
 
-/// The object `ids`, which reads as `role`, takes the focus, as which Core says `named`.
+/// The object `ids`, which reads as `role` `through` an interface, takes the focus, as
+/// which Core says `named`.
 #[track_caller]
-fn focused_as(rig: &mut Rig, ids: verbatim_model::objects::MsaaIds, role: Role, named: &str) {
+fn focused_as(rig: &mut Rig, through: Through, ids: MsaaIds, role: Role, named: &str) {
     let heard = rig.heard(drain::win(EventKind::MsaaFocus, ids));
     assert_eq!(heard, [drain::reads(&[5])]);
     assert_eq!(drain::accepts(rig, &[5]), ["ask 40 Read"]);
-    let candidate = menu_read(30, ids, role, &[State::Focused]);
+    let candidate = menu_read(through, 30, ids, role, &[State::Focused]);
     assert_eq!(msaa::answers(rig, candidate), ["ask 40 Read Ancestors"]);
     let of_role = PropertyValue::Role(role);
     let read = of_app(telling(
-        msaa::object(30, ids, true),
+        through(msaa::object(30, ids, true), ids),
         PropertyId::Role,
         of_role,
     ));
@@ -603,7 +616,7 @@ fn focused_as(rig: &mut Rig, ids: verbatim_model::objects::MsaaIds, role: Role, 
 /// A classic menu takes no window's focus, which stays on the control behind it
 /// (`GetGUIThreadInfo`). So while the menu is open the control is not said, with
 /// an item selected and before any is; once it has closed, whether its window is
-/// hidden or gone, the control is.
+/// hidden or gone, the control is. So with a menu of a browser, an `IAccessible2` object.
 #[test]
 fn the_control_behind_an_open_menu_is_not_said() {
     let selected = [State::Focused];
@@ -614,7 +627,9 @@ fn the_control_behind_an_open_menu_is_not_said() {
         (Role::Menu, 0, Some(&[]), true),
         (Role::Menu, 0, Some(&[State::Invisible]), false),
     ];
-    for (role, child, states, open) in cases {
+    let each = |through: Through| cases.map(|case| (through, case));
+    let cases = [inputs::addressed, through_ia2].into_iter().flat_map(each);
+    for (through, (role, child, states, open)) in cases {
         let mut rig = ready();
         let menu = drain::ids(5, objid::CLIENT, child);
         let named = if role == Role::Menu {
@@ -622,12 +637,12 @@ fn the_control_behind_an_open_menu_is_not_said() {
         } else {
             "say c30"
         };
-        focused_as(&mut rig, menu, role, named);
+        focused_as(&mut rig, through, menu, role, named);
         relaunched(&mut rig);
         rig.listening_asking(["ask 40 Read"]);
         rig.decided();
         let did = match states {
-            Some(states) => msaa::answers(&mut rig, menu_read(30, menu, role, states)),
+            Some(states) => msaa::answers(&mut rig, menu_read(through, 30, menu, role, states)),
             None => rig.answer(APP, Outcome::NotThere),
         };
         if open {
@@ -655,7 +670,7 @@ fn a_tree_views_item_that_says_it_is_a_menus_is_no_open_menu() {
             module_with("msaa", &[rule], "").expect("it loads"),
         );
         let item = drain::ids(5, objid::CLIENT, 2);
-        focused_as(&mut rig, item, role, "say c30");
+        focused_as(&mut rig, inputs::addressed, item, role, "say c30");
         relaunched(&mut rig);
         rig.listening_asking([READS]);
         rig.decided();

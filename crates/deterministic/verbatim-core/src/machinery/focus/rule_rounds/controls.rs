@@ -20,7 +20,7 @@ use verbatim_model::{Backend, Role, State, StateSet};
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{Ancestors, Found};
 use verbatim_protocol::peer::walk::{Steps, UpBy, WalkStop};
-use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, Plan};
+use verbatim_protocol::peer::{Identity, NodeRef, Plan};
 use verbatim_rule_matcher::{ControlNumber, Copied, Judge, Outcome, Questions};
 use verbatim_rule_types::{
     Change, Changed, ControlRule, FocusKind, LevelChange, ModuleName, Origin, Presentation,
@@ -560,7 +560,7 @@ impl<'a, W> OnControl<'a, W> {
     /// The interface is the control's own, which is not its event's where a rule gave the
     /// focus of an MSAA window to an element.
     fn judge(&mut self) -> Option<(&mut Rounds<'a>, Option<Questions>)> {
-        let backend = backend_of(self.control.api())?;
+        let backend = self.control.backend()?;
         let Ruling {
             rounds,
             corrections,
@@ -759,16 +759,6 @@ impl<'a> Rounds<'a> {
             }
         }
         Ok(())
-    }
-}
-
-/// The interface that a rule names a control of `api` by, `None` for a plain window, which
-/// no rule is on.
-const fn backend_of(api: NodeApi) -> Option<Backend> {
-    match api {
-        NodeApi::Uia => Some(Backend::Uia),
-        NodeApi::Msaa | NodeApi::Ia2 => Some(Backend::Msaa),
-        NodeApi::Window => None,
     }
 }
 

@@ -153,15 +153,15 @@ impl<'a> FocusView<'a> {
 
     /// The commit held detached, by its focus's window, when that window is
     /// served by `run`, with the API that its focus was read by, whose identity
-    /// alone tells whether another read is of the same control.
+    /// alone tells whether another read is of the same control. `None` for a plain
+    /// window, which no API reports focused.
     pub(in crate::machinery) fn detached_on(
         self,
         run: ProcessRun,
     ) -> Option<(FocusHandle, Backend)> {
         (self.focus.now.as_ref()).filter(|ancestry| !ancestry.is_live())?;
         let focus = self.focused()?;
-        let ids = focus.identity.as_ref().and_then(Identity::event_ids);
-        let api = ids.map_or(Backend::Uia, |_| Backend::Msaa);
+        let api = focus.backend()?;
         (focus.window().process.key() == Some(ProcessKey::Run(run)))
             .then(|| (self.stamp(focus.held(Reached::NoNode)), api))
     }

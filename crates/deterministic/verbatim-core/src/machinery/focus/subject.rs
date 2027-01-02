@@ -3,7 +3,7 @@
 //! `FocusLossCancellableSpeechCommand` keeps its object (`eventHandler.py` 186 to
 //! 309).
 
-use verbatim_model::Role;
+use verbatim_model::{Backend, Role};
 use verbatim_protocol::peer::Identity;
 
 use super::WhichControl;
@@ -57,10 +57,9 @@ pub(super) fn is_in_menu(control: &RuledControl) -> bool {
     is_menus && !control.behaviours().has(Is::TreeViewItem)
 }
 
-/// Whether `control` was read as an MSAA object.
+/// Whether `control` was read as an MSAA object, an `IAccessible2` one too.
 fn is_msaa(control: &Control) -> bool {
-    let identity = control.identity.as_ref();
-    identity.and_then(Identity::event_ids).is_some()
+    control.backend() == Some(Backend::Msaa)
 }
 
 /// Which control a focus utterance announced, and what tells later that it is a
