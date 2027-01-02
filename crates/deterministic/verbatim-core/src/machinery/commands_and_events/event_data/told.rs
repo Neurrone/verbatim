@@ -196,10 +196,7 @@ pub(crate) fn with_type_told(read: FocusedRead, facts: &ElementFacts) -> Focused
     let made_with = facts.role.ok().flatten();
     let role = role_kept(NodeApi::Uia, role, control.states(), made_with);
     let control_type = control.control_type().map(Option::<&_>::copied);
-    let control_type = match facts.control_type {
-        Ok(told) => control_type.or(Ok(told)),
-        Err(_) => control_type,
-    };
+    let control_type = control_type.or_else(|why| facts.control_type.or(Err(why)));
     read.typed(role, control_type)
 }
 
