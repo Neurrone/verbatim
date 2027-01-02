@@ -55,7 +55,7 @@ use crate::values::{Cached, Msaa, Plain, Uia};
 /// What a rule of UI Automation reads from the element's cache, which its request
 /// fills. Neither has a default, so that a rule cannot forget what it asks.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Reads {
+pub struct Reads {
     /// The ids the fact is read from.
     pub ids: &'static [UiaPropertyId],
     /// What its rule asks beyond them, such as what a role it judges by is read
