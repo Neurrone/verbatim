@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use verbatim_model::Role;
 use verbatim_model::objects::MsaaIds;
+#[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::tell::Changed;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
@@ -248,7 +249,9 @@ impl Event {
         Some((facts.role.ok().flatten(), behaviours))
     }
 
-    /// What changed, for a property's change, `None` for any other kind.
+    /// What changed, for a property's change, `None` for any other kind, as the
+    /// probe records it.
+    #[cfg(any(test, feature = "sim"))]
     pub(crate) const fn changed(&self) -> Option<Changed> {
         match &self.source {
             SourceEvent::UiaFollowed(event) => event.changed(),

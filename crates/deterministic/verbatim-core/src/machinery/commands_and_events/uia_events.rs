@@ -506,6 +506,7 @@ impl UiaFollowedEvent {
     }
 
     /// What changed, `None` for the text and the caret.
+    #[cfg(any(test, feature = "sim"))]
     pub(in crate::machinery) const fn changed(&self) -> Option<Changed> {
         match self.said {
             Followed::Property(changed, _) => Some(changed),
