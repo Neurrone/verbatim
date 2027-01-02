@@ -158,5 +158,5 @@ The limits of the event queue, the frozen-window rule and the readers are in [AD
 - A focus in a window shared by a frame and its content, observed before the other process's ordinary focus report in that window and reaching Core after it, is not spoken. Core ends on the same focus as NVDA, but the containers the earlier report entered are not spoken, where NVDA speaks them before the later focus; matching it would need the reorder buffer rejected above (kept).
 - A window above the process boundary is a stand-in described from Windows' state, spoken by its title.
 - A window left for a window owned by another process's window, whose own focus never arrives, re-enters the owner on the return, where NVDA would not.
-- The "not responding" sound, which NVDA does not have, plays only when the application holds attention.
+- The "not responding" sound, which NVDA does not have, plays only when the application holds attention, or as the answer to a move of the navigator.
 - Every later event, key and command, of every application, waits in Core's event queue behind a slow read until Core stops waiting for it, at most its due time (`HANDLING_DEADLINE`, shared by every request of a focus's job).
