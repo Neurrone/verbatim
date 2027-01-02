@@ -12,7 +12,8 @@
 //! own alone. What each said is printed whole, in the order they were asked for.
 //!
 //! One opened by its path, or a dump, first has what it holds for debugging listed
-//! (`verbatim_scenario_replay::debugging`).
+//! (`verbatim_scenario_replay::debugging`), and a recording each log that it does not hold
+//! whole (`verbatim_recording::finalize::not_whole`), which fails nothing.
 //!
 //! Each recording or dump is replayed once and judged. `--checks`, anywhere among
 //! the arguments, also has Core and the readers go on from their own saved states
@@ -66,6 +67,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
+use verbatim_recording::finalize::not_whole;
 use verbatim_recording::load::Folder;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario_replay::checks::Restores;
@@ -352,6 +354,9 @@ fn replayed(recording: &Recorded, checks: Checks) -> bool {
         .and_then(|folder| {
             if scenario.is_none() {
                 print_debugging(&told(folder.logs.iter()));
+                for what in not_whole(&folder) {
+                    println!("The recording is not whole: {what}");
+                }
             }
             let said = scenario.is_none_or(|found| says_its_snapshot(found, &database, &folder));
             let checked = whole::check(folder, of, checks).map_err(|error| error.to_string())?;

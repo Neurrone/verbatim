@@ -5,7 +5,7 @@ A recording is one SQLite database, `recording.sqlite`: every call Verbatim made
 ## Opening one
 
 - `cargo xtask recording print <recording>` writes every line, by time, as JSON Lines. `cargo xtask recording open <recording>` replays it. Both first say which other files belong to it.
-- `open` then lists what the recording holds for debugging, which [no replay compares](../explanation/design/recording.md#what-is-compared-and-what-is-not): sounds not played and audio dropped, the audio device running dry, keys that Windows took only some of or that the keyboard hook could not record, synthesizer hosts started and ended, children Windows would not end, requests for a recording, and each Core's exit code. Each line gives the time after the recording's first line, and those alike are one line with their count.
+- `open` then lists what the recording holds for debugging, which [no replay compares](../explanation/design/recording.md#what-is-compared-and-what-is-not): sounds not played and audio dropped, the audio device running dry, keys that Windows took only some of or that the keyboard hook could not record, synthesizer hosts started and ended, children Windows would not end, requests for a recording, and each Core's exit code. Each line gives the time after the recording's first line, and those alike are one line with their count. Each log that is cut before its process's end, or is missing though its process was started, is then named with why: what is there is replayed and judged all the same.
 - Any SQLite program opens it for questions. SQLite's own is installed by `winget install SQLite.SQLite`; then `sqlite3 -readonly -json recording.sqlite "<query>"` gives each row as JSON.
 
 Every time is in microseconds since 1970, and every length of time in microseconds. A recording of another version of the format is refused by Verbatim's tools, which say its version; use those of the commit its header names.
@@ -19,7 +19,7 @@ A folder with a `logs` folder and no `recording.sqlite` was not sealed, as when 
 
 ## Comparing what two say
 
-`cargo xtask recording compare <old> <new>` prints where what two recordings say differs, with what both say next to it and the times in milliseconds from each recording's start. Given two folders, it compares the recordings at the same paths below them, and one that only one side has differs. It ends with how many are alike, and fails where any differ. Where a recording lost lines, or its log stopped short, `compare` says so and never counts the pair as alike, since what was said there is not known. So a branch's recordings, made again, are compared with the main checkout's by this, in the branch's worktree:
+`cargo xtask recording compare <old> <new>` prints where what two recordings say differs, with what both say next to it and the times in milliseconds from each recording's start. Given two folders, it compares the recordings at the same paths below them, and one that only one side has differs. It ends with how many are alike, and fails where any differ. Where a recording lost lines, or a log of it is cut or missing, `compare` says so and never counts the pair as alike, since what was said there is not known. So a branch's recordings, made again, are compared with the main checkout's by this, in the branch's worktree:
 
 ```
 cargo xtask recording compare F:/projects/verbatim/crates crates

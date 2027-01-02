@@ -1,7 +1,7 @@
 //! Finalizing a recording's logs once their processes ended: the last lines of
 //! each, a `cut` where it is short and an `end` with its process's exit code
 //! ([`last_lines`]), and what the logs tell of each other's processes, which it
-//! takes ([`Told`]). No log's file is changed, so a finalizing that ended half way
+//! takes ([`Told`]), so which of them are not whole ([`not_whole`]). No log's file is changed, so a finalizing that ended half way
 //! runs again.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,7 +12,7 @@ use crate::line::{
     Cut, End, Exit, ExitLine, GenerationLine, Got, Kind, Line, Origin, Returned, Sent, StopWhy,
     Stopped, Typed,
 };
-use crate::load::{Ending, Log, Numbered};
+use crate::load::{Ending, Folder, Log, Numbered};
 use verbatim_windows_calls::api::{Call, ProcessCall};
 
 /// A log of a recording.
@@ -199,6 +199,50 @@ impl Told {
             | ProcessCall::Integrity { .. } => {}
         }
     }
+}
+
+/// A log that its recording does not hold whole, up to its process's end or the
+/// recording's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotWhole {
+    /// It ends before that, as its `cut` line says, with why.
+    Cut(LogId, String),
+    /// Nothing says how it ended, which no sealed recording holds.
+    Unfinalized(LogId),
+    /// It is not there, though another log says that its process was started, or it is
+    /// the guardian's.
+    Missing(LogId),
+}
+
+impl std::fmt::Display for NotWhole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cut(log, why) => write!(f, "{log} is cut before its process's end: {why}"),
+            Self::Unfinalized(log) => write!(f, "{log} does not say how it ended"),
+            Self::Missing(log) => write!(f, "it holds no log of {log}"),
+        }
+    }
+}
+
+/// Each log that `folder` does not hold whole, those it holds first. A replay judges
+/// each process by its own log and never asks how it ended, so it finds none of these.
+#[must_use]
+pub fn not_whole(folder: &Folder) -> Vec<NotWhole> {
+    let short = folder.logs.iter().filter_map(|log| {
+        let cut = log.lines.iter().find_map(|line| {
+            if let Kind::Cut(Cut { why }) = &line.line.kind {
+                Some(NotWhole::Cut(log.id, why.clone()))
+            } else {
+                None
+            }
+        });
+        let unfinalized = log.ending == Ending::Unfinalized;
+        cut.or_else(|| unfinalized.then_some(NotWhole::Unfinalized(log.id)))
+    });
+    let told = Told::of(folder.logs.iter());
+    let missing = |id: &LogId| !folder.logs.iter().any(|log| log.id == *id);
+    let missing = told.started().filter(missing).map(NotWhole::Missing);
+    short.chain(missing).collect()
 }
 
 /// The reader whose launch the hand-off `text` tells the Core of `generation`

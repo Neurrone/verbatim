@@ -1,10 +1,10 @@
 //! Finalizing a recording's logs: the lines it adds.
 
-use super::{clock_line, core_id, empty, kinds, log_text, opened_with};
-use crate::finalize::{Recorded, finalize};
-use crate::ids::LogId;
-use crate::line::{Exit, Kind, Line, StopWhy, Stopped};
-use crate::load::{Ending, load_log, load_sealed_log};
+use super::{clock_line, core_id, empty, kinds, line, log_text, opened_with, outpost_id, pipe};
+use crate::finalize::{NotWhole, Recorded, finalize, not_whole};
+use crate::ids::{Dir, LogId};
+use crate::line::{Exit, Kind, Line, Sent, StopWhy, Stopped};
+use crate::load::{Ending, Folder, load_log, load_sealed_log};
 
 fn recorded(id: LogId, rest: Vec<Line>, short: Option<&str>) -> Recorded {
     let text = log_text(&opened_with(id, rest));
@@ -61,6 +61,44 @@ fn finalizing_adds_a_logs_end_and_where_it_is_short_why() {
     let lines = log.lines.into_iter().map(|line| line.line).collect();
     let sealed = load_sealed_log(core, log.header, None, lines, &empty()).unwrap();
     assert_eq!(sealed.ending, ran_on);
+}
+
+/// A log that is cut, one that nothing ended and one that another log tells of and that
+/// is not there are each named, and a whole one is not.
+#[test]
+fn a_log_that_is_cut_or_missing_is_named_with_why() {
+    let (core, outpost) = (core_id(17), outpost_id(18));
+    let writes = Kind::Send(Sent::Pipe(pipe(outpost, Dir::ToChild, 1)));
+    let writes = || recorded(core, vec![line(core, 1, 1, writes.clone())], None);
+    let whole = |id| {
+        finalize(
+            recorded(id, vec![clock_line(id, 1)], None),
+            Exit::Unknown,
+            9,
+        )
+        .log
+    };
+    let found = |logs: Vec<_>| not_whole(&Folder { logs });
+
+    let ended = finalize(writes(), Exit::Unknown, 9).log;
+    let logs = vec![whole(LogId::Guardian), ended.clone(), whole(outpost)];
+    assert_eq!(found(logs), []);
+
+    let missing = [LogId::Guardian, outpost].map(NotWhole::Missing);
+    assert_eq!(found(vec![ended]), missing);
+
+    let short = Recorded {
+        short: Some("the disk was full".to_owned()),
+        ..writes()
+    };
+    let cut = finalize(short, Exit::Unknown, 9).log;
+    let unfinalized = recorded(outpost, Vec::new(), None).log;
+    let logs = vec![whole(LogId::Guardian), cut, unfinalized];
+    let short = [
+        NotWhole::Cut(core, "the disk was full".to_owned()),
+        NotWhole::Unfinalized(outpost),
+    ];
+    assert_eq!(found(logs), short);
 }
 
 /// A process that quit as the recording was stopped ended with its log, and one

@@ -1,14 +1,15 @@
 //! `cargo xtask recording compare`: how what recordings say differs, for a person to
 //! read. It judges no replay. What counts as said is the replay's own answer
 //! ([`crate::recorded_speech`]), so when an utterance ended, or whether it was cut
-//! off, is not compared. A recording that lost lines ([`crate::lost`]) is like no other,
-//! since what it said there is not known.
+//! off, is not compared. A recording that lost lines ([`crate::lost`]), or that lacks a log
+//! or a log's end ([`not_whole`]), is like no other, since what it said there is not known.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use verbatim_recording::finalize::not_whole;
 use verbatim_recording::load::Folder;
 use verbatim_recording_db::{DATABASE, load, markers};
 use verbatim_scenario::speech::{without_stage, without_token};
@@ -89,9 +90,10 @@ fn speech(path: &Path) -> Result<(Speech, Vec<String>), String> {
 
 /// What the recording `folder` says, each Core's after the one before it, with its
 /// run's `token` and the folder of its pages written as a snapshot has them; and what
-/// it lost, as a replay lists it.
+/// it lost, as a replay lists it, and then each log that it does not hold whole.
 fn speech_in(folder: Folder, token: Option<&str>) -> Result<(Speech, Vec<String>), String> {
     let start = began(&folder.logs);
+    let not_whole = not_whole(&folder);
     let split = crate::parts::split(folder).map_err(|error| error.to_string())?;
     if let Some(coreless) = split.coreless.first() {
         return Err(coreless.to_string());
@@ -111,7 +113,9 @@ fn speech_in(folder: Folder, token: Option<&str>) -> Result<(Speech, Vec<String>
         let at = at.saturating_sub(start) / 1_000;
         Some((at, text(usize::MAX)?, text(SHORT)?))
     });
-    Ok((speech.collect(), judge.misses))
+    let mut lost = judge.misses;
+    lost.extend(not_whole.iter().map(ToString::to_string));
+    Ok((speech.collect(), lost))
 }
 
 /// What keeps `old` and `new` from being alike: what either lost, since what was said
@@ -166,10 +170,11 @@ fn differences(
 
 #[cfg(test)]
 mod tests {
-    use std::num::{NonZeroU32, NonZeroU64};
+    use std::num::NonZeroU32;
 
+    use verbatim_recording::finalize::{Recorded, finalize};
     use verbatim_recording::ids::LogId;
-    use verbatim_recording::line::{Gap, Kind};
+    use verbatim_recording::line::Exit;
     use verbatim_recording::memory::Memory;
     use verbatim_test_temp::TempFolder;
 
@@ -232,24 +237,30 @@ mod tests {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
         };
-        let logs = vec![Memory::start(id).unwrap().log().unwrap()];
-        let whole = Folder { logs };
-        let mut gapped = whole.clone();
-        let core = &mut gapped.logs[0];
-        let mut gap = core.lines.last().unwrap().clone();
-        gap.line.kind = Kind::Gap(Gap {
-            lost: NonZeroU64::new(3).unwrap(),
-        });
-        core.lines.push(gap);
-        let [whole, gapped] = [whole, gapped].map(|it| speech_in(it, None).unwrap());
+        // As sealing writes a log: a `cut` line where it is short.
+        let sealed = |short: Option<&str>| {
+            let logs = [(LogId::Guardian, None), (id, short)].map(|(id, short)| {
+                let recorded = Recorded {
+                    log: Memory::start(id).unwrap().log().unwrap(),
+                    short: short.map(str::to_owned),
+                };
+                finalize(recorded, Exit::Unknown, 1).log
+            });
+            Folder { logs: logs.into() }
+        };
+        let (whole, mut headless) = (sealed(None), sealed(None));
+        headless.logs.remove(0);
+        let folders = [whole, sealed(Some("the disk was full")), headless];
+        let [whole, cut, headless] = folders.map(|it| speech_in(it, None).unwrap());
         assert_eq!(between(&whole, &whole), Vec::<String>::new());
-        let found = between(&whole, &gapped);
-        assert!(
-            found[0].starts_with("the new recording is not whole: "),
-            "{found:?}"
-        );
-        assert!(found[0].contains("its log lost 3 lines"), "{found:?}");
-        assert_eq!(found.len(), 1, "{found:?}");
+        let found = [between(&whole, &cut), between(&headless, &whole)];
+        let said = [
+            format!(
+                "the new recording is not whole: {id} is cut before its process's end: the disk was full"
+            ),
+            "the old recording is not whole: it holds no log of guardian".to_owned(),
+        ];
+        assert_eq!(found, said.map(|it| vec![it]));
     }
 
     #[test]

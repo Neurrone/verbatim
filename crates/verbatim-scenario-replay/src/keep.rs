@@ -17,10 +17,10 @@ use std::fmt::{self, Display};
 use std::path::{Path, PathBuf};
 
 use verbatim_recording::account::Account;
-use verbatim_recording::finalize::Told;
+use verbatim_recording::finalize::{NotWhole, not_whole};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Header, Kind, Origin, Profile, StopWhy};
-use verbatim_recording::load::{Ending, Folder};
+use verbatim_recording::load::Folder;
 use verbatim_recording::markers::PlacedMarker;
 use verbatim_recording_db::DATABASE;
 use verbatim_scenario::files::{self, Found};
@@ -77,8 +77,9 @@ pub enum Refusal {
     Account(String),
     /// This build, first, did not make this log, whose build is second.
     OtherBuild(LogId, Build, Build),
-    /// This log does not reach its process's end.
-    Cut(LogId),
+    /// A log is cut, or is missing though its process was started. A reader with none would
+    /// be replayed from what Core received of it, with nothing listed.
+    NotWhole(NotWhole),
     /// This log could not be written further, with the error.
     Stopped(LogId, String),
     /// This log says that its process quit, and the thread that says so did not
@@ -90,8 +91,6 @@ pub enum Refusal {
     SpeechUnended(LogId),
     /// Lines are missing from this log, before the line of this number.
     Lost(LogId, u64, u64),
-    /// This log, of a process another names, or the guardian's, is not held.
-    Unlogged(LogId),
     /// Its Cores cannot be told apart, with why.
     Unsplit(String),
     /// The Core of this generation does not replay as recorded.
@@ -110,7 +109,7 @@ impl Display for Refusal {
                 "{log} was made by the {:?} build of {}, and this is the {:?} build of {}",
                 made.profile, made.commit, this.profile, this.commit
             ),
-            Self::Cut(log) => write!(f, "{log} is cut before its process's end"),
+            Self::NotWhole(what) => what.fmt(f),
             Self::Stopped(log, why) => write!(f, "{log} could not be written further: {why}"),
             Self::Unended(log) => {
                 write!(f, "{log} says that it quit, but not that its loop was over")
@@ -120,7 +119,6 @@ impl Display for Refusal {
                 "{log} says that it quit, but not that its speech's thread was over"
             ),
             Self::Lost(log, n, lost) => write!(f, "{log}, line {n}: {lost} lines lost before it"),
-            Self::Unlogged(log) => write!(f, "it holds no log of {log}"),
             Self::Unsplit(why) => f.write_str(why),
             Self::Differs(core, why) => write!(f, "Core {core} does not replay: {why}"),
             Self::Speech(why) => write!(f, "its speech: {why}"),
@@ -188,25 +186,21 @@ pub fn refusals(
     } = candidate;
     let mut refused: Vec<Refusal> = problems.iter().cloned().map(Refusal::Account).collect();
     refused.extend(broken(folder, this));
-    refused.extend(unlogged(folder));
+    refused.extend(not_whole(folder).into_iter().map(Refusal::NotWhole));
     refused.extend(replayed(folder));
     let speech = held_to(folder, markers, scenario, snapshot);
     refused.extend(speech.err().map(Refusal::Speech));
     refused
 }
 
-/// What of `folder` another build made, or is not whole.
+/// What of `folder`'s logs another build made, lost lines, or quit with no end of its
+/// loops.
 fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
     let mut refused = Vec::new();
     for log in &folder.logs {
         let made = Build::of(&log.header);
         if made != *this {
             refused.push(Refusal::OtherBuild(log.id, this.clone(), made));
-        }
-        let cut =
-            |line: &verbatim_recording::load::Numbered| matches!(line.line.kind, Kind::Cut(_));
-        if !matches!(log.ending, Ending::Finalized { .. }) || log.lines.iter().any(cut) {
-            refused.push(Refusal::Cut(log.id));
         }
         let mut over = Vec::new();
         let mut quit = false;
@@ -238,16 +232,6 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
         }
     }
     refused
-}
-
-/// Each process `folder`'s logs say was started that has no log in it. A
-/// reader with none would be replayed from what Core received of it, with
-/// nothing listed.
-fn unlogged(folder: &Folder) -> impl Iterator<Item = Refusal> {
-    let missing = |id: &LogId| !folder.logs.iter().any(|log| log.id == *id);
-    let told = Told::of(folder.logs.iter());
-    let missing: Vec<LogId> = told.started().filter(missing).collect();
-    missing.into_iter().map(Refusal::Unlogged)
 }
 
 /// Where `folder`'s Cores do not replay exactly.

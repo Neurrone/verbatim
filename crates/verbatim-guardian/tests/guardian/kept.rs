@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::mpsc::channel;
 
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
+use verbatim_recording::finalize::NotWhole;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Cut, Gap, Json, Kind, Profile, Recorded, Sent, StopWhy, Stopped};
 use verbatim_recording::load::{Ending, Folder, Log, Numbered};
@@ -263,10 +264,16 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
                 matches!(refusal, Refusal::OtherBuild(LogId::Core { .. }, ..))
             }),
             ("a log is not finalized", |refusal| {
-                matches!(refusal, Refusal::Cut(LogId::Reader { .. }))
+                matches!(
+                    refusal,
+                    Refusal::NotWhole(NotWhole::Unfinalized(LogId::Reader { .. }))
+                )
             }),
             ("a log was cut in finalizing", |refusal| {
-                matches!(refusal, Refusal::Cut(LogId::Core { .. }))
+                matches!(
+                    refusal,
+                    Refusal::NotWhole(NotWhole::Cut(LogId::Core { .. }, _))
+                )
             }),
             ("a log could not be written further", |refusal| {
                 matches!(refusal, Refusal::Stopped(..))
@@ -299,11 +306,14 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
     expect(
         &[
             ("the guardian has no log", |refusal| {
-                matches!(refusal, Refusal::Unlogged(LogId::Guardian))
+                matches!(
+                    refusal,
+                    Refusal::NotWhole(NotWhole::Missing(LogId::Guardian))
+                )
             }),
             (
                 "the listener has no log",
-                |refusal| matches!(refusal, Refusal::Unlogged(id) if is_listener(id)),
+                |refusal| matches!(refusal, Refusal::NotWhole(NotWhole::Missing(id)) if is_listener(id)),
             ),
         ],
         &|made| {
@@ -314,7 +324,7 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
     expect(
         &[(
             "Core has no log",
-            |refusal| matches!(refusal, Refusal::Unlogged(id) if is_core(id)),
+            |refusal| matches!(refusal, Refusal::NotWhole(NotWhole::Missing(id)) if is_core(id)),
         )],
         &|made| made.folder.logs.retain(|log| !is_core(&log.id)),
     );
