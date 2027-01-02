@@ -1,6 +1,7 @@
 //! Which UI Automation notifications are spoken, and what they stop.
 
-use verbatim_model::{NotificationKind, NotificationProcessing};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{NotificationKind, NotificationProcessing, Role};
 use verbatim_protocol::peer::{
     DesktopEvent, FromListener, ListenerTell, NoWindow, ProcessKey, ProcessRun, fixtures,
 };
@@ -133,5 +134,58 @@ fn a_rule_has_another_programs_notification_spoken() {
         assert_eq!(did, ["stop all speech", "say Left half"]);
         let (did, _) = by_rules(allowing("else"), of(newest(), another()));
         did.nothing();
+    }
+}
+
+/// The notifications of consoles, of Windows Terminal and of Word's edits, which repeat
+/// what is read already, are refused by the shipped rules. The listener judges the first
+/// two in use, and here Core does, by the same text.
+#[test]
+fn the_shipped_rules_keep_terminals_and_words_edits_silent() {
+    const SHIPPED: &str =
+        include_str!("../../../../../../extensions/builtin/every-program/module.toml");
+    let text = |id, text: &str| (id, PropertyValue::Text(text.to_owned()));
+    let document = [
+        (PropertyId::Role, PropertyValue::Role(Role::Document)),
+        (PropertyId::HasTextPattern, PropertyValue::Flag(true)),
+    ];
+    for (id, class, brought) in [
+        (
+            "console-notifications",
+            "ConsoleWindowClass",
+            vec![text(PropertyId::AutomationId, "Text Area")],
+        ),
+        (
+            "terminal-notifications",
+            "Window",
+            vec![text(PropertyId::ClassName, "TermControl")],
+        ),
+        ("word-edit-notifications", "_WwG", document.to_vec()),
+    ] {
+        let its_id = format!("\nid = \"{id}\"\n");
+        let mut rules = SHIPPED.split("\n[[");
+        let rule = rules.find(|rule| rule.contains(&its_id)).expect("it ships");
+        let file = format!("applications = \"any\"\n[[{rule}");
+        let module = || {
+            let supported = crate::Core::supported();
+            let loaded = verbatim_extension_rules::load(&file, Origin::Installed, &supported);
+            loaded.expect("it loads").held().0
+        };
+        let tell = |brings: &[(PropertyId, PropertyValue)]| {
+            let event = said("output", NotificationProcessing::All);
+            let mut tell = fixtures::uia(event, 7);
+            tell.window = fixtures::window_of_class(1, class);
+            for (id, value) in brings {
+                tell.cached = fixtures::recached(&tell.cached, *id, Ok(Some(value.clone())));
+            }
+            let checked = fixtures::checked();
+            ListenerTell::Uia { tell, checked }
+        };
+        let (did, decided) = by_rules(module(), tell(&brought));
+        did.nothing();
+        assert_eq!(decided, [format!("by test {id}: refused by its event")]);
+        let (did, decided) = by_rules(module(), tell(&[]));
+        assert_eq!(did, ["say output"], "{id}");
+        assert_eq!(decided, [""; 0]);
     }
 }
