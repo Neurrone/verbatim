@@ -128,14 +128,14 @@ impl<'a> Held<'a> {
     ///
     /// # Errors
     ///
-    /// The snapshot does not have the step.
+    /// The snapshot does not have the step, or an utterance failed.
     pub fn more_to_come(&self, step: &Step, said: &[Said]) -> Result<bool, String> {
         let Some(expected) = self.expected(step)? else {
             return Ok(false);
         };
         // An utterance still playing has no ending to judge.
-        let lines: Vec<Line> = said.iter().map(|said| self.line(said)).collect();
-        Ok(more_to_come(&self.worlds, expected, &lines))
+        let lines: Result<Vec<Line>, String> = said.iter().map(|said| self.line(said)).collect();
+        Ok(more_to_come(&self.worlds, expected, &lines?))
     }
 
     /// Holds all that was `said` at `step`, the next of the scenario's, to the
@@ -144,7 +144,7 @@ impl<'a> Held<'a> {
     ///
     /// # Errors
     ///
-    /// The step is not the scenario's next, an utterance did not end, the
+    /// The step is not the scenario's next, an utterance did not end or failed, the
     /// recording's announcement was not said as a Core started, or the
     /// speech is no such world's.
     pub fn step(&mut self, step: &Step, said: &[Said]) -> Result<(), String> {
@@ -160,7 +160,7 @@ impl<'a> Held<'a> {
             if let Said::Utterance { text, ending: None } = said {
                 return Err(format!("{text:?} did not end"));
             }
-            lines.push(self.line(said));
+            lines.push(self.line(said)?);
         }
         if starts_a_core(step)
             && let Some(level) = self.run.level
@@ -194,16 +194,19 @@ impl<'a> Held<'a> {
 
     /// What was `said` as a line of the snapshot, cut off when it ended so,
     /// and taken as heard in full while it has no ending.
-    fn line(&self, said: &Said) -> Line {
+    ///
+    /// # Errors
+    ///
+    /// It failed, which no snapshot holds.
+    fn line(&self, said: &Said) -> Result<Line, String> {
         match said {
-            Said::Sound(name) => Line::Sound(name.clone()),
+            Said::Sound(name) => Ok(Line::Sound(name.clone())),
             Said::Utterance { text, ending } => {
-                let text = spoken(text, &self.run.token);
+                let spoken = spoken(text, &self.run.token);
                 match ending {
-                    None | Some(UtteranceEnding::Completed) => Line::Say(text),
-                    Some(UtteranceEnding::Cancelled | UtteranceEnding::Failed(_)) => {
-                        Line::Cut(text)
-                    }
+                    None | Some(UtteranceEnding::Completed) => Ok(Line::Say(spoken)),
+                    Some(UtteranceEnding::Cancelled) => Ok(Line::Cut(spoken)),
+                    Some(UtteranceEnding::Failed(why)) => Err(format!("{text:?} failed: {why}")),
                 }
             }
         }
@@ -407,19 +410,17 @@ mod tests {
         assert!(!mixed.contains("snapshot on world 2"), "{mixed}");
     }
 
-    /// An utterance is what the snapshot says only as it ended: one cut off or
-    /// that failed is not one heard in full, and one that did not end is
-    /// refused by name; and a sound is no utterance.
+    /// An utterance is what the snapshot says only as it ended: one cut off is
+    /// not one heard in full, one that did not end or that failed is refused by
+    /// name, and a sound is no utterance.
     #[test]
     fn how_an_utterance_ended_is_part_of_what_was_said() {
         let after = |said: Said| held([&[said], &[]]).expect_err("not what the snapshot has");
-        for ending in [
-            UtteranceEnding::Cancelled,
-            UtteranceEnding::Failed("no voice".to_owned()),
-        ] {
-            let cut = after(uttered("a", Some(ending)));
-            assert!(cut.contains("cut a"), "{cut}");
-        }
+        let cut = after(uttered("a", Some(UtteranceEnding::Cancelled)));
+        assert!(cut.contains("cut a"), "{cut}");
+        let failed = UtteranceEnding::Failed("no voice".to_owned());
+        let failed = after(uttered("a", Some(failed)));
+        assert_eq!(failed, "\"a\" failed: no voice");
         let unended = after(uttered("a", None));
         assert_eq!(unended, "\"a\" did not end");
         let sound = after(Said::Sound("a".to_owned()));
@@ -444,6 +445,7 @@ mod tests {
             held.kept(first)
         };
         assert!(kept(Some(UtteranceEnding::Completed)));
+        assert!(!kept(Some(UtteranceEnding::Failed("why".to_owned()))));
         assert!(!kept(None));
     }
 
