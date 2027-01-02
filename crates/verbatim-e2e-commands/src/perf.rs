@@ -184,6 +184,13 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
     )?;
     let _batch = BatchLock::take(&workspace_root().join("target"))?;
     refuse_beside_the_users_verbatim().map_err(|error| error.to_string())?;
+    let limit = crate::trace::limit()?;
+    if asked.length >= limit {
+        return Err(format!(
+            "--seconds must be under {}, when Windows throws a recording away",
+            limit.as_secs()
+        ));
+    }
     let name = asked.name;
     let folder = (asked.label).made_anew(&workspace_root().join("target").join("perf"))?;
     let reader = build_reader()?;
@@ -194,14 +201,20 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
     // trace that covers a scenario's start or end can leave File Explorer
     // stuck putting the focus on the Start button.
     thread::sleep(asked.after);
-    crate::trace::start()?;
+    let log = folder.join(format!("{name}.log"));
+    still_runs(&mut test, "began", &log)?;
+    println!("xtask trace scenario: {}", crate::trace::start()?);
     thread::sleep(asked.length);
-    let stopped = crate::trace::stop();
+    let covered = still_runs(&mut test, "ended", &log);
+    let trace = crate::trace::stop();
     let _ = test.wait();
     drop(agent);
-    let trace = crate::trace::last_trace()?;
-    stopped?;
-    let ok = passed(&folder.join(format!("{name}.log")));
+    let trace = trace?;
+    if let Err(missed) = covered {
+        crate::trace::delete(&trace);
+        return Err(missed);
+    }
+    let ok = passed(&log);
     println!(
         "xtask trace scenario: {name} {}",
         if ok { "passed" } else { "FAILED" }
@@ -244,6 +257,20 @@ fn run_trace_scenario(args: &[String]) -> Result<(), String> {
         Ok(())
     } else {
         Err(unread.join("\n"))
+    }
+}
+
+/// Fails when the scenario's `test`, whose output is `log`, has ended as the
+/// trace `did` something, `began` or `ended`: the trace would hold an idle
+/// desktop, whose figures read as a cheap run's.
+fn still_runs(test: &mut Child, did: &str, log: &Path) -> Result<(), String> {
+    match test.try_wait() {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) => Err(format!(
+            "the scenario had ended before the trace {did}: see {}, and give a window inside the scenario",
+            log.display()
+        )),
+        Err(error) => Err(format!("could not ask whether the scenario runs: {error}")),
     }
 }
 
@@ -487,6 +514,23 @@ mod tests {
         assert!(refused(&["--label", r"..\.."]).contains("is no label"));
         let unknown = [r"..\..\x", "--after", "5", "--seconds", "20"].map(str::to_owned);
         assert!(parse(&unknown, false).is_err());
+    }
+
+    /// A trace is of a scenario that runs as it begins and as it ends.
+    #[test]
+    fn a_trace_that_missed_its_scenario_fails() {
+        let mut waits = Command::new("sort");
+        let waits = waits.stdin(std::process::Stdio::piped());
+        let mut test = waits
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("a process that waits");
+        let log = Path::new("review_word.log");
+        still_runs(&mut test, "began", log).expect("it runs");
+        drop(test.stdin.take());
+        test.wait().expect("ends");
+        let missed = still_runs(&mut test, "ended", log).expect_err("it has ended");
+        assert!(missed.starts_with("the scenario had ended before the trace ended"));
     }
 
     #[test]

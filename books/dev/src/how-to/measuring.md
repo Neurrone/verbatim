@@ -107,7 +107,8 @@ soon as it has been read again (`cargo xtask trace waits <trace.etl>
 `Remove-Item` fails there even with `-Force`, because an ordinary account
 may delete in that folder but not change attributes, which `-Force` needs.
 
-The window must lie inside the scenario, away from its start and its end:
+The window must lie inside the scenario, away from its start and its end.
+The command fails when the scenario had ended before the trace did, and
 after a trace that covered a scenario's start or end, File Explorer has
 three times kept putting the focus on the taskbar's Start button whenever
 the desktop was brought forward, and every scenario then failed at its
@@ -142,8 +143,13 @@ Performance Recorder trace with WPR's built-in CPU profile (context
 switches, ready threads, and a CPU sample of every processor each
 millisecond, with stacks). WPR needs administrator rights, so run
 `vm\scripts\Register-VerbatimTraceTask.ps1` once from an elevated
-PowerShell; it registers two tasks that run WPR as SYSTEM and that your
-account may start without elevation, as the park task does. `stop` writes
+PowerShell; it registers tasks that run WPR as SYSTEM and that your
+account may start without elevation, as the park task does. `start` throws
+away any recording WPR was making, your own included. Windows makes the
+recording, so a command that is stopped does not end it: five minutes after
+its start Windows throws away one that nothing stopped. Tasks registered
+before there was a limit are refused, and the script registers them again.
+`stop` writes
 the trace to `C:\ProgramData\Verbatim\Traces\verbatim-<time>.etl` and
 names it in `last-trace.txt` there; that folder is readable by your account,
 and your account may delete what is in it. `cargo xtask trace waits <trace.etl>

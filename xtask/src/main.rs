@@ -113,7 +113,7 @@
 //! `xtask/src/record.rs`.
 //!
 //! `trace start` and `trace stop` record a WPR trace of the CPU's
-//! scheduling through two elevated tasks. See `crates/verbatim-e2e-commands/src/trace.rs`.
+//! scheduling through elevated tasks. See `crates/verbatim-e2e-commands/src/trace.rs`.
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // Its commands poll external processes and pace measurements.

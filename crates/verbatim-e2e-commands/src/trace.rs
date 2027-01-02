@@ -7,13 +7,17 @@
 //! Verbatim's GUI thread waiting.
 //!
 //! WPR needs administrator rights. `vm/scripts/Register-VerbatimTraceTask.ps1`,
-//! run once elevated, registers two tasks that run it as SYSTEM and that
-//! this user may start; `start` starts the first and checks that WPR
-//! started, and `stop` starts the second, waits for it to write
-//! `last-trace.txt`, and prints the trace's path. The traces are kept in
+//! run once elevated, registers the tasks that run it as SYSTEM, two of which
+//! this user may start; `start` starts the first and `stop` the second, and each
+//! waits for the file its task writes its result in. The traces are kept in
 //! [`TRACE_DIR`], which the user may read and delete in.
+//!
+//! Windows makes the recording, so it goes on when the command that started it
+//! is ended. The start task therefore starts a third, which throws the recording
+//! away after a limit; `start` refuses a task that was registered without one
+//! ([`limit`]).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,6 +31,20 @@ const STOP_TASK: &str = "Verbatim trace stop";
 /// Must match `$traceDir` in the same script.
 const TRACE_DIR: &str = r"C:\ProgramData\Verbatim\Traces";
 
+/// The file in [`TRACE_DIR`] where the start task writes WPR's exit code.
+const LAST_START: &str = "last-start.txt";
+
+/// The file there where the stop task writes the trace's path, then WPR's exit
+/// code.
+const LAST_TRACE: &str = "last-trace.txt";
+
+/// What stands before the limit's seconds in the start task's description.
+const LIMIT: &str = " Ends after ";
+
+/// What registers the tasks.
+const REGISTER: &str =
+    "from an elevated PowerShell with vm\\scripts\\Register-VerbatimTraceTask.ps1";
+
 /// How long WPR is given to start, or to stop and write the trace, which
 /// for a long verbose trace takes a while.
 const TASK_TIMEOUT: Duration = Duration::from_secs(300);
@@ -37,7 +55,7 @@ const POLL: Duration = Duration::from_millis(250);
 pub(crate) fn run(args: &[String]) -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("start") => start(),
-        Some("stop") => stop(),
+        Some("stop") => stop().map(|trace| format!("trace written to {}", trace.display())),
         Some("waits") => return waits(&args[1..]),
         Some("scenario") => return crate::perf::trace_scenario(&args[1..]),
         _ => Err(
@@ -78,38 +96,96 @@ fn waits(args: &[String]) -> ExitCode {
     }
 }
 
+/// Starts the recording, and says when it ends. One that may have begun before
+/// an error is stopped.
 pub(crate) fn start() -> Result<String, String> {
-    run_task(START_TASK)?;
-    match wait_for_task(START_TASK)? {
-        0 => Ok("WPR is recording the CPU profile".to_owned()),
-        code => Err(format!("WPR did not start: the task ended with {code:#x}")),
+    let limit = limit()?;
+    let begun = (|| {
+        let [code] = run_for_result(START_TASK, LAST_START)?;
+        wpr_succeeded(&code).map_err(|error| format!("WPR did not start: {error}"))
+    })();
+    or_stopped(begun, || stop().map(|trace| delete(&trace)))?;
+    Ok(format!(
+        "WPR is recording the CPU profile. `cargo xtask trace stop` writes the trace; \
+         after {} seconds Windows throws it away",
+        limit.as_secs()
+    ))
+}
+
+/// Stops the recording, and gives the trace's path.
+pub(crate) fn stop() -> Result<PathBuf, String> {
+    let [file, code] = run_for_result(STOP_TASK, LAST_TRACE)?;
+    wpr_succeeded(&code).map_err(|error| {
+        format!("WPR could not write {file}: {error}; a recording that reached its limit is gone")
+    })?;
+    Ok(PathBuf::from(file))
+}
+
+/// `begun`, or its error once `stop` has ended what may have begun.
+fn or_stopped(
+    begun: Result<(), String>,
+    stop: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    begun.map_err(|error| match stop() {
+        Ok(()) => format!("{error}\nWhat had been recorded is stopped and deleted"),
+        Err(unstopped) => format!("{error}\nThe stop after it: {unstopped}"),
+    })
+}
+
+/// Whether WPR ended with `code` 0.
+fn wpr_succeeded(code: &str) -> Result<(), String> {
+    match code {
+        "0" => Ok(()),
+        code => Err(format!("exit code {code}")),
     }
 }
 
-pub(crate) fn stop() -> Result<String, String> {
-    let last = Path::new(TRACE_DIR).join("last-trace.txt");
-    let before = std::fs::read_to_string(&last).ok();
-    run_task(STOP_TASK)?;
+/// How long Windows lets a recording last, from the start task as it is
+/// registered: an error when it is not, or has no limit, having been registered
+/// by an older script.
+pub(crate) fn limit() -> Result<Duration, String> {
+    let output = Command::new("schtasks")
+        .args(["/Query", "/TN", START_TASK, "/XML"])
+        .output()
+        .map_err(|error| format!("could not run schtasks: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "could not read the task '{START_TASK}': {}\nRegister it once {REGISTER}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    limit_in(&String::from_utf8_lossy(&output.stdout)).ok_or_else(|| {
+        format!(
+            "the task '{START_TASK}' is an older one, whose recording nothing ends \
+             when this command is stopped. Register it again {REGISTER}"
+        )
+    })
+}
+
+/// The limit that a task's definition says it has.
+fn limit_in(definition: &str) -> Option<Duration> {
+    let (_, after) = definition.rsplit_once(LIMIT)?;
+    let (seconds, _) = after.split_once(" seconds")?;
+    seconds.parse().ok().map(Duration::from_secs)
+}
+
+/// Starts the task `name`, and gives the lines of the result it writes to
+/// `file`. An earlier run's is deleted first, so none can be taken for this one's.
+fn run_for_result<const LINES: usize>(name: &str, file: &str) -> Result<[String; LINES], String> {
+    let path = Path::new(TRACE_DIR).join(file);
+    clear(&path)?;
+    run_task(name)?;
     let deadline = Instant::now() + TASK_TIMEOUT;
     loop {
-        let now = std::fs::read_to_string(&last).ok();
-        if now.is_some() && now != before {
-            let text = now.unwrap_or_default();
-            let mut lines = text.lines().map(str::trim);
-            let file = lines
-                .next()
-                .unwrap_or_default()
-                .trim_start_matches('\u{feff}');
-            let code = lines.next().unwrap_or_default();
-            return if code == "0" {
-                Ok(format!("trace written to {file}"))
-            } else {
-                Err(format!("WPR could not write {file}: exit code {code}"))
-            };
+        // Unreadable while the task still makes or writes it.
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        if let Some(lines) = whole(&text) {
+            return Ok(lines);
         }
         if Instant::now() >= deadline {
             return Err(format!(
-                "the trace was not written within {} seconds",
+                "the task '{name}' wrote no result to {} within {} seconds",
+                path.display(),
                 TASK_TIMEOUT.as_secs()
             ));
         }
@@ -117,21 +193,24 @@ pub(crate) fn stop() -> Result<String, String> {
     }
 }
 
-/// The trace the last `stop` wrote, from `last-trace.txt`.
-pub(crate) fn last_trace() -> Result<std::path::PathBuf, String> {
-    let last = Path::new(TRACE_DIR).join("last-trace.txt");
-    let text = std::fs::read_to_string(&last)
-        .map_err(|error| format!("could not read {}: {error}", last.display()))?;
-    let file = text
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .trim_start_matches('\u{feff}');
-    if file.is_empty() {
-        return Err(format!("{} names no trace", last.display()));
+/// Deletes the result at `path`, if there is one.
+fn clear(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("could not delete {}: {error}", path.display())),
     }
-    Ok(std::path::PathBuf::from(file))
+}
+
+/// The lines of a result, once all of them are written, each with its end.
+fn whole<const LINES: usize>(text: &str) -> Option<[String; LINES]> {
+    let text = text.trim_start_matches('\u{feff}');
+    let lines: Vec<String> = text
+        .split_inclusive('\n')
+        .filter(|line| line.ends_with('\n'))
+        .map(|line| line.trim().to_owned())
+        .collect();
+    lines.try_into().ok()
 }
 
 /// Deletes `trace` and the `.NGENPDB` folder WPR writes beside it: a trace
@@ -156,43 +235,85 @@ fn run_task(name: &str) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "could not start the task '{name}': {}\n\
-         Register it once from an elevated PowerShell with \
-         vm\\scripts\\Register-VerbatimTraceTask.ps1",
+        "could not start the task '{name}': {}\nRegister it once {REGISTER}",
         String::from_utf8_lossy(&output.stderr).trim()
     ))
 }
 
-/// Waits for the task `name` to finish, and returns its last result.
-fn wait_for_task(name: &str) -> Result<u32, String> {
-    let deadline = Instant::now() + TASK_TIMEOUT;
-    // The task may not have begun running yet when this is first asked.
-    thread::sleep(POLL);
-    loop {
-        let output = Command::new("schtasks")
-            .args(["/Query", "/TN", name, "/FO", "LIST", "/V"])
-            .output()
-            .map_err(|error| format!("could not run schtasks: {error}"))?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        let field = |label: &str| {
-            text.lines()
-                .find_map(|line| line.strip_prefix(label))
-                .map(str::trim)
-                .map(str::to_owned)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The start task's limit is read from its definition; one registered by the
+    /// script that gave it none has none.
+    #[test]
+    fn a_task_registered_without_a_limit_is_told_apart() {
+        let definition = |more: &str| {
+            format!(
+                "<RegistrationInfo>\r\n<Description>Starts a WPR CPU trace for cargo xtask \
+                 trace start, for someone.{more}</Description>\r\n</RegistrationInfo>"
+            )
         };
-        let running = field("Status:").is_some_and(|status| status == "Running");
-        if !running && let Some(result) = field("Last Result:") {
-            return result
-                .parse::<i64>()
-                .map(|code| u32::try_from(code & 0xFFFF_FFFF).unwrap_or(u32::MAX))
-                .map_err(|_| format!("the task's last result {result:?} is not a number"));
+        assert_eq!(limit_in(&definition("")), None);
+        assert_eq!(
+            limit_in(&definition(" Ends after 300 seconds.")),
+            Some(Duration::from_secs(300))
+        );
+    }
+
+    /// The script writes what the command reads.
+    #[test]
+    fn the_script_names_what_the_command_reads() {
+        let script = xtask::workspace_root().join(r"vm\scripts\Register-VerbatimTraceTask.ps1");
+        let script = std::fs::read_to_string(script).expect("the script");
+        let limit = format!("for $User.{LIMIT}$limitSeconds seconds.");
+        for text in [
+            START_TASK, STOP_TASK, TRACE_DIR, LAST_START, LAST_TRACE, &limit,
+        ] {
+            assert!(script.contains(text), "{text}");
         }
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "the task '{name}' did not finish within {} seconds",
-                TASK_TIMEOUT.as_secs()
-            ));
+    }
+
+    /// A start that failed or was not heard of in time stops what may have
+    /// begun, and says both; one that succeeded stops nothing.
+    #[test]
+    fn a_start_that_fails_is_stopped() {
+        or_stopped(Ok(()), || panic!("stopped a recording that began")).expect("begun");
+        let mut stopped = 0;
+        let failed = or_stopped(Err("no result".to_owned()), || {
+            stopped += 1;
+            Err("not recording".to_owned())
+        });
+        assert_eq!(stopped, 1);
+        let failed = failed.expect_err("failed");
+        assert!(failed.contains("no result") && failed.contains("not recording"));
+    }
+
+    /// A result is read once the task has written all of it.
+    #[test]
+    fn a_result_is_read_whole_or_not_at_all() {
+        let path = r"C:\ProgramData\Verbatim\Traces\verbatim-1.etl";
+        let written = format!("\u{feff}{path}\r\n-12\r\n");
+        assert_eq!(whole(&written), Some([path.to_owned(), "-12".to_owned()]));
+        for part in [
+            "",
+            "\u{feff}C:\\Prog",
+            "\u{feff}C:\\x.etl\r\n",
+            "\u{feff}C:\\x.etl\r\n-1",
+        ] {
+            assert_eq!(whole::<2>(part), None, "{part:?}");
         }
-        thread::sleep(POLL);
+    }
+
+    /// A result an earlier run left is gone before the task is asked for one,
+    /// and none left is no error.
+    #[test]
+    fn an_earlier_result_is_deleted() {
+        let folder = verbatim_test_temp::TempFolder::new("xtask-trace-result");
+        let path = folder.join(LAST_START);
+        std::fs::write(&path, "0\r\n").expect("an earlier result");
+        clear(&path).expect("deleted");
+        assert!(!path.exists());
+        clear(&path).expect("none to delete");
     }
 }
