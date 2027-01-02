@@ -71,7 +71,7 @@ Verbatim: the same for a focus that a UI Automation event told. One that Core re
 
 What users hear: until the focus next moves in a web page that another program's window holds, Verbatim is silent at the page's notifications and speaks the host's, and NVDA does the reverse. Read from NVDA's source, not heard from either reader.
 
-**Pending** (Claude, 2027-01-02).
+**Approved** until [the focus phase](../roadmap/focus.md) matches NVDA.
 
 ### A notification whose window ends as it is checked
 
