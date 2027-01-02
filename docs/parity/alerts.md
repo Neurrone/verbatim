@@ -43,6 +43,16 @@ What users hear: NVDA says "blank"; Verbatim is silent. No program is known to s
 
 **Pending** (Claude, 2027-01-02).
 
+### The touch keyboard's notifications
+
+NVDA's module for the modern keyboard says each one without stopping earlier speech, and for suggested actions says the element's name in place of the text (`appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py` 372 to 389).
+
+Verbatim: the rule `keyboard-notifications` has each one's own text spoken, as any other program's.
+
+What users hear: when one marked "most recent" arrives during speech, NVDA finishes what it was saying first and Verbatim stops it; for suggested actions, NVDA says the first suggestion and Verbatim the notification's text. Read from NVDA's source, not heard from either reader.
+
+**Pending** (Claude, 2027-01-02).
+
 ### Calculator's notification of a changed display
 
 NVDA's Calculator module takes the notification whose activity is "DisplayUpdated" (`event_UIA_notification`, `appModules/calculator.py` 94 to 141). After a digit key it says nothing. Otherwise it stops earlier speech and says the result's name, read from the display, because the notification's own text is cut short after a paste. Any other notification of Calculator's is spoken as another program's is.

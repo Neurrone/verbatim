@@ -591,8 +591,8 @@ const fn notification_kind(kind: i32) -> NotificationKind {
 
 /// UI Automation's `NotificationProcessing`. A number it does not name asks
 /// for nothing to be left out, since NVDA says such a notification too: its
-/// default handler looks at no processing (`event_UIA_notification`,
-/// `NVDAObjects/UIA/__init__.py` 2528).
+/// default handler looks only for the two "most recent" ones
+/// (`event_UIA_notification`, `NVDAObjects/UIA/__init__.py` 2528).
 const fn notification_processing(processing: i32) -> NotificationProcessing {
     match processing {
         notification_processing::IMPORTANT_ALL => NotificationProcessing::ImportantAll,
