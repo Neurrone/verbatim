@@ -1534,6 +1534,15 @@ public:
         // the frame must not end it.
         SetExitOnFrameDelete(false);
 
+        // The guardian ends Verbatim with the session, and quits it where only
+        // Restart Manager closes it, so Windows' question is answered yes and
+        // closes nothing, since the user may still cancel, and the end does
+        // nothing and returns. Without these, wxApp's own handlers close every
+        // window at the question and end the process at the end, on this thread,
+        // with Core's other threads running.
+        Bind(wxEVT_QUERY_END_SESSION, [](wxCloseEvent&) {});
+        Bind(wxEVT_END_SESSION, [](wxCloseEvent&) {});
+
         // Before any window, as wxWidgets needs. Under a contrast
         // theme wxWidgets would still draw some controls in its dark colours,
         // where Windows' setting for applications is dark.

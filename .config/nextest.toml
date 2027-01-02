@@ -13,8 +13,8 @@
 # - The unit tests of `verbatim-agent`, `verbatim-ia2` and `verbatim-win32`,
 #   which make windows of their own on the desktop the run was started
 #   from, which may be in use.
-# - `verbatim-gui`'s fault tests, its check box's and `focus_on_a_page`, which open
-#   a dialog or a popup menu on that desktop.
+# - `verbatim-gui`'s fault tests, its check box's, its session's end and
+#   `focus_on_a_page`, which open a dialog, a box or a popup menu on that desktop.
 # - `verbatim-guardian`'s that start a Verbatim on the desktop that is shown, to
 #   record a video of it, show a tray icon or refuse a process at Low integrity.
 #   While its other tests run, and for some seconds after, that desktop's window
@@ -60,7 +60,7 @@ filter = """
 binary_id(verbatim-synth-host::protocol)
 | binary_id(verbatim-audio::mixer)
 | binary_id(verbatim-agent) | binary_id(verbatim-ia2) | binary_id(verbatim-win32)
-| (binary_id(verbatim-gui) & test(/^faults::|^tests::a_check_box_keeps/))
+| (binary_id(verbatim-gui) & test(/^faults::|^tests::a_check_box_keeps|^tests::session_end::/))
 | binary_id(verbatim-gui::focus_on_a_page)
 | (binary_id(verbatim-guardian::guardian)
     & test(/^asked::video::|^a_gui_loop_that_ends_unasked|^low::/))

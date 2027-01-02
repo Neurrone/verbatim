@@ -1,5 +1,7 @@
 //! Exit under each menu, message boxes over the frame, and the menu's end.
 
+mod session_end;
+
 use std::cell::RefCell;
 use std::time::Instant;
 
