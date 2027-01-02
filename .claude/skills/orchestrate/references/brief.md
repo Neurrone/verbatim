@@ -31,7 +31,8 @@ A builder's brief has this section, which a hook checks as the builder starts (`
 
 - The exact ranges: a parity entry by name, a heading, a function with its file and lines, read as parallel calls in the first turn. Never "read the roadmap", a whole document or a whole design; the brief holds the page or two of the design its step builds.
 - The writer does the search for what matters, since an agent told to read little cannot know what it was not told. Name the callers, the tests that pin the behaviour, the rules and sequences the change could break, and the function beside the change that answers the question the change raises, with its tests.
-- Size: the brief and all it names to read first come to at most 28,000 tokens, about 110,000 characters (`wc -c` over the ranges), because the system prompt and `CLAUDE.md` take 22,000 and an agent starts its work under 50,000. A step that needs more is split, because every later request carries what was read first.
+- Size: the brief and all it names to read first come to at most 28,000 tokens, about 70,000 characters (`wc -c` over the ranges: code and its comments measure about 2.5 characters to a token), because the system prompt and `CLAUDE.md` take 22,000 and an agent starts its work under 50,000. A step that needs more is split, because every later request carries what was read first.
+- A `change` line for every file the change is known to touch, its settings, messages and English text included, and one for each document it makes untrue, by heading; where a test needs a rig, the test to copy. A builder left to find these reads for them before its first edit.
 - About three items, which change the same few functions; others go to another agent. A step reaches at most about four crates or 40 files.
 
 ## Steps 1 to 4
