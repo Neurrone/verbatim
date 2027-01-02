@@ -37,7 +37,8 @@
 //! nothing to cut, so they are left out too, whatever came of them. `--each` prints every
 //! key. `--stretches` prints, at the end, when each key was pressed by the counter, in
 //! 100 ns, and each stretch that sounded from it to the next, so that how long a cut
-//! took and the silences inside an answer can be read.
+//! took and the silences inside an answer can be read. Below the figures it prints the
+//! settings they were measured with, and it refuses an option that it does not have.
 
 // It calls Windows' interfaces, and a measuring tool may panic and compute freely.
 #![allow(
@@ -51,19 +52,22 @@
     clippy::indexing_slicing,
     clippy::multiple_unsafe_ops_per_block,
     clippy::panic,
+    clippy::print_stderr,
     clippy::print_stdout,
     clippy::unwrap_used
 )]
 
+mod args;
 #[path = "../../tests/heard/capture.rs"]
 mod capture;
 mod judge;
 mod known;
 mod overlap;
 
-use std::collections::HashMap;
+use std::process::ExitCode;
 use std::time::Duration;
 
+use args::{Asked, Keys, USAGE};
 use capture::Capture;
 use judge::{Captured, Heard, Levels, SPEECH, Stretch, percentile};
 use verbatim_audio::MIX;
@@ -84,9 +88,6 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowText
 
 /// A millisecond, in the 100 ns that Windows times packets in.
 const MS: u64 = 10_000;
-
-/// How long an answer is waited for, unless `--limit-ms` says.
-const LIMIT: u64 = 3_000;
 
 /// What Windows plays, as it is captured.
 struct Listener {
@@ -278,20 +279,18 @@ fn told(each: &Stretch, pressed: u64) -> String {
     format!("{from:.1} to {to:.1}{heard}")
 }
 
-fn keys(options: &HashMap<String, String>, count: usize) {
-    let number = |name: &str| options.get(name).map(|text| text.parse::<u64>().unwrap());
-    let title = &options["window"];
-    let names: Vec<&str> = options["keys"].split(',').collect();
-    let quiet = number("quiet-ms").unwrap_or(1_000) * MS;
-    let cut_after = number("cut-after-ms").map(|ms| ms * MS);
-    let limit = number("limit-ms").unwrap_or(LIMIT) * MS;
+fn keys(asked: &Keys) {
+    let title = &asked.window;
+    let quiet = asked.quiet_ms * MS;
+    let cut_after = asked.cut_after_ms.map(|ms| ms * MS);
+    let limit = asked.limit_ms * MS;
     let mut presses = Vec::new();
     let mut listener = Listener::start(SPEECH);
     let mut answered = Vec::new();
     let (mut first, mut silent, mut not_apart, mut not_timed) = (0, 0, 0, 0);
     // When the last answer began, where the next key is to cut it.
     let mut playing: Option<u64> = None;
-    for (index, name) in names.iter().cycle().take(count).enumerate() {
+    for (index, name) in asked.keys.iter().cycle().take(asked.count).enumerate() {
         if let (Some(after), Some(began)) = (cut_after, playing) {
             // Taken as it comes, since Windows keeps only so much of it.
             listener.until(began + after, |_| false);
@@ -302,7 +301,7 @@ fn keys(options: &HashMap<String, String>, count: usize) {
         }
         let cuts = playing.take().is_some();
         let pressed = press(name, title);
-        presses.push((*name, pressed));
+        presses.push((name.as_str(), pressed));
         listener.until(pressed + limit, |captured| {
             matches!(captured.answer(pressed, cuts), Heard::At(_))
         });
@@ -334,7 +333,7 @@ fn keys(options: &HashMap<String, String>, count: usize) {
                 }
             }
         };
-        if options.contains_key("each") {
+        if asked.each {
             let sounds: Vec<String> = listener
                 .captured
                 .since(pressed, u64::MAX)
@@ -351,7 +350,7 @@ fn keys(options: &HashMap<String, String>, count: usize) {
         presses.push(("control", press("control", title)));
         listener.until(now() + 500 * MS, |_| false);
     }
-    if options.contains_key("stretches") {
+    if asked.stretches {
         for (index, (name, pressed)) in presses.iter().enumerate() {
             let next = presses.get(index + 1).map_or(u64::MAX, |next| next.1);
             let sounds: Vec<String> = listener
@@ -377,22 +376,19 @@ fn keys(options: &HashMap<String, String>, count: usize) {
     );
 }
 
-fn main() {
-    let mut arguments = std::env::args().skip(1).peekable();
-    let command = arguments.next().unwrap_or_default();
-    let mut options = HashMap::new();
-    while let Some(name) = arguments.next() {
-        let name = name.strip_prefix("--").expect("an option").to_owned();
-        let value = arguments.next_if(|value| !value.starts_with("--"));
-        options.insert(name, value.unwrap_or_default());
+fn main() -> ExitCode {
+    let asked = match Asked::parse(std::env::args().skip(1).collect()) {
+        Ok(asked) => asked,
+        Err(why) => {
+            eprintln!("key_to_sound: {why}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match &asked {
+        Asked::Known { count } => known::known(*count),
+        Asked::Overlap { count } => overlap::overlap(*count),
+        Asked::Keys(asked) => keys(asked),
     }
-    let count = options
-        .get("count")
-        .map_or(20, |text| text.parse().unwrap());
-    match command.as_str() {
-        "known" => known::known(count),
-        "overlap" => overlap::overlap(count),
-        "keys" => keys(&options, count),
-        _ => panic!("known, overlap or keys; the top of examples/key_to_sound/main.rs says more"),
-    }
+    println!("{asked}");
+    ExitCode::SUCCESS
 }
