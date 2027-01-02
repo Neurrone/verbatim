@@ -1,4 +1,5 @@
-//! What a failed read of a cached property costs, said at each read.
+//! What a failed read of a cached property costs, said at each read, and a property's
+//! value opened as the one kind that it has.
 
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::AppFailure;
