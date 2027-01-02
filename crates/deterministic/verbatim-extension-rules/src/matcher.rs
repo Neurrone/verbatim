@@ -331,11 +331,7 @@ impl MatchParser<'_, '_> {
                 result = Err(self.report.refuse(path, reason));
             }
         }
-        let is_of_event = used == Used::CurrentFocus
-            || matches!(
-                of,
-                Some(FactOf::Event | FactOf::UiaEvent | FactOf::MsaaEvent | FactOf::Focus)
-            );
+        let is_of_event = used == Used::CurrentFocus || of.is_some_and(FactOf::is_of_event);
         if let Some(inside) = around.inside.filter(|_| is_of_event) {
             let reason = format!("belongs to the event, so it cannot stand in `{inside}`");
             return Err(self.report.refuse(path, reason));
@@ -359,10 +355,7 @@ impl MatchParser<'_, '_> {
         let why = match (kind, of) {
             (RuleKind::Window, Some(FactOf::Window)) => return Ok(()),
             (RuleKind::Window, _) => "only facts of its window",
-            (
-                RuleKind::Control,
-                Some(FactOf::Event | FactOf::UiaEvent | FactOf::MsaaEvent | FactOf::Focus),
-            ) => "a fact of an event",
+            (RuleKind::Control, Some(of)) if of.is_of_event() => "a fact of an event",
             (RuleKind::Control | RuleKind::Event, _) => return Ok(()),
         };
         // The key ends its path, but for the number of an entry.

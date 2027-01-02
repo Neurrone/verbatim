@@ -341,7 +341,7 @@ impl<'s> RuleParser<'_, 's> {
     }
 
     fn inner_window(&mut self, backends: Parsed<Backends>) {
-        if matches!(backends, Ok(Backends::Both | Backends::Only(Backend::Uia))) {
+        if backends.is_ok_and(|backends| backends != Backends::Only(Backend::Msaa)) {
             let reason = "`use-inner-window` needs `backend = \"msaa\"`";
             self.report.refuse("backend", reason);
         }

@@ -12,7 +12,7 @@ use verbatim_model::{Role, TraceId, WindowHandle};
 use verbatim_protocol::peer::Program;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    AppFailure, AppName, EventKind, Id, MergeKey, Merged, NoAnswer, NoWindow,
+    AppFailure, AppName, DesktopEvent, EventKind, Id, MergeKey, Merged, NoAnswer, NoWindow,
 };
 use verbatim_rule_types::{
     EarlyRefusal, ListenerRules, ModuleName, Named, RuleId, RulesGeneration,
@@ -384,18 +384,35 @@ fn in_window<P: Apis>(
     probes: &BTreeMap<WindowHandle, Probe>,
     kept: impl Iterator<Item = (Id, P::Element)>,
 ) -> Result<Reads, NoWindow> {
-    let kind = about.kind();
-    let focus = matches!(kind, EventKind::UiaFocus | EventKind::UiaMenuOpened);
-    // NVDA tests whether neither of these two is of a native element
-    // (`UIAHandler/__init__.py` 1063 to 1204).
-    let (probe, read) = if matches!(
-        kind,
-        EventKind::UiaNotification | EventKind::UiaActiveTextPosition
-    ) {
-        (None, None)
-    } else {
+    let (focus, tests_native) = match &about.said {
+        DesktopSaid::Focus | DesktopSaid::Uia(DesktopEvent::MenuOpened) => (true, true),
+        // NVDA tests whether neither of these two is of a native element
+        // (`UIAHandler/__init__.py` 1063 to 1204).
+        DesktopSaid::Uia(DesktopEvent::Notification { .. } | DesktopEvent::ActiveTextPosition) => {
+            (false, false)
+        }
+        DesktopSaid::Uia(
+            DesktopEvent::ElementSelected
+            | DesktopEvent::WindowOpened
+            | DesktopEvent::Progress { .. }
+            | DesktopEvent::SelectionAdded
+            | DesktopEvent::SelectionRemoved
+            | DesktopEvent::LiveRegionChanged
+            | DesktopEvent::ToolTipOpened
+            | DesktopEvent::SystemAlert
+            | DesktopEvent::LayoutInvalidated
+            | DesktopEvent::DragStarted
+            | DesktopEvent::DragCancelled
+            | DesktopEvent::DragCompleted
+            | DesktopEvent::DragEffect { .. }
+            | DesktopEvent::DropTargetEffect { .. },
+        ) => (false, true),
+    };
+    let (probe, read) = if tests_native {
         standing_probe(probes, platform, window)
             .map_err(|error| NoWindow::Unread(error.into_message("the event's probe")))?
+    } else {
+        (None, None)
     };
     let kept = if focus {
         let kept = kept.map(|(id, kept)| (id, has_focus(platform, &kept)));

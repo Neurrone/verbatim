@@ -10,6 +10,7 @@ use verbatim_model::objects::{CHILDID_SELF, EventIds, MsaaIds, objid};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEventTell};
 
+use super::sorted::Sorted;
 use crate::machinery::settings_apps_and_rules::rules::Generation;
 
 /// `MAX_WINEVENTS_PER_THREAD` (`orderedWinEventLimiter.py` 20): the
@@ -330,8 +331,7 @@ impl Limiter {
         asked: impl Fn(&WinEventTell) -> bool,
     ) -> bool {
         self.held.values().any(|heard| {
-            let kind = heard.tell.event.kind();
-            matches!(kind, EventKind::MsaaFocus | EventKind::Foreground)
+            matches!(Sorted::of(&heard.tell), Sorted::Candidate(_))
                 && heard.cause.stepped() > since
                 && asked(&heard.tell)
         })

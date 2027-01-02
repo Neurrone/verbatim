@@ -457,11 +457,11 @@ async fn read_windows(
 /// `heard` joins nothing, for `why`, which is logged on it; the last queued
 /// focus is told, when `heard` is an event the drain tries as a focus.
 fn refused(shared: &mut Shared, heard: &Heard, why: Decision) {
-    if matches!(
-        heard.tell().event,
-        WinEvent::Focus | WinEvent::Foreground | WinEvent::MenuStart | WinEvent::PopupStart
-    ) {
-        shared.core.queue.last_focus.not_joined(&why);
+    match Sorted::of(heard.tell()) {
+        Sorted::Candidate(_) | Sorted::Start(_) => {
+            shared.core.queue.last_focus.not_joined(&why);
+        }
+        Sorted::Over | Sorted::DesktopSwitch { .. } | Sorted::Caret | Sorted::Other(_) => {}
     }
     shared.fate(heard.cause(), why);
 }

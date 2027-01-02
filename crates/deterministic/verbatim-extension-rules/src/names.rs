@@ -29,6 +29,16 @@ pub(crate) enum FactOf {
     Focus,
 }
 
+impl FactOf {
+    /// Whether it is of an event, and so of no rule on a control and no relative.
+    pub(crate) const fn is_of_event(self) -> bool {
+        match self {
+            Self::Event | Self::UiaEvent | Self::MsaaEvent | Self::Focus => true,
+            Self::Window | Self::Control | Self::UiaControl | Self::MsaaControl => false,
+        }
+    }
+}
+
 /// What is known of one fact beside its name.
 #[derive(Clone, Copy)]
 pub(crate) struct Row {

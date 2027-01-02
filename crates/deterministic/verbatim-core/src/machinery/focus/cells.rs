@@ -67,10 +67,7 @@ impl Cells {
         let Some(node) = cx.read(|core| core.focus().node()) else {
             return (DialogTexts::NoneRead, false);
         };
-        // An MSAA object's selection container is its IAccessible2 table alone
-        // (`NVDAObjects/IAccessible/__init__.py` 1656 to 1659).
-        // TODO(port): its count, with IAccessible2's tables ("Table cells").
-        let counted = counted && matches!(node.control().node(), NodeRef::Uia(_));
+        let counted = counted && can_be_counted(node.control().node());
         let cells = self.focus || self.entered.is_some();
         if !cells && !counted {
             return (DialogTexts::NoneRead, false);
@@ -94,9 +91,8 @@ impl Cells {
 impl Cx {
     /// Whether `control`, which is selected, is the only one in its container that is: not
     /// where the count could not be read, which is logged.
-    // TODO(port): an MSAA object's, as above.
     pub(crate) async fn is_alone_selected(&mut self, control: &ControlRef) -> bool {
-        if !matches!(control.node(), NodeRef::Uia(_)) {
+        if !can_be_counted(control.node()) {
             return false;
         }
         let none = Cells {
@@ -108,6 +104,17 @@ impl Cx {
             self.log(Decision::NoSelectedCount(why));
             false
         })
+    }
+}
+
+/// Whether how many are selected in the control's container can be asked.
+// TODO(port): an MSAA object's, with IAccessible2's tables ("Table cells"): its selection
+// container is its IAccessible2 table alone (`NVDAObjects/IAccessible/__init__.py` 1656
+// to 1659).
+const fn can_be_counted(node: &NodeRef) -> bool {
+    match node {
+        NodeRef::Uia(_) => true,
+        NodeRef::Msaa(_) | NodeRef::Window(_) => false,
     }
 }
 
