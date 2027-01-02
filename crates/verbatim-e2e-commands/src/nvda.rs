@@ -10,7 +10,7 @@
 //! bytes on every machine and checkout.
 //!
 //! `capture` builds, starts and ends its own agent
-//! (`crate::agent`) unless `--agent` names one, and refuse an NVDA that is
+//! (`crate::agent`) unless `--agent` names one, and refuses an NVDA that is
 //! not the build the `nvda` submodule pins.
 //!
 //! `capture` drives the NVDA running in the agent's session: it runs each
