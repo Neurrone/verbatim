@@ -638,7 +638,10 @@ mod tests {
         use super::super::fixtures::{RUN, followed, sent, tell, window_of_class};
         let run = ProcessKey::Run(RUN);
         for kind in EVENT_KINDS.iter().copied() {
-            if kind == EventKind::TerminalChanged {
+            if matches!(
+                kind.entry().teller,
+                Teller::OutpostTerminal | Teller::ConsoleHost
+            ) {
                 continue;
             }
             let told = tell(kind, 3);

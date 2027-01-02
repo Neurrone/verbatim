@@ -225,13 +225,16 @@ fn two_waiting_events_that_each_speak_both_wait() {
 }
 
 /// Only a focus asks for a pump at once, of the listener's events
-/// (`internalWinEventHandler.py` 193, `eventHandler.py` 66); a destroy and a
-/// console's events ask for none, as neither is taken.
+/// (`internalWinEventHandler.py` 193, `eventHandler.py` 66); a destroy asks
+/// for none, as it is not taken.
 #[test]
 fn only_a_focus_asks_at_once_and_an_event_not_taken_asks_for_no_pump() {
     let (mut at_once, mut never) = (Vec::new(), Vec::new());
     for kind in EVENT_KINDS.iter().copied() {
-        if kind.entry().teller == Told::OutpostTerminal {
+        if matches!(
+            kind.entry().teller,
+            Told::OutpostTerminal | Told::ConsoleHost
+        ) {
             continue;
         }
         let mut rig = Rig::listening_with(&[APP]);
@@ -245,13 +248,5 @@ fn only_a_focus_asks_at_once_and_an_event_not_taken_asks_for_no_pump() {
         }
     }
     assert_eq!(at_once, [EventKind::MsaaFocus, EventKind::UiaFocus]);
-    let untaken = [
-        EventKind::Destroy,
-        EventKind::ConsoleCaret,
-        EventKind::ConsoleUpdateRegion,
-        EventKind::ConsoleUpdateSimple,
-        EventKind::ConsoleUpdateScroll,
-        EventKind::ConsoleLayout,
-    ];
-    assert_eq!(never, untaken);
+    assert_eq!(never, [EventKind::Destroy]);
 }

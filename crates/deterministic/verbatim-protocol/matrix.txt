@@ -506,21 +506,6 @@ event Ia2AttributeChanged
 event Ia2PageChanged
   ia2: planned browse
 
-event ConsoleCaret
-  msaa: planned events-objects
-
-event ConsoleUpdateRegion
-  msaa: planned events-objects
-
-event ConsoleUpdateSimple
-  msaa: planned events-objects
-
-event ConsoleUpdateScroll
-  msaa: planned events-objects
-
-event ConsoleLayout
-  msaa: planned events-objects
-
 event UiaMenuOpened
   uia: supported uia::event_uia_desktop
 
@@ -586,6 +571,21 @@ event UiaFocus
 
 event TerminalChanged
   uia: planned events-objects
+  msaa: planned events-objects
+
+event ConsoleCaret
+  msaa: planned events-objects
+
+event ConsoleUpdateRegion
+  msaa: planned events-objects
+
+event ConsoleUpdateSimple
+  msaa: planned events-objects
+
+event ConsoleUpdateScroll
+  msaa: planned events-objects
+
+event ConsoleLayout
   msaa: planned events-objects
 
 event HungWindow

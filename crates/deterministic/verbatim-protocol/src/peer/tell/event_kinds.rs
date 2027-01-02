@@ -170,8 +170,8 @@ macro_rules! uia_rule_kind {
     };
 }
 
-/// Declares the `WinEvent`s, the UI Automation events and the kinds told
-/// by tells of their own, and generates from them the fieldless
+/// Declares the `WinEvent`s, which the listener's hook tells, the UI Automation
+/// events and the kinds that are neither, and generates from them the fieldless
 /// [`EventKind`], its table row and each event's `kind()`, so the table
 /// and the tells cannot disagree. The last word of a `WinEvent`'s row and of a
 /// UI Automation event's is the kind that a rule names it by, by which the
@@ -182,7 +182,7 @@ macro_rules! event_kinds {
             $(
                 $(#[$wdoc:meta])*
                 $wvar:ident $({ $($wfield:ident : $wty:ty),* $(,)? })?
-                    => $wkind:ident [$wname:literal, $wteller:ident, $wmerge:ident, $wrule:ident]
+                    => $wkind:ident [$wname:literal, $wmerge:ident, $wrule:ident]
             ),* $(,)?
         }
         uia: {
@@ -315,7 +315,7 @@ macro_rules! event_kinds {
                         Self::$wkind => {
                             const ENTRY: EventKindEntry = EventKindEntry {
                                 name: $wname,
-                                teller: Teller::$wteller,
+                                teller: Teller::ListenerHook,
                                 cached: &[],
                                 merge: Merge::$wmerge,
                             };
@@ -360,81 +360,68 @@ macro_rules! event_kinds {
 event_kinds! {
     win: {
         /// An MSAA focus.
-        Focus => MsaaFocus ["focus", ListenerHook, Never, Focus],
+        Focus => MsaaFocus ["focus", Never, Focus],
         /// A window came to the foreground.
-        Foreground => Foreground ["foreground", ListenerHook, Never, Foreground],
+        Foreground => Foreground ["foreground", Never, Foreground],
         /// A menu started.
-        MenuStart => MenuStart ["menu start", ListenerHook, Never, MenuStart],
+        MenuStart => MenuStart ["menu start", Never, MenuStart],
         /// A menu ended.
-        MenuEnd => MenuEnd ["menu end", ListenerHook, Never, MenuEnd],
+        MenuEnd => MenuEnd ["menu end", Never, MenuEnd],
         /// A popup menu started.
-        PopupStart => PopupStart ["popup start", ListenerHook, Never, MenuStart],
+        PopupStart => PopupStart ["popup start", Never, MenuStart],
         /// A popup menu ended.
-        PopupEnd => PopupEnd ["popup end", ListenerHook, Never, MenuEnd],
+        PopupEnd => PopupEnd ["popup end", Never, MenuEnd],
         /// The task switcher ended.
-        SwitchEnd => SwitchEnd ["switch end", ListenerHook, Never, unnamed],
+        SwitchEnd => SwitchEnd ["switch end", Never, unnamed],
         /// A scroll began.
-        ScrollingStart => ScrollingStart ["scrolling start", ListenerHook, Never, unnamed],
+        ScrollingStart => ScrollingStart ["scrolling start", Never, unnamed],
         /// The input desktop changed, and whether the new one can be opened:
         /// the user's, not a secure one.
         DesktopSwitch { input_desktop_open: bool }
-            => DesktopSwitch ["desktop switch", ListenerHook, Never, unnamed],
+            => DesktopSwitch ["desktop switch", Never, unnamed],
         /// An MSAA alert.
-        Alert => Alert ["alert", ListenerHook, Never, Alert],
+        Alert => Alert ["alert", Never, Alert],
         /// An object's name changed.
-        NameChange => NameChange ["name change", ListenerHook, Throughout, NameChange],
+        NameChange => NameChange ["name change", Throughout, NameChange],
         /// An object's value changed.
-        ValueChange => ValueChange ["value change", ListenerHook, Throughout, ValueChange],
+        ValueChange => ValueChange ["value change", Throughout, ValueChange],
         /// An object's states changed.
-        StateChange => StateChange ["state change", ListenerHook, Throughout, StateChange],
+        StateChange => StateChange ["state change", Throughout, StateChange],
         /// An object's description changed.
         DescriptionChange
-            => DescriptionChange ["description change", ListenerHook, Throughout, DescriptionChange],
+            => DescriptionChange ["description change", Throughout, DescriptionChange],
         /// An object was selected.
-        Selection => Selection ["selection", ListenerHook, Throughout, Selection],
+        Selection => Selection ["selection", Throughout, Selection],
         /// An object was added to a selection.
-        SelectionAdd => SelectionAdd ["selection add", ListenerHook, Throughout, SelectionAdd],
+        SelectionAdd => SelectionAdd ["selection add", Throughout, SelectionAdd],
         /// An object was removed from a selection.
-        SelectionRemove => SelectionRemove ["selection remove", ListenerHook, Throughout, SelectionRemove],
+        SelectionRemove => SelectionRemove ["selection remove", Throughout, SelectionRemove],
         /// The selection within a container changed.
-        SelectionWithin => SelectionWithin ["selection within", ListenerHook, Throughout, SelectionWithin],
+        SelectionWithin => SelectionWithin ["selection within", Throughout, SelectionWithin],
         /// An object was shown.
-        Show => Show ["show", ListenerHook, Throughout, Show],
+        Show => Show ["show", Throughout, Show],
         /// An object was hidden.
-        Hide => Hide ["hide", ListenerHook, Throughout, Hide],
+        Hide => Hide ["hide", Throughout, Hide],
         /// A window was destroyed: told only of a window's own object. No rule
         /// is judged on it, since it is told with no class of its window and Core
         /// drops each.
-        Destroy => Destroy ["destroy", ListenerHook, Never, unnamed],
+        Destroy => Destroy ["destroy", Never, unnamed],
         /// The system caret moved, or was shown again after a move.
-        SystemCaret => SystemCaret ["system caret", ListenerHook, Throughout, unnamed],
+        SystemCaret => SystemCaret ["system caret", Throughout, unnamed],
         /// A live region changed.
         LiveRegionChange
-            => LiveRegionChange ["live region change", ListenerHook, Throughout, LiveRegionChange],
+            => LiveRegionChange ["live region change", Throughout, LiveRegionChange],
         /// An `IAccessible2` text's caret moved.
-        Ia2CaretMoved => Ia2CaretMoved ["IAccessible2 caret moved", ListenerHook, Throughout, unnamed],
+        Ia2CaretMoved => Ia2CaretMoved ["IAccessible2 caret moved", Throughout, unnamed],
         /// An `IAccessible2` document finished loading.
         Ia2DocumentLoadComplete
-            => Ia2DocumentLoadComplete ["IAccessible2 document load complete", ListenerHook, Never, unnamed],
+            => Ia2DocumentLoadComplete ["IAccessible2 document load complete", Never, unnamed],
         /// An `IAccessible2` object's attributes changed.
         Ia2AttributeChanged
-            => Ia2AttributeChanged ["IAccessible2 attribute changed", ListenerHook, Throughout, unnamed],
+            => Ia2AttributeChanged ["IAccessible2 attribute changed", Throughout, unnamed],
         /// An `IAccessible2` document's page changed.
         Ia2PageChanged
-            => Ia2PageChanged ["IAccessible2 page changed", ListenerHook, Throughout, unnamed],
-        /// The console's caret moved.
-        ConsoleCaret => ConsoleCaret ["console caret", ConsoleHost, Throughout, unnamed],
-        /// A region of the console's screen changed.
-        ConsoleUpdateRegion
-            => ConsoleUpdateRegion ["console update region", ConsoleHost, Throughout, unnamed],
-        /// One character of the console's screen changed.
-        ConsoleUpdateSimple
-            => ConsoleUpdateSimple ["console update simple", ConsoleHost, Throughout, unnamed],
-        /// The console's screen scrolled.
-        ConsoleUpdateScroll
-            => ConsoleUpdateScroll ["console update scroll", ConsoleHost, Throughout, unnamed],
-        /// The console's layout changed.
-        ConsoleLayout => ConsoleLayout ["console layout", ConsoleHost, Throughout, unnamed],
+            => Ia2PageChanged ["IAccessible2 page changed", Throughout, unnamed],
     }
     uia: {
         /// A UI Automation menu opened.
@@ -525,6 +512,18 @@ event_kinds! {
         /// console window.
         TerminalChanged ["terminal changed", OutpostTerminal, &[],
             Throughout],
+        /// The console's caret moved. No tell is of this kind yet, nor of the
+        /// console's four others.
+        // TODO(port): the tell of the five, with the terminal phase.
+        ConsoleCaret ["console caret", ConsoleHost, &[], Throughout],
+        /// A region of the console's screen changed.
+        ConsoleUpdateRegion ["console update region", ConsoleHost, &[], Throughout],
+        /// One character of the console's screen changed.
+        ConsoleUpdateSimple ["console update simple", ConsoleHost, &[], Throughout],
+        /// The console's screen scrolled.
+        ConsoleUpdateScroll ["console update scroll", ConsoleHost, &[], Throughout],
+        /// The console's layout changed.
+        ConsoleLayout ["console layout", ConsoleHost, &[], Throughout],
         /// A UI Automation event came from a window that does not respond.
         HungWindow ["hung window", AnyReader, &[], Throughout],
     }

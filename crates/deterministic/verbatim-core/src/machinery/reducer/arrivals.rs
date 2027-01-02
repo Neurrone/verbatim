@@ -6,7 +6,6 @@ use verbatim_model::synth::{RunningSynth, SynthId};
 use verbatim_model::{Phrase, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause, Check};
 use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
-use verbatim_protocol::peer::tell::Teller as HeardBy;
 use verbatim_protocol::peer::{
     Answer, EventKind, FromListener, FromOutpost, IntoCore, ListenerTell, PeerGeneration,
     ProcessKey, ProcessRun, ReaderOutpostTell, RequestNumber, ToListener, WinEvent, WinEventTell,
@@ -426,16 +425,12 @@ impl Shared {
 
     /// Takes a `WinEvent` the listener's hook told: into the unsorted
     /// events, which the drain judges, but for a destroy, which Core keeps
-    /// nothing for, a console's events, which no hook of the listener's
-    /// hears, and any that comes before the first registration is answered
+    /// nothing for, and any that comes before the first registration is answered
     /// ([`Self::awaits_first_registration`]).
     fn win_event(&mut self, from: PeerGeneration, tell: WinEventTell, rules: Arc<Generation>) {
         let cause = self.told_cause(tell.stamp, Check::Unchecked);
         let trace = cause.trace();
         let kind = tell.event.kind();
-        if kind.entry().teller != HeardBy::ListenerHook {
-            return self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
-        }
         if kind == EventKind::Destroy {
             return self.log_of(trace, Decision::Refused(Refusal::Destroy));
         }
