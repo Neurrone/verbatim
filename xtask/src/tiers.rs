@@ -422,9 +422,9 @@ pub const LIVE_TESTED_BY: &[Tester] = &[
         name: "verbatim-api-matrix",
         runs: CORE_LIVE,
     },
-    // It asks the guardian's instance pipe whether a Verbatim runs.
+    // It asks the guardian's instance pipe which Verbatim runs.
     Tester {
-        name: "verbatim-e2e",
+        name: "verbatim-agent",
         runs: GUARDIAN_LIVE,
     },
 ];
