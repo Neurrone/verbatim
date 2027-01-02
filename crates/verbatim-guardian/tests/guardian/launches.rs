@@ -6,8 +6,9 @@ use verbatim_guardian_live::window::{GuardianWindow, Waitable, Woken, unbiased_n
 use verbatim_process::ExitRead;
 use verbatim_process::job::{Access, ProcessHandle};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
+use verbatim_test_temp::junction;
 
-use super::copies::{copied_without_readers, synthesizer_host};
+use super::copies::{copied_without_readers, guardian, synthesizer_host};
 use super::recorded::recording;
 use super::{
     Guardian, Names, bound, given_to, held, judged, never_ends, next_sound, quit, sounds,
@@ -53,6 +54,28 @@ fn a_launch_replaces_a_running_verbatim_with_no_exit_sound() {
     // Written as it happened, before the launch had a log.
     let given = given_to(&mut new.child);
     assert!(given.contains("handed over and exited"), "{given}");
+}
+
+/// A launch through a junction to the running Verbatim's folder asks it to hand
+/// over, as one by its real path does, and does not end it as a stranger.
+#[test]
+fn a_launch_through_a_junction_replaces_verbatim() {
+    on_own_desktop!();
+    let names = Names::new("junction");
+    let real = guardian(&names);
+    let link = names.folder.join("link");
+    junction(&link, real.parent().expect("its folder"));
+    let mut old = Guardian::start(&names, &[], None);
+    old.core_started();
+    let through = link.join(real.file_name().expect("its name"));
+    let mut new = Guardian::start_at(&through, &names, &[], None);
+    new.core_started();
+    let handed = |line: &String| line.contains("handed over and exited");
+    assert!(new.log.iter().any(handed), "{:#?}", new.log);
+    assert_eq!(old.exited(), 0);
+    quit(&names);
+    assert_eq!(new.exited(), 0);
+    std::fs::remove_dir(&link).expect("the junction is removed");
 }
 
 /// A Verbatim stuck as it starts is replaced by a launch at once, not

@@ -44,7 +44,8 @@ mod pipe;
 pub mod before {
     pub use crate::guardian_window::show_message;
     pub use crate::pipe::{
-        Client, Created, InstanceWait, Opened, Reply, create, instance_name, open, wait_free,
+        Client, Created, InstanceWait, Opened, Reply, create, instance_name, open, same_file,
+        wait_free,
     };
     pub use verbatim_process::job::{Child, children};
     pub use verbatim_process::links::start_fault;

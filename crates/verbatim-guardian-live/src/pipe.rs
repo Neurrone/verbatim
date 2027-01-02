@@ -14,6 +14,7 @@
 
 use std::io;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -708,11 +709,34 @@ impl Client {
     }
 }
 
+/// Whether `image`, that of the instance pipe's holder, and `own`, the
+/// launch's, are one file, by where Windows says each path leads: a program
+/// started through a junction has the junction's path as its own and the real
+/// one as its image, and one started by a short path has the short one as both.
+/// Where either cannot be asked, the paths are compared as they are.
+#[must_use]
+pub fn same_file(image: &Path, own: &Path) -> bool {
+    let leads = std::fs::canonicalize;
+    if let (Ok(image), Ok(own)) = (leads(image), leads(own)) {
+        same_path(&image, &own)
+    } else {
+        same_path(image, own)
+    }
+}
+
+/// Whether two paths are written alike, without regard to the case of ASCII
+/// letters.
+fn same_path(one: &Path, other: &Path) -> bool {
+    one.as_os_str().eq_ignore_ascii_case(other.as_os_str())
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use super::{Begun, Created, Finished, Opened, Reply, create, instance_name, open};
+    use verbatim_test_temp::{TempFolder, junction};
+
+    use super::{Begun, Created, Finished, Opened, Reply, create, instance_name, open, same_file};
 
     /// The pipe's name, unique to this test.
     fn name(test: &str) -> String {
@@ -754,6 +778,28 @@ mod tests {
         assert_eq!(client.server_pid().expect("the pid"), std::process::id());
         // One instance: a second client finds it busy.
         assert!(matches!(open(&name), Opened::Busy));
+    }
+
+    /// A program is the same file by its real path, in other capitals and
+    /// through a junction, and a copy of it in another folder is not. One that is not
+    /// there is known by its path alone.
+    #[test]
+    fn two_paths_to_one_file_are_the_same_file() {
+        let temp = TempFolder::new("same-file");
+        let [real, copies, link] = ["real", "copies", "link"].map(|name| temp.join(name));
+        for folder in [&real, &copies] {
+            std::fs::create_dir(folder).unwrap();
+            std::fs::write(folder.join("program.exe"), "a program").unwrap();
+        }
+        junction(&link, &real);
+        let program = real.join("program.exe");
+        assert!(same_file(&program, &real.join("PROGRAM.exe")));
+        assert!(same_file(&program, &link.join("program.exe")));
+        assert!(!same_file(&program, &copies.join("program.exe")));
+        let gone = real.join("gone.exe");
+        assert!(same_file(&gone, &real.join("GONE.exe")));
+        assert!(!same_file(&gone, &program));
+        std::fs::remove_dir(&link).unwrap();
     }
 
     /// The process id of the launch that is connected, by which the guardian decides

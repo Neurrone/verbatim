@@ -391,19 +391,10 @@ fn check(client: &Client, opened_at: u64, own: &Path) -> Holder {
         Err(error) => return Holder::Unknown(HolderMiss::CreationUnread(error)),
     }
     match process.image() {
-        Ok(image) if same_file(&image, own) => Holder::Verbatim(process),
+        Ok(image) if before::same_file(&image, own) => Holder::Verbatim(process),
         Ok(_) => Holder::Squatter(process),
         Err(error) => Holder::Unknown(HolderMiss::ImageUnread(error)),
     }
-}
-
-/// Whether two images' paths name one file, compared as Windows compares
-/// paths: without regard to case.
-fn same_file(image: &Path, own: &Path) -> bool {
-    image
-        .as_os_str()
-        .to_string_lossy()
-        .eq_ignore_ascii_case(&own.as_os_str().to_string_lossy())
 }
 
 /// Asks a Verbatim holder to hand over within the replacing limit from
