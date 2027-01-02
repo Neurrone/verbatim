@@ -9,7 +9,7 @@ use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
     Cached, CoreRef, DesktopElement, DesktopEvent, DesktopTell, EventKind, FollowedEvent,
     FollowedTell, HungTell, Identity, InNoWindowTell, NoAnswer, NoWindow, NodeWindow, OutpostTell,
-    ProcessKey, TerminalTell, Token, UiaFocusTell, WinEvent, tell::Changed,
+    ProcessKey, ProgramOf, TerminalTell, Token, UiaFocusTell, WinEvent, tell::Changed,
 };
 
 use super::event_names::Named;
@@ -108,16 +108,21 @@ pub struct EventMsaa {
 }
 
 impl EventMsaa {
-    /// The object `object`, or its child `child`, of the window whose facts are
-    /// `window`, of the program `program`.
-    pub(crate) fn of(window: &WindowFacts, program: ProcessKey, object: i32, child: i32) -> Self {
+    /// The object `object`, or its child `child`, of `window`, which the program
+    /// `program` serves.
+    pub(crate) const fn of(
+        window: NodeWindow,
+        program: ProcessKey,
+        object: i32,
+        child: i32,
+    ) -> Self {
         Self {
             ids: MsaaIds {
-                window: window.window.handle,
+                window: window.handle,
                 object,
                 child,
             },
-            window: served(window, program),
+            window,
             program,
         }
     }
@@ -329,7 +334,8 @@ impl Event {
         program: ProcessKey,
         rules: Arc<Generation>,
     ) -> Self {
-        let object = EventMsaa::of(&window, program, objid::WINDOW, 0);
+        let of = served(&window, program, ProgramOf::NotRead);
+        let object = EventMsaa::of(of, program, objid::WINDOW, 0);
         Self::of_hung((window, program), EventObject::Msaa(object), rules)
     }
 

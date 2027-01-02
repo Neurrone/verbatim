@@ -240,3 +240,16 @@ fn an_event_over_the_threads_limit_is_logged_unless_it_is_the_focuss() {
     assert_eq!(accepts(&mut rig, &[9]), ["ask 40 Read"]);
     assert_eq!(rig.decided(), ["capped"]);
 }
+
+/// A switch's end in a window that is gone is taken, since NVDA reads the focus again
+/// then whatever became of the switcher's window.
+#[test]
+fn a_switchs_end_in_a_window_that_is_gone_is_taken() {
+    let mut rig = Rig::listening_with(&[APP]);
+    super::msaa_focus_committed(&mut rig);
+    rig.decided();
+    told(&mut rig, EventKind::SwitchEnd, client(0)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    read_as(&mut rig, crate::WindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), ["faked"]);
+}

@@ -166,16 +166,13 @@ impl Thing {
     ) -> Self {
         Self {
             reader: Reader::Program(serving),
-            window: Some(NodeWindow {
-                program: owner,
-                ..served(facts, serving)
-            }),
+            window: Some(served(facts, serving, owner)),
         }
     }
 
     /// The name of the program its window is of, by which the rules on the
     /// window are chosen.
-    pub(in crate::machinery) const fn program_name(&self) -> Option<&ProgramName> {
+    pub(crate) const fn program_name(&self) -> Option<&ProgramName> {
         match &self.window {
             Some(window) => window.program.name(),
             None => None,
@@ -193,13 +190,16 @@ pub(in crate::machinery) fn window_of(
     program: ProcessKey,
 ) -> Option<NodeWindow> {
     match window {
-        Ok(Some(facts)) => Some(served(facts, program)),
+        // A tell's window facts name no program; this window only routes a
+        // request, by its serving process.
+        Ok(Some(facts)) => Some(served(facts, program, ProgramOf::NotRead)),
         Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
     }
 }
 
-/// The window whose facts are `facts`, served by the event's process.
-pub(in crate::machinery) fn served(facts: &WindowFacts, program: ProcessKey) -> NodeWindow {
+/// The window whose facts are `facts`, of the program `owner`, served by the event's
+/// process `serving`.
+pub(crate) fn served(facts: &WindowFacts, serving: ProcessKey, owner: ProgramOf) -> NodeWindow {
     NodeWindow {
         handle: facts.window.handle,
         top_level: facts.root.handle,
@@ -210,11 +210,9 @@ pub(in crate::machinery) fn served(facts: &WindowFacts, program: ProcessKey) -> 
         process: if facts.window.raw.class.is(DESKTOP_CLASS) {
             ServedBy::Plain
         } else {
-            ServedBy::Process(program)
+            ServedBy::Process(serving)
         },
-        // A tell's window facts name no program; this window only
-        // routes a request, by its serving process.
-        program: ProgramOf::NotRead,
+        program: owner,
         thread: facts.window.thread,
     }
 }

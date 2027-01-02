@@ -25,7 +25,7 @@ use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    FromListener, ListenerTell, ProcessKey, ReaderUiaFocusTell, fixtures,
+    FromListener, ListenerTell, ProcessKey, ProgramOf, ReaderUiaFocusTell, fixtures,
 };
 use verbatim_protocol::peer::{PropertyRead, PropertyReads};
 
@@ -37,6 +37,7 @@ use super::pump::{inside_the_focus, item, watched};
 use super::rig::Did;
 use super::rig::Rig;
 use crate::features::{CandidateRead, EnteredRead};
+use crate::machinery::processes::question_subject::served;
 use crate::sim::in_window_of;
 use crate::{Input, Peer};
 
@@ -129,11 +130,10 @@ pub(super) const fn client(child: i32) -> MsaaIds {
 
 /// The object `ids` names in [`WINDOW`], as an event names it.
 pub(super) fn named(ids: MsaaIds) -> crate::EventObject {
-    let window = fixtures::window_of_class(WINDOW, "Edit");
     let program = ProcessKey::Run(fixtures::RUN);
-    crate::EventObject::Msaa(crate::EventMsaa::of(
-        &window, program, ids.object, ids.child,
-    ))
+    let window = fixtures::window_of_class(WINDOW, "Edit");
+    let window = served(&window, program, ProgramOf::NotRead);
+    crate::EventObject::Msaa(crate::EventMsaa::of(window, program, ids.object, ids.child))
 }
 
 /// The listener tells of the application's process, whose record Core

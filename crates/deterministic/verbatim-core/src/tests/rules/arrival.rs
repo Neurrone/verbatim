@@ -409,3 +409,31 @@ fn in_no_window(why: NoWindow) -> ListenerTell {
     let program = named(ProcessKey::Run(APP.run()));
     ListenerTell::UiaInNoWindow(fixtures::uia_in_no_window(saved(), 7, (why, program)))
 }
+
+/// An alert outside the focus's ancestry is judged by its own program's rules as it
+/// arrives, and its handler is lent a control that names that program.
+#[test]
+fn an_alert_keeps_its_windows_program() {
+    use crate::machinery::commands_and_events::event_data::On;
+    use crate::machinery::commands_and_events::events::{Ended, Verdict};
+    use crate::{Cx, EventObject, Thing};
+    async fn says_program(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
+        if let On::Element(EventObject::Msaa(object)) = on {
+            cx.say(format!("{:?}", Thing::from(object).program_name()));
+        }
+        Ok(Verdict::Pass)
+    }
+    let alert = || win(EventKind::Alert, msaa::client(2));
+    let matched = "backend = \"msaa\"\n[event-rules.match]\nkind = \"alert\"";
+    let refuses = |program| is_refused(refusal(program, matched, Origin::Installed), alert());
+    assert!(refuses("[\"app40\"]"));
+    assert!(!refuses("[\"app50\"]"));
+    crate::probe::script([
+        (|cx, on, _| Box::pin(says_program(cx, on))) as crate::probe::EntryScript
+    ]);
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.heard(alert()).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [drain::reads(&[9])]);
+    let did = drain::accepts(&mut rig, &[9]);
+    assert_eq!(did, [r#"say Some(ProgramName(NonEmptyString("app40")))"#]);
+}

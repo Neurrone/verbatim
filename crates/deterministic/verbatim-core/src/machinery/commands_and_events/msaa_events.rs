@@ -42,7 +42,7 @@ use crate::machinery::jobs::failure::{GaveUp, WorkFailed, WorkLeft};
 use crate::machinery::jobs::queue::{Arrival, Awaiting, Entry, Running};
 use crate::machinery::jobs::tickets::after;
 use crate::machinery::jobs::work::{self, ForegroundWindow, WindowRead};
-use crate::machinery::processes::question_subject::Thing;
+use crate::machinery::processes::question_subject::{Thing, served};
 use crate::machinery::reducer::started::About;
 use crate::machinery::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use crate::machinery::settings_apps_and_rules::settings::ReportBackgroundProgressBars;
@@ -712,7 +712,8 @@ async fn other(
         )
     } else {
         let kind = event.kind();
-        let object = EventMsaa::of(&window.0, window.1, ids.object, ids.child);
+        let of = served(&window.0, window.1, seen.owner);
+        let object = EventMsaa::of(of, window.1, ids.object, ids.child);
         let event = Event::of_win(event, window, EventObject::Msaa(object), heard.rules());
         (lists::Job::new(event.map(On::Element)).into(), kind)
     };
